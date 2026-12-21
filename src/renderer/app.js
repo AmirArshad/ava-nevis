@@ -788,7 +788,7 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
 
 // Generate summary never opens Settings by itself. When no model is ready it
 // leaves the user on the recording with a button that does.
-function offerSummarySetupInSettings(meetingId, message) {
+function offerSummarySetupInSettings(meetingId, message, { buttonLabel = 'Open AI Add-ons in Settings', detailsLine = '' } = {}) {
   const summaryEl = document.getElementById('meeting-summary');
   if (!summaryEl || !meetingIdsEqual(currentMeetingId, meetingId)) {
     return;
@@ -801,10 +801,16 @@ function offerSummarySetupInSettings(meetingId, message) {
     text.textContent = message;
     notice.appendChild(text);
   }
+  if (detailsLine) {
+    const details = document.createElement('p');
+    details.className = 'summary-failure-details';
+    details.textContent = `Details: ${detailsLine}`;
+    notice.appendChild(details);
+  }
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn-small btn-secondary';
-  button.textContent = 'Open AI Add-ons in Settings';
+  button.textContent = buttonLabel;
   button.addEventListener('click', openSettingsAtAiAddons);
   notice.appendChild(button);
   if (hasSavedSummary) summaryEl.prepend(notice);
@@ -7489,10 +7495,18 @@ async function generateSummaryForMeeting(meetingId) {
   const library = aiStatus?.summaryLibrary;
   aiAddonStatusSnapshot = aiStatus;
   if (library ? !usableSummaryModels(library).length : (!summaryStatus || !summaryStatus.setupComplete || summaryStatus.status !== 'ready')) {
-    const message = getSummarySetupMessage(summaryStatus);
+    const hasOutdatedRuntime = Boolean(
+      summaryStatus?.runtimeOutdated === true
+      || library?.models?.some((model) => model && model.installed && model.runtimeOutdated === true),
+    );
+    const message = hasOutdatedRuntime
+      ? 'This model needs Repair before it can run.'
+      : getSummarySetupMessage(summaryStatus);
     addLog(message, summaryStatus && summaryStatus.status === 'unsupported' ? 'error' : 'warning');
-    await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: summaryStatus?.status === 'error' });
-    offerSummarySetupInSettings(normalizedMeetingId, message);
+    await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: hasOutdatedRuntime || summaryStatus?.status === 'error' });
+    offerSummarySetupInSettings(normalizedMeetingId, message, {
+      buttonLabel: hasOutdatedRuntime ? 'Open Repair in Settings' : 'Open AI Add-ons in Settings',
+    });
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
     updateSummaryGenerationButtons();
@@ -9112,7 +9126,7 @@ function summaryLibrary() {
 }
 
 function usableSummaryModels(library = summaryLibrary()) {
-  return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && (model.fit?.blocked !== true || (typeof isSummaryModelBlockedOnlyByLoadedModel === 'function' && isSummaryModelBlockedOnlyByLoadedModel(model))));
+  return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && model.runtimeOutdated !== true && (model.fit?.blocked !== true || (typeof isSummaryModelBlockedOnlyByLoadedModel === 'function' && isSummaryModelBlockedOnlyByLoadedModel(model))));
 }
 
 function summaryModelName(id, library = summaryLibrary()) {

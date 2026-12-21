@@ -734,7 +734,7 @@
   }
 
   function isUsableSummaryLibraryModel(model) {
-    return Boolean(model && model.installed && model.setupComplete && model.status === 'ready');
+    return Boolean(model && model.installed && model.setupComplete && model.status === 'ready' && model.runtimeOutdated !== true);
   }
 
   function buildChatEmptyStateView({
@@ -875,10 +875,18 @@
     }
 
     if (isBrokenInstall) {
-      const brokenReason = (selectedModel && selectedModel.error)
-        || (summary && summary.error)
-        || eligibilityReason
-        || 'The Summaries & Chat model needs repair before you can use Chat.';
+      const needsRuntimeRepair = Boolean(
+        (selectedModel && selectedModel.runtimeOutdated === true)
+        || (!selectedModel && summary && summary.runtimeOutdated === true),
+      );
+      const brokenReason = needsRuntimeRepair
+        ? 'This model needs Repair before it can run.'
+        : (
+          (selectedModel && selectedModel.error)
+          || (summary && summary.error)
+          || eligibilityReason
+          || 'The Summaries & Chat model needs repair before you can use Chat.'
+        );
       return {
         showCard: true,
         composerDisabled: true,

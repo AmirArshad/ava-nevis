@@ -902,3 +902,38 @@ test('Chat submission paths never silently switch to Settings when no model is i
   const chatSendBlock = APP_SOURCE.slice(sendStart, sendEnd);
   assert.doesNotMatch(chatSendBlock, /openSettingsAtAiAddons|activateTab\(\s*['"]settings['"]\s*\)/);
 });
+
+test('buildChatEmptyStateView blocks a Repair-needed runtime with Repair message and button', () => {
+  const view = buildChatEmptyStateView({
+    eligible: false,
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: true,
+    gpuInfo: { hasGPU: true, vramBytes: 12 * 1024 ** 3 },
+    summary: {
+      status: 'ready',
+      setupComplete: true,
+      modelId: 'gemma-4-e4b',
+      runtimeOutdated: true,
+      availability: { supported: true },
+    },
+    summaryLibrary: {
+      defaultModelId: 'gemma-4-e4b',
+      models: [{
+        modelId: 'gemma-4-e4b',
+        installed: true,
+        setupComplete: true,
+        status: 'ready',
+        runtimeOutdated: true,
+        fit: { status: 'fits', blocked: false },
+      }],
+    },
+    selectedModelId: 'gemma-4-e4b',
+  });
+  assert.equal(view.showCard, true);
+  assert.equal(view.composerDisabled, true);
+  assert.equal(view.isBrokenInstall, true);
+  assert.equal(view.showSetupButton, true);
+  assert.equal(view.buttonLabel, 'Repair in Settings');
+  assert.match(view.reason, /This model needs Repair before it can run\./);
+});

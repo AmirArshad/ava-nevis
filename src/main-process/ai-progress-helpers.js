@@ -6,6 +6,90 @@ const {
   SENSITIVE_PROGRESS_KEY_SET,
 } = require('../ai-progress-sanitizer');
 
+const SUMMARY_ERROR_CODES = Object.freeze(new Set([
+  'SUMMARY_CONTEXT_OVERFLOW',
+  'SUMMARY_REQUEST_REJECTED',
+  'SUMMARY_SERVER_ERROR',
+  'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+]));
+
+const SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE = 'This model needs Repair before it can run.';
+
+const SUMMARY_ERROR_INT_KEYS = Object.freeze([
+  'promptTokens',
+  'contextTokens',
+  'httpStatus',
+]);
+const SUMMARY_ERROR_TYPE_RE = /^[a-z0-9_]{1,64}$/;
+const SUMMARY_SAFE_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const SUMMARY_SAFE_RUNTIME_BUILD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+function sanitizeSummaryErrorDetails(rawDetails) {
+  if (!rawDetails || typeof rawDetails !== 'object' || Array.isArray(rawDetails)) {
+    return null;
+  }
+  const safe = {};
+  for (const key of SUMMARY_ERROR_INT_KEYS) {
+    const value = rawDetails[key];
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) {
+      safe[key] = value;
+    }
+  }
+  if (typeof rawDetails.serverErrorType === 'string' && SUMMARY_ERROR_TYPE_RE.test(rawDetails.serverErrorType)) {
+    safe.serverErrorType = rawDetails.serverErrorType;
+  }
+  if (typeof rawDetails.modelId === 'string' && SUMMARY_SAFE_MODEL_ID_RE.test(rawDetails.modelId)) {
+    safe.modelId = rawDetails.modelId;
+  }
+  if (typeof rawDetails.runtimeBuild === 'string' && SUMMARY_SAFE_RUNTIME_BUILD_RE.test(rawDetails.runtimeBuild)) {
+    safe.runtimeBuild = rawDetails.runtimeBuild;
+  }
+  return Object.keys(safe).length > 0 ? safe : null;
+}
+
+function extractSummaryRuntimeBuild(runtimeArtifact) {
+  if (!runtimeArtifact || typeof runtimeArtifact !== 'object') {
+    return null;
+  }
+  if (typeof runtimeArtifact.version === 'string' && SUMMARY_SAFE_RUNTIME_BUILD_RE.test(runtimeArtifact.version)) {
+    return runtimeArtifact.version;
+  }
+  const rawId = typeof runtimeArtifact.id === 'string' ? runtimeArtifact.id : '';
+  const buildMatch = /^llama-cpp-(b\d+)-/.exec(rawId);
+  if (buildMatch && SUMMARY_SAFE_RUNTIME_BUILD_RE.test(buildMatch[1])) {
+    return buildMatch[1];
+  }
+  if (SUMMARY_SAFE_RUNTIME_BUILD_RE.test(rawId)) {
+    return rawId;
+  }
+  return null;
+}
+
+function isSummaryRuntimeRepairRequired(summaryStatus) {
+  if (!summaryStatus || typeof summaryStatus !== 'object') {
+    return false;
+  }
+  const runtimeCache = summaryStatus.runtimeCache;
+  return Boolean(
+    summaryStatus.runtimeOutdated === true
+    || runtimeCache?.runtimeOutdated === true
+    || (runtimeCache?.installed === true && runtimeCache?.valid === false)
+  );
+}
+
+function createSummaryRuntimeRepairError({ modelId = null, runtimeArtifact = null } = {}) {
+  const details = sanitizeSummaryErrorDetails({
+    ...(modelId ? { modelId } : {}),
+    ...(extractSummaryRuntimeBuild(runtimeArtifact) ? { runtimeBuild: extractSummaryRuntimeBuild(runtimeArtifact) } : {}),
+  });
+  const error = new Error(SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE);
+  error.code = 'SUMMARY_RUNTIME_REPAIR_REQUIRED';
+  if (details) {
+    error.details = details;
+  }
+  return error;
+}
+
 function sanitizeAiProgressMessage(message) {
   return redactSensitiveText(message)
     .replace(/\s+/g, ' ')
@@ -123,6 +207,12 @@ function dedupeMessages(messages = []) {
 }
 
 module.exports = {
+  SUMMARY_ERROR_CODES,
+  SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+  sanitizeSummaryErrorDetails,
+  extractSummaryRuntimeBuild,
+  isSummaryRuntimeRepairRequired,
+  createSummaryRuntimeRepairError,
   parseAiBackendProgressLine,
   summarizeAiBackendError,
   redactSensitiveText,

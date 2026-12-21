@@ -1436,3 +1436,201 @@ test('cancelling a borrowed summary recycles the resident llama-server so slot 0
     'server-kill:SIGTERM',
   ]);
 });
+
+test('generate-summary refuses a runtime that needs Repair before spawning summary_runner or starting a server', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-repair-block-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  const transcriptPath = path.join(recordingsDir, 'meeting.md');
+  fs.writeFileSync(transcriptPath, '# Meeting\n');
+  const hash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
+
+  for (const scenario of [
+    {
+      name: 'win32 runtimeOutdated on runtimeCache',
+      platform: 'win32',
+      arch: 'x64',
+      summaryStatus: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'gemma-4-e4b',
+        cache: { valid: true, installed: true },
+        runtimeCache: {
+          valid: true,
+          installed: true,
+          runtimeOutdated: true,
+          runtimeArtifact: { id: 'llama-cpp-b13023-win32-x64-cuda-13.5', version: 'b13023' },
+        },
+      },
+      expectedBuild: 'b13023',
+    },
+    {
+      name: 'linux runtimeOutdated on summary even when cache and runtimeCache are valid',
+      platform: 'linux',
+      arch: 'x64',
+      summaryStatus: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'gemma-4-e4b',
+        runtimeOutdated: true,
+        cache: { valid: true, installed: true },
+        runtimeCache: {
+          valid: true,
+          installed: true,
+          runtimeOutdated: true,
+          runtimeArtifact: { id: 'llama-cpp-b12631-linux-x64-cuda-12.8', version: 'b12631', cudaMajor: 12 },
+        },
+      },
+      expectedBuild: 'b12631',
+    },
+    {
+      name: 'installed invalid runtime',
+      platform: 'win32',
+      arch: 'x64',
+      summaryStatus: {
+        status: 'error',
+        setupComplete: false,
+        modelId: 'gemma-4-e4b',
+        cache: { valid: true, installed: true },
+        runtimeCache: {
+          valid: false,
+          installed: true,
+          runtimeArtifact: { id: 'llama-cpp-b9173-win32-x64-cuda-12.4', version: 'b9173' },
+        },
+      },
+      expectedBuild: 'b9173',
+    },
+  ]) {
+    const spawned = [];
+    const progressEvents = [];
+    let cudaProbes = 0;
+    const service = createSummaryService({
+      app: { getPath: () => tmpDir },
+      path,
+      fs,
+      platform: scenario.platform,
+      arch: scenario.arch,
+      pythonConfig: { backendPath: recordingsDir },
+      spawnTrackedPython(args) {
+        spawned.push([...args]);
+        const proc = createProcess();
+        if (args.includes('get')) {
+          setImmediate(() => {
+            proc.stdout.emit('data', Buffer.from(JSON.stringify({
+              id: 'meeting_1',
+              transcriptPath,
+              transcriptionStatus: 'completed',
+              ai: {},
+            })));
+            proc.emit('close', 0);
+          });
+        } else {
+          throw new Error(`Unexpected spawn: ${args.join(' ')}`);
+        }
+        return proc;
+      },
+      spawnSummaryPython() {
+        throw new Error('Must not spawn summary runner when runtime needs Repair');
+      },
+      getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+      enqueueAiComputeAction: () => {
+        throw new Error('Must not enqueue compute when runtime needs Repair');
+      },
+      createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+      getAiAddonRuntimeOptions: (opts) => opts || {},
+      resolveSummaryCudaStatus: async () => { cudaProbes += 1; return { cudaAvailable: true }; },
+      buildSummaryArgs: () => { throw new Error('Must not build summary args'); },
+      collectPythonProcessOutput(python) {
+        let stdout = '';
+        let stderr = '';
+        python.stdout.on('data', (d) => { stdout += String(d); });
+        python.stderr.on('data', (d) => { stderr += String(d); });
+        return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+      },
+      sendToRenderer(channel, payload) {
+        if (channel === 'summary-progress') progressEvents.push(payload);
+      },
+      appendSpawnLogBuffer: (a, c) => a + String(c),
+      appendSpawnJsonStdout: (a, c) => a + String(c),
+      assertTrustedRendererSender: () => {},
+      assertSafeExistingTranscriptPath: (p) => p,
+      assertSafeExistingSegmentsPath: (p) => p,
+      terminateProcessBestEffort: async () => {},
+      summarizeSummaryValidationError: (m) => m || 'failed',
+      checkAiAddonSetupStatus: async () => ({
+        features: { summary: scenario.summaryStatus },
+      }),
+      getSummaryArtifactForPlatform: () => ({ modelId: 'gemma-4-e4b', modelLabel: 'Gemma 4 E4B', filename: 'model.gguf' }),
+      getSummaryArtifactPath: () => path.join(tmpDir, 'model.gguf'),
+      getSummaryRuntimeDir: () => path.join(tmpDir, 'runtime'),
+    });
+
+    const handlers = {};
+    service.registerIpc({ handle: (ch, fn) => { handlers[ch] = fn; } });
+
+    await assert.rejects(
+      () => handlers['generate-summary']({}, {
+        meetingId: 'meeting_1',
+        modelId: 'gemma-4-e4b',
+        transcriptLanguage: 'en',
+        sourceTranscriptHash: hash,
+      }),
+      (err) => err
+        && err.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED'
+        && err.message === 'This model needs Repair before it can run.'
+        && err.details?.modelId === 'gemma-4-e4b'
+        && err.details?.runtimeBuild === scenario.expectedBuild,
+      scenario.name,
+    );
+    assert.equal(cudaProbes, 0, scenario.name);
+    assert.equal(spawned.some((args) => args.includes('summaries.summary_runner')), false, scenario.name);
+    const errEvent = progressEvents.find((evt) => evt.phase === 'error');
+    assert.deepEqual(errEvent, {
+      feature: 'summary',
+      meetingId: 'meeting_1',
+      phase: 'error',
+      message: 'This model needs Repair before it can run.',
+      errorCode: 'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+      errorDetails: {
+        modelId: 'gemma-4-e4b',
+        runtimeBuild: scenario.expectedBuild,
+      },
+    }, scenario.name);
+  }
+});
+
+test('generate-summary refuses a runtime that becomes Repair-required while queued', async () => {
+  let checkCount = 0;
+  const harness = createHarness({
+    checkAiAddonSetupStatus: async () => {
+      checkCount += 1;
+      const outdated = checkCount >= 2;
+      return {
+        features: {
+          summary: {
+            status: 'ready',
+            setupComplete: true,
+            modelId: 'qwen3.5-9b-q4-k-m',
+            cache: { valid: true, installed: true },
+            runtimeCache: {
+              valid: true,
+              installed: true,
+              ...(outdated ? { runtimeOutdated: true } : {}),
+              runtimeArtifact: { id: 'llama-cpp-b13023-win32-x64-cuda-13.5', version: 'b13023' },
+            },
+          },
+        },
+      };
+    },
+  });
+
+  await assert.rejects(
+    () => harness.handlers['generate-summary']({}, confirmedOptions),
+    (err) => err
+      && err.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED'
+      && err.details?.modelId === 'qwen3.5-9b-q4-k-m'
+      && err.details?.runtimeBuild === 'b13023',
+  );
+  assert.equal(harness.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')), false);
+});

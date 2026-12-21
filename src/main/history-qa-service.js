@@ -32,6 +32,13 @@ const {
   summarizeAiBackendError,
 } = require('../main-process-helpers');
 const {
+  SUMMARY_ERROR_CODES,
+  SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+  sanitizeSummaryErrorDetails,
+  extractSummaryRuntimeBuild,
+  isSummaryRuntimeRepairRequired,
+} = require('../main-process/ai-progress-helpers');
+const {
   checkAiAddonSetupStatus: defaultCheckAiAddonSetupStatus,
   getSummaryArtifactPath: defaultGetSummaryArtifactPath,
   getSummaryRuntimeDir: defaultGetSummaryRuntimeDir,
@@ -483,6 +490,10 @@ function createHistoryQaService(deps) {
   }
 
   function emitQaProgress(payload) {
+    const validErrorCode = payload.phase === 'error' && SUMMARY_ERROR_CODES.has(payload.errorCode)
+      ? payload.errorCode
+      : null;
+    const safeErrorDetails = validErrorCode ? sanitizeSummaryErrorDetails(payload.errorDetails) : null;
     sendToRenderer('history-qa-progress', {
       threadId: payload.threadId || null,
       phase: String(payload.phase || 'status'),
@@ -491,6 +502,8 @@ function createHistoryQaService(deps) {
       ...(typeof payload.draftMarkdown === 'string' && payload.draftMarkdown
         ? { draftMarkdown: redactSensitiveText(payload.draftMarkdown).slice(0, 16000) }
         : {}),
+      ...(validErrorCode ? { errorCode: validErrorCode } : {}),
+      ...(safeErrorDetails ? { errorDetails: safeErrorDetails } : {}),
     });
   }
 
@@ -579,8 +592,29 @@ function createHistoryQaService(deps) {
       const artifact = modelId ? getSummaryArtifactForPlatform(modelId, platform, arch) : null;
       const runtimeArtifact = summaryStatus.runtimeCache?.runtimeArtifact || getSummaryRuntimeArtifactForPlatform(platform, arch, undefined, modelId);
       const runtimeDir = summaryStatus.runtimeCache?.runtimeDir || null;
+      const repairBlockedResult = () => {
+        const runtimeBuild = extractSummaryRuntimeBuild(runtimeArtifact);
+        const errorDetails = sanitizeSummaryErrorDetails({
+          ...(modelId ? { modelId } : {}),
+          ...(runtimeBuild ? { runtimeBuild } : {}),
+        });
+        return {
+          eligible: false,
+          reason: SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+          errorCode: 'SUMMARY_RUNTIME_REPAIR_REQUIRED',
+          ...(errorDetails ? { errorDetails } : {}),
+          setupTarget: 'ai-addons',
+          modelId,
+          modelName,
+          artifactId: artifact ? (artifact.artifactId || artifact.id) : null,
+          modelInstalled,
+        };
+      };
 
       if (platform === 'linux') {
+        if (isSummaryRuntimeRepairRequired(summaryStatus)) {
+          return repairBlockedResult();
+        }
         // CUDA 13 installs need nothing from the managed CUDA 12 tree; a legacy
         // CUDA 12 install (before H-6) still does until Repair.
         const legacyCuda12Runtime = getSummaryRuntimeCudaMajor(runtimeArtifact) === 12;
@@ -636,6 +670,10 @@ function createHistoryQaService(deps) {
         };
       }
 
+      if (isSummaryRuntimeRepairRequired(summaryStatus)) {
+        return repairBlockedResult();
+      }
+
       if (summaryStatus.status !== 'ready' || !summaryStatus.setupComplete || !artifact) {
         return {
           eligible: false,
@@ -665,7 +703,7 @@ function createHistoryQaService(deps) {
     const primary = evaluateStatus(status);
     if (!primary.eligible && !summaryModelId && fallbackToUsableLibraryModel) {
       const candidates = (status?.summaryLibrary?.models || []).filter(
-        (item) => item.installed && item.setupComplete && item.status === 'ready' && item.fit?.blocked !== true,
+        (item) => item.installed && item.setupComplete && item.status === 'ready' && item.fit?.blocked !== true && item.runtimeOutdated !== true,
       );
       for (const candidate of candidates) {
         const candidateStatus = await checkAiAddonSetupStatus(
@@ -709,6 +747,8 @@ function createHistoryQaService(deps) {
       modelId: full.modelId || null,
       modelName: full.modelName || null,
       artifactId: full.artifactId || null,
+      ...(full.errorCode ? { errorCode: full.errorCode } : {}),
+      ...(full.errorDetails ? { errorDetails: full.errorDetails } : {}),
     };
   }
 
@@ -1624,7 +1664,14 @@ function createHistoryQaService(deps) {
       if (targetModelId && !getModelById('summary', targetModelId) && !allowRetiredMigration) {
         throw new Error('Invalid Chat model selection.');
       }
-      throw new Error(eligibility.reason || 'The selected Chat model is unavailable. Choose another model in Settings.');
+      const err = new Error(eligibility.reason || 'The selected Chat model is unavailable. Choose another model in Settings.');
+      if (eligibility.errorCode) {
+        err.code = eligibility.errorCode;
+        if (eligibility.errorDetails) {
+          err.details = eligibility.errorDetails;
+        }
+      }
+      throw err;
     }
     if (options.modelId && options.modelId !== eligibility.modelId && options.modelId !== migratedFromModelId) {
       throw new Error('The Chat model changed. Review the model selection and retry.');
@@ -1971,7 +2018,12 @@ function createHistoryQaService(deps) {
               summaryModelId: frozenModelId,
             });
             if (!admitted.eligible || admitted.modelId !== frozenModelId || JSON.stringify([admitted.artifact, admitted.runtimeArtifact, admitted.runtimeDir]) !== frozenArtifact) {
-              throw new Error(admitted.reason || 'Local Summary AI add-on changed while queued.');
+              const err = new Error(admitted.reason || 'Local Summary AI add-on changed while queued.');
+              if (admitted.errorCode) {
+                err.code = admitted.errorCode;
+                if (admitted.errorDetails) err.details = admitted.errorDetails;
+              }
+              throw err;
             }
             registrar.throwIfCancelled();
 
@@ -2032,7 +2084,12 @@ function createHistoryQaService(deps) {
               });
               if (!live.eligible || live.modelId !== frozenModelId
                 || JSON.stringify([live.artifact, live.runtimeArtifact, live.runtimeDir]) !== frozenArtifact) {
-                throw new Error(live.reason || 'The selected Chat model changed or no longer fits. Check Settings and retry.');
+                const err = new Error(live.reason || 'The selected Chat model changed or no longer fits. Check Settings and retry.');
+                if (live.errorCode) {
+                  err.code = live.errorCode;
+                  if (live.errorDetails) err.details = live.errorDetails;
+                }
+                throw err;
               }
               registrar.throwIfCancelled();
             };
@@ -2214,10 +2271,14 @@ function createHistoryQaService(deps) {
           message: 'Response generation was stopped.',
         });
       } else {
+        const errorCode = error && SUMMARY_ERROR_CODES.has(error.code) ? error.code : null;
+        const errorDetails = errorCode ? sanitizeSummaryErrorDetails(error.details) : null;
         emitQaProgress({
           threadId: thread?.id || null,
           phase: 'error',
           message: redactSensitiveText(error?.message || 'Local Q&A failed.'),
+          ...(errorCode ? { errorCode } : {}),
+          ...(errorDetails ? { errorDetails } : {}),
         });
       }
       throw error;

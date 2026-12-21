@@ -2397,3 +2397,71 @@ test('L4: crashed borrowed server clears deferredUnloadReason and answer() bound
 
   await service.unloadModel('manual');
 });
+
+test('Chat blocks a model whose runtime needs Repair before creating a thread, retrieving, or starting llama-server', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-repair-block-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const outdatedStatus = {
+    features: {
+      summary: {
+        status: 'ready',
+        setupComplete: true,
+        runtimeOutdated: true,
+        modelId: 'qwen3.5-9b-q4-k-m',
+        cache: { installed: true, valid: true },
+        runtimeCache: {
+          installed: true,
+          valid: true,
+          runtimeOutdated: true,
+          runtimeArtifact: { id: 'llama-cpp-b13023-linux-x64-cuda-13.5', version: 'b13023', acceleration: 'cuda', cudaMajor: 13 },
+        },
+      },
+    },
+    summaryLibrary: {
+      defaultModelId: 'qwen3.5-9b-q4-k-m',
+      models: [
+        {
+          modelId: 'qwen3.5-9b-q4-k-m',
+          installed: true,
+          setupComplete: true,
+          status: 'ready',
+          runtimeOutdated: true,
+          fit: { blocked: false },
+        },
+      ],
+    },
+  };
+  const h = makeQaHarness({ tmpDir, aiStatus: outdatedStatus });
+
+  const elig = await h.handlers.get('get-history-qa-eligibility')({});
+  assert.equal(elig.eligible, false);
+  assert.equal(elig.errorCode, 'SUMMARY_RUNTIME_REPAIR_REQUIRED');
+  assert.equal(elig.reason, 'This model needs Repair before it can run.');
+  assert.deepEqual(elig.errorDetails, { modelId: 'qwen3.5-9b-q4-k-m', runtimeBuild: 'b13023' });
+
+  await assert.rejects(
+    () => h.handlers.get('ask-history')({}, { question: 'What happened?' }),
+    (err) => err
+      && err.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED'
+      && err.message === 'This model needs Repair before it can run.'
+      && err.details?.modelId === 'qwen3.5-9b-q4-k-m'
+      && err.details?.runtimeBuild === 'b13023',
+  );
+  assert.equal(h.spawnedServers.length, 0);
+  assert.equal(h.spawnedPython.length, 0);
+  assert.equal(h.getQueueRuns(), 0);
+  assert.equal(h.getSyncCalls(), 0);
+  assert.equal((await h.handlers.get('list-chat-threads')({})).threads.length, 0);
+  const progressErr = h.events.find((e) => e.channel === 'history-qa-progress' && e.payload?.phase === 'error');
+  assert.ok(progressErr, 'expected history-qa-progress error event');
+  assert.equal(progressErr.payload.errorCode, 'SUMMARY_RUNTIME_REPAIR_REQUIRED');
+  assert.deepEqual(progressErr.payload.errorDetails, { modelId: 'qwen3.5-9b-q4-k-m', runtimeBuild: 'b13023' });
+
+  // Healthy runtime remains unaffected.
+  const tmpHealthy = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-healthy-'));
+  t.after(() => fs.rmSync(tmpHealthy, { recursive: true, force: true }));
+  const healthy = makeQaHarness({ tmpDir: tmpHealthy });
+  const healthyRes = await healthy.handlers.get('ask-history')({}, { question: 'Launch?' });
+  assert.equal(healthyRes.status, 'answered');
+  await healthy.handlers.get('unload-history-qa-model')({});
+});

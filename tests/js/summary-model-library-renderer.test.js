@@ -55,6 +55,16 @@ test('partial removal stays in managed storage and blocked models cannot be sele
   assert.equal(context.summaryFitLabel('unknown'), 'Couldn’t check memory');
 });
 
+test('usableSummaryModels excludes models whose runtime needs Repair', () => {
+  const library = {
+    models: [
+      { modelId: 'healthy', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: false },
+      { modelId: 'outdated', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true },
+    ],
+  };
+  assert.deepEqual(Array.from(context.usableSummaryModels(library), (model) => model.modelId), ['healthy']);
+});
+
 test('replacement dialog uses modal structure, traps keyboard focus, and restores it on cancel', async () => {
   const makeElement = (tag) => ({ tag, children: [], attributes: {}, append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); }, setAttribute(k, v) { this.attributes[k] = v; }, remove() { this.removed = true; }, focus() { document.activeElement = this; } });
   const prior = makeElement('button'); prior.isConnected = true;

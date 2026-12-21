@@ -28,6 +28,11 @@ const {
   runWallClockComputeAction,
 } = require('../main-process-helpers');
 const {
+  SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+  isSummaryRuntimeRepairRequired,
+  createSummaryRuntimeRepairError,
+} = require('../main-process/ai-progress-helpers');
+const {
   checkAiAddonSetupStatus: defaultCheckAiAddonSetupStatus,
   getSummaryArtifactPath: defaultGetSummaryArtifactPath,
   getSummaryRuntimeDir: defaultGetSummaryRuntimeDir,
@@ -359,6 +364,22 @@ function createSummaryService(deps) {
           || 'Local summaries are not supported on this platform.',
         );
       }
+      if (isSummaryRuntimeRepairRequired(aiStatus.features.summary)) {
+        const repairError = createSummaryRuntimeRepairError({
+          modelId: aiStatus.features.summary.modelId || modelId || null,
+          runtimeArtifact: aiStatus.features.summary.runtimeCache?.runtimeArtifact || null,
+        });
+        sendToRenderer('summary-progress', {
+          feature: 'summary',
+          meetingId: normalizedMeetingId,
+          phase: 'error',
+          message: SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+          errorCode: repairError.code,
+          ...(repairError.details ? { errorDetails: repairError.details } : {}),
+        });
+        clearActiveSummaryGeneration();
+        throw repairError;
+      }
       if ((!linuxSummaryReadyForAdmission
         && (aiStatus.features.summary.status !== 'ready' || !aiStatus.features.summary.setupComplete))) {
         clearActiveSummaryGeneration();
@@ -510,6 +531,21 @@ function createSummaryService(deps) {
         const admittedFit = admittedStatus.features.summary.fit || admittedStatus.summaryLibrary?.models?.find((item) => item.modelId === selectedModelId)?.fit;
         if (admittedFit?.blocked === true) {
           throw new Error(admittedFit.reason || 'This model cannot run safely on this device.');
+        }
+        if (isSummaryRuntimeRepairRequired(admittedStatus.features.summary)) {
+          const repairError = createSummaryRuntimeRepairError({
+            modelId: admittedStatus.features.summary.modelId || selectedModelId || null,
+            runtimeArtifact: admittedStatus.features.summary.runtimeCache?.runtimeArtifact || null,
+          });
+          sendToRenderer('summary-progress', {
+            feature: 'summary',
+            meetingId: normalizedMeetingId,
+            phase: 'error',
+            message: SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
+            errorCode: repairError.code,
+            ...(repairError.details ? { errorDetails: repairError.details } : {}),
+          });
+          throw repairError;
         }
         if (getSummaryLanguagePolicy(selectedModelId, platform, arch).version !== languagePolicy.version
           || !getSummaryLanguagePolicy(selectedModelId, platform, arch).languages.includes(transcriptLanguage)
