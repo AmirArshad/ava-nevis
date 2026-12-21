@@ -198,7 +198,7 @@ Fast-follow Direct release after `v0.5.1`, merged to `master` and tagged `v0.5.2
 
 Combines Storage location & backup restore (moved from `v0.5.2` on `2026-12-17`) with the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`).
 
-Work runs on `release/0.5.3` in seven phases. Each phase is cut into slices, and the slice numbers below match the [release plan](docs/superpowers/plans/2026-12-21-v0.5.3-release-plan.md), which holds the files, acceptance checks, lanes, open decisions and the orchestrator prompt. A phase is pushed only after `npm run test:all` passes and an adversarial review of the whole phase diff is done. `v0.5.3` ships as one release with all phases, and the lead stops for a go after each phase. Machines: Windows PC with RTX 4070, CachyOS on the same PC, M4 Pro MacBook Pro, and Omarchy on a 2013 MacBook Pro.
+Work runs on `release/0.5.3` in eight phases: Phase 0, Phases 1 to 6, and Phase R (code health) between Phase 2 and Phase 3. Each phase is cut into slices, and the slice numbers below match the [release plan](docs/superpowers/plans/2026-12-21-v0.5.3-release-plan.md), which holds the files, acceptance checks, lanes, open decisions and the orchestrator prompt. A phase is pushed only after `npm run test:all` passes and an adversarial review of the whole phase diff is done. `v0.5.3` ships as one release with all phases, and the lead stops for a go after each phase. Machines: Windows PC with RTX 4070, CachyOS on the same PC, M4 Pro MacBook Pro, and Omarchy on a 2013 MacBook Pro.
 
 ### Phase 0 — Baseline and blind audit
 
@@ -230,6 +230,21 @@ Read-only, so it runs beside Phase 1.
 - [ ] **`2.6`** **Wording:** a CPU job can say "Waiting for GPU or model setup", and Parakeet setup errors can say "Summary setup artifact". *Audit addition (A5#15): the guidance for old NVIDIA cards names the wrong CUDA version.*
 - [ ] **`2.7`** **Setup state (audit A5#2, A5#3):** a missing model must not show as ready because another model shares its legacy runtime, and one bad model shard must not discard the shards that already verified.
 
+### Phase R — Code health
+
+Runs between Phase 2 and Phase 3. It moves code and removes unused code, and changes no behaviour. Added `2026-12-21` at the owner's request; its place and scope are a proposal until the owner approves the `R.0` map.
+
+- [ ] **`R.0`** Extraction map in `docs/development/V0_5_3_CODE_HEALTH.md`: for each large file, the jobs it mixes, the new files, the order of the moves, the tests that pin behaviour first, and a size target. Read-only, written by the lead without delegated agents. **The owner approves it before any code moves.**
+- [ ] **`R.1`** Guard rails: a test that fails when a source file grows past its recorded ceiling or a new file passes 1,500 lines, a script that checks a commit only moves text, and a start-up smoke that fails on any uncaught renderer error.
+- [ ] **`R.2`** Split `src/renderer/app.js` (20,410 lines) by feature area, one area per commit, with start-up calls and shared state left in `app.js`.
+- [ ] **`R.3`** Split `src/renderer/styles.css` (11,019 lines) by feature area into files loaded in the same order, with no rule changes.
+- [ ] **`R.4`** Split `src/main/transcription-service.js` (5,311 lines) by job into files under `src/main/transcription/`, with exports and IPC channel names unchanged.
+- [ ] **`R.5`** Main process, second tier, as far as plain moves allow: `src/main.js` back to a composition root, then `recorder-service.js`, `manifest-store.js` and `history-qa-service.js`.
+- [ ] **`R.6`** Library and search: split `_sync_connection` and `scan_and_sync_recordings` by job. Replaces slice `4.0`.
+- [ ] **`R.7`** Recorder backend: split `finalize_capture` by job and move the code the three recorders repeat into `backend/audio/base_recorder.py` (audit A1#15, A1#16). Needs a real recording on Windows before the push, then macOS and Linux with `3.6`–`3.9`.
+- [ ] **`R.8`** Audit clean-up: the 21 findings marked "Refactor backlog" in the [audit record](docs/development/V0_5_3_AUDIT.md), one per commit: unused code, duplicated helpers, then measured slow paths.
+- [ ] **`R.9`** Records: `AGENTS.md` repo map through the dev harness, file names in the contracts, the plan's backlog, and before and after sizes.
+
 ### Phase 3 — Small fixes
 
 Slices `3.1`–`3.5` were found in the `v0.5.1` Windows smoke. The cancelled-summary temp folder fix is slice `1.4` and the wording fix is slice `2.6`.
@@ -260,7 +275,7 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
 
 **Workstream G follow-up: changeable storage location & ZIP64 Import/Restore** — allow moving `recordings/` + `chat/` user-data storage location and add matching portable ZIP64 Import/Restore (Merge default + confirmed Replace-all). Not started; the [locked design](docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#67-workstream-g--storage-location-zip-portability--broader-settings-decisions-locked-2026-12-07) is unchanged.
 
-- [ ] **`4.0`** Prep refactor, only if Merge import has to change `scan_and_sync_recordings` or `_sync_connection`: split that function by job in a behaviour-preserving commit. Skip if Merge can call both unchanged.
+- [ ] **`4.0`** Covered by slice `R.6`; skip if `R.6` landed. Otherwise: prep refactor, only if Merge import has to change `scan_and_sync_recordings` or `_sync_connection`: split that function by job in a behaviour-preserving commit. Skip if Merge can call both unchanged.
 - [ ] **`4.1`** One main-process data-root resolver that owns `userData/storage-config.json` and replaces every hand-built `recordings/`, `chat/` and `search/` path. `recordings/` and `chat/` follow the chosen folder; `search/` always stays in `userData`. No behaviour change.
 - [ ] **`4.2`** Startup probe and recovery when the chosen folder is missing, offline or read-only: block new recordings and offer Retry, Choose another folder or Temporarily use default location. When the folder is back, offer to merge the temporary recordings into the main library.
 - [ ] **`4.3`** Change-location flow behind the maintenance gate, in Direct builds and Microsoft Store MSIX: Move existing data (copy, SHA-256 of every file, atomic switch, delete old copy last), Copy and switch, or Start fresh. The search index is rebuilt after a switch. *Audit addition (A4#2): storage changes and export join the quit drain.*
@@ -296,7 +311,7 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
 
 ### After v0.5.3
 
-- [ ] **Code refactor backlog** — `src/renderer/app.js` (20,311 lines, up from about 4,300 after the July refactor), `src/main/transcription-service.js`, `finalize_capture`, the recorder `main()` functions and the small shared recorder logic. Measured list in the [release plan](docs/superpowers/plans/2026-12-21-v0.5.3-release-plan.md#refactor-backlog-after-v053). Needs its own plan; the recorder part needs hardware acceptance on three platforms. The Phase 0 audit added 21 confirmed refactor findings.
+- [ ] **Code refactor backlog** — what Phase R leaves: separate state for each renderer area (every renderer script still shares one scope), the Swift helper's single 2,114-line source file, `src/renderer/index.html`, and anything the `R.0` map sends back. List in the [release plan](docs/superpowers/plans/2026-12-21-v0.5.3-release-plan.md#refactor-backlog-after-v053).
 - [ ] **Confirmed bugs left out of `v0.5.3`** — the audit holds 44 more confirmed or partly confirmed findings with a narrow trigger or a small effect; none loses a saved recording. [List by group](docs/development/V0_5_3_AUDIT.md#confirmed-not-in-v053). First candidates for `v0.5.4`; any of them can be promoted into a `v0.5.3` phase.
 
 ## Proposed milestones after v0.5.x

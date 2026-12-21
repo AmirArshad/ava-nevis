@@ -36,7 +36,7 @@ The open `v0.5.2` post-publish checks are unchanged and stay listed in [`todo.md
 |---|---|
 | A v0.5.3 slice | Every confirmed **must-fix**: lost or damaged recordings, lost transcripts, wrong output, a blocked feature, or an integrity gap. Also a **should-fix** that sits in code a v0.5.3 slice already changes. |
 | [Confirmed, not in v0.5.3](#confirmed-not-in-v053) | Confirmed bugs with a narrow trigger or a cosmetic effect. They are real and are tracked, but adding all of them would more than double the release. The owner can promote any of them. |
-| [Refactor backlog](../superpowers/plans/2026-12-21-v0.5.3-release-plan.md#refactor-backlog-after-v053) | Confirmed duplication, dead code and slow paths with no wrong result. |
+| [Refactor backlog](../superpowers/plans/2026-12-21-v0.5.3-release-plan.md#refactor-backlog-after-v053) | Confirmed duplication, dead code and slow paths with no wrong result. Slice R.8 of the plan works through them. |
 | Rejected | The verifier could not make it fail, or showed the code already handles it. |
 
 Severity is the verifier's; for the cases the verifier added, it is the lead's. "Partly" means the defect is real but the audit overstated its reach or proposed a fix that is not enough.
@@ -251,7 +251,7 @@ An outside model reviewed the code before this release and its claims were measu
 | Claim | Check |
 |---|---|
 | The summary path throws away the server's explanation on an HTTP 400 | True. This was the root of the v0.5.3 critical fix (slice 1.1). |
-| `_sync_connection` and `scan_and_sync_recordings` are too long | True by length: 323 and 274 lines. The audit found no defect caused by their length. Split only if slice 4.0 needs it. |
+| `_sync_connection` and `scan_and_sync_recordings` are too long | True by length: 323 and 274 lines. The audit found no defect caused by their length. Slice R.6 splits them by job. |
 | The three recorders are copies of each other | Mostly false. About 110 of roughly 1,300 lines per file are near-identical. The audit confirms the repeated command-line and emitter code (A1#16). |
 | The JavaScript side is the least disciplined | Half true. It missed the largest fact: `src/renderer/app.js` is 20,311 lines, about five times its size after the July 2026 refactor. |
 
