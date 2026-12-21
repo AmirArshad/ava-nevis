@@ -82,6 +82,7 @@ const VENDOR_SCRIPT_SRCS = new Set([
 const APP_SCRIPTS = [
   'history-list.js',
   'history-speakers.js',
+  'history-detail.js',
   'settings-tab.js',
   'history-tags.js',
   'transcript-export.js',

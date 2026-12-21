@@ -138,7 +138,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     runRecordingPreflightChecks: async () => false,
   });
   const homeStart = appSource.indexOf('function getRendererPlatform(');
-  const homeEnd = appSource.indexOf('function closeInlineTitleEditor(');
+  const homeEnd = appSource.indexOf('// Initialize app with first-time setup');
   vm.runInContext(appSource.slice(homeStart, homeEnd), context);
   for (const name of [
     'promptParakeetBeforeRecording', 'startRecording', 'renderTranscriptionEngineSettings', 'getParakeetSetupActivity',

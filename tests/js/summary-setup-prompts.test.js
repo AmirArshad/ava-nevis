@@ -153,7 +153,7 @@ function createPromptRendererHarness({
 
   const homeSlice = APP_SOURCE.slice(
     APP_SOURCE.indexOf('function getRendererPlatform('),
-    APP_SOURCE.indexOf('function closeInlineTitleEditor('),
+    APP_SOURCE.indexOf('// Initialize app with first-time setup'),
   );
   const librarySlice = APP_SOURCE.slice(
     APP_SOURCE.indexOf('function summaryLibrary()'),

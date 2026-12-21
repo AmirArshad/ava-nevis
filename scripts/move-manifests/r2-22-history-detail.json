@@ -1,0 +1,18 @@
+{
+  "description": "Move history-detail.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/history-detail.js",
+      "header": [
+        "// The open recording: selection, title, transcript, retry, copy and delete.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "1856-1876, 2020-2105, 2743-2786, 2951-3360, 5411-5564, 6161-6289, 6356-6410"
+        }
+      ]
+    }
+  ]
+}

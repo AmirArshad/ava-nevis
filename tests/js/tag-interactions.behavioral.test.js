@@ -186,7 +186,8 @@ test('recording finalization preserves a cleared active tag and resets selection
     loadMeetingHistory: async () => {},
     renderRecordingTagControl() {},
   };
-  loadRendererFunctions(context, [['async function transcribeAudio(', '\nasync function retryMeetingTranscription(']]);
+  vm.createContext(context);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'transcribeAudio'), context);
   await context.transcribeAudio();
   assert.equal(Object.hasOwn(requests[0], 'tag'), false);
   assert.equal(context.selectedRecordingTag, 'lecture');

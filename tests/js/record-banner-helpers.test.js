@@ -607,7 +607,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
     const openedTranscription = [];
     const homeSlice = appSource.slice(
       appSource.indexOf('function getRendererPlatform('),
-      appSource.indexOf('function closeInlineTitleEditor('),
+      appSource.indexOf('// Initialize app with first-time setup'),
     );
     const ctx = vm.createContext({
       document: { getElementById: (id) => elements.get(id) || null },
