@@ -284,16 +284,6 @@ After `npm run build:linux`, verify the unpacked app and all three installers:
 npm run verify:linux:packaged -- --unpacked --appimage --pacman --deb
 ```
 
-After building the AppImage, check the `safeStorage` round-trip on a Linux desktop with a Secret Service:
-
-```bash
-AVANEVIS_ALLOW_SMOKE_HOOKS=1 AVANEVIS_SAFESTORAGE_SMOKE=1 ./dist/AvaNevis-Setup-<version>.AppImage
-```
-
-Expect exit 0, backend `gnome_libsecret` (not `basic_text`), bundled Python/ffmpeg/backend paths. This checks the secret store and startup, independently of the add-ons' feature gates.
-
-The smoke hook exits the app, so packaged builds require **both** variables. `AVANEVIS_SAFESTORAGE_SMOKE=1` alone is ignored in a packaged build (it logs a warning and starts normally), so a stray environment variable cannot terminate a user's install at startup. Unpackaged `npm start` needs only `AVANEVIS_SAFESTORAGE_SMOKE=1`.
-
 For current Linux smoke, use the [manual recording checklist](../../tests/manual/recording-smoke-checklist.md) and [H-9 evidence](V0_5_QUALIFICATION.md). Ubuntu desktop smoke remains open.
 
 GitHub Release builds include AppImage, pacman, and experimental `.deb` following the Gate B macOS packaging fix on 2026-08-28. Certificate-less macOS builds explicitly use a complete ad-hoc bundle signature. See the [macOS qualification record](V0_5_QUALIFICATION.md) for Developer ID signing and notarization evidence.

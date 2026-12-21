@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Linux Electron startup switches and secret-storage probe.
+ * Linux Electron startup switches and environment diagnostics.
  *
  * password-store must be appended before app.whenReady(). Hyprland is not on
  * Chromium's XDG_CURRENT_DESKTOP list, so the default backend is basic_text.
@@ -65,23 +65,6 @@ function getSelectedStorageBackend(safeStorage) {
   }
 }
 
-async function probeSecretStorage(safeStorage) {
-  const backend = getSelectedStorageBackend(safeStorage);
-  let encryptionAvailable = false;
-  if (safeStorage && typeof safeStorage.isAsyncEncryptionAvailable === 'function') {
-    try {
-      encryptionAvailable = Boolean(await safeStorage.isAsyncEncryptionAvailable());
-    } catch (_error) {
-      encryptionAvailable = false;
-    }
-  }
-  return {
-    backend,
-    encryptionAvailable,
-    isBasicText: backend === 'basic_text',
-  };
-}
-
 function buildLinuxEnvironmentDiagnostics({
   env = {},
   safeStorage = null,
@@ -109,45 +92,10 @@ function buildLinuxEnvironmentDiagnostics({
   };
 }
 
-const SAFESTORAGE_SMOKE_CANARY = 'avanevis-linux-phase5-safestorage';
-
-async function runLinuxSafeStorageSmoke(safeStorage) {
-  const probe = await probeSecretStorage(safeStorage);
-  let roundTrip = false;
-  let error = null;
-  if (
-    probe.encryptionAvailable
-    && ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(probe.backend)
-    && safeStorage
-    && typeof safeStorage.encryptStringAsync === 'function'
-    && typeof safeStorage.decryptStringAsync === 'function'
-  ) {
-    try {
-      const encrypted = await safeStorage.encryptStringAsync(SAFESTORAGE_SMOKE_CANARY);
-      const protectedFormat = Buffer.isBuffer(encrypted)
-        && ['v11', 'v12'].includes(encrypted.subarray(0, 3).toString('ascii'))
-        && (!process.versions.electron || process.versions.electron === '46.0.0-beta.5');
-      roundTrip = protectedFormat
-        && (await safeStorage.decryptStringAsync(encrypted)).result === SAFESTORAGE_SMOKE_CANARY;
-    } catch (err) {
-      error = 'Secure storage round-trip failed.';
-    }
-  }
-  return {
-    ...probe,
-    roundTrip,
-    ok: Boolean(roundTrip && probe.encryptionAvailable && !probe.isBasicText),
-    error,
-  };
-}
-
 module.exports = {
-  SAFESTORAGE_SMOKE_CANARY,
   applyLinuxElectronCommandLineSwitches,
   buildLinuxEnvironmentDiagnostics,
   classifyLinuxDesktopEnvironment,
   getSelectedStorageBackend,
-  probeSecretStorage,
   resolveLinuxPasswordStore,
-  runLinuxSafeStorageSmoke,
 };

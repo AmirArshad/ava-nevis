@@ -2181,42 +2181,6 @@ app.whenReady().then(async () => {
     return;
   }
 
-  // Packaging smoke hook on Linux exits before creating any window.
-  if (linuxElectronBootstrap) {
-    const smokeRequested = process.env.AVANEVIS_SAFESTORAGE_SMOKE === '1';
-    const smokeAllowed = !app.isPackaged || process.env.AVANEVIS_ALLOW_SMOKE_HOOKS === '1';
-    if (smokeRequested && !smokeAllowed) {
-      console.warn(
-        'AVANEVIS_SAFESTORAGE_SMOKE ignored in a packaged build:'
-        + ' set AVANEVIS_ALLOW_SMOKE_HOOKS=1 to enable the packaging smoke hook.',
-      );
-    }
-    if (smokeRequested && smokeAllowed) {
-      const smoke = await linuxElectronBootstrap.runLinuxSafeStorageSmoke(getSafeStorage());
-      const {
-        getDiarizationAvailability,
-        getSummaryAvailability,
-      } = require('./ai-addon-state');
-      const noticesPath = getLegalNoticesPath({
-        resourcesPath: process.resourcesPath,
-        devRoot: null,
-      });
-      const payload = {
-        ...smoke,
-        pythonExe: pythonConfig.pythonExe,
-        ffmpegPath: pythonConfig.ffmpegPath,
-        backendPath: pythonConfig.backendPath,
-        diarization: getDiarizationAvailability('linux', 'x64'),
-        summary: getSummaryAvailability('linux', 'x64'),
-        legalNoticesPath: noticesPath,
-        legalNoticesReadable: Boolean(noticesPath && fs.existsSync(noticesPath)),
-      };
-      console.log('AVANEVIS_SAFESTORAGE_SMOKE', JSON.stringify(payload));
-      app.exit(payload.ok && payload.legalNoticesReadable && payload.diarization.supported === false && payload.summary.supported === false ? 0 : 1);
-      return;
-    }
-  }
-
   // Set cache paths to userData before BrowserWindow creation to avoid permission issues.
   const cacheDir = path.join(app.getPath('userData'), 'Cache');
   app.setPath('cache', cacheDir);

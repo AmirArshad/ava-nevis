@@ -13,10 +13,7 @@ const {
   buildLinuxEnvironmentDiagnostics,
   classifyLinuxDesktopEnvironment,
   getSelectedStorageBackend,
-  probeSecretStorage,
   resolveLinuxPasswordStore,
-  runLinuxSafeStorageSmoke,
-  SAFESTORAGE_SMOKE_CANARY,
 } = require('../../src/main-process/linux-electron-bootstrap');
 
 test('Linux desktop classification covers the friend-test matrix without changing secret-store policy', () => {
@@ -114,48 +111,12 @@ test('Linux command-line switches append password-store and ozone-platform-hint=
   assert.equal(result.ozonePlatformHint, 'auto');
 });
 
-test('getSelectedStorageBackend is exposed for later preflights and rejects basic_text probes', async () => {
+test('getSelectedStorageBackend reports the selected backend or null', () => {
   assert.equal(getSelectedStorageBackend(null), null);
   assert.equal(getSelectedStorageBackend({}), null);
   assert.equal(getSelectedStorageBackend({
     getSelectedStorageBackend: () => 'gnome_libsecret',
   }), 'gnome_libsecret');
-
-  const probe = await probeSecretStorage({
-    getSelectedStorageBackend: () => 'basic_text',
-    isAsyncEncryptionAvailable: async () => true,
-  });
-  assert.equal(probe.backend, 'basic_text');
-  assert.equal(probe.encryptionAvailable, true);
-  assert.equal(probe.isBasicText, true);
-
-  const real = await probeSecretStorage({
-    getSelectedStorageBackend: () => 'gnome_libsecret',
-    isAsyncEncryptionAvailable: async () => true,
-  });
-  assert.equal(real.isBasicText, false);
-});
-
-test('Linux safeStorage smoke requires a real backend and a successful encrypt/decrypt round-trip', async () => {
-  const basic = await runLinuxSafeStorageSmoke({
-    getSelectedStorageBackend: () => 'basic_text',
-    isAsyncEncryptionAvailable: async () => true,
-    encryptStringAsync: async () => Buffer.from('x'),
-    decryptStringAsync: async () => ({ result: SAFESTORAGE_SMOKE_CANARY }),
-  });
-  assert.equal(basic.ok, false);
-  assert.equal(basic.isBasicText, true);
-  assert.equal(basic.roundTrip, false);
-
-  const good = await runLinuxSafeStorageSmoke({
-    getSelectedStorageBackend: () => 'gnome_libsecret',
-    isAsyncEncryptionAvailable: async () => true,
-    encryptStringAsync: async (value) => Buffer.from(`v11${value}`),
-    decryptStringAsync: async (value) => ({ result: value.subarray(3).toString() }),
-  });
-  assert.equal(good.ok, true);
-  assert.equal(good.roundTrip, true);
-  assert.equal(good.isBasicText, false);
 });
 
 const {

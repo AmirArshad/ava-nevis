@@ -36,7 +36,7 @@ const {
   setupSummaryModel,
   validateSummaryModel,
 } = require('../../src/ai-addon-setup');
-const { TOKEN_KEYS, getTokenPath } = require('../../src/ai-addon-token-store');
+const getLegacyTokenPath = (userDataDir) => path.join(userDataDir, 'ai-addons', 'tokens', 'diarization-huggingface-token.bin');
 const {
   DEFAULT_SUMMARY_MODEL_ID,
   SPEAKRS_DIARIZATION_MODEL_ID,
@@ -943,7 +943,7 @@ test('tar.gz extraction rejects unsafe archive entries before extracting', async
 test('check status normalizes legacy diarization manifests and includes summary cache state without exposing token values', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
+  fsModule.writeFileSync(getLegacyTokenPath(userDataDir), Buffer.from('v11encrypted:hf_secret'));
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'manifest.json'), JSON.stringify({
     features: { diarization: { status: 'needsAccount', engine: 'pyannote', modelId: 'pyannote/speaker-diarization-community-1' } },
   }));
@@ -971,7 +971,7 @@ test('check status normalizes legacy diarization manifests and includes summary 
 test('passive add-on status does not query secure storage availability', async () => {
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevis';
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
+  fsModule.writeFileSync(getLegacyTokenPath(userDataDir), Buffer.from('v11encrypted:hf_secret'));
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'manifest.json'), JSON.stringify({
     features: { diarization: { status: 'notConfigured', engine: 'speakrs', modelId: SPEAKRS_DIARIZATION_MODEL_ID } },
   }));
@@ -2244,7 +2244,7 @@ test('token-free speakrs setup reaches ready and setupComplete without touching 
   assert.equal('tokenStatus' in status.features.diarization, false);
   assert.equal(downloadUrls.filter((url) => url.includes('speakrs-models-test.tar.gz')).length, 1);
   assert.equal(downloadUrls.some((url) => url.includes('huggingface.co')), false);
-  assert.equal(fsModule.existsSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace)), false);
+  assert.equal(fsModule.existsSync(getLegacyTokenPath(userDataDir)), false);
 });
 
 test('speakrs status refresh never exposes token metadata', async () => {
@@ -2322,7 +2322,7 @@ test('setup speakrs cleans up legacy diarization trees and token file while keep
   const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
   const legacyDepDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy-artifact', 'site-packages');
   const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'models--legacy--diarizer', 'config.json');
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  const tokenPath = getLegacyTokenPath(userDataDir);
   fsModule.writeFileSync(path.join(legacyDepDir, 'legacy.txt'), 'deps');
   fsModule.writeFileSync(legacyHub, 'hub');
   fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
@@ -2356,7 +2356,7 @@ test('speakrs setup reserves disk mutation only around legacy cleanup and releas
   const catalog = createSpeakrsTestCatalog();
   const cliPath = writeSpeakrsCli(fsModule, userDataDir);
   const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  const tokenPath = getLegacyTokenPath(userDataDir);
   fsModule.writeFileSync(legacyHub, 'hub');
   fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
 
@@ -2406,7 +2406,7 @@ test('failed Speakrs preflight with legacy state rejects cleanly and leaves prot
   const userDataDir = '/tmp/AvaNevis';
   const catalog = createSpeakrsTestCatalog();
   const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  const tokenPath = getLegacyTokenPath(userDataDir);
   const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
   fsModule.writeFileSync(legacyHub, 'hub');
   fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
@@ -2511,7 +2511,7 @@ test('uninstall and legacy cleanup helpers never delete shared CUDA or Whisper c
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', 'rev', 'model.bin'), 'pack');
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'runtimes', 'speakrs-ort', 'onnxruntime.dll'), 'ort');
   fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy', 'site-packages', 'ok'), 'deps');
-  fsModule.writeFileSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace), Buffer.from('v11encrypted:hf_secret'));
+  fsModule.writeFileSync(getLegacyTokenPath(userDataDir), Buffer.from('v11encrypted:hf_secret'));
 
   await uninstallSpeakrsLocalState({ userDataDir, fsModule });
   const cleanup = await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
@@ -2520,7 +2520,7 @@ test('uninstall and legacy cleanup helpers never delete shared CUDA or Whisper c
   assert.equal(fsModule.existsSync(protectedFiles.cudaPip), true);
   assert.equal(fsModule.existsSync(protectedFiles.whisperCache), true);
   assert.equal(fsModule.existsSync(protectedFiles.bundledCli), true);
-  assert.equal(fsModule.existsSync(getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace)), false);
+  assert.equal(fsModule.existsSync(getLegacyTokenPath(userDataDir)), false);
 });
 
 test('native Speakrs repair validates staged files and preserves the old manifest until activation', async (t) => {

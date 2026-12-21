@@ -32,7 +32,6 @@ const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE: RENDERER_SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
 } = require('../../src/renderer/ai-addon-ui-helpers');
 const { createPythonRuntime } = require('../../src/main/python-runtime');
-const { TOKEN_KEYS, getTokenPath } = require('../../src/ai-addon-token-store');
 const {
   cleanupLegacyDiarizationArtifacts,
   setupDiarizationAddon,
@@ -1225,7 +1224,7 @@ test('legacy diarization cleanup removes obsolete dependency, cache, and token f
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'legacy-diarization-cleanup-'));
   const speakrsFile = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', 'keep.bin');
   const recordingFile = path.join(userDataDir, 'recordings', 'meeting_1.md');
-  const tokenPath = getTokenPath(userDataDir, TOKEN_KEYS.diarizationHuggingFace);
+  const tokenPath = path.join(userDataDir, 'ai-addons', 'tokens', 'diarization-huggingface-token.bin');
   const depDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy');
   const hubDir = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub');
   try {
