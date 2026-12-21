@@ -84,6 +84,7 @@ const APP_SCRIPTS = [
   'cuda-migration.js',
   'update-ui.js',
   'audio-visualizer.js',
+  'audio-player.js',
   'downloads-indicator.js',
   'mic-preflight.js',
   'storage-settings.js',

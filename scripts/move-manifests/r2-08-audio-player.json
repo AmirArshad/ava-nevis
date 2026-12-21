@@ -1,0 +1,18 @@
+{
+  "description": "Move audio-player.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/audio-player.js",
+      "header": [
+        "// The player of the open recording.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "12521-12758"
+        }
+      ]
+    }
+  ]
+}
