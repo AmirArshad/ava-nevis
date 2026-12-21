@@ -1,0 +1,53 @@
+{
+  "description": "Move query building and passage queries out of history_index.py",
+  "targets": [
+    {
+      "path": "backend/search/index_query.py",
+      "header": [
+        "\"\"\"FTS5 query text, scope filters and passage queries for the History search index.\"\"\"",
+        "",
+        "from __future__ import annotations",
+        "",
+        "import re",
+        "import sqlite3",
+        "import unicodedata",
+        "from typing import AbstractSet, Any, Dict, List, Optional, Sequence, Tuple",
+        "",
+        "from .index_common import SNIPPET_END, SNIPPET_START, _get_meeting_norm, _strip_sentinels",
+        "from .passages import _build_window_snippet_parts, _parts_to_excerpt, snippet_text_to_parts",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "49-53",
+          "before": []
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "80-139",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "1666-1967",
+          "before": [
+            "",
+            ""
+          ]
+        },
+        {
+          "source": "backend/search/history_index.py",
+          "lines": "2091-2164",
+          "before": [
+            "",
+            ""
+          ]
+        }
+      ]
+    }
+  ]
+}
