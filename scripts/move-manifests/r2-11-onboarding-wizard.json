@@ -1,0 +1,18 @@
+{
+  "description": "Move onboarding-wizard.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/onboarding-wizard.js",
+      "header": [
+        "// The onboarding wizard: opening, closing, moving between steps and set-up actions.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "14378-14949"
+        }
+      ]
+    }
+  ]
+}

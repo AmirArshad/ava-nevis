@@ -90,6 +90,7 @@ const APP_SCRIPTS = [
   'mic-preflight.js',
   'storage-settings.js',
   'onboarding-wizard-view.js',
+  'onboarding-wizard.js',
   'app.js',
 ];
 
