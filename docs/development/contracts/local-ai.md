@@ -133,7 +133,10 @@ so it stays in the library and stays the default: a retired entry at
 A failed Repair records `error` and keeps the entry too. The library lists a
 retired model only while it has files under its model folder, a `ready` record or
 a pending removal; a leftover record without files (such as an old download
-`error`) is hidden. A listed retired model is never offered a download: with its
+`error`) is hidden and treated as absent: `loadManifest` and
+`checkAiAddonSetupStatus` drop it, so it is not the default, it does not set the
+feature status, and the next model that becomes ready takes the default. Only
+the record goes; nothing on disk is deleted. A listed retired model is never offered a download: with its
 files it sits under Installed, and without them it offers only **Remove model**.
 
 Multi-shard setup hashes every shard against its full pinned SHA-256 and size.

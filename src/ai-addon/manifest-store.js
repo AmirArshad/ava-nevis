@@ -831,12 +831,48 @@ function bindFsMethod(fsModule, methodName) {
 }
 
 function loadManifest({ userDataDir, fsModule = fs, catalog = AI_MODEL_CATALOG } = {}) {
-  return loadAiAddonManifest({
+  const manifest = loadAiAddonManifest({
     userDataDir,
     existsSync: bindFsMethod(fsModule, 'existsSync'),
     readFileSync: bindFsMethod(fsModule, 'readFileSync'),
     catalog,
   }).manifest;
+  return dropHiddenRetiredSummaryRecords(manifest, { userDataDir, fsModule, catalog });
+}
+
+// A retired model is never downloaded again. A record of one with no files, not
+// ready and no pending removal (such as an old download error) is hidden from
+// the library, so it is treated as absent: not the default and not the feature
+// status. Only the record goes; nothing on disk is touched.
+function dropHiddenRetiredSummaryRecords(manifest, { userDataDir, fsModule, catalog }) {
+  const models = manifest?.summaryLibrary?.models || {};
+  const hiddenIds = getRetiredSummaryModelList(catalog)
+    .map((retired) => retired.id)
+    .filter((id) => {
+      const entry = models[id];
+      return entry && entry.status !== 'ready' && entry.removalPending !== true
+        && getDirectorySizeBytes(getSummaryModelCacheDir(userDataDir, id), fsModule) === 0;
+    });
+  if (!hiddenIds.length) {
+    return manifest;
+  }
+  const nextModels = { ...models };
+  for (const id of hiddenIds) delete nextModels[id];
+  const summary = manifest.features?.summary;
+  return normalizeAiAddonManifest({
+    ...manifest,
+    features: {
+      ...manifest.features,
+      summary: summary && hiddenIds.includes(summary.modelId)
+        ? { status: 'notConfigured', modelId: summary.modelId, profile: summary.profile }
+        : summary,
+    },
+    summaryLibrary: {
+      ...manifest.summaryLibrary,
+      defaultModelId: hiddenIds.includes(manifest.summaryLibrary.defaultModelId) ? null : manifest.summaryLibrary.defaultModelId,
+      models: nextModels,
+    },
+  }, catalog);
 }
 
 function writeFileAtomicSync(fsModule, targetPath, contents) {
@@ -3181,12 +3217,14 @@ async function checkAiAddonSetupStatus({
   deviceMemory,
 } = {}) {
   const isStore = isStoreSummaryDistribution(distributionMode);
-  const { manifest, readError } = loadAiAddonManifest({
+  const loaded = loadAiAddonManifest({
     userDataDir,
     existsSync: bindFsMethod(fsModule, 'existsSync'),
     readFileSync: bindFsMethod(fsModule, 'readFileSync'),
     catalog,
   });
+  const { readError } = loaded;
+  const manifest = dropHiddenRetiredSummaryRecords(loaded.manifest, { userDataDir, fsModule, catalog });
   const status = buildAiAddonStatus({
     userDataDir,
     platform,

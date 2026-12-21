@@ -4675,6 +4675,37 @@ test('Check setup never runs an active model on a per-model legacy runtime while
   }
 });
 
+test('a hidden retired record is not the default and does not report its error', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { saveAiAddonManifest, getSummaryModelCacheDir, loadManifest, updateManifestFeature } = require('../../src/ai-addon/manifest-store');
+  const userDataDir = '/tmp/AvaNevisHiddenRetired';
+  const retiredId = 'ministral-3-14b';
+  const activeId = 'qwen3.5-9b-q4-k-m';
+  for (const withFiles of [false, true]) {
+    const label = withFiles ? 'with files' : 'without files';
+    const fsModule = createMemoryFs();
+    const leftover = path.join(getSummaryModelCacheDir(userDataDir, retiredId), 'partial.gguf');
+    if (withFiles) fsModule.writeFileSync(leftover, 'leftover');
+    saveAiAddonManifest({ userDataDir, fsModule, catalog: AI_MODEL_CATALOG, manifest: {
+      features: { summary: { status: 'error', modelId: retiredId, error: 'Download failed.' } },
+      summaryLibrary: { defaultModelId: retiredId, models: { [retiredId]: { status: 'error', modelId: retiredId, error: 'Download failed.' } } },
+    } });
+    const status = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog: AI_MODEL_CATALOG });
+    if (withFiles) {
+      assert.equal(status.summaryLibrary.defaultModelId, retiredId, label);
+      assert.ok(status.summaryLibrary.models.some((row) => row.modelId === retiredId), label);
+      continue;
+    }
+    assert.equal(status.summaryLibrary.defaultModelId, null, label);
+    assert.notEqual(status.features.summary.modelId, retiredId, label);
+    assert.notEqual(status.features.summary.status, 'error', label);
+    assert.equal(status.features.summary.error ?? null, null, label);
+    // Another model that becomes ready takes the default.
+    updateManifestFeature({ userDataDir, feature: 'summary', fsModule, catalog: AI_MODEL_CATALOG, updates: { status: 'ready', modelId: activeId } });
+    assert.equal(loadManifest({ userDataDir, fsModule, catalog: AI_MODEL_CATALOG }).summaryLibrary.defaultModelId, activeId, label);
+  }
+});
+
 test('a cancelled or failed runtime-only Repair keeps a retired or active default model and its weights', async () => {
   const { saveAiAddonManifest, loadManifest, getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const userDataDir = '/tmp/AvaNevisRetiredRepairCancel';
