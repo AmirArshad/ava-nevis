@@ -981,6 +981,12 @@ async function setupSummaryModel({
   }
   const hadValidModelBeforeSetup = cache.valid;
   const hadValidRuntimeBeforeSetup = runtimeCache.valid;
+  // A retired model leaves the library at notConfigured and is never downloaded
+  // again, so a cancelled Repair keeps the status it had and stays the default.
+  const statusBeforeSetup = setupManifest.summaryLibrary.models[selectedModelId]?.status;
+  const canceledValidModelStatus = retiredModel && statusBeforeSetup && statusBeforeSetup !== 'notConfigured'
+    ? statusBeforeSetup
+    : 'notConfigured';
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
   let promotedRuntimeState = null;
@@ -1189,6 +1195,7 @@ async function setupSummaryModel({
       }
       if (isAiAddonCancelError(runtimeError)) {
         const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
+        const canceledStatus = hadValidModelBeforeSetup ? canceledValidModelStatus : 'notConfigured';
         if (!hadValidModelBeforeSetup) {
           clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
         } else {
@@ -1198,17 +1205,17 @@ async function setupSummaryModel({
             fsModule,
             catalog,
             updates: buildFeatureUpdates({
-              status: 'notConfigured',
+              status: canceledStatus,
               modelId: selectedModelId,
               artifactId: artifact && artifact.artifactId,
               profile,
-              validation: createValidation('notConfigured', message, now),
+              validation: createValidation(canceledStatus, message, now),
               error: null,
             }),
           });
         }
         await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: !hadValidRuntimeBeforeSetup });
-        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
+        emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: canceledStatus, message, modelId: selectedModelId, percent: 0 });
         return checkAiAddonSetupStatus({
           userDataDir,
           platform,
@@ -1880,7 +1887,9 @@ async function setupSummaryModel({
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) {
       const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
-      const status = (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) || keepLegacy ? 'ready' : 'notConfigured';
+      const status = (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) || keepLegacy
+        ? 'ready'
+        : (hadValidModelBeforeSetup ? canceledValidModelStatus : 'notConfigured');
       const percent = status === 'ready' ? 100 : 0;
       const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
       const message = keepLegacy

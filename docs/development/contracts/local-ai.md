@@ -123,7 +123,11 @@ multi-shard models), installs the current pinned runtime (`b13171` CUDA 13.5 or
 Metal), validates it, and removes the old files (a canceled or failed Repair
 keeps the legacy files in place, and the model stays behind the Repair gate
 until a Repair succeeds), while preserving the legacy NCCL validator
-path for `ai-dock v0.3.0`.
+path for `ai-dock v0.3.0`. A retired model keeps the library status it had when
+its runtime-only Repair is cancelled (in the runtime download or in validation),
+so it stays in the library and stays the default: a retired entry at
+`notConfigured` would be dropped, and its weights can never be downloaded again.
+A failed Repair records `error` and keeps the entry too.
 
 Multi-shard setup hashes every shard against its full pinned SHA-256 and size.
 When one shard fails (download error, checksum mismatch, or install error), the

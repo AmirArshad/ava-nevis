@@ -4574,6 +4574,67 @@ test('runtime-only Repair brings a retired model on a stale private runtime back
   );
 });
 
+test('a cancelled or failed runtime-only Repair keeps a retired or active default model and its weights', async () => {
+  const { saveAiAddonManifest, loadManifest, getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const userDataDir = '/tmp/AvaNevisRetiredRepairCancel';
+  const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const baseModel = baseCatalog.summary.models[0];
+  baseCatalog.summary.runtimeArtifacts['win32-x64'].artifacts[0].requiredFiles = [
+    { path: 'llama-cli.exe', sha256: sha256Text('bin'), sizeBytes: 3 },
+  ];
+  const replacement = createRetiredSummaryFixtureModel(baseModel, 'bonsai-2-9b-q2-0', 'Bonsai 2 9B');
+  const retired = createRetiredSummaryFixtureModel(baseModel, 'ministral-3-14b', 'Ministral 3 14B', {
+    retired: true, replacedByModelId: replacement.id, replacedByLabel: replacement.label,
+  });
+  const catalog = {
+    ...baseCatalog,
+    summary: { ...baseCatalog.summary, defaultModelId: replacement.id, models: [replacement], retiredModels: [retired] },
+  };
+  for (const modelId of [retired.id, replacement.id]) {
+    for (const mode of ['cancel', 'fail', 'cancel-validate', 'fail-validate']) {
+      const label = `${modelId} ${mode}`;
+      const fsModule = createMemoryFs();
+      const artifact = getSummaryArtifactForPlatform(modelId, 'win32', 'x64', catalog);
+      const weights = getSummaryArtifactPath(userDataDir, artifact);
+      fsModule.writeFileSync(weights, 'checksum target\n');
+      // The installed runtime fails its pins, so Repair downloads the pinned build.
+      fsModule.writeFileSync(path.join(getLegacySummaryRuntimeDir(userDataDir, artifact), 'extract', 'llama-cli.exe'), 'damaged');
+      saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest: {
+        features: { summary: { status: 'ready', modelId } },
+        summaryLibrary: { defaultModelId: modelId, models: { [modelId]: { status: 'ready', modelId } } },
+      } });
+      const status = await setupSummaryModel({
+        userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog, modelId, runtimeOnlyRepair: true,
+        downloader: async ({ url, destinationPath }) => {
+          if (mode.endsWith('-validate')) return fixtureSetupDownloader(fsModule, [])({ url, destinationPath });
+          const error = new Error(mode === 'cancel' ? 'canceled' : 'network down');
+          if (mode === 'cancel') error.code = AI_ADDON_CANCEL_CODE;
+          throw error;
+        },
+        extractor: fixtureSetupExtractor(fsModule),
+        runtimeValidator: async () => {
+          const error = new Error(mode === 'cancel-validate' ? 'canceled' : 'smoke failed');
+          if (mode === 'cancel-validate') error.code = AI_ADDON_CANCEL_CODE;
+          throw error;
+        },
+      }).catch((error) => {
+        if (mode !== 'fail-validate') throw error;
+        return checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog });
+      });
+      const manifest = loadManifest({ userDataDir, fsModule, catalog });
+      assert.equal(manifest.summaryLibrary.defaultModelId, modelId, label);
+      assert.ok(manifest.summaryLibrary.models[modelId], label);
+      assert.equal(manifest.features.summary.modelId, modelId, label);
+      assert.equal(status.summaryLibrary.defaultModelId, modelId, label);
+      assert.ok(status.summaryLibrary.models.some((row) => row.modelId === modelId), label);
+      if (mode.startsWith('cancel') && modelId === retired.id) {
+        assert.equal(manifest.summaryLibrary.models[modelId].status, 'ready', `${label}: keeps its previous status`);
+      }
+      assert.equal(fsModule.readFileSync(weights, 'utf8'), 'checksum target\n', label);
+    }
+  }
+});
+
 test('Repair of one model keeps a legacy runtime that another installed model, retired or not, still runs on', async () => {
   const { saveAiAddonManifest, getSharedSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
