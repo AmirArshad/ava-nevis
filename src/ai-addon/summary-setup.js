@@ -990,6 +990,9 @@ async function setupSummaryModel({
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
   let promotedRuntimeState = null;
+  // Shards that were on disk before this run and matched their full pinned
+  // SHA-256 again in it. A cancel removes only what this run downloaded.
+  const keptShardPathsOnCancel = new Set();
   const commitPromotedRuntime = async () => {
     if (!promotedRuntimeState) {
       return;
@@ -1368,7 +1371,7 @@ async function setupSummaryModel({
               }),
             });
           }
-          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
           emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
           return checkAiAddonSetupStatus({
             userDataDir,
@@ -1387,6 +1390,7 @@ async function setupSummaryModel({
         }
         if (existingSha256 === shard.sha256) {
           verifiedShardPaths.add(artifactPath);
+          keptShardPathsOnCancel.add(artifactPath);
           completedModelBytes += shardBytes;
           emitSafeProgress(emitProgress, {
             feature: 'summary',
@@ -1520,7 +1524,7 @@ async function setupSummaryModel({
               }),
             });
           }
-          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
           emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
           return checkAiAddonSetupStatus({
             userDataDir,
@@ -1611,7 +1615,7 @@ async function setupSummaryModel({
             }),
           });
         }
-        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
         return checkAiAddonSetupStatus({
           userDataDir,
@@ -1673,7 +1677,7 @@ async function setupSummaryModel({
               }),
             });
           }
-          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+          await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
           emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
           return checkAiAddonSetupStatus({
             userDataDir,
@@ -1900,6 +1904,7 @@ async function setupSummaryModel({
       await cleanupDownloadedSummaryArtifacts({
         includeModel: !hadValidModelBeforeSetup,
         includeRuntime: !hadValidRuntimeBeforeSetup,
+        keepModelPaths: keptShardPathsOnCancel,
       });
       if (!hadValidModelBeforeSetup) {
         clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });

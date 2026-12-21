@@ -137,8 +137,12 @@ Multi-shard setup hashes every shard against its full pinned SHA-256 and size.
 When one shard fails (download error, checksum mismatch, or install error), the
 shards that passed in that run stay on disk and the model reports `error`, not
 ready. The next setup hashes each kept shard against its pin again, reuses the
-ones that still match and downloads only the rest. A cancel still removes the
-shards downloaded in that run.
+ones that still match and downloads only the rest. A cancel (in a download, a
+hash or validation) removes only what that run downloaded: a shard that was on
+disk before the run and matched its full pinned SHA-256 again in that run stays,
+and every partial `.download` file and every shard the run fetched is removed. A
+shard from an earlier run that the cancelled run had not hashed yet is removed
+too, so no file survives that was not verified in the run.
 
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s
