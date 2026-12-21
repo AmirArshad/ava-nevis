@@ -22,13 +22,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
+from .index_common import (
+    INDEX_SCHEMA_VERSION,
+    SNIPPET_END,
+    SNIPPET_START,
+    _clean_inline,
+    _get_meeting_norm,
+    _strip_sentinels,
+)
 from .win_files import directory_change_times, is_held_open
 
-INDEX_SCHEMA_VERSION = "3"
 INDEX_FINGERPRINT_VERSION = "fp-v3"
 TOKENIZER_SPEC = "porter unicode61 remove_diacritics 2"
-SNIPPET_START = "\x01"
-SNIPPET_END = "\x02"
 
 TARGET_MIN_PASSAGE_MS = 15_000
 MAX_PASSAGE_DURATION_MS = 25_000
@@ -46,7 +51,6 @@ _CJK_CHAR_RE = re.compile(
     r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]"
 )
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_HSPACE_RE = re.compile(r"[ \t]+")
 _HEADING_2_6_RE = re.compile(r"^#{2,6}\s+")
 _HEADING_1_RE = re.compile(r"^#\s+")
 _HEADING_ANY_RE = re.compile(r"^#{1,6}\s+")
@@ -55,7 +59,6 @@ _SPEAKER_NUM_RE = re.compile(r"speaker\s+(\d+)", re.IGNORECASE)
 _SPEAKER_UNDERSCORE_RE = re.compile(r"speaker_(\d{2})", re.IGNORECASE)
 
 _SUMMARY_META_LINE_RE_CACHE: Optional[re.Pattern[str]] = None
-_MEETING_NORM_CACHE = None
 _SUMMARY_PIPELINE_CACHE = None
 _CAPTIONS_MODULE_CACHE = None
 
@@ -63,14 +66,6 @@ _CAPTIONS_MODULE_CACHE = None
 def _get_meeting_manager_cls():
     from meeting_manager import MeetingManager
     return MeetingManager
-
-
-def _get_meeting_norm():
-    global _MEETING_NORM_CACHE
-    if _MEETING_NORM_CACHE is None:
-        from meetings import normalization as meeting_norm
-        _MEETING_NORM_CACHE = meeting_norm
-    return _MEETING_NORM_CACHE
 
 
 def _get_speaker_names_helpers():
@@ -127,26 +122,6 @@ def _get_summary_meta_line_re() -> re.Pattern[str]:
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _strip_sentinels(value: Any) -> str:
-    cleaned = value if type(value) is str else str(value or "")
-    if SNIPPET_START in cleaned:
-        cleaned = cleaned.replace(SNIPPET_START, "")
-    if SNIPPET_END in cleaned:
-        cleaned = cleaned.replace(SNIPPET_END, "")
-    if "\t" in cleaned or "  " in cleaned:
-        cleaned = _HSPACE_RE.sub(" ", cleaned)
-    return cleaned.strip()
-
-
-def _clean_inline(value: Any) -> str:
-    cleaned = value if type(value) is str else str(value or "")
-    if SNIPPET_START in cleaned:
-        cleaned = cleaned.replace(SNIPPET_START, "")
-    if SNIPPET_END in cleaned:
-        cleaned = cleaned.replace(SNIPPET_END, "")
-    return " ".join(cleaned.split())
 
 
 def _contains_cjk(text: str) -> bool:
