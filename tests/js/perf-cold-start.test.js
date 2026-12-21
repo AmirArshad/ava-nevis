@@ -363,7 +363,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
   const topSection = [
     mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);')),
     // The files with the start-up work. main.js requires them at its top, so their own top counts too.
-    ...['startup-cleanup', 'updater-wiring'].map(readStartupModuleTop),
+    ...['startup-cleanup', 'updater-wiring', 'startup-diagnostics'].map(readStartupModuleTop),
   ].join('\n');
   assert.equal(topSection.includes("require('./ai-addon-setup')"), false);
   assert.equal(topSection.includes("require('./main/updater-service')"), false);
@@ -408,7 +408,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
   assert.match(whenReadyBody.replaceAll('appState.', ''), /scheduleDeferredStartupTasks\(mainWindow\)/);
 
   // The disk cleanups run from the deferred tasks, on the shared queue and behind the activity guards.
-  const deferredTasks = extractTopLevelFunctionSource(mainSource, 'runDeferredStartupTasks');
+  const deferredTasks = extractTopLevelFunctionSource(readUtf8(path.join(ROOT, 'src', 'main', 'startup-diagnostics.js')), 'runDeferredStartupTasks');
   for (const cleanup of [
     'scheduleRetiredWhisperCleanup',
     'scheduleRetiredLinuxCudaCleanup',
@@ -429,9 +429,8 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
 });
 
 test('hasStartupRecoveryCandidates skips Python spawn on empty/normal recordings dir and detects .capture / .recovery-request.json', async () => {
-  const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
-  const fnSource = extractTopLevelFunctionSource(mainSource, 'hasStartupRecoveryCandidates');
-  assert.ok(fnSource, 'expected hasStartupRecoveryCandidates in src/main.js');
+  const fnSource = extractTopLevelFunctionSource(readUtf8(path.join(ROOT, 'src', 'main', 'startup-diagnostics.js')), 'hasStartupRecoveryCandidates');
+  assert.ok(fnSource, 'expected hasStartupRecoveryCandidates in src/main/startup-diagnostics.js');
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-cold-start-'));
   try {
@@ -478,11 +477,12 @@ test('hasStartupRecoveryCandidates skips Python spawn on empty/normal recordings
   }
 });
 
-function extractPythonVersionProbeSource(mainSource) {
-  const start = mainSource.indexOf('async function verifyPythonInstallationUncached() {');
-  const end = mainSource.indexOf('/**\n * Verify FFmpeg', start);
-  assert.ok(start >= 0 && end > start, 'expected Python version probe block in src/main.js');
-  return mainSource.slice(start, end);
+function extractPythonVersionProbeSource() {
+  const source = readUtf8(path.join(ROOT, 'src', 'main', 'startup-diagnostics.js'));
+  const start = source.indexOf('async function verifyPythonInstallationUncached() {');
+  const end = source.indexOf('/**\n   * Verify FFmpeg', start);
+  assert.ok(start >= 0 && end > start, 'expected Python version probe block in src/main/startup-diagnostics.js');
+  return source.slice(start, end);
 }
 
 test('readUtf8 gives source scans LF text even from a CRLF checkout', () => {
@@ -498,7 +498,7 @@ test('readUtf8 gives source scans LF text even from a CRLF checkout', () => {
 
 test('main.js caches and coalesces python --version across verifyPythonInstallation, getActivePythonVersion, and get-system-info', async () => {
   const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
-  const probeSource = extractPythonVersionProbeSource(mainSource);
+  const probeSource = extractPythonVersionProbeSource();
   const systemInfoMatch = mainSource.match(/ipcMain\.handle\(['"]get-system-info['"][\s\S]*?\n\}\);/);
   assert.ok(systemInfoMatch, 'expected get-system-info handler in src/main.js');
 
@@ -555,8 +555,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
 });
 
 test('main.js does not cache a failed python --version probe so retries run live', async () => {
-  const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
-  const probeSource = extractPythonVersionProbeSource(mainSource);
+  const probeSource = extractPythonVersionProbeSource();
   let attempts = 0;
   const ctx = vm.createContext({
     appState: createAppState(),
