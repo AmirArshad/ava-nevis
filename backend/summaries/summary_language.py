@@ -184,12 +184,15 @@ def check_summary_language(
     path = work_path / f"{name}-language.prompt.txt"
     messages = build_language_check_messages(prose, transcript=transcript)
     if count_tokens is not None and max_prompt_tokens is not None and max_prompt_tokens > 0:
-        sample = _slice_language_sample(prose, 6000)
         tokens = count_tokens(messages)
-        limit = len(sample)
-        while tokens > max_prompt_tokens and limit > 0:
-            limit = limit // 2 if limit > 120 else 0
+        limit = min(len(prose), 6000)
+        while tokens > max_prompt_tokens and limit > 120:
+            limit //= 2
             sample = _slice_language_sample(prose, limit)
+            # Keep the evidence floor on what is actually sent. A sample below
+            # it is not judged; the prompt is reported as too large instead.
+            if sum(c.isalpha() for c in sample) < 40:
+                break
             messages = build_language_check_messages(sample, transcript=transcript)
             tokens = count_tokens(messages)
         if tokens > max_prompt_tokens:

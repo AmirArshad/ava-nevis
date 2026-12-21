@@ -59,6 +59,8 @@ from .summary_pipeline import (
 DEFAULT_PROFILE = "balanced"
 MAX_SUMMARY_REPAIR_ATTEMPTS = 1
 MAX_CHUNK_OVERFLOW_SPLITS = 3
+MAX_CHUNK_CALIBRATION_PASSES = 3
+MAX_TOKEN_COUNT_FAILURES = 3
 CHUNK_PROMPT_TOKEN_RESERVE = 6000
 CONTEXT_SAFETY_MARGIN_TOKENS = 512
 JSON_REPAIR_OUTPUT_BYTE_LIMIT = 12000
@@ -540,22 +542,71 @@ def _build_server_token_counter(runtime: Dict[str, Any]) -> tuple[Optional[Calla
         raw_ctx = runtime.get("contextTokens")
         effective_context = int(raw_ctx) if isinstance(raw_ctx, int) and not isinstance(raw_ctx, bool) and raw_ctx > 0 else LLAMA_CONTEXT_TOKENS
 
-    fallback_active = {"flag": False}
+    # One failed count falls back to the estimate for that prompt only. Counting
+    # stops for the rest of the job after several failures in a row, so a dead
+    # endpoint cannot spend the job's time budget on timeouts.
+    state = {"failures": 0}
+    template_state: Dict[str, Any] = {}
 
     def count_tokens(messages: List[Dict[str, str]]) -> int:
-        if not fallback_active["flag"]:
+        if state["failures"] < MAX_TOKEN_COUNT_FAILURES:
             try:
-                return count_llama_server_messages_tokens(
+                tokens = count_llama_server_messages_tokens(
                     runtime,
                     messages,
                     server_url=server_url,
                     server_token=server_token,
+                    template_state=template_state,
                 )
+                state["failures"] = 0
+                return tokens
             except SummaryRuntimeError:
-                fallback_active["flag"] = True
+                state["failures"] += 1
         return sum(estimate_diarized_token_count(str(m.get("content") or "")) + 16 for m in messages)
 
     return count_tokens, effective_context
+
+
+def _rechunk_to_measured_budget(
+    segments: List[Dict[str, Any]],
+    chunks: List[Dict[str, Any]],
+    *,
+    measure_chunk: Callable[[Dict[str, Any]], int],
+    max_prompt_tokens: int,
+    overhead_tokens: int,
+) -> List[Dict[str, Any]]:
+    """Chunk again with a smaller budget when measured prompts are too big.
+
+    The byte estimate undercounts some text (dense scripts, some languages).
+    Halving each oversized chunk would leave every chunk half empty and nearly
+    double the number of model calls, so shrink the budget by the worst measured
+    tokens-per-estimate ratio and chunk the transcript again. Chunks that already
+    fit are left exactly as they are.
+    """
+    text_budget = max_prompt_tokens - overhead_tokens
+    for _ in range(MAX_CHUNK_CALIBRATION_PASSES):
+        # Only chunks that are over the budget set the ratio. A short chunk
+        # that fits can have a noisy ratio and must not shrink the others.
+        worst_density = 0.0
+        for chunk in chunks:
+            measured = measure_chunk(chunk)
+            if measured <= max_prompt_tokens:
+                continue
+            estimated = max(1, int(chunk.get("estimatedTokens") or 1))
+            worst_density = max(worst_density, (measured - overhead_tokens) / estimated)
+        if worst_density <= 0:
+            break
+        current_budget = max(int(chunk.get("estimatedTokens") or 1) for chunk in chunks)
+        calibrated = int(text_budget / worst_density * 0.98)
+        if calibrated < 1 or calibrated >= current_budget:
+            break
+        chunks = chunk_transcript(
+            segments,
+            max_tokens=calibrated,
+            overlap_segments=1,
+            token_estimator=estimate_diarized_token_count,
+        )
+    return chunks
 
 
 def generate_summary_from_segments(
@@ -595,6 +646,16 @@ def generate_summary_from_segments(
     )
     if not chunks:
         raise SummaryValidationError("Transcript has no summary-ready segments.")
+    if count_tokens is not None and max_prompt_tokens is not None:
+        chunks = _rechunk_to_measured_budget(
+            segments,
+            chunks,
+            measure_chunk=lambda chunk: count_tokens(
+                build_chunk_summary_messages(chunk, profile=profile, language=language, tag=template_id)
+            ),
+            max_prompt_tokens=max_prompt_tokens,
+            overhead_tokens=overhead_tokens,
+        )
 
     # Prompt rules alone do not stop small models from inventing times for untimed speech.
     timed = any(segment.get("start") is not None and segment.get("end") is not None for segment in segments)
@@ -619,13 +680,12 @@ def generate_summary_from_segments(
             )
         summary_schema = build_summary_json_schema(template_id)
         pending: List[tuple[Dict[str, Any], int]] = [(chunk, 0) for chunk in chunks]
-        next_chunk_number = 0
         while pending:
             chunk, overflow_depth = pending.pop(0)
             # Pre-flight exact token measurement: split before sending if over budget.
             if count_tokens is not None and max_prompt_tokens is not None:
                 candidate = dict(chunk)
-                candidate["index"] = next_chunk_number + 1
+                candidate["index"] = len(chunk_summaries) + 1
                 chunk_messages = build_chunk_summary_messages(candidate, profile=profile, language=language, tag=template_id)
                 actual_tokens = count_tokens(chunk_messages)
                 if actual_tokens > max_prompt_tokens:
@@ -636,8 +696,9 @@ def generate_summary_from_segments(
                     pending.insert(0, (halves[0], overflow_depth))
                     continue
 
-            next_chunk_number += 1
-            active_chunk = {**chunk, "index": next_chunk_number}
+            # Number by finished chunks, so a chunk that is split and retried
+            # does not use up a number and report "3 of 2".
+            active_chunk = {**chunk, "index": len(chunk_summaries) + 1}
             chunk_total = len(chunk_summaries) + 1 + len(pending)
             emit_progress(
                 meeting_id,

@@ -65,6 +65,20 @@ test('usableSummaryModels excludes models whose runtime needs Repair', () => {
   assert.deepEqual(Array.from(context.usableSummaryModels(library), (model) => model.modelId), ['healthy']);
 });
 
+test('usableSummaryModels keeps an outdated model that has no reachable Repair', () => {
+  const library = {
+    models: [
+      { modelId: 'repairable', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true, repairAvailable: true },
+      { modelId: 'retired', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true, retired: true },
+      { modelId: 'cannot-upgrade', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true, repairAvailable: false },
+    ],
+  };
+  assert.deepEqual(
+    Array.from(context.usableSummaryModels(library), (model) => model.modelId),
+    ['retired', 'cannot-upgrade'],
+  );
+});
+
 test('replacement dialog uses modal structure, traps keyboard focus, and restores it on cancel', async () => {
   const makeElement = (tag) => ({ tag, children: [], attributes: {}, append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); }, setAttribute(k, v) { this.attributes[k] = v; }, remove() { this.removed = true; }, focus() { document.activeElement = this; } });
   const prior = makeElement('button'); prior.isConnected = true;

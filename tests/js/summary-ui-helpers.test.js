@@ -322,6 +322,10 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
     assert.equal(uncoded.showRepairButton, false);
   }
 
+  // Only llama-server's own error type constants are shown. Any other word
+  // is server-controlled text and could come from the prompt.
+  assert.equal(formatSummaryFailureDetails({ serverErrorType: 'privateproject', httpStatus: 400 }), 'HTTP 400');
+
   // formatSummaryFailureDetails drops unsafe values.
   assert.equal(formatSummaryFailureDetails({
     serverErrorType: 'Has Spaces',

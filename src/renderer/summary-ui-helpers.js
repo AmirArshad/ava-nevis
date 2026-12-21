@@ -269,7 +269,17 @@
       showRepairButton: true,
     }),
   });
-  const SAFE_ERROR_TYPE_RE = /^[a-z0-9_]{1,64}$/;
+  // llama-server's own error type constants; any other value is not shown.
+  const SAFE_SERVER_ERROR_TYPES = Object.freeze([
+    'invalid_request_error',
+    'authentication_error',
+    'not_found_error',
+    'server_error',
+    'permission_error',
+    'not_supported_error',
+    'unavailable_error',
+    'exceed_context_size_error',
+  ]);
   const SAFE_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
   const SAFE_RUNTIME_BUILD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -286,7 +296,7 @@
       return '';
     }
     const parts = [];
-    if (hasOwn(details, 'serverErrorType') && typeof details.serverErrorType === 'string' && SAFE_ERROR_TYPE_RE.test(details.serverErrorType)) {
+    if (hasOwn(details, 'serverErrorType') && typeof details.serverErrorType === 'string' && SAFE_SERVER_ERROR_TYPES.includes(details.serverErrorType)) {
       parts.push(`Error type: ${details.serverErrorType}`);
     }
     if (hasOwn(details, 'promptTokens') && isNonNegativeSafeInt(details.promptTokens)) {

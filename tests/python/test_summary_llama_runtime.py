@@ -1426,6 +1426,16 @@ def test_run_llama_server_prompt_classifies_http_errors_without_leaking_body(tmp
         assert secret_transcript not in str(err)
         assert secret_transcript not in json.dumps(err.details)
 
+        # 3b. A well-formed word that is not one of llama-server's own type
+        # constants is still server-controlled text and is dropped.
+        response_spec["status"] = 400
+        response_spec["body"] = json.dumps({"error": {"type": "privateproject"}}).encode("utf-8")
+        with pytest.raises(LlamaServerHttpError) as exc_info:
+            call()
+        assert exc_info.value.code == "SUMMARY_REQUEST_REJECTED"
+        assert exc_info.value.details == {"httpStatus": 400}
+        assert "privateproject" not in str(exc_info.value)
+
         # 4. HTTP 5xx (b13171 returns 500 for invalid JSON schema)
         response_spec["status"] = 500
         response_spec["body"] = json.dumps({
@@ -1641,6 +1651,23 @@ def test_fetch_context_tokens_and_count_messages_tokens_use_b13171_endpoints(mon
         )
         # "sys\n\nhi" (7 chars) + add_special (1) + 16*2 overhead = 40
         assert fallback_count == 40
+
+        # A caller that counts many prompts stops asking for a template that
+        # keeps failing, instead of waiting for it on every count.
+        template_state = {}
+        for _ in range(4):
+            assert count_llama_server_messages_tokens(
+                {},
+                msgs,
+                server_url=base_url,
+                server_token="tok-meta",
+                template_state=template_state,
+            ) == 40
+        assert template_state["unavailable"] is True
+        template_calls = [entry for entry in seen if entry[1] == "/apply-template"]
+        # 1 measured + 1 stateless fallback + 1 with state: the server rejects
+        # the endpoint outright, so the first refusal is enough.
+        assert len(template_calls) == 3
     finally:
         server.shutdown()
         server.server_close()

@@ -612,7 +612,7 @@ function createHistoryQaService(deps) {
       };
 
       if (platform === 'linux') {
-        if (isSummaryRuntimeRepairRequired(summaryStatus)) {
+        if (isSummaryRuntimeRepairRequired(summaryStatus, libraryItem)) {
           return repairBlockedResult();
         }
         // CUDA 13 installs need nothing from the managed CUDA 12 tree; a legacy
@@ -670,7 +670,7 @@ function createHistoryQaService(deps) {
         };
       }
 
-      if (isSummaryRuntimeRepairRequired(summaryStatus)) {
+      if (isSummaryRuntimeRepairRequired(summaryStatus, libraryItem)) {
         return repairBlockedResult();
       }
 
@@ -703,7 +703,8 @@ function createHistoryQaService(deps) {
     const primary = evaluateStatus(status);
     if (!primary.eligible && !summaryModelId && fallbackToUsableLibraryModel) {
       const candidates = (status?.summaryLibrary?.models || []).filter(
-        (item) => item.installed && item.setupComplete && item.status === 'ready' && item.fit?.blocked !== true && item.runtimeOutdated !== true,
+        (item) => item.installed && item.setupComplete && item.status === 'ready' && item.fit?.blocked !== true
+          && !(item.runtimeOutdated === true && item.retired !== true && item.repairAvailable !== false),
       );
       for (const candidate of candidates) {
         const candidateStatus = await checkAiAddonSetupStatus(

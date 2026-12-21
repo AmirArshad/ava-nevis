@@ -2334,8 +2334,9 @@ async function checkSummaryRuntimeCache({
         verifyChecksumIfChanged,
       });
       if (legacyResult.installed) {
-        // Every earlier runtime keeps working, but is flagged outdated so Repair
-        // upgrades it to the pinned one. Only CUDA 12 builds set legacyCudaMajor:
+        // Every earlier runtime stays installed and is flagged outdated so Repair
+        // upgrades it to the pinned one. Jobs wait behind the Repair gate while
+        // Repair is reachable. Only CUDA 12 builds set legacyCudaMajor:
         // a v0.5.0 install is already CUDA 13 and needs an ordinary Repair.
         const isLegacyCuda12 = (platform === 'win32' || platform === 'linux')
           && isLegacyCuda12SummaryRuntime(legacyRuntime);

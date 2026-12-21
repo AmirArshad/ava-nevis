@@ -1032,6 +1032,155 @@ def test_forced_overflow_splits_and_retries_bounded_then_raises_code(tmp_path):
         server.server_close()
 
 
+def _fake_runtime_files(tmp_path):
+    runtime_dir = tmp_path / "rt"
+    (runtime_dir / "extract").mkdir(parents=True)
+    cli_name = "llama-cli.exe" if sys.platform.startswith("win") else "llama-cli"
+    (runtime_dir / "extract" / cli_name).write_text("cli", encoding="utf-8")
+    model_path = tmp_path / "model.gguf"
+    model_path.write_text("gguf", encoding="utf-8")
+
+
+def _untimed_prose_segments(count):
+    return [
+        {
+            "start": None,
+            "end": None,
+            "speaker": "Unknown",
+            "text": f"Sentence number {i} covers the release plan, the test results and the next review in plain words.",
+        }
+        for i in range(count)
+    ]
+
+
+def test_prose_that_the_estimate_undercounts_is_repacked_not_halved(tmp_path):
+    """A slightly dense tokenizer must not leave every chunk half empty."""
+    import backend.summaries.summary_runner as sr
+
+    n_ctx = 6000
+    # About 5% more tokens than the bytes/4 estimate expects.
+    server, completions = _make_fake_llama_server(
+        effective_n_ctx=n_ctx,
+        tokenize_fn=lambda text: max(1, int(len(text) / 3.8)),
+    )
+    _fake_runtime_files(tmp_path)
+    profile_config = sr.get_summary_profile("concise")
+    max_prompt_tokens = n_ctx - int(profile_config["max_output_tokens"]) - sr._context_safety_margin(n_ctx)
+    try:
+        sr.generate_summary_from_segments(
+            meeting_id="m-prose",
+            segments=_untimed_prose_segments(600),
+            runtime={
+                "runtime": "llama.cpp",
+                "contextTokens": n_ctx,
+                "serverUrl": f"http://127.0.0.1:{server.server_address[1]}",
+                "serverToken": "tok-prose",
+            },
+            profile="concise",
+            tag="meeting",
+            run_prompt=lambda rt, pp, mt: sr.run_llama_prompt(rt, prompt_path=pp, max_tokens=mt),
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    chunk_prompts = [
+        c["prompt_tokens"]
+        for c in completions
+        if "Sentence number" in c["req"]["messages"][-1]["content"]
+    ]
+    assert len(chunk_prompts) >= 3
+    assert all(tokens <= max_prompt_tokens for tokens in chunk_prompts)
+    # Every chunk but the last fills most of the budget. Halving each oversized
+    # chunk would leave them near 50% and almost double the model calls.
+    assert all(tokens >= 0.8 * max_prompt_tokens for tokens in chunk_prompts[:-1])
+
+
+def test_one_failed_token_count_does_not_stop_measuring_for_the_job(tmp_path):
+    import backend.summaries.summary_runner as sr
+
+    n_ctx = 6000
+    calls = {"n": 0}
+
+    def tokenize(text):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("tokenizer hiccup")  # drops the connection once
+        return max(1, len(text))  # four times denser than the estimate
+
+    server, completions = _make_fake_llama_server(effective_n_ctx=n_ctx, tokenize_fn=tokenize)
+    _fake_runtime_files(tmp_path)
+    try:
+        sr.generate_summary_from_segments(
+            meeting_id="m-recover",
+            segments=_untimed_prose_segments(200),
+            runtime={
+                "runtime": "llama.cpp",
+                "contextTokens": n_ctx,
+                "serverUrl": f"http://127.0.0.1:{server.server_address[1]}",
+                "serverToken": "tok-recover",
+            },
+            profile="concise",
+            tag="meeting",
+            run_prompt=lambda rt, pp, mt: sr.run_llama_prompt(rt, prompt_path=pp, max_tokens=mt),
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # Later prompts were measured again, so none was sent over the context.
+    assert completions
+    assert all(c["prompt_tokens"] <= n_ctx for c in completions)
+
+
+def test_split_and_retried_chunk_never_reports_an_index_above_the_total(tmp_path, capsys):
+    import backend.summaries.summary_runner as sr
+
+    def overflow_once(_req, _pt, n):
+        if n == 1:
+            return (
+                400,
+                {"error": {"code": 400, "type": "exceed_context_size_error", "n_prompt_tokens": 9000, "n_ctx": 8192}},
+            )
+        return json.dumps({"summary": "Chunk summary ok.", "topics": []})
+
+    server, _completions = _make_fake_llama_server(
+        effective_n_ctx=8192,
+        tokenize_fn=lambda text: max(1, len(text) // 4),
+        on_completion=overflow_once,
+    )
+    _fake_runtime_files(tmp_path)
+    try:
+        sr.generate_summary_from_segments(
+            meeting_id="m-numbering",
+            segments=_untimed_prose_segments(2),
+            runtime={
+                "runtime": "llama.cpp",
+                "contextTokens": 8192,
+                "serverUrl": f"http://127.0.0.1:{server.server_address[1]}",
+                "serverToken": "tok-num",
+            },
+            profile="concise",
+            tag="meeting",
+            run_prompt=lambda rt, pp, mt: sr.run_llama_prompt(rt, prompt_path=pp, max_tokens=mt),
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    numbered = []
+    for line in capsys.readouterr().err.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and "chunkIndex" in event and "chunkTotal" in event:
+            numbered.append((event["chunkIndex"], event["chunkTotal"]))
+    assert len(numbered) >= 3  # first attempt, then the two halves
+    assert all(index <= total for index, total in numbered)
+    assert numbered[-1] == (2, 2)
+
+
 def test_final_merge_batches_when_chunk_summaries_exceed_server_context(tmp_path):
     import backend.summaries.summary_runner as sr
 

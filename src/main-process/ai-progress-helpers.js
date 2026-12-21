@@ -20,7 +20,18 @@ const SUMMARY_ERROR_INT_KEYS = Object.freeze([
   'contextTokens',
   'httpStatus',
 ]);
-const SUMMARY_ERROR_TYPE_RE = /^[a-z0-9_]{1,64}$/;
+// llama-server's own error type constants. Anything else is dropped: the
+// field is server-controlled text and must not reach a log or the UI.
+const SUMMARY_SERVER_ERROR_TYPES = Object.freeze(new Set([
+  'invalid_request_error',
+  'authentication_error',
+  'not_found_error',
+  'server_error',
+  'permission_error',
+  'not_supported_error',
+  'unavailable_error',
+  'exceed_context_size_error',
+]));
 const SUMMARY_SAFE_MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const SUMMARY_SAFE_RUNTIME_BUILD_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -35,7 +46,7 @@ function sanitizeSummaryErrorDetails(rawDetails) {
       safe[key] = value;
     }
   }
-  if (typeof rawDetails.serverErrorType === 'string' && SUMMARY_ERROR_TYPE_RE.test(rawDetails.serverErrorType)) {
+  if (typeof rawDetails.serverErrorType === 'string' && SUMMARY_SERVER_ERROR_TYPES.has(rawDetails.serverErrorType)) {
     safe.serverErrorType = rawDetails.serverErrorType;
   }
   if (typeof rawDetails.modelId === 'string' && SUMMARY_SAFE_MODEL_ID_RE.test(rawDetails.modelId)) {
@@ -65,16 +76,29 @@ function extractSummaryRuntimeBuild(runtimeArtifact) {
   return null;
 }
 
-function isSummaryRuntimeRepairRequired(summaryStatus) {
+// True when a job must not start until the user runs Repair.
+// An earlier runtime that still works is blocked only when Repair is reachable
+// for that model. A retired model has no Repair, and a device that cannot take
+// the pinned runtime has Repair disabled: both keep running on what they have,
+// so nobody is left with neither a working model nor a way to fix it.
+function isSummaryRuntimeRepairRequired(summaryStatus, libraryModel = null) {
   if (!summaryStatus || typeof summaryStatus !== 'object') {
     return false;
   }
   const runtimeCache = summaryStatus.runtimeCache;
-  return Boolean(
-    summaryStatus.runtimeOutdated === true
-    || runtimeCache?.runtimeOutdated === true
-    || (runtimeCache?.installed === true && runtimeCache?.valid === false)
-  );
+  if (runtimeCache?.installed === true && runtimeCache?.valid === false) {
+    return true;
+  }
+  const outdated = summaryStatus.runtimeOutdated === true || runtimeCache?.runtimeOutdated === true;
+  if (!outdated) {
+    return false;
+  }
+  return !(libraryModel && (libraryModel.retired === true || libraryModel.repairAvailable === false));
+}
+
+function findSummaryLibraryModel(aiStatus, modelId) {
+  if (!modelId) return null;
+  return aiStatus?.summaryLibrary?.models?.find((item) => item && item.modelId === modelId) || null;
 }
 
 function createSummaryRuntimeRepairError({ modelId = null, runtimeArtifact = null } = {}) {
@@ -221,7 +245,9 @@ module.exports = {
   SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
   sanitizeSummaryErrorDetails,
   extractSummaryRuntimeBuild,
+  SUMMARY_SERVER_ERROR_TYPES,
   isSummaryRuntimeRepairRequired,
+  findSummaryLibraryModel,
   createSummaryRuntimeRepairError,
   parseAiBackendProgressLine,
   summarizeAiBackendError,

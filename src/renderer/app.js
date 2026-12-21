@@ -5401,11 +5401,16 @@ function setupEventListeners() {
   if (window.electronAPI.onSummaryProgress) {
     registerCleanup(window.electronAPI.onSummaryProgress((progress) => {
       if (progress && progress.phase === 'error' && progress.errorCode) {
-        lastSummaryErrorEvent = {
-          meetingId: progress.meetingId || null,
-          errorCode: progress.errorCode,
-          errorDetails: progress.errorDetails || null,
-        };
+        // Keep it only for the attempt that is running, so a late event cannot
+        // describe a later attempt or another recording.
+        if (summaryGenerationMeetingId
+          && (!progress.meetingId || meetingIdsEqual(progress.meetingId, summaryGenerationMeetingId))) {
+          lastSummaryErrorEvent = {
+            meetingId: progress.meetingId || null,
+            errorCode: progress.errorCode,
+            errorDetails: progress.errorDetails || null,
+          };
+        }
         return;
       }
       if (progress && progress.message) {
@@ -7480,6 +7485,7 @@ async function generateSummaryForMeeting(meetingId) {
 
   summaryGenerationMeetingId = normalizedMeetingId;
   summaryGenerationCancelling = false;
+  lastSummaryErrorEvent = null;
   updateSummaryGenerationButtons();
 
   addLog('Checking summary availability…');
@@ -7512,10 +7518,9 @@ async function generateSummaryForMeeting(meetingId) {
   const library = aiStatus?.summaryLibrary;
   aiAddonStatusSnapshot = aiStatus;
   if (library ? !usableSummaryModels(library).length : (!summaryStatus || !summaryStatus.setupComplete || summaryStatus.status !== 'ready')) {
-    const hasOutdatedRuntime = Boolean(
-      summaryStatus?.runtimeOutdated === true
-      || library?.models?.some((model) => model && model.installed && model.runtimeOutdated === true),
-    );
+    const hasOutdatedRuntime = library
+      ? library.models?.some((model) => model && model.installed && summaryModelNeedsRepair(model)) === true
+      : summaryStatus?.runtimeOutdated === true;
     const message = hasOutdatedRuntime
       ? 'This model needs Repair before it can run.'
       : getSummarySetupMessage(summaryStatus);
@@ -7615,6 +7620,7 @@ async function generateSummaryForMeeting(meetingId) {
   } finally {
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
+    lastSummaryErrorEvent = null;
     updateSummaryGenerationButtons();
   }
 }
@@ -9168,7 +9174,15 @@ function summaryLibrary() {
 }
 
 function usableSummaryModels(library = summaryLibrary()) {
-  return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && model.runtimeOutdated !== true && (model.fit?.blocked !== true || (typeof isSummaryModelBlockedOnlyByLoadedModel === 'function' && isSummaryModelBlockedOnlyByLoadedModel(model))));
+  return (library?.models || []).filter((model) => model.installed && model.setupComplete && model.status === 'ready' && !summaryModelNeedsRepair(model) && (model.fit?.blocked !== true || (typeof isSummaryModelBlockedOnlyByLoadedModel === 'function' && isSummaryModelBlockedOnlyByLoadedModel(model))));
+}
+
+// An earlier runtime blocks a model only when Repair is reachable for it: a
+// retired model has no Repair, and a device that cannot take the pinned runtime
+// has Repair disabled. Same rule as summaryModelNeedsRepair in
+// history-detail-helpers.js and isSummaryRuntimeRepairRequired in main.
+function summaryModelNeedsRepair(model) {
+  return Boolean(model && model.runtimeOutdated === true && model.retired !== true && model.repairAvailable !== false);
 }
 
 function summaryModelName(id, library = summaryLibrary()) {
@@ -17683,9 +17697,13 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     if (isCancelled) {
       showAppToast('Response generation stopped.', 'info');
     } else {
+      // Only the Repair refusal has wording that fits Chat. The other codes
+      // describe a summary of a recording, so Chat shows its own message.
+      const chatErrorCode = qaErrorEvent?.errorCode || error?.code;
+      const isRepairRefusal = chatErrorCode === 'SUMMARY_RUNTIME_REPAIR_REQUIRED';
       const failureView = formatSummaryFailureView({
-        errorCode: qaErrorEvent?.errorCode || error?.code,
-        errorDetails: qaErrorEvent?.errorDetails || error?.details,
+        errorCode: isRepairRefusal ? chatErrorCode : null,
+        errorDetails: isRepairRefusal ? (qaErrorEvent?.errorDetails || error?.details) : null,
         fallbackMessage: error?.message || 'Could not generate local answer.',
       });
       const toastText = failureView.coded && failureView.detailsLine
@@ -17697,6 +17715,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
       }
     }
   } finally {
+    lastHistoryQaErrorEvent = null;
     chatState.sending = false;
     chatState.sendingKey = null;
     chatState.streamingDraft = '';

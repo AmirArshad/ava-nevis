@@ -733,8 +733,20 @@
     return `${base} ${HISTORY_SEARCH_HINT}`;
   }
 
+  // An earlier runtime blocks a model only when Repair is reachable for it.
+  // A retired model has no Repair and a device that cannot take the pinned
+  // runtime has Repair disabled; both keep running on the runtime they have.
+  function summaryModelNeedsRepair(model) {
+    return Boolean(
+      model
+      && model.runtimeOutdated === true
+      && model.retired !== true
+      && model.repairAvailable !== false,
+    );
+  }
+
   function isUsableSummaryLibraryModel(model) {
-    return Boolean(model && model.installed && model.setupComplete && model.status === 'ready' && model.runtimeOutdated !== true);
+    return Boolean(model && model.installed && model.setupComplete && model.status === 'ready' && !summaryModelNeedsRepair(model));
   }
 
   function buildChatEmptyStateView({
@@ -876,7 +888,7 @@
 
     if (isBrokenInstall) {
       const needsRuntimeRepair = Boolean(
-        (selectedModel && selectedModel.runtimeOutdated === true)
+        (selectedModel && summaryModelNeedsRepair(selectedModel))
         || (!selectedModel && summary && summary.runtimeOutdated === true),
       );
       const brokenReason = needsRuntimeRepair
@@ -1162,6 +1174,7 @@
     buildAiAddonControlState,
     buildAiAddonGpuGuidance,
     buildChatEmptyStateView,
+    summaryModelNeedsRepair,
     buildHomeAiAddonPrompt,
     buildRecordingSpeakerSetupGuidance,
     canRunAiAddonControlAction,

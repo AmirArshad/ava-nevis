@@ -1501,6 +1501,49 @@ test('generate-summary refuses a runtime that needs Repair before spawning summa
       },
       expectedBuild: 'b9173',
     },
+    {
+      name: 'retired model on an earlier runtime has no Repair and keeps running',
+      platform: 'win32',
+      arch: 'x64',
+      keepsRunning: true,
+      summaryStatus: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'gemma-4-e4b',
+        runtimeOutdated: true,
+        cache: { valid: true, installed: true },
+        runtimeCache: {
+          valid: true,
+          installed: true,
+          runtimeOutdated: true,
+          runtimeArtifact: { id: 'llama-cpp-b13023-win32-x64-cuda-13.5', version: 'b13023' },
+        },
+      },
+      libraryModel: { modelId: 'gemma-4-e4b', installed: true, runtimeOutdated: true, retired: true },
+    },
+    {
+      name: 'device that cannot take the pinned runtime has Repair disabled and keeps running',
+      platform: 'win32',
+      arch: 'x64',
+      keepsRunning: true,
+      summaryStatus: {
+        status: 'ready',
+        setupComplete: true,
+        modelId: 'gemma-4-e4b',
+        runtimeOutdated: true,
+        cache: { valid: true, installed: true },
+        runtimeCache: {
+          valid: true,
+          installed: true,
+          runtimeOutdated: true,
+          runtimeArtifact: { id: 'llama-cpp-b12631-win32-x64-cuda-12.4', version: 'b12631' },
+        },
+      },
+      libraryModel: {
+        modelId: 'gemma-4-e4b', installed: true, runtimeOutdated: true, repairAvailable: false,
+        repairBlockedReason: 'This device does not meet CUDA 13 requirements.',
+      },
+    },
   ]) {
     const spawned = [];
     const progressEvents = [];
@@ -1560,6 +1603,7 @@ test('generate-summary refuses a runtime that needs Repair before spawning summa
       summarizeSummaryValidationError: (m) => m || 'failed',
       checkAiAddonSetupStatus: async () => ({
         features: { summary: scenario.summaryStatus },
+        ...(scenario.libraryModel ? { summaryLibrary: { models: [scenario.libraryModel] } } : {}),
       }),
       getSummaryArtifactForPlatform: () => ({ modelId: 'gemma-4-e4b', modelLabel: 'Gemma 4 E4B', filename: 'model.gguf' }),
       getSummaryArtifactPath: () => path.join(tmpDir, 'model.gguf'),
@@ -1568,6 +1612,24 @@ test('generate-summary refuses a runtime that needs Repair before spawning summa
 
     const handlers = {};
     service.registerIpc({ handle: (ch, fn) => { handlers[ch] = fn; } });
+
+    if (scenario.keepsRunning) {
+      // No Repair is reachable, so the job is admitted. It then stops at this
+      // harness's compute stub, which is past the Repair gate.
+      await assert.rejects(
+        () => handlers['generate-summary']({}, {
+          meetingId: 'meeting_1',
+          modelId: 'gemma-4-e4b',
+          transcriptLanguage: 'en',
+          sourceTranscriptHash: hash,
+        }),
+        (err) => err && err.code !== 'SUMMARY_RUNTIME_REPAIR_REQUIRED'
+          && /Must not enqueue compute/.test(err.message),
+        scenario.name,
+      );
+      assert.equal(progressEvents.some((evt) => evt.errorCode === 'SUMMARY_RUNTIME_REPAIR_REQUIRED'), false, scenario.name);
+      continue;
+    }
 
     await assert.rejects(
       () => handlers['generate-summary']({}, {
@@ -1672,7 +1734,7 @@ test('generate-summary forwards whitelisted errorCode and enriches errorDetails 
           if (createdJobTempDir) {
             fs.writeFileSync(path.join(createdJobTempDir, 'chunk-1.prompt.txt'), 'secret transcript');
           }
-          proc.stderr.emit('data', Buffer.from(`${JSON.stringify({
+          const stderrText = `${JSON.stringify({
             type: 'progress',
             feature: 'summary',
             phase: 'error',
@@ -1684,7 +1746,12 @@ test('generate-summary forwards whitelisted errorCode and enriches errorDetails 
               rawBody: 'do not leak',
               extraField: 'drop me',
             },
-          })}\nERROR: Local summary server returned HTTP 400.\n`));
+          })}\nERROR: Local summary server returned HTTP 400.\n`;
+          // The pipe can hand one line over in two reads. Split inside the
+          // error code: neither half parses alone.
+          const splitAt = stderrText.indexOf('SUMMARY_CONTEXT') + 7;
+          proc.stderr.emit('data', Buffer.from(stderrText.slice(0, splitAt)));
+          proc.stderr.emit('data', Buffer.from(stderrText.slice(splitAt)));
           proc.emit('close', 1);
         });
       }
@@ -1758,6 +1825,95 @@ test('generate-summary forwards whitelisted errorCode and enriches errorDetails 
   // Failed job temp directory is cleaned up after child exit.
   assert.ok(createdJobTempDir, 'expected per-job TMPDIR to be created');
   assert.equal(fs.existsSync(createdJobTempDir), false);
+});
+
+test('generate-summary does not start the runner when its job temp folder cannot be created', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-no-tmp-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  const transcriptPath = path.join(recordingsDir, 'meeting.md');
+  fs.writeFileSync(transcriptPath, '# Meeting\n');
+  const hash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
+  let runnerSpawns = 0;
+
+  const service = createSummaryService({
+    app: { getPath: () => tmpDir },
+    path,
+    fs,
+    // The parent does not exist, so creating the job folder fails.
+    getTempBaseDir: () => path.join(tmpDir, 'missing-parent', 'temp'),
+    pythonConfig: { backendPath: recordingsDir },
+    spawnTrackedPython(args) {
+      const proc = createProcess();
+      if (args.includes('get')) {
+        setImmediate(() => {
+          proc.stdout.emit('data', Buffer.from(JSON.stringify({
+            id: 'meeting_1',
+            transcriptPath,
+            transcriptionStatus: 'completed',
+            ai: {},
+          })));
+          proc.emit('close', 0);
+        });
+      } else {
+        runnerSpawns += 1;
+        setImmediate(() => proc.emit('close', 1));
+      }
+      return proc;
+    },
+    getBackendModuleArgs: (mod, extra = []) => ['-m', mod, ...extra],
+    enqueueAiComputeAction: (action) => action(),
+    createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+    getAiAddonRuntimeOptions: (opts) => opts || {},
+    buildSummaryArgs: () => ['-m', 'summaries.summary_runner'],
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      let stderr = '';
+      python.stdout.on('data', (d) => { stdout += String(d); });
+      python.stderr.on('data', (d) => { stderr += String(d); });
+      return { getStdout: () => stdout, getStderr: () => stderr, assertStdoutWithinLimit() {} };
+    },
+    sendToRenderer() {},
+    appendSpawnLogBuffer: (a, c) => a + String(c),
+    appendSpawnJsonStdout: (a, c) => a + String(c),
+    assertTrustedRendererSender: () => {},
+    assertSafeExistingTranscriptPath: (p) => p,
+    assertSafeExistingSegmentsPath: (p) => p,
+    terminateProcessBestEffort: async () => {},
+    summarizeSummaryValidationError: (m) => m || 'failed',
+    checkAiAddonSetupStatus: async () => ({
+      features: {
+        summary: {
+          status: 'ready',
+          setupComplete: true,
+          modelId: 'gemma-4-e4b',
+          cache: { valid: true, installed: true },
+          runtimeCache: {
+            valid: true,
+            installed: true,
+            runtimeArtifact: { id: 'llama-cpp-b13171-win32-x64-cuda-13.5', version: 'b13171' },
+          },
+        },
+      },
+    }),
+    getSummaryArtifactForPlatform: () => ({ modelId: 'gemma-4-e4b', modelLabel: 'Gemma 4 E4B', filename: 'model.gguf' }),
+    getSummaryArtifactPath: () => path.join(tmpDir, 'model.gguf'),
+    getSummaryRuntimeDir: () => path.join(tmpDir, 'runtime'),
+  });
+
+  const handlers = {};
+  service.registerIpc({ handle: (ch, fn) => { handlers[ch] = fn; } });
+
+  await assert.rejects(
+    () => handlers['generate-summary']({}, {
+      meetingId: 'meeting_1',
+      transcriptLanguage: 'en',
+      sourceTranscriptHash: hash,
+    }),
+    /Could not create a temporary folder for this summary/,
+  );
+  assert.equal(runnerSpawns, 0, 'the runner would otherwise write prompt files where this job cannot clean them up');
 });
 
 test('cancelling a summary removes only that job temp folder after the child exits', async (t) => {

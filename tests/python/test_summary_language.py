@@ -367,6 +367,41 @@ def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversi
     assert len(seen_prompts[0]) <= 1800
 
 
+def test_check_summary_language_does_not_judge_a_sample_shrunk_below_the_evidence_floor(tmp_path):
+    from summaries.llama_runtime import LlamaServerHttpError
+
+    prose = 'palabra ' * 15  # 105 letters: above the floor before any shrinking
+    calls = []
+
+    def count_tokens(messages):
+        # Only a prompt with almost no prose would fit this budget.
+        return sum(len(m['content']) for m in messages)
+
+    def run_prompt(_rt, path, _max_tokens):
+        calls.append(path)
+        return '{"language":"es","certain":true,"share":1}'
+
+    fixed_overhead = count_tokens(
+        __import__('summaries.summary_language', fromlist=['build_language_check_messages'])
+        .build_language_check_messages('', transcript=True)
+    )
+    with pytest.raises(LlamaServerHttpError) as exc_info:
+        check_summary_language(
+            {'summary': prose},
+            'es',
+            {},
+            run_prompt,
+            tmp_path,
+            'floor',
+            transcript=True,
+            count_tokens=count_tokens,
+            max_prompt_tokens=fixed_overhead + 20,
+        )
+    assert exc_info.value.code == 'SUMMARY_CONTEXT_OVERFLOW'
+    # A confident answer about an empty sample must never be accepted.
+    assert calls == []
+
+
 def test_check_summary_language_writes_json_schema_sidecar(tmp_path):
     from summaries.summary_language import build_language_check_json_schema
 

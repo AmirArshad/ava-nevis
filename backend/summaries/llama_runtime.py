@@ -35,13 +35,26 @@ LLAMA_SERVER_URL_ENV = "AVANEVIS_LLAMA_SERVER_URL"
 LLAMA_API_KEY_ENV = "LLAMA_API_KEY"
 MAX_LLAMA_SERVER_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_LLAMA_SERVER_ERROR_BYTES = 16 * 1024
-MAX_LLAMA_SERVER_META_BYTES = 2 * 1024 * 1024
+# /tokenize answers with one JSON number per token, so a probe of an oversized
+# merge prompt needs the same ceiling as a generation response.
+MAX_LLAMA_SERVER_META_BYTES = MAX_LLAMA_SERVER_RESPONSE_BYTES
 LLAMA_SERVER_META_TIMEOUT_SECONDS = 30
 SERVER_STOPPED_MESSAGE = "The local model quit before finishing the summary. Generate it again to restart it."
 SUMMARY_ERROR_CONTEXT_OVERFLOW = "SUMMARY_CONTEXT_OVERFLOW"
 SUMMARY_ERROR_REQUEST_REJECTED = "SUMMARY_REQUEST_REJECTED"
 SUMMARY_ERROR_SERVER_ERROR = "SUMMARY_SERVER_ERROR"
-_SERVER_ERROR_TYPE_RE = re.compile(r"[a-z0-9_]{1,64}")
+# llama-server's own error type constants. The field is server-controlled text,
+# so any other value is dropped rather than forwarded.
+_KNOWN_SERVER_ERROR_TYPES = frozenset({
+    "invalid_request_error",
+    "authentication_error",
+    "not_found_error",
+    "server_error",
+    "permission_error",
+    "not_supported_error",
+    "unavailable_error",
+    "exceed_context_size_error",
+})
 
 
 def _is_valid_number(value: Any) -> bool:
@@ -132,6 +145,9 @@ def classify_llama_server_http_error(
 
     raw_bytes: Optional[bytes] = None
     try:
+        # shortcut: the body read is size-bounded but has no deadline of its own, so a
+        # server that stalls mid-body holds the job until the socket timeout of the
+        # request; give this read a short timeout if a stalled error body is ever seen.
         data = exc.read(MAX_LLAMA_SERVER_ERROR_BYTES + 1)
         if isinstance(data, (bytes, bytearray)) and len(data) <= MAX_LLAMA_SERVER_ERROR_BYTES:
             raw_bytes = bytes(data)
@@ -192,7 +208,7 @@ def classify_llama_server_http_error(
         )
 
     details = {"httpStatus": status}
-    if isinstance(raw_type, str) and _SERVER_ERROR_TYPE_RE.fullmatch(raw_type):
+    if isinstance(raw_type, str) and raw_type in _KNOWN_SERVER_ERROR_TYPES:
         details["serverErrorType"] = raw_type
     return LlamaServerHttpError(
         f"Local {subject} server rejected the request (HTTP {status}).",
@@ -795,8 +811,13 @@ def count_llama_server_messages_tokens(
     server_url: str,
     server_token: str,
     timeout_seconds: int = LLAMA_SERVER_META_TIMEOUT_SECONDS,
+    template_state: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Measure the exact prompt token count via ``/apply-template`` + ``/tokenize``.
+
+    ``template_state`` lets a caller that counts many prompts stop asking for a
+    template the server does not offer, or that keeps failing, instead of
+    waiting for it again on every count.
 
     Verified against llama.cpp b13171 (Gemma 4 12B): applying the chat template
     with matching ``chat_template_kwargs`` and tokenizing with
@@ -812,20 +833,27 @@ def count_llama_server_messages_tokens(
 
     rendered: Optional[str] = None
     fallback_overhead = 0
-    try:
-        tpl_resp = _llama_server_request_json(
-            server_url,
-            server_token,
-            method="POST",
-            path="/apply-template",
-            payload=apply_payload,
-            timeout_seconds=timeout_seconds,
-        )
-        prompt_str = tpl_resp.get("prompt")
-        if isinstance(prompt_str, str) and prompt_str:
-            rendered = prompt_str
-    except SummaryRuntimeError:
-        rendered = None
+    if not (template_state and template_state.get("unavailable")):
+        try:
+            tpl_resp = _llama_server_request_json(
+                server_url,
+                server_token,
+                method="POST",
+                path="/apply-template",
+                payload=apply_payload,
+                timeout_seconds=timeout_seconds,
+            )
+            prompt_str = tpl_resp.get("prompt")
+            if isinstance(prompt_str, str) and prompt_str:
+                rendered = prompt_str
+        except SummaryRuntimeError as exc:
+            rendered = None
+            if template_state is not None:
+                failures = int(template_state.get("failures") or 0) + 1
+                template_state["failures"] = failures
+                rejected = getattr(exc, "code", None) == SUMMARY_ERROR_REQUEST_REJECTED
+                if rejected or failures >= 2:
+                    template_state["unavailable"] = True
 
     if rendered is None:
         rendered = "\n\n".join(str(msg.get("content") or "") for msg in messages)

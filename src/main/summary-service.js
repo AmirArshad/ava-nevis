@@ -21,6 +21,7 @@ function transcriptHash(text) {
  * dependencies are injected via `deps`.
  */
 
+const { StringDecoder } = require('node:string_decoder');
 const {
   buildHuggingFaceOfflineEnv,
   buildClearedHuggingFaceTokenEnv,
@@ -29,10 +30,12 @@ const {
   runWallClockComputeAction,
 } = require('../main-process-helpers');
 const {
+  splitBufferedLines,
   SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
   sanitizeSummaryErrorDetails,
   extractSummaryRuntimeBuild,
   isSummaryRuntimeRepairRequired,
+  findSummaryLibraryModel,
   createSummaryRuntimeRepairError,
 } = require('../main-process/ai-progress-helpers');
 const {
@@ -406,7 +409,10 @@ function createSummaryService(deps) {
           || 'Local summaries are not supported on this platform.',
         );
       }
-      if (isSummaryRuntimeRepairRequired(aiStatus.features.summary)) {
+      if (isSummaryRuntimeRepairRequired(
+        aiStatus.features.summary,
+        findSummaryLibraryModel(aiStatus, aiStatus.features.summary.modelId || modelId),
+      )) {
         const repairError = createSummaryRuntimeRepairError({
           modelId: aiStatus.features.summary.modelId || modelId || null,
           runtimeArtifact: aiStatus.features.summary.runtimeCache?.runtimeArtifact || null,
@@ -574,7 +580,10 @@ function createSummaryService(deps) {
         if (admittedFit?.blocked === true) {
           throw new Error(admittedFit.reason || 'This model cannot run safely on this device.');
         }
-        if (isSummaryRuntimeRepairRequired(admittedStatus.features.summary)) {
+        if (isSummaryRuntimeRepairRequired(
+          admittedStatus.features.summary,
+          findSummaryLibraryModel(admittedStatus, admittedStatus.features.summary.modelId || selectedModelId),
+        )) {
           const repairError = createSummaryRuntimeRepairError({
             modelId: admittedStatus.features.summary.modelId || selectedModelId || null,
             runtimeArtifact: admittedStatus.features.summary.runtimeCache?.runtimeArtifact || null,
@@ -734,6 +743,9 @@ function createSummaryService(deps) {
           } catch (_tempErr) {
             jobTempDir = null;
             jobTempBaseDir = null;
+            // Without its own folder the runner would pick a temp location this
+            // job cannot clean up, and prompt files hold transcript text.
+            throw new Error('Could not create a temporary folder for this summary. Check free disk space and try again.');
           }
         }
         return await new Promise((resolve, reject) => {
@@ -808,10 +820,12 @@ function createSummaryService(deps) {
           output = appendSpawnJsonStdout(output, data, stdoutOverflow);
         });
 
-        python.stderr.on('data', (data) => {
-          const stderrChunk = data.toString();
-          errorOutput = appendSpawnLogBuffer(errorOutput, stderrChunk);
-          for (const line of stderrChunk.split(/\r?\n/)) {
+        // A progress line can arrive split across two reads, so keep the
+        // unfinished tail and decode multi-byte text across reads.
+        const stderrDecoder = new StringDecoder('utf8');
+        let stderrRemainder = '';
+        const handleSummaryStderrLines = (lines) => {
+          for (const line of lines) {
             const progressEvent = parseAiBackendProgressLine(line, 'summary');
             if (progressEvent) {
               if (progressEvent.phase === 'error' && progressEvent.errorCode) {
@@ -830,9 +844,20 @@ function createSummaryService(deps) {
               }
             }
           }
+        };
+        python.stderr.on('data', (data) => {
+          const stderrChunk = Buffer.isBuffer(data) ? stderrDecoder.write(data) : String(data);
+          errorOutput = appendSpawnLogBuffer(errorOutput, stderrChunk);
+          const split = splitBufferedLines(stderrChunk, stderrRemainder);
+          // A line this long is not a progress event; drop it instead of growing.
+          stderrRemainder = split.remainder.length > 65536 ? '' : split.remainder;
+          handleSummaryStderrLines(split.lines);
         });
 
         python.on('close', async (code) => {
+          const stderrTail = stderrRemainder + stderrDecoder.end();
+          stderrRemainder = '';
+          if (stderrTail) handleSummaryStderrLines([stderrTail]);
           let metadataCommitted = false;
           await cleanupJobTempDir();
           const cleanupTempFiles = () => removeSummarySidecarFiles([

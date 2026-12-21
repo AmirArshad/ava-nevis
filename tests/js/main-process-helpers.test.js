@@ -563,6 +563,44 @@ test('parseAiBackendProgressLine strictly whitelists summary errorCode and error
   assert.equal(tooLongType.errorDetails, undefined);
 });
 
+test('summary error details keep only llama-server\'s own error type constants', () => {
+  const { sanitizeSummaryErrorDetails } = require('../../src/main-process/ai-progress-helpers');
+  assert.deepEqual(
+    sanitizeSummaryErrorDetails({ httpStatus: 400, serverErrorType: 'invalid_request_error' }),
+    { httpStatus: 400, serverErrorType: 'invalid_request_error' },
+  );
+  // A well-formed lowercase word is still server-controlled text. It could be
+  // a word from the prompt, so it is dropped.
+  assert.deepEqual(
+    sanitizeSummaryErrorDetails({ httpStatus: 400, serverErrorType: 'privateproject' }),
+    { httpStatus: 400 },
+  );
+  assert.equal(sanitizeSummaryErrorDetails({ serverErrorType: 'acme_merger' }), null);
+});
+
+test('a runtime that needs Repair blocks a job only when Repair is reachable for that model', () => {
+  const { isSummaryRuntimeRepairRequired, findSummaryLibraryModel } = require('../../src/main-process/ai-progress-helpers');
+  const outdated = { runtimeOutdated: true, runtimeCache: { installed: true, valid: true, runtimeOutdated: true } };
+
+  assert.equal(isSummaryRuntimeRepairRequired(outdated), true);
+  assert.equal(isSummaryRuntimeRepairRequired(outdated, { modelId: 'm', runtimeOutdated: true, repairAvailable: true }), true);
+  // A retired model has no Repair action at all.
+  assert.equal(isSummaryRuntimeRepairRequired(outdated, { modelId: 'm', runtimeOutdated: true, retired: true }), false);
+  // The device cannot take the pinned runtime, so Repair is disabled.
+  assert.equal(isSummaryRuntimeRepairRequired(outdated, { modelId: 'm', runtimeOutdated: true, repairAvailable: false }), false);
+  // A runtime that is installed but invalid cannot run, whoever owns it.
+  assert.equal(
+    isSummaryRuntimeRepairRequired({ runtimeCache: { installed: true, valid: false } }, { modelId: 'm', retired: true }),
+    true,
+  );
+  assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache: { installed: true, valid: true } }), false);
+
+  const status = { summaryLibrary: { models: [{ modelId: 'a' }, { modelId: 'b', retired: true }] } };
+  assert.equal(findSummaryLibraryModel(status, 'b').retired, true);
+  assert.equal(findSummaryLibraryModel(status, 'missing'), null);
+  assert.equal(findSummaryLibraryModel({}, 'a'), null);
+});
+
 
 test('redactSensitiveText removes bearer tokens and URL credentials', () => {
   const redacted = redactSensitiveText('Authorization: Bearer abc.DEF_123 Authorization: token ghp_secret X-Api-Key: key123 https://user:secret@huggingface.co/model?token=secret&access_token=other&api_key=third hf_secret_token');
