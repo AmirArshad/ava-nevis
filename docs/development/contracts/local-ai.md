@@ -45,7 +45,16 @@ size of each extracted library, both executables and the licence. Status checks 
 those files and require exactly one executable of the pinned name under `extract/`,
 at its pinned path, because every launcher finds it by name; checksum checks also
 hash them. An older per-model `models/summary/<id>/runtime/<platform>-<arch>`
-folder stays readable, but its files match no current pin, so the model reports a
+folder stays readable but is never the current runtime. `checkSummaryRuntimeCache`
+checks it against the model's legacy runtimes: a pinned legacy build (every Linux
+build) is accepted only when its files match its pins, and on Windows and macOS,
+whose builds before `b13171` have no extracted-file pins, the folder is taken as
+the oldest of them, so it never gets launch flags of a newer build (such as the
+`q8_0` KV cache). Either way it must hold exactly one executable of the pinned name
+under `extract/`, a regular file whose real path stays inside it. Such a folder is
+reported `runtimeOutdated: true` (with `legacyPerModelRuntime: true`, and
+`legacyCudaMajor: 12` for a Windows or Linux CUDA 12 build), so it follows the
+Repair gate like a legacy shared runtime. A folder that matches none of this is a
 runtime that fails validation and needs Repair. Setup adopts a private runtime into
 the shared folder only when the current runtime has extracted-file pins and every
 file matches them; otherwise Repair downloads the pinned build. Older runtimes are

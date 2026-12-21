@@ -134,6 +134,7 @@ ambient `LD_LIBRARY_PATH` behavior.
 - [ ] A long diarised recording (two hours or more, with timestamped speaker lines) summarises with the default profile and never shows "Local summary server returned HTTP 400".
 - [ ] With a model whose runtime needs Repair, **Generate summary** and a Chat question both refuse with "This model needs Repair before it can run." and a button that opens Repair in Settings. No model process starts.
 - [ ] A retired model, or a model on a device where Repair is unavailable, still generates on its installed runtime.
+- [ ] **Per-model runtime folder (Windows, macOS):** With an install whose runtime sits only in `ai-addons/models/summary/<id>/runtime/<platform>-<arch>` (no shared `b13171` folder), an active model shows **Repair** and refuses to run until repaired; a retired model on the same layout still generates. Repair downloads the pinned build into the shared folder and removes the per-model folder after it validates.
 - [ ] A failed summary shows a plain sentence with a next step and a Details line holding only error type, prompt tokens, context size, model and runtime build. No transcript text and no server text appears in the UI or the log.
 - [ ] Cancel a running summary and confirm its `avanevis-summary-*` temp folder is removed straight away, not at the next launch.
 

@@ -2766,10 +2766,111 @@ test('a stale per-model b9173 runtime folder is flagged for Repair on Windows, m
       const label = `${platform} verifyChecksum=${verifyChecksum}`;
       assert.equal(runtimeCache.runtimeDir, legacyDir, label);
       assert.equal(runtimeCache.installed, true, label);
-      assert.equal(runtimeCache.valid, false, label);
-      assert.equal(runtimeCache.validationStatus, 'error', label);
+      if (platform === 'linux') {
+        // Every Linux build is pinned, so files that match no pin fail validation.
+        assert.equal(runtimeCache.valid, false, label);
+        assert.equal(runtimeCache.validationStatus, 'error', label);
+      } else {
+        // Windows and macOS builds from before b13171 have no extracted-file pins:
+        // the folder is a legacy runtime that keeps working until Repair.
+        assert.equal(runtimeCache.valid, true, label);
+        assert.equal(runtimeCache.runtimeOutdated, true, label);
+        assert.notEqual(runtimeCache.runtimeArtifact.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, modelId).id, label);
+      }
       assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache }), true, label);
     }
+  }
+});
+
+test('a per-model legacy runtime folder needs Repair, and the D13 exemptions keep a retired model or an unrepairable device running on it', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const { isSummaryRuntimeRepairRequired } = require('../../src/main-process/ai-progress-helpers');
+  const { getSummaryKvCacheType } = require('../../src/ai-addon/summary-kv-cache');
+  const realFs = require('node:fs');
+  const executables = { win32: 'llama-cli.exe', darwin: path.join('build', 'bin', 'llama-cli') };
+  for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64']]) {
+    for (const modelId of ['qwen3.5-9b-q4-k-m', 'ministral-3-14b']) {
+      const label = `${platform} ${modelId}`;
+      const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-per-model-runtime-'));
+      try {
+        const artifact = getSummaryArtifactForPlatform(modelId, platform, arch, AI_MODEL_CATALOG);
+        const legacyDir = getLegacySummaryRuntimeDir(root, artifact);
+        const cli = path.join(legacyDir, 'extract', executables[platform]);
+        realFs.mkdirSync(path.dirname(cli), { recursive: true });
+        realFs.writeFileSync(cli, 'early per-model build');
+        const check = (verifyChecksum) => checkSummaryRuntimeCache({
+          userDataDir: root, platform, arch, modelId, fsModule: realFs, catalog: AI_MODEL_CATALOG, verifyChecksum,
+        });
+        for (const verifyChecksum of [false, true]) {
+          const runtimeCache = await check(verifyChecksum);
+          assert.equal(runtimeCache.runtimeDir, legacyDir, label);
+          assert.equal(runtimeCache.executablePath, cli, label);
+          assert.equal(runtimeCache.valid, true, label);
+          assert.equal(runtimeCache.runtimeOutdated, true, label);
+          assert.match(runtimeCache.repairMessage, /Run Repair/, label);
+          if (platform === 'win32') assert.equal(runtimeCache.legacyCudaMajor, 12, label);
+          // Never mistaken for the current runtime, so it is never adopted and gets no current-only flags.
+          assert.notEqual(runtimeCache.runtimeArtifact.id, getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, modelId).id, label);
+          assert.equal(getSummaryKvCacheType({ artifact, runtimeArtifact: runtimeCache.runtimeArtifact }), null, label);
+          const activeRow = { modelId, runtimeOutdated: true, repairAvailable: true };
+          assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache }, activeRow), true, `${label}: blocked while Repair is reachable`);
+          assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache }, { ...activeRow, retired: true }), false, `${label}: retired keeps running`);
+          assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache }, { ...activeRow, repairAvailable: false }), false, `${label}: unrepairable device keeps running`);
+        }
+        // "Keeps running" still needs exactly one regular executable contained in the folder.
+        const outside = path.join(root, 'outside-cli');
+        realFs.writeFileSync(outside, 'planted');
+        realFs.rmSync(cli);
+        realFs.symlinkSync(outside, cli);
+        assert.equal((await check(false)).valid, false, `${label}: symlinked executable`);
+        realFs.rmSync(cli);
+        realFs.writeFileSync(cli, 'early per-model build');
+        const second = path.join(legacyDir, 'extract', 'other', path.basename(cli).toUpperCase());
+        realFs.mkdirSync(path.dirname(second), { recursive: true });
+        realFs.writeFileSync(second, 'second build');
+        assert.equal((await check(false)).valid, false, `${label}: a second executable`);
+      } finally {
+        realFs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test('the library row of a model on a per-model legacy runtime offers Repair instead of failing validation', async () => {
+  const { getLegacySummaryRuntimeDir, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
+  const { isSummaryRuntimeRepairRequired } = require('../../src/main-process/ai-progress-helpers');
+  const fsModule = createMemoryFs();
+  const userDataDir = '/tmp/AvaNevisPerModel';
+  const catalog = addCuda13PrimaryRuntime(createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 }));
+  catalog.summary.currentRuntimeArtifacts['win32-x64'].artifacts[0].requiredFiles = [
+    { path: 'llama-cli.exe', sha256: sha256Text('cuda13-bin'), sizeBytes: Buffer.byteLength('cuda13-bin') },
+  ];
+  const baseModel = catalog.summary.models[0];
+  catalog.summary.retiredModels = [createRetiredSummaryFixtureModel(baseModel, 'retired-model', 'Retired Model', {
+    retired: true, replacedByModelId: 'summary-model', replacedByLabel: 'Summary Model',
+  })];
+  const models = {};
+  for (const id of ['summary-model', 'retired-model']) {
+    const artifact = getSummaryArtifactForPlatform(id, 'win32', 'x64', catalog);
+    fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, artifact), 'checksum target\n');
+    fsModule.writeFileSync(path.join(getLegacySummaryRuntimeDir(userDataDir, artifact), 'extract', 'llama-cli.exe'), 'b9173-bin');
+    models[id] = { status: 'ready', modelId: id };
+  }
+  saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest: {
+    features: { summary: { status: 'ready', modelId: 'retired-model' } },
+    summaryLibrary: { defaultModelId: 'retired-model', models },
+  } });
+  const status = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog, verifyChecksums: true });
+  for (const id of ['summary-model', 'retired-model']) {
+    const row = status.summaryLibrary.models.find((model) => model.modelId === id);
+    assert.equal(row.status, 'ready', id);
+    assert.equal(row.runtimeOutdated, true, id);
+    assert.equal(row.legacyCudaMajor, 12, id);
+    assert.match(row.repairMessage, /Run Repair/, id);
+    assert.equal(row.repairAvailable, true, id);
+    const runtimeCache = await checkSummaryRuntimeCache({ userDataDir, platform: 'win32', arch: 'x64', modelId: id, fsModule, catalog });
+    assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache }, row), id === 'summary-model', id);
   }
 });
 
@@ -2864,7 +2965,9 @@ test('Repair of a stale per-model runtime downloads the pinned build and keeps t
     const { catalog, newerSharedDir, staleDir, currentDir } = installStaleAndSharedLegacySummaries(fsModule, userDataDir, { pinCurrentRuntime: true });
     const before = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog });
     const staleEntry = before.summaryLibrary.models.find((model) => model.modelId === 'summary-model-2');
-    assert.equal(staleEntry.status, 'error', mode);
+    // The early per-model build runs as a legacy runtime behind the Repair gate.
+    assert.equal(staleEntry.runtimeOutdated, true, mode);
+    assert.equal(staleEntry.repairAvailable, true, mode);
     const staleRuntime = await checkSummaryRuntimeCache({ userDataDir, platform: 'win32', arch: 'x64', modelId: 'summary-model-2', fsModule, catalog });
     assert.equal(staleRuntime.runtimeDir, staleDir, mode);
     assert.equal(isSummaryRuntimeRepairRequired({ runtimeCache: staleRuntime }), true, mode);
@@ -3835,6 +3938,37 @@ function createLinuxB12631LegacyFixture() {
   }
   return { fsModule, userDataDir, catalog, legacyRuntime, libDir, tinyPayload };
 }
+
+test('a Linux per-model runtime folder holding a pinned legacy CUDA 12 build is a legacy runtime that needs Repair', async () => {
+  const { getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const { fsModule, userDataDir, catalog, libDir } = createLinuxB12631LegacyFixture();
+  const modelId = 'gemma-4-12b';
+  const legacyRuntime = catalog.summary.b12631RuntimeArtifacts['linux-x64'];
+  const perModelDir = getLegacySummaryRuntimeDir(userDataDir, getSummaryArtifactForPlatform(modelId, 'linux', 'x64', catalog));
+  for (const archive of legacyRuntime.artifacts) {
+    for (const file of archive.requiredFiles) {
+      const source = path.join(libDir, ...file.path.split('/'));
+      const target = path.join(perModelDir, 'extract', ...file.path.split('/'));
+      fsModule.mkdirSync(path.dirname(target), { recursive: true });
+      fsModule.writeFileSync(target, fsModule.readFileSync(source));
+    }
+  }
+  fsModule.rmSync(path.dirname(libDir), { recursive: true, force: true });
+  for (const verifyChecksum of [false, true]) {
+    const runtimeCache = await checkSummaryRuntimeCache({ userDataDir, platform: 'linux', arch: 'x64', modelId, fsModule, catalog, verifyChecksum });
+    assert.equal(runtimeCache.runtimeDir, perModelDir);
+    assert.equal(runtimeCache.valid, true, runtimeCache.reason);
+    assert.equal(runtimeCache.runtimeOutdated, true);
+    assert.equal(runtimeCache.legacyCudaMajor, 12);
+    assert.equal(runtimeCache.runtimeArtifact.id, legacyRuntime.id);
+  }
+  // A changed pinned file is not that build: the folder fails validation as before.
+  const cli = path.join(perModelDir, 'extract', 'llama-b12631', 'llama-cli');
+  fsModule.writeFileSync(cli, Buffer.alloc(fsModule.statSync(cli).size, 0x41));
+  const tampered = await checkSummaryRuntimeCache({ userDataDir, platform: 'linux', arch: 'x64', modelId, fsModule, catalog, verifyChecksum: true });
+  assert.equal(tampered.valid, false);
+  assert.notEqual(tampered.runtimeOutdated, true);
+});
 
 test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, and preserves/cleans up shared runtime across models', async () => {
   const { buildSummaryRuntimeEnv, saveAiAddonManifest, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');

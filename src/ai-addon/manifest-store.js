@@ -2318,6 +2318,87 @@ function buildLegacySummaryRuntimeRepairMessage({ isLegacyCuda12, isLegacyMacMet
   return `This model uses an older runtime. Run Repair to upgrade to ${targetDescription}.`;
 }
 
+// Exactly one executable of the name under extract/, a regular file (not a
+// symbolic link) whose real path stays inside extract/.
+function findContainedSummaryRuntimeExecutableError(runtimeDir, executableName, fsModule) {
+  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  const realpathSync = bindFsMethod(fsModule, 'realpathSync');
+  const message = `Summary runtime does not hold exactly one contained ${executableName}.`;
+  if (!readdirSync || !lstatSync || !realpathSync || !executableName) {
+    return message;
+  }
+  try {
+    const extractDir = path.join(runtimeDir, 'extract');
+    const extractStats = lstatSync(extractDir);
+    if (extractStats.isSymbolicLink?.() || !extractStats.isDirectory?.()) {
+      return message;
+    }
+    const realExtract = path.resolve(realpathSync(extractDir));
+    const found = [];
+    const queue = [extractDir];
+    while (queue.length) {
+      const currentDir = queue.shift();
+      for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+        const entryPath = path.join(currentDir, entry.name);
+        if (entry.isDirectory()) {
+          queue.push(entryPath);
+        } else if (String(entry.name).toLowerCase() === executableName.toLowerCase()) {
+          found.push(entryPath);
+        }
+      }
+    }
+    if (found.length !== 1) {
+      return message;
+    }
+    const stats = lstatSync(found[0]);
+    if (stats.isSymbolicLink?.() || !stats.isFile?.()) {
+      return message;
+    }
+    return isContainedRealPath(realExtract, path.resolve(realpathSync(found[0]))) ? null : message;
+  } catch (_error) {
+    return message;
+  }
+}
+
+// The build in a per-model folder is not recorded. A pinned legacy build is
+// accepted only when its files match. Windows and macOS builds from before
+// b13171 have no extracted-file pins, so the folder is taken as the oldest of
+// them: it never gets launch flags a newer build would need.
+async function evaluatePerModelLegacySummaryRuntime({
+  userDataDir,
+  platform,
+  arch,
+  modelId,
+  runtimeDir,
+  fsModule,
+  catalog,
+  verifyChecksum,
+  verifyChecksumIfChanged,
+}) {
+  const candidates = getCompatibleLegacySummaryRuntimes(platform, arch, catalog, modelId);
+  const pinned = candidates.filter((candidate) => getSummaryRuntimeRequiredFiles(candidate).length > 0);
+  const unpinned = candidates.filter((candidate) => !pinned.includes(candidate));
+  for (const legacyRuntime of [...pinned, ...unpinned.slice(-1)]) {
+    if (findContainedSummaryRuntimeExecutableError(runtimeDir, legacyRuntime.executableName, fsModule)) {
+      continue;
+    }
+    const legacyResult = await evaluateSummaryRuntimeCacheAtDir({
+      userDataDir,
+      platform,
+      runtimeDir,
+      runtimeArtifact: legacyRuntime,
+      fsModule,
+      verifyChecksum,
+      verifyChecksumIfChanged,
+    });
+    if (legacyResult.valid) {
+      return legacyResult;
+    }
+  }
+  return null;
+}
+
 async function checkSummaryRuntimeCache({
   userDataDir,
   platform = process.platform,
@@ -2356,6 +2437,39 @@ async function checkSummaryRuntimeCache({
     verifyChecksum,
     verifyChecksumIfChanged,
   });
+
+  // A per-model folder from before shared runtimes is never the current runtime.
+  // It runs as a legacy runtime that needs Repair, like a legacy shared folder.
+  if (primary.installed && !primary.valid && !runtimeDirOverride && sourceArtifact && runtimeArtifact
+    && runtimeDir === getLegacySummaryRuntimeDir(userDataDir, artifact)) {
+    const legacyResult = await evaluatePerModelLegacySummaryRuntime({
+      userDataDir,
+      platform,
+      arch,
+      modelId,
+      runtimeDir,
+      fsModule,
+      catalog,
+      verifyChecksum,
+      verifyChecksumIfChanged,
+    });
+    if (legacyResult) {
+      const isLegacyCuda12 = (platform === 'win32' || platform === 'linux')
+        && isLegacyCuda12SummaryRuntime(legacyResult.runtimeArtifact);
+      return {
+        supported: true,
+        ...legacyResult,
+        legacyPerModelRuntime: true,
+        runtimeOutdated: true,
+        ...(isLegacyCuda12 ? { legacyCudaMajor: 12 } : {}),
+        repairMessage: buildLegacySummaryRuntimeRepairMessage({
+          isLegacyCuda12,
+          isLegacyMacMetal: platform === 'darwin',
+          targetRuntimeArtifact: runtimeArtifact,
+        }),
+      };
+    }
+  }
 
   if (!primary.installed && !runtimeDirOverride && sourceArtifact) {
     const existsSync = bindFsMethod(fsModule, 'existsSync');
