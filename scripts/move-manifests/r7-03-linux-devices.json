@@ -1,0 +1,28 @@
+{
+  "description": "Move the SoundCard and Pulse helpers out of linux_recorder.py",
+  "targets": [
+    {
+      "path": "backend/audio/linux_devices.py",
+      "header": [
+        "\"\"\"SoundCard and Pulse helpers for the Linux recorder.\"\"\"",
+        "",
+        "from __future__ import annotations",
+        "",
+        "import errno",
+        "import sys",
+        "from typing import Any",
+        "",
+        "import numpy as np",
+        "",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "backend/audio/linux_recorder.py",
+          "lines": "122-175",
+          "before": []
+        }
+      ]
+    }
+  ]
+}
