@@ -67,7 +67,7 @@ const GUARDED_MISSING = [
  */
 const KNOWN_LOST = [
   // forceKillOnShutdown() calls it in a try block, so the Chat process is not killed there.
-  'src/main/history-qa-service.js:signalProcessTree',
+  'src/main/history-qa/llama-server-lifecycle.js:signalProcessTree',
 ];
 
 const RENDERER_DIR = 'src/renderer';
