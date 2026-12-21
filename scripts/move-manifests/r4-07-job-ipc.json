@@ -1,0 +1,71 @@
+{
+  "description": "Move the transcription job handlers out of transcription-service.js",
+  "targets": [
+    {
+      "path": "src/main/transcription/job-ipc.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Diarize, finalize, cancel, resume, queue-state and retry handlers.",
+        "",
+        "const {",
+        "  buildDiarizationOutputPath,",
+        "  isSafeRecordingsJsonPath,",
+        "  parseAiBackendProgressLine,",
+        "  AI_COMPUTE_TIMEOUT_MS,",
+        "  USER_CANCELLED_TRANSCRIPTION_ERROR,",
+        "  QUEUE_JOB_STATUSES,",
+        "  QUEUE_JOB_PHASES,",
+        "  upsertQueueJob,",
+        "  markTranscriptionJobCancelled,",
+        "  isTranscriptionJobCancelled,",
+        "  clearTranscriptionJobCancelFlag,",
+        "  resolveMeetingDurationSeconds,",
+        "  isTranscriptionJobDeleted,",
+        "  getTranscriptionCancelGuardGeneration,",
+        "  shouldTerminateComputeJobsForMeeting,",
+        "} = require('../../main-process-helpers');",
+        "const crypto = require('crypto');",
+        "const {",
+        "  resolveTranscriptionRequest,",
+        "  validateStoredRequest,",
+        "} = require('../transcription-engine-resolver');",
+        "const { getDiarizationModelRef } = require('../../ai-addon-state');",
+        "const {",
+        "  canStartGuidedDiarization,",
+        "  resolveSpawnDiarizationEngine,",
+        "} = require('../../ai-addon/manifest-store');",
+        "const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');",
+        "",
+        "function registerJobIpc(ipcMain, context) {",
+        "  const {",
+        "    path, fs, os, pythonConfig, spawnTrackedPython, enqueueAiComputeAction, getAiAddonRuntimeOptions,",
+        "    sendToRenderer, appendSpawnLogBuffer, appendSpawnJsonStdout, assertTrustedRendererSender,",
+        "    getRecordingsDir, assertSafeExistingRecordingAudioPath, assertSafeExistingSegmentsPath,",
+        "    assertSafeExistingTranscriptPath, terminateProcessBestEffort, summarizeDiarizationError,",
+        "    runWallClockComputeAction, checkAiAddonSetupStatus, throwIfPackagedSpeakrsCliMissing,",
+        "    buildManagedDiarizationArgs, buildDiarizationChildEnv, enqueueMeetingControl, transcriptionQueueState,",
+        "    inFlightJobsByMeetingId, publishTranscriptionQueueState, getTranscriptionQueueStatePayload, bumpJobEpoch,",
+        "    terminateActiveTranscriptionComputeJobs, awaitInFlightJobSettlement, admitMeetingTranscriptionJob,",
+        "    lookupMeetingById, updateMeetingTranscriptionStatus, requireDiarizationComputeAdmission,",
+        "    transcriptionTargetOptions, qwen3AsrTargetOptions, newWorkTargetOptions,",
+        "    resolveReplacementParakeetRequest, snapshotTranscriptionRequest, stageTranscriptionRequestForAttempt,",
+        "    choiceSelection, finalizeRecordingTranscription, resumePendingTranscriptions,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "2965-3438",
+          "indent": -2
+        }
+      ],
+      "footer": [
+        "}",
+        "",
+        "module.exports = { registerJobIpc };"
+      ]
+    }
+  ]
+}
