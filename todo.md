@@ -234,18 +234,22 @@ Read-only, so it runs beside Phase 1.
 
 ### Phase R — Code health
 
-Runs between Phase 2 and Phase 3. It moves code and removes unused code, and changes no behaviour. Added `2026-12-21` at the owner's request; its place and scope are a proposal until the owner approves the `R.0` map.
+Runs between Phase 2 and Phase 3. It moves code, reshapes the longest functions and removes unused code, and changes no behaviour. Added `2026-12-21` at the owner's request. The owner then widened it: every large file is taken. Goal: no source file under `src/` or `backend/` over 1,500 lines and no function over 250 lines. The [extraction map](docs/development/V0_5_3_CODE_HEALTH.md) lists every move, target and decision.
 
-- [ ] **`R.0`** Extraction map in `docs/development/V0_5_3_CODE_HEALTH.md`: for each large file, the jobs it mixes, the new files, the order of the moves, the tests that pin behaviour first, and a size target. Read-only, written by the lead without delegated agents. **The owner approves it before any code moves.**
-- [ ] **`R.1`** Guard rails: a test that fails when a source file grows past its recorded ceiling or a new file passes 1,500 lines, a script that checks a commit only moves text, and a start-up smoke that fails on any uncaught renderer error.
-- [ ] **`R.2`** Split `src/renderer/app.js` (20,410 lines) by feature area, one area per commit, with start-up calls and shared state left in `app.js`.
-- [ ] **`R.3`** Split `src/renderer/styles.css` (11,019 lines) by feature area into files loaded in the same order, with no rule changes.
-- [ ] **`R.4`** Split `src/main/transcription-service.js` (5,311 lines) by job into files under `src/main/transcription/`, with exports and IPC channel names unchanged.
-- [ ] **`R.5`** Main process, second tier, as far as plain moves allow: `src/main.js` back to a composition root, then `recorder-service.js`, `manifest-store.js` and `history-qa-service.js`.
-- [ ] **`R.6`** Library and search: split `_sync_connection` and `scan_and_sync_recordings` by job. Replaces slice `4.0`.
-- [ ] **`R.7`** Recorder backend: split `finalize_capture` by job and move the code the three recorders repeat into `backend/audio/base_recorder.py` (audit A1#15, A1#16). Needs a real recording on Windows before the push, then macOS and Linux with `3.6`–`3.9`.
-- [ ] **`R.8`** Audit clean-up: the 21 findings marked "Refactor backlog" in the [audit record](docs/development/V0_5_3_AUDIT.md), one per commit: unused code, duplicated helpers, then measured slow paths.
-- [ ] **`R.9`** Records: `AGENTS.md` repo map through the dev harness, file names in the contracts, the plan's backlog, and before and after sizes.
+It lands in two pushes. **Part A** is every move a script can prove. **Part B** is the reshaped long functions, then `R.8` and `R.9`.
+
+- [x] **`R.0`** Extraction map in `docs/development/V0_5_3_CODE_HEALTH.md`, settled with the owner on `2026-12-21`.
+- [ ] **`R.1`** Guard rails: file-size and function-length tests with ceilings that only go down, a move check, a state-object round-trip check, a free-identifier check, and a start-up smoke that fails on any uncaught renderer error.
+- [ ] **`R.2`** Renderer scripts. Part A: `src/renderer/app.js` (20,425 lines) into 30 files by feature area, single-owner state to its owner, `onboarding-wizard-helpers.js` into two modules. Part B: the long renderer functions.
+- [ ] **`R.3`** Split `src/renderer/styles.css` (11,019 lines) into 16 files loaded in the same order, with no rule changes. Part A.
+- [ ] **`R.4`** Transcription. Part A: `src/main/transcription-service.js` (5,311 lines) into files under `src/main/transcription/`, and the plain moves in `parakeet-setup.js`. Part B: the long functions in both.
+- [ ] **`R.5`** `src/main.js` and `src/main/recorder-service.js`. Part A: a state object for each, then the job files. Part B: the `start-recording` handler, after a test that pins every failure branch. Needs a real recording; Windows and macOS are open manual gates.
+- [ ] **`R.6`** Library and search. Part A: `history_index.py` into four modules, the command line out of `meeting_manager.py`. Part B: `_sync_connection`, `scan_and_sync_recordings` and `retrieve_evidence` split by job, the last after a retrieval test set. Replaces slice `4.0`.
+- [ ] **`R.7`** Recorder backend. Part A: the command-line code the three recorders repeat moves to `backend/audio/recorder_cli.py` (audit A1#15, A1#16). Part B: `finalize_capture` split by job, after a test that pins every failure branch. Needs a real recording; Windows and macOS are open manual gates.
+- [ ] **`R.10`** AI add-on files. Part A: `manifest-store.js` into four files, catalogue data out of `ai-addon-state.js`. Part B: `setupSummaryModel` split by job, after a test that pins every failure branch.
+- [ ] **`R.11`** History, Chat and storage services. Part A: moves in `history-qa-service.js`, `meeting-manager-client.js` and `storage-export-service.js`. Part B: `askHistory` split by job.
+- [ ] **`R.8`** Audit clean-up: the 21 findings marked "Refactor backlog" in the [audit record](docs/development/V0_5_3_AUDIT.md), one per commit: unused code, duplicated helpers, then measured slow paths. End of part B.
+- [ ] **`R.9`** Records at each push: `AGENTS.md` repo map through the dev harness, file names in the contracts, and before and after sizes.
 
 ### Phase 3 — Small fixes
 
