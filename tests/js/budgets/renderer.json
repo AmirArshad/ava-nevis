@@ -1,7 +1,7 @@
 {
   "covers": "src/renderer/ (the app page, its scripts and styles)",
   "files": {
-    "src/renderer/app.js": 12622,
+    "src/renderer/app.js": 11392,
     "src/renderer/index.html": 2580,
     "src/renderer/onboarding-wizard-helpers.js": 1744,
     "src/renderer/styles.css": 11019
