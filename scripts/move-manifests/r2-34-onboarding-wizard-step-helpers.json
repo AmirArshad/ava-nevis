@@ -1,0 +1,70 @@
+{
+  "description": "Move the step views of the onboarding wizard, and the checks they share, into their own helper module",
+  "targets": [
+    {
+      "path": "src/renderer/onboarding-wizard-step-helpers.js",
+      "header": [
+        "// What each step of the onboarding wizard shows. onboarding-wizard-helpers.js exports these builders too.",
+        "(function initOnboardingWizardStepHelpers(root, factory) {",
+        "  if (typeof module === 'object' && module.exports) {",
+        "    module.exports = factory(",
+        "      require('./settings-preferences-helpers'),",
+        "      require('./record-banner-helpers'),",
+        "      require('./history-detail-helpers'),",
+        "      require('./gpu-status-helpers'),",
+        "      require('./transcription-engine-helpers'),",
+        "      require('./cuda-migration-helpers'),",
+        "    );",
+        "    return;",
+        "  }",
+        "",
+        "  root.onboardingWizardStepHelpers = factory(",
+        "    root.settingsPreferencesHelpers,",
+        "    root.recordBannerHelpers,",
+        "    root.historyDetailHelpers,",
+        "    root.gpuStatusHelpers,",
+        "    root.transcriptionEngineHelpers,",
+        "    root.cudaMigrationHelpers,",
+        "  );",
+        "}(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardStepHelpers(",
+        "  settingsPreferencesHelpers,",
+        "  recordBannerHelpers,",
+        "  historyDetailHelpers,",
+        "  gpuStatusHelpers,",
+        "  transcriptionEngineHelpers,",
+        "  cudaMigrationHelpers,",
+        ") {",
+        "  'use strict';",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/onboarding-wizard-helpers.js",
+          "lines": "33-34, 77-162, 178-183, 318-341, 426-435, 525-1694"
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    ACTIVE_PARAKEET_STATES,",
+        "    LINUX_CUDA13_MIN_DRIVER,",
+        "    detectLegacyCudaContext,",
+        "    getLinuxSummaryGpuBlocker,",
+        "    hasDetectedNvidiaGpu,",
+        "    isLinuxDriverBelow,",
+        "    isSummaryDeviceCheckPending,",
+        "    resolveComputeCapability,",
+        "    resolveDriverVersion,",
+        "    buildOnboardingCudaStepView,",
+        "    buildOnboardingTranscriptionStepView,",
+        "    buildOnboardingQwenStepView,",
+        "    buildOnboardingSettingsStepView,",
+        "    buildOnboardingAddonsStepView,",
+        "    buildOnboardingFinishStepView,",
+        "    selectOnboardingSummaryModel,",
+        "  };",
+        "}));"
+      ]
+    }
+  ]
+}

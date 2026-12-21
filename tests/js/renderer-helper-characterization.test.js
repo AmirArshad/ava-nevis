@@ -71,6 +71,7 @@ const EXPECTED_RENDERER_GLOBALS = [
   'sponsorsLinkHelpers',
   'downloadsIndicatorHelpers',
   'cudaMigrationHelpers',
+  'onboardingWizardStepHelpers',
   'onboardingWizardHelpers',
 ];
 
@@ -146,6 +147,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'sponsors-link-helpers.js',
   'downloads-indicator-helpers.js',
   'cuda-migration-helpers.js',
+  'onboarding-wizard-step-helpers.js',
   'onboarding-wizard-helpers.js',
   ...APP_SCRIPTS,
 ];
