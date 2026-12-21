@@ -1,0 +1,61 @@
+{
+  "description": "Move request staging, finalize and resume out of transcription-service.js",
+  "targets": [
+    {
+      "path": "src/main/transcription/request-resolution.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Transcription requests: resolution, staging, finalize after a recording and resume after a start.",
+        "",
+        "const {",
+        "  isSafeRecordingsMarkdownPath,",
+        "  QUEUE_JOB_STATUSES,",
+        "  isTranscriptionJobCancelled,",
+        "  resolveMeetingDurationSeconds,",
+        "  isTranscriptionJobDeleted,",
+        "  getTranscriptionCancelGuardGeneration,",
+        "  getTranscriptionDeleteGuardGeneration,",
+        "} = require('../../main-process-helpers');",
+        "const crypto = require('crypto');",
+        "const {",
+        "  resolveParakeetReplacementRequest,",
+        "  resolveTranscriptionRequest,",
+        "  validateStoredRequest,",
+        "} = require('../transcription-engine-resolver');",
+        "const { normalizeTagStrict } = require('../../renderer/tag-helpers');",
+        "const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');",
+        "const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');",
+        "",
+        "function createRequestResolution(context) {",
+        "  const {",
+        "    app, fs, os, getCachedCudaStatus, getRecordingsDir, assertSafeExistingRecordingAudioPath,",
+        "    buildTranscriptionPlaceholderMarkdown, addMeetingToHistory, stageTranscriptionRequest,",
+        "    excludeIncompleteTranscription, getParakeetStatusForImport, consumeCapturedTranscriptionRequest,",
+        "    consumeCapturedAudioOnly, isCapturedAudioOnly, listMeetings, isQuitCommitted, resourcesPath,",
+        "    distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,",
+        "    enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,",
+        "    transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "289-853"
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    createRetiredWhisperError, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,",
+        "    requestsHaveSameIdentity, stageTranscriptionRequestForAttempt, choiceSelection, validateImportSelection,",
+        "    finalizeRecordingTranscription, resumePendingTranscriptions, parakeetTargetOptions,",
+        "  };",
+        "}",
+        "",
+        "module.exports = { createRequestResolution };"
+      ]
+    }
+  ]
+}
