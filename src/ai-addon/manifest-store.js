@@ -2440,21 +2440,25 @@ function buildLegacySummaryRuntimeRepairMessage({ isLegacyCuda12, isLegacyMacMet
   return `This model uses an older runtime. Run Repair to upgrade to ${targetDescription}.`;
 }
 
-// Exactly one executable of the name under extract/, a regular file (not a
-// symbolic link) whose real path stays inside extract/.
-function findContainedSummaryRuntimeExecutableError(runtimeDir, executableName, fsModule) {
+// The runtime folder and extract/ are real directories (not links), and extract/
+// holds exactly one file named like the executable in any case: a regular file
+// whose real path stays inside extract/. Returns that file's path, or null.
+function findContainedSummaryRuntimeExecutable(runtimeDir, executableName, fsModule) {
   const readdirSync = bindFsMethod(fsModule, 'readdirSync');
   const lstatSync = bindFsMethod(fsModule, 'lstatSync');
   const realpathSync = bindFsMethod(fsModule, 'realpathSync');
-  const message = `Summary runtime does not hold exactly one contained ${executableName}.`;
   if (!readdirSync || !lstatSync || !realpathSync || !executableName) {
-    return message;
+    return null;
   }
   try {
+    const runtimeStats = lstatSync(runtimeDir);
+    if (runtimeStats.isSymbolicLink?.() || !runtimeStats.isDirectory?.()) {
+      return null;
+    }
     const extractDir = path.join(runtimeDir, 'extract');
     const extractStats = lstatSync(extractDir);
     if (extractStats.isSymbolicLink?.() || !extractStats.isDirectory?.()) {
-      return message;
+      return null;
     }
     const realExtract = path.resolve(realpathSync(extractDir));
     const found = [];
@@ -2471,15 +2475,15 @@ function findContainedSummaryRuntimeExecutableError(runtimeDir, executableName, 
       }
     }
     if (found.length !== 1) {
-      return message;
+      return null;
     }
     const stats = lstatSync(found[0]);
     if (stats.isSymbolicLink?.() || !stats.isFile?.()) {
-      return message;
+      return null;
     }
-    return isContainedRealPath(realExtract, path.resolve(realpathSync(found[0]))) ? null : message;
+    return isContainedRealPath(realExtract, path.resolve(realpathSync(found[0]))) ? found[0] : null;
   } catch (_error) {
-    return message;
+    return null;
   }
 }
 
@@ -2502,7 +2506,8 @@ async function evaluatePerModelLegacySummaryRuntime({
   const pinned = candidates.filter((candidate) => getSummaryRuntimeRequiredFiles(candidate).length > 0);
   const unpinned = candidates.filter((candidate) => !pinned.includes(candidate));
   for (const legacyRuntime of [...pinned, ...unpinned.slice(-1)]) {
-    if (findContainedSummaryRuntimeExecutableError(runtimeDir, legacyRuntime.executableName, fsModule)) {
+    const containedExecutable = findContainedSummaryRuntimeExecutable(runtimeDir, legacyRuntime.executableName, fsModule);
+    if (!containedExecutable) {
       continue;
     }
     const legacyResult = await evaluateSummaryRuntimeCacheAtDir({
@@ -2514,7 +2519,9 @@ async function evaluatePerModelLegacySummaryRuntime({
       verifyChecksum,
       verifyChecksumIfChanged,
     });
-    if (legacyResult.valid) {
+    // Every launcher must start the very file checked above.
+    if (legacyResult.valid && legacyResult.executablePath
+      && path.resolve(legacyResult.executablePath) === path.resolve(containedExecutable)) {
       return legacyResult;
     }
   }

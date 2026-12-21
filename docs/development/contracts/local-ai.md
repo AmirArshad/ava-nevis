@@ -57,8 +57,11 @@ checks it against the model's legacy runtimes: a pinned legacy build (every Linu
 build) is accepted only when its files match its pins, and on Windows and macOS,
 whose builds before `b13171` have no extracted-file pins, the folder is taken as
 the oldest of them, so it never gets launch flags of a newer build (such as the
-`q8_0` KV cache). Either way it must hold exactly one executable of the pinned name
-under `extract/`, a regular file whose real path stays inside it. Such a folder is
+`q8_0` KV cache). Either way the folder and its `extract/` must be real
+directories, not links; `extract/` must hold exactly one file whose name matches
+the executable name in any case, a regular file (not a link) whose real path stays
+inside `extract/`; and the executable the runtime check resolves, which every
+launcher starts, must be that same file. Such a folder is
 reported `runtimeOutdated: true` (with `legacyPerModelRuntime: true`, and
 `legacyCudaMajor: 12` for a Windows or Linux CUDA 12 build), so it follows the
 Repair gate like a legacy shared runtime. A folder that matches none of this is a

@@ -2837,6 +2837,43 @@ test('a per-model legacy runtime folder needs Repair, and the D13 exemptions kee
   }
 });
 
+test('a per-model legacy runtime runs only the one executable it checked, inside a real folder', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const realFs = require('node:fs');
+  const modelId = 'qwen3.5-9b-q4-k-m';
+  const setup = () => {
+    const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-per-model-exe-'));
+    const legacyDir = getLegacySummaryRuntimeDir(root, getSummaryArtifactForPlatform(modelId, 'win32', 'x64', AI_MODEL_CATALOG));
+    realFs.mkdirSync(path.join(legacyDir, 'extract'), { recursive: true });
+    const check = () => checkSummaryRuntimeCache({ userDataDir: root, platform: 'win32', arch: 'x64', modelId, fsModule: realFs, catalog: AI_MODEL_CATALOG });
+    return { root, legacyDir, check };
+  };
+  // A differently cased name inside extract/ and the exact name outside it.
+  let { root, legacyDir, check } = setup();
+  try {
+    realFs.writeFileSync(path.join(legacyDir, 'extract', 'LLAMA-CLI.EXE'), 'inside');
+    realFs.writeFileSync(path.join(legacyDir, 'llama-cli.exe'), 'outside extract');
+    const cache = await check();
+    assert.equal(cache.valid && cache.executablePath === path.join(legacyDir, 'llama-cli.exe'), false, 'never runs a file outside extract/');
+    assert.equal(cache.valid, false);
+  } finally {
+    realFs.rmSync(root, { recursive: true, force: true });
+  }
+  // The runtime folder itself is a link to a folder elsewhere.
+  ({ root, legacyDir, check } = setup());
+  try {
+    const elsewhere = path.join(root, 'elsewhere');
+    realFs.mkdirSync(path.join(elsewhere, 'extract'), { recursive: true });
+    realFs.writeFileSync(path.join(elsewhere, 'extract', 'llama-cli.exe'), 'linked');
+    realFs.rmSync(legacyDir, { recursive: true, force: true });
+    realFs.symlinkSync(elsewhere, legacyDir);
+    assert.equal((await check()).valid, false, 'a linked runtime folder');
+  } finally {
+    realFs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the library row of a model on a per-model legacy runtime offers Repair instead of failing validation', async () => {
   const { getLegacySummaryRuntimeDir, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
   const { isSummaryRuntimeRepairRequired } = require('../../src/main-process/ai-progress-helpers');
