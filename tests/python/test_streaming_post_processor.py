@@ -24,6 +24,7 @@ from backend.audio.streaming_post_processor import (
     _stream_final_wav_via_ffmpeg,
 )
 from backend.audio.wav_io import probe_wav_pcm_geometry, write_int16_pcm_wav
+import backend.audio.capture_tracks as capture_tracks
 import backend.audio.streaming_post_processor as spp
 
 
@@ -187,7 +188,7 @@ def test_track_frame_reader_stops_at_committed_frames(tmp_path):
 
 
 def test_streaming_post_processor_source_forbids_bytes_join():
-    source = Path(spp.__file__).read_text(encoding="utf-8")
+    source = "".join(Path(module.__file__).read_text(encoding="utf-8") for module in (spp, capture_tracks))
     assert 'b"".join' not in source
     assert "b''.join" not in source
 
@@ -945,6 +946,7 @@ def test_aligned_mix_opens_each_normalized_input_once_per_pass(tmp_path, monkeyp
         return real_open(path, *args, **kwargs)
 
     monkeypatch.setattr(spp, "open", counting_open, raising=False)
+    monkeypatch.setattr(capture_tracks, "open", counting_open, raising=False)
     chunks = list(
         spp._iter_aligned_mix_chunks(
             mic_path=mic_path,
@@ -1174,14 +1176,14 @@ def test_finalize_keeps_capture_when_unverified_output_fails_decode(tmp_path, mo
 
 def _capture_resampler_qualities(monkeypatch):
     seen = []
-    real = spp.StatefulResampler
+    real = capture_tracks.StatefulResampler
 
     class RecordingResampler(real):
         def __init__(self, *args, **kwargs):
             seen.append(kwargs.get("quality", "VHQ"))
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(spp, "StatefulResampler", RecordingResampler)
+    monkeypatch.setattr(capture_tracks, "StatefulResampler", RecordingResampler)
     return seen
 
 
