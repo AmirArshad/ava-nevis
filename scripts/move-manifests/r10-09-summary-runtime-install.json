@@ -1,0 +1,57 @@
+{
+  "description": "Move the summary runtime install out of summary-setup.js",
+  "targets": [
+    {
+      "path": "src/ai-addon/summary-runtime-install.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Download, extract and check the pinned llama.cpp runtime.",
+        "",
+        "const fs = require('fs');",
+        "const {",
+        "  AI_MODEL_CATALOG,",
+        "  getSummaryArtifactForPlatform,",
+        "  getSummaryRuntimeArtifactForPlatform,",
+        "} = require('../ai-addon-state');",
+        "const {",
+        "  emitSafeProgress,",
+        "  clampBytes,",
+        "  throwIfAiAddonCanceled,",
+        "  isAiAddonCancelError,",
+        "} = require('./progress-events');",
+        "const { downloadFile, downloadResultVerifiedSha256 } = require('./download-helpers');",
+        "const {",
+        "  checkSummaryRuntimeCache,",
+        "  getSummaryRuntimeArchivePath,",
+        "  getSummaryRuntimeDir,",
+        "  getSummaryRuntimeExecutablePath,",
+        "  bindFsMethod,",
+        "  getSummaryRuntimeExtractDir,",
+        "  getSummaryRuntimeArchiveDir,",
+        "  hashFileSha256,",
+        "  validateSummaryRuntimeArtifact,",
+        "} = require('./manifest-store');",
+        "const { extractRuntimeArchive, finalizeInstalledRuntimeExecutable } = require('./archive-install');",
+        "const {",
+        "  createStoreRuntimeDownloadDisabledError,",
+        "  normalizeDistributionCapabilities,",
+        "} = require('../main/distribution-mode');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/ai-addon/summary-setup.js",
+          "lines": "74-76, 126-372"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  isStoreSummaryDistribution,",
+        "  installSummaryRuntime,",
+        "};"
+      ]
+    }
+  ]
+}
