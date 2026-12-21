@@ -60,6 +60,11 @@ const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
+const {
+  sliceMessagesSinceModeSwitch,
+  summarizeAssistantForContext,
+  buildChatHistoryTurns,
+} = require('./history-qa/chat-history');
 
 const HISTORY_QA_MODEL_STATE_CHANNEL = 'history-qa-model-state';
 const HISTORY_QA_PROGRESS_CHANNEL = 'history-qa-progress';
@@ -67,63 +72,6 @@ const HISTORY_QA_CANCEL_CODE = 'HISTORY_QA_CANCELLED';
 const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 const DEFAULT_SERVER_STARTUP_TIMEOUT_MS = 120 * 1000;
 const GENERIC_SPEAKER_RE = /^(?:speaker(?:\s+|_)\d+|unknown)$/i;
-const INLINE_CITATION_RE = /\[E\d+(?:\s*[,;/]\s*E\d+)*\]/g;
-
-function getMessageChatMode(message) {
-  return message && message.chatMode === 'general' ? 'general' : 'grounded';
-}
-
-function sliceMessagesSinceModeSwitch(messages, chatMode) {
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return [];
-  }
-  let boundaryIndex = 0;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i]?.role === 'assistant' && getMessageChatMode(messages[i]) !== chatMode) {
-      boundaryIndex = i + 1;
-      break;
-    }
-  }
-  return messages.slice(boundaryIndex);
-}
-
-function summarizeAssistantForContext(content) {
-  return String(content || '')
-    .replace(INLINE_CITATION_RE, '')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([.,;:!?])/g, '$1')
-    .trim()
-    .slice(0, 280);
-}
-
-function buildChatHistoryTurns(messages, chatMode) {
-  const isGeneralChat = chatMode === 'general';
-  const historyTurns = [];
-  for (let i = 0; i + 1 < messages.length; i += 2) {
-    const user = messages[i];
-    const assistant = messages[i + 1];
-    if (
-      user.role === 'user'
-      && assistant.role === 'assistant'
-      && assistant.status === 'answered'
-      && getMessageChatMode(assistant) === chatMode
-      && user.content
-      && assistant.content
-    ) {
-      const assistantTurn = { role: 'assistant', content: assistant.content };
-      if (!isGeneralChat && Array.isArray(assistant.citations) && assistant.citations.length > 0) {
-        const citationTitles = assistant.citations
-          .map((c) => (typeof c?.meetingTitle === 'string' && c.meetingTitle ? { meetingTitle: c.meetingTitle } : null))
-          .filter(Boolean);
-        if (citationTitles.length > 0) {
-          assistantTurn.citations = citationTitles;
-        }
-      }
-      historyTurns.push({ role: 'user', content: user.content }, assistantTurn);
-    }
-  }
-  return historyTurns;
-}
 
 const PINNED_LINUX_LLAMA_SERVER = Object.freeze({
   runtimeId: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8',
