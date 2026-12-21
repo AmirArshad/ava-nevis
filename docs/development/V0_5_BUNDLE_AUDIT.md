@@ -106,7 +106,7 @@ Prepared `build/resources/` before packing: **`850,631,721` bytes** (`9,098` reg
   - `__pycache__/` bytecode across `python/`: **`43,933,778` B** (`2,532` files)
   - `site-packages` `test`/`tests`/`testing` directories: **`15,337,852` B**
 
-#### E. Flatpak Staging Implications (`Phase 5B` of [v0.5.0 Plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md))
+#### E. Flatpak Staging Implications (`Phase 5B` of v0.5.0 Plan)
 
 1. **BaseApp & SDK Deduplication (`~293.15 MB` uncompressed):** Using the Freedesktop SDK + `org.electronjs.Electron2.BaseApp` moves the Chromium/Electron runtime (`avanevis`, `resources.pak`, `icudtl.dat`, SwiftShader/Vulkan, `locales/`, `v8_context_snapshot.bin` = `293,151,355` B in `dist/linux-unpacked/`) out of the app-specific Flatpak OSTree layer into the shared runtime/BaseApp.
 2. **FFmpeg Extension (`48.30 MB` saved):** Phase 5B specifies `org.freedesktop.Platform.ffmpeg-full` (or pinned source build) in place of the bundled `resources/ffmpeg/ffmpeg` (`48,299,480` B) binary.

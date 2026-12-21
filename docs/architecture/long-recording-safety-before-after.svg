@@ -163,6 +163,6 @@
   <text class="tiny" x="620" y="760">Not &quot;record Opus chunks then concat.&quot; Segments are raw PCM continuity;</text>
   <text class="tiny" x="620" y="778">finalization streams them. Flag: AVANEVIS_CAPTURE_SPOOL=1 (default still off).</text>
 
-  <text class="footer" x="40" y="880">AvaNevis docs/architecture - see docs/superpowers/plans/2026-07-14-capture-spool-architecture.md and docs/initiatives/LONG_RECORDING_SAFETY.md</text>
+  <text class="footer" x="40" y="880">AvaNevis docs/architecture - see docs/initiatives/LONG_RECORDING_SAFETY.md</text>
   <text class="footer" x="40" y="898">RAM stays bounded by queue + chunk size; disk holds duration. Multi-pass stop trades I/O for quality-preserving offline mix.</text>
 </svg>

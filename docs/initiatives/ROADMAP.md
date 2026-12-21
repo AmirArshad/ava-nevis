@@ -4,7 +4,7 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ## Path to v1.0
 
-**v0.5.2 is public.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the [delivery plan](../superpowers/plans/2026-12-13-path-to-v1.md).
+**v0.5.2 is public.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the delivery plan.
 
 The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
 
@@ -145,7 +145,7 @@ cover the feature scope it builds on:
 
 Implementation, review fixes and CI are complete; remaining manual acceptance
 was confirmed by the user on 2026-10-03. See [`todo.md`](../../todo.md), the
-[v2.10 plan index](../superpowers/plans/2026-09-06-v2.10.md) and
+v2.10 plan index and
 [qualification record](../development/V2_10_LINUX_RELEASE_QUALIFICATION.md).
 Tagged installers are built and published by the release workflow.
 
@@ -169,19 +169,19 @@ Shipped as Direct installers on `2026-12-17` ([release notes](../releases/v0.5.1
 - **Unified CUDA 12 → CUDA 13 migration card.** Combine the separate repair and legacy CUDA 12 uninstall steps in one guided **Upgrade from CUDA 12 to CUDA 13** card at the top of Settings → AI Add-ons (keeping standalone Uninstall/Repair controls as fallback; real CUDA 12 install check deferred to `v0.5.3`).
 - **Performance.** Lower idle memory, faster cold start, faster long-recording transcription and near-instant History on large libraries. Measured on macOS arm64.
 - **Runtime upgrades.** Bundled Python `3.14.11`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA (kept off on macOS and Linux for `v0.5.1`), long-summary JSON truncation fix, and `semver@7.8.6` security override (`GHSA-rfgr-cjwv-66j6`). FFmpeg, macOS/Linux KV-cache measurement, held runtime upgrades, and `backend/` bytecode defer to `v0.5.3`. See [the results](../development/V0_5_1_RUNTIME_UPGRADES.md).
-- **Self-hosted speech models and a newer Parakeet.** Speech models download from our own copies first and the original authors second. Windows and Linux move to a newer Parakeet v3 release, so existing users need one Repair. See [the plan and results](../superpowers/plans/2026-12-17-model-hosting.md).
+- **Self-hosted speech models and a newer Parakeet.** Speech models download from our own copies first and the original authors second. Windows and Linux move to a newer Parakeet v3 release, so existing users need one Repair. See the plan and results.
 
 ### v0.5.2 — Multilingual ASR (Farsi focus)
 
-Fast-follow release after `v0.5.1`. Not started. See the [design plan](../superpowers/plans/2026-12-17-v0.5.2-qwen3-asr-multilingual.md).
+Fast-follow release after `v0.5.1`. Not started. See the design plan.
 
 - **Optional multilingual transcription engine (`H-10` — Qwen3-ASR).** Add local transcription for Farsi (Persian) and other languages outside Parakeet v3's 25 European languages behind a removable engine-adapter boundary, offering both the lightweight (`0.6B`) and larger (`1.7B`) model options during onboarding and in Settings.
 
 ### v0.5.3 — Storage location, backup restore & runtime maintenance
 
-Combines Workstream G (moved from `v0.5.2` on `2026-12-17`; design locked in [section 6.7 of the v0.5.0 plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md#67-workstream-g--storage-location-zip-portability--broader-settings-decisions-locked-2026-12-07)) with the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`):
+Combines Workstream G (moved from `v0.5.2` on `2026-12-17`; design locked in section 6.7 of the v0.5.0 plan) with the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`):
 
-Work runs on `release/0.5.3` in eight phases, including a code-health phase that splits the largest source files before the remaining fixes land, each cut into slices and closed by a full test run and an adversarial review. See the [release plan](../superpowers/plans/2026-12-21-v0.5.3-release-plan.md) for the phases and [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification) for status.
+Work runs on `release/0.5.3` in eight phases, including a code-health phase that splits the largest source files before the remaining fixes land, each cut into slices and closed by a full test run and an adversarial review. See the release plan for the phases and [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification) for status.
 
 - **CRITICAL — Fix local summary HTTP 400 failures and opaque error reporting on `llama-server`.** Parse and surface `llama-server` HTTP 400 error bodies, fail fast with a clear Repair notice when a summary runtime needs Repair, and fix long diarised meeting chunk budgeting / token estimation so timestamped chunks never overflow `n_ctx`.
 - **Local AI LLM catalogue cleanup & new Mistral Nano / Lite models.** Trim superseded/redundant models of similar sizes from the Summaries & Chat catalogue and add the two new Mistral **Nano** and **Lite** models (released `2026-12-17`).

@@ -1,7 +1,7 @@
 # Dependency maintenance — October 2026
 
 This record follows the [2026-10-08 assessment](DEPENDENCY_ASSESSMENT_2026-10-08.md). It covers
-the maintenance scope in the [upgrade prompt](../superpowers/plans/2026-10-08-dependency-upgrades-prompt.md),
+the maintenance scope in the upgrade prompt,
 done on the local branch `chore/dependency-maintenance-2026-10`. Evidence was refreshed on
 2026-10-08 on a Windows 11 x64 host: RTX 4070, driver 617.42, Node 24, repo `.venv` Python 3.11.
 Linux evidence comes from WSL Ubuntu (glibc 2.43). That is a real x86_64 glibc userland, but it

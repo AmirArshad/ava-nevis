@@ -13,7 +13,7 @@ Version bumped from `3.1.0` to `3.2.0` on `release/3.2` with curated [v3.2.0 rel
 
 ### v3.2.0 release plan · 2026-11-22 (shipped in v3.2.0 · 2026-11-29)
 
-Shipped in `v3.2.0` from `release/3.2` (built on Waves A–C + `ff47f8a` admission/Chat routing hardening, `929b164` `Bonsai 2.5 27B` replacement, 2026-11-25 lifecycle/queue hardening + Structured JSON transcript export, 2026-11-26 CPython/patch dependency pass, 2026-11-29 CachyOS RTX 4070 + macOS arm64 M4 Pro + Windows 11 RTX 4070 qualification passes, and 2026-11-29 pre-release review hardening): [v3.2.0 release plan](../../../docs/superpowers/plans/2026-11-22-v3.2-release-plan.md) · [qualification record](../../../docs/development/V3_2_QUALIFICATION.md) · [release notes](../../../docs/releases/v3.2.0.md). Unchecked items below record post-`v3.2.0` follow-ups and accepted hardware/platform limits:
+Shipped in `v3.2.0` from `release/3.2` (built on Waves A–C + `ff47f8a` admission/Chat routing hardening, `929b164` `Bonsai 2.5 27B` replacement, 2026-11-25 lifecycle/queue hardening + Structured JSON transcript export, 2026-11-26 CPython/patch dependency pass, 2026-11-29 CachyOS RTX 4070 + macOS arm64 M4 Pro + Windows 11 RTX 4070 qualification passes, and 2026-11-29 pre-release review hardening): v3.2.0 release plan · [qualification record](../../../docs/development/V3_2_QUALIFICATION.md) · [release notes](../../../docs/releases/v3.2.0.md). Unchecked items below record post-`v3.2.0` follow-ups and accepted hardware/platform limits:
 
 - [x] **Wave A (Slices A1–A4 → Checkpoint 1):** `npm run test:all` exit `0` on `release/3.2` (`76f03e8`: JS `1,381 passed, 0 failed, 1 skipped`; Python `992 passed, 8 skipped`; JS/Python syntax clean).
   - [x] **A1** — ≥5 s speaker audio samples + `"Sample"` caption below preview buttons (`#8`, `#9`).
@@ -54,7 +54,7 @@ Shipped in `v3.2.0` from `release/3.2` (built on Waves A–C + `ff47f8a` admissi
   - Gemma 4 E4B/12B now use unified `b12631` on Windows, macOS and Linux after native 32k checks; keep further language admission gated.
   - Complete cross-platform summary language qualification (`src/summary-language-policy.js`, currently `summary-language-v4`) for Inkling 2 Mini, Bonsai 2 9B, Bonsai 2.5 27B, Gemma 4 E4B/12B (Windows/Linux CUDA), and peers — or keep unverified combinations gated as documented limits.
   - Defer optional KV-cache quantization (`-fa on --cache-type-k q8_0 --cache-type-v q8_0`) to a separate cross-platform quality and memory benchmark; it is not enabled for 3.2.
-  - `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `docs/development/contracts/*.md`, `docs/development/V3_2_QUALIFICATION.md`, `docs/releases/v3.2.0.md`, `todo.md`, and `docs/superpowers/plans/2026-11-22-v3.2-release-plan.md` are synced through the 2026-11-29 CachyOS, macOS arm64 and Windows passes; update them if later qualification changes runtime pins or accepted limits.
+  - `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `docs/development/contracts/*.md`, `docs/development/V3_2_QUALIFICATION.md`, `docs/releases/v3.2.0.md`, `todo.md`, and the v3.2 release plan are synced through the 2026-11-29 CachyOS, macOS arm64 and Windows passes; update them if later qualification changes runtime pins or accepted limits.
 - [x] **Release-version (`3.2.0`) cut & publication (`2026-11-29`):**
   - Curated `docs/releases/v3.2.0.md`, `docs/development/V3_2_QUALIFICATION.md`, `README.md`, `docs/README.md`, `docs/initiatives/ROADMAP.md`, and `todo.md` with shipped scope and accepted limits.
   - Bumped `package.json` and `package-lock.json` from `3.1.0` to `3.2.0`, passed final `npm run test:all` (`JS 1,418 passed`, `Python 1,024 passed`), `py -3.11 scripts/agents/validate_setup.py`, `npm audit --omit=dev` & `npm audit` (`0 vulnerabilities`), and `stage-release-legal-assets.js` (`avanevis-legal-3.2.0.zip` + `ffmpeg-8.1.2.tar.xz`).
@@ -127,7 +127,7 @@ checks passed.
 
 ### v3.0 release plan · 2026-11-20
 
-Phased implementation plan on `release/3.0`: [v3.0.0 release plan](../../../docs/superpowers/plans/2026-11-20-v3.0-release-plan.md) · [v3.0 qualification record](../../../docs/development/V3_0_QUALIFICATION.md).
+Phased implementation plan on `release/3.0`: v3.0.0 release plan · [v3.0 qualification record](../../../docs/development/V3_0_QUALIFICATION.md).
 
 **Release direction, 2026-11-21 (v3.0.0 ship):** Version bumped from `2.12.0` to `3.0.0` on `release/3.0` with curated [v3.0.0 release notes](../../../docs/releases/v3.0.0.md). Upstream holds rechecked on 2026-11-21: Electron stays on qualified `46.0.0-alpha.11` (stable 46.x still unpublished; `latest: 45.4.1`, `alpha-46-x-y: 46.0.0-alpha.12`), FFmpeg stays on matched `8.1.2` (`shaka-project` still tops at `n8.1.2-2`), and `npm audit --omit=dev` / `npm audit` report `0 vulnerabilities`. Signing and notarization are intentionally optional for v3.0.0 (no Windows/Apple signing accounts yet; `vars.REQUIRE_SIGNED_RELEASE` unset/false, ad-hoc macOS `.dmg` manual updater fallback active). All remaining manual/hardware qualification gates (Windows 10, macOS 15, isolated Keychain migration, permission-prompt variants, gated Pyannote, natural-speech Speakrs separation, and live signed updater verification) are explicitly accepted by the user as documented v3.0.0 limits. Final pre-PR local gates on `release/3.0` (`3.0.0`): `npm run test:all` exit 0 (JS `1,250 passed, 0 failed, 1 skipped`; Python `919 passed, 8 skipped`; syntax clean), `python3 scripts/agents/validate_setup.py` exit 0, and `npm run legal:release-assets` exit 0.
 
@@ -200,7 +200,7 @@ Unchecked items below represent documented v3.0.0 coverage limits explicitly acc
 
 [Release PR #154](https://github.com/AmirArshad/meeting-transcriber/pull/154) passed all 13 jobs and merged; the [tagged release workflow](https://github.com/AmirArshad/meeting-transcriber/actions/runs/44431149100) published all installers and legal assets. The user accepted the documented native coverage limits. The four superseded Dependabot PRs were closed and GitHub reported no open alerts after the merge.
 
-- [x] [Design the History import flow](../../../docs/superpowers/plans/2026-11-18-local-audio-import-design.md).
+- [x] Design the History import flow.
 - [x] Import one local MP3, WAV or Opus into History and transcribe through Activity.
 - [x] Apply #146, #147, #150 and #152, resolve the affected minimatch graph and re-query bot PRs and alerts after integration.
 - [x] Record dependency candidates and holds in the [v2.12 qualification record](../../../docs/development/V2_12_QUALIFICATION.md).
@@ -277,7 +277,7 @@ CUDA and macOS CoreML; migrate safeStorage to its asynchronous API and target
 the latest Electron 46; and take separately qualified, compatible dependency
 updates. The file-level
 scope, first Linux feasibility probe, and remaining platform gates are in the
-[v2.11 plan](../../../docs/superpowers/plans/2026-11-10-v2.11-speaker-upgrade.md).
+v2.11 plan.
 Electron 45.2.3 is an interim branch change; the final target is 46.
 As of 2026-11-10, Electron 46 is available only as a pre-release
 (`46.0.0-alpha.8`). Speakrs remains at 0.5.0 in the product pending model
@@ -345,7 +345,7 @@ distinguishes the evidence from these remaining release gates.
 ### Historical v2.11 plan review — 2026-11-15
 
 Plan review only; no product implementation or new platform acceptance.
-The [revised plan](../../../docs/superpowers/plans/2026-11-10-v2.11-speaker-upgrade.md)
+The revised plan
 starts on CachyOS with the Linux CUDA probe and parallel preparation when
 requested. Native Windows CUDA and macOS CoreML remain required. Live npm verification found latest 46 **46.0.0-alpha.10** (official
 prerelease dated November 12) and stable **45.3.2**; the November 10 versions and
@@ -606,7 +606,7 @@ checks are recorded.
   and record a speed-versus-VRAM tradeoff against Whisper Medium, with WER
   effectively tied. Evidence is in
   [PARAKEET_COMPATIBILITY.md](../../../docs/development/PARAKEET_COMPATIBILITY.md).
-- The approved [three-platform Parakeet plan](../../../docs/superpowers/plans/2026-09-22-parakeet-three-platform-gpu.md)
+- The approved three-platform Parakeet plan
   supersedes the prior qualification prerequisite. On 2026-09-22, a pinned
   isolated install on an Apple M4 Pro passed live Metal admission and offline
   inference on a 14.22-second local English fixture. The app's compute queue
@@ -704,7 +704,7 @@ remaining host checks while retaining live GPU admission.
    remains on its matching release machine. Qwen summary-language checks and
    matching are complete in the workspace, with bounded evidence recorded
    separately. Details and hosts
-   are in the [plan index](../../../docs/superpowers/plans/2026-09-06-v2.10.md).
+   are in the plan index.
 3. **Implement with focused checks:** Large v3 is implemented and its Windows
    download/cache reuse and ordinary/guided-window smoke passed on 2026-09-30;
    summary-language support is implemented with passing practical checks
@@ -718,7 +718,7 @@ revision, and artifact hashes — not home directories or meeting content.
 
 ### Transcription and language support
 
-Design: [Language/model policy and Whisper Large](../../../docs/superpowers/plans/2026-09-07-language-model-policy-whisper-large.md).
+Design: Language/model policy and Whisper Large.
 Slice A (curated choices) shipped in PR #102 without Large. Slice B (Large v3)
 is implemented in the workspace with a passing Windows functional smoke and
 regressions; [evidence and limits](../../../docs/development/V2_10_LANGUAGE_MODEL_QUALIFICATION.md).
@@ -733,11 +733,11 @@ v2.10 on 2026-09-29; the languages still listed stay.
   on CUDA/float16. `npm run test:all` passed (1,062 JS / 734 Python; 4 / 8 skips).
   No performance/memory studies or per-OS qualification campaign.
 - [x] Remove Tiny and Base model options; Small becomes the smallest available Whisper model.
-- [x] Add optional English-only Parakeet transcription in Settings for Windows CUDA, Apple Silicon Metal, and Linux managed CUDA. The approved [three-platform plan](../../../docs/superpowers/plans/2026-09-22-parakeet-three-platform-gpu.md) governs implementation. The Mac service-level smoke, the CachyOS, Mac, and Windows dev-electron lifecycles, and the packaged Mac lifecycle passed. The Windows packaged lifecycle passed on 2026-09-30. Network disconnect, memory pressure, live recording recovery, and packaged update survival were closed by user-reported manual acceptance on 2026-10-03; see the dated Linux qualification record. Do not claim a speed, memory, or accuracy win from these runs.
+- [x] Add optional English-only Parakeet transcription in Settings for Windows CUDA, Apple Silicon Metal, and Linux managed CUDA. The approved three-platform plan governs implementation. The Mac service-level smoke, the CachyOS, Mac, and Windows dev-electron lifecycles, and the packaged Mac lifecycle passed. The Windows packaged lifecycle passed on 2026-09-30. Network disconnect, memory pressure, live recording recovery, and packaged update survival were closed by user-reported manual acceptance on 2026-10-03; see the dated Linux qualification record. Do not claim a speed, memory, or accuracy win from these runs.
 
 ### Summarisation
 
-Design: [Qwen language support and alternative summarisation models](../../../docs/superpowers/plans/2026-09-07-summary-languages-and-models.md).
+Design: Qwen language support and alternative summarisation models.
 Slice A is implemented in the workspace with practical checks on the installed
 Qwen3.5 9B model and one Windows CUDA runtime;
 [evidence and limits](../../../docs/development/V2_10_SUMMARY_QUALIFICATION.md).
@@ -786,7 +786,7 @@ Alternative-model evaluation (slice B) remains out of v2.10.
 
 ### Settings and navigation UX
 
-Design: [Settings, navigation and keyboard shortcuts](../../../docs/superpowers/plans/2026-09-07-settings-navigation-shortcuts.md).
+Design: Settings, navigation and keyboard shortcuts.
 This slice does not wait on model investigations. Removing Speakrs must
 preserve any saved Hugging Face token; token deletion applies only to
 Pyannote removal.
@@ -814,7 +814,7 @@ Pyannote removal.
 - [ ] Claim `avanevis-bin` on the AUR and revisit AUR publishing automation later, likely around/after v3 rather than in v2.10.
 - [ ] Revisit Apple Developer signing/notarization later, likely around/after v3 and only when enrollment/timing make it worthwhile; retain ad-hoc macOS packaging checks meanwhile.
 - [ ] Revisit the pre-existing `run-recording-preflight` trusted-renderer-sender observation only as a separate security task.
-- [ ] Modernize Python to current 3.11 practice on its own branch: builtin generics, orderly imports, and a committed Ruff/basedpyright standard. Formatting and annotations first. Exception handling, file lifetime, and subprocess calls stay a later reviewed slice. Brief: [Python modernization](../../../docs/superpowers/plans/2026-10-09-python-modernization.md).
+- [ ] Modernize Python to current 3.11 practice on its own branch: builtin generics, orderly imports, and a committed Ruff/basedpyright standard. Formatting and annotations first. Exception handling, file lifetime, and subprocess calls stay a later reviewed slice. Brief: Python modernization.
 
 ## Release history
 

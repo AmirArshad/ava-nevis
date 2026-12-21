@@ -1,6 +1,6 @@
 # H-11 tracked documentation inventory
 
-Scope is the documentation sync on `release/0.5.0`. Use the [release plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md) for H-11 sequencing and the [qualification record](V0_5_QUALIFICATION.md) for H-9 evidence. Final Linux and Windows H-9 qualification and the release cut remain open.
+Scope is the documentation sync on `release/0.5.0`. Use the release plan for H-11 sequencing and the [qualification record](V0_5_QUALIFICATION.md) for H-9 evidence. Final Linux and Windows H-9 qualification and the release cut remain open.
 
 ```sh
 git grep -inE 'whisper|pyannote|ctranslate2|CUDA 12' -- \
@@ -29,7 +29,6 @@ git grep -inE 'whisper|pyannote|ctranslate2|CUDA 12' -- \
 | `docs/development/{PARAKEET_COMPATIBILITY,SPEAKRS_BENCHMARKS,SPEAKRS_SPIKE_NOTES}.md` | Historical, with markers pointing to current contracts or qualification. |
 | `docs/development/{AGENT_SETUP_AUDIT,CERTIFICATE_TRUST_MAINTENANCE_2026-10,DEPENDABOT_TRIAGE,DEPENDENCY_ASSESSMENT_2026-10-08,DEPENDENCY_MAINTENANCE_2026-10,DEPENDENCY_SWEEP_2026-11-03}.md` | The setup, certificate and dependency audits retain dated findings. |
 | `docs/development/{V0_4_*,V0_5_*,V2_*,V3_*}.md` | Dated qualification, benchmark and audit evidence. The v0.5.0 records preserve earlier slices for comparisons, while the current rows describe their own exact host and artifact. |
-| `docs/superpowers/{plans,specs}/**` | Prior design and implementation history. The active v0.5.0 plan explicitly supersedes the earlier engine and runtime choices in Sections 0–8 and names retired components in Workstream H and its implementation history. |
 | `legal/speakrs-model-pack/ATTRIBUTION.md` | Required provenance for the pinned Speakrs model pack, including converted upstream model and parameter sources. |
 
 The inventory itself contains the search expression. Runtime source, including renderer HTML, is outside this documentation scan. Other tracked docs and text manifests had no retired-term matches and required no H-11 update. This includes the other recording, persistence and macOS audio contracts, the Store identity worksheet, the recording storage guide, and the agent skill guides. Generated legal inventories and the release compliance assets remain with the post-bump release task.
@@ -95,7 +94,7 @@ Every file in each row shares its verdict. **Current** means checked with no H-1
 | `docs/guides` | Current | `MEETING_TRANSCRIPTION.md` |
 | `docs/guides` | Updated | `AUR_PACKAGE_GUIDE.md`, `LINUX_EXPERIMENTAL.md`, `MACOS_FEATURE_COMPATIBILITY.md`, `MACOS_INSTALLATION.md`, `README.md`, `SETUP_GPU.md` |
 | `docs/guides` | Updated | `TRANSCRIPTION_GUIDE.md`, `TROUBLESHOOTING.md` |
-| `docs/initiatives` | Current | `AUR_PACKAGING_AND_AUTOMATION.md`, `FABLE_REFACTOR_PLAN_REVIEW_PROMPT.md`, `FEATURE_ECHO_CANCELLATION.md`, `FEATURE_SETUP_WIZARD.md`, `LONG_RECORDING_SAFETY.md`, `MACOS_AUDIO_ARCHITECTURE.md` |
+| `docs/initiatives` | Current | `AUR_PACKAGING_AND_AUTOMATION.md`, `FEATURE_ECHO_CANCELLATION.md`, `FEATURE_SETUP_WIZARD.md`, `LONG_RECORDING_SAFETY.md`, `MACOS_AUDIO_ARCHITECTURE.md` |
 | `docs/initiatives` | Current | `MEETING_OBJECTS_AND_PRIVATE_SYNC.md`, `phase-0-smoke-baseline.md` |
 | `docs/initiatives` | Historical | `AVANEVIS_CODEBASE_REFACTOR.md`, `FEATURE_BACKGROUND_TRANSCRIPTION_QUEUE.md`, `LINUX_SUPPORT.md`, `LOCAL_INFERENCE_PERFORMANCE.md` |
 | `docs/initiatives` | Updated | `README.md`, `ROADMAP.md` |
@@ -104,17 +103,7 @@ Every file in each row shares its verdict. **Current** means checked with no H-1
 | `docs/releases` | Archived | `v2.8.0.md`, `v2.9.0.md`, `v3.0.0.md`, `v3.1.0.md`, `v3.2.0.md` |
 | `docs/store` | Current | `microsoft-identity.md` |
 | `docs/store` | Updated | `DISTRIBUTION_PARITY_MATRIX.md`, `README.md`, `RUNBOOK.md`, `microsoft-submission.md` |
-| `docs/superpowers/plans` | Current with historical sections | `2026-12-05-v0.5.0-release-and-store-plan.md` |
-| `docs/superpowers/plans` | Historical | `2026-07-13-recording-awareness-and-long-recording-safety.md`, `2026-07-14-capture-spool-architecture.md`, `2026-07-14-recovery-regression-hardening.md`, `2026-07-15-cancel-recording-discard.md`, `2026-07-16-speakrs-diarization-migration.md`, `2026-08-28-linux-experimental-compatibility.md` |
-| `docs/superpowers/plans` | Historical | `2026-08-28-v2.8.0-linux-core-beta-release.md`, `2026-08-28-v2.9.0.md`, `2026-09-01-v2.9-linux-ai-addons.md`, `2026-09-02-linux-speakrs-review-hardening.md`, `2026-09-03-linux-speakrs-only.md`, `2026-09-04-documentation-instruction-synchronization.md` |
-| `docs/superpowers/plans` | Historical | `2026-09-04-macos-speakrs-integrity-manifest.md`, `2026-09-04-v2.9-capture-modes.md`, `2026-09-06-inference-performance.md`, `2026-09-06-parakeet-integration.md`, `2026-09-06-v2.10.md`, `2026-09-07-agent-setup.md` |
-| `docs/superpowers/plans` | Historical | `2026-09-07-language-model-policy-whisper-large.md`, `2026-09-07-settings-navigation-shortcuts.md`, `2026-09-07-summary-languages-and-models.md`, `2026-09-22-cachyos-parakeet-qualification.md`, `2026-09-22-parakeet-three-platform-gpu.md`, `2026-09-23-parakeet-review-fixes.md` |
-| `docs/superpowers/plans` | Historical | `2026-09-30-qwen-chunk-budget-fix.md`, `2026-10-01-macos-urllib3-audit.md`, `2026-10-03-v2.10-release-preparation.md`, `2026-10-03-v210-adversarial-fixes.md`, `2026-10-08-dependency-upgrades-prompt.md`, `2026-10-08-history-language-design.md` |
-| `docs/superpowers/plans` | Historical | `2026-10-09-python-modernization.md`, `2026-10-13-dependabot-maintenance.md`, `2026-10-13-held-dependency-qualification.md`, `2026-10-20-v2.10.2.md`, `2026-11-03-ci-failures.md`, `2026-11-03-dependency-sweep.md` |
-| `docs/superpowers/plans` | Historical | `2026-11-03-hf-xet-qualification.md`, `2026-11-03-v2.10.3-release.md`, `2026-11-03-windows-dependency-qualification.md`, `2026-11-10-v2.11-speaker-upgrade.md`, `2026-11-15-agent-usage.md`, `2026-11-18-audio-import-design-prompt.md` |
-| `docs/superpowers/plans` | Historical | `2026-11-18-local-audio-import-design.md`, `2026-11-18-v2.12.md`, `2026-11-20-v3.0-adversarial-review-plan.md`, `2026-11-20-v3.0-chat-design.md`, `2026-11-20-v3.0-release-plan.md`, `2026-11-21-v3.1-release-plan.md` |
-| `docs/superpowers/plans` | Historical | `2026-11-21-v3.1-ux-designs.md`, `2026-11-22-v3.2-release-plan.md`, `2026-12-08-agent-harness-audit.md` |
-| `docs/superpowers/specs` | Historical | `2026-09-01-v2.9-linux-ai-addons-design.md` |
+| `docs/superpowers/{plans,specs}` | Moved out of the repository (`2026-12-21`) | Implementation plans, design specs and agent prompts are kept outside the repository. |
 | `legal` | Current | `FFMPEG-COMPLIANCE.json`, `PYTHON-BUNDLED-PACKAGES.md`, `ffmpeg-SOURCE-OFFER.txt` |
 | `legal/speakrs-model-pack` | Attribution | `ATTRIBUTION.md` |
 | `legal/speakrs-model-pack/LICENSES` | Attribution | `Apache-2.0-cudarc.txt`, `Apache-2.0.txt`, `CC-BY-4.0.txt`, `MIT-cudarc.txt`, `MIT-onnxruntime.txt`, `MIT-pyannote.txt` |

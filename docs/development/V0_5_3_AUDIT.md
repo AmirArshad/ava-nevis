@@ -1,6 +1,6 @@
 # v0.5.3 Blind Code Audit
 
-Phase 0 of the [v0.5.3 release plan](../superpowers/plans/2026-12-21-v0.5.3-release-plan.md). Read-only: it changed no product code.
+Phase 0 of the v0.5.3 release plan. Read-only: it changed no product code.
 
 - **Date:** 2026-12-21. **Code audited:** `release/0.5.3` at `8b7e4ad` (same product code as `master` at `bd7c224`).
 - **Method:** six `ponytail-audit` runs, one per area, by one model. The briefs named the area and the skill only, with no outside opinions about the code. A different model then checked every finding against the code, with in-memory probes where it could. The lead read the verdicts and gave each finding a destination.
@@ -36,7 +36,7 @@ The open `v0.5.2` post-publish checks are unchanged and stay listed in [`todo.md
 |---|---|
 | A v0.5.3 slice | Every confirmed **must-fix**: lost or damaged recordings, lost transcripts, wrong output, a blocked feature, or an integrity gap. Also a **should-fix** that sits in code a v0.5.3 slice already changes. |
 | [Confirmed, not in v0.5.3](#confirmed-not-in-v053) | Confirmed bugs with a narrow trigger or a cosmetic effect. They are real and are tracked, but adding all of them would more than double the release. The owner can promote any of them. |
-| [Refactor backlog](../superpowers/plans/2026-12-21-v0.5.3-release-plan.md#refactor-backlog-after-v053) | Confirmed duplication, dead code and slow paths with no wrong result. Slice R.8 of the plan works through them. |
+| Refactor backlog | Confirmed duplication, dead code and slow paths with no wrong result. Slice R.8 of the plan works through them. |
 | Rejected | The verifier could not make it fail, or showed the code already handles it. |
 
 Severity is the verifier's; for the cases the verifier added, it is the lead's. "Partly" means the defect is real but the audit overstated its reach or proposed a fix that is not enough.

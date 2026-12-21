@@ -9,7 +9,7 @@
 > **Replanned:** 2026-08-23 against AvaNevis v2.7.0 / current `master`.
 > **Review pass:** 2026-08-23 — verified plan claims against the codebase and CI, corrected two host-fact conclusions (secret storage, tray), and pinned every required upstream Linux artifact. All "Verified" sections below were checked on that date.
 > **Scope cut (2026-08-24):** the first Linux version is **Core Beta only** (Phases 0–5). Speaker identification and local summaries are **out of scope** for Core Beta; do not ship a CPU fallback. The UI must keep both features visible but greyed out as unsupported. CUDA-only add-ons now proceed only through the separately gated v2.9 CachyOS + RTX 4070 lane; hardware presence alone does not change Core Beta support claims.
-> **Scope extension (2026-09-01):** v2.9 now includes a separate, sequential Linux AI lane because a CachyOS desktop with an NVIDIA RTX 4070 is available. The lane begins with fresh artifact and compatibility investigation; CUDA Whisper, Speakrs, Pyannote, and summaries are independently accepted or left unavailable. Its detailed execution plan is [2026-09-01-v2.9-linux-ai-addons.md](../superpowers/plans/2026-09-01-v2.9-linux-ai-addons.md).
+> **Scope extension (2026-09-01):** v2.9 now includes a separate, sequential Linux AI lane because a CachyOS desktop with an NVIDIA RTX 4070 is available. The lane begins with fresh artifact and compatibility investigation; CUDA Whisper, Speakrs, Pyannote, and summaries are independently accepted or left unavailable. Its detailed execution plan is 2026-09-01-v2.9-linux-ai-addons.md.
 > **Primary target:** Omarchy 4 and CachyOS x86_64, Hyprland/Wayland, PipeWire with `pipewire-pulse`.
 > **Secondary target:** experimental-beta x86_64 desktops (Ubuntu, vanilla Arch, non-Hyprland CachyOS, Fedora Workstation, SteamOS Desktop Mode) where the same Pulse-compatible capture path may work without distro-specific code. These are not hardware-validated. See [LINUX_EXPERIMENTAL.md](../guides/LINUX_EXPERIMENTAL.md).
 
@@ -379,7 +379,7 @@ For unvalidated Linux profiles, keep this decision's grey-out contract; do not p
 
 ## Linux add-on parity plan (historical Core Beta deferral; v2.9 execution is gated)
 
-**Out of scope for Core Beta.** The requirements below are the baseline for the v2.9 gated implementation. Do not implement, pin, or enable an individual component until the current [v2.9 Linux-AI plan](../superpowers/plans/2026-09-01-v2.9-linux-ai-addons.md) records its acceptance evidence.
+**Out of scope for Core Beta.** The requirements below are the baseline for the v2.9 gated implementation. Do not implement, pin, or enable an individual component until the current v2.9 Linux-AI plan records its acceptance evidence.
 
 Linux add-ons are not "just enable the UI." Each needs catalog entries, runtime packaging, setup validation, hardware policy, integrity checks, queue membership, cancellation, uninstall ownership, legal notices, and manual smoke. Hardware gate: Omarchy 4 x86_64 **with NVIDIA CUDA**.
 

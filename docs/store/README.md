@@ -1,6 +1,6 @@
 # App Store Distribution Guide
 
-This directory tracks operational prerequisites, packaging metadata templates, and submission checklists for publishing AvaNevis on desktop app stores. For the full engineering design, dependency assessment, and phase sequencing, see the [v0.5.0 Release, Upgrade, and App Store Distribution Plan](../superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md).
+This directory tracks operational prerequisites, packaging metadata templates, and submission checklists for publishing AvaNevis on desktop app stores. For the full engineering design, dependency assessment, and phase sequencing, see the v0.5.0 Release, Upgrade, and App Store Distribution Plan.
 
 ## Target Rollout Order (After the `v0.5.1` Direct Release)
 

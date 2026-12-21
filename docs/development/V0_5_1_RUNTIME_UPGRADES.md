@@ -1,7 +1,7 @@
 # v0.5.1 runtime upgrades
 
 What each upgrade changed, what was run, where, and what was not. The plan is in
-[2026-12-15-v0.5.1-runtime-upgrades.md](../superpowers/plans/2026-12-15-v0.5.1-runtime-upgrades.md).
+2026-12-15-v0.5.1-runtime-upgrades.md.
 All `2026-12-15` local runs were on one machine: Windows 11 x64, RTX 4070 12 GB, NVIDIA driver 621.47,
 in throwaway profiles (**nothing from that pass was run on macOS or Linux**). The `2026-12-16`
 long-recording summary truncation follow-up below was measured on Linux x86_64 (RTX 4070 12 GB), and
@@ -22,7 +22,7 @@ the `2026-12-17` macOS results on an Apple M4 Pro.
 
 ### Effect on existing installs
 
-This table covers the Python change alone. The later [Parakeet model update](../superpowers/plans/2026-12-17-model-hosting.md) means Windows and Linux installs also download a new model through Repair.
+This table covers the Python change alone. The later Parakeet model update means Windows and Linux installs also download a new model through Repair.
 
 | Install | After the update |
 |---|---|

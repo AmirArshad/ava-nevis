@@ -5,7 +5,7 @@
 **Scope:** Audit and `H-15` optimization record for `.github/workflows/ci.yml`, `.github/workflows/build-release.yml`, test suites (`tests/js/`, `tests/python/`, `package.json`, `scripts/check-js-syntax.js`), and packaging/verification scripts (`build/prepare-resources.js`, `build/parakeet-base-runtime.js`, `src/main/parakeet-runtime.js`, `scripts/verify-macos-packaged-app.sh`).  
 **Status:** Slices 3–5 + `H-15` implemented on `release/0.5.0` (Sections 1–5 preserve the 2026-12-07 pre-`H-3`/pre-Slice-4 audit; Section 6 records the 2026-12-11 `H-15` measurements and before/after results).
 
-> **Runner Naming Note:** Section 5 of `docs/superpowers/plans/2026-12-05-v0.5.0-release-and-store-plan.md` refers to `macos-15` in prose, whereas the actual workflows (`.github/workflows/ci.yml` lines 78 and 531; `.github/workflows/build-release.yml` line 70) execute on `macos-26` (Apple Silicon).
+> **Runner Naming Note:** Section 5 of the v0.5.0 release and store plan (kept outside the repository) refers to `macos-15` in prose, whereas the actual workflows (`.github/workflows/ci.yml` lines 78 and 531; `.github/workflows/build-release.yml` line 70) execute on `macos-26` (Apple Silicon).
 
 ---
 
