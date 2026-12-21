@@ -1,0 +1,18 @@
+{
+  "description": "Move storage-settings.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/storage-settings.js",
+      "header": [
+        "// Settings for storage: usage, clearing caches and the data export.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "15156-15520"
+        }
+      ]
+    }
+  ]
+}
