@@ -1,5 +1,8 @@
 // Small helpers that every tab uses: placeholders, selects, icons, buttons, toasts and the log.
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const progressLog = document.getElementById('progress-log');
+
 function setPlaceholder(container, message, className = 'placeholder') {
   const node = document.createElement('p');
   node.className = className;

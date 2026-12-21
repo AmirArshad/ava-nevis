@@ -1,5 +1,11 @@
 // Settings for Speaker Identification and Summaries & Chat: status, progress and set-up.
 
+const AI_ADDON_PROGRESS_LOG_INTERVAL_MS = 1000;
+const aiAddonProgressLogState = {
+  diarization: { lastKey: '', lastPercent: -1, lastAt: 0 },
+  summary: { lastKey: '', lastPercent: -1, lastAt: 0 },
+};
+
 function renderAiAddonProgress(feature) {
   const state = aiAddonDownloadState[feature];
   const progressEl = document.getElementById(`${feature}-progress`);

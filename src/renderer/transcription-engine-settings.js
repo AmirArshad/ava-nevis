@@ -1,5 +1,14 @@
 // Settings for the transcription engines: status, set-up, repair and removal.
 
+let qwenEngineOperationErrorModelId = '';
+let settingsTranscriptionActiveTab = 'parakeet';
+let parakeetSetupProgress = null;
+let parakeetSetupOperationId = null;
+let parakeetSetupCancelRequested = false;
+let parakeetSetupCancelSent = false;
+let transcriptionEngineSettingsListenersBound = false;
+let parakeetSetupProgressListenerBound = false;
+
 // ============================================================================
 // Transcription engine settings
 // ============================================================================

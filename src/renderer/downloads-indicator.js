@@ -1,5 +1,9 @@
 // The downloads indicator in the top bar.
 
+let downloadsIndicatorBound = false;
+let downloadsIndicatorPopoverOpen = false;
+const downloadsIndicatorCustomCancelHandlers = new Map();
+
 // ============================================================================
 // Global Pinned Download Progress Indicator
 // ============================================================================

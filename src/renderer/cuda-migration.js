@@ -1,5 +1,9 @@
 // The card for people who still have the retired CUDA 12 runtime.
 
+let cudaMigrationListenersBound = false;
+/** Clicks this soon after the preview changed under the pointer do not count as consent. */
+const CUDA_MIGRATION_REVIEW_MS = 700;
+
 // ============================================================================
 // Settings Tab - Unified CUDA 12 -> CUDA 13 Migration Card (Windows & Linux)
 // ============================================================================

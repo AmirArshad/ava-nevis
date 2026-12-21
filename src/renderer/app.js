@@ -5,8 +5,6 @@
 const COPY_SUCCESS_TIMEOUT_MS = 2000;
 const DEFAULT_SUMMARY_PROFILE = 'balanced';
 const MAX_PROGRESS_LOG_ENTRIES = 250;
-const AI_ADDON_PROGRESS_LOG_INTERVAL_MS = 1000;
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const {
   normalizeCaptureMode,
   getCaptureModeSources,
@@ -310,7 +308,6 @@ const micMuteBtn = document.getElementById('mic-mute-btn');
 const desktopMuteBtn = document.getElementById('desktop-mute-btn');
 const statusIndicator = document.getElementById('status-indicator');
 const statusText = document.getElementById('status-text');
-const progressLog = document.getElementById('progress-log');
 const activityListEl = document.getElementById('activity-list');
 const resumePendingBtn = document.getElementById('resume-pending-btn');
 const meetingList = document.getElementById('meeting-list');
@@ -355,12 +352,7 @@ let qwenSetupCancelRequested = false;
 let qwenSetupCancelSent = false;
 let qwenSetupOwnedByRenderer = false;
 let qwenEngineOperationError = '';
-let qwenEngineOperationErrorModelId = '';
-let settingsTranscriptionActiveTab = 'parakeet';
 let parakeetCudaMigrationStatus = null;
-let cudaMigrationListenersBound = false;
-/** Clicks this soon after the preview changed under the pointer do not count as consent. */
-const CUDA_MIGRATION_REVIEW_MS = 700;
 const cudaMigrationUiState = {
   runnerState: typeof createCudaMigrationRunnerState === 'function'
     ? createCudaMigrationRunnerState()
@@ -382,20 +374,11 @@ const cudaMigrationUiState = {
 /** Audio-only recordings whose Transcribe request from History has not settled yet. */
 const audioOnlyTranscriptionsInFlight = new Set();
 let parakeetEngineOperation = null;
-let parakeetSetupProgress = null;
-let parakeetSetupOperationId = null;
-let parakeetSetupCancelRequested = false;
-let parakeetSetupCancelSent = false;
 let parakeetEngineOperationError = '';
 let parakeetEngineSettingsBusy = false;
-let transcriptionEngineSettingsListenersBound = false;
-let parakeetSetupProgressListenerBound = false;
-let downloadsIndicatorBound = false;
 let downloadsIndicatorState = typeof createDownloadsIndicatorState === 'function'
   ? createDownloadsIndicatorState()
   : { entries: {} };
-let downloadsIndicatorPopoverOpen = false;
-const downloadsIndicatorCustomCancelHandlers = new Map();
 let activeCountdownCancel = null;
 let frozenPresenceElapsedText = null;
 let recoveryPromptOpen = false;
@@ -434,10 +417,6 @@ let aiAddonStatusSnapshot = null;
 const aiAddonDownloadState = {
   diarization: { active: false, cancelling: false, terminal: false, error: false, percent: 0, message: '' },
   summary: { active: false, cancelling: false, terminal: false, error: false, percent: 0, message: '' },
-};
-const aiAddonProgressLogState = {
-  diarization: { lastKey: '', lastPercent: -1, lastAt: 0 },
-  summary: { lastKey: '', lastPercent: -1, lastAt: 0 },
 };
 
 function registerCleanup(cleanupFn) {
