@@ -150,6 +150,27 @@ test('Scenario 1: Clean Windows (no GPU/driver) -> recording ready, zero errors,
   assert.equal(result.backends.parakeetGpu.code, 'NO_NVIDIA_DRIVER');
 });
 
+test('pre-Turing Summaries & Chat reason names no CUDA version, whatever major the bundled runtime uses', () => {
+  const driver = {
+    available: true, gpuName: 'NVIDIA GeForce GTX 1080', driverVersion: '580.97', computeCapability: '6.1',
+  };
+  // Store builds read the major from ggml-cuda.dll, so it can be 12, 13 or unknown.
+  for (const llamaCudaMajor of [12, 13, null]) {
+    const { backends } = evaluateWindowsSystemCudaBackends({ driver, llamaCudaMajor });
+    const llama = backends.llamaCpp;
+    assert.equal(llama.status, 'unsupported_gpu', String(llamaCudaMajor));
+    assert.equal(llama.code, 'UNSUPPORTED_GPU', String(llamaCudaMajor));
+    assert.equal(
+      llama.reason,
+      'NVIDIA GeForce GTX 1080 (compute capability 6.1) is older than Turing (7.5) and is not supported.',
+      String(llamaCudaMajor),
+    );
+    assert.doesNotMatch(llama.reason, /CUDA \d/, String(llamaCudaMajor));
+    // Renderer matching for an unsupported GPU keys on "older than ... Turing".
+    assert.match(llama.reason, /older than.*turing/i);
+  }
+});
+
 test('Scenario 2: Driver only (no Toolkit, no cuDNN) -> Speakrs ready; llama.cpp/Parakeet GPU fail-closed; recording ready', (t) => {
   const root = makeTempDir('avanevis-syscuda-s2-');
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

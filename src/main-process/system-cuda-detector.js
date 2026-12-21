@@ -1128,7 +1128,8 @@ function evaluateWindowsSystemCudaBackends({
     Object.assign(llamaCpp, {
       status: 'unsupported_gpu',
       code: 'UNSUPPORTED_GPU',
-      reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is not supported by CUDA 13 (requires Turing 7.5 or newer).`,
+      // Names no CUDA version: the bundled runtime's major can be 12, 13 or unknown here.
+      reason: `${driver.gpuName || 'This NVIDIA GPU'} (compute capability ${driver.computeCapability}) is older than Turing (7.5) and is not supported.`,
       guidance: 'Recording and CPU (int8) transcription do not need a supported NVIDIA GPU.',
     });
   } else if (!knownLlamaMajor) {
