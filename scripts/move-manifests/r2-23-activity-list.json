@@ -1,0 +1,18 @@
+{
+  "description": "Move activity-list.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/activity-list.js",
+      "header": [
+        "// The Home activity list: queued and running jobs, rename, and the completion toast.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "958-1659"
+        }
+      ]
+    }
+  ]
+}
