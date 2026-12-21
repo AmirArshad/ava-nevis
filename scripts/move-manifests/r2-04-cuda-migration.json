@@ -1,0 +1,18 @@
+{
+  "description": "Move cuda-migration.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/cuda-migration.js",
+      "header": [
+        "// The card for people who still have the retired CUDA 12 runtime.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "13033-13522"
+        }
+      ]
+    }
+  ]
+}
