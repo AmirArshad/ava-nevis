@@ -1,0 +1,46 @@
+{
+  "description": "Move the llama-server binary lookup, spawn, port, health probe and waits out of history-qa-service.js",
+  "targets": [
+    {
+      "path": "src/main/history-qa/llama-server-binary.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The llama-server binary: lookup, checksum, spawn, loopback port and health probe, and the abortable waits.",
+        "",
+        "const crypto = require('crypto');",
+        "const http = require('http');",
+        "const net = require('net');",
+        "const childProcess = require('child_process');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/history-qa-service.js",
+          "lines": "71"
+        },
+        {
+          "source": "src/main/history-qa-service.js",
+          "lines": "76-344",
+          "before": [
+            ""
+          ]
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  HISTORY_QA_CANCEL_CODE,",
+        "  PINNED_LINUX_LLAMA_SERVER,",
+        "  createQaCancelError,",
+        "  defaultAllocateLoopbackPort,",
+        "  defaultSpawnServerProcess,",
+        "  resolveLlamaServerBinary,",
+        "  defaultHttpHealthProbe,",
+        "  waitAbortableMs,",
+        "  awaitAbortable,",
+        "};"
+      ]
+    }
+  ]
+}
