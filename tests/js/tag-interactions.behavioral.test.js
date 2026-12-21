@@ -36,7 +36,8 @@ test('newer tag update wins and refreshes a pending search without a second read
     clearTimeout: (id) => { context.cleared = id; },
     runHistorySearch: (query) => searches.push(query), console,
   };
-  loadRendererFunctions(context, [['async function commitMeetingTagChange(', '\nasync function runHistorySearch(']]);
+  vm.createContext(context);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'commitMeetingTagChange'), context);
   const first = context.commitMeetingTagChange('1', 'lecture');
   const second = context.commitMeetingTagChange('1', 'podcast');
   pending[1]({ tag: 'podcast', title: 'Updated' });

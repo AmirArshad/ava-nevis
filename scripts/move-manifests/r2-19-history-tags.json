@@ -1,0 +1,18 @@
+{
+  "description": "Move history-tags.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/history-tags.js",
+      "header": [
+        "// Recording tags: the pickers and the History filter.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "3901-4165"
+        }
+      ]
+    }
+  ]
+}
