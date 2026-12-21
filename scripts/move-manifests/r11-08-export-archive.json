@@ -1,0 +1,54 @@
+{
+  "description": "Move the export archive writing out of storage-export-service.js",
+  "targets": [
+    {
+      "path": "src/main/storage/export-archive.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The user-data export run: save dialog, temp archive, progress, manifest and clean-up.",
+        "",
+        "const { createZip64Writer } = require('../zip64-writer');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/storage-export-service.js",
+          "lines": "39"
+        },
+        {
+          "source": "src/main/storage-export-service.js",
+          "lines": "41-42"
+        },
+        {
+          "source": "src/main/storage-export-service.js",
+          "lines": "86-92",
+          "before": [
+            ""
+          ]
+        },
+        {
+          "source": "src/main/storage-export-service.js",
+          "lines": "565-853",
+          "before": [
+            "",
+            "function createExportArchive(context) {",
+            "  const {",
+            "    storageState, app, path, fs, dialog, BrowserWindow, sendToRenderer, platform, nowFn, getUserDataDir,",
+            "    checkDestinationFreeSpace, isDestinationInsideUserData, throwIfExportAborted, isExportAbortError,",
+            "    buildExportPlan,",
+            "  } = context;",
+            ""
+          ]
+        }
+      ],
+      "footer": [
+        "",
+        "  return { exportUserDataZip };",
+        "}",
+        "",
+        "module.exports = { EXPORT_SCHEMA_VERSION, DISK_SPACE_HEADROOM_BYTES, createExportArchive };"
+      ]
+    }
+  ]
+}
