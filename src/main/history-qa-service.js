@@ -141,21 +141,21 @@ function createHistoryQaService(deps) {
     answerCloseGraceMs = 3000,
   } = deps;
 
-  let modelState = {
-    status: 'unloaded',
-    modelId: null,
-    modelName: null,
-    backend: null,
-    loadedAt: null,
-    reason: 'initial',
-  };
+  const qaState = { modelState: {
+      status: 'unloaded',
+      modelId: null,
+      modelName: null,
+      backend: null,
+      loadedAt: null,
+      reason: 'initial',
+    },
 
-  let residentServer = null;
-  let idleTimer = null;
-  let activeUnloadPromise = null;
-  let activeQaRequest = null;
-  let summaryBorrowCount = 0;
-  let deferredUnloadReason = null;
+    residentServer: null,
+    idleTimer: null,
+    activeUnloadPromise: null,
+    activeQaRequest: null,
+    summaryBorrowCount: 0,
+    deferredUnloadReason: null };
 
   function sanitizeModelStatePayload(state) {
     return {
@@ -169,11 +169,11 @@ function createHistoryQaService(deps) {
   }
 
   function emitModelState(patch) {
-    modelState = {
-      ...modelState,
+    qaState.modelState = {
+      ...qaState.modelState,
       ...patch,
     };
-    sendToRenderer('history-qa-model-state', sanitizeModelStatePayload(modelState));
+    sendToRenderer('history-qa-model-state', sanitizeModelStatePayload(qaState.modelState));
   }
 
   function emitQaProgress(payload) {
@@ -195,36 +195,36 @@ function createHistoryQaService(deps) {
   }
 
   function getModelState() {
-    return sanitizeModelStatePayload(modelState);
+    return sanitizeModelStatePayload(qaState.modelState);
   }
 
   function isModelLoaded() {
-    return modelState.status === 'loaded' && Boolean(residentServer);
+    return qaState.modelState.status === 'loaded' && Boolean(qaState.residentServer);
   }
 
   function hasLoadedOrActiveWork() {
-    return Boolean(residentServer || activeQaRequest || summaryBorrowCount > 0 || modelState.status !== 'unloaded');
+    return Boolean(qaState.residentServer || qaState.activeQaRequest || qaState.summaryBorrowCount > 0 || qaState.modelState.status !== 'unloaded');
   }
 
   function clearIdleTimer() {
-    if (idleTimer) {
-      clearTimeout(idleTimer);
-      idleTimer = null;
+    if (qaState.idleTimer) {
+      clearTimeout(qaState.idleTimer);
+      qaState.idleTimer = null;
     }
   }
 
   function resetIdleTimer() {
     clearIdleTimer();
-    if (!residentServer || summaryBorrowCount > 0 || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
+    if (!qaState.residentServer || qaState.summaryBorrowCount > 0 || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
       return;
     }
-    idleTimer = setTimeout(() => {
-      idleTimer = null;
+    qaState.idleTimer = setTimeout(() => {
+      qaState.idleTimer = null;
       void unloadModel('idle_timeout').catch((err) => {
         console.warn('Idle unload of local Q&A model failed:', err?.message || err);
       });
     }, idleTimeoutMs);
-    idleTimer.unref?.();
+    qaState.idleTimer.unref?.();
   }
 
   async function resolveEligibility({
@@ -441,10 +441,10 @@ function createHistoryQaService(deps) {
   }
 
   function cancelActiveQuestion(reason = 'Response generation was stopped.') {
-    if (!activeQaRequest) {
+    if (!qaState.activeQaRequest) {
       return { canceled: false };
     }
-    const req = activeQaRequest;
+    const req = qaState.activeQaRequest;
     if (!req.controller.signal.aborted) {
       req.controller.abort(createQaCancelError(reason));
     }
@@ -475,28 +475,28 @@ function createHistoryQaService(deps) {
   }
 
   async function confirmSummaryProcessExit() {
-    const modelId = modelState.modelId;
+    const modelId = qaState.modelState.modelId;
     try {
       await ensureSummaryProcessExited();
     } catch (error) {
-      emitModelState({ status: 'release_error', modelId: modelState.modelId || modelId, reason: 'exit_unconfirmed' });
+      emitModelState({ status: 'release_error', modelId: qaState.modelState.modelId || modelId, reason: 'exit_unconfirmed' });
       throw error;
     }
   }
 
   async function unloadModel(reason = 'manual', { cancelActive = true } = {}) {
-    if (activeUnloadPromise) {
-      return activeUnloadPromise;
+    if (qaState.activeUnloadPromise) {
+      return qaState.activeUnloadPromise;
     }
 
     const isSoftUnload = reason === 'manual' || reason === 'idle_timeout';
-    const currentServer = residentServer;
+    const currentServer = qaState.residentServer;
     // Check active summary borrow BEFORE cancelling queued Chat or claiming
     // unloaded: record a deferred unload so the server unloads immediately once
     // the final borrower releases, without falsely reporting unloaded:true (M2).
-    if (currentServer && summaryBorrowCount > 0 && isSoftUnload) {
-      if (deferredUnloadReason !== 'manual') {
-        deferredUnloadReason = reason;
+    if (currentServer && qaState.summaryBorrowCount > 0 && isSoftUnload) {
+      if (qaState.deferredUnloadReason !== 'manual') {
+        qaState.deferredUnloadReason = reason;
       }
       return {
         unloaded: false,
@@ -519,18 +519,18 @@ function createHistoryQaService(deps) {
       }
     }
 
-    deferredUnloadReason = null;
-    const lastModelId = modelState.modelId;
-    activeUnloadPromise = (async () => {
+    qaState.deferredUnloadReason = null;
+    const lastModelId = qaState.modelState.modelId;
+    qaState.activeUnloadPromise = (async () => {
       clearIdleTimer();
       if (cancelActive) {
         cancelActiveQuestion('Response generation stopped because the local model is unloading.');
       }
 
-      const server = residentServer;
-      if (server && summaryBorrowCount > 0 && isSoftUnload) {
-        if (deferredUnloadReason !== 'manual') {
-          deferredUnloadReason = reason;
+      const server = qaState.residentServer;
+      if (server && qaState.summaryBorrowCount > 0 && isSoftUnload) {
+        if (qaState.deferredUnloadReason !== 'manual') {
+          qaState.deferredUnloadReason = reason;
         }
         return {
           unloaded: false,
@@ -547,7 +547,7 @@ function createHistoryQaService(deps) {
         }
         if (outstanding) await terminateProcessBestEffort(outstanding);
         await ensureSummaryProcessExited();
-        if (modelState.status !== 'unloaded') reportUnloaded(reason);
+        if (qaState.modelState.status !== 'unloaded') reportUnloaded(reason);
         return { unloaded: true, alreadyUnloaded: !outstanding };
       }
 
@@ -561,17 +561,17 @@ function createHistoryQaService(deps) {
 
       return { unloaded: true, alreadyUnloaded: false };
     })().catch((error) => {
-      emitModelState({ status: 'release_error', modelId: modelState.modelId || lastModelId, reason: 'exit_unconfirmed' });
+      emitModelState({ status: 'release_error', modelId: qaState.modelState.modelId || lastModelId, reason: 'exit_unconfirmed' });
       throw error;
     }).finally(() => {
-      activeUnloadPromise = null;
+      qaState.activeUnloadPromise = null;
     });
 
-    return activeUnloadPromise;
+    return qaState.activeUnloadPromise;
   }
 
   async function ensureUnloadedForCompetingWork(reason = 'competing_gpu_work') {
-    if (!residentServer && modelState.status === 'unloaded') {
+    if (!qaState.residentServer && qaState.modelState.status === 'unloaded') {
       return { unloaded: true, alreadyUnloaded: true };
     }
     return unloadModel(reason);
@@ -584,31 +584,31 @@ function createHistoryQaService(deps) {
 
   function forceKillOnShutdown() {
     clearIdleTimer();
-    if (activeQaRequest) {
+    if (qaState.activeQaRequest) {
       try {
-        activeQaRequest.controller.abort(createQaCancelError('App is quitting.'));
+        qaState.activeQaRequest.controller.abort(createQaCancelError('App is quitting.'));
       } catch (_error) {
         // Ignore abort error during shutdown.
       }
-      if (activeQaRequest.process) {
+      if (qaState.activeQaRequest.process) {
         try {
-          signalProcessTree(activeQaRequest.process, 'SIGKILL');
+          signalProcessTree(qaState.activeQaRequest.process, 'SIGKILL');
         } catch (_error) {
           // Best-effort force kill.
         }
       }
     }
-    if (residentServer && residentServer.proc) {
+    if (qaState.residentServer && qaState.residentServer.proc) {
       try {
-        signalProcessTree(residentServer.proc, 'SIGKILL');
+        signalProcessTree(qaState.residentServer.proc, 'SIGKILL');
       } catch (_error) {
         try {
-          residentServer.proc.kill('SIGKILL');
+          qaState.residentServer.proc.kill('SIGKILL');
         } catch (_innerErr) {
           // Best-effort force kill.
         }
       }
-      residentServer.token = null;
+      qaState.residentServer.token = null;
     }
   }
 
@@ -663,18 +663,18 @@ function createHistoryQaService(deps) {
     checkLiveAdmission,
   }) {
     if (
-      residentServer
-      && residentServer.modelId === modelId
-      && residentServer.artifactIdentity === JSON.stringify([artifact, runtimeArtifact])
-      && residentServer.modelPath === modelPath
-      && residentServer.runtimeDir === runtimeDir
-      && !residentServer.exited
-      && !residentServer.unloading
+      qaState.residentServer
+      && qaState.residentServer.modelId === modelId
+      && qaState.residentServer.artifactIdentity === JSON.stringify([artifact, runtimeArtifact])
+      && qaState.residentServer.modelPath === modelPath
+      && qaState.residentServer.runtimeDir === runtimeDir
+      && !qaState.residentServer.exited
+      && !qaState.residentServer.unloading
     ) {
-      return residentServer;
+      return qaState.residentServer;
     }
 
-    if (residentServer) {
+    if (qaState.residentServer) {
       await unloadModel('model_changed', { cancelActive: false });
     }
 
@@ -791,15 +791,15 @@ function createHistoryQaService(deps) {
       exitPromise,
     };
 
-    deferredUnloadReason = null;
-    residentServer = serverEntry;
+    qaState.deferredUnloadReason = null;
+    qaState.residentServer = serverEntry;
     proc.on('error', (err) => {
       exited = true;
       serverEntry.exited = true;
       serverEntry.token = null;
-      if (residentServer === serverEntry) {
-        residentServer = null;
-        deferredUnloadReason = null;
+      if (qaState.residentServer === serverEntry) {
+        qaState.residentServer = null;
+        qaState.deferredUnloadReason = null;
         clearIdleTimer();
         if (!serverEntry.unloading) reportUnloaded(`server_error:${err?.message || 'spawn_failed'}`);
       }
@@ -811,9 +811,9 @@ function createHistoryQaService(deps) {
       exitCode = code;
       serverEntry.exited = true;
       serverEntry.token = null;
-      if (residentServer === serverEntry) {
-        residentServer = null;
-        deferredUnloadReason = null;
+      if (qaState.residentServer === serverEntry) {
+        qaState.residentServer = null;
+        qaState.deferredUnloadReason = null;
         clearIdleTimer();
         if (!serverEntry.unloading) reportUnloaded(`process_exited_${code}`);
       }
@@ -836,7 +836,7 @@ function createHistoryQaService(deps) {
         }
         const healthy = await awaitAbortable(probeServerHealth({ port, token }), cancelSignal);
         if (cancelSignal?.aborted || serverEntry.unloading || isQuitCommitted()) throw cancelSignal?.reason || createQaCancelError();
-        if (exited || residentServer !== serverEntry) throw new Error('Local Q&A model server exited during startup.');
+        if (exited || qaState.residentServer !== serverEntry) throw new Error('Local Q&A model server exited during startup.');
         if (healthy) {
           if (platform === 'linux' && getSummaryRuntimeCudaMajor(runtimeArtifact) === 13) {
             // One CUDA source (H-6): the loaded server must map the CUDA 13
@@ -1014,8 +1014,8 @@ function createHistoryQaService(deps) {
     python.on('error', (err) => {
       closed = true;
       exitError = err;
-      if (activeQaRequest && activeQaRequest.process === python) {
-        activeQaRequest.process = null;
+      if (qaState.activeQaRequest && qaState.activeQaRequest.process === python) {
+        qaState.activeQaRequest.process = null;
       }
       rejectAllWaiters(makeCloseError());
       resolveClose();
@@ -1042,8 +1042,8 @@ function createHistoryQaService(deps) {
           stdoutLines.push(tail);
         }
       }
-      if (activeQaRequest && activeQaRequest.process === python) {
-        activeQaRequest.process = null;
+      if (qaState.activeQaRequest && qaState.activeQaRequest.process === python) {
+        qaState.activeQaRequest.process = null;
       }
       rejectAllWaiters(makeCloseError());
       resolveClose();
@@ -1245,8 +1245,8 @@ function createHistoryQaService(deps) {
         }
         settled = true;
         clearTimeout(timeoutHandle);
-        if (activeQaRequest && activeQaRequest.process === python) {
-          activeQaRequest.process = null;
+        if (qaState.activeQaRequest && qaState.activeQaRequest.process === python) {
+          qaState.activeQaRequest.process = null;
         }
         cb(val);
       };
@@ -1307,7 +1307,7 @@ function createHistoryQaService(deps) {
     if (isQuitCommitted()) {
       throw new Error('Cannot answer questions while the app is quitting.');
     }
-    if (activeQaRequest) {
+    if (qaState.activeQaRequest) {
       throw new Error('A local Q&A response is already being generated. Stop it or wait for it to finish.');
     }
 
@@ -1320,7 +1320,7 @@ function createHistoryQaService(deps) {
 
     const requestedScope = options.scope == null ? null : chatThreadStore.sanitizeScope(options.scope);
     const controller = new AbortController();
-    activeQaRequest = { threadId: null, controller, phase: 'admitting', process: null };
+    qaState.activeQaRequest = { threadId: null, controller, phase: 'admitting', process: null };
     clearIdleTimer();
     let thread = null;
     let twoPhaseSession = null;
@@ -1378,7 +1378,7 @@ function createHistoryQaService(deps) {
     const isGeneralChat = effectiveScope?.type === 'none';
     const chatMode = isGeneralChat ? 'general' : 'grounded';
 
-    activeQaRequest.threadId = thread.id;
+    qaState.activeQaRequest.threadId = thread.id;
 
       const messages = Array.isArray(thread.messages) ? thread.messages : [];
       const modeIsolatedMessages = sliceMessagesSinceModeSwitch(messages, chatMode);
@@ -1394,13 +1394,13 @@ function createHistoryQaService(deps) {
       let retrievalMode = '';
 
       if (!isGeneralChat) {
-        activeQaRequest.phase = 'retrieving';
+        qaState.activeQaRequest.phase = 'retrieving';
         const preflightRegistrar = createCancellableProcessRegistrar({
           cancelSignal: controller.signal,
           terminateProcess: terminateProcessBestEffort,
           registerProcess: (proc) => {
-            if (activeQaRequest && activeQaRequest.controller === controller) {
-              activeQaRequest.process = proc;
+            if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+              qaState.activeQaRequest.process = proc;
             }
             return proc;
           },
@@ -1651,8 +1651,8 @@ function createHistoryQaService(deps) {
         }
       }
 
-      if (activeQaRequest && activeQaRequest.controller === controller) {
-        activeQaRequest.phase = 'queued';
+      if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+        qaState.activeQaRequest.phase = 'queued';
       }
       emitQaProgress({
         threadId: thread.id,
@@ -1689,8 +1689,8 @@ function createHistoryQaService(deps) {
             terminateProcess: terminateProcessBestEffort,
             registerProcess: (proc) => {
               const reg = wallClockRegister(proc);
-              if (activeQaRequest && activeQaRequest.controller === controller) {
-                activeQaRequest.process = reg;
+              if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+                qaState.activeQaRequest.process = reg;
               }
               return reg;
             },
@@ -1787,8 +1787,8 @@ function createHistoryQaService(deps) {
             let transientCliState = false;
 
             if (binaryInfo.mode === 'server') {
-              if (activeQaRequest && activeQaRequest.controller === controller) {
-                activeQaRequest.phase = 'loading_model';
+              if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+                qaState.activeQaRequest.phase = 'loading_model';
               }
               const wasLoaded = isModelLoaded();
               emitQaProgress({
@@ -1827,8 +1827,8 @@ function createHistoryQaService(deps) {
               });
             }
 
-            if (activeQaRequest && activeQaRequest.controller === controller) {
-              activeQaRequest.phase = 'generating';
+            if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+              qaState.activeQaRequest.phase = 'generating';
             }
 
             try {
@@ -1888,7 +1888,7 @@ function createHistoryQaService(deps) {
               });
               return output;
             } finally {
-              if (transientCliState && modelState.status === 'loading') {
+              if (transientCliState && qaState.modelState.status === 'loading') {
                 reportUnloaded('cli_turn_finished');
               }
             }
@@ -1976,8 +1976,8 @@ function createHistoryQaService(deps) {
         twoPhaseSession.dispose();
         twoPhaseSession = null;
       }
-      if (activeQaRequest?.controller === controller) activeQaRequest = null;
-      if (!activeQaRequest && residentServer && !residentServer.unloading && !residentServer.exited) resetIdleTimer();
+      if (qaState.activeQaRequest?.controller === controller) qaState.activeQaRequest = null;
+      if (!qaState.activeQaRequest && qaState.residentServer && !qaState.residentServer.unloading && !qaState.residentServer.exited) resetIdleTimer();
     }
   }
 
@@ -2119,29 +2119,29 @@ function createHistoryQaService(deps) {
     checkLiveAdmission,
   }) {
     clearIdleTimer();
-    summaryBorrowCount += 1;
+    qaState.summaryBorrowCount += 1;
     let released = false;
     const release = ({ aborted = false } = {}) => {
       if (released) {
         return Promise.resolve();
       }
       released = true;
-      summaryBorrowCount = Math.max(0, summaryBorrowCount - 1);
-      if (aborted && summaryBorrowCount === 0 && residentServer && !residentServer.exited) {
-        deferredUnloadReason = null;
+      qaState.summaryBorrowCount = Math.max(0, qaState.summaryBorrowCount - 1);
+      if (aborted && qaState.summaryBorrowCount === 0 && qaState.residentServer && !qaState.residentServer.exited) {
+        qaState.deferredUnloadReason = null;
         return unloadModel('summary_aborted', { cancelActive: false }).catch((err) => {
           console.warn('Unload of local Q&A model after aborted summary failed:', err?.message || err);
         });
       }
-      if (summaryBorrowCount === 0 && deferredUnloadReason && residentServer && !residentServer.unloading && !residentServer.exited) {
-        const pendingReason = deferredUnloadReason;
-        deferredUnloadReason = null;
+      if (qaState.summaryBorrowCount === 0 && qaState.deferredUnloadReason && qaState.residentServer && !qaState.residentServer.unloading && !qaState.residentServer.exited) {
+        const pendingReason = qaState.deferredUnloadReason;
+        qaState.deferredUnloadReason = null;
         void unloadModel(pendingReason, { cancelActive: false }).catch((err) => {
           console.warn('Deferred unload of local Q&A model failed:', err?.message || err);
         });
         return Promise.resolve();
       }
-      if (summaryBorrowCount === 0 && !activeQaRequest && residentServer && !residentServer.unloading && !residentServer.exited) {
+      if (qaState.summaryBorrowCount === 0 && !qaState.activeQaRequest && qaState.residentServer && !qaState.residentServer.unloading && !qaState.residentServer.exited) {
         resetIdleTimer();
       }
       return Promise.resolve();
