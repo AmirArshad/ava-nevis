@@ -542,23 +542,23 @@ function createStorageExportService(deps = {}) {
     nowFn = () => new Date(),
   } = deps;
 
-  let activeExport = null;
-  let activeCacheMutation = null;
+  const storageState = { activeExport: null,
+    activeCacheMutation: null };
 
   async function isCacheMutationBusy() {
-    if (activeExport || activeCacheMutation || isQuitCommitted()) {
+    if (storageState.activeExport || storageState.activeCacheMutation || isQuitCommitted()) {
       return true;
     }
     return Boolean(await Promise.resolve(hasActiveDownloadsOrCompute()));
   }
 
   function hasActiveCacheMutation() {
-    return Boolean(activeCacheMutation);
+    return Boolean(storageState.activeCacheMutation);
   }
 
   async function waitForCacheMutationIdle() {
-    if (activeCacheMutation) {
-      await activeCacheMutation.catch(() => {});
+    if (storageState.activeCacheMutation) {
+      await storageState.activeCacheMutation.catch(() => {});
     }
   }
 
@@ -734,7 +734,7 @@ function createStorageExportService(deps = {}) {
     }
     // Re-check synchronously after the async busy check to prevent concurrent
     // callers from entering deletion together.
-    if (activeExport || activeCacheMutation || isQuitCommitted()) {
+    if (storageState.activeExport || storageState.activeCacheMutation || isQuitCommitted()) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
@@ -755,12 +755,12 @@ function createStorageExportService(deps = {}) {
         return { success: false, code: 'RETIRED_WHISPER_CACHE_FAILED', error: error.message };
       }
     })();
-    activeCacheMutation = work;
+    storageState.activeCacheMutation = work;
     try {
       return await work;
     } finally {
-      if (activeCacheMutation === work) {
-        activeCacheMutation = null;
+      if (storageState.activeCacheMutation === work) {
+        storageState.activeCacheMutation = null;
       }
     }
   }
@@ -784,7 +784,7 @@ function createStorageExportService(deps = {}) {
 
   async function clearTransientCaches() {
     const busy = await isCacheMutationBusy();
-    if (busy || activeExport || activeCacheMutation || isQuitCommitted()) {
+    if (busy || storageState.activeExport || storageState.activeCacheMutation || isQuitCommitted()) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
@@ -871,12 +871,12 @@ function createStorageExportService(deps = {}) {
         removedCount,
       };
     })();
-    activeCacheMutation = work;
+    storageState.activeCacheMutation = work;
     try {
       return await work;
     } finally {
-      if (activeCacheMutation === work) {
-        activeCacheMutation = null;
+      if (storageState.activeCacheMutation === work) {
+        storageState.activeCacheMutation = null;
       }
     }
   }
@@ -1234,7 +1234,7 @@ function createStorageExportService(deps = {}) {
   }
 
   async function exportUserDataZip(event, options = {}) {
-    if (activeExport) {
+    if (storageState.activeExport) {
       return {
         success: false,
         code: 'EXPORT_ALREADY_IN_PROGRESS',
@@ -1243,8 +1243,8 @@ function createStorageExportService(deps = {}) {
     }
 
     const controller = new AbortController();
-    activeExport = { controller, tempPath: null, writeStream: null };
-    const exportState = activeExport;
+    storageState.activeExport = { controller, tempPath: null, writeStream: null };
+    const exportState = storageState.activeExport;
 
     const emitProgress = (payload) => {
       try {
@@ -1517,8 +1517,8 @@ function createStorageExportService(deps = {}) {
         };
       }
     } finally {
-      if (activeExport === exportState) {
-        activeExport = null;
+      if (storageState.activeExport === exportState) {
+        storageState.activeExport = null;
       }
     }
   }
@@ -1529,7 +1529,7 @@ function createStorageExportService(deps = {}) {
    * `<dest>.*.zip.tmp` file in the folder the user chose.
    */
   function abortActiveExportForQuit() {
-    const state = activeExport;
+    const state = storageState.activeExport;
     if (!state) {
       return false;
     }
@@ -1564,8 +1564,8 @@ function createStorageExportService(deps = {}) {
   }
 
   function cancelDataExport() {
-    if (activeExport && activeExport.controller && !activeExport.controller.signal.aborted) {
-      activeExport.controller.abort();
+    if (storageState.activeExport && storageState.activeExport.controller && !storageState.activeExport.controller.signal.aborted) {
+      storageState.activeExport.controller.abort();
     }
     return { success: true };
   }
