@@ -89,6 +89,7 @@ const APP_SCRIPTS = [
   'downloads-indicator.js',
   'mic-preflight.js',
   'storage-settings.js',
+  'onboarding-wizard-view.js',
   'app.js',
 ];
 
