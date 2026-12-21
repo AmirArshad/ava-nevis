@@ -91,7 +91,7 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 13 | Windows SIGINT re-enters stop | Partly | should-fix | `windows_recorder.py` | Not in v0.5.3 |
 | 14 | Four test gaps | Partly | should-fix | `tests/python/` | Tests ride with 3.6 to 3.9 |
 | 15 | Legacy in-memory helpers and duplicate thresholds | Confirmed | nice-to-have | `streaming_post_processor.py` | Refactor backlog |
-| 16 | Repeated recorder command-line and emitter code | Confirmed | nice-to-have | `windows_recorder.py` | Refactor backlog |
+| 16 | Repeated recorder command-line and emitter code | Confirmed | nice-to-have | `windows_recorder.py` | Command line shared in slice R.7; the emitters stay, a test requires them |
 | 17 | Manifest, segment size and buffer validation | Confirmed | should-fix | `capture_manifest.py` | Not in v0.5.3 |
 | 18 | Failed roll overstates written frames | Confirmed | nice-to-have | `track_spool.py` | Slice 3.8 |
 | 19 | Swift warning promises a microphone track that does not exist | Confirmed | should-fix | `swift_audio_capture.py` | Not in v0.5.3 |

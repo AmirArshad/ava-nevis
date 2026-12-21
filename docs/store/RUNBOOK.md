@@ -65,7 +65,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
   3. Test `onnxruntime-gpu 1.32.0` (Windows/Linux Parakeet, verifying Windows ETW telemetry opt-out) and `parakeet-mlx 0.8.1` (macOS arm64 Parakeet) before regenerating `build/parakeet/*.lock.json`.
   4. Inspect `ggml-org/Inkling-2-Mini-GGUF` commit `0bdc5806` (held; `IQ4_NL` byte-identical). `ggml-org/Qwen4-35B-A3B-GGUF` and `ggml-org/Qwen3.8-Flash-Next-GGUF` remain deferred out of `v0.5.0`; **`parakeet-tdt-0.6b-v3`** (25 European languages) is promoted into `v0.5.0` (Workstream A in 2026-12-05-v0.5.0-release-and-store-plan.md).
 - **Implementation:**
-  1. Pin upgraded `llama.cpp` archives (sizes, SHA-256s, Linux extracted file hashes) in `src/ai-addon-state.js` while preserving legacy installed runtime continuity (`b9173`/`b12631`).
+  1. Pin upgraded `llama.cpp` archives (sizes, SHA-256s, Linux extracted file hashes) in `src/ai-addon/catalog/` while preserving legacy installed runtime continuity (`b9173`/`b12631`).
   2. Apply only hardware-qualified Parakeet lockfile refreshes and approved model catalog updates; document every accept/defer decision in `docs/development/LOCAL_AI_MODEL_CATALOG.md`.
 - **Verification Gate:**
   - `npm run test:all` passes, `DOWNLOAD_REDIRECT_HOSTS` / archive-integrity tests pass, and live local smoke passes for Whisper, Parakeet, Speakrs, and Summaries & Chat on target hardware.

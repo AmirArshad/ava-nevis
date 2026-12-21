@@ -239,17 +239,22 @@ Runs between Phase 2 and Phase 3. It moves code, reshapes the longest functions 
 It lands in two pushes. **Part A** is every move a script can prove. **Part B** is the reshaped long functions, then `R.8` and `R.9`.
 
 - [x] **`R.0`** Extraction map in `docs/development/V0_5_3_CODE_HEALTH.md`, settled with the owner on `2026-12-21`.
-- [ ] **`R.1`** Guard rails: file-size and function-length tests with ceilings that only go down, a move check, a state-object round-trip check, a free-identifier check, and a start-up smoke that fails on any uncaught renderer error.
-- [ ] **`R.2`** Renderer scripts. Part A: `src/renderer/app.js` (20,425 lines) into 30 files by feature area, single-owner state to its owner, `onboarding-wizard-helpers.js` into two modules. Part B: the long renderer functions.
-- [ ] **`R.3`** Split `src/renderer/styles.css` (11,019 lines) into 16 files loaded in the same order, with no rule changes. Part A.
-- [ ] **`R.4`** Transcription. Part A: `src/main/transcription-service.js` (5,311 lines) into files under `src/main/transcription/`, and the plain moves in `parakeet-setup.js`. Part B: the long functions in both.
-- [ ] **`R.5`** `src/main.js` and `src/main/recorder-service.js`. Part A: a state object for each, then the job files. Part B: the `start-recording` handler, after a test that pins every failure branch. Needs a real recording; Windows and macOS are open manual gates.
-- [ ] **`R.6`** Library and search. Part A: `history_index.py` into four modules, the command line out of `meeting_manager.py`. Part B: `_sync_connection`, `scan_and_sync_recordings` and `retrieve_evidence` split by job, the last after a retrieval test set. Replaces slice `4.0`.
-- [ ] **`R.7`** Recorder backend. Part A: the command-line code the three recorders repeat moves to `backend/audio/recorder_cli.py` (audit A1#15, A1#16). Part B: `finalize_capture` split by job, after a test that pins every failure branch. Needs a real recording; Windows and macOS are open manual gates.
-- [ ] **`R.10`** AI add-on files. Part A: `manifest-store.js` into four files, catalogue data out of `ai-addon-state.js`. Part B: `setupSummaryModel` split by job, after a test that pins every failure branch.
-- [ ] **`R.11`** History, Chat and storage services. Part A: moves in `history-qa-service.js`, `meeting-manager-client.js` and `storage-export-service.js`. Part B: `askHistory` split by job.
+- [x] **`R.1`** Guard rails: file-size and function-length tests with ceilings that only go down, a move check, a state-object round-trip check, a free-identifier check, and a start-up smoke that fails on any uncaught renderer error. Done. The start-up smoke covers three set-ups, every tab and all wizard steps.
+- [ ] **`R.2`** Renderer scripts. Part A: `src/renderer/app.js` (20,425 lines) into 30 files by feature area, single-owner state to its owner, `onboarding-wizard-helpers.js` into two modules. Part B: the long renderer functions. **Part A done:** `app.js` is 1,221 lines. Part B open.
+- [x] **`R.3`** Split `src/renderer/styles.css` (11,019 lines) into 16 files loaded in the same order, with no rule changes. Part A. Done. The joined files are byte for byte the old file.
+- [ ] **`R.4`** Transcription. Part A: `src/main/transcription-service.js` (5,311 lines) into files under `src/main/transcription/`, and the plain moves in `parakeet-setup.js`. Part B: the long functions in both. **Part A done:** 361 and 1,096 lines. Part B open.
+- [ ] **`R.5`** `src/main.js` and `src/main/recorder-service.js`. Part A: a state object for each, then the job files. Part B: the `start-recording` handler, after a test that pins every failure branch. Needs a real recording; Windows and macOS are open manual gates. **Part A done:** `main.js` 1,412 lines, `recorder-service.js` 697. Part B open.
+- [ ] **`R.6`** Library and search. Part A: `history_index.py` into four modules, the command line out of `meeting_manager.py`. Part B: `_sync_connection`, `scan_and_sync_recordings` and `retrieve_evidence` split by job, the last after a retrieval test set. Replaces slice `4.0`. **Part A done:** `history_index.py` 703 lines, `meeting_manager.py` 1,498, `retrieval.py` 1,019. Part B open.
+- [ ] **`R.7`** Recorder backend. Part A: the command-line code the three recorders repeat moves to `backend/audio/recorder_cli.py` (audit A1#15, A1#16). Part B: `finalize_capture` split by job, after a test that pins every failure branch. Needs a real recording; Windows and macOS are open manual gates. **Part A done.** `macos_recorder.py` stays at 1,721 lines, reason in the map. Part B open.
+- [ ] **`R.10`** AI add-on files. Part A: `manifest-store.js` into four files, catalogue data out of `ai-addon-state.js`. Part B: `setupSummaryModel` split by job, after a test that pins every failure branch. **Part A done:** `manifest-store.js` 1,377 lines, `ai-addon-state.js` 942, `summary-setup.js` 1,874. Part B open.
+- [ ] **`R.11`** History, Chat and storage services. Part A: moves in `history-qa-service.js`, `meeting-manager-client.js` and `storage-export-service.js`. Part B: `askHistory` split by job. **Part A done:** 1,149, 1,050 and 676 lines. Part B open.
 - [ ] **`R.8`** Audit clean-up: the 21 findings marked "Refactor backlog" in the [audit record](docs/development/V0_5_3_AUDIT.md), one per commit: unused code, duplicated helpers, then measured slow paths. End of part B.
-- [ ] **`R.9`** Records at each push: `AGENTS.md` repo map through the dev harness, file names in the contracts, and before and after sizes.
+- [ ] **`R.9`** Records at each push: `AGENTS.md` repo map through the dev harness, file names in the contracts, and before and after sizes. **Done for part A.**
+
+**Phase R part A gate, still open for the owner:**
+
+- [ ] A real recording on Windows and one on macOS from the part A tree: record, stop, transcribe, cancel, quit while recording.
+- [ ] Decide when to fix the lost `signalProcessTree` import in the Chat service. The reason is in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
 
 ### Phase 3 — Small fixes
 

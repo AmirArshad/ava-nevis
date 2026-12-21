@@ -24,7 +24,7 @@ Python path. Parsed results are cached by stat signature, ignored if the file ch
 within the last 25 ms, and returned as deep copies. Python remains the only writer.
 
 Because of this, record normalization exists twice: `backend/meetings/normalization.py`
-and `meeting-manager-client.js`. Change both together, with their tests.
+and `src/main/meetings/normalize-records.js`. Change both together, with their tests.
 
 ### Local audio import commit
 

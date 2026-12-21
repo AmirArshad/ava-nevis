@@ -29,16 +29,17 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 |------|---------|
 | Devices | `backend/device_helpers.py` — blocklist, record shaping, dedupe, sort, macOS virtual loopback |
 | Common | `backend/common/sensitive_text.py`, `backend/common/hf_runtime.py`, `backend/common/process_priority.py` |
-| Meetings | `backend/meetings/normalization.py`, `speaker_names.py`, `scan_import.py`, `paths.py`, `store.py`, `delete_tx.py` |
+| Meetings | `backend/meetings/cli.py` (command line of `meeting_manager.py`), `normalization.py`, `speaker_names.py`, `scan_import.py`, `paths.py`, `store.py`, `delete_tx.py` |
 | Recorder stdout | `backend/audio/recorder_stdout.py` — structured `send_*` emitters; platform recorders keep thin wrappers |
+| Recorder command line | `backend/audio/recorder_cli.py` — shared arguments and the stdin command loop; `linux_devices.py`, `macos_pcm.py` hold platform helpers |
 | Recorder temps | `backend/audio/recorder_temp_paths.py` — non-scanned `.pcm.tmp` paths |
-| Durable capture | `backend/audio/capture_mode.py`, `capture_manifest.py`, `track_spool.py`, `capture_spool_runtime.py`, `capture_alignment.py`, `streaming_post_processor.py`, `capture_recovery.py`, `windows_callback_health.py` — capture modes, on-disk spools, shared start-alignment pads, bounded finalize, interrupted-session recovery |
+| Durable capture | `backend/audio/capture_mode.py`, `capture_manifest.py`, `track_spool.py`, `capture_spool_runtime.py`, `capture_alignment.py`, `capture_tracks.py`, `streaming_post_processor.py`, `capture_recovery.py`, `windows_callback_health.py` — capture modes, on-disk spools, shared start-alignment pads, bounded finalize, interrupted-session recovery |
 | Audio processing | `backend/audio/processor.py`, `compressor.py`, `wav_io.py`, `timeline.py`, `constants.py` |
 | macOS capture | `backend/audio/swift_audio_capture.py`, `macos_stereo_repair.py`, `macos_desktop_diagnostics.py`, `macos_stream_alignment.py`, `swift_pcm_alignment.py`, `swift_helper_status.py` |
 | Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and Parakeet runtimes |
 | Diarization | `backend/diarization/audio_prep.py`, `speaker_segments.py` — ffmpeg 16 kHz mono prep and speaker-segment normalization |
 | Summaries | `backend/summaries/sidecar_io.py`, `summary_pipeline.py`, `summary_grounding.py`, `summary_language.py`, `language_labels.py`, `templates.py`, `llama_runtime.py`, `hf_model_downloader.py` |
-| Search & Chat | `backend/search/history_index.py`, `backend/search/cli.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py` |
+| Search & Chat | `backend/search/history_index.py` (schema, connection, public functions) over `index_common.py`, `passages.py`, `index_sync.py`, `index_query.py`; `backend/search/cli.py`, `backend/history_qa/query_parsing.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py` |
 
 ## Setup
 
@@ -105,8 +106,8 @@ Spawned per-invocation by `src/main/` services — not a long-running server. Pl
 ## Maintenance hotspots
 
 - `src/main.js` — composition root; easy to regress via quit/compute-queue or path resolution.
-- `src/renderer/app.js` — the largest file and the biggest hotspot; many implicit assumptions, controller extraction deferred.
-- `src/main/recorder-service.js`, `transcription-service.js` — most IPC and subprocess orchestration.
+- `src/renderer/app.js` and the feature files that load before it — one shared script scope, no DOM tests; load order and shared state are easy to break.
+- `src/main/recorder/` and `src/main/transcription/` (wired by `recorder-service.js` and `transcription-service.js`) — most IPC and subprocess orchestration.
 - `backend/audio/windows_recorder.py` — timing-, sample-rate-, and callback-sensitive.
 - `backend/audio/macos_recorder.py` — threading + native helper + permission edge cases.
 - `backend/audio/linux_recorder.py` — Pulse/PipeWire SoundCard capture; vanished-monitor poll; linux-v1 finalization.

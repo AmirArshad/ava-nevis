@@ -4,6 +4,8 @@ Status: **scope settled with the owner on `2026-12-21`.** The decisions are in [
 
 This is slice `R.0` of the `v0.5.3` code-health phase in [todo.md](../../todo.md). It says, for each large file, what the file mixes, where each part goes, who owns the shared state, the order of the moves and the tests that pin behaviour first. The phase changes where code lives. It changes no behaviour.
 
+**Part A is implemented.** See [Part A result](#part-a-result) for the sizes, the corrections to this map and what was left. Part B has not started.
+
 The rules for a move are the [extraction rules](../initiatives/AVANEVIS_CODEBASE_REFACTOR.md#how-to-implement-each-extraction-read-this-first) and [abort conditions](../initiatives/AVANEVIS_CODEBASE_REFACTOR.md#abort-conditions) of the earlier refactor design. Line numbers in this page are from `release/0.5.3` at `80465465`.
 
 ## Sizes and targets
@@ -512,3 +514,54 @@ Settled with the owner on `2026-12-21`.
 | A split that turns out unsafe | It is left, the reason is recorded, and the lane carries on. |
 
 For the files added in the second draft (`parakeet-setup.js`, `ai-addon-state.js`, `summary-setup.js`, `meeting-manager-client.js`, `storage-export-service.js` and the `history_index.py` file split) this page gives the jobs and targets. Each builder writes the exact line list as its first step and the lead checks it before any move.
+
+## Part A result
+
+Implemented in slices `R.1` to `R.7`, `R.10` and `R.11`: 92 move commits (51,862 lines), 4 state-object commits, and the test and wiring commits around them.
+
+| File | Before | After part A | Target |
+|---|---|---|---|
+| `src/renderer/app.js` | 20,425 | 1,221 | 1,450 |
+| `src/renderer/styles.css` | 11,019 | 16 files, largest 1,398 | 1,400 each |
+| `src/renderer/onboarding-wizard-helpers.js` | 1,744 | 448 | 1,000 |
+| `src/main/transcription-service.js` | 5,311 | 361 | 1,000 |
+| `src/main/parakeet-setup.js` | 2,348 | 1,096 | 1,500 |
+| `src/main/recorder-service.js` | 3,026 | 697 | 800 |
+| `src/main.js` | 2,638 | 1,412 | 1,500 |
+| `src/ai-addon/manifest-store.js` | 3,800 | 1,377 | 1,500 |
+| `src/ai-addon-state.js` | 2,264 | 942 | 1,500 |
+| `src/ai-addon/summary-setup.js` | 2,137 | 1,874 | 1,900 |
+| `src/main/history-qa-service.js` | 2,528 | 1,149 | 1,500 |
+| `src/main/meeting-manager-client.js` | 1,645 | 1,050 | 1,200 |
+| `src/main/storage-export-service.js` | 1,642 | 676 | 1,200 |
+| `backend/search/history_index.py` | 2,839 | 703 | 1,200 |
+| `backend/meeting_manager.py` | 1,773 | 1,498 | 1,500 |
+| `backend/history_qa/retrieval.py` | 1,670 | 1,019 | 1,400 |
+| `backend/audio/streaming_post_processor.py` | 1,563 | 1,189 | 1,400 |
+| `backend/audio/windows_recorder.py` | 1,524 | 1,497 | 1,500 |
+| `backend/audio/linux_recorder.py` | 1,567 | 1,492 | 1,500 |
+| `backend/audio/macos_recorder.py` | 1,765 | 1,721 | 1,650, missed |
+
+Files still over 1,500 lines under `src/` and `backend/`: `summary-setup.js` (part B), `macos_recorder.py` and `index.html`.
+
+### Left, with the reason
+
+- **The running-state and level methods of `macos_recorder.py`.** A test replaces two of them on the recorder, and the only way to move them is a new base class for the recorder. macOS could not be run where part A was built, and the file would still be over 1,500 lines. It keeps a ceiling of 1,721.
+- **`UPDATER_IPC_CHANNELS` and `checkMacOSPermissions` stay in `main.js`.** The first is used by the registration loop that stays there. The contract snapshot test reads the second there.
+
+### Still open
+
+- **Audit finding 15 of the recording area** (unused in-memory helpers and duplicate thresholds in `streaming_post_processor.py`) is not done by `R.7`. It needs code deleted, which a move commit may not do. It goes to `R.8`.
+- **A forced shutdown does not signal the process group of `llama-server`.** `src/main/history-qa/llama-server-lifecycle.js` imports `signalProcessTree` from a module that does not export it. The bug is older than this phase. The server itself is still killed. It is listed under `KNOWN_LOST` in `scripts/check-free-identifiers.js`, and the entry goes with the fix.
+
+### Corrections to the map
+
+- **`parakeet-setup.js`** gave three files. `resolveTarget` and `getStatus` call each other, so both are in `src/main/parakeet/status.js`.
+- **`transcription-service.js`:** `qwen3-asr-temp.js` starts at line 138, `parakeet-probe-cache.js` at 762 and the control queue at 402. `spawn-args.js` ends its first range at 400 and `job-ipc.js` ends at 5266. `resolveParakeetBundledSitePackages` (1676–1686) went to the Parakeet job. The device and request files also call each other. The queue moved before the job runners.
+- **`history_index.py`:** `search_history_index` stays, because it calls the connection, sync and rebuild code. `passages.py` starts at line 214. Names that tests patch are not imported back, so an old patch fails with an error and does not pass silently.
+- **`retrieval.py`:** `query_parsing.py` also takes the word lists and patterns that only the parsing uses.
+- **The recorders:** `linux_devices.py` and `macos_pcm.py` hold platform helpers. The Linux file needed one to reach its target.
+- **`ai-addon-state.js`:** all runtime artifact tables moved (lines 85–776), not only the first one, because the model catalogue uses them.
+- **`history-qa-service.js`:** each of the first two files also takes one constant that only it uses, and `qa-session.js` starts at 1186. `storage-export-service.js` gave its sanitising and naming helpers to the plan and archive files.
+- **Renderer:** 83 single-owner names moved, not 87.
+- **State object names:** `recorderState`, `appState`, `qaState` and `storageState`. `exportState` was already taken.

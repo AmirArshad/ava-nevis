@@ -4,7 +4,9 @@ The channel ownership table below is canonical. A channel rename or payload chan
 
 ### Renderer conventions
 
-Plain HTML/CSS/JS — no React or Vue. `src/renderer/app.js` is the state machine; prefer **extracting** pure logic into `src/renderer/*-helpers.js` with a matching `tests/js/*-helpers.test.js` over growing `app.js`. IPC only through `window.electronAPI`.
+Plain HTML/CSS/JS — no React or Vue. The scripts share one global scope: one file per feature area (`history-list.js`, `recording-session.js`, `chat-view.js`, `settings-tab.js` and others), then `app.js`, which loads last and holds the shared state, `init` and the listener set-up. State that one file uses is declared in that file. State that two or more files use is in `app.js`, or in the file of its feature when it was declared there. A file must not read a name of a later script while it loads, and a top-level name may exist only once across the scripts (`tests/js/renderer-script-order.test.js`, `scripts/check-free-identifiers.js`). Put new pure logic in `src/renderer/*-helpers.js` with a matching `tests/js/*-helpers.test.js`. IPC only through `window.electronAPI`.
+
+Styles are `src/renderer/styles/01-…` to `16-…`, linked in the order of their numbers because later rules override earlier ones.
 
 Non-obvious: the saved `.md` transcript is the source of truth (the viewer renders it with timestamp chips); recording rename updates metadata **by meeting ID and deliberately does not rename files on disk**; keep the DPR-aware canvas/scrubber patterns when touching the visualizer or playback UI.
 
@@ -14,14 +16,16 @@ User-facing copy in the renderer, main-process alerts/toasts, and docs uses `rec
 
 Each of these fans out further than it looks.
 
-- **Recorder process output** → Windows/macOS/Linux recorders, `src/main/recorder-service.js`, `src/main-process/recorder-output-helpers.js` (+ facade), `tests/js/recorder-event-contract.test.js`, and any renderer UI state keyed on that progress.
+- **Recorder process output** → Windows/macOS/Linux recorders, `src/main/recorder/recorder-ipc.js` and `stop-cancel.js`, `src/main-process/recorder-output-helpers.js` (+ facade), `tests/js/recorder-event-contract.test.js`, and any renderer UI state keyed on that progress.
 - **Saved meeting filenames or locations** → `recorder_temp_paths.py`, Windows/macOS/Linux recorders, compressor input-format handling, `backend/meeting_manager.py`, `backend/meetings/scan_import.py`, delete logic, renderer playback assumptions, `tests/python/test_recorder_temp_and_scan_recovery.py`.
-- **Model download behavior** → `src/main.js`, `src/main/parakeet-setup.js`, `src/main/transcription-engine-catalog.js`, the renderer setup flow, and build logic if bundled/offline semantics change.
-- **AI catalog or runtime pins** → `src/ai-addon-state.js`, `src/ai-addon-setup.js` if cache/setup semantics move, `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `todo.md` if product defaults change, `tests/js/ai-addon-*.test.js`. Adding or renaming an engine also updates Settings About credits (`src/renderer/index.html`), `THIRD_PARTY_NOTICES.md`, and `tests/js/legal-notices.test.js`.
+- **Model download behavior** → `src/main.js`, `src/main/parakeet-setup.js` and `src/main/parakeet/`, `src/main/transcription/engine-setup-ipc.js`, `src/main/transcription-engine-catalog.js`, the renderer setup flow, and build logic if bundled/offline semantics change.
+- **AI catalog or runtime pins** → `src/ai-addon/catalog/` (re-exported by `src/ai-addon-state.js`), `src/ai-addon-setup.js` if cache/setup semantics move, `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `todo.md` if product defaults change, `tests/js/ai-addon-*.test.js`. Adding or renaming an engine also updates Settings About credits (`src/renderer/index.html`), `THIRD_PARTY_NOTICES.md`, and `tests/js/legal-notices.test.js`.
 
 ## IPC channel ownership
 
 Not inferable from the tree, and the highest-risk surface in the repo. Renaming or re-shaping a channel means updating the owning service, `src/preload.js`, **and every** renderer call site.
+
+Each service file wires its service and returns the public functions. The larger ones keep their jobs, and some of their handlers, in a folder next to them: `recorder/`, `transcription/` and `parakeet/`, `history-qa/`, `meetings/`, `storage/`. A file there exports one `create…(context)` or `register…(ipcMain, context)` function. Mutable state is one object, owned by the service and passed on (`recorderState`, `qaState`, `storageState`; `appState` in `app-state.js` for `src/main.js`). Read it at call time and never unpack a value from it when a context is built.
 
 | Service in `src/main/` | Channels |
 |---|---|

@@ -63,7 +63,7 @@ These areas have code coverage and smoke coverage, but still need real-hardware 
 ## Related Files
 
 - `src/main.js` (composition root)
-- `src/main/recorder-service.js`
+- `src/main/recorder-service.js` and `src/main/recorder/`
 - `src/main/device-ipc.js`
 - `src/renderer/app.js`
 - `backend/audio/macos_recorder.py`

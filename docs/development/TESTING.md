@@ -232,6 +232,13 @@ This is especially important for:
 - quit during active recording
 - Windows loopback recording
 
+## Code-size guard rails
+
+- **Size.** No source file under `src/`, `backend/` or `scripts/` may pass 1,500 lines, and no function under `src/` or `backend/` may pass 250 lines of its own (nested functions not counted). The exceptions are in `tests/js/budgets/`, one file per area. A recorded number must equal the current size: after you shrink one, run `node scripts/update-source-budgets.js`. It never raises a number.
+- **Lost names.** `node scripts/check-free-identifiers.js` checks that every name under `src/` resolves. It runs in the suite.
+- **Start-up smoke.** `tests/js/renderer-startup-smoke.test.js` opens the real page with stubbed IPC, visits every tab and the setup wizard, and fails on any renderer error or missing script tag. A new IPC channel that the page calls needs an answer in `tests/fixtures/electron/renderer-smoke-ipc.js`.
+- **Moving code.** `scripts/apply-move.js` moves line ranges named in a manifest under `scripts/move-manifests/`. `scripts/check-move-only.js` proves that a commit changed nothing else and prints the lines that connect the files. `scripts/rewrite-state-object.js` and `scripts/check-state-object-roundtrip.js` do the same for turning a service's shared `let` variables into one object. The header of each script describes its use.
+
 ## Regression themes
 
 When changing IPC, recording, or local AI behavior, run `npm run test:all` and consult the relevant contract in `docs/development/contracts/`. High-value automated areas:
