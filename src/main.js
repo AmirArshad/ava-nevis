@@ -37,7 +37,6 @@ const {
   normalizeRecordingStopPayload,
   parseRecordingStopResult,
   resolveStopTimeoutAction,
-  isSafeRecordingsAudioPath,
   isSafeRecordingsJsonPath,
   isSafeRecordingsMarkdownPath,
   parseRecorderStdoutChunk,
@@ -46,7 +45,6 @@ const {
   resolveExternalUrl,
   getLegalNoticesPath,
   resolveTranscriptionAudioFile,
-  summarizeAiBackendError,
   appendCappedSpawnLogBuffer,
   appendSpawnJsonResultBuffer,
   createLineChunkRedactor,
@@ -103,6 +101,7 @@ const { createHistorySearchService } = require('./main/history-search-service');
 const { createChatThreadStore } = require('./main/chat-thread-store');
 const { createHistoryQaService } = require('./main/history-qa-service');
 const { createRecorderService } = require('./main/recorder-service');
+const { createRecordingPathGuards } = require('./main/recording-path-guards');
 const { createRecordingsMaintenanceGate } = require('./main/recordings-maintenance-gate');
 const {
   createRecordingPresenceService,
@@ -771,10 +770,20 @@ function openTrustedExternalUrl(url) {
 // These register* calls run once at module load (same timing as the inline
 // ipcMain.handle registrations they replaced). Handler bodies live in
 // src/main/*.js; cross-module helpers are injected via dependency objects.
-// Hoisted function-declaration deps (getBackendModuleArgs, getRecordingsDir,
-// assertSafe*, etc.) are safe to pass here even though they are defined lower in
-// this file.
+// Hoisted function-declaration deps (getBackendModuleArgs, getRecordingsDir, etc.)
+// are safe to pass here even though they are defined lower in this file.
 // ============================================================================
+const {
+  assertSafeExistingRecordingAudioPath,
+  assertSafeExistingSegmentsPath,
+  assertSafeExistingTranscriptPath,
+  validateAiMetadataPaths,
+  summarizeDiarizationError,
+  summarizeSummaryValidationError,
+} = createRecordingPathGuards({
+  app, getRecordingsDir,
+});
+
 const recordingsMaintenanceGate = createRecordingsMaintenanceGate();
 const distributionMode = resolveDistributionMode({
   isPackaged: app.isPackaged,
@@ -2366,105 +2375,6 @@ app.on('will-quit', () => {
 
 function getRecordingsDir() {
   return path.join(app.getPath('userData'), 'recordings');
-}
-
-function assertSafeExistingRecordingAudioPath(audioPath) {
-  const recordingsDir = getRecordingsDir();
-  if (!isSafeRecordingsAudioPath({ filePath: audioPath, recordingsDir })) {
-    throw new Error('Audio file must be in the recordings directory.');
-  }
-
-  const resolvedPath = path.resolve(audioPath);
-  if (!fs.existsSync(resolvedPath)) {
-    throw new Error('Audio file was not found.');
-  }
-
-  return resolvedPath;
-}
-
-function assertSafeExistingSegmentsPath(segmentsJsonPath) {
-  const recordingsDir = getRecordingsDir();
-  if (!isSafeRecordingsJsonPath({ filePath: segmentsJsonPath, recordingsDir })) {
-    throw new Error('Speaker segment file must be in the recordings directory.');
-  }
-
-  const resolvedPath = path.resolve(segmentsJsonPath);
-  if (!fs.existsSync(resolvedPath)) {
-    throw new Error('Speaker segment file was not found.');
-  }
-
-  return resolvedPath;
-}
-
-function assertSafeExistingTranscriptPath(transcriptPath) {
-  const recordingsDir = getRecordingsDir();
-  if (!isSafeRecordingsMarkdownPath({ filePath: transcriptPath, recordingsDir })) {
-    throw new Error('Meeting transcript must be a Markdown file in the recordings directory.');
-  }
-
-  const resolvedPath = path.resolve(transcriptPath);
-  if (!fs.existsSync(resolvedPath)) {
-    throw new Error('Meeting transcript file was not found.');
-  }
-
-  return resolvedPath;
-}
-
-function validateAiMetadataPaths(updates = {}) {
-  const recordingsDir = getRecordingsDir();
-  const validated = { ...updates };
-
-  for (const key of Object.keys(validated)) {
-    if (key !== 'diarization' && key !== 'summary') {
-      throw new Error('AI metadata updates may only include diarization or summary.');
-    }
-  }
-
-  if (validated.diarization && typeof validated.diarization === 'object') {
-    validated.diarization = { ...validated.diarization };
-    if (validated.diarization.segmentsPath) {
-      if (!isSafeRecordingsJsonPath({ filePath: validated.diarization.segmentsPath, recordingsDir })) {
-        throw new Error('Speaker labels metadata must reference a JSON file in the recordings directory.');
-      }
-      validated.diarization.segmentsPath = path.resolve(validated.diarization.segmentsPath);
-    }
-  }
-
-  if (validated.summary && typeof validated.summary === 'object') {
-    validated.summary = { ...validated.summary };
-    if (validated.summary.jsonPath) {
-      if (!isSafeRecordingsJsonPath({ filePath: validated.summary.jsonPath, recordingsDir })) {
-        throw new Error('Summary metadata must reference a JSON file in the recordings directory.');
-      }
-      validated.summary.jsonPath = path.resolve(validated.summary.jsonPath);
-    }
-    if (validated.summary.markdownPath) {
-      if (!isSafeRecordingsMarkdownPath({ filePath: validated.summary.markdownPath, recordingsDir })) {
-        throw new Error('Summary metadata must reference a Markdown file in the recordings directory.');
-      }
-      validated.summary.markdownPath = path.resolve(validated.summary.markdownPath);
-    }
-  }
-
-  return validated;
-}
-
-function summarizeDiarizationError(errorOutput) {
-  return summarizeAiBackendError({
-    errorOutput,
-    userDataDir: app.getPath('userData'),
-    homeDir: os.homedir(),
-    genericMessage: 'Speaker diarization failed.',
-  });
-}
-
-function summarizeSummaryValidationError(errorOutput) {
-  return summarizeAiBackendError({
-    errorOutput,
-    userDataDir: app.getPath('userData'),
-    homeDir: os.homedir(),
-    genericMessage: 'Local summary generation failed.',
-  });
 }
 
 function terminateProcessBestEffort(proc) {
