@@ -77,6 +77,7 @@ const {
 const { createPythonRuntime } = require('./main/python-runtime');
 const { createSummaryProcessSlot } = require('./main/summary-process-slot');
 const { createSummaryDeviceMemory } = require('./main/summary-device-memory');
+const { createStartupCleanup } = require('./main/startup-cleanup');
 const { registerMeetingManagerClient } = require('./main/meeting-manager-client');
 const { registerDeviceIpc } = require('./main/device-ipc');
 const { registerFileExportIpc } = require('./main/file-export-ipc');
@@ -409,122 +410,6 @@ function assertTrustedRendererSender(event) {
   }
 }
 
-function isLocalAiActivityBlockingCleanup() {
-  const transcriptionBusy = Boolean(appState.transcriptionService && (
-    (typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
-      && appState.transcriptionService.getBusyTranscriptionJobCount() > 0)
-    || (typeof appState.transcriptionService.hasActiveDownloadsOrSetup === 'function'
-      && appState.transcriptionService.hasActiveDownloadsOrSetup())
-  ));
-  return transcriptionBusy
-    || (audioImportService && audioImportService.hasActive())
-    || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
-    || (appState.summaryService ? appState.summaryService.hasActiveSummaryGeneration() : false)
-    || (appState.historyQaService ? appState.historyQaService.hasLoadedOrActiveWork() : false)
-    || summaryProcessSlot.hasOutstandingProcess()
-    || aiComputeActionQueue.hasPendingWork()
-    || (appState.gpuRuntimeService ? appState.gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
-}
-
-function isRecorderActiveForCleanup() {
-  const recorderState = appState.recorderService && typeof appState.recorderService.getQuitInterceptInputs === 'function'
-    ? appState.recorderService.getQuitInterceptInputs()
-    : null;
-  return Boolean(recorderState && (
-    recorderState.hasRecordingProcess || recorderState.stopInProgress || recorderState.cancelInProgress
-  ));
-}
-
-// H-4: remove the orphaned managed Whisper CUDA 12 runtime (userData) and the
-// macOS MLX Whisper cache. Runs once per start inside the GPU resource queue,
-// so no model process, GPU runtime action or setup can run at the same time,
-// and the quit drain waits for it. Faster-whisper folders in the shared
-// Hugging Face cache are only listed in Settings > Storage.
-function scheduleRetiredWhisperCleanup() {
-  if (isQuitCommitted()) return;
-  const canContinueCleanup = () => !isQuitCommitted()
-    && !isLocalAiActivityBlockingCleanup()
-    && !isRecorderActiveForCleanup();
-  void gpuResourceActionQueue.enqueue(async () => {
-    if (!canContinueCleanup()) {
-      console.log('Retired Whisper cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
-      return;
-    }
-    const { cleanupRetiredWhisperArtifacts } = require('./main-process/retired-whisper-cleanup');
-    const report = await cleanupRetiredWhisperArtifacts({
-      userDataDir: app.getPath('userData'),
-      homeDir: os.homedir(),
-      platform: process.platform,
-      shouldContinue: canContinueCleanup,
-    });
-    if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
-      console.log('Retired Whisper cleanup:', JSON.stringify(report));
-    }
-  }).catch((error) => {
-    console.warn('Retired Whisper cleanup failed:', error?.message || error);
-  });
-}
-
-// H-7: remove leftovers of the retired Linux managed CUDA 12 runtime
-// (userData/ai-addons/cuda). The tree itself stays while a legacy CUDA 12
-// Summaries & Chat runtime still needs it (until Repair). Same queue and
-// guards as the Whisper cleanup above.
-function scheduleRetiredLinuxCudaCleanup() {
-  if (process.platform !== 'linux' || isQuitCommitted()) return;
-  const canContinueCleanup = () => !isQuitCommitted()
-    && !isLocalAiActivityBlockingCleanup()
-    && !isRecorderActiveForCleanup();
-  void gpuResourceActionQueue.enqueue(async () => {
-    if (!canContinueCleanup()) {
-      console.log('Retired Linux CUDA cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
-      return;
-    }
-    const { cleanupRetiredLinuxCudaArtifacts } = require('./main-process/retired-linux-cuda-cleanup');
-    const report = await cleanupRetiredLinuxCudaArtifacts({
-      userDataDir: app.getPath('userData'),
-      platform: process.platform,
-      shouldContinue: canContinueCleanup,
-    });
-    if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
-      appState.gpuRuntimeService?.invalidateCachedCudaStatus();
-      console.log('Retired Linux CUDA cleanup:', JSON.stringify(report));
-    }
-  }).catch((error) => {
-    console.warn('Retired Linux CUDA cleanup failed:', error?.message || error);
-  });
-}
-
-// Remove Parakeet staging trees left by a setup that the app quit out of
-// (userData/ai-addons/staging/parakeet/<operationId>). Same queue, guards and
-// path jail as the two cleanups above; a tree whose operation is still in
-// flight in this process is kept.
-function scheduleStaleParakeetStagingCleanup() {
-  if (isQuitCommitted()) return;
-  const canContinueCleanup = () => !isQuitCommitted()
-    && !isLocalAiActivityBlockingCleanup()
-    && !isRecorderActiveForCleanup();
-  void gpuResourceActionQueue.enqueue(async () => {
-    if (!canContinueCleanup()) {
-      console.log('Parakeet staging cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
-      return;
-    }
-    const { cleanupParakeetStagingLeftovers } = require('./main-process/parakeet-staging-cleanup');
-    const report = await cleanupParakeetStagingLeftovers({
-      userDataDir: app.getPath('userData'),
-      activeOperationIds: () => (appState.transcriptionService
-        && typeof appState.transcriptionService.getActiveDownloadsSnapshot === 'function'
-        ? appState.transcriptionService.getActiveDownloadsSnapshot()
-        : []),
-      platform: process.platform,
-      shouldContinue: canContinueCleanup,
-    });
-    if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
-      console.log('Parakeet staging cleanup:', JSON.stringify(report));
-    }
-  }).catch((error) => {
-    console.warn('Parakeet staging cleanup failed:', error?.message || error);
-  });
-}
 
 function openTrustedExternalUrl(url) {
   const trustedUrl = resolveExternalUrl(url);
@@ -584,6 +469,15 @@ const {
 
 const { getSummaryDeviceMemory } = createSummaryDeviceMemory({
   app, appState, isQuitCommitted,
+});
+
+const {
+  scheduleRetiredWhisperCleanup,
+  scheduleRetiredLinuxCudaCleanup,
+  scheduleStaleParakeetStagingCleanup,
+} = createStartupCleanup({
+  app, appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, isQuitCommitted,
+  audioImportService: { hasActive: () => audioImportService.hasActive() },
 });
 
 const recordingsMaintenanceGate = createRecordingsMaintenanceGate();

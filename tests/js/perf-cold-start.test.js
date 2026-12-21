@@ -348,11 +348,23 @@ test('macOS getMacOSPermissionStatus coalesces concurrent identical probes witho
   assert.equal(r3.run, 2);
 });
 
+/** What a file in src/main/ runs when it is required, with its require paths as src/main.js would write them. */
+function readStartupModuleTop(name) {
+  const source = readUtf8(path.join(ROOT, 'src', 'main', `${name}.js`));
+  const end = source.indexOf('\nfunction create');
+  assert.ok(end > 0, `expected a create function in src/main/${name}.js`);
+  return source.slice(0, end).replaceAll("require('./", "require('./main/").replaceAll("require('../", "require('./");
+}
+
 test('src/main.js keeps app.whenReady() critical path non-blocking and defers heavy checks & cleanups', () => {
   const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
 
   // Heavy / deferred-only modules are not eagerly required at module top level.
-  const topSection = mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);'));
+  const topSection = [
+    mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);')),
+    // The files with the start-up work. main.js requires them at its top, so their own top counts too.
+    ...['startup-cleanup'].map(readStartupModuleTop),
+  ].join('\n');
   assert.equal(topSection.includes("require('./ai-addon-setup')"), false);
   assert.equal(topSection.includes("require('./main/updater-service')"), false);
   assert.equal(topSection.includes("require('./main-process/retired-whisper-cleanup')"), false);
@@ -403,7 +415,7 @@ test('src/main.js keeps app.whenReady() critical path non-blocking and defers he
     'scheduleStaleParakeetStagingCleanup',
   ]) {
     assert.match(deferredTasks, new RegExp(`\\b${cleanup}\\(\\);`), `${cleanup} must be scheduled at startup`);
-    const source = extractTopLevelFunctionSource(mainSource, cleanup);
+    const source = extractTopLevelFunctionSource(readUtf8(path.join(ROOT, 'src', 'main', 'startup-cleanup.js')), cleanup);
     for (const guard of [
       /gpuResourceActionQueue\.enqueue\(/,
       /isQuitCommitted\(\)/,

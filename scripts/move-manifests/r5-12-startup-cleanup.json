@@ -1,0 +1,72 @@
+{
+  "description": "Move the three scheduled clean-ups out of main.js. The three lazy require lines stay out of the ranges, because their relative paths change.",
+  "targets": [
+    {
+      "path": "src/main/startup-cleanup.js",
+      "header": [
+        "'use strict';",
+        "",
+        "/**",
+        " * The three clean-ups that run once after start-up, in the GPU resource queue and only",
+        " * while no local AI work and no recording is active.",
+        " */",
+        "",
+        "const os = require('os');",
+        "",
+        "function createStartupCleanup(context) {",
+        "  const {",
+        "    app,",
+        "    appState,",
+        "    summaryProcessSlot,",
+        "    aiComputeActionQueue,",
+        "    gpuResourceActionQueue,",
+        "    isQuitCommitted,",
+        "    audioImportService,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main.js",
+          "lines": "412-452",
+          "indent": 2
+        },
+        {
+          "source": "src/main.js",
+          "lines": "454-481",
+          "indent": 2,
+          "before": [
+            "      const { cleanupRetiredWhisperArtifacts } = require('../main-process/retired-whisper-cleanup');"
+          ]
+        },
+        {
+          "source": "src/main.js",
+          "lines": "483-510",
+          "indent": 2,
+          "before": [
+            "      const { cleanupRetiredLinuxCudaArtifacts } = require('../main-process/retired-linux-cuda-cleanup');"
+          ]
+        },
+        {
+          "source": "src/main.js",
+          "lines": "512-527",
+          "indent": 2,
+          "before": [
+            "      const { cleanupParakeetStagingLeftovers } = require('../main-process/parakeet-staging-cleanup');"
+          ]
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    scheduleRetiredWhisperCleanup,",
+        "    scheduleRetiredLinuxCudaCleanup,",
+        "    scheduleStaleParakeetStagingCleanup,",
+        "  };",
+        "}",
+        "",
+        "module.exports = { createStartupCleanup };"
+      ]
+    }
+  ]
+}
