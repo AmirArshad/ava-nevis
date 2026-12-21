@@ -4,6 +4,46 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## v0.5.3 slice 1.5: long diarised summary on real runs (2026-12-21)
+
+Slice `1.5` of `v0.5.3` proves the Phase 1 summary fix on real hardware in two steps. Both steps passed. No transcript or summary text is recorded here.
+
+### Windows step: synthetic transcript, before and after the fix
+
+Windows, NVIDIA GeForce RTX 4070 `12 GB`, Gemma 4 12B `Q4_0`, `llama.cpp` `b13171` on CUDA 13.5, context `32,768`, synthetic 3,000-turn diarised transcript through the real `llama-server`.
+
+| Backend | Result |
+|---|---|
+| `8b7e4ad` (before the fix) | Fails with HTTP 400 on a `43,794`-token prompt. |
+| Fixed backend | Finishes: five chunk prompts of about `22,800` to `23,500` tokens and one merge. |
+| `c3b47b6` (repeat) | Finishes: five chunks, one merge, `126 s`. |
+
+### CachyOS step: the original recording with Gemma 4
+
+The recording from `2026-12-18` that first showed `Local summary server returned HTTP 400.` at `Summarizing transcript chunk.` was summarised to the end on the first attempt.
+
+The app ran from the `release/0.5.3` checkout at `dff570d2` (`electron .`, package version `0.5.2`, Electron `46.0.0-beta.5`). Product code is identical to `c3b47b6`. It used the existing library in Electron `userData` and the installed model and runtime. The run went through the History UI: open the recording, **Generate summary**, choose Gemma 4 12B in the dialog, confirm. Product code was not changed. An observation-only preload in the main process (`electron -r`) copied `llama-server`'s own log lines and the runner's progress events to a file outside the repository, and `nvidia-smi` was sampled every 5 s.
+
+| Item | Value |
+|---|---|
+| Host | CachyOS x86_64, Linux `7.3.10`, Hyprland/Wayland, NVIDIA GeForce RTX 4070 `12 GB`, driver `620.85.02` |
+| Recording | `104 min 15 s`, English, Parakeet v3 transcript of `181,888` bytes, Speakrs diarisation with two speakers, tag `meeting` |
+| Model | Gemma 4 12B (`gemma-4-12b`, `gemma-4-12B-it-Q4_0.gguf`), profile `detailed`, format `meeting`, language `en` |
+| Runtime | `llama-cpp-b13171-linux-x64-cuda-13.5` (`llama-server`, `llama.cpp` `b13171`) |
+| Server arguments | `--ctx-size 32768 --n-gpu-layers 999 --parallel 1 --no-webui --no-warmup --flash-attn auto --cache-ram 1024 --reasoning off --fit off`, no KV cache quantisation |
+| GPU and backend | CUDA. The server process had `libggml-cuda.so`, `libcudart.so.13` and `libcublas.so.13` loaded and held `8,218` to `8,220 MiB` of VRAM for the whole job. GPU utilisation was `97` to `100%` in all 20 samples taken during the job. Prompt processing ran at about `2,390` to `2,710` tokens per second and generation at about `45` to `48`. No CPU fallback. |
+| Effective context | `32,768` tokens (`n_ctx_slot`). Prompt budget `29,656` = `32,768` less `2,600` output tokens less a `512`-token margin. |
+| Chunks | `3`. Prompt tokens `24,593`, `25,051` and `13,028`; output tokens `698`, `518` and `596`. |
+| Merges | `1`. `2,860` prompt tokens, `1,464` output tokens. |
+| Language checks | `5` (the transcript sample, each chunk summary, the final summary): about `530` to `1,900` prompt tokens each. |
+| Splits, retries, errors | None. No HTTP error, no coded failure, and the server reported `truncated = 0` for every request. |
+| Duration | `109.3 s` from confirming the dialog to `Local summary completed.` The runner process ran for `101.4 s`; the model loaded in `1.0 s` from a warm file cache. |
+| Repair gate | Did not fire. The status check reported the model and runtime as valid and not outdated, because the runtime was already at the pinned `b13171` (last validated `2026-12-18`). Repair was not run and nothing was downloaded; the runner had the Hugging Face offline environment set. |
+| What the app wrote | The summary JSON and Markdown sidecars, the recording's `ai.summary` entry in `meetings.json` (`status: completed`) and the search index. The transcript and every other recording were unchanged. |
+| Clean-up | No `avanevis-summary-*` temp folder was left. The app quit with exit code 0, `llama-server` exited with code 0 and VRAM returned to its idle level. One model process ran at a time. |
+
+Not covered by this run: the `SUMMARY_RUNTIME_REPAIR_REQUIRED` refusal on real hardware, because no installed model needed Repair on this machine. It is covered by automated tests only. The backend from before the fix was not re-run against this recording; the before-and-after comparison is the Windows step.
+
 ## Windows v0.5.2 branch qualification (2026-12-17)
 
 Tested `release/0.5.2` from `d7ea651` with the fixes in this change. The package version was still 0.5.1. These unsigned local builds are separate from the published 0.5.1 artifacts. SHA-256 for the final builds follows.
