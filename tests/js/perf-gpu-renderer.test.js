@@ -1,16 +1,15 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
-const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 const canvasHelpers = require('../../src/renderer/canvas-helpers');
 const { getCaptureModeSources } = require('../../src/renderer/recording-state-helpers');
 
-const cssSource = readUtf8(path.join(ROOT, 'src/renderer/styles.css')).replace(/\r\n/g, '\n');
+const cssSource = readStyles();
 const appSource = readAppSource();
 
 function extractAudioVisualizerSource(source) {

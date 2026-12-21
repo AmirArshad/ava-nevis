@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 const { formatAiAddonProgressText } = require('../../src/renderer/formatters');
 const {
   getIpcErrorMessage,
@@ -1864,7 +1864,7 @@ test('compact library groups Installed (default first), In progress, Needs atten
   assert.equal(refreshedRestricted.open, true);
 
   // CSS hides [hidden] legacy footprint cleanly.
-  const css = fs.readFileSync(path.join(__dirname, '../../src/renderer/styles.css'), 'utf8');
+  const css = readStyles();
   assert.match(css, /\.ai-addon-card\s+\.ai-addon-footprint\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
 });
 

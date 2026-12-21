@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
 const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
@@ -28,7 +28,7 @@ const { getAiAddonPrerequisitePrompt } = aiAddonUiHelpers;
 
 const APP_SOURCE = readAppSource();
 const HTML_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
-const CSS_SOURCE = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'styles.css'), 'utf8').replace(/\r\n/g, '\n');
+const CSS_SOURCE = readStyles();
 
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial));

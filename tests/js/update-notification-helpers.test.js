@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 
 const {
   RAIL_UPDATE_RING_CIRCUMFERENCE,
@@ -444,7 +444,7 @@ test('buildUpdateViewModel, formatStoreUpdatesDescription, and shouldAutoSurface
 test('Updates Settings preserves hidden on rows and buttons with author display rules', () => {
   const renderer = path.join(__dirname, '../../src/renderer');
   const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
-  const css = fs.readFileSync(path.join(renderer, 'styles.css'), 'utf8');
+  const css = readStyles();
   const section = html.match(/<section\b[^>]*id="updates-settings"[^>]*>([\s\S]*?)<\/section>/)[1];
   for (const id of ['last-checked-row', 'actions', 'primary-btn', 'github-btn', 'auto-download-row']) {
     assert.ok(section.includes(`id="update-settings-${id}"`), id);
@@ -527,7 +527,7 @@ test('buildUpdateViewModel distinguishes idle, up-to-date, checking, installing,
 test('Update popover hides unused buttons, collapses empty body/footer, uses SVG toggleAttribute, and History empty state uses logo', () => {
   const renderer = path.join(__dirname, '../../src/renderer');
   const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
-  const css = fs.readFileSync(path.join(renderer, 'styles.css'), 'utf8');
+  const css = readStyles();
   const appJs = readAppSource();
 
   assert.match(css, /#update-popover \[hidden\]\s*\{\s*display:\s*none;/);

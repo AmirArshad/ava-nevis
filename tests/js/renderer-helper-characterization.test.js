@@ -10,7 +10,7 @@ const {
   extractTopLevelFunctionSource,
   readUtf8,
 } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 
 const {
   getRecordButtonAction,
@@ -39,7 +39,6 @@ const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage } = requir
 const { roundedBar } = require('../../src/renderer/canvas-helpers');
 
 const INDEX_HTML = path.join(ROOT, 'src', 'renderer', 'index.html');
-const STYLES_CSS = path.join(ROOT, 'src', 'renderer', 'styles.css');
 
 const EXPECTED_RENDERER_GLOBALS = [
   'recordingStateHelpers',
@@ -351,7 +350,7 @@ test('meeting detail exposes semantic header and labelled action region without 
 });
 
 test('renderer visual foundation includes responsive History and reduced-motion behavior', () => {
-  const css = readUtf8(STYLES_CSS);
+  const css = readStyles();
 
   assert.match(css, /@media\s*\(max-width:\s*900px\)[\s\S]*?\.history-layout\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
@@ -365,7 +364,7 @@ test('renderer visual foundation includes responsive History and reduced-motion 
 });
 
 test('responsive recording controls stay grouped when the visualizer stacks', () => {
-  const css = readUtf8(STYLES_CSS);
+  const css = readStyles();
 
   assert.match(
     css,
@@ -452,7 +451,7 @@ test('activateTab synchronizes active navigation styling and accessibility state
 
 test('Record UI hides unavailable split cap during active recording, uses Desktop track naming, and wires live source mute buttons', () => {
   const html = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
-  const css = readUtf8(path.join(ROOT, 'src', 'renderer', 'styles.css'));
+  const css = readStyles();
 
   // Split cap hidden during recording/processing while primary button regains full radius.
   assert.match(
@@ -565,7 +564,7 @@ test('Settings exposes Keyboard Shortcuts discovery and section links', () => {
   assert.match(html, /Works while AvaNevis is focused/);
   const appSource = readAppSource();
   assert.match(appSource, /\.settings-subnav a\[href\^="#"\]/);
-  const css = readUtf8(STYLES_CSS);
+  const css = readStyles();
   assert.match(css, /\.settings-subnav/);
 });
 
@@ -1108,7 +1107,7 @@ test('removal confirmations and surfaced reasons use disable/enable wording', ()
 
 test('Phase 2 recording tag UI surfaces, CSS rules, and app.js bindings are present', () => {
   const html = readUtf8(INDEX_HTML);
-  const css = readUtf8(STYLES_CSS);
+  const css = readStyles();
   const appSource = readAppSource();
 
   for (const elementId of [
@@ -1195,7 +1194,7 @@ test('clearing Chat scope blocks competing updates and preserves a draft until t
 
 test('Speaker setup UX surfaces, progress controls, and recording banners are wired cleanly', () => {
   const html = readUtf8(INDEX_HTML);
-  const css = readUtf8(STYLES_CSS);
+  const css = readStyles();
   const appSource = readAppSource();
 
   for (const elementId of [

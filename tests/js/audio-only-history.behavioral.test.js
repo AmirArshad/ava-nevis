@@ -1,11 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { ROOT, extractTopLevelFunctionSource, readUtf8 } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 
@@ -395,6 +394,6 @@ test('opening a recording in the narrow layout scrolls to its details, and refre
 });
 
 test('the separate audio-only setup button is gone', () => {
-  const styles = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
+  const styles = readStyles();
   assert.doesNotMatch(appSource + styles, /audio-only-setup-parakeet-btn|Set up Parakeet in Settings/);
 });

@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 
 const {
   ONBOARDING_VERSION,
@@ -924,7 +924,7 @@ test('resolveOnboardingFocusTrapAction wraps Tab / Shift+Tab and maps Escape to 
 
 test('index.html, styles.css, and app.js wire accessible onboarding wizard without forbidden identifiers or auto-downloads', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
-  const css = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
+  const css = readStyles();
   const appSource = readAppSource();
 
   // Forbidden legacy identifiers must never appear
@@ -1718,7 +1718,7 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
 
 test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap, and RTL/Bidi transcript rules', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
-  const css = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
+  const css = readStyles();
   const appSource = readAppSource();
 
   // Both onboarding drawers start collapsed with inert and aria-expanded="false"

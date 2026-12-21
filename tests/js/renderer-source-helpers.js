@@ -23,4 +23,10 @@ const listAppScripts = () => listRendererScripts().filter((file) => !isHelperMod
 /** The text of those scripts, joined in load order. */
 const readAppSource = () => listAppScripts().map(readRendererFile).join('\n');
 
-module.exports = { isHelperModule, listAppScripts, listRendererScripts, readAppSource, readRendererFile };
+/** The style sheets of the page in load order. */
+const listStyleSheets = () => [...readRendererFile('index.html').matchAll(/<link rel="stylesheet" href="([^"]+)" \/>/g)].map((match) => match[1]);
+
+/** The text of the style sheets, joined in load order. */
+const readStyles = () => listStyleSheets().map(readRendererFile).join('');
+
+module.exports = { isHelperModule, listAppScripts, listRendererScripts, listStyleSheets, readAppSource, readRendererFile, readStyles };

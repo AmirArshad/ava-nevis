@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
 const {
   CUDA_MIGRATION_STEP_KINDS,
@@ -534,7 +534,7 @@ test('ignores malformed or unknown progress inputs without throwing', () => {
 
 test('index.html and styles.css wire top-bar downloads indicator with accessible semantics and reduced-motion support', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
-  const css = readUtf8(path.join(ROOT, 'src/renderer/styles.css'));
+  const css = readStyles();
 
   assert.match(html, /<script src="downloads-indicator-helpers\.js" defer><\/script>/);
   assert.ok(

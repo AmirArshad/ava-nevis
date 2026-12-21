@@ -2,11 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 const vm = require('node:vm');
 
-const { ROOT, readUtf8 } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const { clearElement } = require('../../src/renderer/dom-helpers');
 const { formatAiAddonProgressText, formatBytes, formatStatusLabel } = require('../../src/renderer/formatters');
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
@@ -885,7 +883,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
   );
   assert.equal(winDirectNoGpu.elements.get('setup-diarization-btn').disabled, false);
 
-  const css = readUtf8(path.join(ROOT, 'src', 'renderer', 'styles.css'));
+  const css = readStyles();
   assert.ok(css.includes('.recording-speaker-banner .recording-speaker-banner-message'));
 });
 

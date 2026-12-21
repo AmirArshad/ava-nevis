@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const migrationHelpers = require('../../src/renderer/cuda-migration-helpers');
 const {
   CUDA_MIGRATION_DOWNLOAD_ID,
@@ -42,7 +42,7 @@ function makeAddonStatus(modelId, overrides = {}, setupOutcome = { state: 'ready
 }
 
 const indexHtml = readUtf8(path.join(ROOT, 'src/renderer/index.html')).replace(/\r\n/g, '\n');
-const stylesCss = readUtf8(path.join(ROOT, 'src/renderer/styles.css')).replace(/\r\n/g, '\n');
+const stylesCss = readStyles();
 const appSource = readAppSource();
 
 function makeLegacySummaryModel(overrides = {}) {

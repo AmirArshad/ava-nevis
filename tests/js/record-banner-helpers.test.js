@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 
 const {
   DIARIZATION_SETUP_PROMPT_DISMISSED_STORAGE_KEY,
@@ -535,7 +535,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
   const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
-  const css = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'styles.css'), 'utf8');
+  const css = readStyles();
   const appSource = readAppSource();
 
   assert.ok(html.indexOf('history-detail-helpers.js') < html.indexOf('record-banner-helpers.js'));
