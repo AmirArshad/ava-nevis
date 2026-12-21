@@ -90,7 +90,9 @@ CUDA 12 builds (`B13023_SUMMARY_RUNTIME_ARTIFACTS` CUDA 12, `b9173`/`v0.3.0`, an
 `legacyCudaMajor: 12`) and pre-unification macOS Metal builds (`b9173`/`b12631`,
 marked `runtimeOutdated: true` without `legacyCudaMajor`) — stay only as
 existing-install continuity, while uninstalled catalog models on Linux evaluate
-against the current CUDA 13 replacement gate. From v0.5.3 a model on one of
+against the current CUDA 13 replacement gate. A model takes its status only from
+its own setup record, so a model without one reports `notConfigured` even when
+its runtime check finds a shared legacy runtime that another model owns. From v0.5.3 a model on one of
 these runtimes does not start a summary or a Chat answer while **Repair** is
 reachable for it (see [Runtime Repair gate](#runtime-repair-gate-and-summary-failure-codes)).
 A retired model and a device where `repairAvailable` is `false` keep running on
@@ -106,6 +108,13 @@ Metal), validates it, and removes the old files (a canceled or failed Repair
 keeps the legacy files in place, and the model stays behind the Repair gate
 until a Repair succeeds), while preserving the legacy NCCL validator
 path for `ai-dock v0.3.0`.
+
+Multi-shard setup hashes every shard against its full pinned SHA-256 and size.
+When one shard fails (download error, checksum mismatch, or install error), the
+shards that passed in that run stay on disk and the model reports `error`, not
+ready. The next setup hashes each kept shard against its pin again, reuses the
+ones that still match and downloads only the rest. A cancel still removes the
+shards downloaded in that run.
 
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s

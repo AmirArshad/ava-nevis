@@ -3773,9 +3773,10 @@ test('checkSummaryRuntimeCache keeps an installed CUDA 12 runtime working as a l
   assert.equal(qwen.runtimeOutdated, true);
 });
 
-test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, and preserves/cleans up shared runtime across models', async () => {
+// Linux profile with the shared legacy b12631 CUDA 12 runtime installed, pinned with
+// tiny real payloads so verification hashes real bytes quickly.
+function createLinuxB12631LegacyFixture() {
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
-  const { buildSummaryRuntimeEnv, saveAiAddonManifest, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
   const baseFs = createMemoryFs();
   const statSyncImpl = (targetPath) => {
     if (!baseFs.existsSync(targetPath)) {
@@ -3832,6 +3833,12 @@ test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, 
       return { path: file.path, sizeBytes: content.sizeBytes, sha256: content.sha256 };
     });
   }
+  return { fsModule, userDataDir, catalog, legacyRuntime, libDir, tinyPayload };
+}
+
+test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, and preserves/cleans up shared runtime across models', async () => {
+  const { buildSummaryRuntimeEnv, saveAiAddonManifest, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+  const { fsModule, userDataDir, catalog, legacyRuntime, libDir, tinyPayload } = createLinuxB12631LegacyFixture();
   const b12631Cli = path.join(libDir, 'llama-b12631', 'llama-cli');
   const b12631CliPayload = tinyPayload('tiny-llama-b12631/llama-cli');
   assert.equal(fsModule.existsSync(b12631Cli), true);
@@ -3913,6 +3920,67 @@ test('Linux b12631 legacy continuity verifies pinned files, builds runtime env, 
     catalog,
   });
   assert.equal(fsModule.existsSync(path.dirname(libDir)), false, 'shared b12631 runtime must be cleaned up after last model removal');
+});
+
+test('a missing model does not inherit the default model status through a shared Linux legacy runtime', async () => {
+  const { saveAiAddonManifest, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+  const { fsModule, userDataDir, catalog, legacyRuntime } = createLinuxB12631LegacyFixture();
+  const gemmaArtifact = getSummaryArtifactForPlatform('gemma-4-e4b', 'linux', 'x64', catalog);
+  const gemmaPath = path.join(getSummaryModelCacheDir(userDataDir, 'gemma-4-e4b'), gemmaArtifact.fileName);
+  fsModule.mkdirSync(path.dirname(gemmaPath), { recursive: true });
+  fsModule.writeFileSync(gemmaPath, 'gemma-weights');
+  saveAiAddonManifest({
+    userDataDir,
+    fsModule,
+    catalog,
+    manifest: {
+      version: 1,
+      features: { summary: { status: 'ready', modelId: 'gemma-4-e4b' } },
+      summaryLibrary: {
+        defaultModelId: 'gemma-4-e4b',
+        models: { 'gemma-4-e4b': { status: 'ready', modelId: 'gemma-4-e4b' } },
+      },
+    },
+  });
+  const options = {
+    userDataDir,
+    platform: 'linux',
+    arch: 'x64',
+    fsModule,
+    catalog,
+    cudaStatus: {
+      statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true,
+      missingLibraries: [], matchedProfile: 'cuda12',
+    },
+  };
+
+  // inkling-2-mini was never set up, but its runtime check finds gemma's shared b12631 runtime.
+  const inkling = await checkAiAddonSetupStatus({ ...options, summaryModelId: 'inkling-2-mini' });
+  assert.equal(inkling.features.summary.runtimeCache.runtimeArtifact.id, legacyRuntime.id);
+  assert.equal(inkling.features.summary.modelId, 'inkling-2-mini');
+  assert.equal(inkling.features.summary.status, 'notConfigured');
+  assert.equal(inkling.features.summary.error ?? null, null);
+  assert.equal(inkling.features.summary.setupComplete, false);
+  assert.equal(inkling.features.summary.cache.installed, false);
+  const inklingRow = inkling.summaryLibrary.models.find((m) => m.modelId === 'inkling-2-mini');
+  assert.equal(inklingRow.installed, false);
+  assert.notEqual(inklingRow.status, 'ready');
+  assert.equal(inklingRow.setupComplete, false);
+
+  // A weights file left without a setup record (setup never finished) is not ready either.
+  const inklingArtifact = getSummaryArtifactForPlatform('inkling-2-mini', 'linux', 'x64', catalog);
+  const inklingPath = path.join(getSummaryModelCacheDir(userDataDir, 'inkling-2-mini'), inklingArtifact.fileName);
+  fsModule.mkdirSync(path.dirname(inklingPath), { recursive: true });
+  fsModule.writeFileSync(inklingPath, 'inkling-weights');
+  const unfinished = await checkAiAddonSetupStatus({ ...options, summaryModelId: 'inkling-2-mini' });
+  assert.equal(unfinished.features.summary.status, 'notConfigured');
+  assert.equal(unfinished.features.summary.setupComplete, false);
+  fsModule.unlinkSync(inklingPath);
+
+  // The default model that owns the runtime keeps its persisted ready status.
+  const gemma = await checkAiAddonSetupStatus(options);
+  assert.equal(gemma.features.summary.modelId, 'gemma-4-e4b');
+  assert.equal(gemma.features.summary.status, 'ready');
 });
 
 test('validateSummaryRuntimeArtifact requires the audited Linux CUDA archive and library closure', () => {
@@ -4119,6 +4187,109 @@ test('retired bonsai-2-27b-q2-0 is hidden on fresh profiles, stays valid when in
   assert.equal(afterRemove.summaryLibrary.models.some((m) => m.modelId === 'bonsai-2-27b-q2-0'), false);
   assert.equal(fsModule.existsSync(getSummaryModelCacheDir(userDataDir, 'bonsai-2-27b-q2-0')), false);
   assert.equal(fsModule.existsSync(path.join(sharedRuntimeDir, 'extract', 'llama-cli.exe')), true);
+});
+
+test('qwen4-35b-a3b setup keeps a verified shard when the other shard fails its pin and downloads only the bad shard again', async (t) => {
+  const realFs = require('fs');
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { getSummaryModelCacheDir, getSharedSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const tmpRoot = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen4-shards-'));
+  t.after(() => realFs.rmSync(tmpRoot, { recursive: true, force: true }));
+  const userDataDir = path.join(tmpRoot, 'profile');
+  const modelId = 'qwen4-35b-a3b';
+
+  // The real two-shard catalog entry, with each shard pinned to small real bytes.
+  const shardBytes = [Buffer.from('qwen4-shard-one-real-bytes\n'), Buffer.from('qwen4-shard-two-real-bytes-longer\n')];
+  const catalog = structuredClone(AI_MODEL_CATALOG);
+  const model = catalog.summary.models.find((item) => item.id === modelId);
+  const repin = (files) => files.forEach((file, index) => {
+    file.sha256 = crypto.createHash('sha256').update(shardBytes[index]).digest('hex');
+    file.sizeBytes = shardBytes[index].length;
+  });
+  const totalBytes = shardBytes[0].length + shardBytes[1].length;
+  for (const holder of [model.artifact, ...Object.values(model.artifact.platformArtifacts)]) {
+    if (holder.files) repin(holder.files);
+    if (holder.source?.files) repin(holder.source.files);
+    if (holder.files || holder.source?.files) {
+      holder.sha256 = (holder.files || holder.source.files)[0].sha256;
+    }
+    if (holder.estimatedSizeBytes) holder.estimatedSizeBytes = totalBytes;
+    if (holder.source) {
+      holder.source.lfsSha256 = (holder.files || holder.source.files || model.artifact.files)[0].sha256;
+      holder.source.sizeBytes = totalBytes;
+    }
+  }
+  model.memoryGuidance = { ...model.memoryGuidance, minRuntimeBytes: totalBytes, residentWeightBytes: totalBytes };
+  const artifact = getSummaryArtifactForPlatform(modelId, 'win32', 'x64', catalog);
+  assert.equal(artifact.files.length, 2);
+  assert.equal(artifact.files[0].fileName, 'Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf');
+
+  // The current shared runtime is already installed and pinned, so setup downloads only weights.
+  const [llamaArchive, cudartArchive] = catalog.summary.currentRuntimeArtifacts['win32-x64'].artifacts;
+  llamaArchive.requiredFiles = [{ path: 'llama-cli.exe', sha256: sha256Text('bin'), sizeBytes: 3 }];
+  cudartArchive.requiredFiles = [];
+  const runtimeExtractDir = path.join(getSharedSummaryRuntimeDir(userDataDir, artifact, catalog), 'extract');
+  realFs.mkdirSync(runtimeExtractDir, { recursive: true });
+  realFs.writeFileSync(path.join(runtimeExtractDir, 'llama-cli.exe'), 'bin');
+
+  const downloadedUrls = [];
+  let corruptShardTwo = true;
+  const runSetup = () => setupSummaryModel({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    modelId,
+    fsModule: realFs,
+    catalog,
+    deviceMemory: { totalBytes: 32 * 1024 ** 3, availableBytes: 30 * 1024 ** 3 },
+    downloader: async ({ url, destinationPath }) => {
+      downloadedUrls.push(url);
+      if (url.includes('00001-of-00002')) {
+        realFs.writeFileSync(destinationPath, shardBytes[0]);
+        return;
+      }
+      realFs.writeFileSync(destinationPath, corruptShardTwo ? Buffer.from('qwen4-shard-two-wrong-bytes\n') : shardBytes[1]);
+    },
+    runtimeValidator: async () => ({ ok: true }),
+  });
+
+  const modelDir = getSummaryModelCacheDir(userDataDir, modelId);
+  const [shard1Path, shard2Path] = artifact.files.map((file) => path.join(modelDir, file.fileName));
+  const failed = await runSetup();
+  assert.deepEqual(downloadedUrls, artifact.files.map((file) => file.downloadUrl));
+  const failedRow = failed.summaryLibrary.models.find((item) => item.modelId === modelId);
+  assert.equal(failedRow.status, 'error');
+  assert.equal(failedRow.setupComplete, false);
+  assert.equal(failedRow.modelWeightsValid, false);
+  assert.equal(realFs.readFileSync(shard1Path).equals(shardBytes[0]), true, 'verified shard 1 is kept');
+  assert.equal(realFs.existsSync(shard2Path), false);
+  assert.equal(realFs.existsSync(`${shard2Path}.download`), false);
+  const partialCache = await checkSummaryModelCache({
+    userDataDir, platform: 'win32', arch: 'x64', modelId, fsModule: realFs, catalog, verifyChecksum: true,
+  });
+  assert.equal(partialCache.installed, false);
+  assert.equal(partialCache.valid, false);
+
+  // Retry: shard 1 is hashed again against its full pin and reused; only shard 2 is fetched.
+  downloadedUrls.length = 0;
+  corruptShardTwo = false;
+  const recovered = await runSetup();
+  assert.deepEqual(downloadedUrls, [artifact.files[1].downloadUrl]);
+  const recoveredRow = recovered.summaryLibrary.models.find((item) => item.modelId === modelId);
+  assert.equal(recoveredRow.status, 'ready');
+  assert.equal(recoveredRow.setupComplete, true);
+  const fullCache = await checkSummaryModelCache({
+    userDataDir, platform: 'win32', arch: 'x64', modelId, fsModule: realFs, catalog, verifyChecksum: true,
+  });
+  assert.equal(fullCache.valid, true);
+  assert.equal(fullCache.checksumStatus, 'match');
+
+  // A shard 1 that no longer matches its pin is never kept: it is downloaded again.
+  realFs.writeFileSync(shard1Path, Buffer.from('qwen4-shard-one-tampered\n'));
+  downloadedUrls.length = 0;
+  const repaired = await runSetup();
+  assert.deepEqual(downloadedUrls, [artifact.files[0].downloadUrl]);
+  assert.equal(repaired.summaryLibrary.models.find((item) => item.modelId === modelId).status, 'ready');
 });
 
 test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, and cleans up on cancel, corruption, and removal', async (t) => {
@@ -4389,7 +4560,7 @@ test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, a
   assert.equal(resumeCalls.some((u) => u.includes('00001-of-00002')), false, 'shard 1 reused without re-download');
   assert.equal(resumeCalls.some((u) => u.includes('00002-of-00002')), true);
 
-  // 7. Shard-2 CHECKSUM_MISMATCH cleans up shard 1 and .download.hf-download.
+  // 7. Shard-2 CHECKSUM_MISMATCH keeps the verified shard 1 and removes .download.hf-download.
   const checksumProfile = path.join(tmpRoot, 'profile-checksum');
   const checksumStatus = await setupSummaryModel({
     userDataDir: checksumProfile,
@@ -4420,7 +4591,8 @@ test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, a
   });
   const checksumModelDir = getSummaryModelCacheDir(checksumProfile, 'qwen4-test-sharded');
   assert.equal(checksumStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'error');
-  assert.equal(realFs.existsSync(path.join(checksumModelDir, files[0].fileName)), false);
+  assert.equal(realFs.existsSync(path.join(checksumModelDir, files[0].fileName)), true);
+  assert.equal(realFs.existsSync(path.join(checksumModelDir, files[1].fileName)), false);
   assert.equal(realFs.existsSync(path.join(checksumModelDir, `${files[1].fileName}.download.hf-download`)), false);
 
   // 8. Removing a sharded model preserves the shared runtime while another model using the same runtime stays installed.

@@ -3032,10 +3032,13 @@ async function checkAiAddonSetupStatus({
     env,
   );
   if (platform === 'linux' && getSummaryRuntimeCudaMajor(summaryRuntimeCache.runtimeArtifact) === 12) {
-    // A legacy CUDA 12 install keeps the managed CUDA 12 admission it had.
+    // A legacy CUDA 12 install keeps the managed CUDA 12 admission it had. The runtime
+    // may belong to another model, so only this model's own record counts.
     const legacyAvailability = getSummaryAvailability(platform, arch, { cudaStatus, summaryCudaStatus, runtimeCudaMajor: 12, distributionMode });
-    const persistedFeatureStatus = manifest.summaryLibrary.models[status.features.summary.modelId]?.status
-      || manifest.features.summary.status;
+    const summaryModelIdForStatus = status.features.summary.modelId;
+    const persistedFeatureStatus = manifest.summaryLibrary.models[summaryModelIdForStatus]?.status
+      || (manifest.features.summary.modelId === summaryModelIdForStatus ? manifest.features.summary.status : null)
+      || 'notConfigured';
     status.features.summary = {
       ...status.features.summary,
       status: legacyAvailability.supported ? persistedFeatureStatus : 'unsupported',

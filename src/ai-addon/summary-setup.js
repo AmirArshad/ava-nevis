@@ -972,6 +972,7 @@ async function setupSummaryModel({
     includeModel = !hadValidModelBeforeSetup,
     includeRuntime = !hadValidRuntimeBeforeSetup,
     includePartial = true,
+    keepModelPaths = null,
   } = {}) => {
     const rmSync = bindFsMethod(fsModule, 'rmSync');
     const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
@@ -1031,6 +1032,7 @@ async function setupSummaryModel({
       if (includeModel) {
         // Remove only this download. The model can also own a legacy runtime.
         for (const filePath of artifactPaths) {
+          if (keepModelPaths?.has(filePath)) continue;
           rmSync(filePath, { force: true });
         }
       }
@@ -1248,6 +1250,8 @@ async function setupSummaryModel({
     const totalModelBytes = artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
       || Math.max(0, Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || 0);
     let completedModelBytes = 0;
+    // Shards whose full pinned hash matched in this run; a later failure keeps them.
+    const verifiedShardPaths = new Set();
 
     for (let index = 0; index < artifactFiles.length; index += 1) {
       const shard = artifactFiles[index];
@@ -1345,6 +1349,7 @@ async function setupSummaryModel({
           });
         }
         if (existingSha256 === shard.sha256) {
+          verifiedShardPaths.add(artifactPath);
           completedModelBytes += shardBytes;
           emitSafeProgress(emitProgress, {
             feature: 'summary',
@@ -1521,6 +1526,7 @@ async function setupSummaryModel({
           includeModel: !hadValidModelBeforeSetup && !preserveCommittedShards && (!hasResumableMeta || isChecksumError),
           includeRuntime: !hadValidRuntimeBeforeSetup && (isChecksumError || (!preserveCommittedShards && !hasResumableMeta)),
           includePartial: !hasResumableMeta || isChecksumError,
+          keepModelPaths: verifiedShardPaths,
         });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
         return checkAiAddonSetupStatus({
@@ -1662,7 +1668,7 @@ async function setupSummaryModel({
             error: message,
           }),
         });
-        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: verifiedShardPaths });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
         return checkAiAddonSetupStatus({
           userDataDir,
@@ -1702,7 +1708,7 @@ async function setupSummaryModel({
             error: message,
           }),
         });
-        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: verifiedShardPaths });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
         return checkAiAddonSetupStatus({
           userDataDir,
@@ -1725,6 +1731,7 @@ async function setupSummaryModel({
       }
       try {
         await runExclusiveMutation(async () => renameSync(tempPath, artifactPath));
+        verifiedShardPaths.add(artifactPath);
       } catch (installError) {
         if (unlinkSync) {
           try {
@@ -1748,7 +1755,7 @@ async function setupSummaryModel({
             error: message,
           }),
         });
-        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup });
+        await cleanupDownloadedSummaryArtifacts({ includeModel: !hadValidModelBeforeSetup, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: verifiedShardPaths });
         emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
         return checkAiAddonSetupStatus({
           userDataDir,
