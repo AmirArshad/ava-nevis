@@ -13,6 +13,7 @@ const {
   WARM_UP_DEVICE_CACHE_TTL_MS,
   AUDIO_OUTPUT_CACHE_TTL_MS,
 } = require('../../src/main/device-ipc');
+const { createAppState } = require('../../src/main/app-state');
 const {
   ROOT,
   readUtf8,
@@ -494,7 +495,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
   let resolveRun = null;
   const handlers = {};
   const ctx = vm.createContext({
-    appState: { cachedPythonVersionOutput: null, inFlightPythonVersionCheck: null },
+    appState: createAppState(),
     app: { isPackaged: false, getVersion: () => '0.5.1' },
     process: { versions: { electron: '40.0.0' } },
     fs: { existsSync: () => true },
@@ -546,7 +547,7 @@ test('main.js does not cache a failed python --version probe so retries run live
   const probeSource = extractPythonVersionProbeSource(mainSource);
   let attempts = 0;
   const ctx = vm.createContext({
-    appState: { cachedPythonVersionOutput: null, inFlightPythonVersionCheck: null },
+    appState: createAppState(),
     app: { isPackaged: false },
     fs: { existsSync: () => true },
     pythonConfig: { pythonExe: 'python3' },

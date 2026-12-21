@@ -71,6 +71,7 @@ const {
   sanitizeTranscriptionError,
 } = require('./main-process/transcription-placeholder');
 const { resolveDistributionMode } = require('./main/distribution-mode');
+const { createAppState } = require('./main/app-state');
 const { createStorageExportService } = require('./main/storage-export-service');
 const {
   getBundledSpeakrsCliPath,
@@ -155,39 +156,7 @@ if (process.platform === 'win32') {
 // This is typically: C:\Users\<username>\AppData\Roaming\AvaNevis
 // No need to set a custom path - Electron manages this properly
 
-const appState = { mainWindow: undefined,
-  tray: null,
-  isQuitting: false,
-  quitWorkflowPromise: null,
-  aiQuitDrainPromise: null,
-  allowImmediateQuit: false,
-  /** Once a quit drain begins, reject new recording/summary work until quit completes or is canceled. */
-  quitCommitted: false,
-  pendingUpdateInstall: false,
-  // Assigned at composition root after services are constructed.
-  aiAddonIpc: null,
-  gpuRuntimeService: null,
-  summaryService: null,
-  historyQaService: null,
-  transcriptionService: null,
-  recorderService: null,
-  recordingPresenceService: null,
-  updaterService: null,
-  appStartupComplete: false,
-  revealWindowWhenReady: false,
-  summaryDeviceMemoryProbe: null,
-  summaryDeviceMemorySnapshot: null,
-  summaryDeviceMemoryReadAt: 0,
-  summaryWindowsGpuCompatibility: null,
-  updaterServicePromise: null,
-  updaterIpcHandlers: null,
-  updaterDisposed: false,
-  cachedPythonVersionOutput: null,
-  inFlightPythonVersionCheck: null,
-  deferredStartupTasksScheduled: false,
-  deferredStartupTasksStarted: false,
-  startupRecoveryCheckStarted: false,
-  applicationMenuInitialized: false };
+const appState = createAppState();
 
 function showMainWindow() {
   if (!appState.appStartupComplete) {

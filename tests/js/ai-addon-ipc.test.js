@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
 const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
+const { createAppState } = require('../../src/main/app-state');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
 const {
@@ -367,7 +368,7 @@ test('a fresh VRAM read replaces an in-flight pre-unload probe', async () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../../src/main.js'), 'utf8');
   const probes = [];
   const ctx = vm.createContext({
-    appState: { summaryDeviceMemoryProbe: null, summaryDeviceMemorySnapshot: null, summaryDeviceMemoryReadAt: 0, summaryWindowsGpuCompatibility: null },
+    appState: createAppState(),
     os: { totalmem: () => 0, freemem: () => 0 },
     process: { platform: 'linux', env: {} },
     fs: { existsSync: () => true },
