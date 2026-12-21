@@ -32,7 +32,7 @@ test('checked language policy unlocks product languages for all chat-ready model
 });
 
 test('real composition-root CLI builder propagates language and hash without changing setup validation', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../src/main.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../../src/main/managed-process-args.js'), 'utf8');
   const context = vm.createContext({ process: { platform: 'win32', arch: 'x64' }, getBackendModuleArgs: (name, args) => ['-m', name, ...args] });
   vm.runInContext(extractTopLevelFunctionSource(source, 'buildSummaryArgs'), context);
   const args = context.buildSummaryArgs({ meetingId: 'id', transcriptPath: 'meeting.md', runtimeDir: 'runtime', modelPath: 'model.gguf', modelId, transcriptLanguage: 'es', sourceTranscriptHash: 'sha256:fixture', tag: 'meeting', template: 'interview' });

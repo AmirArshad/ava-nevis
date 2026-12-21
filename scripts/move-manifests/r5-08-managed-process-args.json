@@ -1,0 +1,44 @@
+{
+  "description": "Move the speaker-ID path and the Python argument builders out of main.js",
+  "targets": [
+    {
+      "path": "src/main/managed-process-args.js",
+      "header": [
+        "'use strict';",
+        "",
+        "/**",
+        " * The speaker-ID program path and the arguments for the Python children that main.js",
+        " * hands to its services.",
+        " */",
+        "",
+        "const { SPEAKRS_DIARIZATION_MODEL_ID } = require('../ai-addon-state');",
+        "const {",
+        "  resolveSpeakrsCliPathForSpawn,",
+        "  resolveSpawnDiarizationEngine,",
+        "} = require('../ai-addon/manifest-store');",
+        "",
+        "function createManagedProcessArgs(context) {",
+        "  const {",
+        "    app,",
+        "    getBackendModuleArgs,",
+        "    resolvePackagedSpeakrsCliPath,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main.js",
+          "lines": "1399-1490",
+          "indent": 2
+        }
+      ],
+      "footer": [
+        "",
+        "  return { resolveAppSpeakrsCliPath, buildManagedDiarizationValidationArgs, buildSummaryArgs };",
+        "}",
+        "",
+        "module.exports = { createManagedProcessArgs };"
+      ]
+    }
+  ]
+}

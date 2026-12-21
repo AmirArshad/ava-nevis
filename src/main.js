@@ -72,12 +72,9 @@ const {
 } = require('./main-process/transcription-placeholder');
 const { resolveDistributionMode } = require('./main/distribution-mode');
 const { createStorageExportService } = require('./main/storage-export-service');
-const { SPEAKRS_DIARIZATION_MODEL_ID } = require('./ai-addon-state');
 const {
   getBundledSpeakrsCliPath,
   buildSummaryRuntimeEnv,
-  resolveSpeakrsCliPathForSpawn,
-  resolveSpawnDiarizationEngine,
 } = require('./ai-addon/manifest-store');
 const { createPythonRuntime } = require('./main/python-runtime');
 const { createSummaryProcessSlot } = require('./main/summary-process-slot');
@@ -91,6 +88,7 @@ const {
 } = require('./main/ai-compute-queue');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
 const { terminateProcessBestEffort } = require('./main/process-termination');
+const { createManagedProcessArgs } = require('./main/managed-process-args');
 const {
   createAiAddonIpc,
   createAiAddonCancelErrorStandalone,
@@ -785,6 +783,14 @@ const {
   app, getRecordingsDir,
 });
 
+const {
+  resolveAppSpeakrsCliPath,
+  buildManagedDiarizationValidationArgs,
+  buildSummaryArgs,
+} = createManagedProcessArgs({
+  app, getBackendModuleArgs, resolvePackagedSpeakrsCliPath,
+});
+
 const recordingsMaintenanceGate = createRecordingsMaintenanceGate();
 const distributionMode = resolveDistributionMode({
   isPackaged: app.isPackaged,
@@ -1394,99 +1400,6 @@ function resolvePackagedSpeakrsCliPath() {
     platform: process.platform,
     resourcesPath: process.resourcesPath,
   });
-}
-
-function resolveAppSpeakrsCliPath() {
-  const env = app.isPackaged
-    ? { ...process.env, AVANEVIS_PACKAGED: '1' }
-    : process.env;
-  return resolveSpeakrsCliPathForSpawn({
-    platform: process.platform,
-    env,
-    resourcesPath: process.resourcesPath,
-  }) || resolvePackagedSpeakrsCliPath();
-}
-
-function buildManagedDiarizationValidationArgs(modelRef, requiredDevice, engine = 'speakrs') {
-  const resolvedEngine = resolveSpawnDiarizationEngine(engine) || 'speakrs';
-  const args = [
-    '--validate-setup',
-    '--model-ref', modelRef || SPEAKRS_DIARIZATION_MODEL_ID,
-    '--engine', resolvedEngine,
-  ];
-
-  if (requiredDevice) {
-    args.push('--require-device', requiredDevice);
-  }
-
-  return buildManagedPythonModuleArgs(
-    'diarization.diarization_pipeline',
-    args,
-  );
-}
-
-function buildManagedModuleShim() {
-  return 'import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = [sys.argv[2]] + sys.argv[3:]; runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=False)';
-}
-
-function buildManagedPythonModuleArgs(moduleName, extraArgs = [], managedSitePackagesPath = null) {
-  if (!managedSitePackagesPath) {
-    return getBackendModuleArgs(moduleName, extraArgs);
-  }
-
-  return [
-    '-c',
-    buildManagedModuleShim(),
-    managedSitePackagesPath,
-    moduleName,
-    ...extraArgs,
-  ];
-}
-
-function buildSummaryArgs({ meetingId, transcriptPath, runtimeDir, modelPath, outputJson, outputMarkdown, speakersJsonPath, profile, modelLabel, modelId, transcriptLanguage, sourceTranscriptHash, tag = null, template, speakerNames, validateRuntime = false, inferenceDescriptor }) {
-  const args = [
-    '--meeting-id', meetingId,
-    '--runtime-dir', runtimeDir,
-    '--model-path', modelPath,
-    '--profile', profile || 'balanced',
-    '--model-label', modelLabel || 'local-summary-model',
-    '--platform', process.platform,
-    '--arch', process.arch,
-  ];
-
-  if (modelId) {
-    args.push('--model-id', modelId);
-  }
-  if (inferenceDescriptor) {
-    args.push('--inference-json', JSON.stringify(inferenceDescriptor));
-  }
-  if (validateRuntime) {
-    args.push('--validate-runtime');
-  } else {
-    args.push('--transcript', transcriptPath, '--language', transcriptLanguage,
-      '--source-transcript-hash', sourceTranscriptHash);
-    if (speakerNames && Object.keys(speakerNames).length) {
-      args.push('--speaker-names-json', JSON.stringify(speakerNames));
-    }
-    if (tag) {
-      args.push('--tag', String(tag));
-    }
-    if (template) {
-      args.push('--template', template);
-    }
-  }
-
-  if (outputJson) {
-    args.push('--output-json', outputJson);
-  }
-  if (outputMarkdown) {
-    args.push('--output-markdown', outputMarkdown);
-  }
-  if (speakersJsonPath) {
-    args.push('--speakers-json', speakersJsonPath);
-  }
-
-  return getBackendModuleArgs('summaries.summary_runner', args);
 }
 
 // Add ffmpeg to PATH so Python scripts can find it
