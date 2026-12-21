@@ -1,0 +1,463 @@
+/* ============================================================================
+   Legacy header (hidden when icon rail is in use)
+   ============================================================================ */
+
+header.legacy-header { display: none; }
+
+/* ============================================================================
+   Card primitive
+   ============================================================================ */
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+}
+
+/* ============================================================================
+   Setup section (Mic / Desktop / Lang / Model + refresh)
+   ============================================================================ */
+
+.setup-section.compact[hidden],
+.app-content:has(.tab-pane.active:not(#record-tab)) > .setup-section.compact,
+#mic-preflight-btn[hidden],
+#mic-preflight-status[hidden] {
+  display: none;
+}
+
+.setup-section.compact {
+  position: relative;
+  flex-shrink: 0;
+  padding: 10px var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+}
+
+.setup-section.compact .setup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr) 140px 36px;
+  align-items: end;
+  gap: 4px var(--space-3);
+}
+
+.setup-row > .setup-item-mic {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.setup-row > .setup-item-desktop {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.setup-row > #transcription-language-setup {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.setup-row > #refresh-devices {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.setup-row > .setup-item,
+.setup-row > .setup-item.small-select {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: auto;
+  gap: var(--space-1);
+}
+
+.setup-row .device-select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  text-overflow: ellipsis;
+}
+
+.mic-select-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+}
+
+.mic-select-row > #mic-select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mic-select-row:has(#mic-preflight-btn:not([hidden])) > #mic-select {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+#mic-preflight-btn {
+  flex: 0 0 auto;
+  min-width: 86px;
+  min-height: 36px;
+  padding: 0 12px;
+  margin: 0;
+  border-inline-start: 0;
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+#mic-preflight-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+}
+
+.mic-select-row:has(#mic-preflight-btn.is-active) > #mic-select {
+  border-inline-end-color: var(--accent-line);
+}
+
+.mic-select-row > :focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#mic-preflight-status {
+  position: static;
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  align-self: start;
+  width: auto;
+  min-width: 0;
+  height: 18px;
+  min-height: 18px;
+  max-height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+  pointer-events: auto;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Keep polite live region in the accessibility tree while visually collapsed */
+#mic-preflight-status[data-state="idle"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  max-height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#mic-preflight-status[hidden] {
+  display: none;
+}
+
+.mic-preflight-meter {
+  width: 56px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-4);
+  overflow: hidden;
+}
+
+.mic-preflight-meter-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.mic-preflight-text {
+  min-width: 0;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#mic-preflight-status[data-state="idle"] .mic-preflight-meter {
+  visibility: hidden;
+}
+
+#mic-preflight-status[data-state="requesting"] .mic-preflight-meter-fill {
+  background: var(--text-tertiary);
+}
+
+#mic-preflight-status[data-state="listening"] .mic-preflight-meter-fill {
+  background: var(--accent);
+}
+
+#mic-preflight-status[data-state="detected"] {
+  color: var(--emerald);
+}
+
+#mic-preflight-status[data-state="detected"] .mic-preflight-meter-fill {
+  background: var(--emerald);
+}
+
+#mic-preflight-status[data-state="silent"] {
+  color: var(--amber);
+}
+
+#mic-preflight-status[data-state="silent"] .mic-preflight-meter-fill {
+  background: var(--amber);
+}
+
+#mic-preflight-status[data-fallback="true"] {
+  color: var(--amber);
+}
+
+#mic-preflight-status[data-fallback="true"] .mic-preflight-meter-fill {
+  background: var(--amber);
+}
+
+#mic-preflight-status[data-state="error"] {
+  color: var(--crimson);
+}
+
+#mic-preflight-status[data-state="error"] .mic-preflight-meter-fill {
+  background: var(--crimson);
+}
+
+.setup-item label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+  padding-left: 2px;
+}
+
+/* ---- Custom select (minimal, monochrome chevron) ---- */
+select.device-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--surface-3);
+  color: var(--text-primary);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  height: 36px;
+  padding: 0 32px 0 12px;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 34px;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease-out),
+    background-color 0.15s var(--ease-out),
+    box-shadow 0.15s var(--ease-out);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%),
+    linear-gradient(135deg, var(--text-tertiary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) center,
+    calc(100% - 10px) center;
+  background-repeat: no-repeat;
+  background-size: 6px 6px, 6px 6px;
+}
+
+select.device-select:hover {
+  background-color: var(--surface-4);
+  border-color: var(--hairline-strong);
+}
+
+select.device-select:focus-visible {
+  outline: none;
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+select.device-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ============================================================================
+   Buttons
+   ============================================================================ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--r-sm);
+  font-weight: 500;
+  font-size: 13px;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: all 0.15s var(--ease-out);
+  border: 1px solid transparent;
+  font-family: inherit;
+  background: var(--surface-3);
+  color: var(--text-secondary);
+  border-color: var(--hairline);
+  white-space: nowrap;
+}
+
+.btn:hover {
+  background: var(--surface-4);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn:disabled:hover {
+  background: var(--surface-3);
+  color: var(--text-secondary);
+  border-color: var(--hairline);
+}
+
+.btn-small {
+  padding: 6px 11px;
+  font-size: 12px;
+  line-height: 1.2;
+  border-radius: var(--r-xs);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: 0 4px 14px -4px var(--accent-glow);
+}
+
+.btn-primary:hover {
+  background: var(--accent-strong);
+  box-shadow: 0 6px 20px -4px var(--accent-glow);
+  transform: translateY(-1px);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-secondary {
+  background: var(--surface-3);
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+}
+
+.btn-secondary:hover {
+  background: var(--surface-4);
+}
+
+.btn-danger {
+  background: transparent;
+  color: var(--crimson);
+  border-color: rgba(223, 107, 107, 0.25);
+}
+
+.btn-danger:hover {
+  background: var(--crimson-soft);
+  border-color: rgba(223, 107, 107, 0.4);
+  color: #ff6b6f;
+}
+
+/* ---- Icon-only button (with smooth refresh spin) ---- */
+.btn-icon-only {
+  padding: 0;
+  background: var(--surface-3);
+  color: var(--text-tertiary);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  height: 34px;
+  width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s var(--ease-out);
+}
+
+.btn-icon-only:hover {
+  background: var(--surface-4);
+  color: var(--accent-strong);
+  border-color: var(--hairline-strong);
+}
+
+.btn-icon-only svg {
+  transition: transform 0.6s var(--ease-out);
+}
+
+.btn-icon-only.spinning svg {
+  transform: rotate(360deg);
+}
+
+.setup-row .btn-icon-only {
+  height: 36px;
+  width: 36px;
+}
+
+/* ---- Built-in btn-icon span used inside copy button ---- */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  line-height: 1;
+}
+
+/* ============================================================================
+   Tabs (legacy — replaced by icon rail; hidden but preserved for compatibility)
+   ============================================================================ */
+
+.tabs { display: none; }
+
+.tab-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tab-pane {
+  display: none;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.tab-pane.active {
+  display: flex;
+}
+

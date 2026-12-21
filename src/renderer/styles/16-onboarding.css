@@ -1,0 +1,641 @@
+/* ============================================================================
+   Guided First-Launch Onboarding Wizard
+   ============================================================================ */
+
+#onboarding-wizard-modal .onboarding-wizard-content {
+  max-width: 660px;
+}
+
+.onboarding-wizard-header {
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--space-2);
+  gap: var(--space-1);
+}
+
+.onboarding-wizard-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.onboarding-progress-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.onboarding-stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  list-style: none;
+}
+
+.onboarding-stepper li {
+  width: 16px;
+  height: 2px;
+  background: var(--text-tertiary);
+}
+
+.onboarding-stepper .is-done {
+  height: 4px;
+  background: var(--text-secondary);
+}
+
+.onboarding-stepper [aria-current="step"] {
+  width: 28px;
+  height: 4px;
+  background: var(--accent);
+}
+
+.onboarding-close-btn {
+  flex: none;
+}
+
+.onboarding-step-desc {
+  margin: 0;
+  max-width: none;
+}
+
+/* The title only receives focus from script. The bar marks it; forced colors drops the
+   shadow and shows the outline instead. */
+#onboarding-wizard-step-title:focus-visible {
+  outline: 2px solid transparent;
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding-inline-start: var(--space-2);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+@media (forced-colors: active) {
+  .onboarding-stepper li {
+    background: GrayText;
+  }
+
+  .onboarding-stepper .is-done {
+    background: CanvasText;
+  }
+
+  .onboarding-stepper [aria-current="step"] {
+    background: Highlight;
+  }
+}
+
+.onboarding-wizard-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.onboarding-engine-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.onboarding-engine-list [hidden],
+.onboarding-engine-details .onboarding-card-actions:not(:has(button:not([hidden]))) {
+  display: none;
+}
+
+.onboarding-card.onboarding-engine-card {
+  display: block;
+  padding: 0;
+  min-width: 0;
+  transition: border-color 150ms var(--ease-out);
+}
+
+.onboarding-engine-card.is-selected {
+  border-color: var(--accent);
+}
+
+.onboarding-engine-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.onboarding-engine-trigger {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.onboarding-engine-trigger:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.onboarding-engine-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.onboarding-engine-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.onboarding-engine-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.onboarding-engine-subtitle {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.onboarding-engine-indicator {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+}
+
+.onboarding-engine-trigger[aria-pressed="true"] .onboarding-engine-indicator {
+  border: 5px solid var(--accent);
+}
+
+.onboarding-engine-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 200ms var(--ease-out);
+}
+
+.onboarding-engine-card.is-expanded .onboarding-engine-drawer {
+  grid-template-rows: 1fr;
+}
+
+.onboarding-engine-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.onboarding-engine-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+  padding-inline-start: calc(var(--space-3) + 18px + var(--space-2));
+}
+
+#onboarding-qwen-variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+
+.onboarding-engine-details .onboarding-radio-option {
+  padding: var(--space-2);
+  gap: var(--space-2);
+}
+
+.onboarding-engine-details .onboarding-radio-head {
+  gap: var(--space-1);
+}
+
+.onboarding-model-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.onboarding-model-fieldset legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .onboarding-engine-details {
+    padding-inline: 14px;
+  }
+
+  .onboarding-engine-trigger {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .onboarding-radio-head {
+    flex-wrap: wrap;
+  }
+}
+
+/* Cards space their children with gap, so drop the Settings page margins. */
+.onboarding-wizard-body .setting-description {
+  margin: 0;
+  max-width: none;
+}
+
+.onboarding-wizard-body .setting-badge {
+  flex: none;
+  white-space: nowrap;
+}
+
+.onboarding-step-panel[hidden] {
+  display: none;
+}
+
+.onboarding-card {
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.onboarding-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.onboarding-card-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.onboarding-card-subtitle {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.onboarding-addons-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.onboarding-radio-list,
+.onboarding-model-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.onboarding-radio-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
+}
+
+.onboarding-radio-option:hover:not(.is-disabled) {
+  border-color: var(--hairline-strong);
+}
+
+.onboarding-radio-option.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.onboarding-radio-option.is-disabled {
+  cursor: not-allowed;
+}
+
+/* Dim the choice, not the reason it is unavailable. */
+.onboarding-radio-option.is-disabled .onboarding-radio-title,
+.onboarding-radio-option.is-disabled .onboarding-pill {
+  color: var(--text-tertiary);
+}
+
+.onboarding-radio-option input[type="radio"] {
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.onboarding-radio-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.onboarding-radio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.onboarding-radio-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.onboarding-radio-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.onboarding-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--surface-3);
+  color: var(--text-secondary);
+}
+
+.onboarding-pill.is-accent {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.onboarding-pill.is-ready {
+  background: rgba(88, 179, 134, 0.18);
+  color: var(--emerald);
+}
+
+.onboarding-pill.is-warn {
+  background: rgba(217, 160, 82, 0.16);
+  color: var(--amber);
+}
+
+.onboarding-radio-detail {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.onboarding-size-line {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.onboarding-sub-note,
+.onboarding-consent-note,
+.onboarding-readonly-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.onboarding-readonly-note {
+  padding: 8px 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+}
+
+.onboarding-note-box {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onboarding-note-box.onboarding-note-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.onboarding-note-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.onboarding-kv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onboarding-kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: var(--r-xs);
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+}
+
+.onboarding-kv-label {
+  color: var(--text-secondary);
+}
+
+.onboarding-kv-value {
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: right;
+}
+
+.onboarding-kv-value.is-success {
+  color: var(--emerald);
+}
+
+.onboarding-kv-value.is-warning {
+  color: var(--amber);
+}
+
+.onboarding-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onboarding-progress .progress-text {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.onboarding-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.onboarding-card-actions:empty {
+  display: none;
+}
+
+/* Keeps the selected model, its size and the download button visible while the list scrolls. */
+.onboarding-model-action {
+  position: sticky;
+  /* Reaches over the scroller's own padding, so models never show above the row. */
+  top: -16px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -8px -16px 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.onboarding-model-action[hidden] {
+  display: none;
+}
+
+/* Keeps a model reached with the arrow keys out from under the sticky row. */
+.onboarding-model-picker input {
+  scroll-margin-top: 150px;
+}
+
+.onboarding-model-action .onboarding-radio-title {
+  margin: 0;
+}
+
+.onboarding-form-card {
+  gap: 14px;
+}
+
+.onboarding-mic-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.onboarding-mic-row .device-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.onboarding-mic-preflight-status {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-xs);
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+}
+
+.onboarding-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .onboarding-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.onboarding-finish-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#onboarding-finish-downloads-note {
+  margin-bottom: 8px;
+}
+
+.onboarding-finish-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+}
+
+.onboarding-finish-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.onboarding-finish-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.onboarding-finish-detail {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.onboarding-wizard-footer {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.onboarding-wizard-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #onboarding-wizard-modal,
+  #onboarding-wizard-modal .modal-content,
+  .onboarding-radio-option,
+  .onboarding-progress .progress-bar,
+  .onboarding-engine-drawer,
+  .onboarding-card.onboarding-engine-card,
+  .transcription-engine-switcher [role="tab"] {
+    transition: none;
+    animation: none;
+  }
+}

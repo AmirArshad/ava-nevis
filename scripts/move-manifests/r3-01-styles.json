@@ -1,0 +1,21 @@
+{
+  "description": "Cut styles.css into 16 style sheets that load in the same order",
+  "targets": [
+    { "path": "src/renderer/styles/01-foundation.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "1-526" }] },
+    { "path": "src/renderer/styles/02-controls.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "527-989" }] },
+    { "path": "src/renderer/styles/03-recording.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "990-1768" }] },
+    { "path": "src/renderer/styles/04-history.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "1769-2511" }] },
+    { "path": "src/renderer/styles/05-transcript.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "2512-3381" }] },
+    { "path": "src/renderer/styles/06-settings.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "3382-4368" }] },
+    { "path": "src/renderer/styles/07-settings-controls.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "4369-5077" }] },
+    { "path": "src/renderer/styles/08-updates.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "5078-5773" }] },
+    { "path": "src/renderer/styles/09-gpu-modal.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "5774-6111" }] },
+    { "path": "src/renderer/styles/10-visual-foundation.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "6112-7201" }] },
+    { "path": "src/renderer/styles/11-chat.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "7202-8599" }] },
+    { "path": "src/renderer/styles/12-tags.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "8600-9626" }] },
+    { "path": "src/renderer/styles/13-settings-extras.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "9627-9833" }] },
+    { "path": "src/renderer/styles/14-downloads.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "9834-10103" }] },
+    { "path": "src/renderer/styles/15-cuda-migration.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "10104-10378" }] },
+    { "path": "src/renderer/styles/16-onboarding.css", "ranges": [{ "source": "src/renderer/styles.css", "lines": "10379-11019" }] }
+  ]
+}

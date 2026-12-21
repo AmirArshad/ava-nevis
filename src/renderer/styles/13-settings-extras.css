@@ -1,0 +1,207 @@
+/* ============================================================================
+   v0.5.0 — Search shortcut hint, GPU links, Settings & ZIP export
+   (Mic preflight compound control & inline status live with .setup-section above)
+   ============================================================================ */
+
+/* History search shortcut hint badge */
+.sidebar-search input#meeting-search {
+  padding-right: 54px;
+}
+
+.sidebar-search .search-shortcut-hint {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--hairline);
+  background: var(--surface-3);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sidebar-search:focus-within .search-shortcut-hint {
+  opacity: 0.45;
+}
+
+/* Inline AI add-on GPU guidance links */
+.inline-gpu-guidance {
+  position: relative;
+  margin-top: 8px;
+  padding: 12px 16px 12px 22px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inline-gpu-guidance[hidden] {
+  display: none;
+}
+
+.inline-gpu-guidance-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.inline-gpu-guidance-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  max-width: 72ch;
+}
+
+.recording-speaker-banner-links {
+  margin-top: 4px;
+}
+
+/* Settings inline preference grids & checkboxes */
+.settings-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+  margin-top: 0;
+}
+
+.settings-inline-grid > .ai-addon-field {
+  min-width: 0;
+  margin-top: 0;
+  gap: var(--space-1);
+}
+
+#recording-export-settings .settings-inline-grid {
+  margin: 0;
+  gap: var(--space-3);
+}
+
+#recording-export-settings .ai-addon-field {
+  margin: 0;
+}
+
+#recording-export-settings .settings-checkbox-group {
+  margin-top: var(--space-3);
+  gap: var(--space-2);
+}
+
+.transcription-defaults-grid {
+  margin: 0;
+  align-items: start;
+}
+
+.transcription-defaults-grid > .ai-addon-field,
+#transcription-settings .transcription-defaults-grid .device-select {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+@media (max-width: 860px) {
+  .transcription-defaults-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+.settings-checkbox-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* Storage & Data settings */
+.storage-usage-list {
+  margin: 0 0 var(--space-3);
+}
+
+#storage-usage-list .info-row:has(+ .storage-usage-total-row) {
+  border-bottom: 0;
+}
+
+#storage-usage-list .storage-usage-total-row {
+  margin-top: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.storage-retired-whisper[hidden] {
+  display: none;
+}
+
+.storage-retired-whisper-title {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.storage-retired-whisper .info-row {
+  align-items: center;
+}
+
+.storage-retired-whisper .info-row .btn {
+  margin-left: auto;
+}
+
+.storage-action-status {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+
+.storage-action-status[hidden] {
+  display: none;
+}
+
+/* ZIP64 Export Privacy Warning Modal */
+.data-export-zip-modal-content {
+  max-width: 480px;
+}
+
+.data-export-warning-box {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(210, 168, 92, 0.45);
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.data-export-warning-box p {
+  margin: 0;
+}
+
+.data-export-scope-note {
+  margin-bottom: 12px;
+  line-height: 1.55;
+}
+
+.data-export-progress {
+  margin-top: 12px;
+}
+
+.data-export-progress[hidden] {
+  display: none;
+}
+

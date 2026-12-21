@@ -1,8 +1,7 @@
 {
   "covers": "src/renderer/ (the app page, its scripts and styles)",
   "files": {
-    "src/renderer/index.html": 2580,
-    "src/renderer/styles.css": 11019
+    "src/renderer/index.html": 2580
   },
   "functions": {
     "startRecording": [363],

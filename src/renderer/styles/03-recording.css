@@ -1,0 +1,779 @@
+/* ============================================================================
+   Recording section
+   ============================================================================ */
+
+.recording-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 18px;
+  gap: 16px;
+  min-height: 0;
+}
+
+.recording-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.recording-header h2 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.recording-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+
+.status-indicator {
+  position: relative;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-quaternary);
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+
+.status-indicator.recording {
+  background: var(--crimson);
+  box-shadow: 0 0 0 3px var(--crimson-soft), 0 0 10px var(--crimson-glow);
+}
+
+.status-indicator.recording::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: var(--crimson-glow);
+  pointer-events: none;
+  animation: pulse-dot 1.6s var(--ease-in-out) infinite;
+}
+
+.status-indicator.muted {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2), 0 0 10px rgba(245, 158, 11, 0.35);
+  animation: none;
+}
+
+.status-indicator.muted::after {
+  content: none;
+  animation: none;
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-indicator.recording::after {
+    animation: none;
+  }
+}
+
+.recording-controls-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.controls-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Spaced away from Stop so Cancel is not adjacent-clickable with the primary control.
+   Same chrome as .record-button; neutral grey instead of crimson. */
+.discard-recording-btn {
+  margin-left: 0;
+  background: linear-gradient(180deg, #5c6575 0%, #454c59 100%);
+  color: #fff;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 6px 16px -8px rgba(0, 0, 0, 0.55);
+  animation: none;
+}
+
+/* Beat .record-button min-width (same element has both classes). */
+.record-button.discard-recording-btn {
+  min-width: 0;
+  width: auto;
+  gap: 7px;
+  padding: 10px 16px;
+}
+
+.discard-recording-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.1) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 10px 20px -8px rgba(0, 0, 0, 0.6);
+}
+
+.discard-recording-btn:active {
+  transform: translateY(0);
+  filter: brightness(0.96);
+}
+
+.discard-recording-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}
+
+.discard-recording-btn[hidden] {
+  display: none !important;
+}
+
+.timer {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  padding-left: 14px;
+  border-left: 1px solid var(--hairline);
+  letter-spacing: -0.01em;
+}
+
+/* ---- Record button (premium) ---- */
+.record-split-control { display: inline-flex; position: relative; align-items: stretch; }
+.record-split-control .record-button {
+  min-width: 172px;
+  border-radius: var(--r-xs) 0 0 var(--r-xs);
+  transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
+}
+.record-split-control:has(#record-btn:is(.recording, .processing)) #record-mode-toggle {
+  display: none;
+}
+.record-split-control #record-btn:is(.recording, .processing) {
+  border-radius: var(--r-xs);
+  min-width: 204px;
+}
+.record-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  cursor: pointer;
+  transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
+}
+.record-mode-toggle:focus-visible, .record-mode-menu button:focus-visible { outline: 2px solid var(--focus-ring, #fff); outline-offset: 2px; }
+.record-mode-toggle:disabled { cursor: not-allowed; pointer-events: none; }
+.record-mode-menu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 224px; padding: 4px; background: var(--surface-2); border: 1px solid var(--hairline); border-radius: var(--r-sm); box-shadow: var(--shadow-3); }
+/* Explicit so a future `display` on .record-mode-menu cannot defeat `hidden`. */
+.record-mode-menu[hidden] { display: none; }
+.record-mode-menu button { display: block; width: 100%; padding: 9px 10px; border: 0; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; border-radius: calc(var(--r-sm) - 2px); }
+.record-mode-menu button:hover { background: var(--surface-3); }
+.record-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  min-height: 42px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+  min-width: 220px;
+  transition: all 0.2s var(--ease-out);
+  letter-spacing: -0.01em;
+  position: relative;
+}
+
+.record-button .button-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: auto;
+  min-width: 12px;
+  height: 1em;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.record-button .button-text {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Idle = sophisticated violet */
+.record-button.idle {
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-deep) 100%);
+  color: #fff;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 6px 18px -6px var(--accent-glow),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.record-button.idle:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.15) inset,
+    0 10px 24px -6px var(--accent-glow),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* Recording = same crimson as the v2.9 Stop chrome. */
+.record-button.recording {
+  background: #b84c4c;
+  color: #fff;
+  box-shadow: none;
+  animation: none;
+}
+
+.record-button.recording:hover {
+  filter: none;
+}
+
+.record-button.processing {
+  background: var(--surface-3);
+  color: var(--text-tertiary);
+  border-color: var(--hairline);
+  cursor: not-allowed;
+}
+
+.record-button.processing .button-icon {
+  animation: spin 1.2s linear infinite;
+}
+
+/* ============================================================================
+   Audio Visualizer — dual-channel signal monitor
+   ============================================================================ */
+
+#audio-visualizer {
+  --track-label-width: 144px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 300px;
+  min-width: 280px;
+  margin-left: auto;
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--hairline);
+  gap: var(--space-2);
+}
+
+#audio-visualizer .visualizer-track:not([hidden]) {
+  --trace-rgb: var(--accent-rgb);
+  display: grid;
+  grid-template-columns: var(--track-label-width) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+/* A class selector with `display` outranks the UA `[hidden]` rule, so a
+   single-source capture mode could not hide its unrequested track without
+   this. Keep it adjacent to the rule it overrides. */
+#audio-visualizer .visualizer-track[hidden] {
+  display: none;
+}
+
+#audio-visualizer .visualizer-track + .visualizer-track {
+  --trace-rgb: var(--sky-rgb);
+}
+
+#audio-visualizer .track-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+#audio-visualizer .track-mute-btn {
+  width: 100%;
+  min-height: 32px;
+  height: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  cursor: pointer;
+  appearance: none;
+  text-align: left;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    color 120ms var(--ease-out),
+    opacity 120ms var(--ease-out),
+    box-shadow 120ms var(--ease-out);
+}
+
+#audio-visualizer .track-mute-btn .track-mute-action {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#audio-visualizer .track-mute-btn:hover:not(:disabled) {
+  background: var(--surface-4);
+  color: var(--text-primary);
+  border-color: rgba(var(--accent-rgb), 0.45);
+}
+
+#audio-visualizer .track-mute-btn:active:not(:disabled) {
+  background: var(--surface-1);
+  box-shadow: inset 0 1px 0 var(--hairline-soft);
+}
+
+#audio-visualizer .track-mute-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#audio-visualizer .track-mute-btn.is-muted {
+  color: var(--crimson);
+  background: rgba(223, 107, 107, 0.12);
+  border-color: rgba(223, 107, 107, 0.42);
+}
+
+#audio-visualizer .track-mute-btn.is-muted:hover:not(:disabled) {
+  color: var(--crimson);
+  background: rgba(223, 107, 107, 0.19);
+  border-color: rgba(223, 107, 107, 0.62);
+}
+
+#audio-visualizer .track-mute-btn.is-muted:active:not(:disabled) {
+  background: rgba(223, 107, 107, 0.24);
+  box-shadow: inset 0 1px 0 rgba(223, 107, 107, 0.35);
+}
+
+#audio-visualizer .track-mute-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#audio-visualizer .track-mute-btn.is-pending:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+#audio-visualizer .track-mute-btn.is-unavailable:disabled {
+  opacity: 0.5;
+  color: var(--text-tertiary);
+  background: var(--surface-2);
+  border-color: var(--hairline-soft);
+  cursor: not-allowed;
+}
+
+#audio-visualizer .track-label svg {
+  flex: 0 0 auto;
+  color: currentColor;
+  opacity: 0.92;
+}
+
+#audio-visualizer .track-mute-btn svg[hidden],
+#audio-visualizer .track-mute-btn .icon-muted,
+#audio-visualizer .track-mute-btn.is-muted .icon-unmuted {
+  display: none;
+}
+
+#audio-visualizer .track-mute-btn.is-muted .icon-muted {
+  display: block;
+}
+
+#audio-visualizer .track-mute-btn.is-muted svg {
+  color: var(--crimson);
+  opacity: 1;
+}
+
+#audio-visualizer .visualizer-track.is-muted .waveform-container {
+  border-color: rgba(223, 107, 107, 0.28);
+  background: rgba(12, 12, 16, 0.72);
+  opacity: 0.8;
+}
+
+.visualizer-track .waveform-container,
+#audio-visualizer .waveform-container {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  background: var(--surface-0);
+  border-radius: var(--r-xs);
+  border: 1px solid var(--hairline-soft);
+  overflow: hidden;
+  position: relative;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.26);
+}
+
+.waveform-container canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  position: relative;
+  z-index: 0;
+}
+
+/* ============================================================================
+   Home Activity (transcription queue)
+   ============================================================================ */
+
+.home-activity {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+  position: relative;
+}
+
+.resume-pending-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.resume-pending-banner-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.activity-header {
+  padding: 9px 14px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.activity-header h3 {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+
+.activity-list {
+  padding: 12px 14px 18px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+#home-activity #activity-empty {
+  margin: 20px 0 0;
+}
+
+#home-activity #activity-empty + .btn {
+  align-self: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+}
+
+.activity-row.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline));
+}
+
+.activity-row.is-failed {
+  border-color: color-mix(in srgb, var(--crimson) 35%, var(--hairline));
+  background: color-mix(in srgb, var(--crimson) 6%, var(--surface-1));
+}
+
+.activity-row.is-ready {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--hairline));
+}
+
+.activity-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.activity-row-title {
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.activity-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.activity-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #3a4f66;
+  color: #fff;
+}
+
+.activity-chip.queued { background: #9a6b00; }
+.activity-chip.transcribing,
+.activity-chip.identifying_speakers,
+.activity-chip.waiting_resource,
+.activity-chip.persisting { background: #3a4f66; }
+.activity-chip.ready { background: #1f6b52; }
+.activity-chip.failed,
+.activity-chip.cancelled { background: #b5472c; }
+
+.activity-row-duration {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.activity-row-pacing {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.transcription-engine-clarity,
+.ai-addon-clarity {
+  margin: var(--space-2) 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.activity-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.activity-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 4px;
+}
+
+.activity-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent-line, var(--accent));
+  color: var(--text-primary);
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  font-size: 13.5px;
+  font-weight: 550;
+  font-family: inherit;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.15);
+}
+
+.activity-rename-form .btn-small {
+  height: 30px;
+}
+
+.activity-rename-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
+}
+
+.activity-rename-input:disabled {
+  opacity: 0.7;
+}
+
+.background-transcription-tip,
+.soft-queue-depth-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.soft-queue-depth-warning {
+  display: block;
+  color: var(--text-primary);
+}
+
+.activity-completion-toast {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: #1f6b52;
+  color: #fff;
+  font-size: 13px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease, visibility 0s linear 160ms;
+  z-index: 2;
+}
+
+.activity-completion-toast.is-visible {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition: opacity 160ms ease, transform 160ms ease, visibility 0s;
+}
+
+.activity-completion-toast .btn {
+  pointer-events: auto;
+}
+
+.activity-completion-toast [hidden] {
+  display: none;
+}
+
+/* Legacy transcript panel selectors kept for History / copy helpers */
+.current-transcript {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+.transcript-header {
+  padding: 9px 14px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.transcript-header h3 {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.transcript-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.transcript-output {
+  padding: 22px 26px;
+  overflow-y: auto;
+  font-size: 14.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-primary);
+  flex: 1;
+  letter-spacing: -0.005em;
+}
+
+.transcript-output p.placeholder,
+.placeholder {
+  color: var(--text-tertiary);
+  text-align: center;
+  font-style: normal;
+  font-size: 13px;
+  margin-top: 24px;
+}
+
+.placeholder.error {
+  color: var(--crimson);
+}
+

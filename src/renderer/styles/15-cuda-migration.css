@@ -1,0 +1,275 @@
+/* ============================================================================
+   CUDA 12 -> CUDA 13 Unified Migration Card (Settings > AI Add-ons)
+   ============================================================================ */
+
+.cuda-migration-card {
+  margin-bottom: var(--space-3);
+  border-color: rgba(210, 168, 92, 0.36);
+  border-left: 3px solid var(--amber);
+  background: var(--surface-2);
+}
+
+.cuda-migration-card[hidden] {
+  display: none;
+}
+
+.cuda-migration-card.is-complete {
+  border-color: rgba(101, 173, 138, 0.36);
+  border-left-color: var(--emerald);
+}
+
+.cuda-migration-card.is-error {
+  border-color: rgba(223, 107, 107, 0.4);
+  border-left-color: var(--crimson);
+}
+
+.cuda-migration-card.is-store-guidance {
+  border-color: var(--hairline-strong);
+  border-left-color: var(--accent);
+}
+
+.cuda-migration-blockers {
+  margin-top: var(--space-2);
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* Nothing can be upgraded. */
+.cuda-migration-blockers.is-error {
+  background: var(--crimson-soft);
+  border-color: rgba(223, 107, 107, 0.28);
+}
+
+.cuda-migration-blockers[hidden] {
+  display: none;
+}
+
+.cuda-migration-blockers h5 {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cuda-migration-blockers ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.cuda-migration-blockers p {
+  margin-top: 6px;
+}
+
+.cuda-migration-preview {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.cuda-migration-preview[hidden],
+.cuda-migration-preview-section[hidden] {
+  display: none;
+}
+
+.cuda-migration-preview-intro {
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.cuda-migration-preview-section h5 {
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cuda-migration-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cuda-migration-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--space-3);
+  padding-block: 6px;
+}
+
+.cuda-migration-list li + li {
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.cuda-migration-list li > :first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cuda-migration-list-size {
+  font-variant-numeric: tabular-nums;
+}
+
+.cuda-migration-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cuda-migration-notes {
+  margin: 0;
+  padding-left: 16px;
+  max-width: 76ch;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.cuda-migration-notes li + li {
+  margin-top: 4px;
+}
+
+.cuda-migration-wait {
+  margin-top: var(--space-3);
+  font-size: 12.5px;
+  color: var(--amber);
+}
+
+.cuda-migration-wait[hidden] {
+  display: none;
+}
+
+.cuda-migration-progress {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cuda-migration-progress[hidden] {
+  display: none;
+}
+
+.cuda-migration-steps {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cuda-migration-step {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--r-xs);
+  background: var(--surface-1);
+  border: 1px solid var(--hairline-soft);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+
+.cuda-migration-step.is-running {
+  color: var(--text-primary);
+  border-color: var(--accent-line);
+  background: var(--surface-3);
+}
+
+.cuda-migration-step.is-completed {
+  color: var(--text-primary);
+  border-color: rgba(101, 173, 138, 0.3);
+}
+
+.cuda-migration-step.is-failed {
+  color: var(--text-primary);
+  border-color: rgba(223, 107, 107, 0.45);
+  background: var(--crimson-soft);
+}
+
+.cuda-migration-step.is-skipped,
+.cuda-migration-step.is-cancelled {
+  color: var(--text-tertiary);
+}
+
+.cuda-migration-step-status {
+  font-size: 11.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.cuda-migration-step.is-running .cuda-migration-step-status {
+  color: var(--accent-strong);
+}
+
+.cuda-migration-step.is-completed .cuda-migration-step-status {
+  color: var(--emerald);
+}
+
+.cuda-migration-step.is-failed .cuda-migration-step-status {
+  color: var(--crimson);
+}
+
+.cuda-migration-feedback {
+  margin-top: var(--space-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.cuda-migration-feedback[hidden] {
+  display: none;
+}
+
+.cuda-migration-feedback.is-error {
+  color: var(--crimson);
+}
+
+.cuda-migration-feedback.is-success {
+  color: var(--emerald);
+}
+
+.cuda-migration-actions {
+  margin-top: var(--space-3);
+}
+
+/* .btn sets display, which would otherwise show hidden buttons. */
+.cuda-migration-actions .btn[hidden] {
+  display: none;
+}
+
+.cuda-migration-actions .btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cuda-migration-actions[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cuda-migration-card,
+  .cuda-migration-step,
+  .cuda-migration-progress .progress-bar {
+    transition: none;
+    animation: none;
+  }
+}
+
