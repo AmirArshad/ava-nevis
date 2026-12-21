@@ -270,6 +270,34 @@
     return guidance;
   }
 
+  // A retired model stays with people who have it. Its card names the
+  // replacement as text only: whether that model fits is the card's own check.
+  function getRetiredSummaryModelNotice(model) {
+    if (!model || model.retired !== true) {
+      return null;
+    }
+    const replacement = String(model.replacedByModelName || model.replacedByModelId || '').trim();
+    return {
+      badge: 'No longer recommended',
+      replacement: replacement ? `Suggested replacement: ${replacement}` : null,
+    };
+  }
+
+  // Repair for a retired model only reinstalls its runtime: it never downloads
+  // weights, so it needs valid weights and an invalid or outdated runtime.
+  function isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild = false) {
+    if (!model || model.retired !== true || isStoreBuild) {
+      return false;
+    }
+    if (model.installed !== true || model.removalPending === true || model.modelWeightsValid !== true) {
+      return false;
+    }
+    if (model.repairAvailable === false) {
+      return false;
+    }
+    return model.runtimeOutdated === true || model.setupComplete !== true;
+  }
+
   return {
     SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
     buildAiAddonGpuGuidance,
@@ -285,10 +313,12 @@
     getDiarizationRemoveConfirmMessage,
     getDiarizationSetupButtonLabel,
     getIpcErrorMessage,
+    getRetiredSummaryModelNotice,
     getSummarySetupButtonLabel,
     isAiAddonProgressPhase,
     isAiAddonSetupLockingControls,
     isAiAddonTerminalStatus,
+    isRetiredSummaryRuntimeRepairOffered,
     isSetupCancelError,
     isSpeakrsPackagedCliMissingMessage,
     resolveAiAddonSetupOutcome,

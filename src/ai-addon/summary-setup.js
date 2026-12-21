@@ -435,6 +435,27 @@ async function cleanupAdoptedLegacySummaryRuntimes({
       .map((id) => getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, id)?.id)
       .filter(Boolean),
   );
+  // An installed model pinned to another runtime, retired or not, still runs
+  // on its legacy runtimes and its private runtime folder: keep them.
+  const existsSync = bindFsMethod(fsModule, 'existsSync');
+  const keptDirs = new Set();
+  for (const id of allModelIds) {
+    const otherArtifact = getSummaryArtifactForPlatform(id, platform, arch, catalog);
+    const otherPrimaryId = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, id)?.id;
+    if (!otherArtifact || !otherPrimaryId || otherPrimaryId === runtimeArtifact.id) {
+      continue;
+    }
+    if (!manifest.summaryLibrary.models[id] && !existsSync?.(getSummaryModelCacheDir(userDataDir, id))) {
+      continue;
+    }
+    keptDirs.add(getLegacySummaryRuntimeDir(userDataDir, otherArtifact));
+    for (const legacyRuntime of getCompatibleLegacySummaryRuntimes(platform, arch, catalog, id)) {
+      const legacySharedDir = getSharedSummaryRuntimeDir(userDataDir, { ...otherArtifact, runtimeArtifactId: legacyRuntime.id }, catalog);
+      for (const variant of [legacySharedDir, `${legacySharedDir}.staging`, `${legacySharedDir}.backup`, `${legacySharedDir}.adopting`]) {
+        keptDirs.add(variant);
+      }
+    }
+  }
   const dirsToRemove = [];
   for (const candidateArtifact of candidateArtifacts) {
     if (getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, candidateArtifact.modelId)?.id !== runtimeArtifact.id) {
@@ -463,11 +484,12 @@ async function cleanupAdoptedLegacySummaryRuntimes({
       }
     }
   }
-  if (!dirsToRemove.length) {
+  const removableDirs = dirsToRemove.filter((dir) => !keptDirs.has(dir));
+  if (!removableDirs.length) {
     return;
   }
   await runExclusiveMutation(async () => {
-    for (const legacyDir of dirsToRemove) {
+    for (const legacyDir of removableDirs) {
       rmSync(legacyDir, { recursive: true, force: true });
       const runtimeParent = path.dirname(legacyDir);
       if (readdirSync && fsModule.existsSync?.(runtimeParent)) {
@@ -687,16 +709,22 @@ async function setupSummaryModel({
 } = {}) {
   const isStore = isStoreSummaryDistribution(distributionMode);
   const requestedRetired = modelId ? getRetiredSummaryModelById(modelId, catalog) : null;
-  if (requestedRetired) {
-    throw new Error(`${requestedRetired.label} has been replaced by ${requestedRetired.replacedByLabel || 'a newer model'}. Download ${requestedRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
+  if (modelId && !requestedRetired && !catalog.summary.models.some((model) => model.id === modelId)) throw new Error('Unknown summary model.');
+  const setupManifest = loadManifest({ userDataDir, fsModule, catalog });
+  const defaultModelId = setupManifest.summaryLibrary.defaultModelId;
+  const retiredModel = requestedRetired || (!modelId && defaultModelId ? getRetiredSummaryModelById(defaultModelId, catalog) : null);
+  if (retiredModel) {
+    // A retired model never downloads again. Its owner may only Repair the
+    // runtime of an install that is still on disk (runtimeOnlyRepair).
+    const retiredArtifact = getSummaryArtifactForPlatform(retiredModel.id, platform, arch, catalog);
+    const retiredPath = retiredArtifact ? getSummaryArtifactPath(userDataDir, retiredArtifact) : null;
+    const retiredInstalled = Boolean(setupManifest.summaryLibrary.models[retiredModel.id]
+      || (retiredPath && bindFsMethod(fsModule, 'existsSync')?.(retiredPath)));
+    if (!runtimeOnlyRepair || !retiredInstalled) {
+      throw new Error(`${retiredModel.label} has been replaced by ${retiredModel.replacedByLabel || 'a newer model'}. Download ${retiredModel.replacedByLabel || 'the replacement model'} in Settings instead.`);
+    }
   }
-  if (modelId && !catalog.summary.models.some((model) => model.id === modelId)) throw new Error('Unknown summary model.');
-  const defaultModelId = loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.defaultModelId;
-  const defaultRetired = !modelId && defaultModelId ? getRetiredSummaryModelById(defaultModelId, catalog) : null;
-  if (defaultRetired) {
-    throw new Error(`${defaultRetired.label} has been replaced by ${defaultRetired.replacedByLabel || 'a newer model'}. Download ${defaultRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
-  }
-  const selectedModelId = resolveModelId('summary', modelId || defaultModelId, catalog);
+  const selectedModelId = retiredModel ? retiredModel.id : resolveModelId('summary', modelId || defaultModelId, catalog);
   throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   const sourceArtifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
@@ -708,7 +736,7 @@ async function setupSummaryModel({
     distributionMode,
   });
   const artifactError = availability.supported ? validatePinnedSummarySetup({ artifact, runtimeArtifact }) : availability.reason;
-  const model = catalog.summary.models.find((item) => item.id === selectedModelId);
+  const model = getKnownSummaryModelById(selectedModelId, catalog);
   const initialDeviceMemory = deviceMemory !== undefined
     ? deviceMemory
     : (typeof getDeviceMemory === 'function' ? await getDeviceMemory() : undefined);
@@ -878,7 +906,9 @@ async function setupSummaryModel({
   const cache = await checkSummaryModelCache({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog, verifyChecksum: true });
   if (runtimeOnlyRepair && !cache.valid) {
     const detail = String(cache.reason || 'Local summary model files are missing or failed checksum verification.').trim().replace(/\.+$/, '');
-    const message = `${detail}. Confirm Repair again to download replacement model weights.`;
+    const message = retiredModel
+      ? `${detail}. ${retiredModel.label} has been replaced by ${retiredModel.replacedByLabel || 'a newer model'}, so its model files cannot be downloaded again. Remove it and download ${retiredModel.replacedByLabel || 'the replacement model'} instead.`
+      : `${detail}. Confirm Repair again to download replacement model weights.`;
     updateManifestFeature({
       userDataDir,
       feature: 'summary',
@@ -895,7 +925,7 @@ async function setupSummaryModel({
     });
     emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
     const consentError = new Error(message);
-    consentError.code = 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED';
+    if (!retiredModel) consentError.code = 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED';
     throw consentError;
   }
   const installedRuntimeCache = await checkSummaryRuntimeCache({

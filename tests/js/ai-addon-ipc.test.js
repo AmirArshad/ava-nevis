@@ -13,6 +13,8 @@ const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
 const {
   getIpcErrorMessage,
+  getRetiredSummaryModelNotice,
+  isRetiredSummaryRuntimeRepairOffered,
   isSetupCancelError,
   resolveAiAddonSetupOutcome,
 } = require('../../src/renderer/ai-addon-ui-helpers');
@@ -155,6 +157,21 @@ test('setup-summary-model, validate-summary-model, and set-default-summary-model
       );
     }
     assert.equal(releaseCalls, 0);
+  });
+});
+
+test('setup-summary-model refuses a retired model unless it is a runtime-only Repair of an install on disk', async (t) => {
+  await withPlatform('linux', 'x64', async () => {
+    const userDataDir = createTempUserData(t);
+    const { handlers } = registerHandlers({}, userDataDir);
+    for (const options of [{ modelId: 'ministral-3-14b' }, { modelId: 'ministral-3-14b', runtimeOnlyRepair: true }]) {
+      await assert.rejects(
+        () => handlers.get('setup-summary-model')({ sender: {} }, options),
+        /Ministral 3 14B has been replaced by Bonsai 2\.5 27B/,
+        JSON.stringify(options),
+      );
+    }
+    assert.equal(fs.existsSync(path.join(userDataDir, 'ai-addons', 'models')), false, 'nothing is downloaded or created');
   });
 });
 
@@ -479,6 +496,8 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     refreshChatEligibility: async () => {},
     showAppToast: (message, tone) => toasts.push({ message, tone }),
     getIpcErrorMessage,
+    getRetiredSummaryModelNotice,
+    isRetiredSummaryRuntimeRepairOffered,
     isSetupCancelError,
     resolveAiAddonSetupOutcome,
     window: {
@@ -793,11 +812,11 @@ test('set-default-summary-model probes the CUDA 13 summary gate (and managed CUD
         statusCudaInputs.push(cudaStatus);
         statusSummaryCudaInputs.push(summaryCudaStatus);
         const { getSummaryModelFit } = require('../../src/ai-addon/summary-device-fit');
-        const { getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
+        const { getKnownSummaryModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
         const targetId = summaryModelId || 'qwen3.5-4b-q4-k-m';
         const availability = getSummaryAvailability('linux', 'x64', { cudaStatus, summaryCudaStatus });
         const fit = getSummaryModelFit({
-          model: getModelById('summary', targetId),
+          model: getKnownSummaryModelById(targetId),
           artifact: getSummaryArtifactForPlatform(targetId, 'linux', 'x64'),
           runtimeArtifact: getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, targetId),
           availability,
@@ -862,10 +881,10 @@ test('set-default-summary-model preserves residentModelId on returned status whe
       checkAiAddonSetupStatus: async ({ summaryModelId, cudaStatus, summaryCudaStatus, deviceMemory }) => {
         statusDeviceMemories.push(deviceMemory);
         const { getSummaryModelFit } = require('../../src/ai-addon/summary-device-fit');
-        const { getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
+        const { getKnownSummaryModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
         const availability = getSummaryAvailability('linux', 'x64', { cudaStatus, summaryCudaStatus });
         const buildFit = (id) => getSummaryModelFit({
-          model: getModelById('summary', id),
+          model: getKnownSummaryModelById(id),
           artifact: getSummaryArtifactForPlatform(id, 'linux', 'x64'),
           runtimeArtifact: getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, id),
           availability,
@@ -1061,13 +1080,13 @@ test('validate-summary-model uses installed legacy CUDA 12 runtime major for res
       }),
       getResidentSummaryModelState: () => ({
         status: 'loaded',
-        modelId: 'gemma-4-e4b',
-        modelName: 'Gemma 4 E4B',
+        modelId: 'gemma-4-12b',
+        modelName: 'Gemma 4 12B',
       }),
     }, userDataDir);
 
     await assert.rejects(
-      () => handlers.get('validate-summary-model')({ sender: {} }, { modelId: 'qwen3.5-4b-q4-k-m' }),
+      () => handlers.get('validate-summary-model')({ sender: {} }, { modelId: 'qwen3.5-9b-q4-k-m' }),
       (error) => error.code === 'SUMMARY_MODEL_LOADED_IN_MEMORY',
     );
   });

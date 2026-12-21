@@ -68,10 +68,10 @@ test('device fit keeps low free VRAM and below-recommended fit advisory while bl
 });
 
 test('device fit enforces 32k runtime memory floor and macOS unified headroom', () => {
-  const { getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { getKnownSummaryModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   const GiB = 1024 ** 3;
   const macFit = (modelId, totalGiB) => getSummaryModelFit({
-    model: getModelById('summary', modelId),
+    model: getKnownSummaryModelById(modelId),
     artifact: getSummaryArtifactForPlatform(modelId, 'darwin', 'arm64'),
     runtimeArtifact: getSummaryRuntimeArtifactForPlatform('darwin', 'arm64', AI_MODEL_CATALOG, modelId),
     availability: { supported: true },
@@ -86,7 +86,7 @@ test('device fit enforces 32k runtime memory floor and macOS unified headroom', 
   assert.equal(macFit('gemma-4-12b', 16).blocked, false);
 
   const gpuFit = (modelId, totalMiB, freeMiB) => getSummaryModelFit({
-    model: getModelById('summary', modelId),
+    model: getKnownSummaryModelById(modelId),
     artifact: getSummaryArtifactForPlatform(modelId, 'win32', 'x64'),
     runtimeArtifact: getSummaryRuntimeArtifactForPlatform('win32', 'x64', AI_MODEL_CATALOG, modelId),
     availability: { supported: true },

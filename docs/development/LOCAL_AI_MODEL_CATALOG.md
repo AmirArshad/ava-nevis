@@ -28,7 +28,7 @@ The installed `qwen3.5-9b-q4-k-m` model has bounded local synthetic evidence for
 See [the recorded checks and limits](V2_10_SUMMARY_QUALIFICATION.md).
 `src/summary-language-policy.js` owns eligibility and policy revision
 (`summary-language-v5`); add-on status exposes it without inference or downloads.
-All 11 active models plus the 1 retired model (`qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `gemma-4-e4b`,
+All 7 active models plus the 5 retired models (`qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `gemma-4-e4b`,
 `gemma-4-12b`, `bonsai-2-9b-q2-0`, `bonsai-2-27b-q2-0`, `bonsai-2.5-27b-q2-0`,
 `ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, `qwen4-35b-a3b`, and
 `inkling-2-mini`) now unlock local Summaries in all 11 supported languages
@@ -60,24 +60,33 @@ language before committing sidecars.
 ### Summaries & Chat model library
 
 The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
-`High-Capability`) so Settings stays scannable across 11 curated models:
+`High-Capability`) so Settings stays scannable across 7 active curated models
+(plus 5 retired entries kept pinned for existing installations):
 
-- **Compact:** `qwen3.5-4b-q4-k-m` (2.74 GB) and Prism ML `bonsai-2-9b-q2-0`
+- **Compact:** Prism ML `bonsai-2-9b-q2-0`
   (`prism-ml/Ternary-Bonsai-2-9B-gguf` `Q2_0`, 2,556,640,128 bytes).
 - **Balanced:** `qwen3.5-9b-q4-k-m` (5.68 GB, default), official ggml-org
-  `gemma-4-e4b` (`Q4_0`, 4,590,807,392 bytes) and `gemma-4-12b` (`Q4_0`,
-  7,219,673,216 bytes), Prism ML `bonsai-2.5-27b-q2-0`
-  (`prism-ml/Ternary-Bonsai-2.5-27B-GGUF` `Q2_0`, 7,673,194,848 bytes; replaces
-  `bonsai-2-27b-q2-0`, which remains usable for existing installs until removed
-  and migrates uninstalled Chat threads), and
-  Mistral AI `ministral-3-14b` (`unsloth/Ministral-3-14B-Instruct-2512-GGUF`
-  `Q4_K_M`, 8,239,067,840 bytes).
+  `gemma-4-12b` (`Q4_0`, 7,219,673,216 bytes), and Prism ML
+  `bonsai-2.5-27b-q2-0` (`prism-ml/Ternary-Bonsai-2.5-27B-GGUF` `Q2_0`,
+  7,673,194,848 bytes; replaces `bonsai-2-27b-q2-0`, which remains usable for
+  existing installs until removed and migrates uninstalled Chat threads).
 - **High-Capability:** official ggml-org `gemma-4-26b-a4b` (`Q4_0`,
-  14,618,145,824 bytes), `qwen3.8-27b` (`unsloth/Qwen3.8-27B-GGUF` `UD-Q4_K_M`,
-  16,564,259,744 bytes), `qwen4-35b-a3b` (`unsloth/Qwen4-35B-A3B-GGUF` 2-shard
+  14,618,145,824 bytes), `qwen4-35b-a3b` (`unsloth/Qwen4-35B-A3B-GGUF` 2-shard
   `UD-IQ2_XXS`, 23,396,782,368 bytes total: `11,876,524,128` B resident MoE
   weights + `11,520,258,240` B lazy-loaded 20B PLE n-gram shard), and
   `inkling-2-mini` (`IQ4_NL`, 17,627,940,768 bytes).
+- **Retired (hidden from new installs, kept pinned for existing installs with
+  a "No longer recommended" label, suggested replacement text, and runtime-only
+  Repair when weights are intact):** `bonsai-2-27b-q2-0` (replaced by
+  `bonsai-2.5-27b-q2-0`), `ministral-3-14b` (`unsloth/Ministral-3-14B-Instruct-2512-GGUF`
+  `Q4_K_M`, 8,239,067,840 bytes; replaced by `bonsai-2.5-27b-q2-0`, retired on
+  repo qualification evidence), plus `qwen3.5-4b-q4-k-m` (2.74 GB; suggested
+  replacement `bonsai-2-9b-q2-0`), `gemma-4-e4b` (`Q4_0`, 4,590,807,392 bytes;
+  suggested replacement `qwen3.5-9b-q4-k-m`), and `qwen3.8-27b`
+  (`unsloth/Qwen3.8-27B-GGUF` `UD-Q4_K_M`, 16,564,259,744 bytes; suggested
+  replacement `qwen4-35b-a3b`) retired by owner catalogue-trim decision on
+  `2026-12-21` (no head-to-head repo comparison claiming their replacements
+  outperform them).
 
 Bonsai 2 (`9B` — the smallest tier available upstream; Bonsai 2.5 shipped at `27B`
 only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13171`

@@ -28,6 +28,8 @@ const {
   getAiAddonStatus,
   getDiarizationAvailability,
   getDiarizationModelRef,
+  getKnownSummaryModelById,
+  getRetiredSummaryModelList,
   getSpeakrsSetupArtifactsForPlatform,
   getModelById,
   getSummaryArtifactForPlatform,
@@ -211,13 +213,13 @@ test('every summary catalog model pins bounded family-specific sampling presets 
     assert.ok(Number.isInteger(sampling.topK) && sampling.topK >= 0, `${model.id} topK`);
     assert.ok(sampling.generalTemp >= 0.3 && sampling.generalTemp <= 1.2, `${model.id} generalTemp`);
   }
-  assert.equal(getModelById('summary', 'gemma-4-e4b').inference.sampling.topK, 64);
+  assert.equal(getKnownSummaryModelById('gemma-4-e4b').inference.sampling.topK, 64);
   assert.equal(getModelById('summary', 'bonsai-2.5-27b-q2-0').inference.sampling.topK, 20);
   assert.equal(getModelById('summary', 'bonsai-2.5-27b-q2-0').inference.sampling.topP, 0.8);
   assert.equal(getModelById('summary', 'qwen4-35b-a3b').inference.sampling.topK, 20);
   assert.equal(getModelById('summary', 'inkling-2-mini').inference.sampling.topK, 0);
   assert.equal(getModelById('summary', 'inkling-2-mini').inference.sampling.topP, 1.0);
-  assert.equal(getModelById('summary', 'ministral-3-14b').inference.sampling.topK, 40);
+  assert.equal(getKnownSummaryModelById('ministral-3-14b').inference.sampling.topK, 40);
 });
 
 test('normalizes an empty AI add-on manifest with safe defaults', () => {
@@ -650,26 +652,22 @@ test('catalog excludes legacy qwen3-14b placeholder and keeps features.summary s
     AI_MODEL_CATALOG.summary.models.map((model) => model.id),
     [
       'qwen3.5-9b-q4-k-m',
-      'qwen3.5-4b-q4-k-m',
       'bonsai-2-9b-q2-0',
-      'gemma-4-e4b',
       'gemma-4-12b',
       'bonsai-2.5-27b-q2-0',
-      'ministral-3-14b',
       'gemma-4-26b-a4b',
-      'qwen3.8-27b',
       'qwen4-35b-a3b',
       'inkling-2-mini',
     ],
   );
   assert.equal(getModelById('summary', 'qwen3-14b-q4-k-m'), null);
   const normalized = normalizeAiAddonManifest({
-    features: { summary: { status: 'notConfigured', modelId: 'qwen3.5-4b-q4-k-m' } },
+    features: { summary: { status: 'notConfigured', modelId: 'bonsai-2-9b-q2-0' } },
     summaryLibrary: {
       defaultModelId: 'qwen3.5-9b-q4-k-m',
       models: {
         'qwen3.5-9b-q4-k-m': { status: 'ready', modelId: 'qwen3.5-9b-q4-k-m' },
-        'qwen3.5-4b-q4-k-m': { status: 'notConfigured', modelId: 'qwen3.5-4b-q4-k-m' },
+        'bonsai-2-9b-q2-0': { status: 'notConfigured', modelId: 'bonsai-2-9b-q2-0' },
       },
     },
   });
@@ -741,7 +739,8 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b13171 
   }
 
   for (const spec of expectedPeers) {
-    const model = getModelById('summary', spec.id);
+    // Ministral 3 14B and Qwen 3.8 27B are retired; their pins must not change.
+    const model = getKnownSummaryModelById(spec.id);
     assert.ok(model, `${spec.id} must exist in catalog`);
     assert.equal(model.tier, spec.tier);
     assert.equal(model.runtimeCatalog, 'b13023');
@@ -802,7 +801,7 @@ test('retired bonsai-2-27b-q2-0 stays resolvable for existing installs and norma
   assert.equal(retired.retired, true);
   assert.equal(retired.replacedByModelId, 'bonsai-2.5-27b-q2-0');
   assert.equal(getKnownSummaryModelById('bonsai-2-27b-q2-0').id, 'bonsai-2-27b-q2-0');
-  assert.equal(getRetiredSummaryModelList().length, 1);
+  assert.equal(getRetiredSummaryModelList().length, 5);
 
   for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
     const artifact = getSummaryArtifactForPlatform('bonsai-2-27b-q2-0', platform, arch);
@@ -843,6 +842,99 @@ test('retired bonsai-2-27b-q2-0 stays resolvable for existing installs and norma
   });
   assert.equal(Object.hasOwn(postRemoval.summaryLibrary.models, 'bonsai-2-27b-q2-0'), false);
   assert.equal(postRemoval.features.summary.modelId, 'bonsai-2.5-27b-q2-0');
+});
+
+const RETIRED_SUMMARY_REPLACEMENTS = {
+  'bonsai-2-27b-q2-0': 'bonsai-2.5-27b-q2-0',
+  'qwen3.5-4b-q4-k-m': 'bonsai-2-9b-q2-0',
+  'ministral-3-14b': 'bonsai-2.5-27b-q2-0',
+  'qwen3.8-27b': 'qwen4-35b-a3b',
+  'gemma-4-e4b': 'qwen3.5-9b-q4-k-m',
+};
+const SUMMARY_PLATFORMS = [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']];
+
+test('every retired summary model keeps a fully pinned artifact and every runtime it can run on stays registered', () => {
+  const retired = getRetiredSummaryModelList();
+  assert.deepEqual(retired.map((model) => model.id).sort(), Object.keys(RETIRED_SUMMARY_REPLACEMENTS).sort());
+  for (const model of retired) {
+    assert.equal(model.retired, true, model.id);
+    assert.equal(model.replacedByModelId, RETIRED_SUMMARY_REPLACEMENTS[model.id], model.id);
+    const replacement = getModelById('summary', model.replacedByModelId);
+    assert.ok(replacement, `${model.id} replacement must be an active catalogue model`);
+    assert.equal(model.replacedByLabel, replacement.label, model.id);
+    assert.equal(getModelById('summary', model.id), null, `${model.id} must not be offered to new installs`);
+    assert.match(model.artifact.source.revision, /^[0-9a-f]{40}$/, `${model.id} revision`);
+    for (const [platform, arch] of SUMMARY_PLATFORMS) {
+      const where = `${model.id} ${platform}-${arch}`;
+      const artifact = getSummaryArtifactForPlatform(model.id, platform, arch);
+      assert.ok(artifact, `${where} artifact`);
+      const files = Array.isArray(artifact.files) && artifact.files.length > 0
+        ? artifact.files
+        : [{ sha256: artifact.sha256, sizeBytes: artifact.source.sizeBytes, downloadUrl: artifact.downloadUrl }];
+      for (const file of files) {
+        assert.match(file.sha256, /^[0-9a-f]{64}$/, `${where} sha256`);
+        assert.ok(Number.isSafeInteger(file.sizeBytes) && file.sizeBytes > 0, `${where} size`);
+        assert.ok(String(file.downloadUrl).includes(`/resolve/${model.artifact.source.revision}/`), `${where} pinned URL`);
+      }
+      const runtimes = [
+        getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, model.id),
+        ...getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, model.id),
+      ];
+      assert.ok(runtimes[0], `${where} primary runtime`);
+      for (const runtime of runtimes) {
+        assert.equal(getSummaryRuntimeById(runtime.id)?.id, runtime.id, `${where} ${runtime.id} registered`);
+        assert.ok(runtime.artifacts.length > 0, `${where} ${runtime.id} archives`);
+        for (const archive of runtime.artifacts) {
+          assert.match(archive.sha256, /^[0-9a-f]{64}$/, `${where} ${archive.fileName}`);
+          assert.ok(Number.isSafeInteger(archive.sizeBytes) && archive.sizeBytes > 0, `${where} ${archive.fileName}`);
+        }
+      }
+    }
+  }
+  // The legacy runtimes these models were installed with stay resolvable.
+  for (const [platform, arch] of SUMMARY_PLATFORMS) {
+    const ids = getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'qwen3.5-4b-q4-k-m').map((r) => r.id);
+    assert.ok(ids.includes(SUMMARY_RUNTIME_ARTIFACTS[`${platform}-${arch}`].id), `${platform} Qwen3.5 4B keeps its oldest runtime`);
+  }
+  for (const [platform, arch] of SUMMARY_PLATFORMS) {
+    const ids = getCompatibleLegacySummaryRuntimes(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b').map((r) => r.id);
+    assert.ok(ids.includes(B13023_SUMMARY_RUNTIME_ARTIFACTS[`${platform}-${arch}`].id), `${platform} Gemma 4 E4B keeps b13023`);
+  }
+});
+
+test('retired models stay with people who have them and never reach a fresh profile', () => {
+  for (const [retiredId, replacementId] of Object.entries(RETIRED_SUMMARY_REPLACEMENTS)) {
+    // A fresh or unknown selection never resolves to a retired model.
+    assert.equal(resolveModelId('summary', retiredId), DEFAULT_SUMMARY_MODEL_ID, retiredId);
+    const fresh = normalizeAiAddonManifest({ features: { summary: { status: 'notConfigured', modelId: retiredId } } });
+    assert.equal(fresh.features.summary.modelId, replacementId, `${retiredId} fresh state maps to its replacement`);
+    assert.equal(Object.hasOwn(fresh.summaryLibrary.models, retiredId), false);
+
+    // An existing default stays the default, with no silent switch.
+    const existing = normalizeAiAddonManifest({
+      features: { summary: { status: 'ready', modelId: retiredId } },
+      summaryLibrary: {
+        defaultModelId: retiredId,
+        models: { [retiredId]: { status: 'ready', modelId: retiredId } },
+      },
+    });
+    assert.equal(existing.summaryLibrary.defaultModelId, retiredId);
+    assert.equal(existing.features.summary.modelId, retiredId);
+    assert.equal(existing.summaryLibrary.models[retiredId].status, 'ready');
+
+    // A broken install is kept too, so its owner can Repair or remove it.
+    const broken = normalizeAiAddonManifest({
+      summaryLibrary: { defaultModelId: retiredId, models: { [retiredId]: { status: 'error', modelId: retiredId } } },
+    });
+    assert.equal(broken.summaryLibrary.models[retiredId].status, 'error');
+    assert.equal(broken.summaryLibrary.defaultModelId, retiredId);
+  }
+  assert.equal(getDefaultModelId('summary'), DEFAULT_SUMMARY_MODEL_ID);
+  assert.equal(getModelById('summary', DEFAULT_SUMMARY_MODEL_ID).retired, undefined);
+  // Every tier still has a model to offer.
+  for (const tier of ['compact', 'balanced', 'high-capability']) {
+    assert.ok(AI_MODEL_CATALOG.summary.models.some((model) => model.tier === tier), tier);
+  }
 });
 
 test('every current summary runtime pins its extracted files, including both executables', () => {

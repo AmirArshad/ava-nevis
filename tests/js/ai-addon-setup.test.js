@@ -3341,7 +3341,7 @@ test('Linux device check reports compatible catalog models on nominal 12 GB VRAM
     },
     deviceMemory: { totalBytes: 12282 * MiB, availableBytes: 12000 * MiB },
   });
-  for (const modelId of ['qwen3.5-9b-q4-k-m', 'qwen3.5-4b-q4-k-m', 'gemma-4-e4b', 'gemma-4-12b']) {
+  for (const modelId of ['qwen3.5-9b-q4-k-m', 'bonsai-2-9b-q2-0', 'gemma-4-12b']) {
     const { fit } = status.summaryLibrary.models.find((model) => model.modelId === modelId);
     assert.equal(fit.status, 'likely_fits', modelId);
     assert.equal(fit.blocked, false, modelId);
@@ -4187,6 +4187,233 @@ test('retired bonsai-2-27b-q2-0 is hidden on fresh profiles, stays valid when in
   assert.equal(afterRemove.summaryLibrary.models.some((m) => m.modelId === 'bonsai-2-27b-q2-0'), false);
   assert.equal(fsModule.existsSync(getSummaryModelCacheDir(userDataDir, 'bonsai-2-27b-q2-0')), false);
   assert.equal(fsModule.existsSync(path.join(sharedRuntimeDir, 'extract', 'llama-cli.exe')), true);
+});
+
+function createRetiredSummaryFixtureModel(baseModel, id, label, extra = {}) {
+  return {
+    ...structuredClone(baseModel),
+    id,
+    label,
+    ...extra,
+    artifact: {
+      ...structuredClone(baseModel.artifact),
+      fileName: `${id}.gguf`,
+      platformArtifacts: {
+        'win32-x64': {
+          ...structuredClone(baseModel.artifact.platformArtifacts['win32-x64']),
+          id: `${id}-gguf-win32-x64-cuda`,
+          fileName: `${id}.gguf`,
+        },
+      },
+    },
+  };
+}
+
+function createSummaryFixtureRuntime(baseRuntime, id) {
+  return { ...structuredClone(baseRuntime), id, label: id };
+}
+
+const fixtureSetupDownloader = (fsModule, urls) => async ({ url, destinationPath }) => {
+  urls.push(url);
+  fsModule.writeFileSync(destinationPath, url.endsWith('/runtime.zip') ? 'runtime archive\n' : 'checksum target\n');
+};
+const fixtureSetupExtractor = (fsModule) => async (_archive, extractDir) => fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
+
+test('runtime-only Repair brings a retired model on a stale private runtime back without downloading weights or deleting anything else', async () => {
+  const { saveAiAddonManifest, getLegacySummaryRuntimeDir, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+  const userDataDir = '/tmp/AvaNevisRetiredRepair';
+  const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const baseModel = baseCatalog.summary.models[0];
+  const runtime = baseCatalog.summary.runtimeArtifacts['win32-x64'];
+  const binPayload = Buffer.from('bin');
+  runtime.artifacts[0].requiredFiles = [{
+    path: 'llama-cli.exe',
+    sha256: require('node:crypto').createHash('sha256').update(binPayload).digest('hex'),
+    sizeBytes: binPayload.length,
+  }];
+  const replacement = createRetiredSummaryFixtureModel(baseModel, 'bonsai-2-9b-q2-0', 'Bonsai 2 9B');
+  const retired = createRetiredSummaryFixtureModel(baseModel, 'qwen3.5-4b-q4-k-m', 'Qwen3.5 4B', {
+    retired: true,
+    replacedByModelId: 'bonsai-2-9b-q2-0',
+    replacedByLabel: 'Bonsai 2 9B',
+  });
+  const catalog = {
+    ...baseCatalog,
+    summary: { ...baseCatalog.summary, defaultModelId: replacement.id, models: [replacement], retiredModels: [retired] },
+  };
+  const seed = ({ retiredWeights = 'checksum target\n' } = {}) => {
+    const fsModule = createMemoryFs();
+    const retiredArtifact = getSummaryArtifactForPlatform(retired.id, 'win32', 'x64', catalog);
+    const replacementArtifact = getSummaryArtifactForPlatform(replacement.id, 'win32', 'x64', catalog);
+    for (const [artifact, content] of [[retiredArtifact, retiredWeights], [replacementArtifact, 'checksum target\n']]) {
+      fsModule.mkdirSync(path.dirname(getSummaryArtifactPath(userDataDir, artifact)), { recursive: true });
+      fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, artifact), content);
+    }
+    // An install from before shared runtimes: the private runtime folder holds an old build.
+    const privateRuntimeDir = getLegacySummaryRuntimeDir(userDataDir, retiredArtifact);
+    fsModule.mkdirSync(path.join(privateRuntimeDir, 'extract'), { recursive: true });
+    fsModule.writeFileSync(path.join(privateRuntimeDir, 'extract', 'llama-cli.exe'), 'old b9173 build');
+    saveAiAddonManifest({
+      userDataDir,
+      fsModule,
+      catalog,
+      manifest: {
+        features: { summary: { status: 'ready', modelId: retired.id } },
+        summaryLibrary: {
+          defaultModelId: retired.id,
+          models: {
+            [retired.id]: { status: 'ready', modelId: retired.id },
+            [replacement.id]: { status: 'ready', modelId: replacement.id },
+          },
+        },
+      },
+    });
+    return { fsModule, retiredArtifact, replacementArtifact, privateRuntimeDir };
+  };
+  const options = { userDataDir, platform: 'win32', arch: 'x64', catalog };
+
+  const { fsModule, retiredArtifact, replacementArtifact } = seed();
+  const before = await checkAiAddonSetupStatus({ ...options, fsModule, verifyChecksums: true });
+  const beforeRow = before.summaryLibrary.models.find((m) => m.modelId === retired.id);
+  assert.equal(beforeRow.retired, true);
+  assert.equal(beforeRow.modelWeightsValid, true);
+  assert.equal(beforeRow.status, 'error');
+  assert.equal(beforeRow.setupComplete, false);
+
+  // A plain setup of a retired model stays refused.
+  const urls = [];
+  await assert.rejects(
+    () => setupSummaryModel({ ...options, fsModule, modelId: retired.id, downloader: fixtureSetupDownloader(fsModule, urls), extractor: fixtureSetupExtractor(fsModule) }),
+    /replaced by Bonsai 2 9B/,
+  );
+  assert.deepEqual(urls, []);
+
+  const repaired = await setupSummaryModel({
+    ...options,
+    fsModule,
+    modelId: retired.id,
+    runtimeOnlyRepair: true,
+    downloader: fixtureSetupDownloader(fsModule, urls),
+    extractor: fixtureSetupExtractor(fsModule),
+  });
+  assert.deepEqual(urls, ['https://github.com/example/runtime.zip'], 'only the runtime is downloaded');
+  const row = repaired.summaryLibrary.models.find((m) => m.modelId === retired.id);
+  assert.equal(row.status, 'ready');
+  assert.equal(row.setupComplete, true);
+  assert.equal(row.retired, true);
+  assert.equal(repaired.summaryLibrary.defaultModelId, retired.id, 'an existing default is kept');
+  assert.equal(fsModule.readFileSync(getSummaryArtifactPath(userDataDir, retiredArtifact), 'utf8'), 'checksum target\n');
+  assert.equal(fsModule.readFileSync(getSummaryArtifactPath(userDataDir, replacementArtifact), 'utf8'), 'checksum target\n');
+  assert.equal(fsModule.existsSync(getSummaryModelCacheDir(userDataDir, replacement.id)), true);
+
+  // Damaged weights: Repair refuses before any download and deletes nothing.
+  const damaged = seed({ retiredWeights: 'damaged\n' });
+  const damagedUrls = [];
+  await assert.rejects(
+    () => setupSummaryModel({
+      ...options,
+      fsModule: damaged.fsModule,
+      modelId: retired.id,
+      runtimeOnlyRepair: true,
+      downloader: fixtureSetupDownloader(damaged.fsModule, damagedUrls),
+      extractor: fixtureSetupExtractor(damaged.fsModule),
+    }),
+    (error) => /cannot be downloaded again/.test(error.message) && /download Bonsai 2 9B/.test(error.message) && error.code !== 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED',
+  );
+  assert.deepEqual(damagedUrls, []);
+  assert.equal(damaged.fsModule.readFileSync(getSummaryArtifactPath(userDataDir, damaged.retiredArtifact), 'utf8'), 'damaged\n');
+  assert.equal(damaged.fsModule.existsSync(path.join(damaged.privateRuntimeDir, 'extract', 'llama-cli.exe')), true);
+
+  // A retired model that is not installed cannot use runtime-only Repair to come back.
+  const empty = createMemoryFs();
+  await assert.rejects(
+    () => setupSummaryModel({ ...options, fsModule: empty, modelId: retired.id, runtimeOnlyRepair: true, downloader: fixtureSetupDownloader(empty, urls) }),
+    /replaced by Bonsai 2 9B/,
+  );
+});
+
+test('Repair of one model keeps a legacy runtime that another installed model, retired or not, still runs on', async () => {
+  const { saveAiAddonManifest, getSharedSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+  const baseModel = baseCatalog.summary.models[0];
+  const baseRuntime = baseCatalog.summary.runtimeArtifacts['win32-x64'];
+  // Without a single current runtime each model has its own pinned runtime:
+  // 'repaired-model' is pinned to rt-current and 'other-model' to rt-other-pinned.
+  // Both can fall back to the shared rt-legacy build.
+  const runtimes = {
+    runtimeArtifacts: { 'win32-x64': createSummaryFixtureRuntime(baseRuntime, 'rt-oldest') },
+    gemmaRuntimeArtifacts: { 'win32-x64': createSummaryFixtureRuntime(baseRuntime, 'rt-other-pinned') },
+    b13023RuntimeArtifacts: { 'win32-x64': createSummaryFixtureRuntime(baseRuntime, 'rt-current') },
+    b12631RuntimeArtifacts: { 'win32-x64': createSummaryFixtureRuntime(baseRuntime, 'rt-legacy') },
+  };
+  const repairedModel = createRetiredSummaryFixtureModel(baseModel, 'repaired-model', 'Repaired', { runtimeCatalog: 'b13023' });
+  const userDataDir = '/tmp/AvaNevisRetiredCleanup';
+  const options = { userDataDir, platform: 'win32', arch: 'x64' };
+
+  for (const variant of ['retired', 'active', 'not installed']) {
+    const otherModel = createRetiredSummaryFixtureModel(baseModel, 'other-model', 'Other', {
+      runtimeCatalog: 'gemma',
+      ...(variant === 'retired' ? { retired: true, replacedByModelId: 'repaired-model', replacedByLabel: 'Repaired' } : {}),
+    });
+    const catalog = {
+      ...baseCatalog,
+      summary: {
+        ...baseCatalog.summary,
+        ...runtimes,
+        defaultModelId: repairedModel.id,
+        models: variant === 'active' ? [repairedModel, otherModel] : [repairedModel],
+        retiredModels: variant === 'active' ? [] : [otherModel],
+      },
+    };
+    const fsModule = createMemoryFs();
+    const repairedArtifact = getSummaryArtifactForPlatform(repairedModel.id, 'win32', 'x64', catalog);
+    const otherArtifact = getSummaryArtifactForPlatform(otherModel.id, 'win32', 'x64', catalog);
+    const legacyDir = getSharedSummaryRuntimeDir(userDataDir, { ...repairedArtifact, runtimeArtifactId: 'rt-legacy' }, catalog);
+    fsModule.mkdirSync(path.join(legacyDir, 'extract'), { recursive: true });
+    fsModule.writeFileSync(path.join(legacyDir, 'extract', 'llama-cli.exe'), 'bin');
+    const libraryModels = { [repairedModel.id]: { status: 'ready', modelId: repairedModel.id } };
+    for (const [artifact, install] of [[repairedArtifact, true], [otherArtifact, variant !== 'not installed']]) {
+      if (!install) continue;
+      fsModule.mkdirSync(path.dirname(getSummaryArtifactPath(userDataDir, artifact)), { recursive: true });
+      fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, artifact), 'checksum target\n');
+    }
+    if (variant !== 'not installed') libraryModels[otherModel.id] = { status: 'ready', modelId: otherModel.id };
+    saveAiAddonManifest({
+      userDataDir,
+      fsModule,
+      catalog,
+      manifest: {
+        features: { summary: { status: 'ready', modelId: repairedModel.id } },
+        summaryLibrary: { defaultModelId: repairedModel.id, models: libraryModels },
+      },
+    });
+    const otherBefore = await checkSummaryRuntimeCache({ ...options, modelId: otherModel.id, fsModule, catalog });
+    assert.equal(otherBefore.runtimeArtifact.id, 'rt-legacy', variant);
+    const repairedBefore = await checkSummaryRuntimeCache({ ...options, modelId: repairedModel.id, fsModule, catalog });
+    assert.equal(repairedBefore.runtimeOutdated, true, variant);
+
+    const urls = [];
+    const after = await setupSummaryModel({
+      ...options,
+      fsModule,
+      catalog,
+      modelId: repairedModel.id,
+      runtimeOnlyRepair: true,
+      downloader: fixtureSetupDownloader(fsModule, urls),
+      extractor: fixtureSetupExtractor(fsModule),
+    });
+    assert.equal(after.summaryLibrary.models.find((m) => m.modelId === repairedModel.id).status, 'ready', variant);
+    const repairedAfter = await checkSummaryRuntimeCache({ ...options, modelId: repairedModel.id, fsModule, catalog });
+    assert.equal(repairedAfter.runtimeArtifact.id, 'rt-current', variant);
+    if (variant === 'not installed') {
+      assert.equal(fsModule.existsSync(legacyDir), false, 'a legacy runtime nobody needs is removed');
+      continue;
+    }
+    assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli.exe')), true, `${variant}: legacy runtime kept`);
+    const otherAfter = await checkSummaryRuntimeCache({ ...options, modelId: otherModel.id, fsModule, catalog });
+    assert.equal(otherAfter.valid, true, variant);
+    assert.equal(otherAfter.runtimeArtifact.id, 'rt-legacy', `${variant}: stays on the runtime it had`);
+  }
 });
 
 test('qwen4-35b-a3b setup keeps a verified shard when the other shard fails its pin and downloads only the bad shard again', async (t) => {
@@ -5512,7 +5739,7 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
       },
     };
     const catalog = structuredClone(AI_MODEL_CATALOG);
-    const modelEntry = catalog.summary.models.find((m) => m.id === 'gemma-4-e4b');
+    const modelEntry = catalog.summary.models.find((m) => m.id === 'gemma-4-12b');
     const modelPayload = tinyPayload('gemma-linux-weights\n');
     modelEntry.artifact.platformArtifacts['linux-x64'].sha256 = modelPayload.sha256;
     modelEntry.artifact.platformArtifacts['linux-x64'].estimatedSizeBytes = modelPayload.sizeBytes;
@@ -5538,15 +5765,15 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
         return { path: file.path, sizeBytes: content.sizeBytes, sha256: content.sha256 };
       });
     }
-    const artifact = getSummaryArtifactForPlatform('gemma-4-e4b', 'linux', 'x64', catalog);
+    const artifact = getSummaryArtifactForPlatform('gemma-4-12b', 'linux', 'x64', catalog);
     const modelPath = getSummaryArtifactPath(userDataDir, artifact);
     fsModule.mkdirSync(path.dirname(modelPath), { recursive: true });
     fsModule.writeFileSync(modelPath, modelPayload.buf);
 
     const manifest = loadManifest({ userDataDir, fsModule, catalog });
-    manifest.summaryLibrary.defaultModelId = 'gemma-4-e4b';
-    manifest.summaryLibrary.models['gemma-4-e4b'] = { status: 'ready', modelId: 'gemma-4-e4b', artifactId: artifact.artifactId };
-    manifest.features.summary = { status: 'ready', modelId: 'gemma-4-e4b', artifactId: artifact.artifactId };
+    manifest.summaryLibrary.defaultModelId = 'gemma-4-12b';
+    manifest.summaryLibrary.models['gemma-4-12b'] = { status: 'ready', modelId: 'gemma-4-12b', artifactId: artifact.artifactId };
+    manifest.features.summary = { status: 'ready', modelId: 'gemma-4-12b', artifactId: artifact.artifactId };
     saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest });
     return { fsModule, catalog, cuda12, cuda13, legacyDir, cuda13Dir };
   };
@@ -5559,7 +5786,7 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
       userDataDir, platform: 'linux', arch: 'x64', fsModule, catalog,
       cudaStatus: cuda12Ready, summaryCudaStatus: cuda13TooOld, deviceMemory,
     });
-    const entry = status.summaryLibrary.models.find((m) => m.modelId === 'gemma-4-e4b');
+    const entry = status.summaryLibrary.models.find((m) => m.modelId === 'gemma-4-12b');
     assert.equal(status.features.summary.status, 'ready');
     assert.equal(status.features.summary.setupComplete, true);
     assert.equal(entry.status, 'ready');
@@ -5571,19 +5798,19 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
     assert.match(entry.repairBlockedReason || '', /580\.65\.06|CUDA 13/);
 
     // Uninstalled sibling models must evaluate against CUDA 13 (blocked here), not inherit legacy CUDA 12.
-    const uninstalled = status.summaryLibrary.models.find((m) => m.modelId !== 'gemma-4-e4b' && !m.installed && m.tier === 'compact');
+    const uninstalled = status.summaryLibrary.models.find((m) => m.modelId !== 'gemma-4-12b' && !m.installed && m.tier === 'compact');
     assert.ok(uninstalled, 'expected an uninstalled compact model in catalog');
     assert.equal(uninstalled.fit.blocked, true);
     assert.match(uninstalled.fit.reason || '', /580\.65\.06|CUDA 13/);
 
     await assert.rejects(
       () => setupSummaryModel({
-        userDataDir, platform: 'linux', arch: 'x64', modelId: 'gemma-4-e4b', fsModule, catalog,
+        userDataDir, platform: 'linux', arch: 'x64', modelId: 'gemma-4-12b', fsModule, catalog,
         cudaStatus: cuda12Ready, summaryCudaStatus: cuda13TooOld, deviceMemory,
       }),
       /580\.65\.06|CUDA 13/,
     );
-    assert.equal(loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.models['gemma-4-e4b'].status, 'ready');
+    assert.equal(loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.models['gemma-4-12b'].status, 'ready');
   }
 
   // (b) CUDA 12 broken + CUDA 13 ready: installed model is unsupported as-is, Repair IS enabled and succeeds.
@@ -5595,7 +5822,7 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
       userDataDir, platform: 'linux', arch: 'x64', fsModule, catalog,
       cudaStatus: cuda12Broken, summaryCudaStatus: cuda13Ready, deviceMemory,
     });
-    const entry = before.summaryLibrary.models.find((m) => m.modelId === 'gemma-4-e4b');
+    const entry = before.summaryLibrary.models.find((m) => m.modelId === 'gemma-4-12b');
     assert.equal(entry.status, 'unsupported');
     assert.equal(entry.setupComplete, false);
     assert.equal(entry.fit.blocked, true);
@@ -5607,14 +5834,14 @@ test('Linux Repair evaluates CUDA 13 replacement eligibility independently of le
     assert.equal(entry.repairBlockedReason, undefined);
 
     // Uninstalled sibling models must evaluate against ready CUDA 13 (not blocked by broken legacy CUDA 12).
-    const uninstalled = before.summaryLibrary.models.find((m) => m.modelId !== 'gemma-4-e4b' && !m.installed && m.tier === 'compact');
+    const uninstalled = before.summaryLibrary.models.find((m) => m.modelId !== 'gemma-4-12b' && !m.installed && m.tier === 'compact');
     assert.ok(uninstalled, 'expected an uninstalled compact model in catalog');
     assert.equal(uninstalled.fit.blocked, false);
 
     // setupSummaryModel must pass the CUDA 13 replacement gate and begin downloading the pinned CUDA 13 runtime despite broken CUDA 12.
     const requestedUrls = [];
     await setupSummaryModel({
-      userDataDir, platform: 'linux', arch: 'x64', modelId: 'gemma-4-e4b', runtimeOnlyRepair: true,
+      userDataDir, platform: 'linux', arch: 'x64', modelId: 'gemma-4-12b', runtimeOnlyRepair: true,
       fsModule, catalog, cudaStatus: cuda12Broken, summaryCudaStatus: cuda13Ready, deviceMemory,
       downloader: async ({ url }) => {
         requestedUrls.push(url);
@@ -5670,13 +5897,13 @@ test('non-default corrupted model on legacy runtime reports invalid weights pass
   const defaultPayload = tinyPayload('default-valid-gguf');
   const secondaryPayload = tinyPayload('secondary-valid-gguf');
 
-  const defaultModel = catalog.summary.models.find((m) => m.id === 'gemma-4-e4b');
+  const defaultModel = catalog.summary.models.find((m) => m.id === 'gemma-4-12b');
   defaultModel.artifact.platformArtifacts['darwin-arm64'].sha256 = defaultPayload.sha256;
   defaultModel.artifact.platformArtifacts['darwin-arm64'].estimatedSizeBytes = defaultPayload.sizeBytes;
   defaultModel.artifact.platformArtifacts['darwin-arm64'].source.lfsSha256 = defaultPayload.sha256;
   defaultModel.artifact.platformArtifacts['darwin-arm64'].source.sizeBytes = defaultPayload.sizeBytes;
 
-  const secondaryModel = catalog.summary.models.find((m) => m.id === 'qwen3.5-4b-q4-k-m');
+  const secondaryModel = catalog.summary.models.find((m) => m.id === 'qwen3.5-9b-q4-k-m');
   secondaryModel.artifact.estimatedSizeBytes = secondaryPayload.sizeBytes;
   secondaryModel.artifact.platformArtifacts['darwin-arm64'].sha256 = secondaryPayload.sha256;
   secondaryModel.artifact.platformArtifacts['darwin-arm64'].estimatedSizeBytes = secondaryPayload.sizeBytes;
@@ -5690,8 +5917,8 @@ test('non-default corrupted model on legacy runtime reports invalid weights pass
   fsModule.writeFileSync(path.join(legacyExtractDir, 'llama-cli'), 'legacy-mac-bin');
   fsModule.writeFileSync(path.join(legacyExtractDir, 'llama-server'), 'legacy-mac-server');
 
-  const defaultArt = getSummaryArtifactForPlatform('gemma-4-e4b', 'darwin', 'arm64', catalog);
-  const secondaryArt = getSummaryArtifactForPlatform('qwen3.5-4b-q4-k-m', 'darwin', 'arm64', catalog);
+  const defaultArt = getSummaryArtifactForPlatform('gemma-4-12b', 'darwin', 'arm64', catalog);
+  const secondaryArt = getSummaryArtifactForPlatform('qwen3.5-9b-q4-k-m', 'darwin', 'arm64', catalog);
   const defaultPath = getSummaryArtifactPath(userDataDir, defaultArt);
   const secondaryPath = getSummaryArtifactPath(userDataDir, secondaryArt);
   fsModule.mkdirSync(path.dirname(defaultPath), { recursive: true });
@@ -5701,10 +5928,10 @@ test('non-default corrupted model on legacy runtime reports invalid weights pass
   fsModule.writeFileSync(secondaryPath, Buffer.alloc(secondaryPayload.sizeBytes, 0x58));
 
   const manifest = loadManifest({ userDataDir, fsModule, catalog });
-  manifest.summaryLibrary.defaultModelId = 'gemma-4-e4b';
-  manifest.summaryLibrary.models['gemma-4-e4b'] = { status: 'ready', modelId: 'gemma-4-e4b', artifactId: defaultArt.artifactId };
-  manifest.summaryLibrary.models['qwen3.5-4b-q4-k-m'] = { status: 'ready', modelId: 'qwen3.5-4b-q4-k-m', artifactId: secondaryArt.artifactId };
-  manifest.features.summary = { status: 'ready', modelId: 'gemma-4-e4b', artifactId: defaultArt.artifactId };
+  manifest.summaryLibrary.defaultModelId = 'gemma-4-12b';
+  manifest.summaryLibrary.models['gemma-4-12b'] = { status: 'ready', modelId: 'gemma-4-12b', artifactId: defaultArt.artifactId };
+  manifest.summaryLibrary.models['qwen3.5-9b-q4-k-m'] = { status: 'ready', modelId: 'qwen3.5-9b-q4-k-m', artifactId: secondaryArt.artifactId };
+  manifest.features.summary = { status: 'ready', modelId: 'gemma-4-12b', artifactId: defaultArt.artifactId };
   saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest });
 
   const deviceMemory = { totalMemoryBytes: 32 * 1024 ** 3, availableMemoryBytes: 24 * 1024 ** 3, memoryType: 'unified memory' };
@@ -5712,7 +5939,7 @@ test('non-default corrupted model on legacy runtime reports invalid weights pass
   // First runtime-only Repair attempt on the non-default model must fail closed and persist error state.
   await assert.rejects(
     () => setupSummaryModel({
-      userDataDir, platform: 'darwin', arch: 'arm64', modelId: 'qwen3.5-4b-q4-k-m', runtimeOnlyRepair: true,
+      userDataDir, platform: 'darwin', arch: 'arm64', modelId: 'qwen3.5-9b-q4-k-m', runtimeOnlyRepair: true,
       fsModule, catalog, deviceMemory,
     }),
     (err) => err && err.code === 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED',
@@ -5722,7 +5949,7 @@ test('non-default corrupted model on legacy runtime reports invalid weights pass
   const after = await checkAiAddonSetupStatus({
     userDataDir, platform: 'darwin', arch: 'arm64', verifyChecksums: false, fsModule, catalog, deviceMemory,
   });
-  const secondaryStatus = after.summaryLibrary.models.find((m) => m.modelId === 'qwen3.5-4b-q4-k-m');
+  const secondaryStatus = after.summaryLibrary.models.find((m) => m.modelId === 'qwen3.5-9b-q4-k-m');
   assert.equal(secondaryStatus.status, 'error');
   assert.equal(secondaryStatus.modelWeightsValid, false);
   assert.equal(secondaryStatus.remainingModelDownloadBytes, secondaryPayload.sizeBytes);

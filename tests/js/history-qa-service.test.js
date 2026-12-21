@@ -1113,7 +1113,7 @@ test('ai-addon-ipc checks live VRAM, pre-validates removal, awaits process exit 
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const { createAiAddonIpc, AI_ADDON_CANCEL_CODE } = require('../../src/main/ai-addon-ipc');
   const { saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
-  const { getModelById } = require('../../src/ai-addon-state');
+  const { getKnownSummaryModelById } = require('../../src/ai-addon-state');
   saveAiAddonManifest({
     userDataDir: tmpDir,
     manifest: {
@@ -1199,7 +1199,7 @@ test('ai-addon-ipc checks live VRAM, pre-validates removal, awaits process exit 
   assert.equal(exclusiveRemovalCalls, 0);
 
   // set-default-summary-model calls getSummaryDeviceMemory({ live: true }).
-  await assert.rejects(() => handlers.get('set-default-summary-model')({}, { modelId: getModelById('summary', 'qwen3.5-4b-q4-k-m').id }));
+  await assert.rejects(() => handlers.get('set-default-summary-model')({}, { modelId: getKnownSummaryModelById('qwen3.5-4b-q4-k-m').id }));
   assert.equal(memoryCalls.at(-1)?.live, true);
 
   // validateSummaryRuntimeSmoke awaits ensureSummaryProcessExited().

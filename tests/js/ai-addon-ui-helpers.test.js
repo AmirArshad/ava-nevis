@@ -19,7 +19,9 @@ const {
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
   getIpcErrorMessage,
+  getRetiredSummaryModelNotice,
   getSummarySetupButtonLabel,
+  isRetiredSummaryRuntimeRepairOffered,
   isAiAddonProgressPhase,
   isAiAddonSetupLockingControls,
   isAiAddonTerminalStatus,
@@ -327,4 +329,38 @@ test('resolveAiAddonSetupOutcome reads success from the status of the model that
   const speaker = (status) => resolveAiAddonSetupOutcome({ features: { diarization: status } }, { feature: 'diarization' });
   assert.equal(speaker({ status: 'ready', setupComplete: true }).ok, true);
   assert.equal(speaker({ status: 'error', setupComplete: false, error: 'No GPU.' }).message, 'No GPU.');
+});
+
+test('a retired model card says "No longer recommended" and names its replacement as text only', () => {
+  assert.equal(getRetiredSummaryModelNotice({ modelId: 'gemma-4-12b', modelName: 'Gemma 4 12B' }), null);
+  assert.deepEqual(
+    getRetiredSummaryModelNotice({ modelId: 'gemma-4-e4b', retired: true, replacedByModelId: 'qwen3.5-9b-q4-k-m', replacedByModelName: 'Qwen3.5 9B' }),
+    { badge: 'No longer recommended', replacement: 'Suggested replacement: Qwen3.5 9B' },
+  );
+  // The line comes from the replacement entry, never from description text.
+  assert.deepEqual(
+    getRetiredSummaryModelNotice({ retired: true, replacedByModelId: 'bonsai-2-9b-q2-0', description: 'Replaced by something else.' }),
+    { badge: 'No longer recommended', replacement: 'Suggested replacement: bonsai-2-9b-q2-0' },
+  );
+  assert.deepEqual(getRetiredSummaryModelNotice({ retired: true }), { badge: 'No longer recommended', replacement: null });
+});
+
+test('runtime-only Repair is offered for a retired model only when its weights are valid and its runtime needs it', () => {
+  const base = { retired: true, installed: true, modelWeightsValid: true, status: 'error', setupComplete: false };
+  // Invalid runtime (for example an old private runtime folder).
+  assert.equal(isRetiredSummaryRuntimeRepairOffered(base), true);
+  // Outdated but valid runtime: it keeps running and Repair is offered.
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, status: 'ready', setupComplete: true, runtimeOutdated: true }), true);
+  // Healthy install: nothing to repair.
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, status: 'ready', setupComplete: true }), false);
+  // Weights invalid or unknown: Repair would have to download them, which a retired model never does.
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, modelWeightsValid: false }), false);
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, modelWeightsValid: undefined }), false);
+  // Repair not reachable, not installed, being removed, Store build, or not retired.
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, runtimeOutdated: true, repairAvailable: false }), false);
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, installed: false }), false);
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, removalPending: true }), false);
+  assert.equal(isRetiredSummaryRuntimeRepairOffered(base, true), false);
+  assert.equal(isRetiredSummaryRuntimeRepairOffered({ ...base, retired: false }), false);
+  assert.equal(isRetiredSummaryRuntimeRepairOffered(null), false);
 });

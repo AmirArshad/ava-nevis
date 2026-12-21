@@ -210,10 +210,12 @@ const {
   getDiarizationRemoveConfirmMessage,
   getDiarizationSetupButtonLabel,
   getIpcErrorMessage,
+  getRetiredSummaryModelNotice,
   getSummarySetupButtonLabel,
   isAiAddonProgressPhase,
   isAiAddonSetupLockingControls,
   isAiAddonTerminalStatus,
+  isRetiredSummaryRuntimeRepairOffered,
   isSetupCancelError,
   resolveAiAddonSetupOutcome,
 } = window.aiAddonUiHelpers;
@@ -9261,7 +9263,8 @@ function summaryDownloadConfirmation(model, library) {
     : library.availableBytes;
   const shortfall = available != null && required != null ? Math.max(0, required - available) : null;
   const isStoreBuild = isStoreSummaryModel(model);
-  const isRuntimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild);
+  const isRuntimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild)
+    || isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild);
   const isRepairAction = Boolean(
     model.installed
     && !model.removalPending
@@ -9797,11 +9800,12 @@ function renderSummaryModelLibrary(library) {
       loadedBadge.textContent = 'In memory';
       badges.appendChild(loadedBadge);
     }
-    if (model.retired) {
-      const legacyBadge = document.createElement('span');
-      legacyBadge.className = 'summary-library-badge';
-      legacyBadge.textContent = 'Legacy';
-      badges.appendChild(legacyBadge);
+    const retiredNotice = getRetiredSummaryModelNotice(model);
+    if (retiredNotice) {
+      const retiredBadge = document.createElement('span');
+      retiredBadge.className = 'summary-library-badge';
+      retiredBadge.textContent = retiredNotice.badge;
+      badges.appendChild(retiredBadge);
     }
     const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
     if (!isRestricted) {
@@ -9960,6 +9964,12 @@ function renderSummaryModelLibrary(library) {
       repairP.textContent = repairNoteParts.join(' ');
       card.appendChild(repairP);
     }
+    if (retiredNotice?.replacement) {
+      const replacementP = document.createElement('p');
+      replacementP.className = 'setting-description summary-library-model-replacement';
+      replacementP.textContent = retiredNotice.replacement;
+      card.appendChild(replacementP);
+    }
     if (!installed && !isRestricted && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
       const warning = document.createElement('p');
       warning.className = 'setting-description summary-library-card-error';
@@ -10012,7 +10022,8 @@ function renderSummaryModelLibrary(library) {
     );
     const confirmSetup = async () => {
       if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
-      const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild);
+      const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild)
+        || isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild);
       let unloadLoadedModel = false;
       if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
         const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
@@ -10166,7 +10177,9 @@ function renderSummaryModelLibrary(library) {
             }
           },
         }), false, 'secondary');
-        if (!model.retired && ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
+        if (model.retired
+          ? isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild)
+          : ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
           addAction('Repair', confirmSetup, repairBlocked, repairBlocked ? 'secondary' : 'primary');
         }
       }

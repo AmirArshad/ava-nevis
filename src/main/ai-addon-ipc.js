@@ -1182,16 +1182,19 @@ function createAiAddonIpc(deps) {
       assertTrustedRendererSender(event);
       const safeOptions = options && typeof options === 'object' ? options : {};
       return runCancellableAiAddonSetup('summary', async (cancelSignal) => {
+        // A retired model only gets a runtime-only Repair of an existing
+        // install; setupSummaryModel checks that it is still installed.
+        const retiredRepair = safeOptions.runtimeOnlyRepair === true;
         const requestedRetired = safeOptions.modelId ? getRetiredSummaryModelById(safeOptions.modelId) : null;
-        if (requestedRetired) {
+        if (requestedRetired && !retiredRepair) {
           throw new Error(`${requestedRetired.label} has been replaced by ${requestedRetired.replacedByLabel || 'a newer model'}. Download ${requestedRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
         }
-        if (safeOptions.modelId && !getModelById('summary', safeOptions.modelId)) {
+        if (safeOptions.modelId && !requestedRetired && !getModelById('summary', safeOptions.modelId)) {
           throw new Error('Unknown summary model.');
         }
         const effectiveTargetId = resolveTargetSummaryModelId(safeOptions.modelId);
         const targetRetired = effectiveTargetId ? getRetiredSummaryModelById(effectiveTargetId) : null;
-        if (targetRetired) {
+        if (targetRetired && !retiredRepair) {
           throw new Error(`${targetRetired.label} has been replaced by ${targetRetired.replacedByLabel || 'a newer model'}. Download ${targetRetired.replacedByLabel || 'the replacement model'} in Settings instead.`);
         }
         const { cudaStatus, summaryCudaStatus, deviceMemory } = await readSummaryModelAdmission(safeOptions, {

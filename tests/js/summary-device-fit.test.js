@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getSummaryModelFit, parseNvidiaMemory } = require('../../src/ai-addon/summary-device-fit');
-const { getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
+const { getKnownSummaryModelById, getModelById, getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform, getSummaryAvailability } = require('../../src/ai-addon-state');
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -64,7 +64,8 @@ test('the 48 GiB Apple Silicon fit check admits the peers and Inkling', () => {
   const platform = 'darwin';
   const arch = 'arm64';
   for (const id of ['bonsai-2-9b-q2-0', 'bonsai-2.5-27b-q2-0', 'ministral-3-14b', 'gemma-4-26b-a4b', 'qwen3.8-27b', 'qwen4-35b-a3b', 'inkling-2-mini']) {
-    const model = getModelById('summary', id);
+    const model = getKnownSummaryModelById(id);
+    assert.ok(model, id);
     const assessment = getSummaryModelFit({
       model,
       artifact: getSummaryArtifactForPlatform(id, platform, arch),

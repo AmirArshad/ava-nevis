@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const {
   AI_MODEL_CATALOG,
+  getKnownSummaryModelById,
   getSummaryArtifactForPlatform,
   getSummaryRuntimeArtifactForPlatform,
   getSummaryRuntimeById,
@@ -21,9 +22,8 @@ function pair(modelId, platform, arch) {
 }
 
 test('every measured model gets a q8_0 KV cache on the current Windows CUDA build', () => {
-  const catalogIds = AI_MODEL_CATALOG.summary.models.map((model) => model.id);
   for (const modelId of QUANTIZED_KV_MODEL_IDS) {
-    assert.ok(catalogIds.includes(modelId), modelId);
+    assert.ok(getKnownSummaryModelById(modelId), modelId);
     assert.equal(getSummaryKvCacheType(pair(modelId, 'win32', 'x64')), 'q8_0', modelId);
   }
 });

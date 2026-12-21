@@ -13,6 +13,7 @@ const {
   getAiAddonPaths,
   getCompatibleLegacySummaryRuntimes,
   getKnownSummaryModelById,
+  getRetiredSummaryModelById,
   getRetiredSummaryModelList,
   getSpeakrsSetupArtifactsForPlatform,
   getSummaryArtifactForPlatform,
@@ -890,7 +891,10 @@ function updateManifestFeature({ userDataDir, feature, updates, fsModule = fs, c
   if (feature === 'summary' && updates.modelId) {
     const entry = { ...(library.models[updates.modelId] || {}), ...updates };
     library.models[updates.modelId] = entry;
-    if (!library.defaultModelId && updates.status === 'ready') library.defaultModelId = updates.modelId;
+    // A retired model stays the default only for someone who already chose it.
+    if (!library.defaultModelId && updates.status === 'ready' && !getRetiredSummaryModelById(updates.modelId, catalog)) {
+      library.defaultModelId = updates.modelId;
+    }
     if (library.defaultModelId && library.models[library.defaultModelId]) {
       syncedSummaryUpdate = library.models[library.defaultModelId];
     }
