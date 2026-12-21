@@ -1022,6 +1022,10 @@ async function setupSummaryModel({
   const canceledValidModelStatus = retiredModel && statusBeforeSetup && statusBeforeSetup !== 'notConfigured'
     ? statusBeforeSetup
     : 'notConfigured';
+  // A kept error status keeps its message, so the row never shows an empty error.
+  const canceledValidModelError = canceledValidModelStatus === 'error'
+    ? (setupManifest.summaryLibrary.models[selectedModelId]?.error || null)
+    : null;
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
   let promotedRuntimeState = null;
@@ -1254,7 +1258,7 @@ async function setupSummaryModel({
               artifactId: artifact && artifact.artifactId,
               profile,
               validation: createValidation(canceledStatus, message, now),
-              error: null,
+              error: canceledStatus === 'error' ? canceledValidModelError : null,
             }),
           });
         }
@@ -1966,7 +1970,7 @@ async function setupSummaryModel({
             artifactId: artifact && artifact.artifactId,
             profile,
             validation: createValidation(status, message, now),
-            error: null,
+            error: status === 'error' ? canceledValidModelError : null,
           }),
         });
       }

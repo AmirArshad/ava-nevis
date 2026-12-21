@@ -128,9 +128,14 @@ keeps the legacy files in place, and the model stays behind the Repair gate
 until a Repair succeeds), while preserving the legacy NCCL validator
 path for `ai-dock v0.3.0`. A retired model keeps the library status it had when
 its runtime-only Repair is cancelled (in the runtime download or in validation),
-so it stays in the library and stays the default: a retired entry at
-`notConfigured` would be dropped, and its weights can never be downloaded again.
-A failed Repair records `error` and keeps the entry too. The library lists a
+and its error text when that status is `error`, so it stays in the library and
+stays the default: a retired entry at `notConfigured` would be dropped, and its
+weights can never be downloaded again. When a working legacy runtime is present,
+a cancel in the runtime download leaves the record as it was, and a cancel in
+validation or a failed Repair records `ready` (the failure as its error text),
+because the model keeps running on that runtime, behind the Repair gate where
+Repair is reachable. Without one, a failed Repair records `error` and keeps the
+entry too. The library lists a
 retired model only while it has files under its model folder, a `ready` record or
 a pending removal; a leftover record without files (such as an old download
 `error`) is hidden and treated as absent: `loadManifest` and

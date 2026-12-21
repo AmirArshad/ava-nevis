@@ -4767,6 +4767,67 @@ test('a cancelled or failed runtime-only Repair keeps a retired or active defaul
   }
 });
 
+test('a cancelled or failed Repair of a retired model keeps its error text, and with a legacy runtime present keeps it running', async () => {
+  const { saveAiAddonManifest, loadManifest, getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
+  const userDataDir = '/tmp/AvaNevisRetiredRepairText';
+  for (const legacy of ['absent', 'present']) {
+    const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
+    const catalog = legacy === 'present' ? addCuda13PrimaryRuntime(baseCatalog) : baseCatalog;
+    const pinned = legacy === 'present' ? catalog.summary.currentRuntimeArtifacts['win32-x64'] : catalog.summary.runtimeArtifacts['win32-x64'];
+    pinned.artifacts[0].requiredFiles = [{ path: 'llama-cli.exe', sha256: sha256Text('bin'), sizeBytes: 3 }];
+    const replacement = createRetiredSummaryFixtureModel(catalog.summary.models[0], 'bonsai-2-9b-q2-0', 'Bonsai 2 9B');
+    const retired = createRetiredSummaryFixtureModel(catalog.summary.models[0], 'ministral-3-14b', 'Ministral 3 14B', {
+      retired: true, replacedByModelId: replacement.id, replacedByLabel: replacement.label,
+    });
+    catalog.summary = { ...catalog.summary, defaultModelId: replacement.id, models: [replacement], retiredModels: [retired] };
+    for (const mode of ['cancel', 'fail', 'cancel-validate']) {
+      const label = `legacy ${legacy} ${mode}`;
+      const fsModule = createMemoryFs();
+      const artifact = getSummaryArtifactForPlatform(retired.id, 'win32', 'x64', catalog);
+      fsModule.writeFileSync(getSummaryArtifactPath(userDataDir, artifact), 'checksum target\n');
+      if (legacy === 'present') {
+        fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'summary-runtime-win32-x64-cuda-12.4', 'extract', 'llama-cli.exe'), 'cuda12-bin');
+      } else {
+        fsModule.writeFileSync(path.join(getLegacySummaryRuntimeDir(userDataDir, artifact), 'extract', 'llama-cli.exe'), 'damaged');
+      }
+      saveAiAddonManifest({ userDataDir, fsModule, catalog, manifest: {
+        features: { summary: { status: 'error', modelId: retired.id, error: 'Earlier failure.' } },
+        summaryLibrary: { defaultModelId: retired.id, models: { [retired.id]: { status: 'error', modelId: retired.id, error: 'Earlier failure.' } } },
+      } });
+      const before = await checkSummaryRuntimeCache({ userDataDir, platform: 'win32', arch: 'x64', modelId: retired.id, fsModule, catalog });
+      assert.equal(before.runtimeOutdated === true, legacy === 'present', `${label}: fixture`);
+      await setupSummaryModel({
+        userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog, modelId: retired.id, runtimeOnlyRepair: true,
+        downloader: async ({ url, destinationPath }) => {
+          if (mode === 'cancel-validate') return fixtureSetupDownloader(fsModule, [])({ url, destinationPath });
+          const error = new Error(mode === 'cancel' ? 'canceled' : 'network down');
+          if (mode === 'cancel') error.code = AI_ADDON_CANCEL_CODE;
+          throw error;
+        },
+        extractor: fixtureSetupExtractor(fsModule),
+        runtimeValidator: async () => { throw Object.assign(new Error('canceled'), { code: AI_ADDON_CANCEL_CODE }); },
+      });
+      const manifest = loadManifest({ userDataDir, fsModule, catalog });
+      const entry = manifest.summaryLibrary.models[retired.id];
+      assert.equal(manifest.summaryLibrary.defaultModelId, retired.id, label);
+      if (mode === 'cancel-validate' && legacy === 'present') {
+        // Cancelled after the new runtime was set up: the legacy runtime is kept and still runs it.
+        assert.equal(entry.status, 'ready', label);
+      } else if (mode.startsWith('cancel')) {
+        assert.equal(entry.status, 'error', `${label}: keeps its status`);
+        assert.equal(entry.error, 'Earlier failure.', `${label}: keeps its error text`);
+      } else if (legacy === 'present') {
+        // The legacy runtime still works, so the model stays ready and the failure is shown.
+        assert.equal(entry.status, 'ready', label);
+        assert.match(entry.error, /Repair failed: network down/, label);
+      } else {
+        assert.equal(entry.status, 'error', label);
+        assert.match(entry.error, /network down/, label);
+      }
+    }
+  }
+});
+
 test('Repair of one model keeps a legacy runtime that another installed model, retired or not, still runs on', async () => {
   const { saveAiAddonManifest, getSharedSummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const baseCatalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
