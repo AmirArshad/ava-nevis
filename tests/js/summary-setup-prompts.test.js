@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
 const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
@@ -151,10 +151,8 @@ function createPromptRendererHarness({
   assert.ok(historyBindingsStart >= 0 && historyBindingsEnd > historyBindingsStart, 'app.js must destructure window.historyDetailHelpers');
   const historyBindingsSlice = APP_SOURCE.slice(historyBindingsStart, historyBindingsEnd);
 
-  const homeSlice = APP_SOURCE.slice(
-    APP_SOURCE.indexOf('function getRendererPlatform('),
-    APP_SOURCE.indexOf('// Initialize app with first-time setup'),
-  );
+  const homeSource = readRendererFile('home-prompts.js');
+  const homeSlice = homeSource.slice(homeSource.indexOf('function getRendererPlatform('));
   const librarySlice = APP_SOURCE.slice(
     APP_SOURCE.indexOf('function summaryLibrary()'),
     APP_SOURCE.indexOf('function formatSummaryModelCapabilities('),

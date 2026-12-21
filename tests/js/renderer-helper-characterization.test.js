@@ -85,6 +85,7 @@ const APP_SCRIPTS = [
   'activity-list.js',
   'history-speakers.js',
   'history-detail.js',
+  'home-prompts.js',
   'settings-tab.js',
   'history-tags.js',
   'transcript-export.js',

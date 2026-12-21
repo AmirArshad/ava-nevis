@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
@@ -137,9 +137,8 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     },
     runRecordingPreflightChecks: async () => false,
   });
-  const homeStart = appSource.indexOf('function getRendererPlatform(');
-  const homeEnd = appSource.indexOf('// Initialize app with first-time setup');
-  vm.runInContext(appSource.slice(homeStart, homeEnd), context);
+  const homeSource = readRendererFile('home-prompts.js');
+  vm.runInContext(homeSource.slice(homeSource.indexOf('function getRendererPlatform(')), context);
   for (const name of [
     'promptParakeetBeforeRecording', 'startRecording', 'renderTranscriptionEngineSettings', 'getParakeetSetupActivity',
     'buildParakeetIpcOptions', 'refreshTranscriptionEngineStatus', 'sendParakeetSetupCancellation',

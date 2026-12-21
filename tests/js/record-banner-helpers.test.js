@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 
 const {
   DIARIZATION_SETUP_PROMPT_DISMISSED_STORAGE_KEY,
@@ -605,10 +605,8 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
     ];
     const elements = new Map(ids.map((id) => [id, makeEl(id)]));
     const openedTranscription = [];
-    const homeSlice = appSource.slice(
-      appSource.indexOf('function getRendererPlatform('),
-      appSource.indexOf('// Initialize app with first-time setup'),
-    );
+    const homeSource = readRendererFile('home-prompts.js');
+    const homeSlice = homeSource.slice(homeSource.indexOf('function getRendererPlatform('));
     const ctx = vm.createContext({
       document: { getElementById: (id) => elements.get(id) || null },
       navigator: { platform: 'Win32' },
