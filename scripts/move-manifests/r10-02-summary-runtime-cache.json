@@ -1,0 +1,63 @@
+{
+  "description": "Move the summary runtime checks out of manifest-store.js",
+  "targets": [
+    {
+      "path": "src/ai-addon/summary-runtime-cache.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Checks of the installed or bundled llama.cpp runtime against its pins.",
+        "",
+        "const fs = require('fs');",
+        "const path = require('path');",
+        "const {",
+        "  AI_MODEL_CATALOG,",
+        "  getAiAddonPaths,",
+        "  getCompatibleLegacySummaryRuntimes,",
+        "  getSummaryArtifactForPlatform,",
+        "  getSummaryRuntimeArtifactForPlatform,",
+        "  getSummaryRuntimeCudaMajor,",
+        "  isLegacyCuda12SummaryRuntime,",
+        "} = require('../ai-addon-state');",
+        "const { getManagedLinuxCudaRuntimeTarget } = require('../main-process/cuda-runtime-helpers');",
+        "const {",
+        "  resolveRequiredLinuxCudaLibraryPath,",
+        "  validateLinuxCudaManagedRoot,",
+        "} = require('../main-process/linux-cuda-runtime-helpers');",
+        "const { getLinuxCudaRequiredLibraries } = require('../main-process/linux-cuda-runtime-catalog');",
+        "const { isAllowedDownloadUrl } = require('./download-helpers');",
+        "const { STORE_BUNDLED_RUNTIME_MISSING } = require('../main/distribution-mode');",
+        "const {",
+        "  safePathSegment,",
+        "  linuxAllowlistedLibraryExists,",
+        "  getBundledSummaryRuntimeDir,",
+        "  isStoreSummaryDistribution,",
+        "  getLegacySummaryRuntimeDir,",
+        "  getSummaryRuntimeDir,",
+        "  findRuntimeExecutablePath,",
+        "  bindFsMethod,",
+        "  hashFileSha256,",
+        "  isPinnedSha256,",
+        "  isPinnedByteSize,",
+        "} = require('./manifest-paths');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/ai-addon/manifest-store.js",
+          "lines": "1203-2379"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  validateSummaryRuntimeArtifact,",
+        "  getSummaryRuntimeRequiredFiles,",
+        "  collectUnexpectedSummaryRuntimeLoaderFiles,",
+        "  inspectBundledSummaryRuntimeTree,",
+        "  checkSummaryRuntimeCache,",
+        "};"
+      ]
+    }
+  ]
+}

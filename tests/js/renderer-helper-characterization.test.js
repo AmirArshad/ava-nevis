@@ -1068,6 +1068,7 @@ test('removal confirmations and surfaced reasons use disable/enable wording', ()
   const manifestSource = [
     'manifest-store.js',
     'manifest-paths.js',
+    'summary-runtime-cache.js',
   ].map((name) => readUtf8(path.join(ROOT, 'src', 'ai-addon', name))).join('\n');
   assert.doesNotMatch(manifestSource, /Remove and reinstall Speaker Identification setup/);
   assert.doesNotMatch(manifestSource, /Your saved token will be kept/);
