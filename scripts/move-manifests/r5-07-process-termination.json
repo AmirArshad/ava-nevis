@@ -1,0 +1,25 @@
+{
+  "description": "Move terminateProcessBestEffort out of main.js",
+  "targets": [
+    {
+      "path": "src/main/process-termination.js",
+      "header": [
+        "'use strict';",
+        "",
+        "const { execFile } = require('child_process');",
+        "const { signalProcessTree, signalOwnedProcessGroup } = require('../main-process/quit-lifecycle-helpers');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main.js",
+          "lines": "2380-2433"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = { terminateProcessBestEffort };"
+      ]
+    }
+  ]
+}

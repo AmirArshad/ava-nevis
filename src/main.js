@@ -64,7 +64,7 @@ const {
   dispatchBeforeQuitAction,
   formatQueuedTranscriptionBusyMessage,
 } = require('./main-process-helpers');
-const { signalProcessTree, signalOwnedProcessGroup } = require('./main-process/quit-lifecycle-helpers');
+const { signalProcessTree } = require('./main-process/quit-lifecycle-helpers');
 const {
   buildTranscriptionPlaceholderMarkdown,
   formatDurationForTranscript,
@@ -90,6 +90,7 @@ const {
   createAiComputeQueue,
 } = require('./main/ai-compute-queue');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
+const { terminateProcessBestEffort } = require('./main/process-termination');
 const {
   createAiAddonIpc,
   createAiAddonCancelErrorStandalone,
@@ -2375,61 +2376,6 @@ app.on('will-quit', () => {
 
 function getRecordingsDir() {
   return path.join(app.getPath('userData'), 'recordings');
-}
-
-function terminateProcessBestEffort(proc) {
-  if (!proc) {
-    return Promise.resolve();
-  }
-  if (proc.exitCode !== null && proc.exitCode !== undefined || proc.signalCode) {
-    if (process.platform !== 'win32') {
-      signalOwnedProcessGroup(proc, 'SIGKILL');
-    }
-    return Promise.resolve();
-  }
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(waitTimeout);
-      if (process.platform !== 'win32') {
-        signalOwnedProcessGroup(proc, 'SIGKILL');
-      }
-      resolve();
-    };
-
-    if (typeof proc.once === 'function') {
-      proc.once('close', finish);
-      proc.once('error', finish);
-    }
-
-    const waitTimeout = setTimeout(finish, 15000);
-    waitTimeout.unref?.();
-
-    try {
-      if (process.platform === 'win32' && proc.pid) {
-        execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {});
-        return;
-      }
-
-      signalProcessTree(proc, 'SIGTERM');
-      setTimeout(() => {
-        if (!settled && proc && typeof proc.kill === 'function') {
-          try {
-            signalProcessTree(proc, 'SIGKILL');
-          } catch (error) {
-            // Best effort cleanup.
-          }
-        }
-      }, 3000).unref?.();
-    } catch (error) {
-      finish();
-    }
-  });
 }
 
 // start-recording / stop-recording are registered by createRecorderService above.

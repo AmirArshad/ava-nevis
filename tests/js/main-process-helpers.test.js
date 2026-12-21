@@ -112,8 +112,8 @@ test('signalOwnedProcessGroup escalates descendants after the direct child close
 });
 
 test('terminateProcessBestEffort source escalates an owned group for an already-exited child', () => {
-  const mainSource = fs.readFileSync(path.join(__dirname, '../../src/main.js'), 'utf8');
-  const helperSource = mainSource.match(/function terminateProcessBestEffort\(proc\)[\s\S]*?\n\}/);
+  const terminationSource = fs.readFileSync(path.join(__dirname, '../../src/main/process-termination.js'), 'utf8');
+  const helperSource = terminationSource.match(/function terminateProcessBestEffort\(proc\)[\s\S]*?\n\}/);
   assert.ok(helperSource, 'expected terminateProcessBestEffort');
   assert.match(
     helperSource[0],
