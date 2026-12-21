@@ -4574,6 +4574,31 @@ test('runtime-only Repair brings a retired model on a stale private runtime back
   );
 });
 
+test('a retired model is listed only with files on disk, a ready record or a pending removal', async () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const { saveAiAddonManifest, getSummaryModelCacheDir } = require('../../src/ai-addon/manifest-store');
+  const userDataDir = '/tmp/AvaNevisRetiredListing';
+  const modelId = 'ministral-3-14b';
+  const listed = async (entry, { withFiles = false } = {}) => {
+    const fsModule = createMemoryFs();
+    if (withFiles) fsModule.writeFileSync(path.join(getSummaryModelCacheDir(userDataDir, modelId), 'partial.gguf'), 'leftover');
+    saveAiAddonManifest({ userDataDir, fsModule, catalog: AI_MODEL_CATALOG, manifest: {
+      features: { summary: { status: 'notConfigured', modelId: 'qwen3.5-9b-q4-k-m' } },
+      summaryLibrary: { defaultModelId: null, models: entry ? { [modelId]: { modelId, ...entry } } : {} },
+    } });
+    const status = await checkAiAddonSetupStatus({ userDataDir, platform: 'win32', arch: 'x64', fsModule, catalog: AI_MODEL_CATALOG });
+    return status.summaryLibrary.models.find((row) => row.modelId === modelId) || null;
+  };
+  assert.equal(await listed({ status: 'error', error: 'Download failed.' }), null, 'a leftover error record with no files');
+  assert.equal(await listed(null), null);
+  const withFiles = await listed({ status: 'error', error: 'Download failed.' }, { withFiles: true });
+  assert.equal(withFiles?.retired, true);
+  assert.equal(withFiles.installed, true, 'files on disk put it under Installed, where it can be removed');
+  assert.ok(await listed(null, { withFiles: true }));
+  assert.ok(await listed({ status: 'ready' }));
+  assert.ok(await listed({ status: 'error', removalPending: true }));
+});
+
 test('a cancelled or failed runtime-only Repair keeps a retired or active default model and its weights', async () => {
   const { saveAiAddonManifest, loadManifest, getLegacySummaryRuntimeDir } = require('../../src/ai-addon/manifest-store');
   const userDataDir = '/tmp/AvaNevisRetiredRepairCancel';

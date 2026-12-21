@@ -751,6 +751,28 @@ test('retired library cards show No longer recommended badge, replacement text, 
   assert.deepEqual(replacementCandidates, ['bonsai-2.5-27b-q2-0', 'gemma-4-e4b']);
   assert.deepEqual(removedPayloads, [{ modelId: 'bonsai-2-27b-q2-0', replacementModelId: 'bonsai-2.5-27b-q2-0' }]);
 
+  // A retired record whose files are gone is never offered a download (its weights are
+  // never downloaded again); it can only be removed.
+  for (const status of ['error', 'notConfigured']) {
+    elements.length = 0;
+    removedPayloads.length = 0;
+    const goneLibrary = {
+      defaultModelId: 'bonsai-2.5-27b-q2-0',
+      models: [
+        { ...retiredLibrary.models[0], installed: false, installedBytes: 0, reclaimableBytes: 0, status, modelWeightsValid: false, runtimeOutdated: false },
+        retiredLibrary.models[2],
+      ],
+    };
+    ctx.renderSummaryModelLibrary(goneLibrary);
+    const labels = elements.filter((el) => el.tag === 'button').map((el) => el.textContent);
+    assert.equal(labels.includes('Retry download') || labels.includes('Download'), false, status);
+    assert.equal(labels.filter((label) => label === 'Check setup').length, 1, `${status}: only the installed model offers Check setup`);
+    const goneRemove = elements.filter((el) => el.tag === 'button' && el.textContent === 'Remove model');
+    assert.equal(goneRemove.length, 2, status);
+    await goneRemove[goneRemove.length - 1].click();
+    assert.deepEqual(removedPayloads.map((payload) => payload.modelId), ['bonsai-2-27b-q2-0'], status);
+  }
+
   // 2. Uninstalled Bonsai 2 27B Chat thread migrates to ready Bonsai 2.5 27B (and clears pendingModelId when Bonsai 2.5 is default).
   const activeLibrary = {
     defaultModelId: 'gemma-4-e4b',

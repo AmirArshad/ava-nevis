@@ -3349,9 +3349,12 @@ async function checkAiAddonSetupStatus({
     modelDirSizeCache.set(id, size);
     return size;
   };
-  const activeRetiredModels = getRetiredSummaryModelList(catalog).filter((retired) => (
-    Boolean(manifest.summaryLibrary.models[retired.id] || getCachedModelDirSizeBytes(retired.id) > 0)
-  ));
+  // A retired model is never downloaded again, so it is listed only while its
+  // owner has something to keep or remove: files, a ready record or a removal.
+  const activeRetiredModels = getRetiredSummaryModelList(catalog).filter((retired) => {
+    const entry = manifest.summaryLibrary.models[retired.id];
+    return Boolean(entry?.status === 'ready' || entry?.removalPending === true || getCachedModelDirSizeBytes(retired.id) > 0);
+  });
   const libraryCatalogModels = [
     ...(catalog.summary?.models || []),
     ...activeRetiredModels,

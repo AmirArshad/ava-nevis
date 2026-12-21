@@ -127,7 +127,11 @@ path for `ai-dock v0.3.0`. A retired model keeps the library status it had when
 its runtime-only Repair is cancelled (in the runtime download or in validation),
 so it stays in the library and stays the default: a retired entry at
 `notConfigured` would be dropped, and its weights can never be downloaded again.
-A failed Repair records `error` and keeps the entry too.
+A failed Repair records `error` and keeps the entry too. The library lists a
+retired model only while it has files under its model folder, a `ready` record or
+a pending removal; a leftover record without files (such as an old download
+`error`) is hidden. A listed retired model is never offered a download: with its
+files it sits under Installed, and without them it offers only **Remove model**.
 
 Multi-shard setup hashes every shard against its full pinned SHA-256 and size.
 When one shard fails (download error, checksum mismatch, or install error), the

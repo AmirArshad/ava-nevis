@@ -10127,10 +10127,11 @@ function renderSummaryModelLibrary(library) {
     const storageBlocked = model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
     const setupBlocked = fitBlocked || storageBlocked;
     const repairBlocked = repairFitBlocked || storageBlocked;
-    if (!installed && !isRestricted) {
+    // A retired model is never downloaded again: without its files it can only be removed.
+    if (!installed && !isRestricted && !model.retired) {
       addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
-    } else if (installed) {
-      if (!removalIncomplete) {
+    } else if (installed || model.retired) {
+      if (!removalIncomplete && installed) {
         if (model.modelId !== library.defaultModelId) {
           const canSetAsDefault = usableSummaryModels(library).includes(model)
             || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
