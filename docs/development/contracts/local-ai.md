@@ -44,7 +44,14 @@ same runtime. Every current runtime (Windows, macOS and Linux) pins the SHA-256 
 size of each extracted library, both executables and the licence. Status checks stat
 those files and require exactly one executable of the pinned name under `extract/`,
 at its pinned path, because every launcher finds it by name; checksum checks also
-hash them. An older per-model `models/summary/<id>/runtime/<platform>-<arch>`
+hash them and scan for loader files that are not pinned: an extra `.so`, `.dylib`
+or `.dll` (any case on Windows and macOS) in a directory that holds pinned
+libraries or the executable fails. On Windows and macOS every symbolic link under
+`extract/` must also resolve to a pinned file inside it, so the macOS alias links
+(`libllama.1.dylib` and the like, which `llama-cli` loads) are bound to the pinned
+dylibs, and a link to an unpinned file, a link out of the root or a directory link
+fails. Unpinned files that a loader does not resolve, such as the extra tools in
+the upstream archives, are allowed. An older per-model `models/summary/<id>/runtime/<platform>-<arch>`
 folder stays readable but is never the current runtime. `checkSummaryRuntimeCache`
 checks it against the model's legacy runtimes: a pinned legacy build (every Linux
 build) is accepted only when its files match its pins, and on Windows and macOS,

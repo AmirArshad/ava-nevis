@@ -1670,11 +1670,12 @@ function getSummaryRuntimeLoaderDirectories(rootPath, runtimeArtifact, requiredF
   for (const file of requiredFiles || []) {
     const relativePath = String(file.path || '').replace(/\\/g, '/');
     const baseName = path.posix.basename(relativePath);
-    if (!/\.so(?:\.|$)/.test(baseName)) {
+    if (!isSummaryRuntimeLoaderLibraryName(baseName)) {
       continue;
     }
     const relativeDirectory = path.posix.dirname(relativePath) === '.' ? '' : path.posix.dirname(relativePath);
-    addDirectory(relativeDirectory, [baseName]);
+    // The Windows archives keep their DLLs at the top of extract/.
+    addDirectory(relativeDirectory, [baseName], true);
   }
   for (const archive of runtimeArtifact?.artifacts || []) {
     if (archive.dynamicLibraryDir) {
@@ -1687,6 +1688,95 @@ function getSummaryRuntimeLoaderDirectories(rootPath, runtimeArtifact, requiredF
   }
 
   return directories;
+}
+
+// Names a dynamic loader can resolve: ELF .so on Linux, .dylib on macOS and .dll
+// on Windows. Windows and macOS file systems usually ignore case.
+function isSummaryRuntimeLoaderLibraryName(name) {
+  return /\.so(?:\.|$)/.test(name) || /\.(?:dylib|dll)$/i.test(name);
+}
+
+function isCaseInsensitiveSummaryRuntimePlatform(platform) {
+  return platform === 'win32' || platform === 'darwin';
+}
+
+function readSummaryRuntimeFileIdentity(filePath, fsModule) {
+  const statSync = bindFsMethod(fsModule, 'statSync');
+  try {
+    const stats = statSync(filePath, { bigint: true });
+    const ino = stats?.ino;
+    if (ino === undefined || ino === null || ino === 0 || ino === 0n) return null;
+    return `${String(stats.dev)}:${String(ino)}`;
+  } catch (_error) {
+    return null;
+  }
+}
+
+// The real paths and file identities of every pinned file, for deciding whether
+// a symbolic link or a differently cased name is one of them.
+function getPinnedSummaryRuntimeFileSet(rootPath, requiredFiles, fsModule) {
+  const realpathSync = bindFsMethod(fsModule, 'realpathSync');
+  const realPaths = new Set();
+  const identities = new Set();
+  for (const file of requiredFiles || []) {
+    const relativePath = String(file.path || '').replace(/\\/g, '/');
+    if (!relativePath) continue;
+    try {
+      const realFile = path.resolve(realpathSync(path.join(rootPath, ...relativePath.split('/'))));
+      realPaths.add(realFile);
+      const identity = readSummaryRuntimeFileIdentity(realFile, fsModule);
+      if (identity) identities.add(identity);
+    } catch (_error) {
+      // A missing pinned file has already failed verification.
+    }
+  }
+  return {
+    has(realFile) {
+      if (realPaths.has(realFile)) return true;
+      const identity = readSummaryRuntimeFileIdentity(realFile, fsModule);
+      return Boolean(identity && identities.has(identity));
+    },
+  };
+}
+
+// Windows and macOS: every symbolic link under the extract root must resolve to
+// a pinned file inside it. A link to an unpinned file, a link out of the root and
+// a directory link are all refused. Links are not followed.
+function collectUnpinnedSummaryRuntimeSymlinks({ runtimeDir, requiredFiles, fsModule = fs } = {}) {
+  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
+  const lstatSync = bindFsMethod(fsModule, 'lstatSync');
+  const realpathSync = bindFsMethod(fsModule, 'realpathSync');
+  if (!readdirSync || !lstatSync || !realpathSync) {
+    throw new Error('File system cannot inspect the summary runtime links.');
+  }
+  const rootPath = path.resolve(runtimeDir);
+  const realRoot = path.resolve(realpathSync(rootPath));
+  const pinned = getPinnedSummaryRuntimeFileSet(rootPath, requiredFiles, fsModule);
+  const refused = [];
+  const queue = [rootPath];
+  while (queue.length) {
+    const currentDir = queue.shift();
+    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+      const entryPath = path.join(currentDir, String(entry.name));
+      const stats = lstatSync(entryPath);
+      if (stats.isSymbolicLink?.()) {
+        let realTarget = null;
+        try {
+          realTarget = path.resolve(realpathSync(entryPath));
+        } catch (_error) {
+          realTarget = null;
+        }
+        if (!realTarget || !isContainedRealPath(realRoot, realTarget) || !pinned.has(realTarget)) {
+          refused.push(path.relative(rootPath, entryPath).split(path.sep).join('/'));
+        }
+        continue;
+      }
+      if (stats.isDirectory?.()) {
+        queue.push(entryPath);
+      }
+    }
+  }
+  return refused;
 }
 
 function getSummaryRuntimeAllowedSymlinkNames(expectedNames) {
@@ -1719,6 +1809,8 @@ function collectUnexpectedSummaryRuntimeLoaderFiles({
   const rootPath = path.resolve(runtimeDir);
   const realRoot = path.resolve(realpathSync(rootPath));
   const directories = getSummaryRuntimeLoaderDirectories(rootPath, runtimeArtifact, requiredFiles, executablePath);
+  const caseInsensitive = isCaseInsensitiveSummaryRuntimePlatform(runtimeArtifact?.platform);
+  const pinned = caseInsensitive ? getPinnedSummaryRuntimeFileSet(rootPath, requiredFiles, fsModule) : null;
   const unexpected = [];
 
   for (const [directoryPath, expectedNames] of directories) {
@@ -1737,11 +1829,26 @@ function collectUnexpectedSummaryRuntimeLoaderFiles({
     const allowedAliases = getSummaryRuntimeAllowedSymlinkNames(expectedNames);
     for (const entry of readdirSync(directoryPath, { withFileTypes: true })) {
       const name = String(entry.name || '');
-      if (!/\.so(?:\.|$)/.test(name) || expectedNames.has(name)) {
+      if (!isSummaryRuntimeLoaderLibraryName(name) || expectedNames.has(name)) {
         continue;
       }
       const candidate = path.join(directoryPath, name);
       const stats = lstatSync(candidate);
+      if (caseInsensitive) {
+        // A differently cased name is allowed only when it is a pinned file
+        // itself; a link only when it resolves to a pinned file inside the root.
+        let realCandidate = null;
+        try {
+          realCandidate = path.resolve(realpathSync(candidate));
+        } catch (_error) {
+          realCandidate = null;
+        }
+        if (realCandidate && isContainedRealPath(realRoot, realCandidate) && pinned.has(realCandidate)) {
+          continue;
+        }
+        unexpected.push(path.relative(rootPath, candidate).split(path.sep).join('/'));
+        continue;
+      }
       if (allowedAliases.has(name) && stats.isSymbolicLink?.()) {
         const realCandidate = path.resolve(realpathSync(candidate));
         const relative = path.relative(realRoot, realCandidate);
@@ -2010,6 +2117,21 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
       checksumSkippedUnchanged: false,
       error: `Unexpected summary runtime loader files: ${unexpectedLoaderFiles.join(', ')}`,
     };
+  }
+  if (isCaseInsensitiveSummaryRuntimePlatform(runtimeArtifact?.platform)) {
+    let unpinnedLinks;
+    try {
+      unpinnedLinks = collectUnpinnedSummaryRuntimeSymlinks({ runtimeDir: rootPath, requiredFiles, fsModule });
+    } catch (_error) {
+      return { ok: false, checksumSkippedUnchanged: false, error: 'Summary runtime extraction directory cannot be read.' };
+    }
+    if (unpinnedLinks.length > 0) {
+      return {
+        ok: false,
+        checksumSkippedUnchanged: false,
+        error: `Summary runtime links do not point at pinned files: ${unpinnedLinks.join(', ')}`,
+      };
+    }
   }
   return { ok: true, checksumSkippedUnchanged: verifyChecksumIfChanged && skippedAll, error: null };
 }

@@ -3031,6 +3031,114 @@ test('a pinned summary runtime binds the exact pinned executable', async () => {
   }
 });
 
+// A catalog whose runtime for `platform` pins small files, laid out like the real
+// b13171 archive for that platform, extracted into a real temporary directory.
+function createPinnedLoaderRuntimeFixture(platform) {
+  const realFs = require('node:fs');
+  const root = realFs.mkdtempSync(path.join(os.tmpdir(), `avanevis-loader-${platform}-`));
+  const runtimeDir = path.join(root, 'runtime');
+  const extract = path.join(runtimeDir, 'extract');
+  const isMac = platform === 'darwin';
+  const libDir = isMac ? path.join(extract, 'llama-b13171') : extract;
+  const prefix = isMac ? 'llama-b13171/' : '';
+  const pinnedNames = isMac
+    ? ['llama-cli', 'llama-server', 'libllama.1.1.1.dylib', 'libggml.1.2.0.dylib', 'LICENSE']
+    : ['llama-cli.exe', 'llama-server.exe', 'llama.dll', 'ggml.dll', 'cudart64_13.dll', 'LICENSE-LLVM-OpenMP'];
+  realFs.mkdirSync(libDir, { recursive: true });
+  const requiredFiles = pinnedNames.map((name) => {
+    realFs.writeFileSync(path.join(libDir, name), `pinned ${name}`);
+    return { path: `${prefix}${name}`, sha256: sha256Text(`pinned ${name}`), sizeBytes: Buffer.byteLength(`pinned ${name}`) };
+  });
+  // Unpinned tools ship beside the pinned files in the real archives.
+  realFs.writeFileSync(path.join(libDir, isMac ? 'llama-tokenize' : 'llama-bench.exe'), 'unpinned tool');
+  if (isMac) {
+    // The real macOS archive's alias links, which llama-cli loads by name.
+    realFs.symlinkSync('libllama.1.1.1.dylib', path.join(libDir, 'libllama.1.dylib'));
+    realFs.symlinkSync('libllama.1.dylib', path.join(libDir, 'libllama.dylib'));
+    realFs.symlinkSync('libggml.1.2.0.dylib', path.join(libDir, 'libggml.1.dylib'));
+  }
+  const catalog = createCatalogWithPinnedSummaryArtifact();
+  const runtime = catalog.summary.runtimeArtifacts['win32-x64'];
+  runtime.executableName = isMac ? 'llama-cli' : 'llama-cli.exe';
+  runtime.platform = platform;
+  runtime.artifacts[0].requiredFiles = requiredFiles;
+  catalog.summary.runtimeArtifacts[`${platform}-x64`] = runtime;
+  const platformArtifacts = catalog.summary.models[0].artifact.platformArtifacts;
+  platformArtifacts[`${platform}-x64`] = { ...platformArtifacts['win32-x64'], platform };
+  const check = () => checkSummaryRuntimeCache({
+    userDataDir: root, platform, arch: 'x64', modelId: 'summary-model', fsModule: realFs, catalog,
+    verifyChecksum: true, runtimeDirOverride: runtimeDir,
+  });
+  return { realFs, root, libDir, extract, check, cleanup: () => realFs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test('macOS summary runtime pins bind the dylibs the loader resolves, including alias links', async () => {
+  const fixture = createPinnedLoaderRuntimeFixture('darwin');
+  const { realFs, root, libDir, extract, check } = fixture;
+  try {
+    assert.equal((await check()).valid, true, (await check()).reason);
+    const outsideDir = path.join(root, 'outside');
+    realFs.mkdirSync(outsideDir);
+    realFs.writeFileSync(path.join(outsideDir, 'libllama.1.1.1.dylib'), 'pinned libllama.1.1.1.dylib');
+    const attacks = [
+      ['an alias repointed to a planted dylib', () => {
+        realFs.writeFileSync(path.join(libDir, 'evil.dylib.bin'), 'evil');
+        realFs.rmSync(path.join(libDir, 'libllama.1.dylib'));
+        realFs.symlinkSync('evil.dylib.bin', path.join(libDir, 'libllama.1.dylib'));
+      }],
+      ['an alias repointed out of the root', () => {
+        realFs.rmSync(path.join(libDir, 'libllama.1.dylib'));
+        realFs.symlinkSync(path.join(outsideDir, 'libllama.1.1.1.dylib'), path.join(libDir, 'libllama.1.dylib'));
+      }],
+      ['an extra dylib', () => realFs.writeFileSync(path.join(libDir, 'libggml-cpu-extra.dylib'), 'extra')],
+      ['an extra dylib with an upper-case name', () => realFs.writeFileSync(path.join(libDir, 'LIBGGML-EXTRA.DYLIB'), 'extra')],
+      ['a directory link out of the root', () => realFs.symlinkSync(outsideDir, path.join(libDir, 'plugins'))],
+      ['a link out of the root outside the loader directory', () => {
+        realFs.mkdirSync(path.join(extract, 'docs'));
+        realFs.symlinkSync(path.join(outsideDir, 'libllama.1.1.1.dylib'), path.join(extract, 'docs', 'note'));
+      }],
+      ['a link to an unpinned tool', () => realFs.symlinkSync('llama-tokenize', path.join(libDir, 'tool-link'))],
+    ];
+    for (const [label, plant] of attacks) {
+      const snapshot = path.join(root, 'snapshot');
+      realFs.cpSync(extract, snapshot, { recursive: true, verbatimSymlinks: true });
+      plant();
+      const cache = await check();
+      assert.equal(cache.valid, false, label);
+      realFs.rmSync(extract, { recursive: true, force: true });
+      realFs.renameSync(snapshot, extract);
+      assert.equal((await check()).valid, true, `${label}: restored`);
+    }
+  } finally {
+    fixture.cleanup();
+  }
+});
+
+test('Windows summary runtime pins refuse a planted DLL and any link', async () => {
+  const fixture = createPinnedLoaderRuntimeFixture('win32');
+  const { realFs, root, libDir, check } = fixture;
+  try {
+    assert.equal((await check()).valid, true, (await check()).reason);
+    const plants = [
+      ['an extra DLL', path.join(libDir, 'ggml-cpu-extra.dll')],
+      ['an extra DLL with an upper-case extension', path.join(libDir, 'VERSION.DLL')],
+    ];
+    for (const [label, planted] of plants) {
+      realFs.writeFileSync(planted, 'planted');
+      assert.equal((await check()).valid, false, label);
+      realFs.rmSync(planted);
+    }
+    const outside = path.join(root, 'outside.dll');
+    realFs.writeFileSync(outside, 'pinned ggml.dll');
+    realFs.symlinkSync(outside, path.join(libDir, 'link.txt'));
+    assert.equal((await check()).valid, false, 'a link out of the root');
+    realFs.rmSync(path.join(libDir, 'link.txt'));
+    assert.equal((await check()).valid, true);
+  } finally {
+    fixture.cleanup();
+  }
+});
+
 test('summary checksum caches notice a file changed in place with its size and mtime kept', async () => {
   const realFs = require('node:fs');
   const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-checksum-cache-'));
