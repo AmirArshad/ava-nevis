@@ -1,0 +1,47 @@
+{
+  "description": "Move the Parakeet content check before a job out of parakeet-setup.js",
+  "targets": [
+    {
+      "path": "src/main/parakeet/catalog-verify.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The status check before a job: it hashes the pinned files and remembers what it verified.",
+        "",
+        "const fs = require('fs');",
+        "const os = require('os');",
+        "const path = require('path');",
+        "const { STORE_BUNDLED_RUNTIME_MISSING } = require('../distribution-mode');",
+        "const { hashFileSha256, verifyRuntimeTree } = require('../parakeet-runtime');",
+        "const {",
+        "  SUPPORTED_PYTHON_VERSION,",
+        "  buildPythonAbiMismatchMessage,",
+        "  findForeignPythonAbiExtensions,",
+        "  pythonVersionToAbiTag,",
+        "} = require('../../main-process/python-abi-helpers');",
+        "const {",
+        "  fail,",
+        "  modelDir,",
+        "  runtimeDir,",
+        "  vadDir,",
+        "  resolveBundledRuntime,",
+        "  verifyBundledRuntime,",
+        "} = require('./target');",
+        "const { resolveTarget, publicStatus, getStatus } = require('./status');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/parakeet-setup.js",
+          "lines": "165-364"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  getComputeStatus,",
+        "};"
+      ]
+    }
+  ]
+}
