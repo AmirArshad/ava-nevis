@@ -160,8 +160,10 @@ test('bootstrap args honor an embedded pth file and an isolated spawn drops ambi
 });
 
 test('production Parakeet setup probes through the isolated launcher', () => {
-  const source = ['transcription-service.js', 'transcription/engine-setup-ipc.js', 'transcription/parakeet-job.js']
-    .map((file) => fs.readFileSync(path.join(__dirname, '../../src/main', file), 'utf8')).join('\n');
+  const mainDir = path.join(__dirname, '../../src/main');
+  const source = ['transcription-service.js', ...fs.readdirSync(path.join(mainDir, 'transcription'))
+    .filter((name) => name.endsWith('.js')).sort().map((name) => `transcription/${name}`)]
+    .map((file) => fs.readFileSync(path.join(mainDir, file), 'utf8')).join('\n');
   assert.equal(source.includes("spawnTrackedPython(getBackendModuleArgs('transcription.parakeet_bootstrap'"), false);
   assert.equal(source.includes('probeDevice: probeParakeetDevice'), true);
   assert.equal(source.includes('materializeRuntime: materializeParakeetRuntime'), true);
