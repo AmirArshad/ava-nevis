@@ -1,0 +1,52 @@
+{
+  "description": "Move the Store checks and the Python and diarization argument builders out of transcription-service.js",
+  "targets": [
+    {
+      "path": "src/main/transcription/spawn-args.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Store-mode checks, and the arguments and environment of Python and speaker identification children.",
+        "",
+        "const { buildClearedHuggingFaceTokenEnv } = require('../../main-process-helpers');",
+        "const { normalizeDistributionCapabilities } = require('../distribution-mode');",
+        "const { SPEAKRS_DIARIZATION_MODEL_ID } = require('../../ai-addon-state');",
+        "const {",
+        "  buildSpeakrsSpawnEnv,",
+        "  getPackagedSpeakrsCliPreflightError,",
+        "  resolveSpawnDiarizationEngine,",
+        "  assertSpeakrsOnlyEngine,",
+        "} = require('../../ai-addon/manifest-store');",
+        "",
+        "function createSpawnArgs(context) {",
+        "  const {",
+        "    app, path, fs, pythonConfig, getBackendModuleArgs, buildCudaRuntimeEnv, spawnParakeetPython,",
+        "    resolveSpeakrsCliPath, resourcesPath, distributionMode, getSystemCudaDllDirs,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "248-277"
+        },
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "291-410"
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    isStoreDistributionMode, requiresStoreParakeetCuda, getParakeetSystemCudaDirs,",
+        "    spawnParakeetWithStoreCache, buildManagedModuleShim, buildManagedPythonModuleArgs,",
+        "    throwIfPackagedSpeakrsCliMissing, buildDiarizationChildEnv, buildManagedDiarizationArgs,",
+        "    buildManagedDiarizationGuidedTranscriptionArgs,",
+        "  };",
+        "}",
+        "",
+        "module.exports = { createSpawnArgs };"
+      ]
+    }
+  ]
+}
