@@ -6,7 +6,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8, extractTopLevelFunctionSource } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
+const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
 const canvasHelpers = require('../../src/renderer/canvas-helpers');
 const { getCaptureModeSources } = require('../../src/renderer/recording-state-helpers');
 
@@ -16,10 +16,7 @@ const appSource = readAppSource();
 function extractAudioVisualizerSource(source) {
   const start = source.indexOf('const VISUALIZER_BAR_WIDTH = 3;');
   assert.notEqual(start, -1, 'VISUALIZER_BAR_WIDTH marker');
-  const endMarker = '\n// Handle page visibility changes';
-  const end = source.indexOf(endMarker, start);
-  assert.notEqual(end, -1, 'AudioVisualizer end marker');
-  return source.slice(start, end);
+  return source.slice(start);
 }
 
 function extractKeyframesBlocks(css) {
@@ -208,7 +205,7 @@ test('AudioVisualizer defers 2D context allocation until visible start and relea
   };
 
   vm.createContext(context);
-  vm.runInContext(`${extractAudioVisualizerSource(appSource)}\nthis.__AudioVisualizer = AudioVisualizer;`, context);
+  vm.runInContext(`${extractAudioVisualizerSource(readRendererFile('audio-visualizer.js'))}\nthis.__AudioVisualizer = AudioVisualizer;`, context);
 
   // Constructing at app startup must NOT allocate 2D canvas contexts or keep initial 280x30 backing stores
   const vis = new context.__AudioVisualizer();

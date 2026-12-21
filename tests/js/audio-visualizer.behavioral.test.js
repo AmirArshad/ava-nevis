@@ -4,19 +4,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
-const { readAppSource } = require('./renderer-source-helpers');
+const { readRendererFile } = require('./renderer-source-helpers');
 const canvasHelpers = require('../../src/renderer/canvas-helpers');
 const { getCaptureModeSources } = require('../../src/renderer/recording-state-helpers');
-
-const appSource = readAppSource();
 
 function extractAudioVisualizerSource(source) {
   const start = source.indexOf('const VISUALIZER_BAR_WIDTH = 3;');
   assert.notEqual(start, -1, 'VISUALIZER_BAR_WIDTH marker');
-  const endMarker = '\n// Handle page visibility changes';
-  const end = source.indexOf(endMarker, start);
-  assert.notEqual(end, -1, 'AudioVisualizer end marker');
-  return source.slice(start, end);
+  return source.slice(start);
 }
 
 function createFakeCtx(canvas) {
@@ -198,7 +193,7 @@ function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, 
   };
 
   vm.createContext(context);
-  vm.runInContext(`${extractAudioVisualizerSource(appSource)}\nthis.__AudioVisualizer = AudioVisualizer;`, context);
+  vm.runInContext(`${extractAudioVisualizerSource(readRendererFile('audio-visualizer.js'))}\nthis.__AudioVisualizer = AudioVisualizer;`, context);
   const visualizer = new context.__AudioVisualizer();
 
   function stepFrame(dtMs = 1000 / 60) {
