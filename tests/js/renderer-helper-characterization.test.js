@@ -92,6 +92,7 @@ const APP_SCRIPTS = [
   'settings-tab.js',
   'history-tags.js',
   'recording-recovery.js',
+  'recording-session.js',
   'transcript-export.js',
   'ai-addon-settings.js',
   'summary-model-library.js',

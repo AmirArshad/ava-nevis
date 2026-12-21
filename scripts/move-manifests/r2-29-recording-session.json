@@ -1,0 +1,18 @@
+{
+  "description": "Move recording-session.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/recording-session.js",
+      "header": [
+        "// One recording from preflight and countdown to stop, discard and transcription.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "1633-2368, 2370-2513"
+        }
+      ]
+    }
+  ]
+}
