@@ -1,0 +1,55 @@
+{
+  "description": "Move speaker identification status and the sidecar writes out of transcription-service.js",
+  "targets": [
+    {
+      "path": "src/main/transcription/diarization-artifacts.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// Speaker identification availability and status, and the speaker and captions sidecar files.",
+        "",
+        "const {",
+        "  isSafeRecordingsJsonPath,",
+        "  buildSpeakerSidecarPayload,",
+        "  buildGuidedDiarizationAiMetadata,",
+        "} = require('../../main-process-helpers');",
+        "const crypto = require('crypto');",
+        "const {",
+        "  CAPTIONS_SCHEMA_VERSION,",
+        "  normalizeSubtitleCues,",
+        "} = require('../../renderer/subtitle-export-helpers');",
+        "const { getDiarizationAvailability, getDiarizationModelRef } = require('../../ai-addon-state');",
+        "const {",
+        "  canStartGuidedDiarization,",
+        "  resolveSpawnDiarizationEngine,",
+        "  assertSpeakrsOnlyEngine,",
+        "} = require('../../ai-addon/manifest-store');",
+        "const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');",
+        "",
+        "function createDiarizationArtifacts(context) {",
+        "  const {",
+        "    path, fs, getCachedCudaStatus, resolveSummaryCudaStatus, getAiAddonRuntimeOptions, sendToRenderer,",
+        "    getRecordingsDir, updateMeetingAiMetadata, checkAiAddonSetupStatus, distributionMode,",
+        "    isStoreDistributionMode, throwIfPackagedSpeakrsCliMissing, updateMeetingAiMetadataBounded,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main/transcription-service.js",
+          "lines": "736-1065"
+        }
+      ],
+      "footer": [
+        "",
+        "  return {",
+        "    resolveGuidedDiarizationStatus, requireDiarizationComputeAdmission, persistGuidedDiarizationArtifacts,",
+        "    persistDiarizationFailureArtifacts, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar,",
+        "  };",
+        "}",
+        "",
+        "module.exports = { createDiarizationArtifacts };"
+      ]
+    }
+  ]
+}
