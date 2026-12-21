@@ -2,12 +2,12 @@
   "covers": "transcription-service, parakeet-setup, qwen3-asr-setup and gpu-runtime-resolver, and the files split from them",
   "files": {
     "src/main/parakeet-setup.js": 2348,
-    "src/main/transcription-service.js": 5042
+    "src/main/transcription-service.js": 4838
   },
   "functions": {
     "resolveWindowsFeature": [268],
     "getStatus": [290],
     "setupQwen3Asr": [376],
-    "createTranscriptionService": [267]
+    "createTranscriptionService": [260]
   }
 }
