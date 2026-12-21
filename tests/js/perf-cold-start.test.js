@@ -349,22 +349,31 @@ test('macOS getMacOSPermissionStatus coalesces concurrent identical probes witho
   assert.equal(r3.run, 2);
 });
 
-/** What a file in src/main/ runs when it is required, with its require paths as src/main.js would write them. */
-function readStartupModuleTop(name) {
-  const source = readUtf8(path.join(ROOT, 'src', 'main', `${name}.js`));
-  const end = source.indexOf('\nfunction create');
-  assert.ok(end > 0, `expected a create function in src/main/${name}.js`);
-  return source.slice(0, end).replaceAll("require('./", "require('./main/").replaceAll("require('../", "require('./");
+// These services loaded a heavy module at their top before main.js was split up.
+const SERVICES_WITH_HEAVY_REQUIRES = [
+  'ai-addon-ipc', 'history-qa-service', 'storage-export-service', 'summary-service', 'transcription-service',
+];
+
+/** The requires at the top level of a file in src/main/, with their paths as src/main.js would write them. */
+function readTopLevelRequires(name) {
+  return readUtf8(path.join(ROOT, 'src', 'main', `${name}.js`)).split(/\r?\n/)
+    .filter((line) => /^\S/.test(line) && line.includes('require(')).join('\n')
+    .replaceAll("require('./", "require('./main/").replaceAll("require('../", "require('./");
 }
 
 test('src/main.js keeps app.whenReady() critical path non-blocking and defers heavy checks & cleanups', () => {
   const mainSource = readUtf8(path.join(ROOT, 'src', 'main.js'));
 
   // Heavy / deferred-only modules are not eagerly required at module top level.
+  const mainTop = mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);'));
+  // main.js requires these files at its top, so their own top counts too.
+  const required = [...mainTop.matchAll(/require\('\.\/main\/([\w-]+)'\)/g)].map((match) => match[1]);
+  for (const name of ['startup-cleanup', 'updater-wiring', 'startup-diagnostics', ...SERVICES_WITH_HEAVY_REQUIRES]) {
+    assert.ok(required.includes(name), `src/main.js no longer requires ${name} at its top`);
+  }
   const topSection = [
-    mainSource.slice(0, mainSource.indexOf('installSessionNetworkPrivacy(app);')),
-    // The files with the start-up work. main.js requires them at its top, so their own top counts too.
-    ...['startup-cleanup', 'updater-wiring', 'startup-diagnostics'].map(readStartupModuleTop),
+    mainTop,
+    ...required.filter((name) => !SERVICES_WITH_HEAVY_REQUIRES.includes(name)).map(readTopLevelRequires),
   ].join('\n');
   assert.equal(topSection.includes("require('./ai-addon-setup')"), false);
   assert.equal(topSection.includes("require('./main/updater-service')"), false);
