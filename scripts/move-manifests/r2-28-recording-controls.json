@@ -1,0 +1,18 @@
+{
+  "description": "Move recording-controls.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/recording-controls.js",
+      "header": [
+        "// The Record button, mute, the recording mode menu, the timer and the recording state.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "849-889, 1675-1972, 1974-2149, 3033-3238, 3307-3312"
+        }
+      ]
+    }
+  ]
+}

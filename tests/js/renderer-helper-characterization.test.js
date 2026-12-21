@@ -85,6 +85,7 @@ const APP_SCRIPTS = [
   'summary-ui.js',
   'activity-list.js',
   'history-speakers.js',
+  'recording-controls.js',
   'history-detail.js',
   'navigation.js',
   'home-prompts.js',
