@@ -1,0 +1,18 @@
+{
+  "description": "Move downloads-indicator.js out of app.js",
+  "targets": [
+    {
+      "path": "src/renderer/downloads-indicator.js",
+      "header": [
+        "// The downloads indicator in the top bar.",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/renderer/app.js",
+          "lines": "14218-14833"
+        }
+      ]
+    }
+  ]
+}

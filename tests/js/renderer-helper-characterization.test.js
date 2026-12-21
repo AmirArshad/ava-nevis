@@ -82,6 +82,7 @@ const VENDOR_SCRIPT_SRCS = new Set([
 const APP_SCRIPTS = [
   'update-ui.js',
   'audio-visualizer.js',
+  'downloads-indicator.js',
   'app.js',
 ];
 
