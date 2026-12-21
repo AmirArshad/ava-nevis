@@ -91,8 +91,9 @@ test('createWindow refreshes presence after window recreation', () => {
   );
 
   // createWindow itself must re-apply overlay/Dock for an in-progress capture.
+  const windowSource = fs.readFileSync(path.join(ROOT, 'src', 'main', 'app-window.js'), 'utf8').replaceAll('appState.', '');
   assert.match(
-    mainSource,
+    windowSource,
     /function createWindow\(\) \{[\s\S]*?recordingPresenceService\.refreshPresentation\(\);/,
   );
 });

@@ -1,0 +1,67 @@
+{
+  "description": "Move the window and the application menu out of main.js. The two lines that use __dirname stay out of the ranges, because its value changes: main.js passes its own.",
+  "targets": [
+    {
+      "path": "src/main/app-window.js",
+      "header": [
+        "'use strict';",
+        "",
+        "/**",
+        " * The main window, what closing it does, and the application menu.",
+        " */",
+        "",
+        "const path = require('path');",
+        "const { pathToFileURL } = require('url');",
+        "const { buildMainWindowWebPreferences } = require('../main-process/network-privacy');",
+        "const { buildWindowCloseDialogOptions } = require('./recording-presence-service');",
+        "",
+        "function createAppWindow(context) {",
+        "  const {",
+        "    app,",
+        "    BrowserWindow,",
+        "    Menu,",
+        "    dialog,",
+        "    dirname,",
+        "    appState,",
+        "    distributionMode,",
+        "    showMainWindow,",
+        "    getWindowIconPath,",
+        "    isDevToolsEnabled,",
+        "    openTrustedExternalUrl,",
+        "    ensureUpdaterService,",
+        "  } = context;",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/main.js",
+          "lines": "1044-1051",
+          "indent": 2
+        },
+        {
+          "source": "src/main.js",
+          "lines": "1053-1058",
+          "indent": 2,
+          "before": [
+            "    const rendererEntryPath = path.join(dirname, 'renderer', 'index.html');"
+          ]
+        },
+        {
+          "source": "src/main.js",
+          "lines": "1060-1223",
+          "indent": 2,
+          "before": [
+            "        preloadPath: path.join(dirname, 'preload.js'),"
+          ]
+        }
+      ],
+      "footer": [
+        "",
+        "  return { createWindow };",
+        "}",
+        "",
+        "module.exports = { createAppWindow };"
+      ]
+    }
+  ]
+}
