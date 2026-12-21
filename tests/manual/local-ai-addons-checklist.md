@@ -131,6 +131,11 @@ ambient `LD_LIBRARY_PATH` behavior.
 - [ ] Untrusted summary/runtime download host keeps setup out of Ready.
 - [ ] Unsafe ZIP entries that escape the extraction directory are rejected before extraction.
 - [ ] Summary generation failure leaves transcript files unchanged.
+- [ ] A long diarised recording (two hours or more, with timestamped speaker lines) summarises with the default profile and never shows "Local summary server returned HTTP 400".
+- [ ] With a model whose runtime needs Repair, **Generate summary** and a Chat question both refuse with "This model needs Repair before it can run." and a button that opens Repair in Settings. No model process starts.
+- [ ] A retired model, or a model on a device where Repair is unavailable, still generates on its installed runtime.
+- [ ] A failed summary shows a plain sentence with a next step and a Details line holding only error type, prompt tokens, context size, model and runtime build. No transcript text and no server text appears in the UI or the log.
+- [ ] Cancel a running summary and confirm its `avanevis-summary-*` temp folder is removed straight away, not at the next launch.
 
 ## Historical v3.1 Summaries & Chat Model Library, Tags, Speaker Naming & Streaming Chat
 
@@ -193,7 +198,7 @@ Automated tests cover the plan and its order. These rows need a real install mad
 
 - [ ] **Windows Direct (real CUDA 12 install):** The card is at the top of **Settings → AI Add-ons** and lists what will be removed, what will be downloaded and the free space needed. **Upgrade to CUDA 13** repairs Parakeet and then each listed Summaries & Chat model. Each works on CUDA 13 afterwards, and the card reports completion and can be dismissed.
 - [ ] **Linux (real CUDA 12 install):** Same as Windows. The shared `ai-addons/cuda` tree is removed last, after every model is repaired.
-- [ ] **Cancel and retry (real CUDA 12 install):** Select **Cancel after current step**. Models not upgraded yet still run on CUDA 12. **Retry upgrade to CUDA 13** runs only the remaining steps.
+- [ ] **Cancel and retry (real CUDA 12 install):** Select **Cancel after current step**. Models not upgraded yet keep their files. From v0.5.3 they do not start a summary or a Chat answer until repaired: both show "This model needs Repair before it can run." A model whose Repair is unavailable on the device still runs on CUDA 12. **Retry upgrade to CUDA 13** runs only the remaining steps.
 - [ ] **Failure (real CUDA 12 install):** Disconnect the network during a step. The upgrade stops there, later steps do not run and the shared Linux runtime stays.
 - [ ] **Busy app (real CUDA 12 install):** The upgrade does not start while a recording, transcription, summary, Chat answer or another setup is running.
 - [ ] **Windows Store MSIX (leftover CUDA 12 install):** The card gives guidance and **Open GPU Acceleration** only. It has no upgrade button and downloads nothing.
