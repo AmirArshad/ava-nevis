@@ -1,7 +1,6 @@
 {
   "covers": "src/main.js and recorder-service, and the files split from them",
   "files": {
-    "src/main.js": 2638,
-    "src/main/recorder-service.js": 1754
+    "src/main.js": 2638
   }
 }

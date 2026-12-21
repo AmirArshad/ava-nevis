@@ -22,7 +22,9 @@ const {
 const WINDOWS_RECORDER = path.join(ROOT, 'backend', 'audio', 'windows_recorder.py');
 const MACOS_RECORDER = path.join(ROOT, 'backend', 'audio', 'macos_recorder.py');
 const LINUX_RECORDER = path.join(ROOT, 'backend', 'audio', 'linux_recorder.py');
-const RECORDER_SERVICE_JS = path.join(ROOT, 'src', 'main', 'recorder-service.js');
+// The two files that listen to the recorder's stderr.
+const RECORDER_STDERR_FILES = ['recorder-ipc.js', 'stop-cancel.js']
+  .map((name) => path.join(ROOT, 'src', 'main', 'recorder', name));
 const RENDERER_APP_JS = path.join(ROOT, 'src', 'renderer', 'app.js');
 
 function assertEmitterDefinesFinalKey(source, keyName) {
@@ -156,7 +158,7 @@ test('structured stdout events drive control actions; stderr text is not a contr
   );
   assert.ok(classified.messages.some((message) => message.kind === 'event'));
 
-  const recorderServiceSource = readUtf8(RECORDER_SERVICE_JS);
+  const recorderServiceSource = RECORDER_STDERR_FILES.map(readUtf8).join('\n');
   // stderr chunks append to debug/log buffers; they must not call getRecorderEventAction.
   assert.match(recorderServiceSource, /stderr\.on\(\s*['"]data['"]/);
   assert.equal(
