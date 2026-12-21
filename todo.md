@@ -297,6 +297,7 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
   - Python `3.15` once `cp315` wheels publish.
   - **Workstream B / `H-10` Stage 2:** finalize the decision on shipping `backend/` bytecode while preserving the single-model slot invariant.
 - [ ] **`5.4`** **Build script hardening (audit A5#11, A5#12, A5#14, one added case)** in the file `5.1` changes: no shell for build paths, strict redirect handling, archive entry checks and a fresh extraction folder.
+- [ ] **`5.5`** **Record run stats for each finished summary** (from the slice `1.5` run, where chunk and token counts had to be read from `llama-server`'s log with an outside tool). Write a small stats block into the summary JSON sidecar: effective context size, number of chunks and merges, prompt tokens per chunk and per merge, splits and retries, runtime build and duration. Numbers only, never transcript or summary text, and nothing new in the UI. The runner already counts every prompt before sending it, so this adds no server calls; the `llama-cli` path has no counts and leaves them out. Check how main validates sidecar metadata before fixing the shape. Runs before `5.2`, which uses these numbers. On the same run every chunk-sized prompt was too big for the `--cache-ram 1024` prompt cache and was skipped, so also decide whether that cache is worth keeping for summaries.
 
 ### Phase 6 — Qualification and release cut
 
