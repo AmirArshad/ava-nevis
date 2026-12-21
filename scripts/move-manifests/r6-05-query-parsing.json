@@ -1,0 +1,44 @@
+{
+  "description": "Move the parsing of dates, names, tags and scope in a question out of retrieval.py",
+  "targets": [
+    {
+      "path": "backend/history_qa/query_parsing.py",
+      "header": [
+        "\"\"\"Dates, meeting and speaker names, tags and scope read from a History question.\"\"\"",
+        "",
+        "from __future__ import annotations",
+        "",
+        "import calendar",
+        "import re",
+        "from datetime import date, datetime, timedelta, timezone",
+        "from typing import Any, Dict, List, Optional, Sequence, Set, Tuple",
+        "",
+        "from meetings.normalization import normalize_recording_tag",
+        "from search.history_index import extract_query_tokens",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "backend/history_qa/retrieval.py",
+          "lines": "39-258",
+          "before": []
+        },
+        {
+          "source": "backend/history_qa/retrieval.py",
+          "lines": "352-409",
+          "before": [
+            ""
+          ]
+        },
+        {
+          "source": "backend/history_qa/retrieval.py",
+          "lines": "440-815",
+          "before": [
+            "",
+            ""
+          ]
+        }
+      ]
+    }
+  ]
+}
