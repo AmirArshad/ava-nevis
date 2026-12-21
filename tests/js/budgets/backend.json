@@ -1,7 +1,7 @@
 {
   "covers": "backend/ (Python)",
   "files": {
-    "backend/audio/macos_recorder.py": 1738
+    "backend/audio/macos_recorder.py": 1721
   },
   "pythonFunctions": {
     "finalize_capture": [384],

@@ -37,6 +37,7 @@ from .macos_desktop_diagnostics import (
     build_desktop_diagnostics,
     format_desktop_diagnostics_summary,
 )
+from .macos_pcm import _compute_subsampled_peak, _float32_to_pcm_bytes
 from .macos_stereo_repair import repair_one_sided_stereo
 from .recorder_cli import add_capture_arguments, read_stdin_commands
 from .recorder_temp_paths import (
@@ -65,24 +66,6 @@ except ImportError:
 # Lock for thread-safe JSON output to stdout
 _stdout_lock = threading.Lock()
 _configuring_devices_event_sent = False
-_FLOAT32_LE_DTYPE = np.dtype("<f4")
-
-
-def _float32_to_pcm_bytes(frames: np.ndarray) -> bytes:
-    """Serialize float32 frames to little-endian PCM bytes without redundant copies."""
-    if frames.dtype == _FLOAT32_LE_DTYPE and frames.flags.c_contiguous:
-        return frames.tobytes()
-    return np.ascontiguousarray(frames, dtype=_FLOAT32_LE_DTYPE).tobytes()
-
-
-def _compute_subsampled_peak(frames: np.ndarray, stride: int = 8) -> float:
-    """Compute peak amplitude over a strided view for live visualization."""
-    if not frames.size:
-        return 0.0
-    subsampled = frames[::stride]
-    if not subsampled.size:
-        return 0.0
-    return float(np.max(np.abs(subsampled)))
 
 
 def _send_json_message(message: dict):
