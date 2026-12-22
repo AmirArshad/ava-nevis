@@ -656,9 +656,13 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
                 gated = mic_gate.process_float32(indata)
 
                 # Write durable mic spool
-                if self._mic_spool is not None:
+                spool = self._mic_spool
+                if spool is not None:
                     pcm = _float32_to_pcm_bytes(gated)
-                    if not self._mic_spool.append(pcm):
+                    if not spool.append(pcm):
+                        # Stop closed the track under this callback. Closing it reports a real write failure.
+                        if not self._get_running():
+                            return
                         message = (
                             "Audio capture writer stalled; recording was stopped "
                             "to preserve committed audio."

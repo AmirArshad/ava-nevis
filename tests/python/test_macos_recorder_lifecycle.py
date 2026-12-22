@@ -562,6 +562,56 @@ def test_a_microphone_track_that_fails_only_at_stop_is_a_failure_too(session):
     assert s.captures == ["recording.capture"] and released(s)
 
 
+@pytest.mark.parametrize("held_until", ["mic", "desktop"])  # the spool is closed; the recorder let go of it too
+@pytest.mark.parametrize("disk_failed", [False, True])
+def test_a_callback_that_ends_after_stop_closed_the_track_is_no_error(session, monkeypatch, held_until, disk_failed):
+    s = session()
+    s.start()
+    s.record()
+    in_callback, let_go = threading.Event(), threading.Event()
+    to_bytes, close = macos._float32_to_pcm_bytes, spool_mod.TrackSpool.close
+    errors = []
+
+    def held_conversion(frames):
+        in_callback.set()
+        assert let_go.wait(10)
+        return to_bytes(frames)
+
+    def late_callback():
+        try:
+            s.callback(np.zeros((480, 1), dtype=np.float32), 480, None, None)
+        except Exception as error:
+            errors.append(error)
+
+    callback = threading.Thread(target=late_callback, daemon=True)
+
+    def close_then_let_the_callback_end(spool, final_frame_count=None):
+        result = close(spool, final_frame_count)
+        if spool._track_name == held_until:
+            let_go.set()
+            callback.join(10)
+        return result
+
+    monkeypatch.setattr(macos, "_float32_to_pcm_bytes", held_conversion)
+    monkeypatch.setattr(spool_mod.TrackSpool, "close", close_then_let_the_callback_end)
+    callback.start()
+    assert in_callback.wait(10)
+    if disk_failed:
+        s.recorder._mic_spool._mark_failed("disk stalled")
+    s.recorder.stop_recording()
+    assert not callback.is_alive() and errors == []
+    if disk_failed:
+        # Nobody saw the failure before Stop, so Stop reports it.
+        assert s.recorder.recording_failure == {
+            "code": "RECORDING_THREAD_FAILED", "message": "Microphone capture spool failed: disk stalled",
+        }
+        assert s.finalized == [] and s.captures == ["recording.capture"]
+    else:
+        assert s.recorder.recording_failure is None and s.recorder._last_error is None
+        assert s.samples["mic"].shape[0] == 4800 and s.recorder.recording_duration == 2.5
+    assert released(s)
+
+
 def test_a_failed_recording_still_offers_the_audio_that_exists(session):
     s = session()
     recorder = s.recorder
