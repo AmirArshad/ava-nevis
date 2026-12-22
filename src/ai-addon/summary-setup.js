@@ -379,6 +379,7 @@ async function setupSummaryModel({
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
   let promotedRuntimeState = null;
+  let completedModelBytes = 0;
   // Shards that were on disk before this run and matched their full pinned
   // SHA-256 again in it. A cancel removes only what this run downloaded.
   const keptShardPathsOnCancel = new Set();
@@ -684,7 +685,6 @@ async function setupSummaryModel({
     const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
     const totalModelBytes = artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
       || Math.max(0, Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || 0);
-    let completedModelBytes = 0;
     // Shards whose full pinned hash matched in this run; a later failure keeps them.
     const verifiedShardPaths = new Set();
 
