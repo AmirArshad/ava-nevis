@@ -152,6 +152,8 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
     """
 
     _hold = NOT_HELD
+    _desktop_held_until: Optional[float] = None
+    _desktop_frames_before_opening = 0
     # Tracks are placed by this clock, which nobody can set. It stops while the computer sleeps,
     # as the audio devices do. Its values never leave this process; the manifest gets frame counts.
     capture_clock = staticmethod(time.monotonic)
@@ -188,8 +190,6 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
         self.transcription_selection = transcription_selection
         self.audio_only = bool(audio_only)
         self._hold = hold
-        self._desktop_held_until: Optional[float] = None
-        self._desktop_frames_before_opening = 0
         self.include_mic, self.include_desktop = resolve_capture_mode(capture_mode)
 
         # Recording state
