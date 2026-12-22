@@ -4,6 +4,7 @@
 // setup from start to end. The files are real; downloads and the llama.cpp smoke
 // test are not. A run gives back everything a user could notice afterwards.
 
+const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -80,7 +81,8 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
   ];
   const nameOf = (target) => {
     const found = names.find(([known]) => String(target).startsWith(known));
-    return found ? `${found[1]}${String(target).slice(found[0].length)}` : path.relative(rootDir, String(target));
+    const name = found ? `${found[1]}${String(target).slice(found[0].length)}` : path.relative(rootDir, String(target));
+    return name.split(path.sep).join('/');
   };
 
   const put = (target, text) => {
@@ -112,7 +114,7 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
         if (entry.isDirectory()) {
           walk(target);
         } else if (target !== manifestPath) {
-          const [name] = nameOf(target).split(path.sep);
+          const [name] = nameOf(target).split('/');
           const text = fs.readFileSync(target, 'utf8');
           found[name] = name.includes('runtime') ? text.split(' ')[0] : text;
         }
@@ -172,7 +174,7 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
         deviceMemory: { totalBytes: 64 * GIB, availableBytes: 60 * GIB },
         getDeviceMemory: async () => {
           steps.push('read memory');
-          return { totalBytes: 64 * GIB, availableBytes: 60 * GIB };
+          return { totalBytes: 64 * GIB, availableBytes: 50 * GIB };
         },
         cudaStatus: platform === 'linux' ? READY_CUDA_12 : {},
         summaryCudaStatus: { statusCode: 'ready', ready: true },
@@ -198,7 +200,8 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
     } catch (error) {
       outcome.error = error;
     }
-    const notArchives = steps.filter((step) => !/archives|runtime\.staging\S/.test(step));
+    // Without what happens inside the staging folder, and the temporary file of a record.
+    const notArchives = steps.filter((step) => !/archives|runtime\.staging\S|manifest\.json\./.test(step));
     return {
       ...outcome, steps: notArchives, events, files: files(), record: readRecord(),
       last: events.at(-1),
@@ -213,4 +216,40 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
   };
 }
 
-module.exports = { NOW, GIB, cancel, failWith, sha256, createSummaryFixture };
+const describeEntry = (entry, shown) => {
+  const check = entry.lastValidation;
+  const message = check?.message && check.message !== shown ? `, "${check.message}"` : '';
+  return `${entry.status}, check ${check?.status}${message}, error ${entry.error === shown ? 'as shown' : entry.error}`;
+};
+
+// A run in a few lines, for tables of cases: how it ended, the record it saved,
+// the last thing it showed and the files it left. "checked" means that the
+// status it gave back came from a full checksum check.
+function outcomeOf(f, run) {
+  const { error, status, last, record, files } = run;
+  const shown = last?.message;
+  const summary = status?.features.summary;
+  const outcome = {
+    ends: error
+      ? `throws ${error.code ? `${error.code}: ` : ''}${error.message}`
+      : `returns ${summary.status}${summary.cache.checksumStatus === 'match' ? ' (checked)' : ''}`,
+    record: record?.entry ? describeEntry(record.entry, shown) : 'none',
+    shows: last ? `${last.phase}${last.status ? `/${last.status}` : ''}${last.percent === undefined ? '' : ` ${last.percent}%`}: ${shown}` : 'nothing',
+    files,
+  };
+  if (record && !record.entry) outcome.feature = describeEntry(record.feature, shown);
+  if (record && record.isDefault) outcome.record += ' (default)';
+  // Every record this run saved names the model file set and the time.
+  if (record?.entry?.lastValidation?.checkedAt === NOW) {
+    assert.equal(record.entry.artifactId, f.artifact.artifactId);
+    assert.equal(record.entry.modelId, f.modelId);
+  }
+  if (last) assert.equal(last.modelId, f.modelId);
+  // A later memory reading, where there was one, is the one the status uses.
+  if (summary) assert.equal(summary.fit.availableMemoryBytes, (run.steps.includes('read memory') ? 50 : 60) * GIB);
+  return outcome;
+}
+
+module.exports = {
+  NOW, GIB, cancel, failWith, sha256, outcomeOf, createSummaryFixture,
+};
