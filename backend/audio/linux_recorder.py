@@ -128,6 +128,9 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
     """Linux recorder: SoundCard PCM + pulsectl device/monitor watch."""
 
     _hold = NOT_HELD
+    # Tracks are placed by this clock, which nobody can set. It stops while the computer sleeps,
+    # as the audio devices do. Its values never leave this process; the manifest gets frame counts.
+    capture_clock = staticmethod(time.monotonic)
 
     def __init__(
         self,
@@ -275,7 +278,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
         self._desktop_start_error = None
         self.mic_capture_start_time = None
         self.desktop_capture_start_time = None
-        self.recording_start_time = time.time()
+        self.recording_start_time = self.capture_clock()
 
         try:
             source_names = self._list_source_names()
@@ -809,11 +812,11 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                     if not self._get_running():
                         return
                     held = self._hold.held
-                    elapsed = time.time() - (self.recording_start_time or time.time())
+                    elapsed = self.capture_clock() - self.recording_start_time
                     if elapsed < self.preroll_seconds:
                         continue
                     if self.mic_capture_start_time is None and not held:
-                        self.mic_capture_start_time = time.time()
+                        self.mic_capture_start_time = self.capture_clock()
                     mic_gate = self._get_mute_controller().mic
                     frames = _normalize_capture_frames(chunk, channels)
                     frames = mic_gate.process_float32(frames)
@@ -913,12 +916,12 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                                 code="DESKTOP_MONITOR_VANISHED",
                             )
                             break
-                    elapsed = time.time() - (self.recording_start_time or time.time())
+                    elapsed = self.capture_clock() - self.recording_start_time
                     if elapsed < self.preroll_seconds:
                         continue
                     held = self._hold.held
                     if self.desktop_capture_start_time is None and not held:
-                        self.desktop_capture_start_time = time.time()
+                        self.desktop_capture_start_time = self.capture_clock()
                     desktop_gate = self._get_mute_controller().desktop
                     frames = _normalize_capture_frames(chunk, channels)
                     frames = desktop_gate.process_float32(frames)

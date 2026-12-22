@@ -146,6 +146,9 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
     """
 
     _hold = NOT_HELD
+    # Tracks are placed by this clock, which nobody can set. It stops while the computer sleeps,
+    # as the audio devices do. Its values never leave this process; the manifest gets frame counts.
+    capture_clock = staticmethod(time.monotonic)
 
     def __init__(
         self,
@@ -346,7 +349,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
 
         # Set recording start time BEFORE anything else
         # This is the single reference point for preroll timing
-        self.recording_start_time = time.time()
+        self.recording_start_time = self.capture_clock()
 
         if self.include_desktop and self.desktop_capture is not None:
             self.desktop_capture.audio_sink = None
@@ -619,9 +622,9 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
                 # TIME-BASED SYNCHRONIZATION: Use shared reference set at recording start
                 # Both streams use the same recording_start_time (set in start_recording)
                 # This ensures they skip the same wall-clock period and stay in sync.
-                # Avoid calling time.time() per callback once preroll and start time are latched.
+                # Avoid reading the clock per callback once preroll and start time are latched.
                 if not preroll_done:
-                    now = time.time()
+                    now = self.capture_clock()
                     reference_start = self.recording_start_time or now
                     if (now - reference_start) < preroll_seconds:
                         frame_count += 1
@@ -630,7 +633,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
                     if self.mic_capture_start_time is None:
                         self.mic_capture_start_time = now
                 elif self.mic_capture_start_time is None:
-                    self.mic_capture_start_time = time.time()
+                    self.mic_capture_start_time = self.capture_clock()
 
                 gated = mic_gate.process_float32(indata)
 

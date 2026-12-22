@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Stands in for the macOS audiocapture-helper: a 1000 Hz tone on stdout, JSON on stderr.
+
+Its switches come from the environment, because the recorder decides the arguments:
+FAKE_DESKTOP_DELAY (seconds to the first sample), FAKE_CLOCK_STEP (the wall clock moved),
+FAKE_DESKTOP_SECONDS (then it kills itself), FAKE_HELPER_READY_DELAY.
+"""
+
+import array
+import json
+import math
+import os
+import select
+import signal
+import sys
+import time
+
+RATE, BLOCK = 48000, 480
+
+
+def status(**message):
+    print(json.dumps(message), file=sys.stderr, flush=True)
+
+
+def main():
+    if "--check-permission" in sys.argv:
+        return
+    time.sleep(float(os.environ.get("FAKE_HELPER_READY_DELAY") or 0))
+    status(type="ready")
+    second = array.array("f", (
+        0.2 * math.sin(2 * math.pi * 1000 * (index // 2) / RATE) for index in range(2 * RATE))).tobytes()
+    lifetime = float(os.environ.get("FAKE_DESKTOP_SECONDS") or 0)
+    begin = time.monotonic() + float(os.environ.get("FAKE_DESKTOP_DELAY") or 0)
+    sent, first = 0, None
+    while True:
+        due = begin + (sent + BLOCK) / RATE
+        ready, _, _ = select.select([sys.stdin], [], [], max(0.0, due - time.monotonic()))
+        if ready:
+            line = sys.stdin.readline()
+            if not line or line.strip() == "stop":
+                break
+            continue
+        if first is None:
+            first = time.time() + float(os.environ.get("FAKE_CLOCK_STEP") or 0)
+            status(type="status", status="first_sample", message="first", timestamp=first)
+        at = (sent % RATE) * 8
+        os.write(1, second[at:at + BLOCK * 8])
+        sent += BLOCK
+        if lifetime and sent >= lifetime * RATE:
+            os.kill(os.getpid(), signal.SIGKILL)
+    status(type="capture_stats", totalSamples=sent // BLOCK, totalBytes=sent * 8, firstAudioTimestamp=first)
+
+
+if __name__ == "__main__":
+    main()

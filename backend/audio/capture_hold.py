@@ -50,7 +50,8 @@ class CaptureHold:
             if self._recorder is None:
                 self._begin_requested = True
                 return
-            self._recorder.recording_start_time = time.time()
+            # In the clock that the recorder places its audio by. Only Windows still uses wall time.
+            self._recorder.recording_start_time = getattr(self._recorder, "capture_clock", time.time)()
             self.held = False
             self._stop_timer()
         self._send_event("capture_started", "Recording audio.")

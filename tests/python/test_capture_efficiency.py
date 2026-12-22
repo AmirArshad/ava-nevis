@@ -445,10 +445,10 @@ def test_swift_capture_batching_does_not_shift_first_audio_time():
             return 0 if self._done else None
 
     ingested = threading.Event()
-    ingest_wall_time: list[float] = []
+    ingest_times: list[float] = []
 
     def sink(_arr: np.ndarray) -> bool:
-        ingest_wall_time.append(time.time())
+        ingest_times.append(time.monotonic())
         ingested.set()
         return True
 
@@ -467,11 +467,11 @@ def test_swift_capture_batching_does_not_shift_first_audio_time():
     reader.start()
     try:
         small_chunk = np.full((256, 2), 0.25, dtype=np.float32).tobytes()
-        t_before_write = time.time()
+        t_before_write = time.monotonic()
         os.write(w_fd, small_chunk)
         # Wait for the 60 ms batch deadline to flush this partial chunk.
         assert ingested.wait(timeout=2.0)
-        t_flushed = ingest_wall_time[0]
+        t_flushed = ingest_times[0]
         os.close(w_fd)
         w_fd = -1
         proc._done = True

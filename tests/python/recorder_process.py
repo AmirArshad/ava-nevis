@@ -7,6 +7,7 @@ recorder; imported it is the helper that starts one.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import subprocess
@@ -63,10 +64,11 @@ def onset_seconds(path, hz):
 
 class RecorderProcess:
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
-                 wait_for="recording_started"):
+                 wait_for="recording_started", clock_step=0.0, helper_process=False):
         env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
                "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer,
-               "FAKE_HOLD_TIMEOUT": str(hold_timeout)}
+               "FAKE_HOLD_TIMEOUT": str(hold_timeout), "FAKE_CLOCK_STEP": str(clock_step),
+               "FAKE_HELPER_PROCESS": "1" if helper_process else ""}
         self.capture = Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
             [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
@@ -101,7 +103,8 @@ class RecorderProcess:
                 break
             time.sleep(0.02)
         self.kill()
-        raise AssertionError(f"timed out: {self.messages} {''.join(self.stderr)}")
+        messages = [item for item in self.messages if item.get("type") != "levels"]
+        raise AssertionError(f"timed out: {messages} {''.join(self.stderr)}")
 
     def wait_event(self, name):
         self.wait_until(lambda: self.events(name))
@@ -149,10 +152,22 @@ def run_with_dead_app(platform, output, *extra):
 # --- the recorder side ---------------------------------------------------------------------------
 
 
+def _move_wall_clock(step, wall=time.time):
+    """The user or a time server sets the system clock. Audio and monotonic time go on as before."""
+    time.time = lambda: wall() + step
+    time.time_ns = lambda: int(time.time() * 1e9)
+
+
+def _block_played(hz, blocks):
+    if hz == MIC_HZ and blocks == 3 and float(os.environ["FAKE_CLOCK_STEP"]):
+        _move_wall_clock(float(os.environ["FAKE_CLOCK_STEP"]))
+
+
 def _paced_tone(hz, delay, deliver, running):
     time.sleep(delay)
     started, sent = time.monotonic(), 0
     while running():
+        _block_played(hz, sent // BLOCK)
         time.sleep(max(0.0, started + (sent + BLOCK) / RATE - time.monotonic()))
         deliver(tone(hz, BLOCK, start=sent))
         sent += BLOCK
@@ -174,6 +189,7 @@ def _install_linux(module, delay):
             return False
 
         def record(self, numframes):
+            _block_played(self.hz, self.blocks)
             start = self.blocks * numframes
             self.blocks += 1
             time.sleep(max(0.0, self.started + (start + numframes) / RATE - time.monotonic()))
@@ -226,7 +242,7 @@ def _install_macos(module, delay):
         def deliver(self, data):
             if self.audio_sink is None:
                 return
-            now = time.time()
+            now = time.monotonic()
             data = self.audio_filter(data)
             if data is None:
                 return
@@ -250,7 +266,11 @@ def _install_macos(module, delay):
 
     device = {"name": "fake", "max_input_channels": 2}
     module.sd = types.SimpleNamespace(InputStream=InputStream, query_devices=lambda: [device, device])
-    module.SwiftAudioCapture = Helper
+    if os.environ["FAKE_HELPER_PROCESS"]:
+        helper_path = Path(__file__).with_name("fake_audiocapture_helper.py")
+        module.SwiftAudioCapture = functools.partial(module.SwiftAudioCapture, helper_path=helper_path)
+    else:
+        module.SwiftAudioCapture = Helper
     module.SWIFT_CAPTURE_AVAILABLE = True
 
 

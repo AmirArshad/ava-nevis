@@ -210,6 +210,7 @@ class SwiftAudioCapture:
         # Error signaling
         self.error_event = threading.Event()
         self.last_error = None
+        # Both in time.monotonic(), the clock of the recorder that places the audio.
         self.first_audio_time: Optional[float] = None
         self.last_audio_time: Optional[float] = None
         self.warning_event = threading.Event()
@@ -632,7 +633,7 @@ class SwiftAudioCapture:
                     flush_pending()
                     break
 
-                read_time = time.time()
+                read_time = time.monotonic()
                 if pending_first_time is None:
                     pending_first_time = read_time
 
@@ -694,7 +695,7 @@ class SwiftAudioCapture:
                         if not new_data:
                             break
 
-                        read_time = time.time()
+                        read_time = time.monotonic()
                         audio_data = process_audio_bytes(new_data)
                         drained_total += len(new_data)
 
@@ -962,7 +963,7 @@ class SwiftAudioCapture:
     ) -> bool:
         """Store one float32 chunk in RAM or forward it to an optional sink."""
         with self.buffer_lock:
-            now = time.time()
+            now = time.monotonic()
             if self.first_audio_time is None:
                 self.first_audio_time = received_time if received_time is not None else now
             self.last_audio_time = now

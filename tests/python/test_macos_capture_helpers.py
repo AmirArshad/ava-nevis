@@ -27,6 +27,7 @@ def _make_capture(**overrides):
         warning_lock=threading.Lock(),
         first_audio_time=None,
         last_audio_time=None,
+        is_held=lambda: False,
         helper_capture_backend=None,
         helper_content_info=None,
         helper_stream_config=None,
@@ -131,7 +132,7 @@ def test_helper_status_capture_backend_and_silence_gap_filled(capsys):
     assert 'Inserted 12.50s' in err
 
 
-def test_helper_status_capture_stats_updates_timestamps():
+def test_helper_status_capture_stats_does_not_move_the_audio():
     capture = _make_capture()
     process_helper_status_line(capture, json.dumps({
         'type': 'capture_stats',
@@ -144,8 +145,8 @@ def test_helper_status_capture_stats_updates_timestamps():
         'screenFrames': 3,
     }))
     assert capture.helper_capture_backend == 'screencapturekit'
-    assert capture.first_audio_time == 100.0
-    assert capture.last_audio_time == 110.0
+    # Wall times of long ago: the clock may have been set since.
+    assert capture.first_audio_time is None and capture.last_audio_time is None
     assert capture.helper_dropped_chunks == 2
     assert capture.helper_screen_frames == 3
 

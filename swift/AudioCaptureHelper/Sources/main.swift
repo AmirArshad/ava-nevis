@@ -103,15 +103,17 @@ let silenceGapLogThresholdSeconds: TimeInterval = 1.0
 
 /// Compute how many seconds of zero-fill to insert for a delivery gap.
 /// Uses the previous buffer's duration as the expected cadence (not a flat 0.1s),
-/// and subtracts that duration from the wall-clock delta to avoid +1-buffer over-fill.
+/// and subtracts that duration from the elapsed time to avoid +1-buffer over-fill.
+/// Callers measure with `systemUptime`: setting the system clock must not look like a gap, and
+/// neither must sleep, during which the microphone records nothing either.
 func deliveryGapFillSeconds(
-    wallClockSinceLastBuffer: TimeInterval,
+    secondsSinceLastBuffer: TimeInterval,
     lastBufferFrames: Int,
     sampleRate: Int
 ) -> TimeInterval {
     guard lastBufferFrames > 0, sampleRate > 0 else { return 0 }
     let lastBufferDuration = Double(lastBufferFrames) / Double(sampleRate)
-    let missing = wallClockSinceLastBuffer - lastBufferDuration
+    let missing = secondsSinceLastBuffer - lastBufferDuration
     let threshold = max(
         audioGapFillMinThresholdSeconds,
         lastBufferDuration * audioGapFillIntervalMultiplier
@@ -163,6 +165,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     private var totalBytesWritten: Int = 0
     private var firstAudioTime: Date?
     private var lastAudioTime: Date?
+    private var lastAudioUptime: TimeInterval?
     private var silencePeriodLogged = false
     private let silenceThreshold: TimeInterval = 5.0  // Log when silence exceeds 5 seconds
 
@@ -203,6 +206,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         screenFrameCount = 0
         firstAudioTime = nil
         lastAudioTime = nil
+        lastAudioUptime = nil
         lastBufferFrames = 0
         silencePeriodLogged = false
         hasLoggedAudioFormat = false
@@ -293,6 +297,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
 
         // Check for audio resuming after silence (important for meetings where audio starts late)
         let now = Date()
+        let uptime = ProcessInfo.processInfo.systemUptime
         let bytesPerFrame = expectedChannels * MemoryLayout<Float>.size
         let currentFrames = bytesPerFrame > 0 ? audioData.count / bytesPerFrame : 0
         var shouldLogAudioResumed = false
@@ -304,10 +309,10 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         if firstAudioTime == nil {
             firstAudioTime = now
         }
-        if let lastTime = lastAudioTime {
-            silenceDuration = now.timeIntervalSince(lastTime)
+        if let lastUptime = lastAudioUptime {
+            silenceDuration = uptime - lastUptime
             gapToFill = deliveryGapFillSeconds(
-                wallClockSinceLastBuffer: silenceDuration,
+                secondsSinceLastBuffer: silenceDuration,
                 lastBufferFrames: lastBufferFrames,
                 sampleRate: sampleRate
             )
@@ -317,6 +322,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
             }
         }
         lastAudioTime = now
+        lastAudioUptime = uptime
         lastBufferFrames = currentFrames
         outputLock.unlock()
 
@@ -378,11 +384,11 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     // Called periodically to check for silence (call from a timer if needed)
     func checkForSilence() {
         outputLock.lock()
-        guard isCapturing, let lastTime = lastAudioTime else {
+        guard isCapturing, let lastUptime = lastAudioUptime else {
             outputLock.unlock()
             return
         }
-        let silenceDuration = Date().timeIntervalSince(lastTime)
+        let silenceDuration = ProcessInfo.processInfo.systemUptime - lastUptime
         let alreadyLogged = silencePeriodLogged
         if silenceDuration > silenceThreshold && !alreadyLogged {
             silencePeriodLogged = true
@@ -827,6 +833,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
     private var totalBytesWritten = 0
     private var firstAudioTime: Date?
     private var lastAudioTime: Date?
+    private var lastAudioUptime: TimeInterval?
     private var silencePeriodLogged = false
     private var audioFormatLogged = false
     private var extractionErrorCount = 0
@@ -862,6 +869,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         totalBytesWritten = 0
         firstAudioTime = nil
         lastAudioTime = nil
+        lastAudioUptime = nil
         lastBufferFrames = 0
         silencePeriodLogged = false
         audioFormatLogged = false
@@ -954,11 +962,11 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
 
     func checkForSilence() {
         outputLock.lock()
-        guard isRunning, let lastTime = lastAudioTime else {
+        guard isRunning, let lastUptime = lastAudioUptime else {
             outputLock.unlock()
             return
         }
-        let silenceDuration = Date().timeIntervalSince(lastTime)
+        let silenceDuration = ProcessInfo.processInfo.systemUptime - lastUptime
         let alreadyLogged = silencePeriodLogged
         if silenceDuration > silenceThreshold && !alreadyLogged {
             silencePeriodLogged = true
@@ -1063,6 +1071,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         }
 
         let now = Date()
+        let uptime = ProcessInfo.processInfo.systemUptime
         let sampleRate = max(config.sampleRate, 1)
         let channels = max(config.channels, 1)
         let bytesPerFrame = channels * MemoryLayout<Float>.size
@@ -1075,10 +1084,10 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         if firstAudioTime == nil {
             firstAudioTime = now
         }
-        if let lastTime = lastAudioTime {
-            silenceDuration = now.timeIntervalSince(lastTime)
+        if let lastUptime = lastAudioUptime {
+            silenceDuration = uptime - lastUptime
             gapToFill = deliveryGapFillSeconds(
-                wallClockSinceLastBuffer: silenceDuration,
+                secondsSinceLastBuffer: silenceDuration,
                 lastBufferFrames: lastBufferFrames,
                 sampleRate: sampleRate
             )
@@ -1088,6 +1097,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
             }
         }
         lastAudioTime = now
+        lastAudioUptime = uptime
         lastBufferFrames = currentFrames
         outputLock.unlock()
 

@@ -179,7 +179,7 @@ def test_the_helper_reader_drops_held_audio_before_it_builds_batches():
             os.write(write_fd, np.full((100, 2), -1, dtype=np.float32).tobytes())
         time.sleep(0.02)
         assert capture.first_audio_time is None and received == []
-        opened_at = time.time()
+        opened_at = time.monotonic()
         opened.set()
         wanted = np.arange(600, dtype=np.float32).reshape(300, 2)
         for part in np.split(wanted, 3):

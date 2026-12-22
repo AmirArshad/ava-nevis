@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from typing import Any
 
 
@@ -17,6 +18,21 @@ def apply_helper_error(capture: Any, payload: dict) -> None:
         if code == 'permission_denied':
             capture.last_error = f"PERMISSION_DENIED: {error}"
     capture.error_event.set()
+
+
+def note_first_sample(capture: Any, timestamp: float) -> None:
+    """Take over the helper's time of its first sample, which is earlier than its arrival here.
+
+    It is wall time and just measured, so its age is turned into monotonic time at once. The
+    timestamps of the final statistics are too old for that: the clock may have been set since.
+    Audio that arrives while the capture is held is dropped, so its time places nothing.
+    """
+    age = time.time() - timestamp
+    if capture.is_held() or not 0 <= age <= 2:  # Older or from the future: the clock was just set.
+        return
+    first = time.monotonic() - age
+    if capture.first_audio_time is None or first < capture.first_audio_time:
+        capture.first_audio_time = first
 
 
 def process_helper_status_line(capture: Any, line: str) -> None:
@@ -35,9 +51,7 @@ def process_helper_status_line(capture: Any, line: str) -> None:
             timestamp = msg.get('timestamp')
 
             if status == 'first_sample' and isinstance(timestamp, (int, float)):
-                helper_timestamp = float(timestamp)
-                if capture.first_audio_time is None or helper_timestamp < capture.first_audio_time:
-                    capture.first_audio_time = helper_timestamp
+                note_first_sample(capture, float(timestamp))
             elif status == 'screen_sample':
                 screen_frames = msg.get('screenFrames')
                 if isinstance(screen_frames, int):
@@ -156,14 +170,6 @@ def process_helper_status_line(capture: Any, line: str) -> None:
             capture.helper_screen_frames = int(msg.get('screenFrames', 0) or 0)
             capture.helper_dropped_chunks = int(msg.get('droppedChunks', 0) or 0)
             capture.helper_queued_bytes_remaining = int(msg.get('queuedBytesRemaining', 0) or 0)
-            first_audio_timestamp = msg.get('firstAudioTimestamp')
-            last_audio_timestamp = msg.get('lastAudioTimestamp')
-            if isinstance(first_audio_timestamp, (int, float)):
-                helper_timestamp = float(first_audio_timestamp)
-                if capture.first_audio_time is None or helper_timestamp < capture.first_audio_time:
-                    capture.first_audio_time = helper_timestamp
-            if isinstance(last_audio_timestamp, (int, float)):
-                capture.last_audio_time = float(last_audio_timestamp)
             print(f"Swift helper: Final stats - {total_samples} samples, {total_bytes / 1024:.1f} KB", file=sys.stderr)
 
     except json.JSONDecodeError:
