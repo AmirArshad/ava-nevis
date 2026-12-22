@@ -1003,15 +1003,6 @@ def retrieve_evidence(
         candidates, meeting_order = _gather_candidates(run, query_tokens, target_headers)
         if not candidates:
             if run.follow_up and (run.deepen or not run.topic_tokens) and run.prior_headers:
-                if run.conn is not None:
-                    direct_fallback = _retrieve_direct_evidence(
-                        run.conn,
-                        run.prior_headers,
-                        block_cap=min(MAX_DIRECT_EVIDENCE_BLOCKS, run.block_limit) if run.block_limit is not None else MAX_DIRECT_EVIDENCE_BLOCKS,
-                        token_cap=token_cap,
-                    )
-                    if direct_fallback:
-                        return _build_result(run, "direct_full", direct_fallback)
                 return overview(run.prior_headers)
             return _build_result(run, "targeted", [], query_tokens)
 

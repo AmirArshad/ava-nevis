@@ -436,19 +436,18 @@ def test_many_recordings_get_a_smaller_token_budget(library, monkeypatch, record
     assert caps == [cap]
 
 
-def test_a_second_try_of_the_full_text_is_used_when_nothing_was_found(library, monkeypatch):
-    """With real data the first try gives the same answer, so only a fake reaches this return."""
-    answers = [[], [{"meetingId": "m_infra", "text": "full"}]]
+def test_the_full_text_is_tried_once(library, monkeypatch):
+    """The first try already has the cited recordings, so a second one could not find more."""
     tries = []
 
     def direct(_conn, headers, **kwargs):
         tries.append(([header["meetingId"] for header in headers], kwargs))
-        return answers[len(tries) - 1]
+        return []
 
     monkeypatch.setattr(retrieval, "_retrieve_direct_evidence", direct)
     result = _ask(library, "cited passage that is gone falls back to the full text", max_evidence_blocks=7)
-    assert (result["retrievalMode"], result["evidence"]) == ("direct_full", answers[1])
-    assert tries == [(["m_infra"], {"block_cap": 7, "token_cap": 20_000})] * 2
+    assert result["retrievalMode"] == "overview"
+    assert tries == [(["m_infra"], {"block_cap": 7, "token_cap": 20_000})]
 
 
 @pytest.mark.parametrize(
