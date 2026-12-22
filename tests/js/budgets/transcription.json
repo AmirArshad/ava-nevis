@@ -2,7 +2,6 @@
   "covers": "transcription-service, parakeet-setup, qwen3-asr-setup and gpu-runtime-resolver, and the files split from them",
   "files": {},
   "functions": {
-    "getStatus": [290],
     "setupQwen3Asr": [376]
   }
 }

@@ -333,6 +333,188 @@ function buildStatusCacheKey({
   });
 }
 
+/** The status of an install whose runtime ships with the app. */
+function resolveBundledStatus({
+  userDataDir, platform, fsModule, systemCuda, target, storeMode, targetIdentity, expectedPythonAbi, records,
+  modelPath, vadPath, modelExists, vadExists, expectedDevice, bundled,
+}) {
+  let bundledCheck;
+  try {
+    bundledCheck = verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
+  } catch (err) {
+    return publicStatus('repair-required', {
+      ...targetIdentity,
+      code: err.code || STORE_BUNDLED_RUNTIME_MISSING,
+      bundledRuntime: true,
+      installed: Boolean(modelExists || vadExists),
+      ...(err.abiMismatch ? {
+        abiMismatch: true,
+        expectedPythonAbi,
+        foundPythonAbis: err.foundPythonAbis,
+      } : {}),
+      message: err.message,
+    });
+  }
+  if (!modelExists) {
+    const previousModelDir = supersededOnnxModelDir(userDataDir, target);
+    const modelOutdated = Boolean(previousModelDir && fsModule.existsSync(previousModelDir));
+    return publicStatus(modelOutdated ? 'repair-required' : 'not-installed', {
+      ...targetIdentity,
+      ...(modelOutdated ? {
+        code: 'PARAKEET_ARTIFACT_INVALID',
+        installed: true,
+        modelOutdated: true,
+        message: 'An earlier Parakeet model is installed. Use Repair in Settings to download the one this version of AvaNevis needs.',
+      } : {}),
+      downloadBytes: downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: false }),
+      requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock, { allowsRuntimeCodeDownload: false }),
+      bundledRuntime: true,
+      runtimeDir: bundledCheck.runtimeDir,
+    });
+  }
+  const modelOk = modelExists && inventoryMatches(modelPath, records.model, fsModule);
+  const vadOk = !records.vad.length || (vadExists && inventoryMatches(vadPath, records.vad, fsModule));
+  if (!modelOk || !vadOk) {
+    return publicStatus('repair-required', {
+      ...targetIdentity,
+      code: 'PARAKEET_ARTIFACT_INVALID',
+      installed: true,
+      bundledRuntime: true,
+      runtimeDir: bundledCheck.runtimeDir,
+    });
+  }
+  // Store Parakeet GPU staleness check (H-8): reflect live systemCuda.backends.parakeetGpu
+  // readiness even if device.json recorded positive evidence from an earlier run.
+  if (storeMode && platform === 'win32' && expectedDevice === 'cuda' && systemCuda !== undefined) {
+    const parakeetGpuBackend = systemCuda && systemCuda.backends ? systemCuda.backends.parakeetGpu : null;
+    if (!parakeetGpuBackend || parakeetGpuBackend.ready !== true) {
+      return publicStatus('device-unavailable', {
+        ...targetIdentity,
+        code: 'PARAKEET_GPU_UNAVAILABLE',
+        installed: true,
+        bundledRuntime: true,
+        runtimeDir: bundledCheck.runtimeDir,
+        message: (parakeetGpuBackend && (parakeetGpuBackend.guidance || parakeetGpuBackend.reason))
+          || 'Parakeet GPU requires NVIDIA CUDA 13 Toolkit and cuDNN 9 (for CUDA 13).',
+      });
+    }
+  }
+  let deviceRecord = readJson(storeDeviceRecordPath(userDataDir, target.adapterId), fsModule);
+  if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice) && bundled.kind === 'base') {
+    // Continuity for pre-H-1 direct base-adapter installs whose device record
+    // lived under userData/ai-addons/runtimes/parakeet/<adapter>/<digest>/.
+    const candidateDigests = [
+      target.lock.lockDigest,
+      ...(catalog.COMPATIBLE_RUNTIME_LOCK_ALIASES[target.adapterId] || []),
+    ];
+    for (const digest of candidateDigests) {
+      const legacyRecord = readJson(
+        path.join(runtimeDir(userDataDir, target.adapterId, digest), DEVICE_RECORD),
+        fsModule,
+      );
+      if (hasPositiveDeviceEvidence(legacyRecord, expectedDevice)) {
+        deviceRecord = legacyRecord;
+        break;
+      }
+    }
+  }
+  if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice)) {
+    return publicStatus('device-unavailable', {
+      ...targetIdentity,
+      code: expectedDevice === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
+      installed: true,
+      bundledRuntime: true,
+      runtimeDir: bundledCheck.runtimeDir,
+    });
+  }
+  return publicStatus('ready', {
+    ...targetIdentity,
+    artifactRevision: target.artifactRevision,
+    runtimeLockId: target.lock.lockDigest,
+    installed: true,
+    bundledRuntime: true,
+    runtimeDir: bundledCheck.runtimeDir,
+  });
+}
+
+/** The status of an install whose runtime is downloaded into the user data. */
+function resolveDownloadedStatus({
+  userDataDir, fsModule, target, targetIdentity, expectedPythonAbi, records,
+  modelPath, vadPath, modelExists, vadExists, expectedDevice, _skipRuntimeTreeCheck,
+}) {
+  const runtimePath = runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest);
+  const runtimeExists = fsModule.existsSync(runtimePath);
+  const obsoleteRuntimeDirs = listObsoleteRuntimeDirs(runtimePath, fsModule);
+  if (!modelExists && !runtimeExists && obsoleteRuntimeDirs.length === 0) {
+    return publicStatus('not-installed', {
+      ...targetIdentity,
+      downloadBytes: downloadTotalBytes(target.lock),
+      requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock),
+    });
+  }
+  if (runtimeExists && !_skipRuntimeTreeCheck) {
+    const activeAbiScan = findForeignPythonAbiExtensions(runtimePath, { expectedAbiTag: expectedPythonAbi, fsModule });
+    if (activeAbiScan.hasMismatch) {
+      return publicStatus('repair-required', {
+        ...targetIdentity,
+        code: 'PARAKEET_ARTIFACT_INVALID',
+        installed: true,
+        abiMismatch: true,
+        expectedPythonAbi,
+        foundPythonAbis: activeAbiScan.foundAbis,
+        message: buildPythonAbiMismatchMessage({
+          addonName: 'Parakeet transcription runtime',
+          foundAbis: activeAbiScan.foundAbis,
+          expectedAbiTag: expectedPythonAbi,
+          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.14.',
+        }),
+      });
+    }
+  }
+  const modelOk = modelExists && inventoryMatches(modelPath, records.model, fsModule);
+  const runtimeOk = runtimeExists && inventoryMatches(runtimePath, records.runtime, fsModule)
+    && (_skipRuntimeTreeCheck || runtimeTreeMatches(runtimePath, target.lock, fsModule));
+  const vadOk = !records.vad.length || (vadExists && inventoryMatches(vadPath, records.vad, fsModule));
+  if (!modelOk || !runtimeOk || !vadOk) {
+    const obsoleteAbis = !runtimeExists && obsoleteRuntimeDirs.length > 0
+      ? scanRuntimeAbiMismatch(obsoleteRuntimeDirs, expectedPythonAbi, fsModule)
+      : [];
+    return publicStatus('repair-required', {
+      ...targetIdentity,
+      code: 'PARAKEET_ARTIFACT_INVALID',
+      installed: true,
+      // An earlier pinned runtime generation is never admitted; Repair replaces
+      // and then removes it. The generation can differ in its Python ABI, its
+      // CUDA major or both: v0.4.1 shipped cp313 with CUDA 12, v0.5.0 cp313 with
+      // CUDA 13. Only the first belongs on the CUDA 12 upgrade card.
+      ...(!runtimeExists && obsoleteRuntimeDirs.length > 0 ? {
+        runtimeOutdated: true,
+        ...(obsoleteRuntimeDirs.some((dir) => hasCuda12Wheels(dir, fsModule)) ? { legacyCudaMajor: 12 } : {}),
+        ...(obsoleteAbis.length > 0 ? {
+          abiMismatch: true,
+          expectedPythonAbi,
+          foundPythonAbis: obsoleteAbis,
+        } : {}),
+        message: 'An earlier Parakeet runtime is installed. Use Repair in Settings to download the one this version of AvaNevis needs.',
+      } : {}),
+    });
+  }
+  const deviceRecord = readJson(path.join(runtimePath, DEVICE_RECORD), fsModule);
+  if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice)) {
+    return publicStatus('device-unavailable', {
+      ...targetIdentity,
+      code: expectedDevice === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
+      installed: true,
+    });
+  }
+  return publicStatus('ready', {
+    ...targetIdentity,
+    artifactRevision: target.artifactRevision,
+    runtimeLockId: target.lock.lockDigest,
+    installed: true,
+  });
+}
+
 function getStatus({
   userDataDir,
   platform = process.platform,
@@ -475,175 +657,14 @@ function getStatus({
   });
 
   if (bundled) {
-    let bundledCheck;
-    try {
-      bundledCheck = verifyBundledRuntime(bundled, { expectedPythonAbi, fsModule });
-    } catch (err) {
-      return cacheAndReturn(publicStatus('repair-required', {
-        ...targetIdentity,
-        code: err.code || STORE_BUNDLED_RUNTIME_MISSING,
-        bundledRuntime: true,
-        installed: Boolean(modelExists || vadExists),
-        ...(err.abiMismatch ? {
-          abiMismatch: true,
-          expectedPythonAbi,
-          foundPythonAbis: err.foundPythonAbis,
-        } : {}),
-        message: err.message,
-      }));
-    }
-    if (!modelExists) {
-      const previousModelDir = supersededOnnxModelDir(userDataDir, target);
-      const modelOutdated = Boolean(previousModelDir && fsModule.existsSync(previousModelDir));
-      return cacheAndReturn(publicStatus(modelOutdated ? 'repair-required' : 'not-installed', {
-        ...targetIdentity,
-        ...(modelOutdated ? {
-          code: 'PARAKEET_ARTIFACT_INVALID',
-          installed: true,
-          modelOutdated: true,
-          message: 'An earlier Parakeet model is installed. Use Repair in Settings to download the one this version of AvaNevis needs.',
-        } : {}),
-        downloadBytes: downloadTotalBytes(target.lock, { allowsRuntimeCodeDownload: false }),
-        requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock, { allowsRuntimeCodeDownload: false }),
-        bundledRuntime: true,
-        runtimeDir: bundledCheck.runtimeDir,
-      }));
-    }
-    const modelOk = modelExists && inventoryMatches(modelPath, records.model, fsModule);
-    const vadOk = !records.vad.length || (vadExists && inventoryMatches(vadPath, records.vad, fsModule));
-    if (!modelOk || !vadOk) {
-      return cacheAndReturn(publicStatus('repair-required', {
-        ...targetIdentity,
-        code: 'PARAKEET_ARTIFACT_INVALID',
-        installed: true,
-        bundledRuntime: true,
-        runtimeDir: bundledCheck.runtimeDir,
-      }));
-    }
-    // Store Parakeet GPU staleness check (H-8): reflect live systemCuda.backends.parakeetGpu
-    // readiness even if device.json recorded positive evidence from an earlier run.
-    if (storeMode && platform === 'win32' && expectedDevice === 'cuda' && systemCuda !== undefined) {
-      const parakeetGpuBackend = systemCuda && systemCuda.backends ? systemCuda.backends.parakeetGpu : null;
-      if (!parakeetGpuBackend || parakeetGpuBackend.ready !== true) {
-        return cacheAndReturn(publicStatus('device-unavailable', {
-          ...targetIdentity,
-          code: 'PARAKEET_GPU_UNAVAILABLE',
-          installed: true,
-          bundledRuntime: true,
-          runtimeDir: bundledCheck.runtimeDir,
-          message: (parakeetGpuBackend && (parakeetGpuBackend.guidance || parakeetGpuBackend.reason))
-            || 'Parakeet GPU requires NVIDIA CUDA 13 Toolkit and cuDNN 9 (for CUDA 13).',
-        }));
-      }
-    }
-    let deviceRecord = readJson(storeDeviceRecordPath(userDataDir, target.adapterId), fsModule);
-    if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice) && bundled.kind === 'base') {
-      // Continuity for pre-H-1 direct base-adapter installs whose device record
-      // lived under userData/ai-addons/runtimes/parakeet/<adapter>/<digest>/.
-      const candidateDigests = [
-        target.lock.lockDigest,
-        ...(catalog.COMPATIBLE_RUNTIME_LOCK_ALIASES[target.adapterId] || []),
-      ];
-      for (const digest of candidateDigests) {
-        const legacyRecord = readJson(
-          path.join(runtimeDir(userDataDir, target.adapterId, digest), DEVICE_RECORD),
-          fsModule,
-        );
-        if (hasPositiveDeviceEvidence(legacyRecord, expectedDevice)) {
-          deviceRecord = legacyRecord;
-          break;
-        }
-      }
-    }
-    if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice)) {
-      return cacheAndReturn(publicStatus('device-unavailable', {
-        ...targetIdentity,
-        code: expectedDevice === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
-        installed: true,
-        bundledRuntime: true,
-        runtimeDir: bundledCheck.runtimeDir,
-      }));
-    }
-    return cacheAndReturn(publicStatus('ready', {
-      ...targetIdentity,
-      artifactRevision: target.artifactRevision,
-      runtimeLockId: target.lock.lockDigest,
-      installed: true,
-      bundledRuntime: true,
-      runtimeDir: bundledCheck.runtimeDir,
+    return cacheAndReturn(resolveBundledStatus({
+      userDataDir, platform, fsModule, systemCuda, target, storeMode, targetIdentity, expectedPythonAbi, records,
+      modelPath, vadPath, modelExists, vadExists, expectedDevice, bundled,
     }));
   }
-
-  const runtimePath = runtimeDir(userDataDir, target.adapterId, target.lock.lockDigest);
-  const runtimeExists = fsModule.existsSync(runtimePath);
-  const obsoleteRuntimeDirs = listObsoleteRuntimeDirs(runtimePath, fsModule);
-  if (!modelExists && !runtimeExists && obsoleteRuntimeDirs.length === 0) {
-    return cacheAndReturn(publicStatus('not-installed', {
-      ...targetIdentity,
-      downloadBytes: downloadTotalBytes(target.lock),
-      requiredFreeBytes: estimateParakeetRequiredDiskBytes(target.lock),
-    }));
-  }
-  if (runtimeExists && !_skipRuntimeTreeCheck) {
-    const activeAbiScan = findForeignPythonAbiExtensions(runtimePath, { expectedAbiTag: expectedPythonAbi, fsModule });
-    if (activeAbiScan.hasMismatch) {
-      return cacheAndReturn(publicStatus('repair-required', {
-        ...targetIdentity,
-        code: 'PARAKEET_ARTIFACT_INVALID',
-        installed: true,
-        abiMismatch: true,
-        expectedPythonAbi,
-        foundPythonAbis: activeAbiScan.foundAbis,
-        message: buildPythonAbiMismatchMessage({
-          addonName: 'Parakeet transcription runtime',
-          foundAbis: activeAbiScan.foundAbis,
-          expectedAbiTag: expectedPythonAbi,
-          repairGuidance: 'Use Repair in Settings to reinstall Parakeet for Python 3.14.',
-        }),
-      }));
-    }
-  }
-  const modelOk = modelExists && inventoryMatches(modelPath, records.model, fsModule);
-  const runtimeOk = runtimeExists && inventoryMatches(runtimePath, records.runtime, fsModule)
-    && (_skipRuntimeTreeCheck || runtimeTreeMatches(runtimePath, target.lock, fsModule));
-  const vadOk = !records.vad.length || (vadExists && inventoryMatches(vadPath, records.vad, fsModule));
-  if (!modelOk || !runtimeOk || !vadOk) {
-    const obsoleteAbis = !runtimeExists && obsoleteRuntimeDirs.length > 0
-      ? scanRuntimeAbiMismatch(obsoleteRuntimeDirs, expectedPythonAbi, fsModule)
-      : [];
-    return cacheAndReturn(publicStatus('repair-required', {
-      ...targetIdentity,
-      code: 'PARAKEET_ARTIFACT_INVALID',
-      installed: true,
-      // An earlier pinned runtime generation is never admitted; Repair replaces
-      // and then removes it. The generation can differ in its Python ABI, its
-      // CUDA major or both: v0.4.1 shipped cp313 with CUDA 12, v0.5.0 cp313 with
-      // CUDA 13. Only the first belongs on the CUDA 12 upgrade card.
-      ...(!runtimeExists && obsoleteRuntimeDirs.length > 0 ? {
-        runtimeOutdated: true,
-        ...(obsoleteRuntimeDirs.some((dir) => hasCuda12Wheels(dir, fsModule)) ? { legacyCudaMajor: 12 } : {}),
-        ...(obsoleteAbis.length > 0 ? {
-          abiMismatch: true,
-          expectedPythonAbi,
-          foundPythonAbis: obsoleteAbis,
-        } : {}),
-        message: 'An earlier Parakeet runtime is installed. Use Repair in Settings to download the one this version of AvaNevis needs.',
-      } : {}),
-    }));
-  }
-  const deviceRecord = readJson(path.join(runtimePath, DEVICE_RECORD), fsModule);
-  if (!hasPositiveDeviceEvidence(deviceRecord, expectedDevice)) {
-    return cacheAndReturn(publicStatus('device-unavailable', {
-      ...targetIdentity,
-      code: expectedDevice === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE',
-      installed: true,
-    }));
-  }
-  return cacheAndReturn(publicStatus('ready', {
-    ...targetIdentity,
-    artifactRevision: target.artifactRevision,
-    runtimeLockId: target.lock.lockDigest,
-    installed: true,
+  return cacheAndReturn(resolveDownloadedStatus({
+    userDataDir, fsModule, target, targetIdentity, expectedPythonAbi, records,
+    modelPath, vadPath, modelExists, vadExists, expectedDevice, _skipRuntimeTreeCheck,
   }));
 }
 
