@@ -1,7 +1,7 @@
 {
   "covers": "src/ai-addon-state.js and src/ai-addon/",
   "files": {
-    "src/ai-addon/summary-setup.js": 1874
+    "src/ai-addon/summary-setup.js": 1691
   },
   "functions": {
     "setupSummaryModel": [1108]
