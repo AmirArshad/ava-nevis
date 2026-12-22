@@ -379,13 +379,7 @@ class MeetingManager:
                 if normalized_compute_type:
                     meeting["transcriptionComputeType"] = normalized_compute_type
                 if normalized_request is not None:
-                    meeting["transcriptionRequest"] = normalized_request
-                    meeting["transcriptionAttemptGuard"] = {
-                        "attemptId": normalized_request["attemptId"],
-                        "cancelGeneration": 0,
-                        "deleteGeneration": 0,
-                    }
-                    meeting["transcriptionStatus"] = "pending"
+                    meeting_norm.set_first_transcription_request(meeting, normalized_request)
 
                 # Add to beginning of existing meetings (most recent first)
                 meetings.insert(0, meeting)

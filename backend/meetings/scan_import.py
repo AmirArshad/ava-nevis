@@ -17,6 +17,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from filelock import FileLock, Timeout
 
+from . import normalization as meeting_norm
+
 
 @dataclass(frozen=True)
 class ScanCandidate:
@@ -32,6 +34,7 @@ class ScanCandidate:
     handoff_identity: object = None
     audio_identity: object = None
     audio_only: Optional[Dict] = None
+    request: Optional[Dict] = None
 
 
 def file_identity(path: Path):
@@ -96,8 +99,30 @@ def audio_only_handoff(audio_file: Path) -> Optional[Dict]:
     return {"language": label("language", default="en"), "model": label("modelId", "modelSize", default="unknown")}
 
 
+def handoff_request(audio_file: Path) -> Optional[Dict]:
+    """The engine and language the user chose for a recording that is to be transcribed, else None."""
+    payload = _read_matching_handoff(audio_file)
+    if payload is None or payload.get("audioOnly") is True:
+        return None
+    try:
+        return meeting_norm.normalize_transcription_request(payload.get("transcriptionSelection"))
+    except meeting_norm.TranscriptionMetadataError as exc:
+        print(f"Warning: Ignoring the transcription request for {audio_file.name}: {exc}", file=sys.stderr)
+        return None
+
+
+def remove_stored_handoff(audio_file: Path, meeting: Dict) -> None:
+    """Drop the handoff whose request History holds now. One that could not be used stays."""
+    if meeting.get("transcriptionRequest") is None or handoff_request(audio_file) != meeting["transcriptionRequest"]:
+        return
+    try:
+        recovery_handoff_path(audio_file).unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"Warning: Could not remove {recovery_handoff_path(audio_file).name}: {exc}", file=sys.stderr)
+
+
 def remove_audio_only_handoff(audio_file: Path) -> None:
-    """Drop the handoff once History holds the audio-only state. Other handoffs are acknowledged separately."""
+    """Drop the handoff once History holds the audio-only state."""
     if audio_only_handoff(audio_file) is None:
         return
     try:

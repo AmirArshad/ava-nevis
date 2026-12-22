@@ -62,6 +62,8 @@ Scan imports a recovered capture whose handoff says `audioOnly: true` as `failed
 `AUDIO_ONLY_NOT_TRANSCRIBED` and no `transcriptionRequest`, even when a transcript
 file with that stem already exists. It removes the handoff only after the metadata
 commit (see `recording.md`).
+Scan imports any other recording that has a handoff and no transcript with the handoff's
+`transcriptionRequest`, as `pending`, and removes the handoff after the same commit.
 
 ### Derived History Search Index & Chat Thread Persistence (`userData` only)
 

@@ -370,6 +370,15 @@ def _normalize_qwen3_context_terms(value: object, *, code: str) -> Optional[str]
     return collapsed[:QWEN3_ASR_MAX_CONTEXT_CHARS].strip() or None
 
 
+def set_first_transcription_request(meeting: Dict, request: Dict) -> None:
+    """A new recording that waits for its first transcription with this normalized request."""
+    meeting["transcriptionRequest"] = request
+    meeting["transcriptionAttemptGuard"] = {
+        "attemptId": request["attemptId"], "cancelGeneration": 0, "deleteGeneration": 0,
+    }
+    meeting["transcriptionStatus"] = "pending"
+
+
 def normalize_transcription_request(value: object, *, require_explicit: bool = False) -> Optional[Dict]:
     """Return a bounded request, or None when the legacy Whisper shape is absent.
 

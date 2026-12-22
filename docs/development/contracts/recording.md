@@ -140,6 +140,9 @@ path and the exact capture-time transcription selection. Startup discovery
 returns unacknowledged handoffs even after the `.capture` directory is gone.
 Recovery scan stages those requests before auto-resume, then acknowledges each
 handoff only after the backend verifies the matching request in meeting metadata.
+Any other scan that adds the recording stores the request of its handoff in the same
+metadata commit, as `pending`, and then removes that handoff. A handoff it could not
+use stays. So a recorder that outlived the app keeps the engine the user chose.
 The scanner deadline ends once its subprocess has closed and its result is parsed.
 Maintenance admission stays held until handoff staging settles. Success notifications
 and auto-resume require both the scan and the handoff to succeed.

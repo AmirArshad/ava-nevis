@@ -18,6 +18,7 @@ from backend.audio.capture_manifest import (
     validate_manifest_data,
 )
 from backend.audio.capture_recovery import (
+    acknowledge_recovery_handoff,
     audio_only_handoff_hook,
     list_interrupted_captures,
     list_recovery_handoffs,
@@ -153,7 +154,7 @@ def test_handoff_hook_is_only_for_audio_only_and_never_fails_a_stop(tmp_path, ca
     assert "Could not record the audio-only choice" in capsys.readouterr().err
 
 
-def test_normal_handoffs_are_unchanged_and_settled_audio_only_ones_are_removed(tmp_path):
+def test_the_scan_stores_the_chosen_engine_and_removes_the_settled_handoffs(tmp_path):
     manager = MeetingManager(recordings_dir=str(tmp_path))
     normal = tmp_path / f"{STEM}.wav"
     shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", normal)
@@ -163,9 +164,38 @@ def test_normal_handoffs_are_unchanged_and_settled_audio_only_ones_are_removed(t
 
     assert [item["transcriptionSelection"] for item in list_recovery_handoffs(tmp_path)] == [SELECTION]
     assert manager.scan_and_sync_recordings()["added"] == 1
-    assert manager.get_meeting(MEETING_ID)["transcriptionStatus"] == "pending"
-    assert _handoff(tmp_path).is_file()
+    # Whoever resumes it next uses the engine and language that the user chose, not the default.
+    saved = manager.get_meeting(MEETING_ID)
+    assert (saved["transcriptionStatus"], saved["transcriptionRequest"]) == ("pending", SELECTION)
+    assert (saved["language"], saved["model"]) == ("fr", SELECTION["modelId"])
+    # A resume or its failure is only accepted for a stored attempt.
+    assert manager.fail_transcription_attempt(MEETING_ID, SELECTION["attemptId"], "x")["transcriptionStatus"] == "failed"
+    assert not _handoff(tmp_path).exists()
+    acknowledge_recovery_handoff(tmp_path, str(normal))
     assert not _handoff(tmp_path, "recording_gone").exists()
+
+
+@pytest.mark.parametrize("fault", ["unusable", "save fails", "transcribed"])
+def test_a_handoff_that_the_scan_did_not_store_stays(tmp_path, monkeypatch, fault):
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    audio = tmp_path / f"{STEM}.wav"
+    shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", audio)
+    write_recovery_handoff(
+        tmp_path, STEM, str(audio), 3.0, {**SELECTION, "engine": "later"} if fault == "unusable" else SELECTION)
+    if fault == "save fails":
+        def fail(_meetings):
+            raise OSError("disk full")
+        monkeypatch.setattr(manager, "_save_meetings_unlocked", fail)
+        with pytest.raises(OSError):
+            manager.scan_and_sync_recordings()
+    else:
+        if fault == "transcribed":
+            audio.with_suffix(".md").write_text("# Transcript\n\n**[00:01 - 00:04]** Hello.\n", encoding="utf-8")
+        assert manager.scan_and_sync_recordings()["added"] == 1
+        saved = manager.get_meeting(MEETING_ID)
+        assert saved.get("transcriptionRequest") is None
+        assert saved["transcriptionStatus"] == ("completed" if fault == "transcribed" else "pending")
+    assert _handoff(tmp_path).is_file()
 
 
 def test_linux_recorder_cli_passes_the_choice_to_the_recorder(tmp_path, monkeypatch):

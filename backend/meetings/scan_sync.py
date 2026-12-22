@@ -138,6 +138,7 @@ def discover_scan_candidates(
                 handoff_identity=handoff_identity,
                 audio_identity=audio_identity,
                 audio_only=audio_only,
+                request=None if has_existing_transcript else meeting_scan.handoff_request(audio_file),
             )
         )
     return candidates, scanned, skipped
@@ -241,13 +242,20 @@ def commit_scan_candidates(
                 # already written, and it must never look like it awaits transcription.
                 audio_only = candidate.audio_only
                 awaits_transcript = placeholder_created and audio_only is None
+                request = candidate.request if awaits_transcript else None
+                labels = audio_only or {"language": "en", "model": "unknown"}
+                if request is not None:
+                    labels = {
+                        "language": request["language"],
+                        "model": request.get("modelId") or request.get("modelSize") or "unknown",
+                    }
                 meeting = manager._build_direct_meeting_record(
                     meeting_id=candidate.meeting_id,
                     audio_path=str(resolved_audio),
                     transcript_path=str(resolved_transcript),
                     duration=duration,
-                    language=audio_only["language"] if audio_only else "en",
-                    model=audio_only["model"] if audio_only else "unknown",
+                    language=labels["language"],
+                    model=labels["model"],
                     title=candidate.title,
                     transcription_status=(
                         "failed" if audio_only else "pending" if awaits_transcript else "completed"
@@ -260,6 +268,8 @@ def commit_scan_candidates(
                         "engine": "unknown",
                     },
                 )
+                if request is not None:
+                    meeting_norm.set_first_transcription_request(meeting, request)
                 if not placeholder_created and candidate.matched_captions is not None:
                     meeting['captionsPath'] = str(candidate.matched_captions['path'])
                     meeting['captionsSourceTranscriptHash'] = candidate.matched_captions['hash']
@@ -279,6 +289,7 @@ def commit_scan_candidates(
             raise
 
         for audio_file, meeting in newly_added:
+            meeting_scan.remove_stored_handoff(audio_file, meeting)
             print(
                 f"Added meeting from filesystem: {audio_file.name} (ID: {meeting['id']})",
                 file=sys.stderr,
