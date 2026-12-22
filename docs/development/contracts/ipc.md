@@ -16,7 +16,7 @@ User-facing copy in the renderer, main-process alerts/toasts, and docs uses `rec
 
 Each of these fans out further than it looks.
 
-- **Recorder process output** → Windows/macOS/Linux recorders, `src/main/recorder/start-recording.js` and `stop-cancel.js`, `src/main-process/recorder-output-helpers.js` (+ facade), `tests/js/recorder-event-contract.test.js`, and any renderer UI state keyed on that progress.
+- **Recorder process output** → Windows/macOS/Linux recorders, `src/main/recorder/start-output.js` and `stop-cancel.js`, `src/main-process/recorder-output-helpers.js` (+ facade), `tests/js/recorder-event-contract.test.js`, and any renderer UI state keyed on that progress.
 - **Saved meeting filenames or locations** → `recorder_temp_paths.py`, Windows/macOS/Linux recorders, compressor input-format handling, `backend/meeting_manager.py`, `backend/meetings/scan_import.py`, delete logic, renderer playback assumptions, `tests/python/test_recorder_temp_and_scan_recovery.py`.
 - **Model download behavior** → `src/main.js`, `src/main/parakeet-setup.js` and `src/main/parakeet/`, `src/main/transcription/engine-setup-ipc.js`, `src/main/transcription-engine-catalog.js`, the renderer setup flow, and build logic if bundled/offline semantics change.
 - **AI catalog or runtime pins** → `src/ai-addon/catalog/` (re-exported by `src/ai-addon-state.js`), `src/ai-addon-setup.js` if cache/setup semantics move, `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `todo.md` if product defaults change, `tests/js/ai-addon-*.test.js`. Adding or renaming an engine also updates Settings About credits (`src/renderer/index.html`), `THIRD_PARTY_NOTICES.md`, and `tests/js/legal-notices.test.js`.
