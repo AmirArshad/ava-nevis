@@ -552,7 +552,7 @@ Files still over 1,500 lines under `src/` and `backend/`: `summary-setup.js` (pa
 ### Still open
 
 - **Audit finding 15 of the recording area** (unused in-memory helpers and duplicate thresholds in `streaming_post_processor.py`) is not done by `R.7`. It needs code deleted, which a move commit may not do. Done in `R.8`.
-- **A forced shutdown does not signal the process group of `llama-server`.** `src/main/history-qa/llama-server-lifecycle.js` imports `signalProcessTree` from a module that does not export it. The bug is older than this phase. The server itself is still killed. It is listed under `KNOWN_LOST` in `scripts/check-free-identifiers.js`, and the entry goes with the fix.
+- **A forced shutdown does not signal the process group of `llama-server`.** `src/main/history-qa/llama-server-lifecycle.js` imports `signalProcessTree` from a module that does not export it. The bug is older than this phase. The server itself is still killed. It is listed under `KNOWN_LOST` in `scripts/check-free-identifiers.js`, and the entry goes with the fix, slice `3.23`.
 - **Crash recovery loses desktop audio.** Two faults meet. When only the app dies, the macOS recorder should stop and save by itself, but it fails on a closed output pipe before it does, so the capture is left for recovery. The recorders also write `includeDesktop` to the capture manifest only when a recording stops. After a crash the key is missing, and `finalize_capture` in `backend/audio/streaming_post_processor.py` reads a missing key as "no desktop track". A recording of microphone and desktop audio is recovered with the microphone only, and the capture is then deleted. Two copies of one interrupted capture that differed only in that key showed it: with the key, the desktop speech was in the recovered file. The offset between the two tracks is also written only at stop, so a fix has to cover both. The old tree and `v0.5.2` have the same code, and so do the Windows and Linux recorders, where it was read and not run. Slice `3.21` fixes it.
 
 ### Part A on macOS
@@ -684,13 +684,13 @@ The result of each of the 21 findings is in the [audit record](V0_5_3_AUDIT.md#r
 
 ### Faults found and not fixed
 
-All of them are older than this phase and give the same result before and after part B. The full list with failing cases is kept with the release plan. Those that touch saved work or can block the user:
+All of them are older than this phase and give the same result before and after part B. All of them are fixed in Phase 3 of `v0.5.3` (decided `2026-12-22`), as slices `3.4`, `3.7`, `3.12`, `4.9` and `3.22` to `3.27` in [todo.md](../../todo.md). Those that touch saved work or can block the user:
 
-- **A finished Parakeet transcript can be deleted** when the library saves it but the reply to the main process is lost. A test pins today's result. It needs a decision.
-- **A stop or quit during the first seconds of a recording start** can leave the start call without an answer. The ready time-out can also end a recorder that is already stopping.
-- **A cancelled re-check of a summary model** turns a model that had failed its check back into ready. A cancel during the runtime download can drop the record of a finished model part and keep its file.
-- **Chat:** a server that fails to launch can leave the model shown as loading, and a first question that fails leaves an empty "New chat".
-- **A recording that recovery finalises directly** is accepted even when its capture was marked as discarded. No screen calls it that way today.
+- **A finished Parakeet transcript can be deleted** when the library saves it but the reply to the main process is lost. A test pins today's result. Slice `3.12`.
+- **A stop or quit during the first seconds of a recording start** can leave the start call without an answer. The ready time-out can also end a recorder that is already stopping. Slice `3.22`.
+- **A cancelled re-check of a summary model** turns a model that had failed its check back into ready. A cancel during the runtime download can drop the record of a finished model part and keep its file. Slice `3.24`.
+- **Chat:** a server that fails to launch can leave the model shown as loading, and a first question that fails leaves an empty "New chat". Slices `3.23` and `3.4`.
+- **A recording that recovery finalises directly** is accepted even when its capture was marked as discarded. No screen calls it that way today. Slice `3.7`.
 
 ### Part B on Linux
 

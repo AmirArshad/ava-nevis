@@ -259,7 +259,7 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 - [ ] Hosted CI green on macOS. The packaged-app job passed in the same run. The test job failed three tests in `summary-service.behavioral.test.js` that have failed on Apple Silicon since Phase 2: they pinned Windows but not the arch. The tests are fixed, and `npm run test:all` passes on Apple Silicon locally. The hosted run got no macOS runner, and the owner deferred it on `2026-12-21`.
 - [ ] The macOS release build with `plist` 5.0.1. `npm audit` failed on a new high advisory for `plist` 3.1.0 (GHSA-rwwr-mcmf-whxp), which `electron-builder` uses to build the macOS app. It is now pinned to the patched version. The ad-hoc signed build passes the packaging verifier, locally and in hosted CI, and its plists and entitlements match the released `v0.5.2` app. The signed and notarized build has not run with it.
 - [x] Decide when to fix crash recovery, which drops the desktop audio of an interrupted recording and then deletes the capture. Decided `2026-12-22`: slice `3.21`, first in the Phase 3 recorder work. The causes are in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
-- [ ] Decide when to fix the lost `signalProcessTree` import in the Chat service. The reason is in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
+- [x] Decide when to fix the lost `signalProcessTree` import in the Chat service. Decided `2026-12-22`: slice `3.23`. The reason is in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
 
 **Phase R part B gate** (results in the [map](docs/development/V0_5_3_CODE_HEALTH.md#part-b-result)):
 
@@ -268,7 +268,7 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 - [ ] The same recording on Windows.
 - [ ] The same recording on macOS.
 - [ ] Hosted CI green on Windows, macOS and Linux for the last commit that changes code or tests.
-- [ ] Decide when to fix the transcript that is deleted when the library's reply is lost, and the other [older faults](docs/development/V0_5_3_CODE_HEALTH.md#faults-found-and-not-fixed) part B found.
+- [x] Decide when to fix the [older faults](docs/development/V0_5_3_CODE_HEALTH.md#faults-found-and-not-fixed) part B found. Decided `2026-12-22`: all of them in `v0.5.3`, in the Phase 3 slices that change the same files.
 
 ### Phase 3 — Small fixes
 
@@ -298,6 +298,15 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
 - [ ] **`3.19`** **Check setup on an outdated shared runtime (from the Phase 2 gate, decided `2026-12-21`):** Check setup still starts a legacy shared summary runtime for an active model while Repair is reachable, although summaries and Chat are blocked. It should launch nothing and say the model needs Repair, as it already does for per-model folders. A retired model, and a device where Repair is unavailable, still validate on the runtime they have. Update the sentence in [local-ai.md](docs/development/contracts/local-ai.md) that says setup validation is not gated.
 - [ ] **`3.20`** **`soxr` source offer (from the Phase 2 gate, decided `2026-12-21`):** `soxr` is LGPL-2.1-or-later and ships in every installer with its licence text but no source offer. Add one in the same form as `legal/ffmpeg-SOURCE-OFFER.txt`, ship it in the installers and name it in `THIRD_PARTY_NOTICES.md`.
 - [ ] **`3.21`** **Crash recovery keeps the desktop audio (from the Phase R macOS check, decided `2026-12-22`). Do this first in the recorder work.** If the app crashes during a microphone and desktop recording, recovery saves the microphone only and then deletes the capture. `v0.5.2` does the same. Write the desktop setting and the track alignment while recording, use a desktop track that holds audio when the setting is missing (this covers older captures too), and let the macOS recorder save by itself when only the app dies. Never delete a capture that holds audio missing from the saved file. Needs a kill test on each platform that checks the recovered file for the desktop audio.
+
+From Phase R part B (decided `2026-12-22`: every older fault it found is fixed in `v0.5.3`). Slices `3.4`, `3.7`, `3.12` and `4.9` already cover four of them:
+
+- [ ] **`3.22`** **Starting, stopping and quitting around the start of a recording. Do this first in the recorder service.** Every start gets one answer, the start time-out never ends a recorder that is saving, late output of an older recorder is ignored, and nothing records after a confirmed quit. Needs a recorder check on each platform.
+- [ ] **`3.23`** Chat server and cancel: a failed launch does not leave the model loading, a cancel is always reported as a cancel, and a forced shutdown ends the whole process group of `llama-server`.
+- [ ] **`3.24`** Model set-up keeps a true record after a cancel or a failure: a failed model does not turn ready, finished parts keep their record, unchecked parts are not deleted, no backup or local path is left behind.
+- [ ] **`3.25`** Transcription cancel and set-up messages: one cancel code, no cancel shown as low disk space, a finished Qwen3-ASR install is never removed, the Store cuDNN message is right, and a damaged WAV is converted instead of failing.
+- [ ] **`3.26`** Chat retrieval holds a second search attempt that nothing can reach: make it work or remove it.
+- [ ] **`3.27`** Small screen faults: focus after the update panel closes, overlapping GPU checks, a failed History refresh, and a repeated log line.
 
 ### Phase 4 — Storage location and Import/Restore
 
