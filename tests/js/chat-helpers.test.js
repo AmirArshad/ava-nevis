@@ -379,6 +379,28 @@ test('formatScopeMeetingDate and formatScopeMeetingDateTooltip format compact an
   assert.equal(formatScopeMeetingDateTooltip('not-a-date'), '');
 });
 
+test('the dates of the scope list read as the platform writes them, in the time zone of the moment', async (t) => {
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  const now = new Date(Date.UTC(2026, 6, 1, 12));
+  const day = { month: 'short', day: 'numeric' };
+  const time = { hour: 'numeric', minute: '2-digit' };
+  const dates = ['2026', '2025'].flatMap((year) => ['01', '03', '07', '11'].flatMap((month) => ['00:05', '09:30', '12:00', '23:59']
+    .map((clock) => `${year}-${month}-10T${clock}:00.000Z`)));
+  const seen = new Set();
+  for (const name of ['UTC', 'Asia/Tokyo', 'America/New_York', 'UTC']) {
+    process.env.TZ = name;
+    await new Promise((resolve) => { setImmediate(resolve); });
+    const written = dates.map((date) => [formatScopeMeetingDate(date, now), formatScopeMeetingDateTooltip(date)]);
+    assert.deepEqual(written, dates.map((date) => [
+      new Date(date).toLocaleString('en-US', date.startsWith('2026') ? { ...day, ...time } : { ...day, year: 'numeric' }),
+      new Date(date).toLocaleString('en-US', { ...day, year: 'numeric', ...time }),
+    ]), name);
+    seen.add(written.join());
+  }
+  if (process.platform !== 'win32') assert.equal(seen.size, 3, 'the zones differ');
+});
+
 test('canSendChatInput rejects whitespace-only text and formatAssistantAnswerCopyText preserves line breaks with readable citations', () => {
   assert.equal(canSendChatInput(''), false);
   assert.equal(canSendChatInput('   \n\t  '), false);
