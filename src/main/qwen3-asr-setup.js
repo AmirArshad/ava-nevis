@@ -681,6 +681,320 @@ async function getStatus({
   };
 }
 
+/** Refuses a set-up that this device cannot run, and picks the runtime and the install folders. */
+function admitQwen3AsrSetup({
+  userDataDir, modelSpec, device, platform, arch, totalRamBytes, freeRamBytes, resolvedAvx2, hasCuda13, fsModule,
+}) {
+  const admission = resolveQwen3AsrDeviceAdmission({
+    requestedDevice: device,
+    platform,
+    arch,
+    hasCuda13,
+    cpuSupportsAvx2: resolvedAvx2,
+  });
+  if (!admission.ok) {
+    throw fail(admission.code, admission.message);
+  }
+  const runtimeSpec = admission.runtime;
+
+  const fit = evaluateQwen3AsrDeviceFit({
+    modelId: modelSpec.id,
+    totalRamBytes,
+    freeRamBytes,
+    cpuSupportsAvx2: resolvedAvx2,
+    hasCuda13,
+    platform,
+    arch,
+  });
+  if (fit.hardBlocked) {
+    throw fail(
+      'QWEN3_ASR_INSUFFICIENT_MEMORY',
+      fit.reason || `This device does not have enough memory for ${modelSpec.displayName}.`,
+    );
+  }
+
+  const targetModelDir = getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
+  const targetRuntimeDir = getQwen3AsrRuntimeDir(userDataDir, runtimeSpec.id);
+  assertSafePathInsideRoot(userDataDir, targetModelDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
+  assertSafePathInsideRoot(userDataDir, targetRuntimeDir, {
+    fsModule,
+    code: 'QWEN3_ASR_SETUP_INVALID',
+    expectDirectory: true,
+  });
+  return { runtimeSpec, targetModelDir, targetRuntimeDir };
+}
+
+/** Downloads and verifies the model files into staging. */
+async function stageQwen3AsrModel({
+  modelSpec, stageModelDir, totalDownloadBytes, downloader, onProgress, cancelSignal, isQuitCommitted, fsModule,
+  qwen3AsrSetupState,
+}) {
+  fsModule.mkdirSync(stageModelDir, { recursive: true });
+  const stagedModelFiles = [];
+
+  for (const file of modelSpec.files) {
+    throwIfQuitCommitted(isQuitCommitted, 'setup');
+    throwIfCanceled(cancelSignal);
+
+    const urls = resolveModelFileUrls(modelSpec.repository, modelSpec.revision, file.path);
+    for (const url of urls) {
+      if (!isAllowedDownloadUrl(url)) {
+        throw fail('QWEN3_ASR_URL_DISALLOWED', `Download URL is not on the allowlist: ${url}`);
+      }
+    }
+    const destPath = path.join(stageModelDir, ...String(file.path).split('/'));
+    fsModule.mkdirSync(path.dirname(destPath), { recursive: true });
+
+    emitSafeProgress(onProgress, {
+      phase: 'downloading-model',
+      modelId: modelSpec.id,
+      message: `Downloading ${modelSpec.displayName}…`,
+      downloadedBytes: qwen3AsrSetupState.completedBytes,
+      totalBytes: totalDownloadBytes,
+      percent: totalDownloadBytes > 0 ? Math.round((qwen3AsrSetupState.completedBytes / totalDownloadBytes) * 85) : 0,
+    });
+
+    const result = await downloadFromSources(downloader, {
+      urls,
+      destinationPath: destPath,
+      expectedSizeBytes: file.sizeBytes,
+      expectedSha256: file.sha256,
+      cancelSignal,
+      fsModule,
+      onProgress: (progress) => {
+        const fileDownloaded = Math.max(0, Number(progress && (progress.downloadedBytes ?? progress.downloaded)) || 0);
+        const overall = Math.min(totalDownloadBytes, qwen3AsrSetupState.completedBytes + fileDownloaded);
+        emitSafeProgress(onProgress, {
+          phase: 'downloading-model',
+          modelId: modelSpec.id,
+          message: `Downloading ${modelSpec.displayName}…`,
+          downloadedBytes: overall,
+          totalBytes: totalDownloadBytes,
+          percent: totalDownloadBytes > 0 ? Math.round((overall / totalDownloadBytes) * 85) : 0,
+          ...(progress && Number.isFinite(progress.speedBytesPerSec) ? { speedBytesPerSec: progress.speedBytesPerSec } : {}),
+          ...(progress && Number.isFinite(progress.etaSeconds) ? { etaSeconds: progress.etaSeconds } : {}),
+        });
+      },
+    });
+
+    throwIfCanceled(cancelSignal);
+
+    const stat = (fsModule.lstatSync || fsModule.statSync)(destPath);
+    if (stat.size !== file.sizeBytes) {
+      throw fail(
+        'QWEN3_ASR_ARTIFACT_INVALID',
+        `Downloaded Qwen3-ASR model file ${file.path} size mismatch (${stat.size} vs ${file.sizeBytes}).`,
+      );
+    }
+    if (!downloadResultVerifiedSha256(result, file.sha256)) {
+      const digest = await hashFileSha256(destPath, fsModule, cancelSignal);
+      if (digest !== file.sha256) {
+        throw fail(
+          'QWEN3_ASR_ARTIFACT_INVALID',
+          `Downloaded Qwen3-ASR model file ${file.path} failed SHA-256 verification.`,
+        );
+      }
+    }
+    qwen3AsrSetupState.completedBytes += file.sizeBytes;
+    stagedModelFiles.push({
+      path: file.path,
+      sizeBytes: file.sizeBytes,
+      sha256: file.sha256,
+    });
+  }
+
+  writeJsonAtomic(path.join(stageModelDir, INSTALL_RECORD), {
+    schemaVersion: 1,
+    modelId: modelSpec.id,
+    revision: modelSpec.revision,
+    files: stagedModelFiles,
+  }, fsModule);
+}
+
+/** Downloads and verifies the runtime archive into staging. Returns its path. */
+async function downloadQwen3AsrRuntime({
+  modelSpec, runtimeSpec, stageArchiveDir, stageExtractDir, totalDownloadBytes, downloader, onProgress,
+  cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState,
+}) {
+  throwIfQuitCommitted(isQuitCommitted, 'setup');
+  throwIfCanceled(cancelSignal);
+
+  if (!isAllowedDownloadUrl(runtimeSpec.url)) {
+    throw fail('QWEN3_ASR_URL_DISALLOWED', `Runtime download URL is not on the allowlist: ${runtimeSpec.url}`);
+  }
+
+  fsModule.mkdirSync(stageArchiveDir, { recursive: true });
+  fsModule.mkdirSync(stageExtractDir, { recursive: true });
+
+  const archivePath = path.join(stageArchiveDir, runtimeSpec.fileName);
+
+  emitSafeProgress(onProgress, {
+    phase: 'downloading-runtime',
+    modelId: modelSpec.id,
+    runtimeId: runtimeSpec.id,
+    message: 'Downloading Qwen3-ASR runtime…',
+    downloadedBytes: qwen3AsrSetupState.completedBytes,
+    totalBytes: totalDownloadBytes,
+    percent: totalDownloadBytes > 0 ? Math.round((qwen3AsrSetupState.completedBytes / totalDownloadBytes) * 85) : 50,
+  });
+
+  const runtimeDownloadResult = await downloader({
+    url: runtimeSpec.url,
+    destinationPath: archivePath,
+    expectedSizeBytes: runtimeSpec.sizeBytes,
+    expectedSha256: runtimeSpec.sha256,
+    cancelSignal,
+    fsModule,
+    onProgress: (progress) => {
+      const fileDownloaded = Math.max(0, Number(progress && (progress.downloadedBytes ?? progress.downloaded)) || 0);
+      const overall = Math.min(totalDownloadBytes, qwen3AsrSetupState.completedBytes + fileDownloaded);
+      emitSafeProgress(onProgress, {
+        phase: 'downloading-runtime',
+        modelId: modelSpec.id,
+        runtimeId: runtimeSpec.id,
+        message: 'Downloading Qwen3-ASR runtime…',
+        downloadedBytes: overall,
+        totalBytes: totalDownloadBytes,
+        percent: totalDownloadBytes > 0 ? Math.round((overall / totalDownloadBytes) * 85) : 50,
+        ...(progress && Number.isFinite(progress.speedBytesPerSec) ? { speedBytesPerSec: progress.speedBytesPerSec } : {}),
+        ...(progress && Number.isFinite(progress.etaSeconds) ? { etaSeconds: progress.etaSeconds } : {}),
+      });
+    },
+  });
+
+  throwIfCanceled(cancelSignal);
+
+  const archiveStat = (fsModule.lstatSync || fsModule.statSync)(archivePath);
+  if (archiveStat.size !== runtimeSpec.sizeBytes) {
+    throw fail(
+      'QWEN3_ASR_RUNTIME_INVALID',
+      `Downloaded Qwen3-ASR runtime archive size mismatch (${archiveStat.size} vs ${runtimeSpec.sizeBytes}).`,
+    );
+  }
+  if (!downloadResultVerifiedSha256(runtimeDownloadResult, runtimeSpec.sha256)) {
+    const archiveDigest = await hashFileSha256(archivePath, fsModule, cancelSignal);
+    if (archiveDigest !== runtimeSpec.sha256) {
+      throw fail(
+        'QWEN3_ASR_RUNTIME_INVALID',
+        'Downloaded Qwen3-ASR runtime archive failed SHA-256 verification.',
+      );
+    }
+  }
+  qwen3AsrSetupState.completedBytes += runtimeSpec.sizeBytes;
+  return archivePath;
+}
+
+/** Extracts the runtime archive in staging, records its files and verifies them. */
+async function extractQwen3AsrRuntime({
+  modelSpec, runtimeSpec, archivePath, stageRoot, stageRuntimeDir, stageArchiveDir, stageExtractDir, totalDownloadBytes,
+  extractor, onProgress, cancelSignal, fsModule,
+}) {
+  emitSafeProgress(onProgress, {
+    phase: 'extracting-runtime',
+    modelId: modelSpec.id,
+    runtimeId: runtimeSpec.id,
+    message: 'Extracting Qwen3-ASR runtime…',
+    downloadedBytes: totalDownloadBytes,
+    totalBytes: totalDownloadBytes,
+    percent: 90,
+  });
+
+  await extractor(archivePath, stageExtractDir, runtimeSpec.archiveType, { cancelSignal });
+
+  throwIfCanceled(cancelSignal);
+
+  // Verify extract directory itself is not a symlink/junction before inspecting extracted tree.
+  assertSafePathInsideRoot(stageRoot, stageExtractDir, {
+    fsModule,
+    code: 'QWEN3_ASR_RUNTIME_INVALID',
+    expectDirectory: true,
+  });
+
+  // Remove the compressed archive after verified extraction so we do not double disk usage.
+  removeTreeBestEffort(stageArchiveDir, fsModule);
+
+  const stagedExePath = path.resolve(stageExtractDir, ...String(runtimeSpec.executableRelativePath).split('/'));
+  if (!isPathInsideDirectory(stagedExePath, stageExtractDir) || !fsModule.existsSync(stagedExePath)) {
+    throw fail(
+      'QWEN3_ASR_RUNTIME_INVALID',
+      `Extracted Qwen3-ASR runtime archive is missing ${runtimeSpec.executableRelativePath}.`,
+    );
+  }
+  try {
+    if (typeof fsModule.chmodSync === 'function') {
+      fsModule.chmodSync(stagedExePath, 0o755);
+    }
+  } catch (_error) {
+    // Best-effort on Windows.
+  }
+
+  const extractedFiles = await collectExtractedFileHashes(stageExtractDir, fsModule, cancelSignal);
+  writeJsonAtomic(path.join(stageRuntimeDir, INSTALL_RECORD), {
+    schemaVersion: 1,
+    runtimeId: runtimeSpec.id,
+    archiveFileName: runtimeSpec.fileName,
+    archiveSha256: runtimeSpec.sha256,
+    executableRelativePath: runtimeSpec.executableRelativePath,
+    extractedFiles,
+  }, fsModule);
+
+  // Verify staged runtime before promotion.
+  await verifyQwen3AsrRuntimeFiles(stageRuntimeDir, runtimeSpec, {
+    fsModule,
+    cancelSignal,
+    rootDir: stageRoot,
+  });
+}
+
+/** Tries the new install, then moves the staged folders into place. */
+async function promoteQwen3AsrSetup({
+  userDataDir, modelSpec, runtimeSpec, targetModelDir, targetRuntimeDir, stageModelDir, stageRuntimeDir, opId,
+  totalDownloadBytes, runSmokeValidation, onProgress, cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState,
+}) {
+  throwIfQuitCommitted(isQuitCommitted, 'setup');
+  throwIfCanceled(cancelSignal);
+
+  if (typeof runSmokeValidation !== 'function') {
+    throw fail('QWEN3_ASR_SETUP_INVALID', 'Qwen3-ASR setup requires smoke validation.');
+  }
+  const modelDir = qwen3AsrSetupState.modelAlreadyValid ? targetModelDir : stageModelDir;
+  const runtimeDir = qwen3AsrSetupState.runtimeAlreadyValid ? targetRuntimeDir : stageRuntimeDir;
+  await runSmokeValidation({
+    modelDir,
+    executablePath: path.join(runtimeDir, 'extract', ...runtimeSpec.executableRelativePath.split('/')),
+    modelId: modelSpec.id,
+    device: runtimeSpec.device,
+    cancelSignal,
+  });
+  throwIfQuitCommitted(isQuitCommitted, 'setup');
+  throwIfCanceled(cancelSignal);
+
+  emitSafeProgress(onProgress, {
+    phase: 'finalizing',
+    modelId: modelSpec.id,
+    runtimeId: runtimeSpec.id,
+    message: 'Finalizing Qwen3-ASR installation…',
+    downloadedBytes: totalDownloadBytes,
+    totalBytes: totalDownloadBytes,
+    percent: 96,
+  });
+
+  if (!qwen3AsrSetupState.modelAlreadyValid) {
+    qwen3AsrSetupState.modelPromotion = promoteStagedDirectory(userDataDir, stageModelDir, targetModelDir, opId, fsModule);
+  }
+  if (!qwen3AsrSetupState.runtimeAlreadyValid) {
+    qwen3AsrSetupState.runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
+  }
+
+  // Both promotions succeeded; remove backups.
+  qwen3AsrSetupState.modelPromotion?.commit();
+  qwen3AsrSetupState.runtimePromotion?.commit();
+}
+
 /**
  * Explicitly download, SHA-256 verify, extract, and atomically promote a Qwen3-ASR
  * model (`0.6b` or `1.7b`) and its pinned CrispASR runtime.
@@ -726,45 +1040,8 @@ async function setupQwen3Asr({
     ? cpuSupportsAvx2
     : await detectCpuAvx2SupportAsync({ platform, arch });
 
-  const admission = resolveQwen3AsrDeviceAdmission({
-    requestedDevice: device,
-    platform,
-    arch,
-    hasCuda13,
-    cpuSupportsAvx2: resolvedAvx2,
-  });
-  if (!admission.ok) {
-    throw fail(admission.code, admission.message);
-  }
-  const runtimeSpec = admission.runtime;
-
-  const fit = evaluateQwen3AsrDeviceFit({
-    modelId: modelSpec.id,
-    totalRamBytes,
-    freeRamBytes,
-    cpuSupportsAvx2: resolvedAvx2,
-    hasCuda13,
-    platform,
-    arch,
-  });
-  if (fit.hardBlocked) {
-    throw fail(
-      'QWEN3_ASR_INSUFFICIENT_MEMORY',
-      fit.reason || `This device does not have enough memory for ${modelSpec.displayName}.`,
-    );
-  }
-
-  const targetModelDir = getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
-  const targetRuntimeDir = getQwen3AsrRuntimeDir(userDataDir, runtimeSpec.id);
-  assertSafePathInsideRoot(userDataDir, targetModelDir, {
-    fsModule,
-    code: 'QWEN3_ASR_SETUP_INVALID',
-    expectDirectory: true,
-  });
-  assertSafePathInsideRoot(userDataDir, targetRuntimeDir, {
-    fsModule,
-    code: 'QWEN3_ASR_SETUP_INVALID',
-    expectDirectory: true,
+  const { runtimeSpec, targetModelDir, targetRuntimeDir } = admitQwen3AsrSetup({
+    userDataDir, modelSpec, device, platform, arch, totalRamBytes, freeRamBytes, resolvedAvx2, hasCuda13, fsModule,
   });
 
   // Check if model or runtime is already installed and passes full SHA-256 verification.
@@ -840,210 +1117,21 @@ async function setupQwen3Asr({
 
     // 1. Download and verify model files (mirror-first via downloadFromSources + modelFileUrls).
     if (!qwen3AsrSetupState.modelAlreadyValid) {
-      fsModule.mkdirSync(stageModelDir, { recursive: true });
-      const stagedModelFiles = [];
-
-      for (const file of modelSpec.files) {
-        throwIfQuitCommitted(isQuitCommitted, 'setup');
-        throwIfCanceled(cancelSignal);
-
-        const urls = resolveModelFileUrls(modelSpec.repository, modelSpec.revision, file.path);
-        for (const url of urls) {
-          if (!isAllowedDownloadUrl(url)) {
-            throw fail('QWEN3_ASR_URL_DISALLOWED', `Download URL is not on the allowlist: ${url}`);
-          }
-        }
-        const destPath = path.join(stageModelDir, ...String(file.path).split('/'));
-        fsModule.mkdirSync(path.dirname(destPath), { recursive: true });
-
-        emitSafeProgress(onProgress, {
-          phase: 'downloading-model',
-          modelId: modelSpec.id,
-          message: `Downloading ${modelSpec.displayName}…`,
-          downloadedBytes: qwen3AsrSetupState.completedBytes,
-          totalBytes: totalDownloadBytes,
-          percent: totalDownloadBytes > 0 ? Math.round((qwen3AsrSetupState.completedBytes / totalDownloadBytes) * 85) : 0,
-        });
-
-        const result = await downloadFromSources(downloader, {
-          urls,
-          destinationPath: destPath,
-          expectedSizeBytes: file.sizeBytes,
-          expectedSha256: file.sha256,
-          cancelSignal,
-          fsModule,
-          onProgress: (progress) => {
-            const fileDownloaded = Math.max(0, Number(progress && (progress.downloadedBytes ?? progress.downloaded)) || 0);
-            const overall = Math.min(totalDownloadBytes, qwen3AsrSetupState.completedBytes + fileDownloaded);
-            emitSafeProgress(onProgress, {
-              phase: 'downloading-model',
-              modelId: modelSpec.id,
-              message: `Downloading ${modelSpec.displayName}…`,
-              downloadedBytes: overall,
-              totalBytes: totalDownloadBytes,
-              percent: totalDownloadBytes > 0 ? Math.round((overall / totalDownloadBytes) * 85) : 0,
-              ...(progress && Number.isFinite(progress.speedBytesPerSec) ? { speedBytesPerSec: progress.speedBytesPerSec } : {}),
-              ...(progress && Number.isFinite(progress.etaSeconds) ? { etaSeconds: progress.etaSeconds } : {}),
-            });
-          },
-        });
-
-        throwIfCanceled(cancelSignal);
-
-        const stat = (fsModule.lstatSync || fsModule.statSync)(destPath);
-        if (stat.size !== file.sizeBytes) {
-          throw fail(
-            'QWEN3_ASR_ARTIFACT_INVALID',
-            `Downloaded Qwen3-ASR model file ${file.path} size mismatch (${stat.size} vs ${file.sizeBytes}).`,
-          );
-        }
-        if (!downloadResultVerifiedSha256(result, file.sha256)) {
-          const digest = await hashFileSha256(destPath, fsModule, cancelSignal);
-          if (digest !== file.sha256) {
-            throw fail(
-              'QWEN3_ASR_ARTIFACT_INVALID',
-              `Downloaded Qwen3-ASR model file ${file.path} failed SHA-256 verification.`,
-            );
-          }
-        }
-        qwen3AsrSetupState.completedBytes += file.sizeBytes;
-        stagedModelFiles.push({
-          path: file.path,
-          sizeBytes: file.sizeBytes,
-          sha256: file.sha256,
-        });
-      }
-
-      writeJsonAtomic(path.join(stageModelDir, INSTALL_RECORD), {
-        schemaVersion: 1,
-        modelId: modelSpec.id,
-        revision: modelSpec.revision,
-        files: stagedModelFiles,
-      }, fsModule);
+      await stageQwen3AsrModel({
+        modelSpec, stageModelDir, totalDownloadBytes, downloader, onProgress, cancelSignal, isQuitCommitted, fsModule,
+        qwen3AsrSetupState,
+      });
     }
 
     // 2. Download, SHA-256 verify, and extract runtime archive off-thread.
     if (!qwen3AsrSetupState.runtimeAlreadyValid) {
-      throwIfQuitCommitted(isQuitCommitted, 'setup');
-      throwIfCanceled(cancelSignal);
-
-      if (!isAllowedDownloadUrl(runtimeSpec.url)) {
-        throw fail('QWEN3_ASR_URL_DISALLOWED', `Runtime download URL is not on the allowlist: ${runtimeSpec.url}`);
-      }
-
-      fsModule.mkdirSync(stageArchiveDir, { recursive: true });
-      fsModule.mkdirSync(stageExtractDir, { recursive: true });
-
-      const archivePath = path.join(stageArchiveDir, runtimeSpec.fileName);
-
-      emitSafeProgress(onProgress, {
-        phase: 'downloading-runtime',
-        modelId: modelSpec.id,
-        runtimeId: runtimeSpec.id,
-        message: 'Downloading Qwen3-ASR runtime…',
-        downloadedBytes: qwen3AsrSetupState.completedBytes,
-        totalBytes: totalDownloadBytes,
-        percent: totalDownloadBytes > 0 ? Math.round((qwen3AsrSetupState.completedBytes / totalDownloadBytes) * 85) : 50,
+      const archivePath = await downloadQwen3AsrRuntime({
+        modelSpec, runtimeSpec, stageArchiveDir, stageExtractDir, totalDownloadBytes, downloader, onProgress,
+        cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState,
       });
-
-      const runtimeDownloadResult = await downloader({
-        url: runtimeSpec.url,
-        destinationPath: archivePath,
-        expectedSizeBytes: runtimeSpec.sizeBytes,
-        expectedSha256: runtimeSpec.sha256,
-        cancelSignal,
-        fsModule,
-        onProgress: (progress) => {
-          const fileDownloaded = Math.max(0, Number(progress && (progress.downloadedBytes ?? progress.downloaded)) || 0);
-          const overall = Math.min(totalDownloadBytes, qwen3AsrSetupState.completedBytes + fileDownloaded);
-          emitSafeProgress(onProgress, {
-            phase: 'downloading-runtime',
-            modelId: modelSpec.id,
-            runtimeId: runtimeSpec.id,
-            message: 'Downloading Qwen3-ASR runtime…',
-            downloadedBytes: overall,
-            totalBytes: totalDownloadBytes,
-            percent: totalDownloadBytes > 0 ? Math.round((overall / totalDownloadBytes) * 85) : 50,
-            ...(progress && Number.isFinite(progress.speedBytesPerSec) ? { speedBytesPerSec: progress.speedBytesPerSec } : {}),
-            ...(progress && Number.isFinite(progress.etaSeconds) ? { etaSeconds: progress.etaSeconds } : {}),
-          });
-        },
-      });
-
-      throwIfCanceled(cancelSignal);
-
-      const archiveStat = (fsModule.lstatSync || fsModule.statSync)(archivePath);
-      if (archiveStat.size !== runtimeSpec.sizeBytes) {
-        throw fail(
-          'QWEN3_ASR_RUNTIME_INVALID',
-          `Downloaded Qwen3-ASR runtime archive size mismatch (${archiveStat.size} vs ${runtimeSpec.sizeBytes}).`,
-        );
-      }
-      if (!downloadResultVerifiedSha256(runtimeDownloadResult, runtimeSpec.sha256)) {
-        const archiveDigest = await hashFileSha256(archivePath, fsModule, cancelSignal);
-        if (archiveDigest !== runtimeSpec.sha256) {
-          throw fail(
-            'QWEN3_ASR_RUNTIME_INVALID',
-            'Downloaded Qwen3-ASR runtime archive failed SHA-256 verification.',
-          );
-        }
-      }
-      qwen3AsrSetupState.completedBytes += runtimeSpec.sizeBytes;
-
-      emitSafeProgress(onProgress, {
-        phase: 'extracting-runtime',
-        modelId: modelSpec.id,
-        runtimeId: runtimeSpec.id,
-        message: 'Extracting Qwen3-ASR runtime…',
-        downloadedBytes: totalDownloadBytes,
-        totalBytes: totalDownloadBytes,
-        percent: 90,
-      });
-
-      await extractor(archivePath, stageExtractDir, runtimeSpec.archiveType, { cancelSignal });
-
-      throwIfCanceled(cancelSignal);
-
-      // Verify extract directory itself is not a symlink/junction before inspecting extracted tree.
-      assertSafePathInsideRoot(stageRoot, stageExtractDir, {
-        fsModule,
-        code: 'QWEN3_ASR_RUNTIME_INVALID',
-        expectDirectory: true,
-      });
-
-      // Remove the compressed archive after verified extraction so we do not double disk usage.
-      removeTreeBestEffort(stageArchiveDir, fsModule);
-
-      const stagedExePath = path.resolve(stageExtractDir, ...String(runtimeSpec.executableRelativePath).split('/'));
-      if (!isPathInsideDirectory(stagedExePath, stageExtractDir) || !fsModule.existsSync(stagedExePath)) {
-        throw fail(
-          'QWEN3_ASR_RUNTIME_INVALID',
-          `Extracted Qwen3-ASR runtime archive is missing ${runtimeSpec.executableRelativePath}.`,
-        );
-      }
-      try {
-        if (typeof fsModule.chmodSync === 'function') {
-          fsModule.chmodSync(stagedExePath, 0o755);
-        }
-      } catch (_error) {
-        // Best-effort on Windows.
-      }
-
-      const extractedFiles = await collectExtractedFileHashes(stageExtractDir, fsModule, cancelSignal);
-      writeJsonAtomic(path.join(stageRuntimeDir, INSTALL_RECORD), {
-        schemaVersion: 1,
-        runtimeId: runtimeSpec.id,
-        archiveFileName: runtimeSpec.fileName,
-        archiveSha256: runtimeSpec.sha256,
-        executableRelativePath: runtimeSpec.executableRelativePath,
-        extractedFiles,
-      }, fsModule);
-
-      // Verify staged runtime before promotion.
-      await verifyQwen3AsrRuntimeFiles(stageRuntimeDir, runtimeSpec, {
-        fsModule,
-        cancelSignal,
-        rootDir: stageRoot,
+      await extractQwen3AsrRuntime({
+        modelSpec, runtimeSpec, archivePath, stageRoot, stageRuntimeDir, stageArchiveDir, stageExtractDir, totalDownloadBytes,
+        extractor, onProgress, cancelSignal, fsModule,
       });
     }
 
@@ -1052,46 +1140,10 @@ async function setupQwen3Asr({
 
     // 3. Atomically promote staged directories with rollback on failure,
     //    serialized against active compute when `runPromotion` is provided.
-    const executePromotion = async () => {
-      throwIfQuitCommitted(isQuitCommitted, 'setup');
-      throwIfCanceled(cancelSignal);
-
-      if (typeof runSmokeValidation !== 'function') {
-        throw fail('QWEN3_ASR_SETUP_INVALID', 'Qwen3-ASR setup requires smoke validation.');
-      }
-      const modelDir = qwen3AsrSetupState.modelAlreadyValid ? targetModelDir : stageModelDir;
-      const runtimeDir = qwen3AsrSetupState.runtimeAlreadyValid ? targetRuntimeDir : stageRuntimeDir;
-      await runSmokeValidation({
-        modelDir,
-        executablePath: path.join(runtimeDir, 'extract', ...runtimeSpec.executableRelativePath.split('/')),
-        modelId: modelSpec.id,
-        device: runtimeSpec.device,
-        cancelSignal,
-      });
-      throwIfQuitCommitted(isQuitCommitted, 'setup');
-      throwIfCanceled(cancelSignal);
-
-      emitSafeProgress(onProgress, {
-        phase: 'finalizing',
-        modelId: modelSpec.id,
-        runtimeId: runtimeSpec.id,
-        message: 'Finalizing Qwen3-ASR installation…',
-        downloadedBytes: totalDownloadBytes,
-        totalBytes: totalDownloadBytes,
-        percent: 96,
-      });
-
-      if (!qwen3AsrSetupState.modelAlreadyValid) {
-        qwen3AsrSetupState.modelPromotion = promoteStagedDirectory(userDataDir, stageModelDir, targetModelDir, opId, fsModule);
-      }
-      if (!qwen3AsrSetupState.runtimeAlreadyValid) {
-        qwen3AsrSetupState.runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
-      }
-
-      // Both promotions succeeded; remove backups.
-      qwen3AsrSetupState.modelPromotion?.commit();
-      qwen3AsrSetupState.runtimePromotion?.commit();
-    };
+    const executePromotion = () => promoteQwen3AsrSetup({
+      userDataDir, modelSpec, runtimeSpec, targetModelDir, targetRuntimeDir, stageModelDir, stageRuntimeDir, opId,
+      totalDownloadBytes, runSmokeValidation, onProgress, cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState,
+    });
 
     if (typeof runPromotion === 'function') {
       await runPromotion({
