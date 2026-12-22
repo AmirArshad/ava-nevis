@@ -8,14 +8,24 @@ import time
 from pathlib import Path
 
 # The file system has no such operation. Anything else is a disk that did not take the write.
-_UNSUPPORTED = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EACCES, errno.EPERM}
+_UNSUPPORTED = {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
+_FOLDER_UNSUPPORTED = _UNSUPPORTED | {errno.EACCES, errno.EPERM}
 _LOCKED_BACKOFF_S = (0.05, 0.1, 0.2, 0.4)
+
+
+def sync_handle(descriptor: int) -> None:
+    """Force an open file to disk. A file system that cannot do that must not stop every save."""
+    try:
+        os.fsync(descriptor)
+    except OSError as exc:
+        if exc.errno not in _UNSUPPORTED:
+            raise
 
 
 def _sync_file(path: Path) -> None:
     # Windows flushes only a file that is open for writing.
     with open(path, "r+b") as handle:
-        os.fsync(handle.fileno())
+        sync_handle(handle.fileno())
 
 
 def sync_saved_file(path: str | os.PathLike) -> None:
@@ -30,14 +40,19 @@ def sync_saved_file(path: str | os.PathLike) -> None:
             time.sleep(delay)
     else:
         _sync_file(path)
+    sync_folder(path.parent)
+
+
+def sync_folder(folder: str | os.PathLike) -> None:
+    """Force the names in a folder to disk, where the system allows."""
     if os.name == "nt":
         return
     try:
-        folder = os.open(path.parent, os.O_RDONLY)
+        descriptor = os.open(folder, os.O_RDONLY)
         try:
-            os.fsync(folder)
+            os.fsync(descriptor)
         finally:
-            os.close(folder)
+            os.close(descriptor)
     except OSError as exc:
-        if exc.errno not in _UNSUPPORTED:
+        if exc.errno not in _FOLDER_UNSUPPORTED:
             raise

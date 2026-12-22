@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -21,8 +22,10 @@ from backend.audio.capture_recovery import (
     list_interrupted_captures,
     recover_capture,
     recover_captures,
+    write_recovery_handoff,
 )
 from backend.audio.constants import FINAL_CAPTURE_PCM_NAME
+from backend.audio.disk_sync import sync_saved_file
 from backend.meetings.scan_import import select_scannable_audio_files
 import backend.audio.streaming_post_processor as spp
 
@@ -503,6 +506,18 @@ def test_a_preexisting_final_that_does_not_reach_the_disk_keeps_the_capture(tmp_
     result = recover_captures(tmp_path, [session])
     assert [item["message"] for item in result["failed"]] == ["disk error"]
     assert json.loads((session / MANIFEST_FILENAME).read_text())["state"] == "finalizing"
+
+
+def test_a_file_system_without_sync_does_not_stop_a_save(tmp_path, monkeypatch):
+    def fsync(_handle):
+        raise OSError(errno.EINVAL, "not supported")
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    audio = tmp_path / "meeting.opus"
+    audio.write_bytes(b"audio")
+    sync_saved_file(audio)
+    write_recovery_handoff(tmp_path, "meeting", str(audio), 1.0, {"engine": "whisper"})
+    assert (tmp_path / "meeting.recovery-request.json").is_file()
 
 
 def test_truncated_preexisting_opus_does_not_delete_capture(tmp_path, monkeypatch):

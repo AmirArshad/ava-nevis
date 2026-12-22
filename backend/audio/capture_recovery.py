@@ -37,7 +37,7 @@ from .constants import (
     NORMALIZED_DESKTOP_NAME,
     NORMALIZED_MIC_NAME,
 )
-from .disk_sync import sync_saved_file
+from .disk_sync import sync_folder, sync_handle, sync_saved_file
 from .recorder_stdout import app_is_gone
 from .streaming_post_processor import (
     FinalizationError,
@@ -337,14 +337,9 @@ def write_recovery_handoff(
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False)
         handle.flush()
-        os.fsync(handle.fileno())
+        sync_handle(handle.fileno())
     os.replace(temporary, target)
-    if os.name != "nt":
-        descriptor = os.open(root, os.O_RDONLY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+    sync_folder(root)
 
 
 def audio_only_handoff_hook(recorder: Any) -> Optional[Callable[[str, float], None]]:
