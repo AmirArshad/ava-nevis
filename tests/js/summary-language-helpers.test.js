@@ -572,6 +572,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
     const meetingId = 'recording';
     const bar = { hidden: false };
     let stopped = false;
+    let audioSourceCleared = false;
     const controller = new AbortController();
     const context = loadRendererFunctions({
       meetingIdsEqual,
@@ -589,12 +590,14 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       loadMeetingHistory: async () => {},
       historySpeakers: { controller },
       stopSpeakerPreview: () => { stopped = true; },
-    }, deleteMethod, 'clearHistorySpeakers');
+      setMeetingAudioSource: () => { audioSourceCleared = true; },
+    }, deleteMethod, 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete');
     await context[deleteMethod](meetingId);
     assert.equal(context.currentMeetingId, null);
     assert.equal(context.historySpeakers, null);
     assert.equal(bar.hidden, true);
     assert.equal(stopped, true);
+    assert.equal(audioSourceCleared, true);
     assert.equal(controller.signal.aborted, true);
   }
 });

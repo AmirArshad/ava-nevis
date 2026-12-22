@@ -804,6 +804,56 @@ function copyMeetingTranscript() {
   });
 }
 
+/**
+ * Windows does not delete a file that the player holds open. When the open recording is one of `ids`,
+ * the player lets go of its file. Returns what `restorePlayerAfterFailedDelete` needs, or null.
+ */
+function releasePlayerForDelete(ids) {
+  const player = document.getElementById('audio-player');
+  if (!player?.src || !ids.some((id) => meetingIdsEqual(currentMeetingId, id))) return null;
+  stopSpeakerPreview?.();
+  const released = {
+    id: currentMeetingId,
+    audioPath: findMeetingById(currentMeetingId)?.audioPath,
+    currentTime: player.currentTime,
+    playing: !player.paused,
+  };
+  setMeetingAudioSource(null);
+  return released;
+}
+
+/** The recording is still there. Unless another one was opened meanwhile, the player goes on where it was. */
+function restorePlayerAfterFailedDelete(released) {
+  const player = document.getElementById('audio-player');
+  if (!released?.audioPath || !meetingIdsEqual(currentMeetingId, released.id) || player.src) return;
+  setMeetingAudioSource(released.audioPath);
+  seekMeetingAudio(released.currentTime, {
+    afterSeek: () => {
+      if (released.playing) player.play().catch((error) => console.warn('Audio play failed:', error));
+    },
+  });
+}
+
+/** Takes recordings that are really deleted out of the window: open recording, list and check marks. */
+function dropDeletedMeetings(ids) {
+  const isDeleted = (id) => ids.some((deletedId) => meetingIdsEqual(id, deletedId));
+  if (currentMeetingId && isDeleted(currentMeetingId)) {
+    // It may have been opened while the delete ran.
+    setMeetingAudioSource(null);
+    meetingDetails.style.display = 'none';
+    document.getElementById('meeting-details-empty').style.display = 'flex';
+    currentMeetingId = null;
+    clearHistorySpeakers();
+  }
+  meetings = meetings.filter((meeting) => !isDeleted(meeting.id));
+  for (const id of ids) {
+    checkedMeetingIds.delete(String(id));
+    if (typeof invalidateMeetingDetailCache === 'function') invalidateMeetingDetailCache(id);
+  }
+  if (typeof clearInFlightQueueHistoryRefresh === 'function') clearInFlightQueueHistoryRefresh();
+  renderMeetingList();
+}
+
 // Delete meeting
 async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
   const idToDelete = meetingId != null ? String(meetingId) : currentMeetingId;
@@ -816,15 +866,8 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
   const displayTitle = (meeting && meeting.title) || String(fallbackTitle || '').trim() || idToDelete;
 
   if (confirm(`Delete "${displayTitle}"? This cannot be undone.`)) {
+    const released = releasePlayerForDelete([idToDelete]);
     try {
-      // Release audio player file lock before deleting (Windows issue)
-      const audioPlayer = document.getElementById('audio-player');
-      if (audioPlayer.src) {
-        audioPlayer.pause();
-        audioPlayer.removeAttribute('src');
-        audioPlayer.load();
-      }
-
       addLog(`Deleting recording: ${displayTitle}...`);
 
       // Small delay to ensure OS releases the file handle
@@ -832,28 +875,13 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
 
       await window.electronAPI.deleteMeeting(idToDelete);
 
-      // Clear the view immediately
-      if (meetingIdsEqual(currentMeetingId, idToDelete)) {
-        meetingDetails.style.display = 'none';
-        document.getElementById('meeting-details-empty').style.display = 'flex';
-        currentMeetingId = null;
-        clearHistorySpeakers();
-      }
-
-      // Remove from local list immediately
-      meetings = meetings.filter((m) => !meetingIdsEqual(m.id, idToDelete));
-      if (typeof invalidateMeetingDetailCache === 'function') {
-        invalidateMeetingDetailCache(idToDelete);
-      }
-      if (typeof clearInFlightQueueHistoryRefresh === 'function') {
-        clearInFlightQueueHistoryRefresh();
-      }
-      renderMeetingList();
+      dropDeletedMeetings([idToDelete]);
       await loadMeetingHistory();
 
       addLog('Recording deleted.');
     } catch (error) {
       console.error('Delete failed:', error);
+      restorePlayerAfterFailedDelete(released);
       addLog(`Error: ${error.message}`, 'error');
       alert('Could not delete recording: ' + error.message);
     }

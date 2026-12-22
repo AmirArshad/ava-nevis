@@ -625,16 +625,7 @@ async function deleteCheckedMeetings() {
     : `Delete ${ids.length} selected recordings? This cannot be undone.`;
   if (!confirm(confirmMsg)) return;
 
-  // Release audio player file lock if a checked meeting is currently playing
-  const audioPlayer = document.getElementById('audio-player');
-  if (audioPlayer && audioPlayer.src) {
-    audioPlayer.pause();
-    audioPlayer.removeAttribute('src');
-    audioPlayer.load();
-    if (typeof window.__resetCustomAudioPlayer === 'function') {
-      window.__resetCustomAudioPlayer();
-    }
-  }
+  const released = releasePlayerForDelete(ids);
 
   await new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -648,23 +639,8 @@ async function deleteCheckedMeetings() {
     }
   }
 
-  if (currentMeetingId && ids.includes(String(currentMeetingId))) {
-    meetingDetails.style.display = 'none';
-    document.getElementById('meeting-details-empty').style.display = 'flex';
-    currentMeetingId = null;
-    clearHistorySpeakers();
-  }
-
-  meetings = meetings.filter((m) => !ids.includes(String(m.id)));
-  if (typeof invalidateMeetingDetailCache === 'function') {
-    ids.forEach((id) => invalidateMeetingDetailCache(id));
-  }
-  if (typeof clearInFlightQueueHistoryRefresh === 'function') {
-    clearInFlightQueueHistoryRefresh();
-  }
-  checkedMeetingIds.clear();
-  renderMeetingList();
-
+  dropDeletedMeetings(ids.filter((id) => !failures.some((failure) => failure.id === id)));
+  restorePlayerAfterFailedDelete(released);
   await loadMeetingHistory();
 
   if (failures.length === 0) {
