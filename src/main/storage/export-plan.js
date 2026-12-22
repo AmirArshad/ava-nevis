@@ -589,9 +589,15 @@ function createExportPlan(context) {
       }
       recordingFiles.push({ portablePath: `recordings/${rel}`, filePath: fullPath, sizeBytes: stats.size, mtime: stats.mtime });
       return true;
+    }, {
+      onUnreadable: (fullPath) => {
+        const name = path.basename(fullPath);
+        if (!isExcludedRecordingFileName(name) && !isExcludedRecordingDirName(name)) notes.unreadable.push(name);
+      },
     });
     throwIfExportAborted(signal);
     notes.captures.sort();
+    notes.unreadable.sort();
 
     // Reserve generated entry names first so recordings never take them.
     trackEntryName('recordings/meetings.json');
@@ -781,6 +787,22 @@ function createExportPlan(context) {
     }
   }
 
+  /** Chats that a damaged `threads.json` held. The chat store moved that file aside under a new name. */
+  async function planDamagedChatFiles(plan) {
+    const { items, chatDir, notes, signal } = plan;
+    const names = await fs.promises.readdir(chatDir).catch((error) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    for (const name of names.filter((item) => /^threads\.corrupt\.\d+\.json$/.test(item)).sort()) {
+      const buffer = await readRegularFile(path.join(chatDir, name), chatDir);
+      throwIfExportAborted(signal);
+      if (buffer === null) continue;
+      notes.damaged.push(name);
+      items.push({ kind: 'buffer', entryName: `chat/${name}`, buffer, sizeBytes: buffer.length, category: 'chat' });
+    }
+  }
+
   // Sanitized portable settings.json
   function planSettings(plan, settingsSnapshot) {
     const { items, portableOpts } = plan;
@@ -828,7 +850,7 @@ function createExportPlan(context) {
         caseInsensitive: caseInsensitivePaths,
       },
       // What the result has to say: recordings that are left out, damaged files, files that vanished.
-      notes: { captures: [], damaged: [], missing: [] },
+      notes: { captures: [], damaged: [], missing: [], unreadable: [] },
       signal,
     };
 
@@ -836,6 +858,7 @@ function createExportPlan(context) {
     await planLibrary(plan);
     throwIfExportAborted(signal);
     await planChats(plan);
+    await planDamagedChatFiles(plan);
     planSettings(plan, settingsSnapshot);
 
     const { items, notes } = plan;

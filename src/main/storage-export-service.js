@@ -174,15 +174,18 @@ function createStorageExportService(deps = {}) {
     return [path.resolve(path.join(getUserDataDir(), 'ai-addons'))];
   }
 
-  async function walkDirectory(rootDir, visitor) {
+  /** Walks regular files and folders. `onUnreadable` gets each one that the system refuses to show. */
+  async function walkDirectory(rootDir, visitor, { onUnreadable = () => {} } = {}) {
+    const skip = (err, fullPath) => {
+      if (!err || !['ENOENT', 'EACCES', 'EPERM'].includes(err.code)) throw err;
+      if (err.code !== 'ENOENT') onUnreadable(fullPath);
+    };
     let rootStats;
     try {
       rootStats = await fs.promises.lstat(rootDir);
     } catch (err) {
-      if (err && (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM')) {
-        return;
-      }
-      throw err;
+      skip(err, rootDir);
+      return;
     }
     if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
       return;
@@ -195,10 +198,8 @@ function createStorageExportService(deps = {}) {
       try {
         entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
       } catch (err) {
-        if (err && (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM')) {
-          continue;
-        }
-        throw err;
+        skip(err, currentDir);
+        continue;
       }
 
       for (const entry of entries) {
@@ -207,10 +208,8 @@ function createStorageExportService(deps = {}) {
         try {
           stats = await fs.promises.lstat(fullPath);
         } catch (err) {
-          if (err && (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM')) {
-            continue;
-          }
-          throw err;
+          skip(err, fullPath);
+          continue;
         }
         if (stats.isSymbolicLink()) {
           continue;

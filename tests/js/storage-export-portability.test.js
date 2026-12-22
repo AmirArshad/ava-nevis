@@ -226,6 +226,33 @@ test('files that a delete removes during the export are skipped and named, and t
   assert.deepEqual(warning(result, 'FILE_MISSING').names, ['b.md', 'b.opus', 'b.speakers.json']);
 });
 
+test('files and folders that the system does not let the app read are named', async (t) => {
+  const lib = library(t);
+  for (const name of ['a.opus', 'locked.opus', 'locked.lock', 'closed/b.opus']) lib.write(name, name);
+  const refuse = (full) => { throw Object.assign(new Error(`EPERM: ${full}`), { code: 'EPERM' }); };
+  const promises = {
+    ...fs.promises,
+    lstat: async (full) => (/locked\.(?:opus|lock)$/.test(full) ? refuse(full) : fs.promises.lstat(full)),
+    readdir: async (full, options) => (path.basename(full) === 'closed' ? refuse(full) : fs.promises.readdir(full, options)),
+  };
+  const { result, files } = await lib.run({}, { fs: { ...fs, promises } });
+  assert.ok(files.has('recordings/a.opus'));
+  const unreadable = warning(result, 'FILE_UNREADABLE');
+  assert.deepEqual(unreadable.names, ['closed', 'locked.opus']);
+  assert.doesNotMatch(unreadable.message, TRACES);
+});
+
+test('a damaged chat file that the app set aside goes in, with a warning', async (t) => {
+  const lib = library(t);
+  lib.write('chat/threads.json', { schemaVersion: 2, threads: [] }, lib.userData);
+  lib.write('chat/threads.corrupt.1797976383000.json', '{"threads":[', lib.userData);
+  lib.write('chat/other.json', '{}', lib.userData);
+  const { result, files, text } = await lib.run();
+  assert.equal(text('chat/threads.corrupt.1797976383000.json'), '{"threads":[');
+  assert.equal(files.has('chat/other.json'), false);
+  assert.deepEqual(warning(result, 'DAMAGED_FILE_INCLUDED').names, ['threads.corrupt.1797976383000.json']);
+});
+
 test('a linked recordings folder is exported, and the ZIP may not go into its real location', async (t) => {
   const lib = library(t);
   const real = path.join(lib.root, 'big-drive', 'my recordings');

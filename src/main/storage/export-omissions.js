@@ -88,7 +88,7 @@ function listNames(names) {
 }
 
 /** Plain sentences for the storage screen and the manifest. `names` holds every name. */
-function buildExportWarnings({ captures, damaged, missing }) {
+function buildExportWarnings({ captures, damaged, missing, unreadable }) {
   const warnings = [];
   const add = (code, names, one, many) => {
     if (names.length > 0) {
@@ -109,6 +109,11 @@ function buildExportWarnings({ captures, damaged, missing }) {
     'FILE_MISSING', missing,
     'One file was removed during the export and is not in the ZIP:',
     `${missing.length} files were removed during the export and are not in the ZIP:`,
+  );
+  add(
+    'FILE_UNREADABLE', unreadable,
+    'The system does not let AvaNevis read one item. It is not in the ZIP:',
+    `The system does not let AvaNevis read ${unreadable.length} items. They are not in the ZIP:`,
   );
   return warnings;
 }
