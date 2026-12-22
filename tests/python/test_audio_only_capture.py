@@ -198,6 +198,22 @@ def test_a_handoff_that_the_scan_did_not_store_stays(tmp_path, monkeypatch, faul
     assert _handoff(tmp_path).is_file()
 
 
+def test_a_later_scan_removes_a_stored_handoff_that_could_not_be_removed(tmp_path):
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    audio = tmp_path / f"{STEM}.wav"
+    shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", audio)
+    write_recovery_handoff(tmp_path, STEM, str(audio), 3.0, SELECTION)
+    left = _handoff(tmp_path).read_bytes()
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    _handoff(tmp_path).write_bytes(left)  # The app was closed between the save and the removal.
+    assert manager.scan_and_sync_recordings()["added"] == 0
+    assert not _handoff(tmp_path).exists()
+    # One with another request than History holds is not settled.
+    _handoff(tmp_path).write_text(json.dumps({**json.loads(left), "transcriptionSelection": {**SELECTION, "language": "de"}}))
+    manager.scan_and_sync_recordings()
+    assert _handoff(tmp_path).exists()
+
+
 def test_linux_recorder_cli_passes_the_choice_to_the_recorder(tmp_path, monkeypatch):
     seen = []
 

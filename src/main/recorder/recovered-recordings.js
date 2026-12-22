@@ -124,6 +124,15 @@ function createRecoveredRecordings(context) {
     return [...merged.values()];
   }
 
+  /** Without the requests whose handoff file is gone: a scan stored them, and the user may have retried since. */
+  function withoutSettledHandoffs(items) {
+    return (items || []).filter((item) => {
+      if (!item?.recoveryHandoff) return true;
+      const { dir, name } = path.parse(String(item.audioPath));
+      return fs.existsSync(path.join(dir, `${name}.recovery-request.json`));
+    });
+  }
+
   function recoveredSelectionPersistError(message) {
     const error = new Error(message || 'Recovered transcription requests were not saved.');
     error.code = 'PENDING_MEETING_PERSIST_FAILED';
@@ -159,7 +168,7 @@ function createRecoveredRecordings(context) {
   }
 
   async function stageRecoveredTranscriptionRequests(recoveredItems) {
-    const selected = mergeRecoveredSelections([], recoveredItems);
+    const selected = withoutSettledHandoffs(mergeRecoveredSelections([], recoveredItems));
     recorderState.pendingRecoveredSelections = selected.slice();
     if (selected.length === 0) {
       return;
@@ -208,7 +217,7 @@ function createRecoveredRecordings(context) {
     }
   }
 
-  return { mergeRecoveredSelections, stageRecoveredTranscriptionRequests, persistRecoveredRecording };
+  return { mergeRecoveredSelections, withoutSettledHandoffs, stageRecoveredTranscriptionRequests, persistRecoveredRecording };
 }
 
 module.exports = { createRecoveredRecordings };

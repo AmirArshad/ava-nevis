@@ -24,6 +24,7 @@ function createCaptureRecovery(context) {
     toDisplayCandidate,
     computeRecoveryTotals,
     mergeRecoveredSelections,
+    withoutSettledHandoffs,
     stageRecoveredTranscriptionRequests,
   } = context;
 
@@ -207,8 +208,10 @@ function createCaptureRecovery(context) {
             || `Discovery exited with code ${code}`,
         );
       }
-      recorderState.pendingRecoveredSelections = mergeRecoveredSelections(recorderState.pendingRecoveredSelections,
-        Array.isArray(result.handoffs) ? result.handoffs : []);
+      recorderState.pendingRecoveredSelections = mergeRecoveredSelections(
+        withoutSettledHandoffs(recorderState.pendingRecoveredSelections),
+        Array.isArray(result.handoffs) ? result.handoffs : [],
+      );
       const candidates = Array.isArray(result.candidates) ? result.candidates : [];
       recorderState.recoveryInternalCandidates = candidates
         .filter((item) => item && typeof item.captureDir === 'string' && item.captureDir)
@@ -254,6 +257,7 @@ function createCaptureRecovery(context) {
       return;
     }
     recorderState.recoveryScanImportPending = false;
+    recorderState.pendingRecoveredSelections = withoutSettledHandoffs(recorderState.pendingRecoveredSelections);
     if (
       recorderState.recoveryStatus === 'error'
       && recorderState.recoveryInternalCandidates.length === 0

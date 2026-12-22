@@ -652,6 +652,7 @@ function createRecorderService(deps) {
   // Recovery and the saving of recovered recordings call each other, so one name is forwarded.
   const {
     mergeRecoveredSelections,
+    withoutSettledHandoffs,
     stageRecoveredTranscriptionRequests,
     persistRecoveredRecording,
   } = createRecoveredRecordings({
@@ -673,7 +674,7 @@ function createRecorderService(deps) {
     recordingsMaintenanceGate, getBackendModuleArgs, collectPythonProcessOutput, scanRecordings,
     terminateProcessBestEffort, resolveRecoveryCandidateTimeoutMsFn, recorderState, getCaptureState,
     sanitizeRecoveryMessage, toDisplayCandidate, computeRecoveryTotals, mergeRecoveredSelections,
-    stageRecoveredTranscriptionRequests,
+    withoutSettledHandoffs, stageRecoveredTranscriptionRequests,
   });
 
   const {

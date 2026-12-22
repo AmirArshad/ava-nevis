@@ -691,13 +691,50 @@ test('recovery timeout remains classified when terminator waits for child close'
   assert.ok(state.failed.some((entry) => entry.code === 'RECOVERY_TIMEOUT'));
 });
 
+const handoffFile = (audioPath) => audioPath.replace(/\.wav$/, '.recovery-request.json');
+
+test('a request that a scan has stored is not offered again and does not reset a later Retry', async () => {
+  const request = recoveredSelection();
+  const audioPath = path.join(makeTempDir('avanevis-handoffs-'), 'app-only.wav');
+  fs.writeFileSync(handoffFile(audioPath), '{}');
+  let candidates = [sampleCandidate];
+  const staged = [];
+  const { service } = createRecoveryService({
+    spawnTrackedPython: (args) => createProc(args.includes('--list') ? {
+      success: true, candidates,
+      handoffs: fs.existsSync(handoffFile(audioPath))
+        ? [{ audioPath, transcriptionSelection: request, recoveryHandoff: true }] : [],
+    } : {
+      success: true, failed: [],
+      recovered: [{ captureDir: sampleCandidate.captureDir, audioPath: '/tmp/recording_a.opus', duration: 60 }],
+    }),
+    listMeetings: async () => [
+      // The user pressed Retry after the scan had added it.
+      { id: 'app-only', audioPath, transcriptionStatus: 'completed', transcriptionRequest: { ...request, attemptId: 'later' } },
+    ],
+    stageTranscriptionRequest: async (id) => { staged.push(id); return null; },
+    scanRecordings: async ({ beforeAutoResume }) => { await beforeAutoResume(); },
+  });
+  await service.discoverInterruptedCaptures();
+  fs.unlinkSync(handoffFile(audioPath)); // The start-up scan stored the request.
+  service.notifyScanImportSucceeded();
+  assert.equal((await service.recoverInterruptedCaptures()).success, true);
+  assert.deepEqual(staged, []);
+
+  candidates = [];
+  await service.discoverInterruptedCaptures();
+  assert.equal(service.getRecordingRecoveryState().status, 'idle');
+});
+
 test('restart replays multiple durable handoffs and retries an ack without restaging a completed attempt', async () => {
   const first = recoveredSelection();
   const second = { ...first, attemptId: '22222222-2222-4222-8222-222222222222', language: 'en' };
+  const folder = makeTempDir('avanevis-handoffs-');
   const items = [
-    { audioPath: '/tmp/restart-a.wav', transcriptionSelection: first, recoveryHandoff: true },
-    { audioPath: '/tmp/restart-b.wav', transcriptionSelection: second, recoveryHandoff: true },
+    { audioPath: path.join(folder, 'restart-a.wav'), transcriptionSelection: first, recoveryHandoff: true },
+    { audioPath: path.join(folder, 'restart-b.wav'), transcriptionSelection: second, recoveryHandoff: true },
   ];
+  for (const { audioPath } of items) fs.writeFileSync(handoffFile(audioPath), '{}');
   const meetings = [
     { id: 'first', audioPath: items[0].audioPath },
     { id: 'second', audioPath: items[1].audioPath, transcriptionRequest: second, transcriptionStatus: 'completed' },
@@ -709,8 +746,9 @@ test('restart replays multiple durable handoffs and retries an ack without resta
       if (args.includes('--list')) return createProc({ success: true, candidates: [], handoffs: items });
       assert.ok(args.includes('--ack-handoff'));
       const audio = args[args.indexOf('--ack-handoff') + 1];
-      events.push(`ack:${audio}`);
+      events.push(`ack:${path.basename(audio)}`);
       if (audio === items[1].audioPath && failAck) return createProc({ success: false }, { exitCode: 1 });
+      fs.unlinkSync(handoffFile(audio));
       return createProc({ success: true });
     },
     listMeetings: async () => meetings,
@@ -729,10 +767,10 @@ test('restart replays multiple durable handoffs and retries an ack without resta
   assert.equal(service.getRecordingRecoveryState().status, 'available');
   assert.equal(service.getRecordingRecoveryState().totals.count, 2);
   assert.equal((await service.recoverInterruptedCaptures()).success, false);
-  assert.deepEqual(events, ['stage:first', 'ack:/tmp/restart-a.wav', 'ack:/tmp/restart-b.wav']);
+  assert.deepEqual(events, ['stage:first', 'ack:restart-a.wav', 'ack:restart-b.wav']);
   assert.equal(service.getRecordingRecoveryState().scanImportPending, true);
   failAck = false;
   assert.equal((await service.recoverInterruptedCaptures()).success, true);
-  assert.deepEqual(events.slice(3), ['ack:/tmp/restart-b.wav', 'resume']);
+  assert.deepEqual(events.slice(3), ['ack:restart-b.wav', 'resume']);
   assert.equal(meetings[1].transcriptionStatus, 'completed');
 });

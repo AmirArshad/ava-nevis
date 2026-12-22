@@ -121,6 +121,16 @@ def remove_stored_handoff(audio_file: Path, meeting: Dict) -> None:
         print(f"Warning: Could not remove {recovery_handoff_path(audio_file).name}: {exc}", file=sys.stderr)
 
 
+def remove_stored_handoffs(recordings_dir: Path, meetings: List[Dict]) -> None:
+    """Retry the removal for recordings in History, after a crash or a file lock prevented it."""
+    waiting = {handoff.name for handoff in recordings_dir.glob(f"*{HANDOFF_SUFFIX}")}
+    for meeting in meetings if waiting else ():
+        if isinstance(meeting.get("audioPath"), str) and meeting["audioPath"]:
+            audio_file = recordings_dir / Path(meeting["audioPath"]).name
+            if recovery_handoff_path(audio_file).name in waiting:
+                remove_stored_handoff(audio_file, meeting)
+
+
 def remove_audio_only_handoff(audio_file: Path) -> None:
     """Drop the handoff once History holds the audio-only state."""
     if audio_only_handoff(audio_file) is None:

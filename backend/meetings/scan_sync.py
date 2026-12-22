@@ -30,6 +30,7 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
             if isinstance(m.get('audioPath'), str) and m['audioPath']
         }
         snapshot_ids = {m['id'] for m in snapshot_meetings if m.get('id')}
+        meeting_scan.remove_stored_handoffs(manager.recordings_dir, snapshot_meetings)
     return snapshot_audio_names, snapshot_ids
 
 
