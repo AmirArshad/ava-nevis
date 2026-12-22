@@ -18,13 +18,20 @@ const { redactSensitiveText } = require('../../ai-progress-sanitizer');
 const { buildChatHistoryTurns } = require('./chat-history');
 const { HISTORY_QA_CANCEL_CODE, createQaCancelError, awaitAbortable } = require('./llama-server-binary');
 const { filterMessagesToScope, summarizePriorTurns } = require('./retrieval-context');
+const { createUsedRecordings } = require('./used-recordings');
+
+/** How often one question searches when the library changes during the search itself. */
+const MAX_SEARCHES = 3;
 
 function createAskHistorySteps(context) {
   const {
     qaState, emitQaProgress, isModelLoaded, resolveRetiredReplacementEligibility, startTwoPhaseQaSession,
-    runPythonStdinJson, app, path, getModelById, getRetiredSummaryModelById, historySearchService,
+    runPythonStdinJson, app, path, fs, getModelById, getRetiredSummaryModelById, historySearchService,
     chatThreadStore, terminateProcessBestEffort, retrievalTimeoutMs,
   } = context;
+  const usedRecordings = createUsedRecordings({
+    fs, getLibraryPath: () => path.join(app.getPath('userData'), 'recordings', 'meetings.json'),
+  });
 
   /** The model a new chat asks for, or null for the default one. */
   function readRequestedModelId(options) {
@@ -79,16 +86,49 @@ function createAskHistorySteps(context) {
     return { eligibility, frozenModelId, frozenArtifact, activeContextTokens };
   }
 
-  /**
-   * Finds the evidence for a grounded question. The Python session stays open for the answer when
-   * there is any. From the sync on, a changed history ends the question.
-   */
-  async function retrieveEvidence({
-    chatTurn, controller, checkCurrent, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
+  /** Finds the evidence for a grounded question, and again when the library changes meanwhile. */
+  async function retrieveEvidence(chatTurn, search) {
+    chatTurn.search = search;
+    for (let searches = 1; ; searches += 1) {
+      chatTurn.retrieved = await searchOnce({ chatTurn, ...search }); // eslint-disable-line no-await-in-loop
+      if (searches === MAX_SEARCHES || chatTurn.retrieved.generation === historySearchService.getGeneration()) return;
+    }
+  }
+
+  /** A question that waited searches again when any recording changed. */
+  async function refreshEvidence(chatTurn, signal) {
+    if (!chatTurn.search || chatTurn.retrieved.generation === historySearchService.getGeneration()) return;
+    await retrieveEvidence(chatTurn, { ...chatTurn.search, signal });
+  }
+
+  /** Refuses an answer when a recording it uses changed after the search. */
+  function assertEvidenceCurrent({ retrieved }) {
+    if (!retrieved?.records) return;
+    const generation = historySearchService.getGeneration();
+    if (generation === retrieved.checkedGeneration) return;
+    if (!usedRecordings.areUnchanged(retrieved.records, retrieved.evidence)) {
+      throw new Error('A recording used for this answer changed. Please ask again.');
+    }
+    retrieved.checkedGeneration = generation;
+  }
+
+  /** Ends the Python session that waits with the evidence of an earlier search. */
+  function endWaitingSession(chatTurn) {
+    chatTurn.cleanupQueuedSessionAbort();
+    chatTurn.cleanupQueuedSessionAbort = () => {};
+    chatTurn.twoPhaseSession?.dispose();
+    chatTurn.twoPhaseSession = null;
+  }
+
+  /** One search. The Python session stays open for the answer when there is any evidence. */
+  async function searchOnce({
+    chatTurn, controller, signal = controller.signal, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
   }) {
-    qaState.activeQaRequest.phase = 'retrieving';
+    endWaitingSession(chatTurn);
+    chatTurn.retrieved = null;
+    if (qaState.activeQaRequest?.controller === controller) qaState.activeQaRequest.phase = 'retrieving';
     const preflightRegistrar = createCancellableProcessRegistrar({
-      cancelSignal: controller.signal,
+      cancelSignal: signal,
       terminateProcess: terminateProcessBestEffort,
       registerProcess: (proc) => {
         if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
@@ -107,12 +147,10 @@ function createAskHistorySteps(context) {
     });
 
     const generation = historySearchService.getGeneration();
-    await awaitAbortable(historySearchService.ensureSynced(), controller.signal);
+    // Read before the sync: a later change can then only look like a change, never go unseen.
+    const records = await usedRecordings.snapshot() || new Map();
+    await awaitAbortable(historySearchService.ensureSynced(), signal);
     preflightRegistrar.throwIfCancelled();
-    chatTurn.assertFresh = () => {
-      checkCurrent();
-      if (historySearchService.getGeneration() !== generation) throw new Error('History changed while answering; please retry.');
-    };
     const existingMessages = filterMessagesToScope(modeIsolatedMessages, effectiveScope);
     const historyTurns = buildChatHistoryTurns(existingMessages, chatMode);
 
@@ -165,7 +203,7 @@ function createAskHistorySteps(context) {
     const retrieval = await awaitAbortable(historySearchService.enqueueOperation(async () => {
       chatTurn.assertFresh();
       return runRetrieval();
-    }), controller.signal);
+    }), signal);
     chatTurn.assertFresh();
     preflightRegistrar.cleanup();
     preflightRegistrar.throwIfCancelled();
@@ -187,11 +225,14 @@ function createAskHistorySteps(context) {
       chatTurn.cleanupQueuedSessionAbort = () => controller.signal.removeEventListener('abort', handleQueuedAbort);
     }
 
-    return { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns };
+    return {
+      evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, records, generation, checkedGeneration: generation,
+    };
   }
 
   /** Saves and returns the answer of a question without evidence. No model is loaded for it. */
-  async function answerNoMatch({ chatTurn, options, question, searchedMeetingCount, detectedDateFilter, retrievalMode }) {
+  async function answerNoMatch({ chatTurn, options, question }) {
+    const { searchedMeetingCount, detectedDateFilter, retrievalMode } = chatTurn.retrieved;
     const noMatchAnswer = searchedMeetingCount === 0
       ? 'No indexed recordings match the selected filter yet.'
       : (detectedDateFilter
@@ -210,7 +251,6 @@ function createAskHistorySteps(context) {
       evidenceCount: 0,
       scope: options.scope || null,
     }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
-    chatTurn.assertFresh();
     emitQaProgress({
       threadId: chatTurn.thread.id,
       phase: 'completed',
@@ -231,8 +271,8 @@ function createAskHistorySteps(context) {
   }
 
   /** Saves and returns the answer. A General chat keeps no citations, sources or counts. */
-  async function saveAnswer({ chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, retrieved, qaResult }) {
-    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode } = retrieved;
+  async function saveAnswer({ chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, qaResult }) {
+    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode } = chatTurn.retrieved;
     const finalStatus = qaResult.status || 'answered';
     const finalFailureReason = qaResult.failureReason || null;
     const finalDateFilter = isGeneralChat ? null : (qaResult.detectedDateFilter || detectedDateFilter || null);
@@ -265,7 +305,6 @@ function createAskHistorySteps(context) {
       evidenceCount: finalEvidenceCount,
       scope: options.scope || null,
     }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
-    chatTurn.assertFresh();
 
     emitQaProgress({
       threadId: chatTurn.thread.id,
@@ -308,7 +347,10 @@ function createAskHistorySteps(context) {
     }
   }
 
-  return { readRequestedModelId, resolveTurnThread, retrieveEvidence, answerNoMatch, saveAnswer, reportFailure };
+  return {
+    readRequestedModelId, resolveTurnThread, retrieveEvidence, refreshEvidence, assertEvidenceCurrent, answerNoMatch,
+    saveAnswer, reportFailure,
+  };
 }
 
 module.exports = { createAskHistorySteps };

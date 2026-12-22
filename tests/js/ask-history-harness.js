@@ -25,7 +25,7 @@ const { createHistoryQaService, HISTORY_QA_CANCEL_CODE } = require('../../src/ma
 const ARCH = { linux: 'x64', win32: 'x64', darwin: 'arm64' };
 const MODEL_ID = 'qwen3.5-9b-q4-k-m';
 const STOPPED = 'Response generation was stopped.';
-const HISTORY_CHANGED = 'History changed while answering; please retry.';
+const RECORDING_CHANGED = 'A recording used for this answer changed. Please ask again.';
 const SETUP_RUNNING = 'Local AI setup is in progress; please retry.';
 const EVIDENCE = Object.freeze({
   evidenceId: 'E1', meetingId: 'm1', meetingTitle: 'Launch Sync', meetingDate: '2026-11-18T10:00:00', excerpt: 'Beta launches December 4.',
@@ -39,7 +39,14 @@ const READY_GPU = Object.freeze({
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 const cancel = (reason = 'Stopped by the test.') => (h) => { h.service.cancelActiveQuestion(reason); };
 const fail = (message, extra = {}) => () => { throw Object.assign(new Error(message), extra); };
-const changeHistory = (h) => { h.generation += 1; };
+/** Writes the library as a commit does, then reports the change. `m1` is the recording of the evidence. */
+const writeLibrary = (h, records) => fs.writeFileSync(path.join(h.tmpDir, 'recordings', 'meetings.json'), JSON.stringify(records));
+const readLibrary = (h) => JSON.parse(fs.readFileSync(path.join(h.tmpDir, 'recordings', 'meetings.json'), 'utf8'));
+const changeOther = (h) => { writeLibrary(h, [...readLibrary(h), { id: `new-${h.generation}`, title: 'New' }]); h.generation += 1; };
+const changeUsed = (h) => {
+  writeLibrary(h, readLibrary(h).map((record) => (record.id === 'm1' ? { ...record, title: `Renamed ${h.generation}` } : record)));
+  h.generation += 1;
+};
 
 function createChatHarness(t, {
   platform = 'linux',
@@ -76,6 +83,8 @@ function createChatHarness(t, {
     tmpDir, runtimeDir, runtimeArtifact, trace: [], events: [], requests: [], spawns: [], processes: {},
     generation: 1, setupInFlight: false, quitCommitted: false, computeBusy: false, openSlots: 0,
   };
+  fs.mkdirSync(path.join(tmpDir, 'recordings'));
+  writeLibrary(h, [{ id: 'm1', title: 'Launch Sync' }, { id: 'm2', title: 'Budget' }]);
   const counts = {};
   /** Notes the step, then runs what the test hung on it. */
   const step = (name, ...args) => {
@@ -314,5 +323,6 @@ async function checkExit(h, outcome, {
 }
 
 module.exports = {
-  ANSWERED, EVIDENCE, HISTORY_CHANGED, MODEL_ID, RETRIEVED, SETUP_RUNNING, STOPPED, cancel, changeHistory, checkExit, createChatHarness, fail, nextTurn,
+  ANSWERED, EVIDENCE, MODEL_ID, RECORDING_CHANGED, RETRIEVED, SETUP_RUNNING, STOPPED, cancel, changeOther, changeUsed, checkExit, createChatHarness, fail, nextTurn,
+  readLibrary, writeLibrary,
 };

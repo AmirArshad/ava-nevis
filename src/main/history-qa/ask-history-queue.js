@@ -15,7 +15,7 @@ const { createQaCancelError, resolveLlamaServerBinary } = require('./llama-serve
 function createQueuedAnswer(context) {
   const {
     qaState, emitQaProgress, emitModelState, isModelLoaded, resolveEligibility, reportUnloaded,
-    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson,
+    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson, refreshEvidence,
     app, path, fs, platform, distributionMode, pinnedLinuxServer, getSummaryArtifactPath, getSummaryRuntimeDir,
     getSummaryDeviceMemory, resolveCudaStatusForTranscription, resolveSummaryCudaStatus,
     terminateProcessBestEffort, qaTimeoutMs,
@@ -239,9 +239,9 @@ function createQueuedAnswer(context) {
 
   async function runQueuedAnswer({
     chatTurn, controller, wallClockRegister, wallClockOpts, question, chatMode, frozenModelId, frozenArtifact,
-    activeContextTokens, retrieved,
+    activeContextTokens,
   }) {
-    chatTurn.assertFresh();
+    chatTurn.checkCurrent();
     const combinedController = linkAbortSignals(controller, wallClockOpts);
     const registrar = createCancellableProcessRegistrar({
       cancelSignal: combinedController.signal,
@@ -256,8 +256,16 @@ function createQueuedAnswer(context) {
       createCancelError: () => createQaCancelError(),
     });
 
+    /** False when the library changed and nothing matches any more, so there is nothing to answer. */
+    const hasCurrentEvidence = async () => {
+      await refreshEvidence(chatTurn, combinedController.signal);
+      registrar.throwIfCancelled();
+      return chatMode === 'general' || chatTurn.retrieved.evidence.length > 0;
+    };
+
     try {
       registrar.throwIfCancelled();
+      if (!await hasCurrentEvidence()) return null;
 
       const admitted = await confirmFrozenModel({ registrar, frozenModelId, frozenArtifact });
 
@@ -290,15 +298,16 @@ function createQueuedAnswer(context) {
         binaryInfo, checkLiveAdmission,
       });
 
-      if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
-        qaState.activeQaRequest.phase = 'generating';
-      }
-
       try {
+        // Loading takes long enough for another change.
+        if (!await hasCurrentEvidence()) return null;
+        if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+          qaState.activeQaRequest.phase = 'generating';
+        }
         chatTurn.assertFresh();
         const qaPayload = buildAnswerPayload({
-          question, chatMode, activeContextTokens, retrieved, admitted, modelPath, runtimeDir, executionMode, serverUrl,
-          serverToken,
+          question, chatMode, activeContextTokens, retrieved: chatTurn.retrieved, admitted, modelPath, runtimeDir,
+          executionMode, serverUrl, serverToken,
         });
         return await runAnswer({ chatTurn, registrar, admitted, userDataDir, runtimeDir, executionMode, qaPayload });
       } finally {

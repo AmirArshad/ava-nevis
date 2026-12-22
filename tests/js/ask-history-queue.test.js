@@ -10,7 +10,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const {
-  HISTORY_CHANGED, MODEL_ID, RETRIEVED, SETUP_RUNNING, STOPPED, cancel, changeHistory, checkExit, createChatHarness, fail, nextTurn,
+  EVIDENCE, MODEL_ID, RECORDING_CHANGED, RETRIEVED, SETUP_RUNNING, STOPPED, cancel, changeOther, changeUsed, checkExit, createChatHarness, fail, nextTurn,
+  readLibrary, writeLibrary,
 } = require('./ask-history-harness');
 
 const REASON = 'Stopped by the test.';
@@ -31,6 +32,9 @@ const CLI_END = 'exit-wait state:unloaded slot-free';
 /** A cancel tells the waiting child to stop and kills it, and the active request kills it again. */
 const CANCEL_CHILD = `${END_CHILD} kill:two-phase`;
 const ABORTED_START = 'state:unloading kill:server exit-wait state:unloaded';
+const AGAIN = `${END_CHILD} >retrieving sync index-lock run:two-phase retrieve:two-phase`;
+const REST = `${ANSWER.slice(WAIT.length)}`;
+const SAVED = 'slot-free append-turn before-commit >completed settled';
 const TIMED_OUT = 'Local history Q&A timed out after 10 minutes.';
 const TIME_LIMIT_MS = 10 * 60 * 1000;
 
@@ -59,7 +63,17 @@ const cancelLater = async (h) => { await nextTurn(); cancel()(h); await nextTurn
 const EXITS = [
   // Waiting for the slot. The caller hears at once, the slot is freed when the action ends.
   ['cancelled while queued', { on: { queue: cancelLater }, error: REASON, cancelled: true, trace: `${WAIT} ${CANCEL_CHILD} >cancelled settled slot-free` }],
-  ['the history changes while queued', { on: { queue: changeHistory }, error: HISTORY_CHANGED, trace: `${WAIT} slot-free >error ${END_CHILD} settled` }],
+  // The search runs again, with a new child.
+  ['another recording changes while queued', {
+    on: { queue: changeOther }, result: 'answered', threads: [2], state: 'loaded/ready', trace: `${WAIT} ${AGAIN} ${REST} ${SAVED}`,
+  }],
+  ['the recording it found changes while queued', {
+    on: { queue: changeUsed }, result: 'answered', threads: [2], state: 'loaded/ready', trace: `${WAIT} ${AGAIN} ${REST} ${SAVED}`,
+  }],
+  ['cancelled during the second search', {
+    on: { queue: changeOther, 'sync#2': cancel() }, error: REASON, cancelled: true,
+    trace: `${WAIT} ${END_CHILD} >retrieving sync >cancelled settled slot-free`,
+  }],
   ['a setup starts while queued', {
     on: { queue: (h) => { h.setupInFlight = true; } }, error: SETUP_RUNNING, trace: `${WAIT} slot-free >error ${END_CHILD} settled`,
   }],
@@ -167,8 +181,11 @@ const EXITS = [
     trace: `${SPAWN} health ${CANCEL_CHILD} >cancelled state:unloading settled kill:server exit-wait state:unloaded slot-free`,
   }],
   // The server is ready, so it stays loaded for the next question.
-  ['the history changes during the load', {
-    on: { health: changeHistory }, error: HISTORY_CHANGED, state: 'loaded/ready', trace: `${LOADED} slot-free >error ${END_CHILD} settled`,
+  ['another recording changes during the load', {
+    on: { health: changeOther }, result: 'answered', threads: [2], state: 'loaded/ready', trace: `${LOADED} ${AGAIN} answer:two-phase ${SAVED}`,
+  }],
+  ['the recording it found changes during the load', {
+    on: { health: changeUsed }, result: 'answered', threads: [2], state: 'loaded/ready', trace: `${LOADED} ${AGAIN} answer:two-phase ${SAVED}`,
   }],
   ['cancelled as the server gets ready', {
     on: { maps: cancel() }, error: REASON, cancelled: true, state: 'loaded/ready', trace: `${SPAWN} health maps ${CANCEL_CHILD} >cancelled state:loaded settled slot-free`,
@@ -196,12 +213,12 @@ const EXITS = [
     server: false, on: { 'exit-wait#2': fail('Exit unconfirmed') }, error: 'Exit unconfirmed', state: 'release_error/exit_unconfirmed',
     trace: `${GATE} exit-wait exit-wait state:release_error slot-free >error ${END_CHILD} settled`,
   }],
-  ['the history changes as a one-shot run starts', {
-    server: false, on: { 'state:loading': changeHistory }, error: HISTORY_CHANGED, state: 'unloaded/cli_turn_finished',
-    trace: `${CLI_LOADED} state:unloaded slot-free >error ${END_CHILD} settled`,
+  ['another recording changes as a one-shot run starts', {
+    server: false, on: { 'state:loading': changeOther }, result: 'answered', threads: [2], state: 'unloaded/cli_turn_finished',
+    trace: `${CLI_LOADED} ${AGAIN} ${END_CHILD} build-env run:runner answer:runner ${CLI_END} append-turn before-commit >completed settled`,
   }],
-  ['the history changes while the environment is built', {
-    server: false, on: { 'build-env': changeHistory }, error: HISTORY_CHANGED, state: 'unloaded/cli_turn_finished',
+  ['the recording it uses changes while the environment is built', {
+    server: false, on: { 'build-env': changeUsed }, error: RECORDING_CHANGED, state: 'unloaded/cli_turn_finished',
     trace: `${CLI_LOADED} ${END_CHILD} build-env state:unloaded slot-free >error settled`,
   }],
   ['a one-shot run fails', {
@@ -214,8 +231,19 @@ const EXITS = [
   }],
 
   // The save.
-  ['the history changes during the answer', {
-    on: { answer: (h) => { changeHistory(h); return 'reply'; } }, error: HISTORY_CHANGED, state: 'loaded/ready', trace: `${ANSWER} slot-free >error settled`,
+  ['the recording it uses changes during the answer', {
+    on: { answer: (h) => { changeUsed(h); return 'reply'; } }, error: RECORDING_CHANGED, state: 'loaded/ready', trace: `${ANSWER} slot-free >error settled`,
+  }],
+  ['the recording it uses is deleted during the answer', {
+    on: { answer: (h) => { writeLibrary(h, readLibrary(h).filter(({ id }) => id !== 'm1')); h.generation += 1; return 'reply'; } },
+    error: RECORDING_CHANGED, state: 'loaded/ready', trace: `${ANSWER} slot-free >error settled`,
+  }],
+  ['the library cannot be read after a change during the answer', {
+    on: { answer: (h) => { fs.writeFileSync(path.join(h.tmpDir, 'recordings', 'meetings.json'), '['); h.generation += 1; return 'reply'; } },
+    error: RECORDING_CHANGED, state: 'loaded/ready', trace: `${ANSWER} slot-free >error settled`,
+  }],
+  ['another recording changes during the answer', {
+    on: { answer: (h) => { changeOther(h); return 'reply'; } }, result: 'answered', threads: [2], state: 'loaded/ready', trace: `${ANSWER} ${SAVED}`,
   }],
   ['quit during the answer', {
     on: { answer: (h) => { h.quitCommitted = true; return 'reply'; } }, error: STOPPED, cancelled: true, state: 'loaded/ready',
@@ -241,8 +269,8 @@ const EXITS = [
   ['cancelled just before the commit', {
     on: { 'before-commit': cancel() }, error: REASON, cancelled: true, state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn before-commit >cancelled settled`,
   }],
-  ['the history changes just before the commit', {
-    on: { 'before-commit': changeHistory }, error: HISTORY_CHANGED, state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn before-commit >error settled`,
+  ['the recording it uses changes just before the commit', {
+    on: { 'before-commit': changeUsed }, error: RECORDING_CHANGED, state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn before-commit >error settled`,
   }],
 
   // The answers.
@@ -323,6 +351,41 @@ test('a loaded server is stopped before a one-shot run', async (t) => {
     'cuda13', 'state:unloading', 'kill:server', 'exit-wait', 'state:unloaded', 'exit-wait', 'memory', 'eligibility', 'state:loading',
     'abort:two-phase', 'kill:two-phase', 'build-env',
   ]);
+});
+
+test('the answer after a second search uses and cites what that search found', async (t) => {
+  let searches = 0;
+  const later = { ...EVIDENCE, meetingId: 'm2', excerpt: 'Moved to December 9.' };
+  const h = createChatHarness(t, {
+    on: {
+      queue: changeOther,
+      retrieve: (_h, proc) => {
+        searches += 1;
+        proc.stdout.emit('data', `${JSON.stringify({ evidence: [searches === 1 ? EVIDENCE : later], searchedMeetingCount: searches })}\n`);
+      },
+    },
+    answer: { status: 'answered', answerMarkdown: 'December 9 [E1].', citations: [later] },
+  });
+  const { result } = await h.ask();
+  assert.deepEqual(h.requestFor('answer').evidence, [later]);
+  assert.equal(result.searchedMeetingCount, 2);
+});
+
+test('a second search that finds nothing loads no model', async (t) => {
+  let searches = 0;
+  const h = createChatHarness(t, {
+    on: {
+      queue: changeOther,
+      retrieve: (_h, proc) => {
+        searches += 1;
+        proc.stdout.emit('data', `${JSON.stringify({ evidence: searches === 1 ? [EVIDENCE] : [], searchedMeetingCount: 1 })}\n`);
+        if (searches === 2) proc.emit('close', 0);
+      },
+    },
+  });
+  await checkExit(h, await h.ask(), {
+    result: 'no_matching_excerpts', threads: [2], trace: `${WAIT} ${AGAIN} ${SAVED}`,
+  });
 });
 
 test('after a failed launch the next question starts the server', async (t) => {

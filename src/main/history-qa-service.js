@@ -232,16 +232,17 @@ function createHistoryQaService(deps) {
   });
 
   const {
-    readRequestedModelId, resolveTurnThread, retrieveEvidence, answerNoMatch, saveAnswer, reportFailure,
+    readRequestedModelId, resolveTurnThread, retrieveEvidence, refreshEvidence, assertEvidenceCurrent, answerNoMatch,
+    saveAnswer, reportFailure,
   } = createAskHistorySteps({
     qaState, emitQaProgress, isModelLoaded, resolveRetiredReplacementEligibility, startTwoPhaseQaSession,
-    runPythonStdinJson, app, path, getModelById, getRetiredSummaryModelById, historySearchService,
+    runPythonStdinJson, app, path, fs, getModelById, getRetiredSummaryModelById, historySearchService,
     chatThreadStore, terminateProcessBestEffort, retrievalTimeoutMs,
   });
 
   const { runQueuedAnswer } = createQueuedAnswer({
     qaState, emitQaProgress, emitModelState, isModelLoaded, resolveEligibility, reportUnloaded,
-    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson,
+    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson, refreshEvidence,
     app, path, fs, platform, distributionMode, pinnedLinuxServer, getSummaryArtifactPath, getSummaryRuntimeDir,
     getSummaryDeviceMemory, resolveCudaStatusForTranscription, resolveSummaryCudaStatus,
     terminateProcessBestEffort, qaTimeoutMs,
@@ -276,7 +277,13 @@ function createHistoryQaService(deps) {
       newThread: null,
       twoPhaseSession: null,
       cleanupQueuedSessionAbort: () => {},
-      assertFresh: null,
+      search: null,
+      retrieved: null,
+      checkCurrent,
+      assertFresh: () => {
+        checkCurrent();
+        assertEvidenceCurrent(chatTurn);
+      },
     };
     try {
     checkCurrent();
@@ -294,11 +301,8 @@ function createHistoryQaService(deps) {
       const messages = Array.isArray(chatTurn.thread.messages) ? chatTurn.thread.messages : [];
       const modeIsolatedMessages = sliceMessagesSinceModeSwitch(messages, chatMode);
 
-      chatTurn.assertFresh = () => {
-        checkCurrent();
-      };
       // General chat skips the retrieval and keeps these.
-      let retrieved = {
+      chatTurn.retrieved = {
         evidence: [],
         searchedMeetingCount: 0,
         detectedDateFilter: '',
@@ -307,15 +311,14 @@ function createHistoryQaService(deps) {
       };
 
       if (!isGeneralChat) {
-        retrieved = await retrieveEvidence({
-          chatTurn, controller, checkCurrent, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
+        await retrieveEvidence(chatTurn, {
+          controller, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
         });
 
         // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
-        if (retrieved.evidence.length === 0) {
+        if (chatTurn.retrieved.evidence.length === 0) {
           chatTurn.assertFresh();
-          const { searchedMeetingCount, detectedDateFilter, retrievalMode } = retrieved;
-          return await answerNoMatch({ chatTurn, options, question, searchedMeetingCount, detectedDateFilter, retrievalMode });
+          return await answerNoMatch({ chatTurn, options, question });
         }
       }
 
@@ -339,13 +342,15 @@ function createHistoryQaService(deps) {
         terminateProcess: terminateProcessBestEffort,
         action: (wallClockRegister, wallClockOpts) => runQueuedAnswer({
           chatTurn, controller, wallClockRegister, wallClockOpts, question, chatMode, frozenModelId, frozenArtifact,
-          activeContextTokens, retrieved,
+          activeContextTokens,
         }),
       })), controller.signal);
 
       chatTurn.assertFresh();
+      // A second search in the queue found nothing.
+      if (!qaResult) return await answerNoMatch({ chatTurn, options, question });
       return await saveAnswer({
-        chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, retrieved, qaResult,
+        chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, qaResult,
       });
     } catch (caught) {
       // Whatever failed after a cancel, the user stopped the question.

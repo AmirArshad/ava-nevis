@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  HISTORY_CHANGED, MODEL_ID, SETUP_RUNNING, STOPPED, cancel, changeHistory, checkExit, createChatHarness, fail, nextTurn,
+  MODEL_ID, SETUP_RUNNING, STOPPED, cancel, changeOther, changeUsed, checkExit, createChatHarness, fail, nextTurn,
 } = require('./ask-history-harness');
 
 const REASON = 'Stopped by the test.';
@@ -17,6 +17,13 @@ const SEARCH = `${THREAD} >retrieving sync index-lock`;
 const RETRIEVE = `${SEARCH} run:two-phase retrieve:two-phase`;
 const END_CHILD = 'abort:two-phase kill:two-phase';
 const NO_MATCH = { evidence: [], searchedMeetingCount: 2 };
+const AGAIN = '>retrieving sync index-lock run:two-phase retrieve:two-phase';
+const NO_MATCH_SAVED = 'append-turn before-commit >completed settled';
+/** Runs the hook the first time and lets the process reply after that. */
+const once = (hook) => {
+  let done = false;
+  return (...args) => { if (done) return 'reply'; done = true; return hook(...args); };
+};
 const NOT_FOUND = 'Chat thread not found.';
 const INVALID_MODEL = 'Invalid Chat model selection.';
 
@@ -103,8 +110,6 @@ const EXITS = [
     on: { 'index-lock': fail('Previous history operation is still stopping; please retry.') },
     error: 'Previous history operation is still stopping; please retry.', threads: [], trace: `${SEARCH} >error settled`,
   }],
-  ['the history changes during the sync', { on: { sync: changeHistory }, error: HISTORY_CHANGED, threads: [], trace: `${SEARCH} >error settled` }],
-  ['the history changes before the index lock', { on: { 'index-lock': changeHistory }, error: HISTORY_CHANGED, threads: [], trace: `${SEARCH} >error settled` }],
   ['cancelled before the index lock', { on: { 'index-lock': cancel() }, error: REASON, cancelled: true, threads: [], trace: `${SEARCH} >cancelled settled` }],
 
   // The retrieval.
@@ -125,8 +130,18 @@ const EXITS = [
     on: { retrieve: cancel() }, error: REASON, cancelled: true, threads: [],
     trace: `${RETRIEVE} kill:two-phase kill:two-phase >cancelled ${END_CHILD} settled`,
   }],
-  ['the history changes during the retrieval', {
-    on: { retrieve: (h) => { changeHistory(h); return 'reply'; } }, error: HISTORY_CHANGED, threads: [], trace: `${RETRIEVE} >error ${END_CHILD} settled`,
+  // A changed library is searched again, also when the recording that was found changed.
+  ...[['another recording', changeOther], ['the recording it finds', changeUsed]].flatMap(([what, change]) => [
+    [`${what} changes during the sync`, {
+      retrieval: NO_MATCH, on: { 'sync#1': change }, result: 'no_matching_excerpts', threads: [2], trace: `${RETRIEVE} ${AGAIN} ${NO_MATCH_SAVED}`,
+    }],
+    [`${what} changes during the retrieval`, {
+      retrieval: NO_MATCH, on: { retrieve: once((h) => { change(h); return 'reply'; }) }, result: 'no_matching_excerpts', threads: [2],
+      trace: `${RETRIEVE} ${AGAIN} ${NO_MATCH_SAVED}`,
+    }],
+  ]),
+  ['the library keeps changing', {
+    retrieval: NO_MATCH, on: { sync: changeOther }, result: 'no_matching_excerpts', threads: [2], trace: `${RETRIEVE} ${AGAIN} ${AGAIN} ${NO_MATCH_SAVED}`,
   }],
 
   // The answer without evidence. It never asks for the queue.
@@ -139,9 +154,9 @@ const EXITS = [
     retrieval: NO_MATCH, on: { 'before-commit': cancel() }, error: REASON, cancelled: true, threads: [],
     trace: `${RETRIEVE} append-turn before-commit kill:two-phase >cancelled settled`,
   }],
-  ['nothing matches and the history changes before the save', {
-    retrieval: NO_MATCH, on: { 'before-commit': changeHistory }, error: HISTORY_CHANGED, threads: [],
-    trace: `${RETRIEVE} append-turn before-commit >error settled`,
+  ['nothing matches and the library changes before the save', {
+    retrieval: NO_MATCH, on: { 'before-commit': changeOther }, result: 'no_matching_excerpts', threads: [2],
+    trace: `${RETRIEVE} ${NO_MATCH_SAVED}`,
   }],
   ['nothing matches in the separate retrieval call', {
     stdinWritable: false, retrieval: NO_MATCH, result: 'no_matching_excerpts', threads: [2],
