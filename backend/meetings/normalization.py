@@ -267,6 +267,82 @@ def _is_compatible_model_revision(revision: str, active_revision: str) -> bool:
     )
 
 
+def _whisper_model_size(value: Dict, raw_size: object, *, code: str) -> str:
+    model_size = _bounded_token(str(raw_size or "").lower(), pattern=_TOKEN_RE, code=code)
+    if model_size not in WHISPER_MODEL_SIZES:
+        _reject(code)
+    if value.get("artifactRevision") not in (None, ""):
+        _reject(code)
+    return model_size
+
+
+def _qwen3_model_id(raw_model_id: object, language: str, *, code: str) -> str:
+    model_id = _bounded_token(str(raw_model_id or "").lower(), pattern=_TOKEN_RE, code=code)
+    if model_id not in QWEN3_ASR_MODEL_IDS:
+        _reject(code)
+    if language != "auto" and language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
+        _reject(code)
+    return model_id
+
+
+def _qwen3_variant(variant: object, model_id: str, *, code: str) -> Optional[str]:
+    if variant in (None, ""):
+        return None
+    normalized = _bounded_token(str(variant).lower(), pattern=_TOKEN_RE, code=code)
+    if normalized not in QWEN3_ASR_VARIANTS or normalized != QWEN3_ASR_MODEL_VARIANTS[model_id]:
+        _reject(code)
+    return normalized
+
+
+def _parakeet_identity(value: Dict, language: str, *, code: str) -> Dict:
+    """Return the model, adapter and runtime fields that a request and its result share."""
+    model_id = _bounded_token(value.get("modelId"), pattern=_TOKEN_RE, code=code)
+    adapter_id = _bounded_token(value.get("adapterId"), pattern=_TOKEN_RE, code=code)
+    revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code=code)
+    runtime_lock_id = _bounded_token(str(value.get("runtimeLockId") or "").lower(), pattern=_HEX64_RE, code=code)
+    boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code=code)
+    valid_revisions = PARAKEET_ADAPTER_REVISIONS.get(model_id, {})
+    valid_language = (
+        language == "en"
+        if model_id == LEGACY_PARAKEET_MODEL_ID
+        else (language == "auto" or language in PARAKEET_SUPPORTED_LANGUAGES)
+    )
+    if (
+        not valid_language
+        or model_id not in PARAKEET_MODEL_IDS
+        or adapter_id not in valid_revisions
+        or not _is_compatible_model_revision(revision, valid_revisions[adapter_id])
+        or boundary != PARAKEET_BOUNDARY_POLICY
+    ):
+        _reject(code)
+    return {
+        "modelId": model_id,
+        "artifactRevision": revision,
+        "adapterId": adapter_id,
+        "runtimeLockId": runtime_lock_id,
+        "boundaryPolicy": boundary,
+    }
+
+
+def _detected_language(value: object, supported: set, *, code: str) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    detected = _bounded_token(str(value).lower(), pattern=_LANGUAGE_RE, code=code)
+    if detected == "auto":
+        # "auto" is a request mode, not a detected language; inconclusive
+        # detection is recorded as absent.
+        return None
+    if detected not in supported:
+        _reject(code)
+    return detected
+
+
+def _language_source(value: object, *, code: str) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    return _bounded_token(str(value), pattern=_TOKEN_RE, code=code)
+
+
 def _normalize_qwen3_context_terms(value: object, *, code: str) -> Optional[str]:
     if value in (None, ""):
         return None
@@ -319,20 +395,13 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
         "artifactRevision": None,
     }
     if engine == "whisper":
-        model_size = _bounded_token(str(value.get("modelSize") or value.get("model") or "").lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-        if model_size not in WHISPER_MODEL_SIZES:
-            _reject("INVALID_TRANSCRIPTION_REQUEST")
-        if value.get("artifactRevision") not in (None, ""):
-            _reject("INVALID_TRANSCRIPTION_REQUEST")
-        request["modelSize"] = model_size
+        request["modelSize"] = _whisper_model_size(
+            value, value.get("modelSize") or value.get("model"), code="INVALID_TRANSCRIPTION_REQUEST"
+        )
         return request
 
     if engine == "qwen3-asr":
-        model_id = _bounded_token(str(value.get("modelId") or "").lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-        if model_id not in QWEN3_ASR_MODEL_IDS:
-            _reject("INVALID_TRANSCRIPTION_REQUEST")
-        if language != "auto" and language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
-            _reject("INVALID_TRANSCRIPTION_REQUEST")
+        model_id = _qwen3_model_id(value.get("modelId"), language, code="INVALID_TRANSCRIPTION_REQUEST")
         revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_REQUEST")
         runtime_id = _bounded_token(value.get("runtimeId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
         boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
@@ -344,12 +413,9 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
             "runtimeId": runtime_id,
             "boundaryPolicy": boundary,
         })
-        variant = value.get("variant")
-        if variant not in (None, ""):
-            normalized_variant = _bounded_token(str(variant).lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-            if normalized_variant not in QWEN3_ASR_VARIANTS or normalized_variant != QWEN3_ASR_MODEL_VARIANTS[model_id]:
-                _reject("INVALID_TRANSCRIPTION_REQUEST")
-            request["variant"] = normalized_variant
+        variant = _qwen3_variant(value.get("variant"), model_id, code="INVALID_TRANSCRIPTION_REQUEST")
+        if variant is not None:
+            request["variant"] = variant
         req_device = value.get("device")
         if req_device not in (None, ""):
             normalized_req_device = _bounded_token(str(req_device).lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
@@ -364,32 +430,7 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
             request["contextTerms"] = context_terms
         return request
 
-    model_id = _bounded_token(value.get("modelId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-    adapter_id = _bounded_token(value.get("adapterId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-    revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-    runtime_lock_id = _bounded_token(str(value.get("runtimeLockId") or "").lower(), pattern=_HEX64_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-    boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-    valid_revisions = PARAKEET_ADAPTER_REVISIONS.get(model_id, {})
-    valid_language = (
-        language == "en"
-        if model_id == LEGACY_PARAKEET_MODEL_ID
-        else (language == "auto" or language in PARAKEET_SUPPORTED_LANGUAGES)
-    )
-    if (
-        not valid_language
-        or model_id not in PARAKEET_MODEL_IDS
-        or adapter_id not in valid_revisions
-        or not _is_compatible_model_revision(revision, valid_revisions[adapter_id])
-        or boundary != PARAKEET_BOUNDARY_POLICY
-    ):
-        _reject("INVALID_TRANSCRIPTION_REQUEST")
-    request.update({
-        "modelId": model_id,
-        "artifactRevision": revision,
-        "adapterId": adapter_id,
-        "runtimeLockId": runtime_lock_id,
-        "boundaryPolicy": boundary,
-    })
+    request.update(_parakeet_identity(value, language, code="INVALID_TRANSCRIPTION_REQUEST"))
     return request
 
 
@@ -438,31 +479,19 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
         "transcriptHash": transcript_hash,
     }
     if engine == "whisper":
-        model_size = _bounded_token(str(value.get("modelSize") or value.get("modelId") or "").lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
-        if model_size not in WHISPER_MODEL_SIZES:
-            _reject("INVALID_TRANSCRIPTION_RESULT")
-        if value.get("artifactRevision") not in (None, ""):
-            _reject("INVALID_TRANSCRIPTION_RESULT")
-        result["modelSize"] = model_size
+        result["modelSize"] = _whisper_model_size(
+            value, value.get("modelSize") or value.get("modelId"), code="INVALID_TRANSCRIPTION_RESULT"
+        )
         return result
 
     if engine == "qwen3-asr":
-        model_id = _bounded_token(
-            str(value.get("modelId") or value.get("transcriptionModelId") or "").lower(),
-            pattern=_TOKEN_RE,
-            code="INVALID_TRANSCRIPTION_RESULT",
+        model_id = _qwen3_model_id(
+            value.get("modelId") or value.get("transcriptionModelId"), language, code="INVALID_TRANSCRIPTION_RESULT"
         )
-        if model_id not in QWEN3_ASR_MODEL_IDS:
-            _reject("INVALID_TRANSCRIPTION_RESULT")
-        if language != "auto" and language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
-            _reject("INVALID_TRANSCRIPTION_RESULT")
         result["modelId"] = model_id
-        variant = value.get("variant")
-        if variant not in (None, ""):
-            normalized_variant = _bounded_token(str(variant).lower(), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
-            if normalized_variant not in QWEN3_ASR_VARIANTS or normalized_variant != QWEN3_ASR_MODEL_VARIANTS[model_id]:
-                _reject("INVALID_TRANSCRIPTION_RESULT")
-            result["variant"] = normalized_variant
+        variant = _qwen3_variant(value.get("variant"), model_id, code="INVALID_TRANSCRIPTION_RESULT")
+        if variant is not None:
+            result["variant"] = variant
         raw_revision = value.get("artifactRevision")
         if raw_revision not in (None, ""):
             result["artifactRevision"] = _bounded_token(
@@ -483,76 +512,21 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
             if boundary != QWEN3_ASR_BOUNDARY_POLICY:
                 _reject("INVALID_TRANSCRIPTION_RESULT")
             result["boundaryPolicy"] = boundary
-        detected_language = value.get("detectedLanguage")
-        if detected_language not in (None, ""):
-            detected_language = _bounded_token(
-                str(detected_language).lower(),
-                pattern=_LANGUAGE_RE,
-                code="INVALID_TRANSCRIPTION_RESULT",
-            )
-            if detected_language == "auto":
-                detected_language = None
-            elif detected_language not in QWEN3_ASR_SUPPORTED_LANGUAGES:
-                _reject("INVALID_TRANSCRIPTION_RESULT")
-        else:
-            detected_language = None
-        language_source = value.get("languageSource")
-        if language_source not in (None, ""):
-            language_source = _bounded_token(
-                str(language_source),
-                pattern=_TOKEN_RE,
-                code="INVALID_TRANSCRIPTION_RESULT",
-            )
-        else:
-            language_source = None
+        detected_language = _detected_language(
+            value.get("detectedLanguage"), QWEN3_ASR_SUPPORTED_LANGUAGES, code="INVALID_TRANSCRIPTION_RESULT"
+        )
+        language_source = _language_source(value.get("languageSource"), code="INVALID_TRANSCRIPTION_RESULT")
         if detected_language is not None:
             result["detectedLanguage"] = detected_language
         if language_source is not None:
             result["languageSource"] = language_source
         return result
 
-    model_id = _bounded_token(value.get("modelId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    adapter_id = _bounded_token(value.get("adapterId"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    revision = _bounded_token(str(value.get("artifactRevision") or "").lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    runtime_lock_id = _bounded_token(str(value.get("runtimeLockId") or "").lower(), pattern=_HEX64_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    boundary = _bounded_token(value.get("boundaryPolicy"), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    valid_revisions = PARAKEET_ADAPTER_REVISIONS.get(model_id, {})
-    valid_language = (
-        language == "en"
-        if model_id == LEGACY_PARAKEET_MODEL_ID
-        else (language == "auto" or language in PARAKEET_SUPPORTED_LANGUAGES)
+    result.update(_parakeet_identity(value, language, code="INVALID_TRANSCRIPTION_RESULT"))
+    detected_language = _detected_language(
+        value.get("detectedLanguage"), PARAKEET_SUPPORTED_LANGUAGES, code="INVALID_TRANSCRIPTION_RESULT"
     )
-    if (
-        not valid_language
-        or model_id not in PARAKEET_MODEL_IDS
-        or adapter_id not in valid_revisions
-        or not _is_compatible_model_revision(revision, valid_revisions[adapter_id])
-        or boundary != PARAKEET_BOUNDARY_POLICY
-    ):
-        _reject("INVALID_TRANSCRIPTION_RESULT")
-    detected_language = value.get("detectedLanguage")
-    if detected_language not in (None, ""):
-        detected_language = _bounded_token(str(detected_language).lower(), pattern=_LANGUAGE_RE, code="INVALID_TRANSCRIPTION_RESULT")
-        if detected_language == "auto":
-            # "auto" is a request mode, not a detected language; inconclusive
-            # detection is recorded as absent.
-            detected_language = None
-        elif detected_language not in PARAKEET_SUPPORTED_LANGUAGES:
-            _reject("INVALID_TRANSCRIPTION_RESULT")
-    else:
-        detected_language = None
-    language_source = value.get("languageSource")
-    if language_source not in (None, ""):
-        language_source = _bounded_token(str(language_source), pattern=_TOKEN_RE, code="INVALID_TRANSCRIPTION_RESULT")
-    else:
-        language_source = None
-    result.update({
-        "modelId": model_id,
-        "artifactRevision": revision,
-        "adapterId": adapter_id,
-        "runtimeLockId": runtime_lock_id,
-        "boundaryPolicy": boundary,
-    })
+    language_source = _language_source(value.get("languageSource"), code="INVALID_TRANSCRIPTION_RESULT")
     if detected_language is not None:
         result["detectedLanguage"] = detected_language
     if language_source is not None:
