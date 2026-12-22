@@ -780,26 +780,11 @@ function deriveSummaryStatus(featureStatus, cache, runtimeCache) {
   return featureStatus;
 }
 
-async function checkAiAddonSetupStatus({
-  userDataDir,
-  platform = process.platform,
-  arch = process.arch,
-  fsModule = fs,
-  catalog = AI_MODEL_CATALOG,
-  verifyChecksums = false,
-  verifyChecksumsIfChanged = false,
-  computeAdmission = false,
-  verifySelectedSummaryOnly = false,
-  includeStorageSizes = false,
-  env = process.env,
-  resourcesPath = process.resourcesPath,
-  distributionMode = null,
-  cudaStatus = null,
-  summaryCudaStatus = null,
-  summaryModelId,
-  deviceMemory,
-} = {}) {
-  const isStore = isStoreSummaryDistribution(distributionMode);
+// The saved records, and the status of the model that was asked for or is the default.
+function resolveStatusRecords({
+  userDataDir, platform, arch, fsModule, catalog, cudaStatus, summaryCudaStatus, summaryModelId,
+  distributionMode,
+}) {
   const loaded = loadAiAddonManifest({
     userDataDir,
     existsSync: bindFsMethod(fsModule, 'existsSync'),
@@ -829,6 +814,13 @@ async function checkAiAddonSetupStatus({
       languagePolicy: getSummaryLanguagePolicy(requestedSummary, platform, arch),
     };
   }
+  return { manifest, status };
+}
+
+async function checkSpeakersState({
+  userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission,
+  verifySelectedSummaryOnly, env, resourcesPath, status,
+}) {
   const computeAdmissionEngine = computeAdmission
     ? resolveSpawnDiarizationEngine(status.features.diarization.engine, env)
     : null;
@@ -857,6 +849,13 @@ async function checkAiAddonSetupStatus({
     ? (packagedSpeakrsLayout.ok ? packagedSpeakrsLayout.cliPath : null)
     : resolveSpeakrsCliPath({ platform, env, fsModule, resourcesPath });
   const speakrsCliPresent = Boolean(speakrsCliPath);
+  return { speakrsPackCache, speakrsRuntimeCache, speakrsCliPath, speakrsCliPresent };
+}
+
+async function checkSelectedSummaryCaches({
+  userDataDir, platform, arch, fsModule, catalog, verifyChecksums, verifyChecksumsIfChanged,
+  distributionMode, resourcesPath, status,
+}) {
   let summaryCache = await checkSummaryModelCache({
     userDataDir,
     platform,
@@ -892,13 +891,13 @@ async function checkAiAddonSetupStatus({
     distributionMode,
     resourcesPath,
   });
-  const diarization = deriveDiarizationStatus(
-    status.features.diarization,
-    speakrsPackCache,
-    speakrsRuntimeCache,
-    speakrsCliPresent,
-    env,
-  );
+  return { summaryCache, summaryRuntimeCache };
+}
+
+// Changes the summary status in place.
+function applyLegacyLinuxAdmission({
+  platform, arch, cudaStatus, summaryCudaStatus, distributionMode, manifest, status, summaryRuntimeCache,
+}) {
   if (platform === 'linux' && getSummaryRuntimeCudaMajor(summaryRuntimeCache.runtimeArtifact) === 12) {
     // A legacy CUDA 12 install keeps the managed CUDA 12 admission it had. The runtime
     // may belong to another model, so only this model's own record counts.
@@ -913,6 +912,247 @@ async function checkAiAddonSetupStatus({
       availability: legacyAvailability,
     };
   }
+}
+
+// Reads each folder size once per status check.
+function createSummarySizeReaders({ userDataDir, fsModule }) {
+  const sharedRuntimeTreeSizeCache = new Map();
+  const getSharedRuntimeTreeSizeBytes = (sharedDir) => {
+    if (!sharedDir) return 0;
+    if (sharedRuntimeTreeSizeCache.has(sharedDir)) {
+      return sharedRuntimeTreeSizeCache.get(sharedDir);
+    }
+    const size = [sharedDir, `${sharedDir}.staging`, `${sharedDir}.backup`, `${sharedDir}.adopting`]
+      .reduce((sum, dir) => sum + getDirectorySizeBytes(dir, fsModule), 0);
+    sharedRuntimeTreeSizeCache.set(sharedDir, size);
+    return size;
+  };
+  const modelDirSizeCache = new Map();
+  const getCachedModelDirSizeBytes = (id) => {
+    if (modelDirSizeCache.has(id)) return modelDirSizeCache.get(id);
+    const size = getDirectorySizeBytes(getSummaryModelCacheDir(userDataDir, id), fsModule);
+    modelDirSizeCache.set(id, size);
+    return size;
+  };
+  return { getSharedRuntimeTreeSizeBytes, getCachedModelDirSizeBytes };
+}
+
+// One row of the model library.
+async function buildSummaryLibraryRow({
+  model, userDataDir, platform, arch, fsModule, catalog, distributionMode, resourcesPath, cudaStatus,
+  summaryCudaStatus, deviceMemory, isStore, manifest, status, summary, summaryCache, summaryRuntimeCache,
+  verifyLibraryChecksums, verifyChecksumsIfChanged, getCachedModelDirSizeBytes,
+  getSharedRuntimeTreeSizeBytes,
+}) {
+  const modelOptions = {
+    userDataDir, platform, arch, modelId: model.id, fsModule, catalog,
+    verifyChecksum: verifyLibraryChecksums,
+    verifyChecksumIfChanged: Boolean(verifyChecksumsIfChanged && verifyLibraryChecksums),
+    distributionMode,
+    resourcesPath,
+  };
+  let cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
+  const runtime = model.id === summary.modelId ? summaryRuntimeCache : await checkSummaryRuntimeCache(modelOptions);
+  const entry = { ...status.features.summary, ...(manifest.summaryLibrary.models[model.id] || { status: 'notConfigured', modelId: model.id, error: null }) };
+  if (model.id !== summary.modelId) {
+    const entryValidationText = [
+      entry.error,
+      entry.lastValidation && entry.lastValidation.message,
+    ].filter(Boolean).join(' ');
+    if (!verifyLibraryChecksums && entry.status === 'error' && cache.installed && cache.checksumStatus === 'notChecked' && /checksum|replacement model weights/i.test(entryValidationText)) {
+      cache = {
+        ...cache,
+        valid: false,
+        checksumStatus: 'mismatch',
+        validationStatus: 'error',
+        reason: entry.error || (entry.lastValidation && entry.lastValidation.message) || 'Summary model artifact checksum does not match the pinned checksum.',
+      };
+    }
+  }
+  const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
+  const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
+  const replacementRuntimeCudaMajor = getSummaryRuntimeCudaMajor(primaryRuntimeArtifact) || 13;
+  const replacementAvailability = getSummaryAvailability(platform, arch, {
+    cudaStatus,
+    summaryCudaStatus,
+    runtimeCudaMajor: replacementRuntimeCudaMajor,
+    distributionMode,
+  });
+  if (platform === 'linux') {
+    entry.availability = getSummaryAvailability(platform, arch, {
+      cudaStatus,
+      summaryCudaStatus,
+      runtimeCudaMajor: (cache.installed && runtime.valid)
+        ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact)
+        : replacementRuntimeCudaMajor,
+      distributionMode,
+    });
+  }
+  const derived = deriveSummaryStatus(entry, cache, runtime);
+  const bytes = getCachedModelDirSizeBytes(model.id);
+  const storageRuntimeArtifact = runtime.valid && !runtime.runtimeOutdated
+    ? (runtime.runtimeArtifact || primaryRuntimeArtifact)
+    : primaryRuntimeArtifact;
+  const estimatedInstalledBytes = Number(artifact?.estimatedSizeBytes || model.artifact?.estimatedSizeBytes) || null;
+  const runtimeDownloadBytes = isStore
+    ? 0
+    : (storageRuntimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
+  const storageFit = getSummaryStorageFit({
+    userDataDir,
+    artifact,
+    runtimeArtifact: storageRuntimeArtifact,
+    cache,
+    runtimeCache: runtime,
+    fsModule,
+    catalog,
+    distributionMode,
+  });
+  const peakFreeBytes = storageFit?.requiredBytes ?? null;
+  const fit = getSummaryModelFit({ model, artifact, availability: entry.availability, runtimeArtifact: storageRuntimeArtifact, deviceMemory, platform });
+  const repairFit = runtime.runtimeOutdated === true
+    ? getSummaryModelFit({ model, artifact, availability: replacementAvailability, runtimeArtifact: primaryRuntimeArtifact, deviceMemory, platform })
+    : null;
+  const runtimeId = runtime.runtimeArtifact?.id;
+  const otherReference = isStore
+    ? true
+    : hasOtherActiveSummaryRuntimeReference({
+      userDataDir,
+      manifest,
+      excludeModelId: model.id,
+      runtimeId,
+      platform,
+      arch,
+      fsModule,
+      catalog,
+      getModelDirBytes: getCachedModelDirSizeBytes,
+    });
+  const sharedDir = isStore
+    ? null
+    : (runtime.legacyRuntimeFallback && runtime.runtimeDir
+      ? runtime.runtimeDir
+      : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog));
+  const runtimeOwnedBytes = sharedDir ? getSharedRuntimeTreeSizeBytes(sharedDir) : 0;
+  const ownsFilesOrActive = Boolean(cache.installed || bytes || entry.removalPending || manifest.summaryLibrary.models[model.id]?.status === 'ready');
+  const reclaimableBytes = bytes + (!isStore && ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
+  const artifactFiles = !cache.valid && cache.checksumStatus !== 'mismatch' && Array.isArray(artifact?.files) && artifact.files.length > 1
+    ? getSummaryArtifactFilePaths(userDataDir, artifact)
+    : [];
+  const committedModelBytes = artifactFiles.length > 1
+    ? getCommittedMultiShardBytes(artifactFiles, null, fsModule)
+    : 0;
+  const remainingModelDownloadBytes = cache.valid
+    ? 0
+    : Math.max(0, (estimatedInstalledBytes || 0) - committedModelBytes);
+  return {
+    modelId: model.id,
+    modelName: model.label,
+    tier: model.tier || null,
+    description: model.description || '',
+    languagePolicy: getSummaryLanguagePolicy(model.id, platform, arch),
+    installed: Boolean(cache.installed || bytes || entry.removalPending),
+    removalPending: Boolean(entry.removalPending),
+    residualBytes: entry.removalPending ? reclaimableBytes : 0,
+    setupComplete: derived.status === 'ready' && cache.valid && runtime.valid,
+    status: derived.status,
+    error: derived.error || null,
+    fit,
+    storageFit,
+    downloadBytes: estimatedInstalledBytes,
+    modelWeightsValid: cache.valid === true,
+    remainingModelDownloadBytes,
+    runtimeDownloadBytes,
+    runtimeBundled: Boolean(isStore || runtime?.bundledRuntime),
+    additionalDownloadBytes: remainingModelDownloadBytes + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
+    runtimeOutdated: runtime.runtimeOutdated === true,
+    ...(runtime.runtimeOutdated ? {
+      ...(runtime.legacyCudaMajor ? { legacyCudaMajor: runtime.legacyCudaMajor } : {}),
+      repairMessage: runtime.repairMessage,
+      repairFit,
+      repairAvailable: repairFit?.blocked !== true,
+      ...(repairFit?.blocked && repairFit.reason ? { repairBlockedReason: repairFit.reason } : {}),
+    } : {}),
+    estimatedInstalledBytes,
+    installedBytes: bytes,
+    peakFreeBytes,
+    reclaimableBytes,
+    ...(model.retired ? {
+      retired: true,
+      replacedByModelId: model.replacedByModelId || null,
+      replacedByModelName: model.replacedByLabel || null,
+    } : {}),
+  };
+}
+
+function readSharedRuntimeTotals({
+  userDataDir, platform, arch, fsModule, catalog, isStore, getSharedRuntimeTreeSizeBytes,
+}) {
+  const sharedRuntimeDirs = new Set(
+    [...(catalog.summary?.models || []), ...getRetiredSummaryModelList(catalog)]
+      .flatMap((model) => {
+        const modelArtifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
+        const dirs = [getSharedSummaryRuntimeDir(userDataDir, modelArtifact, catalog)];
+        for (const legacyRuntime of getCompatibleLegacySummaryRuntimes(platform, arch, catalog, model.id)) {
+          dirs.push(path.join(getAiAddonPaths(userDataDir).rootDir, 'runtimes', 'llama-cpp', safePathSegment(legacyRuntime.id)));
+        }
+        return dirs;
+      })
+      .filter(Boolean),
+  );
+  const sharedRuntimeBytes = isStore
+    ? 0
+    : [...sharedRuntimeDirs].reduce((sum, dir) => sum + getSharedRuntimeTreeSizeBytes(dir), 0);
+  let availableBytes = null;
+  try {
+    const addonRoot = getAiAddonPaths(userDataDir).rootDir;
+    const volume = fsModule.statfsSync(fsModule.existsSync(addonRoot) ? addonRoot : userDataDir);
+    availableBytes = Number(volume.bavail) * Number(volume.bsize);
+  } catch (_) {
+    // An unavailable volume reading is reported as unknown.
+  }
+  return { sharedRuntimeBytes, availableBytes };
+}
+
+async function checkAiAddonSetupStatus({
+  userDataDir,
+  platform = process.platform,
+  arch = process.arch,
+  fsModule = fs,
+  catalog = AI_MODEL_CATALOG,
+  verifyChecksums = false,
+  verifyChecksumsIfChanged = false,
+  computeAdmission = false,
+  verifySelectedSummaryOnly = false,
+  includeStorageSizes = false,
+  env = process.env,
+  resourcesPath = process.resourcesPath,
+  distributionMode = null,
+  cudaStatus = null,
+  summaryCudaStatus = null,
+  summaryModelId,
+  deviceMemory,
+} = {}) {
+  const isStore = isStoreSummaryDistribution(distributionMode);
+  const { manifest, status } = resolveStatusRecords({
+    userDataDir, platform, arch, fsModule, catalog, cudaStatus, summaryCudaStatus, summaryModelId, distributionMode,
+  });
+  const { speakrsPackCache, speakrsRuntimeCache, speakrsCliPath, speakrsCliPresent } = await checkSpeakersState({
+    userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission, verifySelectedSummaryOnly, env,
+    resourcesPath, status,
+  });
+  const { summaryCache, summaryRuntimeCache } = await checkSelectedSummaryCaches({
+    userDataDir, platform, arch, fsModule, catalog, verifyChecksums, verifyChecksumsIfChanged, distributionMode,
+    resourcesPath, status,
+  });
+  const diarization = deriveDiarizationStatus(
+    status.features.diarization,
+    speakrsPackCache,
+    speakrsRuntimeCache,
+    speakrsCliPresent,
+    env,
+  );
+  applyLegacyLinuxAdmission({
+    platform, arch, cudaStatus, summaryCudaStatus, distributionMode, manifest, status, summaryRuntimeCache,
+  });
   const summary = deriveSummaryStatus(status.features.summary, summaryCache, summaryRuntimeCache);
   const speakrsReady = Boolean(
     diarization.engine === 'speakrs'
@@ -959,24 +1199,7 @@ async function checkAiAddonSetupStatus({
   });
 
   const verifyLibraryChecksums = Boolean(verifyChecksums && !summaryModelId && !verifySelectedSummaryOnly);
-  const sharedRuntimeTreeSizeCache = new Map();
-  const getSharedRuntimeTreeSizeBytes = (sharedDir) => {
-    if (!sharedDir) return 0;
-    if (sharedRuntimeTreeSizeCache.has(sharedDir)) {
-      return sharedRuntimeTreeSizeCache.get(sharedDir);
-    }
-    const size = [sharedDir, `${sharedDir}.staging`, `${sharedDir}.backup`, `${sharedDir}.adopting`]
-      .reduce((sum, dir) => sum + getDirectorySizeBytes(dir, fsModule), 0);
-    sharedRuntimeTreeSizeCache.set(sharedDir, size);
-    return size;
-  };
-  const modelDirSizeCache = new Map();
-  const getCachedModelDirSizeBytes = (id) => {
-    if (modelDirSizeCache.has(id)) return modelDirSizeCache.get(id);
-    const size = getDirectorySizeBytes(getSummaryModelCacheDir(userDataDir, id), fsModule);
-    modelDirSizeCache.set(id, size);
-    return size;
-  };
+  const { getSharedRuntimeTreeSizeBytes, getCachedModelDirSizeBytes } = createSummarySizeReaders({ userDataDir, fsModule });
   // A retired model is never downloaded again, so it is listed only while its
   // owner has something to keep or remove: files, a ready record or a removal.
   const activeRetiredModels = getRetiredSummaryModelList(catalog).filter((retired) => {
@@ -987,169 +1210,15 @@ async function checkAiAddonSetupStatus({
     ...(catalog.summary?.models || []),
     ...activeRetiredModels,
   ];
-  const libraryModels = await Promise.all(libraryCatalogModels.map(async (model) => {
-    const modelOptions = {
-      userDataDir, platform, arch, modelId: model.id, fsModule, catalog,
-      verifyChecksum: verifyLibraryChecksums,
-      verifyChecksumIfChanged: Boolean(verifyChecksumsIfChanged && verifyLibraryChecksums),
-      distributionMode,
-      resourcesPath,
-    };
-    let cache = model.id === summary.modelId ? summaryCache : await checkSummaryModelCache(modelOptions);
-    const runtime = model.id === summary.modelId ? summaryRuntimeCache : await checkSummaryRuntimeCache(modelOptions);
-    const entry = { ...status.features.summary, ...(manifest.summaryLibrary.models[model.id] || { status: 'notConfigured', modelId: model.id, error: null }) };
-    if (model.id !== summary.modelId) {
-      const entryValidationText = [
-        entry.error,
-        entry.lastValidation && entry.lastValidation.message,
-      ].filter(Boolean).join(' ');
-      if (!verifyLibraryChecksums && entry.status === 'error' && cache.installed && cache.checksumStatus === 'notChecked' && /checksum|replacement model weights/i.test(entryValidationText)) {
-        cache = {
-          ...cache,
-          valid: false,
-          checksumStatus: 'mismatch',
-          validationStatus: 'error',
-          reason: entry.error || (entry.lastValidation && entry.lastValidation.message) || 'Summary model artifact checksum does not match the pinned checksum.',
-        };
-      }
-    }
-    const artifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
-    const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
-    const replacementRuntimeCudaMajor = getSummaryRuntimeCudaMajor(primaryRuntimeArtifact) || 13;
-    const replacementAvailability = getSummaryAvailability(platform, arch, {
-      cudaStatus,
-      summaryCudaStatus,
-      runtimeCudaMajor: replacementRuntimeCudaMajor,
-      distributionMode,
-    });
-    if (platform === 'linux') {
-      entry.availability = getSummaryAvailability(platform, arch, {
-        cudaStatus,
-        summaryCudaStatus,
-        runtimeCudaMajor: (cache.installed && runtime.valid)
-          ? getSummaryRuntimeCudaMajor(runtime.runtimeArtifact)
-          : replacementRuntimeCudaMajor,
-        distributionMode,
-      });
-    }
-    const derived = deriveSummaryStatus(entry, cache, runtime);
-    const bytes = getCachedModelDirSizeBytes(model.id);
-    const storageRuntimeArtifact = runtime.valid && !runtime.runtimeOutdated
-      ? (runtime.runtimeArtifact || primaryRuntimeArtifact)
-      : primaryRuntimeArtifact;
-    const estimatedInstalledBytes = Number(artifact?.estimatedSizeBytes || model.artifact?.estimatedSizeBytes) || null;
-    const runtimeDownloadBytes = isStore
-      ? 0
-      : (storageRuntimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
-    const storageFit = getSummaryStorageFit({
-      userDataDir,
-      artifact,
-      runtimeArtifact: storageRuntimeArtifact,
-      cache,
-      runtimeCache: runtime,
-      fsModule,
-      catalog,
-      distributionMode,
-    });
-    const peakFreeBytes = storageFit?.requiredBytes ?? null;
-    const fit = getSummaryModelFit({ model, artifact, availability: entry.availability, runtimeArtifact: storageRuntimeArtifact, deviceMemory, platform });
-    const repairFit = runtime.runtimeOutdated === true
-      ? getSummaryModelFit({ model, artifact, availability: replacementAvailability, runtimeArtifact: primaryRuntimeArtifact, deviceMemory, platform })
-      : null;
-    const runtimeId = runtime.runtimeArtifact?.id;
-    const otherReference = isStore
-      ? true
-      : hasOtherActiveSummaryRuntimeReference({
-        userDataDir,
-        manifest,
-        excludeModelId: model.id,
-        runtimeId,
-        platform,
-        arch,
-        fsModule,
-        catalog,
-        getModelDirBytes: getCachedModelDirSizeBytes,
-      });
-    const sharedDir = isStore
-      ? null
-      : (runtime.legacyRuntimeFallback && runtime.runtimeDir
-        ? runtime.runtimeDir
-        : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog));
-    const runtimeOwnedBytes = sharedDir ? getSharedRuntimeTreeSizeBytes(sharedDir) : 0;
-    const ownsFilesOrActive = Boolean(cache.installed || bytes || entry.removalPending || manifest.summaryLibrary.models[model.id]?.status === 'ready');
-    const reclaimableBytes = bytes + (!isStore && ownsFilesOrActive && !otherReference && sharedDir ? runtimeOwnedBytes : 0);
-    const artifactFiles = !cache.valid && cache.checksumStatus !== 'mismatch' && Array.isArray(artifact?.files) && artifact.files.length > 1
-      ? getSummaryArtifactFilePaths(userDataDir, artifact)
-      : [];
-    const committedModelBytes = artifactFiles.length > 1
-      ? getCommittedMultiShardBytes(artifactFiles, null, fsModule)
-      : 0;
-    const remainingModelDownloadBytes = cache.valid
-      ? 0
-      : Math.max(0, (estimatedInstalledBytes || 0) - committedModelBytes);
-    return {
-      modelId: model.id,
-      modelName: model.label,
-      tier: model.tier || null,
-      description: model.description || '',
-      languagePolicy: getSummaryLanguagePolicy(model.id, platform, arch),
-      installed: Boolean(cache.installed || bytes || entry.removalPending),
-      removalPending: Boolean(entry.removalPending),
-      residualBytes: entry.removalPending ? reclaimableBytes : 0,
-      setupComplete: derived.status === 'ready' && cache.valid && runtime.valid,
-      status: derived.status,
-      error: derived.error || null,
-      fit,
-      storageFit,
-      downloadBytes: estimatedInstalledBytes,
-      modelWeightsValid: cache.valid === true,
-      remainingModelDownloadBytes,
-      runtimeDownloadBytes,
-      runtimeBundled: Boolean(isStore || runtime?.bundledRuntime),
-      additionalDownloadBytes: remainingModelDownloadBytes + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
-      runtimeOutdated: runtime.runtimeOutdated === true,
-      ...(runtime.runtimeOutdated ? {
-        ...(runtime.legacyCudaMajor ? { legacyCudaMajor: runtime.legacyCudaMajor } : {}),
-        repairMessage: runtime.repairMessage,
-        repairFit,
-        repairAvailable: repairFit?.blocked !== true,
-        ...(repairFit?.blocked && repairFit.reason ? { repairBlockedReason: repairFit.reason } : {}),
-      } : {}),
-      estimatedInstalledBytes,
-      installedBytes: bytes,
-      peakFreeBytes,
-      reclaimableBytes,
-      ...(model.retired ? {
-        retired: true,
-        replacedByModelId: model.replacedByModelId || null,
-        replacedByModelName: model.replacedByLabel || null,
-      } : {}),
-    };
-  }));
+  const libraryModels = await Promise.all(libraryCatalogModels.map((model) => buildSummaryLibraryRow({
+    model, userDataDir, platform, arch, fsModule, catalog, distributionMode, resourcesPath, cudaStatus,
+    summaryCudaStatus, deviceMemory, isStore, manifest, status, summary, summaryCache, summaryRuntimeCache,
+    verifyLibraryChecksums, verifyChecksumsIfChanged, getCachedModelDirSizeBytes, getSharedRuntimeTreeSizeBytes,
+  })));
   summaryWithStorage.fit = libraryModels.find((item) => item.modelId === summary.modelId)?.fit || null;
-  const sharedRuntimeDirs = new Set(
-    [...(catalog.summary?.models || []), ...getRetiredSummaryModelList(catalog)]
-      .flatMap((model) => {
-        const modelArtifact = getSummaryArtifactForPlatform(model.id, platform, arch, catalog);
-        const dirs = [getSharedSummaryRuntimeDir(userDataDir, modelArtifact, catalog)];
-        for (const legacyRuntime of getCompatibleLegacySummaryRuntimes(platform, arch, catalog, model.id)) {
-          dirs.push(path.join(getAiAddonPaths(userDataDir).rootDir, 'runtimes', 'llama-cpp', safePathSegment(legacyRuntime.id)));
-        }
-        return dirs;
-      })
-      .filter(Boolean),
-  );
-  const sharedRuntimeBytes = isStore
-    ? 0
-    : [...sharedRuntimeDirs].reduce((sum, dir) => sum + getSharedRuntimeTreeSizeBytes(dir), 0);
-  let availableBytes = null;
-  try {
-    const addonRoot = getAiAddonPaths(userDataDir).rootDir;
-    const volume = fsModule.statfsSync(fsModule.existsSync(addonRoot) ? addonRoot : userDataDir);
-    availableBytes = Number(volume.bavail) * Number(volume.bsize);
-  } catch (_) {
-    // An unavailable volume reading is reported as unknown.
-  }
+  const { sharedRuntimeBytes, availableBytes } = readSharedRuntimeTotals({
+    userDataDir, platform, arch, fsModule, catalog, isStore, getSharedRuntimeTreeSizeBytes,
+  });
   const summaryLibrary = { defaultModelId: manifest.summaryLibrary.defaultModelId, models: libraryModels, sharedRuntimeBytes, installedBytes: sharedRuntimeBytes + libraryModels.reduce((sum, model) => sum + model.installedBytes, 0), availableBytes };
   return {
     ...status,
