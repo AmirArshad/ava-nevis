@@ -121,8 +121,8 @@
     return { statusText: 'Not ready', tone: 'warning' };
   }
 
-  function buildStoreGpuStatusViewModel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
-    const errorMessage = typeof recheckError === 'string' ? recheckError.trim() : '';
+  /** What the Store build found: driver, CUDA Toolkits, cuDNN and the state of each backend. */
+  function readStoreGpuFacts(systemCuda) {
     const isColdCache = !systemCuda || typeof systemCuda !== 'object';
     const data = isColdCache ? {} : systemCuda;
     const driver = data.driver && typeof data.driver === 'object' ? data.driver : { available: false };
@@ -137,33 +137,6 @@
     const unsupportedGpu = overallStatus === 'unsupported_gpu'
       || (backends.parakeetGpu && backends.parakeetGpu.status === 'unsupported_gpu')
       || (driver.computeCapability != null && driver.computeCapability !== '' && Number(driver.computeCapability) < 7.5);
-
-    let badgeText = 'CPU only';
-    let badgeClass = '';
-    if (isRechecking) {
-      badgeText = 'Checking…';
-      badgeClass = 'installing';
-    } else if (overallStatus === 'not_checked') {
-      badgeText = 'Not checked';
-      badgeClass = '';
-    } else if (overallStatus === 'ready') {
-      badgeText = 'GPU ready';
-      badgeClass = 'enabled';
-    } else if (unsupportedGpu) {
-      badgeText = 'CPU only';
-      badgeClass = 'disabled';
-    } else if (overallStatus === 'partial') {
-      badgeText = 'Partial GPU';
-      badgeClass = 'disabled';
-    } else if (overallStatus === 'driver_too_old') {
-      badgeText = 'Driver update needed';
-      badgeClass = 'disabled';
-    } else if (overallStatus === 'missing_components') {
-      badgeText = 'Setup needed';
-      badgeClass = 'disabled';
-    }
-
-    const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
 
     const driverTooOld = hasDriver && (
       (backends.speakrs && backends.speakrs.status === 'driver_too_old')
@@ -189,9 +162,56 @@
         : data.cudnn9.cudaMajor === 13),
     );
 
+    return {
+      data,
+      driver,
+      backends,
+      urls,
+      hasDriver,
+      overallStatus,
+      unsupportedGpu,
+      driverTooOld,
+      hasCuda12,
+      hasCuda13,
+      hasCuda13Cudnn9,
+    };
+  }
+
+  function buildStoreGpuBadge({ overallStatus, unsupportedGpu }, isRechecking) {
+    let badgeText = 'CPU only';
+    let badgeClass = '';
+    if (isRechecking) {
+      badgeText = 'Checking…';
+      badgeClass = 'installing';
+    } else if (overallStatus === 'not_checked') {
+      badgeText = 'Not checked';
+      badgeClass = '';
+    } else if (overallStatus === 'ready') {
+      badgeText = 'GPU ready';
+      badgeClass = 'enabled';
+    } else if (unsupportedGpu) {
+      badgeText = 'CPU only';
+      badgeClass = 'disabled';
+    } else if (overallStatus === 'partial') {
+      badgeText = 'Partial GPU';
+      badgeClass = 'disabled';
+    } else if (overallStatus === 'driver_too_old') {
+      badgeText = 'Driver update needed';
+      badgeClass = 'disabled';
+    } else if (overallStatus === 'missing_components') {
+      badgeText = 'Setup needed';
+      badgeClass = 'disabled';
+    }
+
+    return { badgeText, badgeClass };
+  }
+
+  function buildStoreGpuComponents({
+    data, driver, hasDriver, driverTooOld, hasCuda12, hasCuda13, hasCuda13Cudnn9,
+  }) {
     const driverComponent = formatDriverComponent(driver);
 
-    const components = [
+    return [
       {
         id: 'driver',
         label: 'NVIDIA Driver',
@@ -214,7 +234,9 @@
         tone: hasCuda13Cudnn9 ? 'success' : (hasDriver ? 'warning' : 'muted'),
       },
     ];
+  }
 
+  function buildStoreGpuFeatures({ backends, hasDriver, unsupportedGpu }) {
     const speakrsReady = Boolean(backends.speakrs && backends.speakrs.ready);
     const llamaReady = Boolean(backends.llamaCpp && backends.llamaCpp.ready);
     const llamaRequiredMajor = backends.llamaCpp?.cudaMajor === 12 ? 12 : 13;
@@ -225,7 +247,7 @@
       fallbackLabel: 'NVIDIA GPU needed',
     });
 
-    const features = [
+    return [
       {
         id: 'recordingAndCpu',
         label: 'Recording and CPU transcription',
@@ -276,6 +298,15 @@
           || 'Requires NVIDIA CUDA 13 Toolkit and cuDNN 9.',
       },
     ];
+  }
+
+  /** The advice under the Store GPU status: what to install or update, with its download links. */
+  function buildStoreGpuGuidance({
+    driver, backends, urls, hasDriver, overallStatus, unsupportedGpu, driverTooOld, hasCuda13, hasCuda13Cudnn9,
+  }) {
+    const llamaReady = Boolean(backends.llamaCpp && backends.llamaCpp.ready);
+    const llamaRequiredMajor = backends.llamaCpp?.cudaMajor === 12 ? 12 : 13;
+    const parakeetGpuReady = Boolean(backends.parakeetGpu && backends.parakeetGpu.ready);
 
     function stripTrailingRecheckPrompt(text) {
       const cleaned = typeof text === 'string' ? text.trim() : '';
@@ -415,6 +446,20 @@
         };
       }
     }
+
+    return guidance;
+  }
+
+  function buildStoreGpuStatusViewModel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
+    const errorMessage = typeof recheckError === 'string' ? recheckError.trim() : '';
+    const facts = readStoreGpuFacts(systemCuda);
+    const { badgeText, badgeClass } = buildStoreGpuBadge(facts, isRechecking);
+
+    const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
+
+    const components = buildStoreGpuComponents(facts);
+    const features = buildStoreGpuFeatures(facts);
+    let guidance = buildStoreGpuGuidance(facts);
 
     if (!isRechecking && errorMessage) {
       guidance = {
