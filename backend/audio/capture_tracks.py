@@ -14,6 +14,10 @@ from .constants import (
     NORMALIZATION_BOOST_TARGET,
     NORMALIZATION_HIGH_THRESHOLD,
     NORMALIZATION_LOW_THRESHOLD,
+    ONE_SIDED_MAX_PEAK_RATIO,
+    ONE_SIDED_MAX_RMS_RATIO,
+    ONE_SIDED_SILENCE_PEAK,
+    ONE_SIDED_SILENCE_RMS,
     SOFT_LIMIT_THRESHOLD,
 )
 from .processor import (
@@ -270,9 +274,9 @@ def _decide_one_sided(stats: _TrackStats) -> _OneSidedDecision:
     min_rms = min(left_rms, right_rms)
     max_peak = max(left_peak, right_peak)
     min_peak = min(left_peak, right_peak)
-    if max_rms < 1e-5 or max_peak < 1e-4:
+    if max_rms < ONE_SIDED_SILENCE_RMS or max_peak < ONE_SIDED_SILENCE_PEAK:
         return _OneSidedDecision(repair=False)
-    if min_rms > max_rms * 0.20 or min_peak > max_peak * 0.35:
+    if min_rms > max_rms * ONE_SIDED_MAX_RMS_RATIO or min_peak > max_peak * ONE_SIDED_MAX_PEAK_RATIO:
         return _OneSidedDecision(repair=False)
     return _OneSidedDecision(repair=True, dominant_left=left_rms >= right_rms)
 

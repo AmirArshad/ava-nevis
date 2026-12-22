@@ -6,12 +6,18 @@ import sys
 
 import numpy as np
 
+from .constants import (
+    ONE_SIDED_MAX_PEAK_RATIO,
+    ONE_SIDED_MAX_RMS_RATIO,
+    ONE_SIDED_SILENCE_PEAK,
+    ONE_SIDED_SILENCE_RMS,
+)
+
 
 def repair_one_sided_stereo(audio: np.ndarray, stream_name: str) -> np.ndarray:
     """Duplicate a dominant stereo channel so transcription downmixes do not lose speech.
 
-    Thresholds are intentional product invariants — do not change without audio QA:
-    silence gates ``1e-5`` / ``1e-4``, balance gates ``0.20`` / ``0.35``.
+    The silence and balance gates are shared with ``capture_tracks._decide_one_sided``.
     """
     if len(audio.shape) != 2 or audio.shape[1] != 2 or len(audio) == 0:
         return audio
@@ -28,10 +34,10 @@ def repair_one_sided_stereo(audio: np.ndarray, stream_name: str) -> np.ndarray:
     max_peak = max(left_peak, right_peak)
     min_peak = min(left_peak, right_peak)
 
-    if max_rms < 1e-5 or max_peak < 1e-4:
+    if max_rms < ONE_SIDED_SILENCE_RMS or max_peak < ONE_SIDED_SILENCE_PEAK:
         return audio
 
-    if min_rms > max_rms * 0.20 or min_peak > max_peak * 0.35:
+    if min_rms > max_rms * ONE_SIDED_MAX_RMS_RATIO or min_peak > max_peak * ONE_SIDED_MAX_PEAK_RATIO:
         return audio
 
     dominant = left if left_rms >= right_rms else right

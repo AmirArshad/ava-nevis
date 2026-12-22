@@ -34,6 +34,12 @@ NORMALIZATION_LOW_THRESHOLD = 0.1  # Boost if peak < 0.1
 NORMALIZATION_BOOST_TARGET = 0.3  # Target level when boosting quiet audio
 SOFT_LIMIT_THRESHOLD = 0.95  # Apply soft limiting if abs max > 0.95
 
+# One-sided stereo repair. Product invariants: do not change without audio QA.
+ONE_SIDED_SILENCE_RMS = 1e-5  # Below either silence gate there is nothing to repair
+ONE_SIDED_SILENCE_PEAK = 1e-4
+ONE_SIDED_MAX_RMS_RATIO = 0.20  # Above either ratio the quiet side counts as real signal
+ONE_SIDED_MAX_PEAK_RATIO = 0.35
+
 # Mixing
 MIC_BOOST_LINEAR = 2.0  # 6 dB boost to make voice more prominent
 
