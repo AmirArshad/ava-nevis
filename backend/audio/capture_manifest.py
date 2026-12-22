@@ -24,6 +24,8 @@ from filelock import FileLock, Timeout
 from meetings.normalization import TranscriptionMetadataError, normalize_transcription_request
 from meetings.scan_import import CAPTURE_CREATION_LOCK
 
+from .disk_sync import sync_handle
+
 PathLike = Union[str, Path]
 
 MANIFEST_SCHEMA_VERSION = 1
@@ -755,6 +757,6 @@ class CaptureManifestCoordinator:
         with open(self._temp_manifest_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
             handle.flush()
-            os.fsync(handle.fileno())
+            sync_handle(handle.fileno())
         _replace_manifest_with_retry(self._temp_manifest_path, self._manifest_path)
         self._persisted_data = copy.deepcopy(self._data)

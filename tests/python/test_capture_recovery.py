@@ -513,6 +513,7 @@ def test_a_file_system_without_sync_does_not_stop_a_save(tmp_path, monkeypatch):
         raise OSError(errno.EINVAL, "not supported")
 
     monkeypatch.setattr(os, "fsync", fsync)
+    _build_interrupted_session(tmp_path, stem="recording_no_sync", started_at_iso="2026-07-13T10:00:00.000Z")
     audio = tmp_path / "meeting.opus"
     audio.write_bytes(b"audio")
     sync_saved_file(audio)

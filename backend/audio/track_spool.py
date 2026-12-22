@@ -22,6 +22,7 @@ from typing import Callable, List, Optional, Union
 import numpy as np
 
 from .capture_manifest import CaptureManifestCoordinator, CaptureManifestError
+from .disk_sync import sync_handle
 
 PathLike = Union[str, Path]
 
@@ -522,7 +523,7 @@ class TrackSpool:
         try:
             if self._handle_dirty:
                 self._current_handle.flush()
-                os.fsync(self._current_handle.fileno())
+                sync_handle(self._current_handle.fileno())
                 self._handle_dirty = False
         finally:
             self._current_handle.close()
@@ -554,7 +555,7 @@ class TrackSpool:
         if self._current_handle is not None and self._handle_dirty:
             try:
                 self._current_handle.flush()
-                os.fsync(self._current_handle.fileno())
+                sync_handle(self._current_handle.fileno())
             except OSError as exc:
                 # A second try can report success although the data is gone, so nothing after the
                 # last commit counts.
