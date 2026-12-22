@@ -24,6 +24,7 @@ function createQuitDuringRecording(context) {
     promptForForcedQuit,
     persistStoppedRecordingForQuit,
     forceKillRecordingOnShutdown,
+    terminateProcessBestEffort,
   } = context;
 
   /** Adds the stopped recording to History once. `stopped` remembers it, so that a failed save can be tried again. */
@@ -99,6 +100,11 @@ function createQuitDuringRecording(context) {
     });
 
     const recoveryWork = (async () => {
+      // It did not stop in time and has not recorded anything, so there is nothing to wait for. The
+      // start limit leaves a recorder that is stopping alone, so nothing else would ever end it.
+      if (!stopped.result && recorderState.pythonProcess && !recorderState.recordingStartTime) {
+        await terminateProcessBestEffort(recorderState.pythonProcess);
+      }
       // A result that is already here must not be asked for again: the recorder is gone, and only
       // the save to History is left. Else prefer the captured stop promise (it may have settled
       // while the dialog was open), then the live one, then a fresh wait.
@@ -123,6 +129,14 @@ function createQuitDuringRecording(context) {
         sendToRenderer('recording-progress', {
           message: 'Recording finished and saved. Open History to continue.',
           code: 'RECORDING_SAVED_AFTER_QUIT_CANCEL',
+        });
+        return;
+      }
+
+      if (stopped.result?.cancelled) {
+        sendToRenderer('recording-progress', {
+          message: 'Quit cancelled. The recording had not started yet.',
+          code: 'RECORDING_STOPPED_BEFORE_START',
         });
         return;
       }

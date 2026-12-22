@@ -24,6 +24,7 @@ function createStopCancel(context) {
     resetStopWorkflowState,
     settleActiveStartupAsCancelled,
     parseRecordingStopResultFromStdout,
+    rememberCapturedChoice,
   } = context;
 
   function stopRecordingProcess() {
@@ -32,7 +33,7 @@ function createStopCancel(context) {
     }
 
     if (!recorderState.pythonProcess) {
-      return Promise.resolve({ success: true });
+      return recorderState.endedRecordingSave || Promise.resolve({ success: true });
     }
 
     if (recorderState.recordingStopPromise) {
@@ -209,6 +210,8 @@ function createStopCancel(context) {
       return Promise.resolve({ success: true, cancelled: true });
     }
 
+    const selectionSnapshot = recorderState.activeCaptureTranscriptionRequest;
+    const audioOnlySnapshot = recorderState.activeCaptureAudioOnly;
     let cancelAttemptPromise = null;
     cancelAttemptPromise = new Promise((resolve, reject) => {
       let stdoutData = '';
@@ -273,7 +276,11 @@ function createStopCancel(context) {
         finalizeState();
 
         try {
-          const parsed = parseRecordingStopResultFromStdout(stdoutData);
+          const parsed = parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot, audioOnlySnapshot);
+          if (parsed?.audioPath && !parsed.cancelled) {
+            // Only a scan adds this file to History, and it asks for the user's choice.
+            rememberCapturedChoice(parsed);
+          }
           if (parsed?.cancelled === true && parsed?.success !== false) {
             resolve({ success: true, cancelled: true });
             return;

@@ -95,3 +95,69 @@ test('a recorder that fails while the app quits leaves no recording on the scree
     });
   }
 });
+
+test('a recorder that hangs before anything was recorded is ended when the user keeps the app open', async (t) => {
+  const { h, dialogs, quit, codes } = openQuit(t);
+  const start = h.start();
+  await flush();
+  const done = quit();
+  await h.wait(60_000);
+  assert.equal(dialogs.length, 1);
+  assert.equal(h.log.filter((line) => line.startsWith('kill 1')).length > 0, true, 'nothing else would ever end it');
+  await h.close(null);
+  await done;
+  await flush();
+  assert.equal(start.settled, true);
+  assert.equal(h.state().published, 'idle');
+  assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_STOPPED_BEFORE_START']);
+});
+
+test('a recorder that may still be saving is not ended when the user keeps the app open', async (t) => {
+  const { h, quit } = openQuit(t);
+  await h.record();
+  const done = quit();
+  await h.wait(120_000);
+  assert.deepEqual(h.log.filter((line) => line.startsWith('kill')), []);
+  await h.close(1);
+  await done;
+});
+
+test('a stop that comes while an ended recording is added to History waits for that', async (t) => {
+  for (const [name, error, expected] of [
+    ['saved', null, { success: true, alreadyPersistedForQuit: true }],
+    ['refused', new Error('locked'), { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Its audio is kept, but it could not be added to History.' }],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      let finishSave;
+      const h = createStartHarness(t2, {
+        overrides: {
+          addMeetingToHistory: () => new Promise((resolve, reject) => {
+            finishSave = () => (error ? reject(error) : resolve({ id: 'meeting-1' }));
+          }),
+        },
+      });
+      await h.record({ captureMode: 'desktop-only' });
+      await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12, endReason: 'desktop_lost' });
+      await h.close(0);
+      const stop = h.stop();
+      await flush();
+      assert.equal(stop.settled, false);
+      finishSave();
+      await flush();
+      assert.deepEqual(stop.value, expected);
+      assert.equal(h.rawState.endedRecordingSave, null);
+    });
+  }
+});
+
+test('a cancel that comes too late keeps the choice for the file that was saved', async (t) => {
+  const h = createStartHarness(t);
+  await h.record({ audioOnly: true });
+  const audioPath = h.audioFile('late.opus');
+  const cancel = h.cancel();
+  await h.write({ success: true, outputPath: audioPath, duration: 12 });
+  await h.close(0);
+  assert.equal(cancel.error.code, 'RECORDING_CANCEL_FINALIZED');
+  assert.equal(h.service.isCapturedAudioOnly(audioPath), true);
+});

@@ -209,6 +209,7 @@ function createRecorderService(deps) {
     // In-flight quit-cancel persist; stop IPC awaits this before returning so the
     // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
     quitStopRecoveryPromise: null,
+    endedRecordingSave: null, // The save to History of a recording that ended without a stop.
     diskSpaceMonitor: null,
     lastEmittedDiskSpaceLevel: null,
 
@@ -683,7 +684,7 @@ function createRecorderService(deps) {
   } = createStopCancel({
     getRecordingStopTimeoutMs, recordingCancelSettleGraceMs, terminateProcessBestEffort, recorderState,
     publishCaptureState, getCaptureState, clearRecordingRuntimeState, resetStopWorkflowState,
-    settleActiveStartupAsCancelled, parseRecordingStopResultFromStdout,
+    settleActiveStartupAsCancelled, parseRecordingStopResultFromStdout, rememberCapturedChoice,
   });
 
   const { handleQuitDuringRecording } = createQuitDuringRecording({
@@ -691,6 +692,7 @@ function createRecorderService(deps) {
     getQuitWorkflowPromise, setQuitWorkflowPromise, hasInFlightAiWork, drainAiWorkBeforeQuit,
     clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath, notifyWhenAway,
     waitForRecordingStop, promptForForcedQuit, persistStoppedRecordingForQuit, forceKillRecordingOnShutdown,
+    terminateProcessBestEffort,
   });
 
   const { registerIpc } = createRecorderIpc({

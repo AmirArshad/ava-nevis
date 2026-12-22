@@ -106,7 +106,7 @@ function createStartExit(context) {
           : 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.';
         // Do not mark quitPersistedAudioPaths here — no stop IPC is waiting
         // to consume the flag (that Set is only for quit-cancel ↔ stop races).
-        Promise.resolve()
+        const save = Promise.resolve()
           .then(() => persistRecoveredRecordingAfterUnexpectedExit(recovered))
           .then(() => {
             sendToRenderer('recording-saved-during-quit', {
@@ -119,6 +119,7 @@ function createStartExit(context) {
             if (closeAction.warning && !endedEarly) {
               sendStructuredWarning(closeAction.warning, closeAction.warning.level || 'warning');
             }
+            return { success: true, alreadyPersistedForQuit: true };
           })
           .catch((persistError) => {
             console.warn('Failed to persist recovered recording after unexpected exit:', persistError.message);
@@ -135,7 +136,19 @@ function createStartExit(context) {
                 || 'Recorder exited unexpectedly after startup.',
               help: 'A recording file may still exist on disk. Open History or scan recordings after relaunch.',
             });
+            return {
+              success: false,
+              code: 'RECORDING_HISTORY_SAVE_FAILED',
+              message: 'Its audio is kept, but it could not be added to History.',
+            };
+          })
+          .finally(() => {
+            if (recorderState.endedRecordingSave === save) {
+              recorderState.endedRecordingSave = null;
+            }
           });
+        // A stop that comes now has no recorder to ask. It waits for this and gets its result.
+        recorderState.endedRecordingSave = save;
         startAttempt.startupSettled = true;
         return;
       }
