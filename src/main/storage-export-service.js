@@ -140,8 +140,8 @@ function createStorageExportService(deps = {}) {
 
   /** True while something runs that a quit has to bring to a safe point first. */
   function hasActiveWork() {
-    const { activeExport, activeCacheMutation } = storageState;
-    return Boolean(activeCacheMutation || (activeExport && !activeExport.waitsForUser));
+    return Boolean(storageState.activeCacheMutation
+      || (storageState.activeExport && !storageState.activeExport.waitsForUser));
   }
 
   /**
@@ -149,7 +149,7 @@ function createStorageExportService(deps = {}) {
    * clean-up sees the committed quit and stops after the removal that is running.
    */
   async function stopForQuit() {
-    const { activeExport } = storageState;
+    const activeExport = storageState.activeExport;
     cancelDataExport();
     await Promise.all([
       waitForCacheMutationIdle(),
