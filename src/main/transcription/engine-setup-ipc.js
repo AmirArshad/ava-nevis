@@ -368,168 +368,163 @@ function registerEngineSetupIpc(ipcMain, context) {
     return getParakeetStatus({ ...parakeetTargetOptions(opts), useCache: passive });
   });
 
-  ipcMain.handle('setup-transcription-engine', async (event, options = {}) => {
-    assertTrustedRendererSender(event);
-    const opts = options && typeof options === 'object' ? options : {};
-    if (opts.engine === ENGINE_QWEN3_ASR) {
-      if (isStoreDistributionMode()) {
-        return {
-          ok: false,
-          engine: ENGINE_QWEN3_ASR,
-          code: STORE_RUNTIME_DOWNLOAD_DISABLED,
-          message: QWEN3_ASR_STORE_DISABLED_REASON,
-        };
-      }
-      if (isQuitCommitted()) {
-        return {
-          ok: false,
-          engine: ENGINE_QWEN3_ASR,
-          code: 'QUIT_IN_PROGRESS',
-          message: 'Qwen3-ASR setup was skipped because the app is quitting.',
-        };
-      }
-      const busy = rejectConcurrentQwen3AsrOperation();
-      if (busy) {
-        return busy;
-      }
-      const modelId = (typeof opts.modelId === 'string' && opts.modelId.trim())
-        ? opts.modelId.trim()
-        : QWEN3_ASR_DEFAULT_MODEL_ID;
-      const device = (typeof opts.device === 'string' && opts.device.trim())
-        ? opts.device.trim()
-        : null;
-      const operationId = crypto.randomUUID();
-      const operation = (opts.repair === true || opts.operation === 'repair') ? 'repair' : 'install';
-      const controller = new AbortController();
-      const startedAt = Date.now();
-      parakeetSetupControllers.set(operationId, controller);
-      parakeetSetupSnapshots.set(operationId, {
-        id: `qwen3-asr:${modelId}`,
-        source: ENGINE_QWEN3_ASR,
-        feature: ENGINE_QWEN3_ASR,
+  async function setupQwen3AsrEngine(opts) {
+    if (isStoreDistributionMode()) {
+      return {
+        ok: false,
+        engine: ENGINE_QWEN3_ASR,
+        code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+        message: QWEN3_ASR_STORE_DISABLED_REASON,
+      };
+    }
+    if (isQuitCommitted()) {
+      return {
+        ok: false,
+        engine: ENGINE_QWEN3_ASR,
+        code: 'QUIT_IN_PROGRESS',
+        message: 'Qwen3-ASR setup was skipped because the app is quitting.',
+      };
+    }
+    const busy = rejectConcurrentQwen3AsrOperation();
+    if (busy) {
+      return busy;
+    }
+    const modelId = (typeof opts.modelId === 'string' && opts.modelId.trim())
+      ? opts.modelId.trim()
+      : QWEN3_ASR_DEFAULT_MODEL_ID;
+    const device = (typeof opts.device === 'string' && opts.device.trim())
+      ? opts.device.trim()
+      : null;
+    const operationId = crypto.randomUUID();
+    const operation = (opts.repair === true || opts.operation === 'repair') ? 'repair' : 'install';
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    parakeetSetupControllers.set(operationId, controller);
+    parakeetSetupSnapshots.set(operationId, {
+      id: `qwen3-asr:${modelId}`,
+      source: ENGINE_QWEN3_ASR,
+      feature: ENGINE_QWEN3_ASR,
+      engine: ENGINE_QWEN3_ASR,
+      modelId,
+      operationId,
+      operation,
+      phase: 'downloading',
+      status: 'active',
+      downloadedBytes: 0,
+      totalBytes: 0,
+      percent: 0,
+      speedBytesPerSec: null,
+      etaSeconds: null,
+      cancellable: true,
+      startedAt,
+      updatedAt: startedAt,
+    });
+    try {
+      const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
+      const cpuSupportsAvx2 = await resolveCpuAvx2Support();
+      const reservePromotionQueue = typeof enqueueGpuResourceAction === 'function'
+        ? enqueueGpuResourceAction
+        : enqueueAiComputeAction;
+      const setupResult = await setupQwen3AsrImplementation({
+        userDataDir: app.getPath('userData'),
+        modelId,
+        device: device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
+        platform: process.platform,
+        arch: process.arch,
+        totalRamBytes: typeof os.totalmem === 'function' ? os.totalmem() : null,
+        freeRamBytes: typeof os.freemem === 'function' ? os.freemem() : null,
+        cpuSupportsAvx2,
+        hasCuda13,
+        distributionMode,
+        operationId,
+        cancelSignal: controller.signal,
+        isQuitCommitted,
+        runSmokeValidation: ({ modelDir, executablePath, modelId: smokeModelId, device: smokeDevice, cancelSignal }) =>
+          runWallClockComputeAction({
+            timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+            label: 'Qwen3-ASR setup validation',
+            terminateProcess: terminateProcessBestEffort,
+            action: (registerProcess) => runQwen3AsrBootstrapValidate({
+              runtimeBin: executablePath,
+              modelPath: resolveQwen3AsrModelFilePath(modelDir, getQwen3AsrModelSpec(smokeModelId)),
+              modelId: smokeModelId,
+              device: smokeDevice,
+              cancelSignal,
+              registerProcess,
+            }),
+          }),
+        runPromotion: ({ cancelSignal, onWaiting, action }) => {
+          assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
+          if (typeof onWaiting === 'function') {
+            onWaiting();
+          }
+          return reservePromotionQueue(async () => {
+            assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
+            return action();
+          });
+        },
+        downloader: downloadFile,
+        fsModule: fs,
+        onProgress: (progress) => {
+          if (!progress || progress.phase === 'ready') {
+            return;
+          }
+          sendQwen3AsrProgress(operationId, progress.phase || 'downloading', {
+            modelId: progress.modelId || modelId,
+            downloadedBytes: progress.downloadedBytes || 0,
+            totalBytes: progress.totalBytes || 0,
+            percent: progress.percent,
+            speedBytesPerSec: progress.speedBytesPerSec,
+            etaSeconds: progress.etaSeconds,
+            message: progress.message,
+          });
+        },
+      });
+      const updatedStatus = await getQwen3AsrEngineStatus({
+        modelId: setupResult?.modelId || modelId,
+        device: setupResult?.device || device,
+        includeStorage: true,
+      });
+      sendQwen3AsrProgress(operationId, 'completed', {
+        modelId: setupResult?.modelId || modelId,
+        percent: 100,
+        status: updatedStatus.status || 'ready',
+      });
+      return {
+        ...updatedStatus,
+        ok: true,
+        operationId,
+        modelId: setupResult?.modelId || modelId,
+        runtimeId: setupResult?.runtimeId || updatedStatus.runtimeId,
+        device: setupResult?.device || updatedStatus.device,
+      };
+    } catch (error) {
+      const isCancelled = Boolean(
+        error.code === 'AI_ADDON_SETUP_CANCELLED'
+        || error.code === 'QWEN3_ASR_SETUP_CANCELLED'
+        || controller.signal.aborted,
+      );
+      const code = error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'QWEN3_ASR_ARTIFACT_INVALID');
+      sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+        modelId,
+        code,
+        message: error.message,
+      });
+      return {
+        ok: false,
         engine: ENGINE_QWEN3_ASR,
         modelId,
         operationId,
-        operation,
-        phase: 'downloading',
-        status: 'active',
-        downloadedBytes: 0,
-        totalBytes: 0,
-        percent: 0,
-        speedBytesPerSec: null,
-        etaSeconds: null,
-        cancellable: true,
-        startedAt,
-        updatedAt: startedAt,
-      });
-      try {
-        const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
-        const cpuSupportsAvx2 = await resolveCpuAvx2Support();
-        const reservePromotionQueue = typeof enqueueGpuResourceAction === 'function'
-          ? enqueueGpuResourceAction
-          : enqueueAiComputeAction;
-        const setupResult = await setupQwen3AsrImplementation({
-          userDataDir: app.getPath('userData'),
-          modelId,
-          device: device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
-          platform: process.platform,
-          arch: process.arch,
-          totalRamBytes: typeof os.totalmem === 'function' ? os.totalmem() : null,
-          freeRamBytes: typeof os.freemem === 'function' ? os.freemem() : null,
-          cpuSupportsAvx2,
-          hasCuda13,
-          distributionMode,
-          operationId,
-          cancelSignal: controller.signal,
-          isQuitCommitted,
-          runSmokeValidation: ({ modelDir, executablePath, modelId: smokeModelId, device: smokeDevice, cancelSignal }) =>
-            runWallClockComputeAction({
-              timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-              label: 'Qwen3-ASR setup validation',
-              terminateProcess: terminateProcessBestEffort,
-              action: (registerProcess) => runQwen3AsrBootstrapValidate({
-                runtimeBin: executablePath,
-                modelPath: resolveQwen3AsrModelFilePath(modelDir, getQwen3AsrModelSpec(smokeModelId)),
-                modelId: smokeModelId,
-                device: smokeDevice,
-                cancelSignal,
-                registerProcess,
-              }),
-            }),
-          runPromotion: ({ cancelSignal, onWaiting, action }) => {
-            assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
-            if (typeof onWaiting === 'function') {
-              onWaiting();
-            }
-            return reservePromotionQueue(async () => {
-              assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
-              return action();
-            });
-          },
-          downloader: downloadFile,
-          fsModule: fs,
-          onProgress: (progress) => {
-            if (!progress || progress.phase === 'ready') {
-              return;
-            }
-            sendQwen3AsrProgress(operationId, progress.phase || 'downloading', {
-              modelId: progress.modelId || modelId,
-              downloadedBytes: progress.downloadedBytes || 0,
-              totalBytes: progress.totalBytes || 0,
-              percent: progress.percent,
-              speedBytesPerSec: progress.speedBytesPerSec,
-              etaSeconds: progress.etaSeconds,
-              message: progress.message,
-            });
-          },
-        });
-        const updatedStatus = await getQwen3AsrEngineStatus({
-          modelId: setupResult?.modelId || modelId,
-          device: setupResult?.device || device,
-          includeStorage: true,
-        });
-        sendQwen3AsrProgress(operationId, 'completed', {
-          modelId: setupResult?.modelId || modelId,
-          percent: 100,
-          status: updatedStatus.status || 'ready',
-        });
-        return {
-          ...updatedStatus,
-          ok: true,
-          operationId,
-          modelId: setupResult?.modelId || modelId,
-          runtimeId: setupResult?.runtimeId || updatedStatus.runtimeId,
-          device: setupResult?.device || updatedStatus.device,
-        };
-      } catch (error) {
-        const isCancelled = Boolean(
-          error.code === 'AI_ADDON_SETUP_CANCELLED'
-          || error.code === 'QWEN3_ASR_SETUP_CANCELLED'
-          || controller.signal.aborted,
-        );
-        const code = error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'QWEN3_ASR_ARTIFACT_INVALID');
-        sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
-          modelId,
-          code,
-          message: error.message,
-        });
-        return {
-          ok: false,
-          engine: ENGINE_QWEN3_ASR,
-          modelId,
-          operationId,
-          code,
-          message: error.message,
-        };
-      } finally {
-        parakeetSetupControllers.delete(operationId);
-        parakeetSetupSnapshots.delete(operationId);
-      }
+        code,
+        message: error.message,
+      };
+    } finally {
+      parakeetSetupControllers.delete(operationId);
+      parakeetSetupSnapshots.delete(operationId);
     }
-    const rejected = requireParakeetEngine(opts);
-    if (rejected) {
-      return rejected;
-    }
+  }
+
+  async function setupParakeetEngine(opts) {
     if (isQuitCommitted()) {
       return {
         ok: false,
@@ -616,6 +611,19 @@ function registerEngineSetupIpc(ipcMain, context) {
       parakeetSetupSnapshots.delete(operationId);
       invalidateParakeetProbeCache();
     }
+  }
+
+  ipcMain.handle('setup-transcription-engine', async (event, options = {}) => {
+    assertTrustedRendererSender(event);
+    const opts = options && typeof options === 'object' ? options : {};
+    if (opts.engine === ENGINE_QWEN3_ASR) {
+      return await setupQwen3AsrEngine(opts);
+    }
+    const rejected = requireParakeetEngine(opts);
+    if (rejected) {
+      return rejected;
+    }
+    return await setupParakeetEngine(opts);
   });
 
   ipcMain.handle('cancel-transcription-engine-setup', async (event, options = {}) => {
