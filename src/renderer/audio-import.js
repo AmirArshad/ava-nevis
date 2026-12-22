@@ -2,6 +2,73 @@
 
 // Import runs in main; the renderer only keeps the display name and per-file draft.
 let triggerAudioImportFromUi = null;
+
+/** What the dialog says about the chosen engine and language, and whether an import has to wait. */
+function getImportGuidance(languageValue) {
+  const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
+  const isQwen = activeEngine === 'qwen3-asr';
+  let checking = false;
+  let ready = false;
+  if (isQwen) {
+    checking = qwenEngineStatus == null;
+    const modelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
+    const activeModel = Array.isArray(qwenEngineStatus?.models)
+      ? qwenEngineStatus.models.find((entry) => entry && entry.id === modelId)
+      : null;
+    ready = Boolean(activeModel && activeModel.ready);
+  } else {
+    checking = parakeetEngineStatus == null;
+    ready = parakeetEngineStatus?.status === 'ready';
+  }
+  const languageOk = isSupportedTranscriptionLanguage(languageValue, activeEngine);
+  const text = checking
+    ? (isQwen ? 'Checking Qwen3-ASR setup…' : 'Checking Parakeet setup…')
+    : (!ready
+      ? (isQwen
+        ? 'Qwen3-ASR needs setup in Settings > Transcription. Cancel to set it up, then import again.'
+        : 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.')
+      : (!languageOk
+        ? (isQwen
+          ? 'Choose Auto-detect or a language supported by Qwen3-ASR.'
+          : 'Choose Auto-detect or one of the 25 supported languages.')
+        : ''));
+  return { text, blocked: checking || !ready || !languageOk };
+}
+
+function createImportTagOptions() {
+  const noneOption = document.createElement('option');
+  noneOption.value = '';
+  noneOption.textContent = 'None (untagged)';
+  const tagOptions = RECORDING_TAGS.map((entry) => {
+    const opt = document.createElement('option');
+    opt.value = entry.slug;
+    opt.textContent = entry.label;
+    return opt;
+  });
+  return [noneOption, ...tagOptions];
+}
+
+function getImportFailureText(result, { invalidAudio, setupRequired }) {
+  return result?.code === 'ENOSPC' ? 'There isn’t enough space to save this recording. Free up space, then try again.'
+    : invalidAudio ? 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.'
+      : setupRequired ? (result.error || 'Check transcription setup in Settings before importing.')
+        : result?.code === 'IMPORT_DECODER_UNAVAILABLE' ? 'The audio decoder could not start. Check your installation, then try again.'
+          : (result?.error || 'Could not import this audio. Try again.');
+}
+
+async function openImportedMeeting(id) {
+  id = String(id);
+  const meeting = meetings.find((item) => String(item.id) === id);
+  if (meeting && meetingSearchQueryNormalized) {
+    const search = document.getElementById('meeting-search'); search.value = '';
+    clearTimeout(meetingSearchDebounceTimer); meetingSearchDebounceTimer = null;
+    meetingSearchEpoch += 1; meetingSearchQuery = ''; meetingSearchQueryNormalized = ''; meetingSearchResults = null; renderMeetingList();
+  }
+  activateHistoryDetailTab('transcript'); await selectMeeting(id);
+  meetingList.querySelector(`.meeting-item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  document.getElementById('cap-play-btn').focus();
+}
+
 function setupAudioImport() {
   const byId = (id) => document.getElementById(`import-audio-${id}`);
   const modal = byId('modal');
@@ -72,34 +139,9 @@ function setupAudioImport() {
     if (invoker?.isConnected) invoker.focus();
   }
   function updateFields() {
-    const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
-    const isQwen = activeEngine === 'qwen3-asr';
-    let checking = false;
-    let ready = false;
-    if (isQwen) {
-      checking = qwenEngineStatus == null;
-      const modelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
-      const activeModel = Array.isArray(qwenEngineStatus?.models)
-        ? qwenEngineStatus.models.find((entry) => entry && entry.id === modelId)
-        : null;
-      ready = Boolean(activeModel && activeModel.ready);
-    } else {
-      checking = parakeetEngineStatus == null;
-      ready = parakeetEngineStatus?.status === 'ready';
-    }
-    const languageOk = isSupportedTranscriptionLanguage(language.value, activeEngine);
-    byId('guidance').textContent = checking
-      ? (isQwen ? 'Checking Qwen3-ASR setup…' : 'Checking Parakeet setup…')
-      : (!ready
-        ? (isQwen
-          ? 'Qwen3-ASR needs setup in Settings > Transcription. Cancel to set it up, then import again.'
-          : 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.')
-        : (!languageOk
-          ? (isQwen
-            ? 'Choose Auto-detect or a language supported by Qwen3-ASR.'
-            : 'Choose Auto-detect or one of the 25 supported languages.')
-          : ''));
-    submit.disabled = checking || !ready || !languageOk;
+    const { text, blocked } = getImportGuidance(language.value);
+    byId('guidance').textContent = text;
+    submit.disabled = blocked;
   }
   async function chooseFile() {
     const previousDraft = phase === 'error'
@@ -140,16 +182,7 @@ function setupAudioImport() {
       languageDetails.open = Boolean(previousDraft && previousDraft.language && previousDraft.language !== 'auto');
     }
     if (tagSelect) {
-      const noneOption = document.createElement('option');
-      noneOption.value = '';
-      noneOption.textContent = 'None (untagged)';
-      const tagOptions = RECORDING_TAGS.map((entry) => {
-        const opt = document.createElement('option');
-        opt.value = entry.slug;
-        opt.textContent = entry.label;
-        return opt;
-      });
-      tagSelect.replaceChildren(noneOption, ...tagOptions);
+      tagSelect.replaceChildren(...createImportTagOptions());
       tagSelect.value = previousDraft?.tag ?? '';
     }
     status.classList.remove('is-error');
@@ -209,11 +242,7 @@ function setupAudioImport() {
       const invalidAudio = result?.code === 'IMPORT_INVALID_AUDIO';
       const setupRequired = result?.code === 'IMPORT_SETUP_REQUIRED';
       status.classList.add('is-error');
-      status.textContent = result?.code === 'ENOSPC' ? 'There isn’t enough space to save this recording. Free up space, then try again.'
-        : invalidAudio ? 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.'
-          : setupRequired ? (result.error || 'Check transcription setup in Settings before importing.')
-            : result?.code === 'IMPORT_DECODER_UNAVAILABLE' ? 'The audio decoder could not start. Check your installation, then try again.'
-              : (result?.error || 'Could not import this audio. Try again.');
+      status.textContent = getImportFailureText(result, { invalidAudio, setupRequired });
       retry.textContent = invalidAudio ? 'Choose another file' : 'Try again';
       retry.dataset.choose = String(invalidAudio); retry.hidden = setupRequired;
       if (another) another.hidden = true;
@@ -267,18 +296,6 @@ function setupAudioImport() {
   if (closeBtn) closeBtn.addEventListener('click', close);
   if (another) another.addEventListener('click', () => { void chooseFile(); });
   retry.addEventListener('click', () => { if (retry.dataset.choose === 'true') void chooseFile(); else { phase = 'confirm'; void start(); } });
-  async function openImportedMeeting(id) {
-    id = String(id);
-    const meeting = meetings.find((item) => String(item.id) === id);
-    if (meeting && meetingSearchQueryNormalized) {
-      const search = document.getElementById('meeting-search'); search.value = '';
-      clearTimeout(meetingSearchDebounceTimer); meetingSearchDebounceTimer = null;
-      meetingSearchEpoch += 1; meetingSearchQuery = ''; meetingSearchQueryNormalized = ''; meetingSearchResults = null; renderMeetingList();
-    }
-    activateHistoryDetailTab('transcript'); await selectMeeting(id);
-    meetingList.querySelector(`.meeting-item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
-    document.getElementById('cap-play-btn').focus();
-  }
   open.addEventListener('click', () => {
     if (!resultId) return;
     const id = resultId;
