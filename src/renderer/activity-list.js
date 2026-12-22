@@ -39,6 +39,290 @@ function updateResumePendingBanner() {
     || recordingState === 'cancelling';
 }
 
+function renderEmptyActivityList() {
+  const empty = document.createElement('p');
+  empty.className = 'placeholder';
+  empty.id = 'activity-empty';
+  empty.textContent = getActivityEmptyStateText();
+  activityListEl.appendChild(empty);
+  const importLink = document.createElement('button');
+  importLink.type = 'button';
+  importLink.className = 'btn btn-small';
+  importLink.textContent = 'Import audio';
+  importLink.title = 'Import audio… (MP3, WAV, Opus)';
+  importLink.addEventListener('click', () => {
+    if (typeof triggerAudioImportFromUi === 'function') {
+      triggerAudioImportFromUi(importLink, { openHistory: true });
+    } else {
+      activateTab('history');
+      document.getElementById('import-audio-button')?.click();
+    }
+  });
+  activityListEl.appendChild(importLink);
+  updateResumePendingBanner();
+  refreshIdleStatusPill();
+  updateSoftQueueDepthWarning();
+  updateBackgroundTranscriptionTip();
+  restoreInlineTitleEditorFocus();
+}
+
+/** The form that replaces the title while a row is renamed. */
+function createActivityRenameForm(row, busy) {
+  const form = document.createElement('form');
+  form.className = 'activity-rename-form';
+  form.addEventListener('click', (event) => event.stopPropagation());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void commitActivityRename(row.meetingId);
+  });
+  form.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && form.contains(event.relatedTarget)) {
+      return;
+    }
+    void commitActivityRename(row.meetingId);
+  });
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'activity-rename-input';
+  input.value = activityRenameDraft;
+  input.maxLength = 120;
+  input.setAttribute('aria-label', 'Recording title');
+  input.disabled = busy;
+  input.addEventListener('input', () => {
+    activityRenameDraft = input.value;
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelActivityRename();
+    }
+  });
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'submit';
+  saveBtn.className = 'btn btn-small btn-primary';
+  saveBtn.textContent = busy ? 'Saving…' : 'Save';
+  saveBtn.disabled = busy;
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn btn-small';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.disabled = busy;
+  cancelBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    cancelActivityRename();
+  });
+
+  form.appendChild(input);
+  form.appendChild(saveBtn);
+  form.appendChild(cancelBtn);
+  return form;
+}
+
+/** The tag button of a row. Its picker opens again here when it was open before the render. */
+function createActivityTagPicker(row, rowMeeting, openActivityMeetingId) {
+  const rowTagAnchor = document.createElement('div');
+  rowTagAnchor.className = 'activity-row-tag-anchor';
+  const rowTagBtn = document.createElement('button');
+  rowTagBtn.type = 'button';
+  rowTagBtn.className = 'recording-tag-pill activity-tag-btn';
+  const rowTagDot = document.createElement('span');
+  rowTagDot.className = 'recording-tag-dot';
+  rowTagDot.setAttribute('aria-hidden', 'true');
+  const rowTagLabel = document.createElement('span');
+  const rowTagCaret = document.createElement('span');
+  rowTagCaret.className = 'recording-tag-caret';
+  rowTagCaret.setAttribute('aria-hidden', 'true');
+  rowTagCaret.textContent = '▾';
+  rowTagBtn.append(rowTagDot, rowTagLabel, rowTagCaret);
+  rowTagBtn.setAttribute('aria-haspopup', 'listbox');
+  rowTagBtn.setAttribute('aria-expanded', 'false');
+  applyTagPillView(rowTagBtn, rowTagLabel, rowMeeting.tag, { untaggedLabel: 'Tag' });
+
+  const rowTagPopover = document.createElement('div');
+  rowTagPopover.className = 'recording-tag-popover';
+  rowTagPopover.setAttribute('role', 'listbox');
+  rowTagPopover.setAttribute('aria-label', `Tag for ${row.title}`);
+  rowTagPopover.hidden = true;
+
+  rowTagBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleTagPickerPopover({
+      triggerBtn: rowTagBtn,
+      popoverEl: rowTagPopover,
+      activityMeetingId: row.meetingId,
+      currentTag: normalizeTag(findMeetingById(row.meetingId)?.tag),
+      onSelect: async (nextTag) => {
+        await commitMeetingTagChange(row.meetingId, nextTag);
+      },
+    });
+  });
+
+  rowTagAnchor.append(rowTagBtn, rowTagPopover);
+  if (openActivityMeetingId != null && meetingIdsEqual(openActivityMeetingId, row.meetingId)) {
+    toggleTagPickerPopover({
+      triggerBtn: rowTagBtn, popoverEl: rowTagPopover, activityMeetingId: row.meetingId,
+      currentTag: normalizeTag(rowMeeting.tag),
+      onSelect: (nextTag) => commitMeetingTagChange(row.meetingId, nextTag),
+    });
+  }
+  return rowTagAnchor;
+}
+
+function createActivityRowActions(row, { busy, isRenaming, rowMeeting }) {
+  const actions = document.createElement('div');
+  actions.className = 'activity-row-actions';
+
+  if (row.actions.includes('rename') && !isRenaming) {
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.className = 'btn btn-small';
+    renameBtn.textContent = 'Rename';
+    renameBtn.disabled = busy;
+    renameBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      beginActivityRename(row.meetingId, row.title);
+    });
+    actions.appendChild(renameBtn);
+  }
+  if (row.actions.includes('delete')) {
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'btn btn-small';
+    deleteBtn.textContent = busy ? 'Deleting…' : 'Delete';
+    deleteBtn.disabled = busy || isRenaming;
+    deleteBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void deleteActivityMeeting(row.meetingId, row.title);
+    });
+    actions.appendChild(deleteBtn);
+  }
+  if (row.actions.includes('cancel')) {
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-small';
+    cancelBtn.textContent = busy ? 'Cancelling…' : 'Cancel';
+    cancelBtn.disabled = busy || isRenaming;
+    cancelBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void cancelActivityTranscription(row.meetingId);
+    });
+    actions.appendChild(cancelBtn);
+  }
+  if (row.actions.includes('retry')) {
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'btn btn-small btn-primary';
+    retryBtn.textContent = busy ? 'Retrying…' : 'Retry';
+    retryBtn.disabled = busy || isRenaming;
+    retryBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void retryActivityTranscription(row.meetingId);
+    });
+    actions.appendChild(retryBtn);
+  }
+  if (row.actions.includes('open')) {
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'btn btn-small';
+    openBtn.textContent = 'Open in History';
+    openBtn.disabled = isRenaming;
+    openBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openMeetingInHistory(row.meetingId);
+    });
+    actions.appendChild(openBtn);
+  }
+  if (row.status === 'ready' && !isRenaming
+      && (rowMeeting?.ai?.diarization?.speakerCount > 0
+        || transcriptionQueueState.jobs.some((job) => String(job.meetingId) === String(row.meetingId) && job.speakerCount > 0))) {
+    const nameButton = document.createElement('button');
+    nameButton.type = 'button';
+    nameButton.className = 'btn btn-small';
+    nameButton.textContent = 'Name speakers';
+    nameButton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void openHistorySpeakerNames(row.meetingId);
+    });
+    actions.appendChild(nameButton);
+  }
+  return actions;
+}
+
+function createActivityRow(row, openActivityMeetingId) {
+  const item = document.createElement('div');
+  item.className = 'activity-row';
+  item.setAttribute('role', 'listitem');
+  item.dataset.meetingId = row.meetingId;
+  if (row.status === 'active') item.classList.add('is-active');
+  if (row.status === 'failed' || row.status === 'cancelled') item.classList.add('is-failed');
+  if (row.status === 'ready') item.classList.add('is-ready');
+
+  const main = document.createElement('div');
+  main.className = 'activity-row-main';
+  const busy = activityActionBusyMeetingId === row.meetingId;
+  const isRenaming = activityRenameMeetingId === row.meetingId;
+
+  if (isRenaming) {
+    main.appendChild(createActivityRenameForm(row, busy));
+  } else {
+    const title = document.createElement('div');
+    title.className = 'activity-row-title';
+    title.tabIndex = -1;
+    title.textContent = row.title;
+    main.appendChild(title);
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'activity-row-meta';
+  const chip = document.createElement('span');
+  chip.className = row.status === 'audio_only'
+    ? 'meeting-item-audio-only-badge'
+    : `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`;
+  chip.textContent = row.chip;
+  meta.appendChild(chip);
+  if (row.durationLabel) {
+    const duration = document.createElement('span');
+    duration.className = 'activity-row-duration';
+    duration.textContent = row.durationLabel;
+    meta.appendChild(duration);
+  }
+  const rowMeeting = findMeetingById(row.meetingId);
+  if (rowMeeting) {
+    meta.appendChild(createActivityTagPicker(row, rowMeeting, openActivityMeetingId));
+  }
+  main.appendChild(meta);
+  if (row.pacingDetail) {
+    const pacing = document.createElement('p');
+    pacing.className = 'activity-row-pacing';
+    pacing.setAttribute('role', 'status');
+    pacing.textContent = row.pacingDetail;
+    main.appendChild(pacing);
+  }
+  item.appendChild(main);
+
+  item.appendChild(createActivityRowActions(row, { busy, isRenaming, rowMeeting }));
+
+  if (row.actions.includes('open') && !row.actions.includes('cancel') && !isRenaming) {
+    item.style.cursor = 'pointer';
+    item.addEventListener('click', () => openMeetingInHistory(row.meetingId));
+  }
+
+  return item;
+}
+
+/** Gives the focus back to the button or title that had it before the rows were replaced. */
+function restoreActivityRowFocus(focusedRowId, focusedAction) {
+  const row = activityListEl.querySelector(`.activity-row[data-meeting-id="${CSS.escape(focusedRowId)}"]`);
+  const action = focusedAction && [...(row?.querySelectorAll('button') || [])]
+    .find((button) => button.textContent === focusedAction && !button.disabled);
+  (action || row?.querySelector('.activity-row-title'))?.focus({ preventScroll: true });
+}
+
 function renderActivityList() {
   if (!activityListEl) {
     return;
@@ -69,266 +353,12 @@ function renderActivityList() {
   if (openActivityMeetingId != null) closeActiveTagPopover();
   clearElement(activityListEl);
   if (!rows.length) {
-    const empty = document.createElement('p');
-    empty.className = 'placeholder';
-    empty.id = 'activity-empty';
-    empty.textContent = getActivityEmptyStateText();
-    activityListEl.appendChild(empty);
-    const importLink = document.createElement('button');
-    importLink.type = 'button';
-    importLink.className = 'btn btn-small';
-    importLink.textContent = 'Import audio';
-    importLink.title = 'Import audio… (MP3, WAV, Opus)';
-    importLink.addEventListener('click', () => {
-      if (typeof triggerAudioImportFromUi === 'function') {
-        triggerAudioImportFromUi(importLink, { openHistory: true });
-      } else {
-        activateTab('history');
-        document.getElementById('import-audio-button')?.click();
-      }
-    });
-    activityListEl.appendChild(importLink);
-    updateResumePendingBanner();
-    refreshIdleStatusPill();
-    updateSoftQueueDepthWarning();
-    updateBackgroundTranscriptionTip();
-    restoreInlineTitleEditorFocus();
+    renderEmptyActivityList();
     return;
   }
 
   rows.forEach((row) => {
-    const item = document.createElement('div');
-    item.className = 'activity-row';
-    item.setAttribute('role', 'listitem');
-    item.dataset.meetingId = row.meetingId;
-    if (row.status === 'active') item.classList.add('is-active');
-    if (row.status === 'failed' || row.status === 'cancelled') item.classList.add('is-failed');
-    if (row.status === 'ready') item.classList.add('is-ready');
-
-    const main = document.createElement('div');
-    main.className = 'activity-row-main';
-    const busy = activityActionBusyMeetingId === row.meetingId;
-    const isRenaming = activityRenameMeetingId === row.meetingId;
-
-    if (isRenaming) {
-      const form = document.createElement('form');
-      form.className = 'activity-rename-form';
-      form.addEventListener('click', (event) => event.stopPropagation());
-      form.addEventListener('submit', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void commitActivityRename(row.meetingId);
-      });
-      form.addEventListener('focusout', (event) => {
-        if (event.relatedTarget && form.contains(event.relatedTarget)) {
-          return;
-        }
-        void commitActivityRename(row.meetingId);
-      });
-
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.className = 'activity-rename-input';
-      input.value = activityRenameDraft;
-      input.maxLength = 120;
-      input.setAttribute('aria-label', 'Recording title');
-      input.disabled = busy;
-      input.addEventListener('input', () => {
-        activityRenameDraft = input.value;
-      });
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          cancelActivityRename();
-        }
-      });
-
-      const saveBtn = document.createElement('button');
-      saveBtn.type = 'submit';
-      saveBtn.className = 'btn btn-small btn-primary';
-      saveBtn.textContent = busy ? 'Saving…' : 'Save';
-      saveBtn.disabled = busy;
-
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn btn-small';
-      cancelBtn.textContent = 'Cancel';
-      cancelBtn.disabled = busy;
-      cancelBtn.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        cancelActivityRename();
-      });
-
-      form.appendChild(input);
-      form.appendChild(saveBtn);
-      form.appendChild(cancelBtn);
-      main.appendChild(form);
-    } else {
-      const title = document.createElement('div');
-      title.className = 'activity-row-title';
-      title.tabIndex = -1;
-      title.textContent = row.title;
-      main.appendChild(title);
-    }
-
-    const meta = document.createElement('div');
-    meta.className = 'activity-row-meta';
-    const chip = document.createElement('span');
-    chip.className = row.status === 'audio_only'
-      ? 'meeting-item-audio-only-badge'
-      : `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`;
-    chip.textContent = row.chip;
-    meta.appendChild(chip);
-    if (row.durationLabel) {
-      const duration = document.createElement('span');
-      duration.className = 'activity-row-duration';
-      duration.textContent = row.durationLabel;
-      meta.appendChild(duration);
-    }
-    const rowMeeting = findMeetingById(row.meetingId);
-    if (rowMeeting) {
-      const rowTagAnchor = document.createElement('div');
-      rowTagAnchor.className = 'activity-row-tag-anchor';
-      const rowTagBtn = document.createElement('button');
-      rowTagBtn.type = 'button';
-      rowTagBtn.className = 'recording-tag-pill activity-tag-btn';
-      const rowTagDot = document.createElement('span');
-      rowTagDot.className = 'recording-tag-dot';
-      rowTagDot.setAttribute('aria-hidden', 'true');
-      const rowTagLabel = document.createElement('span');
-      const rowTagCaret = document.createElement('span');
-      rowTagCaret.className = 'recording-tag-caret';
-      rowTagCaret.setAttribute('aria-hidden', 'true');
-      rowTagCaret.textContent = '▾';
-      rowTagBtn.append(rowTagDot, rowTagLabel, rowTagCaret);
-      rowTagBtn.setAttribute('aria-haspopup', 'listbox');
-      rowTagBtn.setAttribute('aria-expanded', 'false');
-      applyTagPillView(rowTagBtn, rowTagLabel, rowMeeting.tag, { untaggedLabel: 'Tag' });
-
-      const rowTagPopover = document.createElement('div');
-      rowTagPopover.className = 'recording-tag-popover';
-      rowTagPopover.setAttribute('role', 'listbox');
-      rowTagPopover.setAttribute('aria-label', `Tag for ${row.title}`);
-      rowTagPopover.hidden = true;
-
-      rowTagBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        toggleTagPickerPopover({
-          triggerBtn: rowTagBtn,
-          popoverEl: rowTagPopover,
-          activityMeetingId: row.meetingId,
-          currentTag: normalizeTag(findMeetingById(row.meetingId)?.tag),
-          onSelect: async (nextTag) => {
-            await commitMeetingTagChange(row.meetingId, nextTag);
-          },
-        });
-      });
-
-      rowTagAnchor.append(rowTagBtn, rowTagPopover);
-      if (openActivityMeetingId != null && meetingIdsEqual(openActivityMeetingId, row.meetingId)) {
-        toggleTagPickerPopover({
-          triggerBtn: rowTagBtn, popoverEl: rowTagPopover, activityMeetingId: row.meetingId,
-          currentTag: normalizeTag(rowMeeting.tag),
-          onSelect: (nextTag) => commitMeetingTagChange(row.meetingId, nextTag),
-        });
-      }
-      meta.appendChild(rowTagAnchor);
-    }
-    main.appendChild(meta);
-    if (row.pacingDetail) {
-      const pacing = document.createElement('p');
-      pacing.className = 'activity-row-pacing';
-      pacing.setAttribute('role', 'status');
-      pacing.textContent = row.pacingDetail;
-      main.appendChild(pacing);
-    }
-    item.appendChild(main);
-
-    const actions = document.createElement('div');
-    actions.className = 'activity-row-actions';
-
-    if (row.actions.includes('rename') && !isRenaming) {
-      const renameBtn = document.createElement('button');
-      renameBtn.type = 'button';
-      renameBtn.className = 'btn btn-small';
-      renameBtn.textContent = 'Rename';
-      renameBtn.disabled = busy;
-      renameBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        beginActivityRename(row.meetingId, row.title);
-      });
-      actions.appendChild(renameBtn);
-    }
-    if (row.actions.includes('delete')) {
-      const deleteBtn = document.createElement('button');
-      deleteBtn.type = 'button';
-      deleteBtn.className = 'btn btn-small';
-      deleteBtn.textContent = busy ? 'Deleting…' : 'Delete';
-      deleteBtn.disabled = busy || isRenaming;
-      deleteBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        void deleteActivityMeeting(row.meetingId, row.title);
-      });
-      actions.appendChild(deleteBtn);
-    }
-    if (row.actions.includes('cancel')) {
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn btn-small';
-      cancelBtn.textContent = busy ? 'Cancelling…' : 'Cancel';
-      cancelBtn.disabled = busy || isRenaming;
-      cancelBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        void cancelActivityTranscription(row.meetingId);
-      });
-      actions.appendChild(cancelBtn);
-    }
-    if (row.actions.includes('retry')) {
-      const retryBtn = document.createElement('button');
-      retryBtn.type = 'button';
-      retryBtn.className = 'btn btn-small btn-primary';
-      retryBtn.textContent = busy ? 'Retrying…' : 'Retry';
-      retryBtn.disabled = busy || isRenaming;
-      retryBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        void retryActivityTranscription(row.meetingId);
-      });
-      actions.appendChild(retryBtn);
-    }
-    if (row.actions.includes('open')) {
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'btn btn-small';
-      openBtn.textContent = 'Open in History';
-      openBtn.disabled = isRenaming;
-      openBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        openMeetingInHistory(row.meetingId);
-      });
-      actions.appendChild(openBtn);
-    }
-    if (row.status === 'ready' && !isRenaming
-        && (rowMeeting?.ai?.diarization?.speakerCount > 0
-          || transcriptionQueueState.jobs.some((job) => String(job.meetingId) === String(row.meetingId) && job.speakerCount > 0))) {
-      const nameButton = document.createElement('button');
-      nameButton.type = 'button';
-      nameButton.className = 'btn btn-small';
-      nameButton.textContent = 'Name speakers';
-      nameButton.addEventListener('click', (event) => {
-        event.stopPropagation();
-        void openHistorySpeakerNames(row.meetingId);
-      });
-      actions.appendChild(nameButton);
-    }
-    item.appendChild(actions);
-
-    if (row.actions.includes('open') && !row.actions.includes('cancel') && !isRenaming) {
-      item.style.cursor = 'pointer';
-      item.addEventListener('click', () => openMeetingInHistory(row.meetingId));
-    }
-
-    activityListEl.appendChild(item);
+    activityListEl.appendChild(createActivityRow(row, openActivityMeetingId));
   });
 
   updateResumePendingBanner();
@@ -338,10 +368,7 @@ function renderActivityList() {
   if (restoreActivityRenameFocus) {
     focusActivityRenameInput({ select: false });
   } else if (focusedRowId) {
-    const row = activityListEl.querySelector(`.activity-row[data-meeting-id="${CSS.escape(focusedRowId)}"]`);
-    const action = focusedAction && [...(row?.querySelectorAll('button') || [])]
-      .find((button) => button.textContent === focusedAction && !button.disabled);
-    (action || row?.querySelector('.activity-row-title'))?.focus({ preventScroll: true });
+    restoreActivityRowFocus(focusedRowId, focusedAction);
   }
   restoreInlineTitleEditorFocus();
 }

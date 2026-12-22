@@ -558,7 +558,7 @@ test('a ready Activity row can name speakers from the queue even with completed 
     updateSoftQueueDepthWarning() {},
     updateBackgroundTranscriptionTip() {},
     restoreInlineTitleEditorFocus() {},
-  }, 'renderActivityList');
+  }, 'renderActivityList', 'createActivityRow', 'createActivityTagPicker', 'createActivityRowActions');
   context.renderActivityList();
   assert.ok(created.some(({ textContent }) => textContent === 'Name speakers'));
   created.length = 0;
