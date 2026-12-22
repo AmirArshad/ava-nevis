@@ -993,37 +993,11 @@
       });
   }
 
-  function buildOnboardingAddonsStepView({
-    aiStatus = null,
-    platform = '',
-    arch = '',
-    isStoreBuild = false,
-    hasNvidiaGpu = false,
-    gpuInfo = null,
-    cudaInfo = null,
-    systemCuda = null,
-    diarizationProgress = null,
-    summaryProgress = null,
-    selectedSummaryModelId = '',
-    formatBytes = null,
-  } = {}) {
-    const fmt = resolveFormatBytes(formatBytes);
-    const normalizedPlatform = String(platform || '').trim().toLowerCase();
-    const normalizedArch = String(arch || '').trim().toLowerCase();
-    const store = Boolean(isStoreBuild);
-    const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
-    const driverVersion = resolveDriverVersion({ gpuInfo, cudaInfo, systemCuda: effectiveSystemCuda });
-
-    const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
-    const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
-    const summaryLibrary = aiStatus && aiStatus.summaryLibrary ? aiStatus.summaryLibrary : null;
-
-    // ---- Speaker ID (Speakrs) ----
+  /** The Speaker Identification card. `device` is what the step found out about this computer. */
+  function buildSpeakerIdAddonView({ diarization, diarizationProgress, diarizationBusy, summaryBusy }, {
+    normalizedPlatform, normalizedArch, store, hasNvidiaGpu, gpuInfo, cudaInfo, effectiveSystemCuda, driverVersion,
+  }) {
     const diarizationReady = Boolean(diarization && (diarization.status === 'ready' || diarization.setupComplete));
-    const diarizationBusy = Boolean(
-      (diarizationProgress && diarizationProgress.active && !diarizationProgress.terminal)
-      || (diarization && (diarization.status === 'downloading' || diarization.status === 'validating')),
-    );
     const diarizationCancelling = Boolean(diarizationProgress && diarizationProgress.cancelling);
     const cliMissing = Boolean(diarization && diarization.cliPresent === false);
 
@@ -1079,11 +1053,39 @@
       ? `Model weights only${diarizationSizeLabel ? `: ${diarizationSizeLabel}` : ''}. Runs on this device. No account or token is required.`
       : `${diarizationSizeLabel ? `Download size: ${diarizationSizeLabel}. ` : ''}Runs on this device. No account or token is required.`;
 
-    // ---- Summaries & Chat ----
-    const summaryBusy = Boolean(
-      (summaryProgress && summaryProgress.active && !summaryProgress.terminal)
-      || (summary && (summary.status === 'downloading' || summary.status === 'validating')),
-    );
+    return {
+      isEligible: speakrsEligible,
+      isReady: diarizationReady,
+      isBusy: diarizationBusy,
+      isCancelling: diarizationCancelling,
+      showSetupButton: Boolean(speakrsEligible && !diarizationReady && !diarizationBusy),
+      setupDisabled: Boolean(summaryBusy),
+      showCancelButton: diarizationBusy,
+      cancelDisabled: diarizationCancelling,
+      buttonLabel: 'Set up Speaker Identification',
+      cancelButtonLabel: diarizationCancelling ? 'Cancelling…' : 'Cancel',
+      statusBadge: diarizationReady ? 'Ready' : (diarizationBusy ? 'Setting up' : (speakrsEligible ? 'Optional' : 'Unavailable')),
+      statusTone: diarizationReady ? 'ready' : (diarizationBusy ? 'active' : 'muted'),
+      downloadSizeLabel: diarizationSizeLabel,
+      downloadNote: diarizationDownloadNote,
+      requirementText: diarizationRequirement,
+      progress: {
+        visible: diarizationBusy,
+        percent: diarizationProgress && Number.isFinite(diarizationProgress.percent) ? Math.round(diarizationProgress.percent) : null,
+        text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker Identification…',
+      },
+      errorText: Boolean(diarizationProgress && diarizationProgress.error && diarizationProgress.message)
+        ? String(diarizationProgress.message)
+        : '',
+    };
+  }
+
+  /** The Summaries & Chat card with its model choice. `device` as in buildSpeakerIdAddonView. */
+  function buildSummaryAddonView({
+    summary, summaryLibrary, summaryProgress, selectedSummaryModelId, diarizationBusy, summaryBusy, fmt,
+  }, {
+    normalizedPlatform, normalizedArch, store, hasNvidiaGpu, gpuInfo, cudaInfo, effectiveSystemCuda, driverVersion,
+  }) {
     const summaryCancelling = Boolean(summaryProgress && summaryProgress.cancelling);
 
     let summaryEligible = historyDetailHelpers && typeof historyDetailHelpers.isSummaryHardwareEligible === 'function'
@@ -1184,71 +1186,88 @@
       : '';
     const summaryDownloadNote = `${store ? 'Model weights only' : 'Download size'}${summarySizeLabel ? `: ${summarySizeLabel}` : (store ? '' : ' is not known yet')}.${summaryFreeSpaceNote} Runs on this device.`;
 
+    return {
+      isEligible: summaryEligible,
+      isReady: summaryReady,
+      isBusy: summaryBusy,
+      isCancelling: summaryCancelling,
+      memoryInsufficient,
+      storageInsufficient,
+      installedModelName,
+      showModelPicker,
+      modelOptions,
+      selectedModelId: selectedModel ? selectedModel.modelId : null,
+      // A running download may be for another model, for example after the wizard was reopened.
+      selectedModelName: (summaryBusy
+        ? modelOptions.find((m) => m.modelId === String((summaryProgress && summaryProgress.modelId) || ''))
+        : selectedModel)?.modelName || '',
+      selectedModelReady: selectedIsReady,
+      showSetupButton: showSummarySetupButton,
+      setupDisabled: Boolean(diarizationBusy),
+      showCancelButton: summaryBusy,
+      cancelDisabled: summaryCancelling,
+      buttonLabel: selectedModel ? `Download ${selectedModel.modelName}` : 'Set up Summaries & Chat',
+      cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
+      statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable')),
+      statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : 'muted'),
+      downloadSizeLabel: summarySizeLabel,
+      downloadNote: summaryDownloadNote,
+      requirementText: summaryRequirement,
+      progress: {
+        visible: summaryBusy,
+        percent: summaryProgress && Number.isFinite(summaryProgress.percent) ? Math.round(summaryProgress.percent) : null,
+        text: (summaryProgress && summaryProgress.message) || 'Setting up Summaries & Chat…',
+      },
+      errorText: Boolean(summaryProgress && summaryProgress.error && summaryProgress.message)
+        ? String(summaryProgress.message)
+        : '',
+    };
+  }
+
+  function buildOnboardingAddonsStepView({
+    aiStatus = null,
+    platform = '',
+    arch = '',
+    isStoreBuild = false,
+    hasNvidiaGpu = false,
+    gpuInfo = null,
+    cudaInfo = null,
+    systemCuda = null,
+    diarizationProgress = null,
+    summaryProgress = null,
+    selectedSummaryModelId = '',
+    formatBytes = null,
+  } = {}) {
+    const fmt = resolveFormatBytes(formatBytes);
+    const normalizedPlatform = String(platform || '').trim().toLowerCase();
+    const normalizedArch = String(arch || '').trim().toLowerCase();
+    const store = Boolean(isStoreBuild);
+    const effectiveSystemCuda = systemCuda || (gpuInfo && gpuInfo.systemCuda) || null;
+    const driverVersion = resolveDriverVersion({ gpuInfo, cudaInfo, systemCuda: effectiveSystemCuda });
+
+    const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
+    const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
+    const summaryLibrary = aiStatus && aiStatus.summaryLibrary ? aiStatus.summaryLibrary : null;
+
+    const diarizationBusy = Boolean(
+      (diarizationProgress && diarizationProgress.active && !diarizationProgress.terminal)
+      || (diarization && (diarization.status === 'downloading' || diarization.status === 'validating')),
+    );
+    const summaryBusy = Boolean(
+      (summaryProgress && summaryProgress.active && !summaryProgress.terminal)
+      || (summary && (summary.status === 'downloading' || summary.status === 'validating')),
+    );
     const anyAddonBusy = diarizationBusy || summaryBusy;
+    const device = {
+      normalizedPlatform, normalizedArch, store, hasNvidiaGpu, gpuInfo, cudaInfo, effectiveSystemCuda, driverVersion,
+    };
 
     return {
       anyAddonBusy,
-      diarization: {
-        isEligible: speakrsEligible,
-        isReady: diarizationReady,
-        isBusy: diarizationBusy,
-        isCancelling: diarizationCancelling,
-        showSetupButton: Boolean(speakrsEligible && !diarizationReady && !diarizationBusy),
-        setupDisabled: Boolean(summaryBusy),
-        showCancelButton: diarizationBusy,
-        cancelDisabled: diarizationCancelling,
-        buttonLabel: 'Set up Speaker Identification',
-        cancelButtonLabel: diarizationCancelling ? 'Cancelling…' : 'Cancel',
-        statusBadge: diarizationReady ? 'Ready' : (diarizationBusy ? 'Setting up' : (speakrsEligible ? 'Optional' : 'Unavailable')),
-        statusTone: diarizationReady ? 'ready' : (diarizationBusy ? 'active' : 'muted'),
-        downloadSizeLabel: diarizationSizeLabel,
-        downloadNote: diarizationDownloadNote,
-        requirementText: diarizationRequirement,
-        progress: {
-          visible: diarizationBusy,
-          percent: diarizationProgress && Number.isFinite(diarizationProgress.percent) ? Math.round(diarizationProgress.percent) : null,
-          text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker Identification…',
-        },
-        errorText: Boolean(diarizationProgress && diarizationProgress.error && diarizationProgress.message)
-          ? String(diarizationProgress.message)
-          : '',
-      },
-      summary: {
-        isEligible: summaryEligible,
-        isReady: summaryReady,
-        isBusy: summaryBusy,
-        isCancelling: summaryCancelling,
-        memoryInsufficient,
-        storageInsufficient,
-        installedModelName,
-        showModelPicker,
-        modelOptions,
-        selectedModelId: selectedModel ? selectedModel.modelId : null,
-        // A running download may be for another model, for example after the wizard was reopened.
-        selectedModelName: (summaryBusy
-          ? modelOptions.find((m) => m.modelId === String((summaryProgress && summaryProgress.modelId) || ''))
-          : selectedModel)?.modelName || '',
-        selectedModelReady: selectedIsReady,
-        showSetupButton: showSummarySetupButton,
-        setupDisabled: Boolean(diarizationBusy),
-        showCancelButton: summaryBusy,
-        cancelDisabled: summaryCancelling,
-        buttonLabel: selectedModel ? `Download ${selectedModel.modelName}` : 'Set up Summaries & Chat',
-        cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
-        statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable')),
-        statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : 'muted'),
-        downloadSizeLabel: summarySizeLabel,
-        downloadNote: summaryDownloadNote,
-        requirementText: summaryRequirement,
-        progress: {
-          visible: summaryBusy,
-          percent: summaryProgress && Number.isFinite(summaryProgress.percent) ? Math.round(summaryProgress.percent) : null,
-          text: (summaryProgress && summaryProgress.message) || 'Setting up Summaries & Chat…',
-        },
-        errorText: Boolean(summaryProgress && summaryProgress.error && summaryProgress.message)
-          ? String(summaryProgress.message)
-          : '',
-      },
+      diarization: buildSpeakerIdAddonView({ diarization, diarizationProgress, diarizationBusy, summaryBusy }, device),
+      summary: buildSummaryAddonView({
+        summary, summaryLibrary, summaryProgress, selectedSummaryModelId, diarizationBusy, summaryBusy, fmt,
+      }, device),
     };
   }
 
