@@ -704,6 +704,7 @@ test('a failed recording and a lost source are told once, and by the system only
   const windows = {
     front: [{ isFocused: () => true, isDestroyed: () => false, isMinimized: () => false, isVisible: () => true }, 0],
     behind: [{ isFocused: () => false, isDestroyed: () => false, isMinimized: () => false, isVisible: () => true }, 1],
+    'minimized but still focused': [{ isFocused: () => true, isDestroyed: () => false, isMinimized: () => true, isVisible: () => false }, 1],
     closed: [null, 1],
   };
   for (const [name, [happen, title]] of Object.entries(events)) {

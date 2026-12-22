@@ -235,7 +235,8 @@ function createRecorderService(deps) {
   /** A system notification for a recording event, only when the user is not looking at the window. */
   function notifyWhenAway({ title, body }) {
     const mainWindow = getMainWindow();
-    if (mainWindow && !mainWindow.isDestroyed?.() && mainWindow.isFocused?.()) {
+    // On Windows a minimized window can still count as focused.
+    if (mainWindow && !mainWindow.isDestroyed?.() && mainWindow.isFocused?.() && !mainWindow.isMinimized?.()) {
       return;
     }
     try {
