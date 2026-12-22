@@ -1,0 +1,360 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+
+const GB = 1024 ** 3;
+const INSTALLED = { modelId: 'a', modelName: 'Alpha', installed: true, setupComplete: true, status: 'ready', installedBytes: 4 * GB, fit: { status: 'fits' } };
+const AVAILABLE = { modelId: 'b', modelName: 'Beta', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 5 * GB, fit: { status: 'fits' } };
+const LARGE = { ...AVAILABLE, modelId: 'c', fit: { status: 'needs_more_memory', blocked: true, reason: 'Needs more.', workingMemoryBytes: 16 * GB, totalMemoryBytes: 8 * GB } };
+
+function open({ models, library = {}, chat = {}, progress = {}, checked, electronAPI = {}, missing } = {}) {
+  const loaded = loadRendererPage({ electronAPI, missing });
+  const { page, set, run, byId } = loaded;
+  const calls = [];
+  page.refreshAiAddonSettings = async () => { calls.push('refresh settings'); };
+  page.refreshChatEligibility = async () => { calls.push('refresh chat'); };
+  page.showAppToast = (message, kind) => { calls.push(`toast ${kind}: ${message}`); };
+  page.setAiAddonProgressState = (_, patch) => {
+    calls.push(['progress', plain(patch)]);
+    Object.assign(run('aiAddonDownloadState').summary, patch);
+  };
+  page.hideAiAddonProgressSoon = (_, delay) => { calls.push(`hide in ${delay}`); };
+  set({ __chat: chat, __progress: progress, __checked: checked });
+  run('Object.assign(chatState.modelState, __chat); Object.assign(aiAddonDownloadState.summary, __progress);');
+  if (checked) run('summaryDeviceCheckSnapshot = new Map(Object.entries(__checked));');
+  const state = { defaultModelId: 'a', models, ...library };
+  const render = () => page.renderSummaryModelLibrary(state);
+  render();
+  const root = byId('summary-model-library');
+  const card = (id = models[0].modelId) => root.querySelector(`[data-model-id="${id}"]`);
+  return { ...loaded, calls, render, root, card, button: (label, id) => card(id).querySelectorAll('button').find((item) => item.textContent === label) };
+}
+
+const show = (card) => ({
+  card: card.className.replace(/summary-library-model ?/, ''),
+  badges: card.querySelectorAll('.summary-library-badge').map((badge) => `${badge.textContent}|${badge.className.replace(/summary-library-(badge|state-badge) ?/g, '')}${badge.hidden ? '|hidden' : ''}`),
+  texts: card.querySelectorAll('p').map((p) => `${p.className.replace(/setting-description |summary-library-(card-|model-)?/g, '')}: ${p.textContent}`),
+  buttons: card.querySelectorAll('button').map((b) => `${b.textContent}|${b.className.replace(/btn btn-small btn-|summary-library-/g, '')}${b.disabled ? '|off' : ''}`),
+});
+
+/** The library with one model checked on this device: `fit` and `storageFit` as the check measured them. */
+const FIT = { status: 'tight', totalMemoryBytes: 8 * GB, availableMemoryBytes: 2 * GB, minimumRuntimeBytes: 4 * GB, workingMemoryBytes: 6 * GB, systemTotalBytes: 32 * GB, systemAvailableBytes: 20 * GB };
+const LOADED_ONLY = { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 4 * GB, totalMemoryBytes: 8 * GB, availableMemoryBytes: 2 * GB };
+const LOADED = { status: 'loaded', modelId: 'other', modelName: 'Other' };
+
+test('each model state shows its badges, texts and buttons', () => {
+  const policy = { languages: ['en'], names: { en: 'English' } };
+  const table = [
+    ['the default model', { ...INSTALLED, tier: 'compact', languagePolicy: policy, fit: { status: 'fits', workingMemoryBytes: 8 * GB, memoryType: 'graphics memory' } }, {},
+      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'],
+        texts: ['storage: 4.0 GB on disk · 8 GB graphics memory recommended · English summaries & Chat', 'desc: English summaries & Chat'],
+        buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
+    ['another model, in memory', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'loaded', modelId: 'z' } },
+      { card: '', badges: ['In memory|is-ready', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
+        buttons: ['Set as default|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
+    ['another model, not in memory', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'idle', modelId: 'z' } },
+      { card: '', badges: ['Ready|is-ready'], texts: ['storage: 4.0 GB on disk'],
+        buttons: ['Set as default|secondary', 'Check setup|secondary', 'Remove model|danger remove-btn'] }],
+    ['a model that could not be freed', INSTALLED, { chat: { status: 'release_error', modelId: 'a' } },
+      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
+        buttons: ['Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
+    ['another model that could not be freed', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'release_error', modelId: 'z' } },
+      { card: '', badges: ['Ready|is-ready'], texts: ['storage: 4.0 GB on disk'],
+        buttons: ['Set as default|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
+    ['an incomplete removal', { ...INSTALLED, removalPending: true, residualBytes: GB, error: 'Removal is incomplete.', retired: true, languagePolicy: policy }, {},
+      { card: 'is-default', badges: ['Default|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
+        texts: ['storage: 1.0 GB remaining after removal', 'desc: English summaries & Chat'], buttons: ['Retry removal|danger remove-btn'] }],
+    ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.' }, {},
+      { card: 'is-default', badges: ['Default|is-default', 'Needs attention|is-error'], texts: ['storage: 4.0 GB on disk', 'error: Broken.'],
+        buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
+    ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: 'Repair it.', repairBlockedReason: 'Old driver.' }, {},
+      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it. Repair unavailable: Old driver.'],
+        buttons: ['Check setup|secondary', 'Repair|secondary|off', 'Remove model|danger remove-btn'] }],
+    ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: 'Repair it.', repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
+      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it.'],
+        buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
+    ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
+      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
+        buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
+    ['a retired model with an old runtime', { ...INSTALLED, retired: true, replacedByModelName: 'Beta', modelWeightsValid: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
+      { card: 'is-default', badges: ['Default|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'replacement: Suggested replacement: Beta'],
+        buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
+    ['a retired model without files', { ...AVAILABLE, retired: true }, {},
+      { card: 'is-available-row', badges: ['No longer recommended|', 'Verified fit|is-ready'], texts: ['storage: 5.0 GB download'], buttons: ['Remove model|danger remove-btn'] }],
+    ['a download of unknown size', { ...AVAILABLE, downloadBytes: null, estimatedInstalledBytes: 6 * GB }, {},
+      { card: 'is-available-row', badges: ['Verified fit|is-ready'], texts: ['storage: Download size unknown · 6.0 GB installed'], buttons: ['Download|primary'] }],
+    ['a failed download', { ...AVAILABLE, status: 'error', error: 'No network.', estimatedInstalledBytes: 5 * GB }, {},
+      { card: '', badges: ['Download failed|is-error'], texts: ['storage: 5.0 GB download', 'error: No network.'], buttons: ['Retry download|primary'] }],
+    ['a fit that is not known', { ...AVAILABLE, fit: { status: 'unknown', reason: 'Not checked.' } }, {},
+      { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: 5.0 GB download', 'fit: Not checked.'], buttons: ['Download|primary'] }],
+    ['a model blocked only by the loaded one', { ...AVAILABLE, fit: { ...LOADED_ONLY, reason: 'Memory in use.' } }, { chat: LOADED },
+      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: 5.0 GB download', 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).'], buttons: ['Download|primary'] }],
+    ['a disk that is too full', { ...AVAILABLE, peakFreeBytes: 9 * GB }, { library: { availableBytes: 6 * GB } },
+      { card: 'is-available-row', badges: ['Verified fit|is-ready'],
+        texts: ['storage: 5.0 GB download', 'error: Free 3.0 GB to download this model. Remove an installed model above to free space.'], buttons: ['Download|secondary|off'] }],
+    ['a disk that the main process calls too full', { ...AVAILABLE, storageFit: { blocked: true, reason: 'Disk full.' } }, {},
+      { card: 'is-available-row', badges: ['Verified fit|is-ready'], texts: ['storage: 5.0 GB download', 'error: Disk full.'], buttons: ['Download|secondary|off'] }],
+    ['a model that needs more memory', LARGE, {},
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Requires 16 GB memory · This device has 8 GB'], buttons: [] }],
+    ['the same on a Mac, with fewer facts', { ...LARGE, downloadBytes: null, fit: { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 12 * GB, totalMemoryBytes: 8 * GB, memoryType: 'unified memory' } }, {},
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: Requires 12 GB unified memory · This Mac has 8 GB'], buttons: [] }],
+    ['the same with no numbers', { ...LARGE, fit: { status: 'needs_more_memory', blocked: true, reason: 'Too big.' } }, {},
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Too big.'], buttons: [] }],
+  ];
+  for (const [name, model, options, expected] of table) {
+    assert.deepEqual(show(open({ models: [model], ...options }).card()), expected, name);
+  }
+});
+
+test('a card repeats no reason that it shows already', () => {
+  const reason = 'Too little.';
+  const texts = (model, options) => show(open({ models: [model], ...options }).card()).texts;
+  const blocked = { status: 'unavailable', blocked: true, reason };
+  assert.deepEqual(texts({ ...AVAILABLE, status: 'error', error: reason, fit: blocked }), ['storage: 5.0 GB download', `fit: ${reason}`]);
+  const old = { ...INSTALLED, runtimeOutdated: true, repairAvailable: false };
+  assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: 'Repair it.' }), ['storage: 4.0 GB on disk', `fit: ${reason}`, 'repair: Repair it.']);
+  assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.0 GB on disk', `error: ${reason}`]);
+  const checked = { b: { fit: { ...blocked }, storageFit: { requiredBytes: 0, reason: 'Disk full.' } } };
+  const last = 'device: Last device check · Unavailable on this device · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
+  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: 5.0 GB download', `${last} · ${reason} · Disk full.`]);
+  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: 5.0 GB download', `${last} · ${reason} · Disk full.`]);
+});
+
+test('the last device check is shown in the details of the card', () => {
+  const detail = (fit, storageFit) => show(open({ models: [AVAILABLE], checked: { b: { fit, storageFit } } }).card()).texts.at(-1);
+  const system = 'System RAM — 32.0 GB total, 20.0 GB free';
+  assert.equal(detail(FIT, { availableBytes: 10 * GB, requiredBytes: 5 * GB, reason: 'Ok.' }),
+    `device: Last device check · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free, 6.0 GB recommended · ${system}, minimum unverified · Storage — 10.0 GB available, 5.0 GB needed for setup · Ok.`);
+  assert.equal(detail({ ...FIT, residentModelId: 'x', systemRecommendedBytes: 16 * GB }),
+    `device: Last device check · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free (A local model is loaded. Unloading frees graphics memory.), 6.0 GB recommended · ${system}, 16.0 GB recommended`);
+  assert.equal(detail({ ...FIT, memoryType: 'unified memory', residentModelId: 'x', reason: 'Close.' }),
+    'device: Last device check · Tight fit · Unified memory — 8.0 GB total, 20.0 GB free, 6.0 GB recommended · Close.');
+  assert.equal(detail(undefined), 'device: Last device check · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified');
+  const restricted = open({ models: [LARGE], checked: { c: { fit: FIT } } }).card();
+  assert.equal(restricted.querySelectorAll('details').length, 1);
+});
+
+test('the details stay open over a render and list what the model is', () => {
+  const { render, card, root } = open({ models: [{ ...INSTALLED, description: 'Quick.' }, { ...LARGE, description: 'Big.' }] });
+  const details = () => card('a').querySelector('details');
+  assert.deepEqual([details().open, details().querySelector('summary').textContent, details().querySelectorAll('svg').length], [false, 'Details', 1]);
+  assert.deepEqual(show(card('a')).texts, ['storage: 4.0 GB on disk', 'desc: Quick.']);
+  assert.equal(card('c').querySelector('details'), null, 'a restricted model has details only after a device check');
+  const restricted = () => root.children.at(-1);
+  assert.equal(restricted().querySelector('summary').textContent, 'Models requiring more memory (1)');
+  assert.equal(restricted().querySelector('summary').querySelectorAll('svg').length, 1);
+  for (const open of [true, false]) {
+    for (const element of [details(), restricted()]) {
+      element.open = open;
+      element.fire('toggle');
+    }
+    render();
+    assert.deepEqual([details().open, restricted().open], [open, open]);
+  }
+});
+
+test('the sections, the storage line and the older controls follow the library', () => {
+  const failed = { ...AVAILABLE, modelId: 'f', status: 'error' };
+  const { page, root, byId } = open({
+    models: [{ ...INSTALLED, modelId: 'z' }, INSTALLED, AVAILABLE, LARGE, failed, { ...AVAILABLE, modelId: 'p' }],
+    library: { installedBytes: 8 * GB, sharedRuntimeBytes: GB, availableBytes: 20 * GB }, progress: { active: true, modelId: 'p', message: 'Downloading' },
+  });
+  const layout = () => root.children.map((section) => `${section.dataset.section || section.className}: ${section.querySelectorAll('[data-model-id]').map((item) => `${item.dataset.modelId}/${item.dataset.librarySection}`)}`);
+  assert.deepEqual(layout(), ['summary-library-toolbar: ', 'installed: a/installed,z/installed', 'in-progress: p/in-progress', 'needs-attention: f/needs-attention', 'available: b/available', 'restricted: c/restricted']);
+  assert.deepEqual(root.querySelectorAll('h4').map((item) => item.textContent), ['Installed (2)', 'In progress', 'Needs attention', 'Available to download (1)']);
+  assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '8.0 GB used by models · 1.0 GB shared runtime · 20.0 GB free');
+  assert.ok(root.querySelectorAll('button').filter((button) => button.id !== 'summary-check-device' && button.textContent !== 'Cancel setup').every((button) => button.disabled));
+  assert.deepEqual(open({ models: [INSTALLED] }).root.children.map((section) => section.className), ['summary-library-toolbar', 'summary-library-section'], 'an empty section is left out');
+  const older = ['summary-footprint', 'summary-status-text', 'setup-summary-btn', 'validate-summary-btn', 'remove-summary-btn', 'summary-progress', 'cancel-summary-btn'];
+  const row = page.document.createElement('div');
+  row.append(byId('setup-summary-btn'));
+  page.renderSummaryModelLibrary({ defaultModelId: null });
+  assert.deepEqual([...older.map((id) => byId(id).hidden), row.hidden], Array(8).fill(true));
+  assert.deepEqual(['summary-progress', 'cancel-summary-btn', 'summary-footprint'].map((id) => byId(id).style.display), ['none', 'none', undefined]);
+  assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '0 MB used by models · 0 MB shared runtime · Free space unknown');
+  page.renderSummaryModelLibrary(null);
+  assert.deepEqual([...older.map((id) => byId(id).hidden), row.hidden, root.children.length], [...Array(8).fill(false), 0]);
+  assert.doesNotThrow(() => open({ models: [INSTALLED], missing: ['summary-model-library'] }));
+});
+
+test('a running setup shows its progress, and can be cancelled once and until it ends', () => {
+  const model = { ...AVAILABLE };
+  const buttons = (progress) => show(open({ models: [model], progress: { active: true, modelId: 'b', message: 'Downloading', ...progress } }).card()).buttons;
+  assert.deepEqual(buttons({}), ['Cancel setup|secondary cancel-btn', 'Download|primary|off']);
+  assert.deepEqual(buttons({ cancelling: true }), ['Cancelling…|secondary cancel-btn|off', 'Download|primary|off']);
+  assert.deepEqual(buttons({ terminal: true }), ['Download|primary|off']);
+});
+
+test('only the latest device check shows its result', async () => {
+  const finish = [];
+  const { page, run, byId, root, calls } = open({ models: [AVAILABLE], electronAPI: {
+    getAiAddonStatus: (options) => new Promise((resolve, reject) => { finish.push([resolve, reject]); calls.push(plain(options)); }),
+  } });
+  page.updateAiAddonSettings = (status) => { calls.push(['settings', status.tag, run('summaryDeviceCheckPending')]); };
+  page.updateHomeAiAddonCTA = (status) => { calls.push(['home', status.tag]); };
+  const check = root.querySelector('#summary-check-device');
+  const label = () => [check.textContent, check.disabled, byId('summary-check-device').textContent, byId('summary-check-device').disabled];
+  assert.deepEqual([check.textContent, check.disabled], ['Check this device', false]);
+  check.fire('click');
+  check.fire('click');
+  assert.equal(finish.length, 1, 'a second click starts nothing');
+  assert.deepEqual(label().slice(0, 2), ['Checking device…', true]);
+  finish.pop()[0]({ tag: 1, summaryLibrary: { models: [{ modelId: 'b', fit: FIT, storageFit: { requiredBytes: 0 } }] } });
+  await settle();
+  assert.deepEqual(calls.splice(0), [{ includeStorageSizes: false, checkDevice: true }, ['settings', 1, false], ['home', 1]]);
+  assert.deepEqual(plain(run('[...summaryDeviceCheckSnapshot]')), [['b', { fit: FIT, storageFit: { requiredBytes: 0 } }]]);
+  assert.equal(run('aiAddonStatusSnapshot').tag, 1);
+  assert.deepEqual(label().slice(2), ['Check this device', false]);
+  assert.equal(run('summaryDeviceCheckPending'), false);
+
+  for (const [stale, settleWith, expected] of [
+    [true, ([resolve]) => resolve({ tag: 2 }), []],
+    [true, ([, reject]) => reject(new Error('Late.')), []],
+    [false, ([, reject]) => reject(new Error('No GPU.')), ['toast error: No GPU.']],
+    [false, ([, reject]) => reject(new Error('')), ['toast error: Could not check this device. Try again.']],
+  ]) {
+    check.fire('click');
+    calls.length = 0;
+    if (stale) run('summaryDeviceCheckGeneration += 1');
+    settleWith(finish.pop());
+    await settle();
+    assert.deepEqual(calls.splice(0), expected);
+    assert.equal(run('aiAddonStatusSnapshot').tag, 1);
+    assert.equal(run('summaryDeviceCheckPending'), false);
+  }
+});
+
+const loadedError = (id) => Object.assign(new Error('Loaded.'), { code: 'SUMMARY_MODEL_LOADED_IN_MEMORY', loadedModelId: id });
+const cancelled = () => Object.assign(new Error('Stop.'), { code: 'AI_ADDON_SETUP_CANCELLED' });
+
+/** Clicks one button of the card. `ipc` and `unload` hold the outcome of each call in order. */
+async function click(label, { model = AVAILABLE, models = [model], chat, confirm = true, unload = [], ipc = [], replacement, progress, library } = {}) {
+  const calls = [];
+  const answer = (name) => async (payload) => {
+    calls.push([name, ...(payload ? [plain(payload)] : [])]);
+    const outcome = ipc.shift();
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
+  };
+  const opened = open({ models, chat, progress, library, electronAPI: Object.fromEntries(['setupSummaryModel', 'setDefaultSummaryModel', 'validateSummaryModel', 'removeSummaryModel'].map((name) => [name, answer(name)])) });
+  opened.calls.push = (...items) => Array.prototype.push.apply(calls, items);
+  const { page } = opened;
+  page.confirm = (text) => { calls.push(`confirm ${text.split('\n').filter((line) => /[?]|default/.test(line)).join(' / ')}`); return confirm; };
+  page.confirmUnloadSummaryModel = async (names) => { calls.push(['unload', names.loadedModelName, names.targetModelName]); return unload.shift(); };
+  page.chooseSummaryReplacement = async (_, others) => { calls.push(['choose', others.map((item) => item.modelId).join()]); return replacement; };
+  page.requireAiAddonSetupSuccess = (feature, result, modelId) => { calls.push(['check result', feature, modelId]); };
+  page.beginDownloadsIndicatorAttempt = (...args) => { calls.push(['indicator begin', ...args]); };
+  page.clearDownloadsIndicatorEntry = (...args) => { calls.push(['indicator clear', ...args]); };
+  page.ensureDownloadsIndicatorError = (...args) => { calls.push(['indicator error', ...args]); };
+  page.clearResolvedDownloadFailures = (...args) => { calls.push(['failures clear', ...args]); };
+  const button = opened.button(label, model.modelId);
+  button.focus();
+  const { results } = button.fire('click');
+  const disabledDuring = button.disabled;
+  page.document.activeElement = page.document.body;
+  await Promise.all(results);
+  return { calls, button, disabledDuring, refocused: page.document.activeElement === button };
+}
+
+const REFRESH = ['refresh settings', 'refresh chat'];
+const START = ['progress', { active: true, terminal: false, cancelling: false, modelId: 'b', percent: 0, message: 'Preparing setup…' }];
+const FINISH = [['progress', { terminal: true, cancelling: false }], 'hide in 2500'];
+const FREE = [['progress', { active: false, terminal: false, cancelling: false, modelId: null, message: '' }], ['indicator clear', 'summary']];
+const setup = (extra) => [['indicator begin', 'summary', 'b'], START, ['setupSummaryModel', { modelId: 'b', ...extra }]];
+const ended = (percent, message, modelId = 'b') => [['progress', { active: true, terminal: true, cancelling: false, percent, modelId, message }], 'hide in 5000'];
+const ASK = 'confirm Download Beta?';
+const UNLOAD = { unloadLoadedModel: true };
+
+test('a download asks first, unloads another model when that is needed, and reports how it ended', async () => {
+  const done = ['check result', 'summary', 'b'];
+  const table = [
+    ['declined', { confirm: false }, [ASK]],
+    ['downloaded', {}, [ASK, ...setup(), done, ...FINISH, ...REFRESH]],
+    ['the model itself is loaded', { chat: { status: 'loaded', modelId: 'b' } }, [ASK, ...setup(), done, ...FINISH, ...REFRESH]],
+    ['another model is loaded, kept', { chat: LOADED, unload: [false] }, [ASK, ['unload', 'Other', 'Beta']]],
+    ['another model is loaded, unloaded', { chat: { ...LOADED, modelName: '', modelId: 'a' }, models: [AVAILABLE, INSTALLED], unload: [true] }, [ASK, ['unload', 'Alpha', 'Beta'], ...setup(UNLOAD), done, ...FINISH, ...REFRESH]],
+    ['main finds a loaded model, kept', { ipc: [loadedError('a')], models: [AVAILABLE, INSTALLED], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Alpha', 'Beta']]],
+    ['main finds a loaded model, unloaded', { ipc: [loadedError()], unload: [true] }, [ASK, ...setup(), ...FREE, ['unload', 'A local model', 'Beta'], ...setup(UNLOAD), done, ...FINISH, ...REFRESH]],
+    ['main names the loaded model', { ipc: [Object.assign(loadedError('a'), { loadedModelName: 'Named' })], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Named', 'Beta']]],
+    ['the chat state names the loaded model', { chat: { modelName: 'Chat model' }, ipc: [loadedError()], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Chat model', 'Beta']]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...ended(100, 'Loaded.'), 'toast error: Loaded.', REFRESH[0]]],
+    ['cancelled', { ipc: [cancelled()] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...ended(0, 'Stop.'), ...REFRESH]],
+    ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...ended(0, 'Summaries & Chat setup was cancelled.'), ...REFRESH]],
+    ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...ended(100, 'Setup failed.'), 'toast error: Setup failed.', REFRESH[0]]],
+  ];
+  for (const [name, options, expected] of table) {
+    const { calls, button, disabledDuring, refocused } = await click('Download', options);
+    assert.deepEqual(calls, expected, name);
+    assert.equal(disabledDuring, true, name);
+    const stopped = !expected.includes(REFRESH[0]);
+    assert.equal(refocused, stopped, `${name}: a button that did nothing gets the focus back`);
+    if (stopped) assert.equal(button.disabled, false, name);
+  }
+});
+
+test('a repair that needs only the runtime says so', async () => {
+  const model = { ...INSTALLED, runtimeOutdated: true };
+  const { calls } = await click('Repair', { model });
+  assert.deepEqual(calls.find(([name]) => name === 'setupSummaryModel'), ['setupSummaryModel', { modelId: 'a', runtimeOnlyRepair: true }]);
+  const retired = await click('Repair', { model: { ...INSTALLED, retired: true, modelWeightsValid: true, setupComplete: false } });
+  assert.deepEqual(retired.calls.find(([name]) => name === 'setupSummaryModel'), ['setupSummaryModel', { modelId: 'a', runtimeOnlyRepair: true }]);
+});
+
+test('a new default model is offered only when it can be used, and may need an unload', async () => {
+  const model = { ...INSTALLED, modelId: 'z', modelName: 'Zeta' };
+  const send = (extra) => ['setDefaultSummaryModel', { modelId: 'z', ...extra }];
+  for (const [name, options, expected] of [
+    ['nothing loaded', {}, [send(), ...REFRESH]],
+    ['a model is loaded, kept', { chat: LOADED, unload: [false] }, [['unload', 'Other', 'Zeta']]],
+    ['the same model is loaded', { chat: { ...LOADED, modelId: 'z', modelName: '' }, unload: [true] }, [['unload', 'Zeta', 'Zeta'], send(UNLOAD), ...REFRESH]],
+    ['main finds a loaded model', { ipc: [loadedError('q')], unload: [true] }, [send(), ['unload', 'q', 'Zeta'], send(UNLOAD), ...REFRESH]],
+    ['main names the loaded model, kept', { ipc: [Object.assign(loadedError('q'), { loadedModelName: 'Named' })], unload: [false] }, [send(), ['unload', 'Named', 'Zeta']]],
+    ['main gives no name', { ipc: [loadedError()], unload: [false] }, [send(), ['unload', 'A local model', 'Zeta']]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError()] }, [['unload', 'Other', 'Zeta'], send(UNLOAD), 'toast error: Loaded.', REFRESH[0]]],
+    ['failed', { ipc: [new Error('')] }, [send(), 'toast error: Could not update the model.', REFRESH[0]]],
+  ]) {
+    assert.deepEqual((await click('Set as default', { model, ...options })).calls, expected, name);
+  }
+  const offered = (patch, chat) => !open({ models: [{ ...model, ...patch }], chat }).button('Set as default').disabled;
+  assert.deepEqual([offered({}), offered({ setupComplete: false }), offered({ status: 'error' }), offered({ runtimeOutdated: true }), offered({ fit: LOADED_ONLY }), offered({ fit: LOADED_ONLY }, LOADED), offered({ runtimeOutdated: true, fit: LOADED_ONLY }, LOADED)],
+    [true, false, false, false, false, true, true]);
+});
+
+test('a setup check unloads only another model and closes the progress it started', async () => {
+  const send = (extra) => ['validateSummaryModel', { modelId: 'a', ...extra }];
+  const model = INSTALLED;
+  const progress = { active: true, modelId: 'x', percent: 30 };
+  for (const [name, options, expected] of [
+    ['passed', {}, [send(), ...REFRESH]],
+    ['passed with progress', { progress }, [send(), ...FINISH, ...REFRESH]],
+    ['passed, progress closed already', { progress: { ...progress, terminal: true } }, [send(), ...REFRESH]],
+    ['the model itself is loaded', { chat: { status: 'loaded', modelId: 'a' } }, [send(), ...REFRESH]],
+    ['another model is loaded', { chat: LOADED, unload: [true] }, [['unload', 'Other', 'Alpha'], send(UNLOAD), ...REFRESH]],
+    ['main finds a loaded model', { progress, ipc: [loadedError()], unload: [true] }, [send(), ['unload', 'A local model', 'Alpha'], send(UNLOAD), ...FINISH, ...REFRESH]],
+    ['failed without progress', { ipc: [new Error('Bad.')] }, [send(), 'toast error: Bad.', REFRESH[0]]],
+    ['failed with progress', { progress, ipc: [Object.assign(new Error('x'), { message: '' })] }, [send(), ...ended(100, 'Validation failed.', 'a'), 'toast error: Could not update the model.', REFRESH[0]]],
+    ['cancelled with progress', { progress, ipc: [Object.assign(cancelled(), { message: '' })] }, [send(), ...ended(0, 'Setup check cancelled.', 'a'), ...REFRESH]],
+  ]) {
+    // The button is off while a setup runs, but a click that was already on its way still counts.
+    assert.deepEqual((await click('Check setup', { model, ...options })).calls, expected, name);
+  }
+});
+
+test('a removal names what becomes the default and asks for a choice between several', async () => {
+  const other = (modelId, extra) => ({ ...INSTALLED, modelId, modelName: modelId.toUpperCase(), ...extra });
+  const send = (modelId, replacementModelId) => [['removeSummaryModel', { modelId, replacementModelId }], ['failures clear', 'summary', modelId], ...REFRESH];
+  for (const [name, options, expected] of [
+    ['the only model', { model: INSTALLED }, ['confirm Remove Alpha? About 0 MB can be freed. Saved summaries and conversations stay available. / There will be no default model.', ...send('a', null)]],
+    ['one other', { model: INSTALLED, models: [INSTALLED, other('x')] }, ['confirm Remove Alpha? About 0 MB can be freed. Saved summaries and conversations stay available. / X will become the default.', ...send('a', 'x')]],
+    ['not the default', { model: other('x', { reclaimableBytes: GB }), models: [INSTALLED, other('x'), other('y')].map((item) => (item.modelId === 'x' ? { ...item, reclaimableBytes: GB } : item)) },
+      ['confirm Remove X? About 1.0 GB can be freed. Saved summaries and conversations stay available.', ...send('x', 'a')]],
+    ['declined', { model: other('x'), confirm: false }, ['confirm Remove X? About 0 MB can be freed. Saved summaries and conversations stay available.']],
+    ['a choice, the suggested one first', { model: INSTALLED, models: [{ ...INSTALLED, replacedByModelId: 'y' }, other('x'), other('y')], replacement: 'x' }, [['choose', 'y,x'], ...send('a', 'x')]],
+    ['a choice, closed', { model: INSTALLED, models: [INSTALLED, other('x'), other('y')], replacement: null }, [['choose', 'x,y']]],
+    ['failed', { model: INSTALLED, ipc: [new Error('Locked.')] }, ['confirm Remove Alpha? About 0 MB can be freed. Saved summaries and conversations stay available. / There will be no default model.', ['removeSummaryModel', { modelId: 'a', replacementModelId: null }], 'toast error: Locked.', REFRESH[0]]],
+  ]) {
+    assert.deepEqual((await click('Remove model', options)).calls, expected, name);
+  }
+});
