@@ -319,7 +319,7 @@ From Phase R part B (decided `2026-12-22`: every older fault it found is fixed i
 
 From the review by user flow (`R.12`, `2026-12-22`, [record](docs/development/V0_5_3_AUDIT.md#second-review-by-user-flow-slice-r12)). Slices `3.3`, `3.7`, `3.9`, `3.12`, `3.15`, `3.22`, `3.23`, `3.24`, `3.27` and `4.9` take extra findings, listed there. New slices:
 
-- [ ] **`3.29`** **Audio recorded after one source is lost is kept (F1-2, F1-5, F1-6, V-3).** Today the saved file ends where the microphone ends, and later desktop audio is deleted. Needs the owner's yes first: it changes the written rule that the microphone sets the length.
+- [ ] **`3.29`** **Audio recorded after one source is lost is kept (F1-2, F1-5, F1-6, V-3).** Today the saved file ends where the microphone ends, and later desktop audio is deleted. Decided `2026-12-22`: when desktop audio runs more than a few seconds past the microphone, the microphone is filled with silence to its end. This changes the written rule that the microphone sets the length.
 - [ ] **`3.30`** The finished recording is forced to disk before the raw capture is deleted (F1-3).
 - [ ] **`3.31`** Library saves and deletes survive a crash or power cut: copies are forced to disk before the originals go, and an interrupted delete is repaired (F4-1, F4-2).
 - [ ] **`3.32`** The user is told when a recording fails, loses a source or can be recovered; today most of these messages reach only the closed Developer Console (F1-8, F5-1, F5-8, V-1).
