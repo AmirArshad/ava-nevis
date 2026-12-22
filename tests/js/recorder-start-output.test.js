@@ -234,6 +234,7 @@ test('known fault: a process error after ready clears the state without ending t
       h.procs[0].emit('error', error);
       await flush();
       assert.deepEqual(h.log, [...CLEARED, 'send recording-warning', 'send recording-failed', 'send recording-progress']);
+      assert.ok(h.output.includes(`Power save blocker disabled (${error ? message : 'recorder process error'})`));
       assert.deepEqual(h.payloads('recording-warning'), [{
         type: 'recorder_error', code: 'RECORDER_PROCESS_ERROR', message, help: undefined, level: 'error', sessionId: 1,
       }]);
@@ -544,6 +545,16 @@ test('the close of an older recorder cannot touch a newer start', async (t) => {
   await h.close(1);
   assert.equal(h.log.length, 2);
   assert.deepEqual([h.state().process, h.state().session, h.state().published], [2, 2, 'starting']);
+});
+
+test('the close of a replaced recorder is ignored within the same session too', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  h.rawState.pythonProcess = h.createProc();
+  h.restart();
+  await h.close(1);
+  assert.deepEqual(h.log, []);
+  assert.equal(h.state().published, 'recording');
 });
 
 test('the close of a recorder whose state is gone is still reported', async (t) => {

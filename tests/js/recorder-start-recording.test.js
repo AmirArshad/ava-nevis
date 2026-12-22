@@ -384,6 +384,9 @@ test('a cancel from inside the spawn settles the start, and the set-up still run
   assert.equal(h.procs[0].listenerCount('error'), 1);
   await h.tick(10_000);
   assert.equal(h.procs[0].killed, false);
+  // The start is settled, so a later error does not settle it again and detach the output.
+  await h.fail('late');
+  assert.equal(h.procs[0].stdout.listenerCount('data'), 1);
 });
 
 test('a failed cancel after the spawn is logged', async (t) => {
