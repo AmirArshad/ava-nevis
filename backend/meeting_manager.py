@@ -171,14 +171,7 @@ class MeetingManager:
         return meeting_delete.wait_for_file(file_path, attempts=attempts, delay_seconds=delay_seconds)
 
     def _sync_recordings_dir(self):
-        try:
-            fd = os.open(self.recordings_dir, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-        except (AttributeError, OSError):
-            pass  # Directory fsync is unavailable on Windows.
+        meeting_store.sync_directory(os, self.recordings_dir)
 
     def _reconcile_import_transactions_unlocked(self):
         """Roll back interrupted imports before a scan can see their final files.
@@ -316,9 +309,7 @@ class MeetingManager:
                 title = f"Recording {now.strftime('%Y-%m-%d %H:%M')}"
 
             # Format duration
-            minutes = int(duration // 60)
-            seconds = int(duration % 60)
-            duration_str = f"{minutes}:{seconds:02d}"
+            duration_str = meeting_norm.format_duration(duration)
 
             # Generate unique filenames to persist data
             # This prevents overwriting when temp files are reused
@@ -459,9 +450,7 @@ class MeetingManager:
         transcription_result: Optional[Dict] = None,
     ) -> Dict:
         """Build a normalized meeting metadata record for direct insertion/scan commit."""
-        minutes = int(duration // 60)
-        seconds = int(duration % 60)
-        duration_str = f"{minutes}:{seconds:02d}"
+        duration_str = meeting_norm.format_duration(duration)
 
         # Parse meeting_id to get date
         # Handle suffixed IDs like "20260107_104555_1" by extracting base ID
@@ -849,9 +838,7 @@ class MeetingManager:
 
             if duration is not None:
                 duration_value = max(0.0, float(duration))
-                minutes = int(duration_value // 60)
-                seconds = int(duration_value % 60)
-                duration_str = f"{minutes}:{seconds:02d}"
+                duration_str = meeting_norm.format_duration(duration_value)
                 if meeting.get('durationSeconds') != duration_value:
                     meeting['durationSeconds'] = duration_value
                     changed = True

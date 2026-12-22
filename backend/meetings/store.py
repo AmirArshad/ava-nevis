@@ -101,6 +101,18 @@ def backup_corrupt_metadata(manager, error: json.JSONDecodeError) -> Optional[Pa
     return backup_path
 
 
+def sync_directory(os_mod, directory: Path) -> None:
+    """Flush a directory entry to disk where the platform allows it. Never raises for a refusal."""
+    try:
+        dir_fd = os_mod.open(directory, os_mod.O_RDONLY)
+        try:
+            os_mod.fsync(dir_fd)
+        finally:
+            os_mod.close(dir_fd)
+    except (AttributeError, OSError):
+        pass  # Directory fsync is unavailable on Windows.
+
+
 def save_meetings_unlocked(manager, meetings: List[Dict]):
     """Atomically save meetings without acquiring the metadata guard.
 
@@ -130,14 +142,7 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
         new_sig = _metadata_stat_signature(manager.metadata_file)
         manager._meetings_raw_cache = (new_sig, payload) if new_sig is not None else None
 
-        try:
-            dir_fd = os_mod.open(manager.recordings_dir, os_mod.O_RDONLY)
-            try:
-                os_mod.fsync(dir_fd)
-            finally:
-                os_mod.close(dir_fd)
-        except (AttributeError, OSError):
-            pass
+        sync_directory(os_mod, manager.recordings_dir)
     except BaseException:
         manager._meetings_raw_cache = None
         raise

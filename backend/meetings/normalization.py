@@ -133,6 +133,11 @@ def normalize_transcription_compute_type(value: object) -> Optional[str]:
     return candidate[:40] if candidate else None
 
 
+def format_duration(duration: float) -> str:
+    """Return ``M:SS``. There is no hour part, so the minutes grow past 59."""
+    return f"{int(duration // 60)}:{int(duration % 60):02d}"
+
+
 def build_pending_transcript_placeholder(audio_file_name: str) -> str:
     return "\n".join([
         "# Recording Awaiting Transcription",
