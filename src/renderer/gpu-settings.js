@@ -97,25 +97,7 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckEr
       guidanceEl.hidden = false;
       if (guidanceTitle) guidanceTitle.textContent = vm.guidance.title;
       if (guidanceBody) guidanceBody.textContent = vm.guidance.body;
-      if (linksEl) {
-        if (typeof renderOfficialGuidanceLinks === 'function') {
-          renderOfficialGuidanceLinks(linksEl, vm.guidance.links || []);
-        } else {
-          linksEl.replaceChildren();
-          for (const link of vm.guidance.links || []) {
-            if (!link || typeof link.url !== 'string' || !link.url.startsWith('https://')) {
-              continue;
-            }
-            const anchor = document.createElement('a');
-            anchor.className = 'store-gpu-link';
-            anchor.href = link.url;
-            anchor.target = '_blank';
-            anchor.rel = 'noopener noreferrer';
-            anchor.textContent = link.label;
-            linksEl.appendChild(anchor);
-          }
-        }
-      }
+      if (linksEl) renderOfficialGuidanceLinks(linksEl, vm.guidance.links || []);
     } else {
       guidanceEl.hidden = true;
     }

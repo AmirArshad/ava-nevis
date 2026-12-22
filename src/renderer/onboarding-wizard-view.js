@@ -182,11 +182,7 @@ function renderOnboardingCudaStep(ctx) {
 
   const linksEl = document.getElementById('onboarding-cuda-links');
   if (linksEl) {
-    if (typeof renderOfficialGuidanceLinks === 'function') {
-      renderOfficialGuidanceLinks(linksEl, view.links || []);
-    } else {
-      linksEl.replaceChildren();
-    }
+    renderOfficialGuidanceLinks(linksEl, view.links || []);
     linksEl.hidden = !view.links || view.links.length === 0;
   }
 
