@@ -1,4 +1,4 @@
-"""Characterization tests for macOS capture helpers (stereo repair, status, diagnostics, align)."""
+"""Characterization tests for macOS capture helpers (stereo repair, status, diagnostics)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from backend.audio.macos_desktop_diagnostics import (
     format_desktop_diagnostics_summary,
 )
 from backend.audio.macos_stereo_repair import repair_one_sided_stereo
-from backend.audio.macos_stream_alignment import align_streams_by_start_time
 from backend.audio.swift_helper_status import process_helper_status_line
 
 
@@ -206,68 +205,3 @@ def test_desktop_diagnostics_reads_helper_fields():
     summary = format_desktop_diagnostics_summary(diagnostics)
     assert 'coreaudio_tap' in summary
     assert 'chunks=1' in summary
-
-
-# --- macos_stream_alignment / preroll trim ---
-
-
-def test_align_streams_trims_desktop_preroll_samples():
-    sample_rate = 100
-    preroll = 1.5
-    recording_start = 1000.0
-    # Desktop started immediately; mic only after preroll.
-    mic = np.ones((200, 2), dtype=np.float32)
-    desktop = np.arange(350, dtype=np.float32).reshape(350, 1)
-    desktop = np.column_stack([desktop, desktop])
-
-    aligned_mic, aligned_desktop = align_streams_by_start_time(
-        mic,
-        desktop,
-        sample_rate=sample_rate,
-        recording_start_time=recording_start,
-        mic_capture_start_time=recording_start + preroll,
-        desktop_capture_start_time=recording_start,
-        preroll_seconds=preroll,
-    )
-
-    # 1.5s * 100 Hz = 150 samples trimmed from desktop head
-    assert len(aligned_desktop) == 200
-    assert np.allclose(aligned_desktop[0], [150.0, 150.0])
-    assert len(aligned_mic) == 200
-
-
-def test_align_streams_pads_desktop_when_it_starts_late():
-    sample_rate = 100
-    mic = np.ones((100, 2), dtype=np.float32)
-    desktop = np.ones((100, 2), dtype=np.float32) * 2
-
-    aligned_mic, aligned_desktop = align_streams_by_start_time(
-        mic,
-        desktop,
-        sample_rate=sample_rate,
-        recording_start_time=0.0,
-        mic_capture_start_time=0.0,
-        desktop_capture_start_time=0.5,
-        preroll_seconds=0.0,
-    )
-
-    assert len(aligned_desktop) == 150
-    assert np.allclose(aligned_desktop[:50], 0.0)
-    assert np.allclose(aligned_desktop[50:], 2.0)
-    assert len(aligned_mic) == 100
-
-
-def test_align_streams_missing_timestamps_returns_unchanged():
-    mic = np.ones((10, 2), dtype=np.float32)
-    desktop = np.ones((12, 2), dtype=np.float32)
-    out_mic, out_desktop = align_streams_by_start_time(
-        mic,
-        desktop,
-        sample_rate=48000,
-        recording_start_time=None,
-        mic_capture_start_time=1.0,
-        desktop_capture_start_time=1.0,
-        preroll_seconds=0.0,
-    )
-    assert out_mic is mic
-    assert out_desktop is desktop

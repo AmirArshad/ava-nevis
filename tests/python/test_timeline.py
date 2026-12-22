@@ -1,7 +1,6 @@
 import numpy as np
 
 from backend.audio.timeline import (
-    interleaved_sample_position_to_frame_position,
     reconstruct_desktop_timeline,
     timestamp_to_frame_position,
 )
@@ -93,7 +92,6 @@ def test_reconstruct_desktop_timeline_accepts_precomputed_mic_total_bytes():
 def test_timestamp_to_frame_position_is_per_channel_not_interleaved():
     # Stereo at 4 Hz: 1.0s offset → 4 frames, not 8 interleaved samples.
     assert timestamp_to_frame_position(101.0, 100.0, sample_rate=4) == 4
-    assert interleaved_sample_position_to_frame_position(8, channels=2) == 4
     assert timestamp_to_frame_position(99.0, 100.0, sample_rate=4) == -1
 
 

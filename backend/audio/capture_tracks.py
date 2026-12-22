@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 
@@ -171,13 +171,6 @@ class TrackFrameReader:
         frames = samples.reshape(-1, self._channels).copy()
         self._frames_read += int(frames.shape[0])
         return frames
-
-    def iter_chunks(self) -> Iterator[np.ndarray]:
-        while True:
-            chunk = self.read_frames()
-            if chunk.shape[0] == 0:
-                break
-            yield chunk
 
     def _ensure_handle(self) -> Optional[Any]:
         if self._handle is not None:

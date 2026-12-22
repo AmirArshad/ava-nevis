@@ -64,8 +64,6 @@ from .wav_io import probe_wav_pcm_geometry
 
 ProgressCallback = Optional[Callable[[str, str], None]]
 
-TARGET_CHANNELS = 2
-
 
 def _profile_uses_one_sided(profile: str) -> bool:
     return profile in ("macos-v1", "linux-v1")

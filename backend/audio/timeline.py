@@ -31,16 +31,6 @@ def timestamp_to_frame_position(
     return int(time_offset * sample_rate)
 
 
-def interleaved_sample_position_to_frame_position(
-    sample_position: int,
-    channels: int,
-) -> int:
-    """Convert legacy timeline interleaved-sample positions to per-channel frames."""
-    if channels <= 0:
-        raise ValueError("channels must be positive")
-    return int(sample_position) // int(channels)
-
-
 def reconstruct_desktop_timeline(
     desktop_frames: list,
     mic_frames: list,
@@ -127,8 +117,8 @@ def reconstruct_desktop_timeline(
             continue
 
         # Calculate target sample position for this frame
-        # NOTE: This is an interleaved sample index. Spool writers must convert
-        # with interleaved_sample_position_to_frame_position(..., channels).
+        # NOTE: This is an interleaved sample index. Spool writers use the
+        # per-channel index of timestamp_to_frame_position instead.
         target_position = int(time_offset * loopback_sample_rate * loopback_channels)
 
         # Convert frame data to numpy array

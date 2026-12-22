@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import struct
-import sys
 import wave
 from pathlib import Path
 from typing import Dict, Optional, Union
@@ -17,7 +16,6 @@ PathLike = Union[str, Path]
 __all__ = [
     "FINAL_CAPTURE_PCM_NAME",
     "write_int16_pcm_wav",
-    "write_float_stereo_wav",
     "probe_wav_pcm_geometry",
 ]
 
@@ -42,35 +40,6 @@ def write_int16_pcm_wav(
         wf.setsampwidth(sample_width)
         wf.setframerate(sample_rate)
         wf.writeframes(frames)
-    return output
-
-
-def write_float_stereo_wav(
-    path: PathLike,
-    audio: np.ndarray,
-    *,
-    sample_rate: int,
-    log: bool = True,
-) -> str:
-    """
-    Write float audio in roughly ``[-1, 1]`` as a 16-bit stereo WAV.
-
-    Mono input is duplicated to stereo. Matches the previous macOS ``_save_wav`` behavior.
-    """
-    output = str(path)
-    if len(audio.shape) == 1:
-        audio = np.column_stack([audio, audio])
-
-    audio_int = np.clip(audio * 32767, -32768, 32767).astype(np.int16)
-
-    with wave.open(output, 'wb') as wf:
-        wf.setnchannels(2)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(audio_int.tobytes())
-
-    if log:
-        print(f"Saved WAV: {output}", file=sys.stderr)
     return output
 
 

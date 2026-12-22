@@ -29,15 +29,13 @@ MAX_SILENCE_CHUNK_SECONDS = 10  # Cap individual silence allocations at 10 secon
 GAP_THRESHOLD_SECONDS = 0.1  # Only count gaps > 100ms (ignore normal frame jitter)
 
 # Audio processing
-NORMALIZATION_TARGET_DB = -3  # Target -3dB (0.7 linear) for headroom
 NORMALIZATION_HIGH_THRESHOLD = 0.7  # Normalize down if peak > 0.7
 NORMALIZATION_LOW_THRESHOLD = 0.1  # Boost if peak < 0.1
 NORMALIZATION_BOOST_TARGET = 0.3  # Target level when boosting quiet audio
 SOFT_LIMIT_THRESHOLD = 0.95  # Apply soft limiting if abs max > 0.95
 
 # Mixing
-MIC_BOOST_DB = 6  # 6 dB boost (2x linear) to make voice more prominent
-MIC_BOOST_LINEAR = 2.0
+MIC_BOOST_LINEAR = 2.0  # 6 dB boost to make voice more prominent
 
 # macOS multichannel → stereo fold (matches macos_recorder._downmix_to_stereo)
 CENTER_CHANNEL_ATTENUATION = 0.707  # -3dB, equivalent to 1/sqrt(2)
@@ -60,5 +58,4 @@ WATCHDOG_CHECK_INTERVAL = 5  # seconds
 WATCHDOG_STALL_THRESHOLD = 10  # seconds - warn if no callback for this long
 
 # Level visualization
-LEVEL_UPDATE_FPS = 5  # Updates per second (was 20, reduced for performance)
 LEVEL_SUBSAMPLE_FACTOR = 8  # Subsample audio by this factor for level calculation

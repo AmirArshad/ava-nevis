@@ -133,47 +133,9 @@ def enhance_microphone(audio_data: np.ndarray, sample_rate: int, target_channels
     return audio_float.astype(np.int16)
 
 
-def _process_channel(channel_data: np.ndarray) -> np.ndarray:
-    """
-    MINIMAL processing for natural sound quality.
-
-    AUDIO QUALITY FIX: Simplified to match Google Meet's approach
-    - Only DC offset removal (essential)
-    - Light normalization (preserve dynamics)
-    - NO aggressive filtering, gating, or compression
-
-    Args:
-        channel_data: Single channel audio as float32 numpy array (-1.0 to 1.0)
-
-    Returns:
-        Processed channel as float32 numpy array
-    """
-    # 1. Remove DC offset (essential - prevents pops/clicks)
-    channel_data = channel_data - np.mean(channel_data)
-
-    # 2. Very gentle normalization to -3dB peak
-    # This preserves dynamics while ensuring good levels
-    peak = np.max(np.abs(channel_data))
-    if peak > NORMALIZATION_HIGH_THRESHOLD:
-        # Target -3dB (0.7) to leave headroom
-        channel_data = channel_data * (NORMALIZATION_HIGH_THRESHOLD / peak)
-    elif 0 < peak < NORMALIZATION_LOW_THRESHOLD:
-        # Boost very quiet audio (but not silence - prevents division by zero)
-        # Gentle boost for quiet mics
-        channel_data = channel_data * (NORMALIZATION_BOOST_TARGET / peak)
-
-    # 3. Very soft limiting ONLY if clipping would occur
-    # Uses tanh for smooth clipping prevention
-    abs_max = np.max(np.abs(channel_data))
-    if abs_max > SOFT_LIMIT_THRESHOLD:
-        channel_data = np.tanh(channel_data * 0.9) * 0.85
-
-    return channel_data
-
-
 def _process_channel_inplace(channel: np.ndarray) -> None:
     """
-    In-place equivalent of ``_process_channel`` for memory-sensitive paths.
+    Remove DC, normalize gently and soft-limit one channel in place.
 
     Mutates ``channel`` directly (which may be a non-contiguous strided view into
     a larger interleaved buffer) so long recordings can be enhanced without
