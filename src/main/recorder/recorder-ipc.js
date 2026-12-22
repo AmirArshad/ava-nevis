@@ -260,14 +260,16 @@ function createRecorderIpc(context) {
       }
 
       return new Promise((resolve) => {
-        let proc = null;
-        let recordingStarted = false;
-        let progressStage = 'initializing';
-        let stdoutRemainder = '';
-        let startupFailureMessage = null;
-        let startupSettled = false;
-        let onStdoutData = null;
-        let timeoutHandle = null;
+        const startAttempt = {
+          proc: null,
+          recordingStarted: false,
+          progressStage: 'initializing',
+          stdoutRemainder: '',
+          startupFailureMessage: null,
+          startupSettled: false,
+          onStdoutData: null,
+          timeoutHandle: null,
+        };
 
         const startCancelled = () => (
           attemptCancelGeneration !== recorderState.startupCancelGeneration
@@ -276,30 +278,30 @@ function createRecorderIpc(context) {
         );
 
         const detachLiveStdout = () => {
-          if (!proc?.stdout || typeof onStdoutData !== 'function') {
+          if (!startAttempt.proc?.stdout || typeof startAttempt.onStdoutData !== 'function') {
             return;
           }
           try {
-            proc.stdout.removeListener('data', onStdoutData);
+            startAttempt.proc.stdout.removeListener('data', startAttempt.onStdoutData);
           } catch (_) {
             // Listener may already be gone.
           }
-          onStdoutData = null;
+          startAttempt.onStdoutData = null;
         };
 
         const settleStartupFailure = (errorMessage) => {
-          if (startupSettled) {
+          if (startAttempt.startupSettled) {
             return;
           }
 
-          startupSettled = true;
+          startAttempt.startupSettled = true;
           if (recorderState.activeStartupCancelSettle) {
             recorderState.activeStartupCancelSettle = null;
           }
           detachLiveStdout();
-          if (timeoutHandle) {
-            clearTimeout(timeoutHandle);
-            timeoutHandle = null;
+          if (startAttempt.timeoutHandle) {
+            clearTimeout(startAttempt.timeoutHandle);
+            startAttempt.timeoutHandle = null;
           }
           // Clear only if this session is still current (never wipe a newer retry).
           clearRecordingRuntimeState('recording startup failure', {
@@ -315,16 +317,16 @@ function createRecorderIpc(context) {
         };
 
         const settleStartupCancelled = () => {
-          if (startupSettled) {
+          if (startAttempt.startupSettled) {
             return;
           }
 
-          startupSettled = true;
+          startAttempt.startupSettled = true;
           recorderState.activeStartupCancelSettle = null;
           detachLiveStdout();
-          if (timeoutHandle) {
-            clearTimeout(timeoutHandle);
-            timeoutHandle = null;
+          if (startAttempt.timeoutHandle) {
+            clearTimeout(startAttempt.timeoutHandle);
+            startAttempt.timeoutHandle = null;
           }
           clearRecordingRuntimeState('recording startup cancelled', {
             expectedSessionId: sessionId,
@@ -398,12 +400,12 @@ function createRecorderIpc(context) {
         recorderState.activeCaptureTranscriptionRequest = resolvedTranscriptionRequest;
         recorderState.activeCaptureAudioOnly = audioOnly;
         const recorderFfmpeg = pythonConfig?.ffmpegPath || 'ffmpeg';
-        proc = spawnTrackedPython(recorderArgs, {
+        startAttempt.proc = spawnTrackedPython(recorderArgs, {
           cwd: pythonConfig.backendPath,
           env: { AVANEVIS_FFMPEG: recorderFfmpeg },
         });
-        proc.stdin?.on?.('error', () => {});
-        recorderState.pythonProcess = proc;
+        startAttempt.proc.stdin?.on?.('error', () => {});
+        recorderState.pythonProcess = startAttempt.proc;
 
         if (startCancelled()) {
           // Discard won the race against spawn — cancel/kill the child and settle.
@@ -417,10 +419,10 @@ function createRecorderIpc(context) {
 
         // Set high priority for the Python recording process on Windows.
         // Prefer Node's os.setPriority (WMIC was removed on Windows 11 24H2+).
-        if (process.platform === 'win32' && proc.pid) {
-          const procPid = proc.pid;
+        if (process.platform === 'win32' && startAttempt.proc.pid) {
+          const procPid = startAttempt.proc.pid;
           setTimeout(() => {
-            if (recorderState.pythonProcess !== proc || !procPid) {
+            if (recorderState.pythonProcess !== startAttempt.proc || !procPid) {
               return;
             }
 
@@ -443,7 +445,7 @@ function createRecorderIpc(context) {
         recorderState.heartbeatLostWarningActive = false;
 
         const sendInitProgress = (stage, message) => {
-          progressStage = stage;
+          startAttempt.progressStage = stage;
           sendToRenderer('recording-init-progress', { stage, message });
         };
 
@@ -457,9 +459,9 @@ function createRecorderIpc(context) {
             sessionId,
           };
 
-          if (recorderState.pythonProcess === proc) {
+          if (recorderState.pythonProcess === startAttempt.proc) {
             clearRecordingRuntimeState('recording failed', {
-              expectedProcess: proc,
+              expectedProcess: startAttempt.proc,
               expectedSessionId: sessionId,
             });
           }
@@ -491,7 +493,7 @@ function createRecorderIpc(context) {
           if (
             warning.code
             && LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
-            && recorderState.pythonProcess === proc
+            && recorderState.pythonProcess === startAttempt.proc
             && recorderState.activeRecordingSessionId === sessionId
             && !recorderState.activeDesktopDegraded
           ) {
@@ -523,9 +525,9 @@ function createRecorderIpc(context) {
           // Ignore late stdout after this attempt settled, and ignore events from
           // a superseded child/session (startup timeout then retry).
           if (
-            recordingStarted
-            || startupSettled
-            || recorderState.pythonProcess !== proc
+            startAttempt.recordingStarted
+            || startAttempt.startupSettled
+            || recorderState.pythonProcess !== startAttempt.proc
             || recorderState.activeRecordingSessionId !== sessionId
           ) {
             return;
@@ -536,7 +538,7 @@ function createRecorderIpc(context) {
             return;
           }
 
-          recordingStarted = true;
+          startAttempt.recordingStarted = true;
           recorderState.recordingStartTime = Date.now();
           publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
 
@@ -547,7 +549,7 @@ function createRecorderIpc(context) {
             const timeSinceUpdate = Date.now() - recorderState.lastLevelUpdate;
 
             // If no audio level updates for 10 seconds, something is wrong
-            if (timeSinceUpdate > 10000 && recorderState.pythonProcess === proc && !proc.killed) {
+            if (timeSinceUpdate > 10000 && recorderState.pythonProcess === startAttempt.proc && !startAttempt.proc.killed) {
               if (!recorderState.heartbeatLostWarningActive) {
                 recorderState.heartbeatLostWarningActive = true;
                 console.error(`Recording heartbeat lost - no audio levels for ${timeSinceUpdate / 1000}s`);
@@ -565,7 +567,7 @@ function createRecorderIpc(context) {
           startDiskSpaceMonitor(sessionId);
 
           sendInitProgress('started', message);
-          startupSettled = true;
+          startAttempt.startupSettled = true;
           recorderState.activeStartupCancelSettle = null;
           resolve({
             success: true,
@@ -581,9 +583,9 @@ function createRecorderIpc(context) {
         let lastLevelSentTime = 0;
         const LEVEL_UPDATE_THROTTLE_MS = 100; // Max 10 updates/sec instead of 20
 
-        onStdoutData = (data) => {
-          const parsedChunk = parseRecorderStdoutChunk(data.toString(), stdoutRemainder);
-          stdoutRemainder = parsedChunk.remainder;
+        startAttempt.onStdoutData = (data) => {
+          const parsedChunk = parseRecorderStdoutChunk(data.toString(), startAttempt.stdoutRemainder);
+          startAttempt.stdoutRemainder = parsedChunk.remainder;
 
           for (const message of parsedChunk.messages) {
             switch (message.kind) {
@@ -614,7 +616,7 @@ function createRecorderIpc(context) {
                   sendStructuredWarning(eventAction.warning);
                 }
 
-                if (eventAction.muteState && recorderState.pythonProcess === proc && recorderState.activeRecordingSessionId === sessionId) {
+                if (eventAction.muteState && recorderState.pythonProcess === startAttempt.proc && recorderState.activeRecordingSessionId === sessionId) {
                   const ackSource = eventAction.muteState.source === 'mic' || eventAction.muteState.source === 'desktop'
                     ? eventAction.muteState.source
                     : null;
@@ -650,7 +652,7 @@ function createRecorderIpc(context) {
                   if (
                     recorderState.activeCaptureMode !== 'mic-only'
                     && message.payload?.desktopStatus === 'unavailable'
-                    && recorderState.pythonProcess === proc
+                    && recorderState.pythonProcess === startAttempt.proc
                     && recorderState.activeRecordingSessionId === sessionId
                   ) {
                     recorderState.activeDesktopDegraded = true;
@@ -674,10 +676,10 @@ function createRecorderIpc(context) {
                   type: message.payload.type,
                 }, 'error');
 
-                if (!recordingStarted && !startupFailureMessage) {
-                  startupFailureMessage = errorPayload.message;
+                if (!startAttempt.recordingStarted && !startAttempt.startupFailureMessage) {
+                  startAttempt.startupFailureMessage = errorPayload.message;
                 }
-                progressStage = 'error';
+                startAttempt.progressStage = 'error';
                 break;
               }
 
@@ -717,18 +719,18 @@ function createRecorderIpc(context) {
             }
           }
         };
-        proc.stdout.on('data', onStdoutData);
+        startAttempt.proc.stdout.on('data', startAttempt.onStdoutData);
 
-        proc.stderr.on('data', (data) => {
+        startAttempt.proc.stderr.on('data', (data) => {
           const output = data.toString();
           console.log(`Python status: ${output}`);
         });
 
         const handleProcessClosed = (code) => {
-          clearTimeout(timeoutHandle);
+          clearTimeout(startAttempt.timeoutHandle);
 
           // Stale close from an older child must not clear a newer session.
-          if (recorderState.pythonProcess && recorderState.pythonProcess !== proc) {
+          if (recorderState.pythonProcess && recorderState.pythonProcess !== startAttempt.proc) {
             return;
           }
           if (recorderState.activeRecordingSessionId != null && recorderState.activeRecordingSessionId !== sessionId) {
@@ -737,11 +739,11 @@ function createRecorderIpc(context) {
 
           const recoveredStopResult = recorderState.lastLiveRecorderResult;
           const closeAction = getRecorderCloseAction({
-            recordingStarted,
+            recordingStarted: startAttempt.recordingStarted,
             stopInProgress: Boolean(recorderState.recordingStopPromise || recorderState.recordingCancelPromise),
-            startupSettled,
-            startupFailureMessage,
-            progressStage,
+            startupSettled: startAttempt.startupSettled,
+            startupFailureMessage: startAttempt.startupFailureMessage,
+            progressStage: startAttempt.progressStage,
             exitCode: code,
             suppressUnexpectedExitWarning: recorderState.suppressUnexpectedExitAfterStopTimeout,
             recoveredStopResult,
@@ -752,7 +754,7 @@ function createRecorderIpc(context) {
           }
 
           const clearOpts = {
-            expectedProcess: proc,
+            expectedProcess: startAttempt.proc,
             expectedSessionId: sessionId,
           };
 
@@ -763,8 +765,8 @@ function createRecorderIpc(context) {
 
           if (closeAction.type === 'unexpected_exit_suppressed') {
             clearRecordingRuntimeState('recorder stop timeout force-kill', clearOpts);
-            recordingStarted = false;
-            startupSettled = true;
+            startAttempt.recordingStarted = false;
+            startAttempt.startupSettled = true;
             return;
           }
 
@@ -775,7 +777,7 @@ function createRecorderIpc(context) {
               : 'recording failed',
             clearOpts,
           );
-          recordingStarted = false;
+          startAttempt.recordingStarted = false;
 
           if (
             closeAction.type === 'unexpected_exit'
@@ -818,13 +820,13 @@ function createRecorderIpc(context) {
                   help: 'A recording file may still exist on disk. Open History or scan recordings after relaunch.',
                 });
               });
-            startupSettled = true;
+            startAttempt.startupSettled = true;
             return;
           }
 
           if (closeAction.warning) {
             failActiveRecording(closeAction.warning);
-            startupSettled = true;
+            startAttempt.startupSettled = true;
             return;
           }
 
@@ -833,26 +835,26 @@ function createRecorderIpc(context) {
           }
         };
 
-        proc.on('close', handleProcessClosed);
+        startAttempt.proc.on('close', handleProcessClosed);
 
-        proc.on('error', (spawnError) => {
-          if (proc !== recorderState.pythonProcess) {
+        startAttempt.proc.on('error', (spawnError) => {
+          if (startAttempt.proc !== recorderState.pythonProcess) {
             return;
           }
           if (recorderState.activeRecordingSessionId != null && recorderState.activeRecordingSessionId !== sessionId) {
             return;
           }
 
-          clearTimeout(timeoutHandle);
+          clearTimeout(startAttempt.timeoutHandle);
 
           if (recorderState.recordingStopPromise) {
             return;
           }
 
-          const wasRecording = recordingStarted;
-          recordingStarted = false;
+          const wasRecording = startAttempt.recordingStarted;
+          startAttempt.recordingStarted = false;
           clearRecordingRuntimeState(spawnError?.message || 'recorder process error', {
-            expectedProcess: proc,
+            expectedProcess: startAttempt.proc,
             expectedSessionId: sessionId,
           });
 
@@ -873,8 +875,8 @@ function createRecorderIpc(context) {
           && recordingStartupTimeoutMs > 0
           ? recordingStartupTimeoutMs
           : (isFirstRecording ? 15000 : 10000);
-        timeoutHandle = setTimeout(() => {
-          if (recordingStarted) {
+        startAttempt.timeoutHandle = setTimeout(() => {
+          if (startAttempt.recordingStarted) {
             return;
           }
           // Discard already owns teardown — do not kill mid-tombstone or
@@ -887,22 +889,22 @@ function createRecorderIpc(context) {
             return;
           }
 
-          let errorMessage = startupFailureMessage || `Recording failed to start within ${timeout / 1000} seconds.`;
+          let errorMessage = startAttempt.startupFailureMessage || `Recording failed to start within ${timeout / 1000} seconds.`;
 
           // Provide specific guidance based on what stage failed
-          if (!startupFailureMessage && progressStage === 'initializing') {
+          if (!startAttempt.startupFailureMessage && startAttempt.progressStage === 'initializing') {
             errorMessage += '\n\nThe audio system is taking longer than expected to initialize.';
             errorMessage += '\nThis can happen on first launch. Please try again.';
-          } else if (!startupFailureMessage && progressStage === 'configuring') {
+          } else if (!startAttempt.startupFailureMessage && startAttempt.progressStage === 'configuring') {
             errorMessage += '\n\nAudio device configuration is taking too long.';
             errorMessage += '\nCheck that your devices are properly connected and not in use.';
-          } else if (!startupFailureMessage && (progressStage === 'mic_opened' || progressStage === 'desktop_opened')) {
+          } else if (!startAttempt.startupFailureMessage && (startAttempt.progressStage === 'mic_opened' || startAttempt.progressStage === 'desktop_opened')) {
             errorMessage += '\n\nAudio streams are opening but not fully ready.';
             errorMessage += '\nTry selecting different audio devices or restarting the app.';
           }
 
-          if (recorderState.pythonProcess === proc && !proc.killed) {
-            proc.kill();
+          if (recorderState.pythonProcess === startAttempt.proc && !startAttempt.proc.killed) {
+            startAttempt.proc.kill();
           }
           settleStartupFailure(errorMessage);
         }, timeout);
