@@ -109,7 +109,7 @@ test('a recorder that hangs before anything was recorded is ended when the user 
   await flush();
   assert.equal(start.settled, true);
   assert.equal(h.state().published, 'idle');
-  assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_STOPPED_BEFORE_START']);
+  assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_STOPPED_WITHOUT_AUDIO']);
 });
 
 test('a recorder that may still be saving is not ended when the user keeps the app open', async (t) => {
@@ -125,7 +125,7 @@ test('a recorder that may still be saving is not ended when the user keeps the a
 test('a stop that comes while an ended recording is added to History waits for that', async (t) => {
   for (const [name, error, expected] of [
     ['saved', null, { success: true, alreadyPersistedForQuit: true }],
-    ['refused', new Error('locked'), { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Its audio is kept, but it could not be added to History.' }],
+    ['refused', new Error('locked'), { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'The recording has ended. Its audio is kept, but it could not be added to History.' }],
   ]) {
     // eslint-disable-next-line no-await-in-loop
     await t.test(name, async (t2) => {
@@ -160,4 +160,43 @@ test('a cancel that comes too late keeps the choice for the file that was saved'
   await h.close(0);
   assert.equal(cancel.error.code, 'RECORDING_CANCEL_FINALIZED');
   assert.equal(h.service.isCapturedAudioOnly(audioPath), true);
+});
+
+test('a result that came just before a cancel keeps the choice too', async (t) => {
+  const h = createStartHarness(t);
+  await h.record({ audioOnly: true });
+  const audioPath = h.audioFile('early.opus');
+  await h.write({ success: true, outputPath: audioPath, duration: 12, endReason: 'desktop_lost' });
+  const cancel = h.cancel();
+  await h.close(0);
+  assert.equal(cancel.error.code, 'RECORDING_CANCEL_FINALIZED');
+  assert.equal(h.service.isCapturedAudioOnly(audioPath), true);
+});
+
+test('a recorder that hangs and cannot be ended still gives the start its answer', async (t) => {
+  const { h, quit } = openQuit(t);
+  const start = h.start();
+  await flush();
+  let done = false;
+  quit().then(() => { done = true; });
+  for (let i = 0; i < 6; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await h.wait(20_000);
+  }
+  assert.deepEqual([start.settled, done, h.state().published], [true, true, 'idle']);
+});
+
+test('a stop that waits for an older recording leaves a newer one alone', async (t) => {
+  const h = createStartHarness(t, { overrides: { addMeetingToHistory: () => new Promise(() => {}) } });
+  await h.record({ captureMode: 'desktop-only' });
+  await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12, endReason: 'desktop_lost' });
+  await h.close(0);
+  const stop = h.stop();
+  await flush();
+  await h.record();
+  assert.equal(h.rawState.endedRecordingSave, null, 'its result is not for the newer recording');
+  await h.wait(60_000);
+  assert.equal(stop.settled, true);
+  assert.deepEqual(h.log.filter((line) => line.startsWith('kill')), []);
+  assert.equal(h.state().published, 'recording');
 });

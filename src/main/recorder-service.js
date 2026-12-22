@@ -692,7 +692,7 @@ function createRecorderService(deps) {
     getQuitWorkflowPromise, setQuitWorkflowPromise, hasInFlightAiWork, drainAiWorkBeforeQuit,
     clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath, notifyWhenAway,
     waitForRecordingStop, promptForForcedQuit, persistStoppedRecordingForQuit, forceKillRecordingOnShutdown,
-    terminateProcessBestEffort,
+    terminateProcessBestEffort, settleActiveStartupAsCancelled,
   });
 
   const { registerIpc } = createRecorderIpc({

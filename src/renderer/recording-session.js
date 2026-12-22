@@ -617,6 +617,15 @@ async function stopRecording() {
         });
         return;
       }
+      if (result.code === 'RECORDING_HISTORY_SAVE_FAILED') {
+        // It had ended by itself before this stop. Its audio is a finished file that a scan adds.
+        setTranscriptMessage(result.message, true);
+        setRecordingState('idle');
+        lookForUnsavedRecording().catch((error) => {
+          console.warn('Could not look for the recording that was not added to History:', error);
+        });
+        return;
+      }
       reportUnsavedRecording(result.message || result.code);
       setRecordingState('idle');
       return;

@@ -25,6 +25,7 @@ function createQuitDuringRecording(context) {
     persistStoppedRecordingForQuit,
     forceKillRecordingOnShutdown,
     terminateProcessBestEffort,
+    settleActiveStartupAsCancelled,
   } = context;
 
   /** Adds the stopped recording to History once. `stopped` remembers it, so that a failed save can be tried again. */
@@ -103,7 +104,18 @@ function createQuitDuringRecording(context) {
       // It did not stop in time and has not recorded anything, so there is nothing to wait for. The
       // start limit leaves a recorder that is stopping alone, so nothing else would ever end it.
       if (!stopped.result && recorderState.pythonProcess && !recorderState.recordingStartTime) {
-        await terminateProcessBestEffort(recorderState.pythonProcess);
+        const proc = recorderState.pythonProcess;
+        try {
+          await terminateProcessBestEffort(proc);
+        } catch (error) {
+          console.warn('Failed to end a recorder that hung before it recorded:', error?.message || error);
+        }
+        if (recorderState.pythonProcess === proc) {
+          // It cannot be ended. The start still needs its answer, and the app must stay usable.
+          settleActiveStartupAsCancelled();
+          clearRecordingRuntimeState('recorder that hung before it recorded', { expectedProcess: proc });
+          stopped.result = { success: true, cancelled: true };
+        }
       }
       // A result that is already here must not be asked for again: the recorder is gone, and only
       // the save to History is left. Else prefer the captured stop promise (it may have settled
@@ -135,8 +147,8 @@ function createQuitDuringRecording(context) {
 
       if (stopped.result?.cancelled) {
         sendToRenderer('recording-progress', {
-          message: 'Quit cancelled. The recording had not started yet.',
-          code: 'RECORDING_STOPPED_BEFORE_START',
+          message: 'Quit cancelled. No recording was saved.',
+          code: 'RECORDING_STOPPED_WITHOUT_AUDIO',
         });
         return;
       }

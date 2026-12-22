@@ -273,10 +273,14 @@ function createStopCancel(context) {
         settled = true;
         recorderState.retireActiveCancelAttempt = null;
         cleanupListeners();
+        // A recorder that ended by itself may have sent its result before this cancel.
+        const liveResult = recorderState.pythonProcess === currentProcess ? recorderState.lastLiveRecorderResult : null;
         finalizeState();
 
         try {
-          const parsed = parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot, audioOnlySnapshot);
+          const parsed = liveResult?.audioPath
+            ? liveResult
+            : parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot, audioOnlySnapshot);
           if (parsed?.audioPath && !parsed.cancelled) {
             // Only a scan adds this file to History, and it asks for the user's choice.
             rememberCapturedChoice(parsed);
@@ -359,6 +363,8 @@ function createStopCancel(context) {
   }
 
   async function waitForRecordingStop({ forceKillOnTimeout, timeoutMessage }) {
+    // A stop that waits for a save to History has no recorder, and must not end a newer one.
+    const proc = recorderState.pythonProcess;
     const stopPromise = stopRecordingProcess();
     const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartTime);
 
@@ -378,16 +384,16 @@ function createStopCancel(context) {
         forceKillOnTimeout,
         errorMessage: error.message,
         timeoutMessage,
-        hasRecordingProcess: Boolean(recorderState.pythonProcess),
+        hasRecordingProcess: Boolean(proc && recorderState.pythonProcess === proc),
       });
 
-      if (timeoutAction.shouldKillProcess && recorderState.pythonProcess) {
+      if (timeoutAction.shouldKillProcess) {
         try {
           // Keep recordingStopPromise set so the subsequent close is classified as
           // stop_in_progress (not unexpected_exit). Also arm an explicit suppress
           // flag in case close ordering clears the stop promise first.
           recorderState.suppressUnexpectedExitAfterStopTimeout = true;
-          recorderState.pythonProcess.kill();
+          proc.kill();
         } catch (killError) {
           console.warn('Failed to kill recorder after timeout:', killError.message);
         }

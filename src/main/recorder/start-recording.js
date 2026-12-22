@@ -132,6 +132,7 @@ function createStartRecording(context) {
   function openRecordingSession(captureMode) {
     const sessionId = ++recorderState.recordingSessionCounter;
     recorderState.activeRecordingSessionId = sessionId;
+    recorderState.endedRecordingSave = null;
     // Latch the mode before the first non-idle publish so every capture-state
     // consumer (tray presence, hydrated renderer) sees the real sources.
     recorderState.activeCaptureMode = captureMode;

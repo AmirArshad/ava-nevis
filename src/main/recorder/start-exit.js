@@ -139,7 +139,7 @@ function createStartExit(context) {
             return {
               success: false,
               code: 'RECORDING_HISTORY_SAVE_FAILED',
-              message: 'Its audio is kept, but it could not be added to History.',
+              message: 'The recording has ended. Its audio is kept, but it could not be added to History.',
             };
           })
           .finally(() => {
