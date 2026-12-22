@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .compressor import log_recorder_ffmpeg_path, verify_recording_integrity
+from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
     MANIFEST_FILENAME,
     mark_capture_discarded_and_cleanup,
@@ -144,6 +145,8 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
     - Applies audio enhancement and compression during finalization
     """
 
+    _hold = NOT_HELD
+
     def __init__(
         self,
         mic_device_id: int,
@@ -158,6 +161,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         capture_mode: str = "mic-and-desktop",
         transcription_selection=None,
         audio_only: bool = False,
+        hold: CaptureHold = NOT_HELD,
     ):
         """Initialize the macOS recorder."""
         _send_configuring_devices_event()
@@ -172,6 +176,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         self.capture_mode = capture_mode
         self.transcription_selection = transcription_selection
         self.audio_only = bool(audio_only)
+        self._hold = hold
         self.include_mic, self.include_desktop = resolve_capture_mode(capture_mode)
 
         # Recording state
@@ -407,6 +412,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             # Gate aligned desktop PCM before read batching so mute/unmute
             # transitions never retroactively affect buffered frames.
             self.desktop_capture.audio_filter = self._gate_desktop_chunk
+            self.desktop_capture.is_held = lambda: self._hold.held
             self.desktop_capture.audio_sink = self._write_gated_desktop_chunk
 
         if self.include_mic:
@@ -450,6 +456,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
 
         desktop_status = 'active' if self.include_desktop and self.desktop_capture else 'unavailable'
         _send_event_message("recording_started", "Recording started!", desktopStatus=desktop_status)
+        self._hold.recorder_ready(self, _send_event_message)
         print(f"Recording started!", file=sys.stderr)
         return True
 
@@ -602,6 +609,12 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
 
                 if status:
                     print(f"Mic status: {status}", file=sys.stderr)
+
+                if self._hold.held:
+                    level = 0.0 if mic_gate.is_muted() else _compute_subsampled_peak(indata)
+                    with self.level_lock:
+                        self.mic_level = level
+                    return
 
                 # TIME-BASED SYNCHRONIZATION: Use shared reference set at recording start
                 # Both streams use the same recording_start_time (set in start_recording)
@@ -1045,6 +1058,7 @@ def main():
 
     args = parser.parse_args()
     log_recorder_ffmpeg_path()
+    hold = CaptureHold(args.hold_capture)
     include_mic, include_desktop = resolve_capture_mode(args.capture_mode)
 
     if include_desktop and SWIFT_CAPTURE_AVAILABLE:
@@ -1091,6 +1105,7 @@ def main():
             capture_mode=args.capture_mode,
             transcription_selection=parse_transcription_selection_argument(args.transcription_selection),
             audio_only=args.audio_only,
+            hold=hold,
         )
 
         # Start recording
@@ -1171,10 +1186,10 @@ def main():
     def input_listener():
         """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
         try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event)
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
         except Exception as e:
             print(f"Error in command listener: {e}", file=sys.stderr)
-            stdin_command["cmd"] = "stop"
+            stdin_command["cmd"] = hold.end_command("stop")
             stop_event.set()
 
     input_thread = threading.Thread(target=input_listener, daemon=True)

@@ -22,9 +22,18 @@ class MacOSCaptureSpools:
     Messages to the app are sent by the recorder, never from here.
     """
 
-    def _gate_desktop_chunk(self, chunk: np.ndarray) -> np.ndarray:
-        """Apply live desktop mute gate at capture time (before Swift read batching)."""
-        return self._get_mute_controller().desktop.process_float32(chunk)
+    def _gate_desktop_chunk(self, chunk: np.ndarray) -> Optional[np.ndarray]:
+        """Apply live desktop mute gate at capture time (before Swift read batching).
+
+        None drops the chunk: the capture is held, and only its level is shown.
+        """
+        held = self._hold.held
+        gated = self._get_mute_controller().desktop.process_float32(chunk)
+        if not held:
+            return gated
+        with self.level_lock:
+            self.desktop_level = _compute_subsampled_peak(gated)
+        return None
 
     def _write_gated_desktop_chunk(self, gated: np.ndarray) -> bool:
         """Forward already-gated float32 desktop chunks to the desktop spool."""

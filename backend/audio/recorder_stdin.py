@@ -1,6 +1,6 @@
 """Exact-token stdin command parsing for platform recorders.
 
-Electron writes ``stop\\n``, ``cancel\\n``, or a live source-mute token
+Electron writes ``stop\\n``, ``cancel\\n``, ``begin_capture\\n`` or a live source-mute token
 (``mute_mic``, ``unmute_mic``, ``mute_desktop``, ``unmute_desktop``).
 Substring matching is unsafe because ``cancel`` must never trigger finalize,
 mute tokens must never terminate capture, and tokens like ``stopgap`` or
@@ -13,6 +13,7 @@ from typing import Optional, Tuple, Union
 
 RECORDER_STDIN_STOP = "stop"
 RECORDER_STDIN_CANCEL = "cancel"
+RECORDER_STDIN_BEGIN_CAPTURE = "begin_capture"
 RECORDER_STDIN_MUTE_MIC = "mute_mic"
 RECORDER_STDIN_UNMUTE_MIC = "unmute_mic"
 RECORDER_STDIN_MUTE_DESKTOP = "mute_desktop"
@@ -43,10 +44,11 @@ def parse_recorder_stdin_command(line: str) -> Optional[str]:
 
 
 def parse_recorder_stdin_control(line: str) -> Optional[RecorderStdinControl]:
-    """Parse an exact-token stdin control line into terminal or mute control.
+    """Parse an exact-token stdin control line into terminal, begin or mute control.
 
     Returns:
       - ``("terminal", "stop" | "cancel")`` for terminal commands
+      - ``("begin", "capture")`` to start keeping the audio of a held capture
       - ``("mute", ("mic" | "desktop", bool))`` for non-terminal mute commands
       - ``None`` for unknown, empty, or malformed lines
     """
@@ -55,6 +57,8 @@ def parse_recorder_stdin_control(line: str) -> Optional[RecorderStdinControl]:
     token = line.strip().lower()
     if token in _VALID_COMMANDS:
         return ("terminal", token)
+    if token == RECORDER_STDIN_BEGIN_CAPTURE:
+        return ("begin", "capture")
     mute_target = _MUTE_CONTROLS.get(token)
     if mute_target is not None:
         return ("mute", mute_target)

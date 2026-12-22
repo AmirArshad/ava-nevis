@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 
 from . import recorder_stdout as _recorder_stdout
+from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
     CaptureManifestCoordinator,
     MANIFEST_FILENAME,
@@ -126,6 +127,8 @@ def _send_error_message(code: str, message: str, **extra: Any) -> None:
 class LinuxAudioRecorder(LinuxMonitorWatch):
     """Linux recorder: SoundCard PCM + pulsectl device/monitor watch."""
 
+    _hold = NOT_HELD
+
     def __init__(
         self,
         mic_device_id: str,
@@ -140,6 +143,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
         capture_mode: str = "mic-and-desktop",
         transcription_selection=None,
         audio_only: bool = False,
+        hold: CaptureHold = NOT_HELD,
         *,
         soundcard_module: Any = None,
         pulse_factory: Optional[Callable[[], Any]] = None,
@@ -157,6 +161,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
         self.capture_mode = capture_mode
         self.transcription_selection = transcription_selection
         self.audio_only = bool(audio_only)
+        self._hold = hold
         self.include_mic, self.include_desktop = resolve_capture_mode(capture_mode)
 
         self._soundcard = soundcard_module
@@ -441,6 +446,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             "Recording started!",
             desktopStatus=desktop_status,
         )
+        self._hold.recorder_ready(self, _send_event_message)
         print("Recording started!", file=sys.stderr)
         return True
 
@@ -800,16 +806,17 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                     # finalization and lose an otherwise complete meeting.
                     if not self._get_running():
                         return
+                    held = self._hold.held
                     elapsed = time.time() - (self.recording_start_time or time.time())
                     if elapsed < self.preroll_seconds:
                         continue
-                    if self.mic_capture_start_time is None:
+                    if self.mic_capture_start_time is None and not held:
                         self.mic_capture_start_time = time.time()
                     mic_gate = self._get_mute_controller().mic
                     frames = _normalize_capture_frames(chunk, channels)
                     frames = mic_gate.process_float32(frames)
                     spool = self._mic_spool
-                    if spool is not None:
+                    if spool is not None and not held:
                         if not spool.append(frames.tobytes()):
                             if not self._get_running():
                                 return
@@ -907,13 +914,14 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                     elapsed = time.time() - (self.recording_start_time or time.time())
                     if elapsed < self.preroll_seconds:
                         continue
-                    if self.desktop_capture_start_time is None:
+                    held = self._hold.held
+                    if self.desktop_capture_start_time is None and not held:
                         self.desktop_capture_start_time = time.time()
                     desktop_gate = self._get_mute_controller().desktop
                     frames = _normalize_capture_frames(chunk, channels)
                     frames = desktop_gate.process_float32(frames)
                     spool = self._desktop_spool
-                    if spool is not None:
+                    if spool is not None and not held:
                         if spool.append(frames.tobytes()):
                             self._desktop_spool_accepted_any = True
                         else:
@@ -1189,6 +1197,7 @@ def main() -> None:
     add_capture_arguments(parser)
     args = parser.parse_args()
     log_recorder_ffmpeg_path()
+    hold = CaptureHold(args.hold_capture)
 
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1205,6 +1214,7 @@ def main() -> None:
             capture_mode=args.capture_mode,
             transcription_selection=parse_transcription_selection_argument(args.transcription_selection),
             audio_only=args.audio_only,
+            hold=hold,
         )
         if not recorder.start_recording():
             sys.exit(1)
@@ -1274,10 +1284,10 @@ def main() -> None:
 
     def input_listener():
         try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event)
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
         except Exception as exc:
             print(f"Error in command listener: {exc}", file=sys.stderr)
-            stdin_command["cmd"] = "stop"
+            stdin_command["cmd"] = hold.end_command("stop")
             stop_event.set()
 
     input_thread = threading.Thread(target=input_listener, daemon=True)

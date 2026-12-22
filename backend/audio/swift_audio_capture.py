@@ -171,7 +171,7 @@ class SwiftAudioCapture:
             helper_path: Optional path to audiocapture-helper binary
             audio_sink: Optional callback ``(chunk) -> bool``. When set, chunks are
                 forwarded to the sink and are not retained in ``audio_buffer``.
-            audio_filter: Optional per-read transform ``(chunk) -> chunk`` applied
+            audio_filter: Optional per-read transform ``(chunk) -> chunk or None`` applied
                 to aligned PCM *before* read batching (e.g., live mute gating so
                 every frame retains its capture-time mute state).
         """
@@ -180,6 +180,8 @@ class SwiftAudioCapture:
         self.helper_path = helper_path or get_audiocapture_helper_path()
         self.audio_sink = audio_sink
         self.audio_filter = audio_filter
+        # While this is true, missing audio is no fault yet and the filter drops what arrives.
+        self.is_held: Callable[[], bool] = lambda: False
 
         self.process: Optional[subprocess.Popen] = None
         self.audio_buffer: list = []
@@ -516,7 +518,7 @@ class SwiftAudioCapture:
         batch_deadline = 0.0
         saw_eof = False
 
-        def apply_audio_filter(audio_data: np.ndarray) -> np.ndarray:
+        def apply_audio_filter(audio_data: np.ndarray) -> Optional[np.ndarray]:
             audio_filter = getattr(self, "audio_filter", None)
             if audio_filter is not None:
                 return audio_filter(audio_data)
@@ -594,6 +596,10 @@ class SwiftAudioCapture:
                     if not self._recording_event.is_set() or process.poll() is not None:
                         break
 
+                    if self.is_held():
+                        start_time = time.monotonic()
+                        continue
+
                     # Warn if no audio received after 3 seconds (and helper is still running)
                     if (
                         not no_audio_warning_sent
@@ -636,6 +642,10 @@ class SwiftAudioCapture:
                 if audio_data is None:
                     continue
                 audio_data = apply_audio_filter(audio_data)
+                if audio_data is None:
+                    pending_first_time = None
+                    start_time = time.monotonic()
+                    continue
 
                 # Fast path: already a full batch on a single read (avoid list/concat overhead)
                 if pending_frames == 0 and (
@@ -692,6 +702,8 @@ class SwiftAudioCapture:
                             continue
 
                         audio_data = apply_audio_filter(audio_data)
+                        if audio_data is None:
+                            continue
                         chunk_peak = _float32_peak(audio_data)
                         if not self._ingest_audio_chunk(
                             audio_data,

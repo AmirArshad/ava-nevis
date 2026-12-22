@@ -62,10 +62,11 @@ def onset_seconds(path, hz):
 
 
 class RecorderProcess:
-    def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="",
+    def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
                  wait_for="recording_started"):
         env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
-               "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer}
+               "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer,
+               "FAKE_HOLD_TIMEOUT": str(hold_timeout)}
         self.capture = Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
             [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
@@ -225,10 +226,14 @@ def _install_macos(module, delay):
         def deliver(self, data):
             if self.audio_sink is None:
                 return
-            self.last_audio_time = time.time()
+            now = time.time()
+            data = self.audio_filter(data)
+            if data is None:
+                return
+            self.last_audio_time = now
             if self.first_audio_time is None:
                 self.first_audio_time = self.last_audio_time
-            self.audio_sink(self.audio_filter(data))
+            self.audio_sink(data)
 
         def start_recording(self):
             threading.Thread(target=_paced_tone, daemon=True, args=(
@@ -310,6 +315,9 @@ def _main():
     import importlib
 
     module = importlib.import_module(f"backend.audio.{platform}_recorder")
+    from backend.audio import capture_hold
+
+    capture_hold.HOLD_TIMEOUT_SECONDS = float(os.environ["FAKE_HOLD_TIMEOUT"])
     globals()[f"_install_{platform}"](module, float(os.environ["FAKE_DESKTOP_DELAY"]))
     module.main()
 

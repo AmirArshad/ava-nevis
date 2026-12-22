@@ -87,6 +87,7 @@ from .constants import (
 from .timeline import timestamp_to_frame_position
 from .windows_callback_health import evaluate_callback_stalls
 from .windows_timing_report import print_timing_report
+from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
     CaptureManifestCoordinator,
     MANIFEST_FILENAME,
@@ -129,6 +130,8 @@ class AudioRecorder:
     real-time buffer synchronization issues and whole-session RAM buffers.
     """
 
+    _hold = NOT_HELD
+
     def __init__(
         self,
         mic_device_id: int,
@@ -143,6 +146,7 @@ class AudioRecorder:
         capture_mode: str = "mic-and-desktop",
         transcription_selection=None,
         audio_only: bool = False,
+        hold: CaptureHold = NOT_HELD,
     ):
         """
         Initialize the Windows audio recorder.
@@ -178,6 +182,7 @@ class AudioRecorder:
         self.capture_mode = capture_mode
         self.transcription_selection = transcription_selection
         self.audio_only = bool(audio_only)
+        self._hold = hold
         self.include_mic, self.include_desktop = resolve_capture_mode(capture_mode)
 
         self.pa = pyaudio.PyAudio()
@@ -431,6 +436,7 @@ class AudioRecorder:
 
     def _mic_callback(self, in_data, frame_count, time_info, status):
         """Callback for microphone."""
+        held = self._hold.held
         current_time = time.time()
         self.last_mic_callback_time = current_time
 
@@ -467,7 +473,7 @@ class AudioRecorder:
                 except Exception:
                     self.mic_level = 0.0
 
-            if elapsed >= self.preroll_seconds:
+            if elapsed >= self.preroll_seconds and not held:
                 if self._mic_spool is None:
                     self._note_async_capture_error(
                         "Capture spool was not ready when microphone audio arrived."
@@ -497,6 +503,7 @@ class AudioRecorder:
 
     def _desktop_callback(self, in_data, frame_count, time_info, status):
         """Callback for desktop audio."""
+        held = self._hold.held
         current_time = time.time()
         self.last_desktop_callback_time = current_time
 
@@ -533,7 +540,7 @@ class AudioRecorder:
                 except Exception:
                     self.desktop_level = 0.0
 
-            if elapsed >= self.preroll_seconds:
+            if elapsed >= self.preroll_seconds and not held:
                 # DEBUG: Track first capture time
                 if self.desktop_first_capture_time is None:
                     self.desktop_first_capture_time = current_time
@@ -1148,6 +1155,7 @@ class AudioRecorder:
         self.callback_watchdog.start()
 
         _send_event_message("recording_started", "Recording started!")
+        self._hold.recorder_ready(self, _send_event_message)
         print("Recording started!", file=sys.stderr)
 
     def stop_recording(self):
@@ -1238,6 +1246,7 @@ def main():
     
     args = parser.parse_args()
     log_recorder_ffmpeg_path()
+    hold = CaptureHold(args.hold_capture)
 
     # Ensure output directory exists
     output_path = Path(args.output)
@@ -1270,9 +1279,9 @@ def main():
 
     def input_listener():
         try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event)
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
         except Exception:
-            stdin_command["cmd"] = "stop"
+            stdin_command["cmd"] = hold.end_command("stop")
             stop_event.set()
 
     input_thread = threading.Thread(target=input_listener, daemon=True)
@@ -1288,6 +1297,7 @@ def main():
             capture_mode=args.capture_mode,
             transcription_selection=parse_transcription_selection_argument(args.transcription_selection),
             audio_only=args.audio_only,
+            hold=hold,
         )
         recorder.start_recording()
         
