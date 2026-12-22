@@ -115,9 +115,7 @@ def build_diarization_guided_windows(
             padded_end = piece["end"] + padding_seconds
             if duration_limit > 0:
                 padded_end = min(duration_limit, padded_end)
-            if padded_end <= padded_start:
-                padded_start = piece["start"]
-                padded_end = piece["end"]
+            # Speaker identification can place a turn past the end of the audio: nothing to hear there.
             if padded_end <= padded_start:
                 continue
             windows.append({

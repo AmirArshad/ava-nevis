@@ -76,6 +76,18 @@ def test_assign_words_to_speaker_turns_drops_words_outside_unpadded_turns():
     ) == []
 
 
+def test_build_diarization_guided_windows_never_reads_past_the_end_of_the_audio():
+    windows = guided.build_diarization_guided_windows(
+        [
+            {'start': 0.0, 'end': 9.0, 'speaker': 'SPEAKER_00'},
+            {'start': 10.1, 'end': 10.9, 'speaker': 'SPEAKER_01'},
+            {'start': 11.0, 'end': 12.0, 'speaker': 'SPEAKER_00'},
+        ],
+        audio_duration=10.0,
+    )
+    assert [(window['audioStart'], window['audioEnd']) for window in windows] == [(0.0, 9.35), (9.75, 10.0)]
+
+
 def _turn(start, end, speaker):
     return {'start': start, 'end': end, 'speaker': speaker}
 
