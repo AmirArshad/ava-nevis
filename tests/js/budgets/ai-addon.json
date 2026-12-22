@@ -4,7 +4,6 @@
     "src/ai-addon/summary-setup.js": 1874
   },
   "functions": {
-    "buildSummaryRuntimeEnv": [264],
     "setupSummaryModel": [1108]
   }
 }
