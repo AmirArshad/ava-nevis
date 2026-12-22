@@ -101,7 +101,9 @@ function createJobHarness(t, { request, points = {}, commit = {} }) {
       assert.equal(meetingId, MEETING_ID);
       assert.equal(terminateProcess, terminateProcessBestEffort);
       await step(`run ${label}, ${timeoutMs / 60000} min`);
-      return action(registerProcess, { signal });
+      const result = await action(registerProcess, { signal });
+      if (points[`${label} done`]) points[`${label} done`](control);
+      return result;
     },
     sendToRenderer(channel, payload) {
       if (channel !== 'transcription-queue-state') {
