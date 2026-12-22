@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from backend.transcription import captions as captions_mod
 from backend.transcription import qwen3_asr_bootstrap as bootstrap
 from backend.transcription import qwen3_asr_chunking as chunking
 from backend.transcription import qwen3_asr_transcriber as transcriber_mod
@@ -358,6 +359,19 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
 
     # Temp directory must be cleaned up after completion.
     assert list(temp_root.iterdir()) == []
+
+    # An interrupted write keeps the transcript that was there.
+    def stop(_fd):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(captions_mod.os, "fsync", stop)
+    crisp_calls.clear()
+    before = sorted(path.name for path in tmp_path.iterdir())
+    out_md.write_text("old", encoding="utf-8")
+    with pytest.raises(OSError, match="disk full"):
+        transcriber.transcribe_file(str(audio), output_path=str(out_md))
+    assert out_md.read_text(encoding="utf-8") == "old"
+    assert sorted(path.name for path in tmp_path.iterdir()) == before
 
 
 def test_crispasr_nonzero_exit_raises_and_cleans_temp_dir(tmp_path, monkeypatch):

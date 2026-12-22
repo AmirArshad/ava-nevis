@@ -646,7 +646,7 @@ function createParakeetJob(context) {
     }
   }
 
-  async function commitParakeetAttempt({ meetingId, jobRequest, audioFile, childResult, parakeetJobState }) {
+  async function commitParakeetAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, parakeetJobState }) {
     upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.persisting });
     publishTranscriptionQueueState();
     parakeetJobState.captionsCandidatePath = await writeAttemptCaptionsSidecar({
@@ -660,22 +660,26 @@ function createParakeetJob(context) {
       timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
       label: 'Meeting status update', meetingId,
       terminateProcess: terminateProcessBestEffort,
-      action: (registerProcess) => commitTranscriptionAttempt(meetingId, {
-        attemptId: jobRequest.attemptId, candidatePath: parakeetJobState.candidatePath,
-        ...(parakeetJobState.captionsCandidatePath ? { captionsCandidatePath: parakeetJobState.captionsCandidatePath } : {}),
-        result: {
-          ...jobRequest,
-          language: childResult.detectedLanguage
-            || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
-            || 'auto',
-          ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
-          ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
-          device: childResult.device === 'metal' ? 'mps' : childResult.device,
-          computeType: childResult.computeType,
-        },
-        cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
-        deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
-      }, registerProcess),
+      action: (registerProcess) => {
+        throwIfJobBlocked(meetingId, epoch);
+        parakeetJobState.commitDispatched = true;
+        return commitTranscriptionAttempt(meetingId, {
+          attemptId: jobRequest.attemptId, candidatePath: parakeetJobState.candidatePath,
+          ...(parakeetJobState.captionsCandidatePath ? { captionsCandidatePath: parakeetJobState.captionsCandidatePath } : {}),
+          result: {
+            ...jobRequest,
+            language: childResult.detectedLanguage
+              || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
+              || 'auto',
+            ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
+            ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
+            device: childResult.device === 'metal' ? 'mps' : childResult.device,
+            computeType: childResult.computeType,
+          },
+          cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
+          deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
+        }, registerProcess);
+      },
     });
     parakeetJobState.completed = true;
     parakeetJobState.captionsCandidatePath = null;
@@ -753,7 +757,7 @@ function createParakeetJob(context) {
     });
 
     throwIfJobBlocked(meetingId, epoch);
-    const committed = await commitParakeetAttempt({ meetingId, jobRequest, audioFile, childResult, parakeetJobState });
+    const committed = await commitParakeetAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, parakeetJobState });
 
     let diarizationError = null;
     if (parakeetJobState.guidedDiarizationResult) {
@@ -774,12 +778,22 @@ function createParakeetJob(context) {
     };
   }
 
+  /** Remove this attempt's transcript and captions. */
+  async function removeParakeetCandidate({ candidatePath, captionsCandidatePath, commitDispatched }) {
+    await cleanupAttemptCaptionsSidecar(captionsCandidatePath);
+    if (!candidatePath) return;
+    await fs.promises.rm(candidatePath, { force: true }).catch(() => {});
+    if (commitDispatched) {
+      // A commit stopped just before its save has already given the captions their final name.
+      await fs.promises.rm(candidatePath.replace(/\.md$/, '.captions.json'), { force: true }).catch(() => {});
+    }
+  }
+
   /** Clean up after a failed job, save why and update its row. Returns the error to throw. */
   async function settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState }) {
-    await cleanupAttemptCaptionsSidecar(parakeetJobState.captionsCandidatePath);
-    if (!parakeetJobState.completed && parakeetJobState.candidatePath) {
-      await fs.promises.rm(parakeetJobState.candidatePath, { force: true }).catch(() => {});
-    }
+    // Once the commit was sent, Python may have saved this transcript and deleted the old one,
+    // even if its reply was lost. Then only a recorded failure proves that nothing was saved.
+    if (!parakeetJobState.commitDispatched) await removeParakeetCandidate(parakeetJobState);
     const deleted = error?.code === 'TRANSCRIPTION_DELETED'
       || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
     const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
@@ -794,12 +808,19 @@ function createParakeetJob(context) {
       && (error?.code === 'TRANSCRIPTION_CANCELLED'
         || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
         || getJobEpoch(meetingId) !== epoch);
-    if (!parakeetJobState.completed && !isQuitCommitted() && !deleted
+    // Deleting the recording removes only the files it refers to, so a commit that did not
+    // happen must be proved for a deleted recording too, or its transcript would stay on disk.
+    if (!parakeetJobState.completed && !isQuitCommitted() && (!deleted || parakeetJobState.commitDispatched)
         && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
-      try { await failTranscriptionAttempt(meetingId, jobRequest.attemptId,
-        userCancelled ? USER_CANCELLED_TRANSCRIPTION_ERROR
-          : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY'
-            ? error.message : error.code || error.message)); } catch (_) { /* Stale/deleted attempt. */ }
+      try {
+        const failed = await failTranscriptionAttempt(meetingId, jobRequest.attemptId,
+          userCancelled || deleted ? USER_CANCELLED_TRANSCRIPTION_ERROR
+            : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY'
+              ? error.message : error.code || error.message));
+        if (parakeetJobState.commitDispatched && failed?.transcriptionStatus === 'failed') {
+          await removeParakeetCandidate(parakeetJobState);
+        }
+      } catch (_) { /* Already saved, stale or deleted attempt, or no answer: keep the files. */ }
     }
     if (userCancelled) {
       if (!superseded) {
@@ -843,6 +864,7 @@ function createParakeetJob(context) {
     const parakeetJobState = {
       candidatePath: null,
       captionsCandidatePath: null,
+      commitDispatched: false,
       completed: false,
       guidedDiarizationStatus: null,
       guidedDiarizationResult: null,

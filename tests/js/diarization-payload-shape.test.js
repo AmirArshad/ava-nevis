@@ -8,6 +8,8 @@ const os = require('node:os');
 const { EventEmitter } = require('node:events');
 
 const { createTranscriptionService } = require('../../src/main/transcription-service');
+const { createDiarizationArtifacts } = require('../../src/main/transcription/diarization-artifacts');
+const { SPEAKER_STATUS, TURNS } = require('./parakeet-job-fixture');
 const { createPythonRuntime } = require('../../src/main/python-runtime');
 const { getDiarizationAvailability, LINUX_DIARIZATION_UNAVAILABLE_REASON } = require('../../src/ai-addon-state');
 const { SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE } = require('../../src/ai-addon/manifest-store');
@@ -690,5 +692,66 @@ test('Linux Speakrs stays unavailable without a ready NVIDIA driver reading and 
     Object.defineProperty(process, 'platform', platformDesc);
     Object.defineProperty(process, 'arch', archDesc);
     fs.rmSync(recordingsDir, { recursive: true, force: true });
+  }
+});
+
+/** The real sidecar writers on a real recordings folder; `promises` replaces single file calls. */
+function createSidecarFixture(t, promises = {}) {
+  const recordingsDir = makeTempDir('avanevis-speaker-file-test-');
+  t.after(() => fs.rmSync(recordingsDir, { recursive: true, force: true }));
+  const meeting = {
+    id: 'weekly',
+    audioPath: path.join(recordingsDir, 'weekly.wav'),
+    transcriptPath: path.join(recordingsDir, 'weekly.md'),
+  };
+  fs.writeFileSync(meeting.transcriptPath, '# Weekly\n');
+  const artifacts = createDiarizationArtifacts({
+    path,
+    fs: { ...fs, promises: { ...fs.promises, ...promises } },
+    getRecordingsDir: () => recordingsDir,
+    updateMeetingAiMetadata: () => {},
+    updateMeetingAiMetadataBounded: async (id, updates) => ({ id, ai: updates }),
+  });
+  return {
+    save: () => artifacts.persistGuidedDiarizationArtifacts(meeting, SPEAKER_STATUS, TURNS),
+    saveCaptions: () => artifacts.writeAttemptCaptionsSidecar({
+      audioFile: meeting.audioPath, attemptId: 'a1', transcriptMarkdown: '# Weekly\n',
+      transcriptionResult: { captionCues: [{ startMs: 0, endMs: 900, text: 'Hello.' }] },
+    }),
+    speakersPath: path.join(recordingsDir, 'weekly.speakers.json'),
+    files: () => fs.readdirSync(recordingsDir).sort(),
+  };
+}
+
+test('speaker and captions files are synced under a temporary name and then renamed', async (t) => {
+  const writes = [];
+  const fixture = createSidecarFixture(t, {
+    writeFile: async (file, text, options) => {
+      writes.push({ name: path.basename(file), flush: options?.flush });
+      return fs.promises.writeFile(file, text, options);
+    },
+  });
+  await fixture.save();
+  await fixture.saveCaptions();
+  assert.equal(writes.length, 2);
+  for (const { name, flush } of writes) {
+    assert.match(name, /^\..+\.tmp$/);  // Scan, search and export skip `.tmp` files.
+    assert.equal(flush, true, name);
+  }
+  assert.deepEqual(fixture.files(), ['weekly.captions-a1.json', 'weekly.md', 'weekly.speakers.json']);
+  assert.ok(JSON.parse(fs.readFileSync(fixture.speakersPath, 'utf8')).sourceTranscriptHash);
+});
+
+test('an interrupted speaker or captions write leaves the old file and no temporary one', async (t) => {
+  for (const [step, promises] of [
+    ['write', { writeFile: async (file, text) => { fs.writeFileSync(file, text.slice(0, 5)); throw new Error('disk full'); } }],
+    ['rename', { rename: async () => { throw new Error('disk full'); } }],
+  ]) {
+    const fixture = createSidecarFixture(t, promises);
+    fs.writeFileSync(fixture.speakersPath, 'old');
+    await assert.rejects(fixture.save(), /disk full/, step);
+    await assert.rejects(fixture.saveCaptions(), /disk full/, step);
+    assert.equal(fs.readFileSync(fixture.speakersPath, 'utf8'), 'old', step);
+    assert.deepEqual(fixture.files(), ['weekly.md', 'weekly.speakers.json'], step);
   }
 });

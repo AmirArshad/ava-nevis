@@ -23,6 +23,7 @@ from .captions import (
     build_captions_payload,
     hash_transcript_text,
     write_captions_sidecar_atomic,
+    write_text_atomic,
 )
 from .formatting import build_transcript_markdown
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, assemble,
@@ -739,7 +740,7 @@ class ParakeetTranscriber(BaseTranscriber):
                                                  include_speakers=diarization is not None)
             if not segments:
                 markdown += '\nNo speech transcribed.\n'
-            Path(output_path).write_text(markdown, encoding='utf-8')
+            write_text_atomic(output_path, markdown)
             if captions_output_path:
                 payload = build_captions_payload(
                     source_transcript_hash=hash_transcript_text(markdown),

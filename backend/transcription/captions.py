@@ -392,7 +392,11 @@ def validate_captions_payload(
     return True, None
 
 
-def write_captions_sidecar_atomic(output_path: Path | str, payload: Dict[str, Any]) -> Path:
+def write_text_atomic(output_path: Path | str, text: str) -> Path:
+    """Write UTF-8 text so that an interruption leaves the old file or the new one.
+
+    Newlines are translated as ``Path.write_text`` does; transcript hashes are LF-normalized.
+    """
     target = Path(output_path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_fd, temp_name = tempfile.mkstemp(
@@ -402,8 +406,7 @@ def write_captions_sidecar_atomic(output_path: Path | str, payload: Dict[str, An
     )
     try:
         with os.fdopen(temp_fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, ensure_ascii=False)
-            handle.write("\n")
+            handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, target)
@@ -411,3 +414,7 @@ def write_captions_sidecar_atomic(output_path: Path | str, payload: Dict[str, An
         if os.path.exists(temp_name):
             os.unlink(temp_name)
     return target
+
+
+def write_captions_sidecar_atomic(output_path: Path | str, payload: Dict[str, Any]) -> Path:
+    return write_text_atomic(output_path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")

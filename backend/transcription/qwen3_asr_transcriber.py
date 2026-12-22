@@ -25,6 +25,7 @@ from .captions import (
     build_captions_payload,
     hash_transcript_text,
     write_captions_sidecar_atomic,
+    write_text_atomic,
 )
 from .formatting import build_transcript_markdown
 from .qwen3_asr_chunking import (
@@ -974,9 +975,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             )
             if not all_segments:
                 markdown += "\nNo speech transcribed.\n"
-            out_file = Path(output_path)
-            out_file.parent.mkdir(parents=True, exist_ok=True)
-            out_file.write_text(markdown, encoding="utf-8")
+            write_text_atomic(output_path, markdown)
             if captions_output_path:
                 self._write_captions_sidecar(
                     captions_output_path=captions_output_path,

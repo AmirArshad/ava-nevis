@@ -456,6 +456,32 @@ def test_parakeet_unguided_writes_hash_bound_word_captions(tmp_path):
     assert validate_captions_payload(payload, expected_transcript_hash=expected_hash, require_non_empty=True) == (True, None)
 
 
+def test_interrupted_transcript_write_leaves_the_old_file(tmp_path, monkeypatch):
+    from backend.transcription import captions
+
+    transcriber = ParakeetTranscriber(
+        model_dir='unused',
+        adapter_id='parakeet-mlx-metal-v1',
+        ffmpeg='ffmpeg',
+        artifact_revision='pin',
+        runtime_lock_id='lock',
+    )
+    transcriber.adapter = FakeAdapter()
+    transcriber._duration = lambda _: 2.0
+    transcriber._decode = lambda _audio, start, end: bytes(int((end - start) * 16000) * 2)
+
+    def stop(_fd):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(captions.os, 'fsync', stop)
+    output_md = tmp_path / 'weekly.md'
+    output_md.write_text('old', encoding='utf-8')
+    with pytest.raises(OSError, match='disk full'):
+        transcriber.transcribe_file('audio.opus', str(output_md))
+    assert output_md.read_text(encoding='utf-8') == 'old'
+    assert list(tmp_path.iterdir()) == [output_md]
+
+
 def test_cpu_loader_uses_int8_and_cpu_execution_provider(monkeypatch, tmp_path):
     import sys
     from types import ModuleType

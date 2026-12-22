@@ -218,6 +218,25 @@ function createDiarizationArtifacts(context) {
     return { diarizationStatus, catalogModelRef, engine, requiredDevice: availability.runtimeDevice };
   }
 
+  /** Write a sidecar so that an interruption leaves the old file or the new one. */
+  async function writeSidecarAtomic(filePath, payload) {
+    const target = path.resolve(filePath);
+    const jsonText = `${JSON.stringify(payload, null, 2)}\n`;
+    if (typeof fs.promises.rename !== 'function') {
+      await fs.promises.writeFile(target, jsonText, 'utf8');
+      return target;
+    }
+    const tempPath = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
+    try {
+      await fs.promises.writeFile(tempPath, jsonText, { encoding: 'utf8', flush: true });
+      await fs.promises.rename(tempPath, target);
+    } catch (error) {
+      await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+      throw error;
+    }
+    return target;
+  }
+
   async function persistGuidedDiarizationArtifacts(meeting, diarizationStatus, diarizationResult) {
     if (!meeting || !meeting.id || !meeting.audioPath || !diarizationResult || typeof updateMeetingAiMetadata !== 'function') {
       return null;
@@ -236,11 +255,7 @@ function createDiarizationArtifacts(context) {
     // Bind the speaker text to the exact committed Markdown used by summaries.
     const transcriptText = await fs.promises.readFile(meeting.transcriptPath, 'utf8');
     sidecarPayload.sourceTranscriptHash = hashTranscriptTextLF(transcriptText);
-    await fs.promises.writeFile(
-      path.resolve(speakerSidecarPath),
-      `${JSON.stringify(sidecarPayload, null, 2)}\n`,
-      'utf8',
-    );
+    await writeSidecarAtomic(speakerSidecarPath, sidecarPayload);
 
     const updatedMeeting = await updateMeetingAiMetadataBounded(meeting.id, {
       diarization: buildGuidedDiarizationAiMetadata({
@@ -295,22 +310,7 @@ function createDiarizationArtifacts(context) {
       timingPrecision: timingPrecision === 'word' ? 'word' : 'segment',
       cues: normalizedCues,
     };
-    const resolvedTarget = path.resolve(targetPath);
-    const jsonText = `${JSON.stringify(payload, null, 2)}\n`;
-    if (typeof fs.promises.rename === 'function') {
-      const parsed = path.parse(resolvedTarget);
-      const tempPath = path.join(parsed.dir, `.${parsed.base}.${process.pid}.${Date.now()}.tmp`);
-      await fs.promises.writeFile(tempPath, jsonText, 'utf8');
-      try {
-        await fs.promises.rename(tempPath, resolvedTarget);
-      } catch (error) {
-        await fs.promises.rm(tempPath, { force: true }).catch(() => {});
-        throw error;
-      }
-    } else {
-      await fs.promises.writeFile(resolvedTarget, jsonText, 'utf8');
-    }
-    return resolvedTarget;
+    return writeSidecarAtomic(targetPath, payload);
   }
 
   async function writeAttemptCaptionsSidecar({

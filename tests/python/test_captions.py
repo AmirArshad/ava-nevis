@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from backend.transcription import captions as captions_module
 from backend.transcription.captions import (
     CAPTIONS_SCHEMA_VERSION,
     MAX_CUE_CHARS,
@@ -15,6 +16,7 @@ from backend.transcription.captions import (
     normalize_caption_engine,
     validate_captions_payload,
     write_captions_sidecar_atomic,
+    write_text_atomic,
 )
 
 
@@ -212,6 +214,34 @@ def test_write_captions_sidecar_atomic_writes_valid_json_without_tmp_files(tmp_p
     assert written == target
     assert json.loads(target.read_text(encoding="utf-8")) == payload
     assert list(target.parent.glob("*.tmp")) == []
+
+
+def test_write_text_atomic_writes_the_same_bytes_as_write_text(tmp_path):
+    text = "# Weekly\n\nGrüße, سلام.\n"
+    (tmp_path / "plain.md").write_text(text, encoding="utf-8")
+    write_text_atomic(tmp_path / "atomic.md", text)
+    assert (tmp_path / "atomic.md").read_bytes() == (tmp_path / "plain.md").read_bytes()
+
+
+@pytest.mark.parametrize("step", ["write", "fsync", "replace"])
+@pytest.mark.parametrize("before", [None, "old"])
+def test_write_text_atomic_leaves_the_old_file_when_interrupted(tmp_path, monkeypatch, step, before):
+    target = tmp_path / "weekly.md"
+    if before is not None:
+        target.write_text(before, encoding="utf-8")
+    text = "new"
+    if step == "write":
+        text = "new \ud800"  # Cannot be encoded, so the write itself fails.
+    else:
+        def stop(*_args):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(captions_module.os, step, stop)
+    with pytest.raises((OSError, UnicodeError)):
+        write_text_atomic(target, text)
+    assert [path.name for path in tmp_path.iterdir()] == ([] if before is None else ["weekly.md"])
+    if before is not None:
+        assert target.read_text(encoding="utf-8") == before
 
 
 def test_mlx_dictionary_word_tokens_preserve_internal_joining():
