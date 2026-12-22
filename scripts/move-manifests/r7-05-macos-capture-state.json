@@ -1,0 +1,26 @@
+{
+  "description": "Move the running state, the wake-up events, the mute controller and the levels out of macos_recorder.py",
+  "targets": [
+    {
+      "path": "backend/audio/macos_capture_state.py",
+      "header": [
+        "\"\"\"Running state, wake-up events, live mute and levels of the macOS recorder.\"\"\"",
+        "",
+        "from __future__ import annotations",
+        "",
+        "import threading",
+        "",
+        "from .mute_gate import RecorderMuteController",
+        "",
+        "",
+        "class MacOSCaptureState:",
+        "    \"\"\"Part of ``MacOSAudioRecorder``. The recorder's ``__init__`` sets every attribute used here.\"\"\"",
+        ""
+      ],
+      "ranges": [
+        { "source": "backend/audio/macos_recorder.py", "lines": "525-536" },
+        { "source": "backend/audio/macos_recorder.py", "lines": "1348-1403" }
+      ]
+    }
+  ]
+}
