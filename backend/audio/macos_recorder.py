@@ -716,11 +716,7 @@ class MacOSAudioRecorder(MacOSCaptureState):
                         f"Failed to persist desktop mix settings before finalization: {exc}"
                     ) from exc
                 try:
-                    _send_warning_message(
-                        "DESKTOP_MANIFEST_UPDATE_FAILED",
-                        f"Could not update capture manifest ({exc}); continuing with microphone only.",
-                        help="The meeting audio was saved from the microphone. Desktop/system audio may be missing.",
-                    )
+                    self._warn_desktop_manifest_update_failed(exc)
                 except Exception:
                     pass
                 try:
@@ -1113,6 +1109,13 @@ class MacOSAudioRecorder(MacOSCaptureState):
             code,
             f"{message} Continuing with microphone audio only.",
             help="Desktop audio capture failed after recording started. The saved file will contain microphone audio only.",
+        )
+
+    def _warn_desktop_manifest_update_failed(self, error: Exception) -> None:
+        _send_warning_message(
+            "DESKTOP_MANIFEST_UPDATE_FAILED",
+            f"Could not update capture manifest ({error}); continuing with microphone only.",
+            help="The meeting audio was saved from the microphone. Desktop/system audio may be missing.",
         )
 
     def _consume_desktop_helper_failure(self) -> Optional[str]:
