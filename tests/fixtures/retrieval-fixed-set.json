@@ -1,0 +1,2104 @@
+{
+ "scope none": {
+  "question": "What about the budget?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "none",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 0,
+  "searchedMeetingCount": 0,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "empty question": {
+  "question": "",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "only filler": {
+  "question": "What happened?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 3,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "unknown topic": {
+  "question": "Was quantum submarine mentioned?",
+  "retrievalQuery": "quantum submarine",
+  "queryTokens": [
+   "quantum",
+   "submarine"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "iso date": {
+  "question": "What happened on 2026-09-10?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-09-10",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "month": {
+  "question": "Which decisions came up in August 2026?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-08-01 – 2026-08-31",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b",
+   "m_german:2 transcript 70.0-82.0 - 1170a86791ae",
+   "m_untimed:1 transcript None-None - 0e51023f53c5"
+  ]
+ },
+ "ambiguous numeric date": {
+  "question": "What was discussed on 05/09/2026?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-09-05",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "yesterday has nothing": {
+  "question": "What did we decide yesterday?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "2026-09-15",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "last week": {
+  "question": "What was said about ingress last week?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-09-07 – 2026-09-13",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113"
+  ]
+ },
+ "this week": {
+  "question": "What was said this week?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-09-14 – 2026-09-16",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "latest": {
+  "question": "Summarize my latest recording",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "latest with a topic": {
+  "question": "What did the most recent recording say about pilings?",
+  "retrievalQuery": "pilings",
+  "queryTokens": [
+   "pilings"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d"
+  ]
+ },
+ "recent is only a hint": {
+  "question": "What came up recently?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 3,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "two dates leave out the days between": {
+  "question": "What happened on 2026-09-05 and 2026-09-11?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-09-05 / 2026-09-11",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113"
+  ]
+ },
+ "date outside the scope": {
+  "question": "What happened on 2026-09-10?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "2026-09-10",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 2,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "scope dates and question dates": {
+  "question": "What was said about ingress in September 2026?",
+  "retrievalQuery": "ingress",
+  "queryTokens": [
+   "ingress"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "2026-09-01 – 2026-09-30",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 2,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd"
+  ]
+ },
+ "scope with two dates": {
+  "question": "Was lighthouse or kubernetes on 2026-09-10 or 2026-09-05?",
+  "retrievalQuery": "lighthouse kubernetes",
+  "queryTokens": [
+   "lighthouse",
+   "kubernetes"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "2026-09-10 / 2026-09-05",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a"
+  ]
+ },
+ "title": {
+  "question": "Summarize the Quarterly Budget Council",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [
+    "Quarterly Budget Council"
+   ],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113"
+  ]
+ },
+ "speaker": {
+  "question": "What did Jürgen say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [
+    "Jürgen"
+   ],
+   "tags": []
+  },
+  "evidence": [
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b",
+   "m_german:2 transcript 70.0-82.0 - 1170a86791ae"
+  ]
+ },
+ "speaker with topic": {
+  "question": "What did Alice say about the budget?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [
+    "Alice"
+   ],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113"
+  ]
+ },
+ "speaker over cap": {
+  "question": "What did Marcus say about storm logs?",
+  "retrievalQuery": "storm logs",
+  "queryTokens": [
+   "storm",
+   "logs"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [
+    "Marcus"
+   ],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a"
+  ]
+ },
+ "tag": {
+  "question": "What came up in the podcast?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": [
+    "podcast"
+   ]
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "strong and weak titles": {
+  "question": "Compare Atlas Launch Review with lighthouse",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [
+    "Atlas Pricing Review",
+    "Atlas Launch Review"
+   ],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_twin_a:1 transcript 10.0-22.0 Chen 606a8d60d275"
+  ]
+ },
+ "same day titles": {
+  "question": "Tell me about Atlas",
+  "retrievalQuery": "Atlas",
+  "queryTokens": [
+   "Atlas"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_twin_b:1 transcript 10.0-22.0 Nadia f2df91da8100",
+   "m_twin_a:1 transcript 10.0-22.0 Chen 606a8d60d275"
+  ]
+ },
+ "many strong recordings": {
+  "question": "What did Alice, Marcus and Chen say about storm pricing?",
+  "retrievalQuery": "storm pricing",
+  "queryTokens": [
+   "storm",
+   "pricing"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [
+    "Alice",
+    "Chen",
+    "Marcus"
+   ],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d"
+  ]
+ },
+ "weak title": {
+  "question": "Tell me about zephyr",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [
+    "Zephyr Meeting"
+   ],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_zephyr:1 transcript 10.0-22.0 - 0a1397b20522",
+   "m_zephyr:2 transcript 70.0-82.0 - 7f9beb189d5d"
+  ]
+ },
+ "weak title over cap": {
+  "question": "Tell me about zephyr",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [
+    "Zephyr Meeting"
+   ],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_zephyr:1 transcript 10.0-22.0 - 0a1397b20522"
+  ]
+ },
+ "tag scope": {
+  "question": "Which storm was logged?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 2,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb",
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "topic in one recording": {
+  "question": "Was irrigation repaired?",
+  "retrievalQuery": "irrigation repaired",
+  "queryTokens": [
+   "irrigation",
+   "repaired"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f"
+  ]
+ },
+ "topic in several recordings": {
+  "question": "Which storm or timer or budget was named?",
+  "retrievalQuery": "storm timer budget named",
+  "queryTokens": [
+   "storm",
+   "timer",
+   "budget",
+   "named"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 4,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_budget:4 summary None-None - fb1e5e222d3c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d"
+  ]
+ },
+ "topic in five recordings": {
+  "question": "Which of storm, timer, budget, kubernetes, motor or telemetry was named?",
+  "retrievalQuery": "storm timer budget kubernetes motor telemetry named",
+  "queryTokens": [
+   "storm",
+   "timer",
+   "budget",
+   "kubernetes",
+   "motor",
+   "telemetry",
+   "named"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 7,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b",
+   "m_twin_a:1 transcript 10.0-22.0 Chen 606a8d60d275",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_budget:4 summary None-None - fb1e5e222d3c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d"
+  ]
+ },
+ "summary passages": {
+  "question": "Was anything said about travel freeze?",
+  "retrievalQuery": "travel freeze",
+  "queryTokens": [
+   "travel",
+   "freeze"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_budget:4 summary None-None - fb1e5e222d3c"
+  ]
+ },
+ "summary passages come after the transcript": {
+  "question": "Which timer?",
+  "retrievalQuery": "timer",
+  "queryTokens": [
+   "timer"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f"
+  ]
+ },
+ "summary passages come before the neighbours": {
+  "question": "Was marketing named?",
+  "retrievalQuery": "marketing named",
+  "queryTokens": [
+   "marketing",
+   "named"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:4 summary None-None - fb1e5e222d3c"
+  ]
+ },
+ "many passages of one recording": {
+  "question": "Which segment?",
+  "retrievalQuery": "segment",
+  "queryTokens": [
+   "segment"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d"
+  ]
+ },
+ "accents": {
+  "question": "Förderband Motor",
+  "retrievalQuery": "Förderband Motor",
+  "queryTokens": [
+   "Förderband",
+   "Motor"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b"
+  ]
+ },
+ "single recording fits": {
+  "question": "Which walls did divers inspect?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 1,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "single long recording": {
+  "question": "Which walls did divers inspect?",
+  "retrievalQuery": "walls divers inspect",
+  "queryTokens": [
+   "walls",
+   "divers",
+   "inspect"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 1,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea"
+  ]
+ },
+ "long recording overview": {
+  "question": "Give me the main points",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 1,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "overview of the newest recordings": {
+  "question": "Give me the main points",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 3,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "scope without recordings": {
+  "question": "Was the budget signed?",
+  "retrievalQuery": "budget signed",
+  "queryTokens": [
+   "budget",
+   "signed"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 0,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "no blocks": {
+  "question": "Was the budget signed?",
+  "retrievalQuery": "budget signed",
+  "queryTokens": [
+   "budget",
+   "signed"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "negative blocks": {
+  "question": "Was the budget signed?",
+  "retrievalQuery": "budget signed",
+  "queryTokens": [
+   "budget",
+   "signed"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "two blocks": {
+  "question": "Which storm or timer or budget was named?",
+  "retrievalQuery": "storm timer budget named",
+  "queryTokens": [
+   "storm",
+   "timer",
+   "budget",
+   "named"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a"
+  ]
+ },
+ "two blocks overview": {
+  "question": "Give me the main points",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_budget:4 summary None-None - fb1e5e222d3c"
+  ]
+ },
+ "no tokens": {
+  "question": "Was the budget signed?",
+  "retrievalQuery": "budget signed",
+  "queryTokens": [
+   "budget",
+   "signed"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 0,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": []
+ },
+ "few tokens": {
+  "question": "Which storm or timer or budget was named?",
+  "retrievalQuery": "storm timer budget named",
+  "queryTokens": [
+   "storm",
+   "timer",
+   "budget",
+   "named"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 3,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_podcast:1 transcript 10.0-22.0 Marcus 525af1f739e7"
+  ]
+ },
+ "pronoun follow-up": {
+  "question": "What did she say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "follow-up with a new topic": {
+  "question": "What did she say about the budget?",
+  "retrievalQuery": "budget",
+  "queryTokens": [
+   "budget"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_budget:4 summary None-None - fb1e5e222d3c",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d"
+  ]
+ },
+ "follow-up topic outside the cited recording": {
+  "question": "Did they mention irrigation?",
+  "retrievalQuery": "irrigation",
+  "queryTokens": [
+   "irrigation"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f"
+  ]
+ },
+ "follow-up without a cited recording": {
+  "question": "What did he say about that?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b",
+   "m_german:2 transcript 70.0-82.0 - 1170a86791ae"
+  ]
+ },
+ "follow-up names a title only in the last question": {
+  "question": "Is that really so?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "follow-up speaker comes from the last answer": {
+  "question": "What else did they say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_twin_b:1 transcript 10.0-22.0 Nadia f2df91da8100",
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "follow-up with named entities": {
+  "question": "Tell me more",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_twin_a:1 transcript 10.0-22.0 Chen 606a8d60d275",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "follow-up without any hint": {
+  "question": "Tell me more",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 3,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "follow-up hint in lower case": {
+  "question": "Tell me more",
+  "retrievalQuery": "irrigation repaired",
+  "queryTokens": [
+   "irrigation",
+   "repaired"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f"
+  ]
+ },
+ "entity beats the thread": {
+  "question": "What did Jürgen say about it?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [
+    "Jürgen"
+   ],
+   "tags": []
+  },
+  "evidence": [
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b",
+   "m_german:2 transcript 70.0-82.0 - 1170a86791ae"
+  ]
+ },
+ "entity and topic beat the thread": {
+  "question": "Tell me more about what Marcus said about the storm",
+  "retrievalQuery": "storm",
+  "queryTokens": [
+   "storm"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [
+    "Marcus"
+   ],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d"
+  ]
+ },
+ "date and topic beat the thread": {
+  "question": "Tell me more about fog on 2026-09-05",
+  "retrievalQuery": "fog",
+  "queryTokens": [
+   "fog"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "2026-09-05",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "the cited recording is searched first": {
+  "question": "What did they say about the storm?",
+  "retrievalQuery": "storm",
+  "queryTokens": [
+   "storm"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a"
+  ]
+ },
+ "the speaker of the thread comes first": {
+  "question": "What did he say about pilings?",
+  "retrievalQuery": "pilings",
+  "queryTokens": [
+   "pilings"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76"
+  ]
+ },
+ "no hint gives an overview of the cited recording": {
+  "question": "What did she say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "date beats the thread": {
+  "question": "What did they say on 2026-09-05?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "2026-09-05",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "deepen past cited passages": {
+  "question": "Tell me more",
+  "retrievalQuery": "walls divers inspect",
+  "queryTokens": [
+   "walls",
+   "divers",
+   "inspect"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264"
+  ]
+ },
+ "deepen with a topic": {
+  "question": "Tell me more about dredging",
+  "retrievalQuery": "dredging walls divers inspect",
+  "queryTokens": [
+   "dredging",
+   "walls",
+   "divers",
+   "inspect"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1"
+  ]
+ },
+ "deepen across recordings": {
+  "question": "What else was said about the storm?",
+  "retrievalQuery": "storm logged",
+  "queryTokens": [
+   "storm",
+   "logged"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "cited passages without words to search": {
+  "question": "Tell me more",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102"
+  ]
+ },
+ "cited passage that is gone falls back to an overview": {
+  "question": "Tell me more",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "cited passage that is gone falls back to the full text": {
+  "question": "Tell me more",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ },
+ "pronoun with a cited passage only": {
+  "question": "Is it so?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff"
+  ]
+ },
+ "prior turn wins over the thread": {
+  "question": "What did she say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "prior turn inside the thread": {
+  "question": "What did she say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_podcast:2 transcript 70.0-82.0 Nadia b59746a531ab",
+   "m_podcast:3 transcript 130.0-142.0 Marcus b2548158abbb"
+  ]
+ },
+ "broken contexts are ignored": {
+  "question": "What did she say?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 9,
+  "searchedMeetingCount": 9,
+  "matchedMeetingCount": 3,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_harbor:2 transcript 70.0-82.0 Priya 4320be3a5b41",
+   "m_harbor:3 transcript 130.0-142.0 Marcus a31a7892de31",
+   "m_harbor:4 transcript 190.0-202.0 Priya 5c9edc6e4b43",
+   "m_harbor:5 transcript 250.0-262.0 Marcus 00f6ad6cf3a7",
+   "m_harbor:6 transcript 310.0-322.0 Priya 7c2d8be4e7b1",
+   "m_harbor:7 transcript 370.0-382.0 Marcus 6bd33e7d64e2",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_harbor:9 transcript 490.0-502.0 Marcus c4e749640737",
+   "m_harbor:10 transcript 550.0-562.0 Priya 2071c9ef36b6",
+   "m_harbor:11 transcript 610.0-622.0 Marcus 27a01ad9d866",
+   "m_harbor:12 transcript 670.0-682.0 Priya d297fc1d3dc3",
+   "m_harbor:13 transcript 730.0-742.0 Marcus 50d2b13d21ee",
+   "m_harbor:14 transcript 790.0-802.0 Priya 3388ece2bcd8",
+   "m_harbor:15 transcript 850.0-862.0 Marcus 6e6943db5888",
+   "m_harbor:16 transcript 910.0-922.0 Priya 8c5b38a5e714",
+   "m_harbor:17 transcript 970.0-982.0 Marcus 23fc614cf102",
+   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
+   "m_harbor:19 transcript 1090.0-1102.0 Marcus 7d81900b5264",
+   "m_harbor:20 transcript 1150.0-1162.0 Priya e165c04eae4f",
+   "m_harbor:21 transcript 1210.0-1222.0 Marcus f9a8b6b36ffe",
+   "m_harbor:22 transcript 1270.0-1282.0 Priya 7b872b18a88c",
+   "m_harbor:23 transcript 1330.0-1342.0 Marcus 231decd377fa",
+   "m_harbor:24 transcript 1390.0-1402.0 Priya 4d0f082f9329",
+   "m_harbor:25 transcript 1450.0-1462.0 Marcus 8fa886a13c5c",
+   "m_harbor:26 transcript 1510.0-1522.0 Priya 78fba3d1b5a1",
+   "m_harbor:27 transcript 1570.0-1582.0 Marcus dc1f9082ae0f",
+   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
+   "m_harbor:29 transcript 1690.0-1702.0 Marcus a3cf0d62b247",
+   "m_harbor:30 transcript 1750.0-1762.0 Priya 6cb16fe2db80",
+   "m_harbor:31 transcript 1810.0-1822.0 Marcus 4631d89d4b09",
+   "m_harbor:32 transcript 1870.0-1882.0 Priya 01c61e30be51",
+   "m_harbor:33 transcript 1930.0-1942.0 Marcus 68306821e5a6",
+   "m_harbor:34 transcript 1990.0-2002.0 Priya 69a5503751a5",
+   "m_harbor:35 transcript 2050.0-2062.0 Marcus 84530d96e5e4",
+   "m_harbor:36 transcript 2110.0-2122.0 Priya 5d55cfb8ee60",
+   "m_harbor:37 transcript 2170.0-2182.0 Marcus 5dfef7036752",
+   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
+   "m_harbor:39 transcript 2290.0-2302.0 Marcus 283965501764",
+   "m_harbor:40 transcript 2350.0-2362.0 Priya cf38ae25870d",
+   "m_harbor:41 transcript 2410.0-2422.0 Marcus 3fcecab38a76",
+   "m_harbor:42 transcript 2470.0-2482.0 Priya bd494e98eaea",
+   "m_harbor:43 transcript 2530.0-2542.0 Marcus db9c666a8daa",
+   "m_harbor:44 transcript 2590.0-2602.0 Priya 922efcdcf113",
+   "m_harbor:45 transcript 2650.0-2662.0 Marcus 8bdaa4742fd5",
+   "m_harbor:46 transcript 2710.0-2722.0 Priya 7b4fce80686d",
+   "m_harbor:47 transcript 2770.0-2782.0 Marcus 45d3a360d550",
+   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
+   "m_harbor:49 transcript 2890.0-2902.0 Marcus 624bbdc712a6",
+   "m_harbor:50 transcript 2950.0-2962.0 Priya 3b1629b275ff",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_infra:2 transcript 70.0-82.0 Chen beb89894a1fb"
+  ]
+ }
+}
