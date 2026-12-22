@@ -18,15 +18,28 @@
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   }
 
+  const DATE_AND_TIME = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
+  const DAY = { month: 'short', day: 'numeric' };
+  const DAY_AND_YEAR = { month: 'short', day: 'numeric', year: 'numeric' };
+  const dateFormats = new Map();
+
+  /**
+   * date.toLocaleString('en-US', options) for a list: `options` is one of a few constants.
+   * Setting up a format costs far more than using it, so the rows drawn in one go share it.
+   * It is dropped right after, because it would keep the time zone it was made in.
+   */
+  function formatEnglishDate(date, options) {
+    if (Number.isNaN(date.getTime())) return String(date);
+    if (!dateFormats.has(options)) {
+      if (dateFormats.size === 0) void Promise.resolve().then(() => dateFormats.clear());
+      dateFormats.set(options, new Intl.DateTimeFormat('en-US', options));
+    }
+    return dateFormats.get(options).format(date);
+  }
+
   // Format date helper
   function formatDate(dateString) {
-    const date = new Date(dateString);
-    return date.toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    return formatEnglishDate(new Date(dateString), DATE_AND_TIME);
   }
 
   // Compact, Notion-style relative date for the meeting list
@@ -46,11 +59,7 @@
     if (diffDay < 7) return `${diffDay}d ago`;
 
     const sameYear = date.getFullYear() === now.getFullYear();
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      ...(sameYear ? {} : { year: 'numeric' }),
-    });
+    return formatEnglishDate(date, sameYear ? DAY : DAY_AND_YEAR);
   }
 
   function formatStatusLabel(status) {
