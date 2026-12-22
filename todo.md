@@ -339,6 +339,7 @@ Found during 3A and not fixed, to be planned:
 - [ ] A scan imports a recording that waits for transcription as `completed` with engine `unknown`, and an audio-only recording whose save failed as an ordinary one.
 - [ ] The macOS start waits its full 15 seconds when the audio helper has already exited, and a hung device query on Linux or macOS holds a cancel until the recorder is killed.
 - [ ] AI add-on set-up on Windows can fail when a file lock blocks the rename of a finished folder (`src/ai-addon/diarization-setup.js`). It failed one hosted test at `d16d2df3`.
+- [ ] No hosted runner has `ffmpeg` for the Python tests, so the tests that run a whole recording and read the saved file are skipped there. `scripts/stage-test-ffmpeg.js` already provides it for the JavaScript tests.
 
 ### Phase 4 — Storage location and Import/Restore
 
