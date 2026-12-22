@@ -419,3 +419,13 @@ test('canSendChatInput rejects whitespace-only text and formatAssistantAnswerCop
     'First point [Launch Sync · 01:05].\n\nSecond point [Design Review · Summary].\n\n```js\nconst x = 1;\n```\n\nThird [Retro · Summary].',
   );
 });
+
+test('an answer cut at the length limit says so', () => {
+  const answered = { status: 'answered', failureReason: 'length_limit', modelName: 'Qwen' };
+  assert.equal(formatAssistantTurnMeta({ ...answered, chatMode: 'general' }), 'Qwen · General chat (no recordings) · Cut off at the length limit');
+  assert.equal(formatAssistantTurnMeta({ ...answered, searchedMeetingCount: 1, evidenceCount: 2 }), 'Qwen · Searched 1 recording · 2 matching excerpts · Cut off at the length limit');
+  const notice = buildAssistantNoticeView({ status: 'verification_failed', failureReason: 'length_limit' });
+  assert.equal(notice.title, 'This answer reached the length limit.');
+  assert.match(notice.detail, /shorter answer/);
+  assert.equal(formatAssistantTurnMeta({ status: 'verification_failed', failureReason: 'length_limit' }), '');
+});

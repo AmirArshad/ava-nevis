@@ -295,6 +295,17 @@
       };
     }
 
+    if (status === 'verification_failed' && message.failureReason === 'length_limit') {
+      return {
+        variant: 'verification_failed',
+        title: 'This answer reached the length limit.',
+        explanation: '',
+        detail: 'It was cut off before AvaNevis could use it. Ask for a shorter answer or a narrower question.',
+        actions: [{ id: 'retry', label: 'Retry' }],
+        showInspectedSources: hasInspectedSources,
+      };
+    }
+
     if (status === 'verification_failed') {
       const actions = [{ id: 'retry', label: 'Retry' }];
       if (filtered) {
@@ -352,10 +363,13 @@
     if (modelLabel) {
       metaParts.push(String(modelLabel).trim());
     }
+    const cutPart = message.status === 'answered' && message.failureReason === 'length_limit'
+      ? 'Cut off at the length limit'
+      : '';
     const searchedNum = Number(message.searchedMeetingCount);
     const hasSearched = Number.isFinite(searchedNum) && searchedNum > 0;
     if (message.chatMode === 'general') {
-      metaParts.push('General chat (no recordings)');
+      metaParts.push('General chat (no recordings)', cutPart);
       return metaParts.filter(Boolean).join(' · ');
     }
     if (hasSearched) {
@@ -364,6 +378,7 @@
       metaParts.push(`Searched ${searched} recording${searched === 1 ? '' : 's'}`);
       metaParts.push(`${evidence} matching excerpt${evidence === 1 ? '' : 's'}`);
     }
+    metaParts.push(cutPart);
     return metaParts.filter(Boolean).join(' · ');
   }
 

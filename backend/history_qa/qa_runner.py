@@ -56,6 +56,8 @@ MAX_REPAIR_ATTEMPTS = 1
 DEFAULT_HTTP_TIMEOUT_SECONDS = 300
 MAX_INSPECTED_SOURCES = 6
 MAX_DRAFT_PREVIEW_CHARS = 16_000
+# failureReason of an answer the model could not finish. Chat has its own text for it.
+LENGTH_LIMIT_REASON = "length_limit"
 # Chat shows any error containing "stopped" or "cancelled" as the user's own Stop.
 SERVER_STOPPED_MESSAGE = "The local model quit before finishing its answer. Ask again to restart it."
 
@@ -562,8 +564,12 @@ def call_llama_server(
     json_mode: bool = True,
     disable_thinking: bool = True,
     on_draft_update: Optional[Callable[[str], None]] = None,
+    on_length_limit: Optional[Callable[[], None]] = None,
 ) -> str:
-    """Call resident loopback llama-server bypassing ambient HTTP proxy env vars."""
+    """Call resident loopback llama-server bypassing ambient HTTP proxy env vars.
+
+    ``on_length_limit`` is called when the answer ended at ``max_tokens``.
+    """
     base_url, _port = validate_loopback_server_url(server_url)
     token = str(server_token or "").strip()
     if not token:
@@ -644,6 +650,8 @@ def call_llama_server(
                     choices = event.get("choices") or []
                     if not choices or not isinstance(choices[0], dict):
                         continue
+                    if choices[0].get("finish_reason") == "length" and on_length_limit is not None:
+                        on_length_limit()
                     delta = choices[0].get("delta")
                     if isinstance(delta, dict):
                         piece = str(delta.get("content") or "")
@@ -695,6 +703,8 @@ def call_llama_server(
     choices = parsed.get("choices") or []
     if not choices or not isinstance(choices[0], dict):
         raise RuntimeError("Local Q&A server returned no completion choices.")
+    if choices[0].get("finish_reason") == "length" and on_length_limit is not None:
+        on_length_limit()
     message = choices[0].get("message") or {}
     return str(message.get("content") or "")
 
@@ -739,12 +749,21 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     )
     temperature = resolved_sampling["temperature"]
 
+    # Whether the last answer ended at the length limit. llama-cli does not tell.
+    reached_limit = False
+
+    def note_length_limit() -> None:
+        nonlocal reached_limit
+        reached_limit = True
+
     def complete(
         turn_messages: Sequence[Dict[str, str]],
         *,
         allow_stream: bool = False,
         json_mode: bool = True,
     ) -> str:
+        nonlocal reached_limit
+        reached_limit = False
         max_tokens = budget.generation_tokens(turn_messages)
         if mode == "server":
             on_draft = (
@@ -765,6 +784,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "temperature": temperature,
                 "stream": allow_stream,
                 "on_draft_update": on_draft,
+                "on_length_limit": note_length_limit,
             }
             for sampling_key in ("top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty"):
                 if sampling_key in resolved_sampling:
@@ -809,7 +829,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             return {
                 "status": "verification_failed",
                 "chatMode": "general",
-                "failureReason": str(verified.get("reason") or "empty_answer"),
+                "failureReason": LENGTH_LIMIT_REASON if reached_limit else str(verified.get("reason") or "empty_answer"),
                 "answerMarkdown": "",
                 "citations": [],
                 "inspectedSources": [],
@@ -821,6 +841,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "status": "answered",
             "chatMode": "general",
+            **({"failureReason": LENGTH_LIMIT_REASON} if reached_limit else {}),
             "answerMarkdown": redact_sensitive_text(verified["answerMarkdown"], max_length=0, preserve_whitespace=True),
             "citations": [],
             "detectedDateFilter": "",
@@ -882,6 +903,8 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     emit_progress("verifying", "Checking citations against transcripts…", percent=88)
     verified = verify_grounded_response(raw_output, evidence)
+    # JSON that is complete holds the whole answer, whatever came after it.
+    was_cut = reached_limit and verified.get("reason") == "malformed_json"
 
     if verified.get("needsRepair") and MAX_REPAIR_ATTEMPTS > 0:
         repair_reason = str(verified.get("reason") or "malformed_json")
@@ -918,7 +941,11 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "status": "verification_failed",
             "chatMode": "grounded",
-            "failureReason": str(verified.get("reason") or "verification_failed"),
+            "failureReason": (
+                LENGTH_LIMIT_REASON
+                if was_cut or (reached_limit and verified.get("reason") == "malformed_json")
+                else str(verified.get("reason") or "verification_failed")
+            ),
             "answerMarkdown": VERIFICATION_FAILED_MESSAGE,
             "citations": [],
             "inspectedSources": _build_inspected_sources(evidence),
@@ -945,6 +972,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "status": verified["status"],
         "chatMode": "grounded",
+        **({"failureReason": LENGTH_LIMIT_REASON} if was_cut else {}),
         "answerMarkdown": redact_sensitive_text(verified["answerMarkdown"], max_length=0, preserve_whitespace=True),
         "citations": verified["citations"],
         "detectedDateFilter": detected_date_filter,

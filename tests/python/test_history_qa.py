@@ -2544,3 +2544,59 @@ def test_call_llama_server_classifies_http_errors_without_leaking_body():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _reply(content, finish_reason, stream):
+    choice = {"delta" if stream else "message": {"content": content}, "finish_reason": None if stream else finish_reason}
+    if not stream:
+        return "application/json", json.dumps({"choices": [choice]}).encode()
+    last = {"choices": [{"delta": {}, "finish_reason": finish_reason}]}
+    return "text/event-stream", f"data: {json.dumps({'choices': [choice]})}\n\ndata: {json.dumps(last)}\n\ndata: [DONE]\n\n".encode()
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize(
+    "mode, replies, status, failure_reason",
+    [
+        ("general", [("Half an ans", "length")], "answered", "length_limit"),
+        ("general", [("A whole answer.", "stop")], "answered", None),
+        ("general", [("", "length")], "verification_failed", "length_limit"),
+        # The JSON is cut, and so is the second try.
+        ("grounded", [('{"answerMarkdown": "Beta [E1]. And', "length"), ('{"answerMarkdown": "Beta', "length")], "verification_failed", "length_limit"),
+        # The second try closes the cut text, so the answer is still incomplete.
+        ("grounded", [('{"answerMarkdown": "Beta [E1]. And', "length"), ('{"answerMarkdown": "Beta [E1]."}', "stop")], "answered", "length_limit"),
+        # The answer was complete before the limit.
+        ("grounded", [('{"answerMarkdown": "Beta [E1]."}   ', "length")], "answered", None),
+        ("grounded", [('{"answerMarkdown": "Beta [E1]."}', "stop")], "answered", None),
+        ("grounded", [("no json", "stop"), ("no json", "stop")], "verification_failed", "malformed_json"),
+    ],
+)
+def test_an_answer_cut_at_the_length_limit_says_so(stream, mode, replies, status, failure_reason):
+    pending = list(replies)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            content_type, body = _reply(*pending.pop(0), request["stream"])
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    try:
+        result = execute_qa_request({
+            "question": "When?", "chatMode": mode, "stream": stream, "serverToken": "token",
+            "serverUrl": f"http://127.0.0.1:{server.server_port}",
+            "evidence": [{"evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Launch", "text": "Beta."}],
+        })
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert pending == []
+    assert (result["status"], result.get("failureReason")) == (status, failure_reason)
