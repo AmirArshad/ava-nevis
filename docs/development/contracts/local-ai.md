@@ -450,16 +450,18 @@ One main-process queue (`aiComputeActionQueue`, from `src/main/ai-compute-queue.
 | Job | Limit |
 |---|---|
 | Parakeet and Qwen3-ASR transcription | 60 min (`AI_COMPUTE_TIMEOUT_MS.parakeetTranscription`), longer for a long recording (see below) |
-| Diarization | 30 min (`AI_COMPUTE_TIMEOUT_MS.diarization`) |
+| Diarization | 30 min (`AI_COMPUTE_TIMEOUT_MS.diarization`), longer for a long recording (see below) |
 | Guided Parakeet transcription | 90 min (`AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription`), longer for a long recording, shared by the speaker pass, guided ASR and one same-engine fallback |
 | Summary | 90 min (`AI_COMPUTE_TIMEOUT_MS.summary`), with the metadata-phase exemption above |
 | History Q&A (`ask-history`) | 10 min (`AI_COMPUTE_TIMEOUT_MS.historyQa`) after preflight hit |
 | Meeting preflight (`retry-transcription`) | 60 s (`AI_COMPUTE_TIMEOUT_MS.meetingPreflight`) |
 | Add-on setup validation, Parakeet device check and Qwen3-ASR test run | 15 min (`AI_COMPUTE_TIMEOUT_MS.addonValidation`). A Parakeet check that runs out of time ends with an error and records nothing about the device |
 
-The two transcription limits cover 30 minutes of audio. `resolveTranscriptionTimeoutMs` raises them in
-proportion for a longer recording (3 hours: 6 hours plain, 9 hours guided), up to 24 hours. An unknown
-length gets the limit in the table, never no limit.
+The transcription and diarization limits cover 30 minutes of audio. `resolveTranscriptionTimeoutMs` raises them in
+proportion for a longer recording (3 hours: 6 hours plain, 9 hours guided, 3 hours diarization), up to 24 hours. An unknown
+length gets the limit in the table, never no limit. `diarize-transcript` takes the length from the library.
+It checks the output path before it writes the transcript segments to a temp folder, and removes that folder on
+every exit.
 
 `AI_COMPUTE_TIMEOUT_MS.gpuRuntimeComputeIdleWait` (15 min) is retained for documentation only — the live path uses between-job `gpuResourceActionQueue` admission instead.
 

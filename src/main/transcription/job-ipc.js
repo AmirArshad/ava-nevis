@@ -19,6 +19,7 @@ const {
   getTranscriptionCancelGuardGeneration,
   shouldTerminateComputeJobsForMeeting,
 } = require('../../main-process-helpers');
+const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const crypto = require('crypto');
 const {
   resolveTranscriptionRequest,
@@ -44,8 +45,18 @@ function registerJobIpc(ipcMain, context) {
     lookupMeetingById, updateMeetingTranscriptionStatus, requireDiarizationComputeAdmission,
     transcriptionTargetOptions, qwen3AsrTargetOptions, newWorkTargetOptions,
     resolveReplacementParakeetRequest, snapshotTranscriptionRequest, stageTranscriptionRequestForAttempt,
-    choiceSelection, getKeptRequest, finalizeRecordingTranscription, resumePendingTranscriptions,
+    choiceSelection, getKeptRequest, finalizeRecordingTranscription, resumePendingTranscriptions, listMeetings,
   } = context;
+
+  /** The length the library has for an audio file; 0 when it does not know it. */
+  async function lookupRecordingSeconds(audioPath) {
+    try {
+      const meeting = (await listMeetings()).find((item) => item?.audioPath && path.resolve(item.audioPath) === path.resolve(audioPath));
+      return resolveMeetingDurationSeconds(meeting);
+    } catch (_error) {
+      return 0;
+    }
+  }
 
   ipcMain.handle('diarize-transcript', async (event, options = {}) => {
     assertTrustedRendererSender(event);
@@ -71,33 +82,33 @@ function registerJobIpc(ipcMain, context) {
     throwIfPackagedSpeakrsCliMissing(diarizeEngine);
     const resolvedAudioPath = assertSafeExistingRecordingAudioPath(audioPath);
 
-    let tempSegmentsPath = null;
-    let resolvedSegmentsJsonPath = segmentsJsonPath;
-    if (!resolvedSegmentsJsonPath) {
-      if (!Array.isArray(segments)) {
-        throw new Error('diarize-transcript requires transcript segments');
-      }
-      const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-diarization-segments-'));
-      tempSegmentsPath = path.join(tempDir, 'segments.json');
-      await fs.promises.writeFile(tempSegmentsPath, JSON.stringify({ segments }, null, 2), 'utf8');
-      resolvedSegmentsJsonPath = tempSegmentsPath;
-    } else {
-      resolvedSegmentsJsonPath = assertSafeExistingSegmentsPath(resolvedSegmentsJsonPath);
-    }
-
     const resolvedOutputPath = buildDiarizationOutputPath({ audioPath: resolvedAudioPath });
     if (!isSafeRecordingsJsonPath({ filePath: resolvedOutputPath, recordingsDir: getRecordingsDir() })) {
       throw new Error('Speaker labels output must be a JSON file in the recordings directory.');
     }
-    return enqueueAiComputeAction(async () => {
-      try {
-        return await runWallClockComputeAction({
-          timeoutMs: AI_COMPUTE_TIMEOUT_MS.diarization,
-          label: 'Speaker Identification',
-          terminateProcess: terminateProcessBestEffort,
-          action: async (registerProcess) => {
-            const admitted = await requireDiarizationComputeAdmission(diarizeEngine, { registerProcess });
-            return new Promise((resolve, reject) => {
+    if (!segmentsJsonPath && !Array.isArray(segments)) {
+      throw new Error('diarize-transcript requires transcript segments');
+    }
+    const timeoutMs = resolveTranscriptionTimeoutMs(
+      AI_COMPUTE_TIMEOUT_MS.diarization, await lookupRecordingSeconds(resolvedAudioPath));
+
+    let tempDir = null;
+    try {
+      let resolvedSegmentsJsonPath;
+      if (segmentsJsonPath) {
+        resolvedSegmentsJsonPath = assertSafeExistingSegmentsPath(segmentsJsonPath);
+      } else {
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avanevis-diarization-segments-'));
+        resolvedSegmentsJsonPath = path.join(tempDir, 'segments.json');
+        await fs.promises.writeFile(resolvedSegmentsJsonPath, JSON.stringify({ segments }, null, 2), 'utf8');
+      }
+      return await enqueueAiComputeAction(() => runWallClockComputeAction({
+        timeoutMs,
+        label: 'Speaker Identification',
+        terminateProcess: terminateProcessBestEffort,
+        action: async (registerProcess) => {
+          const admitted = await requireDiarizationComputeAdmission(diarizeEngine, { registerProcess });
+          return new Promise((resolve, reject) => {
             const python = spawnTrackedPython(buildManagedDiarizationArgs({
               audioPath: resolvedAudioPath,
               segmentsJsonPath: resolvedSegmentsJsonPath,
@@ -132,10 +143,6 @@ function registerJobIpc(ipcMain, context) {
             });
 
             python.on('close', (code) => {
-              if (tempSegmentsPath) {
-                fs.promises.rm(path.dirname(tempSegmentsPath), { recursive: true, force: true }).catch(() => {});
-              }
-
               if (stdoutOverflow.overflowed) {
                 reject(new Error('Speaker diarization output exceeded the maximum allowed size.'));
                 return;
@@ -154,22 +161,16 @@ function registerJobIpc(ipcMain, context) {
               reject(new Error(reason || 'Speaker diarization failed.'));
             });
 
-            python.on('error', (error) => {
-              if (tempSegmentsPath) {
-                fs.promises.rm(path.dirname(tempSegmentsPath), { recursive: true, force: true }).catch(() => {});
-              }
-              reject(error);
-            });
-            });
-          },
-        });
-      } catch (error) {
-        if (tempSegmentsPath) {
-          await fs.promises.rm(path.dirname(tempSegmentsPath), { recursive: true, force: true }).catch(() => {});
-        }
-        throw error;
+            python.on('error', reject);
+          });
+        },
+      }));
+    } finally {
+      // It holds transcript text. A process that was just stopped can keep the file for a moment.
+      if (tempDir) {
+        await fs.promises.rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
       }
-    });
+    }
   });
 
   ipcMain.handle('finalize-recording-transcription', async (event, options = {}) => {

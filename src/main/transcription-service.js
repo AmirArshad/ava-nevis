@@ -310,7 +310,7 @@ function createTranscriptionService(deps) {
       requireDiarizationComputeAdmission, transcriptionTargetOptions, qwen3AsrTargetOptions,
       newWorkTargetOptions, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,
       stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, finalizeRecordingTranscription,
-      resumePendingTranscriptions,
+      resumePendingTranscriptions, listMeetings,
     });
   }
 

@@ -540,6 +540,80 @@ test('queued Speakrs compute admission failure prevents diarization spawn', asyn
   }
 });
 
+/** A `diarize-transcript` call with real temp files; returns how it ended and what stayed behind. */
+async function runSpeakerIdentification(t, { meetings = async () => [], close = 0, options = {}, overrides = {}, ...setup } = {}) {
+  t.after(mockSupportedDiarizationHost());
+  const recordingsDir = makeTempDir('speaker-limit-rec-');
+  const tempRoot = makeTempDir('speaker-limit-tmp-');
+  t.after(() => [recordingsDir, tempRoot].forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+  const audioPath = path.join(recordingsDir, 'meeting.opus');
+  fs.writeFileSync(audioPath, 'opus');
+  const limits = [];
+  let sentText = null;
+  const service = createService({
+    app: { getPath: () => recordingsDir, isPackaged: false },
+    fs: { ...fs, promises: { ...fs.promises, ...setup.promises } },
+    os: { ...os, tmpdir: () => tempRoot },
+    getRecordingsDir: () => recordingsDir,
+    listMeetings: () => meetings(audioPath),
+    checkAiAddonSetupStatus: async () => ({
+      features: { diarization: { status: 'ready', setupComplete: true, engine: 'speakrs', modelId: 'speakrs-community1-vbx', runtimeCache: { valid: true } } },
+    }),
+    runWallClockComputeAction: ({ timeoutMs, action }) => { limits.push(timeoutMs); return action((proc) => proc, {}); },
+    appendSpawnJsonStdout: (buffer, data) => buffer + String(data),
+    spawnTrackedPython: (args) => {
+      sentText = fs.readFileSync(args[args.indexOf('--segments-json') + 1], 'utf8');
+      const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+      setImmediate(() => { proc.stdout.emit('data', '{"success":true}'); proc.emit('close', close); });
+      return proc;
+    },
+    ...overrides,
+  });
+  const handlers = new Map();
+  service.registerIpc({ handle(channel, handler) { handlers.set(channel, handler); } });
+  const outcome = await handlers.get('diarize-transcript')({ sender: {} }, {
+    audioPath, segments: [{ start: 0, end: 1, text: 'private words' }], ...options,
+  }).then((result) => ({ result }), (error) => ({ error }));
+  return { ...outcome, limits, sentText, left: fs.readdirSync(tempRoot) };
+}
+
+test('the Speaker Identification limit grows with the recording and is never missing', async (t) => {
+  const minutes = (count) => count * 60 * 1000;
+  for (const [name, meetings, expected] of [
+    ['3 hours', async (audioPath) => [{ audioPath: 'other.opus', durationSeconds: 60 }, { audioPath, durationSeconds: 3 * 3600 }], minutes(180)],
+    ['short', async (audioPath) => [{ audioPath, durationSeconds: 60 }], minutes(30)],
+    ['damaged', async (audioPath) => [{ audioPath, durationSeconds: 1e12 }], minutes(24 * 60)],
+    ['no number', async (audioPath) => [{ audioPath, durationSeconds: 'x', duration: '1:35' }], minutes(30)],
+    ['not in the library', async () => [], minutes(30)],
+    ['library cannot be read', async () => { throw new Error('locked'); }, minutes(30)],
+  ]) {
+    const { error, limits } = await runSpeakerIdentification(t, { meetings });
+    assert.equal(error, undefined, name);
+    assert.deepEqual(limits, [expected], name);
+  }
+});
+
+test('Speaker Identification leaves no transcript text in the temp folder', async (t) => {
+  const written = [];
+  const promises = { writeFile: (...args) => { written.push(args[0]); return fs.promises.writeFile(...args); } };
+  const run = (setup) => runSpeakerIdentification(t, { promises, ...setup });
+  const success = await run({});
+  assert.match(success.sentText, /private words/);
+  assert.deepEqual([success.result, success.left], [{ success: true }, []]);
+  assert.deepEqual((await run({ close: 1 })).left, []);
+  // Quit refuses the queue slot, so the job never starts.
+  const quit = await run({ overrides: { enqueueAiComputeAction: async () => { throw new Error('quitting'); } } });
+  assert.deepEqual([quit.error.message, quit.left], ['quitting', []]);
+  const full = await runSpeakerIdentification(t, {
+    promises: { writeFile: async (file) => { fs.writeFileSync(file, '{"seg'); throw new Error('disk full'); } },
+  });
+  assert.deepEqual([full.error.message, full.left], ['disk full', []]);
+  written.length = 0;
+  const refused = await run({ overrides: { getRecordingsDir: () => path.join(os.tmpdir(), 'elsewhere') } });
+  assert.match(refused.error.message, /recordings directory/);
+  assert.deepEqual([written, refused.left], [[], []]);
+});
+
 test('packaged missing Speakrs CLI diarize-transcript handler returns reinstall copy without spawning', async () => {
   const restoreHost = mockSupportedDiarizationHost();
   const availability = getDiarizationAvailability(process.platform, process.arch);
