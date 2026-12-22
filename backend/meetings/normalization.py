@@ -193,7 +193,6 @@ _HEX40_RE = re.compile(r"^[a-f0-9]{40}$")
 _HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
 _LANGUAGE_RE = re.compile(r"^[a-z]{2,8}$")
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
-_ATTEMPT_FILE_RE = re.compile(r"^.+\.transcript-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.md$")
 
 WHISPER_MODEL_SIZES = {"tiny", "base", "small", "medium", "large", "large-v3"}
 PARAKEET_MODEL_ID = "parakeet-tdt-0.6b-v3"
@@ -266,12 +265,6 @@ def _is_compatible_model_revision(revision: str, active_revision: str) -> bool:
     return revision == active_revision or (
         active_revision == ONNX_ARTIFACT_REVISION and revision == PREVIOUS_ONNX_ARTIFACT_REVISION
     )
-
-
-def _optional_revision(value: object) -> Optional[str]:
-    if value in (None, ""):
-        return None
-    return _bounded_token(str(value).strip().lower(), pattern=_HEX40_RE, code="INVALID_TRANSCRIPTION_REQUEST")
 
 
 def _normalize_qwen3_context_terms(value: object, *, code: str) -> Optional[str]:
@@ -614,10 +607,6 @@ def public_transcription_provenance(meeting: Dict) -> Dict:
     if cleaned["transcriptionResult"] is None:
         cleaned.pop("transcriptionResult", None)
     return cleaned
-
-
-def is_unreferenced_attempt_transcript(file_name: str) -> bool:
-    return _ATTEMPT_FILE_RE.fullmatch(str(file_name or "")) is not None
 
 
 def expected_attempt_transcript_name(audio_path: object, attempt_id: str) -> str:

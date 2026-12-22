@@ -33,7 +33,6 @@ from transcription import captions as transcript_captions
 
 
 _UNSET = object()
-_MAX_AI_METADATA_STRING_LENGTH = meeting_norm.MAX_AI_METADATA_STRING_LENGTH
 
 
 def _nonnegative_generation(value: object) -> int:
