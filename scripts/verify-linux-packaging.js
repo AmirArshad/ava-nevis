@@ -94,6 +94,7 @@ const REQUIRED_LINUX_LEGAL_FILES = Object.freeze([
   'LICENSE.txt',
   'FFMPEG-COMPLIANCE.json',
   'ffmpeg-SOURCE-OFFER.txt',
+  'soxr-SOURCE-OFFER.txt',
   'PYTHON-BUNDLED-PACKAGES.md',
 ]);
 

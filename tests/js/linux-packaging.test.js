@@ -99,6 +99,7 @@ function writeRequiredLegalBundle(root) {
   writeFile(path.join(root, 'legal', 'LICENSE.txt'), 'MIT\n');
   writeFile(path.join(root, 'legal', 'FFMPEG-COMPLIANCE.json'), '{}\n');
   writeFile(path.join(root, 'legal', 'ffmpeg-SOURCE-OFFER.txt'), 'source offer\n');
+  writeFile(path.join(root, 'legal', 'soxr-SOURCE-OFFER.txt'), 'source offer\n');
   writeFile(path.join(root, 'legal', 'PYTHON-BUNDLED-PACKAGES.md'), 'python notices\n');
 }
 
