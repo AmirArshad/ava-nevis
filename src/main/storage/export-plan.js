@@ -475,25 +475,9 @@ function createExportPlan(context) {
     }
   }
 
-  async function buildExportPlan(settingsSnapshot, { signal = null } = {}) {
-    const userDataDir = getUserDataDir();
-    const recordingsDir = path.join(userDataDir, 'recordings');
-    const chatDir = path.join(userDataDir, 'chat');
-
-    /**
-     * kind 'file': streamed from disk; kind 'buffer': already in memory;
-     * kind 'lazy': generated at archive time by `produce()` (returns a Buffer or
-     * null to skip), with `sizeBytes` as an estimate for progress/disk checks.
-     */
-    const items = [];
-    const existingEntryNames = new Set();
-    const existingEntryNamesLower = new Set();
-    const trackEntryName = (name) => {
-      existingEntryNames.add(name);
-      existingEntryNamesLower.add(name.toLowerCase());
-    };
-
-    // 1. Collect safe regular files from userData/recordings/
+  // Collect safe regular files from userData/recordings/
+  async function planRecordingFiles(plan) {
+    const { items, existingEntryNamesLower, trackEntryName, recordingsDir, entryNameMap, signal } = plan;
     const recordingFiles = [];
     await walkDirectory(recordingsDir, ({ fullPath, name, stats, isDirectory }) => {
       if (isDirectory) {
@@ -521,7 +505,6 @@ function createExportPlan(context) {
     trackEntryName('chat/threads.json');
 
     recordingFiles.sort((a, b) => (a.portablePath < b.portablePath ? -1 : (a.portablePath > b.portablePath ? 1 : 0)));
-    const entryNameMap = new Map();
     for (const file of recordingFiles) {
       const entryName = allocateCaseSafeEntryName(file.portablePath, existingEntryNamesLower);
       if (entryName !== file.portablePath) {
@@ -537,10 +520,12 @@ function createExportPlan(context) {
         category: 'recordings',
       });
     }
+  }
 
+  // Read & normalize recordings/meetings.json + plan readable .txt transcripts
+  async function planLibrary(plan) {
+    const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, userDataDir, recordingsDir, entryNameMap, signal } = plan;
     const fileItemsByEntryName = new Map(items.map((item) => [item.entryName, item]));
-
-    // 2. Read & normalize recordings/meetings.json + plan readable .txt transcripts
     const meetingsJsonPath = path.join(recordingsDir, 'meetings.json');
     const rawMeetingsJson = await readRegularUtf8File(meetingsJsonPath, recordingsDir);
     throwIfExportAborted(signal);
@@ -621,11 +606,13 @@ function createExportPlan(context) {
         }
       }
     }
-    throwIfExportAborted(signal);
+  }
 
-    // 3. Read chat/threads.json and generate readable Markdown chat exports.
-    // Thread content is user data and is exported verbatim: the chat store
-    // holds no host paths or credentials (src/main/chat-thread-store.js).
+  // Read chat/threads.json and generate readable Markdown chat exports.
+  // Thread content is user data and is exported verbatim: the chat store
+  // holds no host paths or credentials (src/main/chat-thread-store.js).
+  async function planChats(plan) {
+    const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, chatDir, signal } = plan;
     const threadsJsonPath = path.join(chatDir, 'threads.json');
     const rawThreadsJson = await readRegularUtf8File(threadsJsonPath, chatDir);
     throwIfExportAborted(signal);
@@ -680,8 +667,11 @@ function createExportPlan(context) {
         }
       }
     }
+  }
 
-    // 4. Sanitized portable settings.json
+  // Sanitized portable settings.json
+  function planSettings(plan, settingsSnapshot) {
+    const { items } = plan;
     const cleanSettings = sanitizePortableSettings(settingsSnapshot);
     const settingsBuf = Buffer.from(`${JSON.stringify(cleanSettings, null, 2)}\n`, 'utf8');
     items.push({
@@ -691,7 +681,40 @@ function createExportPlan(context) {
       sizeBytes: settingsBuf.length,
       category: 'settings',
     });
+  }
 
+  async function buildExportPlan(settingsSnapshot, { signal = null } = {}) {
+    const userDataDir = getUserDataDir();
+    const existingEntryNames = new Set();
+    const existingEntryNamesLower = new Set();
+    const plan = {
+      /**
+       * kind 'file': streamed from disk; kind 'buffer': already in memory;
+       * kind 'lazy': generated at archive time by `produce()` (returns a Buffer or
+       * null to skip), with `sizeBytes` as an estimate for progress/disk checks.
+       */
+      items: [],
+      existingEntryNames,
+      existingEntryNamesLower,
+      trackEntryName: (name) => {
+        existingEntryNames.add(name);
+        existingEntryNamesLower.add(name.toLowerCase());
+      },
+      userDataDir,
+      recordingsDir: path.join(userDataDir, 'recordings'),
+      chatDir: path.join(userDataDir, 'chat'),
+      // Portable path of a recording file that got another name in the archive -> that name.
+      entryNameMap: new Map(),
+      signal,
+    };
+
+    await planRecordingFiles(plan);
+    await planLibrary(plan);
+    throwIfExportAborted(signal);
+    await planChats(plan);
+    planSettings(plan, settingsSnapshot);
+
+    const { items } = plan;
     items.sort((a, b) => (a.entryName < b.entryName ? -1 : (a.entryName > b.entryName ? 1 : 0)));
     const estimatedBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0);
     return { items, estimatedBytes };
