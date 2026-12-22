@@ -26,11 +26,9 @@ const {
 const {
   checkAiAddonSetupStatus,
   checkSummaryRuntimeCache,
-  getSummaryArtifactFilePaths,
   getSummaryModelCacheDir,
   getSharedSummaryRuntimeDir,
   hasOtherActiveSummaryRuntimeReference,
-  bindFsMethod,
   updateManifestFeature,
   loadManifest,
   saveAiAddonManifest,
@@ -55,11 +53,7 @@ const {
 const { inspectInstalledSummary, describeSetupStart } = require('./summary-setup/installed-state');
 const { createSummarySetupCleanup } = require('./summary-setup/cleanup');
 const { installPinnedRuntime } = require('./summary-setup/runtime-step');
-const {
-  reuseExistingShard,
-  fetchModelShard,
-  verifyAndInstallShard,
-} = require('./summary-setup/model-download');
+const { downloadModelFiles } = require('./summary-setup/model-download');
 
 async function setupSummaryModel({
   userDataDir,
@@ -269,70 +263,12 @@ async function setupSummaryModel({
   }
 
   if (!cache.valid) {
-    if (runtimeOnlyRepair) {
-      await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: !hadValidRuntimeBeforeSetup });
-      const message = 'Local summary model files are missing or failed checksum verification. Confirm Repair again to download replacement model weights.';
-      const consentError = new Error(message);
-      consentError.code = 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED';
-      throw consentError;
-    }
-    const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
-    const isMultiShard = Array.isArray(artifact.files) && artifact.files.length > 1;
-    const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
-    const renameSync = bindFsMethod(fsModule, 'renameSync');
-    const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
-    const totalModelBytes = artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
-      || Math.max(0, Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || 0);
-    // Shards whose full pinned hash matched in this run; a later failure keeps them.
-    const verifiedShardPaths = new Set();
-
-    for (let index = 0; index < artifactFiles.length; index += 1) {
-      const shard = artifactFiles[index];
-      const artifactPath = shard.filePath;
-      const tempPath = `${artifactPath}.download`;
-      const shardBytes = Math.max(0, Number(shard.sizeBytes) || 0);
-      const sliceStart = isMultiShard
-        ? (totalModelBytes > 0
-          ? modelStartPercent + ((100 - modelStartPercent) * (summarySetupState.completedModelBytes / totalModelBytes))
-          : modelStartPercent + ((100 - modelStartPercent) * (index / artifactFiles.length)))
-        : modelStartPercent;
-      const sliceEnd = isMultiShard
-        ? (totalModelBytes > 0
-          ? modelStartPercent + ((100 - modelStartPercent) * ((summarySetupState.completedModelBytes + shardBytes) / totalModelBytes))
-          : modelStartPercent + ((100 - modelStartPercent) * ((index + 1) / artifactFiles.length)))
-        : 100;
-      const sliceSpan = Math.max(0, sliceEnd - sliceStart);
-      if (mkdirSync) {
-        mkdirSync(path.dirname(artifactPath), { recursive: true });
-      }
-
-      if (isMultiShard && existsSync?.(artifactPath)) {
-        const reuseStep = await reuseExistingShard({
-          request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel, hadValidModelBeforeSetup,
-          clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, summarySetupState,
-          shardBytes, sliceEnd, totalModelBytes, unlinkSync,
-        });
-        if (reuseStep.done) return reuseStep.result;
-        if (reuseStep.reused) continue;
-      }
-
-      const fetchStep = await fetchModelShard({
-        request, isMultiShard, shard, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes, summarySetupState,
-        unlinkSync, hadValidModelBeforeSetup, clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts,
-        hadValidRuntimeBeforeSetup, keptShardPathsOnCancel, verifiedShardPaths,
-      });
-      if (fetchStep.done) return fetchStep.result;
-
-      const installStep = await verifyAndInstallShard({
-        request, sliceEnd, modelDownloadResult: fetchStep.modelDownloadResult, shard, tempPath, unlinkSync,
-        hadValidModelBeforeSetup, clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts,
-        hadValidRuntimeBeforeSetup, keptShardPathsOnCancel, verifiedShardPaths, renameSync, artifactPath,
-        summarySetupState, shardBytes,
-      });
-      if (installStep.done) return installStep.result;
-    }
+    const modelStep = await downloadModelFiles({
+      request, runtimeOnlyRepair, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, runtimeCache,
+      runtimeEndPercent, summarySetupState, keptShardPathsOnCancel, hadValidModelBeforeSetup,
+      clearCanceledNewModelEntry,
+    });
+    if (modelStep.done) return modelStep.result;
   }
 
   try {
