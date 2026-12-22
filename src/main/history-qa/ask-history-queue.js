@@ -61,6 +61,13 @@ function createQueuedAnswer(context) {
   async function admitLinuxCuda({ admitted, registrar, cancelSignal }) {
     let cudaStatus;
     let summaryCudaStatus;
+    let probe = null;
+    const registerProcess = (proc) => { probe = proc; return registrar.register(proc); };
+    // The probe has ended. A later cancel must not signal its process number again.
+    const forgetProbe = () => {
+      registrar.throwIfCancelled();
+      if (probe) registrar.register(null);
+    };
     if (getSummaryRuntimeCudaMajor(admitted.runtimeArtifact) !== 12) {
       // CUDA 13 (H-6): the llama.cpp build brings its own pinned CUDA
       // 13.5 libraries; admit only a CUDA 13 capable GPU and driver.
@@ -68,10 +75,10 @@ function createQueuedAnswer(context) {
         throw new Error('Linux local Q&A requires the CUDA 13 device check.');
       }
       summaryCudaStatus = await resolveSummaryCudaStatus({
-        registerProcess: (proc) => registrar.register(proc),
+        registerProcess,
         cancelSignal,
       });
-      registrar.throwIfCancelled();
+      forgetProbe();
       if (!isLinuxCudaStatusReadyForAdmission(summaryCudaStatus, 'cuda13')) {
         throw new Error(`Chat on Linux needs an NVIDIA GPU with a driver that supports CUDA 13.${summaryCudaStatus?.error ? ` ${summaryCudaStatus.error}` : ''} CPU mode is not supported.`);
       }
@@ -81,9 +88,9 @@ function createQueuedAnswer(context) {
         throw new Error('Linux local Q&A requires the live CUDA runtime resolver.');
       }
       cudaStatus = await resolveCudaStatusForTranscription({
-        registerProcess: (proc) => registrar.register(proc),
+        registerProcess,
       });
-      registrar.throwIfCancelled();
+      forgetProbe();
       if (!isLinuxCudaStatusReadyForAdmission(cudaStatus)) {
         throw new Error('Linux local Q&A requires an admitted managed CUDA 12 runtime and NVIDIA GPU.');
       }

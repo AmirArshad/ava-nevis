@@ -8,7 +8,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-  HISTORY_CHANGED, MODEL_ID, SETUP_RUNNING, STOPPED, cancel, changeHistory, checkExit, createChatHarness, fail,
+  HISTORY_CHANGED, MODEL_ID, SETUP_RUNNING, STOPPED, cancel, changeHistory, checkExit, createChatHarness, fail, nextTurn,
 } = require('./ask-history-harness');
 
 const REASON = 'Stopped by the test.';
@@ -97,7 +97,7 @@ const EXITS = [
     trace: `${THREAD} >retrieving sync >error settled`,
   }],
   ['cancelled during the sync', {
-    on: { sync: cancel() }, error: STOPPED, cancelled: true, threads: [], trace: `${THREAD} >retrieving sync >cancelled settled`,
+    on: { sync: cancel() }, error: REASON, cancelled: true, threads: [], trace: `${THREAD} >retrieving sync >cancelled settled`,
   }],
   ['the index lock is busy', {
     on: { 'index-lock': fail('Previous history operation is still stopping; please retry.') },
@@ -122,7 +122,8 @@ const EXITS = [
     trace: `${RETRIEVE} kill:two-phase retain:two-phase >error ${END_CHILD} settled`,
   }],
   ['cancelled during the retrieval', {
-    on: { retrieve: cancel() }, error: STOPPED, cancelled: true, threads: [], trace: `${RETRIEVE} kill:two-phase kill:two-phase >cancelled settled`,
+    on: { retrieve: cancel() }, error: REASON, cancelled: true, threads: [],
+    trace: `${RETRIEVE} kill:two-phase kill:two-phase >cancelled ${END_CHILD} settled`,
   }],
   ['the history changes during the retrieval', {
     on: { retrieve: (h) => { changeHistory(h); return 'reply'; } }, error: HISTORY_CHANGED, threads: [], trace: `${RETRIEVE} >error ${END_CHILD} settled`,
@@ -169,18 +170,37 @@ for (const stdinWritable of [true, false]) {
   });
 }
 
-// known fault: the time-out hides the cancel. A fix that reports the cancel changes this test on purpose.
-test('known fault: a cancelled retrieval whose child does not exit is reported as timed out', async (t) => {
+test('a cancelled retrieval whose child does not exit is a cancel, and is told at once', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = createChatHarness(t, {
     neverExits: ['two-phase'], on: { retrieve: (harness) => { cancel()(harness); t.mock.timers.tick(30 * 1000); } },
   });
   await checkExit(h, await h.ask(), {
-    error: 'history_qa.retrieval timed out.',
+    error: REASON,
+    cancelled: true,
     threads: [],
     trace: `eligibility create-thread >retrieving sync index-lock run:two-phase retrieve:two-phase
-      kill:two-phase kill:two-phase kill:two-phase retain:two-phase >error abort:two-phase kill:two-phase settled`,
+      kill:two-phase kill:two-phase kill:two-phase retain:two-phase >cancelled abort:two-phase kill:two-phase settled`,
   });
+});
+
+test('Stop works during an index sync that takes long', async (t) => {
+  let finishSync;
+  const h = createChatHarness(t, {
+    on: { sync: (harness) => { setImmediate(cancel(), harness); return new Promise((resolve) => { finishSync = resolve; }); } },
+  });
+  const outcome = await h.ask();
+  finishSync();
+  await nextTurn();
+  await checkExit(h, outcome, { error: REASON, cancelled: true, threads: [], trace: `${THREAD} >retrieving sync >cancelled settled` });
+});
+
+test('a cancel is reported as a cancel when something else fails at the same time', async (t) => {
+  for (const step of ['eligibility', 'index-lock', 'run:two-phase']) {
+    const h = createChatHarness(t, { on: { [step]: (harness) => { cancel()(harness); fail('Broken')(); } } });
+    assert.equal((await h.ask()).error.message, REASON, step);
+    assert.equal(h.progress().at(-1).phase, 'cancelled', step);
+  }
 });
 
 test('a new chat whose question fails leaves no chat, and asking again stores one', async (t) => {
@@ -198,8 +218,7 @@ test('an empty chat the user already had stays when its question fails', async (
   assert.deepEqual((await h.readThreads()).map((thread) => [thread.id, thread.messages.length]), [[threadId, 0]]);
 });
 
-// known fault: nobody waits for the check any more. A fix that handles its error changes this test on purpose.
-test('known fault: an eligibility check that fails after an early cancel is an unhandled rejection', async (t) => {
+test('an eligibility check that fails after an early cancel is not an unhandled rejection', async (t) => {
   const listeners = process.listeners('unhandledRejection');
   const unhandled = [];
   process.removeAllListeners('unhandledRejection');
@@ -209,7 +228,7 @@ test('known fault: an eligibility check that fails after an early cancel is an u
     const { threadId } = await inThread()(h);
     const { error } = await h.ask({ threadId });
     assert.equal(error.message, REASON);
-    assert.deepEqual(unhandled, ['Manifest broken']);
+    assert.deepEqual(unhandled, []);
   } finally {
     process.removeAllListeners('unhandledRejection');
     for (const listener of listeners) process.on('unhandledRejection', listener);

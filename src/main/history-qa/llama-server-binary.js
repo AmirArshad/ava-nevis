@@ -271,7 +271,11 @@ function waitAbortableMs(ms, signal) {
 
 function awaitAbortable(promise, signal) {
   if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(signal.reason || createQaCancelError());
+  if (signal.aborted) {
+    // The caller stops waiting, so a failure of the work itself has no other listener.
+    Promise.resolve(promise).catch(() => {});
+    return Promise.reject(signal.reason || createQaCancelError());
+  }
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(signal.reason || createQaCancelError());
     signal.addEventListener('abort', onAbort, { once: true });

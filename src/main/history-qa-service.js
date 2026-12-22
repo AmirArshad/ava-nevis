@@ -347,7 +347,9 @@ function createHistoryQaService(deps) {
       return await saveAnswer({
         chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, retrieved, qaResult,
       });
-    } catch (error) {
+    } catch (caught) {
+      // Whatever failed after a cancel, the user stopped the question.
+      const error = controller.signal.aborted ? controller.signal.reason : caught;
       reportFailure({ chatTurn, error });
       throw error;
     } finally {

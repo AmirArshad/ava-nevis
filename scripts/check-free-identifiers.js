@@ -65,10 +65,7 @@ const GUARDED_MISSING = [
  * Names lost between two files today, as `file:name`. Each one is a defect that waits
  * for its own fix. Remove the entry with the fix, and change the path when the code moves.
  */
-const KNOWN_LOST = [
-  // forceKillOnShutdown() calls it in a try block, so the Chat process is not killed there.
-  'src/main/history-qa/llama-server-lifecycle.js:signalProcessTree',
-];
+const KNOWN_LOST = [];
 
 const RENDERER_DIR = 'src/renderer';
 const PAGE = `${RENDERER_DIR}/index.html`;

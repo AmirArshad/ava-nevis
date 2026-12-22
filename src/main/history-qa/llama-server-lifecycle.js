@@ -7,7 +7,6 @@ const {
   buildClearedHuggingFaceTokenEnv,
   buildHuggingFaceOfflineEnv,
   splitBufferedLines,
-  signalProcessTree,
 } = require('../../main-process-helpers');
 const {
   SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
@@ -15,6 +14,7 @@ const {
   extractSummaryRuntimeBuild,
   isSummaryRuntimeRepairRequired,
 } = require('../../main-process/ai-progress-helpers');
+const { signalProcessTree } = require('../../main-process/quit-lifecycle-helpers');
 const { getSummaryRuntimeCudaMajor } = require('../../ai-addon-state');
 const { getSummaryKvCacheType } = require('../../ai-addon/summary-kv-cache');
 const { mergeCaseInsensitiveEnv } = require('../../main-process/path-safety-helpers');
@@ -547,10 +547,16 @@ function createLlamaServerLifecycle(context) {
       reason: 'lazy_start',
     });
 
-    const proc = spawnServerProcess(binaryInfo.executablePath, args, {
-      cwd: binaryInfo.workingDir,
-      env: spawnEnv,
-    });
+    let proc;
+    try {
+      proc = spawnServerProcess(binaryInfo.executablePath, args, {
+        cwd: binaryInfo.workingDir,
+        env: spawnEnv,
+      });
+    } catch (error) {
+      reportUnloaded('spawn_failed');
+      throw error;
+    }
 
     let exited = false;
     let exitCode = null;

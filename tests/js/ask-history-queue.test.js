@@ -106,6 +106,11 @@ const EXITS = [
     on: { cuda13: startProbe(cancel()) }, error: REASON, cancelled: true,
     trace: `${GATE} ${END_CHILD} kill:probe kill:probe >cancelled settled slot-free`,
   }],
+  // Its process number may belong to another program by now.
+  ['cancelled after a finished CUDA 13 check', {
+    on: { cuda13: startProbe((h) => { h.processes.probe.emit('close', 0); }), memory: cancel() }, error: REASON, cancelled: true,
+    trace: `${LOAD} memory ${END_CHILD} >cancelled settled slot-free`,
+  }],
   ['cancelled during the CUDA 12 check', {
     cudaMajor: 12, on: { cuda12: startProbe(cancel()) }, error: REASON, cancelled: true,
     trace: `${CHECK} cuda12 ${END_CHILD} kill:probe kill:probe >cancelled settled slot-free`,
@@ -145,6 +150,10 @@ const EXITS = [
     trace: `${FIT} slot-free >error ${END_CHILD} settled`,
   }],
   ['there is no free port', { on: { port: fail('No port') }, error: 'No port', trace: `${FIT} port slot-free >error ${END_CHILD} settled` }],
+  ['the server cannot be started', {
+    on: { 'run:server': fail('spawn EAGAIN') }, error: 'spawn EAGAIN', state: 'unloaded/spawn_failed',
+    trace: `${SPAWN} state:unloaded slot-free >error ${END_CHILD} settled`,
+  }],
   ['the server exits during the start', {
     on: { health: (h) => { h.processes.server.emit('close', 1); return false; } }, error: 'Local Q&A model server exited during startup.',
     state: 'unloaded/process_exited_1', trace: `${SPAWN} health state:unloaded exit-wait slot-free >error ${END_CHILD} settled`,
@@ -223,6 +232,10 @@ const EXITS = [
   }],
   ['the save fails', {
     on: { 'append-turn': fail('ENOSPC') }, error: 'ENOSPC', state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn >error settled`,
+  }],
+  ['the save fails after a cancel', {
+    on: { 'append-turn': (h) => { cancel()(h); fail('ENOSPC')(); } }, error: REASON, cancelled: true, state: 'loaded/ready',
+    trace: `${ANSWER} slot-free append-turn >cancelled settled`,
   }],
   // The runner is done, so there is no child left to kill.
   ['cancelled just before the commit', {
@@ -310,6 +323,27 @@ test('a loaded server is stopped before a one-shot run', async (t) => {
     'cuda13', 'state:unloading', 'kill:server', 'exit-wait', 'state:unloaded', 'exit-wait', 'memory', 'eligibility', 'state:loading',
     'abort:two-phase', 'kill:two-phase', 'build-env',
   ]);
+});
+
+test('after a failed launch the next question starts the server', async (t) => {
+  const h = createChatHarness(t, { on: { 'run:server#1': fail('spawn EAGAIN') } });
+  assert.equal((await h.ask()).error.message, 'spawn EAGAIN');
+  assert.equal(h.service.hasLoadedOrActiveWork(), false);
+  assert.equal((await h.ask()).result.status, 'answered');
+});
+
+test('a forced shutdown ends the whole process group of the server and of the question', async (t) => {
+  let waiting;
+  const answering = new Promise((resolve) => { waiting = resolve; });
+  const h = createChatHarness(t, { on: { answer: () => { waiting(); } } });
+  const pending = h.ask();
+  await answering;
+  const signals = [];
+  t.mock.method(process, 'kill', (pid, signal) => { signals.push([pid, signal]); });
+  for (const label of ['server', 'two-phase']) h.processes[label].avanevisProcessGroup = true;
+  h.service.forceKillOnShutdown();
+  assert.deepEqual(signals, ['two-phase', 'server'].map((label) => [-h.processes[label].pid, 'SIGKILL']));
+  assert.equal((await pending).error.name, 'AbortError');
 });
 
 test('askHistory runs in the queue it is given', async (t) => {

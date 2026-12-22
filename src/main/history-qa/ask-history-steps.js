@@ -107,7 +107,7 @@ function createAskHistorySteps(context) {
     });
 
     const generation = historySearchService.getGeneration();
-    await historySearchService.ensureSynced();
+    await awaitAbortable(historySearchService.ensureSynced(), controller.signal);
     preflightRegistrar.throwIfCancelled();
     chatTurn.assertFresh = () => {
       checkCurrent();
@@ -162,10 +162,10 @@ function createAskHistorySteps(context) {
         threadId: chatTurn.thread.id,
       });
     };
-    const retrieval = await historySearchService.enqueueOperation(async () => {
+    const retrieval = await awaitAbortable(historySearchService.enqueueOperation(async () => {
       chatTurn.assertFresh();
       return runRetrieval();
-    });
+    }), controller.signal);
     chatTurn.assertFresh();
     preflightRegistrar.cleanup();
     preflightRegistrar.throwIfCancelled();
