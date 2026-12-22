@@ -12,12 +12,13 @@ const test = require('node:test');
 const { collectFiles, linkParents, parseJs, walk } = require('../../scripts/lib/js-source');
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
 
-const STATE_OBJECTS = new Set(['appState', 'recorderState', 'qaState', 'startAttempt', 'storageState', 'parakeetJobState', 'qwen3AsrJobState', 'qwen3AsrSetupState', 'chatTurn']);
+const STATE_OBJECTS = new Set(['appState', 'recorderState', 'qaState', 'startAttempt', 'storageState', 'parakeetJobState', 'qwen3AsrJobState', 'qwen3AsrSetupState', 'chatTurn', 'summarySetupState']);
 
 function isAllowed(node, parent, key) {
   if (parent.type === 'MemberExpression') return key === 'object' || !parent.computed;
   // `{ appState }` both passes the object and unpacks it. A key with its own value is judged by that value.
-  if (parent.type === 'Property') return parent.shorthand || (key === 'key' && !parent.computed);
+  // In a pattern that value would unpack the object, or give it another name.
+  if (parent.type === 'Property') return parent.shorthand || (key === 'key' && !parent.computed && parent.parent.type !== 'ObjectPattern');
   if (parent.type === 'VariableDeclarator') return key === 'id';
   // `recorderState && recorderState.stopInProgress`
   return parent.type === 'LogicalExpression' && key === 'left' && parent.operator === '&&';
@@ -34,7 +35,7 @@ function findOtherUses(source, file) {
 
 test('the state objects are only passed on as themselves', () => {
   // app-state.js only creates appState and returns it.
-  const files = ['src/main.js', ...collectFiles(ROOT, 'src/main', new Set(['.js']))]
+  const files = ['src/main.js', ...['src/main', 'src/ai-addon'].flatMap((folder) => collectFiles(ROOT, folder, new Set(['.js'])))]
     .filter((file) => file !== 'src/main/app-state.js');
   const sources = files.map((file) => [file, readUtf8(path.join(ROOT, file))]);
   for (const name of STATE_OBJECTS) {
@@ -52,6 +53,8 @@ test('a copied or renamed state object is found', () => {
     'const state = qaState;',
     'const { active } = qaState;',
     'function get() { return qaState; }',
+    'function step({ qaState: { active } }) {}',
+    'const { qaState: state } = context;',
   ]) assert.equal(findOtherUses(line, 'example.js').length, 1, line);
   assert.deepEqual(findOtherUses('const qaState = {}; const { appState } = context; create({ qaState }); qaState.active = null;', 'example.js'), []);
 });

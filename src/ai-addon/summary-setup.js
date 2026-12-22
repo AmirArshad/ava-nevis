@@ -378,8 +378,8 @@ async function setupSummaryModel({
     : null;
   const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
   const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
-  let promotedRuntimeState = null;
-  let completedModelBytes = 0;
+  const summarySetupState = { promotedRuntimeState: null,
+    completedModelBytes: 0 };
   // Shards that were on disk before this run and matched their full pinned
   // SHA-256 again in it. A cancel removes only what this run downloaded.
   const keptShardPathsOnCancel = new Set();
@@ -390,11 +390,11 @@ async function setupSummaryModel({
     clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
   };
   const commitPromotedRuntime = async () => {
-    if (!promotedRuntimeState) {
+    if (!summarySetupState.promotedRuntimeState) {
       return;
     }
-    const { backupDir } = promotedRuntimeState;
-    promotedRuntimeState = null;
+    const { backupDir } = summarySetupState.promotedRuntimeState;
+    summarySetupState.promotedRuntimeState = null;
     const rmSync = bindFsMethod(fsModule, 'rmSync');
     const existsSync = bindFsMethod(fsModule, 'existsSync');
     if (rmSync && backupDir && existsSync?.(backupDir)) {
@@ -446,9 +446,9 @@ async function setupSummaryModel({
     }
     await runExclusiveMutation(async () => {
       if (!isStore && includeRuntime) {
-        if (promotedRuntimeState) {
-          const { targetDir, backupDir, hadBackup } = promotedRuntimeState;
-          promotedRuntimeState = null;
+        if (summarySetupState.promotedRuntimeState) {
+          const { targetDir, backupDir, hadBackup } = summarySetupState.promotedRuntimeState;
+          summarySetupState.promotedRuntimeState = null;
           if (targetDir) {
             rmSync(targetDir, { recursive: true, force: true });
           }
@@ -565,7 +565,7 @@ async function setupSummaryModel({
             if (hadTarget && fsModule.existsSync(backup)) fsModule.renameSync(backup, target);
             throw error;
           }
-          promotedRuntimeState = { targetDir: target, backupDir: backup, hadBackup: hadTarget };
+          summarySetupState.promotedRuntimeState = { targetDir: target, backupDir: backup, hadBackup: hadTarget };
         });
         // Older runtimes are removed by validateSummaryModel, only after this one passes.
       } finally {
@@ -695,12 +695,12 @@ async function setupSummaryModel({
       const shardBytes = Math.max(0, Number(shard.sizeBytes) || 0);
       const sliceStart = isMultiShard
         ? (totalModelBytes > 0
-          ? modelStartPercent + ((100 - modelStartPercent) * (completedModelBytes / totalModelBytes))
+          ? modelStartPercent + ((100 - modelStartPercent) * (summarySetupState.completedModelBytes / totalModelBytes))
           : modelStartPercent + ((100 - modelStartPercent) * (index / artifactFiles.length)))
         : modelStartPercent;
       const sliceEnd = isMultiShard
         ? (totalModelBytes > 0
-          ? modelStartPercent + ((100 - modelStartPercent) * ((completedModelBytes + shardBytes) / totalModelBytes))
+          ? modelStartPercent + ((100 - modelStartPercent) * ((summarySetupState.completedModelBytes + shardBytes) / totalModelBytes))
           : modelStartPercent + ((100 - modelStartPercent) * ((index + 1) / artifactFiles.length)))
         : 100;
       const sliceSpan = Math.max(0, sliceEnd - sliceStart);
@@ -791,13 +791,13 @@ async function setupSummaryModel({
           });
         }
         if (existingSha256 === shard.sha256) {
-          completedModelBytes += shardBytes;
+          summarySetupState.completedModelBytes += shardBytes;
           emitSafeProgress(emitProgress, {
             feature: 'summary',
             phase: 'validating',
             message: 'Verifying the Summaries & Chat model download…',
             percent: Math.round(sliceEnd * 100) / 100,
-            downloadedBytes: clampBytes(completedModelBytes, totalModelBytes),
+            downloadedBytes: clampBytes(summarySetupState.completedModelBytes, totalModelBytes),
             totalBytes: totalModelBytes || artifact.estimatedSizeBytes,
             modelId: selectedModelId,
           });
@@ -862,7 +862,7 @@ async function setupSummaryModel({
               ? (totalModelBytes || progress.total || artifact.estimatedSizeBytes)
               : (progress.total || artifact.estimatedSizeBytes);
             const aggregateDownloaded = isMultiShard
-              ? clampBytes(completedModelBytes + (progress.downloaded || 0), aggregateTotal)
+              ? clampBytes(summarySetupState.completedModelBytes + (progress.downloaded || 0), aggregateTotal)
               : progress.downloaded;
             const speedBytesPerSec = Number.isFinite(progress.speedBytesPerSec) && progress.speedBytesPerSec >= 0
               ? progress.speedBytesPerSec
@@ -1213,7 +1213,7 @@ async function setupSummaryModel({
           resourcesPath,
         });
       }
-      completedModelBytes += shardBytes;
+      summarySetupState.completedModelBytes += shardBytes;
     }
   }
 
@@ -1340,7 +1340,7 @@ async function setupSummaryModel({
         resourcesPath,
       });
     }
-    if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && promotedRuntimeState) {
+    if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && summarySetupState.promotedRuntimeState) {
       await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
     }
     throw validationError;
