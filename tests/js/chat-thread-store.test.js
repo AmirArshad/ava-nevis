@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { makeTempDir } = require('./temp-dir');
 const { createChatThreadStore, DEFAULT_THREAD_TITLE } = require('../../src/main/chat-thread-store');
 
 function makeStore(tmpDir) {
@@ -110,7 +111,7 @@ test('chat thread store backs up corrupt threads.json and serializes concurrent 
 });
 
 test('invalid scope is rejected and legacy invalid scope retains history but matches nothing', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-chat-scope-'));
+  const tmpDir = makeTempDir('avanevis-chat-scope-');
   const store = createChatThreadStore({ app: { getPath: () => tmpDir }, path, fs });
   assert.throws(() => store.sanitizeScope({ type: 'unknown' }), /scope/);
   await assert.rejects(store.createThread({ scope: { type: 'unknown' } }), /scope/);
@@ -123,7 +124,7 @@ test('invalid scope is rejected and legacy invalid scope retains history but mat
 });
 
 test('read and quarantine failures preserve the original store', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-chat-io-'));
+  const tmpDir = makeTempDir('avanevis-chat-io-');
   const dir = path.join(tmpDir, 'chat');
   fs.mkdirSync(dir);
   const target = path.join(dir, 'threads.json');

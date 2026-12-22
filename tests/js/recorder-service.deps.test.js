@@ -11,9 +11,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const os = require('node:os');
 const fs = require('node:fs');
 
+const { makeTempDir } = require('./temp-dir');
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { getRecorderModule } = require('../../src/main-process-helpers');
 
@@ -22,10 +22,12 @@ function resolveTestRecorderModule(platform = process.platform) {
 }
 
 function createMinimalDeps(overrides = {}) {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-recorder-deps-'));
+  const userData = makeTempDir('avanevis-recorder-deps-');
+  const recordingsDir = path.join(userData, 'recordings');
+  fs.mkdirSync(recordingsDir);
   return {
     deps: {
-      app: { getPath: () => path.dirname(recordingsDir), quit() {} },
+      app: { getPath: () => userData, quit() {} },
       path,
       fs,
       dialog: { showMessageBox: async () => ({ response: 0 }) },

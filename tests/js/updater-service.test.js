@@ -4,9 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
+const { makeTempDir } = require('./temp-dir');
 const {
   DEFAULT_RELEASES_URL,
   isMacAppDeveloperIdSigned,
@@ -84,7 +84,7 @@ class FakeCancellationToken {
 }
 
 function makeTempUserData() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-updater-test-'));
+  return makeTempDir('avanevis-updater-test-');
 }
 
 test('resolveUpdateMode detects dev, win32, darwin, Linux AppImage, pacman, deb, and appimage', () => {

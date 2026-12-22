@@ -7,6 +7,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { makeTempDir } = require('./temp-dir');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 
 const {
@@ -63,7 +64,7 @@ function fixtureLock() {
 }
 
 function userData() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-setup-'));
+  return makeTempDir('avanevis-parakeet-setup-');
 }
 
 function bytesFor(lock, name) {
@@ -640,7 +641,7 @@ function linkDirectory(target, linkPath) {
 
 test('pruning does not delete through an adapter or ancestor junction', async () => {
   const root = userData();
-  const external = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-outside-'));
+  const external = makeTempDir('avanevis-parakeet-outside-');
   const adapterId = 'parakeet-onnx-linux-cuda-v1';
   const lock = fixtureLock();
   const foreignDigest = 'cd'.repeat(32);
@@ -670,7 +671,7 @@ test('pruning does not delete through an adapter or ancestor junction', async ()
 
 test('pruning unlinks a generation junction without deleting its target', async () => {
   const root = userData();
-  const external = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-generation-'));
+  const external = makeTempDir('avanevis-parakeet-generation-');
   const adapterId = 'parakeet-onnx-linux-cuda-v1';
   const lock = fixtureLock();
   const adapterRoot = path.join(root, 'ai-addons', 'runtimes', 'parakeet', adapterId);

@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
+const { makeTempDir } = require('./temp-dir');
 const {
   AI_MODEL_CATALOG,
   SPEAKRS_DIARIZATION_MODEL_ID,
@@ -654,7 +655,7 @@ test('Windows native direct-file setup does not require a legacy private runtime
   speakrs.packArtifacts['win32-x64'] = speakrs.packArtifacts['win32-x64']
     .filter((entry) => entry.kind === 'model-pack');
   const result = await checkSpeakrsRuntimeCache({
-    userDataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-no-runtime-')),
+    userDataDir: makeTempDir('speakrs-no-runtime-'),
     platform: 'win32',
     arch: 'x64',
     catalog,

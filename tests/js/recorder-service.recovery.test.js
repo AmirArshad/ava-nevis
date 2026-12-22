@@ -3,10 +3,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const os = require('node:os');
 const fs = require('node:fs');
 const { EventEmitter } = require('node:events');
 
+const { makeTempDir } = require('./temp-dir');
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { getRecorderModule } = require('../../src/main-process-helpers');
 const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
@@ -29,12 +29,14 @@ function createProc(stdoutPayload, { exitCode = 0, delayMs = 0 } = {}) {
 }
 
 function createRecoveryService(overrides = {}) {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-recovery-'));
+  const userData = makeTempDir('avanevis-recovery-');
+  const recordingsDir = path.join(userData, 'recordings');
+  fs.mkdirSync(recordingsDir);
   const gate = createRecordingsMaintenanceGate({ scanWaitMs: 200 });
   const sent = [];
   let quitCommitted = false;
   const service = createRecorderService({
-    app: { getPath: () => path.dirname(recordingsDir), quit() {} },
+    app: { getPath: () => userData, quit() {} },
     path,
     fs,
     dialog: { showMessageBox: async () => ({ response: 0 }) },

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { makeTempDir } = require('./temp-dir');
 const { readAppSource } = require('./renderer-source-helpers');
 
 const { createRecorderService } = require('../../src/main/recorder-service');
@@ -293,7 +294,7 @@ test('renderer stop uses the capture snapshot instead of live settings', () => {
 });
 
 test('failed request persistence does not enqueue, delete audio, or leave a resumable row', async () => {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-finalize-'));
+  const recordingsDir = makeTempDir('avanevis-finalize-');
   const audioPath = path.join(recordingsDir, 'a.opus');
   fs.writeFileSync(audioPath, 'audio');
   let enqueued = 0;
@@ -380,7 +381,7 @@ for (const [label, gpuReady] of [['the CPU base adapter when no GPU runtime is r
   skip: process.platform !== 'linux' || process.arch !== 'x64',
 }, async () => {
   const spec = catalog.getAdapterSpec(gpuReady ? catalog.ADAPTERS.LINUX_CUDA : catalog.ADAPTERS.LINUX_CPU);
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-finalize-'));
+  const recordingsDir = makeTempDir('avanevis-parakeet-finalize-');
   const audioPath = path.join(recordingsDir, 'a.opus');
   fs.writeFileSync(audioPath, 'audio');
   let enqueued = 0;
@@ -448,7 +449,7 @@ for (const [label, gpuReady] of [['the CPU base adapter when no GPU runtime is r
 });
 
 test('finalize uses the captured request and ignores a renderer attempt id', async () => {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-captured-'));
+  const recordingsDir = makeTempDir('avanevis-captured-');
   const audioPath = path.join(recordingsDir, 'a.opus');
   fs.writeFileSync(audioPath, 'audio');
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');

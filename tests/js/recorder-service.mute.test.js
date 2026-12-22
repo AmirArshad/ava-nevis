@@ -9,14 +9,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 
+const { makeTempDir } = require('./temp-dir');
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { getRecorderModule } = require('../../src/main-process-helpers');
 
 function createHarness(overrides = {}) {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-recorder-mute-'));
+  const userData = makeTempDir('avanevis-recorder-mute-');
+  const recordingsDir = path.join(userData, 'recordings');
+  fs.mkdirSync(recordingsDir);
   const sentToRenderer = [];
   const captureStates = [];
   const stdinWrites = [];
@@ -37,7 +39,7 @@ function createHarness(overrides = {}) {
   proc.kill = () => { proc.killed = true; };
 
   const deps = {
-    app: { getPath: () => path.dirname(recordingsDir), quit() {} },
+    app: { getPath: () => userData, quit() {} },
     path,
     fs,
     dialog: { showMessageBox: async () => ({ response: 0 }) },

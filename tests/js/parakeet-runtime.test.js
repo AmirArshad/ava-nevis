@@ -10,6 +10,7 @@ const { PassThrough } = require('node:stream');
 
 const { EventEmitter, once } = require('node:events');
 
+const { makeTempDir } = require('./temp-dir');
 const {
   buildParakeetBootstrapArgs,
   buildParakeetChildEnv,
@@ -46,7 +47,7 @@ test('Linux child env keeps only the verified CUDA library path', () => {
 });
 
 test('an extra native library fails runtime verification', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-runtime-'));
+  const root = makeTempDir('avanevis-parakeet-runtime-');
   fs.mkdirSync(path.join(root, 'pkg'), { recursive: true });
   fs.writeFileSync(path.join(root, 'pkg', 'model.bin'), 'data');
   fs.writeFileSync(path.join(root, 'pkg', 'extra.so'), 'nope');
@@ -61,7 +62,7 @@ test('an extra native library fails runtime verification', () => {
 });
 
 test('unlisted Python files and links fail runtime verification', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-runtime-'));
+  const root = makeTempDir('avanevis-parakeet-runtime-');
   const lock = {
     wheels: [{
       extractedFiles: [{ path: 'pkg/model.bin', sizeBytes: 4, sha256: 'ignored' }],
@@ -102,7 +103,7 @@ test('bootstrap args honor an embedded pth file and an isolated spawn drops ambi
   });
 
   const calls = [];
-  const dirname = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-spawn-'));
+  const dirname = makeTempDir('avanevis-parakeet-spawn-');
   const runtime = createPythonRuntime({
     app: { isPackaged: false },
     spawn(exe, args, options) {

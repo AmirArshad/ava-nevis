@@ -10,6 +10,7 @@ const { createHash } = require('node:crypto');
 const confirmedHash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
 const confirmedOptions = { meetingId: 'meeting_1', transcriptLanguage: 'en', sourceTranscriptHash: confirmedHash };
 
+const { makeTempDir } = require('./temp-dir');
 const { createSummaryService } = require('../../src/main/summary-service');
 const { createAiAddonCancelErrorStandalone } = require('../../src/main/ai-addon-ipc');
 
@@ -40,7 +41,7 @@ function createHarness({
   summaryMetadata = {},
   onGenerate = () => {},
 } = {}) {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-service-'));
+  const userData = makeTempDir('avanevis-summary-service-');
   const recordingsDir = path.join(userData, 'recordings');
   fs.mkdirSync(recordingsDir, { recursive: true });
   const transcriptPath = path.join(recordingsDir, 'meeting.md');
@@ -373,7 +374,7 @@ test('successful metadata commit remains successful when update-ai stdout is mal
 });
 
 test('successful summary cleanup removes only same-meeting summary sidecars', async () => {
-  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-outside-'));
+  const outsideDir = makeTempDir('avanevis-summary-outside-');
   const outsidePath = path.join(outsideDir, 'meeting.summary.json');
   fs.writeFileSync(outsidePath, 'outside');
 
@@ -409,7 +410,7 @@ test('successful summary cleanup removes only same-meeting summary sidecars', as
 
 for (const hostilePathKind of ['transcript', 'other-meeting', 'outside']) {
   test(`hostile previous summary metadata cannot delete ${hostilePathKind} files`, async () => {
-    const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-summary-hostile-'));
+    const outsideDir = makeTempDir('avanevis-summary-hostile-');
     const harness = createHarness();
     const otherMeetingSummary = path.join(harness.recordingsDir, 'other.summary.json');
     const outsideSummary = path.join(outsideDir, 'meeting.summary.json');

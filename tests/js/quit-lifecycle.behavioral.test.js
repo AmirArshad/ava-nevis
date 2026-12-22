@@ -13,6 +13,7 @@ const { createHash } = require('node:crypto');
 const summaryConfirmation = (transcriptPath) => ({ transcriptLanguage: 'en', sourceTranscriptHash: `sha256:${createHash('sha256').update(fs.readFileSync(transcriptPath, 'utf8')).digest('hex')}` });
 const { EventEmitter } = require('node:events');
 
+const { makeTempDir } = require('./temp-dir');
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { getRecorderModule } = require('../../src/main-process-helpers');
 const { createSummaryService } = require('../../src/main/summary-service');
@@ -49,7 +50,9 @@ function createLongLivedProcess() {
 }
 
 function createRecorderDeps(overrides = {}) {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-quit-rec-'));
+  const userData = makeTempDir('avanevis-quit-rec-');
+  const recordingsDir = path.join(userData, 'recordings');
+  fs.mkdirSync(recordingsDir);
   let quitWorkflowPromise = null;
   let allowImmediateQuit = false;
   let quitCommitted = true;
@@ -58,7 +61,7 @@ function createRecorderDeps(overrides = {}) {
 
   const deps = {
     app: {
-      getPath: () => path.dirname(recordingsDir),
+      getPath: () => userData,
       quit() {
         deps._quitCalled = true;
       },
@@ -520,7 +523,7 @@ test('F1: quit cancel after stop was sent awaits stop and persists instead of cl
 });
 
 test('F7: recorder finishing while forced-quit dialog is open still persists (no UX lie)', async () => {
-  const liveAudio = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-f7-')), 'done.opus');
+  const liveAudio = path.join(makeTempDir('avanevis-f7-'), 'recordings', 'done.opus');
   fs.mkdirSync(path.dirname(liveAudio), { recursive: true });
   fs.writeFileSync(liveAudio, 'audio');
 
@@ -664,7 +667,7 @@ test('start-recording rejects while filesystem recovery scan owns admission', as
 });
 
 test('F2: generate-summary enters metadata before update-ai; quit abort cannot kill it; sidecars survive', async () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-sum-f2-'));
+  const userData = makeTempDir('avanevis-sum-f2-');
   const recordingsDir = path.join(userData, 'recordings');
   fs.mkdirSync(recordingsDir, { recursive: true });
   const transcriptPath = path.join(recordingsDir, 'meeting.md');
@@ -1140,7 +1143,7 @@ test('F5: shouldKillProcessOnQuit matches kill-loop exemption contract', () => {
 });
 
 test('F8: GPU repair-recommended marker persists and is consumed once', () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-gpu-marker-'));
+  const userData = makeTempDir('avanevis-gpu-marker-');
   const service = createGpuRuntimeService({
     app: { getPath: () => userData },
     path,

@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const { EventEmitter } = require('events');
 
+const { makeTempDir } = require('./temp-dir');
 const { createPythonRuntime, resolveVirtualEnvFromPythonExe } = require('../../src/main/python-runtime');
 const { createGpuRuntimeService } = require('../../src/main/gpu-runtime-service');
 
@@ -15,7 +16,7 @@ function makeFakeApp({ isPackaged = false } = {}) {
 }
 
 test('resolveVirtualEnvFromPythonExe finds pyvenv.cfg root', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-venv-'));
+  const root = makeTempDir('avanevis-venv-');
   const binDir = path.join(root, process.platform === 'win32' ? 'Scripts' : 'bin');
   fs.mkdirSync(binDir, { recursive: true });
   fs.writeFileSync(path.join(root, 'pyvenv.cfg'), 'home = /usr\n');
@@ -26,7 +27,7 @@ test('resolveVirtualEnvFromPythonExe finds pyvenv.cfg root', () => {
 });
 
 test('dev python resolution skips stale VIRTUAL_ENV and uses repo .venv', () => {
-  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pyrt-'));
+  const repoRoot = makeTempDir('avanevis-pyrt-');
   const srcDir = path.join(repoRoot, 'src');
   const venvBin = path.join(repoRoot, '.venv', process.platform === 'win32' ? 'Scripts' : 'bin');
   fs.mkdirSync(srcDir, { recursive: true });
@@ -66,7 +67,7 @@ test('dev python resolution skips stale VIRTUAL_ENV and uses repo .venv', () => 
 });
 
 test('AVANEVIS_PYTHON does not inherit an unrelated VIRTUAL_ENV for site-packages hints', () => {
-  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pyrt-explicit-'));
+  const repoRoot = makeTempDir('avanevis-pyrt-explicit-');
   const srcDir = path.join(repoRoot, 'src');
   const otherVenv = path.join(repoRoot, 'other-venv');
   const otherBin = path.join(otherVenv, process.platform === 'win32' ? 'Scripts' : 'bin');
