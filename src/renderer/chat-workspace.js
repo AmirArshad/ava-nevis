@@ -567,6 +567,13 @@ function setupChatWorkspace() {
   }
   chatState.listenersBound = true;
 
+  listenForChatModelEvents();
+  setupChatSidebarListeners();
+  setupChatComposerListeners();
+  setupChatScopeListeners();
+}
+
+function listenForChatModelEvents() {
   if (window.electronAPI && typeof window.electronAPI.onHistoryQaModelState === 'function') {
     registerCleanup(window.electronAPI.onHistoryQaModelState((state) => {
       if (state) {
@@ -637,7 +644,9 @@ function setupChatWorkspace() {
       }
     }));
   }
+}
 
+function setupChatSidebarListeners() {
   document.getElementById('chat-new-thread-btn')?.addEventListener('click', () => {
     void startNewChatThread({ type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
   });
@@ -712,7 +721,9 @@ function setupChatWorkspace() {
     chatState.threadFilter = e.target.value || '';
     renderChatThreadSidebar();
   });
+}
 
+function setupChatComposerListeners() {
   document.getElementById('chat-unload-model-btn')?.addEventListener('click', async () => {
     try {
       const needsRefresh = await unloadSummaryModelFromUi();
@@ -762,7 +773,9 @@ function setupChatWorkspace() {
   document.getElementById('chat-send-btn')?.addEventListener('click', () => {
     void sendCurrentChatQuestion();
   });
+}
 
+function setupChatScopeListeners() {
   document.getElementById('chat-scope-btn')?.addEventListener('click', () => {
     toggleChatScopePopover();
   });
