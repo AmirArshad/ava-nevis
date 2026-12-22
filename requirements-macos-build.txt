@@ -4,7 +4,7 @@ sounddevice==0.5.6
 numpy==2.5.5
 # Shared spool finalization imports processor.StatefulResampler (soxr).
 soxr==1.2.0
-filelock==4.5.3
+filelock==4.6.2
 cffi==2.1.1
 pycparser==3.12
 idna==3.22

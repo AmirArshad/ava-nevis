@@ -19,7 +19,7 @@ Generated: 2026-12-22T03:39:24.065Z
 | colorama | 0.4.6 | requirements-windows-build.txt |
 | dacite | 1.9.3 | build/parakeet/macos-metal.lock.json |
 | decorator | 5.3.2 | build/parakeet/macos-metal.lock.json |
-| filelock | platform-specific (4.5.3 vs 4.4.1) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
+| filelock | platform-specific (4.6.2 vs 4.4.1) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
 | flatbuffers | 26.12.11 | requirements-windows-build.txt, requirements-linux-build.txt |
 | fsspec | 2026.9.0 | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
 | h11 | 0.16.0 | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
