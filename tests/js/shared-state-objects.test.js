@@ -12,7 +12,7 @@ const test = require('node:test');
 const { collectFiles, linkParents, parseJs, walk } = require('../../scripts/lib/js-source');
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
 
-const STATE_OBJECTS = new Set(['appState', 'recorderState', 'qaState', 'startAttempt', 'storageState', 'parakeetJobState', 'qwen3AsrJobState', 'qwen3AsrSetupState']);
+const STATE_OBJECTS = new Set(['appState', 'recorderState', 'qaState', 'startAttempt', 'storageState', 'parakeetJobState', 'qwen3AsrJobState', 'qwen3AsrSetupState', 'chatTurn']);
 
 function isAllowed(node, parent, key) {
   if (parent.type === 'MemberExpression') return key === 'object' || !parent.computed;

@@ -256,12 +256,16 @@ function createHistoryQaService(deps) {
     const controller = new AbortController();
     qaState.activeQaRequest = { threadId: null, controller, phase: 'admitting', process: null };
     clearIdleTimer();
-    let thread = null;
-    let twoPhaseSession = null;
-    let cleanupQueuedSessionAbort = () => {};
     const checkCurrent = () => {
       if (controller.signal.aborted || isQuitCommitted()) throw controller.signal.reason || createQaCancelError();
       if (hasInFlightAiAddonSetup()) throw createSetupInProgressError();
+    };
+    // What the question has so far. The queued answer, the catch and the finally read the same object.
+    const chatTurn = {
+      thread: null,
+      twoPhaseSession: null,
+      cleanupQueuedSessionAbort: () => {},
+      assertFresh: null,
     };
     try {
     checkCurrent();
@@ -274,10 +278,10 @@ function createHistoryQaService(deps) {
       throw new Error('Invalid Chat model selection.');
     }
     if (options.threadId) {
-      thread = await chatThreadStore.getThread(options.threadId);
+      chatTurn.thread = await chatThreadStore.getThread(options.threadId);
     }
-    const targetModelId = (thread ? thread.modelId : requestedThreadModelId) || null;
-    const allowRetiredMigration = Boolean(thread && targetModelId);
+    const targetModelId = (chatTurn.thread ? chatTurn.thread.modelId : requestedThreadModelId) || null;
+    const allowRetiredMigration = Boolean(chatTurn.thread && targetModelId);
     const { eligibility, migratedFromModelId } = await awaitAbortable(resolveRetiredReplacementEligibility(targetModelId, {
       verifyChecksums: true,
       verifyChecksumsIfChanged: true,
@@ -298,26 +302,26 @@ function createHistoryQaService(deps) {
     if (options.modelId && options.modelId !== eligibility.modelId && options.modelId !== migratedFromModelId) {
       throw new Error('The Chat model changed. Review the model selection and retry.');
     }
-    if (thread && migratedFromModelId) {
-      thread = await chatThreadStore.updateThreadModel(thread.id, eligibility.modelId);
+    if (chatTurn.thread && migratedFromModelId) {
+      chatTurn.thread = await chatThreadStore.updateThreadModel(chatTurn.thread.id, eligibility.modelId);
     }
-    if (!thread) {
-      thread = await chatThreadStore.createThread({ scope: requestedScope, modelId: requestedThreadModelId });
+    if (!chatTurn.thread) {
+      chatTurn.thread = await chatThreadStore.createThread({ scope: requestedScope, modelId: requestedThreadModelId });
     }
     const frozenModelId = eligibility.modelId;
     const frozenArtifact = JSON.stringify([eligibility.artifact, eligibility.runtimeArtifact, eligibility.runtimeDir]);
     const activeContextTokens = Number(eligibility.artifact?.inference?.contextTokens) || 32768;
     checkCurrent();
-    const effectiveScope = requestedScope ?? thread.scope;
+    const effectiveScope = requestedScope ?? chatTurn.thread.scope;
     const isGeneralChat = effectiveScope?.type === 'none';
     const chatMode = isGeneralChat ? 'general' : 'grounded';
 
-    qaState.activeQaRequest.threadId = thread.id;
+    qaState.activeQaRequest.threadId = chatTurn.thread.id;
 
-      const messages = Array.isArray(thread.messages) ? thread.messages : [];
+      const messages = Array.isArray(chatTurn.thread.messages) ? chatTurn.thread.messages : [];
       const modeIsolatedMessages = sliceMessagesSinceModeSwitch(messages, chatMode);
 
-      let assertFresh = () => {
+      chatTurn.assertFresh = () => {
         checkCurrent();
       };
       let existingMessages = modeIsolatedMessages;
@@ -342,7 +346,7 @@ function createHistoryQaService(deps) {
         });
 
         emitQaProgress({
-          threadId: thread.id,
+          threadId: chatTurn.thread.id,
           phase: 'retrieving',
           message: 'Searching your transcripts…',
           percent: 10,
@@ -351,7 +355,7 @@ function createHistoryQaService(deps) {
         const generation = historySearchService.getGeneration();
         await historySearchService.ensureSynced();
         preflightRegistrar.throwIfCancelled();
-        assertFresh = () => {
+        chatTurn.assertFresh = () => {
           checkCurrent();
           if (historySearchService.getGeneration() !== generation) throw new Error('History changed while answering; please retry.');
         };
@@ -489,10 +493,10 @@ function createHistoryQaService(deps) {
           const preflightEnv = buildClearedHuggingFaceTokenEnv(buildHuggingFaceOfflineEnv());
           const session = startTwoPhaseQaSession({
             env: preflightEnv,
-            threadId: thread.id,
+            threadId: chatTurn.thread.id,
           });
           if (session) {
-            twoPhaseSession = session;
+            chatTurn.twoPhaseSession = session;
             return session.retrieve({
               payload: {
                 recordingsDir,
@@ -515,14 +519,14 @@ function createHistoryQaService(deps) {
             payload: retrievalPayload,
             timeoutMs: retrievalTimeoutMs,
             registrar: preflightRegistrar,
-            threadId: thread.id,
+            threadId: chatTurn.thread.id,
           });
         };
         const retrieval = await historySearchService.enqueueOperation(async () => {
-          assertFresh();
+          chatTurn.assertFresh();
           return runRetrieval();
         });
-        assertFresh();
+        chatTurn.assertFresh();
         preflightRegistrar.cleanup();
         preflightRegistrar.throwIfCancelled();
 
@@ -535,23 +539,23 @@ function createHistoryQaService(deps) {
           ? retrieval.retrievalMode
           : '';
 
-        if (twoPhaseSession && evidence.length > 0) {
+        if (chatTurn.twoPhaseSession && evidence.length > 0) {
           const handleQueuedAbort = () => {
-            twoPhaseSession?.dispose();
+            chatTurn.twoPhaseSession?.dispose();
           };
           controller.signal.addEventListener('abort', handleQueuedAbort, { once: true });
-          cleanupQueuedSessionAbort = () => controller.signal.removeEventListener('abort', handleQueuedAbort);
+          chatTurn.cleanupQueuedSessionAbort = () => controller.signal.removeEventListener('abort', handleQueuedAbort);
         }
 
         // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
         if (evidence.length === 0) {
-          assertFresh();
+          chatTurn.assertFresh();
           const noMatchAnswer = searchedMeetingCount === 0
             ? 'No indexed recordings match the selected filter yet.'
             : (detectedDateFilter
               ? `No matching excerpts were found for ${detectedDateFilter} in the selected recordings.`
               : 'No matching excerpts were found in the selected recordings for that question.');
-          const persisted = await chatThreadStore.appendTurn(thread.id, {
+          const persisted = await chatThreadStore.appendTurn(chatTurn.thread.id, {
             question,
             status: 'no_matching_excerpts',
             failureReason: 'no_matching_excerpts',
@@ -563,10 +567,10 @@ function createHistoryQaService(deps) {
             searchedMeetingCount,
             evidenceCount: 0,
             scope: options.scope || null,
-          }, { beforeCommit: assertFresh });
-          assertFresh();
+          }, { beforeCommit: chatTurn.assertFresh });
+          chatTurn.assertFresh();
           emitQaProgress({
-            threadId: thread.id,
+            threadId: chatTurn.thread.id,
             phase: 'completed',
             message: 'Done.',
             percent: 100,
@@ -589,7 +593,7 @@ function createHistoryQaService(deps) {
         qaState.activeQaRequest.phase = 'queued';
       }
       emitQaProgress({
-        threadId: thread.id,
+        threadId: chatTurn.thread.id,
         phase: 'queued',
         message: hasPendingAiComputeWork()
           ? 'Queued behind active local AI work…'
@@ -604,7 +608,7 @@ function createHistoryQaService(deps) {
         label: 'Local history Q&A',
         terminateProcess: terminateProcessBestEffort,
         action: async (wallClockRegister, wallClockOpts) => {
-          assertFresh();
+          chatTurn.assertFresh();
           const combinedController = new AbortController();
           const forwardAbort = (srcSignal) => {
             if (!combinedController.signal.aborted) {
@@ -726,7 +730,7 @@ function createHistoryQaService(deps) {
               }
               const wasLoaded = isModelLoaded();
               emitQaProgress({
-                threadId: thread.id,
+                threadId: chatTurn.thread.id,
                 phase: 'loading_model',
                 message: wasLoaded ? 'Using loaded local model…' : 'Loading local model into memory…',
                 percent: wasLoaded ? 45 : 30,
@@ -766,7 +770,7 @@ function createHistoryQaService(deps) {
             }
 
             try {
-              assertFresh();
+              chatTurn.assertFresh();
               const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
               const qaPayload = {
                 question,
@@ -785,22 +789,22 @@ function createHistoryQaService(deps) {
                 stream: executionMode === 'server',
                 ...(executionMode === 'server' ? { serverUrl, serverToken } : { runtimeDir, modelPath }),
               };
-              if (executionMode === 'server' && twoPhaseSession && twoPhaseSession.isAlive()) {
-                const session = twoPhaseSession;
-                cleanupQueuedSessionAbort();
-                cleanupQueuedSessionAbort = () => {};
-                twoPhaseSession = null;
+              if (executionMode === 'server' && chatTurn.twoPhaseSession && chatTurn.twoPhaseSession.isAlive()) {
+                const session = chatTurn.twoPhaseSession;
+                chatTurn.cleanupQueuedSessionAbort();
+                chatTurn.cleanupQueuedSessionAbort = () => {};
+                chatTurn.twoPhaseSession = null;
                 return await session.answer({
                   payload: qaPayload,
                   timeoutMs: qaTimeoutMs,
                   registrar,
                 });
               }
-              if (twoPhaseSession) {
-                cleanupQueuedSessionAbort();
-                cleanupQueuedSessionAbort = () => {};
-                twoPhaseSession.dispose();
-                twoPhaseSession = null;
+              if (chatTurn.twoPhaseSession) {
+                chatTurn.cleanupQueuedSessionAbort();
+                chatTurn.cleanupQueuedSessionAbort = () => {};
+                chatTurn.twoPhaseSession.dispose();
+                chatTurn.twoPhaseSession = null;
               }
               const runnerEnv = await buildRuntimeSpawnEnv({
                 userDataDir,
@@ -808,7 +812,7 @@ function createHistoryQaService(deps) {
                 runtimeArtifact: admitted.runtimeArtifact,
                 runtimeDir,
               });
-              assertFresh();
+              chatTurn.assertFresh();
               const output = await runPythonStdinJson({
                 moduleName: 'history_qa.qa_runner',
                 args: ['--stdin-json'],
@@ -816,7 +820,7 @@ function createHistoryQaService(deps) {
                 env: runnerEnv,
                 timeoutMs: qaTimeoutMs,
                 registrar,
-                threadId: thread.id,
+                threadId: chatTurn.thread.id,
                 emitProgressEvents: true,
                 modelBearing: executionMode === 'cli',
               });
@@ -832,7 +836,7 @@ function createHistoryQaService(deps) {
         },
       })), controller.signal);
 
-      assertFresh();
+      chatTurn.assertFresh();
       const finalStatus = qaResult.status || 'answered';
       const finalFailureReason = qaResult.failureReason || null;
       const finalDateFilter = isGeneralChat ? null : (qaResult.detectedDateFilter || detectedDateFilter || null);
@@ -849,7 +853,7 @@ function createHistoryQaService(deps) {
       const finalEvidenceCount = isGeneralChat
         ? 0
         : (Number(qaResult.evidenceCount) || evidence.length);
-      const persisted = await chatThreadStore.appendTurn(thread.id, {
+      const persisted = await chatThreadStore.appendTurn(chatTurn.thread.id, {
         question,
         status: finalStatus,
         chatMode,
@@ -864,11 +868,11 @@ function createHistoryQaService(deps) {
         searchedMeetingCount: finalSearchedMeetingCount,
         evidenceCount: finalEvidenceCount,
         scope: options.scope || null,
-      }, { beforeCommit: assertFresh });
-      assertFresh();
+      }, { beforeCommit: chatTurn.assertFresh });
+      chatTurn.assertFresh();
 
       emitQaProgress({
-        threadId: thread.id,
+        threadId: chatTurn.thread.id,
         phase: 'completed',
         message: 'Done.',
         percent: 100,
@@ -888,7 +892,7 @@ function createHistoryQaService(deps) {
     } catch (error) {
       if (error && (error.name === 'AbortError' || error.code === HISTORY_QA_CANCEL_CODE)) {
         emitQaProgress({
-          threadId: thread?.id || null,
+          threadId: chatTurn.thread?.id || null,
           phase: 'cancelled',
           message: 'Response generation was stopped.',
         });
@@ -896,7 +900,7 @@ function createHistoryQaService(deps) {
         const errorCode = error && SUMMARY_ERROR_CODES.has(error.code) ? error.code : null;
         const errorDetails = errorCode ? sanitizeSummaryErrorDetails(error.details) : null;
         emitQaProgress({
-          threadId: thread?.id || null,
+          threadId: chatTurn.thread?.id || null,
           phase: 'error',
           message: redactSensitiveText(error?.message || 'Local Q&A failed.'),
           ...(errorCode ? { errorCode } : {}),
@@ -905,10 +909,10 @@ function createHistoryQaService(deps) {
       }
       throw error;
     } finally {
-      cleanupQueuedSessionAbort();
-      if (twoPhaseSession) {
-        twoPhaseSession.dispose();
-        twoPhaseSession = null;
+      chatTurn.cleanupQueuedSessionAbort();
+      if (chatTurn.twoPhaseSession) {
+        chatTurn.twoPhaseSession.dispose();
+        chatTurn.twoPhaseSession = null;
       }
       if (qaState.activeQaRequest?.controller === controller) qaState.activeQaRequest = null;
       if (!qaState.activeQaRequest && qaState.residentServer && !qaState.residentServer.unloading && !qaState.residentServer.exited) resetIdleTimer();
