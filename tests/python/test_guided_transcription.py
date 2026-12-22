@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from backend.diarization import guided_transcription as guided
+from backend.diarization.speaker_segments import temporal_overlap
 
 
 def test_build_diarization_guided_windows_merges_same_speaker_and_pads():
@@ -185,7 +186,7 @@ def test_assign_words_to_speaker_turns_matches_quadratic_reference_exactly():
                 continue
             choices = []
             for turn in turns:
-                overlap = guided.temporal_overlap(word, turn)
+                overlap = temporal_overlap(word, turn)
                 if overlap > 0:
                     choices.append({
                         **word,
@@ -199,7 +200,7 @@ def test_assign_words_to_speaker_turns_matches_quadratic_reference_exactly():
             key = word_key(candidate.get("text"))
             dup = next((idx for idx, existing in enumerate(assigned)
                         if key and word_key(existing.get("text")) == key
-                        and guided.temporal_overlap(candidate, existing) > 0), None)
+                        and temporal_overlap(candidate, existing) > 0), None)
             if dup is None:
                 assigned.append(candidate)
             elif rank(candidate) < rank(assigned[dup]):

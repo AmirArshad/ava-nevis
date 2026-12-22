@@ -28,6 +28,7 @@ from .diarization_pipeline import (
     resolve_diarization_model_ref,
     run_diarization,
 )
+from .speaker_segments import _to_float
 from common.sensitive_text import redact_sensitive_text
 
 
@@ -37,13 +38,6 @@ DEFAULT_MERGE_GAP_SECONDS = 0.6
 DEFAULT_MIN_TURN_SECONDS = 0.5
 
 _NON_WORD_RE = re.compile(r"[^\w]+")
-
-
-def _to_float(value: Any, default: float = 0.0) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def normalize_speaker_turns(
@@ -129,12 +123,6 @@ def build_diarization_guided_windows(
             })
 
     return windows
-
-
-def temporal_overlap(first: Dict[str, Any], second: Dict[str, Any]) -> float:
-    start = max(_to_float(first.get("start")), _to_float(second.get("start")))
-    end = min(_to_float(first.get("end")), _to_float(second.get("end")))
-    return max(0.0, end - start)
 
 
 def assign_words_to_speaker_turns(
