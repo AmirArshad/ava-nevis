@@ -269,6 +269,7 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 - [ ] The same recording on Windows.
 - [x] The same recording on macOS, from source and in the packaged app, on part A, on part B and again after `macos_recorder.py` was split. Same results ([map](docs/development/V0_5_3_CODE_HEALTH.md#part-b-on-macos)).
 - [x] Hosted CI green on Windows, macOS and Linux for the last commit that changes code or tests: run `50953589264` on `cd1542cc`. The packaged macOS app passed in run `50950302787` on `cfa695df`; only tests changed after it. Two earlier runs failed on two new tests that relied on Linux system libraries of the machine. The tests now bring their own.
+- [ ] Hosted CI green for the split of `macos_recorder.py`: run `50963079859` on `d8d2446e`. Windows and Linux passed. The macOS test job was still running when this was written.
 - [x] Decide when to fix the [older faults](docs/development/V0_5_3_CODE_HEALTH.md#faults-found-and-not-fixed) part B found. Decided `2026-12-22`: all of them in `v0.5.3`, in the Phase 3 slices that change the same files.
 
 ### Phase 3 — Small fixes
