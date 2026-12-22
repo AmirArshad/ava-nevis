@@ -10,6 +10,7 @@
  */
 
 const { randomUUID } = require('crypto');
+const { promisify } = require('util');
 const {
   VALID_EXPORT_FORMATS,
   applySpeakerNamesToMarkdown,
@@ -23,6 +24,8 @@ const {
 } = require('../renderer/subtitle-export-helpers');
 const { computeSpeakerNamesHash, hashTranscriptTextLF } = require('./transcript-hashes');
 
+// What a disk or network share without a flush command answers.
+const SYNC_UNSUPPORTED_CODES = new Set(['EINVAL', 'EISDIR', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP']);
 const WINDOWS_RESERVED_FILE_BASENAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const EXPORT_TRANSCRIPT_EXTENSIONS_RE = /\.(?:md|txt|json|srt|vtt)$/i;
 const EXPORT_FORMAT_FILTERS = Object.freeze({
@@ -122,9 +125,19 @@ function createFileExportIpc(deps) {
     }
   }
 
-  async function readRealPathIfPresent(targetPath) {
+  async function readRealPath(targetPath) {
     try {
       return await fs.promises.realpath(targetPath);
+    } catch (error) {
+      if (error?.code === 'ENOENT' || typeof fs.realpath !== 'function') throw error;
+      // Some Windows drives, such as RAM disks, only support resolving link by link.
+      return promisify(fs.realpath)(targetPath);
+    }
+  }
+
+  async function readRealPathIfPresent(targetPath) {
+    try {
+      return await readRealPath(targetPath);
     } catch (error) {
       if (error && error.code === 'ENOENT') return null;
       throw error;
@@ -177,7 +190,9 @@ function createFileExportIpc(deps) {
           // Some disks refuse chmod. The file then keeps the stricter mode it was created with.
           await handle.chmod(existingMode).catch(() => {});
         }
-        await handle.sync();
+        await handle.sync().catch((error) => {
+          if (!SYNC_UNSUPPORTED_CODES.has(error?.code)) throw error;
+        });
       } finally {
         await handle.close();
       }
@@ -196,7 +211,7 @@ function createFileExportIpc(deps) {
   async function writeExportFile(filePath, content) {
     let refusal = '';
     try {
-      const realDir = await fs.promises.realpath(path.dirname(filePath));
+      const realDir = await readRealPath(path.dirname(filePath));
       const targetPath = path.join(realDir, path.basename(filePath));
       const stats = await fs.promises.lstat(targetPath).catch((error) => {
         if (error && error.code === 'ENOENT') return null;

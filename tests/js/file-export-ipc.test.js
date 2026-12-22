@@ -1349,3 +1349,30 @@ test('save-transcript-as does not replace a read-only file', {
     fs.chmodSync(target, 0o644);
   }
 });
+
+test('save-transcript-as works on a disk that cannot sync', async (t) => {
+  const harness = createSaveHarness(t, {
+    open: async (...args) => {
+      const handle = await fs.promises.open(...args);
+      handle.sync = async () => { throw Object.assign(new Error('sync'), { code: 'EINVAL' }); };
+      return handle;
+    },
+  });
+  const target = path.join(harness.exportsDir, 'Save.md');
+  await harness.saveTo(target, SAVE_REQUESTS[0]);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'new content');
+  assert.deepEqual(fs.readdirSync(harness.exportsDir), ['Save.md']);
+});
+
+test('save-transcript-as still knows the data folder on a drive without a native real path', async (t) => {
+  const harness = createSaveHarness(t, {
+    realpath: async () => { throw Object.assign(new Error('realpath'), { code: 'EISDIR' }); },
+  });
+  const target = path.join(harness.exportsDir, 'Save.md');
+  await harness.saveTo(target, SAVE_REQUESTS[0]);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'new content');
+  await assertSaveRefused(harness, path.join(harness.recordingsDir, 'meetings.json'), DATA_FOLDER_REFUSAL);
+  const linked = path.join(harness.exportsDir, 'linked');
+  if (!linkOrSkip(t, harness.recordingsDir, linked, 'dir')) return;
+  await assertSaveRefused(harness, path.join(linked, 'meetings.json'), DATA_FOLDER_REFUSAL);
+});
