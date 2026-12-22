@@ -768,7 +768,14 @@ async function setupQwen3Asr({
   });
 
   // Check if model or runtime is already installed and passes full SHA-256 verification.
-  let modelAlreadyValid = false;
+  const qwen3AsrSetupState = {
+    modelAlreadyValid: false,
+    runtimeAlreadyValid: false,
+    completedBytes: 0,
+
+    modelPromotion: null,
+    runtimePromotion: null,
+  };
   if (fsModule.existsSync(targetModelDir)) {
     try {
       await verifyQwen3AsrModelFiles(targetModelDir, modelSpec, {
@@ -776,13 +783,12 @@ async function setupQwen3Asr({
         cancelSignal,
         rootDir: userDataDir,
       });
-      modelAlreadyValid = true;
+      qwen3AsrSetupState.modelAlreadyValid = true;
     } catch (_error) {
-      modelAlreadyValid = false;
+      qwen3AsrSetupState.modelAlreadyValid = false;
     }
   }
 
-  let runtimeAlreadyValid = false;
   if (fsModule.existsSync(targetRuntimeDir)) {
     try {
       await verifyQwen3AsrRuntimeFiles(targetRuntimeDir, runtimeSpec, {
@@ -790,14 +796,14 @@ async function setupQwen3Asr({
         cancelSignal,
         rootDir: userDataDir,
       });
-      runtimeAlreadyValid = true;
+      qwen3AsrSetupState.runtimeAlreadyValid = true;
     } catch (_error) {
-      runtimeAlreadyValid = false;
+      qwen3AsrSetupState.runtimeAlreadyValid = false;
     }
   }
 
-  const modelDownloadBytes = modelAlreadyValid ? 0 : sumBytes(modelSpec.files);
-  const runtimeDownloadBytes = runtimeAlreadyValid ? 0 : runtimeSpec.sizeBytes;
+  const modelDownloadBytes = qwen3AsrSetupState.modelAlreadyValid ? 0 : sumBytes(modelSpec.files);
+  const runtimeDownloadBytes = qwen3AsrSetupState.runtimeAlreadyValid ? 0 : runtimeSpec.sizeBytes;
   const requiredFreeBytes = estimateRequiredFreeBytes({
     modelDownloadBytes,
     runtimeDownloadBytes,
@@ -826,18 +832,14 @@ async function setupQwen3Asr({
   });
 
   const totalDownloadBytes = modelDownloadBytes + runtimeDownloadBytes;
-  let completedBytes = 0;
-
-  let modelPromotion = null;
-  let runtimePromotion = null;
 
   try {
-    if (!modelAlreadyValid || !runtimeAlreadyValid) {
+    if (!qwen3AsrSetupState.modelAlreadyValid || !qwen3AsrSetupState.runtimeAlreadyValid) {
       fsModule.mkdirSync(stageRoot, { recursive: true });
     }
 
     // 1. Download and verify model files (mirror-first via downloadFromSources + modelFileUrls).
-    if (!modelAlreadyValid) {
+    if (!qwen3AsrSetupState.modelAlreadyValid) {
       fsModule.mkdirSync(stageModelDir, { recursive: true });
       const stagedModelFiles = [];
 
@@ -858,9 +860,9 @@ async function setupQwen3Asr({
           phase: 'downloading-model',
           modelId: modelSpec.id,
           message: `Downloading ${modelSpec.displayName}…`,
-          downloadedBytes: completedBytes,
+          downloadedBytes: qwen3AsrSetupState.completedBytes,
           totalBytes: totalDownloadBytes,
-          percent: totalDownloadBytes > 0 ? Math.round((completedBytes / totalDownloadBytes) * 85) : 0,
+          percent: totalDownloadBytes > 0 ? Math.round((qwen3AsrSetupState.completedBytes / totalDownloadBytes) * 85) : 0,
         });
 
         const result = await downloadFromSources(downloader, {
@@ -872,7 +874,7 @@ async function setupQwen3Asr({
           fsModule,
           onProgress: (progress) => {
             const fileDownloaded = Math.max(0, Number(progress && (progress.downloadedBytes ?? progress.downloaded)) || 0);
-            const overall = Math.min(totalDownloadBytes, completedBytes + fileDownloaded);
+            const overall = Math.min(totalDownloadBytes, qwen3AsrSetupState.completedBytes + fileDownloaded);
             emitSafeProgress(onProgress, {
               phase: 'downloading-model',
               modelId: modelSpec.id,
@@ -904,7 +906,7 @@ async function setupQwen3Asr({
             );
           }
         }
-        completedBytes += file.sizeBytes;
+        qwen3AsrSetupState.completedBytes += file.sizeBytes;
         stagedModelFiles.push({
           path: file.path,
           sizeBytes: file.sizeBytes,
@@ -921,7 +923,7 @@ async function setupQwen3Asr({
     }
 
     // 2. Download, SHA-256 verify, and extract runtime archive off-thread.
-    if (!runtimeAlreadyValid) {
+    if (!qwen3AsrSetupState.runtimeAlreadyValid) {
       throwIfQuitCommitted(isQuitCommitted, 'setup');
       throwIfCanceled(cancelSignal);
 
@@ -939,9 +941,9 @@ async function setupQwen3Asr({
         modelId: modelSpec.id,
         runtimeId: runtimeSpec.id,
         message: 'Downloading Qwen3-ASR runtime…',
-        downloadedBytes: completedBytes,
+        downloadedBytes: qwen3AsrSetupState.completedBytes,
         totalBytes: totalDownloadBytes,
-        percent: totalDownloadBytes > 0 ? Math.round((completedBytes / totalDownloadBytes) * 85) : 50,
+        percent: totalDownloadBytes > 0 ? Math.round((qwen3AsrSetupState.completedBytes / totalDownloadBytes) * 85) : 50,
       });
 
       const runtimeDownloadResult = await downloader({
@@ -953,7 +955,7 @@ async function setupQwen3Asr({
         fsModule,
         onProgress: (progress) => {
           const fileDownloaded = Math.max(0, Number(progress && (progress.downloadedBytes ?? progress.downloaded)) || 0);
-          const overall = Math.min(totalDownloadBytes, completedBytes + fileDownloaded);
+          const overall = Math.min(totalDownloadBytes, qwen3AsrSetupState.completedBytes + fileDownloaded);
           emitSafeProgress(onProgress, {
             phase: 'downloading-runtime',
             modelId: modelSpec.id,
@@ -986,7 +988,7 @@ async function setupQwen3Asr({
           );
         }
       }
-      completedBytes += runtimeSpec.sizeBytes;
+      qwen3AsrSetupState.completedBytes += runtimeSpec.sizeBytes;
 
       emitSafeProgress(onProgress, {
         phase: 'extracting-runtime',
@@ -1057,8 +1059,8 @@ async function setupQwen3Asr({
       if (typeof runSmokeValidation !== 'function') {
         throw fail('QWEN3_ASR_SETUP_INVALID', 'Qwen3-ASR setup requires smoke validation.');
       }
-      const modelDir = modelAlreadyValid ? targetModelDir : stageModelDir;
-      const runtimeDir = runtimeAlreadyValid ? targetRuntimeDir : stageRuntimeDir;
+      const modelDir = qwen3AsrSetupState.modelAlreadyValid ? targetModelDir : stageModelDir;
+      const runtimeDir = qwen3AsrSetupState.runtimeAlreadyValid ? targetRuntimeDir : stageRuntimeDir;
       await runSmokeValidation({
         modelDir,
         executablePath: path.join(runtimeDir, 'extract', ...runtimeSpec.executableRelativePath.split('/')),
@@ -1079,16 +1081,16 @@ async function setupQwen3Asr({
         percent: 96,
       });
 
-      if (!modelAlreadyValid) {
-        modelPromotion = promoteStagedDirectory(userDataDir, stageModelDir, targetModelDir, opId, fsModule);
+      if (!qwen3AsrSetupState.modelAlreadyValid) {
+        qwen3AsrSetupState.modelPromotion = promoteStagedDirectory(userDataDir, stageModelDir, targetModelDir, opId, fsModule);
       }
-      if (!runtimeAlreadyValid) {
-        runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
+      if (!qwen3AsrSetupState.runtimeAlreadyValid) {
+        qwen3AsrSetupState.runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
       }
 
       // Both promotions succeeded; remove backups.
-      modelPromotion?.commit();
-      runtimePromotion?.commit();
+      qwen3AsrSetupState.modelPromotion?.commit();
+      qwen3AsrSetupState.runtimePromotion?.commit();
     };
 
     if (typeof runPromotion === 'function') {
@@ -1132,8 +1134,8 @@ async function setupQwen3Asr({
     };
   } catch (error) {
     // Roll back any partial promotions so prior valid installs survive.
-    runtimePromotion?.rollback();
-    modelPromotion?.rollback();
+    qwen3AsrSetupState.runtimePromotion?.rollback();
+    qwen3AsrSetupState.modelPromotion?.rollback();
     throw error;
   } finally {
     removeTreeBestEffort(stageRoot, fsModule);
