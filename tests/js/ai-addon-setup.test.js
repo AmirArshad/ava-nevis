@@ -2264,6 +2264,33 @@ test('setup speakrs cleans up legacy diarization trees and token file while keep
   assert.equal(fs.existsSync(protectedFiles.bundledCli), true);
 });
 
+test('speakrs setup survives a file lock on the finished folder', async (t) => {
+  const userDataDir = createSpeakrsUserData(t);
+  let locks = 2;
+  const status = await setupDiarizationAddon({
+    userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    engine: 'speakrs',
+    catalog: createSpeakrsTestCatalog(),
+    env: { SPEAKRS_CLI_PATH: writeSpeakrsCli(fs, userDataDir) },
+    downloader: async ({ destinationPath }) => fs.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
+    runtimeValidator: validateSpeakrsTestRuntime,
+    fsModule: {
+      ...fs,
+      renameSync(source, target) {
+        if (source.endsWith('.install') && locks > 0) {
+          locks -= 1;
+          throw Object.assign(new Error('in use'), { code: 'EPERM' });
+        }
+        return fs.renameSync(source, target);
+      },
+    },
+  });
+  assert.equal(locks, 0);
+  assert.equal(status.features.diarization.status, 'ready');
+});
+
 test('speakrs setup holds the disk reservation for its own changes, not while it downloads or validates', async (t) => {
   const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();

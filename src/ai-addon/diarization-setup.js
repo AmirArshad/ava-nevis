@@ -19,6 +19,7 @@ const {
   isAiAddonCancelError,
 } = require('./progress-events');
 
+const { renameWithRetrySync } = require('../main-process/rename-retry');
 const {
   downloadFile,
   downloadResultVerifiedSha256,
@@ -456,7 +457,7 @@ async function setupNativeSpeakrs({
     const activate = () => {
       throwIfAiAddonCanceled(cancelSignal, cancelMessage);
       if (staging) {
-        fsModule.renameSync(staging, destination);
+        renameWithRetrySync(staging, destination, fsModule);
         promoted = true;
       }
       updateManifestFeature({
