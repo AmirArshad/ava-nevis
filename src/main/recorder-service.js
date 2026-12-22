@@ -502,6 +502,8 @@ function createRecorderService(deps) {
     }
   }
 
+  // The request of each recording that was stopped, until History holds it. Handing one out does not
+  // remove it: the save it is for can fail.
   const capturedTranscriptionByAudioPath = new Map();
 
   function rememberCapturedTranscriptionRequest(audioPath, request) {
@@ -515,12 +517,35 @@ function createRecorderService(deps) {
     if (!audioPath) {
       return null;
     }
-    const key = path.resolve(String(audioPath));
-    const request = capturedTranscriptionByAudioPath.get(key) || null;
-    if (request) {
-      capturedTranscriptionByAudioPath.delete(key);
+    return capturedTranscriptionByAudioPath.get(path.resolve(String(audioPath))) || null;
+  }
+
+  /**
+   * After a failed save the scan adds the recording to History without the engine and language that
+   * the user chose. This stores them with it, so that a retry uses them.
+   */
+  async function storeRequestsOfUnsavedRecordings() {
+    if (capturedTranscriptionByAudioPath.size === 0 || !listMeetings || !stageTranscriptionRequest) {
+      return;
     }
-    return request;
+    const meetings = await listMeetings();
+    for (const [audioPath, request] of [...capturedTranscriptionByAudioPath]) {
+      const meeting = meetings.find((item) => item?.audioPath && path.basename(item.audioPath) === path.basename(audioPath));
+      if (!meeting) {
+        continue;
+      }
+      // The scan writes engine "unknown" when it finds the waiting-for-transcription file of a failed save.
+      const isTranscribed = meeting.transcriptionStatus === 'completed'
+        && meeting.transcriptionResult?.engine !== 'unknown';
+      // An audio-only recording waits for the user, and a stored request would queue it.
+      if (!meeting.transcriptionRequest && !isTranscribed && !isCapturedAudioOnly(audioPath)) {
+        const staged = await stageTranscriptionRequest(meeting.id, request);
+        if (staged?.transcriptionRequest?.attemptId !== request.attemptId) {
+          continue;
+        }
+      }
+      capturedTranscriptionByAudioPath.delete(audioPath);
+    }
   }
 
   // Paths of finished audio-only captures awaiting finalization. Consumed once finalizeRecordingTranscription
@@ -706,7 +731,12 @@ function createRecorderService(deps) {
     getRecordingRecoveryState,
     recoverInterruptedCaptures,
     deferRecordingRecovery,
-    notifyScanImportSucceeded,
+    notifyScanImportSucceeded: () => {
+      storeRequestsOfUnsavedRecordings().catch((error) => {
+        console.warn('Could not store the transcription choice of a recovered recording:', error?.message || error);
+      });
+      notifyScanImportSucceeded();
+    },
     consumeCapturedTranscriptionRequest,
     consumeCapturedAudioOnly,
     isCapturedAudioOnly,

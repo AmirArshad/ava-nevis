@@ -30,7 +30,9 @@ function createProcess() {
 }
 
 function createRecorderHarness(overrides = {}) {
-  const recordingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-selection-'));
+  const userData = makeTempDir('avanevis-selection-');
+  const recordingsDir = path.join(userData, 'recordings');
+  fs.mkdirSync(recordingsDir);
   const spawned = [];
   const historyAdds = [];
   const staged = [];
@@ -38,7 +40,7 @@ function createRecorderHarness(overrides = {}) {
   let quitWorkflowPromise = null;
   let allowImmediateQuit = false;
   const deps = {
-    app: { getPath: () => path.dirname(recordingsDir), quit() { deps.quitCalls += 1; } },
+    app: { getPath: () => userData, quit() { deps.quitCalls += 1; } },
     path,
     fs,
     dialog: { showMessageBox: async () => ({ response: 0 }) },
@@ -689,4 +691,85 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
   assert.deepEqual(transcribed, [true, true, false]);
 
   assert.match(source, /startRecording\(\{[\s\S]{0,500}?audioOnly: recordAudioOnly,/);
+});
+
+async function recordAndStop(harness, name, extra) {
+  const started = await startRecording(harness, FRENCH, extra);
+  assert.equal(started.success, true);
+  const audioPath = writeRecording(harness, name);
+  const stopPromise = harness.handlers['stop-recording']({ sender: {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  emitResult(harness, audioPath);
+  harness.proc.emit('close', 0);
+  const stopped = await stopPromise;
+  assert.equal(stopped.success, true);
+  return audioPath;
+}
+
+// The row that the scan makes when it finds the placeholder transcript of a save that failed.
+function scannedRow(audioPath, extra = {}) {
+  return {
+    id: 'scanned-1',
+    audioPath,
+    transcriptionStatus: 'completed',
+    transcriptionResult: { schemaVersion: 1, engine: 'unknown' },
+    ...extra,
+  };
+}
+
+async function scanFinished(harness) {
+  harness.service.notifyScanImportSucceeded();
+  for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('a recording whose save failed keeps its engine and language for the next save', async () => {
+  const harness = createRecorderHarness();
+  const audioPath = await recordAndStop(harness, 'recording_failed_save.wav');
+  const first = harness.service.consumeCapturedTranscriptionRequest(audioPath);
+  assert.equal(first.language, 'fr');
+  assert.deepEqual(harness.service.consumeCapturedTranscriptionRequest(audioPath), first);
+});
+
+test('the scan after a failed save stores the chosen engine and language with the recording', async () => {
+  const rows = [];
+  const staged = [];
+  let stageFails = true;
+  const harness = createRecorderHarness({
+    listMeetings: async () => rows,
+    stageTranscriptionRequest: async (meetingId, request) => {
+      if (stageFails) throw new Error('disk full');
+      staged.push({ meetingId, request });
+      return { id: meetingId, transcriptionRequest: request };
+    },
+  });
+  const audioPath = await recordAndStop(harness, 'recording_scanned.wav');
+  const chosen = harness.service.consumeCapturedTranscriptionRequest(audioPath);
+
+  await scanFinished(harness);
+  rows.push(scannedRow(audioPath));
+  await scanFinished(harness);
+  assert.equal(staged.length, 0, 'the choice is kept while it cannot be stored');
+
+  stageFails = false;
+  await scanFinished(harness);
+  assert.deepEqual(staged, [{ meetingId: 'scanned-1', request: chosen }]);
+
+  await scanFinished(harness);
+  assert.equal(staged.length, 1, 'a stored choice is not stored again');
+});
+
+test('the scan leaves a saved, a transcribed and an audio-only recording as they are', async () => {
+  const cases = [
+    [{ transcriptionStatus: 'pending', transcriptionRequest: { attemptId: 'other', engine: 'parakeet' } }],
+    [{ transcriptionResult: { schemaVersion: 1, engine: 'parakeet' } }],
+    [{ transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }, { audioOnly: true }],
+  ];
+  for (const [row, startOptions] of cases) {
+    const rows = [];
+    const harness = createRecorderHarness({ listMeetings: async () => rows });
+    const audioPath = await recordAndStop(harness, 'recording_kept.wav', startOptions);
+    rows.push(scannedRow(audioPath, row));
+    await scanFinished(harness);
+    assert.equal(harness.staged.length, 0, JSON.stringify(row));
+  }
 });
