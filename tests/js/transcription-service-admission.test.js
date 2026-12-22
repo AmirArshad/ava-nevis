@@ -1556,6 +1556,20 @@ test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupp
   await new Promise((resolve) => setTimeout(resolve, 20));
 });
 
+test('resume leaves a recording alone that was transcribed after the list was read', async () => {
+  for (const transcriptionRequest of [undefined, { engine: 'parakeet', attemptId: '11111111-1111-4111-8111-111111111111' }]) {
+    const row = { id: 'saved-meanwhile', audioPath: '/tmp/a.opus', transcriptPath: '/tmp/a.md', transcriptionStatus: 'pending', transcriptionRequest };
+    let reads = 0;
+    const harness = createServiceHarness({
+      listMeetings: async () => { reads += 1; return [{ ...row, transcriptionStatus: reads === 1 ? 'pending' : 'completed' }]; },
+      stageTranscriptionRequest: async () => { throw new Error('the saved recording must not be staged again'); },
+    });
+    const resumed = await harness.service.resumePendingTranscriptions();
+    assert.deepEqual([resumed.enqueuedCount, resumed.meetingIds, resumed.skipped], [0, [], []]);
+    assert.deepEqual(harness.getQueueState().jobs, []);
+  }
+});
+
 test('resume queues the exact saved Parakeet identity in an immutable request', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
   const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');

@@ -420,11 +420,11 @@ function createRequestResolution(context) {
 
     const enqueued = [];
     const skipped = [];
-    for (const meeting of pending) {
+    for (const listed of pending) {
       if (isQuitCommitted()) {
         break;
       }
-      const meetingId = String(meeting.id);
+      const meetingId = String(listed.id);
       if (inFlightJobsByMeetingId.has(meetingId)) {
         continue;
       }
@@ -432,7 +432,7 @@ function createRequestResolution(context) {
         || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)) {
         continue;
       }
-      if (meeting.transcriptionResumeExcluded === true) {
+      if (listed.transcriptionResumeExcluded === true) {
         skipped.push({
           meetingId,
           code: 'PENDING_MEETING_PERSIST_FAILED',
@@ -457,6 +457,12 @@ function createRequestResolution(context) {
           const current = transcriptionQueueState.jobsByMeetingId.get(meetingId);
           if (current && (current.status === QUEUE_JOB_STATUSES.queued
             || current.status === QUEUE_JOB_STATUSES.active)) {
+            return null;
+          }
+
+          // A job can have saved this recording while the loop was busy with the ones before it.
+          const meeting = (await listMeetings()).find((item) => String(item?.id) === meetingId);
+          if (String(meeting?.transcriptionStatus || '') !== 'pending') {
             return null;
           }
 
