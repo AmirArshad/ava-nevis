@@ -413,13 +413,17 @@ One main-process queue (`aiComputeActionQueue`, from `src/main/ai-compute-queue.
 
 | Job | Limit |
 |---|---|
-| Parakeet transcription | 60 min (`AI_COMPUTE_TIMEOUT_MS.parakeetTranscription`) |
+| Parakeet and Qwen3-ASR transcription | 60 min (`AI_COMPUTE_TIMEOUT_MS.parakeetTranscription`), longer for a long recording (see below) |
 | Diarization | 30 min (`AI_COMPUTE_TIMEOUT_MS.diarization`) |
-| Guided Parakeet transcription | 90 min (`AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription`), shared by the speaker pass, guided ASR and one same-engine fallback |
+| Guided Parakeet transcription | 90 min (`AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription`), longer for a long recording, shared by the speaker pass, guided ASR and one same-engine fallback |
 | Summary | 90 min (`AI_COMPUTE_TIMEOUT_MS.summary`), with the metadata-phase exemption above |
 | History Q&A (`ask-history`) | 10 min (`AI_COMPUTE_TIMEOUT_MS.historyQa`) after preflight hit |
 | Meeting preflight (`retry-transcription`) | 60 s (`AI_COMPUTE_TIMEOUT_MS.meetingPreflight`) |
 | Add-on setup validation | 15 min (`AI_COMPUTE_TIMEOUT_MS.addonValidation`) |
+
+The two transcription limits cover 30 minutes of audio. `resolveTranscriptionTimeoutMs` raises them in
+proportion for a longer recording (3 hours: 6 hours plain, 9 hours guided), up to 24 hours. An unknown
+length gets the limit in the table, never no limit.
 
 `AI_COMPUTE_TIMEOUT_MS.gpuRuntimeComputeIdleWait` (15 min) is retained for documentation only — the live path uses between-job `gpuResourceActionQueue` admission instead.
 
@@ -505,7 +509,9 @@ A user cancel of an active Parakeet attempt persists
 with phase `cancelled`, clears the cancel flag so an ordinary Retry can re-admit
 in the same session, and leaves no candidate transcript or captions,
 unless the commit was already sent and nothing proves that it was not saved
-(see `meeting-persistence.md`). History
+(see `meeting-persistence.md`). A cancel that arrives after the job ended answers
+`NO_SUCH_JOB` and leaves no cancel flag. Retry checks the audio and transcript files
+before it saves its request, so a refused Retry changes nothing in the library. History
 renders the persisted codes `PARAKEET_ARTIFACT_INVALID`, `PARAKEET_RUNTIME_INVALID`,
 `PARAKEET_GPU_UNAVAILABLE`, `PARAKEET_SELECTION_UNAVAILABLE`,
 `PARAKEET_NOT_INSTALLED`, `PARAKEET_UNSUPPORTED_LANGUAGE` and `WHISPER_RETIRED`

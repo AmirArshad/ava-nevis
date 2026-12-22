@@ -81,6 +81,13 @@ const WAYS = {
 const candidateOf = (harness) => path.join(harness.recordingsDir, 'weekly.transcript-attempt-1.md');
 const captionsOf = (harness) => path.join(harness.recordingsDir, 'weekly.captions-attempt-1.json');
 
+test('a long recording gets more time than a short one', async (t) => {
+  const harness = createQwenHarness(t);
+  harness.meeting.durationSeconds = 3 * 60 * 60;
+  await harness.runJob();
+  assert.ok(harness.log.includes('run Transcription, 360 min'), harness.log.join(' | '));
+});
+
 test('a job runs its steps in order and returns the committed meeting', async (t) => {
   const harness = createQwenHarness(t, { commit: { ai: { diarization: { speakerCount: 2 } } } });
   const { result, ...ended } = await harness.runJob();

@@ -17,6 +17,17 @@ const AI_COMPUTE_TIMEOUT_MS = Object.freeze({
   wallClockSettleGraceMs: 30 * 1000,
 });
 
+// The transcription limits above cover this much audio. A longer recording gets more time in proportion.
+const TRANSCRIPTION_LIMIT_COVERS_MS = 30 * 60 * 1000;
+// Also keeps a wrong length in the library from overflowing the timer, which would fire at once.
+const TRANSCRIPTION_LIMIT_MAX_MS = 24 * 60 * 60 * 1000;
+
+/** The limit for one transcription: never below `baseMs`, which an unknown length gets. */
+function resolveTranscriptionTimeoutMs(baseMs, durationSeconds) {
+  const scaled = baseMs * ((Number(durationSeconds) * 1000) / TRANSCRIPTION_LIMIT_COVERS_MS);
+  return Number.isFinite(scaled) ? Math.max(baseMs, Math.min(scaled, TRANSCRIPTION_LIMIT_MAX_MS)) : baseMs;
+}
+
 /** Labels for compute jobs that cannot be aborted and routinely exceed quit-drain budgets. */
 const NON_ABORTABLE_LONG_COMPUTE_LABEL_PATTERN = /^(Transcription|Speaker-guided transcription|Speaker identification|Transcription retry)(\b|$)/i;
 
@@ -313,6 +324,7 @@ function runWallClockComputeAction({
 
 module.exports = {
   AI_COMPUTE_TIMEOUT_MS,
+  resolveTranscriptionTimeoutMs,
   formatComputeTimeoutLabel,
   createCancellableProcessRegistrar,
   runWallClockComputeAction,

@@ -10,6 +10,7 @@ const {
   USER_CANCELLED_TRANSCRIPTION_ERROR,
   QUEUE_JOB_STATUSES,
   QUEUE_JOB_PHASES,
+  resolveMeetingDurationSeconds,
   upsertQueueJob,
   removeQueueJob,
   setActiveQueueMeeting,
@@ -39,6 +40,7 @@ const {
   resolveParakeetPythonExecutable,
 } = require('../parakeet-runtime');
 const { validateStoredRequest } = require('../transcription-engine-resolver');
+const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const { runDiarizationOnlyProcess } = require('../../main-process/transcription-runtime-helpers');
 
 function createParakeetJob(context) {
@@ -748,9 +750,9 @@ function createParakeetJob(context) {
     publishTranscriptionQueueState();
 
     const childResult = await runWallClockComputeAction({
-      timeoutMs: canRunGuided
+      timeoutMs: resolveTranscriptionTimeoutMs(canRunGuided
         ? AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription
-        : AI_COMPUTE_TIMEOUT_MS.parakeetTranscription,
+        : AI_COMPUTE_TIMEOUT_MS.parakeetTranscription, resolveMeetingDurationSeconds(meeting)),
       label: canRunGuided ? 'Speaker-guided transcription' : 'Transcription',
       meetingId,
       terminateProcess: terminateProcessBestEffort,

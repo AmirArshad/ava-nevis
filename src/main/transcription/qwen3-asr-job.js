@@ -11,6 +11,7 @@ const {
   USER_CANCELLED_TRANSCRIPTION_ERROR,
   QUEUE_JOB_STATUSES,
   QUEUE_JOB_PHASES,
+  resolveMeetingDurationSeconds,
   upsertQueueJob,
   removeQueueJob,
   setActiveQueueMeeting,
@@ -20,6 +21,7 @@ const {
   getTranscriptionCancelGuardGeneration,
   getTranscriptionDeleteGuardGeneration,
 } = require('../../main-process-helpers');
+const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const crypto = require('crypto');
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const {
@@ -451,7 +453,8 @@ function createQwen3AsrJob(context) {
     publishTranscriptionQueueState();
 
     const childResult = await runWallClockComputeAction({
-      timeoutMs: AI_COMPUTE_TIMEOUT_MS.qwen3AsrTranscription || AI_COMPUTE_TIMEOUT_MS.parakeetTranscription,
+      timeoutMs: resolveTranscriptionTimeoutMs(
+        AI_COMPUTE_TIMEOUT_MS.parakeetTranscription, resolveMeetingDurationSeconds(meeting)),
       label: 'Transcription',
       meetingId,
       terminateProcess: terminateProcessBestEffort,

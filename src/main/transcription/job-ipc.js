@@ -185,14 +185,14 @@ function registerJobIpc(ipcMain, context) {
     }
 
     return enqueueMeetingControl(meetingId, async () => {
-      let job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
       let hasInflight = inFlightJobsByMeetingId.has(meetingId);
       let cancelGeneration = getTranscriptionCancelGuardGeneration(
         transcriptionQueueState,
         meetingId,
       );
 
-      if (!job && !hasInflight) {
+      // The row of an ended job stays in the list, so only a job in flight can still be cancelled.
+      if (!hasInflight) {
         // Reserve cancellation BEFORE lookup so concurrent Resume/Retry cannot
         // admit cleanly during the await, then write completed over failed.
         cancelGeneration = markTranscriptionJobCancelled(transcriptionQueueState, meetingId);
@@ -200,8 +200,7 @@ function registerJobIpc(ipcMain, context) {
         try {
           const meeting = await lookupMeetingById(meetingId);
           hasInflight = inFlightJobsByMeetingId.has(meetingId);
-          job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
-          if (!hasInflight && !job) {
+          if (!hasInflight) {
             if (meeting && String(meeting.transcriptionStatus || '') === 'pending') {
               const updatedMeeting = await updateMeetingTranscriptionStatus(meetingId, {
                 status: 'failed',
@@ -259,8 +258,7 @@ function registerJobIpc(ipcMain, context) {
           // Fall through — concurrent admission raced the durable-only path.
         } catch (_lookupError) {
           hasInflight = inFlightJobsByMeetingId.has(meetingId);
-          job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
-          if (!hasInflight && !job) {
+          if (!hasInflight) {
             clearTranscriptionJobCancelFlag(
               transcriptionQueueState,
               meetingId,
@@ -276,8 +274,7 @@ function registerJobIpc(ipcMain, context) {
         }
       }
 
-      job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
-      hasInflight = inFlightJobsByMeetingId.has(meetingId);
+      const job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
       const isActiveTarget = shouldTerminateComputeJobsForMeeting({
         activeMeetingId: transcriptionQueueState.activeMeetingId,
         targetMeetingId: meetingId,
@@ -301,9 +298,6 @@ function registerJobIpc(ipcMain, context) {
           meetingId,
         );
       }
-
-      job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
-      hasInflight = inFlightJobsByMeetingId.has(meetingId);
 
       // Queued (not yet active): persist durable failed so quit/relaunch cannot
       // resurface this meeting as resumable pending.
@@ -490,6 +484,14 @@ function registerJobIpc(ipcMain, context) {
       }
       nextRequest.attemptId = crypto.randomUUID();
       nextRequest = snapshotTranscriptionRequest(nextRequest);
+      // Saving the request marks the recording as waiting, so everything that can refuse comes first.
+      if (isTranscriptionJobCancelled(transcriptionQueueState, meetingId)) {
+        const error = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
+        error.code = 'TRANSCRIPTION_CANCELLED';
+        throw error;
+      }
+      assertSafeExistingRecordingAudioPath(meeting.audioPath);
+      assertSafeExistingTranscriptPath(meeting.transcriptPath);
       await stageTranscriptionRequestForAttempt(meetingId, nextRequest);
 
       if (isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
@@ -508,8 +510,6 @@ function registerJobIpc(ipcMain, context) {
         throw error;
       }
 
-      assertSafeExistingRecordingAudioPath(meeting.audioPath);
-      assertSafeExistingTranscriptPath(meeting.transcriptPath);
       const jobPromise = admitMeetingTranscriptionJob({
         meetingId,
         language: nextRequest.language,

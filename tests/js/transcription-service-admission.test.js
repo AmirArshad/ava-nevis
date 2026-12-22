@@ -1122,7 +1122,7 @@ const SLICE_A_LEGACY_MEETING = {
   title: 'Legacy',
 };
 
-function createRetryHarness(meeting = SLICE_A_LEGACY_MEETING) {
+function createRetryHarness(meeting = SLICE_A_LEGACY_MEETING, overrides = {}) {
   const stagedRequests = [];
   return {
     ...createServiceHarness({
@@ -1136,6 +1136,7 @@ function createRetryHarness(meeting = SLICE_A_LEGACY_MEETING) {
         stagedRequests.push({ ...request });
         return { ...meeting, transcriptionRequest: { ...request } };
       },
+      ...overrides,
     }),
     stagedRequests,
   };
@@ -1223,6 +1224,39 @@ test('ordinary retry ignores caller settings; saved Parakeet is reused and saved
   assert.equal(parakeetHarness.stagedRequests[0].adapterId, savedParakeetRequest.adapterId);
   assert.equal(parakeetHarness.stagedRequests[0].artifactRevision, savedParakeetRequest.artifactRevision);
   assert.notEqual(parakeetHarness.stagedRequests[0].attemptId, savedParakeetRequest.attemptId);
+});
+
+test('a cancel that arrives after the job ended finds no job and does not block Retry', async () => {
+  const harness = createRetryHarness({ ...SLICE_A_LEGACY_MEETING, transcriptionStatus: 'failed' });
+  const handlers = registerHandlers(harness);
+  const meetingId = SLICE_A_LEGACY_MEETING.id;
+  const ended = harness.service.admitMeetingTranscriptionJob({ meetingId, request: hostParakeetRequest() });
+  harness.computeQueue.rejectAll(new Error('engine failed'));
+  await assert.rejects(ended, /engine failed/);
+  assert.equal(harness.getQueueState().jobs[0].status, QUEUE_JOB_STATUSES.failed);
+
+  const late = await handlers['cancel-pending-transcription']({}, { meetingId });
+  assert.equal(late.success, false);
+  assert.equal(late.code, 'NO_SUCH_JOB');
+  assert.equal(harness.getQueueState().jobs[0].phase, 'failed', 'the ended row stays as it was');
+
+  const retry = harness.service.admitMeetingTranscriptionJob({ meetingId, request: hostParakeetRequest() });
+  harness.computeQueue.rejectAll(new Error('test teardown'));
+  await assert.rejects(retry, /test teardown/);
+});
+
+test('a Retry that is refused because a file is missing leaves the library alone', async () => {
+  for (const check of ['assertSafeExistingRecordingAudioPath', 'assertSafeExistingTranscriptPath']) {
+    const harness = createRetryHarness({ ...SLICE_A_LEGACY_MEETING, language: 'en' }, {
+      [check]: () => { throw new Error('file is missing'); },
+    });
+    await assert.rejects(
+      registerHandlers(harness)['retry-transcription']({}, { meetingId: SLICE_A_LEGACY_MEETING.id }),
+      /file is missing/,
+    );
+    assert.equal(harness.stagedRequests.length, 0, `${check} must run before the request is saved`);
+    assert.equal(harness.getQueueState().jobs.length, 0);
+  }
 });
 
 test('H-1: explicit Whisper retry is refused and the saved request is left unchanged', async () => {

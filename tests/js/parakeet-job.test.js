@@ -22,6 +22,15 @@ const retry = (reason) => [
 
 const candidateOf = (harness) => path.join(harness.recordingsDir, 'weekly.transcript-attempt-1.md');
 
+test('a long recording gets more time than a short one', async (t) => {
+  for (const [speakers, line] of [[null, 'run Transcription, 360 min'], [SPEAKER_STATUS, 'run Speaker-guided transcription, 540 min']]) {
+    const harness = createParakeetHarness(t, { speakers });
+    harness.meeting.durationSeconds = 3 * 60 * 60;
+    await harness.runJob();
+    assert.ok(harness.log.includes(line), harness.log.join(' | '));
+  }
+});
+
 test('a plain job runs its steps in order and returns the committed meeting', async (t) => {
   const harness = createParakeetHarness(t);
   const { result, ...ended } = await harness.runJob();

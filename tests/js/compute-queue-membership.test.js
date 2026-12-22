@@ -15,6 +15,8 @@ const {
   formatComputeTimeoutLabel,
 } = require('../../src/main-process-helpers');
 
+const { resolveTranscriptionTimeoutMs } = require('../../src/main-process/compute-timeout-helpers');
+
 /** Handlers that MUST run on aiComputeActionQueue (docs/development/contracts/local-ai.md). */
 const COMPUTE_QUEUE_HANDLERS = [
   'diarize-transcript',
@@ -107,6 +109,20 @@ test('AI_COMPUTE_TIMEOUT_MS pins diarization, Parakeet, summary, meeting preflig
 test('formatComputeTimeoutLabel renders the Parakeet budgets in minutes', () => {
   assert.equal(formatComputeTimeoutLabel(AI_COMPUTE_TIMEOUT_MS.parakeetTranscription), '60 minutes');
   assert.equal(formatComputeTimeoutLabel(AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription), '90 minutes');
+});
+
+test('the transcription limit grows with the recording and is never missing', () => {
+  const plain = AI_COMPUTE_TIMEOUT_MS.parakeetTranscription;
+  const guided = AI_COMPUTE_TIMEOUT_MS.guidedParakeetTranscription;
+  const hours = (count) => count * 60 * 60;
+  for (const length of [undefined, null, NaN, Infinity, -5, 0, '1:35', 60, hours(0.5)]) {
+    assert.equal(resolveTranscriptionTimeoutMs(plain, length), plain, String(length));
+    assert.equal(resolveTranscriptionTimeoutMs(guided, length), guided, String(length));
+  }
+  assert.equal(resolveTranscriptionTimeoutMs(plain, hours(3)), hours(6) * 1000);
+  assert.equal(resolveTranscriptionTimeoutMs(guided, hours(3)), hours(9) * 1000);
+  // A wrong length in the library must not overflow the timer, which would stop the job at once.
+  assert.equal(resolveTranscriptionTimeoutMs(plain, 1e12), hours(24) * 1000);
 });
 
 test('addon validation and guided Parakeet wall-clock wrappers appear in source', () => {
