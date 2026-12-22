@@ -659,8 +659,16 @@ def _parse_question(run: _RetrievalRun, now: Optional[date | datetime]) -> None:
         run.scoped_headers = [h for h in run.scoped_headers if h["hasText"]]
         run.total_indexed = int(run.conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
 
+    _read_dates_and_topic(run, now)
+    if run.temporal["vagueRange"] and run.topic_tokens:
+        # "The opening hours from Monday to Friday": the days belong to the subject. Hiding the other
+        # recordings could hide the answer.
+        _read_dates_and_topic(run, now, vague_ranges=False)
+
+
+def _read_dates_and_topic(run: _RetrievalRun, now: Optional[date | datetime], vague_ranges: bool = True) -> None:
     available_dates = [str(h.get("date") or "")[:10] for h in run.scoped_headers if h.get("date")]
-    run.temporal = parse_temporal_constraints(run.raw_question, available_dates, now=now)
+    run.temporal = parse_temporal_constraints(run.raw_question, available_dates, now=now, vague_ranges=vague_ranges)
 
     run.eff_from, run.eff_to, run.date_conflict = _intersect_date_bounds(
         run.normalized_scope["dateFrom"],

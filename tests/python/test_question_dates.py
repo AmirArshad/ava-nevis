@@ -204,6 +204,29 @@ def test_latest_skips_recordings_without_text_and_the_count_leaves_them_out(tmp_
     assert _ask(library, "What happened?", scope=only_silent)[:2] == ([], 0)
 
 
+def test_weekdays_and_months_that_belong_to_the_subject_do_not_hide_recordings(tmp_path):
+    """"Open from Monday to Friday" is what was said. Without a subject the same words name a period."""
+    library = _library(tmp_path, [
+        ("ads", "2026-09-04T09:00:00", _said("The marketing campaign budget is forty thousand from January to March."), {}),
+        ("shop", "2026-09-03T09:00:00", _said("The shop opening hours are nine to five from Monday to Friday."), {}),
+        ("crane", "2026-09-15T09:00:00", _said("The crane needs pilings."), {}),
+    ])
+    for question, meeting_id in [
+        ("What is the marketing campaign budget from January to March?", "ads"),
+        ("What is the marketing campaign budget for January to March?", "ads"),
+        ("What are the shop opening hours from Monday to Friday?", "shop"),
+    ]:
+        found, _count, result = _ask(library, question)
+        assert meeting_id in found, question
+        assert result["detectedDateFilter"] == "", question
+    assert _ask(library, "What was said from Monday to Wednesday?")[:2] == (["crane"], 1)
+    # A day, a year, today or "last week" names a period, whatever the subject is.
+    for question in ("Which shop hours from 14 September to 16 September?", "Which shop hours from Monday to today?"):
+        assert "shop" not in _ask(library, question)[0], question
+    assert _ask(library, "Which shop hours from January 2026 to March 2026?")[2]["detectedDateFilter"]
+    assert _ask(library, "Which shop hours last week from Monday to Friday?")[2]["detectedDateFilter"]
+
+
 @pytest.mark.parametrize("recordings", [[], [("waiting", "2026-09-16T09:00:00", PLACEHOLDER, {})]])
 @pytest.mark.parametrize("question", [
     "Summarize my latest recording", "What is the latest on pilings?", "What happened from Monday to Wednesday?",

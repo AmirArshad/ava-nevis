@@ -457,8 +457,13 @@ def _resolve_range(
     ))
 
 
+def _is_vague_point(point: re.Match[str]) -> bool:
+    """A weekday or a month alone: "open from Monday to Friday" is no period to search in."""
+    return bool(point["weekday"] or (point["month3"] and not point["year3"]))
+
+
 def _find_ranges(
-    raw: str, available_dates: Set[str], today: date
+    raw: str, available_dates: Set[str], today: date, vague_ranges: bool = True
 ) -> List[Tuple[Tuple[int, int], Tuple[str, str]]]:
     """Every "between A and B", "from A to B" and "A - B" of dates, with its place in the question."""
     last_week = bool(re.search(r"\blast\s+week\b", raw, re.IGNORECASE))
@@ -475,6 +480,8 @@ def _find_ranges(
             continue
         named_only = any(point["weekday"] or point["near"] or point["month3"] for point in (first, last))
         if named_only and word == "from" and _MOVED_RE.search(raw[:start.start()]):
+            continue
+        if not vague_ranges and _is_vague_point(first) and _is_vague_point(last):
             continue
         found = _resolve_range(first, last, available_dates, today, last_week)
         if found:
@@ -505,8 +512,13 @@ def parse_temporal_constraints(
     available_dates: Sequence[str],
     *,
     now: Optional[date | datetime] = None,
+    vague_ranges: bool = True,
 ) -> Dict[str, Any]:
-    """Parse explicit and relative dates deterministically against indexed dates."""
+    """Parse explicit and relative dates deterministically against indexed dates.
+
+    ``vague_ranges=False`` leaves out ranges that name only weekdays or months. ``vagueRange`` in the
+    result says that nothing else limits the question.
+    """
     raw = str(question or "")
     today = (
         now.date()
@@ -526,7 +538,7 @@ def parse_temporal_constraints(
         spans.append((match.start(), match.end()))
 
     # 0. Ranges. Single dates are then read from the rest of the question.
-    ranges = _find_ranges(raw, date_set, today)
+    ranges = _find_ranges(raw, date_set, today, vague_ranges)
     rest = raw
     for (start, end), _days in ranges:
         spans.append((start, end))
@@ -599,6 +611,7 @@ def parse_temporal_constraints(
             break
 
     candidate_dates = list(dict.fromkeys(candidate_dates))
+    vague_range = bool(ranges) and not candidate_dates and not _find_ranges(raw, date_set, today, vague_ranges=False)
     if candidate_dates or ranges:
         detected_label = " / ".join([*(f"{first} – {last}" for _span, (first, last) in ranges), *candidate_dates])
         days = [*candidate_dates, *(day for _span, found in ranges for day in found)]
@@ -659,6 +672,7 @@ def parse_temporal_constraints(
         "dateFrom": date_from,
         "dateTo": date_to,
         "candidateDates": candidate_dates,
+        "vagueRange": vague_range,
         "latestOnly": bool(latest_noun),
         "latestNoun": latest_noun,
         "recentHint": recent_hint,
