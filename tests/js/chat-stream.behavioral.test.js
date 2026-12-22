@@ -1,0 +1,243 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, outline, plain, settle } = require('./renderer-page-helpers');
+
+const QUESTION = { role: 'user', content: 'What was decided?' };
+const ALL = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+const FILTERED = { ...ALL, type: 'selected_meetings', meetingIds: ['7'], tags: ['lecture'] };
+
+/** Renders one chat. `calls` holds what the page called, `text(class)` the text of matching elements. */
+function chat({ messages = [], scope = ALL, meetings = [{ id: '7', title: 'Standup' }], state = {}, globals = {}, missing } = {}) {
+  const calls = [];
+  const loaded = loadRendererPage({ globals, missing });
+  const { page, byId } = loaded;
+  loaded.set({
+    meetings,
+    '__state': { draftKey: 'thread:t1', activeThread: { id: 't1', scope, messages }, eligibility: { eligible: true }, sending: false, ...state },
+  });
+  loaded.run('Object.assign(chatState, __state)');
+  const spy = (name, result) => { page[name] = (...args) => { calls.push([name, ...args.filter((arg) => !arg?.tagName).map(plain)]); return result; }; };
+  loaded.set({ triggerAudioImportFromUi: (_, options) => calls.push(['triggerAudioImportFromUi', plain(options)]) });
+  for (const name of ['sendCurrentChatQuestion', 'toggleChatScopePopover', 'sendChatQuestionText', 'openMeetingAtTimestamp', 'showAppToast',
+    'activateTab', 'autoResizeChatInput', 'renderChatOnboardingAndComposer', 'syncChatProgressBanner']) spy(name);
+  spy('applyChatScope', Promise.resolve(true));
+  page.renderChatStream();
+  const messagesEl = byId('chat-messages');
+  const all = (className) => messagesEl.querySelectorAll(`.${className}`);
+  return { ...loaded, calls, messagesEl, all, text: (className) => all(className).map((element) => element.textContent) };
+}
+
+test('an empty chat without recordings offers import, record and General chat', () => {
+  const { byId, calls, document, set } = chat({ meetings: [], state: { activeThread: null } });
+  const grid = byId('chat-starter-prompts');
+  assert.equal(byId('chat-empty-state').hidden, false);
+  assert.equal(grid.classList.contains('chat-empty-actions'), true);
+  assert.deepEqual(grid.children.map((button) => [button.dataset.emptyAction, button.textContent, button.disabled]),
+    [['import', 'Import audio', false], ['record', 'Record audio', false], ['general', 'Use General chat', true]]);
+  calls.length = 0;
+  grid.children.forEach((button) => button.click());
+  assert.deepEqual(calls, [
+    ['triggerAudioImportFromUi', { openHistory: true }], ['activateTab', 'record'],
+    ['applyChatScope', { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }],
+  ]);
+  assert.equal(document.activeElement.id, 'record-btn');
+  calls.length = 0;
+  set({ triggerAudioImportFromUi: undefined });
+  let clicked = 0;
+  byId('import-audio-button').addEventListener('click', () => { clicked += 1; });
+  grid.children[0].click();
+  assert.deepEqual([calls, clicked], [[['activateTab', 'history']], 1]);
+});
+
+test('General chat stays available only while a model can answer and no scope change is running', () => {
+  const disabled = (state) => chat({ meetings: [], state: { activeThread: { id: 't1', messages: [] }, ...state } })
+    .byId('chat-starter-prompts').children[2].disabled;
+  assert.equal(disabled({}), false);
+  assert.equal(disabled({ scopeUpdatePending: true }), true);
+  assert.equal(disabled({ eligibility: { eligible: false } }), true);
+  assert.equal(disabled({ draftKey: 'thread:other' }), true);
+});
+
+test('an empty chat with recordings offers starter questions and sends the clicked one', () => {
+  const { byId, calls, run } = chat();
+  const grid = byId('chat-starter-prompts');
+  assert.equal(grid.classList.contains('chat-empty-actions'), false);
+  assert.equal(grid.children.length, 3);
+  assert.deepEqual(grid.children.map((button) => button.disabled), [false, false, false]);
+  calls.length = 0;
+  grid.children[1].click();
+  assert.equal(byId('chat-input').value, grid.children[1].textContent);
+  assert.deepEqual(calls.map(([name]) => name), ['autoResizeChatInput', 'renderChatOnboardingAndComposer', 'sendCurrentChatQuestion']);
+  calls.length = 0;
+  run('chatState.eligibility = { eligible: false }');
+  grid.children[1].click();
+  assert.deepEqual(calls, [], 'a model that is gone by now sends nothing');
+  const bare = chat({ missing: ['chat-input'] });
+  bare.calls.length = 0;
+  bare.byId('chat-starter-prompts').children[1].click();
+  assert.deepEqual(bare.calls, []);
+  const general = chat({ meetings: [], scope: { ...ALL, type: 'none' } }).byId('chat-starter-prompts');
+  assert.deepEqual([general.children.length, general.children[0].disabled], [3, false]);
+  assert.equal(chat({ state: { draftKey: 'thread:other' } }).byId('chat-starter-prompts').children[0].disabled, true);
+  assert.equal(chat({ state: { eligibility: { eligible: false } } }).byId('chat-starter-prompts').children[0].disabled, true);
+});
+
+test('messages replace the empty state and scroll to the end after the next frame', () => {
+  const frames = [];
+  const { byId, messagesEl, calls, page } = chat({ messages: [QUESTION, { role: 'assistant', content: 'Ship it.' }], globals: { requestAnimationFrame: (run) => frames.push(run) } });
+  assert.equal(byId('chat-empty-state').hidden, true);
+  assert.equal(byId('chat-starter-prompts').children.length, 0);
+  assert.deepEqual(messagesEl.children.map((turn) => [turn.className, turn.tagName]), [['chat-turn-user', 'DIV'], ['chat-turn-assistant', 'ARTICLE']]);
+  assert.equal(calls.at(-1)[0], 'syncChatProgressBanner');
+  byId('chat-stream-scroll').scrollHeight = 900;
+  assert.equal(frames.length, 1);
+  frames[0]();
+  assert.equal(byId('chat-stream-scroll').scrollTop, 900);
+  page.renderChatStream();
+  assert.equal(messagesEl.children.length, 2, 'a new render replaces the old one');
+  const empty = [];
+  chat({ globals: { requestAnimationFrame: (run) => empty.push(run) } });
+  assert.equal(empty.length, 0);
+  assert.deepEqual(chat({ missing: ['chat-messages'] }).calls, [], 'a page without the message list renders nothing');
+});
+
+test('a notice shows its text and its actions ask the preceding question again', async () => {
+  const notice = { role: 'assistant', status: 'no_matching_excerpts', searchedMeetingCount: 3 };
+  const { all, text, calls } = chat({ messages: [QUESTION, notice], scope: FILTERED, state: { popoverOpen: true } });
+  assert.equal(all('chat-status-callout')[0].className, 'chat-status-callout is-no_matching_excerpts');
+  assert.deepEqual(text('chat-callout-title'), ['No matching passages found in the selected recordings.']);
+  assert.deepEqual(text('chat-callout-explanation'), []);
+  assert.deepEqual(text('chat-callout-detail'), ['Searched 3 recordings']);
+  const buttons = all('chat-callout-action-btn');
+  assert.deepEqual(buttons.map((button) => [button.textContent, button.disabled]),
+    [['Search all recordings', false], ['Reset filters', false], ['Ask without recordings', false]]);
+  assert.equal(all('chat-copy-answer-btn').length, 0, 'a notice has no answer to copy');
+  calls.length = 0;
+  buttons[0].click();
+  await settle();
+  assert.deepEqual(calls, [['applyChatScope', ALL], ['toggleChatScopePopover', false],
+    ['sendChatQuestionText', QUESTION.content, { overrideScope: ALL }]]);
+
+  const failed = chat({ messages: [QUESTION, { role: 'assistant', status: 'verification_failed' }] });
+  assert.equal(chat({ messages: [QUESTION, { role: 'assistant', status: 'insufficient_evidence', evidenceCount: 2, content: 'Too little.' }] })
+    .text('chat-callout-explanation')[0], 'Too little.');
+  failed.calls.length = 0;
+  failed.all('chat-callout-action-btn')[0].click();
+  await settle();
+  assert.deepEqual(failed.calls, [['sendChatQuestionText', QUESTION.content, { overrideScope: null }]], 'Retry keeps the scope');
+});
+
+test('a notice action stops when the chat cannot send, the scope change fails or the user left', async () => {
+  const messages = [QUESTION, { role: 'assistant', status: 'no_matching_excerpts' }];
+  for (const change of ['chatState.sending = true', 'chatState.scopeUpdatePending = true', 'chatState.eligibility = { eligible: false }', "chatState.draftKey = 'thread:x'"]) {
+    const { all, calls, run } = chat({ messages, scope: FILTERED });
+    calls.length = 0;
+    run(change);
+    all('chat-callout-action-btn')[0].click();
+    await settle();
+    assert.deepEqual(calls, [], change);
+  }
+  const refused = chat({ messages, scope: FILTERED });
+  refused.page.applyChatScope = async () => false;
+  refused.calls.length = 0;
+  refused.all('chat-callout-action-btn')[0].click();
+  await settle();
+  assert.deepEqual(refused.calls, []);
+  const left = chat({ messages, scope: FILTERED });
+  left.page.applyChatScope = async () => { left.run('chatState.navigation = 99'); return true; };
+  left.calls.length = 0;
+  left.all('chat-callout-action-btn')[0].click();
+  await settle();
+  assert.deepEqual(left.calls, []);
+  for (const state of [{ sending: true }, { scopeUpdatePending: true }, { eligibility: { eligible: false } }, { draftKey: 'thread:x' }]) {
+    assert.equal(chat({ messages, scope: FILTERED, state }).all('chat-callout-action-btn')[0].disabled, true, JSON.stringify(state));
+  }
+});
+
+test('a notice uses the nearest earlier question and has no actions without one', () => {
+  const notice = { role: 'assistant', status: 'verification_failed' };
+  assert.equal(chat({ messages: [notice] }).all('chat-callout-actions').length, 0);
+  const { all, calls } = chat({ messages: [QUESTION, { role: 'user', content: 'And who?' }, { role: 'user', content: '' }, notice] });
+  calls.length = 0;
+  all('chat-callout-action-btn')[0].click();
+  assert.equal(calls[0][1], 'And who?');
+});
+
+test('the sources drawer lists each citation with its time, tag, speaker and excerpt', () => {
+  const citations = [
+    { meetingId: '7', meetingTitle: 'Standup', startSec: 65, tag: 'lecture', speaker: 'Ana', meetingDate: '2026-03-04T10:00:00Z', excerpt: 'We ship.' },
+    { meetingId: '8', startSec: 5, tag: 'custom' },
+    { meetingId: '9', meetingTitle: 'Retro', kind: 'summary' },
+    { meetingId: '10' },
+  ];
+  const { all, text, calls, run } = chat({ messages: [QUESTION, { role: 'assistant', content: 'Yes.', citations }] });
+  assert.equal(all('chat-sources-drawer')[0].children[0].textContent, 'Sources (4)');
+  const pills = all('chat-citation-pill');
+  assert.deepEqual(pills.map((pill) => pill.textContent), ['Standup · 01:05', 'Recording · 00:05', 'Retro · Summary', 'Recording']);
+  const chips = all('chat-source-tag-chip');
+  assert.deepEqual(chips.map((chip) => [chip.dataset.tag, chip.textContent]), [['lecture', 'Lecture / Study'], [undefined, 'custom']]);
+  const head = all('chat-source-item-head')[0];
+  assert.ok(head.textContent.endsWith(`Ana · ${run('formatDate')(citations[0].meetingDate)}`), head.textContent);
+  assert.deepEqual(text('chat-source-excerpt'), ['We ship.', '', '', '']);
+  calls.length = 0;
+  pills[0].click();
+  assert.deepEqual(calls, [['openMeetingAtTimestamp', '7', 65]]);
+});
+
+test('a notice shows the sources that were inspected, an answer does not', () => {
+  const inspectedSources = [{ meetingId: '7', startSec: 1 }];
+  const insufficient = { role: 'assistant', status: 'insufficient_evidence', inspectedSources };
+  assert.equal(chat({ messages: [QUESTION, insufficient] }).all('chat-sources-drawer')[0].children[0].textContent, 'Sources inspected (1)');
+  assert.equal(chat({ messages: [QUESTION, { role: 'assistant', content: 'x', inspectedSources }] }).all('chat-sources-drawer').length, 0);
+});
+
+test('the line under an answer names the model and copies the answer', async () => {
+  const written = [];
+  const timers = [];
+  const cleared = [];
+  const answer = { role: 'assistant', content: 'Ship it.', modelName: 'Model One', chatMode: 'general' };
+  const { all, text, calls, page } = chat({
+    messages: [QUESTION, answer, { role: 'assistant', content: 'Two' }],
+    globals: { setTimeout: (run, ms) => { timers.push({ run, ms }); return timers.length; }, clearTimeout: (id) => cleared.push(id) },
+  });
+  assert.deepEqual(text('chat-turn-meta-text'), ['Model One · General chat (no recordings)']);
+  assert.equal(all('chat-turn-meta-row')[0].classList.contains('is-general-mode'), true);
+  assert.equal(all('chat-turn-meta-row')[1].classList.contains('is-general-mode'), false);
+  const [first, second] = all('chat-copy-answer-btn');
+  page.navigator.clipboard = { writeText: async (value) => { written.push(value); } };
+  timers.length = 0;
+  first.click();
+  await settle();
+  assert.deepEqual(written, ['Ship it.']);
+  assert.notEqual(outline(first.children[0]), outline(second.children[0]), 'the icon changes too');
+  assert.deepEqual([first.textContent, first.className, second.textContent], ['Copied', 'chat-copy-answer-btn is-copied', 'Copy']);
+  first.click();
+  second.click();
+  await settle();
+  assert.deepEqual(cleared, [1], 'a second click restarts the timer of that answer only');
+  assert.deepEqual(timers.map(({ ms }) => ms), [1500, 1500, 1500]);
+  timers[1].run();
+  assert.deepEqual([first.textContent, second.textContent], ['Copy', 'Copied']);
+  first.click();
+  await settle();
+  assert.deepEqual(cleared, [1], 'a finished timer is forgotten');
+  page.navigator.clipboard = undefined;
+  calls.length = 0;
+  second.click();
+  await settle();
+  assert.deepEqual(calls, [['showAppToast', 'Couldn’t copy the answer.', 'error']]);
+});
+
+test('a question being sent shows with the draft of its answer', () => {
+  const sending = { sending: true, sendingKey: 'thread:t1', optimisticQuestion: 'New one?' };
+  const draft = chat({ messages: [QUESTION], state: { ...sending, streamingDraft: 'Thinking' } });
+  assert.deepEqual(draft.text('chat-user-bubble'), ['What was decided?', 'New one?']);
+  assert.match(outline(draft.messagesEl.children[2]), /^<article\.chat-turn-assistant\.is-streaming><div#chat-streaming-draft-body\.chat-markdown>/);
+  assert.equal(draft.messagesEl.children[2].textContent, 'Thinking');
+  assert.equal(chat({ state: sending }).messagesEl.children.length, 1);
+  const elsewhere = chat({ state: { ...sending, sendingKey: 'thread:t2', streamingDraft: 'x' } });
+  assert.equal(elsewhere.messagesEl.children.length, 0);
+  assert.equal(elsewhere.byId('chat-empty-state').hidden, false);
+});
