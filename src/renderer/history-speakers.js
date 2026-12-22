@@ -526,3 +526,13 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
   });
   transcriptEl.appendChild(fragment);
 }
+
+function setupDiarizationEvents() {
+  if (window.electronAPI.onDiarizationProgress) {
+    registerCleanup(window.electronAPI.onDiarizationProgress((progress) => {
+      if (progress && progress.message) {
+        addLog(progress.message);
+      }
+    }));
+  }
+}

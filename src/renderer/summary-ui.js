@@ -741,3 +741,48 @@ async function saveMeetingSummaryToFile() {
     alert(`Failed to save summary: ${err.message}`);
   }
 }
+
+function setupSummaryActions() {
+  const generateSummaryBtn = document.getElementById('generate-summary-btn');
+  if (generateSummaryBtn) {
+    generateSummaryBtn.addEventListener('click', () => handleSummaryGenerationButtonClick(currentMeetingId, generateSummaryBtn));
+  }
+
+  const regenerateSummaryBtn = document.getElementById('regenerate-summary-btn');
+  if (regenerateSummaryBtn) {
+    regenerateSummaryBtn.addEventListener('click', () => handleSummaryGenerationButtonClick(currentMeetingId, regenerateSummaryBtn));
+  }
+
+  const copySummaryBtn = document.getElementById('copy-summary-btn');
+  if (copySummaryBtn) {
+    copySummaryBtn.addEventListener('click', copyMeetingSummary);
+  }
+
+  const saveSummaryBtn = document.getElementById('save-summary-btn');
+  if (saveSummaryBtn) {
+    saveSummaryBtn.addEventListener('click', saveMeetingSummaryToFile);
+  }
+}
+
+function setupSummaryEvents() {
+  if (window.electronAPI.onSummaryProgress) {
+    registerCleanup(window.electronAPI.onSummaryProgress((progress) => {
+      if (progress && progress.phase === 'error' && progress.errorCode) {
+        // Keep it only for the attempt that is running, so a late event cannot
+        // describe a later attempt or another recording.
+        if (summaryGenerationMeetingId
+          && (!progress.meetingId || meetingIdsEqual(progress.meetingId, summaryGenerationMeetingId))) {
+          lastSummaryErrorEvent = {
+            meetingId: progress.meetingId || null,
+            errorCode: progress.errorCode,
+            errorDetails: progress.errorDetails || null,
+          };
+        }
+        return;
+      }
+      if (progress && progress.message) {
+        addLog(progress.message);
+      }
+    }));
+  }
+}

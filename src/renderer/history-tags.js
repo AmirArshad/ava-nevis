@@ -267,3 +267,75 @@ async function commitMeetingTagChange(meetingId, nextTag) {
     showAppToast(`Could not update tag: ${error.message}`, 'error');
   }
 }
+
+/** The tag buttons of the open meeting and of the next recording, and what closes an open picker. */
+function setupMeetingTagListeners() {
+  const meetingTagBtn = document.getElementById('meeting-tag-btn');
+  const meetingTagPopover = document.getElementById('meeting-tag-popover');
+  if (meetingTagBtn && meetingTagPopover) {
+    meetingTagBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const active = findMeetingById(currentMeetingId);
+      toggleTagPickerPopover({
+        triggerBtn: meetingTagBtn,
+        popoverEl: meetingTagPopover,
+        currentTag: normalizeTag(active && active.tag),
+        onSelect: async (nextTag) => {
+          if (currentMeetingId) {
+            await commitMeetingTagChange(currentMeetingId, nextTag);
+          }
+        },
+      });
+    });
+  }
+
+  const recordingTagBtn = document.getElementById('recording-tag-btn');
+  const recordingTagPopover = document.getElementById('recording-tag-popover');
+  if (recordingTagBtn && recordingTagPopover) {
+    renderRecordingTagControl();
+    recordingTagBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleTagPickerPopover({
+        triggerBtn: recordingTagBtn,
+        popoverEl: recordingTagPopover,
+        currentTag: selectedRecordingTag,
+        rightAlign: true,
+        onSelect: (nextTag) => {
+          selectedRecordingTag = nextTag;
+          if (recordingState !== 'idle') {
+            activeRecordingTag = nextTag;
+          }
+          renderRecordingTagControl();
+        },
+      });
+    });
+  }
+
+  const summaryMismatchRegenBtn = document.getElementById('summary-tag-mismatch-regenerate');
+  if (summaryMismatchRegenBtn) {
+    summaryMismatchRegenBtn.addEventListener('click', () => {
+      if (summaryGenerationMeetingId || summaryMismatchRegenBtn.disabled) return;
+      const targetBtn = document.getElementById('regenerate-summary-btn') || summaryMismatchRegenBtn;
+      void handleSummaryGenerationButtonClick(currentMeetingId, targetBtn);
+    });
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!activeOpenTagPopover) return;
+    const { triggerBtn, popoverEl } = activeOpenTagPopover;
+    if (popoverEl?.contains(event.target) || triggerBtn?.contains(event.target)) {
+      return;
+    }
+    closeActiveTagPopover({ restoreFocus: false });
+  });
+
+  window.addEventListener('resize', () => closeActiveTagPopover());
+  window.addEventListener('scroll', (event) => {
+    if (activeOpenTagPopover && !activeOpenTagPopover.popoverEl.contains(event.target)) closeActiveTagPopover();
+  }, true);
+  document.addEventListener('focusout', (event) => {
+    if (!activeOpenTagPopover || !event.relatedTarget) return;
+    const { triggerBtn, popoverEl } = activeOpenTagPopover;
+    if (!triggerBtn.contains(event.relatedTarget) && !popoverEl.contains(event.relatedTarget)) closeActiveTagPopover();
+  });
+}

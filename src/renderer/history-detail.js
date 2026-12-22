@@ -910,3 +910,26 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
     }
   }
 }
+
+function setupHistoryDetailActions() {
+  if (deleteMeeting) {
+    deleteMeeting.addEventListener('click', () => deleteMeetingHandler(currentMeetingId));
+  }
+
+  // Copy transcript from meeting details
+  const copyTranscriptBtn = document.getElementById('copy-transcript-btn');
+  if (copyTranscriptBtn) {
+    copyTranscriptBtn.addEventListener('click', copyMeetingTranscript);
+  }
+
+  // Save transcript from meeting details (history)
+  const saveMeetingTranscriptBtn = document.getElementById('save-meeting-transcript-btn');
+  if (saveMeetingTranscriptBtn) {
+    saveMeetingTranscriptBtn.addEventListener('click', saveMeetingTranscriptToFile);
+  }
+
+  const retryTranscriptionBtn = document.getElementById('retry-transcription-btn');
+  if (retryTranscriptionBtn) {
+    retryTranscriptionBtn.addEventListener('click', retryMeetingTranscription);
+  }
+}

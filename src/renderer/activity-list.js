@@ -739,3 +739,72 @@ async function resumePendingTranscriptionsFromBanner() {
     updateResumePendingBanner();
   }
 }
+
+function setupQueueResumeButton() {
+  if (resumePendingBtn) {
+    resumePendingBtn.addEventListener('click', () => {
+      void resumePendingTranscriptionsFromBanner();
+    });
+  }
+}
+
+function setupQueueEvents() {
+  registerCleanup(window.electronAPI.onTranscriptionProgress((data) => {
+    // Payload remains a raw string (IPC contract). Attribute via activeMeetingId.
+    const activeId = transcriptionQueueState.activeMeetingId;
+    if (activeId) {
+      addLog(`[${activeId}] ${data}`);
+    } else {
+      addLog(data);
+    }
+  }));
+
+  if (typeof window.electronAPI.onTranscriptionQueueState === 'function') {
+    registerCleanup(window.electronAPI.onTranscriptionQueueState((payload) => {
+      if (!applyTranscriptionQueueState(payload)) {
+        return;
+      }
+      // Reload History only when a job newly reaches a terminal status — main
+      // keeps terminal rows in the session payload, so a naive "any terminal"
+      // check reloads on every publish after the first completion.
+      const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : [];
+      const seenIds = new Set();
+      let hasNewTerminalTransition = false;
+      for (const job of jobs) {
+        const meetingId = String(job && job.meetingId || '').trim();
+        const status = String(job && job.status || '');
+        if (!meetingId) {
+          continue;
+        }
+        seenIds.add(meetingId);
+        const isTerminal = status === 'ready' || status === 'failed' || status === 'cancelled';
+        if (!isTerminal) {
+          lastSeenTerminalTranscriptionStatuses.delete(meetingId);
+          invalidateMeetingDetailCache(meetingId);
+          continue;
+        }
+        if (lastSeenTerminalTranscriptionStatuses.get(meetingId) !== status) {
+          hasNewTerminalTransition = true;
+          lastSeenTerminalTranscriptionStatuses.set(meetingId, status);
+          invalidateMeetingDetailCache(meetingId);
+          if (status === 'ready') showCompletionToast(job);
+          if (String(currentMeetingId) === meetingId) {
+            void refreshMeetingDetails(meetingId);
+          } else if (status === 'ready') {
+            prefetchReadyMeetingDetails(meetingId);
+          }
+        }
+      }
+      for (const meetingId of [...lastSeenTerminalTranscriptionStatuses.keys()]) {
+        if (!seenIds.has(meetingId)) {
+          lastSeenTerminalTranscriptionStatuses.delete(meetingId);
+        }
+      }
+      if (hasNewTerminalTransition) {
+        loadMeetingHistory({ fromQueueEvent: true }).catch((error) => {
+          console.warn('Could not refresh history after queue-state update:', error);
+        });
+      }
+    }));
+  }
+}

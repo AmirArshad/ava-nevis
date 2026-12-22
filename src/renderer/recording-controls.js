@@ -745,3 +745,97 @@ function getDefaultCaptureMode() {
   }
   return 'mic-and-desktop';
 }
+
+/** The record button, its capture mode menu and the discard button. */
+function setupRecordButtonListeners() {
+  recordBtn.addEventListener('click', handleRecordButtonClick);
+  if (recordModeToggle && recordModeMenu) {
+    recordModeToggle.addEventListener('click', () => {
+      if (recordingState !== 'idle') return;
+      if (recordModeMenu.hidden) {
+        openRecordModeMenu();
+      } else {
+        closeRecordModeMenu({ restoreFocus: true });
+      }
+    });
+
+    // Escape must work with focus on the toggle too, not only inside the menu.
+    recordModeToggle.addEventListener('keydown', (event) => {
+      if (recordModeMenu.hidden) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRecordModeMenu({ restoreFocus: true });
+      }
+    });
+
+    recordModeMenu.addEventListener('click', (event) => {
+      const mode = event.target?.closest?.('[data-capture-mode]')?.dataset?.captureMode;
+      if (!mode) return;
+      // Lifecycle guard: a menu left open by a state change must never start a
+      // recording. The toggle is also disabled and the menu force-closed by
+      // updateControlsState() for every non-idle state.
+      if (recordingState !== 'idle') {
+        closeRecordModeMenu({ restoreFocus: true });
+        return;
+      }
+      closeRecordModeMenu({ restoreFocus: true });
+      void startRecording(mode);
+    });
+
+    recordModeMenu.addEventListener('keydown', (event) => {
+      const items = getRecordModeMenuItems();
+      const decision = resolveRecordModeMenuKeyAction({
+        key: event.key,
+        itemCount: items.length,
+        activeIndex: items.indexOf(document.activeElement),
+        isOpen: !recordModeMenu.hidden,
+      });
+
+      if (decision.preventDefault) {
+        event.preventDefault();
+      }
+      if (decision.action === 'close') {
+        closeRecordModeMenu({ restoreFocus: decision.restoreFocus });
+      } else if (decision.action === 'focus') {
+        items[decision.focusIndex]?.focus();
+      }
+    });
+
+    // Dismiss on any outside interaction, and whenever focus leaves the split
+    // control entirely (click-away, window blur, programmatic focus moves).
+    document.addEventListener('pointerdown', (event) => {
+      if (recordModeMenu.hidden) return;
+      if (recordModeMenu.contains(event.target) || recordModeToggle.contains(event.target)) {
+        return;
+      }
+      closeRecordModeMenu({ restoreFocus: false });
+    });
+    document.addEventListener('focusin', (event) => {
+      if (recordModeMenu.hidden) return;
+      if (recordModeMenu.contains(event.target) || recordModeToggle.contains(event.target)) {
+        return;
+      }
+      closeRecordModeMenu({ restoreFocus: false });
+    });
+    window.addEventListener('blur', () => closeRecordModeMenu({ restoreFocus: false }));
+  }
+  if (discardRecordingBtn) {
+    discardRecordingBtn.addEventListener('click', () => {
+      void discardRecording();
+    });
+  }
+}
+
+function setupSourceMuteButtons() {
+  if (micMuteBtn) {
+    micMuteBtn.addEventListener('click', () => {
+      void toggleRecordingSourceMute('mic');
+    });
+  }
+
+  if (desktopMuteBtn) {
+    desktopMuteBtn.addEventListener('click', () => {
+      void toggleRecordingSourceMute('desktop');
+    });
+  }
+}

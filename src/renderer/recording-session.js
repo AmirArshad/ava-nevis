@@ -929,3 +929,166 @@ async function transcribeAudio(options = {}) {
     activeRecordingTranscriptionSelection = null;
   }
 }
+
+function setupRecordingProgressEvents() {
+  // Listen for progress updates
+  registerCleanup(window.electronAPI.onRecordingProgress((data) => {
+    const message = typeof data === 'string' ? data : data && data.message;
+    if (!message) {
+      return;
+    }
+
+    addLog(message);
+
+    // Update status + button honesty during post-processing (stopping state)
+    if (recordingState === 'stopping') {
+      lastStopProgressMessage = message;
+      statusText.textContent = message;
+      const textEl = recordBtn && recordBtn.querySelector('.button-text');
+      if (textEl) {
+        textEl.textContent = getRecordButtonLabel('stopping', message);
+      }
+    }
+  }));
+
+  if (typeof window.electronAPI.onAppQuitProgress === 'function') {
+  registerCleanup(window.electronAPI.onAppQuitProgress((payload) => {
+    // Quit cancellation reopens recording admission; the cancelled payload
+    // carries no log message by design.
+    if (payload && payload.code === 'QUIT_CANCELLED') {
+      rendererQuitCommitted = false;
+      updateButtonUI();
+      updateControlsState();
+      if (typeof syncSourceMuteControlsUI === 'function') {
+        syncSourceMuteControlsUI();
+      }
+      return;
+    }
+    rendererQuitCommitted = true;
+    if (closeSummaryLanguageConfirmation) closeSummaryLanguageConfirmation(null);
+      updateButtonUI();
+      updateControlsState();
+      if (typeof syncSourceMuteControlsUI === 'function') {
+        syncSourceMuteControlsUI();
+      }
+      const message = typeof payload === 'string' ? payload : payload && payload.message;
+      if (!message) {
+        return;
+      }
+      addLog(message);
+      if (recordingState === 'idle' || recordingState === 'stopping') {
+        statusText.textContent = message;
+      }
+    }));
+  }
+
+  if (typeof window.electronAPI.onRecordingSavedDuringQuit === 'function') {
+    registerCleanup(window.electronAPI.onRecordingSavedDuringQuit((payload) => {
+      const message = payload && payload.message
+        ? payload.message
+        : 'Recording saved during quit attempt. Open History to continue.';
+      addLog(message, 'warning');
+      stopTimer();
+      if (audioVisualizer) {
+        audioVisualizer.stop();
+      }
+      setTranscriptMessage(message, false);
+      setRecordingState('idle');
+      loadMeetingHistory({ scan: true }).catch((error) => {
+        console.warn('Could not refresh history after quit-saved recording:', error);
+      });
+    }));
+  }
+
+  registerCleanup(window.electronAPI.onRecordingInitProgress((progress) => {
+    if (progress.stage === 'started') {
+      return;
+    }
+
+    // Show detailed progress during recording initialization
+    addLog(progress.message);
+    statusText.textContent = progress.message;
+  }));
+}
+
+/** Levels, mutes, warnings and failures of the running recording. */
+function setupCaptureEvents() {
+  registerCleanup(window.electronAPI.onAudioLevels((levels) => {
+    if (levels?.sessionId != null && activeRecordingSessionId != null && levels.sessionId !== activeRecordingSessionId) {
+      return;
+    }
+    if (audioVisualizer && recordingState === 'recording') {
+      audioVisualizer.updateLevels(levels);
+    }
+  }));
+
+  if (typeof window.electronAPI.onRecordingMuteStateChanged === 'function') {
+    registerCleanup(window.electronAPI.onRecordingMuteStateChanged((payload) => {
+      if (payload?.sessionId != null && activeRecordingSessionId != null && payload.sessionId !== activeRecordingSessionId) {
+        return;
+      }
+      if (recordingState !== 'recording' && recordingState !== 'countdown') {
+        return;
+      }
+      applyAuthoritativeMuteState(payload?.mutedSources, {
+        ...(typeof payload?.desktopDegraded === 'boolean' ? { desktopDegraded: payload.desktopDegraded } : {}),
+      });
+    }));
+  }
+
+  // FIX 3 & 4: Listen for recording warnings (heartbeat lost)
+  registerCleanup(window.electronAPI.onRecordingWarning((warning) => {
+    if (warning?.sessionId != null && activeRecordingSessionId != null && warning.sessionId !== activeRecordingSessionId) {
+      console.warn('Ignoring stale recording warning:', warning);
+      return;
+    }
+    console.error('Recording warning:', warning);
+    addLog(`⚠️ ${warning.message}`, warning.level === 'error' ? 'error' : 'warning');
+
+    if (warning.help) {
+      addLog(warning.help, 'warning');
+    }
+
+    if (
+      warning?.code
+      && LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
+      && (recordingState === 'recording' || recordingState === 'countdown')
+    ) {
+      activeDesktopDegraded = true;
+      activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
+      syncSourceMuteControlsUI();
+    }
+
+    if (warning.type === 'heartbeat_lost') {
+      statusText.textContent = 'Warning: Recording may be paused';
+      statusIndicator.style.backgroundColor = '#f59e0b';
+    } else if (recordingState === 'initializing' || recordingState === 'countdown') {
+      statusText.textContent = warning.message;
+    }
+  }));
+
+  registerCleanup(window.electronAPI.onRecordingFailed((failure) => {
+    if (failure?.sessionId != null && activeRecordingSessionId != null && failure.sessionId !== activeRecordingSessionId) {
+      console.warn('Ignoring stale recording failure:', failure);
+      return;
+    }
+
+    if (recordingState === 'stopping' || recordingState === 'cancelling') {
+      console.warn('Ignoring recording failure during stop/cancel flow:', failure);
+      return;
+    }
+
+    console.error('Recording failed:', failure);
+    addLog(`Recording failed: ${failure.message}`, 'error');
+    if (failure.help) {
+      addLog(failure.help, 'warning');
+    }
+
+    stopTimer();
+    if (audioVisualizer) {
+      audioVisualizer.stop();
+    }
+    setTranscriptMessage(`Recording failed: ${failure.message}`, true);
+    setRecordingState('idle');
+  }));
+}

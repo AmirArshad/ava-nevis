@@ -662,3 +662,44 @@ async function deleteCheckedMeetings() {
     alert(`Some recordings could not be deleted:\n\n${failures.map((f) => `- ${f.id}: ${f.message}`).join('\n')}`);
   }
 }
+
+function setupHistoryRefreshButton() {
+  refreshHistory.addEventListener('click', () => {
+    refreshHistory.classList.add('spinning');
+    setTimeout(() => refreshHistory.classList.remove('spinning'), 600);
+    loadMeetingHistory({ scan: true });
+  });
+}
+
+function setupHistoryListControls() {
+  // Meeting search filter
+  const searchInput = document.getElementById('meeting-search');
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      const rawValue = searchInput.value || '';
+      const normalized = normalizeHistorySearchQuery(rawValue);
+      meetingSearchQuery = rawValue;
+      if (meetingSearchDebounceTimer) {
+        clearTimeout(meetingSearchDebounceTimer);
+        meetingSearchDebounceTimer = null;
+      }
+      if (!normalized) {
+        meetingSearchEpoch += 1;
+        meetingSearchQueryNormalized = '';
+        meetingSearchResults = null;
+        renderMeetingList();
+        return;
+      }
+      meetingSearchDebounceTimer = setTimeout(() => {
+        meetingSearchDebounceTimer = null;
+        void runHistorySearch(rawValue);
+      }, MEETING_SEARCH_DEBOUNCE_MS);
+    });
+  }
+
+  // Selection toolbar
+  const selClear = document.getElementById('selection-clear');
+  if (selClear) selClear.addEventListener('click', clearMeetingSelection);
+  const selDelete = document.getElementById('selection-delete');
+  if (selDelete) selDelete.addEventListener('click', deleteCheckedMeetings);
+}
