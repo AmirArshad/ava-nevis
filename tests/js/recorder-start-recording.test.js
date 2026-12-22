@@ -526,3 +526,159 @@ test('the time-out leaves a cancelled start to the cancel, whichever sign of it 
     });
   }
 });
+
+// ----- Stop, cancel and quit before the recorder is ready -----
+
+test('a cancel before ready settles both calls when the recorder closes', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  h.restart();
+  const cancel = h.cancel();
+  await flush();
+  assert.deepEqual(h.state(), {
+    ...STARTING, cancelPromise: true, cancelSent: true, published: 'cancelling', generation: 1,
+  });
+  // Neither a late ready nor the time-out may end it.
+  await h.write({ type: 'event', event: 'recording_started' });
+  await h.tick(10_000);
+  assert.equal(answer.settled, false);
+  await h.write({ success: true, cancelled: true });
+  await h.close(0);
+  assert.deepEqual(answer.value, CANCELLED);
+  assert.deepEqual(cancel.value, { success: true, cancelled: true });
+  // Idle is published by the start and again by the cancel.
+  assert.deepEqual(h.log, [
+    'state cancelling 1', 'stdin 1: cancel', 'power off 7', 'state idle null', 'state idle null',
+    'start -> RECORDING_CANCELLED', 'cancel -> ok',
+  ]);
+  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
+  assert.equal(h.procs[0].killed, false);
+  assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
+});
+
+test('a cancel before ready clears the start time-out when the recorder closes', async (t) => {
+  const h = createStartHarness(t);
+  h.start();
+  assert.deepEqual(h.pendingTimeouts(), [10_000]);
+  h.cancel();
+  await h.write({ success: true, cancelled: true });
+  await h.close(0);
+  assert.deepEqual(h.pendingTimeouts(), []);
+});
+
+test('a cancel that cannot be written ends the recorder and still discards the start', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+  const cancel = h.cancel();
+  await flush();
+  assert.equal(h.log.at(-1), 'kill 1 SIGTERM');
+  await h.close(null);
+  assert.deepEqual(answer.value, CANCELLED);
+  assert.equal(cancel.error.code, 'RECORDING_CANCEL_FAILED');
+  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
+});
+
+test('a cancel that times out leaves the start pending until the recorder closes', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  const cancel = h.cancel();
+  await h.tick(30_000);
+  await h.tick(2000);
+  assert.equal(cancel.error.code, 'RECORDING_CANCEL_TIMEOUT');
+  assert.equal(answer.settled, false);
+  assert.deepEqual(h.state(), { ...STARTING, published: 'cancelling', generation: 1 });
+  await h.close(null);
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
+});
+
+test('a process error during a cancel answers the start as failed and clears the state at once', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  const cancel = h.cancel();
+  await flush();
+  await h.fail('kill EPERM');
+  assert.deepEqual(answer.value, failed('kill EPERM'));
+  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
+  assert.equal(h.procs[0].killed, false);
+  assert.equal(cancel.settled, false);
+});
+
+test('known fault: a stop before ready leaves the start pending when the recorder closes', async (t) => {
+  // A fix settles the start call and changes this test on purpose.
+  const h = createStartHarness(t);
+  const answer = h.start();
+  h.restart();
+  const stop = h.stop();
+  await flush();
+  assert.deepEqual(h.state(), { ...STARTING, stopPromise: true, stopSent: true, published: 'stopping' });
+  await h.close(1);
+  await h.tick(60_000);
+  assert.match(stop.error.message, /exit code 1/);
+  assert.equal(answer.settled, false);
+  assert.deepEqual(h.pendingTimeouts(), []);
+  assert.deepEqual(h.state(), { ...IDLE, cancelSettle: true, counter: 1 });
+  assert.deepEqual(h.log, ['stdin 1: stop', 'state stopping 1', ...CLEARED, 'stop rejected']);
+  // The next cancel finds the callback that was left and settles the old call.
+  h.cancel();
+  await flush();
+  assert.deepEqual(answer.value, CANCELLED);
+});
+
+test('a recorder that becomes ready while it stops is published as recording until it closes', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  const stop = h.stop();
+  await h.write({ type: 'event', event: 'recording_started' });
+  assert.equal(answer.value.success, true);
+  const running = h.state();
+  assert.deepEqual([running.published, running.heartbeat, running.diskMonitor, running.stopPromise], ['recording', true, true, true]);
+  const audioPath = h.audioFile('stopped.opus');
+  await h.write({ success: true, outputPath: audioPath, duration: 1 });
+  await h.close(0);
+  assert.equal(stop.value.audioPath, audioPath);
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+});
+
+test('known fault: the start time-out kills a recorder that is already stopping', async (t) => {
+  // The recorder may be saving audio. A fix lets the stop own the process and changes this test on purpose.
+  const h = createStartHarness(t);
+  const answer = h.start();
+  const stop = h.stop();
+  await flush();
+  h.restart();
+  await h.tick(10_000);
+  assert.deepEqual(h.log, ['kill 1', ...CLEARED, 'start -> STARTUP_FAILED']);
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+  assert.equal(stop.settled, false);
+  await h.close(null);
+  assert.match(stop.error.message, /exit code null/);
+});
+
+test('a process error during a stop is left to the stop, without the start time-out', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  const stop = h.stop();
+  await flush();
+  h.restart();
+  await h.fail('kill EPERM');
+  assert.equal(h.pendingTimeouts().includes(10_000), false);
+  await h.tick(10_000);
+  assert.deepEqual(h.log, []);
+  assert.deepEqual([answer.settled, stop.settled, h.state().process, h.state().published], [false, false, 1, 'stopping']);
+});
+
+test('a forced quit before ready answers the start when the killed recorder closes', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  h.restart();
+  h.service.forceKillRecordingOnShutdown();
+  h.service.clearRecordingRuntimeState('forced quit');
+  await h.close(null);
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.deepEqual(h.log, ['kill 1 SIGKILL', ...CLEARED, 'start -> STARTUP_FAILED']);
+  assert.deepEqual(h.pendingTimeouts(), []);
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+});
