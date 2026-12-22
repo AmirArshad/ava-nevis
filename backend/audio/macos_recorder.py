@@ -188,6 +188,8 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
         self.transcription_selection = transcription_selection
         self.audio_only = bool(audio_only)
         self._hold = hold
+        self._desktop_held_until: Optional[float] = None
+        self._desktop_frames_before_opening = 0
         self.include_mic, self.include_desktop = resolve_capture_mode(capture_mode)
 
         # Recording state

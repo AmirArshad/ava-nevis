@@ -3,7 +3,8 @@
 
 Its switches come from the environment, because the recorder decides the arguments:
 FAKE_DESKTOP_DELAY (seconds to the first sample), FAKE_CLOCK_STEP (the wall clock moved),
-FAKE_DESKTOP_SECONDS (then it kills itself), FAKE_HELPER_READY_DELAY.
+FAKE_DESKTOP_SECONDS (then it kills itself), FAKE_HELPER_READY_DELAY, FAKE_DESKTOP_PAUSE ("from,to":
+nothing plays, and the real helper's silence for that time comes with the sound that follows).
 """
 
 import array
@@ -31,9 +32,11 @@ def main():
         0.2 * math.sin(2 * math.pi * 1000 * (index // 2) / RATE) for index in range(2 * RATE))).tobytes()
     lifetime = float(os.environ.get("FAKE_DESKTOP_SECONDS") or 0)
     begin = time.monotonic() + float(os.environ.get("FAKE_DESKTOP_DELAY") or 0)
+    pause_from, pause_to = (float(part) for part in (os.environ.get("FAKE_DESKTOP_PAUSE") or "0,0").split(","))
     sent, first = 0, None
     while True:
-        due = begin + (sent + BLOCK) / RATE
+        paused = pause_from <= sent / RATE < pause_to
+        due = begin + (pause_to if paused else (sent + BLOCK) / RATE)
         ready, _, _ = select.select([sys.stdin], [], [], max(0.0, due - time.monotonic()))
         if ready:
             line = sys.stdin.readline()
@@ -43,6 +46,12 @@ def main():
         if first is None:
             first = time.time() + float(os.environ.get("FAKE_CLOCK_STEP") or 0)
             status(type="status", status="first_sample", message="first", timestamp=first)
+        if paused:
+            silent = round(pause_to * RATE) - sent
+            sys.stdout.buffer.write(bytes(silent * 8))
+            sys.stdout.buffer.flush()
+            sent += silent
+            continue
         at = (sent % RATE) * 8
         os.write(1, second[at:at + BLOCK * 8])
         sent += BLOCK

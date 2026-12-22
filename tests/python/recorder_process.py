@@ -72,14 +72,15 @@ class RecorderProcess:
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
-                 mic_no_data_seconds=10.0):
+                 mic_no_data_seconds=10.0, desktop_pause=""):
         env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
                "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer,
                "FAKE_HOLD_TIMEOUT": str(hold_timeout), "FAKE_CLOCK_STEP": str(clock_step),
                "FAKE_HELPER_PROCESS": "1" if helper_process else "",
                "FAKE_HELPER_READY_DELAY": str(helper_ready_delay),
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
-               "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds)}
+               "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
+               "FAKE_DESKTOP_PAUSE": desktop_pause}
         self.capture = Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
             [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],

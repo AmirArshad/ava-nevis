@@ -33,10 +33,27 @@ class MacOSCaptureSpools:
         held = self._hold.held
         gated = self._get_mute_controller().desktop.process_float32(chunk)
         if not held:
-            return gated
+            return self._drop_desktop_audio_before_opening(gated)
+        self._desktop_held_until = time.monotonic()
         with self.level_lock:
             self.desktop_level = _compute_subsampled_peak(gated)
         return None
+
+    def _drop_desktop_audio_before_opening(self, chunk: np.ndarray) -> Optional[np.ndarray]:
+        """Start the desktop track at the opening of the hold.
+
+        The helper's stream has no gaps: when sound comes back after a pause, the helper first sends
+        silence for the pause. So what arrives now follows the last audio that was dropped, also when
+        that is seconds ago, and its first part belongs to the time before the opening.
+        """
+        if self._desktop_held_until is not None:
+            before = self.recording_start_time - self._desktop_held_until
+            self._desktop_held_until = None
+            self._desktop_frames_before_opening = max(0, int(round(before * self.sample_rate)))
+            self.desktop_capture.first_audio_time = self.recording_start_time
+        dropped = min(self._desktop_frames_before_opening, len(chunk))
+        self._desktop_frames_before_opening -= dropped
+        return chunk[dropped:] if dropped < len(chunk) else None
 
     def _write_gated_desktop_chunk(self, gated: np.ndarray) -> bool:
         """Forward already-gated float32 desktop chunks to the desktop spool."""

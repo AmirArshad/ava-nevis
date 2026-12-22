@@ -72,6 +72,26 @@ def test_desktop_only_times_start_at_the_opening(tmp_path, platform):
     assert onset_seconds(tmp_path / "meeting.opus", DESKTOP_HZ) == pytest.approx(0.0, abs=0.11)
 
 
+@needs_ffmpeg
+@pytest.mark.parametrize("mode", ["mic-and-desktop", "desktop-only"])
+def test_a_pause_that_starts_before_the_opening_does_not_delay_the_desktop_audio(tmp_path, mode):
+    """The macOS helper sends the silence of a pause with the sound that ends it."""
+    recorder = RecorderProcess("macos", tmp_path / "meeting.wav", "--hold-capture", "--capture-mode", mode,
+                               helper_process=True, desktop_pause="1,4")
+    recorder.wait_until(lambda: any(item["desktop"] > 0.1 for item in levels(recorder)))
+    heard = time.monotonic()
+    time.sleep(2.5)
+    recorder.send("begin_capture")
+    opened = time.monotonic()
+    recorder.wait_until(lambda: recorder.committed("desktop") >= 2.5 * 48000)
+    recorder.send("stop")
+    recorded = time.monotonic() - opened
+    assert recorder.finish()[-1]["success"] is True
+    audio = tmp_path / "meeting.opus"
+    assert onset_seconds(audio, DESKTOP_HZ) == pytest.approx(heard + 4 - opened, abs=0.35)
+    assert len(decode(audio)) / 48000 == pytest.approx(recorded, abs=0.35)
+
+
 @pytest.mark.parametrize("ending", ["stop", "cancel", "end-of-input"])
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_an_end_before_the_opening_leaves_no_recording(tmp_path, platform, ending):
