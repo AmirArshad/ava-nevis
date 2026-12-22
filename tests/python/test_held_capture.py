@@ -133,7 +133,7 @@ def test_without_the_argument_nothing_changes(tmp_path, platform):
 
 
 def make_hold():
-    events, recorder = [], SimpleNamespace(recording_start_time=None)
+    events, recorder = [], SimpleNamespace(recording_start_time=None, capture_clock=time.monotonic)
     hold = CaptureHold(True)
     return hold, recorder, events, lambda name, _message: events.append((name, recorder.recording_start_time, hold.held))
 
@@ -145,7 +145,7 @@ def test_a_command_that_comes_before_the_devices_are_ready_waits_for_them():
     hold.recorder_ready(recorder, send)
     hold.begin()
     assert [(name, held) for name, _start, held in events] == [("capture_started", False)]
-    assert events[0][1] == pytest.approx(time.time(), abs=2)
+    assert events[0][1] == pytest.approx(time.monotonic(), abs=2)
 
 
 def test_the_start_time_is_set_before_any_audio_is_let_in():
@@ -153,6 +153,8 @@ def test_the_start_time_is_set_before_any_audio_is_let_in():
     seen = []
 
     class Recorder:
+        capture_clock = staticmethod(time.monotonic)
+
         def __setattr__(self, name, value):
             seen.append((name, hold.held))
 

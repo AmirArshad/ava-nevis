@@ -18,6 +18,7 @@ import types
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 RATE = 48000
@@ -68,6 +69,15 @@ def onset_seconds(path, hz):
     return None if loud.size == 0 else float(loud[0]) / 10
 
 
+def interpreter(env):
+    """The interpreter itself. In a Windows venv ``sys.executable`` only starts it as a child, and
+    a killed launcher returns while the recorder still holds its files."""
+    if os.name != "nt" or sys._base_executable == sys.executable:
+        return sys.executable
+    env["__PYVENV_LAUNCHER__"] = sys.executable
+    return sys._base_executable
+
+
 class RecorderProcess:
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
@@ -81,9 +91,11 @@ class RecorderProcess:
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
                "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
                "FAKE_DESKTOP_PAUSE": desktop_pause}
+        if helper_process and os.name == "nt":
+            pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.capture = Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
-            [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
+            [interpreter(env), __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
             cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.messages, self.changed = [], threading.Condition()
@@ -109,8 +121,11 @@ class RecorderProcess:
     def wait_until(self, check, timeout=20):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if check():
-                return
+            try:
+                if check():
+                    return
+            except PermissionError:
+                pass  # Windows refuses to open a file in the moment it is replaced.
             if self.process.poll() is not None:
                 break
             time.sleep(0.02)

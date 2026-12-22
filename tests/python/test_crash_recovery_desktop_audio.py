@@ -93,6 +93,11 @@ def test_a_killed_recorder_leaves_both_tracks_in_time(tmp_path, platform):
     assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.8, abs=0.21)
 
 
+# These captures come from Linux and macOS. A test cannot set the creation time of a Windows file.
+needs_settable_times = pytest.mark.skipif(os.name == "nt", reason="file creation time cannot be set")
+
+
+@needs_settable_times
 @pytest.mark.parametrize("desktop_after", [1.0, -1.0], ids=["desktop-later", "desktop-earlier"])
 @pytest.mark.parametrize("profile", ["linux-v1", "macos-v1"])
 def test_a_capture_of_an_earlier_version_keeps_and_places_its_desktop_track(tmp_path, profile, desktop_after):
@@ -104,6 +109,7 @@ def test_a_capture_of_an_earlier_version_keeps_and_places_its_desktop_track(tmp_
     assert not session.exists()
 
 
+@needs_settable_times
 def test_a_desktop_track_that_ended_early_keeps_its_place(tmp_path):
     session = crashed_capture(tmp_path, desktop_after=1.0, mic_seconds=5.0, desktop_seconds=1.0)
     recovered = recover_capture(tmp_path, session)
