@@ -726,6 +726,35 @@ test('a request that a scan has stored is not offered again and does not reset a
   assert.equal(service.getRecordingRecoveryState().status, 'idle');
 });
 
+test('a scan that settles a handoff while it is being listed, or whose reply is lost, leaves nothing to stage', async () => {
+  const request = recoveredSelection();
+  const audioPath = path.join(makeTempDir('avanevis-handoffs-'), 'late.wav');
+  const meeting = { id: 'late', audioPath, transcriptionStatus: 'pending', transcriptionRequest: request };
+  const item = { audioPath, transcriptionSelection: request, recoveryHandoff: true };
+  const staged = [];
+  let listed = false;
+  const { service } = createRecoveryService({
+    spawnTrackedPython: (args) => {
+      if (args.includes('--list')) return createProc({ success: true, candidates: [], handoffs: [item] });
+      fs.rmSync(handoffFile(audioPath), { force: true }); // It was acknowledged, and the reply is lost.
+      return createProc('', { exitCode: 1 });
+    },
+    listMeetings: async () => [meeting],
+    stageTranscriptionRequest: async (id) => { staged.push(id); return null; },
+    scanRecordings: async ({ beforeAutoResume }) => { listed = true; await beforeAutoResume(); },
+  });
+  await service.discoverInterruptedCaptures(); // The file went after Python had listed it.
+  assert.equal(service.getRecordingRecoveryState().status, 'idle');
+
+  fs.writeFileSync(handoffFile(audioPath), '{}');
+  await service.discoverInterruptedCaptures();
+  assert.equal((await service.recoverInterruptedCaptures()).success, false);
+  meeting.transcriptionRequest = { ...request, attemptId: 'later' }; // The user pressed Retry.
+  meeting.transcriptionStatus = 'completed';
+  assert.equal((await service.recoverInterruptedCaptures()).success, true);
+  assert.deepEqual([staged, listed], [[], true]);
+});
+
 test('restart replays multiple durable handoffs and retries an ack without restaging a completed attempt', async () => {
   const first = recoveredSelection();
   const second = { ...first, attemptId: '22222222-2222-4222-8222-222222222222', language: 'en' };

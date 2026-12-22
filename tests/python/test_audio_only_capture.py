@@ -214,6 +214,19 @@ def test_a_later_scan_removes_a_stored_handoff_that_could_not_be_removed(tmp_pat
     assert _handoff(tmp_path).exists()
 
 
+def test_a_new_attempt_removes_the_stored_handoff_of_the_one_before(tmp_path):
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    audio = tmp_path / f"{STEM}.wav"
+    shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", audio)
+    write_recovery_handoff(tmp_path, STEM, str(audio), 3.0, SELECTION)
+    left = _handoff(tmp_path).read_bytes()
+    manager.scan_and_sync_recordings()
+    _handoff(tmp_path).write_bytes(left)  # Another program held the file.
+    retry = {**SELECTION, "attemptId": "22222222-2222-4222-8222-222222222222", "language": "de"}
+    assert manager.stage_transcription_request(MEETING_ID, retry)["transcriptionRequest"] == retry
+    assert list_recovery_handoffs(tmp_path) == []
+
+
 @pytest.mark.parametrize("damage", ["half a surrogate pair", "deep nesting"])
 def test_a_damaged_handoff_does_not_stop_the_scan(tmp_path, damage):
     manager = MeetingManager(recordings_dir=str(tmp_path))

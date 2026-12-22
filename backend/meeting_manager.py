@@ -887,6 +887,8 @@ class MeetingManager:
             meeting = next((item for item in meetings if item['id'] == meeting_id), None)
             if not meeting:
                 return None
+            # Its handoff could not be removed earlier, and could later put this older request back.
+            meeting_scan.remove_stored_handoffs(self.recordings_dir, [meeting])
             meeting['transcriptionRequest'] = normalized
             meeting['transcriptionAttemptGuard'] = guard
             meeting['transcriptionStatus'] = 'pending'

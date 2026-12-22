@@ -208,10 +208,10 @@ function createCaptureRecovery(context) {
             || `Discovery exited with code ${code}`,
         );
       }
-      recorderState.pendingRecoveredSelections = mergeRecoveredSelections(
-        withoutSettledHandoffs(recorderState.pendingRecoveredSelections),
+      recorderState.pendingRecoveredSelections = withoutSettledHandoffs(mergeRecoveredSelections(
+        recorderState.pendingRecoveredSelections,
         Array.isArray(result.handoffs) ? result.handoffs : [],
-      );
+      ));
       const candidates = Array.isArray(result.candidates) ? result.candidates : [];
       recorderState.recoveryInternalCandidates = candidates
         .filter((item) => item && typeof item.captureDir === 'string' && item.captureDir)
