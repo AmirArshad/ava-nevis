@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -717,6 +718,24 @@ def test_a_manifest_without_mix_or_alignment_uses_the_defaults(capture):
     cap.edit_manifest(lambda data: [data.pop(key, None) for key in ("mix", "alignment")])
     cap.finalize()
     assert mixes[0].any() and np.array_equal(mixes[0], mixes[1])
+
+
+@pytest.mark.parametrize("profile", ["macos-v1", "linux-v1"])
+def test_desktop_audio_from_before_the_microphone_is_cut_off(capture, profile):
+    """``desktopTrimFrames`` keeps the desktop track in time with the microphone."""
+    trim, click = 1200, 3000
+    cap = capture(profile=profile)
+    desktop = np.zeros((FRAMES, 2), dtype=np.float32)
+    desktop[click : click + 10] = 0.5
+    (cap.dir / DESKTOP).write_bytes(desktop.tobytes())
+    (cap.dir / MIC).write_bytes(np.zeros_like(desktop).tobytes())
+    cap.coordinator.set_alignment(desktop_trim_frames=trim)
+    assert cap.finalize().stats["frames"] == FRAMES
+
+    with wave.open(str(cap.output), "rb") as saved:
+        mixed = np.frombuffer(saved.readframes(FRAMES), dtype="<i2").reshape(-1, 2).astype(float)
+    loud = np.flatnonzero(np.abs(mixed[:, 0]) > np.abs(mixed[:, 0]).max() / 2)
+    assert (loud[0], loud[-1]) == (click - trim, click - trim + 9)
 
 
 def test_known_fault_missing_include_desktop_key_drops_the_desktop_track(capture):
