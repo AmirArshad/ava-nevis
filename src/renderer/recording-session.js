@@ -158,20 +158,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   const micId = micSelect.value;
   const desktopId = desktopSelect.value;
 
-  if (includeMic && !micId) {
-    alert('Please select a microphone');
-    return;
-  }
-
-  if (includeDesktop && !desktopId) {
-    alert('Please select a desktop audio source');
-    return;
-  }
-
-  if (includeDesktop && !includeMic && isDesktopCaptureDisabledSelection(desktopId)) {
-    alert('Please select a desktop audio source for a desktop-only recording.');
-    return;
-  }
+  if (!validateStartSources({ includeMic, includeDesktop, micId, desktopId })) return;
 
   // Check Parakeet readiness before leaving idle. If Parakeet is not ready,
   // offer Settings setup or recording audio only without auto-downloading.
@@ -228,21 +215,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   // Test mic) so double-clicks or concurrent Test mic starts cannot re-enter.
   setRecordingState('starting');
 
-  const epoch = ++startRecordingEpoch;
-  discardRequestedForStart = false;
-  const isCurrentStartAttempt = () => epoch === startRecordingEpoch;
-  const startWasDiscarded = () => (
-    discardRequestedForStart || !isCurrentStartAttempt()
-  );
-  // Stale start continuations must not touch shared UI (countdown / session
-  // owned by a newer Start B). Main scopes cancel by generation; mirror that.
-  const setIdleIfCurrentStart = () => {
-    if (isCurrentStartAttempt()) {
-      activeRecordingTag = null;
-      activeRecordingAudioOnly = false;
-      setRecordingState('idle');
-    }
-  };
+  const startAttempt = createStartAttempt();
+  const { isCurrentStartAttempt, startWasDiscarded, setIdleIfCurrentStart } = startAttempt;
 
   try {
     if (typeof stopMicPreflight === 'function') {
@@ -275,15 +249,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     return;
   }
 
-  activeRecordingTranscriptionSelection = snapshotTranscriptionSelection();
-  const selectionCheck = isSupportedTranscriptionLanguage(
-    activeRecordingTranscriptionSelection.language,
-    activeRecordingTranscriptionSelection.engine,
-  )
-    ? { ok: true }
-    : { ok: false };
-  if (!selectionCheck.ok) {
-    reportUnsupportedTranscriptionSelection(selectionCheck);
+  if (!snapshotStartSelection()) {
     setIdleIfCurrentStart();
     return;
   }
@@ -332,71 +298,12 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 
       if (isStartRecordingResultDiscarded({
         discardRequested: discardRequestedForStart,
-        startEpoch: epoch,
+        startEpoch: startAttempt.epoch,
         currentEpoch: startRecordingEpoch,
         result: recordingResult,
       })) {
         cancelCountdown();
-        // Compensating cancel: Cancel may have won while main was still idle
-        // (gate wait), then start later returned success — including when a newer
-        // Start B reset discardRequestedForStart (use stale epoch).
-        if (shouldIssueCompensatingCancelAfterStart({
-          discardRequested: discardRequestedForStart,
-          startEpoch: epoch,
-          currentEpoch: startRecordingEpoch,
-          result: recordingResult,
-        })) {
-          try {
-            const cancelResult = await window.electronAPI.cancelRecording({
-              sessionId: recordingResult.sessionId,
-            });
-            const cancelOutcome = resolveCompensatingCancelOutcome(cancelResult);
-            if (!cancelOutcome.ok) {
-              if (!isCurrentStartAttempt()) {
-                return;
-              }
-              addLog(
-                `Could not confirm cancel after a discarded start: ${cancelOutcome.message}`,
-                'error',
-              );
-              setTranscriptMessage(cancelOutcome.message, true);
-              currentAudioFile = null;
-              currentRecordingDurationSeconds = 0;
-              setRecordingState('cancelling');
-              startRecordingPresencePoll();
-              return;
-            }
-          } catch (error) {
-            if (!isCurrentStartAttempt()) {
-              return;
-            }
-            addLog(
-              `Could not confirm cancel after a discarded start: ${error.message}`,
-              'error',
-            );
-            setTranscriptMessage(
-              error.message || 'Could not confirm that the recording was cancelled.',
-              true,
-            );
-            currentAudioFile = null;
-            currentRecordingDurationSeconds = 0;
-            if (isRecordingStopInProgressError(error)) {
-              setRecordingState('stopping');
-              startRecordingPresencePoll();
-              return;
-            }
-            setRecordingState('cancelling');
-            startRecordingPresencePoll();
-            return;
-          }
-        }
-        if (!isCurrentStartAttempt()) {
-          return;
-        }
-        addLog('Recording cancelled during startup.', 'warning');
-        currentAudioFile = null;
-        currentRecordingDurationSeconds = 0;
-        setIdleIfCurrentStart();
+        await finishDiscardedStart(recordingResult, startAttempt);
         return;
       }
 
@@ -425,20 +332,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         discardRequested: startWasDiscarded(),
         countdownResult,
       })) {
-        // Only cancel/tear down UI for this attempt — never a newer Start B.
-        if (isCurrentStartAttempt()) {
-          addLog('Recording discarded during countdown.', 'warning');
-          try {
-            await window.electronAPI.cancelRecording({
-              sessionId: recordingResult.sessionId,
-            });
-          } catch (_) {
-            // Main may already be idle / cancelling.
-          }
-          currentAudioFile = null;
-          currentRecordingDurationSeconds = 0;
-          setIdleIfCurrentStart();
-        }
+        await discardStartAfterCountdown(recordingResult, startAttempt);
         return;
       }
 
@@ -446,30 +340,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         return;
       }
 
-      // After first successful recording, set flag to false
-      if (isFirstRecording) {
-        isFirstRecording = false;
-        saveSettings({ hasRecordedBefore: true });
-      }
-
-      recordingStartTime = Number(recordingResult.startedAt) || Date.now();
-      if (recordingResult?.desktopDegraded) {
-        activeDesktopDegraded = true;
-        activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
-      }
-      setRecordingState('recording');
-
-      // Update UI
-      startTimer();
-      audioVisualizer.start(captureMode);
-      syncSourceMuteControlsUI();
-
-      // Clear previous session meeting pointer; Activity shows queue rows.
-      currentRecordingMeeting = null;
-      currentRecordingTranscriptMarkdown = '';
-      currentRecordingDurationSeconds = 0;
-      applyCurrentRecordingTitle();
-      addLog('Recording started!');
+      showRecordingStarted(recordingResult, captureMode);
       return; // Success! Exit the retry loop
 
     } catch (error) {
@@ -484,37 +355,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       }
 
       if (attempt >= maxAttempts) {
-        // All attempts failed
-        const errorMsg = error.message || 'Unknown error';
-        addLog(`Recording failed after ${maxAttempts} attempts: ${errorMsg}`, 'error');
-
-        // Show helpful error dialog
-        const shouldCheckPermissions = errorMsg.toLowerCase().includes('permission') ||
-                                        errorMsg.toLowerCase().includes('access') ||
-                                        errorMsg.toLowerCase().includes('device');
-
-        if (shouldCheckPermissions) {
-          const hostFamily = inferRendererHostFamily(navigator.platform);
-          const guidance = getRecordingPermissionFailureGuidance(hostFamily);
-
-          if (guidance.kind === 'macos-settings') {
-            const shouldOpenSettings = confirm(guidance.confirmMessage);
-            if (shouldOpenSettings) {
-              window.electronAPI.openSystemSettings(guidance.openSettings);
-            }
-          } else {
-            alert(guidance.alertMessage);
-          }
-        } else {
-          if (errorMsg.toLowerCase().includes('desktop audio failed to start')) {
-            addLog(`Desktop audio startup details: ${errorMsg}`, 'error');
-          }
-          alert(
-            `Recording failed: ${errorMsg}\n\n` +
-            'Try refreshing your audio devices or restarting the app.'
-          );
-        }
-
+        reportStartFailure(error, maxAttempts);
         setIdleIfCurrentStart();
         return; // Give up
       } else {
@@ -522,6 +363,201 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         addLog(`Attempt ${attempt} failed. Retrying…`, 'warning');
       }
     }
+  }
+}
+
+/** Whether the devices that the capture mode needs are selected. Tells the user when one is not. */
+function validateStartSources({ includeMic, includeDesktop, micId, desktopId }) {
+  if (includeMic && !micId) {
+    alert('Please select a microphone');
+    return false;
+  }
+
+  if (includeDesktop && !desktopId) {
+    alert('Please select a desktop audio source');
+    return false;
+  }
+
+  if (includeDesktop && !includeMic && isDesktopCaptureDisabledSelection(desktopId)) {
+    alert('Please select a desktop audio source for a desktop-only recording.');
+    return false;
+  }
+  return true;
+}
+
+/** The identity of one start. Its checks read the epoch and the discard request at the moment they are called. */
+function createStartAttempt() {
+  const epoch = ++startRecordingEpoch;
+  discardRequestedForStart = false;
+  const isCurrentStartAttempt = () => epoch === startRecordingEpoch;
+  const startWasDiscarded = () => (
+    discardRequestedForStart || !isCurrentStartAttempt()
+  );
+  // Stale start continuations must not touch shared UI (countdown / session
+  // owned by a newer Start B). Main scopes cancel by generation; mirror that.
+  const setIdleIfCurrentStart = () => {
+    if (isCurrentStartAttempt()) {
+      activeRecordingTag = null;
+      activeRecordingAudioOnly = false;
+      setRecordingState('idle');
+    }
+  };
+  return { epoch, isCurrentStartAttempt, startWasDiscarded, setIdleIfCurrentStart };
+}
+
+/** Keeps the engine and language for this recording. False when they do not go together. */
+function snapshotStartSelection() {
+  activeRecordingTranscriptionSelection = snapshotTranscriptionSelection();
+  const selectionCheck = isSupportedTranscriptionLanguage(
+    activeRecordingTranscriptionSelection.language,
+    activeRecordingTranscriptionSelection.engine,
+  )
+    ? { ok: true }
+    : { ok: false };
+  if (!selectionCheck.ok) {
+    reportUnsupportedTranscriptionSelection(selectionCheck);
+  }
+  return selectionCheck.ok;
+}
+
+/** Main answered a start that was discarded meanwhile: a recorder that runs now has to be cancelled. */
+async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAttempt, setIdleIfCurrentStart }) {
+  // Compensating cancel: Cancel may have won while main was still idle
+  // (gate wait), then start later returned success — including when a newer
+  // Start B reset discardRequestedForStart (use stale epoch).
+  if (shouldIssueCompensatingCancelAfterStart({
+    discardRequested: discardRequestedForStart,
+    startEpoch: epoch,
+    currentEpoch: startRecordingEpoch,
+    result: recordingResult,
+  })) {
+    try {
+      const cancelResult = await window.electronAPI.cancelRecording({
+        sessionId: recordingResult.sessionId,
+      });
+      const cancelOutcome = resolveCompensatingCancelOutcome(cancelResult);
+      if (!cancelOutcome.ok) {
+        if (!isCurrentStartAttempt()) {
+          return;
+        }
+        addLog(
+          `Could not confirm cancel after a discarded start: ${cancelOutcome.message}`,
+          'error',
+        );
+        setTranscriptMessage(cancelOutcome.message, true);
+        currentAudioFile = null;
+        currentRecordingDurationSeconds = 0;
+        setRecordingState('cancelling');
+        startRecordingPresencePoll();
+        return;
+      }
+    } catch (error) {
+      if (!isCurrentStartAttempt()) {
+        return;
+      }
+      addLog(
+        `Could not confirm cancel after a discarded start: ${error.message}`,
+        'error',
+      );
+      setTranscriptMessage(
+        error.message || 'Could not confirm that the recording was cancelled.',
+        true,
+      );
+      currentAudioFile = null;
+      currentRecordingDurationSeconds = 0;
+      if (isRecordingStopInProgressError(error)) {
+        setRecordingState('stopping');
+        startRecordingPresencePoll();
+        return;
+      }
+      setRecordingState('cancelling');
+      startRecordingPresencePoll();
+      return;
+    }
+  }
+  if (!isCurrentStartAttempt()) {
+    return;
+  }
+  addLog('Recording cancelled during startup.', 'warning');
+  currentAudioFile = null;
+  currentRecordingDurationSeconds = 0;
+  setIdleIfCurrentStart();
+}
+
+async function discardStartAfterCountdown(recordingResult, { isCurrentStartAttempt, setIdleIfCurrentStart }) {
+  // Only cancel/tear down UI for this attempt — never a newer Start B.
+  if (isCurrentStartAttempt()) {
+    addLog('Recording discarded during countdown.', 'warning');
+    try {
+      await window.electronAPI.cancelRecording({
+        sessionId: recordingResult.sessionId,
+      });
+    } catch (_) {
+      // Main may already be idle / cancelling.
+    }
+    currentAudioFile = null;
+    currentRecordingDurationSeconds = 0;
+    setIdleIfCurrentStart();
+  }
+}
+
+function showRecordingStarted(recordingResult, captureMode) {
+  // After first successful recording, set flag to false
+  if (isFirstRecording) {
+    isFirstRecording = false;
+    saveSettings({ hasRecordedBefore: true });
+  }
+
+  recordingStartTime = Number(recordingResult.startedAt) || Date.now();
+  if (recordingResult?.desktopDegraded) {
+    activeDesktopDegraded = true;
+    activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
+  }
+  setRecordingState('recording');
+
+  // Update UI
+  startTimer();
+  audioVisualizer.start(captureMode);
+  syncSourceMuteControlsUI();
+
+  // Clear previous session meeting pointer; Activity shows queue rows.
+  currentRecordingMeeting = null;
+  currentRecordingTranscriptMarkdown = '';
+  currentRecordingDurationSeconds = 0;
+  applyCurrentRecordingTitle();
+  addLog('Recording started!');
+}
+
+function reportStartFailure(error, maxAttempts) {
+  // All attempts failed
+  const errorMsg = error.message || 'Unknown error';
+  addLog(`Recording failed after ${maxAttempts} attempts: ${errorMsg}`, 'error');
+
+  // Show helpful error dialog
+  const shouldCheckPermissions = errorMsg.toLowerCase().includes('permission') ||
+                                  errorMsg.toLowerCase().includes('access') ||
+                                  errorMsg.toLowerCase().includes('device');
+
+  if (shouldCheckPermissions) {
+    const hostFamily = inferRendererHostFamily(navigator.platform);
+    const guidance = getRecordingPermissionFailureGuidance(hostFamily);
+
+    if (guidance.kind === 'macos-settings') {
+      const shouldOpenSettings = confirm(guidance.confirmMessage);
+      if (shouldOpenSettings) {
+        window.electronAPI.openSystemSettings(guidance.openSettings);
+      }
+    } else {
+      alert(guidance.alertMessage);
+    }
+  } else {
+    if (errorMsg.toLowerCase().includes('desktop audio failed to start')) {
+      addLog(`Desktop audio startup details: ${errorMsg}`, 'error');
+    }
+    alert(
+      `Recording failed: ${errorMsg}\n\n` +
+      'Try refreshing your audio devices or restarting the app.'
+    );
   }
 }
 

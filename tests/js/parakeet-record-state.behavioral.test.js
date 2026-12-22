@@ -140,7 +140,8 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
   const homeSource = readRendererFile('home-prompts.js');
   vm.runInContext(homeSource.slice(homeSource.indexOf('function getRendererPlatform(')), context);
   for (const name of [
-    'promptParakeetBeforeRecording', 'startRecording', 'renderTranscriptionEngineSettings', 'getParakeetSetupActivity',
+    'promptParakeetBeforeRecording', 'startRecording', 'validateStartSources', 'createStartAttempt', 'snapshotStartSelection',
+    'finishDiscardedStart', 'discardStartAfterCountdown', 'showRecordingStarted', 'reportStartFailure', 'renderTranscriptionEngineSettings', 'getParakeetSetupActivity',
     'buildParakeetIpcOptions', 'refreshTranscriptionEngineStatus', 'sendParakeetSetupCancellation',
     'handleParakeetSetupProgress', 'setupParakeetEngine', 'cancelParakeetSetup', 'validateParakeetEngine',
     'removeParakeetEngine', 'isParakeetActionBlocked', 'setDownloadsIndicatorState',
