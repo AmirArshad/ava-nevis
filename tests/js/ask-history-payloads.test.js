@@ -421,7 +421,7 @@ test('a cancel names the thread of the question once it is known', async (t) => 
   await early.ask();
   const late = createChatHarness(t, { on: { answer: note } });
   await late.ask();
-  assert.deepEqual(answers, [{ canceled: true, threadId: null }, { canceled: true, threadId: (await late.readThreads())[0].id }]);
+  assert.deepEqual(answers, [{ canceled: true, threadId: null }, { canceled: true, threadId: late.progress()[0].threadId }]);
 });
 
 // Transcript text, paths and the server key stay out of the window, also when a question fails.

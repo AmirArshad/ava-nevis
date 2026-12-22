@@ -151,6 +151,22 @@ test('appendTurn rejects stale evidence before committing and removes its temp f
 });
 
 
+test('a new thread is stored with its first answer, and a later turn finds it there', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-new-thread-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createChatThreadStore({ app: { getPath: () => dir }, path, fs });
+  const newThread = store.buildThread({ scope: { type: 'none' }, modelId: 'gemma-4-e4b' });
+  await assert.rejects(store.appendTurn(newThread.id, { question: 'q', answerMarkdown: 'a' }, {
+    newThread, beforeCommit() { throw new Error('stopped'); },
+  }), /stopped/);
+  assert.deepEqual(await store.listThreads(), []);
+  await assert.rejects(store.appendTurn('another-id', { question: 'q', answerMarkdown: 'a' }, { newThread }), /not found/);
+  await Promise.all([1, 2].map((n) => store.appendTurn(newThread.id, { question: `q${n}`, answerMarkdown: `a${n}` }, { newThread })));
+  const threads = await store.listThreads();
+  assert.deepEqual(threads.map((thread) => [thread.id, thread.title, thread.messageCount, thread.modelId]), [[newThread.id, 'q1', 4, 'gemma-4-e4b']]);
+  assert.deepEqual(newThread.messages, []);
+});
+
 test('chat thread store preserves extended v3.1 failure statuses, inspectedSources, and citation tag/kind', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-chat-v31-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

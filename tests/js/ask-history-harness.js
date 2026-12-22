@@ -183,11 +183,12 @@ function createChatHarness(t, {
     chatThreadStore: {
       ...store,
       async getThread(...args) { await step('get-thread'); return store.getThread(...args); },
-      async createThread(...args) { await step('create-thread', ...args); return store.createThread(...args); },
+      buildThread(...args) { step('create-thread', ...args); return store.buildThread(...args); },
       async updateThreadModel(...args) { await step('update-model', ...args); return store.updateThreadModel(...args); },
       async appendTurn(threadId, turn, options) {
         await step('append-turn', turn);
         return store.appendTurn(threadId, turn, {
+          ...options,
           beforeCommit: () => { step('before-commit'); options.beforeCommit(); },
         });
       },
@@ -275,11 +276,12 @@ function createChatHarness(t, {
 /**
  * One exit of askHistory: what the caller gets, the last progress event, what is in the thread
  * store, the model state, the whole trace, and that nothing is left behind.
- * `threads` is the message count of each stored thread. `event` is null when none is sent.
+ * `threads` is the message count of each stored thread. A new thread is stored with its first
+ * answer, so a failed question has an id in its event and nothing in the store.
  */
 async function checkExit(h, outcome, {
-  error, code, details, cancelled = false, result, threads, eventThread = threads.length > 0, event = true,
-  state = 'unloaded/initial', trace,
+  error, code, details, cancelled = false, result, threads, event = true,
+  state = 'unloaded/initial', trace, eventThread = threads.length > 0 || trace.includes('create-thread'),
 }) {
   if (error) {
     assert.equal(outcome.error?.message, error);

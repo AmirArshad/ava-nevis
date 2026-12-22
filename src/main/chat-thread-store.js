@@ -358,22 +358,24 @@ function createChatThreadStore(deps) {
     });
   }
 
-  function createThread({ title = DEFAULT_THREAD_TITLE, scope = null, modelId = null } = {}) {
-    const normalizedModelId = typeof modelId === 'string' && modelId.trim()
-      ? modelId.trim().slice(0, 120)
-      : null;
+  /** A new thread that is not stored yet: `appendTurn` stores it with its first answer. */
+  function buildThread({ title = DEFAULT_THREAD_TITLE, scope = null, modelId = null } = {}) {
+    const now = nowIso();
+    return {
+      id: makeId('thread'),
+      title: sanitizeThreadTitle(title, DEFAULT_THREAD_TITLE),
+      createdAt: now,
+      updatedAt: now,
+      scope: sanitizeScope(scope),
+      modelId: typeof modelId === 'string' && modelId.trim() ? modelId.trim().slice(0, 120) : null,
+      messages: [],
+    };
+  }
+
+  function createThread(options) {
     return enqueueMutation(async () => {
+      const thread = buildThread(options);
       const store = await readStoreUnsafe();
-      const now = nowIso();
-      const thread = {
-        id: makeId('thread'),
-        title: sanitizeThreadTitle(title, DEFAULT_THREAD_TITLE),
-        createdAt: now,
-        updatedAt: now,
-        scope: sanitizeScope(scope),
-        modelId: normalizedModelId,
-        messages: [],
-      };
       store.threads.unshift(thread);
       await writeStoreAtomic(store);
       return structuredClone(thread);
@@ -459,12 +461,16 @@ function createChatThreadStore(deps) {
       modelName = null,
       scope = null,
     },
-    { beforeCommit = null } = {},
+    { beforeCommit = null, newThread = null } = {},
   ) {
     const targetId = String(threadId || '').trim();
     return enqueueMutation(async () => {
       const store = await readStoreUnsafe();
-      const thread = store.threads.find((t) => t.id === targetId);
+      let thread = store.threads.find((t) => t.id === targetId);
+      if (!thread && newThread?.id === targetId) {
+        thread = structuredClone(newThread);
+        store.threads.unshift(thread);
+      }
       if (!thread) {
         throw new Error('Chat thread not found.');
       }
@@ -515,6 +521,7 @@ function createChatThreadStore(deps) {
     getThreadsPath,
     listThreads,
     getThread,
+    buildThread,
     createThread,
     renameThread,
     deleteThread,

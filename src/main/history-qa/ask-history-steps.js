@@ -39,7 +39,7 @@ function createAskHistorySteps(context) {
     return requestedThreadModelId;
   }
 
-  /** Finds or creates the thread, once its model may answer. */
+  /** Finds the thread, or makes a new one, once its model may answer. A new one is stored with its answer. */
   async function resolveTurnThread({ chatTurn, options, requestedScope, requestedThreadModelId, signal }) {
     if (options.threadId) {
       chatTurn.thread = await chatThreadStore.getThread(options.threadId);
@@ -70,7 +70,8 @@ function createAskHistorySteps(context) {
       chatTurn.thread = await chatThreadStore.updateThreadModel(chatTurn.thread.id, eligibility.modelId);
     }
     if (!chatTurn.thread) {
-      chatTurn.thread = await chatThreadStore.createThread({ scope: requestedScope, modelId: requestedThreadModelId });
+      chatTurn.newThread = chatThreadStore.buildThread({ scope: requestedScope, modelId: requestedThreadModelId });
+      chatTurn.thread = chatTurn.newThread;
     }
     const frozenModelId = eligibility.modelId;
     const frozenArtifact = JSON.stringify([eligibility.artifact, eligibility.runtimeArtifact, eligibility.runtimeDir]);
@@ -208,7 +209,7 @@ function createAskHistorySteps(context) {
       searchedMeetingCount,
       evidenceCount: 0,
       scope: options.scope || null,
-    }, { beforeCommit: chatTurn.assertFresh });
+    }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
     chatTurn.assertFresh();
     emitQaProgress({
       threadId: chatTurn.thread.id,
@@ -263,7 +264,7 @@ function createAskHistorySteps(context) {
       searchedMeetingCount: finalSearchedMeetingCount,
       evidenceCount: finalEvidenceCount,
       scope: options.scope || null,
-    }, { beforeCommit: chatTurn.assertFresh });
+    }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
     chatTurn.assertFresh();
 
     emitQaProgress({

@@ -213,12 +213,13 @@ const EXITS = [
     trace: `${ANSWER} slot-free >cancelled settled`,
   }],
   ['the thread is deleted during the answer', {
-    on: { 'append-turn': async (h) => { await h.store.deleteThread((await h.store.listThreads())[0].id); } }, error: NOT_FOUND, threads: [], eventThread: true,
-    state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn >error settled`,
+    before: async (h) => ({ threadId: (await h.store.createThread()).id }),
+    on: { 'append-turn': async (h) => { await h.store.deleteThread((await h.store.listThreads())[0].id); } }, error: NOT_FOUND, eventThread: true,
+    state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn >error settled`.replace('eligibility create-thread', 'get-thread eligibility'),
   }],
-  ['the store is corrupt at the save', {
-    on: { 'append-turn': (h) => { fs.writeFileSync(h.store.getThreadsPath(), '{'); } }, error: NOT_FOUND, threads: [], eventThread: true,
-    state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn >error settled`,
+  ['the store is corrupt at the save of a new chat', {
+    on: { 'append-turn': (h) => { fs.mkdirSync(h.store.getChatDir(), { recursive: true }); fs.writeFileSync(h.store.getThreadsPath(), '{'); } },
+    result: 'answered', threads: [2], state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn before-commit >completed settled`,
   }],
   ['the save fails', {
     on: { 'append-turn': fail('ENOSPC') }, error: 'ENOSPC', state: 'loaded/ready', trace: `${ANSWER} slot-free append-turn >error settled`,
@@ -266,10 +267,11 @@ const EXITS = [
   }],
 ];
 
-for (const [name, { ask, error, code, details, cancelled, result, threads = [0], eventThread, state, trace, ...options }] of EXITS) {
+for (const [name, { ask, error, code, details, cancelled, result, before, threads = [], eventThread, state, trace, ...options }] of EXITS) {
   test(`askHistory in the queue: ${name}`, async (t) => {
     const h = createChatHarness(t, options);
-    const outcome = await h.ask(ask);
+    const threadOptions = before ? await before(h) : {};
+    const outcome = await h.ask({ ...threadOptions, ...ask });
     await checkExit(h, outcome, { error, code, details, cancelled, result, threads, eventThread, state, trace });
   });
 }
@@ -288,7 +290,7 @@ for (const [name, { on, state, trace }] of [
   test(`askHistory in the queue: ${name}`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = createChatHarness(t, { on: on((ms) => { t.mock.timers.tick(ms); }) });
-    await checkExit(h, await h.ask(), { error: TIMED_OUT, threads: [0], state, trace });
+    await checkExit(h, await h.ask(), { error: TIMED_OUT, threads: [], state, trace });
   });
 }
 
@@ -328,5 +330,5 @@ test('a second question asked after a cancel is not touched by the first one, wh
   assert.equal(first.error.message, REASON);
   const result = await second;
   assert.equal(result.status, 'answered');
-  assert.deepEqual((await h.readThreads()).map((thread) => thread.messages.length), [2, 0]);
+  assert.deepEqual((await h.readThreads()).map((thread) => thread.messages.length), [2]);
 });

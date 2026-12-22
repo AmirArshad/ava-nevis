@@ -75,72 +75,71 @@ const EXITS = [
     on: { 'eligibility#1': notReady({ cache: { valid: false, installed: false } }), 'update-model': fail('EACCES') },
     error: 'EACCES', threads: [0], trace: 'get-thread eligibility eligibility update-model >error settled',
   }],
-  ['the thread cannot be saved', { on: { 'create-thread': fail('ENOSPC') }, error: 'ENOSPC', threads: [], trace: `${THREAD} >error settled` }],
 
-  // From here on a new thread exists.
+  // From here on the question has a new thread. It is stored with its first answer.
   ['cancelled while the thread is created', {
-    on: { 'create-thread': cancel() }, error: REASON, cancelled: true, threads: [0], trace: `${THREAD} >cancelled settled`,
+    on: { 'create-thread': cancel() }, error: REASON, cancelled: true, threads: [], trace: `${THREAD} >cancelled settled`,
   }],
   ['quit while the thread is created', {
-    on: { 'create-thread': (h) => { h.quitCommitted = true; } }, error: STOPPED, cancelled: true, threads: [0], trace: `${THREAD} >cancelled settled`,
+    on: { 'create-thread': (h) => { h.quitCommitted = true; } }, error: STOPPED, cancelled: true, threads: [], trace: `${THREAD} >cancelled settled`,
   }],
   ['a setup starts while the thread is created', {
-    on: { 'create-thread': (h) => { h.setupInFlight = true; } }, error: SETUP_RUNNING, threads: [0], trace: `${THREAD} >error settled`,
+    on: { 'create-thread': (h) => { h.setupInFlight = true; } }, error: SETUP_RUNNING, threads: [], trace: `${THREAD} >error settled`,
   }],
   ['a setup starts while the thread of a General chat is created', {
-    on: { 'create-thread': (h) => { h.setupInFlight = true; } }, ask: { scope: { type: 'none' } }, error: SETUP_RUNNING, threads: [0],
+    on: { 'create-thread': (h) => { h.setupInFlight = true; } }, ask: { scope: { type: 'none' } }, error: SETUP_RUNNING, threads: [],
     trace: `${THREAD} >error settled`,
   }],
 
   // The index.
   ['the index cannot be synced', {
-    on: { sync: fail('database disk image is malformed') }, error: 'database disk image is malformed', threads: [0],
+    on: { sync: fail('database disk image is malformed') }, error: 'database disk image is malformed', threads: [],
     trace: `${THREAD} >retrieving sync >error settled`,
   }],
   ['cancelled during the sync', {
-    on: { sync: cancel() }, error: STOPPED, cancelled: true, threads: [0], trace: `${THREAD} >retrieving sync >cancelled settled`,
+    on: { sync: cancel() }, error: STOPPED, cancelled: true, threads: [], trace: `${THREAD} >retrieving sync >cancelled settled`,
   }],
   ['the index lock is busy', {
     on: { 'index-lock': fail('Previous history operation is still stopping; please retry.') },
-    error: 'Previous history operation is still stopping; please retry.', threads: [0], trace: `${SEARCH} >error settled`,
+    error: 'Previous history operation is still stopping; please retry.', threads: [], trace: `${SEARCH} >error settled`,
   }],
-  ['the history changes during the sync', { on: { sync: changeHistory }, error: HISTORY_CHANGED, threads: [0], trace: `${SEARCH} >error settled` }],
-  ['the history changes before the index lock', { on: { 'index-lock': changeHistory }, error: HISTORY_CHANGED, threads: [0], trace: `${SEARCH} >error settled` }],
-  ['cancelled before the index lock', { on: { 'index-lock': cancel() }, error: REASON, cancelled: true, threads: [0], trace: `${SEARCH} >cancelled settled` }],
+  ['the history changes during the sync', { on: { sync: changeHistory }, error: HISTORY_CHANGED, threads: [], trace: `${SEARCH} >error settled` }],
+  ['the history changes before the index lock', { on: { 'index-lock': changeHistory }, error: HISTORY_CHANGED, threads: [], trace: `${SEARCH} >error settled` }],
+  ['cancelled before the index lock', { on: { 'index-lock': cancel() }, error: REASON, cancelled: true, threads: [], trace: `${SEARCH} >cancelled settled` }],
 
   // The retrieval.
-  ['Python cannot be started', { on: { 'run:two-phase': fail('spawn EAGAIN') }, error: 'spawn EAGAIN', threads: [0], trace: `${SEARCH} run:two-phase >error settled` }],
+  ['Python cannot be started', { on: { 'run:two-phase': fail('spawn EAGAIN') }, error: 'spawn EAGAIN', threads: [], trace: `${SEARCH} run:two-phase >error settled` }],
   ['the retrieval exits with an error', {
     on: { retrieve: (_h, proc) => { proc.stderr.emit('data', 'ERROR: The index is corrupt.\n'); proc.emit('close', 1); } },
-    error: 'The index is corrupt.', threads: [0], trace: `${RETRIEVE} >error settled`,
+    error: 'The index is corrupt.', threads: [], trace: `${RETRIEVE} >error settled`,
   }],
   ['the retrieval answers something else', {
     on: { retrieve: (_h, proc) => { proc.stdout.emit('data', '{"evidence":\n'); } },
-    error: 'Failed to parse history_qa.qa_runner output: Unexpected end of JSON input', threads: [0], trace: `${RETRIEVE} >error ${END_CHILD} settled`,
+    error: 'Failed to parse history_qa.qa_runner output: Unexpected end of JSON input', threads: [], trace: `${RETRIEVE} >error ${END_CHILD} settled`,
   }],
   ['the retrieval never answers', {
-    deps: { retrievalTimeoutMs: 20 }, on: { retrieve: () => {} }, error: 'history_qa.retrieval timed out.', threads: [0],
+    deps: { retrievalTimeoutMs: 20 }, on: { retrieve: () => {} }, error: 'history_qa.retrieval timed out.', threads: [],
     trace: `${RETRIEVE} kill:two-phase retain:two-phase >error ${END_CHILD} settled`,
   }],
   ['cancelled during the retrieval', {
-    on: { retrieve: cancel() }, error: STOPPED, cancelled: true, threads: [0], trace: `${RETRIEVE} kill:two-phase kill:two-phase >cancelled settled`,
+    on: { retrieve: cancel() }, error: STOPPED, cancelled: true, threads: [], trace: `${RETRIEVE} kill:two-phase kill:two-phase >cancelled settled`,
   }],
   ['the history changes during the retrieval', {
-    on: { retrieve: (h) => { changeHistory(h); return 'reply'; } }, error: HISTORY_CHANGED, threads: [0], trace: `${RETRIEVE} >error ${END_CHILD} settled`,
+    on: { retrieve: (h) => { changeHistory(h); return 'reply'; } }, error: HISTORY_CHANGED, threads: [], trace: `${RETRIEVE} >error ${END_CHILD} settled`,
   }],
 
   // The answer without evidence. It never asks for the queue.
   ['nothing matches', { retrieval: NO_MATCH, result: 'no_matching_excerpts', threads: [2], trace: `${RETRIEVE} append-turn before-commit >completed settled` }],
   ['nothing matches and the save fails', {
-    retrieval: NO_MATCH, on: { 'append-turn': fail('ENOSPC') }, error: 'ENOSPC', threads: [0], trace: `${RETRIEVE} append-turn >error settled`,
+    retrieval: NO_MATCH, on: { 'append-turn': fail('ENOSPC') }, error: 'ENOSPC', threads: [], trace: `${RETRIEVE} append-turn >error settled`,
   }],
   // The only kill of the child here is the one in cancelActiveQuestion, through the active request.
   ['nothing matches and the save is cancelled', {
-    retrieval: NO_MATCH, on: { 'before-commit': cancel() }, error: REASON, cancelled: true, threads: [0],
+    retrieval: NO_MATCH, on: { 'before-commit': cancel() }, error: REASON, cancelled: true, threads: [],
     trace: `${RETRIEVE} append-turn before-commit kill:two-phase >cancelled settled`,
   }],
   ['nothing matches and the history changes before the save', {
-    retrieval: NO_MATCH, on: { 'before-commit': changeHistory }, error: HISTORY_CHANGED, threads: [0],
+    retrieval: NO_MATCH, on: { 'before-commit': changeHistory }, error: HISTORY_CHANGED, threads: [],
     trace: `${RETRIEVE} append-turn before-commit >error settled`,
   }],
   ['nothing matches in the separate retrieval call', {
@@ -178,19 +177,25 @@ test('known fault: a cancelled retrieval whose child does not exit is reported a
   });
   await checkExit(h, await h.ask(), {
     error: 'history_qa.retrieval timed out.',
-    threads: [0],
+    threads: [],
     trace: `eligibility create-thread >retrieving sync index-lock run:two-phase retrieve:two-phase
       kill:two-phase kill:two-phase kill:two-phase retain:two-phase >error abort:two-phase kill:two-phase settled`,
   });
 });
 
-// known fault: the empty chat stays, and the caller does not learn its id. A fix changes this test on purpose.
-test('known fault: a new chat whose question fails leaves an empty chat, and asking again leaves another', async (t) => {
+test('a new chat whose question fails leaves no chat, and asking again stores one', async (t) => {
+  const h = createChatHarness(t, { on: { 'sync#1': fail('Index busy') } });
+  assert.equal((await h.ask()).error.message, 'Index busy');
+  assert.deepEqual(await h.readThreads(), []);
+  const { result } = await h.ask();
+  assert.deepEqual((await h.readThreads()).map((thread) => [thread.id, thread.title, thread.messages.length]), [[result.thread.id, 'When is launch?', 2]]);
+});
+
+test('an empty chat the user already had stays when its question fails', async (t) => {
   const h = createChatHarness(t, { on: { sync: fail('Index busy') } });
-  const first = await h.ask();
-  await h.ask();
-  assert.deepEqual((await h.readThreads()).map((thread) => [thread.title, thread.messages.length]), [['New chat', 0], ['New chat', 0]]);
-  assert.deepEqual(Object.keys(first.error), []);
+  const { threadId } = await inThread()(h);
+  assert.equal((await h.ask({ threadId })).error.message, 'Index busy');
+  assert.deepEqual((await h.readThreads()).map((thread) => [thread.id, thread.messages.length]), [[threadId, 0]]);
 });
 
 // known fault: nobody waits for the check any more. A fix that handles its error changes this test on purpose.

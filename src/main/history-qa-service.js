@@ -273,6 +273,7 @@ function createHistoryQaService(deps) {
     // What the question has so far. The queued answer, the catch and the finally read the same object.
     const chatTurn = {
       thread: null,
+      newThread: null,
       twoPhaseSession: null,
       cleanupQueuedSessionAbort: () => {},
       assertFresh: null,
