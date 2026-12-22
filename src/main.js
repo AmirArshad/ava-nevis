@@ -260,7 +260,6 @@ const aiComputeQueue = createAiComputeQueue({
 const {
   aiComputeActionQueue,
   enqueueAiComputeAction,
-  createAbortableComputeAction,
   waitForAiComputeQueueIdle,
 } = aiComputeQueue;
 // GPU package mutation touches CUDA/loaded model state but deliberately stays
@@ -752,7 +751,6 @@ appState.transcriptionService = createTranscriptionService({
   getBackendModuleArgs,
   enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
-  createAbortableComputeAction: createGpuExclusiveAbortableComputeAction,
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getCachedCudaStatus,
   resolveSummaryCudaStatus,
