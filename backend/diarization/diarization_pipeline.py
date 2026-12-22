@@ -71,16 +71,6 @@ def resolve_diarization_model_ref(engine: str, model_ref: Optional[str] = None) 
     return model_ref
 
 
-def normalize_required_device(value: Any) -> Optional[str]:
-    if value in (None, "", "auto"):
-        return None
-
-    device = str(value).strip().lower()
-    if device not in {"cuda", "mps", "coreml"}:
-        raise ValueError("Speaker diarization requires either CUDA or Metal/MPS acceleration; CPU fallback is disabled.")
-    return device
-
-
 def run_diarization(
     audio_path: Path,
     *,
@@ -115,19 +105,6 @@ def load_transcript_segments(segments_json_path: str) -> List[Dict[str, Any]]:
         if isinstance(item, dict):
             normalized.append(dict(item))
     return normalized
-
-
-def select_annotation(diarization_result: Any) -> Tuple[Any, str]:
-    for field in ("exclusive_speaker_diarization", "speaker_diarization"):
-        if isinstance(diarization_result, dict):
-            candidate = diarization_result.get(field)
-        else:
-            candidate = getattr(diarization_result, field, None)
-
-        if candidate is not None:
-            return candidate, field
-
-    return diarization_result, "diarization"
 
 
 def _segment_from_mapping(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:

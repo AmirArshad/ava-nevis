@@ -8,7 +8,6 @@ from backend.transcription.captions import (
     MAX_CUE_CHARS,
     MAX_CUE_DURATION_MS,
     MIN_CUE_DURATION_MS,
-    attempt_captions_sidecar_path,
     build_caption_cues,
     build_captions_payload,
     captions_sidecar_path_for_audio,
@@ -48,10 +47,6 @@ def test_normalize_caption_engine_maps_aliases_and_rejects_unknown():
 def test_sidecar_path_helpers(tmp_path):
     audio = tmp_path / "meeting_20260101_120000.opus"
     assert captions_sidecar_path_for_audio(audio) == tmp_path / "meeting_20260101_120000.captions.json"
-    assert (
-        attempt_captions_sidecar_path(audio, "11111111-1111-4111-8111-111111111111")
-        == tmp_path / "meeting_20260101_120000.captions-11111111-1111-4111-8111-111111111111.json"
-    )
 
 
 def test_build_caption_cues_word_timed_leading_space_objects_attach_punctuation():

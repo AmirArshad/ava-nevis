@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Sequence
 
 
-LIBRARY_SUFFIXES = (".dll", ".pyd", ".dylib", ".so")
 _DISALLOWED_IMPORT_PARTS = {"site-packages", "dist-packages"}
 # Tiny Identity graph used only to prove a CUDA session executes. It is not a model download.
 _CUDA_PROBE_MODEL = bytes.fromhex(

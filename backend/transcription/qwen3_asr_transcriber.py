@@ -30,7 +30,6 @@ from .formatting import build_transcript_markdown
 from .qwen3_asr_chunking import (
     AudioChunk,
     AudioChunkPlan,
-    ChunkedAudioSession,
     DEFAULT_MAX_CHUNK_SEC,
     DEFAULT_OVERLAP_SEC,
     HARD_MAX_CHUNK_SEC,
@@ -39,7 +38,6 @@ from .qwen3_asr_chunking import (
     create_jailed_temp_dir,
     iter_audio_chunks,
     plan_audio_chunks,
-    segment_audio_to_chunks,
 )
 
 
@@ -622,7 +620,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         self._runtime_version: Optional[str] = None
         self._proc_lock = threading.Lock()
         self._active_proc: Optional[subprocess.Popen] = None
-        self._active_session: Optional[Union[ChunkedAudioSession, AudioChunkPlan]] = None
+        self._active_session: Optional[AudioChunkPlan] = None
         self._cancelled = threading.Event()
 
     def _check_cancelled(self) -> None:

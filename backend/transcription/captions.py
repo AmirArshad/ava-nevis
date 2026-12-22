@@ -47,11 +47,6 @@ def captions_sidecar_path_for_audio(audio_path: Path | str) -> Path:
     return Path(audio_path).with_suffix(".captions.json")
 
 
-def attempt_captions_sidecar_path(audio_path: Path | str, attempt_id: str) -> Path:
-    audio = Path(audio_path)
-    return audio.parent / f"{audio.stem}.captions-{attempt_id}.json"
-
-
 def _clean_text(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 

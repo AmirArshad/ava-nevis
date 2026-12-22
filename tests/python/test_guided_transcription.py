@@ -75,28 +75,6 @@ def test_assign_words_to_speaker_turns_drops_words_outside_unpadded_turns():
     ) == []
 
 
-def test_attach_speakers_to_caption_cues_assigns_normalized_speakers():
-    from backend.diarization.speaker_segments import attach_speakers_to_caption_cues
-
-    attached = attach_speakers_to_caption_cues(
-        [
-            {'startMs': 100, 'endMs': 900, 'text': 'hi'},
-            {'startMs': 1100, 'endMs': 1900, 'text': 'hello'},
-            {'startMs': 3000, 'endMs': 3500, 'text': 'unmatched'},
-        ],
-        [
-            {'start': 0.0, 'end': 1.0, 'speaker': 'SPEAKER_02'},
-            {'start': 1.0, 'end': 2.0, 'speaker': 'SPEAKER_00'},
-        ],
-    )
-
-    assert attached == [
-        {'startMs': 100, 'endMs': 900, 'text': 'hi', 'speaker': 'Speaker 2'},
-        {'startMs': 1100, 'endMs': 1900, 'text': 'hello', 'speaker': 'Speaker 1'},
-        {'startMs': 3000, 'endMs': 3500, 'text': 'unmatched', 'speaker': 'Unknown'},
-    ]
-
-
 def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeypatch, tmp_path):
     audio_path = tmp_path / "meeting.opus"
     audio_path.write_bytes(b"audio")
@@ -193,7 +171,7 @@ def test_assign_words_to_speaker_turns_matches_quadratic_reference_exactly():
         assigned = []
 
         def word_key(value):
-            return re.sub(r"[^\w]+", "", guided.normalize_whitespace(value).casefold())
+            return re.sub(r"[^\w]+", "", re.sub(r"\s+", " ", str(value or "")).strip().casefold())
 
         def rank(item):
             return (-item["_turnOverlap"], item["_turnStart"], item["speaker"])

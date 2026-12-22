@@ -15,7 +15,6 @@ from .language_labels import LANGUAGE_LABELS, PROFILE_LABELS, get_localized_labe
 from .summary_grounding import LOCALIZED_DENIAL_RES
 from .templates import (
     SCHEMA_PLACEHOLDER_SUMMARY,
-    SUMMARY_TEMPLATES,
     get_template,
     render_schema_instruction,
 )
@@ -23,7 +22,6 @@ from meetings.normalization import normalize_recording_tag
 from typing import Any, Dict, Iterable, List, Optional
 
 
-SUMMARY_ARRAY_FIELDS = SUMMARY_TEMPLATES["meeting"]["array_fields"]
 TRANSCRIPT_TIMESTAMP_RE = re.compile(
     r"^(?:\*\*)?\[(?P<start>\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(?P<end>\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(?P<tail>.*)$"
 )

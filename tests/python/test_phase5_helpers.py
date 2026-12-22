@@ -23,8 +23,6 @@ from summaries.sidecar_io import save_summary_outputs, sidecar_paths
 from transcription.formatting import (
     build_transcript_markdown,
     format_timestamp,
-    merge_segments,
-    save_transcript_markdown,
 )
 
 
@@ -33,27 +31,6 @@ class TranscriptionFormattingTests(unittest.TestCase):
         self.assertEqual(format_timestamp(65), "01:05")
         self.assertEqual(format_timestamp(3661), "01:01:01")
         self.assertEqual(format_timestamp(-3), "00:00")
-
-    def test_merge_segments_respects_target_duration(self):
-        segments = [
-            {"start": 0.0, "end": 12.0, "text": "one"},
-            {"start": 12.0, "end": 22.0, "text": "two"},
-            {"start": 22.0, "end": 30.0, "text": "three"},
-        ]
-        merged = merge_segments(segments, target_duration=20.0, log=False)
-        self.assertEqual(len(merged), 2)
-        self.assertEqual(merged[0]["text"], "one two")
-        self.assertEqual(merged[1]["text"], "three")
-
-    def test_merge_segments_can_skip_empty_text(self):
-        segments = [
-            {"start": 0.0, "end": 5.0, "text": "keep"},
-            {"start": 5.0, "end": 6.0, "text": "   "},
-            {"start": 6.0, "end": 12.0, "text": "also"},
-        ]
-        merged = merge_segments(segments, target_duration=20.0, skip_empty_text=True, log=False)
-        self.assertEqual(len(merged), 1)
-        self.assertEqual(merged[0]["text"], "keep also")
 
     def test_build_transcript_markdown_includes_optional_engine_and_speakers(self):
         markdown = build_transcript_markdown(

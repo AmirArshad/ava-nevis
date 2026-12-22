@@ -388,36 +388,6 @@ def decode_wav_chunk(
     return target
 
 
-class ChunkedAudioSession:
-    """Manages the lifecycle and jailed cleanup of segmented WAV chunks."""
-
-    def __init__(
-        self,
-        *,
-        chunks: List[AudioChunk],
-        temp_dir: Path,
-        temp_root: Path,
-        duration_sec: float,
-    ) -> None:
-        self.chunks = chunks
-        self.temp_dir = temp_dir
-        self.temp_root = temp_root
-        self.duration_sec = duration_sec
-        self._cleaned = False
-
-    def cleanup(self) -> bool:
-        if self._cleaned:
-            return False
-        self._cleaned = True
-        return cleanup_jailed_temp_dir(self.temp_dir, temp_root=self.temp_root)
-
-    def __enter__(self) -> "ChunkedAudioSession":
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        self.cleanup()
-
-
 class AudioChunkPlan:
     """Planned chunk windows and jailed temp directory for incremental decoding."""
 
@@ -598,47 +568,3 @@ def iter_audio_chunks(
                 Path(chunk.path).unlink(missing_ok=True)
             except OSError:
                 pass
-
-
-def segment_audio_to_chunks(
-    audio_path: Union[str, Path],
-    *,
-    ffmpeg_path: Optional[str] = None,
-    temp_root: Optional[Union[str, Path]] = None,
-    max_chunk_sec: float = DEFAULT_MAX_CHUNK_SEC,
-    single_chunk_max_sec: float = HARD_MAX_CHUNK_SEC,
-    overlap_sec: float = DEFAULT_OVERLAP_SEC,
-    min_chunk_sec: float = DEFAULT_MIN_CHUNK_SEC,
-    noise_db: float = DEFAULT_SILENCE_NOISE_DB,
-    min_silence_sec: float = DEFAULT_MIN_SILENCE_SEC,
-) -> ChunkedAudioSession:
-    """Segment ``audio_path`` into <=30 s 16 kHz mono WAV chunks inside a jailed temp dir.
-
-    On any error during segmentation, the created temporary directory is cleaned up
-    before re-raising.
-    """
-    plan = plan_audio_chunks(
-        audio_path,
-        ffmpeg_path=ffmpeg_path,
-        temp_root=temp_root,
-        max_chunk_sec=max_chunk_sec,
-        single_chunk_max_sec=single_chunk_max_sec,
-        overlap_sec=overlap_sec,
-        min_chunk_sec=min_chunk_sec,
-        noise_db=noise_db,
-        min_silence_sec=min_silence_sec,
-    )
-    try:
-        chunks = [
-            decode_single_chunk(plan, idx, start_sec, end_sec)
-            for idx, (start_sec, end_sec) in enumerate(plan.windows)
-        ]
-        return ChunkedAudioSession(
-            chunks=chunks,
-            temp_dir=plan.temp_dir,
-            temp_root=plan.temp_root,
-            duration_sec=plan.duration_sec,
-        )
-    except BaseException:
-        plan.cleanup()
-        raise

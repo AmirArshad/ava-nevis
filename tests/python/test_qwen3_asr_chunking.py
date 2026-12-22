@@ -20,7 +20,6 @@ from backend.transcription.qwen3_asr_chunking import (
     parse_silencedetect_output,
     plan_audio_chunks,
     plan_chunk_windows,
-    segment_audio_to_chunks,
 )
 
 
@@ -130,22 +129,25 @@ def test_short_clip_produces_single_chunk_without_silencedetect(tmp_path, monkey
 
     monkeypatch.setattr(chunking.subprocess, "run", fake_run)
 
-    with segment_audio_to_chunks(
+    with plan_audio_chunks(
         audio,
         ffmpeg_path=str(ffmpeg_bin),
         temp_root=temp_root,
-    ) as session:
-        assert len(session.chunks) == 1
-        assert session.chunks[0].index == 0
-        assert session.chunks[0].start_sec == 0.0
-        assert session.chunks[0].end_sec == pytest.approx(18.5, abs=1e-3)
-        assert Path(session.chunks[0].path).is_file()
-        assert session.temp_dir.parent == temp_root.resolve()
+    ) as plan:
+        chunks = []
+        for chunk in iter_audio_chunks(plan):
+            assert Path(chunk.path).is_file()
+            chunks.append(chunk)
+        assert len(chunks) == 1
+        assert chunks[0].index == 0
+        assert chunks[0].start_sec == 0.0
+        assert chunks[0].end_sec == pytest.approx(18.5, abs=1e-3)
+        assert plan.temp_dir.parent == temp_root.resolve()
         # Only one decode call; silencedetect must NOT have been called.
         assert len(ffmpeg_calls) == 1
         assert "-af" not in ffmpeg_calls[0]
         assert "-ss" not in ffmpeg_calls[0]
-        created_dir = session.temp_dir
+        created_dir = plan.temp_dir
 
     # Context manager exit must clean up the jailed temp dir.
     assert not created_dir.exists()
@@ -175,25 +177,28 @@ def test_long_clip_silence_bounded_split_and_cleanup(tmp_path, monkeypatch):
 
     monkeypatch.setattr(chunking.subprocess, "run", fake_run)
 
-    session = segment_audio_to_chunks(
+    plan = plan_audio_chunks(
         audio,
         ffmpeg_path=str(ffmpeg_bin),
         temp_root=temp_root,
         max_chunk_sec=28.0,
     )
     try:
-        assert len(session.chunks) == 3
-        assert [(c.start_sec, c.end_sec) for c in session.chunks] == [
+        chunks = []
+        for chunk in iter_audio_chunks(plan):
+            assert Path(chunk.path).is_file()
+            chunks.append(chunk)
+        assert len(chunks) == 3
+        assert [(c.start_sec, c.end_sec) for c in chunks] == [
             (0.0, 25.5),
             (25.5, 51.5),
             (51.5, 62.0),
         ]
-        for chunk in session.chunks:
+        for chunk in chunks:
             assert chunk.duration_sec <= HARD_MAX_CHUNK_SEC
-            assert Path(chunk.path).is_file()
-        job_dir = session.temp_dir
+        job_dir = plan.temp_dir
     finally:
-        session.cleanup()
+        plan.cleanup()
 
     assert not job_dir.exists()
 
@@ -210,11 +215,12 @@ def test_temp_dir_cleaned_up_when_ffmpeg_decode_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(chunking.subprocess, "run", fake_run)
 
     with pytest.raises(Qwen3AsrChunkingError, match="FFmpeg failed decoding chunk"):
-        segment_audio_to_chunks(
+        with plan_audio_chunks(
             audio,
             ffmpeg_path=str(ffmpeg_bin),
             temp_root=temp_root,
-        )
+        ) as plan:
+            list(iter_audio_chunks(plan))
 
     # temp_root may exist, but no leftover per-job subdirs should remain.
     assert list(temp_root.iterdir()) == []

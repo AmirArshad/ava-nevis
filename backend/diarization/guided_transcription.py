@@ -36,7 +36,6 @@ DEFAULT_MAX_WINDOW_SECONDS = 18.0
 DEFAULT_MERGE_GAP_SECONDS = 0.6
 DEFAULT_MIN_TURN_SECONDS = 0.5
 
-_WHITESPACE_RE = re.compile(r"\s+")
 _NON_WORD_RE = re.compile(r"[^\w]+")
 
 
@@ -45,10 +44,6 @@ def _to_float(value: Any, default: float = 0.0) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
-
-
-def normalize_whitespace(text: Any) -> str:
-    return _WHITESPACE_RE.sub(" ", str(text or "")).strip()
 
 
 def normalize_speaker_turns(
@@ -254,8 +249,7 @@ def assign_words_to_speaker_turns(
             "_start": start,
             "_end": end,
         }
-        # Whitespace is a subset of [^\w], so removing [^\w]+ directly matches
-        # normalize_whitespace(...).casefold() followed by [^\w]+ removal.
+        # Whitespace is a subset of [^\w], so it needs no separate clean-up first.
         key = _NON_WORD_RE.sub("", text.casefold())
         duplicate_index: Optional[int] = None
         if key:

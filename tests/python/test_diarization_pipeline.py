@@ -6,18 +6,6 @@ import pytest
 from backend.diarization import diarization_pipeline as pipeline
 
 
-def test_normalize_required_device_accepts_only_accelerators():
-    assert pipeline.normalize_required_device(None) is None
-    assert pipeline.normalize_required_device('') is None
-    assert pipeline.normalize_required_device('auto') is None
-    assert pipeline.normalize_required_device('CUDA') == 'cuda'
-    assert pipeline.normalize_required_device('mps') == 'mps'
-    assert pipeline.normalize_required_device('CoreML') == 'coreml'
-
-    with pytest.raises(ValueError, match='CPU fallback is disabled'):
-        pipeline.normalize_required_device('cpu')
-
-
 def test_build_audio_conversion_command_targets_16khz_mono(tmp_path):
     source = tmp_path / 'meeting.opus'
     target = tmp_path / 'meeting.wav'
@@ -43,18 +31,6 @@ def test_load_transcript_segments_accepts_list_or_object(tmp_path):
 
     assert pipeline.load_transcript_segments(str(list_path))[0]['text'] == 'hello'
     assert pipeline.load_transcript_segments(str(object_path))[0]['text'] == 'there'
-
-
-def test_select_annotation_prefers_exclusive_output():
-    result = {
-        'speaker_diarization': [{'start': 0, 'end': 1, 'speaker': 'SPEAKER_00'}],
-        'exclusive_speaker_diarization': [{'start': 1, 'end': 2, 'speaker': 'SPEAKER_01'}],
-    }
-
-    annotation, source = pipeline.select_annotation(result)
-
-    assert source == 'exclusive_speaker_diarization'
-    assert annotation == result['exclusive_speaker_diarization']
 
 
 def test_annotation_to_speaker_segments_accepts_list_and_filters_invalid_items():
@@ -196,22 +172,6 @@ def test_build_diarization_result_speakers_json_field_sets_are_pinned():
     assert result['annotationSource'] == 'exclusive_speaker_diarization'
     assert all(set(segment) == SPEAKER_SEGMENT_FIELDS for segment in result['speakerSegments'])
     assert all(MERGED_SEGMENT_FIELDS <= set(segment) for segment in result['segments'])
-
-
-def test_select_annotation_source_values_are_the_sidecar_contract():
-    exclusive, exclusive_source = pipeline.select_annotation({
-        'exclusive_speaker_diarization': [{'start': 0, 'end': 1, 'speaker': 'SPEAKER_00'}],
-        'speaker_diarization': [{'start': 0, 'end': 1, 'speaker': 'SPEAKER_01'}],
-    })
-    fallback, fallback_source = pipeline.select_annotation({
-        'speaker_diarization': [{'start': 0, 'end': 1, 'speaker': 'SPEAKER_01'}],
-    })
-
-    assert exclusive_source == 'exclusive_speaker_diarization'
-    assert fallback_source == 'speaker_diarization'
-    assert {exclusive_source, fallback_source} == ANNOTATION_SOURCE_VALUES
-    assert exclusive == [{'start': 0, 'end': 1, 'speaker': 'SPEAKER_00'}]
-    assert fallback == [{'start': 0, 'end': 1, 'speaker': 'SPEAKER_01'}]
 
 
 def test_normalize_engine_is_speakrs_only():
