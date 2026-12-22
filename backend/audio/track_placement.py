@@ -23,7 +23,7 @@ PAUSE_SECONDS = 0.1
 DRIFT_SECONDS = 0.5
 # Blocks that waited for a busy process arrive together. The system keeps fewer than this.
 MAX_WAITING_BLOCKS = 4
-# After this time without another block, the waiting ones go to disk.
+# When the next block is this much overdue, the waiting ones go to disk.
 MAX_WAIT_SECONDS = 1.0
 
 
@@ -96,8 +96,10 @@ class TrackPlacement:
     def settle(self, now: Optional[float] = None) -> bool:
         """Write the waiting blocks: all of them, or with ``now`` only those that waited too long."""
         with self._lock:
-            if now is not None and self._waiting and now - self._last_arrival < MAX_WAIT_SECONDS:
-                return True
+            if now is not None and self._waiting:
+                block = len(self._waiting[-1]) / self._frame_bytes / self._rate
+                if now - self._last_arrival < block + MAX_WAIT_SECONDS:
+                    return True
             return self._settle()
 
     @property
@@ -128,6 +130,8 @@ class TrackPlacement:
             self.silence_frames += gap
             self.pauses += 1
         elif not self._started:
+            if -gap > sum(len(pcm) for pcm in waiting) // self._frame_bytes:
+                return True  # All of it is from the countdown, and so is the start of the next block.
             before_opening = -gap * self._frame_bytes
             for index, pcm in enumerate(waiting):
                 waiting[index] = pcm[before_opening:]

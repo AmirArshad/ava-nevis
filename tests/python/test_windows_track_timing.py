@@ -20,6 +20,7 @@ import backend.audio.windows_recorder as windows_mod
 from backend.audio import track_spool
 from backend.audio.capture_manifest import CaptureManifestCoordinator
 from backend.audio.capture_spool_runtime import load_track_pcm_array
+from backend.audio.track_placement import TrackPlacement
 
 RATE = 1000
 BLOCK = 100
@@ -153,6 +154,48 @@ def test_both_tracks_start_at_the_opening(recording):
     tracks = recorder.tracks()
     np.testing.assert_array_equal(tracks["desktop"], played(0, 1.93))
     np.testing.assert_array_equal(tracks["mic"], played(0, 1.98))
+
+
+@pytest.mark.parametrize("source", ["mic", "desktop"])
+def test_a_late_block_from_the_countdown_does_not_shift_the_track(recording, source):
+    """The first block ended before the opening and arrived after it. The next one is on time."""
+    recorder = recording()
+    recorder.deliver(source, -0.14, late=0.045)
+    recorder.run(source, -0.04, 4.96)
+    recorder.run("desktop" if source == "mic" else "mic", 0.0, 4.9)
+    np.testing.assert_array_equal(recorder.tracks()[source], played(0, 4.96))
+
+
+def test_the_watchdog_waits_for_the_next_block_of_a_slow_device(recording):
+    """At 8,000 Hz a full block is two seconds long."""
+    recorder = recording(mode="desktop-only")
+    recorder.deliver("desktop", 0.0, frames=2048, late=0.3)
+    recorder.recorder._settle_placements(OPENED + 3.5)
+    recorder.deliver("desktop", 2.048, frames=2048)
+    np.testing.assert_array_equal(recorder.tracks()["desktop"], played(0, 4.096))
+
+
+def test_the_watchdog_and_a_callback_never_mix_up_the_blocks():
+    written, stop = [], threading.Event()
+    placement = TrackPlacement(RATE, 1, lambda pcm, position: written.append((position, pcm)) or True)
+
+    def settle():
+        while not stop.is_set():
+            placement.settle()
+
+    thread = threading.Thread(target=settle)
+    thread.start()
+    try:
+        for index in range(20000):
+            start = index * BLOCK / RATE + (index // 50)  # A pause of a second after every 50 blocks.
+            placement.add(numbered(index, index + 1).tobytes() * BLOCK, OPENED + start + BLOCK / RATE, OPENED)
+    finally:
+        stop.set()
+        thread.join()
+    placement.settle()
+    assert [np.frombuffer(pcm, dtype=np.int16)[0] for _position, pcm in written] == list(range(20000))
+    positions = [position for position, _pcm in written]
+    assert all(after - before >= BLOCK for before, after in zip(positions, positions[1:]))
 
 
 def test_a_microphone_that_starts_late_keeps_the_desktop_audio_before_it(recording):

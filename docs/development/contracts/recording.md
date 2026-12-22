@@ -74,7 +74,7 @@ Linux and macOS place audio, time preroll and align the tracks by `time.monotoni
 
 **Placement on Windows** (`TrackPlacement`). Both tracks start at the opening and go through the same rules:
 
-- A block ends when its callback runs, or earlier when the callback was late. Blocks that follow each other are appended directly. Late callbacks never cut or shift audio.
+- A block ends when its callback runs, or earlier when the callback was late. Blocks that follow each other are appended directly. A late callback never cuts audio, and one alone does not shift it. When the first two blocks after a pause are both late, the audio after that pause is late by the smaller delay, until the next pause.
 - Loopback sends nothing while the computer plays nothing. A block that comes more than 0.1 seconds later than the one before it allows starts after a pause. It waits in memory for the next block, at most about six seconds, because a callback that was only held up is followed at once by the blocks behind it. Then silence fills the pause.
 - Without a pause, a track that falls behind the clock gets silence only once it is 0.5 seconds behind. This is the drift of two sample clocks, or audio that the system dropped. A track that runs ahead is never cut; the next pause takes it up.
 - Silence is never longer than the time that passed, so a gap has no other limit. Writing it counts as progress of the writer, not as a stall. The desktop track ends at its last real frame, and the mixer fills the rest.
@@ -117,7 +117,7 @@ Preserve: 48 kHz, stereo, mono-compatible stereo for transcription downmixes, Op
 
 - **Order.** The finished file, and its folder where the system allows it, is forced to disk (`disk_sync.py`). Then the handoff is written, the manifest is marked complete, and the capture is deleted. If a step fails, the capture stays.
 - **Desktop audio after a crash.** With `includeDesktop` missing, committed desktop audio is mixed in. This covers captures of v0.5.2 and earlier. A macOS or Linux capture without `alignment` is placed by the times of its segment files, or without an offset when those are implausible or more than 20 s apart. A Windows capture is never moved. If the desktop audio cannot be read, the microphone is saved and the capture is kept.
-- **Only the app dies.** The recorder drops its output, stops, saves and writes a recovery handoff before it deletes the capture. Without that handoff the capture stays.
+- **Only the app dies.** The recorder drops its output, stops, saves and writes a recovery handoff before it deletes the capture. Without that handoff the capture stays. On Windows the system ends the recorder together with the app, so the capture stays and is offered for recovery.
 - **Discarded and empty captures.** A discarded session is never finalized, also not by a direct call. Discarded captures, and captures in which no track holds audio, committed or on disk, are removed only under their session lock. Any doubt keeps them.
 - **Capture creation.** `capture_create.lock` in the recordings folder is held while a capture's folder, lock and manifest are made. The orphan clean-up removes nothing without it.
 
