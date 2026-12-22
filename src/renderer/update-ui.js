@@ -463,7 +463,7 @@ function renderUpdateSettingsCard(vm) {
   const autoDownloadHint = document.getElementById('auto-download-updates-hint');
 
   if (vm.settings.isStoreManaged && updatePopoverOpen) {
-    closeUpdatePopover({ restoreFocus: false });
+    closeUpdatePopover({ returnFocus: false });
   }
   if (settingsBadge) {
     settingsBadge.textContent = vm.settings.badgeText;

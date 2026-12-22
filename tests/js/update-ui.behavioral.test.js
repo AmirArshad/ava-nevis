@@ -174,3 +174,21 @@ test('a page without the update elements still renders', () => {
   assert.ok(ids.length > 40);
   for (const status of ['available', 'downloading']) assert.doesNotThrow(() => render({ status, releaseNotes: 'x' }, { missing: ids }));
 });
+
+test('a failed download or install is not called a failed check', () => {
+  const table = [
+    [undefined, 'Update check failed', 'retry', 'Retry check', 'check'],
+    ['check', 'Update check failed', 'retry', 'Retry check', 'check'],
+    ['download', 'Update download failed', 'download', 'Retry download', 'download'],
+    ['install', 'Update could not be installed', 'retry', 'Retry check', 'check'],
+  ];
+  for (const [step, title, action, label, settingsAction] of table) {
+    const { byId } = render({ status: 'error', error: { message: 'No network.', step } });
+    assert.equal(byId('update-popover-title').textContent, title);
+    assert.equal(byId('rail-update-btn').getAttribute('aria-label'), title);
+    assert.equal(byId('update-popover-primary-btn').dataset.action, action, title);
+    assert.deepEqual([byId('update-settings-primary-btn').textContent, byId('update-settings-primary-btn').dataset.action], [label, settingsAction]);
+  }
+  const nameless = render({ status: 'error', error: { step: 'download' } }).byId;
+  assert.equal(nameless('update-popover-error-text').textContent, 'Could not download the update.');
+});

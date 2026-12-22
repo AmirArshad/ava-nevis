@@ -243,7 +243,18 @@ function isCancellationError(error) {
     || /\b(cancell?ed|aborted)\b/i.test(message);
 }
 
-function sanitizeUpdaterError(error) {
+const UPDATE_STEP_FAILED_MESSAGES = {
+  check: 'Could not complete the update check.',
+  download: 'Could not download the update.',
+  install: 'Could not install the update.',
+};
+
+/** `step` is what failed: `check`, `download` or `install`. */
+function sanitizeUpdaterError(error, step = 'check') {
+  return { ...describeUpdaterError(error, step), step };
+}
+
+function describeUpdaterError(error, step) {
   const rawMessage = String((error && error.message) || error || '').trim();
   const rawCode = String((error && error.code) || '').trim();
   const combined = `${rawCode} ${rawMessage}`;
@@ -289,7 +300,7 @@ function sanitizeUpdaterError(error) {
 
   return {
     code: 'UPDATE_ERROR',
-    message: firstLine || 'Could not complete the update check.',
+    message: firstLine || UPDATE_STEP_FAILED_MESSAGES[step],
     retryable: true,
   };
 }
@@ -506,10 +517,25 @@ function createUpdaterService(deps = {}) {
         emitState({
           status: 'error',
           progress: null,
-          error: sanitizeUpdaterError(error),
+          error: sanitizeUpdaterError(error, 'download'),
         });
       }
     });
+  }
+
+  /** An `error` event does not say what failed. After a check found an update, it is the download. */
+  function getRunningUpdateStep() {
+    switch (state.status) {
+      case 'available':
+      case 'downloading':
+        return 'download';
+      case 'installing':
+        return 'install';
+      case 'error':
+        return state.error?.step || 'check';
+      default:
+        return 'check';
+    }
   }
 
   function removeLegacyStagingIdFile() {
@@ -706,7 +732,7 @@ function createUpdaterService(deps = {}) {
       emitState({
         status: 'error',
         progress: null,
-        error: sanitizeUpdaterError(err),
+        error: sanitizeUpdaterError(err, getRunningUpdateStep()),
       });
       if (shouldDisarm) {
         clearArmedUpdateQuit();
@@ -919,7 +945,7 @@ function createUpdaterService(deps = {}) {
       return { ok: true, state: cloneState() };
     } catch (error) {
       activeCancellationToken = null;
-      const sanitized = sanitizeUpdaterError(error);
+      const sanitized = sanitizeUpdaterError(error, 'download');
       emitState({
         status: 'error',
         progress: null,
@@ -1100,7 +1126,7 @@ function createUpdaterService(deps = {}) {
       if (drainedAiWork || updateQuitArmed) {
         clearArmedUpdateQuit();
       }
-      const sanitized = sanitizeUpdaterError(error);
+      const sanitized = sanitizeUpdaterError(error, 'install');
       emitState({ status: 'ready-to-install', error: sanitized });
       return {
         ok: false,

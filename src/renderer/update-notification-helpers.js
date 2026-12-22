@@ -358,8 +358,21 @@
     };
   }
 
+  /** What failed, in the words of the step that failed. */
+  function describeUpdateError(error) {
+    switch (error && error.step) {
+      case 'download':
+        return { title: 'Update download failed', fallback: 'Could not download the update.', isDownload: true };
+      case 'install':
+        return { title: 'Update could not be installed', fallback: 'Could not install the update.', isDownload: false };
+      default:
+        return { title: 'Update check failed', fallback: 'Could not check for updates.', isDownload: false };
+    }
+  }
+
   /** The update button in the side rail. */
   function buildUpdateRailView({
+    failure,
     status,
     manualCheck,
     availableVersion,
@@ -434,7 +447,7 @@
       case 'error':
         railTone = 'crimson';
         railIconKind = 'alert';
-        railTooltip = 'Update check failed';
+        railTooltip = failure.title;
         railShowDot = true;
         break;
       default:
@@ -458,6 +471,7 @@
 
   /** The update popover: text, notices and its three buttons. */
   function buildUpdatePopoverView({
+    failure,
     state,
     status,
     mode,
@@ -559,8 +573,8 @@
       case 'error':
         popoverTone = 'crimson';
         popoverChipLabel = 'Error';
-        popoverTitle = 'Update check failed';
-        primaryAction = { visible: true, action: 'retry', label: 'Retry', disabled: false, variant: 'primary' };
+        popoverTitle = failure.title;
+        primaryAction = { visible: true, action: failure.isDownload ? 'download' : 'retry', label: 'Retry', disabled: false, variant: 'primary' };
         secondaryAction = { visible: true, action: 'github', label: 'GitHub', disabled: false };
         break;
       case 'up-to-date':
@@ -630,6 +644,7 @@
 
   /** The updates card in Settings. */
   function buildUpdateSettingsView({
+    failure,
     state,
     status,
     mode,
@@ -737,8 +752,8 @@
         settingsBadgeText = 'Error';
         settingsBadgeTone = 'disabled';
         settingsPrimaryAction = {
-          action: 'check',
-          label: 'Retry check',
+          action: failure.isDownload ? 'download' : 'check',
+          label: failure.isDownload ? 'Retry download' : 'Retry check',
           disabled: mode === 'dev-unpackaged',
           variant: 'primary',
         };
@@ -828,7 +843,9 @@
       speedText,
       ringDashOffset,
     } = buildUpdateProgressFacts(state);
+    const failure = describeUpdateError(state.error);
     const rail = buildUpdateRailView({
+      failure,
       status,
       manualCheck,
       availableVersion,
@@ -841,9 +858,10 @@
     const showRecordingNotice = status === 'ready-to-install' && isRecordingActive;
     const errorMessage = (state.error && state.error.message)
       ? String(state.error.message)
-      : 'Could not check for updates.';
+      : failure.fallback;
 
     const popover = buildUpdatePopoverView({
+      failure,
       state,
       status,
       mode,
@@ -857,6 +875,7 @@
       errorMessage,
     });
     const settings = buildUpdateSettingsView({
+      failure,
       state,
       status,
       mode,

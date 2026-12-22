@@ -250,6 +250,7 @@ test('ad-hoc macOS manual check propagates GitHub errors as status=error instead
   assert.equal(checked.status, 'error');
   assert.ok(checked.error);
   assert.match(checked.error.message, /GitHub API returned 503/);
+  assert.equal(checked.error.step, 'check');
 });
 
 test('normalizeReleaseNotes handles strings, arrays, and empty inputs', () => {
@@ -809,6 +810,7 @@ test('installUpdateNow re-verifies import save and summary metadata after drain 
   fakeUpdater.emit('error', new Error('Squirrel install error'));
   assert.equal(disarmedCount, 4);
   assert.equal(service.getState().status, 'error');
+  assert.equal(service.getState().error.step, 'install');
 
   service.dispose();
 });
@@ -1065,4 +1067,45 @@ test('createUpdaterService in store-managed mode suppresses autoUpdater, timers,
   assert.equal(pushed.length, 0);
 
   service.dispose();
+});
+
+test('an error names the step that failed: the check or the download', async () => {
+  const start = () => {
+    const updater = createFakeAutoUpdater();
+    const service = createUpdaterService({
+      app: { isPackaged: true, getVersion: () => '3.0.0' },
+      platform: 'win32',
+      userDataPath: makeTempUserData(),
+      autoUpdater: updater,
+      CancellationToken: FakeCancellationToken,
+      log: { warn() {} },
+    });
+    return { updater, service, step: () => [service.getState().status, service.getState().error?.step] };
+  };
+  const rejected = start();
+  rejected.updater.emit('update-available', { version: '3.1.0' });
+  await rejected.service.downloadUpdate();
+  rejected.updater._rejectDownload(undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rejected.step(), ['error', 'download']);
+  assert.equal(rejected.service.getState().error.message, 'Could not download the update.');
+
+  // The event comes before the rejection, and a second event does not rename the failure.
+  const event = start();
+  event.updater.emit('update-available', { version: '3.1.0' });
+  await event.service.downloadUpdate();
+  event.updater.emit('error', new Error('net::ERR_CONNECTION_RESET'));
+  event.updater.emit('error', new Error('net::ERR_CONNECTION_RESET'));
+  assert.deepEqual(event.step(), ['error', 'download']);
+  assert.equal((await event.service.downloadUpdate()).ok, true, 'the download can be tried again');
+
+  const check = start();
+  check.updater.checkForUpdates = async () => {
+    check.updater.emit('checking-for-update');
+    check.updater.emit('error', new Error('net::ERR_CONNECTION_RESET'));
+    throw new Error('net::ERR_CONNECTION_RESET');
+  };
+  await check.service.checkForUpdates({ manual: true });
+  assert.deepEqual(check.step(), ['error', 'check']);
+  for (const { service } of [rejected, event, check]) service.dispose();
 });
