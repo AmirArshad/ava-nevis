@@ -477,7 +477,7 @@ test('refreshTranscriptionEngineStatus ignores stale out-of-order IPC responses'
 });
 
 test('Subtitle export modal disables Re-transcribe for unsupported-language recordings', () => {
-  const exportDialogSrc = extractBalancedSource(appSource, 'function openTranscriptExportDialog(');
+  const exportDialogSrc = extractBalancedSource(appSource, 'function getTranscriptExportConfig(');
   const retranscribeSrc = extractBalancedSource(appSource, 'async function retranscribeMeetingForCaptions(');
   assert.match(exportDialogSrc, /resolveTranscriptionRetryAvailability\(meeting\)/);
   assert.match(exportDialogSrc, /config\.canRetranscribe = false/);

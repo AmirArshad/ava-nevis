@@ -123,6 +123,86 @@ test('a failed re-transcription changes only the export window of its own record
   assert.deepEqual(again(), READY);
 });
 
+/** The export window of recording a, with details that the test can change between two retries. */
+function retriedExport() {
+  const loaded = exportWindow();
+  const { page, byId, saves, retries } = loaded;
+  const state = { details: { id: 'a', title: 'A', audioPath: 'a.wav', captionsStatus: 'missing', transcript: 'new text' } };
+  loaded.set({ electronAPI: { ...loaded.run('electronAPI'), getMeeting: async () => { if (state.details instanceof Error) throw state.details; return state.details; } } });
+  const retry = async (failure) => {
+    byId('transcript-export-retranscribe-btn').click();
+    if (failure) retries.calls.at(-1).reject(failure);
+    else retries.calls.at(-1).resolve({});
+    await settle(); await settle();
+  };
+  return { ...loaded, page, state, retry, saved: () => saves.calls.map(({ args }) => args[0].content) };
+}
+
+test('after a re-transcription the export window never saves the text from before', async () => {
+  for (const selected of [null, 'a']) {
+    for (const [details, message] of [
+      [{ transcript: '' }, 'The new transcript is empty, so there is nothing to export.'],
+      [{ transcript: '# Recording Awaiting Transcription\n\nThe recording was saved successfully, but a transcript is not available yet.' }, 'The new transcript is empty, so there is nothing to export.'],
+      [new Error('locked C:\\Users\\x'), 'Could not load the new transcript. Close this window, then export again.'],
+      [null, 'Could not load the new transcript. Close this window, then export again.'],
+    ]) {
+      const { open, state, retry, save, saved, error, set, byId } = retriedExport();
+      set({ currentMeetingId: selected });
+      open('a');
+      state.details = details && !(details instanceof Error) ? { ...state.details, ...details } : details;
+      await retry();
+      assert.equal(error(), message);
+      byId('transcript-export-error').hidden = true;
+      save();
+      await settle();
+      assert.deepEqual(saved(), [], 'nothing old is saved');
+      assert.equal(error(), message);
+      state.details = { id: 'a', title: 'A', audioPath: 'a.wav', transcript: 'newer text' };
+      await retry();
+      assert.equal(error(), '');
+      save();
+      await settle();
+      assert.deepEqual(saved(), ['newer text']);
+    }
+  }
+});
+
+test('a re-transcription that reports a failure still leaves the saved text in the export window', async () => {
+  const { open, state, retry, save, saved, error } = retriedExport();
+  open('a');
+  state.details = { ...state.details, transcript: 'saved before the cancel' };
+  await retry(new Error('Cancelled'));
+  assert.equal(error(), 'Re-transcription failed: Cancelled');
+  save();
+  await settle();
+  assert.deepEqual(saved(), ['saved before the cancel']);
+});
+
+test('a second re-transcription checks the recording as the first one left it', async () => {
+  const { open, state, retry, retries, byId } = retriedExport();
+  open('a');
+  await retry();
+  state.details = { ...state.details, transcriptionRequest: { engine: 'parakeet', language: 'zh' } };
+  await retry();
+  assert.equal(retries.calls.length, 2);
+  assert.equal(byId('transcript-export-retranscribe-btn').hidden, true, 'this language cannot be transcribed again');
+  assert.match(byId('transcript-export-notice-text').textContent, /can't be regenerated from audio/);
+  byId('transcript-export-retranscribe-btn').click();
+  await settle();
+  assert.equal(retries.calls.length, 2, 'a retry that main would refuse is not sent');
+});
+
+test('the export window opens with the loaded transcript, not with the text on the screen', async () => {
+  for (const [answer, text] of [[{ ...MEETING, transcript: 'new' }, 'new'], [{ ...MEETING, transcript: '' }, null], [new Error('locked'), null], [null, null]]) {
+    const { page, set, byId, run } = history({ getMeeting: async () => { if (answer instanceof Error) throw answer; return answer; } });
+    byId('transcript-export-modal').classList.add('hidden');
+    set({ currentMeetingId: '7' });
+    byId('meeting-transcript').dataset.markdown = 'old';
+    await page.saveMeetingTranscriptToFile();
+    assert.equal(run('activeTranscriptExportContext')?.content ?? null, text);
+  }
+});
+
 test('a late save closes or changes only the export window that started it', async () => {
   const { byId, open, saves, save, isOpen, error, toasts } = exportWindow();
   open('a');
