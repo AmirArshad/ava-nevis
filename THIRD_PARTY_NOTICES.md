@@ -21,7 +21,7 @@ These components are included when you build installers via
 | [electron-updater](https://www.electron.build/auto-update) (`6.8.12`) | Differential in-app update checks and downloads | MIT | Bundled inside `app.asar` |
 | [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.1`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
 | [marked](https://marked.js.org/) (`18.4.2`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
-| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.1`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
+| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.2`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
 | [Python](https://www.python.org/) | Embedded / standalone runtime in installer | PSF License | See python.org license page |
 | OpenSSL 3, bzip2, Expat, libffi, liblzma, mpdecimal, SQLite, zlib, and on Linux libedit, ncurses, libuuid and Berkeley DB | Libraries inside the bundled Python 3.14 runtime | Apache-2.0 / BSD / MIT / public domain / Sleepycat and others | See [legal/python-runtime-LICENSES.txt](legal/python-runtime-LICENSES.txt) |
 | [Zstandard](https://github.com/facebook/zstd) | Compression library inside the bundled Python 3.14 runtime | BSD-3-Clause | See [legal/zstandard-LICENSE.txt](legal/zstandard-LICENSE.txt) |
