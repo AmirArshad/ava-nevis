@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import shutil
 import time
 
 import pytest
 
 from backend.audio.capture_recovery import recover_capture
 from recorder_process import DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, RecorderProcess, heard_between
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake helper needs POSIX pipes")
 LOST = "DESKTOP_ONLY_SOURCE_LOST"
@@ -30,6 +33,7 @@ def saved_file(messages):
     return result.get("outputPath") or result["audioPath"]
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("ending", ["stop", "app-gone", "crash"])
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_desktop_audio_after_the_end_of_the_microphone_is_saved(tmp_path, platform, ending):
@@ -47,6 +51,7 @@ def test_desktop_audio_after_the_end_of_the_microphone_is_saved(tmp_path, platfo
     assert not recorder.capture.exists()
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("platform", ["linux", "macos"])
 def test_a_microphone_that_never_delivers_does_not_cost_the_desktop_audio(tmp_path, platform):
     recorder = start(platform, tmp_path, mic_seconds=-1)
@@ -86,6 +91,7 @@ def test_a_held_or_muted_microphone_without_data_is_not_reported(tmp_path, platf
     assert warning["code"] == "MIC_NO_DATA"
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("ending", ["stop", "crash"])
 def test_a_killed_macos_helper_keeps_the_audio_before_it(tmp_path, ending):
     recorder = start("macos", tmp_path, desktop_seconds=1.5, desktop_delay=0.6)
@@ -104,6 +110,7 @@ def test_a_killed_macos_helper_keeps_the_audio_before_it(tmp_path, ending):
     assert begin == 0.0 and end >= 3.9
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("command", ["stop", "cancel"])
 def test_a_normal_end_of_the_macos_helper_is_not_a_loss(tmp_path, command):
     recorder = start("macos", tmp_path)
@@ -115,6 +122,7 @@ def test_a_normal_end_of_the_macos_helper_is_not_a_loss(tmp_path, command):
 
 @pytest.mark.parametrize("platform, end", [
     ("linux", "lost"), ("linux", "blocked"), ("macos", "lost"), ("windows", "lost")])
+@needs_ffmpeg
 def test_a_desktop_only_recording_ends_and_is_saved_when_its_source_is_lost(tmp_path, platform, end):
     recorder = start(
         platform, tmp_path, "--capture-mode", "desktop-only", desktop_seconds=1.5, desktop_end=end)
@@ -127,6 +135,7 @@ def test_a_desktop_only_recording_ends_and_is_saved_when_its_source_is_lost(tmp_
     assert not recorder.capture.exists()
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_desktop_only_recording_whose_writer_fails_saves_what_was_written(tmp_path, platform):
     recorder = start(platform, tmp_path, "--capture-mode", "desktop-only", failing_writer="desktop")
@@ -147,6 +156,7 @@ def test_a_desktop_only_recording_that_lost_its_source_before_any_audio_fails(tm
     assert recorder.process.returncode == 1 and list(tmp_path.glob("*.opus")) == []
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_silence_is_not_a_lost_source(tmp_path, platform):
     quiet = {"desktop_seconds": 1.0, "desktop_end": "silent"} if platform == "windows" else {}
@@ -161,6 +171,7 @@ def test_silence_is_not_a_lost_source(tmp_path, platform):
     saved_file(messages)
 
 
+@needs_ffmpeg
 @pytest.mark.parametrize("platform", ["linux", "macos"])
 def test_a_desktop_track_that_starts_late_does_not_lengthen_the_recording(tmp_path, platform):
     recorder = start(platform, tmp_path, desktop_delay=5.5 if platform == "macos" else 4.0)
