@@ -3,9 +3,10 @@
 A delete renames the files, saves the library, then removes the renamed files. When it is cut off
 in between, the library decides: a file that is still listed is put back, any other is removed.
 
-A library that lost recordings makes their leftovers look deleted. So when the library file is
-found damaged or empty, or is written again after it went missing, the names of the leftovers and unfinished
-imports of that moment go into ``DOUBT_FILE``. They are never removed because a row is missing.
+A library that lost recordings makes their leftovers look deleted. So the names of the leftovers
+and unfinished imports of that moment go into ``DOUBT_FILE`` when the library file is found damaged
+or empty, or is written again after it went missing. The leftovers of earlier versions go in too,
+once, when this version first looks at the folder. Nothing in it is removed because a row is missing.
 """
 
 from __future__ import annotations
@@ -57,11 +58,12 @@ def _read_doubt(recordings_dir: Path) -> Optional[Set[str]]:
     return {str(name) for name in names} if isinstance(names, list) else None
 
 
-def record_doubt(manager, *, library_missing: bool = False) -> None:
+def record_doubt(manager, *, library_missing: bool = False, imports: bool = True) -> None:
     """Remember, on disk, what must not be removed later. Raises when that fails."""
     folder = manager.recordings_dir
     current = {_doubt_name(folder, path) for path in _find_leftovers(folder)}
-    current.update(path.name for path in folder.glob('.meeting-import-*'))
+    if imports:
+        current.update(path.name for path in folder.glob('.meeting-import-*'))
     if library_missing and not current:
         return  # A new library. Later leftovers can only come from recordings it lists.
     try:
@@ -80,11 +82,10 @@ def names_in_doubt(manager) -> Optional[Set[str]]:
         return _read_doubt(manager.recordings_dir)
     except FileNotFoundError:
         pass
-    if not any(manager.recordings_dir.glob('meetings.corrupt.*.json')):
-        return set()
-    # An earlier version met the damage and did not record what was left at that time.
+    # Only earlier versions worked here. They could lose the library without a trace, so none of
+    # their leftovers can be judged. They settled unfinished imports themselves, except after damage.
     try:
-        record_doubt(manager)
+        record_doubt(manager, imports=any(manager.recordings_dir.glob('meetings.corrupt.*.json')))
         return _read_doubt(manager.recordings_dir)
     except OSError as exc:
         print(f"Warning: Could not record the leftovers to keep: {exc}", file=sys.stderr)

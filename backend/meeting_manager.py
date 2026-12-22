@@ -194,16 +194,15 @@ class MeetingManager:
         # An unreadable database cannot distinguish a committed import from an
         # interrupted copy. Preserve both files and markers until it is repaired.
         library = meeting_store.read_library(self)
-        if not library.readable:
-            raise RuntimeError('Cannot reconcile audio imports with corrupt meeting metadata')
         meetings = library.parsed
-        if not isinstance(meetings, list) or any(
+        if not library.readable or not isinstance(meetings, list) or any(
             not isinstance(meeting, dict)
             or not isinstance(meeting.get('audioPath'), str)
             or not meeting['audioPath']
             for meeting in meetings
         ):
-            raise RuntimeError('Cannot reconcile audio imports with invalid meeting metadata')
+            print('Warning: Unfinished audio imports are kept: the meeting metadata is damaged', file=sys.stderr)
+            return
         # Read every raw record before deduplication, which may otherwise discard
         # a record that still owns an import's audio.
         referenced = {str(Path(m['audioPath']).resolve(strict=False)) for m in meetings}
@@ -335,19 +334,20 @@ class MeetingManager:
                 self._sync_recordings_dir()
 
             try:
+                # Set first: a copy that fails half-way leaves a partial file. Both names were free.
+                copied_audio = True
                 if marker:
                     os.replace(source_audio, new_audio_path)
                 else:
                     shutil.copy2(source_audio, new_audio_path)
-                copied_audio = True
                 persisted_audio_path = new_audio_path
                 print(f"Persisted audio to: {new_audio_path}", file=sys.stderr)
 
+                copied_transcript = True
                 if marker:
                     os.replace(source_transcript, new_transcript_path)
                 else:
                     shutil.copy2(source_transcript, new_transcript_path)
-                copied_transcript = True
                 persisted_transcript_path = new_transcript_path
                 print(f"Persisted transcript to: {new_transcript_path}", file=sys.stderr)
 
@@ -1075,9 +1075,16 @@ class MeetingManager:
                         pass
                 raise
 
+            # A repaired library can hold two recordings that share files.
+            still_used = meeting_leftovers.references_by_name([m for m in meetings if m is not meeting])
+            if previous_captions and meeting_leftovers.is_referenced(still_used, Path(previous_captions)):
+                previous_captions = None
+            if meeting_leftovers.is_referenced(still_used, canonical_captions_target):
+                canonical_captions_target = None
             self._remove_obsolete_captions(previous_captions, meeting.get('captionsPath'), canonical_captions_target)
 
-        self._remove_obsolete_transcript(previous_transcript, meeting['transcriptPath'])
+        if previous_transcript and not meeting_leftovers.is_referenced(still_used, Path(previous_transcript)):
+            self._remove_obsolete_transcript(previous_transcript, meeting['transcriptPath'])
         return meeting_norm.public_transcription_provenance(meeting)
 
     def _remove_obsolete_captions(
@@ -1216,6 +1223,8 @@ class MeetingManager:
             max_retries = 3
             retry_delay = 0.5  # 500ms
 
+            # Before the first file moves, so that a scan can tell these files from older leftovers.
+            meeting_leftovers.names_in_doubt(self)
             meetings = [m for m in meetings if m['id'] != meeting_id]
             still_used = meeting_leftovers.references_by_name(meetings)
 

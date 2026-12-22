@@ -1,6 +1,7 @@
 import json
 import hashlib
 import os
+import shutil
 import struct
 import wave
 from contextlib import contextmanager
@@ -1436,8 +1437,6 @@ def test_staged_import_flushes_read_only_copies(tmp_path):
 
 
 def test_import_recovery_preserves_files_when_metadata_is_corrupt(tmp_path):
-    import pytest
-
     recordings = tmp_path / 'recordings'
     audio, transcript = _create_source_files(recordings / '.audio-import-test', 'audio')
     manager = MeetingManager(str(recordings))
@@ -1446,8 +1445,7 @@ def test_import_recovery_preserves_files_when_metadata_is_corrupt(tmp_path):
     marker.mkdir()
     manager.metadata_file.write_text('{corrupt', encoding='utf-8')
 
-    with pytest.raises(RuntimeError, match='corrupt meeting metadata'):
-        manager.scan_and_sync_recordings()
+    manager.scan_and_sync_recordings()
 
     assert Path(meeting['audioPath']).read_bytes() == b'audio-bytes'
     assert Path(meeting['transcriptPath']).is_file()
@@ -1455,9 +1453,7 @@ def test_import_recovery_preserves_files_when_metadata_is_corrupt(tmp_path):
     assert list(recordings.glob('meetings.corrupt.*.json'))
 
 
-def test_import_recovery_rejects_invalid_metadata_structure(tmp_path):
-    import pytest
-
+def test_import_recovery_preserves_files_with_invalid_metadata_structure(tmp_path):
     recordings = tmp_path / 'recordings'
     manager = MeetingManager(str(recordings))
     audio = recordings / 'meeting_20261118_120000.opus'
@@ -1466,8 +1462,7 @@ def test_import_recovery_rejects_invalid_metadata_structure(tmp_path):
     marker.mkdir()
     for invalid in ({}, [None], [{'id': 'missing-path'}]):
         manager.metadata_file.write_text(json.dumps(invalid), encoding='utf-8')
-        with pytest.raises(RuntimeError, match='invalid meeting metadata'):
-            manager.scan_and_sync_recordings()
+        manager.scan_and_sync_recordings()
         assert audio.read_bytes() == b'preserve'
         assert marker.is_dir()
 
@@ -2948,8 +2943,7 @@ def test_import_recovery_preserves_files_when_metadata_is_not_text(tmp_path):
     audio.write_bytes(b'preserve')
     marker = recordings / '.meeting-import-20261118_120000'
     marker.mkdir()
-    with pytest.raises(RuntimeError, match='corrupt meeting metadata'):
-        manager.scan_and_sync_recordings()
+    manager.scan_and_sync_recordings()
     assert audio.read_bytes() == b'preserve'
     assert marker.is_dir()
     assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
@@ -3187,6 +3181,7 @@ def test_a_backup_from_an_earlier_version_keeps_older_leftovers(two_recordings, 
     _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
     before = _contents(recordings, '.*.deleting.*')
     # The earlier version backed the file up, went on with an empty list and saved.
+    (recordings / '.library-leftovers-to-keep').unlink(missing_ok=True)
     (recordings / 'meetings.corrupt.20260101_000000.json').write_text('{broken', encoding='utf-8')
     (recordings / 'meetings.json').write_text(json.dumps([kept]), encoding='utf-8')
     _scan(recordings)
@@ -3337,3 +3332,73 @@ def test_an_unreadable_record_of_doubt_keeps_every_leftover(two_recordings, monk
     (recordings / '.library-leftovers-to-keep').write_text('{broken', encoding='utf-8')
     _scan(recordings)
     assert _contents(recordings, '.*.deleting.*') == before
+
+
+@pytest.mark.parametrize('refill', ['scan', 'add'])
+def test_leftovers_from_an_earlier_version_are_kept_once_the_library_was_lost(two_recordings, monkeypatch, refill):
+    recordings, row, kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    # The earlier version wrote a missing library again without a trace, then filled it.
+    (recordings / '.library-leftovers-to-keep').unlink(missing_ok=True)
+    before = _contents(recordings, '.*.deleting.*')
+    library = recordings / 'meetings.json'
+    library.write_text(json.dumps([kept] if refill == 'scan' else []), encoding='utf-8')
+    if refill == 'add':
+        audio, transcript = _create_source_files(recordings, 'new_recording')
+        MeetingManager(str(recordings)).add_meeting(str(audio), str(transcript), 1)
+    _scan(recordings)
+    _scan(recordings)
+    assert _contents(recordings, '.*.deleting.*') == before
+
+
+def test_an_unfinished_import_beside_a_damaged_library_does_not_stop_new_recordings(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    (recordings / '.meeting-import-20261118_120000').mkdir()
+    (recordings / 'meeting_20261118_120000.opus').write_bytes(b'import')
+    for damaged in ('', '{broken', '{}', '[null]', '[{"id": "missing-path"}]'):
+        manager.metadata_file.write_text(damaged, encoding='utf-8')
+        audio, transcript = _create_source_files(recordings, 'recording')
+        added = MeetingManager(str(recordings)).add_meeting(str(audio), str(transcript), 1)
+        _result, ids = _scan(recordings)
+        assert added['id'] in ids
+        assert (recordings / 'meeting_20261118_120000.opus').read_bytes() == b'import'
+
+
+@pytest.mark.parametrize('suffix', ['.opus', '.md'])
+def test_add_leaves_no_partial_copy_when_the_disk_is_full(tmp_path, monkeypatch, suffix):
+    recordings = tmp_path / 'recordings'
+    audio, transcript = _create_source_files(recordings, 'recording')
+    manager = MeetingManager(str(recordings))
+    copy = shutil.copy2
+
+    def full(source, target):
+        if Path(target).suffix == suffix:
+            Path(target).write_bytes(b'part')
+            raise OSError('disk full')
+        return copy(source, target)
+
+    monkeypatch.setattr(shutil, 'copy2', full)
+    with pytest.raises(OSError, match='disk full'):
+        manager.add_meeting(str(audio), str(transcript), 1)
+    assert list(recordings.glob('meeting_*')) == []
+    assert audio.is_file() and transcript.is_file()
+
+
+def test_a_new_transcript_keeps_the_old_files_that_another_recording_uses(two_recordings):
+    recordings, row, kept, files = two_recordings
+    manager = MeetingManager(str(recordings))
+    attempt = '11111111-1111-4111-8111-111111111111'
+    request = {'schemaVersion': 1, 'attemptId': attempt, 'engine': 'whisper', 'language': 'en',
+               'modelSize': 'small', 'artifactRevision': None}
+    shared = {'transcriptPath': row['transcriptPath'], 'captionsPath': row['captionsPath']}
+    manager._save_meetings([row, {**kept, **shared}])
+    manager.stage_transcription_request(row['id'], request)
+    candidate = recordings / f"{Path(row['audioPath']).stem}.transcript-{attempt}.md"
+    candidate.write_text('# New', encoding='utf-8')
+    manager.commit_transcription_attempt(
+        row['id'], attempt_id=attempt, candidate_path=str(candidate),
+        result={**request, 'device': 'cpu', 'computeType': 'int8'}, cancel_generation=0, delete_generation=0)
+    for path in map(Path, shared.values()):
+        assert path.read_bytes() == files[path.name]
+    assert manager.get_meeting(kept['id'])['transcript'].startswith('# Transcript')
