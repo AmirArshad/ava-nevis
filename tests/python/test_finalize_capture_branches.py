@@ -1,0 +1,719 @@
+"""Every way ``finalize_capture`` can end: what it raises, what it writes to the manifest and
+in which order, which files stay, and whether the ``before_cleanup`` hook ran.
+
+A wrong branch here can delete the only copy of a recording.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+from filelock import Timeout
+
+import backend.audio.streaming_post_processor as spp
+from backend.audio.capture_manifest import (
+    CaptureManifestCoordinator,
+    CaptureManifestError,
+    MANIFEST_FILENAME,
+)
+from backend.audio.constants import (
+    FINAL_CAPTURE_PCM_NAME,
+    NORMALIZED_DESKTOP_NAME,
+    NORMALIZED_MIC_NAME,
+)
+from backend.audio.wav_io import write_int16_pcm_wav
+
+FRAMES = 4800
+MIC, DESKTOP = "mic_0000.pcm.part", "desktop_0000.pcm.part"
+INPUTS = {MANIFEST_FILENAME, MIC, DESKTOP}
+NORMALIZED = {NORMALIZED_MIC_NAME, NORMALIZED_DESKTOP_NAME}
+WITH_PCM = INPUTS | NORMALIZED | {FINAL_CAPTURE_PCM_NAME}
+
+START = [("state", "finalizing"), ("progress", "post_processing_started"), ("progress", "audio_normalizing")]
+MIXED = [
+    *START,
+    ("stage", "normalize"),
+    ("progress", "audio_mixing"),
+    ("stage", "mix peak"),
+    ("stage", "post-mix stats"),
+    ("stream",),
+]
+VERIFIED = [
+    *MIXED,
+    ("stage", "final WAV"),
+    ("decode", FINAL_CAPTURE_PCM_NAME),
+    ("stage", "verify WAV"),
+    ("progress", "audio_encoding"),
+    ("encode",),
+]
+ENCODED = [*VERIFIED, ("stage", "encode"), ("decode", "meeting.opus"), ("stage", "verify opus")]
+COMPLETE = [("final", "meeting.opus"), ("state", "complete"), ("close",), ("cleanup",)]
+DONE = [("stage", "cleanup"), ("progress", "post_processing_complete")]
+
+
+class Capture:
+    """One capture on disk, plus fakes for ffmpeg that record the order of every effect."""
+
+    def __init__(self, tmp_path, monkeypatch, *, profile="windows-v1", primary="mic"):
+        self.root = tmp_path
+        self.patch = monkeypatch
+        self.output = tmp_path / "meeting.opus"
+        self.wav = tmp_path / "meeting.wav"
+        self.trace = []
+        self.undecodable = set()
+        self.coordinator = CaptureManifestCoordinator.create(
+            self.output, started_at_ns=1, started_at_iso="2026-07-13T12:00:00.000Z"
+        )
+        self.dir = self.coordinator.session_dir
+        self.coordinator.set_processing_profile(profile)
+        self.coordinator.set_mix_params()
+        if primary == "mic":
+            self.add_track("mic", MIC, 0.1)
+            self.add_track("desktop", DESKTOP, 0.3)
+            self.coordinator.set_include_desktop(True)
+        else:
+            self.add_track("desktop", DESKTOP, 0.3)
+        self.coordinator.set_primary_track(primary)
+        self._install_fakes()
+
+    def add_track(self, name, segment, level):
+        frames = np.full((FRAMES, 2), level, dtype=np.float32)
+        (self.dir / segment).write_bytes(frames.tobytes())
+        self.coordinator.add_track(name, sample_rate=48000, channels=2, dtype="<f4")
+        self.coordinator.commit_track(name, [segment], committed_frames=FRAMES)
+
+    def _install_fakes(self):
+        trace = self.trace
+
+        def record(owner, name, event):
+            real = getattr(owner, name)
+
+            def wrapper(*args, **kwargs):
+                trace.append(event(*args))
+                return real(*args, **kwargs)
+
+            self.patch.setattr(owner, name, wrapper)
+
+        record(CaptureManifestCoordinator, "set_state", lambda _self, state: ("state", state))
+        record(CaptureManifestCoordinator, "set_final_relative_path", lambda _self, name: ("final", name))
+        record(CaptureManifestCoordinator, "close", lambda _self: ("close",))
+        record(spp, "cleanup_completed_capture_session", lambda _path: ("cleanup",))
+        record(spp, "format_finalize_stage_line", lambda entry: ("stage", entry["name"]))
+
+        def stream(*, ffmpeg_path, output_path, frame_iter, sample_rate=48000):
+            trace.append(("stream",))
+            return self.write_pcm(output_path, np.concatenate(list(frame_iter), axis=0))
+
+        def encode(input_path, output_path, sample_rate, **_kwargs):
+            trace.append(("encode",))
+            Path(output_path).write_bytes(Path(input_path).read_bytes())
+            return str(output_path), {"ratio": 0.0}
+
+        def can_decode(path, _ffmpeg_path):
+            trace.append(("decode", Path(path).name))
+            return Path(path).name not in self.undecodable
+
+        self.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
+        self.patch.setattr(spp, "compress_and_report", encode)
+        self.patch.setattr(spp, "ffmpeg_can_decode", can_decode)
+
+    @staticmethod
+    def write_pcm(path, audio):
+        samples = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
+        write_int16_pcm_wav(path, samples.reshape(-1), channels=2, sample_rate=48000)
+        return int(audio.shape[0])
+
+    def edit_manifest(self, change):
+        """Change the manifest on disk, for states no setter can produce."""
+        manifest = self.dir / MANIFEST_FILENAME
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        change(data)
+        manifest.write_text(json.dumps(data), encoding="utf-8")
+        self.reopen()
+
+    def reopen(self):
+        self.coordinator.close()
+        self.coordinator = CaptureManifestCoordinator.open_existing(self.dir)
+
+    def fail(self, owner, name, error, *, when=lambda *_args: True):
+        real = getattr(owner, name)
+
+        def wrapper(*args, **kwargs):
+            if when(*args):
+                raise error
+            return real(*args, **kwargs)
+
+        self.patch.setattr(owner, name, wrapper)
+
+    def hook(self, path, duration):
+        self.trace.append(("hook", Path(path).name, round(duration, 3)))
+
+    def progress(self, stage, _message):
+        self.trace.append(("progress", stage))
+
+    def finalize(self, *, owned=False, **kwargs):
+        if owned and not self.coordinator._closed:
+            self.coordinator.close()
+        self.trace.clear()
+        kwargs.setdefault("before_cleanup", self.hook)
+        kwargs.setdefault("progress_callback", self.progress)
+        return spp.finalize_capture(
+            self.dir / MANIFEST_FILENAME,
+            self.output,
+            chunk_frames=1000,
+            coordinator=None if owned else self.coordinator,
+            **kwargs,
+        )
+
+    def finalize_error(self, **kwargs):
+        with pytest.raises(spp.FinalizationError) as caught:
+            self.finalize(**kwargs)
+        return caught.value
+
+    def files(self):
+        """Names in the capture folder. Windows removes the lock file on release, so it is left out."""
+        names = {path.name for path in self.dir.iterdir()} if self.dir.exists() else set()
+        return names - {"session.lock"}
+
+    def saved_state(self):
+        return json.loads((self.dir / MANIFEST_FILENAME).read_text(encoding="utf-8"))["state"]
+
+    def is_locked(self):
+        try:
+            CaptureManifestCoordinator.open_existing(self.dir, lock_timeout=0).close()
+        except Timeout:
+            return True
+        return False
+
+
+@pytest.fixture
+def capture(tmp_path, monkeypatch):
+    made = []
+
+    def make(**kwargs):
+        made.append(Capture(tmp_path, monkeypatch, **kwargs))
+        return made[-1]
+
+    yield make
+    monkeypatch.undo()
+    for item in made:
+        item.coordinator.close()
+
+
+HOOK = ("hook", "meeting.opus", 0.1)
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["owned", "passed-in"])
+def test_success_runs_every_effect_in_order_and_removes_the_capture(capture, owned):
+    cap = capture()
+    result = cap.finalize(owned=owned, recovered=owned)
+    assert cap.trace == [*ENCODED, HOOK, *COMPLETE, *DONE]
+    assert not cap.dir.exists()
+    assert (result.final_path, result.temp_wav_path, result.recovered) == (str(cap.output), None, owned)
+    assert result.duration == pytest.approx(0.1)
+    stages = result.stats.pop("stages")
+    assert result.stats == {
+        "processingProfile": "windows-v1",
+        "frames": FRAMES,
+        "includeDesktop": True,
+        "compress": {"ratio": 0.0},
+    }
+    assert [stage["name"] for stage in stages] == list(spp.FINALIZE_STAGE_NAMES)
+    assert stages[-1]["totalSeconds"] == pytest.approx(sum(stage["elapsedSeconds"] for stage in stages))
+
+
+def test_success_works_without_hook_or_progress_callback(capture):
+    cap = capture()
+    cap.finalize(before_cleanup=None, progress_callback=None)
+    assert [event for event in cap.trace if event[0] in ("hook", "progress")] == []
+    assert not cap.dir.exists()
+
+
+def test_a_failing_progress_callback_never_fails_the_save(capture):
+    cap = capture()
+
+    def progress(stage, message):
+        cap.progress(stage, message)
+        raise RuntimeError("closed pipe")
+
+    cap.finalize(progress_callback=progress)
+    assert cap.trace == [*ENCODED, HOOK, *COMPLETE, *DONE]
+
+
+@pytest.mark.parametrize("stage_index", range(5))
+def test_an_interrupt_from_the_progress_callback_is_not_turned_into_an_error(capture, stage_index):
+    cap = capture()
+    stages = ["post_processing_started", "audio_normalizing", "audio_mixing", "audio_encoding",
+              "post_processing_complete"]
+
+    def progress(stage, message):
+        if stage == stages[stage_index]:
+            raise KeyboardInterrupt
+        cap.progress(stage, message)
+
+    with pytest.raises(KeyboardInterrupt):
+        cap.finalize(progress_callback=progress)
+    full = [*ENCODED, HOOK, *COMPLETE, *DONE]
+    assert cap.trace == full[: full.index(("progress", stages[stage_index]))]
+
+
+def test_the_stage_clock_starts_after_the_normalizing_event(capture):
+    cap = capture()
+    ticks = iter(range(100, 200))
+    cap.patch.setattr(spp.time, "perf_counter", lambda: cap.trace.append(("clock",)) or float(next(ticks)))
+    result = cap.finalize()
+    assert cap.trace.index(("clock",)) == cap.trace.index(("progress", "audio_normalizing")) + 1
+    assert [(stage["elapsedSeconds"], stage["totalSeconds"]) for stage in result.stats["stages"]] == [
+        (1.0, float(total)) for total in range(1, 9)
+    ]
+
+
+# --- before the try block: raw errors ----------------------------------------------------------
+
+
+def test_a_bad_chunk_size_is_refused_before_the_manifest_is_opened(tmp_path):
+    with pytest.raises(ValueError, match="chunk_frames must be positive"):
+        spp.finalize_capture(tmp_path / "none.capture", tmp_path / "meeting.opus", chunk_frames=0)
+
+
+def test_a_missing_manifest_raises_the_manifest_error_itself(tmp_path):
+    with pytest.raises(CaptureManifestError, match="Missing capture manifest"):
+        spp.finalize_capture(tmp_path / "none.capture", tmp_path / "meeting.opus")
+
+
+def test_recovery_does_not_wait_for_a_locked_capture(capture):
+    cap = capture()
+    with pytest.raises(Timeout):
+        spp.finalize_capture(cap.dir, cap.output, recovered=True)
+    assert cap.files() == INPUTS
+
+
+def test_the_capture_folder_is_accepted_in_place_of_its_manifest(capture):
+    cap = capture()
+    cap.coordinator.close()
+    assert spp.finalize_capture(cap.dir, cap.output).final_path == str(cap.output)
+    assert not cap.dir.exists()
+
+
+# --- manifest checks ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["owned", "passed-in"])
+def test_a_missing_profile_stops_before_any_write(capture, owned):
+    cap = capture()
+    cap.edit_manifest(lambda data: data.pop("processingProfile"))
+    error = cap.finalize_error(owned=owned)
+    assert "Missing or invalid processingProfile" in str(error)
+    assert error.recoverable_path is None
+    assert cap.trace == ([("close",)] if owned else [])
+    assert cap.files() == INPUTS
+    # Only a coordinator opened here is closed here.
+    assert cap.is_locked() is not owned
+
+
+@pytest.mark.parametrize("primary", ["mic", "desktop"])
+def test_an_empty_primary_track_is_refused(capture, primary):
+    cap = capture(primary=primary)
+    segment = MIC if primary == "mic" else DESKTOP
+    cap.coordinator.commit_track(primary, [segment], committed_frames=0)
+    error = cap.finalize_error()
+    assert str(error) == f"No {primary} audio was captured"
+    assert error.recoverable_path is None
+    assert cap.trace == START
+    assert cap.saved_state() == "finalizing"
+    assert segment in cap.files()
+
+
+def test_a_track_shorter_than_committed_keeps_the_capture(capture):
+    cap = capture()
+    cap.coordinator.commit_track("desktop", [DESKTOP], committed_frames=FRAMES * 2)
+    error = cap.finalize_error()
+    assert "short of committed" in str(error)
+    assert cap.trace == START
+    assert cap.saved_state() == "finalizing"
+    assert INPUTS <= cap.files()
+
+
+@pytest.mark.parametrize("state", ["recording", "error", "discarded", "complete"])
+def test_states_that_are_finalized_from_the_tracks(capture, state):
+    """``complete`` without a final path, and ``discarded``, take the same way as an open capture."""
+    cap = capture()
+    cap.coordinator.set_state(state)
+    cap.finalize()
+    assert cap.trace == [*ENCODED, HOOK, *COMPLETE, *DONE]
+    assert cap.output.is_file() and not cap.dir.exists()
+
+
+# --- a capture that is already complete ---------------------------------------------------------
+
+
+def _complete(cap, *, duration=0.1):
+    cap.coordinator.set_final_relative_path("meeting.opus")
+    cap.coordinator.set_state("complete")
+    cap.output.write_bytes(b"saved")
+    cap.patch.setattr(
+        spp, "probe_audio_duration_seconds",
+        lambda path, ffmpeg: cap.trace.append(("probe", Path(path).name, ffmpeg)) or duration,
+    )
+
+
+@pytest.mark.parametrize("hook", [True, False], ids=["hook", "no-hook"])
+@pytest.mark.parametrize("owned", [True, False], ids=["owned", "passed-in"])
+def test_a_complete_capture_is_accepted_without_a_new_file(capture, owned, hook):
+    cap = capture()
+    _complete(cap)
+    result = cap.finalize(
+        owned=owned, recovered=True, ffmpeg_path="", before_cleanup=cap.hook if hook else None
+    )
+    assert cap.trace == [
+        ("probe", "meeting.opus", "ffmpeg"),
+        ("decode", "meeting.opus"),
+        *([HOOK] if hook else []),
+        # The lock is released before the folder is removed, but only by its owner.
+        *([("close",)] if owned else []),
+        ("cleanup",),
+    ]
+    assert result == spp.FinalizationResult(
+        final_path=str(cap.output), duration=0.1, temp_wav_path=None, recovered=True,
+        stats={"idempotentComplete": True},
+    )
+    assert cap.output.read_bytes() == b"saved"
+    assert MIC not in cap.files()
+
+
+@pytest.mark.parametrize("fault", ["missing", "undecodable", "wrong-length", "no-duration"])
+def test_a_complete_capture_with_a_bad_output_keeps_its_tracks(capture, fault):
+    cap = capture()
+    _complete(cap, duration={"wrong-length": 5.0, "no-duration": None}.get(fault, 0.1))
+    if fault == "missing":
+        cap.output.unlink()
+    if fault == "undecodable":
+        cap.undecodable.add("meeting.opus")
+    error = cap.finalize_error()
+    assert "missing, undecodable, or truncated" in str(error)
+    assert error.recoverable_path is None
+    assert not {"hook", "state", "cleanup"} & {event[0] for event in cap.trace}
+    assert cap.saved_state() == "complete"
+    assert cap.files() == INPUTS
+
+
+def test_a_failing_hook_keeps_a_complete_capture(capture):
+    cap = capture()
+    _complete(cap)
+    failure = OSError("disk full")
+
+    def hook(_path, _duration):
+        raise failure
+
+    error = cap.finalize_error(owned=True, before_cleanup=hook)
+    assert (str(error), error.recoverable_path, error.__cause__) == ("disk full", None, failure)
+    assert cap.trace[-1] == ("close",)
+    assert cap.files() == INPUTS
+
+
+def test_a_failing_close_does_not_stop_the_cleanup_of_a_complete_capture(capture):
+    cap = capture()
+    _complete(cap)
+    cap.coordinator.close()
+    cap.fail(CaptureManifestCoordinator, "close", RuntimeError("close failed"))
+    assert cap.finalize(owned=True).stats == {"idempotentComplete": True}
+    assert cap.trace[-1] == ("cleanup",)
+
+
+# --- failures before the final PCM file is good -------------------------------------------------
+
+
+@pytest.mark.parametrize("leftover", [True, False], ids=["old-pcm", "no-pcm"])
+def test_a_failure_before_the_stage_clock_still_looks_for_an_old_final_pcm(capture, leftover):
+    """Nothing is known about this run yet, but an earlier one may have left a usable file."""
+    cap = capture()
+    if leftover:
+        cap.write_pcm(cap.dir / FINAL_CAPTURE_PCM_NAME, np.zeros((FRAMES, 2)))
+    failure = CaptureManifestError("cannot write")
+    cap.fail(CaptureManifestCoordinator, "set_state", failure)
+    error = cap.finalize_error()
+    assert (str(error), error.__cause__) == ("cannot write", failure)
+    assert error.recoverable_path == (str(cap.wav) if leftover else None)
+    assert cap.wav.is_file() is leftover
+    assert INPUTS <= cap.files()
+    assert cap.saved_state() == "recording"
+
+
+def test_an_old_final_pcm_is_removed_before_the_new_one_is_written(capture):
+    cap = capture()
+    (cap.dir / FINAL_CAPTURE_PCM_NAME).write_bytes(b"stale")
+    real = spp._stream_final_wav_via_ffmpeg
+
+    def stream(**kwargs):
+        assert not kwargs["output_path"].exists()
+        return real(**kwargs)
+
+    cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
+    cap.finalize()
+    assert cap.trace[-1] == DONE[-1]
+
+
+@pytest.mark.parametrize("after_write", [True, False], ids=["after-write", "before-write"])
+def test_a_failed_stream_keeps_the_capture_and_offers_what_was_written(capture, after_write):
+    cap = capture()
+    real = spp._stream_final_wav_via_ffmpeg
+    failure = RuntimeError("ffmpeg died")
+
+    def stream(**kwargs):
+        if after_write:
+            real(**kwargs)
+        raise failure
+
+    cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
+    error = cap.finalize_error()
+    assert (str(error), error.__cause__) == ("ffmpeg died", failure)
+    assert error.recoverable_path == (str(cap.wav) if after_write else None)
+    assert cap.wav.is_file() is after_write
+    assert cap.saved_state() == "finalizing"
+    assert cap.files() == INPUTS | NORMALIZED | ({FINAL_CAPTURE_PCM_NAME} if after_write else set())
+    assert not {"hook", "final", "cleanup"} & {event[0] for event in cap.trace}
+
+
+@pytest.mark.parametrize("copied", [True, False], ids=["copied", "not-copied"])
+def test_a_final_pcm_that_fails_its_check_is_offered_as_a_wav(capture, copied):
+    cap = capture()
+    failure = spp.FinalizationError("bad geometry")
+    cap.fail(spp, "_verify_final_temp", failure)
+    if not copied:
+        cap.undecodable.add(FINAL_CAPTURE_PCM_NAME)
+    error = cap.finalize_error()
+    assert (str(error), error.__cause__) == ("bad geometry", failure)
+    assert error.recoverable_path == (str(cap.wav) if copied else None)
+    assert cap.wav.is_file() is copied
+    assert cap.trace == [*MIXED, ("stage", "final WAV"), ("decode", FINAL_CAPTURE_PCM_NAME)]
+    assert cap.files() == WITH_PCM
+
+
+def test_the_final_pcm_check_compares_the_written_frames(capture):
+    cap = capture()
+    real = spp._stream_final_wav_via_ffmpeg
+    cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", lambda **kwargs: real(**kwargs) + 5)
+    assert "frame count mismatch" in str(cap.finalize_error())
+
+
+# --- failures of the encoded file ----------------------------------------------------------------
+
+
+def test_a_failed_encoder_offers_the_final_pcm(capture):
+    cap = capture()
+    failure = OSError("no encoder")
+    cap.fail(spp, "compress_and_report", failure)
+    error = cap.finalize_error()
+    assert (str(error), error.recoverable_path, error.__cause__) == ("no encoder", str(cap.wav), failure)
+    assert cap.trace == [*VERIFIED[:-1], ("decode", FINAL_CAPTURE_PCM_NAME)]
+    assert cap.files() == WITH_PCM
+
+
+@pytest.mark.parametrize("offered", ["wav", "output", "nothing"])
+def test_an_output_that_does_not_decode_keeps_the_capture(capture, offered):
+    cap = capture()
+    cap.undecodable.add("meeting.opus")
+    if offered != "wav":
+        cap.patch.setattr(spp, "_copy_recoverable_wav", lambda *_args, **_kwargs: None)
+    if offered == "nothing":
+        cap.patch.setattr(spp, "compress_and_report", lambda _src, dest, _rate, **_kwargs: (str(dest), None))
+    error = cap.finalize_error()
+    assert str(error) == f"Final output failed decode verification: {cap.output}"
+    assert error.recoverable_path == {"wav": str(cap.wav), "output": str(cap.output), "nothing": None}[offered]
+    assert [event for event in cap.trace if event[0] == "stage"][-2:] == [("stage", "encode"), ("stage", "verify opus")]
+    assert not {"hook", "final", "cleanup"} & {event[0] for event in cap.trace}
+    assert cap.saved_state() == "finalizing"
+    assert cap.files() == WITH_PCM
+
+
+# --- promotion --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("suffix", [".opus", ".wav"])
+def test_promotion_moves_the_file_before_the_hook_and_keeps_its_real_suffix(capture, suffix):
+    cap = capture()
+    target = cap.root / f"kept{suffix}"
+    result = cap.finalize(promote_to_path=target)
+    kept = cap.root / "kept.opus"
+    assert result.final_path == str(kept)
+    assert kept.is_file() and not cap.output.exists()
+    assert cap.trace == [
+        *ENCODED, ("hook", "kept.opus", 0.1), ("final", "kept.opus"), *COMPLETE[1:], *DONE,
+    ]
+
+
+def test_promotion_to_the_same_file_does_not_move_it(capture):
+    cap = capture()
+    cap.fail(os, "replace", OSError("moved"), when=lambda src, _dest: Path(src) == cap.output)
+    assert cap.finalize(promote_to_path=cap.output).final_path == str(cap.output)
+
+
+@pytest.mark.parametrize("staged_left", [True, False], ids=["staged-left", "staged-gone"])
+def test_a_failed_promotion_keeps_the_capture_and_offers_the_staged_file(capture, staged_left):
+    cap = capture()
+    failure = PermissionError("in use")
+    real = os.replace
+
+    def replace(src, dest):
+        if Path(src) != cap.output:
+            return real(src, dest)
+        if not staged_left:
+            cap.output.unlink()
+        raise failure
+
+    cap.patch.setattr(os, "replace", replace)
+    error = cap.finalize_error(promote_to_path=cap.root / "kept.opus")
+    assert str(error) == "Failed to promote recovered audio to canonical path: in use"
+    assert error.__cause__ is failure
+    assert error.recoverable_path == (str(cap.output) if staged_left else None)
+    assert cap.trace == ENCODED
+    assert cap.saved_state() == "finalizing"
+    assert cap.files() == WITH_PCM
+
+
+# --- failures after the output is good ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("promote", [True, False], ids=["promoted", "in-place"])
+@pytest.mark.parametrize("copied", [True, False], ids=["copied", "not-copied"])
+@pytest.mark.parametrize("step", ["hook", "final", "complete"])
+def test_a_late_failure_keeps_the_capture_and_still_names_a_file(capture, step, copied, promote):
+    cap = capture()
+    failure = RuntimeError("late")
+    if not copied:
+        cap.patch.setattr(spp, "_copy_recoverable_wav", lambda *_args, **_kwargs: None)
+    kwargs = {"promote_to_path": cap.root / "kept.opus"} if promote else {}
+    saved = cap.root / ("kept.opus" if promote else "meeting.opus")
+    if step == "hook":
+        def hook(path, _duration):
+            assert path == str(saved)
+            raise failure
+        kwargs["before_cleanup"] = hook
+    elif step == "final":
+        cap.fail(CaptureManifestCoordinator, "set_final_relative_path", failure)
+    else:
+        cap.fail(CaptureManifestCoordinator, "set_state", failure, when=lambda _self, state: state == "complete")
+    error = cap.finalize_error(**kwargs)
+    assert (str(error), error.__cause__) == ("late", failure)
+    # The copy of the PCM file comes first, the finished output is the fallback.
+    assert error.recoverable_path == (str(cap.wav) if copied else str(saved))
+    assert saved.is_file()
+    assert ("cleanup",) not in cap.trace
+    assert cap.saved_state() == "finalizing"
+    assert cap.files() == WITH_PCM
+
+
+def test_files_that_cannot_be_removed_do_not_fail_a_finished_save(capture):
+    cap = capture()
+    cap.patch.setattr(spp, "cleanup_completed_capture_session", lambda _path: cap.trace.append(("cleanup",)))
+    cap.fail(Path, "unlink", PermissionError("in use"), when=lambda path, *_args: path.parent == cap.dir)
+    assert cap.finalize().final_path == str(cap.output)
+    assert cap.trace == [*ENCODED, HOOK, *COMPLETE, *DONE]
+
+
+def test_cleanup_removes_every_intermediate_and_segment_after_the_manifest_is_complete(capture):
+    cap = capture()
+    seen = []
+    cap.patch.setattr(
+        spp, "cleanup_completed_capture_session", lambda _path: seen.append((cap.saved_state(), cap.files()))
+    )
+    cap.finalize()
+    assert seen == [("complete", {MANIFEST_FILENAME})]
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["owned", "passed-in"])
+def test_a_failing_close_does_not_fail_a_finished_save(capture, owned):
+    cap = capture()
+    if owned:
+        cap.coordinator.close()
+    cap.fail(CaptureManifestCoordinator, "close", RuntimeError("close failed"))
+    assert cap.finalize(owned=owned).final_path == str(cap.output)
+    assert cap.trace == [*ENCODED, HOOK, ("final", "meeting.opus"), ("state", "complete"), ("cleanup",), *DONE]
+
+
+def test_a_cleanup_that_raises_after_complete_still_names_the_output(capture):
+    cap = capture()
+    failure = RuntimeError("cleanup failed")
+    cap.fail(spp, "cleanup_completed_capture_session", failure)
+    error = cap.finalize_error()
+    assert (str(error), error.recoverable_path, error.__cause__) == ("cleanup failed", str(cap.output), failure)
+    assert cap.trace == [*ENCODED, HOOK, *COMPLETE[:-1]]
+
+
+# --- the two handlers and the finally block ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("copied", [True, False], ids=["copied", "not-copied"])
+def test_a_path_inside_the_capture_is_never_handed_out(capture, copied):
+    cap = capture()
+    inner = spp.FinalizationError("stream", recoverable_path=str(cap.dir / FINAL_CAPTURE_PCM_NAME))
+    real = spp._stream_final_wav_via_ffmpeg
+
+    def stream(**kwargs):
+        real(**kwargs)
+        raise inner
+
+    cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
+    if not copied:
+        cap.undecodable.add(FINAL_CAPTURE_PCM_NAME)
+    error = cap.finalize_error()
+    assert error is not inner and error.__cause__ is inner and str(error) == "stream"
+    assert error.recoverable_path == (str(cap.wav) if copied else None)
+
+
+def test_another_finalization_error_is_passed_on_as_it_is(capture):
+    cap = capture()
+    inner = spp.FinalizationError("stream", recoverable_path="elsewhere.wav")
+    cap.fail(spp, "_stream_final_wav_via_ffmpeg", inner)
+    assert cap.finalize_error() is inner
+
+
+def test_a_failing_copy_falls_back_to_the_known_output(capture):
+    cap = capture()
+    failure = RuntimeError("late")
+    cap.fail(CaptureManifestCoordinator, "set_final_relative_path", failure)
+    cap.fail(spp, "_copy_recoverable_wav", OSError("copy failed"))
+    error = cap.finalize_error()
+    assert (str(error), error.recoverable_path, error.__cause__) == ("late", str(cap.output), failure)
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["owned", "passed-in"])
+def test_only_a_coordinator_opened_here_is_closed_after_a_failure(capture, owned):
+    cap = capture()
+    cap.fail(spp, "compress_and_report", OSError("no encoder"))
+    cap.finalize_error(owned=owned)
+    assert cap.trace.count(("close",)) == int(owned)
+    assert cap.is_locked() is not owned
+
+
+def test_a_failing_close_does_not_hide_the_first_error(capture):
+    cap = capture()
+    cap.coordinator.close()
+    cap.fail(CaptureManifestCoordinator, "close", RuntimeError("close failed"))
+    cap.fail(spp, "compress_and_report", OSError("no encoder"))
+    assert str(cap.finalize_error(owned=True)) == "no encoder"
+
+
+def test_a_manifest_without_mix_or_alignment_uses_the_defaults(capture):
+    cap = capture()
+    cap.coordinator.set_mix_params(mic_volume=1.0, desktop_volume=1.0, mic_boost=spp.MIC_BOOST_LINEAR)
+    cap.coordinator.set_alignment()
+    mixes = []
+    real = spp._stream_final_wav_via_ffmpeg
+
+    def stream(**kwargs):
+        chunks = list(kwargs["frame_iter"])
+        mixes.append(np.concatenate(chunks, axis=0))
+        if len(mixes) == 1:
+            raise RuntimeError("first run")
+        return real(**{**kwargs, "frame_iter": chunks})
+
+    cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
+    cap.finalize_error()
+    cap.edit_manifest(lambda data: [data.pop(key, None) for key in ("mix", "alignment")])
+    cap.finalize()
+    assert mixes[0].any() and np.array_equal(mixes[0], mixes[1])
