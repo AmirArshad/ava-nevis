@@ -869,12 +869,7 @@ test('standalone Parakeet validation waits for the transcription resource slot',
 
   let validationCalls = 0;
   const harness = createServiceHarness({
-    createAbortableComputeAction: ({ cancelSignal, action }) => resourceQueue.enqueue(async () => {
-      if (cancelSignal && cancelSignal.aborted) {
-        throw Object.assign(new Error('Canceled'), { code: 'AI_ADDON_SETUP_CANCELLED' });
-      }
-      return action();
-    }),
+    enqueueGpuResourceAction: resourceQueue.enqueue,
     validateParakeetImplementation: async () => {
       assert.equal(transcriptionActive, false, 'the Parakeet probe must wait for transcription');
       validationCalls += 1;
@@ -917,12 +912,7 @@ test('Parakeet repair admission holds promotion until an active transcription re
   let staged = false;
   let promoted = false;
   const harness = createServiceHarness({
-    createAbortableComputeAction: ({ cancelSignal, action }) => resourceQueue.enqueue(async () => {
-      if (cancelSignal && cancelSignal.aborted) {
-        throw Object.assign(new Error('Canceled'), { code: 'AI_ADDON_SETUP_CANCELLED' });
-      }
-      return action();
-    }),
+    enqueueGpuResourceAction: resourceQueue.enqueue,
     setupParakeetImplementation: async ({ runValidationAndPromotion }) => {
       staged = true;
       return runValidationAndPromotion({
@@ -961,7 +951,7 @@ test('a second Parakeet setup or check is refused as busy and leaves the running
   let releaseSetup;
   let validationCalls = 0;
   const harness = createServiceHarness({
-    createAbortableComputeAction: ({ action }) => action(),
+    enqueueGpuResourceAction: (action) => action(),
     sendToRenderer: (channel, payload) => events.push({ channel, payload }),
     setupParakeetImplementation: async (options) => {
       setupCalls.push(options);

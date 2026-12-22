@@ -464,15 +464,50 @@ test('when a folder cannot move into place, both older parts return', async (t) 
           await assert.rejects(setup.run(), /the folder is held/);
           const aside = (part) => (old ? [`${short(places[part])} > ${short(places[part])}.backup-op-1`] : []);
           const restore = (part) => (old ? [`${short(places[part])}.backup-op-1 > ${short(places[part])}`] : []);
+          const takeBack = (part) => [`${short(places[part])} > ${short(places.stage)}/${part}`, ...restore(part)];
           const done = missing.slice(0, missing.indexOf(broken));
           const label = `${target.platform} ${missing} ${broken} ${old}`;
           assert.deepEqual(faked.renames, [
-            ...done.flatMap((part) => [...aside(part), `${short(places.stage)}/${part} > ${short(places[part])}`]), ...aside(broken), ...restore(broken), ...done.flatMap(restore),
+            ...done.flatMap((part) => [...aside(part), `${short(places.stage)}/${part} > ${short(places[part])}`]), ...aside(broken), ...restore(broken), ...done.flatMap(takeBack),
           ], label);
           const files = (tree) => Object.fromEntries(Object.entries(tree).filter(([name]) => !name.endsWith('/')));
           assert.deepEqual(files(setup.tree()), files(before), label);
         }
       }
     }
+  }
+});
+
+const held = (code) => Object.assign(new Error('the folder is held'), { code });
+
+test('a file or folder that Windows holds for a moment does not throw the download away', async (t) => {
+  for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
+    const faked = {};
+    const setup = createSetup(t, TARGETS[0], { faked });
+    setup.seed(['model', 'runtime'], ['model', 'runtime']);
+    const seen = new Set();
+    faked.rename = (from, to) => { if (!seen.has(to)) { seen.add(to); throw held(code); } };
+    assert.equal((await setup.run()).ok, true);
+    assert.equal(seen.size, 6, 'two records, two older folders and two new ones');
+    assert.deepEqual(setup.tree(), left(setup.installed()));
+  }
+});
+
+test('a folder that stays held ends the set-up, a cancel ends the wait, and both keep the older install', async (t) => {
+  for (const cancelled of [false, true]) {
+    const faked = {};
+    const setup = createSetup(t, TARGETS[0], { faked });
+    setup.seed(['model', 'runtime'], ['model', 'runtime']);
+    const before = setup.tree();
+    let tries = 0;
+    faked.rename = (from) => {
+      if (from !== path.join(setup.places.stage, 'runtime')) return;
+      tries += 1;
+      if (cancelled) setImmediate(() => setup.controller.abort());
+      throw held('EPERM');
+    };
+    await assert.rejects(setup.run(), { code: cancelled ? CANCELLED : 'EPERM' });
+    assert.equal(tries, cancelled ? 1 : 10);
+    assert.deepEqual(setup.tree(), left(before));
   }
 });

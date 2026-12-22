@@ -52,6 +52,8 @@ const {
   isPathInsideDirectory,
 } = require('../main-process/path-safety-helpers');
 
+const { renameWithRetry } = require('../main-process/rename-retry');
+
 const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.';
 
 function isRuntimeDownloadDisabled(distributionMode) {
@@ -252,10 +254,10 @@ function removeTreeBestEffort(target, fsModule = fs) {
   }
 }
 
-function writeJsonAtomic(filePath, payload, fsModule = fs) {
+async function writeJsonAtomic(filePath, payload, fsModule, cancelSignal) {
   const tempPath = `${filePath}.${crypto.randomUUID()}.tmp`;
   fsModule.writeFileSync(tempPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  fsModule.renameSync(tempPath, filePath);
+  await renameWithRetry(tempPath, filePath, fsModule, cancelSignal);
 }
 
 function readJsonSafe(filePath, fsModule = fs) {
@@ -405,7 +407,7 @@ async function collectExtractedFileHashes(extractDir, fsModule = fs, cancelSigna
   return files;
 }
 
-function promoteStagedDirectory(userDataDir, stageDir, targetDir, operationId, fsModule = fs) {
+async function promoteStagedDirectory(userDataDir, stageDir, targetDir, operationId, fsModule, cancelSignal) {
   assertSafePathInsideRoot(userDataDir, stageDir, {
     fsModule,
     code: 'QWEN3_ASR_SETUP_INVALID',
@@ -430,32 +432,35 @@ function promoteStagedDirectory(userDataDir, stageDir, targetDir, operationId, f
   });
   let movedExisting = false;
   if (fsModule.existsSync(targetDir)) {
-    fsModule.renameSync(targetDir, backupDir);
+    await renameWithRetry(targetDir, backupDir, fsModule, cancelSignal);
     movedExisting = true;
   }
-  try {
-    fsModule.renameSync(stageDir, targetDir);
-  } catch (error) {
+  // Neither step takes the cancel signal: a cancel must not stop the older install from returning.
+  const restoreExisting = async () => {
     if (movedExisting && fsModule.existsSync(backupDir) && !fsModule.existsSync(targetDir)) {
       try {
-        fsModule.renameSync(backupDir, targetDir);
+        await renameWithRetry(backupDir, targetDir, fsModule);
       } catch (_rollbackError) {
-        // Best-effort rollback.
+        // Best effort: the next start puts it back.
       }
     }
+  };
+  try {
+    await renameWithRetry(stageDir, targetDir, fsModule, cancelSignal);
+  } catch (error) {
+    await restoreExisting();
     throw error;
   }
   return {
     backupDir: movedExisting ? backupDir : null,
-    rollback: () => {
-      removeTreeBestEffort(targetDir, fsModule);
-      if (movedExisting && fsModule.existsSync(backupDir)) {
-        try {
-          fsModule.renameSync(backupDir, targetDir);
-        } catch (_rollbackError) {
-          // Best-effort rollback.
-        }
+    rollback: async () => {
+      try {
+        // Back to staging in one step. Deleting could stop halfway at a file that is held.
+        await renameWithRetry(targetDir, stageDir, fsModule);
+      } catch (_rollbackError) {
+        // The new folder was verified and stays; the next start removes the backup.
       }
+      await restoreExisting();
     },
     commit: () => {
       if (movedExisting) {
@@ -807,12 +812,12 @@ async function stageQwen3AsrModel({
     });
   }
 
-  writeJsonAtomic(path.join(stageModelDir, INSTALL_RECORD), {
+  await writeJsonAtomic(path.join(stageModelDir, INSTALL_RECORD), {
     schemaVersion: 1,
     modelId: modelSpec.id,
     revision: modelSpec.revision,
     files: stagedModelFiles,
-  }, fsModule);
+  }, fsModule, cancelSignal);
 }
 
 /** Downloads and verifies the runtime archive into staging. Returns its path. */
@@ -933,14 +938,14 @@ async function extractQwen3AsrRuntime({
   }
 
   const extractedFiles = await collectExtractedFileHashes(stageExtractDir, fsModule, cancelSignal);
-  writeJsonAtomic(path.join(stageRuntimeDir, INSTALL_RECORD), {
+  await writeJsonAtomic(path.join(stageRuntimeDir, INSTALL_RECORD), {
     schemaVersion: 1,
     runtimeId: runtimeSpec.id,
     archiveFileName: runtimeSpec.fileName,
     archiveSha256: runtimeSpec.sha256,
     executableRelativePath: runtimeSpec.executableRelativePath,
     extractedFiles,
-  }, fsModule);
+  }, fsModule, cancelSignal);
 
   // Verify staged runtime before promotion.
   await verifyQwen3AsrRuntimeFiles(stageRuntimeDir, runtimeSpec, {
@@ -984,10 +989,14 @@ async function promoteQwen3AsrSetup({
   });
 
   if (!qwen3AsrSetupState.modelAlreadyValid) {
-    qwen3AsrSetupState.modelPromotion = promoteStagedDirectory(userDataDir, stageModelDir, targetModelDir, opId, fsModule);
+    qwen3AsrSetupState.modelPromotion = await promoteStagedDirectory(
+      userDataDir, stageModelDir, targetModelDir, opId, fsModule, cancelSignal,
+    );
   }
   if (!qwen3AsrSetupState.runtimeAlreadyValid) {
-    qwen3AsrSetupState.runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
+    qwen3AsrSetupState.runtimePromotion = await promoteStagedDirectory(
+      userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule, cancelSignal,
+    );
   }
 
   // Both parts are in place. From here on a failure must not roll the finished install back.
@@ -1191,8 +1200,9 @@ async function setupQwen3Asr({
     };
   } catch (error) {
     // Roll back any partial promotions so prior valid installs survive.
-    qwen3AsrSetupState.runtimePromotion?.rollback();
-    qwen3AsrSetupState.modelPromotion?.rollback();
+    await qwen3AsrSetupState.runtimePromotion?.rollback();
+    await qwen3AsrSetupState.modelPromotion?.rollback();
+    throwIfCanceled(cancelSignal);
     throw error;
   } finally {
     removeTreeBestEffort(stageRoot, fsModule);

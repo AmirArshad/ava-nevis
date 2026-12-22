@@ -48,12 +48,6 @@ function createHandlers({ store = false, points = {}, overrides = {} } = {}) {
     app: { getPath: () => 'user-data' }, path, fs, os: { totalmem: () => 16, freemem: () => 8 },
     enqueueGpuResourceAction: async (action) => { await step('GPU slot'); return action(); },
     enqueueAiComputeAction: async (action) => { await step('compute slot'); return action(); },
-    createAbortableComputeAction: async ({ cancelSignal, cancelMessage, onWaiting, action }) => {
-      assert.equal(cancelSignal, [...controllers.values()][0].signal);
-      onWaiting?.();
-      await step(`wait for the compute slot (${cancelMessage})`);
-      return action();
-    },
     runWallClockComputeAction: async ({ timeoutMs, label, terminateProcess, action }) => {
       assert.equal(terminateProcess, terminateProcessBestEffort);
       log.push(`run ${label}, ${timeoutMs / 60000} min`);
@@ -214,7 +208,7 @@ test('installing is refused after a cancel or Quit, before and after the wait fo
       const { message, ...reply } = await harness.invoke(SETUP, { engine: QWEN });
       assert.deepEqual([message, reply.code, installed, waiting.length], [`Qwen3-ASR setup ${text}`, code, false, late ? 1 : 0], `${way} ${late}`);
       const parakeet = createHandlers({ points: { 'set up': install('runValidationAndPromotion'),
-        'wait for the compute slot (Parakeet setup was cancelled.)': (job) => { if (late) job[way](); } } });
+        'GPU slot': (job) => { if (late) job[way](); } } });
       const refused = await parakeet.invoke(SETUP, { engine: 'parakeet' });
       assert.deepEqual([refused.message, refused.code, installed], [`Parakeet setup ${text}`, code, false], `${way} ${late}`);
     }
@@ -235,7 +229,7 @@ test('Parakeet set-up passes the request on, reports progress and forgets old pr
   } } });
   const asked = { engine: 'parakeet', operation: 'repair' };
   const base = { operation: 'repair', downloadedBytes: 0, totalBytes: 0 };
-  const wait = 'wait for the compute slot (Parakeet setup was cancelled.)';
+  const wait = 'GPU slot';
   assert.deepEqual(await harness.invoke(SETUP, asked), { status: 'installed', extra: 1, named: true });
   assert.deepEqual(seen, { id: 'parakeet', source: 'parakeet', operation: 'repair', phase: 'downloading', status: 'active', downloadedBytes: 0,
     totalBytes: 0, speedBytesPerSec: null, etaSeconds: null, cancellable: true });
@@ -254,13 +248,13 @@ test('Parakeet set-up passes the request on, reports progress and forgets old pr
 });
 
 test('Qwen3-ASR validation checks the files, then the program, and reports the status', async () => {
-  const wait = 'wait for the compute slot (Qwen3-ASR validation was cancelled.)';
+  const wait = 'GPU slot';
   let seen;
   const harness = createHandlers({ points: { [wait]: (job) => { seen = job.snapshot(); } } });
   const reply = await harness.invoke(CHECK, { engine: QWEN });
   const base = { engine: QWEN, modelId: MODEL_ID, operation: 'validate', downloadedBytes: 0, totalBytes: 0 };
   const waiting = { ...base, phase: 'waiting-for-validation', percent: 0 };
-  assert.deepEqual(harness.log, [waiting, waiting, wait, { ...base, phase: 'validating', percent: 50 }, 'GPU check', 'CPU check', 'check files',
+  assert.deepEqual(harness.log, [waiting, wait, { ...base, phase: 'validating', percent: 50 }, 'GPU check', 'CPU check', 'check files',
     'run Qwen3-ASR validation, 15 min', 'try the program', 'read status', { ...base, phase: 'completed', percent: 100, status: 'installed' }]);
   assert.deepEqual(seen, { id: `${QWEN}:${MODEL_ID}`, source: QWEN, feature: QWEN, engine: QWEN, modelId: MODEL_ID, operation: 'validate',
     phase: 'waiting-for-validation', status: 'active', downloadedBytes: 0, totalBytes: 0, percent: 0, speedBytesPerSec: null, etaSeconds: null, cancellable: true });
@@ -295,7 +289,7 @@ test('Qwen3-ASR validation prefers what the check found over what was asked for'
 });
 
 test('Qwen3-ASR validation refuses missing files and a cancel or Quit at each step', async () => {
-  const wait = 'wait for the compute slot (Qwen3-ASR validation was cancelled.)';
+  const wait = 'GPU slot';
   const cancelled = ['cancelled', 'AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR validation was cancelled.'];
   const quit = ['error', 'QUIT_IN_PROGRESS', 'Qwen3-ASR validation was skipped because the app is quitting.'];
   for (const [point, hook, [phase, code, message], last] of [
@@ -312,14 +306,14 @@ test('Qwen3-ASR validation refuses missing files and a cancel or Quit at each st
   }
 });
 
-test('Parakeet validation runs in the compute slot and reports the status', async () => {
-  const wait = 'wait for the compute slot (Parakeet validation was cancelled.)';
+test('Parakeet validation runs in the GPU slot and reports the status', async () => {
+  const wait = 'GPU slot';
   let seen;
   const harness = createHandlers({ points: { [wait]: (job) => { seen = job.snapshot(); }, 'check files': () => ({ status: 'installed', extra: 1 }) } });
   const base = { operation: 'validate', downloadedBytes: 0, totalBytes: 0 };
   const waiting = { ...base, phase: 'waiting-for-validation' };
   assert.deepEqual(await harness.invoke(CHECK, { engine: 'parakeet' }), { status: 'installed', extra: 1, named: true });
-  assert.deepEqual(harness.log, ['forget probes', waiting, waiting, wait, { ...base, phase: 'validating' }, 'check files',
+  assert.deepEqual(harness.log, ['forget probes', waiting, wait, { ...base, phase: 'validating' }, 'check files',
     { ...base, phase: 'completed', status: 'installed' }, 'forget probes']);
   assert.deepEqual(seen, { id: 'parakeet', source: 'parakeet', operation: 'validate', phase: 'waiting-for-validation', status: 'active', downloadedBytes: 0,
     totalBytes: 0, speedBytesPerSec: null, etaSeconds: null, cancellable: true });
@@ -360,5 +354,56 @@ test('a failure is reported as an error or a cancel, with its code', async () =>
       assert.deepEqual([event.phase, event.code, event.message, event.modelId], [phase, code, 'stopped', engine === QWEN ? MODEL_ID : undefined], label);
       assert.equal(harness.log.at(-1), engine === QWEN ? event : 'forget probes', label);
     }
+  }
+});
+
+test('a cancel answers at once while other AI work holds the slot, and nothing runs when the slot is free', async () => {
+  const install = (run) => async (job, options) => options[run]({ cancelSignal: options.cancelSignal, action: async () => { throw new Error('installed after a cancel'); } });
+  for (const [channel, engine, points] of [
+    [SETUP, QWEN, { 'set up': install('runPromotion') }], [SETUP, 'parakeet', { 'set up': install('runValidationAndPromotion') }],
+    [CHECK, QWEN, {}], [CHECK, 'parakeet', {}],
+  ]) {
+    let freeSlot;
+    const busy = new Promise((resolve) => { freeSlot = resolve; });
+    const harness = createHandlers({ points: { ...points, 'GPU slot': () => busy } });
+    const answer = harness.handlers[channel]('trusted', { engine });
+    await new Promise(setImmediate);
+    assert.equal(harness.log.at(-1), 'GPU slot', `${channel} ${engine} waits for the running job only`);
+    await harness.handlers['cancel-transcription-engine-setup']('trusted', { engine });
+    const late = new Promise((resolve) => { setTimeout(resolve, 200, { code: 'still waiting' }); });
+    assert.equal((await Promise.race([answer, late])).code, 'AI_ADDON_SETUP_CANCELLED', `${channel} ${engine}`);
+    const settled = harness.log.length;
+    freeSlot();
+    await new Promise(setImmediate);
+    assert.equal(harness.log.length, settled);
+  }
+});
+
+test('a Parakeet device check that hangs is stopped and ends with an error', async () => {
+  const { runWallClockComputeAction } = require('../../src/main-process/compute-timeout-helpers');
+  const { EventEmitter } = require('node:events');
+  for (const channel of [SETUP, CHECK]) {
+    const children = [];
+    const limits = [];
+    const probe = (job, options) => options.probeDevice({ runtimeDir: 'runtime', expectedDevice: 'cpu', cancelSignal: options.cancelSignal });
+    const harness = createHandlers({ points: { 'set up': probe, 'check files': probe }, overrides: {
+      pythonConfig: { pythonExe: 'python', backendPath: 'backend' },
+      getBackendModuleArgs: (name, args) => [name, ...args],
+      resolveParakeetBundledSitePackages: () => null,
+      getParakeetSystemCudaDirs: async () => [],
+      requiresStoreParakeetCuda: () => false,
+      recordVerifiedParakeetProbe: () => {},
+      spawnParakeetPython: () => {},
+      spawnParakeetWithStoreCache: () => {
+        const child = Object.assign(new EventEmitter(), { exitCode: null, kill: () => {} });
+        children.push(child);
+        return child;
+      },
+      terminateProcessBestEffort: async (child) => { child.exitCode = 1; child.emit('close', 1); },
+      runWallClockComputeAction: (options) => { limits.push(options.timeoutMs); return runWallClockComputeAction({ ...options, timeoutMs: 20 }); },
+    } });
+    const reply = await harness.invoke(channel, { engine: 'parakeet' });
+    assert.deepEqual([reply.ok, reply.code, children.length, children[0].exitCode, limits], [false, 'PARAKEET_RUNTIME_INVALID', 1, 1, [15 * 60 * 1000]]);
+    assert.match(reply.message, /^The Parakeet device check timed out/);
   }
 });

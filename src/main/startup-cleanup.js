@@ -103,10 +103,10 @@ function createStartupCleanup(context) {
     });
   }
 
-  // Remove Parakeet staging trees left by a setup that the app quit out of
-  // (userData/ai-addons/staging/parakeet/<operationId>). Same queue, guards and
-  // path jail as the two cleanups above; a tree whose operation is still in
-  // flight in this process is kept.
+  // Put back a Parakeet or Qwen3-ASR folder that a setup the app quit out of left
+  // under its backup name, and remove stale backups and staging trees. Same queue,
+  // guards and path jail as the two cleanups above; what a setup that is still in
+  // flight in this process owns is kept.
   function scheduleStaleParakeetStagingCleanup() {
     if (isQuitCommitted()) return;
     const canContinueCleanup = () => !isQuitCommitted()
@@ -114,11 +114,11 @@ function createStartupCleanup(context) {
       && !isRecorderActiveForCleanup();
     void gpuResourceActionQueue.enqueue(async () => {
       if (!canContinueCleanup()) {
-        console.log('Parakeet staging cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
+        console.log('Speech engine setup cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
         return;
       }
-      const { cleanupParakeetStagingLeftovers } = require('../main-process/parakeet-staging-cleanup');
-      const report = await cleanupParakeetStagingLeftovers({
+      const { cleanupEngineSetupLeftovers } = require('./transcription/engine-setup-leftovers');
+      const report = await cleanupEngineSetupLeftovers({
         userDataDir: app.getPath('userData'),
         activeOperationIds: () => (appState.transcriptionService
           && typeof appState.transcriptionService.getActiveDownloadsSnapshot === 'function'
@@ -127,11 +127,14 @@ function createStartupCleanup(context) {
         platform: process.platform,
         shouldContinue: canContinueCleanup,
       });
-      if (report.removed.length || report.refused.length || report.errors.length || report.stopped) {
-        console.log('Parakeet staging cleanup:', JSON.stringify(report));
+      if (report.restored.length) {
+        require('./parakeet-setup').invalidateStatusCache();
+      }
+      if (report.restored.length || report.removed.length || report.refused.length || report.errors.length || report.stopped) {
+        console.log('Speech engine setup cleanup:', JSON.stringify(report));
       }
     }).catch((error) => {
-      console.warn('Parakeet staging cleanup failed:', error?.message || error);
+      console.warn('Speech engine setup cleanup failed:', error?.message || error);
     });
   }
 

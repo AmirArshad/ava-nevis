@@ -79,7 +79,6 @@ const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not ava
  * @param {Function} deps.summarizeDiarizationError
  * @param {Function} deps.sanitizeTranscriptionError
  * @param {Function} deps.buildTranscriptionPlaceholderMarkdown
- * @param {Function} [deps.createAbortableComputeAction]
  * @param {Function} [deps.addMeetingToHistory]
  * @param {Function} [deps.updateMeetingAiMetadata]
  * @param {Function} [deps.listMeetings]
@@ -98,7 +97,6 @@ function createTranscriptionService(deps) {
     getBackendModuleArgs,
     enqueueAiComputeAction,
     enqueueGpuResourceAction = null,
-    createAbortableComputeAction = ({ action }) => enqueueAiComputeAction(action),
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
     resolveSummaryCudaStatus = null,
@@ -286,7 +284,7 @@ function createTranscriptionService(deps) {
   function registerIpc(ipcMain) {
     registerEngineSetupIpc(ipcMain, {
       QWEN3_ASR_STORE_DISABLED_REASON, app, path, fs, os, pythonConfig, getBackendModuleArgs,
-      enqueueAiComputeAction, enqueueGpuResourceAction, createAbortableComputeAction, hasPendingAiComputeWork,
+      enqueueAiComputeAction, enqueueGpuResourceAction, hasPendingAiComputeWork,
       getCachedCudaStatus, resolveSummaryCudaStatus, sendToRenderer, assertTrustedRendererSender,
       terminateProcessBestEffort, spawnParakeetPython, isQuitCommitted, setupParakeetImplementation,
       validateParakeetImplementation, runWallClockComputeAction, distributionMode, getSystemCudaStatus,

@@ -1,6 +1,7 @@
 'use strict';
 
-// Leftovers of an interrupted Parakeet setup.
+// Staging leftovers of an interrupted speech engine setup. Qwen3-ASR stages the same way in
+// staging/qwen3-asr/<operationId>; what follows is true for both.
 //
 // setupParakeet() stages downloads in
 // userData/ai-addons/staging/parakeet/<operationId> and removes that tree when
@@ -44,13 +45,14 @@ function resolveActiveOperationIds(activeOperationIds) {
 }
 
 /**
- * Remove stale Parakeet staging trees in userData. Idempotent; a profile with
+ * Remove stale staging trees below `segments` in userData. Idempotent; a profile with
  * nothing to clean returns an empty report. `activeOperationIds` lists (or
  * returns) the operation ids of setups running in this process; those trees
  * are kept. `shouldContinue` is checked before every removal (quit, new work).
  */
-async function cleanupParakeetStagingLeftovers({
+async function cleanupStagingLeftovers({
   userDataDir,
+  segments,
   activeOperationIds = [],
   platform = process.platform,
   fsModule = defaultFs,
@@ -62,7 +64,7 @@ async function cleanupParakeetStagingLeftovers({
   const options = { fsModule, pathModule, platform };
   try {
     const entries = [];
-    const jail = await resolveJail(userDataDir, PARAKEET_STAGING_JAIL_SEGMENTS, options);
+    const jail = await resolveJail(userDataDir, segments, options);
     if (jail.status === 'ok') {
       const names = await fsModule.promises.readdir(jail.jailPath);
       // Read after the listing: a setup registers its id before it creates its
@@ -85,15 +87,21 @@ async function cleanupParakeetStagingLeftovers({
     });
   } catch (error) {
     report.errors.push({
-      path: pathModule.join(userDataDir, ...PARAKEET_STAGING_JAIL_SEGMENTS),
+      path: pathModule.join(userDataDir, ...segments),
       message: error && error.message ? error.message : String(error),
     });
   }
   return report;
 }
 
+function cleanupParakeetStagingLeftovers(options = {}) {
+  return cleanupStagingLeftovers({ ...options, segments: PARAKEET_STAGING_JAIL_SEGMENTS });
+}
+
 module.exports = {
   PARAKEET_STAGING_JAIL_SEGMENTS,
   PARAKEET_STAGING_OPERATION_PATTERN,
   cleanupParakeetStagingLeftovers,
+  cleanupStagingLeftovers,
+  resolveActiveOperationIds,
 };

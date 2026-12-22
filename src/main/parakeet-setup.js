@@ -23,6 +23,7 @@ const { createTransferSpeedTracker } = require('../ai-addon/progress-events');
 const {
   resolveExistingRealPath,
 } = require('../main-process/path-safety-helpers');
+const { renameWithRetry, renameWithRetrySync } = require('../main-process/rename-retry');
 const {
   SUPPORTED_PYTHON_VERSION,
   pythonVersionToAbiTag,
@@ -200,7 +201,7 @@ async function receiveDownload({
   if (actual !== file.sha256) {
     throw fail('PARAKEET_ARTIFACT_INVALID', 'Parakeet download checksum does not match the pinned lock.', 'checksum');
   }
-  fsModule.renameSync(partial, destination);
+  await renameWithRetry(partial, destination, fsModule, cancelSignal);
   return destination;
 }
 
@@ -228,41 +229,20 @@ async function reuseInstalledFile({ file, installedRoot, stagingRoot, fsModule, 
   }
 }
 
-const TRANSIENT_RENAME_CODES = new Set(['EACCES', 'EBUSY', 'EPERM']);
-const RENAME_ATTEMPTS = 10;
-const RENAME_RETRY_DELAY_MS = 100;
-
-// On Windows, antivirus or an indexer can briefly hold a file in a new tree, and one failed rename
-// would discard the whole download. Waits synchronously because cancellation must not interleave.
-function renameWithRetry(from, to, fsModule) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      fsModule.renameSync(from, to);
-      return;
-    } catch (error) {
-      if (!TRANSIENT_RENAME_CODES.has(error && error.code) || attempt >= RENAME_ATTEMPTS) {
-        throw error;
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_RETRY_DELAY_MS);
-    }
-  }
-}
-
 function stagePromotion(stagingPath, destination, fsModule) {
   const previous = `${destination}.previous`;
-  if (fsModule.existsSync(previous)) {
+  if (fsModule.existsSync(destination)) {
     removeTree(previous, fsModule);
+    renameWithRetrySync(destination, previous, fsModule);
   }
-  const hadDestination = fsModule.existsSync(destination);
-  if (hadDestination) {
-    renameWithRetry(destination, previous, fsModule);
-  }
+  // Without a destination, an interrupted set-up may have left the only copy here.
+  const hadDestination = fsModule.existsSync(previous);
   try {
     fsModule.mkdirSync(path.dirname(destination), { recursive: true });
-    renameWithRetry(stagingPath, destination, fsModule);
+    renameWithRetrySync(stagingPath, destination, fsModule);
   } catch (error) {
     if (hadDestination && fsModule.existsSync(previous) && !fsModule.existsSync(destination)) {
-      renameWithRetry(previous, destination, fsModule);
+      renameWithRetrySync(previous, destination, fsModule);
     }
     throw error;
   }
@@ -271,8 +251,10 @@ function stagePromotion(stagingPath, destination, fsModule) {
 
 function commitPromotions(promoted, fsModule) {
   for (const item of promoted) {
-    if (item.hadDestination && fsModule.existsSync(item.previous)) {
-      removeTree(item.previous, fsModule);
+    try {
+      if (item.hadDestination) removeTree(item.previous, fsModule);
+    } catch (_error) {
+      // The new install is in place. The next start removes the older copy.
     }
   }
 }
@@ -385,7 +367,7 @@ function rollbackPromotions(promoted, fsModule) {
       removeTree(item.destination, fsModule);
     }
     if (item.hadDestination && fsModule.existsSync(item.previous) && !fsModule.existsSync(item.destination)) {
-      renameWithRetry(item.previous, item.destination, fsModule);
+      renameWithRetrySync(item.previous, item.destination, fsModule);
     }
   }
 }
@@ -406,6 +388,8 @@ async function probeDeviceEvidence({
     try {
       probed = await probeDevice({ runtimeDir: runtimeTarget, expectedDevice, adapterId, cancelSignal });
     } catch (error) {
+      // A check that did not finish says nothing about the device, so it must not be recorded.
+      if (error && error.reason === 'timeout') throw error;
       probed = null;
     }
   }
@@ -430,7 +414,7 @@ function writeDeviceRecordAtomically(deviceRecordFile, payload, fsModule) {
   const tempPath = `${deviceRecordFile}.tmp-${process.pid}-${Date.now()}`;
   try {
     fsModule.writeFileSync(tempPath, JSON.stringify(payload));
-    fsModule.renameSync(tempPath, deviceRecordFile);
+    renameWithRetrySync(tempPath, deviceRecordFile, fsModule);
   } catch (error) {
     try {
       if (fsModule.existsSync(tempPath) && fsModule.rmSync) {
@@ -911,6 +895,7 @@ async function setupParakeet({
     });
   } catch (error) {
     removeTree(stage, fsModule);
+    throwIfCanceled(cancelSignal);
     throw error;
   } finally {
     removeTree(stage, fsModule);
@@ -1106,7 +1091,8 @@ async function removeParakeet({
     const bundled = resolveBundledRuntime({
       distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
     });
-    removeTree(modelDir(userDataDir, target.artifactRevision, target.executionPrecision), fsModule);
+    const removeWithBackup = (dir) => [`${dir}.previous`, dir].forEach((part) => removeTree(part, fsModule));
+    removeWithBackup(modelDir(userDataDir, target.artifactRevision, target.executionPrecision));
     cleanupLegacyV2Models(userDataDir, fsModule);
     removeSupersededOnnxModel(userDataDir, target, fsModule);
     if (bundled) {
@@ -1153,7 +1139,7 @@ async function removeParakeet({
         }
       });
       if (!siblingUsesVad) {
-        removeTree(vadDir(userDataDir, target.lock.vad.revision), fsModule);
+        removeWithBackup(vadDir(userDataDir, target.lock.vad.revision));
       }
     }
     return publicStatus('not-installed', {

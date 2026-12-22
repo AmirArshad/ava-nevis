@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { getStatus, modelDir, runtimeDir, setupParakeet, stagingDir, storeDeviceRecordPath } = require('../../src/main/parakeet-setup');
+const { getStatus, modelDir, removeParakeet, runtimeDir, setupParakeet, stagingDir, storeDeviceRecordPath } = require('../../src/main/parakeet-setup');
 const catalog = require('../../src/main/transcription-engine-catalog');
 const { BYTES, DIRECT, LINUX, RUNTIME_BYTES, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
 
@@ -426,4 +426,50 @@ test('download progress shows bytes, speed and time left over all files, and nev
     ['downloading', done, none, none], ['downloading', done + 1, none, 7], ['downloading', done + 2, none, none], ['downloading', done + 3, none, none],
     ['downloading', [11, 20, 31][index], none, none],
   ]).concat(END));
+});
+
+const held = () => Object.assign(new Error('the folder is held'), { code: 'EPERM' });
+
+test('a download that Windows holds for a moment is kept, and a cancel ends the wait', async (t) => {
+  for (const cancelled of [false, true]) {
+    const setup = createSetup(t, TARGETS[0]);
+    const seen = new Set();
+    const fsModule = renamingFs(setup.userDataDir, [], (from) => {
+      if (!from.endsWith('.partial') || (seen.has(from) && !cancelled)) return;
+      seen.add(from);
+      if (cancelled) setImmediate(() => setup.controller.abort());
+      throw held();
+    });
+    if (cancelled) await assert.rejects(setup.run({ fsModule }), { code: CANCELLED });
+    else assert.equal((await setup.run({ fsModule })).status, 'ready');
+    assert.equal(seen.size, cancelled ? 1 : 3);
+  }
+});
+
+test('an older copy that a finished set-up cannot delete does not make it fail', async (t) => {
+  const setup = createSetup(t, TARGETS[0]);
+  setup.seedOld();
+  const fsModule = { ...fs, rmSync(target, options) { if (String(target).endsWith('.previous')) throw held(); fs.rmSync(target, options); } };
+  assert.equal((await setup.run({ fsModule })).status, 'ready');
+});
+
+test('a set-up that fails keeps the only copy that an interrupted one left under its backup name', async (t) => {
+  const setup = createSetup(t, TARGETS[0]);
+  install(setup.places, ['model', 'vad', 'runtime'], { marker: 'old' });
+  const before = setup.tree();
+  fs.renameSync(setup.places.model, `${setup.places.model}.previous`);
+  const stage = stagingDir(setup.userDataDir, 'op-1');
+  const fsModule = renamingFs(setup.userDataDir, [], (from) => { if (from === path.join(stage, 'model')) throw new Error('disk error'); });
+  await assert.rejects(setup.run({ fsModule }), /disk error/);
+  assert.deepEqual(setup.tree(), withStagingParent(setup, before));
+});
+
+test('Remove also removes a backup, so that the next start cannot bring the engine back', async (t) => {
+  const setup = createSetup(t, TARGETS[0]);
+  const { places, userDataDir, lock, adapterId } = setup;
+  install(places, ['model', 'vad', 'runtime']);
+  for (const part of ['model', 'vad', 'runtime']) write(path.join(`${places[part]}.previous`, 'old.txt'), 'old');
+  const { platform, arch, osRelease } = TARGETS[0];
+  await removeParakeet({ userDataDir, platform, arch, osRelease, lock, adapterId, distributionMode: DIRECT });
+  assert.deepEqual(Object.keys(setup.tree()).filter((name) => !name.endsWith('/')), []);
 });

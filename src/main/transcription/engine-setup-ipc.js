@@ -31,7 +31,7 @@ const {
 function registerEngineSetupIpc(ipcMain, context) {
   const {
     QWEN3_ASR_STORE_DISABLED_REASON, app, path, fs, os, pythonConfig, getBackendModuleArgs,
-    enqueueAiComputeAction, enqueueGpuResourceAction, createAbortableComputeAction, hasPendingAiComputeWork,
+    enqueueAiComputeAction, enqueueGpuResourceAction, hasPendingAiComputeWork,
     getCachedCudaStatus, resolveSummaryCudaStatus, sendToRenderer, assertTrustedRendererSender,
     terminateProcessBestEffort, spawnParakeetPython, isQuitCommitted, setupParakeetImplementation,
     validateParakeetImplementation, runWallClockComputeAction, distributionMode, getSystemCudaStatus,
@@ -62,6 +62,31 @@ function registerEngineSetupIpc(ipcMain, context) {
     const isCancelled = controller.signal.aborted
       || ['AI_ADDON_SETUP_CANCELLED', 'PARAKEET_SETUP_CANCELLED', 'QWEN3_ASR_SETUP_CANCELLED'].includes(error.code);
     return { isCancelled, code: isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : (error.code || fallbackCode) };
+  }
+
+  /**
+   * Run `action` in the GPU slot, where every model process runs, so it waits for the running job and not
+   * for the whole AI queue. A cancel during the wait answers at once; `action` then never runs.
+   */
+  function runInGpuSlot({ cancelSignal, assertAllowed, onWaiting = null, action }) {
+    assertAllowed();
+    onWaiting?.();
+    const reserve = typeof enqueueGpuResourceAction === 'function' ? enqueueGpuResourceAction : enqueueAiComputeAction;
+    return new Promise((resolve, reject) => {
+      const answerCancel = () => {
+        try {
+          assertAllowed();
+        } catch (error) {
+          reject(error);
+        }
+      };
+      cancelSignal?.addEventListener('abort', answerCancel, { once: true });
+      reserve(async () => {
+        cancelSignal?.removeEventListener('abort', answerCancel);
+        assertAllowed();
+        return action();
+      }).then(resolve, reject);
+    });
   }
 
   function sendParakeetProgress(operationId, phase, extra = {}) {
@@ -120,7 +145,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     }));
   }
 
-  function launchParakeet(commandArgs, runtimeDir, cancelSignal = null, windowsSystemCudaDirs = [], { adapterId = null } = {}) {
+  function launchParakeet(commandArgs, runtimeDir, cancelSignal = null, windowsSystemCudaDirs = [], { adapterId = null, registerProcess } = {}) {
     return launchParakeetBootstrap({
       spawnParakeetPython: spawnParakeetPython
         ? (args, options) => spawnParakeetWithStoreCache(args, options, windowsSystemCudaDirs)
@@ -128,11 +153,27 @@ function registerEngineSetupIpc(ipcMain, context) {
       args: parakeetBootstrapArgs(runtimeDir, commandArgs, { adapterId }),
       runtimeDir,
       cwd: pythonConfig.backendPath,
+      registerProcess,
       cancelSignal,
     });
   }
 
-  async function probeParakeetDevice({ runtimeDir, expectedDevice, adapterId = null, cancelSignal = null }) {
+  async function probeParakeetDevice(options) {
+    try {
+      return await runWallClockComputeAction({
+        timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+        label: 'The Parakeet device check',
+        terminateProcess: terminateProcessBestEffort,
+        action: (registerProcess) => runParakeetDeviceProbe({ ...options, registerProcess }),
+      });
+    } catch (error) {
+      // The probe itself only fails for a cancel. What is left is the time limit, or Quit.
+      if (options.cancelSignal?.aborted || error?.code === 'AI_ADDON_SETUP_CANCELLED' || isQuitCommitted()) throw error;
+      throw Object.assign(error, { code: 'PARAKEET_RUNTIME_INVALID', reason: 'timeout' });
+    }
+  }
+
+  async function runParakeetDeviceProbe({ runtimeDir, expectedDevice, adapterId = null, cancelSignal = null, registerProcess }) {
     try {
       const windowsSystemCudaDirs = await getParakeetSystemCudaDirs(expectedDevice);
       if (requiresStoreParakeetCuda(expectedDevice) && windowsSystemCudaDirs.length === 0) {
@@ -143,7 +184,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         runtimeDir,
         cancelSignal,
         windowsSystemCudaDirs,
-        { adapterId },
+        { adapterId, registerProcess },
       );
       const parsed = parseDeviceProbeStdout(stdout);
       if (parsed && parsed.deviceAvailable === true && parsed.device === expectedDevice) {
@@ -429,9 +470,6 @@ function registerEngineSetupIpc(ipcMain, context) {
     try {
       const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
       const cpuSupportsAvx2 = await resolveCpuAvx2Support();
-      const reservePromotionQueue = typeof enqueueGpuResourceAction === 'function'
-        ? enqueueGpuResourceAction
-        : enqueueAiComputeAction;
       const setupResult = await setupQwen3AsrImplementation({
         userDataDir: app.getPath('userData'),
         modelId,
@@ -460,16 +498,9 @@ function registerEngineSetupIpc(ipcMain, context) {
               registerProcess,
             }),
           }),
-        runPromotion: ({ cancelSignal, onWaiting, action }) => {
-          assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
-          if (typeof onWaiting === 'function') {
-            onWaiting();
-          }
-          return reservePromotionQueue(async () => {
-            assertQwen3AsrOperationAllowed(cancelSignal, 'setup');
-            return action();
-          });
-        },
+        runPromotion: ({ cancelSignal, onWaiting, action }) => runInGpuSlot({
+          cancelSignal, onWaiting, action, assertAllowed: () => assertQwen3AsrOperationAllowed(cancelSignal, 'setup'),
+        }),
         downloader: downloadFile,
         fsModule: fs,
         onProgress: (progress) => {
@@ -576,19 +607,9 @@ function registerEngineSetupIpc(ipcMain, context) {
         probeDevice: probeParakeetDevice,
         checkDeviceEligibility: checkParakeetDeviceEligibility,
         isQuitCommitted,
-        runValidationAndPromotion: ({ cancelSignal, onWaiting, action }) => (
-          createAbortableComputeAction({
-            cancelSignal,
-            cancelMessage: 'Parakeet setup was cancelled.',
-            onWaiting: () => {
-              if (typeof onWaiting === 'function') onWaiting();
-            },
-            action: async () => {
-              assertParakeetOperationAllowed(cancelSignal, 'setup');
-              return action();
-            },
-          })
-        ),
+        runValidationAndPromotion: ({ cancelSignal, onWaiting, action }) => runInGpuSlot({
+          cancelSignal, onWaiting, action, assertAllowed: () => assertParakeetOperationAllowed(cancelSignal, 'setup'),
+        }),
       });
       sendParakeetProgress(operationId, 'completed', { status: status?.status || 'ready' });
       return { ...status, operationId };
@@ -711,12 +732,10 @@ function registerEngineSetupIpc(ipcMain, context) {
     });
     sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 });
     try {
-      const validationResult = await createAbortableComputeAction({
+      const validationResult = await runInGpuSlot({
         cancelSignal: controller.signal,
-        cancelMessage: 'Qwen3-ASR validation was cancelled.',
-        onWaiting: () => sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 }),
+        assertAllowed: () => assertQwen3AsrOperationAllowed(controller.signal, 'validation'),
         action: async () => {
-          assertQwen3AsrOperationAllowed(controller.signal, 'validation');
           sendQwen3AsrProgress(operationId, 'validating', { modelId, percent: 50 });
           const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
           const cpuSupportsAvx2 = await resolveCpuAvx2Support();
@@ -828,12 +847,10 @@ function registerEngineSetupIpc(ipcMain, context) {
     invalidateParakeetProbeCache();
     sendParakeetProgress(operationId, 'waiting-for-validation');
     try {
-      const status = await createAbortableComputeAction({
+      const status = await runInGpuSlot({
         cancelSignal: controller.signal,
-        cancelMessage: 'Parakeet validation was cancelled.',
-        onWaiting: () => sendParakeetProgress(operationId, 'waiting-for-validation'),
+        assertAllowed: () => assertParakeetOperationAllowed(controller.signal, 'validation'),
         action: async () => {
-          assertParakeetOperationAllowed(controller.signal, 'validation');
           sendParakeetProgress(operationId, 'validating');
           return validateParakeetImplementation({
             ...parakeetTargetOptions(opts),
