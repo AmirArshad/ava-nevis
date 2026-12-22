@@ -310,8 +310,8 @@ function setupRecordingRecoveryUi() {
     trapRecoveryModalFocus(event);
   });
   if (window.electronAPI?.onRecordingRecoveryStateChanged) {
-    window.electronAPI.onRecordingRecoveryStateChanged(() => {
+    registerCleanup(window.electronAPI.onRecordingRecoveryStateChanged(() => {
       invalidateRecordingRecoveryState();
-    });
+    }));
   }
 }

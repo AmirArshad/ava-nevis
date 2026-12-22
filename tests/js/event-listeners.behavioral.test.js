@@ -392,3 +392,26 @@ test('levels, mutes, warnings and failures count only for the session that recor
     assert.deepEqual(send('onRecordingFailed', { message: 'Gone' }), [], state);
   }
 });
+
+test('the recovery listener asks main again on a change, is added once and ends with the page', async () => {
+  const asked = [];
+  let changed;
+  let stopped = 0;
+  const { page } = loadRendererPage({ electronAPI: {
+    getRecordingRecoveryState: async () => { asked.push('query'); return { status: 'idle' }; },
+    onRecordingRecoveryStateChanged: (handler) => {
+      assert.equal(changed, undefined, 'added once');
+      changed = handler;
+      return () => { stopped += 1; };
+    },
+  } });
+  page.setupRecordingRecoveryUi();
+  page.setupRecordingRecoveryUi();
+  changed({ status: 'available' });
+  await settle();
+  assert.deepEqual(asked, ['query']);
+  assert.equal(stopped, 0);
+  page.runCleanup();
+  page.runCleanup();
+  assert.equal(stopped, 1);
+});
