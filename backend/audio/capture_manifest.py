@@ -13,10 +13,11 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Union
 
 from filelock import FileLock, Timeout
 
@@ -286,9 +287,9 @@ def validate_manifest_data(data: Any) -> Dict[str, Any]:
     if "includeDesktop" in data and data["includeDesktop"] is not None:
         if not isinstance(data["includeDesktop"], bool):
             raise CaptureManifestError("includeDesktop must be a bool")
-    if "audioOnly" in data and data["audioOnly"] is not None:
-        if not isinstance(data["audioOnly"], bool):
-            raise CaptureManifestError("audioOnly must be a bool")
+    for key in ("audioOnly", "keepDesktopTrack"):
+        if data.get(key) is not None and not isinstance(data[key], bool):
+            raise CaptureManifestError(f"{key} must be a bool")
     if "transcriptionSelection" in data:
         data["transcriptionSelection"] = coerce_transcription_selection(data.get("transcriptionSelection"))
         if data["transcriptionSelection"] is None:
@@ -347,6 +348,7 @@ class CaptureManifestCoordinator:
         self._batch_depth = 0
         self._batch_dirty = False
         self._closed = False
+        self._live_settings_source: Optional[Callable[[], Dict[str, Any]]] = None
 
     @property
     def session_dir(self) -> Path:
@@ -506,6 +508,20 @@ class CaptureManifestCoordinator:
             self._data["tracks"][name] = track
             self._persist_unlocked()
 
+    def set_live_settings_source(self, source: Callable[[], Dict[str, Any]]) -> None:
+        """Ask ``source`` at every track commit for top-level values to write along with it."""
+        with self._thread_lock:
+            self._live_settings_source = source
+
+    def _live_settings_unlocked(self) -> Dict[str, Any]:
+        if self._live_settings_source is None:
+            return {}
+        try:
+            return dict(self._live_settings_source())
+        except Exception as exc:  # noqa: BLE001 - audio is worth more than these values
+            print(f"Warning: Could not read live capture settings: {exc}", file=sys.stderr)
+            return {}
+
     def commit_track(
         self,
         name: str,
@@ -549,8 +565,12 @@ class CaptureManifestCoordinator:
                     or track.get("firstFrameMonotonicNs") == validated_first_ns
                 )
             )
-            if matches_persisted and matches_current:
+            live = self._live_settings_unlocked()
+            if matches_persisted and matches_current and all(
+                self._persisted_data.get(key) == value for key, value in live.items()
+            ):
                 return
+            self._data.update(live)
             track["segments"] = safe_segments
             track["committedFrames"] = frames
             if validated_first_ns is not None:
@@ -616,6 +636,17 @@ class CaptureManifestCoordinator:
         with self._thread_lock:
             self._ensure_open()
             self._data["includeDesktop"] = bool(include)
+            self._persist_unlocked()
+
+    def write_mix_settings(self, **values: Any) -> None:
+        """Write ``includeDesktop``, ``alignment`` or ``keepDesktopTrack`` in one commit.
+
+        ``keepDesktopTrack`` keeps the capture after the save, because it holds desktop audio
+        that the finished file does not.
+        """
+        with self._thread_lock:
+            self._ensure_open()
+            self._data.update(values)
             self._persist_unlocked()
 
     def set_primary_track(self, name: str) -> None:

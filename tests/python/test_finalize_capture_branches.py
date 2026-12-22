@@ -738,23 +738,31 @@ def test_desktop_audio_from_before_the_microphone_is_cut_off(capture, profile):
     assert (loud[0], loud[-1]) == (click - trim, click - trim + 9)
 
 
-def test_known_fault_missing_include_desktop_key_drops_the_desktop_track(capture):
-    """KNOWN FAULT, pinned as it is today. The recorders write ``includeDesktop`` and the track
-    offset only when a recording stops. After a crash both are missing, the desktop track is left
-    out of the recovered file, and the capture that held it is deleted.
-
-    A later fix changes this test on purpose.
+@pytest.mark.parametrize("recovered", [True, False], ids=["recovered", "live"])
+def test_a_missing_include_desktop_key_keeps_the_desktop_track(capture, recovered):
+    """Before v0.5.3 the recorders wrote ``includeDesktop`` only at Stop, so a crash left no key.
+    That means "not known", and committed desktop audio goes into the file. Only an explicit
+    ``false`` leaves it out.
     """
-    cap = capture()
+    def make():
+        cap = capture()
+        # A ramp, because two level tracks can add up to the same file as one.
+        ramp = np.repeat(np.linspace(-0.3, 0.3, FRAMES, dtype=np.float32), 2)
+        (cap.dir / DESKTOP).write_bytes(ramp.tobytes())
+        return cap
+
+    cap = make()
     cap.edit_manifest(lambda data: data.pop("includeDesktop"))
     assert cap.saved_state() == "recording" and DESKTOP in cap.files()
-    result = cap.finalize(owned=True, recovered=True)
-    assert result.stats["includeDesktop"] is False
+    result = cap.finalize(owned=True, recovered=recovered)
+    assert result.stats["includeDesktop"] is True
     assert not cap.dir.exists()
     crashed = cap.output.read_bytes()
 
-    # The same capture without a desktop track gives the same file.
-    mic_only = capture()
+    mixed = make()
+    mixed.finalize()
+    assert mixed.output.read_bytes() == crashed
+    mic_only = make()
     mic_only.coordinator.set_include_desktop(False)
     mic_only.finalize()
-    assert mic_only.output.read_bytes() == crashed
+    assert mic_only.output.read_bytes() != crashed

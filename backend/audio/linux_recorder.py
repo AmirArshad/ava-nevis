@@ -29,7 +29,8 @@ from .capture_manifest import (
     mark_capture_discarded_and_cleanup,
     parse_transcription_selection_argument,
 )
-from .capture_recovery import audio_only_handoff_hook
+from .capture_desktop_mix import alignment_from_start_times, install_live_mix
+from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
 from .compressor import log_recorder_ffmpeg_path, verify_recording_integrity
 from .constants import (
@@ -472,6 +473,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             transcription_selection=getattr(self, "transcription_selection", None),
             audio_only=getattr(self, "audio_only", False) is True,
         )
+        install_live_mix(self)
         self._capture_manifest.set_processing_profile(LINUX_PROCESSING_PROFILE)
         self._capture_manifest.set_mix_params(
             mic_volume=self.mic_volume,
@@ -520,9 +522,13 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             preroll_seconds=self.preroll_seconds,
         )
 
+    def _live_alignment_frames(self) -> Optional[dict]:
+        return alignment_from_start_times(self, self.desktop_capture_start_time)
+
     def _close_capture_spools_for_mix(self) -> None:
         mic_frames = 0
         include_desktop = False
+        desktop_kept_apart = False
         if self._mic_spool is not None:
             mic_result = self._mic_spool.close()
             self._mic_spool = None
@@ -545,7 +551,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             # audio. A *spool* failure means the durable segment state itself is
             # untrustworthy, and only that excludes the track.
             desktop_capture_degraded = bool(self._desktop_runtime_failure)
-            spool_unusable = bool(self._spool_close_fail_reason)
+            spool_unusable = False
             # Only pad to the mic timeline when desktop capture ran to the end;
             # a truncated track must stop at its last real frame, and the mixer
             # zero-fills the remainder.
@@ -561,6 +567,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             self._desktop_spool = None
             if desk_result.fail_reason:
                 spool_unusable = True
+                desktop_kept_apart = self.include_mic
                 if not desktop_capture_degraded:
                     self._note_desktop_runtime_failure(
                         f"Desktop capture spool failed: {desk_result.fail_reason}",
@@ -592,6 +599,8 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
 
         if self._capture_manifest is not None:
             try:
+                if desktop_kept_apart:
+                    self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
                 self._capture_manifest.set_include_desktop(include_desktop)
                 if include_desktop:
                     alignment = self._compute_spool_alignment_frames()
@@ -618,6 +627,8 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                 except Exception:
                     pass
                 try:
+                    if desktop_kept_apart:
+                        self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
                     self._capture_manifest.set_include_desktop(False)
                     self._capture_manifest.set_state("finalizing")
                 except Exception as retry_exc:
@@ -648,7 +659,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                 ffmpeg_path=os.environ.get("AVANEVIS_FFMPEG") or "ffmpeg",
                 progress_callback=_progress,
                 coordinator=self._capture_manifest,
-                before_cleanup=audio_only_handoff_hook(self),
+                before_cleanup=recorder_handoff_hook(self),
             )
         except FinalizationError as exc:
             message = str(exc)
@@ -1167,6 +1178,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
 def main() -> None:
     import argparse
 
+    _recorder_stdout.survive_app_exit()
     parser = argparse.ArgumentParser(description="Linux Audio Recorder CLI")
     parser.add_argument("--mic", required=True, help="Opaque pulse-source:<name> microphone id")
     parser.add_argument(

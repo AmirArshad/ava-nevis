@@ -23,7 +23,7 @@ from .capture_manifest import (
     mark_capture_discarded_and_cleanup,
     parse_transcription_selection_argument,
 )
-from .capture_recovery import audio_only_handoff_hook
+from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .capture_mode import resolve_capture_mode
@@ -535,7 +535,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
                 ffmpeg_path=os.environ.get("AVANEVIS_FFMPEG") or "ffmpeg",
                 progress_callback=_progress,
                 coordinator=self._capture_manifest,
-                before_cleanup=audio_only_handoff_hook(self),
+                before_cleanup=recorder_handoff_hook(self),
             )
         except FinalizationError as exc:
             message = str(exc)
@@ -1037,6 +1037,7 @@ def main():
     """CLI for the macOS audio recorder."""
     import argparse
 
+    _recorder_stdout.survive_app_exit()
     parser = argparse.ArgumentParser(description="macOS Audio Recorder CLI")
     parser.add_argument("--mic", type=int, required=True, help="Microphone device ID")
     parser.add_argument("--loopback", type=int, required=True, help="Desktop audio device ID (reserved for future use)")

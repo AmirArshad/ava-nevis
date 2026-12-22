@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from filelock import FileLock, Timeout
 
+from .capture_desktop_mix import capture_must_be_kept, desktop_choice_is_unknown
 from .capture_manifest import (
     CAPTURE_DIR_SUFFIX,
     MANIFEST_FILENAME,
@@ -37,9 +38,10 @@ from .constants import (
     NORMALIZED_DESKTOP_NAME,
     NORMALIZED_MIC_NAME,
 )
+from .recorder_stdout import app_is_gone
 from .streaming_post_processor import (
     FinalizationError,
-    cleanup_completed_capture_session,
+    remove_completed_capture,
     expected_output_duration_seconds,
     ffmpeg_can_decode,
     finalize_capture,
@@ -292,6 +294,9 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
         if is_discarded_manifest_data(data):
             discard_capture_session(resolved)
             continue
+        # Its recording is saved. Only desktop audio that could not go into it is left here.
+        if data.get("state") == "complete" and capture_must_be_kept(data):
+            continue
         # Complete sessions with a missing directory are already cleaned; a
         # remaining complete dir is still recoverable (idempotent finalize).
         candidates.append(_candidate_from_manifest(resolved, data))
@@ -359,6 +364,29 @@ def audio_only_handoff_hook(recorder: Any) -> Optional[Callable[[str, float], No
             )
         except Exception as exc:  # noqa: BLE001 - best effort by design
             print(f"Warning: Could not record the audio-only choice: {exc}", file=sys.stderr)
+
+    return write
+
+
+def recorder_handoff_hook(recorder: Any) -> Callable[[str, float], None]:
+    """``before_cleanup`` hook of a live recorder.
+
+    With the app gone nothing receives the result, and the manifest that holds the user's choices
+    is about to be deleted. The handoff then carries them to the next start. A failed write fails
+    the save here, because the capture that stays is offered for recovery.
+    """
+    keep_audio_only_choice = audio_only_handoff_hook(recorder)
+
+    def write(audio_path: str, duration: float) -> None:
+        if app_is_gone():
+            audio = Path(audio_path).resolve(strict=False)
+            write_recovery_handoff(
+                audio.parent, audio.stem, str(audio), duration,
+                getattr(recorder, "transcription_selection", None),
+                audio_only=getattr(recorder, "audio_only", False) is True,
+            )
+        elif keep_audio_only_choice is not None:
+            keep_audio_only_choice(audio_path, duration)
 
     return write
 
@@ -455,7 +483,9 @@ def recover_capture(
     expected_duration = expected_output_duration_seconds(peek)
     preexisting_final: Optional[Path] = None
     preexisting_duration: Optional[float] = None
-    for candidate in (output_opus, output_wav):
+    # A capture that never said what to do with its desktop audio can have a file of an earlier
+    # version beside it, saved without that audio. Such a file is made again.
+    for candidate in () if desktop_choice_is_unknown(peek) else (output_opus, output_wav):
         if not candidate.is_file() or not ffmpeg_can_decode(candidate, ffmpeg_exe):
             continue
         actual = probe_audio_duration_seconds(candidate, ffmpeg_exe)
@@ -487,7 +517,7 @@ def recover_capture(
                 coordinator.close()
             except Exception:
                 pass
-            cleanup_completed_capture_session(session_path)
+            remove_completed_capture(session_path, peek)
             _unlink_recovery_staging(root, stem)
         finally:
             if not getattr(coordinator, "_closed", False):

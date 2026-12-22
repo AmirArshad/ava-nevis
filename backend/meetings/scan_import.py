@@ -267,7 +267,11 @@ def has_sibling_capture_session(audio_file: Path) -> bool:
     # on that tombstone must not block a final or become an imported meeting.
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("state") == "discarded":
+        if isinstance(data, dict) and (
+            data.get("state") == "discarded"
+            # Saved. The capture only stays for desktop audio that could not go into the file.
+            or (data.get("state") == "complete" and data.get("keepDesktopTrack") is True)
+        ):
             return False
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError):
         # Unreadable/corrupt: keep the existing conservative block.

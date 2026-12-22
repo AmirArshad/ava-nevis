@@ -1,0 +1,273 @@
+"""After a crash the recovered recording holds the desktop audio, in time with the microphone.
+
+The microphone plays 440 Hz and the desktop 1000 Hz, and the finished file is decoded again, so
+a file of the right length with the wrong sound in it fails here.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+
+from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
+from backend.audio.capture_recovery import (
+    list_interrupted_captures,
+    list_recovery_handoffs,
+    recover_capture,
+)
+from backend.audio.streaming_post_processor import FinalizationError
+from backend.meeting_manager import MeetingManager
+from recorder_process import (
+    DESKTOP_HZ,
+    MIC_HZ,
+    PLATFORMS,
+    RATE,
+    SELECTION,
+    RecorderProcess,
+    onset_seconds,
+    run_with_dead_app,
+    tone,
+)
+
+pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+STEM = "recording_2026-12-01T09-30-00"
+STARTED = 1_796_117_400.0
+
+
+def crashed_capture(
+    root, *, profile="linux-v1", desktop_after=1.0, mic_seconds=4.0, desktop_seconds=None, change=None,
+):
+    """What v0.5.2 leaves after a crash: no ``includeDesktop`` and no ``alignment``.
+
+    The file times are what a crash leaves too: each segment was last written when its last audio
+    arrived.
+    """
+    if desktop_seconds is None:
+        desktop_seconds = mic_seconds - desktop_after
+    coordinator = CaptureManifestCoordinator.create(
+        root / f"{STEM}.wav", started_at_ns=int(STARTED * 1e9), started_at_iso="2026-12-01T09:30:00.000Z",
+        transcription_selection=SELECTION,
+    )
+    coordinator.set_processing_profile(profile)
+    coordinator.set_mix_params()
+    first = min(0.0, desktop_after)
+    for name, hz, begin, seconds in (
+        ("mic", MIC_HZ, -first, mic_seconds), ("desktop", DESKTOP_HZ, desktop_after - first, desktop_seconds),
+    ):
+        segment = coordinator.session_dir / f"{name}_0000.pcm.part"
+        frames = int(seconds * RATE)
+        segment.write_bytes(tone(hz, frames).tobytes())
+        end = STARTED + 0.3 + begin + seconds
+        os.utime(segment, (end, end))
+        coordinator.add_track(name, sample_rate=RATE, channels=2, dtype="<f4")
+        coordinator.commit_track(name, [segment.name], committed_frames=frames)
+    session = coordinator.session_dir
+    coordinator.close()
+    if change is not None:
+        manifest = session / MANIFEST_FILENAME
+        data = json.loads(manifest.read_text())
+        change(data)
+        manifest.write_text(json.dumps(data))
+    return session
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_killed_recorder_leaves_both_tracks_in_time(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / f"{STEM}.wav", desktop_delay=0.8)
+    recorder.wait_committed(2)
+    recorder.kill()
+    saved = json.loads((recorder.capture / MANIFEST_FILENAME).read_text())
+    assert saved["state"] == "recording" and saved["includeDesktop"] is True
+    assert ("alignment" in saved) is (platform != "windows")
+
+    recovered = recover_capture(tmp_path, recorder.capture)
+    assert onset_seconds(recovered["audioPath"], MIC_HZ) == pytest.approx(0.0, abs=0.11)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.8, abs=0.21)
+
+
+@pytest.mark.parametrize("desktop_after", [1.0, -1.0], ids=["desktop-later", "desktop-earlier"])
+@pytest.mark.parametrize("profile", ["linux-v1", "macos-v1"])
+def test_a_capture_of_an_earlier_version_keeps_and_places_its_desktop_track(tmp_path, profile, desktop_after):
+    session = crashed_capture(tmp_path, profile=profile, desktop_after=desktop_after)
+    recovered = recover_capture(tmp_path, session)
+    mic_at, desktop_at = (0.0, 1.0) if desktop_after > 0 else (1.0, 0.0)
+    assert onset_seconds(recovered["audioPath"], MIC_HZ) == pytest.approx(mic_at, abs=0.11)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(desktop_at, abs=0.11)
+    assert not session.exists()
+
+
+def test_a_desktop_track_that_ended_early_keeps_its_place(tmp_path):
+    session = crashed_capture(tmp_path, desktop_after=1.0, mic_seconds=5.0, desktop_seconds=1.0)
+    recovered = recover_capture(tmp_path, session)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(1.0, abs=0.11)
+    assert recovered["duration"] == pytest.approx(5.0, abs=0.05)
+
+
+@pytest.mark.parametrize("desktop_after", [400.0, None], ids=["too-far", "copied-files"])
+def test_file_times_that_cannot_be_right_are_not_used(tmp_path, desktop_after):
+    session = crashed_capture(tmp_path, desktop_after=0.0)
+    for name, seconds in (("mic", 0.0), ("desktop", desktop_after or 0.0)):
+        # A copied folder: every file has the time of the copy, long before the recording it names.
+        moment = STARTED + 4.3 + seconds if desktop_after else STARTED - 9000 + (name == "desktop")
+        os.utime(session / f"{name}_0000.pcm.part", (moment, moment))
+    recovered = recover_capture(tmp_path, session)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.0, abs=0.11)
+    assert recovered["duration"] == pytest.approx(4.0, abs=0.05)
+
+
+def test_a_windows_capture_is_already_placed_and_is_not_moved(tmp_path):
+    session = crashed_capture(tmp_path, profile="windows-v1", desktop_after=1.0)
+    recovered = recover_capture(tmp_path, session)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.0, abs=0.11)
+
+
+def test_an_earlier_recovery_without_desktop_audio_is_not_accepted(tmp_path):
+    """v0.5.2 was closed between saving its microphone-only file and removing the capture."""
+    session = crashed_capture(tmp_path, change=lambda data: data.update(includeDesktop=False))
+    copy = tmp_path / "copy"
+    shutil.copytree(session, copy)
+    earlier = recover_capture(tmp_path, session)
+    assert onset_seconds(earlier["audioPath"], DESKTOP_HZ) is None
+    shutil.copytree(copy, session)
+    manifest = session / MANIFEST_FILENAME
+    data = json.loads(manifest.read_text())
+    del data["includeDesktop"]
+    for state in ("finalizing", "complete"):
+        data.update(state=state, finalRelativePath=Path(earlier["audioPath"]).name)
+        shutil.copytree(copy, session, dirs_exist_ok=True)
+        manifest.write_text(json.dumps(data))
+        recovered = recover_capture(tmp_path, session)
+        assert recovered["audioPath"] == earlier["audioPath"]
+        assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is not None
+        assert not session.exists()
+
+
+def test_a_desktop_track_left_out_on_purpose_stays_out(tmp_path):
+    session = crashed_capture(tmp_path, change=lambda data: data.update(includeDesktop=False))
+    recovered = recover_capture(tmp_path, session)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is None
+    assert not session.exists()
+
+
+def assert_kept(root, session, recovered):
+    """The microphone is saved and listed, the capture stays, and no later start offers it again."""
+    assert onset_seconds(recovered["audioPath"], MIC_HZ) == 0.0
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is None
+    assert {path.name for path in session.iterdir()} - {"session.lock"} >= {
+        MANIFEST_FILENAME, "desktop_0000.pcm.part",
+    }
+    assert not [path for path in session.iterdir() if "norm" in path.name or path.name.endswith(".tmp")]
+    assert list_interrupted_captures(root) == []
+    manager = MeetingManager(recordings_dir=str(root))
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    # Asked for by name it still ends well, without losing the capture.
+    assert recover_capture(root, session)["audioPath"] == recovered["audioPath"]
+    assert (session / "desktop_0000.pcm.part").is_file()
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_desktop_writer_that_fails_while_recording_leaves_its_audio_on_disk(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / f"{STEM}.wav", failing_writer="desktop")
+
+    def manifest():
+        return json.loads((recorder.capture / MANIFEST_FILENAME).read_text())
+
+    recorder.wait_until(lambda: recorder.committed("mic") and manifest().get("keepDesktopTrack"))
+    assert manifest()["includeDesktop"] is False
+    recorder.send("stop")
+    result = recorder.finish()[-1]
+    assert result["success"] is True
+    assert_kept(tmp_path, recorder.capture, {"audioPath": str(tmp_path / f"{STEM}.opus")})
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_failed_microphone_writer_does_not_cost_the_desktop_audio(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / f"{STEM}.wav", failing_writer="mic")
+    assert recorder.finish()[-1]["success"] is False
+    recovered = recover_capture(tmp_path, recorder.capture)
+    assert onset_seconds(recovered["audioPath"], MIC_HZ) is not None
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is not None
+
+
+def test_live_values_ride_along_with_a_commit_and_never_cause_one(tmp_path, monkeypatch):
+    coordinator = CaptureManifestCoordinator.create(
+        tmp_path / f"{STEM}.wav", started_at_ns=1, started_at_iso="2026-12-01T09:30:00.000Z")
+    coordinator.add_track("mic", sample_rate=RATE, channels=2, dtype="<f4")
+    writes, live = [], {}
+    real = coordinator._write_atomic_unlocked
+    monkeypatch.setattr(coordinator, "_write_atomic_unlocked", lambda: writes.append(1) or real())
+    coordinator.set_live_settings_source(lambda: live)
+    coordinator.commit_track("mic", ["mic_0000.pcm.part"], 100)
+    live["includeDesktop"] = True
+    assert len(writes) == 1
+    coordinator.commit_track("mic", ["mic_0000.pcm.part"], 200)
+    coordinator.commit_track("mic", ["mic_0000.pcm.part"], 200)
+    assert len(writes) == 2 and coordinator.to_dict()["includeDesktop"] is True
+
+    def broken():
+        raise RuntimeError("no")
+
+    coordinator.set_live_settings_source(broken)
+    coordinator.commit_track("mic", ["mic_0000.pcm.part"], 300)
+    coordinator.close()
+    assert json.loads((coordinator.session_dir / MANIFEST_FILENAME).read_text())["includeDesktop"] is True
+
+
+def test_a_desktop_track_whose_writer_failed_is_left_out_but_kept(tmp_path):
+    session = crashed_capture(
+        tmp_path, change=lambda data: data.update(includeDesktop=False, keepDesktopTrack=True))
+    assert_kept(tmp_path, session, recover_capture(tmp_path, session))
+
+
+def test_a_desktop_track_that_cannot_be_read_never_costs_the_microphone(tmp_path):
+    session = crashed_capture(tmp_path)
+    segment = session / "desktop_0000.pcm.part"
+    segment.write_bytes(segment.read_bytes()[: RATE * 8])
+    assert_kept(tmp_path, session, recover_capture(tmp_path, session))
+
+
+def test_a_microphone_track_that_cannot_be_read_still_fails_the_recovery(tmp_path):
+    session = crashed_capture(tmp_path)
+    (session / "mic_0000.pcm.part").unlink()
+    with pytest.raises(FinalizationError):
+        recover_capture(tmp_path, session)
+    assert (session / "desktop_0000.pcm.part").is_file()
+    assert len(list_interrupted_captures(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("audio_only", [False, True], ids=["transcribe", "audio-only"])
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_recorder_whose_app_died_saves_by_itself_and_the_next_start_finds_it(tmp_path, platform, audio_only):
+    extra = ["--transcription-selection", json.dumps(SELECTION), *(["--audio-only"] if audio_only else [])]
+    pid = run_with_dead_app(platform, tmp_path / f"{STEM}.wav", *extra)
+    session, audio = tmp_path / f"{STEM}.capture", tmp_path / f"{STEM}.opus"
+    deadline = time.monotonic() + 10
+    while session.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not session.exists(), f"recorder {pid} did not save"
+    assert onset_seconds(audio, MIC_HZ) is not None and onset_seconds(audio, DESKTOP_HZ) is not None
+
+    handoffs = list_recovery_handoffs(tmp_path)
+    assert [item["transcriptionSelection"] for item in handoffs] == ([] if audio_only else [SELECTION])
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    (meeting,) = manager.list_meetings()
+    if audio_only:
+        assert meeting["transcriptionError"] == "AUDIO_ONLY_NOT_TRANSCRIBED"
+        assert (meeting["language"], meeting["model"]) == ("fr", "small")
+    else:
+        assert meeting["transcriptionStatus"] == "pending"
+
+
+def test_a_recorder_with_a_living_app_leaves_no_handoff(tmp_path):
+    recorder = RecorderProcess(
+        "linux", tmp_path / f"{STEM}.wav", "--transcription-selection", json.dumps(SELECTION))
+    recorder.wait_committed(1)
+    recorder.send("stop")
+    assert recorder.finish()[-1]["success"] is True
+    assert sorted(path.name for path in tmp_path.iterdir()) == [f"{STEM}.opus"]

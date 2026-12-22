@@ -8,6 +8,7 @@ from typing import Optional
 import numpy as np
 
 from .capture_alignment import compute_capture_alignment_frames
+from .capture_desktop_mix import alignment_from_start_times, install_live_mix
 from .capture_manifest import CaptureManifestCoordinator, discard_capture_session
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
 from .constants import MIC_BOOST_LINEAR
@@ -54,6 +55,7 @@ class MacOSCaptureSpools:
             transcription_selection=getattr(self, "transcription_selection", None),
             audio_only=getattr(self, "audio_only", False) is True,
         )
+        install_live_mix(self)
         with self._capture_manifest.batch():
             self._capture_manifest.set_processing_profile("macos-v1")
             self._capture_manifest.set_mix_params(
@@ -101,10 +103,14 @@ class MacOSCaptureSpools:
             preroll_seconds=self.preroll_seconds,
         )
 
+    def _live_alignment_frames(self) -> Optional[dict]:
+        return alignment_from_start_times(self, getattr(self.desktop_capture, "first_audio_time", None))
+
     def _close_capture_spools_for_mix(self) -> None:
         """Close/commit spools and prepare the manifest for bounded finalization."""
         mic_frames = 0
         include_desktop = False
+        desktop_kept_apart = False
         if self._mic_spool is not None:
             mic_result = self._mic_spool.close()
             self._mic_spool = None
@@ -119,9 +125,7 @@ class MacOSCaptureSpools:
                 mic_frames = mic_result.committed_frames
 
         if self._desktop_spool is not None:
-            desktop_failed = bool(self._desktop_runtime_failure) or bool(
-                self._spool_close_fail_reason
-            )
+            desktop_failed = bool(self._desktop_runtime_failure)
             # Late desktop failure: close at last valid frame (no mic-length pad)
             # and discard desktop for mic-only mix. Empty desktop: never pad silence.
             # v2.9 keeps this conservative policy. Linux may mix already-committed
@@ -138,6 +142,7 @@ class MacOSCaptureSpools:
                 pad_to = mic_frames
             desk_result = self._desktop_spool.close(final_frame_count=pad_to)
             self._desktop_spool = None
+            desktop_kept_apart = self.include_mic and bool(desk_result.fail_reason)
             if desk_result.fail_reason and not desktop_failed:
                 self._note_desktop_runtime_failure(
                     f"Desktop capture spool failed: {desk_result.fail_reason}",
@@ -159,6 +164,8 @@ class MacOSCaptureSpools:
         if self._capture_manifest is not None:
             try:
                 with self._capture_manifest.batch():
+                    if desktop_kept_apart:
+                        self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
                     self._capture_manifest.set_include_desktop(include_desktop)
                     if include_desktop:
                         alignment = self._compute_spool_alignment_frames()
@@ -184,6 +191,8 @@ class MacOSCaptureSpools:
                     pass
                 try:
                     with self._capture_manifest.batch():
+                        if desktop_kept_apart:
+                            self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
                         self._capture_manifest.set_include_desktop(False)
                         self._capture_manifest.set_state("finalizing")
                 except Exception as retry_exc:

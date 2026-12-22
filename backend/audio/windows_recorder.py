@@ -94,7 +94,8 @@ from .capture_manifest import (
     mark_capture_discarded_and_cleanup,
     parse_transcription_selection_argument,
 )
-from .capture_recovery import audio_only_handoff_hook
+from .capture_desktop_mix import install_live_mix
+from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
 from .track_spool import (
     DEFAULT_MAX_QUEUE_BYTES,
@@ -700,6 +701,7 @@ class AudioRecorder:
             transcription_selection=getattr(self, "transcription_selection", None),
             audio_only=getattr(self, "audio_only", False) is True,
         )
+        install_live_mix(self)
         self._capture_manifest.set_processing_profile("windows-v1")
         self._capture_manifest.set_mix_params(
             mic_volume=float(getattr(self, "mic_volume", 1.0)),
@@ -731,6 +733,10 @@ class AudioRecorder:
             )
         self._capture_manifest.set_primary_track("mic" if self.include_mic else "desktop")
 
+    def _live_alignment_frames(self) -> None:
+        """Desktop audio is placed on the microphone timeline as it is written."""
+        return None
+
     def _close_capture_spools_for_mix(self) -> None:
         """Close/commit spools and prepare the manifest for bounded finalization."""
         # Place any remaining deferred desktop audio before closing.
@@ -739,6 +745,7 @@ class AudioRecorder:
 
         mic_result = None
         desk_result = None
+        desktop_kept_apart = False
         mic_spool = self._mic_spool
         desk_spool = self._desktop_spool
         self._mic_spool = None
@@ -780,6 +787,7 @@ class AudioRecorder:
             )
 
         if desk_result is not None and desk_result.fail_reason:
+            desktop_kept_apart = self.include_mic
             warning = (
                 f"Desktop capture spool failed; continuing with microphone only. "
                 f"({desk_result.fail_reason})"
@@ -824,6 +832,8 @@ class AudioRecorder:
 
         if self._capture_manifest is not None:
             try:
+                if desktop_kept_apart:
+                    self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
                 self._capture_manifest.set_include_desktop(include_desktop)
                 self._capture_manifest.set_primary_track(
                     "mic" if self.include_mic else "desktop"
@@ -848,6 +858,8 @@ class AudioRecorder:
                 except Exception:
                     pass
                 try:
+                    if desktop_kept_apart:
+                        self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
                     self._capture_manifest.set_include_desktop(False)
                     self._capture_manifest.set_state("finalizing")
                 except Exception as retry_exc:
@@ -875,7 +887,7 @@ class AudioRecorder:
                 ffmpeg_path=os.environ.get("AVANEVIS_FFMPEG") or "ffmpeg",
                 progress_callback=_progress,
                 coordinator=self._capture_manifest,
-                before_cleanup=audio_only_handoff_hook(self),
+                before_cleanup=recorder_handoff_hook(self),
             )
         except FinalizationError as exc:
             if exc.recoverable_path:
@@ -1218,6 +1230,7 @@ def main():
     import time
     import signal
 
+    _recorder_stdout.survive_app_exit()
     parser = argparse.ArgumentParser(description="Audio Recorder CLI")
     parser.add_argument("--mic", type=int, required=True, help="Microphone device ID")
     parser.add_argument("--loopback", type=int, required=True, help="Loopback device ID")

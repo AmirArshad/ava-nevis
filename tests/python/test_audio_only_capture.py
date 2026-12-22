@@ -197,6 +197,6 @@ def test_every_recorder_wires_the_choice(platform):
         '"--audio-only", action="store_true"',
         "audio_only=args.audio_only,",
         'audio_only=getattr(self, "audio_only", False) is True,',
-        "before_cleanup=audio_only_handoff_hook(self),",
+        "before_cleanup=recorder_handoff_hook(self),",
     ):
         assert source.count(wiring) == 1, wiring

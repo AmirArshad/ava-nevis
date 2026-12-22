@@ -16,12 +16,20 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Optional
 
 import numpy as np
 
+from .capture_desktop_mix import (
+    capture_must_be_kept,
+    desktop_choice_is_unknown,
+    desktop_goes_into_mix,
+    segments_hold_committed_audio,
+    settle_recovered_mix,
+    track_is_unreadable,
+)
 from .capture_manifest import (
     CaptureManifestCoordinator,
     CaptureManifestError,
@@ -486,12 +494,10 @@ def expected_output_duration_seconds(data: Dict[str, Any]) -> Optional[float]:
     if mic_frames <= 0 or mic_rate <= 0:
         return None
 
-    alignment = data.get("alignment") if isinstance(data.get("alignment"), dict) else {}
-    mic_pad = int(alignment.get("micLeadingPadFrames") or 0)
     profile = data.get("processingProfile") or "macos-v1"
-    include_desktop = bool(data.get("includeDesktop", False)) and isinstance(
-        tracks.get("desktop"), dict
-    )
+    include_desktop = desktop_goes_into_mix(data)
+    alignment = (data.get("alignment") or {}) if include_desktop else {}
+    mic_pad = int(alignment.get("micLeadingPadFrames") or 0)
     desk_frames = 0
     desk_rate = 0
     if include_desktop:
@@ -640,6 +646,18 @@ def cleanup_completed_capture_session(session_dir: PathLike) -> None:
         root.rmdir()
     except OSError:
         shutil.rmtree(root, ignore_errors=True)
+
+
+def remove_completed_capture(session_dir: PathLike, data: Dict[str, Any]) -> None:
+    """Delete the capture of a finished recording, or only its large intermediates when it is kept."""
+    if not capture_must_be_kept(data):
+        cleanup_completed_capture_session(session_dir)
+        return
+    for name in (NORMALIZED_MIC_NAME, NORMALIZED_DESKTOP_NAME, FINAL_CAPTURE_PCM_NAME):
+        try:
+            (Path(session_dir) / name).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def reference_windows_v1_process(
@@ -851,6 +869,9 @@ def _finish_completed_capture(
 ) -> Optional[FinalizationResult]:
     """Accept a capture that an earlier run completed. None means it still has to be finalized."""
     if coordinator.state not in ("finalizing", "error", "recording"):
+        if desktop_choice_is_unknown(data) and segments_hold_committed_audio(coordinator.session_dir, data):
+            # An earlier version saved this file without its desktop audio, and the audio is still here.
+            return None
         if coordinator.state == "complete" and data.get("finalRelativePath"):
             # Idempotent complete cleanup path for Task 10.
             final_name = data["finalRelativePath"]
@@ -877,7 +898,7 @@ def _finish_completed_capture(
                         coordinator.close()
                     except Exception:
                         pass
-                cleanup_completed_capture_session(session_path)
+                remove_completed_capture(session_path, data)
                 return FinalizationResult(
                     final_path=str(final_candidate),
                     duration=duration,
@@ -894,8 +915,13 @@ def _finish_completed_capture(
 def _normalize_capture_tracks(
     coordinator: CaptureManifestCoordinator,
     settings: _FinalizeSettings,
-) -> _NormalizedTracks:
-    """Write each track as 48 kHz stereo. The primary track takes the ``mic`` names."""
+    *,
+    recovered: bool,
+) -> tuple[_FinalizeSettings, _NormalizedTracks]:
+    """Write each track as 48 kHz stereo. The primary track takes the ``mic`` names.
+
+    A recovery saves the microphone alone when the desktop track is damaged, and keeps the capture.
+    """
     mic_track = coordinator.get_track(settings.primary_track_name)
     if int(mic_track.get("committedFrames") or 0) <= 0:
         raise FinalizationError(f"No {settings.primary_track_name} audio was captured")
@@ -910,23 +936,29 @@ def _normalize_capture_tracks(
     )
     desk_frames = 0
     desk_path: Optional[Path] = None
+    desk_stats = _TrackStats()
     if settings.include_desktop:
         desk_track = coordinator.get_track("desktop")
-        desk_frames, desk_stats = _normalize_track_to_stereo_file(
-            session_dir=coordinator.session_dir,
-            track=desk_track,
-            profile=settings.profile,
-            output_name=NORMALIZED_DESKTOP_NAME,
-            track_role="desktop",
-            chunk_frames=settings.chunk_frames,
-        )
-        desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
-    else:
-        desk_stats = _TrackStats()
+        try:
+            desk_frames, desk_stats = _normalize_track_to_stereo_file(
+                session_dir=coordinator.session_dir,
+                track=desk_track,
+                profile=settings.profile,
+                output_name=NORMALIZED_DESKTOP_NAME,
+                track_role="desktop",
+                chunk_frames=settings.chunk_frames,
+            )
+            desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
+        except (FinalizationError, OSError) as exc:
+            if not recovered or not track_is_unreadable(exc):
+                raise
+            print(f"Recovering without desktop audio, the capture is kept: {exc}", file=sys.stderr)
+            coordinator.write_mix_settings(includeDesktop=False, keepDesktopTrack=True)
+            settings = replace(settings, include_desktop=False)
 
     mic_path = coordinator.session_dir / NORMALIZED_MIC_NAME
 
-    return _NormalizedTracks(
+    return settings, _NormalizedTracks(
         mic_path=mic_path,
         mic_frames=mic_frames,
         mic_stats=mic_stats,
@@ -1188,8 +1220,13 @@ def _encode_final_audio(
     return final_path, compress_stats
 
 
-def _cleanup_finalized_session(coordinator: CaptureManifestCoordinator, data: Dict[str, Any]) -> None:
+def _cleanup_finalized_session(coordinator: CaptureManifestCoordinator) -> None:
     """Delete the capture. Only called when the output is verified and the manifest is complete."""
+    data = coordinator.to_dict()
+    if capture_must_be_kept(data):
+        remove_completed_capture(coordinator.session_dir, data)
+        coordinator.close()
+        return
     # Transactional cleanup only after verified completion.
     for name in (NORMALIZED_MIC_NAME, NORMALIZED_DESKTOP_NAME, FINAL_CAPTURE_PCM_NAME):
         path = coordinator.session_dir / name
@@ -1276,31 +1313,29 @@ def finalize_capture(
             return completed
 
         coordinator.set_state("finalizing")
+        settled = settle_recovered_mix(coordinator.session_dir, data) if recovered else {}
+        if settled:
+            coordinator.write_mix_settings(**settled)
+            data.update(settled)
         _emit_progress(progress_callback, "post_processing_started", "Finishing recording...")
         mix = data.get("mix") or {}
         mic_volume = float(mix.get("micVolume", 1.0))
         desktop_volume = float(mix.get("desktopVolume", 1.0))
         mic_boost = float(mix.get("micBoost", MIC_BOOST_LINEAR))
-        alignment = data.get("alignment") or {}
-        include_desktop = (
-            primary_track_name == "mic"
-            and bool(data.get("includeDesktop", False))
-            and coordinator.has_track("desktop")
-        )
         settings = _FinalizeSettings(
             profile=profile,
             primary_track_name=primary_track_name,
-            include_desktop=include_desktop,
+            include_desktop=desktop_goes_into_mix(data),
             chunk_frames=chunk_frames,
         )
 
         _emit_progress(progress_callback, "audio_normalizing", "Normalizing audio...")
         run.start_clock()
-        tracks = _normalize_capture_tracks(coordinator, settings)
+        settings, tracks = _normalize_capture_tracks(coordinator, settings, recovered=recovered)
         aligned = _align_capture_tracks(
             settings,
             tracks,
-            alignment,
+            (data.get("alignment") or {}) if settings.include_desktop else {},
             mic_volume=mic_volume,
             desktop_volume=desktop_volume,
             mic_boost=mic_boost,
@@ -1333,7 +1368,7 @@ def finalize_capture(
         coordinator.set_final_relative_path(Path(final_path).name)
         coordinator.set_state("complete")
 
-        _cleanup_finalized_session(coordinator, data)
+        _cleanup_finalized_session(coordinator)
 
         run.mark_stage("cleanup")
         _emit_progress(progress_callback, "post_processing_complete", "Recording saved.")
@@ -1345,7 +1380,7 @@ def finalize_capture(
             stats={
                 "processingProfile": profile,
                 "frames": int(final_pcm.frames),
-                "includeDesktop": include_desktop,
+                "includeDesktop": settings.include_desktop,
                 "compress": compress_stats,
                 "stages": run.stages,
             },

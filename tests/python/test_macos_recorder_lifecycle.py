@@ -532,7 +532,7 @@ def test_a_stalled_microphone_writer_stops_the_session_and_keeps_the_capture(ses
     s.recorder.stop_recording()
     assert s.trace[3:] == [
         "join mic 2", "join desktop 2", "helper stop", "close mic pad None", "close desktop pad None",
-        "include desktop False", "state finalizing", "close manifest",
+        "include desktop True", "state finalizing", "close manifest",
     ]
     assert s.finalized == [] and s.recorder.recording_duration == 0.0
     assert s.recorder.recording_failure == {

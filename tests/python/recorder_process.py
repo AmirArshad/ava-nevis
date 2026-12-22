@@ -1,0 +1,318 @@
+"""Runs a platform recorder in its own process with fake devices, so a test can kill it.
+
+Everything but the devices is real: ``main()``, the pipes, the spools, the manifest and ffmpeg.
+The microphone plays ``MIC_HZ`` and the desktop ``DESKTOP_HZ``. Started as a script it is the
+recorder; imported it is the helper that starts one.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+RATE = 48000
+BLOCK = 2400
+MIC_HZ, DESKTOP_HZ = 440, 1000
+PLATFORMS = ("linux", "macos", "windows")
+DEVICE_ARGS = {
+    "linux": ["--mic", "pulse-source:mic", "--loopback", "pulse-monitor:out.monitor"],
+    "macos": ["--mic", "0", "--loopback", "1"],
+    "windows": ["--mic", "0", "--loopback", "1"],
+}
+SELECTION = {
+    "schemaVersion": 1, "attemptId": "12345678-1234-4234-8234-123456789abc", "engine": "whisper",
+    "language": "fr", "artifactRevision": None, "modelSize": "small",
+}
+
+
+def tone(hz, frames, *, start=0, level=0.2):
+    mono = level * np.sin(2 * np.pi * hz * np.arange(start, start + frames) / RATE)
+    return np.repeat(mono.astype(np.float32)[:, None], 2, axis=1)
+
+
+def tone_strength(samples, hz, window=RATE // 10):
+    """The level of one frequency in each tenth of a second of mono samples."""
+    count = len(samples) // window
+    wave = np.exp(-2j * np.pi * hz * np.arange(window) / RATE)
+    return np.abs(samples[: count * window].reshape(count, window) @ wave) * 2 / window
+
+
+def decode(path):
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(raw, dtype=np.float32)
+
+
+def onset_seconds(path, hz):
+    """When a tone starts in an audio file, or None when it is not there."""
+    strength = tone_strength(decode(path), hz)
+    loud = np.flatnonzero(strength > 0.02)
+    return None if loud.size == 0 else float(loud[0]) / 10
+
+
+class RecorderProcess:
+    def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="",
+                 wait_for="recording_started"):
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
+               "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer}
+        self.capture = Path(output).with_suffix(".capture")
+        self.process = subprocess.Popen(
+            [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
+            cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.messages, self.changed = [], threading.Condition()
+        self.stderr = []
+        self.readers = [threading.Thread(target=self._read, daemon=True),
+                        threading.Thread(target=lambda: self.stderr.extend(self.process.stderr), daemon=True)]
+        for reader in self.readers:
+            reader.start()
+        if wait_for:
+            self.wait_event(wait_for)
+
+    def _read(self):
+        for line in self.process.stdout:
+            if line.strip():
+                with self.changed:
+                    self.messages.append(json.loads(line))
+                    self.changed.notify_all()
+
+    def events(self, name):
+        with self.changed:
+            return [item for item in self.messages if item.get("event") == name]
+
+    def wait_until(self, check, timeout=20):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if check():
+                return
+            if self.process.poll() is not None:
+                break
+            time.sleep(0.02)
+        self.kill()
+        raise AssertionError(f"timed out: {self.messages} {''.join(self.stderr)}")
+
+    def wait_event(self, name):
+        self.wait_until(lambda: self.events(name))
+
+    def committed(self, track):
+        try:
+            return json.loads((self.capture / "manifest.json").read_text())["tracks"][track]["committedFrames"]
+        except (OSError, ValueError, KeyError):
+            return 0
+
+    def wait_committed(self, seconds):
+        self.wait_until(lambda: min(self.committed("mic"), self.committed("desktop")) >= seconds * RATE)
+
+    def send(self, line):
+        self.process.stdin.write(f"{line}\n")
+        self.process.stdin.flush()
+
+    def finish(self, timeout=30):
+        """Wait for the recorder to end by itself and return the messages it sent."""
+        self.process.wait(timeout)
+        for reader in self.readers:
+            reader.join(5)
+        self.process.stdin.close()
+        return self.messages
+
+    def kill(self):
+        self.process.kill()
+        self.process.wait(10)
+
+
+def run_with_dead_app(platform, output, *extra):
+    """Start a recorder through a parent that dies, which closes all three pipes at once."""
+    parent = (
+        "import sys, time; sys.path.insert(0, sys.argv[1]); from recorder_process import RecorderProcess;"
+        "r = RecorderProcess(sys.argv[2], sys.argv[3], *sys.argv[4:]); r.wait_committed(1);"
+        "print(r.process.pid, flush=True); import os; os._exit(0)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", parent, str(Path(__file__).parent), platform, str(output), *extra],
+        capture_output=True, text=True, timeout=60, check=True,
+    )
+    return int(done.stdout)
+
+
+# --- the recorder side ---------------------------------------------------------------------------
+
+
+def _paced_tone(hz, delay, deliver, running):
+    time.sleep(delay)
+    started, sent = time.monotonic(), 0
+    while running():
+        time.sleep(max(0.0, started + (sent + BLOCK) / RATE - time.monotonic()))
+        deliver(tone(hz, BLOCK, start=sent))
+        sent += BLOCK
+
+
+def _install_linux(module, delay):
+    class Stream:
+        def __init__(self, hz):
+            self.blocks = 0
+            self.hz = hz
+
+        def __enter__(self):
+            if self.hz == DESKTOP_HZ:
+                time.sleep(delay)
+            self.started = time.monotonic()
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def record(self, numframes):
+            start = self.blocks * numframes
+            self.blocks += 1
+            time.sleep(max(0.0, self.started + (start + numframes) / RATE - time.monotonic()))
+            return tone(self.hz, numframes, start=start)
+
+    def device(name, hz):
+        return types.SimpleNamespace(id=name, name=name, channels=2, recorder=lambda **_kwargs: Stream(hz))
+
+    devices = [device("mic", MIC_HZ), device("out.monitor", DESKTOP_HZ)]
+
+    class Pulse:
+        def source_list(self):
+            return [types.SimpleNamespace(name=item.name) for item in devices]
+
+        def close(self):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    module._load_soundcard = lambda: types.SimpleNamespace(all_microphones=lambda include_loopback=False: devices)
+    module._default_pulse_factory = Pulse
+
+
+def _install_macos(module, delay):
+    class InputStream:
+        def __init__(self, callback, **_kwargs):
+            self.callback, self.open = callback, True
+
+        def __enter__(self):
+            threading.Thread(target=_paced_tone, daemon=True, args=(
+                MIC_HZ, 0.0, lambda data: self.callback(data, len(data), None, None), lambda: self.open)).start()
+
+        def __exit__(self, *_args):
+            self.open = False
+
+    class Helper:
+        last_error = last_audio_time = first_audio_time = None
+        audio_filter = audio_sink = status_wakeup_event = None
+
+        def __init__(self, **_kwargs):
+            self.error_event = threading.Event()
+            self.buffer_lock = threading.Lock()
+            self.audio_buffer = []
+            self.open = True
+
+        def deliver(self, data):
+            if self.audio_sink is None:
+                return
+            self.last_audio_time = time.time()
+            if self.first_audio_time is None:
+                self.first_audio_time = self.last_audio_time
+            self.audio_sink(self.audio_filter(data))
+
+        def start_recording(self):
+            threading.Thread(target=_paced_tone, daemon=True, args=(
+                DESKTOP_HZ, delay, self.deliver, lambda: self.open)).start()
+            return True
+
+        def stop_recording(self):
+            self.open = False
+
+        cleanup = stop_recording
+
+        def drain_warnings(self):
+            return []
+
+    device = {"name": "fake", "max_input_channels": 2}
+    module.sd = types.SimpleNamespace(InputStream=InputStream, query_devices=lambda: [device, device])
+    module.SwiftAudioCapture = Helper
+    module.SWIFT_CAPTURE_AVAILABLE = True
+
+
+def _install_windows(module, delay):
+    class Stream:
+        def __init__(self, index, callback):
+            self.hz = MIC_HZ if index == 0 else DESKTOP_HZ
+            self.callback, self.open = callback, True
+
+        def start_stream(self):
+            def deliver(data):
+                pcm = (data * 32767).astype("<i2").tobytes()
+                self.callback(pcm, len(data), None, 0)
+
+            threading.Thread(target=_paced_tone, daemon=True, args=(
+                self.hz, delay if self.hz == DESKTOP_HZ else 0.0, deliver, lambda: self.open)).start()
+
+        def is_active(self):
+            return self.open
+
+        def stop_stream(self):
+            self.open = False
+
+        close = stop_stream
+
+    class PyAudio:
+        def get_device_count(self):
+            return 2
+
+        def get_device_info_by_index(self, _index):
+            return {"name": "fake", "maxInputChannels": 2, "defaultSampleRate": RATE}
+
+        def open(self, input_device_index, stream_callback=None, **_kwargs):
+            return Stream(input_device_index, stream_callback)
+
+        def terminate(self):
+            return None
+
+    module.pyaudio.PyAudio = PyAudio
+
+
+def _fail_writer(track):
+    """The writer of one track breaks after a second of audio, as it does on a disk error."""
+    from backend.audio.track_spool import TrackSpool
+
+    apply = TrackSpool._apply_chunk
+
+    def broken(self, payload, frame_position):
+        if self._track_name == track and self._written_frames >= RATE:
+            raise OSError("disk error")
+        apply(self, payload, frame_position)
+
+    TrackSpool._apply_chunk = broken
+
+
+def _main():
+    platform = sys.argv.pop(1)
+    if os.environ["FAKE_FAILING_WRITER"]:
+        _fail_writer(os.environ["FAKE_FAILING_WRITER"])
+    if platform == "windows":
+        sys.modules["pyaudiowpatch"] = types.SimpleNamespace(paInt16=8, paContinue=0, paComplete=1)
+    import importlib
+
+    module = importlib.import_module(f"backend.audio.{platform}_recorder")
+    globals()[f"_install_{platform}"](module, float(os.environ["FAKE_DESKTOP_DELAY"]))
+    module.main()
+
+
+if __name__ == "__main__":
+    _main()
