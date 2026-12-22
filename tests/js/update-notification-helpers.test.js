@@ -543,3 +543,99 @@ test('Update popover hides unused buttons, collapses empty body/footer, uses SVG
   assert.match(emptySection, /<img[^>]*src="logo\.png"/);
   assert.doesNotMatch(css, /\.empty-state::before\s*\{/);
 });
+
+test('buildUpdateViewModel gives each update status its own indicator, popover and settings card', () => {
+  const nowMs = Date.parse('2026-11-20T15:00:00.000Z');
+  const checked = { lastCheckedAt: '2026-11-20T14:55:00.000Z' };
+  const release = { availableVersion: '3.0.0' };
+  const none = [null, '', false];
+  const check = ['check', 'Check for updates', false, 'secondary'];
+  const github = ['github', 'GitHub', false];
+  const later = ['later', 'Later', false];
+  // status, state, rail [tone, icon, tooltip, dot, ring], popover [tone, chip, title, subtitle, dot],
+  // popover buttons [primary, secondary, tertiary], settings [badge, tone, action, label, disabled, variant]
+  const table = [
+    ['idle', {}, ['neutral', 'arrow-up', 'Up to date', false, false], ['neutral', '', 'Updates', 'Not checked yet', false],
+      [check, none, none], ['Not checked', 'disabled', 'check', 'Check for updates', false, 'primary']],
+    ['idle', checked, ['neutral', 'arrow-up', 'Up to date', false, false], ['emerald', '', 'Up to date', 'Last checked 5m ago', true],
+      [check, none, none], ['Up to date', 'enabled', 'check', 'Check for updates', false, 'primary']],
+    ['up-to-date', { lastCheckedAt: '2026-11-20T14:59:50.000Z' }, ['neutral', 'arrow-up', 'Up to date', false, false],
+      ['emerald', '', 'Up to date', 'Last checked just now', true],
+      [check, none, none], ['Up to date', 'enabled', 'check', 'Check for updates', false, 'primary']],
+    ['checking', {}, ['lilac', 'spinner', 'Checking for updates…', false, false], ['lilac', 'Checking', 'Checking for updates…', '', false],
+      [none, none, none], ['Checking…', 'installing', null, 'Checking…', true, 'secondary']],
+    ['available', release, ['lilac', 'arrow-up', 'Update v3.0.0 available', true, false], ['lilac', 'New release', 'Update available', '', false],
+      [['download', 'Download update', false, 'primary'], github, later],
+      ['v3.0.0 available', 'installing', 'download', 'Download update', false, 'primary']],
+    ['available', {}, ['lilac', 'arrow-up', 'Update available', true, false], ['lilac', 'New release', 'Update available', '', false],
+      [['download', 'Download update', false, 'primary'], github, later],
+      ['Update available', 'installing', 'download', 'Download update', false, 'primary']],
+    ['downloading', { ...release, progress: { percent: 41.6 } }, ['lilac', 'arrow-up', 'Downloading 42%', false, true],
+      ['lilac', 'Downloading', 'Downloading update', '', false],
+      [none, ['cancel', 'Cancel download', false], none],
+      ['Downloading 42%', 'installing', 'cancel', 'Cancel download', false, 'secondary']],
+    ['ready-to-install', release, ['emerald', 'check-restart', 'Restart to update', true, false],
+      ['emerald', 'Ready', 'Ready to restart', '', false],
+      [['install', 'Restart to update', false, 'ready'], later, none],
+      ['Ready to restart', 'enabled', 'install', 'Restart to update', false, 'ready']],
+    ['installing', release, ['emerald', 'spinner', 'Restarting to update…', false, false],
+      ['emerald', 'Installing', 'Restarting to update…', '', false],
+      [none, none, none], ['Restarting…', 'installing', null, 'Restarting…', true, 'ready']],
+    ['manual-required', { ...release, manualPackageKind: 'dmg' }, ['amber', 'arrow-up', 'Update v3.0.0 available', true, false],
+      ['amber', 'Manual update', 'Update available', '', false],
+      [['download', 'Download .dmg', false, 'primary'], github, later],
+      ['v3.0.0 manual', 'disabled', 'download', 'Download .dmg', false, 'primary']],
+    ['manual-required', { manualPackageKind: 'dmg' }, ['amber', 'arrow-up', 'Manual update', true, false],
+      ['amber', 'Manual update', 'Update available', '', false],
+      [['download', 'Download .dmg', false, 'primary'], github, later],
+      ['Manual update', 'disabled', 'download', 'Download .dmg', false, 'primary']],
+    ['manual-required', { manualPackageKind: 'deb' }, ['amber', 'arrow-up', 'Manual package update', true, false],
+      ['amber', 'Manual update', 'Manual package update', '', false],
+      [['download', 'Download .deb', false, 'primary'], github, later],
+      ['Manual update', 'disabled', 'download', 'Download .deb', false, 'primary']],
+    ['error', {}, ['crimson', 'alert', 'Update check failed', true, false], ['crimson', 'Error', 'Update check failed', '', false],
+      [['retry', 'Retry', false, 'primary'], github, none],
+      ['Error', 'disabled', 'check', 'Retry check', false, 'primary']],
+    ['something-new', {}, ['neutral', 'arrow-up', 'Up to date', false, false], ['emerald', '', 'Up to date', '', true],
+      [check, none, none], ['Up to date', 'enabled', 'check', 'Check for updates', false, 'primary']],
+  ];
+  const button = ({ action, label, disabled = false, variant }) => (variant && action
+    ? [action, label, disabled, variant] : [action, label, disabled]);
+  for (const [status, state, rail, popover, buttons, settings] of table) {
+    const label = `${status} ${JSON.stringify(state)}`;
+    const vm = buildUpdateViewModel(makeBaseState({ status, ...state }), { nowMs });
+    assert.deepEqual([vm.rail.tone, vm.rail.iconKind, vm.rail.tooltip, vm.rail.showDot, vm.rail.showRing], rail, label);
+    const pop = vm.popover;
+    assert.deepEqual([pop.tone, pop.chipLabel, pop.title, pop.subtitle, pop.showTitleDot], popover, label);
+    assert.deepEqual([pop.primaryAction, pop.secondaryAction, pop.tertiaryAction].map(button), buttons, label);
+    for (const action of [pop.primaryAction, pop.secondaryAction, pop.tertiaryAction]) {
+      assert.equal(action.visible, action.action !== null, label);
+    }
+    const { badgeText, badgeTone, primaryAction: main } = vm.settings;
+    assert.deepEqual([badgeText, badgeTone, main.action, main.label, main.disabled, main.variant], settings, label);
+  }
+});
+
+test('buildUpdateViewModel keeps version text, progress text and the auto-download hint per mode', () => {
+  const view = (state, options) => buildUpdateViewModel(makeBaseState(state), options);
+  assert.equal(view({ availableVersion: '3.0.0' }).versionDelta, 'v2.12.0 → v3.0.0');
+  assert.equal(view({ availableVersion: '2.12.0' }).versionDelta, 'v2.12.0');
+  assert.equal(view({ currentVersion: '', availableVersion: '3.0.0' }).versionDelta, 'v3.0.0');
+  assert.equal(view({ currentVersion: '' }).versionDelta, '');
+  const progressText = (progress) => view({ status: 'downloading', progress }).progress.transferredText;
+  assert.equal(progressText({ transferred: 1024, total: 4096 }), '1 KB / 4 KB');
+  assert.equal(progressText({ transferred: 2048 }), '2 KB');
+  assert.equal(progressText(null), '');
+  const hint = (mode, manualPackageKind = null) => view({ mode, manualPackageKind, autoDownload: true }).settings.autoDownload;
+  assert.match(hint('in-app').hint, /^When off, AvaNevis checks for new releases/);
+  assert.deepEqual([hint('in-app').checked, hint('in-app').disabled], [true, false]);
+  assert.match(hint('manual-package', 'dmg').hint, /Download the latest \.dmg/);
+  assert.match(hint('manual-package', 'deb').hint, /through your package manager/);
+  assert.match(hint('dev-unpackaged').hint, /^Unavailable in development builds/);
+  assert.deepEqual([hint('dev-unpackaged').checked, hint('dev-unpackaged').disabled], [false, true]);
+  for (const status of ['idle', 'up-to-date', 'error']) {
+    assert.equal(view({ status, mode: 'dev-unpackaged' }).settings.primaryAction.disabled, true, status);
+  }
+  const recording = view({ status: 'ready-to-install' }, { isRecordingActive: true });
+  assert.equal(recording.settings.primaryAction.disabled, true);
+});
