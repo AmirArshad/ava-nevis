@@ -155,6 +155,26 @@ ambient `LD_LIBRARY_PATH` behavior.
 - [ ] **Compact adaptive Speakers drawer (≥5 s voice samples) & Summary format picker:** Verify History **Speakers** renders compact single-line rows (timestamp preview button without a stacked `Sample` sub-label, using a ≥5 s speech segment when available), opens by default only for 1–2 speakers when at least one is unnamed, auto-collapses for 3+ speakers with named chips + `+N` overflow + `N unnamed`, preserves manual expand/collapse per recording attempt (resetting on re-transcription), and confirm **Prepare summary** always shows **Summary format** for both tagged and untagged recordings without modifying the recording's saved tag.
 - [ ] **Structured JSON (`.json`) export:** Export a recording via **Save transcript as → Structured JSON (`.json`)** with **Include speaker labels** both checked and unchecked; confirm `schemaVersion: 1` (`avanevis-transcript`), valid caption cues (or graceful `missing`/`stale` degradation), completed summary data, speaker-hash omission when speakers are excluded, and zero host filesystem paths.
 
+## v0.5.3 second half of Phase 3: transcription, set-up, search, Chat, export and installer
+
+Run this once per platform with a test profile, from source or in a packaged app. A line is ticked when it passed on Windows; the result line at the end says what is open elsewhere.
+
+- [x] Cancel the Parakeet set-up and a summary model set-up during the download. Both end at once, nothing is shown as an error, and no file or record of the cancelled set-up is left.
+- [x] Import a recording of about 15 minutes, cancel its transcription, cancel once more, then press Retry. The second cancel changes nothing, and Retry finishes.
+- [x] Search for a word of the transcript, and for a word that is not there.
+- [x] Ask the first question of a new chat and stop it. No "New chat" stays in the list. Enter and a held Enter key do not stop a running answer.
+- [x] Ask a question, get an answer with a source, then stop a second question while it is being written. The first answer stays, and the text of the second question is back in the box.
+- [x] Open a summary in a right-to-left language and ask Chat a question in it. Headings, lists and numbers run right to left, and `some_file_name` keeps its underscores.
+- [x] Identify the speakers of a recording, leave one interrupted recording unrecovered, and export the ZIP. No file in it holds a folder of this computer, and the result names the interrupted recording.
+- [x] Quit in the middle of an export of some gigabytes. The app ends, and no ZIP and no temporary file is left.
+- [x] Run Repair on the summary model, cancel it, and run it again. The model works after both.
+- [x] End the app from the task manager while a Chat model is loaded. No `llama-server` is left, at the latest after the next start.
+- [ ] Record two people who take short turns. The first word of each turn is in the transcript, once.
+- [ ] Rename a speaker, then search for the new name.
+- [ ] Windows: pin an older AvaNevis to the taskbar and upgrade. The pin and the desktop shortcut show the new icon.
+
+**Windows result (`2026-12-22`):** Windows 11 with an NVIDIA GPU, from source, at `2ec35d2e`, with Parakeet on the CPU, Bonsai 2 9B and Speakrs. All ticked lines passed. The Persian summary was a hand-written file, because no summary model writes Persian; the Persian Chat answer was real. The installer, unsigned, ran in Windows Sandbox: from `v0.4.1`, from `v0.5.2` as a silent update and for all users, and as a clean install. Each time Windows gave the new icon for the desktop, Start menu and pinned shortcuts, a deleted desktop shortcut stayed deleted after the silent update, and the uninstall left no app file and kept the user data. The pins there were made by copying the shortcut, so a pin made by hand is still open. The export was run again on the final code, with a chat file that Windows refuses to read. The check for a leftover server changed after these runs and is covered by automated tests only. **Linux and macOS:** open.
+
 ## v0.5.1 Onboarding, Downloads, Chat And CUDA 13 Upgrade
 
 Use a disposable profile for each first-launch row. Run the shared rows on packaged Windows Direct, macOS and Linux builds. Rows that need a Store MSIX, macOS or a real CUDA 12 install say so.

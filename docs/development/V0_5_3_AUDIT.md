@@ -131,8 +131,8 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 3 | Newline-sensitive summary hash | Confirmed | nice-to-have | `backend/summaries/summary_runner.py` | Not in v0.5.3 |
 | 4 | Shared rollback backups | Partly | should-fix | `backend/summaries/sidecar_io.py` | Not in v0.5.3 |
 | 5 | Fixed diarization temporary file | Confirmed | should-fix | `backend/diarization/diarization_pipeline.py` | Not in v0.5.3 |
-| 6 | Guided windows beyond the end of the audio | Confirmed | should-fix | `backend/diarization/guided_transcription.py` | Check during slice 3.1, same file |
-| 7 | Guided speaker numbering | Partly | should-fix | `backend/transcription/parakeet_transcriber.py` | Check during slice 3.1 |
+| 6 | Guided windows beyond the end of the audio | Confirmed | should-fix | `backend/diarization/guided_transcription.py` | Fixed with slice 3.1 |
+| 7 | Guided speaker numbering | Partly | should-fix | `backend/transcription/parakeet_transcriber.py` | Checked during slice 3.1 and left: it needs about 100 speakers in one recording |
 | 8 | Qwen3-ASR cancellation and cleanup races | Confirmed | should-fix | `backend/transcription/qwen3_asr_bootstrap.py` | Not in v0.5.3 |
 | 9 | `llama-cli` generation loses diagnostics | Confirmed | should-fix | `backend/summaries/llama_runtime.py` | Looked at in slice 1.1 and left generic on purpose: the existing failure text can quote the transcript. A safe version is not in v0.5.3 |
 | 10 | Fixed smoke-test prompt file beside the model | Confirmed | should-fix | `backend/summaries/llama_runtime.py` | Not in v0.5.3 |
