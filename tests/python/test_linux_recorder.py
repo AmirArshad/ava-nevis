@@ -19,6 +19,7 @@ from backend.audio.capture_manifest import MANIFEST_FILENAME
 from backend.audio.capture_recovery import list_interrupted_captures, recover_capture
 from backend.audio.linux_recorder import LinuxAudioRecorder
 from backend.audio.streaming_post_processor import FinalizationError, FinalizationResult
+import backend.audio.linux_monitor_watch as watch_mod
 import backend.audio.linux_recorder as linux_mod
 
 
@@ -1176,7 +1177,7 @@ def test_watch_close_is_bounded_when_source_list_wedges(tmp_path, monkeypatch):
     thread's finally still closes it) instead of stalling the stop path."""
     monkeypatch.setattr(linux_mod, "DESKTOP_MONITOR_POLL_SECONDS", 0.02)
     _patch_finalize_success(monkeypatch)
-    monkeypatch.setattr(linux_mod, "WATCH_PULSE_CLOSE_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.setattr(watch_mod, "WATCH_PULSE_CLOSE_TIMEOUT_SECONDS", 0.15)
     soundcard = FakeSoundCard()
     wedge_armed = threading.Event()
     release_wedge = threading.Event()
