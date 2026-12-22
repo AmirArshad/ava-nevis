@@ -444,15 +444,17 @@ h5 {
 .recording-recovery-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 0 22px;
-  padding: 10px 14px;
-  border-radius: 10px;
+  gap: var(--space-3);
+  /* The sides follow the padding of .app-content, so the banner lines up with the cards below. */
+  margin: var(--space-4) var(--space-5) 0;
+  padding: 10px var(--space-3);
+  border-radius: var(--r-md);
   border: 1px solid rgba(180, 140, 60, 0.35);
   background: rgba(245, 200, 90, 0.12);
-  color: var(--text-primary, #1c1917);
-  font-size: 0.92rem;
-  line-height: 1.35;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  flex-shrink: 0;
 }
 
 .recording-recovery-banner.recovering {

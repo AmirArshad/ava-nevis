@@ -509,6 +509,10 @@ select.device-select,
     padding-right: var(--space-4);
   }
 
+  .recording-recovery-banner {
+    margin-inline: var(--space-4);
+  }
+
   footer {
     padding-inline: var(--space-4);
   }
@@ -683,6 +687,10 @@ select.device-select,
 
   .app-content {
     padding: var(--space-3) var(--space-3) 0;
+  }
+
+  .recording-recovery-banner {
+    margin: var(--space-3) var(--space-3) 0;
   }
 
   footer {
