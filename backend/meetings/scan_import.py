@@ -28,6 +28,7 @@ class ScanCandidate:
     title: str
     duration: float
     has_existing_transcript: bool
+    waits_for_transcript: bool = False
     transcript_identity: object = None
     captions_identity: object = None
     matched_captions: Optional[Dict] = None
@@ -575,6 +576,33 @@ def transcript_candidate_for_audio(audio_file: Path) -> Path:
     Unreferenced ``{stem}.transcript-{attemptId}.md`` sidecars are not candidates.
     """
     return audio_file.with_suffix('.md')
+
+
+# The whole note, so that one with anything added to it still counts as a transcript. Keep in step with
+# normalization.py, src/main-process/transcription-placeholder.js and src/main/recorder-service.js.
+_AWAITING_NOTE = re.compile(
+    r"# Recording Awaiting Transcription\n\n"
+    r"(?:\*\*(?:File|Date|Duration):\*\* .*\n)+"
+    r"\*\*Status:\*\* (?P<status>.+)\n\n"
+    r"The recording was saved successfully, but a transcript is not available yet\.\n"
+    r"(?:Use Retry transcription in|You can transcribe it from) AvaNevis.*\n"
+    r"(?:\n\*\*Last error:\*\* .*\n)?"
+)
+_RECOVERED_NOTE = re.compile(
+    r"# Recording (?:Saved Before Quit|Ended Early|Recovered After Unexpected Exit)\n\n"
+    r"\*\*Date:\*\* .*\n\*\*Duration:\*\* .*\n\n"
+    r"(?:Transcription was not completed because the app quit|Desktop audio was lost, so the recording ended early"
+    r"|The recorder exited unexpectedly, but the audio file was recovered).*\n"
+    r"Open (?:AvaNevis again|History) .*\n"
+)
+
+
+def missing_transcript_kind(text: str) -> Optional[str]:
+    """``"waiting"`` or ``"audio-only"`` for the note the app leaves in place of a transcript, else None."""
+    note = _AWAITING_NOTE.fullmatch(text)
+    if note:
+        return "audio-only" if note["status"] == "Saved without a transcript" else "waiting"
+    return "waiting" if _RECOVERED_NOTE.fullmatch(text) else None
 
 
 def extract_duration_seconds_from_transcript(content: str) -> float:

@@ -70,6 +70,12 @@ file with that stem already exists. It removes the handoff only after the metada
 commit (see `recording.md`).
 Scan imports any other recording that has a handoff and no transcript with the handoff's
 `transcriptionRequest`, as `pending`, and removes the handoff after the same commit.
+The note that the app writes beside a recording without a transcript is no transcript. It stays
+behind when the History save fails or the library is lost. `missing_transcript_kind` in
+`scan_import.py` knows it by its whole text: such a recording is `pending`, or audio only when
+the note says `Saved without a transcript`. The scan leaves the note as it is. Any other text,
+also a note with something added to it, is a finished transcript with engine `unknown`. Change
+the note's wording and that check together. A scan never changes a recording that History lists.
 
 ### Derived History Search Index & Chat Thread Persistence (`userData` only)
 

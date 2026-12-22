@@ -106,15 +106,24 @@ def discover_scan_candidates(
             audio_only = meeting_scan.audio_only_handoff(audio_file)
             duration = 0.0
             matched_captions = None
+            transcript_text = ""
+            missing = None
             if has_existing_transcript and audio_only is None:
-                duration = meeting_scan.extract_duration_from_transcript_file(transcript_file)
                 transcript_text = manager._read_transcript_text(resolved_transcript)
+                missing = meeting_scan.missing_transcript_kind(transcript_text)
+                if missing == "audio-only":
+                    audio_only = {"language": "en", "model": "unknown"}
+            if has_existing_transcript and audio_only is None and missing is None:
+                duration = meeting_scan.extract_duration_from_transcript_file(transcript_file)
                 if transcript_text:
                     matched_captions = manager._find_valid_sibling_captions(resolved_audio, transcript_text)
             else:
                 duration = meeting_scan.recovery_handoff_duration(audio_file)
                 if duration is None:
-                    duration = meeting_scan.probe_audio_duration_from_file(audio_file) or 0.0
+                    duration = (
+                        meeting_scan.probe_audio_duration_from_file(audio_file)
+                        or meeting_scan.extract_duration_seconds_from_transcript(transcript_text)
+                    )
             if (audio_identity != meeting_scan.file_identity(audio_file)
                     or transcript_identity != meeting_scan.file_identity(transcript_file)
                     or captions_identity != meeting_scan.file_identity(captions_file)
@@ -133,13 +142,17 @@ def discover_scan_candidates(
                 title=title,
                 duration=duration,
                 has_existing_transcript=has_existing_transcript,
+                waits_for_transcript=missing == "waiting",
                 transcript_identity=transcript_identity,
                 captions_identity=captions_identity,
                 matched_captions=matched_captions,
                 handoff_identity=handoff_identity,
                 audio_identity=audio_identity,
                 audio_only=audio_only,
-                request=None if has_existing_transcript else meeting_scan.handoff_request(audio_file),
+                request=(
+                    None if has_existing_transcript and missing != "waiting"
+                    else meeting_scan.handoff_request(audio_file)
+                ),
                 started_at=meeting_scan.recorder_file_local_start(audio_file.stem),
             )
         )
@@ -244,7 +257,7 @@ def commit_scan_candidates(
                 # An audio-only recording has no transcript even when its placeholder was
                 # already written, and it must never look like it awaits transcription.
                 audio_only = candidate.audio_only
-                awaits_transcript = placeholder_created and audio_only is None
+                awaits_transcript = (placeholder_created or candidate.waits_for_transcript) and audio_only is None
                 request = candidate.request if awaits_transcript else None
                 labels = audio_only or {"language": "en", "model": "unknown"}
                 if request is not None:
@@ -268,7 +281,7 @@ def commit_scan_candidates(
                     transcription_error=(
                         meeting_norm.AUDIO_ONLY_TRANSCRIPTION_ERROR if audio_only else None
                     ),
-                    transcription_result=None if placeholder_created or audio_only else {
+                    transcription_result=None if awaits_transcript or audio_only else {
                         "schemaVersion": 1,
                         "engine": "unknown",
                     },

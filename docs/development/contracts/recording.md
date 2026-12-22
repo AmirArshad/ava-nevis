@@ -164,8 +164,9 @@ remain intact on failed recovery or transcription.
 **Failed History save.** Main keeps the transcription request of a stopped recording in
 memory until the app closes. While History has no request for a recording whose save
 failed, resume and Retry use the kept one and store it before the job is queued. An
-explicit choice in Retry wins. Resume also queues a recording that the scan imported as
-completed with engine `unknown`, if a request was kept for it. It skips a recording
+explicit choice in Retry wins. The scan imports such a recording as `pending`, or as audio
+only, from the note beside it (see `meeting-persistence.md`). Resume also queues one that a scan
+imported as completed with engine `unknown`, if a request was kept for it. It skips a recording
 without a stored request while that is being saved, once it was saved, or when it is
 audio only. A stop result whose History save fails during a quit is kept and saved again;
 if that also fails, main sends `recording-failed` with `RECORDING_HISTORY_SAVE_FAILED`
