@@ -423,21 +423,24 @@ _BOLD_SPEAKER_RE = re.compile(r"^\*\*(?P<speaker>[^*\n]{1,64}):\*\*\s*(?P<text>.
 _PLAIN_SPEAKER_RE = re.compile(r"^(?P<speaker>Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(?P<text>.*)$", re.IGNORECASE)
 
 
+def _speaker_label(raw_label: Any) -> str:
+    """The label as speaker names are stored under it: ``Speaker 1`` or ``SPEAKER_00``. Unknown is no speaker."""
+    speaker = _clean_inline(raw_label)
+    numbered = _SPEAKER_NUM_RE.fullmatch(speaker)
+    if numbered:
+        return f"Speaker {numbered.group(1).lstrip('0') or '0'}"
+    underscored = _SPEAKER_UNDERSCORE_RE.fullmatch(speaker)
+    if underscored:
+        return f"SPEAKER_{underscored.group(1)}"
+    return "" if speaker.lower() == "unknown" else speaker
+
+
 def _split_markdown_speaker_prefix(raw_line: str) -> Tuple[str, str]:
     cleaned = _clean_inline(raw_line)
     for pattern in (_BOLD_SPEAKER_RE, _PLAIN_SPEAKER_RE):
         match = pattern.match(cleaned)
         if match:
-            speaker = _clean_inline(match.group("speaker"))
-            numbered = _SPEAKER_NUM_RE.fullmatch(speaker)
-            underscored = _SPEAKER_UNDERSCORE_RE.fullmatch(speaker)
-            if numbered:
-                speaker = f"Speaker {numbered.group(1).lstrip('0') or '0'}"
-            elif underscored:
-                speaker = f"SPEAKER_{underscored.group(1)}"
-            if speaker.lower() == "unknown":
-                speaker = ""
-            return speaker, _clean_inline(match.group("text"))
+            return _speaker_label(match.group("speaker")), _clean_inline(match.group("text"))
     return "", cleaned
 
 
@@ -469,7 +472,7 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
                 index += 1
                 continue
             flush_plain()
-            speaker = _clean_inline(untimed.group("speaker"))
+            speaker = _speaker_label(untimed.group("speaker"))
             initial_text = _clean_inline(untimed.group("text"))
             text_parts = [initial_text] if initial_text else []
             cursor = index + 1

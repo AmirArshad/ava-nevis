@@ -1807,3 +1807,40 @@ def test_only_spoken_lines_are_indexed(tmp_path, newline):
     for query, found in (("Transcribed", {"timed"}), ("File", {"untimed"}), ("Language", set()), ("Parakeet", set())):
         result = search_history_index(rec_dir, index_path, query=query)
         assert {m["meetingId"] for m in result["meetings"]} == found
+
+
+@pytest.mark.parametrize("line", [
+    "**Speaker 1:** Hello there", "**speaker 1:** Hello there", "**Speaker  01:** Hello there",
+    "Speaker 1: Hello there", "- **SPEAKER 1:** Hello there", "**[00:01 - 00:03]** **speaker 01:**\nHello there",
+])
+def test_a_rename_is_followed_however_the_label_is_written(tmp_path, line):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    transcript = f"# Audio Transcript\n\n---\n\n## Transcript\n\n{line}\n"
+    _seed_meeting(rec_dir, meeting_id="m", title="Weekly", date_iso="2026-11-16", transcript_md=transcript)
+    transcript_path = rec_dir / "m_transcript.md"
+    before = transcript_path.read_bytes()
+    manager = MeetingManager(str(rec_dir))
+
+    def found(query):
+        return len(search_history_index(rec_dir, index_path, query=query)["meetings"])
+
+    assert (found("Speaker"), found("Alice"), found("Bob")) == (1, 0, 0)
+    manager.update_meeting("m", speaker_names={"Speaker 1": "Alice"})
+    assert (found("Speaker"), found("Alice"), found("Bob")) == (0, 1, 0)
+    manager.update_meeting("m", speaker_names={"Speaker 1": "Bob"})
+    assert (found("Speaker"), found("Alice"), found("Bob")) == (0, 0, 1)
+    manager.update_meeting("m", speaker_names={"Speaker 1": ""})
+    assert (found("Speaker"), found("Alice"), found("Bob")) == (1, 0, 0)
+    assert transcript_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("line", ["**SPEAKER_00:** Hello there", "**speaker_00:** Hello there", "speaker_00: Hello there"])
+def test_a_rename_of_a_raw_label_is_followed_in_untimed_text(tmp_path, line):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(rec_dir, meeting_id="m", title="Weekly", date_iso="2026-11-16", transcript_md=line)
+    MeetingManager(str(rec_dir)).update_meeting("m", speaker_names={"SPEAKER_00": "Carol"})
+    result = search_history_index(rec_dir, index_path, query="Carol")
+    assert [m["bestPassage"]["speaker"] for m in result["meetings"]] == ["Carol"]
+    assert search_history_index(rec_dir, index_path, query="speaker_00")["meetings"] == []
