@@ -205,6 +205,22 @@ test('real Chromium strict CSP loads bundled marked + DOMPurify, strips XSS & fo
   assert.equal(r.clickedFirstMeetingId, 'meeting_real_1');
   assert.equal(r.clickedFirstStartSec, 862);
   assert.deepEqual(r.copiedCode, ['const marker = "[E1]";\n']);
+
+  // Right-to-left text: every block starts on the side of its own text.
+  const { answer, draft, summary } = result.directions;
+  assert.deepEqual(answer.blocks, ['h2 right', 'p right', 'li right', 'li left', 'p right', 'pre left', 'p left']);
+  assert.deepEqual(answer.lists, [['rtl', false, true]]);
+  assert.deepEqual(answer.quotes, [[false, true]]);
+  assert.deepEqual(answer.tables, ['right']);
+  assert.deepEqual(answer.codes, [['some_file_name', 'ltr'], ['const some_file_name = 1;\n', 'ltr']]);
+  assert.deepEqual(draft, answer);
+
+  assert.deepEqual(summary.blocks, [
+    'h2 right', 'p right', 'li right', 'li left', 'li right', 'li right', 'p right', 'p right', 'p left',
+  ]);
+  assert.deepEqual(summary.lists, [['rtl', false, true], ['rtl', false, true]]);
+  assert.deepEqual(summary.quotes, [[false, true]]);
+  assert.equal(summary.headingSpacing, 'normal', 'spacing between letters breaks joined scripts');
 });
 
 test('recency uses calendar dates across daylight saving changes', () => {

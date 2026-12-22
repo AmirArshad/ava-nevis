@@ -695,15 +695,6 @@ button.history-transcript-speaker:hover {
   white-space: pre-wrap;
 }
 
-.meeting-transcript blockquote {
-  border-left: 2px solid var(--accent-line);
-  padding: 4px 0 4px 16px;
-  margin: 12px 0;
-  color: var(--text-secondary);
-  background: var(--accent-soft);
-  border-radius: 0 var(--r-xs) var(--r-xs) 0;
-}
-
 /* ---- Rendered markdown body ---- */
 .markdown-body h1,
 .markdown-body h2,
@@ -794,19 +785,36 @@ button.history-transcript-speaker:hover {
 .markdown-body ul,
 .markdown-body ol {
   margin: 0 0 1em;
-  padding-left: 1.4em;
+  padding-inline-start: 1.4em;
 }
 .markdown-body li { margin: 0.25em 0; }
 
 .markdown-body blockquote {
-  border-left: 2px solid var(--accent-line);
-  padding: 4px 0 4px 16px;
+  border-inline-start: 2px solid var(--accent-line);
+  padding-block: 4px;
+  padding-inline: 16px 0;
   margin: 12px 0;
   color: var(--text-secondary);
   background: var(--accent-soft);
-  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  border-radius: 0;
+  border-start-end-radius: var(--r-xs);
+  border-end-end-radius: var(--r-xs);
 }
 .markdown-body blockquote p { margin: 0; }
+
+/* The outer blocks have dir="auto". Text inside them follows its own direction too, so a
+   list or table can mix languages and still keep its markers and columns on one side. */
+:is(.markdown-body, .chat-markdown) :is(h1, h2, h3, h4, h5, h6, p, li, th, td),
+.chat-user-bubble,
+.chat-source-excerpt {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+/* Space between letters breaks scripts that join them. */
+.markdown-body :is(h1, h2, h3, h4, p > strong:only-child):dir(rtl) {
+  letter-spacing: normal;
+}
 
 /* ============================================================================
    Footer

@@ -567,7 +567,7 @@
 .chat-markdown ul,
 .chat-markdown ol {
   margin: 6px 0 10px;
-  padding-left: 22px;
+  padding-inline-start: 22px;
 }
 
 .chat-markdown li {
@@ -577,10 +577,11 @@
 .chat-markdown blockquote {
   margin: 10px 0;
   padding: 6px 12px;
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
   background: rgba(var(--accent-rgb), 0.06);
   color: var(--text-secondary);
-  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  border-start-end-radius: var(--r-xs);
+  border-end-end-radius: var(--r-xs);
 }
 
 .chat-markdown code {
@@ -652,7 +653,6 @@
 .chat-markdown td {
   border: 1px solid var(--hairline);
   padding: 6px 10px;
-  text-align: left;
 }
 
 .chat-markdown th {
@@ -743,11 +743,16 @@
   display: inline-block;
   width: 6px;
   height: 1em;
-  margin-left: 4px;
+  margin-inline-start: 4px;
   vertical-align: -2px;
   border-radius: 2px;
   background: var(--accent);
   animation: chat-stream-pulse 1s ease-in-out infinite;
+}
+
+/* The cursor of a live answer stays on the side where its last block starts. */
+.chat-turn-assistant.is-streaming .chat-markdown:has(> :last-child:dir(rtl)) {
+  direction: rtl;
 }
 
 @keyframes chat-stream-pulse {

@@ -152,7 +152,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
 
       // Italic: *...* or _..._  (must not consume bold)
       if ((ch === '*' || ch === '_') && text[j + 1] !== ch) {
-        const end = text.indexOf(ch, j + 1);
+        const end = ch === '_' ? findUnderscoreEmphasisEnd(text, j) : text.indexOf(ch, j + 1);
         if (end > j) {
           flushText();
           const em = document.createElement('em');
@@ -293,6 +293,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
       container.appendChild(p);
     }
   }
+  applyBlockDirections(container);
 }
 
 function setCopyButtonState(button, label, disabled) {

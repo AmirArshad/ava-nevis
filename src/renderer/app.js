@@ -268,6 +268,8 @@ const {
   buildRetiredWhisperCacheRows,
 } = window.settingsPreferencesHelpers || {};
 const {
+  applyBlockDirections,
+  findUnderscoreEmphasisEnd,
   formatCitationSeconds,
   isUntimedSummaryCitation,
   renderGroundedMarkdown,

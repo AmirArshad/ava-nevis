@@ -36,6 +36,61 @@ const VERIFIED_CITATIONS = [
   },
 ];
 
+const PERSIAN_LIST = 'این یک فهرست است';
+const PERSIAN_ANSWER = [
+  '## تصمیم‌ها',
+  '',
+  'بودجه ۲۵ درصد بیشتر شد [E1].',
+  '',
+  '1. نخستین کار',
+  '2. Second task in English.',
+  '',
+  '> یک نقل قول',
+  '',
+  '| موضوع | مسئول |',
+  '| --- | --- |',
+  '| `some_file_name` | سارا |',
+  '',
+  '```js',
+  'const some_file_name = 1;',
+  '```',
+  '',
+  'An English paragraph with some_file_name.',
+].join('\n');
+const PERSIAN_SUMMARY = [
+  '## خلاصه', '', 'این جلسه درباره بودجه بود.', '', `- ${PERSIAN_LIST}`, '- English item.', '',
+  '1. نخست', '2. دوم', '', '> یک نقل قول', '', '`some_file_name` را بخوانید.', '', 'An English paragraph.',
+].join('\n');
+
+/** Runs in the page: which side every block starts on, from the place of its text. */
+function measureDirections(roots) {
+  const side = (element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    return box.right - text.right < text.left - box.left ? 'right' : 'left';
+  };
+  return Object.fromEntries(Object.entries(roots).map(([name, root]) => [name, {
+    blocks: [...root.querySelectorAll('h2, p, li, pre')].map((block) => `${block.tagName.toLowerCase()} ${side(block)}`),
+    lists: [...root.querySelectorAll('ol, ul')].map((list) => {
+      const style = getComputedStyle(list);
+      return [style.direction, parseFloat(style.paddingLeft) > 0, parseFloat(style.paddingRight) > 0];
+    }),
+    quotes: [...root.querySelectorAll('blockquote')].map((quote) => {
+      const style = getComputedStyle(quote);
+      return [style.borderLeftWidth !== '0px', style.borderRightWidth !== '0px'];
+    }),
+    // The first column of a right-to-left table is the rightmost one.
+    tables: [...root.querySelectorAll('table')].map((table) => {
+      const [first, second] = [...table.querySelectorAll('th')].map((cell) => cell.getBoundingClientRect().left);
+      return first > second ? 'right' : 'left';
+    }),
+    codes: [...root.querySelectorAll('code')].map((code) => [code.textContent, getComputedStyle(code).direction]),
+    headingSpacing: getComputedStyle(root.querySelector('h2')).letterSpacing,
+  }]));
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     width: 960,
@@ -108,6 +163,27 @@ app.whenReady().then(async () => {
         preCodeHasButton: Boolean(container.querySelector('pre code button')),
         forgedPillExists: Boolean(container.querySelector('[data-meeting-id="forged"]')),
       };
+    })()`, true);
+    result.directions = await win.webContents.executeJavaScript(`(() => {
+      const add = (className) => {
+        const root = document.createElement('div');
+        root.className = className;
+        root.style.width = '600px';
+        document.body.appendChild(root);
+        return root;
+      };
+      const ground = (root, citations) => window.markdownRenderHelpers.renderGroundedMarkdown(
+        root, ${JSON.stringify(PERSIAN_ANSWER)}, citations, { documentObj: document });
+      const answer = add('chat-markdown');
+      ground(answer, ${citArg});
+      const streaming = add('chat-turn-assistant is-streaming');
+      const draft = document.createElement('div');
+      draft.className = 'chat-markdown';
+      streaming.appendChild(draft);
+      ground(draft, []);
+      const summary = add('meeting-summary markdown-body');
+      renderMarkdownInto(summary, ${JSON.stringify(PERSIAN_SUMMARY)}, { aiLinkPolicy: true });
+      return (${measureDirections})({ answer, draft, summary });
     })()`, true);
   } catch (err) {
     result.error = err && err.stack ? err.stack : String(err);

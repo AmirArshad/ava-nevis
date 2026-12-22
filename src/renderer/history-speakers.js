@@ -460,11 +460,6 @@ function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = pars
   if (!segments.length) {
     transcriptEl.classList.add('markdown-body');
     renderMarkdownInto(transcriptEl, markdown);
-    if (typeof transcriptEl.querySelectorAll === 'function') {
-      transcriptEl.querySelectorAll('p, li, blockquote').forEach((el) => {
-        el.setAttribute('dir', 'auto');
-      });
-    }
     return;
   }
 

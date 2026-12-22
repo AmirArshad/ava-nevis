@@ -158,6 +158,38 @@
     return String(purifyImpl.sanitize(html, STRICT_DOMPURIFY_CONFIG) || '');
   }
 
+  /**
+   * Every block follows the direction of its own text. The outer blocks get `dir`, so list
+   * markers, quotes and table columns follow it too; the style sheet does the text inside them.
+   * Code is always left to right, and does not decide the direction of the text around it.
+   */
+  function applyBlockDirections(rootNode) {
+    for (const block of rootNode.childNodes) {
+      if (block.nodeType === 1) block.setAttribute('dir', 'auto');
+    }
+    for (const tag of ['pre', 'code']) {
+      for (const element of rootNode.querySelectorAll(tag)) element.setAttribute('dir', 'ltr');
+    }
+  }
+
+  /**
+   * The place of the `_` that closes the emphasis opened at `start`, or -1. An underscore
+   * between letters or digits is part of a name, as in some_file_name.
+   */
+  function findUnderscoreEmphasisEnd(text, start) {
+    const joins = (character) => /[\p{L}\p{M}\p{N}_]/u.test(character || '');
+    if (joins(text[start - 1]) || !/[^\s_]/.test(text[start + 1] || '')) return -1;
+    for (let end = start + 2; end < text.length; end += 1) {
+      if (text[end] === '`') {
+        const codeEnd = text.indexOf('`', end + 1);
+        if (codeEnd !== -1) end = codeEnd;
+      } else if (text[end] === '_' && /[^\s_]/.test(text[end - 1]) && !joins(text[end + 1])) {
+        return end;
+      }
+    }
+    return -1;
+  }
+
   function upgradeCitationTextNodes(rootNode, citationMap, doc, onCitationClick) {
     let lastPillKey = null;
 
@@ -184,6 +216,7 @@
           const btn = doc.createElement('button');
           btn.type = 'button';
           btn.className = 'chat-citation-pill';
+          btn.setAttribute('dir', 'auto');
           btn.dataset.evidenceId = evidenceId;
           btn.dataset.meetingId = String(citation.meetingId);
           const formattedTs = formatCitationSeconds(citation.startSec);
@@ -310,6 +343,7 @@
     template.innerHTML = sanitizedHtml;
 
     const citationMap = buildCitationMap(verifiedCitations);
+    applyBlockDirections(template.content);
     upgradeCitationTextNodes(template.content, citationMap, doc, onCitationClick);
     enhanceCodeBlocks(template.content, doc, onCopyCode);
 
@@ -319,7 +353,9 @@
 
   return {
     STRICT_DOMPURIFY_CONFIG,
+    applyBlockDirections,
     buildCitationMap,
+    findUnderscoreEmphasisEnd,
     formatCitationPillLabel,
     formatCitationSeconds,
     isUntimedSummaryCitation,
