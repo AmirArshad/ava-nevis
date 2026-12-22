@@ -219,7 +219,8 @@ class _KeptWords:
 
         When one of the two windows heard both words, they are not one sound.
         shortcut: a word that starts where one window ends and the next begins can
-        look like a piece of the word before it; compare the audio when it matters.
+        look like a piece of the word before it, and a short word said twice there can
+        count as heard twice (match_same_word); compare the audio when it matters.
         """
         window = word.get("_window")
         start, end = _sound(word)

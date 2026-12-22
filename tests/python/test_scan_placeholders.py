@@ -65,6 +65,7 @@ def _main_note(**options):
 WAITING = {
     "main": lambda: _main_note(status="pending"),
     "main with a reason": lambda: _main_note(status="pending", errorMessage="The model\nis not ready."),
+    # A guard: the note can say this, but no caller writes it today.
     "main after a failure": lambda: _main_note(status="failed"),
     "scan": lambda: normalization.build_pending_transcript_placeholder(f"{STEM}.wav"),
     **{heading: lambda heading=heading: _recovered(heading) for heading in RECOVERED},

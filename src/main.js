@@ -576,7 +576,8 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
     if (appState.recorderService && typeof appState.recorderService.notifyScanImportSucceeded === 'function') {
       appState.recorderService.notifyScanImportSucceeded();
     }
-    // Phase 2: auto-resume durable pending after scan/import (never failed).
+    // Phase 2: auto-resume durable pending after scan/import, never a recording that History holds as failed.
+    // After a lost library the scan only knows the note beside the audio, so one that had failed waits again.
     if (appState.transcriptionService && typeof appState.transcriptionService.resumePendingTranscriptions === 'function') {
       void appState.transcriptionService.resumePendingTranscriptions({ reason: 'post-scan' }).catch((error) => {
         console.warn(
