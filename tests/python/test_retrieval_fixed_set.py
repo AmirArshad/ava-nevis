@@ -295,11 +295,61 @@ CASES = {
 }
 
 
-def _build_library(root):
+# Titles of one telling word that is also a subject elsewhere, and a range of months as a subject.
+TITLE_LIBRARY = [
+    *LIBRARY,
+    ("m_acme", "Acme Meeting", "2026-09-08T09:00:00", "", 200.0, _lines([
+        ("Nadia", "The contract renewal was signed."),
+        ("Chen", "Hiring starts after the summer."),
+        ("Nadia", "The office gets a second hiring round."),
+    ]), None),
+    ("m_planning", "Quarterly Planning", "2026-09-09T09:00:00", "", 200.0, _lines([
+        ("Bob", "The Acme budget doubles to forty thousand."),
+        ("Nadia", "Acme wants the hiring plan first."),
+        ("Bob", "The canteen budget stays the same."),
+    ]), None),
+    ("m_canteen", "Canteen Costs Round", "2026-08-25T09:00:00", "", 600.0, _lines([
+        ("Priya", f"Budget line {index} of the canteen budget is for {item}.")
+        for index, item in enumerate(["bread", "soup", "fruit", "milk", "rice", "beans", "cheese", "salad"])
+    ]), None),
+    ("m_lease", "Relocation Plan", "2026-07-20T09:00:00", "", 120.0, _lines([
+        ("Alice", "The lease must cover the gap from March to April."),
+        ("Alice", "The movers want a deposit."),
+    ]), None),
+]
+
+TITLE_CASES = {
+    "a title word is also the subject": ("What was the budget for Acme?", {}),
+    "a title word is also the subject, few blocks": ("What was the budget for Acme?", {"max_evidence_blocks": 3}),
+    "a title word is also the subject, in a period": ("What was the budget for Acme in September 2026?", {}),
+    "a title word is also the subject, between dates": (
+        "What was the Acme budget between 5 and 11 September 2026?", {"max_evidence_blocks": 2},
+    ),
+    "a title is meant": ("Tell me about the Acme meeting", {}),
+    "a title is meant, in a period": ("What came up in the Acme meeting in September 2026?", {}),
+    "a title is meant and it has the subject": ("What was said about the renewal in the Acme meeting?", {}),
+    "a title is meant and the subject is elsewhere": ("Did the Acme meeting mention irrigation?", {}),
+    "a title word is meant and it has the subject": ("Was the renewal signed with Acme?", {}),
+    "a title word is meant and the subject is elsewhere": ("Was irrigation a subject with Acme?", {}),
+    "a full title with a title word as the subject": (
+        "What did Quarterly Planning say about Acme?", {"max_evidence_blocks": 2},
+    ),
+    "a full title and a title word": ("Compare Quarterly Planning with Acme on hiring", {}),
+    "a speaker and a title word": ("What did Nadia say about Acme hiring?", {}),
+    "a speaker and a title word without a subject": ("What did Nadia say about Acme?", {}),
+    "a follow-up with a title word": (
+        "Tell me more about Acme", {"thread_context": _follow("Which budget was named?", "m_canteen")},
+    ),
+    "a subject in a period": ("Which budget was named between 5 and 11 September 2026?", {}),
+    "months that are the subject": ("What was said about the lease from March to April?", {}),
+}
+
+
+def _build_library(root, meetings=LIBRARY):
     recordings = root / "recordings"
-    recordings.mkdir()
+    recordings.mkdir(parents=True)
     records = []
-    for meeting_id, title, when, tag, seconds, transcript, summary in LIBRARY:
+    for meeting_id, title, when, tag, seconds, transcript, summary in meetings:
         audio = recordings / f"{meeting_id}.opus"
         audio.write_bytes(b"OggS")
         path = recordings / f"{meeting_id}_transcript.md"
@@ -328,8 +378,13 @@ def library(tmp_path_factory):
     return _build_library(tmp_path_factory.mktemp("library"))
 
 
+@pytest.fixture(scope="module")
+def title_library(tmp_path_factory):
+    return _build_library(tmp_path_factory.mktemp("title-library"), TITLE_LIBRARY)
+
+
 def _ask(library, name, **changes):
-    question, kwargs = CASES[name]
+    question, kwargs = {**CASES, **TITLE_CASES}[name]
     return retrieve_evidence(*library, question=question, **{"now": NOW, "sync": False, **kwargs, **changes})
 
 
@@ -364,8 +419,13 @@ def test_the_question_gets_the_same_passages_in_the_same_order(library, name):
         assert item["sourceTranscriptHash"] == hash_transcript_text(transcript)
 
 
+@pytest.mark.parametrize("name", TITLE_CASES)
+def test_a_question_with_a_title_word_gets_the_same_passages(title_library, name):
+    assert _summary(_ask(title_library, name)) == json.loads(EXPECTED.read_text(encoding="utf-8"))[name]
+
+
 def test_the_expected_file_has_no_other_questions():
-    assert list(json.loads(EXPECTED.read_text(encoding="utf-8"))) == list(CASES)
+    assert list(json.loads(EXPECTED.read_text(encoding="utf-8"))) == [*CASES, *TITLE_CASES]
 
 
 # --- branches that need a special index or search result ---------------------------------------------
@@ -543,4 +603,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         built = _build_library(Path(folder))
         answers = {name: _summary(_ask(built, name)) for name in CASES}
+        built = _build_library(Path(folder) / "titles", TITLE_LIBRARY)
+        answers.update({name: _summary(_ask(built, name)) for name in TITLE_CASES})
     EXPECTED.write_text(json.dumps(answers, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
