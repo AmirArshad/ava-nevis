@@ -138,6 +138,25 @@ function createStorageExportService(deps = {}) {
     }
   }
 
+  /** True while something runs that a quit has to bring to a safe point first. */
+  function hasActiveWork() {
+    const { activeExport, activeCacheMutation } = storageState;
+    return Boolean(activeCacheMutation || (activeExport && !activeExport.waitsForUser));
+  }
+
+  /**
+   * Cancel the export, and wait until its temporary file is gone or its ZIP is finished. The cache
+   * clean-up sees the committed quit and stops after the removal that is running.
+   */
+  async function stopForQuit() {
+    const { activeExport } = storageState;
+    cancelDataExport();
+    await Promise.all([
+      waitForCacheMutationIdle(),
+      activeExport && !activeExport.waitsForUser ? activeExport.finished : null,
+    ]);
+  }
+
   function getUserDataDir() {
     return app.getPath('userData');
   }
@@ -390,6 +409,7 @@ function createStorageExportService(deps = {}) {
         });
 
         for (const candidate of candidates) {
+          if (isQuitCommitted()) break;
           if (!isPathInsideDirectory(candidate.fullPath, rootDir, fs)) {
             continue;
           }
@@ -415,6 +435,7 @@ function createStorageExportService(deps = {}) {
         }
 
         for (const dirCandidate of dirCandidates) {
+          if (isQuitCommitted()) break;
           if (!isPathInsideDirectory(dirCandidate.fullPath, rootDir, fs)) {
             continue;
           }
@@ -441,6 +462,15 @@ function createStorageExportService(deps = {}) {
         }
       }
 
+      if (isQuitCommitted()) {
+        return {
+          success: false,
+          code: 'CACHE_CLEAR_STOPPED',
+          error: 'AvaNevis is quitting. The temporary files that are left can be cleared next time.',
+          freedBytes,
+          removedCount,
+        };
+      }
       return {
         success: true,
         freedBytes,
@@ -557,13 +587,14 @@ function createStorageExportService(deps = {}) {
   const { exportUserDataZip } = createExportArchive({
     storageState, app, path, fs, dialog, BrowserWindow, sendToRenderer, platform, nowFn, getUserDataDir,
     checkDestinationFreeSpace, isDestinationInsideUserData, throwIfExportAborted, isExportAbortError,
-    buildExportPlan,
+    buildExportPlan, isQuitCommitted,
   });
 
   /**
-   * Quit hook: abort an in-flight export and remove its partial temp archive
-   * synchronously (best effort, never waits), so quitting never leaves a
-   * `<dest>.*.zip.tmp` file in the folder the user chose.
+   * Last step of a quit, after `stopForQuit` or when that took too long: abort an
+   * in-flight export and remove its partial temp archive synchronously (best
+   * effort, never waits), so quitting never leaves a `<dest>.*.zip.tmp` file in
+   * the folder the user chose.
    */
   function abortActiveExportForQuit() {
     const state = storageState.activeExport;
@@ -661,6 +692,8 @@ function createStorageExportService(deps = {}) {
     abortActiveExportForQuit,
     hasActiveCacheMutation,
     waitForCacheMutationIdle,
+    hasActiveWork,
+    stopForQuit,
     registerIpcHandlers,
   };
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What local AI work is still running, the quit flags, and the drain before quit.
+ * What local AI work, export or cache clean-up is still running, the quit flags, and the drain before quit.
  */
 
 const {
@@ -22,7 +22,7 @@ function createQuitDrain(context) {
   } = context;
 
   function hasInFlightAiWork() {
-    return (audioImportService && audioImportService.hasActive()) || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
+    return (storageExportService && storageExportService.hasActiveWork()) || (audioImportService && audioImportService.hasActive()) || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
       || (appState.summaryService ? appState.summaryService.hasActiveSummaryGeneration() : false)
       || (appState.historyQaService ? appState.historyQaService.hasLoadedOrActiveWork() : false)
       || summaryProcessSlot.hasOutstandingProcess()
@@ -80,6 +80,8 @@ function createQuitDrain(context) {
 
   async function drainAiWorkBeforeQuit() {
     markQuitCommitted();
+    // The export stops at once. It is waited for below, within the time limit.
+    const storageStopped = storageExportService ? storageExportService.stopForQuit() : null;
     if (audioImportService) await audioImportService.drain();
     const busyTranscriptionCount = appState.transcriptionService
       && typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
@@ -91,7 +93,7 @@ function createQuitDrain(context) {
 
     sendToRenderer('app-quit-progress', {
       message: quitPendingDetail
-        || 'Stopping local AI work before quit…',
+        || 'Stopping work in progress before quit…',
       code: 'QUIT_DRAIN_AI',
       pendingTranscriptionCount: busyTranscriptionCount,
     });
@@ -139,8 +141,8 @@ function createQuitDrain(context) {
       if (appState.gpuRuntimeService) {
         drains.push(appState.gpuRuntimeService.waitForGpuRuntimeIdle());
       }
-      if (storageExportService && typeof storageExportService.waitForCacheMutationIdle === 'function') {
-        drains.push(storageExportService.waitForCacheMutationIdle());
+      if (storageStopped) {
+        drains.push(storageStopped);
       }
       drains.push(gpuResourceActionQueue.drain());
       if (drains.length === 0) {
@@ -149,11 +151,11 @@ function createQuitDrain(context) {
       await Promise.race([
         Promise.all(drains).then(() => summaryProcessSlot.ensureExited()),
         new Promise((_, reject) => {
-          setTimeout(() => reject(new Error('Timed out waiting for local AI work to finish.')), drainTimeoutMs);
+          setTimeout(() => reject(new Error('Timed out waiting for work in progress to finish.')), drainTimeoutMs);
         }),
       ]);
     } catch (error) {
-      console.warn('Quit drain for local AI work did not finish cleanly:', error.message);
+      console.warn('Quit drain did not finish cleanly:', error.message);
       // Only mark repair when we are about to force-kill an in-flight GPU action.
       // (Armed pass falls through to force-quit, which also writes the marker.)
       if (gpuRuntimeBusy && appState.gpuRuntimeService && appState.gpuRuntimeService.hasInFlightGpuRuntimeAction()) {

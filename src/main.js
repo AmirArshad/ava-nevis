@@ -463,7 +463,10 @@ const {
     hasActive: () => audioImportService.hasActive(),
     drain: () => audioImportService.drain(),
   },
-  storageExportService: { waitForCacheMutationIdle: () => storageExportService.waitForCacheMutationIdle() },
+  storageExportService: {
+    hasActiveWork: () => storageExportService.hasActiveWork(),
+    stopForQuit: () => storageExportService.stopForQuit(),
+  },
 });
 
 const { getSummaryDeviceMemory } = createSummaryDeviceMemory({
@@ -1132,7 +1135,7 @@ app.on('before-quit', (event) => {
   });
 
   // Armed pass: re-check recording only (new recording during drain needs graceful
-  // stop). Do NOT re-drain AI — that looped forever when transcription/GPU outlived
+  // stop). Do NOT re-drain AI, export or clean-up — that looped forever when transcription/GPU outlived
   // the drain budget. Fall through to force-kill instead.
   dispatchBeforeQuitAction(quitAction, {
     onInterceptRecording: () => {

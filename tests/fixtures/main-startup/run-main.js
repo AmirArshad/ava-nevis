@@ -21,7 +21,7 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 
 process.resourcesPath = path.join(home, 'resources');
 
-const report = { channels: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, errors: [] };
+const report = { channels: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, errors: [] };
 const appEvents = new EventEmitter();
 let quitCalls = 0;
 let whenReady = null;
@@ -137,7 +137,10 @@ function heldWait(name) {
 const serviceOverrides = {
   createAiAddonIpc: { hasInFlightAiAddonSetup: () => true },
   createAudioImportService: { drain: heldWait('audioImport') },
-  createStorageExportService: { waitForCacheMutationIdle: heldWait('cacheMutation') },
+  createStorageExportService: {
+    hasActiveWork: () => { report.askedForStorageWork = true; return false; },
+    stopForQuit: heldWait('storageWork'),
+  },
 };
 
 /** Notes each name a service reads from its context that src/main.js does not pass. */
@@ -192,7 +195,7 @@ async function run() {
     return prevented;
   };
   report.quit = { firstPrevented: await requestQuit(), steps: [] };
-  for (const name of ['audioImport', 'cacheMutation']) {
+  for (const name of ['audioImport', 'storageWork']) {
     report.quit.steps.push({ name, waitedFor: waits[name].called, quitBefore: quitCalls > 0 });
     waits[name].finish();
     await settle();

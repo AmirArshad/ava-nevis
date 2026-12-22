@@ -569,6 +569,7 @@ function createExportPlan(context) {
       if (label) notes.captures.push(label);
     };
     await walkDirectory(realDir, async ({ fullPath, name, stats, isDirectory }) => {
+      throwIfExportAborted(signal);
       if (isDirectory) {
         if (/.\.capture$/i.test(name)) {
           noteLostRecording(await unrecoveredCaptureLabel(fullPath));

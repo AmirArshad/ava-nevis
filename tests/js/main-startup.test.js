@@ -70,12 +70,13 @@ function checkStartup(report) {
   );
 }
 
-function checkQuit({ quit }) {
+function checkQuit({ quit, askedForStorageWork }) {
+  assert.equal(askedForStorageWork, true, 'a quit has to ask for a running export or cache clean-up');
   assert.deepEqual(quit, {
     firstPrevented: true,
     steps: [
       { name: 'audioImport', waitedFor: true, quitBefore: false },
-      { name: 'cacheMutation', waitedFor: true, quitBefore: false },
+      { name: 'storageWork', waitedFor: true, quitBefore: false },
     ],
     quitCalls: 1,
     secondPrevented: false,
@@ -93,7 +94,7 @@ const BROKEN = [
   ['a service used before it exists', checkStartup, 'ensureUpdaterService: () => ensureUpdaterService(),', 'ensureUpdaterService,'],
   ['a wrong folder for the window', checkStartup, 'dirname: __dirname', "dirname: path.join(__dirname, 'main')", '= createAppWindow({'],
   ['a copy of the app state in the quit code', checkQuit, '  appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,', '  appState: { ...appState }, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,'],
-  ['a forwarded call that drops its promise', checkQuit, 'waitForCacheMutationIdle: () => storageExportService.waitForCacheMutationIdle() }', 'waitForCacheMutationIdle: () => { storageExportService.waitForCacheMutationIdle(); } }'],
+  ['a forwarded call that drops its promise', checkQuit, 'stopForQuit: () => storageExportService.stopForQuit(),', 'stopForQuit: () => { storageExportService.stopForQuit(); },'],
   ...['drainAiWorkBeforeQuit', 'hasInFlightAiWork', 'signalProcessTree', 'recordingsMaintenanceGate'].map((name) => [
     `a recorder without ${name}`, checkStartup, name, '', 'appState.recorderService = createRecorderService({',
   ]),

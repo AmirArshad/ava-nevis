@@ -95,6 +95,8 @@ const SERVICES = [
       'abortActiveExportForQuit',
       'hasActiveCacheMutation',
       'waitForCacheMutationIdle',
+      'hasActiveWork',
+      'stopForQuit',
       'registerIpcHandlers',
     ],
     channels: [

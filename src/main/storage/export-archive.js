@@ -22,7 +22,7 @@ function createExportArchive(context) {
   const {
     storageState, app, path, fs, dialog, BrowserWindow, sendToRenderer, platform, nowFn, getUserDataDir,
     checkDestinationFreeSpace, isDestinationInsideUserData, throwIfExportAborted, isExportAbortError,
-    buildExportPlan,
+    buildExportPlan, isQuitCommitted,
   } = context;
 
   function askForDestination(event) {
@@ -65,8 +65,19 @@ function createExportArchive(context) {
       };
     }
 
+    if (isQuitCommitted()) {
+      return { success: false, code: 'QUIT_IN_PROGRESS', error: 'AvaNevis is quitting.' };
+    }
+
     const controller = new AbortController();
-    storageState.activeExport = { controller, tempPath: null, writeStream: null };
+    let markFinished;
+    storageState.activeExport = {
+      controller,
+      tempPath: null,
+      writeStream: null,
+      waitsForUser: true, // Until the save dialog closes nothing is written, so a quit does not wait.
+      finished: new Promise((resolve) => { markFinished = resolve; }),
+    };
     const exportState = storageState.activeExport;
 
     const emitProgress = (payload) => {
@@ -80,9 +91,10 @@ function createExportArchive(context) {
     try {
       const dialogResult = await askForDestination(event);
 
-      if (!dialogResult || dialogResult.canceled || !dialogResult.filePath || controller.signal.aborted) {
+      if (!dialogResult || dialogResult.canceled || !dialogResult.filePath || controller.signal.aborted || isQuitCommitted()) {
         return { success: false, cancelled: true };
       }
+      exportState.waitsForUser = false;
 
       const targetPath = dialogResult.filePath;
       const userDataDir = getUserDataDir();
@@ -327,6 +339,7 @@ function createExportArchive(context) {
       if (storageState.activeExport === exportState) {
         storageState.activeExport = null;
       }
+      markFinished();
     }
   }
 
