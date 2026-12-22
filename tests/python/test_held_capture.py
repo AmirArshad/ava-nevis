@@ -84,7 +84,7 @@ def test_an_end_before_the_opening_leaves_no_recording(tmp_path, platform, endin
     assert messages[-1] == CANCELLED and recorder.process.returncode == 0
     assert not recorder.events("capture_started")
     assert not [item for item in messages if item.get("type") in ("error", "warning")]
-    assert list(tmp_path.iterdir()) == []
+    assert [path for path in tmp_path.iterdir() if path.suffix != ".lock"] == []
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)

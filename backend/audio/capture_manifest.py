@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Union
 from filelock import FileLock, Timeout
 
 from meetings.normalization import TranscriptionMetadataError, normalize_transcription_request
+from meetings.scan_import import CAPTURE_CREATION_LOCK
 
 PathLike = Union[str, Path]
 
@@ -29,6 +30,7 @@ MANIFEST_SCHEMA_VERSION = 1
 MANIFEST_FILENAME = "manifest.json"
 SESSION_LOCK_FILENAME = "session.lock"
 CAPTURE_DIR_SUFFIX = ".capture"
+CREATION_LOCK_WAIT_SECONDS = 5.0
 VALID_STATES = frozenset({"recording", "finalizing", "complete", "error", "discarded"})
 SUPPORTED_DTYPES = frozenset({"<i2", "<f4"})
 VALID_PROCESSING_PROFILES = frozenset({"windows-v1", "macos-v1", "linux-v1"})
@@ -320,6 +322,23 @@ def _replace_manifest_with_retry(src: Path, dst: Path) -> None:
     os.replace(src, dst)
 
 
+@contextmanager
+def _creation_lock(recordings_dir: Path) -> Iterator[None]:
+    """Keep the orphan clean-up away from a folder that has no manifest yet.
+
+    The clean-up holds this lock for a moment only. A recording starts even without it.
+    """
+    lock = FileLock(str(recordings_dir / CAPTURE_CREATION_LOCK))
+    try:
+        lock.acquire(timeout=CREATION_LOCK_WAIT_SECONDS)
+    except (Timeout, OSError, NotImplementedError) as exc:
+        print(f"Warning: Creating the capture without the creation lock: {exc}", file=sys.stderr)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 class CaptureManifestCoordinator:
     """Process-owned capture manifest with thread-serialized RMW commits.
 
@@ -376,8 +395,21 @@ class CaptureManifestCoordinator:
         audio_only: bool = False,
     ) -> "CaptureManifestCoordinator":
         output = Path(output_path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with _creation_lock(output.parent):
+            return cls._create(output, started_at_ns, started_at_iso, transcription_selection, audio_only)
+
+    @classmethod
+    def _create(
+        cls,
+        output: Path,
+        started_at_ns: int,
+        started_at_iso: str,
+        transcription_selection: Optional[Dict[str, Any]],
+        audio_only: bool,
+    ) -> "CaptureManifestCoordinator":
         session_dir = capture_session_dir_for_output(output)
-        session_dir.mkdir(parents=True, exist_ok=False)
+        session_dir.mkdir(exist_ok=False)
 
         lock: Optional[FileLock] = None
         try:

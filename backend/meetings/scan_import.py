@@ -213,6 +213,8 @@ _RECORDER_TEMP_PCM_SUFFIX = ".pcm.tmp"
 _CAPTURE_SESSION_DIR_SUFFIX = ".capture"
 _CAPTURE_MANIFEST = "manifest.json"
 _CAPTURE_LOCK = "session.lock"
+# Beside the captures. Held while a recorder makes a capture folder, its lock and its manifest.
+CAPTURE_CREATION_LOCK = "capture_create.lock"
 _CAPTURE_SEGMENT_SUFFIX = ".pcm.part"
 _RECOVERY_STAGING_SUFFIXES = (".recovering.opus", ".recovering.wav")
 
@@ -358,62 +360,43 @@ def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:
     )
 
 
+def _has_no_manifest(session_dir: Path) -> bool:
+    return not (session_dir / _CAPTURE_MANIFEST).exists()
+
+
 def cleanup_orphan_capture_sessions(recordings_dir: Path) -> int:
     """Best-effort remove ``*.capture`` dirs that have no ``manifest.json``.
 
     Windows cancel cleanup can leave partial trees after ``rmtree(ignore_errors)``
     when files are locked (AV/Explorer). Those dirs are invisible to discarded
-    and recovery discovery. Only remove when ``session.lock`` can be acquired
-    with ``timeout=0`` so a live recorder is never deleted.
+    and recovery discovery.
+
+    A capture that a recorder is just creating looks the same: its folder exists before its lock
+    and its manifest. The creation lock is held until both are there, so with that lock in hand a
+    folder without a manifest is an orphan. While a recorder holds it, nothing is removed.
 
     Returns the number of directories removed. Never promotes audio.
     """
-    cleaned = 0
     if not recordings_dir.is_dir():
-        return cleaned
+        return 0
+
+    def orphans() -> List[Path]:
+        return [
+            entry for entry in recordings_dir.iterdir()
+            if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and entry.is_dir() and _has_no_manifest(entry)
+        ]
+
     try:
-        entries = list(recordings_dir.iterdir())
-    except OSError:
-        return cleaned
-
-    for entry in entries:
-        if not entry.is_dir() or not entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX):
-            continue
-        manifest = entry / "manifest.json"
-        if manifest.is_file():
-            continue
-
-        lock_path = entry / "session.lock"
-        lock = FileLock(str(lock_path))
+        if not orphans():
+            return 0
+        creation_lock = FileLock(str(recordings_dir / CAPTURE_CREATION_LOCK))
+        creation_lock.acquire(timeout=0)
         try:
-            lock.acquire(timeout=0)
-        except Timeout:
-            continue
-        except OSError:
-            continue
-
-        should_delete = False
-        try:
-            # Re-check after lock — a live session may have written the manifest.
-            should_delete = not (entry / "manifest.json").is_file()
+            return sum(_remove_capture_if(entry, _has_no_manifest) for entry in orphans())
         finally:
-            try:
-                lock.release()
-            except Exception:
-                pass
-
-        if not should_delete:
-            continue
-        try:
-            # Windows cannot remove session.lock while FileLock still has it open.
-            # No recorder can newly adopt this existing directory: manifest create
-            # uses mkdir(exist_ok=False), so releasing after a successful probe is safe.
-            shutil.rmtree(entry, ignore_errors=True)
-            if not entry.exists():
-                cleaned += 1
-        except OSError:
-            pass
-    return cleaned
+            creation_lock.release()
+    except (Timeout, OSError, NotImplementedError):
+        return 0
 
 
 def iter_recorder_temp_audio_files(recordings_dir: Path) -> List[Path]:

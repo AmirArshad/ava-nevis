@@ -197,3 +197,56 @@ def test_a_held_recorder_keeps_its_empty_capture_until_it_dies(tmp_path, platfor
     recorder.kill()
     clean(tmp_path)
     assert not recorder.capture.exists()
+
+
+# --- a capture that is being created ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("step", ["before-the-lock", "before-the-manifest"])
+def test_a_capture_that_is_being_created_is_not_an_orphan(tmp_path, monkeypatch, clean, step):
+    """The folder exists for a moment without its lock and its manifest, like a real orphan."""
+    reached, go_on, made = threading.Event(), threading.Event(), []
+
+    def wait(function):
+        def waiting(*args, **kwargs):
+            if threading.current_thread() is creator and (tmp_path / "recording_new.capture").exists():
+                reached.set()
+                assert go_on.wait(10)
+            return function(*args, **kwargs)
+        return waiting
+
+    def create():
+        made.append(CaptureManifestCoordinator.create(
+            tmp_path / "recording_new.wav", started_at_ns=1, started_at_iso="2026-12-01T09:30:00.000Z"))
+
+    creator = threading.Thread(target=create)
+    if step == "before-the-lock":
+        monkeypatch.setattr(FileLock, "acquire", wait(FileLock.acquire))
+    else:
+        real = CaptureManifestCoordinator._write_atomic_unlocked
+        monkeypatch.setattr(CaptureManifestCoordinator, "_write_atomic_unlocked", wait(real))
+    orphan = tmp_path / "recording_old.capture"
+    orphan.mkdir()
+    # An orphan can look exactly as new as the folder that is being created.
+    creator.start()
+    assert reached.wait(10)
+    clean(tmp_path)
+    assert (tmp_path / "recording_new.capture").is_dir()
+    go_on.set()
+    creator.join(10)
+    (coordinator,) = made
+    assert (coordinator.session_dir / MANIFEST_FILENAME).is_file()
+    clean(tmp_path)
+    assert (coordinator.session_dir / MANIFEST_FILENAME).is_file()
+    assert not orphan.exists()
+    coordinator.close()
+
+
+def test_a_recording_starts_even_when_the_creation_lock_cannot_be_had(tmp_path, monkeypatch):
+    from backend.audio import capture_manifest
+
+    monkeypatch.setattr(capture_manifest, "CREATION_LOCK_WAIT_SECONDS", 0.05)
+    with FileLock(str(tmp_path / "capture_create.lock")):
+        coordinator = make_capture(tmp_path)
+    assert (coordinator.session_dir / MANIFEST_FILENAME).is_file()
+    coordinator.close()

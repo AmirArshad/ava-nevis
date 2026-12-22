@@ -270,4 +270,4 @@ def test_a_recorder_with_a_living_app_leaves_no_handoff(tmp_path):
     recorder.wait_committed(1)
     recorder.send("stop")
     assert recorder.finish()[-1]["success"] is True
-    assert sorted(path.name for path in tmp_path.iterdir()) == [f"{STEM}.opus"]
+    assert [path.name for path in tmp_path.iterdir() if path.suffix != ".lock"] == [f"{STEM}.opus"]
