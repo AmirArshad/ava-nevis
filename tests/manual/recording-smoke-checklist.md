@@ -168,11 +168,38 @@ If something fails on Windows, repeat that line on `7ba60526`, the last commit b
 
 **macOS**
 
-- [ ] Build the audio helper first. Its source changed in this phase and has not been compiled yet.
+- [x] Build the audio helper first. Its source changed in this phase. Built `2026-12-22`.
 - [ ] Repeat the clock and sleep lines from Linux.
-- [ ] End the audio helper from Activity Monitor while recording. The app says that desktop audio was lost, and the audio before that is saved.
+- [x] End the audio helper from Activity Monitor while recording. The app says that desktop audio was lost, and the audio before that is saved. Passed `2026-12-22`.
 - [ ] On a first start, leave the permission dialog open for ten seconds, then allow it. Repeat, but press Discard while the dialog is open: no recorder and no helper are left.
-- [ ] End `v0.5.2` during a recording, then open the new version and recover it. The desktop audio is in the file.
+- [x] End `v0.5.2` during a recording, then open the new version and recover it. The desktop audio is in the file. Passed `2026-12-22`.
+
+**Results on macOS (`2026-12-22`)**
+
+Apple Silicon, built-in microphone and speakers, a test profile. "Source" ran from the branch between `f42f0715` and `56a9e6b4`. "Packaged" is the signed, not notarized app built from `56a9e6b4`. Known sounds were played at known times and found again in the saved file, so nothing here was judged by ear. In a normal recording desktop audio lies 0.04 seconds and the microphone 0.13 seconds behind the sound. "In step" means that these two numbers stay the same.
+
+| Check | Source | Packaged |
+|---|---|---|
+| Nothing from the countdown in the file, nothing after it missing, in all three capture modes | Passed | Passed |
+| Discard while devices start, in the countdown and right after | Passed | Passed |
+| Quit at the same three moments. Right after the countdown, a very short recording is saved to History | Passed | Passed |
+| Two minutes in step at the start, middle and end | Passed, within 0.001 s | Not run, 25 s in step |
+| Stop, then quit at once: in History once | Passed | Passed |
+| Desktop audio held up across the end of the countdown and again later, with and without a microphone: the gap is filled | Passed | Passed |
+| Five silent minutes of desktop audio only: nothing reported lost, later sound in place | Passed | Not run |
+| Only the app ended: the recorder saves by itself, in History after the next launch, in step | Passed | Passed |
+| App and recorder ended together, then recovered: desktop audio in the file and in step | Passed | Passed |
+| A `v0.5.2` capture recovered: desktop audio in the file, constant offset | Passed | Not run |
+| Audio helper ended | Passed | Passed |
+| Notification with the window behind, minimised and closed (audio helper ended) | Passed | Not run |
+| Failed save with Qwen3-ASR, setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself, Retry was not needed | Passed | Passed |
+| Only the app ended with Qwen3-ASR chosen: transcribed with Qwen3-ASR | Failed at `f42f0715`, passed after `0c97afc4` | Passed |
+| A discarded recording is not offered after a relaunch | Passed | Passed |
+| A virtual microphone removed while recording. Not a real unplug: the system moved to another microphone, which was 0.12 s early from then on | Desktop audio complete | Not run |
+| A virtual output removed while recording. Not a real unplug: the system moved to the speakers | Passed, in step | Not run |
+| ScreenCaptureKit forced instead of the CoreAudio tap | In step. Late after a held-up helper, as before 3A | Not run |
+
+Not run, because they need a person at the Mac: a real microphone and a real output unplugged, the first permission dialog, sleep, and a changed system clock.
 
 **Windows**
 
