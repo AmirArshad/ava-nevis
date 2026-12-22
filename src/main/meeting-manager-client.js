@@ -4,12 +4,11 @@ const nodeFs = require('node:fs');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
 const {
   isPlainObject,
-  sha256Text,
-  hashTranscriptTextLF,
   publicTranscriptionProvenance,
   validateCaptionsPayloadStructure,
   cloneMeetingRecord,
 } = require('./meetings/normalize-records');
+const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
 
 const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;

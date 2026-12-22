@@ -7,7 +7,6 @@ const {
   buildSpeakerSidecarPayload,
   buildGuidedDiarizationAiMetadata,
 } = require('../../main-process-helpers');
-const crypto = require('crypto');
 const {
   CAPTIONS_SCHEMA_VERSION,
   normalizeSubtitleCues,
@@ -19,6 +18,7 @@ const {
   assertSpeakrsOnlyEngine,
 } = require('../../ai-addon/manifest-store');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { hashTranscriptTextLF } = require('../transcript-hashes');
 
 function createDiarizationArtifacts(context) {
   const {
@@ -235,8 +235,7 @@ function createDiarizationArtifacts(context) {
     });
     // Bind the speaker text to the exact committed Markdown used by summaries.
     const transcriptText = await fs.promises.readFile(meeting.transcriptPath, 'utf8');
-    sidecarPayload.sourceTranscriptHash = `sha256:${crypto.createHash('sha256')
-      .update(transcriptText.replace(/\r\n/g, '\n').replace(/\r/g, '\n'), 'utf8').digest('hex')}`;
+    sidecarPayload.sourceTranscriptHash = hashTranscriptTextLF(transcriptText);
     await fs.promises.writeFile(
       path.resolve(speakerSidecarPath),
       `${JSON.stringify(sidecarPayload, null, 2)}\n`,
@@ -288,8 +287,7 @@ function createDiarizationArtifacts(context) {
     if (!isSafeRecordingsJsonPath({ filePath: targetPath, recordingsDir })) {
       throw new Error('Captions sidecar must be a JSON file in the recordings directory.');
     }
-    const normalizedMarkdown = String(sourceMarkdown).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const sourceTranscriptHash = `sha256:${crypto.createHash('sha256').update(normalizedMarkdown, 'utf8').digest('hex')}`;
+    const sourceTranscriptHash = hashTranscriptTextLF(sourceMarkdown);
     const payload = {
       schemaVersion: CAPTIONS_SCHEMA_VERSION,
       sourceTranscriptHash,

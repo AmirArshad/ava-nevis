@@ -7,10 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const {
-  createFileExportIpc,
-  computeSpeakerNamesHash,
-} = require('../../src/main/file-export-ipc');
+const { createFileExportIpc } = require('../../src/main/file-export-ipc');
+const { computeSpeakerNamesHash } = require('../../src/main/transcript-hashes');
 const {
   isSafeRecordingsJsonPath,
   isSafeRecordingsMarkdownPath,

@@ -528,10 +528,10 @@ function ensureLinuxEmptyBinDirectory() {
   }
 }
 
-function buildMacOSHelperVerificationCommands(helperPath) {
+function buildMacOSSignatureCheckCommands(binaryPath) {
   return [
-    { command: 'codesign', args: ['--verify', '--strict', '--verbose=2', helperPath] },
-    { command: 'codesign', args: ['-d', '--entitlements', ':-', helperPath] },
+    { command: 'codesign', args: ['--verify', '--strict', '--verbose=2', binaryPath] },
+    { command: 'codesign', args: ['-d', '--entitlements', ':-', binaryPath] },
   ];
 }
 
@@ -565,16 +565,17 @@ function macOSHelperEntitlementsIncludeInherit(entitlementsOutput) {
   return /<key>\s*com\.apple\.security\.inherit\s*<\/key>\s*<true\s*\/>/m.test(String(entitlementsOutput || ''));
 }
 
-function verifyMacOSHelperSignature(helperPath = path.join(BIN_DIR, SWIFT_HELPER_BINARY)) {
+function verifyMacOSBinarySignature(binaryPath) {
   if (!IS_MAC) {
     return;
   }
 
-  if (!fs.existsSync(helperPath)) {
-    throw new Error(`macOS audiocapture-helper missing at ${helperPath}`);
+  const name = path.basename(binaryPath);
+  if (!fs.existsSync(binaryPath)) {
+    throw new Error(`macOS ${name} missing at ${binaryPath}`);
   }
 
-  const [verifyCommand, entitlementsCommand] = buildMacOSHelperVerificationCommands(helperPath);
+  const [verifyCommand, entitlementsCommand] = buildMacOSSignatureCheckCommands(binaryPath);
   execFileSync(verifyCommand.command, verifyCommand.args, { stdio: 'inherit' });
 
   const entitlementsOutput = execFileSync(entitlementsCommand.command, entitlementsCommand.args, {
@@ -583,7 +584,7 @@ function verifyMacOSHelperSignature(helperPath = path.join(BIN_DIR, SWIFT_HELPER
   });
 
   if (!macOSHelperEntitlementsIncludeInherit(entitlementsOutput)) {
-    throw new Error('macOS audiocapture-helper is missing com.apple.security.inherit entitlement.');
+    throw new Error(`macOS ${name} is missing com.apple.security.inherit entitlement.`);
   }
 }
 
@@ -1296,35 +1297,6 @@ function writeSpeakrsPackagedIntegrityManifest(binDir = BIN_DIR, platform = proc
   return manifestPath;
 }
 
-function buildMacOSSpeakrsCliVerificationCommands(cliPath) {
-  return [
-    { command: 'codesign', args: ['--verify', '--strict', '--verbose=2', cliPath] },
-    { command: 'codesign', args: ['-d', '--entitlements', ':-', cliPath] },
-  ];
-}
-
-function verifyMacOSSpeakrsCliSignature(cliPath = path.join(BIN_DIR, getSpeakrsCliBinaryName())) {
-  if (!IS_MAC) {
-    return;
-  }
-
-  if (!fs.existsSync(cliPath)) {
-    throw new Error(`macOS speakrs-cli missing at ${cliPath}`);
-  }
-
-  const [verifyCommand, entitlementsCommand] = buildMacOSSpeakrsCliVerificationCommands(cliPath);
-  execFileSync(verifyCommand.command, verifyCommand.args, { stdio: 'inherit' });
-
-  const entitlementsOutput = execFileSync(entitlementsCommand.command, entitlementsCommand.args, {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  if (!macOSHelperEntitlementsIncludeInherit(entitlementsOutput)) {
-    throw new Error('macOS speakrs-cli is missing com.apple.security.inherit entitlement.');
-  }
-}
-
 function getNewestSpeakrsSourceMtimeMs(cwd) {
   let newestMs = 0;
   const recordFile = (filePath) => {
@@ -1864,7 +1836,7 @@ async function prepareResources() {
       }
     }
 
-    verifyMacOSHelperSignature();
+    verifyMacOSBinarySignature(path.join(BIN_DIR, SWIFT_HELPER_BINARY));
   }
 
   if (isSpeakrsPackagingSupported()) {
@@ -1880,7 +1852,7 @@ async function prepareResources() {
     assertStagedSpeakrsValidateWav();
     writeSpeakrsPackagedIntegrityManifest();
     if (IS_MAC) {
-      verifyMacOSSpeakrsCliSignature();
+      verifyMacOSBinarySignature(path.join(BIN_DIR, getSpeakrsCliBinaryName()));
     }
   } else {
     throw new Error(`Speakrs packaging is not supported on ${process.platform}`);
@@ -1927,12 +1899,11 @@ module.exports = {
   buildResourceManifest,
   buildSpeakrsCli,
   buildSpeakrsCliCargoArgs,
-  buildMacOSSpeakrsCliVerificationCommands,
   ensureWindowsEmbeddedPythonPathConfig,
   extractTarGz,
   resolveArchiveExtractorPython,
   installPinnedPipWheel,
-  buildMacOSHelperVerificationCommands,
+  buildMacOSSignatureCheckCommands,
   buildMacOSPythonWheelhouseCommands,
   resolvePrebuiltSpeakrsCliBinary,
   resolvePrebuiltSwiftHelperBinary,

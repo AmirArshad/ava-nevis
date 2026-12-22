@@ -11,7 +11,7 @@ const {
   assertSpeakrsCliArchitecture,
   assertStagedSpeakrsCli,
   assertStagedSpeakrsValidateWav,
-  buildMacOSSpeakrsCliVerificationCommands,
+  buildMacOSSignatureCheckCommands,
   buildResourceManifest,
   buildSpeakrsCliCargoArgs,
   getSpeakrsCargoFeatures,
@@ -475,7 +475,7 @@ test('macOS packaged-app verifier rejects an invalid app seal without mutating i
 
 
 test('macOS speakrs-cli verification checks signature and entitlements', () => {
-  const commands = buildMacOSSpeakrsCliVerificationCommands(
+  const commands = buildMacOSSignatureCheckCommands(
     '/Applications/AvaNevis.app/Contents/Resources/bin/speakrs-cli',
   );
   assert.deepEqual(commands, [

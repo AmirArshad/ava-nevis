@@ -7,8 +7,8 @@
 
 const { execFile } = require('child_process');
 const fs = require('fs');
-const path = require('path');
 const { getQuitInterceptState } = require('../main-process-helpers');
+const { resolveMacAppBundlePath } = require('./mac-app-bundle-path');
 
 function createUpdaterWiring(context) {
   const {
@@ -24,27 +24,11 @@ function createUpdaterWiring(context) {
     clearQuitCommitted,
   } = context;
 
-  function resolveMacAppBundlePathForSigning() {
-    if (typeof process.resourcesPath === 'string' && process.resourcesPath.trim()) {
-      const candidate = path.posix.resolve(process.resourcesPath.trim(), '..', '..');
-      if (candidate.endsWith('.app')) {
-        return candidate;
-      }
-    }
-    if (typeof process.execPath === 'string' && process.execPath.trim()) {
-      const candidate = path.posix.resolve(process.execPath.trim(), '..', '..', '..');
-      if (candidate.endsWith('.app')) {
-        return candidate;
-      }
-    }
-    return null;
-  }
-
   function probeMacAppDeveloperIdSignedAsync() {
     if (process.platform !== 'darwin' || !app.isPackaged || distributionMode.isStoreBuild) {
       return Promise.resolve(undefined);
     }
-    const appBundlePath = resolveMacAppBundlePathForSigning();
+    const appBundlePath = resolveMacAppBundlePath();
     if (!appBundlePath) {
       return Promise.resolve(false);
     }

@@ -15,6 +15,7 @@ const {
   isNewerVersion,
   openDownloadPage: defaultOpenDownloadPage,
 } = require('../updater');
+const { resolveMacAppBundlePath } = require('./mac-app-bundle-path');
 
 const REPO_URL_PREFIX = 'https://github.com/AmirArshad/ava-nevis';
 const DEFAULT_RELEASES_URL = `${REPO_URL_PREFIX}/releases/latest`;
@@ -24,25 +25,6 @@ const PERIODIC_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const PROGRESS_THROTTLE_MS = 150;
 const INSTALLER_NAME_REGEX = /^AvaNevis-Setup-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\.(?:pkg\.tar\.zst|deb|AppImage|dmg)$/;
 const SEMVER_TAG_REGEX = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
-
-function resolveMacAppBundlePath({
-  resourcesPath = process.resourcesPath,
-  execPath = process.execPath,
-} = {}) {
-  if (typeof resourcesPath === 'string' && resourcesPath.trim()) {
-    const candidate = path.posix.resolve(resourcesPath.trim(), '..', '..');
-    if (candidate.endsWith('.app')) {
-      return candidate;
-    }
-  }
-  if (typeof execPath === 'string' && execPath.trim()) {
-    const candidate = path.posix.resolve(execPath.trim(), '..', '..', '..');
-    if (candidate.endsWith('.app')) {
-      return candidate;
-    }
-  }
-  return null;
-}
 
 function isMacAppDeveloperIdSigned({
   platform = process.platform,

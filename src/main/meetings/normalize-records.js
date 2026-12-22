@@ -2,9 +2,8 @@
 
 // Normalised meeting records, transcription requests and results, and the caption payload check.
 
-const crypto = require('node:crypto');
 const { normalizeTag } = require('../../renderer/tag-helpers');
-const { isCanonicalSpeakerKey, normalizeSpeakerName } = require('../../renderer/speaker-label-helpers');
+const { computeSpeakerNamesHash } = require('../transcript-hashes');
 const {
   ADAPTERS,
   BOUNDARY_POLICY,
@@ -49,39 +48,6 @@ const PARAKEET_ADAPTER_REVISIONS = Object.freeze({
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function sha256Text(text) {
-  return `sha256:${crypto.createHash('sha256').update(String(text || ''), 'utf8').digest('hex')}`;
-}
-
-function hashTranscriptTextLF(text) {
-  const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  return sha256Text(normalized);
-}
-
-function computeSpeakerNamesHash(names) {
-  if (!isPlainObject(names)) {
-    return '';
-  }
-  const normalized = {};
-  for (const [key, value] of Object.entries(names)) {
-    if (!isCanonicalSpeakerKey(key) || typeof value !== 'string') {
-      continue;
-    }
-    const clean = normalizeSpeakerName(value);
-    if (clean) {
-      normalized[key] = clean;
-    }
-  }
-  const keys = Object.keys(normalized);
-  if (keys.length === 0) {
-    return '';
-  }
-  keys.sort((a, b) => (a < b ? -1 : (a > b ? 1 : 0)));
-  // Match Python json.dumps(normalized, sort_keys=True, ensure_ascii=False) default separators (', ', ': ').
-  const serialized = `{${keys.map((k) => `${JSON.stringify(k)}: ${JSON.stringify(normalized[k])}`).join(', ')}}`;
-  return sha256Text(serialized);
 }
 
 function boundedToken(value, pattern) {
@@ -436,8 +402,6 @@ function cloneMeetingRecord(meeting) {
 
 module.exports = {
   isPlainObject,
-  sha256Text,
-  hashTranscriptTextLF,
   publicTranscriptionProvenance,
   validateCaptionsPayloadStructure,
   cloneMeetingRecord,

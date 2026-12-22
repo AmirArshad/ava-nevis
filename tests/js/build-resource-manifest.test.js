@@ -12,7 +12,7 @@ const { hashString } = require('../../build/download-manifest');
 const {
   assertMacOSPythonRuntimeImports,
   buildDirectoryManifest,
-  buildMacOSHelperVerificationCommands,
+  buildMacOSSignatureCheckCommands,
   buildMacOSPythonWheelhouseCommands,
   buildResourceManifest,
   downloadFile,
@@ -571,7 +571,7 @@ test('macOS bundled Mach-O signing paths match extraResources destinations', () 
 
 
 test('macOS helper verification checks signature and entitlements', () => {
-  const commands = buildMacOSHelperVerificationCommands('/Applications/AvaNevis.app/Contents/Resources/bin/audiocapture-helper');
+  const commands = buildMacOSSignatureCheckCommands('/Applications/AvaNevis.app/Contents/Resources/bin/audiocapture-helper');
 
   assert.deepEqual(commands, [
     {

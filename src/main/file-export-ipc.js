@@ -9,7 +9,6 @@
  * main entrypoint `__dirname` as `dirname`) are injected via `deps`.
  */
 
-const crypto = require('crypto');
 const {
   VALID_EXPORT_FORMATS,
   applySpeakerNamesToMarkdown,
@@ -21,10 +20,7 @@ const {
   stripTimestampsFromTranscriptText,
   validateCaptionsSidecar,
 } = require('../renderer/subtitle-export-helpers');
-const {
-  isCanonicalSpeakerKey,
-  normalizeSpeakerName,
-} = require('../renderer/speaker-label-helpers');
+const { computeSpeakerNamesHash, hashTranscriptTextLF } = require('./transcript-hashes');
 
 const WINDOWS_RESERVED_FILE_BASENAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const EXPORT_TRANSCRIPT_EXTENSIONS_RE = /\.(?:md|txt|json|srt|vtt)$/i;
@@ -50,33 +46,6 @@ const EXPORT_FORMAT_FILTERS = Object.freeze({
     { name: 'All Files', extensions: ['*'] },
   ],
 });
-
-/**
- * Compute the canonical SHA-256 speaker-names hash matching Python
- * `backend/meetings/speaker_names.py:speaker_names_hash` byte-for-byte.
- */
-function computeSpeakerNamesHash(speakerNames) {
-  if (!speakerNames || typeof speakerNames !== 'object' || Array.isArray(speakerNames)) {
-    return '';
-  }
-  const normalized = {};
-  for (const key of Object.keys(speakerNames).sort()) {
-    if (!isCanonicalSpeakerKey(key) || typeof speakerNames[key] !== 'string') {
-      continue;
-    }
-    const clean = normalizeSpeakerName(speakerNames[key]);
-    if (clean) {
-      normalized[key] = clean;
-    }
-  }
-  const keys = Object.keys(normalized);
-  if (keys.length === 0) {
-    return '';
-  }
-  // Python json.dumps(..., sort_keys=True, ensure_ascii=False) uses ', ' and ': '.
-  const serialized = `{${keys.map((key) => `${JSON.stringify(key)}: ${JSON.stringify(normalized[key])}`).join(', ')}}`;
-  return `sha256:${crypto.createHash('sha256').update(serialized, 'utf8').digest('hex')}`;
-}
 
 function normalizeExportExtension(extension = '.md') {
   const raw = String(extension || '.md').trim().toLowerCase();
@@ -152,11 +121,6 @@ function createFileExportIpc(deps) {
     }
   }
 
-  function computeTranscriptHash(text) {
-    const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    return `sha256:${crypto.createHash('sha256').update(normalized, 'utf8').digest('hex')}`;
-  }
-
   function resolveMeetingCaptionsSidecarPath(meeting) {
     if (!meeting || typeof meeting !== 'object') {
       return '';
@@ -179,7 +143,7 @@ function createFileExportIpc(deps) {
     const transcriptText = await fs.promises.readFile(resolvedTranscriptPath, 'utf8');
     return {
       text: transcriptText,
-      hash: computeTranscriptHash(transcriptText),
+      hash: hashTranscriptTextLF(transcriptText),
     };
   }
 
@@ -312,7 +276,7 @@ function createFileExportIpc(deps) {
 
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     let transcriptMarkdown = fallbackContent || (typeof meeting?.transcript === 'string' ? meeting.transcript : '');
-    let sourceTranscriptHash = transcriptMarkdown ? computeTranscriptHash(transcriptMarkdown) : null;
+    let sourceTranscriptHash = transcriptMarkdown ? hashTranscriptTextLF(transcriptMarkdown) : null;
 
     if (meeting?.transcriptPath) {
       const readResult = await readValidatedTranscriptFile(meeting.transcriptPath, recordingsDir);
@@ -630,6 +594,5 @@ function registerFileExportIpc(ipcMain, deps) {
 module.exports = {
   createFileExportIpc,
   registerFileExportIpc,
-  computeSpeakerNamesHash,
   WINDOWS_RESERVED_FILE_BASENAME,
 };

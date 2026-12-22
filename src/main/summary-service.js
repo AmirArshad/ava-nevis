@@ -2,14 +2,7 @@
 
 const os = require('os');
 const pathModule = require('path');
-const { createHash } = require('crypto');
 const { getSummaryLanguagePolicy } = require('../summary-language-policy');
-
-function transcriptHash(text) {
-  // Match Python text reads (and the hydrated renderer transcript), including
-  // universal newline conversion for imported Windows transcripts.
-  return `sha256:${createHash('sha256').update(text.replace(/\r\n?/g, '\n'), 'utf8').digest('hex')}`;
-}
 
 /**
  * Summary generation IPC service for the AvaNevis main process.
@@ -54,6 +47,7 @@ const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
+const { hashTranscriptTextLF } = require('./transcript-hashes');
 
 const SUMMARY_JOB_TEMP_DIR_NAME_RE = /^avanevis-summary-[A-Za-z0-9._-]+$/;
 
@@ -461,7 +455,7 @@ function createSummaryService(deps) {
         modelPath = getSummaryArtifactPath(app.getPath('userData'), artifact);
         runtimeDir = aiStatus.features.summary.runtimeCache?.runtimeDir || getSummaryRuntimeDir(app.getPath('userData'), artifact);
         transcriptPath = assertSafeExistingTranscriptPath(meeting.transcriptPath);
-        if (transcriptHash(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
+        if (hashTranscriptTextLF(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
           throw new Error('Transcript changed. Confirm the transcript language again.');
         }
       } catch (error) {
@@ -910,7 +904,7 @@ function createSummaryService(deps) {
               || result.metadata.modelId !== selectedModelId
               || result.metadata.languagePolicyVersion !== languagePolicy.version
               || result.metadata.sourceTranscriptHash !== sourceTranscriptHash
-              || transcriptHash(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
+              || hashTranscriptTextLF(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
               throw new Error('Summary language provenance or transcript changed. Confirm the transcript language and retry.');
             }
 
