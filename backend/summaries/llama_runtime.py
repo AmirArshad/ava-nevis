@@ -23,6 +23,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from common.linux_maps import mapped_file_paths
+
 from .summary_pipeline import SummaryOutputTruncatedError, find_json_object_end
 
 
@@ -544,13 +546,7 @@ def inspect_llama_cuda_maps(
     seen = set()
     cudart_loaded = False
     driver_loaded = False
-    for line in str(maps_text or "").splitlines():
-        parts = line.split(None, 5)
-        if len(parts) < 6 or not parts[5].startswith("/"):
-            continue
-        mapped = parts[5].strip()
-        if mapped.endswith(" (deleted)"):
-            mapped = mapped[: -len(" (deleted)")]
+    for mapped in mapped_file_paths(maps_text):
         name = posixpath.basename(mapped)
         if _LLAMA_CUDA_DRIVER_LIBRARY.match(name):
             driver_loaded = True

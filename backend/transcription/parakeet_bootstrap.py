@@ -16,6 +16,8 @@ import zipfile
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence
 
+from common.linux_maps import mapped_file_paths
+
 
 _DISALLOWED_IMPORT_PARTS = {"site-packages", "dist-packages"}
 # Tiny Identity graph used only to prove a CUDA session executes. It is not a model download.
@@ -393,13 +395,7 @@ def linux_cuda_library_violations(allowed_root: str, maps_text: str) -> List[str
     root = os.path.realpath(allowed_root) if allowed_root else ""
     violations: List[str] = []
     seen = set()
-    for line in str(maps_text or "").splitlines():
-        parts = line.split(None, 5)
-        if len(parts) < 6 or not parts[5].startswith("/"):
-            continue
-        mapped = parts[5].strip()
-        if mapped.endswith(" (deleted)"):
-            mapped = mapped[: -len(" (deleted)")]
+    for mapped in mapped_file_paths(maps_text):
         name = os.path.basename(mapped)
         if mapped in seen or not _LINUX_CUDA_LIBRARY.match(name):
             continue
