@@ -207,6 +207,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     extractFn('setRecordingState'),
     extractFn('updateRecordingPresenceUI'),
     extractFn('updateButtonUI'),
+    extractFn('showRecordingFromMain'),
     extractFn('hydrateRecordingStateFromMain'),
   ];
   vm.runInContext(sources.join('\n'), context);

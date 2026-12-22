@@ -25,6 +25,8 @@ function createStartRecording(context) {
     isQuitCommitted,
     isRecordingsScanInProgress,
     recordingStartupTimeoutMs,
+    startupCancelGraceMs,
+    terminateProcessBestEffort,
     recordingsMaintenanceGate,
     resolveRecorderModule,
     getTranscriptionTargetOptions,
@@ -37,17 +39,18 @@ function createStartRecording(context) {
   const { createExitHandlers } = createStartExit(context);
   const { createOutputHandlers } = createStartOutput(context);
 
+  function buildQuitInProgressResponse() {
+    return {
+      success: false,
+      code: 'QUIT_IN_PROGRESS',
+      message: 'Cannot start recording while the app is quitting.',
+    };
+  }
+
   /** Refuses a request that cannot start with `{ done: true, result }`, before anything is reserved. */
   function validateStartRequest(options) {
     if (isQuitCommitted()) {
-      return {
-        done: true,
-        result: {
-          success: false,
-          code: 'QUIT_IN_PROGRESS',
-          message: 'Cannot start recording while the app is quitting.',
-        },
-      };
+      return { done: true, result: buildQuitInProgressResponse() };
     }
 
     const captureMode = normalizeCaptureMode(options?.captureMode);
@@ -153,13 +156,14 @@ function createStartRecording(context) {
       startAttempt.onStdoutData = null;
     };
 
-    const settleStartupFailure = (errorMessage) => {
+    /** Answers the start call. Only the first call counts, and it never clears a newer session. */
+    const settle = (reason, answer) => {
       if (startAttempt.startupSettled) {
         return;
       }
 
       startAttempt.startupSettled = true;
-      if (recorderState.activeStartupCancelSettle) {
+      if (recorderState.activeRecordingSessionId === null || recorderState.activeRecordingSessionId === sessionId) {
         recorderState.activeStartupCancelSettle = null;
       }
       detachLiveStdout();
@@ -167,45 +171,29 @@ function createStartRecording(context) {
         clearTimeout(startAttempt.timeoutHandle);
         startAttempt.timeoutHandle = null;
       }
-      // Clear only if this session is still current (never wipe a newer retry).
-      clearRecordingRuntimeState('recording startup failure', {
-        expectedSessionId: sessionId,
-      });
-
-      resolve({
-        success: false,
-        code: 'STARTUP_FAILED',
-        sessionId,
-        message: errorMessage,
-      });
+      clearRecordingRuntimeState(reason, { expectedSessionId: sessionId });
+      resolve({ success: false, ...answer, sessionId });
     };
 
-    const settleStartupCancelled = () => {
-      if (startAttempt.startupSettled) {
-        return;
-      }
+    const settleStartupFailure = (message) => settle('recording startup failure', {
+      code: 'STARTUP_FAILED',
+      message,
+    });
 
-      startAttempt.startupSettled = true;
-      recorderState.activeStartupCancelSettle = null;
-      detachLiveStdout();
-      if (startAttempt.timeoutHandle) {
-        clearTimeout(startAttempt.timeoutHandle);
-        startAttempt.timeoutHandle = null;
-      }
-      clearRecordingRuntimeState('recording startup cancelled', {
-        expectedSessionId: sessionId,
-      });
+    const settleStartupCancelled = () => settle('recording startup cancelled', {
+      cancelled: true,
+      code: 'RECORDING_CANCELLED',
+      message: 'Recording was discarded before it finished starting.',
+    });
 
-      resolve({
-        success: false,
-        cancelled: true,
-        code: 'RECORDING_CANCELLED',
-        sessionId,
-        message: 'Recording was discarded before it finished starting.',
-      });
-    };
+    /** A stop or quit ended it before it was ready. Marked as cancelled, so that nothing tries again. */
+    const settleStartupStopped = () => settle('recording stopped during startup', {
+      cancelled: true,
+      code: 'RECORDING_STOPPED',
+      message: 'Recording was stopped before it finished starting.',
+    });
 
-    return { startCancelled, settleStartupFailure, settleStartupCancelled };
+    return { startCancelled, settleStartupFailure, settleStartupCancelled, settleStartupStopped };
   }
 
   function spawnRecorder({ startAttempt, request }) {
@@ -293,45 +281,124 @@ function createStartRecording(context) {
     }
   }
 
-  function armStartupTimeout({ startAttempt, attemptCancelGeneration, isFirstRecording, settleStartupFailure }) {
-    // Longer timeout for first recording (15s), shorter for subsequent (10s)
-    const timeout = Number.isFinite(recordingStartupTimeoutMs)
-      && recordingStartupTimeoutMs > 0
-      ? recordingStartupTimeoutMs
-      : (isFirstRecording ? 15000 : 10000);
+  /**
+   * Python and its audio libraries load slowly the first time. On macOS the recorder also waits up
+   * to 20 seconds for the desktop audio helper, and only its own error names the real cause.
+   */
+  function resolveStartupTimeoutMs({ captureMode, isFirstRecording }) {
+    if (Number.isFinite(recordingStartupTimeoutMs) && recordingStartupTimeoutMs > 0) {
+      return recordingStartupTimeoutMs;
+    }
+    const helperWaitMs = process.platform === 'darwin' && captureMode !== 'mic-only' ? 20000 : 0;
+    return helperWaitMs + (isFirstRecording ? 15000 : 10000);
+  }
+
+  function describeStartupTimeout({ startAttempt, timeout }) {
+    if (startAttempt.startupFailureMessage) {
+      return startAttempt.startupFailureMessage;
+    }
+    const stage = startAttempt.progressStage;
+    const message = `Recording failed to start within ${timeout / 1000} seconds.`;
+    if (stage === 'initializing') {
+      return `${message}\n\nThe audio system is taking longer than expected to initialize.`
+        + '\nThis can happen on first launch. Please try again.';
+    }
+    if (stage === 'configuring') {
+      return `${message}\n\nAudio device configuration is taking too long.`
+        + '\nCheck that your devices are properly connected and not in use.';
+    }
+    if (stage === 'mic_opened' || stage === 'desktop_opened') {
+      return `${message}\n\nAudio streams are opening but not fully ready.`
+        + '\nTry selecting different audio devices or restarting the app.';
+    }
+    return message;
+  }
+
+  /**
+   * Ends a recorder that did not become ready: `cancel` first, so that it cleans up after itself,
+   * and a kill when it has not closed in time.
+   */
+  function endUnreadyRecorder({ startAttempt, settleStartupFailure, errorMessage }) {
+    const proc = startAttempt.proc;
+    // The cancel ends this start. It must answer with the reason, not as a discard.
+    recorderState.activeStartupCancelSettle = () => settleStartupFailure(errorMessage);
+    cancelRecordingProcess().catch((error) => {
+      console.warn('The recorder did not confirm the cancel after its start time-out:', error?.message || error);
+    });
+
+    startAttempt.timeoutHandle = setTimeout(async () => {
+      if (startAttempt.startupSettled) {
+        return;
+      }
+      try {
+        await terminateProcessBestEffort(proc);
+      } catch (error) {
+        console.warn('Failed to end the recorder after its start time-out:', error?.message || error);
+      }
+      if (startAttempt.startupSettled) {
+        return;
+      }
+      if (recorderState.pythonProcess === proc) {
+        // A Discard that joined this cancel must not wait for a recorder that was killed.
+        recorderState.retireActiveCancelAttempt?.(new Error(errorMessage));
+      }
+      settleStartupFailure(errorMessage);
+    }, startupCancelGraceMs);
+  }
+
+  function armStartupTimeout({ startAttempt, attemptCancelGeneration, timeout, settleStartupFailure }) {
     startAttempt.timeoutHandle = setTimeout(() => {
       if (startAttempt.recordingStarted) {
         return;
       }
-      // Discard already owns teardown — do not kill mid-tombstone or
-      // surface STARTUP_FAILED for a user-initiated cancel.
+      // A stop or discard owns the recorder now. It may be saving, and its end answers the start.
       if (
-        recorderState.recordingCancelPromise
+        recorderState.recordingStopPromise
+        || recorderState.stopCommandSent
+        || recorderState.recordingCancelPromise
         || recorderState.cancelCommandSent
         || attemptCancelGeneration !== recorderState.startupCancelGeneration
       ) {
         return;
       }
 
-      let errorMessage = startAttempt.startupFailureMessage || `Recording failed to start within ${timeout / 1000} seconds.`;
-
-      // Provide specific guidance based on what stage failed
-      if (!startAttempt.startupFailureMessage && startAttempt.progressStage === 'initializing') {
-        errorMessage += '\n\nThe audio system is taking longer than expected to initialize.';
-        errorMessage += '\nThis can happen on first launch. Please try again.';
-      } else if (!startAttempt.startupFailureMessage && startAttempt.progressStage === 'configuring') {
-        errorMessage += '\n\nAudio device configuration is taking too long.';
-        errorMessage += '\nCheck that your devices are properly connected and not in use.';
-      } else if (!startAttempt.startupFailureMessage && (startAttempt.progressStage === 'mic_opened' || startAttempt.progressStage === 'desktop_opened')) {
-        errorMessage += '\n\nAudio streams are opening but not fully ready.';
-        errorMessage += '\nTry selecting different audio devices or restarting the app.';
+      const errorMessage = describeStartupTimeout({ startAttempt, timeout });
+      if (recorderState.pythonProcess !== startAttempt.proc) {
+        settleStartupFailure(errorMessage);
+        return;
       }
-
-      if (recorderState.pythonProcess === startAttempt.proc && !startAttempt.proc.killed) {
-        startAttempt.proc.kill();
-      }
-      settleStartupFailure(errorMessage);
+      endUnreadyRecorder({ startAttempt, settleStartupFailure, errorMessage });
     }, timeout);
+  }
+
+  /** Connects the recorder to this start. Its errors are handled first: without them one ends the app. */
+  function connectRecorder({ startAttempt, output, exit }) {
+    const proc = startAttempt.proc;
+    proc.on('close', exit.handleProcessClosed);
+    proc.on('error', exit.handleProcessError);
+    if (!proc.stdout || !proc.stderr) {
+      // Node leaves them out when the system has no file handles left.
+      throw new Error('The recorder could not start because too many files are open. Close some apps and try again.');
+    }
+
+    startAttempt.onStdoutData = output.onStdoutData;
+    proc.stdout.on('data', startAttempt.onStdoutData);
+    proc.stderr.on('data', (data) => {
+      console.log(`Python status: ${data.toString()}`);
+    });
+  }
+
+  /** Nothing would show or stop a recorder whose start failed half-way. */
+  function endHalfStartedRecorder({ startAttempt }) {
+    const proc = startAttempt.proc;
+    if (!proc?.pid || proc.killed) {
+      return;
+    }
+    try {
+      proc.kill();
+    } catch (error) {
+      console.warn('Failed to end a recorder whose start failed:', error?.message || error);
+    }
   }
 
   async function startRecording(event, options) {
@@ -387,6 +454,14 @@ function createStartRecording(context) {
       };
     }
 
+    // The user may have confirmed a quit while this start waited.
+    if (isQuitCommitted()) {
+      if (startGateHeld) {
+        recordingsMaintenanceGate.release('start');
+      }
+      return buildQuitInProgressResponse();
+    }
+
     if (isRecorderBusy({ pythonProcess: recorderState.pythonProcess, recordingStopPromise: recorderState.recordingStopPromise, recordingCancelPromise: recorderState.recordingCancelPromise })) {
       if (startGateHeld) {
         recordingsMaintenanceGate.release('start');
@@ -412,7 +487,9 @@ function createStartRecording(context) {
         timeoutHandle: null,
       };
 
-      const { startCancelled, settleStartupFailure, settleStartupCancelled } = createStartupSettlement({
+      const {
+        startCancelled, settleStartupFailure, settleStartupCancelled, settleStartupStopped,
+      } = createStartupSettlement({
         startAttempt, sessionId, attemptCancelGeneration, resolve,
       });
 
@@ -424,8 +501,6 @@ function createStartRecording(context) {
       }
 
       try {
-        const { isFirstRecording } = options;
-
         spawnRecorder({ startAttempt, request });
 
         if (startCancelled()) {
@@ -444,26 +519,27 @@ function createStartRecording(context) {
         recorderState.suppressUnexpectedExitAfterStopTimeout = false;
         recorderState.heartbeatLostWarningActive = false;
 
-        const { onStdoutData, sendStructuredWarning, failActiveRecording } = createOutputHandlers({
-          startAttempt, sessionId, startCancelled, resolve,
+        const output = createOutputHandlers({ startAttempt, sessionId, startCancelled, resolve });
+        const exit = createExitHandlers({
+          startAttempt,
+          sessionId,
+          settleStartupFailure,
+          settleStartupStopped,
+          sendStructuredWarning: output.sendStructuredWarning,
+          failActiveRecording: output.failActiveRecording,
         });
-        startAttempt.onStdoutData = onStdoutData;
-        startAttempt.proc.stdout.on('data', startAttempt.onStdoutData);
+        connectRecorder({ startAttempt, output, exit });
 
-        startAttempt.proc.stderr.on('data', (data) => {
-          const output = data.toString();
-          console.log(`Python status: ${output}`);
+        armStartupTimeout({
+          startAttempt,
+          attemptCancelGeneration,
+          timeout: resolveStartupTimeoutMs({
+            captureMode: request.captureMode, isFirstRecording: options.isFirstRecording,
+          }),
+          settleStartupFailure,
         });
-
-        const { handleProcessClosed, handleProcessError } = createExitHandlers({
-          startAttempt, sessionId, settleStartupFailure, sendStructuredWarning, failActiveRecording,
-        });
-
-        startAttempt.proc.on('close', handleProcessClosed);
-        startAttempt.proc.on('error', handleProcessError);
-
-        armStartupTimeout({ startAttempt, attemptCancelGeneration, isFirstRecording, settleStartupFailure });
       } catch (error) {
+        endHalfStartedRecorder({ startAttempt });
         settleStartupFailure(error?.message || 'Failed to start recording.');
       }
     });

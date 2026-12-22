@@ -80,7 +80,7 @@ test('ready is ignored when it is repeated or the start no longer owns the recor
   await t.test('settled', async (t2) => {
     const h = createStartHarness(t2);
     await h.record();
-    await h.fail('lost');
+    h.service.clearRecordingRuntimeState('forced');
     Object.assign(h.rawState, { pythonProcess: h.procs[0], activeRecordingSessionId: 1 });
     h.restart();
     await h.write(READY);
@@ -223,29 +223,20 @@ test('the exit of a recorder killed by the stop time-out is not reported again',
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
 });
 
-test('known fault: a process error after ready clears the state without ending the recorder', async (t) => {
-  // For example a kill that failed: the recorder may still run. A fix ends it and changes this test on purpose.
-  for (const [error, message] of [[new Error('kill EPERM'), 'kill EPERM'], [undefined, 'Recorder process failed.']]) {
-    // eslint-disable-next-line no-await-in-loop
-    await t.test(message, async (t2) => {
-      const h = createStartHarness(t2);
-      await h.record();
-      h.restart();
-      h.procs[0].emit('error', error);
-      await flush();
-      assert.deepEqual(h.log, [...CLEARED, 'send recording-warning', 'send recording-failed', 'send recording-progress']);
-      assert.ok(h.output.includes(`Power save blocker disabled (${error ? message : 'recorder process error'})`));
-      assert.deepEqual(h.payloads('recording-warning'), [{
-        type: 'recorder_error', code: 'RECORDER_PROCESS_ERROR', message, help: undefined, level: 'error', sessionId: 1,
-      }]);
-      assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
-      assert.equal(h.procs[0].killed, false);
-      assert.deepEqual(h.pendingTimeouts(), []);
-      h.restart();
-      await h.close(0);
-      assert.deepEqual(h.log, []);
-    });
-  }
+test('a process error after ready keeps the recording, which can still be stopped', async (t) => {
+  // For example a signal that failed: the recorder still runs.
+  const h = createStartHarness(t);
+  await h.record();
+  h.restart();
+  await h.fail('kill EPERM');
+  assert.deepEqual(h.log, []);
+  assert.deepEqual(h.state(), RECORDING);
+  const audioPath = h.audioFile('stopped.opus');
+  const stop = h.stop();
+  await h.write({ success: true, outputPath: audioPath, duration: 1 });
+  await h.close(0);
+  assert.equal(stop.value.audioPath, audioPath);
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
 });
 
 // ----- Output -----
@@ -599,32 +590,44 @@ test('a process error counts only for the current recorder and session', async (
   });
 });
 
-test('known fault: late output of an older recorder still counts for the newer recording', async (t) => {
-  // It needs a recorder that outlives its state, see the process error after ready. A fix ignores
-  // an older recorder and changes this test on purpose.
+test('late output of an older recorder changes nothing for the newer recording', async (t) => {
   const h = createStartHarness(t);
   await h.record();
-  await h.fail('kill EPERM');
-  await h.record();
+  h.service.clearRecordingRuntimeState('forced');
+  const newer = h.start();
+  h.restart();
+  const starting = h.state();
+  const late = [
+    { type: 'levels', mic: 1, desktop: 1 },
+    { type: 'event', event: 'mic_stream_opened' },
+    { type: 'event', event: 'audio_mixing' },
+    { type: 'warning', code: 'DESKTOP_AUDIO_FAILED', message: 'old warning' },
+    { type: 'error', message: 'old error' },
+    { type: 'status', message: 'old status' },
+    { note: 1, message: 'old note' },
+    { success: true, outputPath: h.audioFile('old.opus'), duration: 5 },
+  ];
+  for (const message of [...late, 'old text\n']) {
+    // eslint-disable-next-line no-await-in-loop
+    await h.write(message, 1);
+  }
+  assert.deepEqual(h.log, []);
+  assert.deepEqual(h.state(), starting);
+
+  await h.write(READY, 2);
+  assert.equal(newer.value.sessionId, 2);
   await h.tick(12_000);
   h.rawState.heartbeatLostWarningActive = true;
   h.restart();
-
-  await h.write({ type: 'levels', mic: 1, desktop: 1 }, 1);
-  assert.equal(h.state().lastLevelUpdate, NOW + 12_000);
-  assert.equal(h.state().heartbeatLost, false);
-  await h.write({ type: 'warning', code: 'DESKTOP_AUDIO_FAILED', message: 'old warning' }, 1);
-  await h.write({ type: 'error', message: 'old error' }, 1);
-  assert.deepEqual(h.payloads('recording-warning').map(({ message, sessionId }) => [message, sessionId]), [['old warning', 1], ['old error', 1]]);
-  // Only the desktop state is guarded.
-  assert.equal(h.state().degraded, false);
-
-  // The older recording is saved as the file of the newer one when that recorder exits.
-  const oldFile = h.audioFile('old.opus');
-  await h.write({ success: true, outputPath: oldFile, duration: 5 }, 1);
-  assert.equal(h.state().liveResult, oldFile);
+  for (const message of late) {
+    // eslint-disable-next-line no-await-in-loop
+    await h.write(message, 1);
+  }
+  assert.deepEqual(h.log, []);
+  assert.equal(h.state().lastLevelUpdate, NOW);
+  assert.equal(h.state().heartbeatLost, true);
+  // The older recording is not saved as the file of the newer one.
   await h.close(1, 2);
-  assert.deepEqual(h.meetings.map((meeting) => meeting.audioPath), [oldFile]);
-  assert.equal(h.payloads('recording-warning').at(-1).code, 'RECORDER_EXITED_WITH_AUDIO');
-  assert.equal(h.payloads('recording-warning').at(-1).sessionId, 2);
+  assert.deepEqual(h.meetings, []);
+  assert.equal(h.payloads('recording-warning').at(-1).code, 'RECORDER_EXITED');
 });

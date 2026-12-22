@@ -314,6 +314,13 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         return;
       }
 
+      if (recordingResult?.code === 'QUIT_IN_PROGRESS') {
+        cancelCountdown();
+        addLog('Recording did not start because the app is quitting.', 'warning');
+        setIdleIfCurrentStart();
+        return;
+      }
+
       if (recordingResult?.success === false) {
         cancelCountdown();
         if (recordingResult.sessionId != null) {
@@ -696,7 +703,7 @@ async function stopRecording() {
     
     stopTimer();
     audioVisualizer.stop();
-    setRecordingState('idle');
+    await showStateAfterFailedCommand('stopping');
   }
 }
 
@@ -743,7 +750,7 @@ async function discardRecording() {
 
     addLog('Cancel finished without a confirmation from the recorder.', 'warning');
     activeRecordingAudioOnly = false;
-    setRecordingState('idle');
+    await showStateAfterFailedCommand('cancelling');
   } catch (error) {
     console.error('Failed to discard recording:', error);
     addLog(`Cancel failed: ${error.message}`, 'error');
@@ -779,7 +786,7 @@ async function discardRecording() {
     if (audioVisualizer) {
       audioVisualizer.stop();
     }
-    setRecordingState('idle');
+    await showStateAfterFailedCommand('cancelling');
   }
 }
 
@@ -1086,5 +1093,10 @@ function setupCaptureEvents() {
     }
     setTranscriptMessage(`Recording failed: ${failure.message}`, true);
     setRecordingState('idle');
+    if (failure.code === 'RECORDING_HISTORY_SAVE_FAILED') {
+      loadMeetingHistory({ scan: true }).catch((error) => {
+        console.warn('Could not look for the recording that was not added to History:', error);
+      });
+    }
   }));
 }

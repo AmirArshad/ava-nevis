@@ -133,6 +133,8 @@ function createRecorderService(deps) {
     clearIntervalFn = clearInterval,
     recordingStartupTimeoutMs = null,
     recordingCancelSettleGraceMs = 2000,
+    // How long a recorder that is not ready in time may take to discard before it is killed.
+    startupCancelGraceMs = 5000,
     recordingsMaintenanceGate = null,
     getBackendModuleArgs = null,
     collectPythonProcessOutput = null,
@@ -656,7 +658,8 @@ function createRecorderService(deps) {
     powerSaveBlocker, pythonConfig, spawnTrackedPython, sendToRenderer, assertTrustedRendererSender,
     getMainWindow, getQuitWorkflowPromise, isQuitCommitted, isRecordingsScanInProgress,
     validateSelectedDevices, checkDiskSpace, checkAudioOutputSupport, getMacOSPermissionStatus,
-    recordingStartupTimeoutMs, recordingsMaintenanceGate, resolveRecorderModule,
+    recordingStartupTimeoutMs, startupCancelGraceMs, terminateProcessBestEffort, recordingsMaintenanceGate,
+    resolveRecorderModule,
     getTranscriptionTargetOptions, recorderState, startDiskSpaceMonitor, publishCaptureState,
     getCaptureState, discoverInterruptedCaptures, getRecordingRecoveryState, deferRecordingRecovery,
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,

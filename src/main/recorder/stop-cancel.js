@@ -39,12 +39,6 @@ function createStopCancel(context) {
       return recorderState.recordingStopPromise;
     }
 
-    if (recorderState.recordingHeartbeat) {
-      clearInterval(recorderState.recordingHeartbeat);
-      recorderState.recordingHeartbeat = null;
-      console.log('Recording heartbeat monitor stopped');
-    }
-
     const currentProcess = recorderState.pythonProcess;
     let selectionSnapshot = recorderState.activeCaptureTranscriptionRequest;
     const audioOnlySnapshot = recorderState.activeCaptureAudioOnly;
@@ -127,6 +121,12 @@ function createStopCancel(context) {
 
         currentProcess.stdin.write('stop\n');
         recorderState.stopCommandSent = true;
+        // Only now: a recording whose stop could not be sent goes on and is still watched.
+        if (recorderState.recordingHeartbeat) {
+          clearInterval(recorderState.recordingHeartbeat);
+          recorderState.recordingHeartbeat = null;
+          console.log('Recording heartbeat monitor stopped');
+        }
         publishCaptureState('stopping');
       } catch (error) {
         settled = true;

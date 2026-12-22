@@ -321,6 +321,8 @@ test('an error while a discarded start is cleaned up ends it, without a second a
 test('a recorder that is busy or fails ends the start or gets one more attempt', async () => {
   const busy = await run({ answers: { start: [{ success: false, code: 'RECORDER_BUSY' }] } });
   assert.deepEqual([busy.trace, busy.end], [[...FIRST, 'countdown cancelled', 'warning: Recording start ignored because the recorder is already busy.', 'state idle'], IDLE]);
+  const quitting = await run({ answers: { start: [{ success: false, code: 'QUIT_IN_PROGRESS', message: 'No.' }] } });
+  assert.deepEqual([quitting.trace, quitting.end], [[...FIRST, 'countdown cancelled', 'warning: Recording did not start because the app is quitting.', 'state idle'], IDLE]);
   for (const [answer, extra] of [[new Error('x'), []], [{ success: false }, ['countdown cancelled']]]) {
     const { trace, end } = await run({ answers: { start: [answer] }, values: { isFirstRecording: true } });
     assert.deepEqual([trace.filter((entry) => entry[0] !== 'saveSettings'), end[0]],

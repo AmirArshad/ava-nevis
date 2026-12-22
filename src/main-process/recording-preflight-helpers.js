@@ -25,6 +25,10 @@ function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage }) {
     title = 'Recording Cancel Still Running';
     message = 'AvaNevis is still cancelling the current recording.';
     detail = 'Quitting now may interrupt discard cleanup. Keep the app open and let cancel finish, or quit anyway.';
+  } else if (quitState === 'unsaved') {
+    title = 'Recording Not In History Yet';
+    message = 'The recording was saved, but it could not be added to History.';
+    detail = 'Keep the app open to try again. If you quit, the audio file is kept and AvaNevis looks for it the next time it opens.';
   }
 
   return {

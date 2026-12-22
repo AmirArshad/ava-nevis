@@ -234,6 +234,12 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
     h.procs[number - 1].emit('error', new Error(message));
     await flush();
   };
+  /** Node's error for a program that never ran: such a process has no pid. */
+  h.failSpawn = async (error, number = 1) => {
+    h.procs[number - 1].pid = undefined;
+    h.procs[number - 1].emit('error', error);
+    await flush();
+  };
   h.tick = async (ms) => {
     t.mock.timers.tick(ms);
     await flush();

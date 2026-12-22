@@ -10,6 +10,8 @@ test('presence poll restores capture mode when starting transitions to recording
   const appSource = readAppSource();
   const pollSource = extractTopLevelFunctionSource(appSource, 'startRecordingPresencePoll');
   assert.ok(pollSource);
+  const showSource = extractTopLevelFunctionSource(appSource, 'showRecordingFromMain');
+  assert.ok(showSource);
 
   let intervalCallback;
   const startedModes = [];
@@ -32,6 +34,7 @@ test('presence poll restores capture mode when starting transitions to recording
     function startTimer() {}
     function addLog() {}
     const console = { warn() {} };
+    ${showSource}
     ${pollSource}
     return {
       start: startRecordingPresencePoll,

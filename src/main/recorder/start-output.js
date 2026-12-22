@@ -115,8 +115,8 @@ function createStartOutput(context) {
         return;
       }
 
-      if (startCancelled()) {
-        // Discard won during startup — do not publish recording / resolve success.
+      if (startCancelled() || recorderState.stopCommandSent) {
+        // Discard or Stop won during startup. The close of the recorder answers the start.
         return;
       }
 
@@ -198,6 +198,11 @@ function createStartOutput(context) {
     const LEVEL_UPDATE_THROTTLE_MS = 100; // Max 10 updates/sec instead of 20
 
     const onStdoutData = (data) => {
+      // An older recorder that is still closing must not count for the newer recording.
+      if (recorderState.pythonProcess !== startAttempt.proc || recorderState.activeRecordingSessionId !== sessionId) {
+        return;
+      }
+
       const parsedChunk = parseRecorderStdoutChunk(data.toString(), startAttempt.stdoutRemainder);
       startAttempt.stdoutRemainder = parsedChunk.remainder;
 

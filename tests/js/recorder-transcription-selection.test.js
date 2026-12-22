@@ -660,6 +660,7 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
     addLog() {},
     setTranscriptMessage() {},
     setRecordingState() {},
+    showStateAfterFailedCommand: async () => {},
     stopTimer() {},
     audioVisualizer: { stop() {} },
     loadMeetingHistory: async () => {},

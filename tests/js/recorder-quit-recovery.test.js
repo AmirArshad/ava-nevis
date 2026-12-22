@@ -1,0 +1,97 @@
+'use strict';
+
+/** What a quit does with a recording that has stopped, when History or the recorder fails. */
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { getQuitInterceptState } = require('../../src/main-process-helpers');
+const { createStartHarness, flush } = require('./recorder-start-harness');
+
+/** A quit while the first recorder records. `answers` holds the choice of each dialog, `saves` the result of each save. */
+function openQuit(t, { answers = [0], saves = [] } = {}) {
+  let workflow = null;
+  const dialogs = [];
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      dialog: { showMessageBox: async (options) => { dialogs.push(options); return { response: answers.shift() }; } },
+      getQuitWorkflowPromise: () => workflow,
+      setQuitWorkflowPromise: (value) => { workflow = value; },
+      addMeetingToHistory: async (meeting) => {
+        const error = saves.shift();
+        harness.log.push(error ? 'save failed' : 'save meeting');
+        if (error) throw error;
+        harness.meetings.push(meeting);
+        return { id: 'meeting-1', ...meeting };
+      },
+    }),
+  });
+  const quit = () => h.service.handleQuitDuringRecording(getQuitInterceptState(h.service.getQuitInterceptInputs()));
+  const codes = () => h.payloads('recording-progress').map((payload) => payload.code).filter(Boolean);
+  return { h, dialogs, quit, codes };
+}
+
+test('a recording that History refused during a quit is saved again when the user keeps the app open', async (t) => {
+  const { h, dialogs, quit, codes } = openQuit(t, { saves: [new Error('locked')] });
+  await h.record();
+  h.restart();
+  const audioPath = h.audioFile('kept.opus');
+  const done = quit();
+  await h.write({ success: true, outputPath: audioPath, duration: 12 });
+  await h.close(0);
+  await done;
+  assert.deepEqual(h.log.filter((line) => line.startsWith('stdin')), ['stdin 1: stop'], 'the recorder is asked once');
+  assert.deepEqual(h.log.filter((line) => line.startsWith('save')), ['save failed', 'save meeting']);
+  assert.equal(h.meetings[0].audioPath, audioPath);
+  assert.equal(dialogs[0].title, 'Recording Not In History Yet');
+  assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_SAVED_AFTER_QUIT_CANCEL']);
+  assert.equal(h.payloads('recording-saved-during-quit').length, 1);
+  assert.deepEqual(h.payloads('recording-failed'), []);
+});
+
+test('a recording that History refuses twice is not reported as lost, and the screen is told that it ended', async (t) => {
+  const { h, quit, codes } = openQuit(t, { saves: [new Error('locked'), new Error('locked')] });
+  await h.record();
+  h.restart();
+  const done = quit();
+  await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+  await h.close(0);
+  await done;
+  assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_HISTORY_SAVE_FAILED']);
+  assert.deepEqual(h.payloads('recording-failed').map(({ sessionId, code }) => [sessionId, code]), [[1, 'RECORDING_HISTORY_SAVE_FAILED']]);
+  assert.deepEqual(h.payloads('recording-warning'), []);
+});
+
+test('a stop call that waits for the quit gets the result to save it itself', async (t) => {
+  const { h, quit } = openQuit(t, { saves: [new Error('locked'), new Error('locked')] });
+  await h.record();
+  const audioPath = h.audioFile('kept.opus');
+  const stop = h.stop();
+  const done = quit();
+  await h.write({ success: true, outputPath: audioPath, duration: 12 });
+  await h.close(0);
+  await done;
+  await flush();
+  assert.equal(stop.value.audioPath, audioPath);
+  assert.equal(stop.value.alreadyPersistedForQuit, undefined);
+  assert.deepEqual(h.payloads('recording-failed'), []);
+});
+
+test('a recorder that fails while the app quits leaves no recording on the screen', async (t) => {
+  for (const [name, result, code] of [
+    ['no audio', { success: false, code: 'DESKTOP_ONLY_NO_AUDIO', message: 'No desktop audio.' }, 'RECORDING_STOP_NO_AUDIO'],
+    ['no result', null, 'QUIT_CANCEL_STOP_FAILED'],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const { h, quit } = openQuit(t2);
+      await h.record();
+      const done = quit();
+      await h.tick(60_000);
+      if (result) await h.write(result);
+      await h.close(1);
+      await done;
+      assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), [code]);
+      assert.equal(h.state().published, 'idle');
+    });
+  }
+});

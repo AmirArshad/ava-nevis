@@ -626,23 +626,7 @@ async function hydrateRecordingStateFromMain() {
   }
 
   if (mainState.state === 'recording' && canHydratedRendererStopRecording(mainState)) {
-    activeRecordingSessionId = mainState.sessionId;
-    recordingStartTime = Number(mainState.startedAt) || Date.now();
-    // Main owns the authoritative capture mode; without it a hydrated renderer
-    // would show a dead meter and "mic + system audio" for a single-source run.
-    activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
-    if (typeof normalizeMutedSources === 'function') {
-      activeRecordingMutedSources = normalizeMutedSources(mainState.mutedSources);
-    }
-    activeDesktopDegraded = Boolean(mainState.desktopDegraded);
-    setRecordingState('recording');
-    startTimer();
-    if (audioVisualizer) {
-      audioVisualizer.start(activeCaptureMode);
-    }
-    if (typeof syncSourceMuteControlsUI === 'function') {
-      syncSourceMuteControlsUI();
-    }
+    showRecordingFromMain(mainState);
     addLog('Resumed an in-progress recording after window reload.');
     return true;
   }
@@ -663,6 +647,47 @@ async function hydrateRecordingStateFromMain() {
   }
 
   return true;
+}
+
+/** Shows a recording that main reports, for a window that did not start it or had lost sight of it. */
+function showRecordingFromMain(mainState) {
+  activeRecordingSessionId = mainState.sessionId;
+  recordingStartTime = Number(mainState.startedAt) || Date.now();
+  frozenPresenceElapsedText = null;
+  // Main owns the authoritative capture mode; without it a hydrated renderer
+  // would show a dead meter and "mic + system audio" for a single-source run.
+  activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
+  activeRecordingMutedSources = normalizeMutedSources(mainState.mutedSources);
+  activeDesktopDegraded = Boolean(mainState.desktopDegraded);
+  setRecordingState('recording');
+  startTimer();
+  if (audioVisualizer) {
+    audioVisualizer.start(activeCaptureMode);
+  }
+  syncSourceMuteControlsUI();
+}
+
+/**
+ * After a stop or cancel that failed: the recorder may still run, so main decides what is shown.
+ * While main is busy or does not answer, the screen keeps `busyState` and asks again.
+ */
+async function showStateAfterFailedCommand(busyState) {
+  let mainState = null;
+  try {
+    mainState = await window.electronAPI.getRecordingState();
+  } catch (error) {
+    console.warn('Could not read the recording state after a failed command:', error);
+  }
+  if (mainState?.state === 'idle') {
+    setRecordingState('idle');
+    return;
+  }
+  if (mainState?.state === 'recording') {
+    showRecordingFromMain(mainState);
+    return;
+  }
+  setRecordingState(['stopping', 'cancelling'].includes(mainState?.state) ? mainState.state : busyState);
+  startRecordingPresencePoll();
 }
 
 function startRecordingPresencePoll() {
@@ -695,23 +720,8 @@ function startRecordingPresencePoll() {
 
     if (mainState.state === 'recording') {
       stopRecordingPresencePoll();
-      activeRecordingSessionId = mainState.sessionId;
-      recordingStartTime = Number(mainState.startedAt) || Date.now();
-      frozenPresenceElapsedText = null;
-      activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
-      if (typeof normalizeMutedSources === 'function') {
-        activeRecordingMutedSources = normalizeMutedSources(mainState.mutedSources);
-      }
-      activeDesktopDegraded = Boolean(mainState.desktopDegraded);
-      setRecordingState('recording');
-      startTimer();
-      if (audioVisualizer) {
-        audioVisualizer.start(activeCaptureMode);
-      }
-      if (typeof syncSourceMuteControlsUI === 'function') {
-        syncSourceMuteControlsUI();
-      }
-      addLog('Recording became active after window reload.');
+      showRecordingFromMain(mainState);
+      addLog('The recording is active.');
       return;
     }
 
@@ -720,10 +730,10 @@ function startRecordingPresencePoll() {
       stopRecordingPresencePoll();
       setRecordingState('idle');
       if (wasCancelling) {
-        addLog('Recording discard finished while this window was reloading.');
+        addLog('The recording was discarded.');
         return;
       }
-      addLog('Recording finished while this window was reloading. Refreshing History…');
+      addLog('The recording has finished. Refreshing History…');
       try {
         await loadMeetingHistory({ scan: true });
       } catch (error) {

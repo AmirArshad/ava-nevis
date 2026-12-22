@@ -18,7 +18,7 @@ function createStartExit(context) {
 
   /** The close and error handlers of one start attempt. */
   function createExitHandlers({
-    startAttempt, sessionId, settleStartupFailure, sendStructuredWarning, failActiveRecording,
+    startAttempt, sessionId, settleStartupFailure, settleStartupStopped, sendStructuredWarning, failActiveRecording,
   }) {
     const handleProcessClosed = (code) => {
       clearTimeout(startAttempt.timeoutHandle);
@@ -44,6 +44,10 @@ function createStartExit(context) {
       });
 
       if (closeAction.type === 'stop_in_progress') {
+        // A cancel answers a start that was not ready yet. A stop leaves that to this handler.
+        if (recorderState.recordingStopPromise) {
+          settleStartupStopped();
+        }
         return;
       }
 
@@ -137,25 +141,9 @@ function createStartExit(context) {
         return;
       }
 
-      clearTimeout(startAttempt.timeoutHandle);
-
-      if (recorderState.recordingStopPromise) {
-        return;
-      }
-
-      const wasRecording = startAttempt.recordingStarted;
-      startAttempt.recordingStarted = false;
-      clearRecordingRuntimeState(spawnError?.message || 'recorder process error', {
-        expectedProcess: startAttempt.proc,
-        expectedSessionId: sessionId,
-      });
-
-      if (wasRecording) {
-        failActiveRecording({
-          type: 'recorder_error',
-          code: 'RECORDER_PROCESS_ERROR',
-          message: spawnError?.message || 'Recorder process failed.',
-        });
+      // Node also reports a signal that failed. That recorder may still run, so only its close ends it.
+      if (startAttempt.proc.pid) {
+        console.warn('The recorder process reported an error:', spawnError?.message || spawnError);
         return;
       }
 

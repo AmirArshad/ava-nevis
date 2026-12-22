@@ -219,8 +219,7 @@ test('a second start is busy in every phase, takes no session and releases the g
   await refused();
 });
 
-test('known fault: a quit confirmed while a start waits for the gate does not stop the start', async (t) => {
-  // A fix reads the quit flag again after the wait and changes this test on purpose.
+test('a quit confirmed while a start waits for the gate stops the start before anything is reserved', async (t) => {
   let quitting = false;
   const gate = createRecordingsMaintenanceGate();
   const h = createStartHarness(t, {
@@ -233,9 +232,11 @@ test('known fault: a quit confirmed while a start waits for the gate does not st
   quitting = true;
   gate.release('scan');
   await flush();
-  assert.deepEqual(h.log, SPAWNED);
+  assert.equal(answer.value.code, 'QUIT_IN_PROGRESS');
+  assert.deepEqual(h.log, ['start -> QUIT_IN_PROGRESS']);
+  assert.deepEqual(h.procs, []);
   assert.equal(gate.getOwner(), 'idle');
-  assert.equal(answer.settled, false);
+  assert.deepEqual(h.state(), IDLE);
 });
 
 // ----- Failures before the recorder is ready -----
@@ -330,24 +331,26 @@ test('the state is ready for the recorder when it is spawned', async (t) => {
   assert.doesNotThrow(() => h.procs[0].stdin.emit('error', new Error('EPIPE')));
 });
 
-test('known fault: a recorder without stdout is left without listeners', async (t) => {
-  // Node gives such a process when it runs out of file handles. A fix handles its error event and changes this test on purpose.
+test('a recorder without output pipes fails the start, and its error event does not end the app', async (t) => {
+  // Node gives such a process when it runs out of file handles. It has no pid and reports EMFILE right after.
   const h = createStartHarness(t, {
     overrides: (harness) => ({
-      spawnTrackedPython: () => Object.assign(harness.createProc(), { stdout: undefined }),
+      spawnTrackedPython: () => Object.assign(harness.createProc(), { stdout: undefined, stderr: undefined, pid: undefined }),
     }),
   });
   const answer = h.start();
   await flush();
   assert.equal(answer.value.code, 'STARTUP_FAILED');
-  assert.match(answer.value.message, /reading 'on'/);
+  assert.match(answer.value.message, /too many files are open/);
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
   assert.equal(h.procs[0].killed, false);
-  assert.deepEqual(h.procs[0].eventNames(), []);
-  assert.throws(() => h.procs[0].emit('error', new Error('EMFILE')), /EMFILE/);
+  h.restart();
+  await h.fail('spawn EMFILE');
+  assert.deepEqual(h.log, []);
+  assert.deepEqual(h.pendingTimeouts(), []);
 });
 
-test('a throw after the output is wired detaches it again', async (t) => {
+test('a throw after the output is wired detaches it again and ends the recorder', async (t) => {
   const h = createStartHarness(t, {
     overrides: (harness) => ({
       spawnTrackedPython: () => {
@@ -361,7 +364,7 @@ test('a throw after the output is wired detaches it again', async (t) => {
   await flush();
   assert.deepEqual(answer.value, failed('no stderr'));
   assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
-  assert.equal(h.procs[0].killed, false);
+  assert.equal(h.procs[0].killed, true);
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
 });
 
@@ -438,16 +441,15 @@ test('an exit before ready answers with the first recorder error, else the exit 
   }
 });
 
-test('a process error before ready answers with it, and the later close changes nothing', async (t) => {
+test('a recorder that cannot be spawned answers with the error, and the later close changes nothing', async (t) => {
   for (const [error, message] of [[new Error('spawn ENOENT'), 'spawn ENOENT'], [undefined, 'Recorder process failed to start.']]) {
     // eslint-disable-next-line no-await-in-loop
     await t.test(message, async (t2) => {
       const h = createStartHarness(t2);
       const answer = h.start();
       h.restart();
-      h.procs[0].emit('error', error);
+      await h.failSpawn(error);
       assert.deepEqual(h.pendingTimeouts(), []);
-      await flush();
       assert.deepEqual(answer.value, failed(message));
       await h.close(-2);
       assert.deepEqual(h.log, [...CLEARED, 'start -> STARTUP_FAILED']);
@@ -458,7 +460,7 @@ test('a process error before ready answers with it, and the later close changes 
   }
 });
 
-test('a recorder that is not ready in time is killed, with guidance for the stage it reached', async (t) => {
+test('a recorder that is not ready in time is cancelled and then ended, with guidance for the stage it reached', async (t) => {
   const stage = (event) => ({ type: 'event', event });
   const slow = '\n\nThe audio system is taking longer than expected to initialize.\nThis can happen on first launch. Please try again.';
   const devices = '\n\nAudio device configuration is taking too long.\nCheck that your devices are properly connected and not in use.';
@@ -485,33 +487,83 @@ test('a recorder that is not ready in time is killed, with guidance for the stag
       await h.tick(limit - 1);
       assert.equal(answer.settled, false);
       await h.tick(1);
+      assert.deepEqual(h.log, ['state cancelling 1', 'stdin 1: cancel']);
+      // macOS and Linux do not read it while they start, so the wait has an end.
+      await h.tick(4999);
+      assert.equal(answer.settled, false);
+      await h.tick(1);
       assert.deepEqual(answer.value, failed(expected));
-      assert.deepEqual(h.log, ['kill 1', ...CLEARED, 'start -> STARTUP_FAILED']);
-      assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+      assert.deepEqual(h.log, ['state cancelling 1', 'stdin 1: cancel', 'kill 1 SIGTERM', ...CLEARED, 'start -> STARTUP_FAILED']);
+      assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
       assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
       await h.close(null);
-      assert.equal(h.log.length, 4);
+      assert.equal(h.log.length, 6);
     });
   }
 });
 
-test('the time-out kills only the process of its own start, once', async (t) => {
-  await t.test('already killed', async (t2) => {
-    const h = createStartHarness(t2);
-    const answer = h.start();
-    h.procs[0].killed = true;
-    await h.tick(10_000);
-    assert.equal(answer.value.code, 'STARTUP_FAILED');
-    assert.equal(h.log.includes('kill 1'), false);
+test('a recorder that takes the cancel of the time-out is not killed, and the start still says why', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  await h.tick(10_000);
+  // Ready comes too late to count.
+  await h.write({ type: 'event', event: 'recording_started' });
+  assert.equal(answer.settled, false);
+  await h.write({ success: true, cancelled: true });
+  await h.close(0);
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.match(answer.value.message, /within 10 seconds/);
+  assert.equal(h.procs[0].killed, false);
+  assert.deepEqual(h.pendingTimeouts(), []);
+  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
+  assert.equal((await h.record()).value.success, true);
+});
+
+test('a start stays in view until the recorder that was not ready has closed', async (t) => {
+  let ended = null;
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      terminateProcessBestEffort: (proc) => {
+        harness.log.push(`terminate ${proc.number}`);
+        return new Promise((resolve) => { ended = resolve; });
+      },
+    }),
   });
-  await t.test('replaced', async (t2) => {
-    const h = createStartHarness(t2);
-    const answer = h.start();
-    h.rawState.pythonProcess = h.createProc();
-    await h.tick(10_000);
-    assert.equal(answer.value.code, 'STARTUP_FAILED');
-    assert.deepEqual(h.procs.map((proc) => proc.killed), [false, false]);
-  });
+  const answer = h.start();
+  await h.tick(10_000);
+  const discard = h.cancel();
+  await h.tick(5000);
+  assert.equal(h.log.at(-1), 'terminate 1');
+  assert.deepEqual([answer.settled, h.state().process, h.state().published], [false, 1, 'cancelling']);
+  // It does not even close: the start and a discard that joined are answered all the same.
+  ended();
+  await flush();
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.ok(discard.error);
+  assert.equal(h.state().published, 'idle');
+});
+
+test('macOS gives a start with desktop audio the time that its helper may take', async (t) => {
+  for (const [platform, captureMode, isFirstRecording, limit] of [
+    ['darwin', 'mic-and-desktop', true, 35_000], ['darwin', 'desktop-only', false, 30_000], ['darwin', 'mic-only', false, 10_000],
+    ['linux', 'mic-and-desktop', false, 10_000], ['win32', 'mic-and-desktop', true, 15_000],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(`${platform} ${captureMode}`, async (t2) => {
+      const h = createStartHarness(t2, { platform });
+      h.start({ captureMode, isFirstRecording });
+      assert.ok(h.pendingTimeouts().includes(limit), `${h.pendingTimeouts()}`);
+    });
+  }
+});
+
+test('the time-out never ends the process of another start', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start();
+  h.rawState.pythonProcess = h.createProc();
+  await h.tick(15_000);
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.deepEqual(h.procs.map((proc) => proc.killed), [false, false]);
 });
 
 test('the time-out leaves a cancelled start to the cancel, whichever sign of it is left', async (t) => {
@@ -596,20 +648,33 @@ test('a cancel that times out leaves the start pending until the recorder closes
   assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
 });
 
-test('a process error during a cancel answers the start as failed and clears the state at once', async (t) => {
+test('an error of a recorder that was spawned is left to its close', async (t) => {
+  // For example a signal that failed: the recorder still runs.
   const h = createStartHarness(t);
   const answer = h.start();
+  await h.fail('kill EPERM');
+  assert.equal(answer.settled, false);
+  assert.deepEqual(h.state(), STARTING);
+  assert.deepEqual(h.pendingTimeouts(), [10_000]);
   const cancel = h.cancel();
   await flush();
   await h.fail('kill EPERM');
-  assert.deepEqual(answer.value, failed('kill EPERM'));
-  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
-  assert.equal(h.procs[0].killed, false);
-  assert.equal(cancel.settled, false);
+  assert.deepEqual([answer.settled, cancel.settled, h.state().published], [false, false, 'cancelling']);
+  await h.write({ success: true, cancelled: true });
+  await h.close(0);
+  assert.deepEqual(answer.value, CANCELLED);
+  assert.deepEqual(cancel.value, { success: true, cancelled: true });
 });
 
-test('known fault: a stop before ready leaves the start pending when the recorder closes', async (t) => {
-  // A fix settles the start call and changes this test on purpose.
+const STOPPED = {
+  success: false,
+  cancelled: true,
+  code: 'RECORDING_STOPPED',
+  sessionId: 1,
+  message: 'Recording was stopped before it finished starting.',
+};
+
+test('a stop before ready answers the start when the recorder closes', async (t) => {
   const h = createStartHarness(t);
   const answer = h.start();
   h.restart();
@@ -617,60 +682,56 @@ test('known fault: a stop before ready leaves the start pending when the recorde
   await flush();
   assert.deepEqual(h.state(), { ...STARTING, stopPromise: true, stopSent: true, published: 'stopping' });
   await h.close(1);
-  await h.tick(60_000);
   assert.match(stop.error.message, /exit code 1/);
-  assert.equal(answer.settled, false);
+  assert.deepEqual(answer.value, STOPPED);
   assert.deepEqual(h.pendingTimeouts(), []);
-  assert.deepEqual(h.state(), { ...IDLE, cancelSettle: true, counter: 1 });
-  assert.deepEqual(h.log, ['stdin 1: stop', 'state stopping 1', ...CLEARED, 'stop rejected']);
-  // The next cancel finds the callback that was left and settles the old call.
-  h.cancel();
-  await flush();
-  assert.deepEqual(answer.value, CANCELLED);
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+  assert.deepEqual(h.log.slice(0, 4), ['stdin 1: stop', 'state stopping 1', ...CLEARED]);
+  assert.deepEqual(h.log.slice(4).sort(), ['start -> RECORDING_STOPPED', 'stop rejected']);
 });
 
-test('a recorder that becomes ready while it stops is published as recording until it closes', async (t) => {
+test('a recorder that becomes ready while it stops stays stopping, and its audio goes to the stop', async (t) => {
   const h = createStartHarness(t);
   const answer = h.start();
   const stop = h.stop();
   await h.write({ type: 'event', event: 'recording_started' });
-  assert.equal(answer.value.success, true);
+  assert.equal(answer.settled, false);
   const running = h.state();
-  assert.deepEqual([running.published, running.heartbeat, running.diskMonitor, running.stopPromise], ['recording', true, true, true]);
+  assert.deepEqual([running.published, running.heartbeat, running.diskMonitor, running.stopPromise], ['stopping', false, false, true]);
   const audioPath = h.audioFile('stopped.opus');
   await h.write({ success: true, outputPath: audioPath, duration: 1 });
   await h.close(0);
   assert.equal(stop.value.audioPath, audioPath);
+  assert.deepEqual(answer.value, STOPPED);
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
 });
 
-test('known fault: the start time-out kills a recorder that is already stopping', async (t) => {
-  // The recorder may be saving audio. A fix lets the stop own the process and changes this test on purpose.
+test('the start time-out leaves a recorder that is stopping alone', async (t) => {
   const h = createStartHarness(t);
   const answer = h.start();
   const stop = h.stop();
   await flush();
   h.restart();
   await h.tick(10_000);
-  assert.deepEqual(h.log, ['kill 1', ...CLEARED, 'start -> STARTUP_FAILED']);
-  assert.equal(answer.value.code, 'STARTUP_FAILED');
-  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
-  assert.equal(stop.settled, false);
-  await h.close(null);
-  assert.match(stop.error.message, /exit code null/);
-});
-
-test('a process error during a stop is left to the stop, without the start time-out', async (t) => {
-  const h = createStartHarness(t);
-  const answer = h.start();
-  const stop = h.stop();
-  await flush();
-  h.restart();
   await h.fail('kill EPERM');
-  assert.equal(h.pendingTimeouts().includes(10_000), false);
   await h.tick(10_000);
   assert.deepEqual(h.log, []);
   assert.deepEqual([answer.settled, stop.settled, h.state().process, h.state().published], [false, false, 1, 'stopping']);
+  const audioPath = h.audioFile('saved.opus');
+  await h.write({ success: true, outputPath: audioPath, duration: 1 });
+  await h.close(0);
+  assert.equal(stop.value.audioPath, audioPath);
+  assert.equal(answer.value.code, 'RECORDING_STOPPED');
+});
+
+test('a stop that cannot be sent leaves the recording running and watched', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+  const stop = h.stop();
+  await flush();
+  assert.match(stop.error.message, /Could not send stop command/);
+  assert.deepEqual([h.state().process, h.state().published, h.state().heartbeat], [1, 'recording', true]);
 });
 
 test('a forced quit before ready answers the start when the killed recorder closes', async (t) => {

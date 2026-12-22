@@ -25,16 +25,24 @@ function createQuitDuringRecording(context) {
     forceKillRecordingOnShutdown,
   } = context;
 
-  async function finishQuitAfterRecordingSaved(result) {
-    if (result?.audioPath) {
-      await persistStoppedRecordingForQuit(result);
-      markQuitPersistedAudioPath(result.audioPath);
-      sendToRenderer('recording-saved-during-quit', {
-        audioPath: result.audioPath,
-        duration: result.duration || 0,
-        message: 'Recording saved during quit attempt. Open History to continue.',
-      });
+  /** Adds the stopped recording to History once. `stopped` remembers it, so that a failed save can be tried again. */
+  async function saveStoppedRecording(stopped, message) {
+    const { result } = stopped;
+    if (!result?.audioPath || stopped.saved) {
+      return;
     }
+    await persistStoppedRecordingForQuit(result);
+    stopped.saved = true;
+    markQuitPersistedAudioPath(result.audioPath);
+    sendToRenderer('recording-saved-during-quit', {
+      audioPath: result.audioPath,
+      duration: result.duration || 0,
+      message,
+    });
+  }
+
+  async function finishQuitAfterRecordingSaved(stopped) {
+    await saveStoppedRecording(stopped, 'Recording saved during quit attempt. Open History to continue.');
 
     // Recording quit previously armed allowImmediateQuit and skipped AI drain.
     // Drain in-flight transcription/summary/GPU work before the final quit pass.
@@ -47,7 +55,40 @@ function createQuitDuringRecording(context) {
     app.quit();
   }
 
-  async function recoverRecordingAfterQuitCanceled(outstandingStopPromise = null) {
+  /** Tells the renderer that a recording it still shows has ended. A start or stop call that waits has its own answer. */
+  function reportEndedRecording({ sessionId, code, message }) {
+    if (sessionId === null || recorderState.pythonProcess) {
+      return;
+    }
+    sendToRenderer('recording-failed', { sessionId, code, message });
+  }
+
+  function reportFailedQuitRecovery(error, stopped, sessionId) {
+    console.warn('Post-quit-cancel recording recovery failed:', error.message);
+    if (stopped.result?.audioPath) {
+      const message = 'The recording has stopped and its audio is kept, but it could not be added to History. '
+        + 'AvaNevis looks for it again when History loads.';
+      sendToRenderer('recording-progress', {
+        message: `${message} ${error.message}`,
+        code: 'RECORDING_HISTORY_SAVE_FAILED',
+      });
+      reportEndedRecording({ sessionId, code: 'RECORDING_HISTORY_SAVE_FAILED', message });
+      return;
+    }
+    sendToRenderer('recording-progress', {
+      message: `Recording stop did not finish cleanly: ${error.message}`,
+      code: 'RECORDING_STOP_RECOVERY_FAILED',
+    });
+    sendToRenderer('recording-warning', {
+      type: 'quit_cancel_stop_failed',
+      code: 'QUIT_CANCEL_STOP_FAILED',
+      message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check History after relaunch, or try Stop again if the recorder is still running.',
+      level: 'warning',
+    });
+    reportEndedRecording({ sessionId, code: 'QUIT_CANCEL_STOP_FAILED', message: error.message });
+  }
+
+  async function recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId }) {
     // Stop was already sent (or the recorder finished while the dialog was open).
     // Do not claim recording continues — await the outstanding stop and persist.
     sendToRenderer('recording-progress', {
@@ -56,29 +97,27 @@ function createQuitDuringRecording(context) {
     });
 
     const recoveryWork = (async () => {
-      // Prefer a captured stop promise (may already be settled if the recorder
-      // finished while the forced-quit dialog was open). Fall back to the live
-      // promise, then to a fresh wait only if stop was never attached.
-      let result;
-      if (outstandingStopPromise) {
-        result = await outstandingStopPromise;
-      } else if (recorderState.recordingStopPromise) {
-        result = await recorderState.recordingStopPromise;
-      } else {
-        result = await waitForRecordingStop({
-          forceKillOnTimeout: false,
-          timeoutMessage: 'Recorder stop is taking longer than expected after quit was cancelled.',
-        });
+      // A result that is already here must not be asked for again: the recorder is gone, and only
+      // the save to History is left. Else prefer the captured stop promise (it may have settled
+      // while the dialog was open), then the live one, then a fresh wait.
+      if (!stopped.result) {
+        if (outstandingStopPromise) {
+          stopped.result = await outstandingStopPromise;
+        } else if (recorderState.recordingStopPromise) {
+          stopped.result = await recorderState.recordingStopPromise;
+        } else {
+          stopped.result = await waitForRecordingStop({
+            forceKillOnTimeout: false,
+            timeoutMessage: 'Recorder stop is taking longer than expected after quit was cancelled.',
+          });
+        }
       }
 
-      if (result?.audioPath) {
-        await persistStoppedRecordingForQuit(result);
-        markQuitPersistedAudioPath(result.audioPath);
-        sendToRenderer('recording-saved-during-quit', {
-          audioPath: result.audioPath,
-          duration: result.duration || 0,
-          message: 'Recording finished and saved after quit was cancelled. Open History to continue.',
-        });
+      if (stopped.result?.audioPath) {
+        await saveStoppedRecording(
+          stopped,
+          'Recording finished and saved after quit was cancelled. Open History to continue.',
+        );
         sendToRenderer('recording-progress', {
           message: 'Recording finished and saved. Open History to continue.',
           code: 'RECORDING_SAVED_AFTER_QUIT_CANCEL',
@@ -86,27 +125,16 @@ function createQuitDuringRecording(context) {
         return;
       }
 
-      sendToRenderer('recording-progress', {
-        message: 'Recording stop finished but no audio file was found.',
-        code: 'RECORDING_STOP_NO_AUDIO',
-      });
+      const message = 'Recording stop finished but no audio file was found.';
+      sendToRenderer('recording-progress', { message, code: 'RECORDING_STOP_NO_AUDIO' });
+      reportEndedRecording({ sessionId, code: 'RECORDING_STOP_NO_AUDIO', message: stopped.result?.message || message });
     })();
 
     recorderState.quitStopRecoveryPromise = recoveryWork;
     try {
       await recoveryWork;
     } catch (recoverError) {
-      console.warn('Post-quit-cancel recording recovery failed:', recoverError.message);
-      sendToRenderer('recording-progress', {
-        message: `Recording stop did not finish cleanly: ${recoverError.message}`,
-        code: 'RECORDING_STOP_RECOVERY_FAILED',
-      });
-      sendToRenderer('recording-warning', {
-        type: 'quit_cancel_stop_failed',
-        code: 'QUIT_CANCEL_STOP_FAILED',
-        message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check History after relaunch, or try Stop again if the recorder is still running.',
-        level: 'warning',
-      });
+      reportFailedQuitRecovery(recoverError, stopped, sessionId);
     } finally {
       if (recorderState.quitStopRecoveryPromise === recoveryWork) {
         recorderState.quitStopRecoveryPromise = null;
@@ -137,14 +165,19 @@ function createQuitDuringRecording(context) {
       // stopCommandSent / recordingStopPromise while the dialog is open.
       let stopWasAttempted = Boolean(recorderState.stopCommandSent || recorderState.recordingStopPromise);
       let outstandingStopPromise = recorderState.recordingStopPromise;
+      const stopped = { result: null, saved: false };
+      // Only a recording that the renderer shows, and that no stop call of its own is waiting for.
+      const sessionId = recorderState.recordingStartTime && !outstandingStopPromise
+        ? recorderState.activeRecordingSessionId
+        : null;
 
       try {
-        const result = await waitForRecordingStop({
+        stopped.result = await waitForRecordingStop({
           forceKillOnTimeout: false,
           timeoutMessage: 'Recorder stop is taking longer than expected.',
         });
 
-        await finishQuitAfterRecordingSaved(result);
+        await finishQuitAfterRecordingSaved(stopped);
         return;
       } catch (error) {
         // waitForRecordingStop always sends stop (or reuses an in-flight stop).
@@ -152,7 +185,10 @@ function createQuitDuringRecording(context) {
         outstandingStopPromise = outstandingStopPromise || recorderState.recordingStopPromise;
 
         console.warn('Graceful quit stop failed:', error.message);
-        const response = await promptForForcedQuit(quitState.state, error);
+        const response = await promptForForcedQuit(
+          stopped.result?.audioPath && !stopped.saved ? 'unsaved' : quitState.state,
+          error,
+        );
 
         if (response.response === 1) {
           if (hasInFlightAiWork()) {
@@ -174,7 +210,7 @@ function createQuitDuringRecording(context) {
         // F1/F7: stop was already sent (or may have completed while the dialog
         // was open). Never claim "recording continues" in that case.
         if (stopWasAttempted) {
-          await recoverRecordingAfterQuitCanceled(outstandingStopPromise);
+          await recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId });
           clearQuitCommitted();
           sendToRenderer('app-quit-progress', { code: 'QUIT_CANCELLED', message: '' });
           return;
