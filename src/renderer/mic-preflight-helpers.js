@@ -705,6 +705,118 @@
       }, sampleIntervalMs);
     }
 
+    async function reportUnavailableEnvironment() {
+      const err = new Error('Microphone preflight is unavailable in this environment.');
+      const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
+      await stop({ nextState: MIC_PREFLIGHT_STATES.ERROR });
+      emit({
+        state: MIC_PREFLIGHT_STATES.ERROR,
+        active: false,
+        message: feedback.message,
+        detailMessage: feedback.detailMessage,
+        error: err,
+      });
+      return { started: false, reason: 'error', error: err };
+    }
+
+    /** Take over from any earlier run. The caller waits for `priorTeardown` before it opens a microphone. */
+    function beginRun() {
+      runId += 1;
+      const currentRunId = runId;
+      const priorTeardown = teardownResources();
+      deviceMatch = null;
+      testedDeviceName = '';
+      detectedLatched = false;
+      consecutiveActiveSamples = 0;
+      emit({
+        state: MIC_PREFLIGHT_STATES.REQUESTING,
+        active: true,
+        level: 0,
+        meterRatio: 0,
+        peakLevel: 0,
+        activeSampleCount: 0,
+        message: PREFLIGHT_MESSAGES.requesting,
+        detailMessage: PREFLIGHT_MESSAGES.requesting,
+        error: null,
+      });
+      return { currentRunId, priorTeardown };
+    }
+
+    /** Which microphone really opened, and the name to show for it. */
+    function describeOpenedTrack({
+      stream, isSpecificDevice, currentMatch, currentMatchedDeviceId, selectedMicLabel, browserAudioInputs,
+    }) {
+      const openedTrack = getStreamAudioTrack(stream);
+      if (isSpecificDevice && (currentMatch === MIC_PREFLIGHT_MATCH.DEVICE || currentMatch === MIC_PREFLIGHT_MATCH.LABEL)) {
+        if (openedTrack && !doesTrackMatchSelection(openedTrack, selectedMicLabel, currentMatchedDeviceId)) {
+          currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
+        }
+      }
+
+      const fallbackDisplaySource = currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK
+        ? (browserAudioInputs.find((d) => d && d.deviceId === 'default' && d.label)?.label || 'Default mic')
+        : (selectedMicLabel || 'Default mic');
+      const nextTestedDeviceName = cleanMicDisplayName(openedTrack?.label, fallbackDisplaySource);
+      return { openedTrack, openedMatch: currentMatch, nextTestedDeviceName };
+    }
+
+    /** Publish the opened stream and graph as the running test and schedule the first sample. */
+    function beginListening({
+      currentRunId, stream, openedTrack, openedMatch, nextTestedDeviceName, localCtx, localSource, localAnalyser,
+    }) {
+      testedDeviceName = nextTestedDeviceName;
+      deviceMatch = openedMatch;
+      activeStream = stream;
+      audioContext = localCtx;
+      sourceNode = localSource;
+      analyserNode = localAnalyser;
+
+      if (openedTrack && openedTrack.readyState === 'ended') {
+        handleTrackEnded(currentRunId);
+        return { started: false, reason: 'error', error: new Error('Microphone disconnected during test.') };
+      }
+      if (openedTrack && typeof openedTrack.addEventListener === 'function') {
+        activeTrack = openedTrack;
+        activeTrackEndedHandler = () => handleTrackEnded(currentRunId);
+        try {
+          openedTrack.addEventListener('ended', activeTrackEndedHandler, { once: true });
+        } catch (_err) {
+          activeTrack = null;
+          activeTrackEndedHandler = null;
+        }
+      }
+
+      startedAt = now();
+      const listeningFeedback = formatMicPreflightFeedback({
+        state: MIC_PREFLIGHT_STATES.LISTENING,
+        active: true,
+        deviceMatch,
+        testedDeviceName,
+      });
+      emit({
+        state: MIC_PREFLIGHT_STATES.LISTENING,
+        active: true,
+        level: 0,
+        meterRatio: 0,
+        peakLevel: 0,
+        activeSampleCount: 0,
+        message: listeningFeedback.message,
+        detailMessage: listeningFeedback.detailMessage,
+        error: null,
+      });
+
+      if (currentRunId !== runId) {
+        return { started: false, reason: 'cancelled' };
+      }
+
+      pollTimer = setTimer(() => {
+        pollTimer = null;
+        sampleAnalyser(currentRunId);
+      }, sampleIntervalMs);
+
+      return { started: true };
+    }
+
     async function start({
       captureMode = 'mic-and-desktop',
       isRecording = false,
@@ -726,37 +838,10 @@
       }
 
       if (typeof getUserMedia !== 'function' || typeof createAudioContext !== 'function') {
-        const err = new Error('Microphone preflight is unavailable in this environment.');
-        const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
-        await stop({ nextState: MIC_PREFLIGHT_STATES.ERROR });
-        emit({
-          state: MIC_PREFLIGHT_STATES.ERROR,
-          active: false,
-          message: feedback.message,
-          detailMessage: feedback.detailMessage,
-          error: err,
-        });
-        return { started: false, reason: 'error', error: err };
+        return await reportUnavailableEnvironment();
       }
 
-      runId += 1;
-      const currentRunId = runId;
-      const priorTeardown = teardownResources();
-      deviceMatch = null;
-      testedDeviceName = '';
-      detectedLatched = false;
-      consecutiveActiveSamples = 0;
-      emit({
-        state: MIC_PREFLIGHT_STATES.REQUESTING,
-        active: true,
-        level: 0,
-        meterRatio: 0,
-        peakLevel: 0,
-        activeSampleCount: 0,
-        message: PREFLIGHT_MESSAGES.requesting,
-        detailMessage: PREFLIGHT_MESSAGES.requesting,
-        error: null,
-      });
+      const { currentRunId, priorTeardown } = beginRun();
       await priorTeardown;
 
       if (currentRunId !== runId) {
@@ -883,17 +968,9 @@
       }
 
       // Verify opened track against the selected non-default device.
-      const openedTrack = getStreamAudioTrack(stream);
-      if (isSpecificDevice && (currentMatch === MIC_PREFLIGHT_MATCH.DEVICE || currentMatch === MIC_PREFLIGHT_MATCH.LABEL)) {
-        if (openedTrack && !doesTrackMatchSelection(openedTrack, selectedMicLabel, currentMatchedDeviceId)) {
-          currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
-        }
-      }
-
-      const fallbackDisplaySource = currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK
-        ? (browserAudioInputs.find((d) => d && d.deviceId === 'default' && d.label)?.label || 'Default mic')
-        : (selectedMicLabel || 'Default mic');
-      const nextTestedDeviceName = cleanMicDisplayName(openedTrack?.label, fallbackDisplaySource);
+      const { openedTrack, openedMatch, nextTestedDeviceName } = describeOpenedTrack({
+        stream, isSpecificDevice, currentMatch, currentMatchedDeviceId, selectedMicLabel, browserAudioInputs,
+      });
 
       let localCtx = null;
       let localSource = null;
@@ -939,57 +1016,9 @@
         return { started: false, reason: 'cancelled' };
       }
 
-      testedDeviceName = nextTestedDeviceName;
-      deviceMatch = currentMatch;
-      activeStream = stream;
-      audioContext = localCtx;
-      sourceNode = localSource;
-      analyserNode = localAnalyser;
-
-      if (openedTrack && openedTrack.readyState === 'ended') {
-        handleTrackEnded(currentRunId);
-        return { started: false, reason: 'error', error: new Error('Microphone disconnected during test.') };
-      }
-      if (openedTrack && typeof openedTrack.addEventListener === 'function') {
-        activeTrack = openedTrack;
-        activeTrackEndedHandler = () => handleTrackEnded(currentRunId);
-        try {
-          openedTrack.addEventListener('ended', activeTrackEndedHandler, { once: true });
-        } catch (_err) {
-          activeTrack = null;
-          activeTrackEndedHandler = null;
-        }
-      }
-
-      startedAt = now();
-      const listeningFeedback = formatMicPreflightFeedback({
-        state: MIC_PREFLIGHT_STATES.LISTENING,
-        active: true,
-        deviceMatch,
-        testedDeviceName,
+      return beginListening({
+        currentRunId, stream, openedTrack, openedMatch, nextTestedDeviceName, localCtx, localSource, localAnalyser,
       });
-      emit({
-        state: MIC_PREFLIGHT_STATES.LISTENING,
-        active: true,
-        level: 0,
-        meterRatio: 0,
-        peakLevel: 0,
-        activeSampleCount: 0,
-        message: listeningFeedback.message,
-        detailMessage: listeningFeedback.detailMessage,
-        error: null,
-      });
-
-      if (currentRunId !== runId) {
-        return { started: false, reason: 'cancelled' };
-      }
-
-      pollTimer = setTimer(() => {
-        pollTimer = null;
-        sampleAnalyser(currentRunId);
-      }, sampleIntervalMs);
-
-      return { started: true };
     }
 
     return {

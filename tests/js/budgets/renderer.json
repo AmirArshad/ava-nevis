@@ -9,7 +9,6 @@
     "checkGPUStatus": [365],
     "renderUpdateUi": [264],
     "renderChatStream": [251],
-    "renderOnboardingTranscriptionStep": [275],
-    "start": [278]
+    "renderOnboardingTranscriptionStep": [275]
   }
 }
