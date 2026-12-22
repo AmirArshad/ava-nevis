@@ -834,63 +834,55 @@ def _try_noop_sync_fast_path(
     }
 
 
-def _sync_connection(
-    conn: sqlite3.Connection,
-    recordings_dir: Path,
-    *,
-    fresh_build: bool = False,
-) -> Dict[str, Any]:
-    if not fresh_build:
-        fast_stats = _try_noop_sync_fast_path(conn, recordings_dir)
-        if fast_stats is not None:
-            return fast_stats
-
+def _read_known_extra_dirs(conn: sqlite3.Connection) -> List[str]:
+    """The folders below the recordings folder that the last sync found files in."""
     known_extra_dirs: List[str] = []
-    if not fresh_build:
-        extra_row = conn.execute(
-            "SELECT value FROM index_meta WHERE key = 'sync_extra_dirs'"
-        ).fetchone()
-        if extra_row and extra_row["value"]:
-            known_extra_dirs = [d for d in str(extra_row["value"]).split("\n") if d]
+    extra_row = conn.execute(
+        "SELECT value FROM index_meta WHERE key = 'sync_extra_dirs'"
+    ).fetchone()
+    if extra_row and extra_row["value"]:
+        known_extra_dirs = [d for d in str(extra_row["value"]).split("\n") if d]
+    return known_extra_dirs
 
-    # Capture pre-snapshot metadata + authoritative file stat identity BEFORE
-    # reading list_meetings() so any concurrent mutation/delete during or
-    # immediately after list_meetings() is guaranteed to fail pre==post and
-    # refuse publishing a reusable sync fingerprint (H3).
-    pre_fp, pre_racy = _compute_sync_fingerprint(recordings_dir, known_extra_dirs)
-    MeetingManager = _get_meeting_manager_cls()
-    manager = MeetingManager(recordings_dir=str(recordings_dir))
-    meetings = manager.list_meetings()
-    scan_ctx = _RecordingsScanContext(recordings_dir)
-    now_ns = time.time_ns()
 
-    if fresh_build:
-        existing_rows: Dict[str, Dict[str, Any]] = {}
-        existing_file_stats: Dict[str, Tuple[str, str, str]] = {}
-    else:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS meeting_file_stats (
-                meeting_id TEXT PRIMARY KEY,
-                transcript_sig TEXT NOT NULL,
-                captions_sig TEXT NOT NULL,
-                summary_sig TEXT NOT NULL
-            )
-            """
+def _read_existing_index_rows(
+    conn: sqlite3.Connection,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Tuple[str, str, str]]]:
+    """What the index holds per recording: the stored hashes, and the stored file signatures."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS meeting_file_stats (
+            meeting_id TEXT PRIMARY KEY,
+            transcript_sig TEXT NOT NULL,
+            captions_sig TEXT NOT NULL,
+            summary_sig TEXT NOT NULL
         )
-        existing_rows = {
-            row["meeting_id"]: dict(row)
-            for row in conn.execute(
-                "SELECT meeting_id, transcript_hash, summary_hash, captions_hash, title_hash, tag, speaker_names_hash FROM indexed_meetings"
-            ).fetchall()
-        }
-        existing_file_stats = {
-            row["meeting_id"]: (row["transcript_sig"], row["captions_sig"], row["summary_sig"])
-            for row in conn.execute(
-                "SELECT meeting_id, transcript_sig, captions_sig, summary_sig FROM meeting_file_stats"
-            ).fetchall()
-        }
+        """
+    )
+    existing_rows = {
+        row["meeting_id"]: dict(row)
+        for row in conn.execute(
+            "SELECT meeting_id, transcript_hash, summary_hash, captions_hash, title_hash, tag, speaker_names_hash FROM indexed_meetings"
+        ).fetchall()
+    }
+    existing_file_stats = {
+        row["meeting_id"]: (row["transcript_sig"], row["captions_sig"], row["summary_sig"])
+        for row in conn.execute(
+            "SELECT meeting_id, transcript_sig, captions_sig, summary_sig FROM meeting_file_stats"
+        ).fetchall()
+    }
+    return existing_rows, existing_file_stats
 
+
+def _collect_changed_snapshots(
+    manager: Any,
+    meetings: Sequence[Dict[str, Any]],
+    existing_rows: Dict[str, Dict[str, Any]],
+    existing_file_stats: Dict[str, Tuple[str, str, str]],
+    scan_ctx: _RecordingsScanContext,
+    now_ns: int,
+) -> Tuple[List[Dict[str, Any]], set[str]]:
+    """Read every recording whose record or files changed. Also returns the ids that still exist."""
     snapshots: List[Dict[str, Any]] = []
     live_ids = set()
     for meeting in meetings:
@@ -920,15 +912,21 @@ def _sync_connection(
         )
         if snap is not None:
             snapshots.append(snap)
+    return snapshots, live_ids
 
-    removed_ids = [mid for mid in existing_rows if mid not in live_ids]
-    added_or_updated = 0
-    now_iso = _utc_now_iso()
 
+def _resolve_stable_fingerprint(
+    recordings_dir: Path,
+    snapshots: Sequence[Dict[str, Any]],
+    known_extra_dirs: Sequence[str],
+    extra_dirs_sorted: Sequence[str],
+    pre_fp: Optional[str],
+    pre_racy: bool,
+) -> str:
+    """Fingerprint again after the reads. Empty unless nothing moved and every file was trusted."""
     any_read_error = any(bool(snap.get("had_read_error")) for snap in snapshots)
     any_racy_stat = any(bool(snap.get("has_racy_stat")) for snap in snapshots)
 
-    extra_dirs_sorted = sorted(scan_ctx.extra_dirs)
     post_fp, post_racy = _compute_sync_fingerprint(recordings_dir, extra_dirs_sorted)
     extra_dirs_covered = set(extra_dirs_sorted).issubset(set(known_extra_dirs))
     if (
@@ -944,14 +942,158 @@ def _sync_connection(
         stable_fp = post_fp
     else:
         stable_fp = ""
+    return stable_fp
 
-    if fresh_build:
-        meeting_rows = []
-        file_stat_rows = []
-        passage_rows = []
+
+def _write_fresh_index(
+    conn: sqlite3.Connection,
+    snapshots: Sequence[Dict[str, Any]],
+    *,
+    now_iso: str,
+    stable_fp: str,
+    extra_dirs_sorted: Sequence[str],
+) -> Tuple[int, int, int]:
+    """Fill an empty index in one transaction. Returns the written, total and passage counts."""
+    added_or_updated = 0
+    meeting_rows = []
+    file_stat_rows = []
+    passage_rows = []
+    for snap in snapshots:
+        mid = snap["meeting_id"]
+        meeting_rows.append(
+            (
+                mid,
+                snap["title"],
+                snap["date_iso"],
+                snap["duration_sec"],
+                snap["language"],
+                snap["tag"],
+                snap["speaker_names_hash"],
+                snap["transcript_hash"],
+                snap["summary_hash"],
+                snap["captions_hash"],
+                snap["title_hash"],
+                now_iso,
+            )
+        )
+        if not snap.get("had_read_error") and not snap.get("has_racy_stat"):
+            file_stat_rows.append(
+                (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+            )
+        for p in _build_passages_for_snapshot(snap):
+            passage_rows.append(
+                (
+                    mid,
+                    p["kind"],
+                    p["seq_index"],
+                    p["start_ms"],
+                    p["end_ms"],
+                    p["title"],
+                    p["speaker"],
+                    p["text"],
+                    p["source_transcript_hash"],
+                )
+            )
+        added_or_updated += 1
+
+    total_meetings = len(meeting_rows)
+    total_passages = len(passage_rows)
+
+    with conn:
+        if meeting_rows:
+            conn.executemany(
+                """
+                INSERT INTO indexed_meetings (
+                    meeting_id, title, date_iso, duration_sec, language,
+                    tag, speaker_names_hash,
+                    transcript_hash, summary_hash, captions_hash, title_hash, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                meeting_rows,
+            )
+        if file_stat_rows:
+            conn.executemany(
+                """
+                INSERT INTO meeting_file_stats (
+                    meeting_id, transcript_sig, captions_sig, summary_sig
+                ) VALUES (?, ?, ?, ?)
+                """,
+                file_stat_rows,
+            )
+        if passage_rows:
+            conn.executemany(
+                """
+                INSERT INTO passages (
+                    meeting_id, kind, seq_index, start_ms, end_ms,
+                    title, speaker, text, source_transcript_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                passage_rows,
+            )
+        conn.executemany(
+            "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
+            [
+                ("last_synced_at", now_iso),
+                ("sync_fingerprint", stable_fp),
+                ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
+                ("total_meetings", str(total_meetings)),
+                ("total_passages", str(total_passages)),
+            ],
+        )
+    return added_or_updated, total_meetings, total_passages
+
+
+def _write_incremental_index(
+    conn: sqlite3.Connection,
+    snapshots: Sequence[Dict[str, Any]],
+    removed_ids: Sequence[str],
+    existing_rows: Dict[str, Dict[str, Any]],
+    *,
+    now_iso: str,
+    stable_fp: str,
+    extra_dirs_sorted: Sequence[str],
+) -> Tuple[int, int, int]:
+    """Bring the index up to date in one transaction. Returns the written, total and passage counts."""
+    added_or_updated = 0
+    stat_refresh_rows: List[Tuple[str, str, str, str]] = []
+    stat_clear_ids: List[Tuple[str]] = []
+    with conn:
+        for mid in removed_ids:
+            conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
+            conn.execute("DELETE FROM indexed_meetings WHERE meeting_id = ?", (mid,))
+            conn.execute("DELETE FROM meeting_file_stats WHERE meeting_id = ?", (mid,))
+
         for snap in snapshots:
             mid = snap["meeting_id"]
-            meeting_rows.append(
+            can_cache_stats = not snap.get("had_read_error") and not snap.get("has_racy_stat")
+            prev = existing_rows.get(mid)
+            if (
+                prev
+                and prev["title_hash"] == snap["title_hash"]
+                and prev["transcript_hash"] == snap["transcript_hash"]
+                and prev["captions_hash"] == snap["captions_hash"]
+                and prev["summary_hash"] == snap["summary_hash"]
+                and prev["tag"] == snap["tag"]
+                and prev["speaker_names_hash"] == snap["speaker_names_hash"]
+            ):
+                if can_cache_stats:
+                    stat_refresh_rows.append(
+                        (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+                    )
+                else:
+                    stat_clear_ids.append((mid,))
+                continue
+
+            passages = _build_passages_for_snapshot(snap)
+            conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO indexed_meetings (
+                    meeting_id, title, date_iso, duration_sec, language,
+                    tag, speaker_names_hash,
+                    transcript_hash, summary_hash, captions_hash, title_hash, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
                 (
                     mid,
                     snap["title"],
@@ -965,14 +1107,27 @@ def _sync_connection(
                     snap["captions_hash"],
                     snap["title_hash"],
                     now_iso,
-                )
+                ),
             )
-            if not snap.get("had_read_error") and not snap.get("has_racy_stat"):
-                file_stat_rows.append(
-                    (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
+            if can_cache_stats:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO meeting_file_stats (
+                        meeting_id, transcript_sig, captions_sig, summary_sig
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"]),
                 )
-            for p in _build_passages_for_snapshot(snap):
-                passage_rows.append(
+            else:
+                conn.execute("DELETE FROM meeting_file_stats WHERE meeting_id = ?", (mid,))
+            conn.executemany(
+                """
+                INSERT INTO passages (
+                    meeting_id, kind, seq_index, start_ms, end_ms,
+                    title, speaker, text, source_transcript_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
                     (
                         mid,
                         p["kind"],
@@ -984,170 +1139,94 @@ def _sync_connection(
                         p["text"],
                         p["source_transcript_hash"],
                     )
-                )
+                    for p in passages
+                ],
+            )
             added_or_updated += 1
 
-        total_meetings = len(meeting_rows)
-        total_passages = len(passage_rows)
-
-        with conn:
-            if meeting_rows:
-                conn.executemany(
-                    """
-                    INSERT INTO indexed_meetings (
-                        meeting_id, title, date_iso, duration_sec, language,
-                        tag, speaker_names_hash,
-                        transcript_hash, summary_hash, captions_hash, title_hash, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    meeting_rows,
-                )
-            if file_stat_rows:
-                conn.executemany(
-                    """
-                    INSERT INTO meeting_file_stats (
-                        meeting_id, transcript_sig, captions_sig, summary_sig
-                    ) VALUES (?, ?, ?, ?)
-                    """,
-                    file_stat_rows,
-                )
-            if passage_rows:
-                conn.executemany(
-                    """
-                    INSERT INTO passages (
-                        meeting_id, kind, seq_index, start_ms, end_ms,
-                        title, speaker, text, source_transcript_hash
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    passage_rows,
-                )
+        if stat_refresh_rows:
             conn.executemany(
-                "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
-                [
-                    ("last_synced_at", now_iso),
-                    ("sync_fingerprint", stable_fp),
-                    ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
-                    ("total_meetings", str(total_meetings)),
-                    ("total_passages", str(total_passages)),
-                ],
+                """
+                INSERT OR REPLACE INTO meeting_file_stats (
+                    meeting_id, transcript_sig, captions_sig, summary_sig
+                ) VALUES (?, ?, ?, ?)
+                """,
+                stat_refresh_rows,
             )
+        if stat_clear_ids:
+            conn.executemany(
+                "DELETE FROM meeting_file_stats WHERE meeting_id = ?",
+                stat_clear_ids,
+            )
+
+        total_meetings = int(conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
+        total_passages = int(conn.execute("SELECT COUNT(*) FROM passages").fetchone()[0])
+        conn.executemany(
+            "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
+            [
+                ("last_synced_at", now_iso),
+                ("sync_fingerprint", stable_fp),
+                ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
+                ("total_meetings", str(total_meetings)),
+                ("total_passages", str(total_passages)),
+            ],
+        )
+    return added_or_updated, total_meetings, total_passages
+
+
+def _sync_connection(
+    conn: sqlite3.Connection,
+    recordings_dir: Path,
+    *,
+    fresh_build: bool = False,
+) -> Dict[str, Any]:
+    if not fresh_build:
+        fast_stats = _try_noop_sync_fast_path(conn, recordings_dir)
+        if fast_stats is not None:
+            return fast_stats
+
+    known_extra_dirs: List[str] = []
+    if not fresh_build:
+        known_extra_dirs = _read_known_extra_dirs(conn)
+
+    # Capture pre-snapshot metadata + authoritative file stat identity BEFORE
+    # reading list_meetings() so any concurrent mutation/delete during or
+    # immediately after list_meetings() is guaranteed to fail pre==post and
+    # refuse publishing a reusable sync fingerprint (H3).
+    pre_fp, pre_racy = _compute_sync_fingerprint(recordings_dir, known_extra_dirs)
+    MeetingManager = _get_meeting_manager_cls()
+    manager = MeetingManager(recordings_dir=str(recordings_dir))
+    meetings = manager.list_meetings()
+    scan_ctx = _RecordingsScanContext(recordings_dir)
+    now_ns = time.time_ns()
+
+    if fresh_build:
+        existing_rows: Dict[str, Dict[str, Any]] = {}
+        existing_file_stats: Dict[str, Tuple[str, str, str]] = {}
     else:
-        stat_refresh_rows: List[Tuple[str, str, str, str]] = []
-        stat_clear_ids: List[Tuple[str]] = []
-        with conn:
-            for mid in removed_ids:
-                conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
-                conn.execute("DELETE FROM indexed_meetings WHERE meeting_id = ?", (mid,))
-                conn.execute("DELETE FROM meeting_file_stats WHERE meeting_id = ?", (mid,))
+        existing_rows, existing_file_stats = _read_existing_index_rows(conn)
 
-            for snap in snapshots:
-                mid = snap["meeting_id"]
-                can_cache_stats = not snap.get("had_read_error") and not snap.get("has_racy_stat")
-                prev = existing_rows.get(mid)
-                if (
-                    prev
-                    and prev["title_hash"] == snap["title_hash"]
-                    and prev["transcript_hash"] == snap["transcript_hash"]
-                    and prev["captions_hash"] == snap["captions_hash"]
-                    and prev["summary_hash"] == snap["summary_hash"]
-                    and prev["tag"] == snap["tag"]
-                    and prev["speaker_names_hash"] == snap["speaker_names_hash"]
-                ):
-                    if can_cache_stats:
-                        stat_refresh_rows.append(
-                            (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
-                        )
-                    else:
-                        stat_clear_ids.append((mid,))
-                    continue
+    snapshots, live_ids = _collect_changed_snapshots(
+        manager, meetings, existing_rows, existing_file_stats, scan_ctx, now_ns
+    )
 
-                passages = _build_passages_for_snapshot(snap)
-                conn.execute("DELETE FROM passages WHERE meeting_id = ?", (mid,))
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO indexed_meetings (
-                        meeting_id, title, date_iso, duration_sec, language,
-                        tag, speaker_names_hash,
-                        transcript_hash, summary_hash, captions_hash, title_hash, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        mid,
-                        snap["title"],
-                        snap["date_iso"],
-                        snap["duration_sec"],
-                        snap["language"],
-                        snap["tag"],
-                        snap["speaker_names_hash"],
-                        snap["transcript_hash"],
-                        snap["summary_hash"],
-                        snap["captions_hash"],
-                        snap["title_hash"],
-                        now_iso,
-                    ),
-                )
-                if can_cache_stats:
-                    conn.execute(
-                        """
-                        INSERT OR REPLACE INTO meeting_file_stats (
-                            meeting_id, transcript_sig, captions_sig, summary_sig
-                        ) VALUES (?, ?, ?, ?)
-                        """,
-                        (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"]),
-                    )
-                else:
-                    conn.execute("DELETE FROM meeting_file_stats WHERE meeting_id = ?", (mid,))
-                conn.executemany(
-                    """
-                    INSERT INTO passages (
-                        meeting_id, kind, seq_index, start_ms, end_ms,
-                        title, speaker, text, source_transcript_hash
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    [
-                        (
-                            mid,
-                            p["kind"],
-                            p["seq_index"],
-                            p["start_ms"],
-                            p["end_ms"],
-                            p["title"],
-                            p["speaker"],
-                            p["text"],
-                            p["source_transcript_hash"],
-                        )
-                        for p in passages
-                    ],
-                )
-                added_or_updated += 1
+    removed_ids = [mid for mid in existing_rows if mid not in live_ids]
+    now_iso = _utc_now_iso()
 
-            if stat_refresh_rows:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO meeting_file_stats (
-                        meeting_id, transcript_sig, captions_sig, summary_sig
-                    ) VALUES (?, ?, ?, ?)
-                    """,
-                    stat_refresh_rows,
-                )
-            if stat_clear_ids:
-                conn.executemany(
-                    "DELETE FROM meeting_file_stats WHERE meeting_id = ?",
-                    stat_clear_ids,
-                )
+    extra_dirs_sorted = sorted(scan_ctx.extra_dirs)
+    stable_fp = _resolve_stable_fingerprint(
+        recordings_dir, snapshots, known_extra_dirs, extra_dirs_sorted, pre_fp, pre_racy
+    )
 
-            total_meetings = int(conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
-            total_passages = int(conn.execute("SELECT COUNT(*) FROM passages").fetchone()[0])
-            conn.executemany(
-                "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
-                [
-                    ("last_synced_at", now_iso),
-                    ("sync_fingerprint", stable_fp),
-                    ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
-                    ("total_meetings", str(total_meetings)),
-                    ("total_passages", str(total_passages)),
-                ],
-            )
+    if fresh_build:
+        added_or_updated, total_meetings, total_passages = _write_fresh_index(
+            conn, snapshots, now_iso=now_iso, stable_fp=stable_fp, extra_dirs_sorted=extra_dirs_sorted
+        )
+    else:
+        added_or_updated, total_meetings, total_passages = _write_incremental_index(
+            conn, snapshots, removed_ids, existing_rows,
+            now_iso=now_iso, stable_fp=stable_fp, extra_dirs_sorted=extra_dirs_sorted,
+        )
 
     return {
         "schemaVersion": INDEX_SCHEMA_VERSION,

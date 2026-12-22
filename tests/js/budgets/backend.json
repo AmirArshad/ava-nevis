@@ -5,7 +5,6 @@
   },
   "pythonFunctions": {
     "scan_and_sync_recordings": [274],
-    "main": [275],
-    "_sync_connection": [323]
+    "main": [275]
   }
 }
