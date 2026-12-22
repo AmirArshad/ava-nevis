@@ -332,3 +332,13 @@ test('an attempt replaced by a newer one leaves the queue row to it', async (t) 
   const other = createQwenHarness(t, { points: { commit: (job) => { other.state.activeMeetingId = 'meeting-2'; job.fail('no reply'); } } });
   assert.equal((await other.runJob()).running, 'meeting-2');
 });
+
+test('an attempt whose transcript is already saved is refused and its files stay', async (t) => {
+  const harness = createQwenHarness(t);
+  fs.writeFileSync(candidateOf(harness), 'saved');
+  harness.meeting.transcriptPath = candidateOf(harness);
+  const { error, files } = await harness.runJob();
+  assert.equal(error?.code, 'STALE_TRANSCRIPTION_ATTEMPT');
+  assert.deepEqual(files, ['weekly.transcript-ID.md']);
+  assert.equal(fs.readFileSync(candidateOf(harness), 'utf8'), 'saved');
+});

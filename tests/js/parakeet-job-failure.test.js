@@ -310,3 +310,14 @@ test('a failed job does not take the slot from another meeting', async (t) => {
   const harness = createParakeetHarness(t, { points: { commit: (job) => { harness.state.activeMeetingId = 'meeting-2'; job.fail('no reply'); } } });
   assert.equal((await harness.runJob()).running, 'meeting-2');
 });
+
+test('an attempt whose transcript is already saved is refused and its files stay', async (t) => {
+  const harness = createParakeetHarness(t);
+  const saved = path.join(harness.recordingsDir, 'weekly.transcript-attempt-1.md');
+  fs.writeFileSync(saved, 'saved');
+  harness.meeting.transcriptPath = saved;
+  const { error, files } = await harness.runJob();
+  assert.equal(error?.code, 'STALE_TRANSCRIPTION_ATTEMPT');
+  assert.deepEqual(files, ['weekly.transcript-ID.md']);
+  assert.equal(fs.readFileSync(saved, 'utf8'), 'saved');
+});

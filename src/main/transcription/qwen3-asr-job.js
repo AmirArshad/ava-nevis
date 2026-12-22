@@ -281,7 +281,12 @@ function createQwen3AsrJob(context) {
     }
     const audioFile = assertSafeExistingRecordingAudioPath(meeting.audioPath);
     const parsed = path.parse(audioFile);
-    qwen3AsrJobState.candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
+    const candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
+    // A resume that read the library too early can start a saved attempt again. Its file is the transcript now.
+    if (path.basename(String(meeting.transcriptPath || '')) === path.basename(candidatePath)) {
+      throw createQwen3AsrError('This transcript is already saved.', 'STALE_TRANSCRIPTION_ATTEMPT');
+    }
+    qwen3AsrJobState.candidatePath = candidatePath;
     if (!isSafeRecordingsMarkdownPath({ filePath: qwen3AsrJobState.candidatePath, recordingsDir: getRecordingsDir() })) {
       throw createQwen3AsrError('Invalid candidate transcript path.', 'QWEN3_ASR_INVALID_OUTPUT');
     }

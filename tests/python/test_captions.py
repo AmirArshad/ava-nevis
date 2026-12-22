@@ -253,3 +253,18 @@ def test_mlx_dictionary_word_tokens_preserve_internal_joining():
     cues, precision = build_caption_cues([{"text": "Hello world", "words": words}])
     assert precision == "word"
     assert cues[0]["text"] == "Hello world"
+
+
+def test_write_text_atomic_waits_for_a_file_that_is_locked_for_a_moment(tmp_path, monkeypatch):
+    replace = captions_module.os.replace
+    refusals = [PermissionError("locked"), PermissionError("locked")]
+
+    def locked_twice(source, target):
+        if refusals:
+            raise refusals.pop()
+        replace(source, target)
+
+    monkeypatch.setattr(captions_module.os, "replace", locked_twice)
+    write_text_atomic(tmp_path / "weekly.md", "new")
+    assert refusals == []
+    assert [path.name for path in tmp_path.iterdir()] == ["weekly.md"]

@@ -755,3 +755,19 @@ test('an interrupted speaker or captions write leaves the old file and no tempor
     assert.deepEqual(fixture.files(), ['weekly.md', 'weekly.speakers.json'], step);
   }
 });
+
+test('a file that is locked for a moment does not lose the speaker file', async (t) => {
+  let refusals = 2;
+  const fixture = createSidecarFixture(t, {
+    rename: async (from, to) => {
+      if (refusals > 0) {
+        refusals -= 1;
+        throw Object.assign(new Error('locked'), { code: 'EPERM' });
+      }
+      return fs.promises.rename(from, to);
+    },
+  });
+  await fixture.save();
+  assert.equal(refusals, 0);
+  assert.deepEqual(fixture.files(), ['weekly.md', 'weekly.speakers.json']);
+});

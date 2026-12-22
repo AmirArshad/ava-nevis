@@ -432,7 +432,12 @@ function createParakeetJob(context) {
     if (!exactRequest) throw createParakeetError('Saved Parakeet selection is unavailable.', 'PARAKEET_SELECTION_UNAVAILABLE');
     const audioFile = assertSafeExistingRecordingAudioPath(meeting.audioPath);
     const parsed = path.parse(audioFile);
-    parakeetJobState.candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
+    const candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
+    // A resume that read the library too early can start a saved attempt again. Its file is the transcript now.
+    if (path.basename(String(meeting.transcriptPath || '')) === path.basename(candidatePath)) {
+      throw createParakeetError('This transcript is already saved.', 'STALE_TRANSCRIPTION_ATTEMPT');
+    }
+    parakeetJobState.candidatePath = candidatePath;
     if (!isSafeRecordingsMarkdownPath({ filePath: parakeetJobState.candidatePath, recordingsDir: getRecordingsDir() })) {
       throw createParakeetError('Invalid candidate transcript path.', 'PARAKEET_INVALID_OUTPUT');
     }

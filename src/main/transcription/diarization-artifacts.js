@@ -218,6 +218,20 @@ function createDiarizationArtifacts(context) {
     return { diarizationStatus, catalogModelRef, engine, requiredDevice: availability.runtimeDevice };
   }
 
+  /** On Windows, antivirus or an indexer can hold a new file for a moment. */
+  async function renameWithRetry(from, to) {
+    for (const delayMs of [50, 100, 200, 400]) {
+      try {
+        await fs.promises.rename(from, to);
+        return;
+      } catch (error) {
+        if (!['EACCES', 'EBUSY', 'EPERM'].includes(error?.code)) throw error;
+        await new Promise((resolve) => { setTimeout(resolve, delayMs); });
+      }
+    }
+    await fs.promises.rename(from, to);
+  }
+
   /** Write a sidecar so that an interruption leaves the old file or the new one. */
   async function writeSidecarAtomic(filePath, payload) {
     const target = path.resolve(filePath);
@@ -229,7 +243,7 @@ function createDiarizationArtifacts(context) {
     const tempPath = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
     try {
       await fs.promises.writeFile(tempPath, jsonText, { encoding: 'utf8', flush: true });
-      await fs.promises.rename(tempPath, target);
+      await renameWithRetry(tempPath, target);
     } catch (error) {
       await fs.promises.rm(tempPath, { force: true }).catch(() => {});
       throw error;

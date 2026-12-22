@@ -8,6 +8,7 @@ import math
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -392,6 +393,17 @@ def validate_captions_payload(
     return True, None
 
 
+def _replace_with_retry(source: str, target: Path) -> None:
+    """On Windows, antivirus or an indexer can hold a new file for a moment."""
+    for delay in (0.05, 0.1, 0.2, 0.4):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            time.sleep(delay)
+    os.replace(source, target)
+
+
 def write_text_atomic(output_path: Path | str, text: str) -> Path:
     """Write UTF-8 text so that an interruption leaves the old file or the new one.
 
@@ -409,7 +421,7 @@ def write_text_atomic(output_path: Path | str, text: str) -> Path:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_name, target)
+        _replace_with_retry(temp_name, target)
     finally:
         if os.path.exists(temp_name):
             os.unlink(temp_name)
