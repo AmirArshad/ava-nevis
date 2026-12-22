@@ -38,6 +38,7 @@
   "createHistoryQaService.serverStopTimeoutMs",
   "createHistoryQaService.verifyLlamaCudaMaps",
   "createHistorySearchService.commandTimeoutMs",
+  "createHistorySearchService.syncTimeoutMs",
   "createPythonRuntime.platform",
   "createRecorderService.clearIntervalFn",
   "createRecorderService.diskSpaceCheckIntervalMs",
