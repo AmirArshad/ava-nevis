@@ -47,6 +47,7 @@
   "createRecorderService.resolveRecorderModule",
   "createRecorderService.resolveRecoveryCandidateTimeoutMsFn",
   "createRecorderService.setIntervalFn",
+  "createRecorderService.startupCancelGraceMs",
   "createRecordingPresenceService.clearIntervalFn",
   "createRecordingPresenceService.clearTimeoutFn",
   "createRecordingPresenceService.dirname",
