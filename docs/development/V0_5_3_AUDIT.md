@@ -66,7 +66,7 @@ Thirteen new slices join Phase 3, one each joins Phases 2, 4 and 5, and four exi
 | **3.16** | Rendered Markdown keeps underscores in names, and right-to-left summaries and answers lay out correctly. | A6#8, A6#9 |
 | **3.17** | A transcript's header lines and the "no speech" notice are not fed to the summary as speech. | A3#1, A3#14 |
 | **3.18** | Search and Chat follow a renamed speaker for untimed labels too. | A2#6 |
-| 4.3 (existing) | Storage changes join the quit drain, so quitting cannot cut one short. | A4#2 |
+| 4.3 (moved to `v0.6.0`) | Storage changes join the quit drain, so quitting cannot cut one short. | A4#2 |
 | **4.9** | Two recordings that get the same fallback ID in one second are both imported. Do this before 4.5. | A2#3 |
 | **5.4** | Build script hardening in the file 5.1 changes: no shell for build paths, strict redirect handling, archive entry checks, a fresh extraction folder. | A5#11, A5#12, A5#14, A5+ |
 
@@ -158,7 +158,7 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | # | Finding | Verdict | Severity | First file | Destination |
 |---|---|---|---|---|---|
 | 1 | Lost Parakeet commit reply deletes the published Markdown | Confirmed | must-fix | `src/main/transcription-service.js` | Slice 3.12 |
-| 2 | Cache deletion can bypass quit draining | Confirmed | should-fix | `src/main/storage-export-service.js` | Slice 4.3 |
+| 2 | Cache deletion can bypass quit draining | Confirmed | should-fix | `src/main/storage-export-service.js` | Slice 4.3, moved to `v0.6.0` |
 | 3 | Inconsistent IPC sender checks | Partly | should-fix | `src/main.js` | Not in v0.5.3. New handlers in 4.7 use the sender check |
 | 4 | Finalization consumes capture settings before persistence | Confirmed | must-fix | `src/main/recorder-service.js` | Slice 3.13 |
 | 5 | Direct writers truncate files and follow internal links | Confirmed | should-fix | `src/main/file-export-ipc.js` | Slice 3.14 |

@@ -177,15 +177,14 @@ Fast-follow release after `v0.5.1`. Not started. See the design plan.
 
 - **Optional multilingual transcription engine (`H-10` — Qwen3-ASR).** Add local transcription for Farsi (Persian) and other languages outside Parakeet v3's 25 European languages behind a removable engine-adapter boundary, offering both the lightweight (`0.6B`) and larger (`1.7B`) model options during onboarding and in Settings.
 
-### v0.5.3 — Storage location, backup restore & runtime maintenance
+### v0.5.3 — Summary fixes, code health & runtime maintenance
 
-Combines Workstream G (moved from `v0.5.2` on `2026-12-17`; design locked in section 6.7 of the v0.5.0 plan) with the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`):
+Holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore moved to [`v0.6.0`](#v060--storage-location--backup-restore) on `2026-12-22`:
 
-Work runs on `release/0.5.3` in eight phases, including a code-health phase that splits the largest source files before the remaining fixes land, each cut into slices and closed by a full test run and an adversarial review. See the release plan for the phases and [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification) for status.
+Work runs on `release/0.5.3` in seven phases, including a code-health phase that splits the largest source files before the remaining fixes land, each cut into slices and closed by a full test run and an adversarial review. See the release plan for the phases and [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification) for status.
 
 - **CRITICAL — Fix local summary HTTP 400 failures and opaque error reporting on `llama-server`.** Parse and surface `llama-server` HTTP 400 error bodies, fail fast with a clear Repair notice when a summary runtime needs Repair, and fix long diarised meeting chunk budgeting / token estimation so timestamped chunks never overflow `n_ctx`.
 - **Local AI LLM catalogue cleanup & new Mistral Nano / Lite models.** Trim superseded/redundant models of similar sizes from the Summaries & Chat catalogue and add the two new Mistral **Nano** and **Lite** models (released `2026-12-17`).
-- **Changeable storage location & ZIP64 Import/Restore.** Move recordings and Chat threads to a folder you choose, and restore a `v0.5.0+` ZIP64 export (Merge by default, with a separate confirmed option to replace all local data). A move is verified file by file before the old copy is removed, and the search index stays in the app folder.
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
@@ -194,6 +193,12 @@ Work runs on `release/0.5.3` in eight phases, including a code-health phase that
 - **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
 - **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
 - **Deep hardware, summary & accessibility qualification** (Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
+
+### v0.6.0 — Storage location & backup restore
+
+Moved out of `v0.5.3` on `2026-12-22` to keep that release smaller. Planned beside the Audio Centre. The design is locked in section 6.7 of the v0.5.0 plan.
+
+- **Changeable storage location & ZIP64 Import/Restore.** Move recordings and Chat threads to a folder you choose, and restore a `v0.5.0+` ZIP64 export (Merge by default, with a separate confirmed option to replace all local data). A move is verified file by file before the old copy is removed, and the search index stays in the app folder.
 
 ### Supporting work
 

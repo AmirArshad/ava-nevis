@@ -67,7 +67,7 @@ Full architectural audit, upgrade matrix, and store submission design live in th
 - [x] **Workstream D — Tune the CPU-first experience** — *Complete (`2026-12-14`):* CPU pacing/status messaging landed (`c276bff`) and Parakeet v3 CPU (`int8`) default verified on clean Windows Sandbox CPU-only guests (Direct NSIS & Store MSIX, plus 6/6 passing CPU benchmark) alongside Linux Omarchy CPU-only (`H-9`).
 - [x] **Workstream E — Bundle audit & safe build-time trims** — *Linux, macOS, and Windows Direct NSIS & Store MSIX (`L-3`, `2026-12-13`, `b83d04a`) byte audits and verifications complete ([V0_5_BUNDLE_AUDIT.md](docs/development/V0_5_BUNDLE_AUDIT.md)).* Linux post-`L-2`/`L-2b`/`H-3`/`H-14` installers: AppImage `268.05 MB`, `pacman` `247.57 MB`, `deb` `203.06 MB`, `linux-unpacked` `715.10 MB` (`1,640` `.pyc`). macOS post-`H-3`/`H-14`/`H-15` notarized DMG: `1,029.12 MB` (`1,684` `.pyc`, `0` stale). Windows `L-3` Stage 1 removed `67` paths / `120,422,475` B (`114.84 MiB`), repeat `prepare-build` removed `0` bytes, Direct NSIS dropped to **`203,681,045` B** (`-25.17%` vs `272,188,943` B), Store `parakeetTrim` removed `301` paths / `20,332,461` B, Store MSIX dropped to **`690,537,855` B** (`-22.52%` vs `891,271,536` B), and `verify-windows-python-trim.js`, `verify-parakeet-base-runtime.js`, `verify-speakrs-packaging.js`, and `verify:msix` all passed. Decision **E1** is closed for `v0.5.0` by `H-13`; Decision **S1** is locked to `S1-A`.
 - [x] **Workstream F — Quality-of-life polish** — landed per-backend GPU setup wording + links in-app, pre-meeting `"Test mic"` live signal/silence preflight check, and obvious History export & search affordances (`47cc0d5`).
-- [x] **Workstream G — Portable ZIP64 Export & Broader Settings (`v0.5.0` slice)** — shipped human-readable streaming ZIP64 Export (recordings, transcripts, sidecars, chat histories, portable settings; no AI models; privacy warning + `manifest.json` SHA-256s; verified on macOS packaged app in `ba9483a`) plus low-risk Settings additions (disk usage + Open data folder, default capture mode, editable default language, default export format, clear transient caches) (`47cc0d5`, updated in `H-2`). Changeable user-data storage location (`recordings/` + `chat/`) and matching ZIP64 Import/Restore (Merge default + confirmed Replace-all) remain design-locked for [`v0.5.3`](#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification).
+- [x] **Workstream G — Portable ZIP64 Export & Broader Settings (`v0.5.0` slice)** — shipped human-readable streaming ZIP64 Export (recordings, transcripts, sidecars, chat histories, portable settings; no AI models; privacy warning + `manifest.json` SHA-256s; verified on macOS packaged app in `ba9483a`) plus low-risk Settings additions (disk usage + Open data folder, default capture mode, editable default language, default export format, clear transient caches) (`47cc0d5`, updated in `H-2`). Changeable user-data storage location (`recordings/` + `chat/`) and matching ZIP64 Import/Restore (Merge default + confirmed Replace-all) remain design-locked for [`v0.6.0`](#v060--storage-location-and-importrestore).
 
 ### Wave 2 — Store distribution architecture & Microsoft Store (`MSIX`, post-`v0.5.1` submission)
 
@@ -196,9 +196,9 @@ Fast-follow Direct release after `v0.5.1`, merged to `master` and tagged `v0.5.2
 
 ## Planned release: v0.5.3 — Runtime maintenance, KV cache & deep qualification
 
-Combines Storage location & backup restore (moved from `v0.5.2` on `2026-12-17`) with the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`).
+Holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore, which were Phase 4, moved to [`v0.6.0`](#v060--storage-location-and-importrestore) on `2026-12-22` because the release had become too big.
 
-Work runs on `release/0.5.3` in eight phases: Phase 0, Phases 1 to 6, and Phase R (code health) between Phase 2 and Phase 3. Each phase is cut into slices, and the slice numbers below match the release plan, which holds the files, acceptance checks, lanes, open decisions and the orchestrator prompt. A phase is pushed only after `npm run test:all` passes and an adversarial review of the whole phase diff is done. `v0.5.3` ships as one release with all phases, and the lead stops for a go after each phase. Machines: Windows PC with RTX 4070, CachyOS on the same PC, M4 Pro MacBook Pro, and Omarchy on a 2013 MacBook Pro.
+Work runs on `release/0.5.3` in seven phases: Phases 0, 1, 2, 3, 5 and 6, and Phase R (code health) between Phase 2 and Phase 3. Each phase is cut into slices, and the slice numbers below match the release plan, which holds the files, acceptance checks, lanes, open decisions and the orchestrator prompt. A phase is pushed only after `npm run test:all` passes and an adversarial review of the whole phase diff is done. `v0.5.3` ships as one release with all phases, and the lead stops for a go after each phase. Machines: Windows PC with RTX 4070, CachyOS on the same PC, M4 Pro MacBook Pro, and Omarchy on a 2013 MacBook Pro.
 
 ### Phase 0 — Baseline and blind audit
 
@@ -328,6 +328,7 @@ From the review by user flow (`R.12`, `2026-12-22`, [record](docs/development/V0
 - [ ] **`3.35`** Search finds text after a failed re-transcription and in languages without spaces, and a large index can finish (F4-4, F4-10, F4-11).
 - [ ] **`3.36`** Chat reads date ranges, today and "latest" correctly, and skips recordings without text (F4-5 to F4-8).
 - [ ] **`3.37`** AI model set-up keeps a working runtime and its records when a later step fails (F3-1, F3-2, F3-4, F3-6, F3-7, F3-11, F3-12, F3-14).
+- [ ] **`4.9`** Two recordings that get the same fallback ID in one second are both imported (audit A2#3). Moved here from Phase 4 on `2026-12-22`.
 
 **Gate of the second part of 3A (`2026-12-22`):** full suite green at `8c609350` on Linux (3,011 JS tests with 4 skipped, 1,891 Python tests with 5 skipped, syntax check). A fresh review of the whole change returned eight findings, one of them blocking: on macOS a pause in desktop sound during the countdown put desktop audio too late for the whole recording. Six were fixed. A second review of those fixes returned seven more, none blocking, all fixed; these last fixes had no third review. Two older faults stay open and are listed below. The checks with real devices are open on Linux and Windows: [v0.5.3 recorder check](tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332).
 
@@ -346,21 +347,6 @@ Found during 3A and not fixed, to be planned:
 - [ ] macOS ScreenCaptureKit: when the display sleeps, desktop audio stops (the app warns), and a new recording with desktop audio cannot start until it wakes. Seen with the fallback forced.
 - [ ] When the app restarts while the old recorder is still saving, nothing looks for the recording again once it is finished. It appears after the next History refresh or start.
 - [ ] No hosted runner has `ffmpeg` for the Python tests, so the tests that run a whole recording and read the saved file are skipped there. `scripts/stage-test-ffmpeg.js` already provides it for the JavaScript tests.
-
-### Phase 4 — Storage location and Import/Restore
-
-**Workstream G follow-up: changeable storage location & ZIP64 Import/Restore** — allow moving `recordings/` + `chat/` user-data storage location and add matching portable ZIP64 Import/Restore (Merge default + confirmed Replace-all). Not started; the locked design is unchanged.
-
-- [ ] **`4.0`** Covered by slice `R.6`, which landed: skip. The old text: prep refactor, only if Merge import has to change `scan_and_sync_recordings` or `_sync_connection`: split that function by job in a behaviour-preserving commit. Skip if Merge can call both unchanged.
-- [ ] **`4.1`** One main-process data-root resolver that owns `userData/storage-config.json` and replaces every hand-built `recordings/`, `chat/` and `search/` path. `recordings/` and `chat/` follow the chosen folder; `search/` always stays in `userData`. No behaviour change.
-- [ ] **`4.2`** Startup probe and recovery when the chosen folder is missing, offline or read-only: block new recordings and offer Retry, Choose another folder or Temporarily use default location. When the folder is back, offer to merge the temporary recordings into the main library.
-- [ ] **`4.3`** Change-location flow behind the maintenance gate, in Direct builds and Microsoft Store MSIX: Move existing data (copy, SHA-256 of every file, atomic switch, delete old copy last), Copy and switch, or Start fresh. The search index is rebuilt after a switch. *Audit addition (A4#2): storage changes and export join the quit drain.*
-- [ ] **`4.4`** Restore validation before touching live data, reading the archive with Python `zipfile`: manifest schema, path traversal and symlink rejection, size and free-space checks, per-file SHA-256.
-- [ ] **`4.5`** Merge import (default): add non-duplicate recordings and Chat threads. For an ID that exists, skip it when identical by hash, otherwise import a copy marked "imported" and leave the local one untouched. Rebuild the search index.
-- [ ] **`4.6`** Replace all local data behind a separate confirmation, as a staged swap with a rollback backup. The backup stays until the user deletes it, with Restore previous library and Delete backup in Settings.
-- [ ] **`4.7`** IPC, preload, Settings UI, contracts and user guides for `4.2`–`4.6`.
-- [ ] **`4.8`** Data-safety evidence on three platforms: unplugged drive, read-only folder, move across volumes, interrupted move, archive over 4 GB, restore of a real `v0.5.0` export.
-- [ ] **`4.9`** Two recordings that get the same fallback ID in one second are both imported (audit A2#3). Runs before `4.5`.
 
 ### Phase 5 — Runtime upgrades and measurements
 
@@ -391,11 +377,24 @@ Found during 3A and not fixed, to be planned:
 - [ ] **Code refactor backlog** — what Phase R leaves: separate state for each renderer area (every renderer script still shares one scope), the Swift helper's single 2,114-line source file, `src/renderer/index.html`, and anything the `R.0` map sends back. List in the release plan.
 - [ ] **Confirmed bugs left out of `v0.5.3`** — the audit holds 44 more confirmed or partly confirmed findings with a narrow trigger or a small effect; none loses a saved recording. [List by group](docs/development/V0_5_3_AUDIT.md#confirmed-not-in-v053). First candidates for `v0.5.4`; any of them can be promoted into a `v0.5.3` phase.
 
+### v0.6.0 — Storage location and Import/Restore
+
+**Workstream G follow-up: changeable storage location & ZIP64 Import/Restore** — allow moving `recordings/` + `chat/` user-data storage location and add matching portable ZIP64 Import/Restore (Merge default + confirmed Replace-all). Not started; the locked design is unchanged. Moved out of `v0.5.3` on `2026-12-22`; `v0.6.0` is the working target, beside the Audio Centre. The slice numbers are the old ones. Slices `3.3` and `4.9` of `v0.5.3` come first.
+
+- [ ] **`4.1`** One main-process data-root resolver that owns `userData/storage-config.json` and replaces every hand-built `recordings/`, `chat/` and `search/` path. `recordings/` and `chat/` follow the chosen folder; `search/` always stays in `userData`. No behaviour change.
+- [ ] **`4.2`** Startup probe and recovery when the chosen folder is missing, offline or read-only: block new recordings and offer Retry, Choose another folder or Temporarily use default location. When the folder is back, offer to merge the temporary recordings into the main library.
+- [ ] **`4.3`** Change-location flow behind the maintenance gate, in Direct builds and Microsoft Store MSIX: Move existing data (copy, SHA-256 of every file, atomic switch, delete old copy last), Copy and switch, or Start fresh. The search index is rebuilt after a switch. *Audit addition (A4#2): storage changes and export join the quit drain.*
+- [ ] **`4.4`** Restore validation before touching live data, reading the archive with Python `zipfile`: manifest schema, path traversal and symlink rejection, size and free-space checks, per-file SHA-256.
+- [ ] **`4.5`** Merge import (default): add non-duplicate recordings and Chat threads. For an ID that exists, skip it when identical by hash, otherwise import a copy marked "imported" and leave the local one untouched. Rebuild the search index.
+- [ ] **`4.6`** Replace all local data behind a separate confirmation, as a staged swap with a rollback backup. The backup stays until the user deletes it, with Restore previous library and Delete backup in Settings.
+- [ ] **`4.7`** IPC, preload, Settings UI, contracts and user guides for `4.2`–`4.6`.
+- [ ] **`4.8`** Data-safety evidence on three platforms: unplugged drive, read-only folder, move across volumes, interrupted move, archive over 4 GB, restore of a real `v0.5.0` export.
+
 ## Proposed milestones after v0.5.x
 
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
-- [ ] **v0.6** — Audio Centre, bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
+- [ ] **v0.6** — [storage location and Import/Restore](#v060--storage-location-and-importrestore), and the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
   - [ ] **Upgrade all components after an app update** — on the first launch after an update, one window offers **Upgrade All Components** instead of a separate Repair for each add-on.
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
 - [ ] **v0.8** — transcript corrections, saved Chat scopes and source-linked documents.
