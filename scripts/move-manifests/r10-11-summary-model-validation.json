@@ -1,0 +1,63 @@
+{
+  "description": "Move the check of an installed summary model out of summary-setup.js",
+  "targets": [
+    {
+      "path": "src/ai-addon/summary-setup/validate-model.js",
+      "header": [
+        "'use strict';",
+        "",
+        "// The full check of an installed summary model: files, runtime and smoke test.",
+        "",
+        "const fs = require('fs');",
+        "const { getSummaryModelFit } = require('../summary-device-fit');",
+        "const {",
+        "  SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,",
+        "} = require('../../main-process/ai-progress-helpers');",
+        "const {",
+        "  AI_MODEL_CATALOG,",
+        "  getKnownSummaryModelById,",
+        "  getSummaryArtifactForPlatform,",
+        "  getSummaryAvailability,",
+        "  getSummaryRuntimeArtifactForPlatform,",
+        "  getSummaryRuntimeCudaMajor,",
+        "  resolveModelId,",
+        "} = require('../../ai-addon-state');",
+        "const {",
+        "  emitSafeProgress,",
+        "  throwIfAiAddonCanceled,",
+        "  isAiAddonCancelError,",
+        "} = require('../progress-events');",
+        "const {",
+        "  checkAiAddonSetupStatus,",
+        "  checkSummaryModelCache,",
+        "  checkSummaryRuntimeCache,",
+        "  getSummaryArtifactPath,",
+        "  getSharedSummaryRuntimeDir,",
+        "  bindFsMethod,",
+        "  updateManifestFeature,",
+        "  loadManifest,",
+        "  createValidation,",
+        "  buildFeatureUpdates,",
+        "} = require('../manifest-store');",
+        "const { isStoreSummaryDistribution } = require('../summary-runtime-install');",
+        "const {",
+        "  cleanupAdoptedLegacySummaryRuntimes,",
+        "  getSummaryStatusTargetModelId,",
+        "} = require('./setup-helpers');",
+        ""
+      ],
+      "ranges": [
+        {
+          "source": "src/ai-addon/summary-setup.js",
+          "lines": "68-269"
+        }
+      ],
+      "footer": [
+        "",
+        "module.exports = {",
+        "  validateSummaryModel,",
+        "};"
+      ]
+    }
+  ]
+}
