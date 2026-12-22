@@ -32,6 +32,9 @@ DEFAULT_SEGMENT_BUFFER_BYTES = 256 * 1024
 DEFAULT_STALL_TIMEOUT_S = 30.0
 DEFAULT_FLUSH_INTERVAL_S = 1.0
 SOFT_HIGH_WATER_RATIO = 0.75
+# Hours of silence can take the disk a minute to write. The sound behind it may use this many
+# times the normal queue meanwhile.
+SILENCE_QUEUE_FACTOR = 8
 # Bound silence-fill allocations independently of segment size (64 MiB segments
 # must not imply 64 MiB zero buffers for long Windows desktop gaps).
 MAX_SILENCE_CHUNK_BYTES = 1 * 1024 * 1024
@@ -116,7 +119,7 @@ class TrackSpool:
         self._dtype = dtype
         self._frame_bytes = frame_byte_size(channels, dtype)
         self._max_queue_bytes = int(max_queue_bytes)
-        self._soft_limit_bytes = int(self._max_queue_bytes * SOFT_HIGH_WATER_RATIO)
+        self._queue_limit_bytes = self._max_queue_bytes
         self._segment_bytes = int(segment_bytes)
         self._stall_timeout_s = float(stall_timeout_s)
         self._flush_interval_s = float(flush_interval_s)
@@ -135,6 +138,7 @@ class TrackSpool:
         # Set when the queue transitions empty→nonempty; cleared when drained.
         # Stall detection uses this (writer stuck with pending work), not idle gaps.
         self._pending_since: Optional[float] = None
+        self._written_at: Optional[float] = None
         self._soft_warning_emitted = False
         self._failed = False
         self._commit_failed = False
@@ -224,14 +228,14 @@ class TrackSpool:
             ):
                 self._mark_failed("sustained no-progress")
                 return False
-            if self._queued_bytes + payload_len > self._max_queue_bytes:
+            if self._queued_bytes + payload_len > self._queue_limit_bytes:
                 self._mark_failed("hard queue cap exceeded")
                 return False
             was_empty = self._queued_bytes <= 0
             self._queued_bytes += payload_len
             if was_empty and self._queued_bytes > 0:
                 self._pending_since = self._clock()
-            queued_after = self._queued_bytes
+            queued_after, limit = self._queued_bytes, self._queue_limit_bytes
             try:
                 self._queue.put_nowait((payload, frame_position))
             except queue.Full:
@@ -243,7 +247,7 @@ class TrackSpool:
 
         if (
             not self._soft_warning_emitted
-            and queued_after >= self._soft_limit_bytes
+            and queued_after >= int(limit * SOFT_HIGH_WATER_RATIO)
             and callable(self._on_soft_warning)
         ):
             self._soft_warning_emitted = True
@@ -251,7 +255,7 @@ class TrackSpool:
                 self._on_soft_warning(
                     track=self._track_name,
                     queued_bytes=queued_after,
-                    max_queue_bytes=self._max_queue_bytes,
+                    max_queue_bytes=limit,
                 )
             except Exception:
                 pass
@@ -286,6 +290,12 @@ class TrackSpool:
         else:
             join_timeout = max(5.0, self._stall_timeout_s + 1.0)
         self._worker.join(timeout=join_timeout)
+        while self._worker.is_alive() and self._written_at is not None:
+            # Hours of silence can take longer than that. Go on waiting while the disk takes the audio.
+            remaining = self._written_at + join_timeout - time.monotonic()
+            if remaining <= 0:
+                break
+            self._worker.join(timeout=remaining)
 
         # If the writer is still hung (slow fsync/disk), do not mutate segment
         # handles or frame counters from this thread — last committed state is
@@ -404,6 +414,8 @@ class TrackSpool:
                     self._queued_bytes = max(0, self._queued_bytes - drained_bytes)
                     if self._queued_bytes <= 0:
                         self._pending_since = None
+                    if self._queued_bytes <= self._max_queue_bytes:
+                        self._queue_limit_bytes = self._max_queue_bytes
 
                 if self._commit_failed:
                     return
@@ -466,6 +478,8 @@ class TrackSpool:
             return
         max_chunk_frames = max(1, MAX_SILENCE_CHUNK_BYTES // self._frame_bytes)
         remaining = frame_count
+        with self._queued_lock:
+            self._queue_limit_bytes = self._max_queue_bytes * SILENCE_QUEUE_FACTOR
         while remaining > 0 and not self._commit_failed:
             chunk_frames = min(remaining, max_chunk_frames)
             self._write_bytes(b"\x00" * (chunk_frames * self._frame_bytes))
@@ -503,6 +517,7 @@ class TrackSpool:
             self._current_segment_bytes += take
             self._written_frames += take // self._frame_bytes
             offset += take
+            self._written_at = time.monotonic()
             if self._current_segment_bytes >= self._segment_bytes:
                 self._roll_segment()
                 if self._commit_failed:

@@ -328,3 +328,56 @@ def test_writing_a_long_silence_is_not_a_stall(tmp_path, monkeypatch):
     finally:
         go_on.set()
         coordinator.close()
+
+
+@pytest.mark.parametrize("stop_meanwhile", [False, True])
+def test_sound_behind_a_long_silence_waits_for_the_disk(tmp_path, monkeypatch, stop_meanwhile):
+    """A slow disk needs a while for hours of silence, and the recording can be stopped meanwhile."""
+    writing, go_on = threading.Event(), threading.Event()
+    monkeypatch.setattr(track_spool, "MAX_SILENCE_CHUNK_BYTES", 40)
+    warned = []
+    coordinator, spool = make_spool(
+        tmp_path, max_silence_gap_s=None, max_queue_bytes=64, close_join_timeout_s=0.5,
+        on_soft_warning=lambda **details: warned.append(details))
+    write = spool._write_bytes
+
+    def slow_write(payload):
+        write(payload)
+        writing.set()
+        go_on.wait(10) if not stop_meanwhile else threading.Event().wait(0.2)
+
+    spool._write_bytes = slow_write
+    pcm = np.full(4, 7, dtype=np.int16).tobytes()
+    try:
+        assert spool.append(pcm, frame_position=40)
+        assert writing.wait(10)
+        for index in range(1, 11):  # More than the queue holds otherwise.
+            assert spool.append(pcm, frame_position=40 + index * 2)
+        go_on.set()
+        assert spool.close().committed_frames == 62 and spool.fail_reason is None
+        assert not warned
+    finally:
+        go_on.set()
+        coordinator.close()
+
+
+def test_after_a_long_silence_the_queue_has_its_normal_limit_again(tmp_path):
+    pause = threading.Event()
+    pause.set()
+    coordinator, spool = make_spool(
+        tmp_path, max_silence_gap_s=None, max_queue_bytes=64, pause_writer=pause, idle_poll_timeout_s=0.01)
+    pcm = np.full(16, 7, dtype=np.int16).tobytes()
+    try:
+        assert spool.append(pcm, frame_position=40)
+        for _ in range(500):
+            if spool.committed_frames == 48:
+                break
+            threading.Event().wait(0.01)
+        pause.clear()
+        threading.Event().wait(0.1)
+        assert spool.append(pcm) and spool.append(pcm)
+        assert not spool.append(pcm) and spool.fail_reason == "hard queue cap exceeded"
+    finally:
+        pause.set()
+        spool.close()
+        coordinator.close()
