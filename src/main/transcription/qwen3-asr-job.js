@@ -275,6 +275,275 @@ function createQwen3AsrJob(context) {
     }
   }
 
+  function prepareQwen3AsrCandidates({ meeting, stored, jobRequest, qwen3AsrJobState }) {
+    if (!stored.ok || !requestsHaveSameIdentity(stored.request, jobRequest)) {
+      throw createQwen3AsrError('Saved Qwen3-ASR selection is unavailable.', 'QWEN3_ASR_SELECTION_UNAVAILABLE');
+    }
+    const audioFile = assertSafeExistingRecordingAudioPath(meeting.audioPath);
+    const parsed = path.parse(audioFile);
+    qwen3AsrJobState.candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
+    if (!isSafeRecordingsMarkdownPath({ filePath: qwen3AsrJobState.candidatePath, recordingsDir: getRecordingsDir() })) {
+      throw createQwen3AsrError('Invalid candidate transcript path.', 'QWEN3_ASR_INVALID_OUTPUT');
+    }
+    qwen3AsrJobState.captionsCandidatePath = path.join(parsed.dir, `${parsed.name}.captions-${jobRequest.attemptId}.json`);
+    if (!isSafeRecordingsJsonPath({ filePath: qwen3AsrJobState.captionsCandidatePath, recordingsDir: getRecordingsDir() })) {
+      throw createQwen3AsrError('Invalid candidate captions path.', 'QWEN3_ASR_INVALID_OUTPUT');
+    }
+    return audioFile;
+  }
+
+  async function runQwen3AsrCompute(
+    { meetingId, epoch, jobRequest, meeting, audioFile, qwen3AsrJobState },
+    registerProcess,
+    { signal } = {},
+  ) {
+    const throwIfInterrupted = () => {
+      throwIfJobBlocked(meetingId, epoch);
+      if (signal && signal.aborted) {
+        throw signal.reason || new Error('Qwen3-ASR transcription deadline expired.');
+      }
+    };
+    throwIfInterrupted();
+    const userDataDir = app.getPath('userData');
+    const modelSpec = getQwen3AsrModelSpec(jobRequest.modelId);
+    if (!modelSpec || modelSpec.revision !== jobRequest.artifactRevision) {
+      throw createQwen3AsrError(
+        'The exact saved Qwen3-ASR model revision is unavailable.',
+        'QWEN3_ASR_SELECTION_UNAVAILABLE',
+      );
+    }
+    const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: signal });
+    const cpuSupportsAvx2 = await resolveCpuAvx2Support();
+    const runtimeAdmission = resolveQwen3AsrDeviceAdmission({
+      requestedDevice: jobRequest.device || null,
+      platform: process.platform,
+      arch: process.arch,
+      hasCuda13,
+      cpuSupportsAvx2,
+    });
+    if (!runtimeAdmission.ok) {
+      throw createQwen3AsrError(runtimeAdmission.message, runtimeAdmission.code);
+    }
+    if (jobRequest.runtimeId && runtimeAdmission.runtime.id !== jobRequest.runtimeId) {
+      throw createQwen3AsrError(
+        'The exact saved Qwen3-ASR runtime is unavailable.',
+        'QWEN3_ASR_SELECTION_UNAVAILABLE',
+      );
+    }
+    const modelDir = getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
+    const runtimeDir = getQwen3AsrRuntimeDir(userDataDir, runtimeAdmission.runtime.id);
+    await verifyQwen3AsrModelFilesImplementation(modelDir, modelSpec, {
+      fsModule: fs,
+      cancelSignal: signal,
+      rootDir: userDataDir,
+    });
+    const runtimeVerified = await verifyQwen3AsrRuntimeFilesImplementation(
+      runtimeDir,
+      runtimeAdmission.runtime,
+      { fsModule: fs, cancelSignal: signal, rootDir: userDataDir },
+    );
+    throwIfInterrupted();
+    const modelPath = resolveQwen3AsrModelFilePath(modelDir, modelSpec);
+    const runtimeBin = (runtimeVerified && runtimeVerified.executablePath)
+      || getQwen3AsrRuntimeExecutablePath(userDataDir, runtimeAdmission.runtime);
+    const runProcess = runQwen3AsrProcessForJob || runQwen3AsrProcess;
+    const child = await runProcess({
+      audioFile,
+      candidatePath: qwen3AsrJobState.candidatePath,
+      captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath,
+      title: meeting.title || '',
+      request: jobRequest,
+      runtimeBin,
+      modelPath,
+      device: runtimeAdmission.device,
+      meetingId,
+      registerProcess,
+      beforeSpawn: throwIfInterrupted,
+    });
+    const markdown = await fs.promises.readFile(qwen3AsrJobState.candidatePath, 'utf8');
+    if (!markdown.trim() || !markdown.includes('## Transcript')) {
+      throw createQwen3AsrError('Qwen3-ASR candidate transcript is invalid.', 'QWEN3_ASR_INVALID_OUTPUT');
+    }
+    throwIfInterrupted();
+    return {
+      ...child,
+      device: child.device || runtimeAdmission.device,
+      modelId: modelSpec.id,
+      computeType: modelSpec.precision,
+      transcriptContent: markdown,
+    };
+  }
+
+  async function commitQwen3AsrAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, qwen3AsrJobState }) {
+    upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.persisting });
+    publishTranscriptionQueueState();
+
+    const hasCaptionsOnDisk = qwen3AsrJobState.captionsCandidatePath && typeof fs.existsSync === 'function'
+      && fs.existsSync(qwen3AsrJobState.captionsCandidatePath);
+    if (!hasCaptionsOnDisk) {
+      qwen3AsrJobState.captionsCandidatePath = await writeAttemptCaptionsSidecar({
+        audioFile,
+        attemptId: jobRequest.attemptId,
+        transcriptMarkdown: childResult.transcriptContent,
+        transcriptPath: qwen3AsrJobState.candidatePath,
+        transcriptionResult: { ...childResult, engine: ENGINE_QWEN3_ASR },
+      });
+    }
+    throwIfJobBlocked(meetingId, epoch);
+    const normalizedDevice = childResult.device === 'metal' ? 'mps' : (childResult.device || jobRequest.device || 'cpu');
+    const resolvedModelId = childResult.modelId || jobRequest.modelId;
+    const committed = await runWallClockComputeAction({
+      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
+      label: 'Meeting status update',
+      meetingId,
+      terminateProcess: terminateProcessBestEffort,
+      action: (registerProcess) => {
+        throwIfJobBlocked(meetingId, epoch);
+        qwen3AsrJobState.commitDispatched = true;
+        return commitTranscriptionAttempt(meetingId, {
+          attemptId: jobRequest.attemptId,
+          candidatePath: qwen3AsrJobState.candidatePath,
+          ...(qwen3AsrJobState.captionsCandidatePath ? { captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath } : {}),
+          result: {
+            ...jobRequest,
+            engine: ENGINE_QWEN3_ASR,
+            transcriptionEngine: ENGINE_QWEN3_ASR,
+            modelId: resolvedModelId,
+            transcriptionModelId: resolvedModelId,
+            language: childResult.detectedLanguage
+              || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
+              || 'auto',
+            ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
+            ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
+            device: normalizedDevice,
+            transcriptionDevice: normalizedDevice,
+            computeType: childResult.computeType,
+            transcriptionComputeType: childResult.computeType,
+          },
+          cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
+          deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
+        }, registerProcess);
+      },
+    });
+    qwen3AsrJobState.completed = true;
+    qwen3AsrJobState.captionsCandidatePath = null;
+    return committed;
+  }
+
+  async function runQueuedQwen3AsrJob({ meetingId, jobRequest, epoch, qwen3AsrJobState }) {
+    throwIfJobBlocked(meetingId, epoch);
+    setActiveQueueMeeting(transcriptionQueueState, meetingId);
+    upsertQueueJob(transcriptionQueueState, {
+      meetingId, status: QUEUE_JOB_STATUSES.active, phase: QUEUE_JOB_PHASES.waiting_resource,
+    });
+    publishTranscriptionQueueState();
+    const meeting = await lookupMeetingById(meetingId);
+    throwIfJobBlocked(meetingId, epoch);
+    const stored = validateStoredRequest(meeting?.transcriptionRequest, await qwen3AsrTargetOptions());
+    const audioFile = prepareQwen3AsrCandidates({ meeting, stored, jobRequest, qwen3AsrJobState });
+
+    upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.transcribing });
+    publishTranscriptionQueueState();
+
+    const childResult = await runWallClockComputeAction({
+      timeoutMs: AI_COMPUTE_TIMEOUT_MS.qwen3AsrTranscription || AI_COMPUTE_TIMEOUT_MS.parakeetTranscription,
+      label: 'Transcription',
+      meetingId,
+      terminateProcess: terminateProcessBestEffort,
+      action: (registerProcess, options) => runQwen3AsrCompute(
+        { meetingId, epoch, jobRequest, meeting, audioFile, qwen3AsrJobState },
+        registerProcess,
+        options,
+      ),
+    });
+
+    throwIfJobBlocked(meetingId, epoch);
+    const committed = await commitQwen3AsrAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, qwen3AsrJobState });
+    throwIfJobBlocked(meetingId, epoch);
+    return {
+      ...childResult,
+      output_file: qwen3AsrJobState.candidatePath,
+      meeting: committed,
+    };
+  }
+
+  /** Save why a job failed, clean up after it and update its row. Returns the error to throw. */
+  async function settleFailedQwen3AsrJob({ error, meetingId, jobRequest, epoch, attemptToken, qwen3AsrJobState }) {
+    // Python may have published this Markdown before its reply was lost.
+    // Only a successful guarded failure proves a dispatched commit lost.
+    let safeToRemove = !qwen3AsrJobState.commitDispatched;
+    const deleted = error?.code === 'TRANSCRIPTION_DELETED'
+      || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
+    const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
+    const superseded = Boolean(attemptToken && currentAttemptToken && currentAttemptToken !== attemptToken);
+    if (transcriptionQueueState.activeMeetingId === meetingId && !superseded) {
+      setActiveQueueMeeting(transcriptionQueueState, null);
+    }
+    const userCancelled = !qwen3AsrJobState.completed && !isQuitCommitted()
+      && !deleted
+      && (error?.code === 'TRANSCRIPTION_CANCELLED'
+        || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
+        || getJobEpoch(meetingId) !== epoch);
+    if (!qwen3AsrJobState.completed && !isQuitCommitted() && !deleted
+        && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
+      try {
+        const failed = await failTranscriptionAttempt(
+          meetingId,
+          jobRequest.attemptId,
+          userCancelled
+            ? USER_CANCELLED_TRANSCRIPTION_ERROR
+            : sanitizeTranscriptionError(error.code || error.message),
+        );
+        if (failed?.transcriptionStatus === 'failed') safeToRemove = true;
+      } catch (_) {
+        // Stale/deleted attempt.
+      }
+    }
+    if (safeToRemove) {
+      await cleanupAttemptCaptionsSidecar(qwen3AsrJobState.captionsCandidatePath);
+      if (qwen3AsrJobState.candidatePath) await fs.promises.rm(qwen3AsrJobState.candidatePath, { force: true }).catch(() => {});
+    }
+    if (userCancelled) {
+      if (!superseded) {
+        clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
+        upsertQueueJob(transcriptionQueueState, {
+          meetingId,
+          status: QUEUE_JOB_STATUSES.failed,
+          phase: QUEUE_JOB_PHASES.cancelled,
+        });
+        publishTranscriptionQueueState();
+      }
+      const cancelError = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
+      cancelError.code = 'TRANSCRIPTION_CANCELLED';
+      return cancelError;
+    }
+    if (!superseded) {
+      if (deleted) {
+        removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
+      } else if (qwen3AsrJobState.completed) {
+        if (!isQuitCommitted()) {
+          upsertQueueJob(transcriptionQueueState, {
+            meetingId,
+            status: QUEUE_JOB_STATUSES.ready,
+            phase: QUEUE_JOB_PHASES.completed,
+          });
+        } else {
+          removeQueueJob(transcriptionQueueState, meetingId);
+        }
+      } else if (!isQuitCommitted()) {
+        upsertQueueJob(transcriptionQueueState, {
+          meetingId,
+          status: QUEUE_JOB_STATUSES.failed,
+          phase: QUEUE_JOB_PHASES.failed,
+        });
+      } else {
+        removeQueueJob(transcriptionQueueState, meetingId);
+      }
+      publishTranscriptionQueueState();
+    }
+    return error;
+  }
+
   async function runQwen3AsrMeetingJob({
     meetingId,
     request,
@@ -292,177 +561,9 @@ function createQwen3AsrJob(context) {
       if (isStoreDistributionMode()) {
         throw createQwen3AsrStoreDisabledError();
       }
-      const result = await enqueueAiComputeAction(async () => {
-        throwIfJobBlocked(meetingId, epoch);
-        setActiveQueueMeeting(transcriptionQueueState, meetingId);
-        upsertQueueJob(transcriptionQueueState, {
-          meetingId, status: QUEUE_JOB_STATUSES.active, phase: QUEUE_JOB_PHASES.waiting_resource,
-        });
-        publishTranscriptionQueueState();
-        const meeting = await lookupMeetingById(meetingId);
-        throwIfJobBlocked(meetingId, epoch);
-        const stored = validateStoredRequest(meeting?.transcriptionRequest, await qwen3AsrTargetOptions());
-        if (!stored.ok || !requestsHaveSameIdentity(stored.request, jobRequest)) {
-          throw createQwen3AsrError('Saved Qwen3-ASR selection is unavailable.', 'QWEN3_ASR_SELECTION_UNAVAILABLE');
-        }
-        const audioFile = assertSafeExistingRecordingAudioPath(meeting.audioPath);
-        const parsed = path.parse(audioFile);
-        qwen3AsrJobState.candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
-        if (!isSafeRecordingsMarkdownPath({ filePath: qwen3AsrJobState.candidatePath, recordingsDir: getRecordingsDir() })) {
-          throw createQwen3AsrError('Invalid candidate transcript path.', 'QWEN3_ASR_INVALID_OUTPUT');
-        }
-        qwen3AsrJobState.captionsCandidatePath = path.join(parsed.dir, `${parsed.name}.captions-${jobRequest.attemptId}.json`);
-        if (!isSafeRecordingsJsonPath({ filePath: qwen3AsrJobState.captionsCandidatePath, recordingsDir: getRecordingsDir() })) {
-          throw createQwen3AsrError('Invalid candidate captions path.', 'QWEN3_ASR_INVALID_OUTPUT');
-        }
-
-        upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.transcribing });
-        publishTranscriptionQueueState();
-
-        const childResult = await runWallClockComputeAction({
-          timeoutMs: AI_COMPUTE_TIMEOUT_MS.qwen3AsrTranscription || AI_COMPUTE_TIMEOUT_MS.parakeetTranscription,
-          label: 'Transcription',
-          meetingId,
-          terminateProcess: terminateProcessBestEffort,
-          action: async (registerProcess, { signal } = {}) => {
-            const throwIfInterrupted = () => {
-              throwIfJobBlocked(meetingId, epoch);
-              if (signal && signal.aborted) {
-                throw signal.reason || new Error('Qwen3-ASR transcription deadline expired.');
-              }
-            };
-            throwIfInterrupted();
-            const userDataDir = app.getPath('userData');
-            const modelSpec = getQwen3AsrModelSpec(jobRequest.modelId);
-            if (!modelSpec || modelSpec.revision !== jobRequest.artifactRevision) {
-              throw createQwen3AsrError(
-                'The exact saved Qwen3-ASR model revision is unavailable.',
-                'QWEN3_ASR_SELECTION_UNAVAILABLE',
-              );
-            }
-            const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: signal });
-            const cpuSupportsAvx2 = await resolveCpuAvx2Support();
-            const runtimeAdmission = resolveQwen3AsrDeviceAdmission({
-              requestedDevice: jobRequest.device || null,
-              platform: process.platform,
-              arch: process.arch,
-              hasCuda13,
-              cpuSupportsAvx2,
-            });
-            if (!runtimeAdmission.ok) {
-              throw createQwen3AsrError(runtimeAdmission.message, runtimeAdmission.code);
-            }
-            if (jobRequest.runtimeId && runtimeAdmission.runtime.id !== jobRequest.runtimeId) {
-              throw createQwen3AsrError(
-                'The exact saved Qwen3-ASR runtime is unavailable.',
-                'QWEN3_ASR_SELECTION_UNAVAILABLE',
-              );
-            }
-            const modelDir = getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
-            const runtimeDir = getQwen3AsrRuntimeDir(userDataDir, runtimeAdmission.runtime.id);
-            await verifyQwen3AsrModelFilesImplementation(modelDir, modelSpec, {
-              fsModule: fs,
-              cancelSignal: signal,
-              rootDir: userDataDir,
-            });
-            const runtimeVerified = await verifyQwen3AsrRuntimeFilesImplementation(
-              runtimeDir,
-              runtimeAdmission.runtime,
-              { fsModule: fs, cancelSignal: signal, rootDir: userDataDir },
-            );
-            throwIfInterrupted();
-            const modelPath = resolveQwen3AsrModelFilePath(modelDir, modelSpec);
-            const runtimeBin = (runtimeVerified && runtimeVerified.executablePath)
-              || getQwen3AsrRuntimeExecutablePath(userDataDir, runtimeAdmission.runtime);
-            const runProcess = runQwen3AsrProcessForJob || runQwen3AsrProcess;
-            const child = await runProcess({
-              audioFile,
-              candidatePath: qwen3AsrJobState.candidatePath,
-              captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath,
-              title: meeting.title || '',
-              request: jobRequest,
-              runtimeBin,
-              modelPath,
-              device: runtimeAdmission.device,
-              meetingId,
-              registerProcess,
-              beforeSpawn: throwIfInterrupted,
-            });
-            const markdown = await fs.promises.readFile(qwen3AsrJobState.candidatePath, 'utf8');
-            if (!markdown.trim() || !markdown.includes('## Transcript')) {
-              throw createQwen3AsrError('Qwen3-ASR candidate transcript is invalid.', 'QWEN3_ASR_INVALID_OUTPUT');
-            }
-            throwIfInterrupted();
-            return {
-              ...child,
-              device: child.device || runtimeAdmission.device,
-              modelId: modelSpec.id,
-              computeType: modelSpec.precision,
-              transcriptContent: markdown,
-            };
-          },
-        });
-
-        throwIfJobBlocked(meetingId, epoch);
-        upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.persisting });
-        publishTranscriptionQueueState();
-
-        const hasCaptionsOnDisk = qwen3AsrJobState.captionsCandidatePath && typeof fs.existsSync === 'function'
-          && fs.existsSync(qwen3AsrJobState.captionsCandidatePath);
-        if (!hasCaptionsOnDisk) {
-          qwen3AsrJobState.captionsCandidatePath = await writeAttemptCaptionsSidecar({
-            audioFile,
-            attemptId: jobRequest.attemptId,
-            transcriptMarkdown: childResult.transcriptContent,
-            transcriptPath: qwen3AsrJobState.candidatePath,
-            transcriptionResult: { ...childResult, engine: ENGINE_QWEN3_ASR },
-          });
-        }
-        throwIfJobBlocked(meetingId, epoch);
-        const normalizedDevice = childResult.device === 'metal' ? 'mps' : (childResult.device || jobRequest.device || 'cpu');
-        const resolvedModelId = childResult.modelId || jobRequest.modelId;
-        const committed = await runWallClockComputeAction({
-          timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
-          label: 'Meeting status update',
-          meetingId,
-          terminateProcess: terminateProcessBestEffort,
-          action: (registerProcess) => {
-            throwIfJobBlocked(meetingId, epoch);
-            qwen3AsrJobState.commitDispatched = true;
-            return commitTranscriptionAttempt(meetingId, {
-              attemptId: jobRequest.attemptId,
-              candidatePath: qwen3AsrJobState.candidatePath,
-              ...(qwen3AsrJobState.captionsCandidatePath ? { captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath } : {}),
-              result: {
-                ...jobRequest,
-                engine: ENGINE_QWEN3_ASR,
-                transcriptionEngine: ENGINE_QWEN3_ASR,
-                modelId: resolvedModelId,
-                transcriptionModelId: resolvedModelId,
-                language: childResult.detectedLanguage
-                  || (jobRequest.language && jobRequest.language !== 'auto' ? jobRequest.language : childResult.language)
-                  || 'auto',
-                ...(childResult.detectedLanguage ? { detectedLanguage: childResult.detectedLanguage } : {}),
-                ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
-                device: normalizedDevice,
-                transcriptionDevice: normalizedDevice,
-                computeType: childResult.computeType,
-                transcriptionComputeType: childResult.computeType,
-              },
-              cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
-              deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
-            }, registerProcess);
-          },
-        });
-        qwen3AsrJobState.completed = true;
-        qwen3AsrJobState.captionsCandidatePath = null;
-        throwIfJobBlocked(meetingId, epoch);
-        return {
-          ...childResult,
-          output_file: qwen3AsrJobState.candidatePath,
-          meeting: committed,
-        };
-      });
+      const result = await enqueueAiComputeAction(() => (
+        runQueuedQwen3AsrJob({ meetingId, jobRequest, epoch, qwen3AsrJobState })
+      ));
       setActiveQueueMeeting(transcriptionQueueState, null);
       upsertQueueJob(transcriptionQueueState, {
         meetingId,
@@ -473,79 +574,7 @@ function createQwen3AsrJob(context) {
       publishTranscriptionQueueState();
       return result;
     } catch (error) {
-      // Python may have published this Markdown before its reply was lost.
-      // Only a successful guarded failure proves a dispatched commit lost.
-      let safeToRemove = !qwen3AsrJobState.commitDispatched;
-      const deleted = error?.code === 'TRANSCRIPTION_DELETED'
-        || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
-      const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
-      const superseded = Boolean(attemptToken && currentAttemptToken && currentAttemptToken !== attemptToken);
-      if (transcriptionQueueState.activeMeetingId === meetingId && !superseded) {
-        setActiveQueueMeeting(transcriptionQueueState, null);
-      }
-      const userCancelled = !qwen3AsrJobState.completed && !isQuitCommitted()
-        && !deleted
-        && (error?.code === 'TRANSCRIPTION_CANCELLED'
-          || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
-          || getJobEpoch(meetingId) !== epoch);
-      if (!qwen3AsrJobState.completed && !isQuitCommitted() && !deleted
-          && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
-        try {
-          const failed = await failTranscriptionAttempt(
-            meetingId,
-            jobRequest.attemptId,
-            userCancelled
-              ? USER_CANCELLED_TRANSCRIPTION_ERROR
-              : sanitizeTranscriptionError(error.code || error.message),
-          );
-          if (failed?.transcriptionStatus === 'failed') safeToRemove = true;
-        } catch (_) {
-          // Stale/deleted attempt.
-        }
-      }
-      if (safeToRemove) {
-        await cleanupAttemptCaptionsSidecar(qwen3AsrJobState.captionsCandidatePath);
-        if (qwen3AsrJobState.candidatePath) await fs.promises.rm(qwen3AsrJobState.candidatePath, { force: true }).catch(() => {});
-      }
-      if (userCancelled) {
-        if (!superseded) {
-          clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
-          upsertQueueJob(transcriptionQueueState, {
-            meetingId,
-            status: QUEUE_JOB_STATUSES.failed,
-            phase: QUEUE_JOB_PHASES.cancelled,
-          });
-          publishTranscriptionQueueState();
-        }
-        const cancelError = new Error(USER_CANCELLED_TRANSCRIPTION_ERROR);
-        cancelError.code = 'TRANSCRIPTION_CANCELLED';
-        throw cancelError;
-      }
-      if (!superseded) {
-        if (deleted) {
-          removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
-        } else if (qwen3AsrJobState.completed) {
-          if (!isQuitCommitted()) {
-            upsertQueueJob(transcriptionQueueState, {
-              meetingId,
-              status: QUEUE_JOB_STATUSES.ready,
-              phase: QUEUE_JOB_PHASES.completed,
-            });
-          } else {
-            removeQueueJob(transcriptionQueueState, meetingId);
-          }
-        } else if (!isQuitCommitted()) {
-          upsertQueueJob(transcriptionQueueState, {
-            meetingId,
-            status: QUEUE_JOB_STATUSES.failed,
-            phase: QUEUE_JOB_PHASES.failed,
-          });
-        } else {
-          removeQueueJob(transcriptionQueueState, meetingId);
-        }
-        publishTranscriptionQueueState();
-      }
-      throw error;
+      throw await settleFailedQwen3AsrJob({ error, meetingId, jobRequest, epoch, attemptToken, qwen3AsrJobState });
     }
   }
 
