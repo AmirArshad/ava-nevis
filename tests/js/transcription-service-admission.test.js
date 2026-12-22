@@ -2147,7 +2147,8 @@ test('Parakeet job cleans up attempt captions candidate when commit fails', asyn
       );
       throw new Error('simulated commit failure');
     },
-    failTranscriptionAttempt: async () => {},
+    // Only a recorded failure proves that nothing was saved.
+    failTranscriptionAttempt: async () => ({ ...meeting, transcriptionStatus: 'failed' }),
   });
 
   const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
