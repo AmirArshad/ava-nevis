@@ -508,6 +508,10 @@ test('installUpdateNow enforces recording, import, summary metadata, and AI conf
   res = await service.installUpdateNow();
   assert.equal(res.ok, false);
   assert.equal(res.code, 'UPDATE_CONFIRM_AI_INTERRUPT');
+  // An export counts as work in progress too, and it does not go on after the restart.
+  assert.match(res.message, /export has to be started again/);
+  const page = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
+  assert.ok(page.includes(res.message), 'the window asks with the same words');
   assert.equal(drainedCount, 0);
   assert.equal(armedCount, 0);
 

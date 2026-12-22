@@ -1058,7 +1058,7 @@ function createUpdaterService(deps = {}) {
       return {
         ok: false,
         code: 'UPDATE_CONFIRM_AI_INTERRUPT',
-        message: 'Local AI work is in progress. Your audio is saved and will resume after restart.',
+        message: 'Work is still running. Your recordings are saved, and waiting transcriptions continue after the restart. A summary, a Chat answer or an export has to be started again.',
         state: cloneState(),
       };
     }
