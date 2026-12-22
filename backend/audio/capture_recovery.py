@@ -407,7 +407,8 @@ def list_recovery_handoffs(recordings_dir: PathLike) -> List[Dict[str, Any]]:
             if (audio.parent != root or audio.stem != stem or audio.suffix not in (".opus", ".wav")
                     or not audio.is_file() or not isinstance(payload.get("transcriptionSelection"), dict)):
                 raise ValueError("Invalid recovery handoff")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            json.dumps(payload, ensure_ascii=False).encode("utf-8")  # Half a surrogate pair would fail the reply.
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
             # The others still have to be offered. This one stays where it is.
             print(f"Warning: Skipping invalid recovery handoff {target.name}: {exc}", file=sys.stderr)
             continue

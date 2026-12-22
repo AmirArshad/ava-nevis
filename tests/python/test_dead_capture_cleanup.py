@@ -49,7 +49,7 @@ def make_capture(root, stem="recording_a", *, committed=0, on_disk=0, state="rec
 # --- handoffs --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fault", ["broken", "list", "no-audio", "bad-name", "link"])
+@pytest.mark.parametrize("fault", ["broken", "list", "no-audio", "bad-name", "link", "nested", "surrogate"])
 def test_one_bad_handoff_does_not_hide_the_others(tmp_path, fault, capsys):
     for stem in ("recording_a", "recording_c"):
         audio = tmp_path / f"{stem}.opus"
@@ -66,6 +66,13 @@ def test_one_bad_handoff_does_not_hide_the_others(tmp_path, fault, capsys):
     elif fault == "bad-name":
         bad = tmp_path / "recording b.recovery-request.json"
         bad.write_text("{}")
+    elif fault == "surrogate":
+        audio = tmp_path / "recording_b.opus"
+        audio.write_bytes(b"opus")
+        write_recovery_handoff(tmp_path, "recording_b", str(audio), 1.0, SELECTION)
+        bad.write_text(json.dumps({**json.loads(bad.read_text()), "note": "\ud83d"}))
+    elif fault == "nested":
+        bad.write_text("[" * 200_000)
     else:
         bad.write_text({"broken": '{"audioPath": ', "list": "[]"}[fault])
     assert [Path(item["audioPath"]).stem for item in list_recovery_handoffs(tmp_path)] == [
