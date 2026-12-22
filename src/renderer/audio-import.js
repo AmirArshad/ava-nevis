@@ -198,7 +198,12 @@ function setupAudioImport() {
     updateFields();
     (tagSelect || language).focus();
     if (typeof window.electronAPI.getTranscriptionEngineStatus === 'function') {
-      await refreshTranscriptionEngineStatus();
+      // After a start, nothing has asked for the state of Qwen3-ASR yet, not even while a set-up runs.
+      if (transcriptionEnginePreferences?.activeEngine === 'qwen3-asr') {
+        await refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null });
+      } else {
+        await refreshTranscriptionEngineStatus();
+      }
       if (phase === 'confirm') updateFields();
     }
   }

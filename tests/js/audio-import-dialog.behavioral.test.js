@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 /** The import dialog after a file was chosen. `start` answers each import in order. */
-async function open({ engine = 'parakeet', status = { status: 'ready' }, start = [], language = 'auto', values = {} } = {}) {
+async function open({ engine = 'parakeet', status = { status: 'ready' }, start = [], language = 'auto', values = {}, electronAPI = {} } = {}) {
   const calls = [];
   const loaded = loadRendererPage({ electronAPI: {
     selectImportAudio: async () => ({ success: true, name: 'talk.mp3' }),
@@ -16,6 +16,7 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
       return answer;
     },
     cancelImportAudio: async () => { calls.push('cancel'); },
+    ...electronAPI,
   } });
   const { page, set, byId } = loaded;
   page.loadMeetingHistory = async () => {};
@@ -52,6 +53,27 @@ test('the import dialog says what is missing before an import can start', async 
   assert.deepEqual([part('guidance').textContent, part('submit').disabled], ['Choose Auto-detect or a language supported by Qwen3-ASR.', true]);
   const fallback = await open({ engine: 'qwen3-asr', status: { models: [{ id: 'qwen3-asr-0.6b', ready: true }] }, values: { transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', transcriptionLanguage: 'auto' } } });
   assert.equal(fallback.part('submit').disabled, false, 'without a chosen model the smaller one counts');
+});
+
+test('the import dialog asks for the state of the active engine, also straight after a start', async () => {
+  const asks = async (engine, answer, values) => {
+    const asked = [];
+    const { part, submit, calls } = await open({ engine, status: null, values, start: [{ success: true, meeting: { id: 5 } }], electronAPI: {
+      getTranscriptionEngineStatus: async (options) => { asked.push(plain(options)); if (answer instanceof Error) throw answer; return answer; },
+    } });
+    const shown = [part('guidance').textContent, part('submit').disabled];
+    await submit();
+    return { asked, shown, started: calls.filter(([name]) => name === 'start').length };
+  };
+  const ready = { engine: 'qwen3-asr', status: 'ready', models: [{ id: 'q2', ready: true }] };
+  const passive = [{ engine: 'qwen3-asr', includeStorage: false }];
+  const missing = 'Qwen3-ASR needs setup in Settings > Transcription. Cancel to set it up, then import again.';
+  assert.deepEqual(await asks('qwen3-asr', ready), { asked: passive, shown: ['', false], started: 1 });
+  assert.deepEqual(await asks('qwen3-asr', ready, { qwenEngineSettingsBusy: true }), { asked: passive, shown: ['', false], started: 1 }, 'also while another model is set up');
+  assert.deepEqual(await asks('qwen3-asr', { ...ready, models: [{ id: 'q2', ready: false }] }), { asked: passive, shown: [missing, true], started: 0 });
+  assert.deepEqual(await asks('qwen3-asr', new Error('gone')), { asked: passive, shown: [missing, true], started: 0 });
+  const parakeet = await asks('parakeet', { engine: 'parakeet', status: 'ready' });
+  assert.deepEqual([parakeet.asked.map(({ engine }) => engine), parakeet.shown, parakeet.started], [['parakeet'], ['', false], 1]);
 });
 
 test('the import dialog lists every tag and starts without one', async () => {
