@@ -6,7 +6,6 @@
   "functions": {
     "startRecording": [363],
     "renderModelCard": [299],
-    "checkGPUStatus": [365],
-    "renderOnboardingTranscriptionStep": [275]
+    "checkGPUStatus": [365]
   }
 }

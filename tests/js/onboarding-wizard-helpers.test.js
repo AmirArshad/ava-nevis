@@ -1561,7 +1561,8 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
       .updateTranscriptionEnginePreferences(context.transcriptionEnginePreferences, updates);
   };
   vm.runInContext([
-    'getUntrackedParakeetSetup', 'getParakeetSetupActivity', 'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
+    'getUntrackedParakeetSetup', 'getParakeetSetupActivity', 'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingEngineCards', 'renderOnboardingParakeetVariants',
+    'renderOnboardingParakeetDrawer', 'renderOnboardingQwenVariants', 'renderOnboardingQwenDrawer', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
   ].map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
 
   const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status: 'repair-required', installed: true });

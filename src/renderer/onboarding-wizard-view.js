@@ -274,12 +274,8 @@ function toggleOnboardingEngineCard(engineId) {
   renderOnboardingWizard();
 }
 
-function renderOnboardingTranscriptionStep(view, qwenView = null) {
-  if (!view) return;
-  const effectiveQwen = qwenView
-    || (typeof getOnboardingQwenView === 'function' && typeof getOnboardingHardwareContext === 'function'
-      ? getOnboardingQwenView(getOnboardingHardwareContext())
-      : null);
+/** Which engine card is selected and open, and the Ready badges. A running setup selects its own engine. */
+function renderOnboardingEngineCards(view, effectiveQwen) {
   const anyEngineBusy = Boolean(view.isBusy || (effectiveQwen && effectiveQwen.isBusy));
   if (typeof onboardingSelectedEngineId !== 'undefined' && typeof onboardingExpandedEngineId !== 'undefined') {
     if (view.isBusy) {
@@ -325,7 +321,62 @@ function renderOnboardingTranscriptionStep(view, qwenView = null) {
     qwenBadge.hidden = !qwenReady;
     if (qwenReady) setOnboardingBadge(qwenBadge, 'Ready', 'ready');
   }
+}
 
+/** The CPU and GPU choice of Parakeet. */
+function renderOnboardingParakeetVariants(variantsEl, view) {
+  if (view.showVariantPicker && view.variants.length > 0) {
+    const frag = document.createDocumentFragment();
+    for (const variant of view.variants) {
+      const label = document.createElement('label');
+      label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${view.isBusy ? ' is-disabled' : ''}`;
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'onboarding-parakeet-variant';
+      radio.value = variant.adapterId;
+      radio.checked = Boolean(variant.selected);
+      radio.disabled = Boolean(view.isBusy || view.setupDisabled);
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        onboardingSelectedParakeetAdapterId = variant.adapterId;
+        renderOnboardingWizard();
+      });
+
+      const copy = document.createElement('div');
+      copy.className = 'onboarding-radio-copy';
+      const head = document.createElement('div');
+      head.className = 'onboarding-radio-head';
+      const title = document.createElement('span');
+      title.className = 'onboarding-radio-title';
+      title.textContent = variant.label;
+      const meta = document.createElement('span');
+      meta.className = 'onboarding-radio-meta';
+      const sizeSpan = document.createElement('span');
+      sizeSpan.className = 'onboarding-pill';
+      sizeSpan.textContent = variant.sizeLabel;
+      meta.appendChild(sizeSpan);
+      head.appendChild(title);
+      head.appendChild(meta);
+
+      const detail = document.createElement('span');
+      detail.className = 'onboarding-radio-detail';
+      detail.textContent = variant.detail;
+
+      copy.appendChild(head);
+      copy.appendChild(detail);
+      label.appendChild(radio);
+      label.appendChild(copy);
+      frag.appendChild(label);
+    }
+    variantsEl.replaceChildren(frag);
+    variantsEl.hidden = false;
+  } else {
+    variantsEl.replaceChildren();
+    variantsEl.hidden = true;
+  }
+}
+
+function renderOnboardingParakeetDrawer(view) {
   const parakeetReadyNote = document.getElementById('onboarding-parakeet-ready-note');
   if (parakeetReadyNote) {
     parakeetReadyNote.hidden = !view.isReady;
@@ -345,55 +396,7 @@ function renderOnboardingTranscriptionStep(view, qwenView = null) {
 
   const variantsEl = document.getElementById('onboarding-parakeet-variants');
   if (variantsEl) {
-    if (view.showVariantPicker && view.variants.length > 0) {
-      const frag = document.createDocumentFragment();
-      for (const variant of view.variants) {
-        const label = document.createElement('label');
-        label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${view.isBusy ? ' is-disabled' : ''}`;
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = 'onboarding-parakeet-variant';
-        radio.value = variant.adapterId;
-        radio.checked = Boolean(variant.selected);
-        radio.disabled = Boolean(view.isBusy || view.setupDisabled);
-        radio.addEventListener('change', () => {
-          if (!radio.checked) return;
-          onboardingSelectedParakeetAdapterId = variant.adapterId;
-          renderOnboardingWizard();
-        });
-
-        const copy = document.createElement('div');
-        copy.className = 'onboarding-radio-copy';
-        const head = document.createElement('div');
-        head.className = 'onboarding-radio-head';
-        const title = document.createElement('span');
-        title.className = 'onboarding-radio-title';
-        title.textContent = variant.label;
-        const meta = document.createElement('span');
-        meta.className = 'onboarding-radio-meta';
-        const sizeSpan = document.createElement('span');
-        sizeSpan.className = 'onboarding-pill';
-        sizeSpan.textContent = variant.sizeLabel;
-        meta.appendChild(sizeSpan);
-        head.appendChild(title);
-        head.appendChild(meta);
-
-        const detail = document.createElement('span');
-        detail.className = 'onboarding-radio-detail';
-        detail.textContent = variant.detail;
-
-        copy.appendChild(head);
-        copy.appendChild(detail);
-        label.appendChild(radio);
-        label.appendChild(copy);
-        frag.appendChild(label);
-      }
-      variantsEl.replaceChildren(frag);
-      variantsEl.hidden = false;
-    } else {
-      variantsEl.replaceChildren();
-      variantsEl.hidden = true;
-    }
+    renderOnboardingParakeetVariants(variantsEl, view);
   }
 
   const unsupportedEl = document.getElementById('onboarding-parakeet-unsupported');
@@ -458,57 +461,60 @@ function renderOnboardingTranscriptionStep(view, qwenView = null) {
     cancelBtn.disabled = !view.canCancel;
     cancelBtn.textContent = view.cancelButtonLabel || 'Cancel';
   }
+}
 
-  // ---- Qwen3-ASR drawer ----
-  if (!effectiveQwen) return;
-  onboardingSelectedQwenModelId = effectiveQwen.selectedModelId || onboardingSelectedQwenModelId;
+/** The Qwen model choice. Kept as it is while no model changed, so a focused radio keeps the focus. */
+function renderOnboardingQwenVariants(qwenVariantsEl, effectiveQwen) {
+  const signature = effectiveQwen.variants
+    .map((v) => `${v.modelId}:${v.selected ? 1 : 0}:${v.disabled ? 1 : 0}:${v.fitBadge}:${v.detail}`)
+    .join('|');
+  if (qwenVariantsEl.dataset.variantsSignature !== signature) {
+    const frag = document.createDocumentFragment();
+    for (const variant of effectiveQwen.variants) {
+      const label = document.createElement('label');
+      label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${variant.disabled ? ' is-disabled' : ''}`;
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'onboarding-qwen-variant';
+      radio.value = variant.modelId;
+      radio.checked = Boolean(variant.selected);
+      radio.disabled = Boolean(variant.disabled);
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        onboardingSelectedQwenModelId = variant.modelId;
+        renderOnboardingWizard();
+      });
 
+      const copy = document.createElement('span');
+      copy.className = 'onboarding-radio-copy';
+      const head = document.createElement('span');
+      head.className = 'onboarding-radio-head';
+      const title = document.createElement('span');
+      title.className = 'onboarding-radio-title';
+      title.textContent = variant.title;
+      head.appendChild(title);
+      if (variant.fitBadge) {
+        const pill = document.createElement('span');
+        pill.className = `onboarding-pill${variant.fitBadgeTone === 'accent' ? ' is-accent' : (variant.fitBadgeTone === 'warn' ? ' is-warn' : '')}`;
+        pill.textContent = variant.fitBadge;
+        head.appendChild(pill);
+      }
+      const detail = document.createElement('span');
+      detail.className = 'onboarding-radio-detail';
+      detail.textContent = variant.detail;
+      copy.append(head, detail);
+      label.append(radio, copy);
+      frag.appendChild(label);
+    }
+    qwenVariantsEl.replaceChildren(frag);
+    qwenVariantsEl.dataset.variantsSignature = signature;
+  }
+}
+
+function renderOnboardingQwenDrawer(effectiveQwen) {
   const qwenVariantsEl = document.getElementById('onboarding-qwen-variants');
   if (qwenVariantsEl) {
-    const signature = effectiveQwen.variants
-      .map((v) => `${v.modelId}:${v.selected ? 1 : 0}:${v.disabled ? 1 : 0}:${v.fitBadge}:${v.detail}`)
-      .join('|');
-    if (qwenVariantsEl.dataset.variantsSignature !== signature) {
-      const frag = document.createDocumentFragment();
-      for (const variant of effectiveQwen.variants) {
-        const label = document.createElement('label');
-        label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${variant.disabled ? ' is-disabled' : ''}`;
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = 'onboarding-qwen-variant';
-        radio.value = variant.modelId;
-        radio.checked = Boolean(variant.selected);
-        radio.disabled = Boolean(variant.disabled);
-        radio.addEventListener('change', () => {
-          if (!radio.checked) return;
-          onboardingSelectedQwenModelId = variant.modelId;
-          renderOnboardingWizard();
-        });
-
-        const copy = document.createElement('span');
-        copy.className = 'onboarding-radio-copy';
-        const head = document.createElement('span');
-        head.className = 'onboarding-radio-head';
-        const title = document.createElement('span');
-        title.className = 'onboarding-radio-title';
-        title.textContent = variant.title;
-        head.appendChild(title);
-        if (variant.fitBadge) {
-          const pill = document.createElement('span');
-          pill.className = `onboarding-pill${variant.fitBadgeTone === 'accent' ? ' is-accent' : (variant.fitBadgeTone === 'warn' ? ' is-warn' : '')}`;
-          pill.textContent = variant.fitBadge;
-          head.appendChild(pill);
-        }
-        const detail = document.createElement('span');
-        detail.className = 'onboarding-radio-detail';
-        detail.textContent = variant.detail;
-        copy.append(head, detail);
-        label.append(radio, copy);
-        frag.appendChild(label);
-      }
-      qwenVariantsEl.replaceChildren(frag);
-      qwenVariantsEl.dataset.variantsSignature = signature;
-    }
+    renderOnboardingQwenVariants(qwenVariantsEl, effectiveQwen);
   }
 
   const qwenFitNoteEl = document.getElementById('onboarding-qwen-fit-note');
@@ -559,6 +565,21 @@ function renderOnboardingTranscriptionStep(view, qwenView = null) {
     qwenCancelBtn.disabled = !effectiveQwen.canCancel;
     qwenCancelBtn.textContent = effectiveQwen.cancelButtonLabel || 'Cancel';
   }
+}
+
+function renderOnboardingTranscriptionStep(view, qwenView = null) {
+  if (!view) return;
+  const effectiveQwen = qwenView
+    || (typeof getOnboardingQwenView === 'function' && typeof getOnboardingHardwareContext === 'function'
+      ? getOnboardingQwenView(getOnboardingHardwareContext())
+      : null);
+  renderOnboardingEngineCards(view, effectiveQwen);
+  renderOnboardingParakeetDrawer(view);
+
+  // ---- Qwen3-ASR drawer ----
+  if (!effectiveQwen) return;
+  onboardingSelectedQwenModelId = effectiveQwen.selectedModelId || onboardingSelectedQwenModelId;
+  renderOnboardingQwenDrawer(effectiveQwen);
 }
 
 function renderOnboardingSettingsStep() {
