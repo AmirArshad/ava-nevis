@@ -278,7 +278,7 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 
 ### Phase 3 — Small fixes
 
-Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`, `3.29`–`3.32`. **3B**, everything else. The open Windows recording check of Phase R part B runs before 3A changes the recorder.
+Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`, `3.29`–`3.32`. **3B**, everything else. The open Windows recording check of Phase R part B runs before 3A changes the recorder. `3.10`, `3.12`, `3.14` and `3.31` touch no recorder file and are done locally; the rest of 3A waits for that check, and 3A is pushed as one piece.
 
 Slices `3.1`–`3.5` were found in the `v0.5.1` Windows smoke. The cancelled-summary temp folder fix is slice `1.4` and the wording fix is slice `2.6`.
 
@@ -294,11 +294,11 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
 - [ ] **`3.7`** Recovery and discard safety: one bad handoff file must not hide every recoverable recording, a discarded session can never be finalized, and discard cleanup takes the session lock (A1#2, A1#3, A1#10, A1#20).
 - [ ] **`3.8`** A track whose writer failed is never padded with silence or counted as written (A1#6, A1#18).
 - [ ] **`3.9`** Recorders place audio and time preroll with a monotonic clock, so a system clock change cannot shift or drop audio (A1#11). Needs a recorder check on each platform.
-- [ ] **`3.10`** Library file robustness: mixed date types, wrong shapes, invalid UTF-8 and rows without IDs are backed up and salvaged instead of breaking History (A2#2, A2#4, two added cases).
+- [x] **`3.10`** Library file robustness: mixed date types, wrong shapes, invalid UTF-8 and rows without IDs are backed up and salvaged instead of breaking History (A2#2, A2#4, two added cases). Done `2026-12-22`: `77103ee7`, `2d0af873`, `73f91229`. Full suite green at `3189d04f` on Linux (2,915 JS and 1,706 Python tests), reviewed in two rounds. Open: Windows and macOS runs.
 - [ ] **`3.11`** Orphan cleanup cannot remove a capture that is being created (A2#1).
-- [ ] **`3.12`** Publishing a transcript is safe: a lost reply after a successful save cannot delete the published Markdown, and transcript files are written atomically (A4#1, A4#8, A3#13).
+- [x] **`3.12`** Publishing a transcript is safe: a lost reply after a successful save cannot delete the published Markdown, and transcript files are written atomically (A4#1, A4#8, A3#13). Done `2026-12-22`: `7c7d3834`, `63e22915`, `e455bfdd`, `dc038c0b`, `73f91229`, `3189d04f`. Full suite green at `3189d04f` on Linux (2,915 JS and 1,706 Python tests), reviewed in two rounds. Open: a real lost reply and file lock on Windows.
 - [ ] **`3.13`** The engine chosen for a recording survives a failed save and is used on retry (A4#4).
-- [ ] **`3.14`** Writers reachable from the renderer cannot overwrite library files or follow links; the two unused writers went with `R.8` (A4#5, one added case).
+- [x] **`3.14`** Writers reachable from the renderer cannot overwrite library files or follow links; the two unused writers went with `R.8` (A4#5, one added case). Done `2026-12-22`: `6f2c1099`, `f33391c7`. Full suite green at `3189d04f` on Linux (2,915 JS and 1,706 Python tests), reviewed in two rounds. Open: a save to Documents on macOS (folder permission) and to a network share on Windows.
 - [ ] **`3.15`** Chat: Enter in one chat cannot stop an answer in another, a failed "Ask in Chat" shows an error (A6#3, A6#16), and coded Chat failures get advice written for Chat (from the Phase 1 review).
 - [ ] **`3.16`** Rendered Markdown keeps underscores in names, and right-to-left summaries and answers lay out correctly (A6#8, A6#9).
 - [ ] **`3.17`** A transcript's header lines and its "no speech" notice are not fed to the summary as speech (A3#1, A3#14).
@@ -321,7 +321,7 @@ From the review by user flow (`R.12`, `2026-12-22`, [record](docs/development/V0
 
 - [ ] **`3.29`** **Audio recorded after one source is lost is kept (F1-2, F1-5, F1-6, V-3).** Today the saved file ends where the microphone ends, and later desktop audio is deleted. Decided `2026-12-22`: when desktop audio runs more than a few seconds past the microphone, the microphone is filled with silence to its end. This changes the written rule that the microphone sets the length.
 - [ ] **`3.30`** The finished recording is forced to disk before the raw capture is deleted (F1-3).
-- [ ] **`3.31`** Library saves and deletes survive a crash or power cut: copies are forced to disk before the originals go, and an interrupted delete is repaired (F4-1, F4-2).
+- [x] **`3.31`** Library saves and deletes survive a crash or power cut: copies are forced to disk before the originals go, and an interrupted delete is repaired (F4-1, F4-2). Done `2026-12-22`: `c62ae8a4`, `2d0af873`. Full suite green at `3189d04f` on Linux (2,915 JS and 1,706 Python tests), reviewed in two rounds. Open: no real power cut was tested; leftovers in the ZIP export are part of `3.3`.
 - [ ] **`3.32`** The user is told when a recording fails, loses a source or can be recovered; today most of these messages reach only the closed Developer Console (F1-8, F5-1, F5-8, V-1).
 - [ ] **`3.33`** Transcription: a late cancel does not block Retry, Retry checks its files before it changes the recording, and the time limit fits long recordings (F2-2, F2-3, F2-4, F2-11).
 - [ ] **`3.34`** Speech engine set-up survives a file lock, a hung check and an interruption, and its Cancel answers at once (F2-5 to F2-8, F2-10).

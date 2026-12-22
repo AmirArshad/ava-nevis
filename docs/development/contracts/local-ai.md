@@ -503,7 +503,9 @@ handling. This reporting behavior does not establish packaged UI acceptance.
 A user cancel of an active Parakeet attempt persists
 `Cancelled by user` (never the wall-clock quit text), marks the queue job failed
 with phase `cancelled`, clears the cancel flag so an ordinary Retry can re-admit
-in the same session, and leaves no candidate transcript or captions. History
+in the same session, and leaves no candidate transcript or captions,
+unless the commit was already sent and nothing proves that it was not saved
+(see `meeting-persistence.md`). History
 renders the persisted codes `PARAKEET_ARTIFACT_INVALID`, `PARAKEET_RUNTIME_INVALID`,
 `PARAKEET_GPU_UNAVAILABLE`, `PARAKEET_SELECTION_UNAVAILABLE`,
 `PARAKEET_NOT_INSTALLED`, `PARAKEET_UNSUPPORTED_LANGUAGE` and `WHISPER_RETIRED`

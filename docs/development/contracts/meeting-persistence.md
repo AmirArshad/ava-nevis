@@ -10,9 +10,20 @@ Each recording record supports an optional canonical `tag` field (`VALID_RECORDI
 
 Schema-v1 caption timing sidecars store pre-merge fine-grained millisecond cues (and optional word timings) bound to the committed transcript via LF-normalized `sourceTranscriptHash` (`sha256`). Legacy meetings can read `{audioStem}.captions.json`. Transcription attempts prepare `{audioStem}.transcript-{attemptId}.captions.json` alongside their new Markdown and commit both paths in one atomic metadata write. The previous pair remains readable until that write succeeds. Successful commits clean up superseded files, and meeting deletion removes both referenced and legacy captions. Saved Markdown remains the human-readable source of truth. Stale sidecars are rejected so subtitle exporters never fabricate millisecond timings.
 
+Transcript Markdown, captions and `.speakers.json` are written to a temporary file in the same folder, synced and renamed over the target. The rename waits out short Windows file locks. A commit that was sent may have been saved even when its reply is lost, so its files are removed only after `fail_transcription_attempt` returned `failed`. In doubt they stay. A job refuses an attempt whose file is already the saved transcript, and resume reads each recording again before it starts a job. A commit never removes an old file that another recording still refers to.
+
 Speaker names live in `ai.diarization.speakerNames`, keyed by `Speaker 1` through `Speaker 99` or a two-digit `SPEAKER_XX` ID. A patch merges individual names under the metadata lock. An empty sanitized value clears the name. The same lock checks the expected transcript hash and, when supplied, the committed attempt ID before saving the patch. Saving names preserves the Markdown and all sidecars. Successful re-transcription clears the overlay with the previous diarization metadata. Failed attempts retain it. Public meeting responses expose a derived `speakerNamesHash`. History Search and Chat use it to refresh indexed speaker labels while keeping the original citation timestamps and transcript hash.
 
 Public methods stay instance methods — the tests monkeypatch them as seams.
+
+### Damaged library files and interrupted deletes
+
+- **Damage:** invalid text or JSON, a value that is not a list, entries that are not objects, rows without a usable ID, and repeated IDs. Every sound row is loaded. One byte-exact `meetings.corrupt.*.json` is forced to disk before the library is overwritten. If that fails, the save fails and the file stays. This also covers the clean-up of duplicates. Rows with a non-string date are kept as they are and count as sound.
+- **IDs:** a row without a usable ID, or a second recording under a used one, gets a stable ID from its audio file name or its content. Such a row never shares a transcription attempt ID with another row.
+- **Add:** the audio and transcript copies, and their folder where the platform allows it, are forced to disk before the library is saved. The originals go after that. A failed copy or flush leaves the originals and removes the copies.
+- **Delete:** files are renamed to `.<name>.deleting.<pid>`, the library is saved, then the renamed files are removed. A file that another recording uses stays. Each scan first settles leftovers under the library lock: a file that is still listed is put back, never over an existing file, and any other is removed.
+- **Doubt:** a leftover is never removed when the library is damaged or empty, or when it is named in `recordings/.library-leftovers-to-keep`. That record gets the leftovers and import markers present when the library is found damaged or empty, or is written again after it went missing. It also gets, once, every leftover that an earlier version left. An unreadable record keeps everything.
+- **Known limits:** leftovers in doubt stay hidden on disk until someone removes them by hand. Going back to an older version, losing the library there and updating again is not covered.
 
 ### Reading metadata from Node
 
@@ -22,6 +33,9 @@ only when no mutation is running, the file is a regular file of at most 50 MiB, 
 stat is identical before and after the read. Anything else falls back to the locked
 Python path. Parsed results are cached by stat signature, ignored if the file changed
 within the last 25 ms, and returned as deep copies. Python remains the only writer.
+
+A row without a usable text ID, a repeated ID, a non-string date or text that is not valid
+UTF-8 also goes to Python, which repairs it.
 
 Because of this, record normalization exists twice: `backend/meetings/normalization.py`
 and `src/main/meetings/normalize-records.js`. Change both together, with their tests.
@@ -38,7 +52,9 @@ request and attempt guard in that same atomic metadata write. Metadata is the
 commit point. Scan holds the metadata lock while reconciling markers and scanning:
 uncommitted final files are removed, while a committed meeting and its files are
 retained. If the metadata cannot be trusted, recovery preserves both the files
-and markers. Abandoned staging cleanup must leave these root markers alone. A failed
+and markers, and scans and saves go on: the scan can then list an import that was
+never committed, with its complete audio. The same holds for markers recorded in doubt
+(see [Damaged library files](#damaged-library-files-and-interrupted-deletes)). Abandoned staging cleanup must leave these root markers alone. A failed
 cleanup leaves its marker for a later reconciliation; it must not expose a partial
 import as a scanned meeting.
 
