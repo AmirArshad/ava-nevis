@@ -7,11 +7,8 @@
 
 const os = require('os');
 const { resolveTranscriptionRequest } = require('../transcription-engine-resolver');
-const {
-  getRecorderCloseAction,
-  buildRecorderBusyResponse,
-  isRecorderBusy,
-} = require('../../main-process-helpers');
+const { buildRecorderBusyResponse, isRecorderBusy } = require('../../main-process-helpers');
+const { createStartExit } = require('./start-exit');
 const { createStartOutput } = require('./start-output');
 
 function createStartRecording(context) {
@@ -24,7 +21,6 @@ function createStartRecording(context) {
     powerSaveBlocker,
     pythonConfig,
     spawnTrackedPython,
-    sendToRenderer,
     assertTrustedRendererSender,
     isQuitCommitted,
     isRecordingsScanInProgress,
@@ -34,12 +30,11 @@ function createStartRecording(context) {
     getTranscriptionTargetOptions,
     recorderState,
     publishCaptureState,
-    discoverInterruptedCaptures,
     clearRecordingRuntimeState,
     cancelRecordingProcess,
-    persistRecoveredRecordingAfterUnexpectedExit,
   } = context;
 
+  const { createExitHandlers } = createStartExit(context);
   const { createOutputHandlers } = createStartOutput(context);
 
   /** Refuses a request that cannot start with `{ done: true, result }`, before anything is reserved. */
@@ -431,180 +426,43 @@ function createStartRecording(context) {
       try {
         const { isFirstRecording } = options;
 
-      spawnRecorder({ startAttempt, request });
+        spawnRecorder({ startAttempt, request });
 
-      if (startCancelled()) {
-        // Discard won the race against spawn — cancel/kill the child and settle.
-        Promise.resolve()
-          .then(() => cancelRecordingProcess())
-          .catch((error) => {
-            console.warn('Post-spawn cancel failed:', error?.message || error);
-            settleStartupCancelled();
-          });
-      }
-
-      raiseRecorderPriority({ startAttempt });
-
-      recorderState.lastLiveRecorderResult = null;
-      recorderState.suppressUnexpectedExitAfterStopTimeout = false;
-      recorderState.heartbeatLostWarningActive = false;
-
-      const { onStdoutData, sendStructuredWarning, failActiveRecording } = createOutputHandlers({
-        startAttempt, sessionId, startCancelled, resolve,
-      });
-      startAttempt.onStdoutData = onStdoutData;
-      startAttempt.proc.stdout.on('data', startAttempt.onStdoutData);
-
-      startAttempt.proc.stderr.on('data', (data) => {
-        const output = data.toString();
-        console.log(`Python status: ${output}`);
-      });
-
-      const handleProcessClosed = (code) => {
-        clearTimeout(startAttempt.timeoutHandle);
-
-        // Stale close from an older child must not clear a newer session.
-        if (recorderState.pythonProcess && recorderState.pythonProcess !== startAttempt.proc) {
-          return;
-        }
-        if (recorderState.activeRecordingSessionId != null && recorderState.activeRecordingSessionId !== sessionId) {
-          return;
-        }
-
-        const recoveredStopResult = recorderState.lastLiveRecorderResult;
-        const closeAction = getRecorderCloseAction({
-          recordingStarted: startAttempt.recordingStarted,
-          stopInProgress: Boolean(recorderState.recordingStopPromise || recorderState.recordingCancelPromise),
-          startupSettled: startAttempt.startupSettled,
-          startupFailureMessage: startAttempt.startupFailureMessage,
-          progressStage: startAttempt.progressStage,
-          exitCode: code,
-          suppressUnexpectedExitWarning: recorderState.suppressUnexpectedExitAfterStopTimeout,
-          recoveredStopResult,
-        });
-
-        if (closeAction.type === 'stop_in_progress') {
-          return;
-        }
-
-        const clearOpts = {
-          expectedProcess: startAttempt.proc,
-          expectedSessionId: sessionId,
-        };
-
-        if (closeAction.type === 'startup_already_settled') {
-          clearRecordingRuntimeState('recording startup already settled', clearOpts);
-          return;
-        }
-
-        if (closeAction.type === 'unexpected_exit_suppressed') {
-          clearRecordingRuntimeState('recorder stop timeout force-kill', clearOpts);
-          startAttempt.recordingStarted = false;
-          startAttempt.startupSettled = true;
-          return;
-        }
-
-        clearRecordingRuntimeState(
-          closeAction.type === 'unexpected_exit'
-            || closeAction.type === 'unexpected_exit_recovered'
-            ? 'recorder exited unexpectedly'
-            : 'recording failed',
-          clearOpts,
-        );
-        startAttempt.recordingStarted = false;
-
-        if (
-          closeAction.type === 'unexpected_exit'
-          || closeAction.type === 'unexpected_exit_recovered'
-        ) {
-          // A crash mid-session may leave a recoverable .capture — rediscover.
-          // Fire-and-forget: unref the timeout so a hung list cannot pin quit.
-          void discoverInterruptedCaptures({ unrefTimeout: true }).catch((error) => {
-            console.warn(
-              'Post-exit capture discovery failed:',
-              error?.message || error,
-            );
-          });
-        }
-
-        if (closeAction.type === 'unexpected_exit_recovered' && closeAction.recoveredStopResult?.audioPath) {
-          const recovered = closeAction.recoveredStopResult;
-          // Do not mark quitPersistedAudioPaths here — no stop IPC is waiting
-          // to consume the flag (that Set is only for quit-cancel ↔ stop races).
+        if (startCancelled()) {
+          // Discard won the race against spawn — cancel/kill the child and settle.
           Promise.resolve()
-            .then(() => persistRecoveredRecordingAfterUnexpectedExit(recovered))
-            .then(() => {
-              sendToRenderer('recording-saved-during-quit', {
-                audioPath: recovered.audioPath,
-                duration: recovered.duration || 0,
-                message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.',
-              });
-              if (closeAction.warning) {
-                sendStructuredWarning(closeAction.warning, closeAction.warning.level || 'warning');
-              }
-            })
-            .catch((persistError) => {
-              console.warn('Failed to persist recovered recording after unexpected exit:', persistError.message);
-              failActiveRecording({
-                type: 'recorder_exited',
-                code: 'RECORDER_EXITED',
-                level: 'error',
-                message: recovered.message
-                  || 'Recorder exited unexpectedly after startup.',
-                help: 'A recording file may still exist on disk. Open History or scan recordings after relaunch.',
-              });
+            .then(() => cancelRecordingProcess())
+            .catch((error) => {
+              console.warn('Post-spawn cancel failed:', error?.message || error);
+              settleStartupCancelled();
             });
-          startAttempt.startupSettled = true;
-          return;
         }
 
-        if (closeAction.warning) {
-          failActiveRecording(closeAction.warning);
-          startAttempt.startupSettled = true;
-          return;
-        }
+        raiseRecorderPriority({ startAttempt });
 
-        if (closeAction.errorMessage) {
-          settleStartupFailure(closeAction.errorMessage);
-        }
-      };
+        recorderState.lastLiveRecorderResult = null;
+        recorderState.suppressUnexpectedExitAfterStopTimeout = false;
+        recorderState.heartbeatLostWarningActive = false;
 
-      startAttempt.proc.on('close', handleProcessClosed);
+        const { onStdoutData, sendStructuredWarning, failActiveRecording } = createOutputHandlers({
+          startAttempt, sessionId, startCancelled, resolve,
+        });
+        startAttempt.onStdoutData = onStdoutData;
+        startAttempt.proc.stdout.on('data', startAttempt.onStdoutData);
 
-      startAttempt.proc.on('error', (spawnError) => {
-        if (startAttempt.proc !== recorderState.pythonProcess) {
-          return;
-        }
-        if (recorderState.activeRecordingSessionId != null && recorderState.activeRecordingSessionId !== sessionId) {
-          return;
-        }
-
-        clearTimeout(startAttempt.timeoutHandle);
-
-        if (recorderState.recordingStopPromise) {
-          return;
-        }
-
-        const wasRecording = startAttempt.recordingStarted;
-        startAttempt.recordingStarted = false;
-        clearRecordingRuntimeState(spawnError?.message || 'recorder process error', {
-          expectedProcess: startAttempt.proc,
-          expectedSessionId: sessionId,
+        startAttempt.proc.stderr.on('data', (data) => {
+          const output = data.toString();
+          console.log(`Python status: ${output}`);
         });
 
-        if (wasRecording) {
-          failActiveRecording({
-            type: 'recorder_error',
-            code: 'RECORDER_PROCESS_ERROR',
-            message: spawnError?.message || 'Recorder process failed.',
-          });
-          return;
-        }
+        const { handleProcessClosed, handleProcessError } = createExitHandlers({
+          startAttempt, sessionId, settleStartupFailure, sendStructuredWarning, failActiveRecording,
+        });
 
-        settleStartupFailure(spawnError?.message || 'Recorder process failed to start.');
-      });
+        startAttempt.proc.on('close', handleProcessClosed);
+        startAttempt.proc.on('error', handleProcessError);
 
-      armStartupTimeout({ startAttempt, attemptCancelGeneration, isFirstRecording, settleStartupFailure });
+        armStartupTimeout({ startAttempt, attemptCancelGeneration, isFirstRecording, settleStartupFailure });
       } catch (error) {
         settleStartupFailure(error?.message || 'Failed to start recording.');
       }
