@@ -178,6 +178,7 @@
     formatBytes,
     formatDate,
     formatElapsedDuration,
+    formatEnglishDate,
     formatRelativeDate,
     formatStatusLabel,
   };

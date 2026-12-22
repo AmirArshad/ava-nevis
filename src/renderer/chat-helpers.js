@@ -1,11 +1,11 @@
 (function initChatHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./formatters'));
     return;
   }
 
-  root.chatHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildChatHelpers() {
+  root.chatHelpers = factory(root.formatters);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildChatHelpers({ formatEnglishDate }) {
   const DAY_MS = 24 * 60 * 60 * 1000;
 
   function toStartOfLocalDay(dateObj) {
@@ -403,6 +403,10 @@
     return null;
   }
 
+  const SCOPE_DATE = { month: 'short', day: 'numeric', year: 'numeric' };
+  const SCOPE_DATE_THIS_YEAR = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+  const SCOPE_DATE_FULL = { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' };
+
   function formatScopeMeetingDate(dateString, now = Date.now()) {
     if (!dateString) {
       return '';
@@ -414,18 +418,9 @@
     const nowDate = now instanceof Date ? now : new Date(now);
     const sameYear = !Number.isNaN(nowDate.getTime()) && date.getFullYear() === nowDate.getFullYear();
     if (sameYear) {
-      return date.toLocaleString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-      });
+      return formatEnglishDate(date, SCOPE_DATE_THIS_YEAR);
     }
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    return formatEnglishDate(date, SCOPE_DATE);
   }
 
   function formatScopeMeetingDateTooltip(dateString) {
@@ -436,13 +431,7 @@
     if (Number.isNaN(date.getTime())) {
       return '';
     }
-    return date.toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+    return formatEnglishDate(date, SCOPE_DATE_FULL);
   }
 
   function formatCitationTimestampPlain(seconds) {
