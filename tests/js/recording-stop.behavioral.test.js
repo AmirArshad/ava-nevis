@@ -204,11 +204,12 @@ test('a recording that was not added to History is shown again once main has sto
     return page;
   };
   const unsaved = watched({ stop: { success: true, audioPath: '/r/a.opus', duration: 3 } });
-  unsaved.page.electronAPI.finalizeRecordingTranscription = async () => ({ success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'Disk full.' });
+  unsaved.page.electronAPI.finalizeRecordingTranscription = async () => ({ success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'Failed to save meeting: Traceback (most recent call last):\n  File "/private/x.py", line 1\nPermissionError' });
   unsaved.set({ activeRecordingTranscriptionSelection: { engine: 'parakeet', language: 'en' } });
   await unsaved.page.stopRecording();
   await settle();
   assert.deepEqual(order.splice(0), ['scan', 'resume', 'load']);
+  assert.deepEqual(unsaved.toasts, [['error', 'Recording was saved on disk, but could not be added to History yet. Scanning for it now.']]);
 
   // It ended by itself, and the user pressed Stop while main was still adding it.
   const ended = watched({ stop: { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' } });

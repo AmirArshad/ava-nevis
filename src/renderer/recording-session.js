@@ -898,7 +898,7 @@ async function transcribeAudio(options = {}) {
 
     if (error && error.code === 'PENDING_MEETING_PERSIST_FAILED') {
       setTranscriptMessage(
-        `Recording was saved on disk, but could not be added to History yet. Scanning for it now. ${error.message}`,
+        'Recording was saved on disk, but could not be added to History yet. Scanning for it now.',
         true,
       );
       lookForUnsavedRecording().catch((scanError) => {
