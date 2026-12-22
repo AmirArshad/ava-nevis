@@ -56,6 +56,7 @@ async function recordSummarySetupResult({
     resourcesPath, isStore,
   } = request;
   const isRepair = !isStore && repairingLegacyRuntime && hadValidModelBeforeSetup;
+  let savedStatus = null;
   try {
     const validated = await validateSummaryModel({
       userDataDir,
@@ -78,6 +79,7 @@ async function recordSummarySetupResult({
       validationPercent: cache.valid ? 95 : 100,
       distributionMode,
       resourcesPath,
+      onRecordSaved: (status) => { savedStatus = status; },
     });
     const persistedSelectedEntry = loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.models[selectedModelId];
     const validatedSelectedEntry = validated?.summaryLibrary?.models?.find((item) => item.modelId === selectedModelId)
@@ -96,7 +98,8 @@ async function recordSummarySetupResult({
     return validated;
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) return (await endCancelled()).result;
-    if (isRepair) {
+    // Once "ready" is saved, the record is about the new runtime.
+    if (isRepair && savedStatus !== 'ready') {
       await restorePreviousRuntime();
     } else {
       await keepNewRuntime();

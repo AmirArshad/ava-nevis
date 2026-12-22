@@ -20,6 +20,16 @@ const { normalizeDistributionCapabilities } = require('../main/distribution-mode
 
 const HASH_YIELD_BYTES = 8 * 1024 * 1024;
 
+// For a file or folder that another step removed after it was listed.
+function readUnlessGone(read, fallback) {
+  try {
+    return read();
+  } catch (error) {
+    if (error.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
 function getDirectorySizeBytes(dirPath, fsModule = fs) {
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   const readdirSync = bindFsMethod(fsModule, 'readdirSync');
@@ -32,9 +42,10 @@ function getDirectorySizeBytes(dirPath, fsModule = fs) {
   const queue = [dirPath];
   while (queue.length) {
     const currentDir = queue.shift();
-    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    for (const entry of readUnlessGone(() => readdirSync(currentDir, { withFileTypes: true }), [])) {
       const entryPath = path.join(currentDir, entry.name);
-      const entryStats = statSync(entryPath);
+      const entryStats = readUnlessGone(() => statSync(entryPath), null);
+      if (!entryStats) continue;
       const isDirectory = typeof entry.isDirectory === 'function'
         ? entry.isDirectory()
         : entryStats.isDirectory();
@@ -56,11 +67,11 @@ function getFileSizeBytes(filePath, fsModule = fs) {
     return 0;
   }
 
-  const stats = statSync(filePath);
+  const stats = readUnlessGone(() => statSync(filePath), null);
   if (stats && typeof stats.isDirectory === 'function' && stats.isDirectory()) {
     return 0;
   }
-  return typeof stats.size === 'number' ? stats.size : 0;
+  return typeof stats?.size === 'number' ? stats.size : 0;
 }
 
 function safePathSegment(value) {
@@ -272,13 +283,21 @@ function bindFsMethod(fsModule, methodName) {
   return typeof method === 'function' ? method.bind(fsModule) : undefined;
 }
 
+function createUnreadableRecordError() {
+  const error = new Error('The list of installed AI models could not be read. Another program may be using it. Try again.');
+  error.code = 'AI_ADDON_RECORD_UNREADABLE';
+  return error;
+}
+
 function loadManifest({ userDataDir, fsModule = fs, catalog = AI_MODEL_CATALOG } = {}) {
-  const manifest = loadAiAddonManifest({
+  const { manifest, unreadable } = loadAiAddonManifest({
     userDataDir,
     existsSync: bindFsMethod(fsModule, 'existsSync'),
     readFileSync: bindFsMethod(fsModule, 'readFileSync'),
     catalog,
-  }).manifest;
+  });
+  // An empty list in place of a locked file would be saved over it.
+  if (unreadable) throw createUnreadableRecordError();
   return dropHiddenRetiredSummaryRecords(manifest, { userDataDir, fsModule, catalog });
 }
 
@@ -381,6 +400,7 @@ module.exports = {
   getSummaryRuntimeDir,
   findRuntimeExecutablePath,
   bindFsMethod,
+  createUnreadableRecordError,
   loadManifest,
   dropHiddenRetiredSummaryRecords,
   hashFileSha256,

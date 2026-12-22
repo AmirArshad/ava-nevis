@@ -475,7 +475,8 @@ async function setupNativeSpeakrs({
       if (previousDir && previousDir !== destination) removePathBestEffort(previousDir, fsModule);
     };
     if (typeof withExclusiveDiskMutation === 'function') {
-      await withExclusiveDiskMutation(activate);
+      // The download is done and checked: wait for other work instead of losing it.
+      await withExclusiveDiskMutation(activate, { waitForWork: true });
     } else {
       activate();
     }
@@ -537,7 +538,7 @@ async function validateDiarizationSetup({
   let error = null;
 
   if (!availability.supported) {
-    status = 'unsupported';
+    status = availability.gpuNotRead ? 'error' : 'unsupported';
     message = availability.reason;
     error = availability.reason;
   } else {
@@ -592,19 +593,22 @@ async function validateDiarizationSetup({
     }
   }
 
-  updateManifestFeature({
-    userDataDir,
-    feature: 'diarization',
-    fsModule,
-    catalog,
-    updates: buildFeatureUpdates({
-      status,
-      modelId,
-      engine,
-      validation: createValidation(status, message, now),
-      error,
-    }),
-  });
+  // Without a reading of the GPU nothing was checked, so the saved state stays.
+  if (!availability.gpuNotRead) {
+    updateManifestFeature({
+      userDataDir,
+      feature: 'diarization',
+      fsModule,
+      catalog,
+      updates: buildFeatureUpdates({
+        status,
+        modelId,
+        engine,
+        validation: createValidation(status, message, now),
+        error,
+      }),
+    });
+  }
 
   emitSafeProgress(emitProgress, {
     feature: 'diarization',
@@ -686,20 +690,23 @@ async function setupDiarizationAddon({
 
   if (!availability.supported) {
     const message = availability.reason;
-    updateManifestFeature({
-      userDataDir,
-      feature: 'diarization',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'unsupported',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        validation: createValidation('unsupported', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'unsupported', status: 'unsupported', message, modelId: selectedModelId });
+    const status = availability.gpuNotRead ? 'error' : 'unsupported';
+    if (!availability.gpuNotRead) {
+      updateManifestFeature({
+        userDataDir,
+        feature: 'diarization',
+        fsModule,
+        catalog,
+        updates: buildFeatureUpdates({
+          status,
+          modelId: selectedModelId,
+          engine: selectedEngine,
+          validation: createValidation(status, message, now),
+          error: message,
+        }),
+      });
+    }
+    emitSafeProgress(emitProgress, { feature: 'diarization', phase: status, status, message, modelId: selectedModelId });
     return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, summaryCudaStatus, distributionMode, resourcesPath });
   }
 

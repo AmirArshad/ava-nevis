@@ -595,6 +595,16 @@ function isStoreDistributionOption(options) {
   );
 }
 
+// Marks a refusal that says nothing about the GPU itself: no reading yet, a driver
+// that did not answer, or one that shows no GPU (as during a driver update).
+function markGpuNotRead(notRead) {
+  return notRead ? { gpuNotRead: true } : {};
+}
+
+function isLinuxGpuNotRead(arch, status) {
+  return arch === 'x64' && (!status || ['probeError', 'noDevice', 'notChecked'].includes(status.statusCode));
+}
+
 function getDiarizationAvailability(platform, arch, options = {}) {
   if (platform === 'win32' && arch === 'x64') {
     const cudaStatus = options && options.cudaStatus;
@@ -610,6 +620,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
           acceleration: 'unsupported',
           runtimeDevice: null,
           automaticAfterTranscription: false,
+          ...markGpuNotRead(true),
         };
       }
       const speakrsBackend = cudaStatus.systemCuda.backends.speakrs || null;
@@ -621,6 +632,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
           acceleration: 'unsupported',
           runtimeDevice: null,
           automaticAfterTranscription: false,
+          ...markGpuNotRead(speakrsBackend?.code === 'NO_NVIDIA_DRIVER'),
         };
       }
     }
@@ -673,6 +685,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
       acceleration: 'unsupported',
       runtimeDevice: null,
       automaticAfterTranscription: false,
+      ...markGpuNotRead(isLinuxGpuNotRead(arch, options && options.summaryCudaStatus)),
     };
   }
 
@@ -718,6 +731,7 @@ function getSummaryAvailability(platform, arch, options = {}) {
           reason: 'NVIDIA GPU and CUDA 13 Toolkit readiness have not been verified yet. Select Re-check in Settings > GPU Acceleration.',
           runtime: 'unsupported',
           userTriggeredOnly: true,
+          ...markGpuNotRead(true),
         };
       }
       const llamaBackend = cudaStatus.systemCuda.backends.llamaCpp || null;
@@ -728,6 +742,7 @@ function getSummaryAvailability(platform, arch, options = {}) {
             || 'Summaries & Chat requires a compatible NVIDIA GPU, driver, and the CUDA 13 Toolkit in Microsoft Store builds.',
           runtime: 'unsupported',
           userTriggeredOnly: true,
+          ...markGpuNotRead(llamaBackend?.code === 'NO_NVIDIA_DRIVER'),
         };
       }
     }
@@ -769,6 +784,7 @@ function getSummaryAvailability(platform, arch, options = {}) {
       reason,
       runtime: 'unsupported',
       userTriggeredOnly: true,
+      ...markGpuNotRead(isLinuxGpuNotRead(arch, Number(options?.runtimeCudaMajor) === 12 ? options.cudaStatus : options?.summaryCudaStatus)),
     };
   }
 
@@ -808,20 +824,33 @@ function loadAiAddonManifest({ userDataDir, existsSync = fs.existsSync, readFile
     };
   }
 
-  try {
-    const parsed = JSON.parse(readFileSync(paths.manifestPath, 'utf8'));
-    return {
-      manifest: normalizeAiAddonManifest(parsed, catalog),
-      readError: null,
-      manifestPath: paths.manifestPath,
-    };
-  } catch (error) {
+  // `unreadable`: the file may be fine, but it is locked or access is denied.
+  // `damaged`: it was read and holds no setup state.
+  const failed = (kind) => {
     const message = 'AI add-on setup state could not be read.';
     return {
       manifest: buildManifestReadError(message, catalog),
       readError: message,
       manifestPath: paths.manifestPath,
+      [kind]: true,
     };
+  };
+  let text;
+  try {
+    text = readFileSync(paths.manifestPath, 'utf8');
+  } catch (_error) {
+    return failed('unreadable');
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return failed('damaged');
+    return {
+      manifest: normalizeAiAddonManifest(parsed, catalog),
+      readError: null,
+      manifestPath: paths.manifestPath,
+    };
+  } catch (_error) {
+    return failed('damaged');
   }
 }
 

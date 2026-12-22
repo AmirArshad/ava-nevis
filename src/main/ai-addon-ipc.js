@@ -714,6 +714,48 @@ function createAiAddonIpc(deps) {
     }
   }
 
+  // Without `waitForWork` a busy moment refuses at once. With it the change runs after
+  // the GPU work that is queued; a cancel ends the wait, and the change never runs.
+  function runSpeakerDiskChange(action, { waitForWork = false, cancelSignal } = {}) {
+    if (waitForWork) return runSpeakerDiskChangeAfterWork(action, cancelSignal);
+    assertAddonDiskMutationCanRun('diarization', 'setup');
+    try {
+      return enqueueGpuExclusiveRemovalAction(action);
+    } catch (error) {
+      if (error && error.code === 'AI_ADDON_REMOVE_COMPUTE_BUSY') {
+        throw createSetupBusyError();
+      }
+      if (error && error.code === 'QUIT_IN_PROGRESS') {
+        const mapped = new Error('Cannot change Speaker Identification setup while the app is quitting.');
+        mapped.code = 'QUIT_IN_PROGRESS';
+        throw mapped;
+      }
+      throw error;
+    }
+  }
+
+  function runSpeakerDiskChangeAfterWork(action, cancelSignal) {
+    const throwIfEnded = () => {
+      if (isQuitCommitted()) assertAddonDiskMutationCanRun('diarization', 'setup');
+      if (cancelSignal?.aborted) throw createAiAddonCancelError('Speaker Identification setup was cancelled.');
+    };
+    if (hasPendingGpuResourceWork()) {
+      emitAiAddonProgress({
+        feature: 'diarization', phase: 'validating', message: 'Waiting for other local AI work to finish…', percent: 95,
+      });
+    }
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        try { throwIfEnded(); } catch (error) { reject(error); }
+      };
+      cancelSignal?.addEventListener('abort', onAbort, { once: true });
+      enqueueGpuResourceAction(async () => {
+        throwIfEnded();
+        return action();
+      }).then(resolve, reject).finally(() => cancelSignal?.removeEventListener('abort', onAbort));
+    });
+  }
+
   function assertRemovalCanRun(feature) {
     assertAddonDiskMutationCanRun(feature, 'remove');
   }
@@ -1103,22 +1145,7 @@ function createAiAddonIpc(deps) {
           onActivated: markCommitted,
           ...gpuStatus,
           resourcesPath,
-          withExclusiveDiskMutation: (action) => {
-            assertAddonDiskMutationCanRun('diarization', 'setup');
-            try {
-              return enqueueGpuExclusiveRemovalAction(action);
-            } catch (error) {
-              if (error && error.code === 'AI_ADDON_REMOVE_COMPUTE_BUSY') {
-                throw createSetupBusyError();
-              }
-              if (error && error.code === 'QUIT_IN_PROGRESS') {
-                const mapped = new Error('Cannot change Speaker Identification setup while the app is quitting.');
-                mapped.code = 'QUIT_IN_PROGRESS';
-                throw mapped;
-              }
-              throw error;
-            }
-          },
+          withExclusiveDiskMutation: (action, extra = {}) => runSpeakerDiskChange(action, { ...extra, cancelSignal }),
         }));
       }, { operation: 'setup', message: 'Starting Speaker Identification setup…' });
     });
@@ -1387,6 +1414,7 @@ function createAiAddonIpc(deps) {
     aiAddonActionQueue,
     enqueueAiAddonAction,
     getAiAddonRuntimeOptions,
+    runSpeakerDiskChange,
     validateDiarizationRuntime,
     validateSummaryRuntimeSmoke,
     registerIpc,

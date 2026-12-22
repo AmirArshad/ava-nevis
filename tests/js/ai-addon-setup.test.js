@@ -2277,6 +2277,7 @@ test('speakrs setup holds the disk reservation for its own changes, not while it
 
   let reserved = false;
   let reservationEntered = false;
+  const waits = [];
   let reservedDuringDownload = false;
   let reservedDuringValidation = false;
 
@@ -2287,7 +2288,8 @@ test('speakrs setup holds the disk reservation for its own changes, not while it
     engine: 'speakrs',
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
-    withExclusiveDiskMutation: async (action) => {
+    withExclusiveDiskMutation: async (action, { waitForWork = false } = {}) => {
+      waits.push(waitForWork);
       reservationEntered = true;
       reserved = true;
       try {
@@ -2308,6 +2310,8 @@ test('speakrs setup holds the disk reservation for its own changes, not while it
 
   assert.equal(reservationEntered, true);
   assert.equal(reservedDuringDownload, false);
+  // Only the change that puts a finished download in place waits for other work.
+  assert.deepEqual(waits, [false, true]);
   assert.equal(reservedDuringValidation, false);
   assert.equal(reserved, false);
   assert.equal(status.features.diarization.status, 'ready');

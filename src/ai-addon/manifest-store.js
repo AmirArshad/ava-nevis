@@ -47,6 +47,7 @@ const {
   getSummaryRuntimeDir,
   findRuntimeExecutablePath,
   bindFsMethod,
+  createUnreadableRecordError,
   loadManifest,
   dropHiddenRetiredSummaryRecords,
   hashFileSha256,
@@ -351,10 +352,25 @@ function writeFileAtomicSync(fsModule, targetPath, contents) {
   }
 }
 
+// A record file that cannot be read stays as it is; a damaged one is copied first.
+function protectSavedRecord({ userDataDir, fsModule, catalog }) {
+  const { unreadable, damaged, manifestPath } = loadAiAddonManifest({
+    userDataDir,
+    existsSync: bindFsMethod(fsModule, 'existsSync'),
+    readFileSync: bindFsMethod(fsModule, 'readFileSync'),
+    catalog,
+  });
+  if (unreadable) throw createUnreadableRecordError();
+  if (damaged) {
+    fsModule.copyFileSync(manifestPath, path.join(path.dirname(manifestPath), `manifest.damaged-${Date.now()}.json`));
+  }
+}
+
 function saveAiAddonManifest({ userDataDir, manifest, fsModule = fs, catalog = AI_MODEL_CATALOG } = {}) {
   const paths = getAiAddonPaths(userDataDir);
   const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
   const normalized = normalizeAiAddonManifest(manifest, catalog);
+  protectSavedRecord({ userDataDir, fsModule, catalog });
 
   if (mkdirSync) {
     mkdirSync(paths.rootDir, { recursive: true });
@@ -798,7 +814,7 @@ function resolveStatusRecords({
 
 async function checkSpeakersState({
   userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission,
-  verifySelectedSummaryOnly, env, resourcesPath, status,
+  verifySelectedSummaryOnly, env, resourcesPath, status, manifest,
 }) {
   const computeAdmissionEngine = computeAdmission
     ? resolveSpawnDiarizationEngine(status.features.diarization.engine, env)
@@ -811,6 +827,7 @@ async function checkSpeakersState({
     catalog,
     verifyChecksum: (verifyChecksums && !verifySelectedSummaryOnly) || computeAdmissionEngine === 'speakrs',
     verifyChecksumIfChanged: computeAdmissionEngine === 'speakrs',
+    manifest,
   });
   const speakrsRuntimeCache = await checkSpeakrsRuntimeCache({
     userDataDir,
@@ -1116,7 +1133,7 @@ async function checkAiAddonSetupStatus({
   });
   const { speakrsPackCache, speakrsRuntimeCache, speakrsCliPath, speakrsCliPresent } = await checkSpeakersState({
     userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission, verifySelectedSummaryOnly, env,
-    resourcesPath, status,
+    resourcesPath, status, manifest,
   });
   const { summaryCache, summaryRuntimeCache } = await checkSelectedSummaryCaches({
     userDataDir, platform, arch, fsModule, catalog, verifyChecksums, verifyChecksumsIfChanged, distributionMode,

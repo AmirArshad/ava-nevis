@@ -811,7 +811,6 @@ async function downloadFile({
         }
         cleanupDone = true;
         removePartialFile();
-        setTimeout(removePartialFile, 1000).unref?.();
         done();
       };
       const onStreamClosed = () => {
@@ -1003,8 +1002,15 @@ async function downloadFile({
       }
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
         response.resume();
-        const nextUrl = new URL(response.headers.location, parsedUrl).toString();
-        if (settled) {
+        let nextUrl;
+        try {
+          nextUrl = new URL(response.headers.location, parsedUrl).toString();
+        } catch (redirectError) {
+          const error = createDownloadError('the server sent an address that is not valid. Try again later.', redirectError);
+          settled = true;
+          cleanupCancel?.();
+          logFailure(error);
+          reject(error);
           return;
         }
         settled = true;

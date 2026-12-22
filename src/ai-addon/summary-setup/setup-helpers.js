@@ -5,6 +5,7 @@
 const path = require('path');
 const {
   getCompatibleLegacySummaryRuntimes,
+  getRetiredSummaryModelById,
   getSummaryArtifactForPlatform,
   getSummaryRuntimeArtifactForPlatform,
   getSummaryRuntimeCudaMajor,
@@ -82,7 +83,9 @@ function clearCanceledNewSummaryModelEntry({
     delete manifest.summaryLibrary.models[selectedModelId];
   }
   if (manifest.summaryLibrary.defaultModelId === selectedModelId) {
-    manifest.summaryLibrary.defaultModelId = null;
+    const [nextDefaultId] = Object.entries(manifest.summaryLibrary.models)
+      .find(([id, entry]) => entry.status === 'ready' && !getRetiredSummaryModelById(id, catalog)) || [null];
+    manifest.summaryLibrary.defaultModelId = nextDefaultId;
   }
   const defaultEntry = manifest.summaryLibrary.defaultModelId
     ? manifest.summaryLibrary.models[manifest.summaryLibrary.defaultModelId]

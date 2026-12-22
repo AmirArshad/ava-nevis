@@ -87,6 +87,7 @@ async function validateSummaryModel({
   distributionMode = null,
   resourcesPath = process.resourcesPath,
   runtimeOnlyRepair = false,
+  onRecordSaved = () => {},
 } = {}) {
   const isStore = isStoreSummaryDistribution(distributionMode);
   const requestedId = modelId || loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.defaultModelId;
@@ -142,7 +143,7 @@ async function validateSummaryModel({
   let message = cache.valid ? 'Local summary model is ready.' : cache.reason;
 
   if (!availability.supported) {
-    status = 'unsupported';
+    status = availability.gpuNotRead ? 'error' : 'unsupported';
     message = availability.reason;
   } else if (cache.valid && !runtimeCache.valid) {
     status = 'error';
@@ -179,35 +180,44 @@ async function validateSummaryModel({
   }
 
   throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
-  updateManifestFeature({
-    userDataDir,
-    feature: 'summary',
-    fsModule,
-    catalog,
-    updates: buildFeatureUpdates({
-      status,
-      modelId: selectedModelId,
-      artifactId: cache.artifactId || null,
-      profile,
-      validation: createValidation(status, message, now),
-      error: status === 'ready' ? null : message,
-    }),
-  });
+  // Without a reading of the GPU nothing was checked, so the saved state stays.
+  if (!availability.gpuNotRead) {
+    updateManifestFeature({
+      userDataDir,
+      feature: 'summary',
+      fsModule,
+      catalog,
+      updates: buildFeatureUpdates({
+        status,
+        modelId: selectedModelId,
+        artifactId: cache.artifactId || null,
+        profile,
+        validation: createValidation(status, message, now),
+        error: status === 'ready' ? null : message,
+      }),
+    });
+    onRecordSaved(status);
+  }
 
   if (!isStore && status === 'ready' && cache.artifact && runtimeCache.runtimeArtifact) {
     const sharedRuntimeDir = getSharedSummaryRuntimeDir(userDataDir, cache.artifact, catalog);
     if (sharedRuntimeDir && runtimeCache.runtimeDir === sharedRuntimeDir) {
-      await cleanupAdoptedLegacySummaryRuntimes({
-        userDataDir,
-        artifact: cache.artifact,
-        runtimeArtifact: runtimeCache.runtimeArtifact,
-        sharedRuntimeDir,
-        platform,
-        arch,
-        fsModule,
-        catalog,
-        runExclusiveMutation,
-      });
+      try {
+        await cleanupAdoptedLegacySummaryRuntimes({
+          userDataDir,
+          artifact: cache.artifact,
+          runtimeArtifact: runtimeCache.runtimeArtifact,
+          sharedRuntimeDir,
+          platform,
+          arch,
+          fsModule,
+          catalog,
+          runExclusiveMutation,
+        });
+      } catch (cleanupError) {
+        // The model is ready. The next setup or check removes what is left.
+        console.warn('An older summary runtime could not be removed:', cleanupError.message);
+      }
     }
   }
 
