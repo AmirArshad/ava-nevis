@@ -23,7 +23,7 @@ async function waitForCondition(predicate, timeoutMs = 1000) {
   }
 }
 
-function makeHarness({ userDataDir, fsImpl = fs, spawnImpl, isQuitCommitted = () => false, assertTrustedRendererSender } = {}) {
+function makeHarness({ userDataDir, fsImpl = fs, spawnImpl, isQuitCommitted = () => false, assertTrustedRendererSender, limits = { commandTimeoutMs: 500 } } = {}) {
   const handlers = new Map();
   const spawned = [];
 
@@ -58,7 +58,7 @@ function makeHarness({ userDataDir, fsImpl = fs, spawnImpl, isQuitCommitted = ()
         assertStdoutWithinLimit() {},
       };
     },
-    commandTimeoutMs: 500,
+    ...limits,
   });
 
   service.registerIpc({
@@ -507,4 +507,34 @@ test('search reports a busy index, and keeps the exit code for any other failure
 
   stderr = 'PermissionError: [WinError 5] Access is denied\n';
   await assert.rejects(handlers.get('search-history')({}, { query: 'hi' }), /failed with exit code 1/);
+});
+
+test('a command that can build the index has a longer limit than a search in a finished index', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(tmpDir, 'recordings'));
+  fs.writeFileSync(path.join(tmpDir, 'recordings', 'meetings.json'), '[]');
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    limits: { commandTimeoutMs: 40, syncTimeoutMs: 5000 },
+    spawnImpl(args, proc) {
+      let ended = false;
+      proc.kill = () => { ended = true; setImmediate(() => proc.emit('close', null)); };
+      setTimeout(() => {
+        if (ended) return;
+        fs.mkdirSync(service.getSearchDir(), { recursive: true });
+        fs.writeFileSync(service.getIndexPath(), 'index');
+        proc.stdout.emit('data', JSON.stringify({ meetings: [] }));
+        proc.emit('close', 0);
+      }, 120);
+    },
+  });
+  await service.ensureSynced();
+  await assert.rejects(service.searchHistory({ query: 'hi' }), /timed out/);
+  assert.equal(spawned.at(-1).args.includes('--no-sync'), true);
+
+  // That search may have been rebuilding a damaged index, so the next one gets the time for it.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await service.searchHistory({ query: 'hi' }), { meetings: [] });
+  assert.equal(spawned.at(-1).args.includes('--no-sync'), false);
 });

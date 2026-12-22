@@ -108,7 +108,8 @@ function normalizeOptionalDate(value) {
  * @param {Function} [deps.getRecordingsDir]
  * @param {Function} [deps.isQuitCommitted]
  * @param {Function} [deps.terminateProcessBestEffort]
- * @param {number} [deps.commandTimeoutMs]
+ * @param {number} [deps.commandTimeoutMs] For a search in an index that is up to date.
+ * @param {number} [deps.syncTimeoutMs] For a command that can build the whole index.
  */
 function createHistorySearchService(deps) {
   const {
@@ -124,6 +125,7 @@ function createHistorySearchService(deps) {
     isQuitCommitted = () => false,
     terminateProcessBestEffort = async (proc) => proc?.kill?.(),
     commandTimeoutMs = 30 * 1000,
+    syncTimeoutMs = 10 * 60 * 1000,
   } = deps;
 
   let dirty = true;
@@ -359,9 +361,11 @@ function createHistorySearchService(deps) {
       const timeoutHandle = setTimeout(() => {
         void Promise.resolve(terminateProcessBestEffort(python)).catch(() => {});
         timedOut = true;
+        // The next command syncs, so it has the long limit if this one was repairing the index.
+        dirty = true;
         retainProcessUntilExit(python);
         finish(reject, new Error('History search command timed out.'));
-      }, commandTimeoutMs);
+      }, args.includes('--no-sync') ? commandTimeoutMs : syncTimeoutMs);
       timeoutHandle.unref?.();
 
       if (payload && python.stdin) {

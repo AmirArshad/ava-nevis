@@ -10,15 +10,22 @@ from typing import AbstractSet, Any, Dict, List, Optional, Sequence, Tuple
 from .index_common import SNIPPET_END, SNIPPET_START, _get_meeting_norm, _strip_sentinels
 from .passages import _build_window_snippet_parts, _parts_to_excerpt, snippet_text_to_parts
 
-_TOKEN_SPLIT_RE = re.compile(r'[^\s"*^():\[\]{}<>,.!?;:/\\|`~+=@#$%&-]+')
-_CJK_CHAR_RE = re.compile(
-    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]"
+# The second line is the CJK and full-width punctuation.
+_TOKEN_SPLIT_RE = re.compile(
+    r'[^\s"*^():\[\]{}<>,.!?;:/\\|`~+=@#$%&'
+    r'\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65-]+'
+)
+# Thai, Lao, Burmese, Khmer, Chinese, Japanese and Korean: a word can stand inside a longer run of
+# letters, so the unicode61 tokenizer of the index does not see it as a word.
+_UNSPACED_CHAR_RE = re.compile(
+    r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3005-\u3007\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf"
+    r"\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]"
 )
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _contains_cjk(text: str) -> bool:
-    return bool(_CJK_CHAR_RE.search(str(text or "")))
+def _has_unspaced_script(text: str) -> bool:
+    return bool(_UNSPACED_CHAR_RE.search(str(text or "")))
 
 
 def _has_searchable_char(token: str) -> bool:
@@ -66,7 +73,7 @@ def build_fts5_query(
             prefix_last
             and index == last_index
             and len(safe) >= 2
-            and not _contains_cjk(safe)
+            and not _has_unspaced_script(safe)
         ):
             quoted.append(f'"{safe}"*')
         else:
@@ -139,6 +146,21 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _word_condition(token: str, columns: Sequence[str], *, prefix: bool) -> Tuple[str, List[str]]:
+    """SQL that is true for a passage with this word: by its letters, or through the index."""
+    if _has_unspaced_script(token):
+        pattern = f"%{_escape_like(token)}%"
+        return (
+            f"({' OR '.join(f"p.{column} LIKE ? ESCAPE '\\'" for column in columns)})",
+            [pattern] * len(columns),
+        )
+    match_expr, _ = build_fts5_query(token, prefix_last=prefix)
+    return (
+        "p.passage_id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)",
+        [f"{{{' '.join(columns)}}} : ({match_expr})"],
+    )
+
+
 def _format_passage_hit(
     row: sqlite3.Row,
     tokens: Sequence[str],
@@ -194,7 +216,7 @@ def _format_passage_hit(
         "excerpt": _parts_to_excerpt(parts),
         "snippetParts": parts,
         "rank": float(row["rank_score"]),
-        "matchedBody": bool(has_body_match or body_token_match),
+        "matchedBody": bool(has_body_match or body_token_match or row["body_tier"] == 0),
         "sourceTranscriptHash": str(row["source_transcript_hash"] or ""),
     }
 
@@ -312,32 +334,10 @@ def _query_passages(
         """
         return conn.execute(sql, [match_expr, *scope_params, per_meeting_cap, limit_rows]).fetchall()
 
-    rows = run_fts(match_and)
-    if not rows and len(tokens) > 1:
-        match_or, _ = build_fts5_query(" ".join(fallback_tokens), mode="or", prefix_last=True)
-        if match_or:
-            rows = run_fts(match_or)
-            if rows:
-                return rows, fallback_tokens
-
-    # CJK queries without word boundaries fall back to parameterized LIKE matching
-    # because SQLite's unicode61 tokenizer treats unspaced CJK runs as one token.
-    if not rows and any(_contains_cjk(tok) for tok in tokens):
-        like_clauses: List[str] = []
-        like_params: List[Any] = []
-        body_check_clauses: List[str] = []
-        body_check_params: List[Any] = []
-        for tok in tokens:
-            pattern = f"%{_escape_like(tok)}%"
-            like_clauses.append(
-                "(p.text LIKE ? ESCAPE '\\' OR p.title LIKE ? ESCAPE '\\' OR p.speaker LIKE ? ESCAPE '\\')"
-            )
-            like_params.extend([pattern, pattern, pattern])
-            body_check_clauses.append("(p.text LIKE ? ESCAPE '\\' OR p.speaker LIKE ? ESCAPE '\\')")
-            body_check_params.extend([pattern, pattern])
-        where_parts = [*like_clauses, *scope_clauses]
-        where_sql = " AND ".join(where_parts)
-        body_check_sql = " OR ".join(body_check_clauses)
+    def run_words(words: Sequence[str], joiner: str) -> List[sqlite3.Row]:
+        """Read every passage in scope, for words that the index does not hold as words."""
+        any_column = [_word_condition(word, ("title", "speaker", "text"), prefix=word == words[-1]) for word in words]
+        in_body = [_word_condition(word, ("speaker", "text"), prefix=word == words[-1]) for word in words]
         materialize = "MATERIALIZED" if qa_stopwords is not None else ""
         sql = f"""
             WITH matched AS {materialize} (
@@ -356,29 +356,45 @@ def _query_passages(
                     m.language AS meeting_language,
                     m.duration_sec AS meeting_duration_sec,
                     m.tag AS meeting_tag,
-                    (CASE WHEN p.kind = 'transcript' THEN -2.0 WHEN p.kind = 'summary' THEN -1.5 ELSE -1.0 END) AS rank_score,
+                    (CASE WHEN p.kind = 'transcript' THEN -2.0 WHEN p.kind = 'summary' THEN -1.5 ELSE -1.0 END)
+                        - ({" + ".join(sql for sql, _ in any_column)}) AS rank_score,
                     '' AS title_snippet,
                     '' AS speaker_snippet,
                     '' AS text_snippet,
                     (CASE
-                        WHEN ({body_check_sql}) THEN 0
+                        WHEN ({" OR ".join(sql for sql, _ in in_body)}) THEN 0
                         WHEN p.kind = 'title' THEN 1
                         ELSE 2
                     END) AS body_tier,
                     (CASE WHEN p.kind = 'transcript' THEN 0 WHEN p.kind = 'summary' THEN 1 ELSE 2 END) AS kind_tier
                 FROM passages p
                 JOIN indexed_meetings m ON m.meeting_id = p.meeting_id
-                WHERE {where_sql}
+                WHERE {" AND ".join([f"({joiner.join(sql for sql, _ in any_column)})", *scope_clauses])}
             ),
             {select_ranked(
-                "body_tier, kind_tier, seq_index",
-                "body_tier, kind_tier, meeting_date DESC, seq_index",
+                "body_tier, kind_tier, rank_score, seq_index",
+                "body_tier, kind_tier, rank_score, meeting_date DESC, seq_index",
             )}
         """
-        rows = conn.execute(
-            sql,
-            [*body_check_params, *like_params, *scope_params, per_meeting_cap, limit_rows],
+        any_params = [param for _, params in any_column for param in params]
+        body_params = [param for _, params in in_body for param in params]
+        return conn.execute(
+            sql, [*any_params, *body_params, *any_params, *scope_params, per_meeting_cap, limit_rows]
         ).fetchall()
+
+    if any(_has_unspaced_script(token) for token in tokens):
+        rows = run_words(tokens, " AND ")
+        if not rows and len(tokens) > 1:
+            return run_words(fallback_tokens, " OR "), fallback_tokens
+        return rows, tokens
+
+    rows = run_fts(match_and)
+    if not rows and len(tokens) > 1:
+        match_or, _ = build_fts5_query(" ".join(fallback_tokens), mode="or", prefix_last=True)
+        if match_or:
+            rows = run_fts(match_or)
+            if rows:
+                return rows, fallback_tokens
 
     return rows, tokens
 

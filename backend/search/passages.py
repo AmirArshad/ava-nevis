@@ -204,15 +204,15 @@ def _parse_duration_seconds(meeting: Dict[str, Any]) -> float:
 
 
 def _is_placeholder_transcript(text: str, transcription_status: str) -> bool:
-    if transcription_status in ("pending", "failed"):
-        return True
+    """True for the file that stands in for a transcript, never for a finished transcript.
+
+    A recording keeps its finished transcript while a new attempt is pending and after it failed.
+    """
     stripped = str(text or "").lstrip()
-    if (
-        stripped.startswith("# Recording Awaiting Transcription")
-        and "The recording was saved successfully, but a transcript is not available yet." in stripped
-    ):
-        return True
-    return False
+    return stripped.startswith("# Recording Awaiting Transcription") and (
+        transcription_status in ("pending", "failed")
+        or "The recording was saved successfully, but a transcript is not available yet." in stripped
+    )
 
 
 def _group_caption_cues(cues: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:

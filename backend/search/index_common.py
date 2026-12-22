@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-INDEX_SCHEMA_VERSION = "3"
+INDEX_SCHEMA_VERSION = "4"
 SNIPPET_START = "\x01"
 SNIPPET_END = "\x02"
 

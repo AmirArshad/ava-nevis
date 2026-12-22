@@ -468,7 +468,7 @@ def test_schema_rebuild_from_v1_untimed_speakers_and_tag_sync(tmp_path):
     stats = sync_history_index(rec_dir, index_path)
     assert stats['rebuilt'] is True
     assert stats['schemaVersion'] == INDEX_SCHEMA_VERSION
-    assert INDEX_SCHEMA_VERSION == '3'
+    assert INDEX_SCHEMA_VERSION != '1'
 
     res = search_history_index(rec_dir, index_path, query='quarterly planning')
     assert res['matchedMeetingCount'] == 1
@@ -1630,3 +1630,146 @@ def test_history_index_change_time_lookups_normalize_windows_case(tmp_path, monk
     scan_ctx = index_sync_module._RecordingsScanContext(rec_dir)
     assert scan_ctx._change_time(str(rec_dir), "MEETINGS.JSON") == 1002
     assert scan_ctx._change_time(str(sub_dir), "EXTRA_NOTE.MD") == 3004
+
+
+# --- what Search can find ---------------------------------------------------------------------------
+
+
+def _attempt_request(attempt_id):
+    return {"schemaVersion": 1, "attemptId": attempt_id, "engine": "whisper", "language": "en",
+            "modelSize": "small", "artifactRevision": None}
+
+
+def test_a_finished_transcript_stays_searchable_while_a_new_attempt_runs_and_after_it_fails(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir, meeting_id="again", title="Weekly", date_iso="2026-11-16T09:00:00",
+        transcript_md="**[00:01 - 00:05]** **Speaker 1:**\nThe zephyrine valve leaks.\n",
+        summary_md="# Summary\n\nReplace the quillon gasket.\n",
+    )
+
+    def found(query):
+        return [m["meetingId"] for m in search_history_index(rec_dir, index_path, query=query)["meetings"]]
+
+    assert found("zephyrine") == found("quillon") == ["again"]
+    manager = MeetingManager(str(rec_dir))
+    attempt = "11111111-1111-4111-8111-111111111111"
+    assert manager.stage_transcription_request("again", _attempt_request(attempt))["transcriptionStatus"] == "pending"
+    assert found("zephyrine") == found("quillon") == ["again"]
+    assert manager.fail_transcription_attempt("again", attempt, "no memory")["transcriptionStatus"] == "failed"
+    assert found("zephyrine") == found("quillon") == ["again"]
+    rebuild_history_index(rec_dir, index_path)
+    assert found("zephyrine") == ["again"]
+
+    assert manager.delete_meeting("again") is True
+    assert found("zephyrine") == found("quillon") == []
+    with closing(sqlite3.connect(index_path)) as conn:
+        assert conn.execute("SELECT count(*) FROM passages").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM passages_fts WHERE passages_fts MATCH 'zephyrine'").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("status", ["pending", "failed", "completed"])
+def test_a_recording_without_a_transcript_is_found_by_its_title_only(tmp_path, status):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir, meeting_id="waiting", title="Quarry visit", date_iso="2026-11-16T09:00:00",
+        transcription_status=status,
+        transcript_md=("# Recording Awaiting Transcription\n\n**File:** a.opus\n\nThe recording was saved successfully, "
+                       "but a transcript is not available yet.\n\n**Last error:** gimbal fault\n"),
+    )
+    assert search_history_index(rec_dir, index_path, query="gimbal")["meetings"] == []
+    assert len(search_history_index(rec_dir, index_path, query="quarry")["meetings"]) == 1
+
+
+def test_an_index_from_before_an_upgrade_is_rebuilt_and_finds_a_failed_attempt(tmp_path):
+    """The old index holds such a recording without its text, and its files never change again."""
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir, meeting_id="again", title="Weekly", date_iso="2026-11-16T09:00:00",
+        transcript_md="The zephyrine valve leaks.\n", transcription_status="failed",
+    )
+    sync_history_index(rec_dir, index_path)
+    with closing(sqlite3.connect(index_path)) as conn:
+        conn.execute("DELETE FROM passages WHERE kind = 'transcript'")
+        conn.execute("UPDATE index_meta SET value = '3' WHERE key = 'schema_version'")
+        conn.commit()
+    assert len(search_history_index(rec_dir, index_path, query="zephyrine")["meetings"]) == 1
+
+
+@pytest.mark.parametrize(("query", "alone", "inside", "other"), [
+    ("预算", "预算 通过了。", "我们讨论了项目预算和时间表。", "天气很好。"),
+    ("会議", "会議 です。", "明日の会議は十時からです。", "天気がいいです。"),
+    ("データ", "データ です。", "売上データを確認しました。", "天気がいいです。"),
+    ("ประชุม", "ประชุม แล้ว", "การประชุมวันนี้เริ่มสาย", "อากาศดีมาก"),
+    ("예산", "예산 확정", "프로젝트예산을 검토했습니다", "날씨가 좋다"),
+])
+def test_text_without_spaces_is_found_in_every_recording(tmp_path, query, alone, inside, other):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    for meeting_id, text in (("alone", alone), ("inside", inside), ("other", other)):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title="Weekly", date_iso="2026-11-16T09:00:00",
+                      transcript_md=f"**[00:01 - 00:05]**\n{text}\n")
+    result = search_history_index(rec_dir, index_path, query=query)
+    assert {m["meetingId"] for m in result["meetings"]} == {"alone", "inside"}
+    for meeting in result["meetings"]:
+        assert meeting["bestPassage"]["matchedBody"] is True
+        assert {"text": query, "match": True} in meeting["bestPassage"]["snippetParts"]
+
+
+def test_text_without_spaces_together_with_other_words_and_punctuation(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    for meeting_id, text in (
+        ("both", "The budgets of 东京项目组 were approved."), ("latin", "The budget is small."), ("chinese", "东京项目很大。"),
+    ):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md=text)
+
+    def found(query, **kwargs):
+        return [m["meetingId"] for m in search_history_index(rec_dir, index_path, query=query, **kwargs)["meetings"]]
+
+    # Every word is needed when one passage has them all, and "budget" still finds "budgets".
+    assert found("budget 东京项目") == ["both"]
+    assert found("东京项目，budget？") == ["both"]
+    # Otherwise any word counts, and the passage with the most words comes first.
+    assert found("budget 东京项目 zzqqy")[0] == "both"
+    assert set(found("budget 东京项目 zzqqy")) == {"both", "latin", "chinese"}
+    assert found("东京", meeting_ids=["chinese"]) == ["chinese"]
+    assert found("东京", date_from="2026-11-17") == found("东_京") == []
+
+
+def test_a_rebuild_removes_what_stopped_builds_left_and_nothing_else(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    search_dir = tmp_path / "search"
+    index_path = search_dir / "history-index.sqlite"
+    _seed_meeting(rec_dir, meeting_id="m", title="Weekly", date_iso="2026-11-16", transcript_md="Hello there.\n")
+    search_dir.mkdir()
+    left = [".history-index.sqlite.rebuild.ab12.sqlite.tmp", ".history-index.sqlite.rebuild.ab12.sqlite.tmp-journal"]
+    kept = ["history-index.sqlite.bak", ".other.sqlite.rebuild.ab12.sqlite.tmp", ".history-index.sqlite.rebuild.notes.txt"]
+    for name in left + kept:
+        (search_dir / name).write_text("x", encoding="utf-8")
+    folder = search_dir / ".history-index.sqlite.rebuild.dir.sqlite.tmp"
+    folder.mkdir()
+    sync_history_index(rec_dir, index_path)
+    names = {path.name for path in search_dir.iterdir()}
+    assert not names & set(left)
+    assert names >= {*kept, folder.name, index_path.name}
+
+
+def test_leftovers_stay_while_another_build_runs(tmp_path, monkeypatch):
+    from filelock import FileLock
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(rec_dir, meeting_id="m", title="Weekly", date_iso="2026-11-16", transcript_md="Hello there.\n")
+    index_path.parent.mkdir()
+    running = index_path.parent / ".history-index.sqlite.rebuild.ab12.sqlite.tmp"
+    running.write_text("x", encoding="utf-8")
+    real_acquire = FileLock.acquire
+    with FileLock(str(index_path.parent / f"{index_path.name}.rebuild.lock")):
+        monkeypatch.setattr(FileLock, "acquire", lambda self, *a, **k: real_acquire(self, timeout=0))
+        with pytest.raises(HistoryIndexBusyError):
+            rebuild_history_index(rec_dir, index_path)
+    assert running.exists()

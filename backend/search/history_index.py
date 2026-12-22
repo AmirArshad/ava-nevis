@@ -9,6 +9,7 @@ atomically rebuilt whenever missing, stale in schema, or corrupted.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -230,6 +231,22 @@ def _remove_sqlite_sidecars(db_path: Path) -> None:
             pass
 
 
+def _remove_stopped_builds(target: Path) -> None:
+    """Remove the temporary files of builds that were stopped. The caller holds the rebuild lock."""
+    try:
+        names = os.listdir(target.parent)
+    except OSError:
+        return
+    pattern = re.compile(rf"\.{re.escape(target.name)}\.rebuild\..+\.sqlite\.tmp(?:-wal|-shm|-journal)?")
+    for name in names:
+        path = target.parent / name
+        if pattern.fullmatch(name) and path.is_file():
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 _REBUILD_REPLACE_BACKOFF_S = (0.01, 0.02, 0.05, 0.1, 0.2)
 _WINDOWS_SHARING_WINERRORS = frozenset({5, 32, 33})
 
@@ -279,6 +296,7 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
         raise HistoryIndexBusyError("History index rebuild lock is busy") from exc
 
     try:
+        _remove_stopped_builds(target)
         fd, tmp_name = tempfile.mkstemp(
             prefix=f".{target.name}.rebuild.",
             suffix=".sqlite.tmp",
