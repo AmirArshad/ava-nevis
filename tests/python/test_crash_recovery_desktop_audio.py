@@ -111,12 +111,12 @@ def test_a_desktop_track_that_ended_early_keeps_its_place(tmp_path):
     assert recovered["duration"] == pytest.approx(5.0, abs=0.05)
 
 
-@pytest.mark.parametrize("desktop_after", [400.0, None], ids=["too-far", "copied-files"])
-def test_file_times_that_cannot_be_right_are_not_used(tmp_path, desktop_after):
-    session = crashed_capture(tmp_path, desktop_after=0.0)
-    for name, seconds in (("mic", 0.0), ("desktop", desktop_after or 0.0)):
+@pytest.mark.parametrize("copied", [False, True], ids=["too-far", "copied-files"])
+def test_file_times_that_cannot_be_right_are_not_used(tmp_path, copied):
+    session = crashed_capture(tmp_path, desktop_after=0.0 if copied else 400.0, desktop_seconds=4.0)
+    for name in ("mic", "desktop") if copied else ():
         # A copied folder: every file has the time of the copy, long before the recording it names.
-        moment = STARTED + 4.3 + seconds if desktop_after else STARTED - 9000 + (name == "desktop")
+        moment = STARTED - 9000 + (name == "desktop")
         os.utime(session / f"{name}_0000.pcm.part", (moment, moment))
     recovered = recover_capture(tmp_path, session)
     assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.0, abs=0.11)
