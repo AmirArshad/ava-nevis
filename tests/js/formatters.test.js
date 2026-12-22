@@ -25,6 +25,39 @@ test('formatDate formats locale short date-time', () => {
   assert.match(formatted, /7/);
 });
 
+test('list dates read as the platform writes them, in the time zone of the moment', async (t) => {
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  const full = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
+  const thisYear = new Date().getFullYear();
+  // Two years, summer and winter time, and times that fall on another day in another zone.
+  const dates = [0, 1].flatMap((back) => [0, 2, 6, 10].flatMap((month) => ['00:05', '09:30', '12:00', '15:30', '23:59']
+    .map((time) => `${thisYear - 1 - back}-${String(month + 1).padStart(2, '0')}-10T${time}:00.000Z`)));
+  const seen = new Set();
+  for (const name of ['UTC', 'Asia/Tokyo', 'America/New_York', 'UTC']) {
+    process.env.TZ = name;
+    await new Promise((resolve) => { setImmediate(resolve); });
+    const written = dates.map((date) => formatDate(date));
+    assert.deepEqual(written, dates.map((date) => new Date(date).toLocaleString('en-US', full)), name);
+    assert.deepEqual(dates.map((date) => formatRelativeDate(date)), dates.map((date) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })), name);
+    seen.add(written.join());
+  }
+  if (process.platform !== 'win32') assert.equal(seen.size, 3, 'the zones differ');
+
+  for (const value of [undefined, '', 'not a date', NaN]) {
+    assert.equal(formatDate(value), 'Invalid Date');
+    assert.equal(formatRelativeDate(value), '');
+  }
+  assert.equal(formatDate(null), new Date(0).toLocaleString('en-US', full));
+});
+
+test('formatRelativeDate leaves the year out for the current year', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 12) });
+  assert.equal(formatRelativeDate(new Date(2026, 2, 4, 9)), 'Mar 4');
+  assert.equal(formatRelativeDate(new Date(2025, 2, 4, 9)), 'Mar 4, 2025');
+  assert.equal(formatRelativeDate(new Date(2026, 2, 5, 9)), 'Mar 5');
+});
+
 test('formatRelativeDate returns relative labels and empty for invalid input', () => {
   assert.equal(formatRelativeDate('not-a-date'), '');
   assert.equal(formatRelativeDate(new Date().toISOString()), 'just now');
