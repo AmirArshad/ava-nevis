@@ -818,7 +818,7 @@ test('runtime zip extraction runs off the main thread worker path', async () => 
   }
 });
 
-test('selective runtime zip worker validates every archive entry before extraction', async () => {
+test('runtime zip worker validates every archive entry before extraction', async () => {
   const archivePath = path.join(__dirname, '..', 'tmp-runtime-worker-unsafe.zip');
   const destinationDir = path.join(__dirname, '..', 'tmp-runtime-worker-unsafe-extract');
   try {
@@ -840,37 +840,10 @@ test('selective runtime zip worker validates every archive entry before extracti
     fs.writeFileSync(archivePath, archiveBytes);
 
     await assert.rejects(
-      () => extractRuntimeArchive(archivePath, destinationDir, 'zip', {
-        includeFileNames: ['onnxruntime.dll'],
-      }),
+      () => extractRuntimeArchive(archivePath, destinationDir, 'zip'),
       /unsafe path traversal/,
     );
     assert.equal(fs.existsSync(path.join(destinationDir, 'onnxruntime.dll')), false);
-  } finally {
-    fs.rmSync(destinationDir, { recursive: true, force: true });
-    fs.rmSync(archivePath, { force: true });
-  }
-});
-
-test('selective runtime zip worker extracts only requested DLL basenames', async () => {
-  const archivePath = path.join(__dirname, '..', 'tmp-runtime-worker-selected.zip');
-  const destinationDir = path.join(__dirname, '..', 'tmp-runtime-worker-selected-extract');
-  try {
-    fs.rmSync(destinationDir, { recursive: true, force: true });
-    fs.rmSync(archivePath, { force: true });
-    const AdmZip = require('adm-zip');
-    const zip = new AdmZip();
-    zip.addFile('ort/lib/onnxruntime.dll', Buffer.from('runtime'));
-    zip.addFile('ort/lib/unused-large.dll', Buffer.alloc(1024));
-    zip.writeZip(archivePath);
-
-    await extractRuntimeArchive(archivePath, destinationDir, 'zip', {
-      includeFileNames: ['onnxruntime.dll'],
-    });
-
-    assert.equal(fs.readFileSync(path.join(destinationDir, 'onnxruntime.dll'), 'utf8'), 'runtime');
-    assert.equal(fs.existsSync(path.join(destinationDir, 'unused-large.dll')), false);
-    assert.equal(fs.existsSync(path.join(destinationDir, 'ort')), false);
   } finally {
     fs.rmSync(destinationDir, { recursive: true, force: true });
     fs.rmSync(archivePath, { force: true });
@@ -2067,14 +2040,15 @@ test('remove summary model clears cache and manifest state', async () => {
   assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'summary'))));
 });
 
-function createSpeakrsTestCatalog({
-  platformKey = 'win32-x64',
-  fileName = 'model.bin',
-  sha256 = SPEAKRS_TEST_SHA256,
-  sizeBytes = SPEAKRS_TEST_BYTES.length,
-  downloadUrl = 'https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-test/speakrs-models-test.tar.gz',
-} = {}) {
-  const [platform, arch] = platformKey.split('-');
+const SPEAKRS_TEST_DOWNLOAD_URL = 'https://huggingface.co/example/models/resolve/pinned/model.bin';
+
+function createSpeakrsTestCatalog() {
+  const file = {
+    path: 'model.bin',
+    fileName: 'model.bin',
+    sha256: SPEAKRS_TEST_SHA256,
+    sizeBytes: SPEAKRS_TEST_BYTES.length,
+  };
   return {
     version: 1,
     diarization: {
@@ -2087,58 +2061,18 @@ function createSpeakrsTestCatalog({
           runtime: {
             type: 'native-cli',
             executableName: 'speakrs-cli',
-            modeByPlatform: { [platformKey]: platform === 'win32' ? 'cuda' : 'coreml' },
+            modeByPlatform: { 'win32-x64': 'cuda' },
           },
           packRevision: '5d24ffee75f13fb061fa6d10944a64e2dc1d5e6f',
           packArtifacts: {
-            [platformKey]: [
-              {
-                id: 'speakrs-models-test',
-                kind: 'model-pack',
-                fileName: 'speakrs-models-test.tar.gz',
-                archiveFormat: 'tar.gz',
-                sha256,
-                sizeBytes,
-                downloadUrl,
-                requiredFiles: [
-                  {
-                    path: fileName,
-                    fileName,
-                    sha256,
-                    sizeBytes,
-                  },
-                ],
-              },
-              ...(platform === 'win32' ? [{
-                id: 'speakrs-runtime-test',
-                kind: 'ort-archive',
-                fileName: 'speakrs-runtime-test.zip',
-                archiveFormat: 'zip',
-                sha256,
-                sizeBytes,
-                downloadUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-test/speakrs-runtime-test.zip',
-                keepFileNames: [
-                  'onnxruntime.dll',
-                  'onnxruntime_providers_shared.dll',
-                  'onnxruntime_providers_cuda.dll',
-                  'cudart64_12.dll',
-                  'cufft64_11.dll',
-                ],
-                extractedFiles: Object.fromEntries([
-                  'onnxruntime.dll',
-                  'onnxruntime_providers_shared.dll',
-                  'onnxruntime_providers_cuda.dll',
-                  'cudart64_12.dll',
-                  'cufft64_11.dll',
-                ].map((name) => {
-                  const contents = Buffer.from(`MZ-${name}`);
-                  return [name, {
-                    sha256: crypto.createHash('sha256').update(contents).digest('hex'),
-                    sizeBytes: contents.length,
-                  }];
-                })),
-              }] : []),
-            ],
+            'win32-x64': [{
+              id: 'speakrs-models-test',
+              kind: 'model-pack',
+              transport: 'files',
+              sizeBytes: file.sizeBytes,
+              requiredFiles: [file],
+              files: [{ ...file, downloadUrl: SPEAKRS_TEST_DOWNLOAD_URL }],
+            }],
           },
         },
       ],
@@ -2147,20 +2081,19 @@ function createSpeakrsTestCatalog({
   };
 }
 
-function createSpeakrsTestExtractor(fsModule, modelPath = 'model.bin') {
-  return async (_archivePath, destinationDir, _archiveFormat, options = {}) => {
-    if (Array.isArray(options.includeFileNames)) {
-      for (const fileName of options.includeFileNames) {
-        fsModule.writeFileSync(path.resolve(destinationDir, fileName), Buffer.from(`MZ-${fileName}`));
-      }
-      return;
-    }
-    fsModule.writeFileSync(path.resolve(destinationDir, modelPath), SPEAKRS_TEST_BYTES);
-  };
+function createSpeakrsUserData(t) {
+  const userDataDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'avanevis-speakrs-setup-'));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  return userDataDir;
+}
+
+async function validateSpeakrsTestRuntime({ requiredDevice }) {
+  return { status: 'ready', device: requiredDevice };
 }
 
 function writeSpeakrsCli(fsModule, userDataDir) {
   const cliPath = path.join(userDataDir, 'bin', process.platform === 'win32' ? 'speakrs-cli.exe' : 'speakrs-cli');
+  fsModule.mkdirSync(path.dirname(cliPath), { recursive: true });
   fsModule.writeFileSync(cliPath, 'cli');
   return cliPath;
 }
@@ -2169,6 +2102,9 @@ function createProtectedSiblingFiles(fsModule, userDataDir) {
   const cudaPip = path.join(userDataDir, 'Python', 'site-packages', 'nvidia-cublas-cu12', 'cublas64_12.dll');
   const whisperCache = path.join(userDataDir, '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small', 'model.bin');
   const bundledCli = path.join(userDataDir, 'resources', 'bin', 'speakrs-cli.exe');
+  for (const filePath of [cudaPip, whisperCache, bundledCli]) {
+    fsModule.mkdirSync(path.dirname(filePath), { recursive: true });
+  }
   fsModule.writeFileSync(cudaPip, 'cublas');
   fsModule.writeFileSync(whisperCache, 'whisper');
   fsModule.writeFileSync(bundledCli, 'bundled-cli');
@@ -2221,11 +2157,10 @@ test('diarization setup target resolves Speakrs and rejects non-Speakrs engines'
   );
 });
 
-test('token-free speakrs setup reaches ready and setupComplete without touching secure storage', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
+test('token-free speakrs setup reaches ready and setupComplete without touching secure storage', async (t) => {
+  const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
+  const cliPath = writeSpeakrsCli(fs, userDataDir);
   const downloadUrls = [];
 
   const status = await setupDiarizationAddon({
@@ -2233,14 +2168,13 @@ test('token-free speakrs setup reaches ready and setupComplete without touching 
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
     downloader: async ({ destinationPath, url }) => {
       downloadUrls.push(url);
-      fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
+      fs.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
     },
-    extractor: createSpeakrsTestExtractor(fsModule),
+    runtimeValidator: validateSpeakrsTestRuntime,
   });
 
   assert.equal(status.features.diarization.engine, 'speakrs');
@@ -2248,9 +2182,8 @@ test('token-free speakrs setup reaches ready and setupComplete without touching 
   assert.equal(status.features.diarization.setupComplete, true);
   assert.equal(status.features.diarization.cliPresent, true);
   assert.equal('tokenStatus' in status.features.diarization, false);
-  assert.equal(downloadUrls.filter((url) => url.includes('speakrs-models-test.tar.gz')).length, 1);
-  assert.equal(downloadUrls.some((url) => url.includes('huggingface.co')), false);
-  assert.equal(fsModule.existsSync(getLegacyTokenPath(userDataDir)), false);
+  assert.deepEqual(downloadUrls, [SPEAKRS_TEST_DOWNLOAD_URL]);
+  assert.equal(fs.existsSync(getLegacyTokenPath(userDataDir)), false);
 });
 
 test('speakrs status refresh never exposes token metadata', async () => {
@@ -2267,104 +2200,76 @@ test('speakrs status refresh never exposes token metadata', async () => {
   assert.equal('tokenStatus' in status.features.diarization, false);
 });
 
-test('speakrs setup cancellation removes partial downloads', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
+test('speakrs checksum mismatch never reaches ready', async (t) => {
+  const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();
-  const controller = new AbortController();
+  const cliPath = writeSpeakrsCli(fs, userDataDir);
 
-  const status = await setupDiarizationAddon({
+  await assert.rejects(setupDiarizationAddon({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    fsModule,
-    catalog,
-    cancelSignal: controller.signal,
-    downloader: async ({ destinationPath }) => {
-      fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
-      controller.abort();
-      const error = new Error('Speaker Identification setup was cancelled.');
-      error.name = 'AbortError';
-      throw error;
-    },
-  });
-
-  assert.equal(status.features.diarization.status, 'notConfigured');
-  assert.equal(status.features.diarization.setupComplete, false);
-  assert.equal(
-    [...fsModule.files.keys()].some((filePath) => String(filePath).endsWith('.download')),
-    false,
-  );
-});
-
-test('speakrs checksum mismatch never reaches ready', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-
-  const status = await setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, Buffer.from('tampered')),
-  });
+    downloader: async ({ destinationPath }) => fs.writeFileSync(destinationPath, Buffer.from('tampered')),
+    runtimeValidator: async () => assert.fail('tampered models must not be started'),
+  }), /pinned size and checksum/);
 
-  assert.equal(status.features.diarization.status, 'error');
+  const status = await checkAiAddonSetupStatus({
+    userDataDir, platform: 'win32', arch: 'x64', catalog, env: { SPEAKRS_CLI_PATH: cliPath },
+  });
+  assert.equal(status.features.diarization.status, 'notConfigured');
   assert.equal(status.features.diarization.setupComplete, false);
-  assert.match(status.features.diarization.error, /checksum/i);
 });
 
-test('setup speakrs cleans up legacy diarization trees and token file while keeping shared CUDA and Whisper caches', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
+test('setup speakrs cleans up legacy diarization trees and token file while keeping shared CUDA and Whisper caches', async (t) => {
+  const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
-  const protectedFiles = createProtectedSiblingFiles(fsModule, userDataDir);
+  const cliPath = writeSpeakrsCli(fs, userDataDir);
+  const protectedFiles = createProtectedSiblingFiles(fs, userDataDir);
   const legacyDepDir = path.join(userDataDir, 'ai-addons', 'dependencies', 'diarization', 'legacy-artifact', 'site-packages');
   const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'models--legacy--diarizer', 'config.json');
   const tokenPath = getLegacyTokenPath(userDataDir);
-  fsModule.writeFileSync(path.join(legacyDepDir, 'legacy.txt'), 'deps');
-  fsModule.writeFileSync(legacyHub, 'hub');
-  fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
+  for (const directory of [legacyDepDir, path.dirname(legacyHub), path.dirname(tokenPath)]) {
+    fs.mkdirSync(directory, { recursive: true });
+  }
+  fs.writeFileSync(path.join(legacyDepDir, 'legacy.txt'), 'deps');
+  fs.writeFileSync(legacyHub, 'hub');
+  fs.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
 
   const status = await setupDiarizationAddon({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
+    downloader: async ({ destinationPath }) => fs.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
+    runtimeValidator: validateSpeakrsTestRuntime,
   });
 
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.status, 'ready');
   assert.equal(status.features.diarization.setupComplete, true);
-  assert.equal(fsModule.existsSync(tokenPath), false);
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('dependencies', 'diarization'))));
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'diarization', 'hub'))));
-  assert.equal(fsModule.existsSync(protectedFiles.cudaPip), true);
-  assert.equal(fsModule.existsSync(protectedFiles.whisperCache), true);
-  assert.equal(fsModule.existsSync(protectedFiles.bundledCli), true);
+  assert.equal(fs.existsSync(tokenPath), false);
+  assert.equal(fs.existsSync(legacyDepDir), false);
+  assert.equal(fs.existsSync(legacyHub), false);
+  assert.equal(fs.existsSync(protectedFiles.cudaPip), true);
+  assert.equal(fs.existsSync(protectedFiles.whisperCache), true);
+  assert.equal(fs.existsSync(protectedFiles.bundledCli), true);
 });
 
-test('speakrs setup reserves disk mutation only around legacy cleanup and releases before download', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
+test('speakrs setup holds the disk reservation for its own changes, not while it downloads or validates', async (t) => {
+  const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
+  const cliPath = writeSpeakrsCli(fs, userDataDir);
   const legacyHub = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'hub', 'config.json');
   const tokenPath = getLegacyTokenPath(userDataDir);
-  fsModule.writeFileSync(legacyHub, 'hub');
-  fsModule.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
+  fs.mkdirSync(path.dirname(legacyHub), { recursive: true });
+  fs.mkdirSync(path.dirname(tokenPath), { recursive: true });
+  fs.writeFileSync(legacyHub, 'hub');
+  fs.writeFileSync(tokenPath, Buffer.from('v11encrypted:hf_secret'));
 
   let reserved = false;
   let reservationEntered = false;
@@ -2376,7 +2281,6 @@ test('speakrs setup reserves disk mutation only around legacy cleanup and releas
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
     withExclusiveDiskMutation: async (action) => {
@@ -2390,12 +2294,11 @@ test('speakrs setup reserves disk mutation only around legacy cleanup and releas
     },
     downloader: async ({ destinationPath }) => {
       reservedDuringDownload = reserved;
-      fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
+      fs.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
     },
-    extractor: createSpeakrsTestExtractor(fsModule),
-    runtimeValidator: async () => {
+    runtimeValidator: async (payload) => {
       reservedDuringValidation = reserved;
-      return { ok: true };
+      return validateSpeakrsTestRuntime(payload);
     },
   });
 
@@ -2404,7 +2307,7 @@ test('speakrs setup reserves disk mutation only around legacy cleanup and releas
   assert.equal(reservedDuringValidation, false);
   assert.equal(reserved, false);
   assert.equal(status.features.diarization.status, 'ready');
-  assert.equal(fsModule.existsSync(tokenPath), false);
+  assert.equal(fs.existsSync(tokenPath), false);
 });
 
 test('failed Speakrs preflight with legacy state rejects cleanly and leaves protected files untouched', async () => {
@@ -2448,29 +2351,29 @@ test('failed Speakrs preflight with legacy state rejects cleanly and leaves prot
   assert.equal(fsModule.existsSync(path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs')), false);
 });
 
-test('remove speakrs setup resets state and removes Speakrs files', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
+test('remove speakrs setup resets state and removes Speakrs files', async (t) => {
+  const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();
-  const cliPath = writeSpeakrsCli(fsModule, userDataDir);
+  const cliPath = writeSpeakrsCli(fs, userDataDir);
 
   await setupDiarizationAddon({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
     engine: 'speakrs',
-    fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
-    extractor: createSpeakrsTestExtractor(fsModule),
+    downloader: async ({ destinationPath }) => fs.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES),
+    runtimeValidator: validateSpeakrsTestRuntime,
   });
+
+  const speakrsRoot = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs');
+  assert.equal(fs.existsSync(speakrsRoot), true);
 
   const status = await removeDiarizationSetup({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
-    fsModule,
     catalog,
     env: { SPEAKRS_CLI_PATH: cliPath },
   });
@@ -2478,7 +2381,7 @@ test('remove speakrs setup resets state and removes Speakrs files', async () => 
   assert.equal(status.features.diarization.status, 'notConfigured');
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.setupComplete, false);
-  assert.ok(fsModule.removed.some((targetPath) => targetPath.includes(path.join('models', 'diarization', 'speakrs'))));
+  assert.equal(fs.existsSync(speakrsRoot), false);
 });
 
 test('packaged Speakrs setup rejects a missing bundled CLI before download', async () => {
@@ -2487,7 +2390,7 @@ test('packaged Speakrs setup rejects a missing bundled CLI before download', asy
   const catalog = createSpeakrsTestCatalog();
   const downloadUrls = [];
 
-  const status = await setupDiarizationAddon({
+  await assert.rejects(setupDiarizationAddon({
     userDataDir,
     platform: 'win32',
     arch: 'x64',
@@ -2500,13 +2403,10 @@ test('packaged Speakrs setup rejects a missing bundled CLI before download', asy
       downloadUrls.push(url);
       throw new Error('download should not start');
     },
+  }), {
+    code: 'SPEAKRS_PACKAGED_CLI_MISSING',
+    message: 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.',
   });
-
-  assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.equal(status.features.diarization.status, 'error');
-  assert.match(status.features.diarization.error, /components are missing/i);
-  assert.match(status.features.diarization.error, /Reinstall AvaNevis/);
-  assert.doesNotMatch(status.features.diarization.error, /re-run speaker setup|FileNotFoundError|traceback/i);
   assert.deepEqual(downloadUrls, []);
 });
 

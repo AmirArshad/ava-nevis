@@ -14,11 +14,8 @@ const {
   buildSpeakrsSourceDownloadUrl,
   buildSpeakrsSourceArtifacts,
   getSpeakrsModelPackArtifact,
-  getSpeakrsSetupProgressCopy,
   getSpeakrsSourceFiles,
   getSpeakrsSourceTotalBytes,
-  getSpeakrsExtractedRuntimeDllPins,
-  getSpeakrsRequiredRuntimeLibraryNames,
   normalizeSpeakrsRelativePath,
   resolveContainedSpeakrsPath,
 } = require('../../src/ai-addon/speakrs-pack-spec');
@@ -66,12 +63,16 @@ test('speakrs pack spec carries no ONNX Runtime or CUDA runtime artifacts (H-7)'
     'assertSpeakrsLinuxRequiredDynamicLibraryClosure',
     'getSpeakrsRuntimeArtifacts',
     'getSpeakrsSetupTimeArtifactBasenames',
+    'SPEAKRS_ORT_DLL_NAMES',
+    'SPEAKRS_CUDA_RUNTIME_DLL_NAMES',
+    'getSpeakrsExtractedRuntimeDllPins',
+    'getSpeakrsRequiredRuntimeDllNames',
+    'getSpeakrsRequiredRuntimeLibraryNames',
+    'getSpeakrsSetupProgressCopy',
   ]) {
     assert.equal(spec[retired], undefined, `${retired} must stay removed`);
   }
   // Linux Speakrs is driver-only: no private runtime libraries at all.
-  assert.deepEqual(getSpeakrsRequiredRuntimeLibraryNames('linux-x64'), []);
-  assert.equal(getSpeakrsExtractedRuntimeDllPins([], 'linux-x64'), null);
   for (const platformKey of ['win32-x64', 'darwin-arm64', 'linux-x64']) {
     const catalogEntries = require('../../src/ai-addon-state').AI_MODEL_CATALOG.diarization.models[0].packArtifacts[platformKey];
     assert.deepEqual(catalogEntries.map((entry) => entry.kind), ['model-pack'], platformKey);
@@ -88,24 +89,6 @@ test('speakrs pack spec carries no ONNX Runtime or CUDA runtime artifacts (H-7)'
   assert.match(buildSpeakrsSourceDownloadUrl('segmentation-3.0.safetensors'),
     /huggingface\.co\/avencera\/speakrs-models\/resolve\/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8\/segmentation-3\.0\.safetensors$/);
   assert.throws(() => buildSpeakrsSourceDownloadUrl('../escape'), /Unsafe Speakrs/);
-});
-
-test('Speakrs setup progress copy names each legacy Windows runtime artifact kind', () => {
-  const modelCopy = getSpeakrsSetupProgressCopy({ kind: 'model-pack', sizeBytes: 208765985 });
-  const ortCopy = getSpeakrsSetupProgressCopy({ kind: 'ort-archive', sizeBytes: 325895374 });
-  const cudartCopy = getSpeakrsSetupProgressCopy({ kind: 'cuda-runtime-wheel', sizeBytes: 3528000 });
-  const cufftCopy = getSpeakrsSetupProgressCopy({ kind: 'cufft-wheel', sizeBytes: 200000000 });
-
-  assert.match(modelCopy.downloading, /speaker model \(199 MB\)/);
-  assert.equal(modelCopy.installing, 'Installing Speakrs speaker model.');
-  assert.match(ortCopy.downloading, /ONNX Runtime for Speakrs CUDA \(311 MB\)/);
-  assert.equal(ortCopy.installing, 'Installing ONNX Runtime for Speakrs CUDA.');
-  assert.match(cudartCopy.downloading, /CUDA runtime library \(cudart\) \(3\.4 MB\)/);
-  assert.equal(cudartCopy.installing, 'Installing CUDA runtime library (cudart).');
-  assert.match(cufftCopy.downloading, /CUDA FFT library \(cufft\) \(191 MB\)/);
-  assert.equal(cufftCopy.installing, 'Installing CUDA FFT library (cufft).');
-  assert.notEqual(ortCopy.downloading, modelCopy.downloading);
-  assert.notEqual(cudartCopy.downloading, ortCopy.downloading);
 });
 
 test('speakrs pack script refuses a source tree that does not match pinned checksums', () => {

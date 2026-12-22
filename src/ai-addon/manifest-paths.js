@@ -93,9 +93,7 @@ function getNativeSpeakrsModelDir(userDataDir, revision, installId) {
 
 function validateSpeakrsModelTransport(modelPack, requiredFiles) {
   if (modelPack?.transport !== 'files') {
-    return Boolean(modelPack?.fileName && modelPack.archiveFormat && modelPack.downloadUrl
-      && isAllowedDownloadUrl(modelPack.downloadUrl) && isPinnedSha256(modelPack.sha256)
-      && Number(modelPack.sizeBytes) > 0);
+    return false;
   }
   const sources = modelPack.files;
   if (!Array.isArray(sources) || sources.length === 0 || sources.length !== requiredFiles.length) {

@@ -11,17 +11,6 @@ const SPEAKRS_MODEL_PACK_REVISION_SHORT = '67f963b';
 const SPEAKRS_DIARIZATION_MODEL_ID = 'speakrs-community1-vbx';
 const SPEAKRS_DIARIZATION_ENGINES = Object.freeze(['speakrs']);
 
-const SPEAKRS_ORT_DLL_NAMES = Object.freeze([
-  'onnxruntime.dll',
-  'onnxruntime_providers_shared.dll',
-  'onnxruntime_providers_cuda.dll',
-]);
-
-const SPEAKRS_CUDA_RUNTIME_DLL_NAMES = Object.freeze([
-  'cudart64_12.dll',
-  'cufft64_11.dll',
-]);
-
 function normalizeSpeakrsRelativePath(value) {
   if (typeof value !== 'string' || !value || value !== value.trim()) {
     throw new Error('Speakrs model-pack paths must be non-empty relative paths.');
@@ -100,74 +89,6 @@ function getSpeakrsSourceFiles(platformOrKey, arch) {
   return [];
 }
 
-function isPinnedSha256(value) {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-}
-
-function cloneExtractedFiles(files) {
-  if (!files || typeof files !== 'object') {
-    return {};
-  }
-  const cloned = {};
-  for (const [name, pin] of Object.entries(files)) {
-    cloned[name] = {
-      sha256: pin && pin.sha256,
-      sizeBytes: pin && pin.sizeBytes,
-    };
-  }
-  return cloned;
-}
-
-// Only the legacy Windows ORT pack (before the native files transport) had a
-// private runtime directory. Linux Speakrs never had a usable one after the
-// managed CUDA 12 runtime was retired (H-7).
-function getSpeakrsRequiredRuntimeLibraryNames(platformOrKey, arch) {
-  const key = arch ? platformKey(platformOrKey, arch) : platformOrKey;
-  if (key === 'win32-x64' || !platformOrKey) {
-    return [...SPEAKRS_ORT_DLL_NAMES, ...SPEAKRS_CUDA_RUNTIME_DLL_NAMES];
-  }
-  return [];
-}
-
-function getSpeakrsRequiredRuntimeDllNames() {
-  return getSpeakrsRequiredRuntimeLibraryNames('win32-x64');
-}
-
-function getSpeakrsExtractedRuntimeDllPins(runtimeArtifacts, platformOrKey, arch) {
-  const expectedNames = getSpeakrsRequiredRuntimeLibraryNames(platformOrKey, arch);
-  const pins = {};
-  if (!Array.isArray(runtimeArtifacts) || runtimeArtifacts.length === 0) {
-    return null;
-  }
-  for (const artifact of runtimeArtifacts) {
-    const files = artifact && artifact.extractedFiles;
-    const keepFileNames = Array.isArray(artifact && artifact.keepFileNames) ? artifact.keepFileNames : [];
-    if (!files || keepFileNames.length === 0) {
-      return null;
-    }
-    for (const name of keepFileNames) {
-      const pin = files[name];
-      if (
-        !pin
-        || !isPinnedSha256(pin.sha256)
-        || !Number.isInteger(pin.sizeBytes)
-        || pin.sizeBytes <= 0
-        || Object.prototype.hasOwnProperty.call(pins, name)
-      ) {
-        return null;
-      }
-      pins[name] = {
-        sha256: pin.sha256,
-        sizeBytes: pin.sizeBytes,
-      };
-    }
-  }
-  if (expectedNames.some((name) => !pins[name]) || Object.keys(pins).length !== expectedNames.length) {
-    return null;
-  }
-  return pins;
-}
-
 function getSpeakrsModelPackArtifact(platformOrKey, arch) {
   const key = arch ? platformKey(platformOrKey, arch) : platformOrKey;
   const artifact = SPEAKRS_MODEL_PACK_ARTIFACTS[key];
@@ -209,74 +130,21 @@ function buildSpeakrsSourceArtifacts(platformOrKey, arch) {
   }));
 }
 
-function formatSpeakrsProgressSize(sizeBytes) {
-  const bytes = Number(sizeBytes);
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '';
-  }
-  const mb = bytes / (1024 * 1024);
-  if (mb >= 1) {
-    const rounded = mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10;
-    return `${rounded} MB`;
-  }
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-function getSpeakrsSetupProgressCopy(artifact = {}) {
-  const sizeLabel = formatSpeakrsProgressSize(artifact.sizeBytes);
-  const sized = (label) => (sizeLabel ? `${label} (${sizeLabel}).` : `${label}.`);
-  switch (artifact.kind) {
-    case 'model-pack':
-      return {
-        downloading: sized('Downloading Speakrs speaker model'),
-        installing: 'Installing Speakrs speaker model.',
-      };
-    case 'ort-archive':
-      return {
-        downloading: sized('Downloading ONNX Runtime for Speakrs CUDA'),
-        installing: 'Installing ONNX Runtime for Speakrs CUDA.',
-      };
-    case 'cuda-runtime-wheel':
-      return {
-        downloading: sized('Downloading CUDA runtime library (cudart)'),
-        installing: 'Installing CUDA runtime library (cudart).',
-      };
-    case 'cufft-wheel':
-      return {
-        downloading: sized('Downloading CUDA FFT library (cufft)'),
-        installing: 'Installing CUDA FFT library (cufft).',
-      };
-    default:
-      return {
-        downloading: sized('Downloading Speakrs runtime'),
-        installing: 'Installing Speakrs runtime.',
-      };
-  }
-}
-
 assertPinnedRevision();
 
 module.exports = {
-  SPEAKRS_CUDA_RUNTIME_DLL_NAMES,
   SPEAKRS_DIARIZATION_ENGINES,
   SPEAKRS_DIARIZATION_MODEL_ID,
-  SPEAKRS_MODEL_FILES,
   SPEAKRS_MODEL_PACK_REVISION,
   SPEAKRS_MODEL_PACK_REVISION_SHORT,
   SPEAKRS_MODELS_REPO,
   SPEAKRS_MODEL_PACK_ARTIFACTS,
-  SPEAKRS_ORT_DLL_NAMES,
   buildSpeakrsSourceArtifacts,
   buildSpeakrsSourceDownloadUrl,
-  getSpeakrsExtractedRuntimeDllPins,
   getSpeakrsPackFileName,
   getSpeakrsModelPackArtifact,
-  getSpeakrsRequiredRuntimeDllNames,
-  getSpeakrsRequiredRuntimeLibraryNames,
-  getSpeakrsSetupProgressCopy,
   getSpeakrsSourceFiles,
   getSpeakrsSourceTotalBytes,
-  isPinnedSha256,
   normalizeSpeakrsRelativePath,
   platformKey,
   resolveContainedSpeakrsPath,

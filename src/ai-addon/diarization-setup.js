@@ -22,7 +22,6 @@ const {
 const {
   downloadFile,
   downloadResultVerifiedSha256,
-  isAllowedDownloadUrl,
 } = require('./download-helpers');
 const { downloadFromSources } = require('./model-mirrors');
 
@@ -30,8 +29,6 @@ const {
   checkAiAddonSetupStatus,
   checkSpeakrsModelCache,
   checkSpeakrsRuntimeCache,
-  getSpeakrsModelRevisionDir,
-  getSpeakrsOrtRuntimeDir,
   getSpeakrsUninstallPaths,
   getLegacyDiarizationUninstallPaths,
   hasLegacyDiarizationLocalState,
@@ -42,23 +39,14 @@ const {
   loadManifest,
   updateManifestFeature,
   hashFileSha256,
-  isPinnedSha256,
   getNativeSpeakrsModelDir,
   inspectNativeSpeakrsPath,
   validateSpeakrsModelTransport,
   createValidation,
   buildFeatureUpdates,
 } = require('./manifest-store');
-const { extractRuntimeArchive } = require('./archive-install');
-const {
-  createStoreRuntimeDownloadDisabledError,
-  normalizeDistributionCapabilities,
-} = require('../main/distribution-mode');
 const {
   SPEAKRS_DIARIZATION_ENGINES,
-  getSpeakrsExtractedRuntimeDllPins,
-  getSpeakrsRequiredRuntimeLibraryNames,
-  getSpeakrsSetupProgressCopy,
   resolveContainedSpeakrsPath,
 } = require('./speakrs-pack-spec');
 
@@ -318,58 +306,6 @@ function removePathBestEffort(targetPath, fsModule = fs) {
   }
 }
 
-const TRANSIENT_WINDOWS_DIRECTORY_RENAME_CODES = new Set(['EACCES', 'EBUSY', 'EPERM']);
-const WINDOWS_DIRECTORY_RENAME_ATTEMPTS = 3;
-const WINDOWS_DIRECTORY_RENAME_RETRY_DELAY_MS = 25;
-
-function waitForWindowsDirectoryRenameRetry() {
-  return new Promise((resolve) => setTimeout(resolve, WINDOWS_DIRECTORY_RENAME_RETRY_DELAY_MS));
-}
-
-async function commitStagedDirectory(stagingDir, destinationDir, fsModule = fs, platform = process.platform) {
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const renameSync = bindFsMethod(fsModule, 'renameSync');
-  const rmSync = bindFsMethod(fsModule, 'rmSync');
-  if (!renameSync || !rmSync) {
-    throw new Error('File system does not support atomically installing Speakrs artifacts.');
-  }
-
-  for (let attempt = 1; attempt <= WINDOWS_DIRECTORY_RENAME_ATTEMPTS; attempt += 1) {
-    try {
-      if (existsSync?.(destinationDir)) {
-        rmSync(destinationDir, { recursive: true, force: true });
-      }
-      renameSync(stagingDir, destinationDir);
-      return;
-    } catch (error) {
-      const canRetry = platform === 'win32'
-        && TRANSIENT_WINDOWS_DIRECTORY_RENAME_CODES.has(error?.code)
-        && attempt < WINDOWS_DIRECTORY_RENAME_ATTEMPTS;
-      if (!canRetry) {
-        throw error;
-      }
-      await waitForWindowsDirectoryRenameRetry();
-    }
-  }
-}
-
-async function validateStagedSpeakrsModelPack(stagingDir, files, fsModule = fs) {
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  for (const file of files) {
-    const filePath = resolveContainedSpeakrsPath(stagingDir, file.path);
-    if (!existsSync?.(filePath)) {
-      throw new Error(`Speakrs model pack is missing a required file: ${file.path}.`);
-    }
-    const stats = fsModule.statSync(filePath);
-    if (!stats || stats.isDirectory?.() || Number(stats.size) !== Number(file.sizeBytes)) {
-      throw new Error(`Speakrs model pack contains an invalid required file: ${file.path}.`);
-    }
-    if (await hashFileSha256(filePath, fsModule) !== file.sha256) {
-      throw new Error(`Speakrs model pack checksum does not match a required file: ${file.path}.`);
-    }
-  }
-}
-
 function ensureNativeSpeakrsDirectory(userDataDir, directory, fsModule) {
   const relative = path.relative(path.resolve(userDataDir), directory);
   let current = path.resolve(userDataDir);
@@ -562,273 +498,6 @@ async function setupNativeSpeakrs({
   }
 }
 
-async function installSpeakrsArtifacts({
-  userDataDir,
-  platform = process.platform,
-  arch = process.arch,
-  fsModule = fs,
-  catalog = AI_MODEL_CATALOG,
-  emitProgress,
-  downloader = downloadFile,
-  extractor = extractRuntimeArchive,
-  cancelSignal,
-  replacement = null,
-  distributionMode = null,
-} = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
-  const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
-  const modelPack = artifact?.modelPack;
-  if (!artifact || !modelPack || !Array.isArray(artifact.modelFiles) || artifact.modelFiles.length === 0) {
-    throw new Error('No Speakrs model pack is available for this platform.');
-  }
-  if (!normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload && Array.isArray(artifact.runtimeArtifacts) && artifact.runtimeArtifacts.length > 0) {
-    throw createStoreRuntimeDownloadDisabledError('Downloading speaker runtime libraries is disabled in Store builds.');
-  }
-  if (
-    !modelPack.fileName
-    || !modelPack.downloadUrl
-    || !modelPack.archiveFormat
-    || !isPinnedSha256(modelPack.sha256)
-    || !Number(modelPack.sizeBytes)
-  ) {
-    throw new Error('Speakrs model-pack archive metadata is incomplete.');
-  }
-  if (!isAllowedDownloadUrl(modelPack.downloadUrl)) {
-    throw new Error('Speakrs model-pack archive host is not allowed.');
-  }
-  for (const file of artifact.modelFiles) {
-    resolveContainedSpeakrsPath(getSpeakrsModelRevisionDir(userDataDir, artifact.revision), file.path);
-    if (!file.fileName || !Number(file.sizeBytes) || !isPinnedSha256(file.sha256)) {
-      throw new Error(`Speakrs model file metadata is incomplete: ${file.path || file.fileName}.`);
-    }
-  }
-  for (const runtimeArtifact of artifact.runtimeArtifacts) {
-    if (!runtimeArtifact.fileName || !runtimeArtifact.downloadUrl || !isPinnedSha256(runtimeArtifact.sha256)) {
-      throw new Error('Speakrs runtime artifact metadata is incomplete.');
-    }
-    if (!isAllowedDownloadUrl(runtimeArtifact.downloadUrl)) {
-      throw new Error('Speakrs runtime artifact host is not allowed.');
-    }
-  }
-  const expectedDllPins = getSpeakrsExtractedRuntimeDllPins(artifact.runtimeArtifacts, platform, arch);
-  // Only the legacy Windows ORT pack carried a private runtime. Linux Speakrs
-  // is driver-only (H-7) and has no extracted runtime.
-  if (platform === 'win32' && arch === 'x64' && !expectedDllPins) {
-    throw new Error('Speakrs runtime artifact metadata is incomplete.');
-  }
-
-  const existingPack = await checkSpeakrsModelCache({
-    userDataDir,
-    platform,
-    arch,
-    fsModule,
-    catalog,
-    verifyChecksum: true,
-  });
-  const existingRuntime = await checkSpeakrsRuntimeCache({
-    userDataDir,
-    platform,
-    arch,
-    fsModule,
-    catalog,
-    verifyChecksum: true,
-  });
-  if (existingPack.valid && existingRuntime.valid) {
-    return { packCache: existingPack, runtimeCache: existingRuntime };
-  }
-
-  const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
-  const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-  const revisionDir = getSpeakrsModelRevisionDir(userDataDir, artifact.revision);
-  const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
-  const attemptId = `${process.pid}-${Date.now()}`;
-  const modelStagingDir = existingPack.valid ? null : `${revisionDir}.install-${attemptId}`;
-  const runtimeStagingDir = existingRuntime.valid ? null : `${runtimeDir}.install-${attemptId}`;
-  const modelDownloadPath = `${revisionDir}.${modelPack.fileName}.download-${attemptId}`;
-  const runtimeDownloadPaths = [];
-  const downloads = [
-    ...(existingPack.valid ? [] : [{ kind: 'model', file: modelPack }]),
-    ...(existingRuntime.valid ? [] : artifact.runtimeArtifacts.map((file) => ({ kind: 'runtime', file }))),
-  ];
-  const totalBytes = downloads.reduce((total, item) => total + (Number(item.file.sizeBytes) || 0), 0);
-  let completedBytes = 0;
-  const committedPaths = [];
-  try {
-    removePathBestEffort(modelStagingDir, fsModule);
-    removePathBestEffort(runtimeStagingDir, fsModule);
-    if (modelStagingDir) {
-      mkdirSync?.(modelStagingDir, { recursive: true });
-    }
-    if (runtimeStagingDir) {
-      mkdirSync?.(runtimeStagingDir, { recursive: true });
-    }
-    for (let index = 0; index < downloads.length; index += 1) {
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
-      const item = downloads[index];
-      const tempPath = item.kind === 'model'
-        ? modelDownloadPath
-        : `${runtimeDir}.${item.file.fileName}.download-${attemptId}`;
-      if (item.kind === 'runtime') {
-        runtimeDownloadPaths.push(tempPath);
-      }
-      mkdirSync?.(path.dirname(tempPath), { recursive: true });
-      const progressCopy = getSpeakrsSetupProgressCopy(item.file);
-      emitSafeProgress(emitProgress, {
-        feature: 'diarization',
-        phase: 'downloading',
-        message: progressCopy.downloading,
-        percent: totalBytes ? Math.round((completedBytes / totalBytes) * 80) : Math.round((index / downloads.length) * 80),
-      });
-      const downloadResult = await downloader({
-        url: item.file.downloadUrl,
-        destinationPath: tempPath,
-        expectedSizeBytes: item.file.sizeBytes,
-        expectedSha256: item.file.sha256,
-        cancelSignal,
-        onProgress: (progress) => {
-          const speedBytesPerSec = Number.isFinite(progress?.speedBytesPerSec) && progress.speedBytesPerSec >= 0
-            ? progress.speedBytesPerSec
-            : undefined;
-          let etaSeconds = Number.isFinite(progress?.etaSeconds) && progress.etaSeconds >= 0
-            ? progress.etaSeconds
-            : undefined;
-          const aggregateDownloaded = completedBytes + (progress?.downloaded || 0);
-          if (speedBytesPerSec && speedBytesPerSec > 0 && totalBytes > 0) {
-            const remaining = Math.max(0, totalBytes - aggregateDownloaded);
-            etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
-          }
-          return emitSafeProgress(emitProgress, {
-            feature: 'diarization',
-            phase: 'downloading',
-            message: progressCopy.downloading,
-            percent: totalBytes
-              ? Math.round((aggregateDownloaded / totalBytes) * 80)
-              : Math.round(((index + ((progress?.percent || 0) / 100)) / downloads.length) * 80),
-            downloadedBytes: progress?.downloaded,
-            totalBytes: progress?.total || item.file.sizeBytes || totalBytes,
-            speedBytesPerSec,
-            etaSeconds,
-          });
-        },
-      });
-      // downloadFile already full-hashed this exact file against the pin; any
-      // other downloader gets the full hash here.
-      const actualSha256 = downloadResultVerifiedSha256(downloadResult, item.file.sha256)
-        ? item.file.sha256
-        : await hashFileSha256(tempPath, fsModule);
-      if (actualSha256 !== item.file.sha256) {
-        throw new Error(`Speakrs download checksum does not match the pinned checksum: ${item.file.fileName}.`);
-      }
-      emitSafeProgress(emitProgress, {
-        feature: 'diarization',
-        phase: 'extracting',
-        message: progressCopy.installing,
-        percent: 85,
-      });
-      await extractor(
-        tempPath,
-        item.kind === 'model' ? modelStagingDir : runtimeStagingDir,
-        item.file.archiveFormat,
-        {
-          cancelSignal,
-          includeFileNames: item.kind === 'runtime' ? item.file.keepFileNames : null,
-        },
-      );
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
-      completedBytes += Number(item.file.sizeBytes) || 0;
-    }
-    if (modelStagingDir) {
-      await validateStagedSpeakrsModelPack(modelStagingDir, artifact.modelFiles, fsModule);
-    }
-    if (runtimeStagingDir) {
-      if (!expectedDllPins) {
-        throw new Error('Speakrs runtime artifact metadata is incomplete.');
-      }
-      const runtimeFiles = {};
-      for (const name of getSpeakrsRequiredRuntimeLibraryNames(platform, arch)) {
-        const pin = expectedDllPins[name];
-        const filePath = path.join(runtimeStagingDir, name);
-        const stats = fsModule.statSync(filePath);
-        if (!stats || stats.isDirectory?.() || Number(stats.size) !== pin.sizeBytes) {
-          throw new Error(`Speakrs runtime archive did not provide a valid ${name}.`);
-        }
-        const actualSha256 = await hashFileSha256(filePath, fsModule);
-        if (actualSha256 !== pin.sha256) {
-          throw new Error(`Speakrs runtime DLL checksum does not match the pinned checksum: ${name}.`);
-        }
-        runtimeFiles[name] = {
-          sizeBytes: pin.sizeBytes,
-          sha256: pin.sha256,
-        };
-      }
-      fsModule.writeFileSync(path.join(runtimeStagingDir, 'install.json'), `${JSON.stringify({
-        artifacts: artifact.runtimeArtifacts.map((entry) => ({ id: entry.id, sha256: entry.sha256 })),
-        files: runtimeFiles,
-      }, null, 2)}\n`);
-    }
-    throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
-    if (modelStagingDir) {
-      await commitStagedDirectory(modelStagingDir, revisionDir, fsModule, platform);
-      committedPaths.push(revisionDir);
-      if (replacement) {
-        replacement.model = true;
-      }
-    }
-    if (runtimeStagingDir) {
-      await commitStagedDirectory(runtimeStagingDir, runtimeDir, fsModule, platform);
-      committedPaths.push(runtimeDir);
-      if (replacement) {
-        replacement.runtime = true;
-      }
-    }
-  } catch (error) {
-    if (!isAiAddonCancelError(error)) {
-      for (const committedPath of committedPaths) {
-        removePathBestEffort(committedPath, fsModule);
-      }
-    }
-    throw error;
-  } finally {
-    removePathBestEffort(modelStagingDir, fsModule);
-    removePathBestEffort(runtimeStagingDir, fsModule);
-    for (const downloadPath of [modelDownloadPath, ...runtimeDownloadPaths]) {
-      for (const candidatePath of [downloadPath, `${downloadPath}.meta.json`]) {
-        if (unlinkSync && fsModule.existsSync?.(candidatePath)) {
-          try {
-            unlinkSync(candidatePath);
-          } catch (_error) {
-            removePathBestEffort(candidatePath, fsModule);
-          }
-        }
-      }
-    }
-  }
-
-  const packCache = await checkSpeakrsModelCache({
-    userDataDir,
-    platform,
-    arch,
-    fsModule,
-    catalog,
-    verifyChecksum: true,
-  });
-  const runtimeCache = await checkSpeakrsRuntimeCache({
-    userDataDir,
-    platform,
-    arch,
-    fsModule,
-    catalog,
-    verifyChecksum: true,
-  });
-  if (!packCache.valid) {
-    throw new Error(packCache.reason || 'Speakrs model pack installation did not complete.');
-  }
-  if (!runtimeCache.valid) {
-    throw new Error(runtimeCache.reason || 'Speakrs runtime installation did not complete.');
-  }
-  return { packCache, runtimeCache };
-}
-
 async function validateDiarizationSetup({
   userDataDir,
   platform = process.platform,
@@ -960,48 +629,6 @@ async function validateDiarizationSetup({
   });
 }
 
-async function assertSpeakrsLocalPreflight({
-  userDataDir,
-  platform,
-  arch,
-  fsModule = fs,
-  catalog = AI_MODEL_CATALOG,
-  env = process.env,
-  resourcesPath,
-} = {}) {
-  const packagedCliError = getPackagedSpeakrsCliPreflightError({
-    engine: 'speakrs',
-    env,
-    platform,
-    resourcesPath,
-    fsModule,
-    applyQaOverride: false,
-  });
-  if (packagedCliError) {
-    throw packagedCliError;
-  }
-  const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
-  if (
-    !artifact
-    || !artifact.modelPack
-    || !artifact.modelPack.fileName
-    || !isPinnedSha256(artifact.modelPack.sha256)
-    || !Number(artifact.modelPack.sizeBytes)
-    || !Array.isArray(artifact.modelFiles)
-    || artifact.modelFiles.length === 0
-  ) {
-    throw new Error('Speakrs model-pack archive metadata is incomplete.');
-  }
-  if (platform === 'win32' && arch === 'x64' && !getSpeakrsExtractedRuntimeDllPins(artifact.runtimeArtifacts, platform, arch)) {
-    throw new Error('Speakrs runtime artifact metadata is incomplete.');
-  }
-  getSpeakrsModelRevisionDir(userDataDir, artifact.revision);
-  getSpeakrsOrtRuntimeDir(userDataDir);
-  for (const file of artifact.modelFiles) {
-    resolveContainedSpeakrsPath(getSpeakrsModelRevisionDir(userDataDir, artifact.revision), file.path);
-  }
-}
-
 async function setupDiarizationAddon({
   userDataDir,
   platform = process.platform,
@@ -1014,7 +641,6 @@ async function setupDiarizationAddon({
   emitProgress,
   runtimeValidator,
   downloader = downloadFile,
-  extractor = extractRuntimeArchive,
   cancelSignal,
   withExclusiveDiskMutation,
   onActivated,
@@ -1057,41 +683,6 @@ async function setupDiarizationAddon({
   const selectedEngine = selected.engine;
   const availability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
   const previousDiarizationState = manifest.features.diarization;
-  const speakrsReplacement = { model: false, runtime: false };
-
-  function buildSpeakrsCancellationUpdates(message) {
-    const artifactsChanged = speakrsReplacement.model || speakrsReplacement.runtime;
-    if (!artifactsChanged && previousDiarizationState.engine === selectedEngine) {
-      return {
-        ...previousDiarizationState,
-      };
-    }
-    return buildFeatureUpdates({
-      status: 'notConfigured',
-      modelId: selectedModelId,
-      engine: selectedEngine,
-      validation: createValidation('notConfigured', message, now),
-      error: null,
-    });
-  }
-
-  function markDiarizationError(message) {
-    updateManifestFeature({
-      userDataDir,
-      feature: 'diarization',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        engine: selectedEngine,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, summaryCudaStatus, distributionMode, resourcesPath });
-  }
 
   if (!availability.supported) {
     const message = availability.reason;
@@ -1123,155 +714,29 @@ async function setupDiarizationAddon({
 
   const nativeArtifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
   const hasLegacyState = hasLegacyDiarizationLocalState({ userDataDir, fsModule });
-  if (nativeArtifact?.modelPack?.transport === 'files') {
-    try {
-      if (packagedCliError) throw packagedCliError;
-      if (!resolveSpeakrsCliPath({ platform, env, fsModule, resourcesPath })) {
-        throw new Error(getSpeakrsCliMissingMessage(env));
-      }
-      await setupNativeSpeakrs({
-        userDataDir, platform, arch, fsModule, catalog, artifact: nativeArtifact, modelId: selectedModelId,
-        now, downloader, emitProgress, cancelSignal, runtimeValidator,
-        requiredDevice: nativeArtifact.runtime.modeByPlatform[`${platform}-${arch}`],
-        withExclusiveDiskMutation, previousDiarizationState,
-        hasLegacyState, onActivated,
-      });
-    } catch (error) {
-      const canceled = isAiAddonCancelError(error);
-      emitSafeProgress(emitProgress, {
-        feature: 'diarization', phase: canceled ? 'cancelled' : 'error',
-        status: canceled ? 'notConfigured' : 'error',
-        message: canceled ? 'Speaker Identification setup was cancelled. Partial downloads were removed.' : error.message,
-        modelId: selectedModelId,
-      });
-      if (!canceled) throw error;
+  try {
+    if (packagedCliError) throw packagedCliError;
+    if (!resolveSpeakrsCliPath({ platform, env, fsModule, resourcesPath })) {
+      throw new Error(getSpeakrsCliMissingMessage(env));
     }
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, summaryCudaStatus, distributionMode, resourcesPath });
-  }
-
-  if (hasLegacyState) {
-    try {
-      await assertSpeakrsLocalPreflight({
-        userDataDir,
-        platform,
-        arch,
-        fsModule,
-        catalog,
-        env,
-        resourcesPath,
-      });
-    } catch (preflightError) {
-      emitSafeProgress(emitProgress, {
-        feature: 'diarization',
-        phase: 'error',
-        message: preflightError.message,
-        modelId: previousDiarizationState.modelId,
-      });
-      throw preflightError;
-    }
-    const mutateLegacyCleanup = async () => {
-      throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
-      await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
-      updateManifestFeature({
-        userDataDir,
-        feature: 'diarization',
-        fsModule,
-        catalog,
-        updates: buildFeatureUpdates({
-          status: 'downloading',
-          modelId: selectedModelId,
-          engine: selectedEngine,
-          validation: createValidation('downloading', 'Speakrs speaker model download started.', now),
-          error: null,
-        }),
-      });
-    };
-    if (typeof withExclusiveDiskMutation === 'function') {
-      await withExclusiveDiskMutation(mutateLegacyCleanup);
-    } else {
-      await mutateLegacyCleanup();
-    }
-  } else if (packagedCliError) {
-    return markDiarizationError(packagedCliError.message);
-  }
-
-  updateManifestFeature({
-    userDataDir,
-    feature: 'diarization',
-    fsModule,
-    catalog,
-    updates: buildFeatureUpdates({
-      status: 'downloading',
+    await setupNativeSpeakrs({
+      userDataDir, platform, arch, fsModule, catalog, artifact: nativeArtifact, modelId: selectedModelId,
+      now, downloader, emitProgress, cancelSignal, runtimeValidator,
+      requiredDevice: nativeArtifact.runtime.modeByPlatform[`${platform}-${arch}`],
+      withExclusiveDiskMutation, previousDiarizationState,
+      hasLegacyState, onActivated,
+    });
+  } catch (error) {
+    const canceled = isAiAddonCancelError(error);
+    emitSafeProgress(emitProgress, {
+      feature: 'diarization', phase: canceled ? 'cancelled' : 'error',
+      status: canceled ? 'notConfigured' : 'error',
+      message: canceled ? 'Speaker Identification setup was cancelled. Partial downloads were removed.' : error.message,
       modelId: selectedModelId,
-      engine: selectedEngine,
-      validation: createValidation('downloading', 'Speakrs speaker model download started.', now),
-      error: null,
-    }),
-  });
-
-  try {
-    await installSpeakrsArtifacts({
-      userDataDir,
-      platform,
-      arch,
-      fsModule,
-      catalog,
-      emitProgress,
-      downloader,
-      extractor,
-      cancelSignal,
-      replacement: speakrsReplacement,
-      distributionMode,
     });
-  } catch (installError) {
-    if (isAiAddonCancelError(installError)) {
-      const message = 'Speaker Identification setup was cancelled. Partial downloads were removed.';
-      updateManifestFeature({
-        userDataDir,
-        feature: 'diarization',
-        fsModule,
-        catalog,
-        updates: buildSpeakrsCancellationUpdates(message),
-      });
-      emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-      return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, summaryCudaStatus, distributionMode, resourcesPath });
-    }
-    return markDiarizationError(installError.message || 'Speakrs speaker setup failed.');
+    if (!canceled) throw error;
   }
-
-  try {
-    throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
-    return await validateDiarizationSetup({
-      userDataDir,
-      platform,
-      arch,
-      fsModule,
-      catalog,
-      now,
-      emitProgress,
-      runtimeValidator,
-      cancelSignal,
-      env,
-      resourcesPath,
-      distributionMode,
-      cudaStatus,
-      summaryCudaStatus,
-    });
-  } catch (validationError) {
-    if (!isAiAddonCancelError(validationError)) {
-      throw validationError;
-    }
-    const message = 'Speaker Identification setup was cancelled. Partial downloads were removed.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'diarization',
-      fsModule,
-      catalog,
-      updates: buildSpeakrsCancellationUpdates(message),
-    });
-    emitSafeProgress(emitProgress, { feature: 'diarization', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-    return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, summaryCudaStatus, distributionMode, resourcesPath });
-  }
+  return checkAiAddonSetupStatus({ userDataDir, platform, arch, fsModule, catalog, env, cudaStatus, summaryCudaStatus, distributionMode, resourcesPath });
 }
 
 async function removeDiarizationSetup({

@@ -9,8 +9,6 @@ const { AI_MODEL_CATALOG, getSpeakrsSetupArtifactsForPlatform } = require('../ai
 const {
   SPEAKRS_DIARIZATION_ENGINES,
   SPEAKRS_MODEL_PACK_REVISION,
-  getSpeakrsExtractedRuntimeDllPins,
-  getSpeakrsRequiredRuntimeLibraryNames,
   resolveContainedSpeakrsPath,
 } = require('./speakrs-pack-spec');
 const {
@@ -18,7 +16,6 @@ const {
   getPackagedSpeakrsIntegrityError,
 } = require('./speakrs-cli-integrity');
 const {
-  getFileSizeBytes,
   getSpeakrsModelCacheDir,
   getSpeakrsOrtRuntimeDir,
   getSpeakrsModelRevisionDir,
@@ -30,7 +27,6 @@ const {
   bindFsMethod,
   loadManifest,
   hashFileSha256,
-  isPinnedSha256,
 } = require('./manifest-paths');
 
 const HUGGING_FACE_ENV_KEY_PATTERN = /^(HF_|HUGGINGFACE_|HUGGING_FACE_|TRANSFORMERS_)/i;
@@ -188,16 +184,6 @@ function clearHuggingFaceEnvVars(target, extra = {}, env = process.env) {
   return target;
 }
 
-function prependUniquePathEntry(currentPath, entry, delimiter = path.delimiter) {
-  if (!entry) {
-    return currentPath || '';
-  }
-  const parts = String(currentPath || '').split(delimiter).filter(Boolean);
-  const normalizedEntry = path.normalize(entry);
-  const filtered = parts.filter((part) => path.normalize(part) !== normalizedEntry);
-  return [entry, ...filtered].join(delimiter);
-}
-
 function buildSpeakrsSpawnEnv({
   userDataDir,
   requiredDevice,
@@ -267,12 +253,6 @@ function buildSpeakrsSpawnEnv({
   if (packaged) {
     speakrsEnv.AVANEVIS_PACKAGED = '1';
   }
-  if (platform === 'win32' && !directFiles) {
-    const ortDir = getSpeakrsOrtRuntimeDir(userDataDir);
-    const currentPath = extra.PATH || env.PATH || process.env.PATH || '';
-    speakrsEnv.PATH = prependUniquePathEntry(currentPath, ortDir);
-    speakrsEnv.ORT_DYLIB_PATH = path.join(ortDir, 'onnxruntime.dll');
-  }
   if (platform === 'linux') {
     // Linux Speakrs is driver-only (H-7): speakrs-cli dlopens only the
     // driver's libcuda.so.1 through the system loader. No managed CUDA 12 or
@@ -332,7 +312,7 @@ async function checkSpeakrsModelCache({
     let filePath;
     try {
       filePath = resolveModelFile(file);
-      if (filePath && directFiles) {
+      if (filePath) {
         const stats = inspectNativeSpeakrsPath(userDataDir, filePath, fsModule);
         if (!stats.isFile() || stats.size !== file.sizeBytes) sizeMismatches.push(file.path);
         continue;
@@ -345,14 +325,7 @@ async function checkSpeakrsModelCache({
       unsafePathError = error;
       break;
     }
-    if (!filePath || !existsSync?.(filePath)) {
-      missing.push(file.path);
-      continue;
-    }
-    const actualSize = getFileSizeBytes(filePath, fsModule);
-    if (Number(file.sizeBytes) && actualSize !== Number(file.sizeBytes)) {
-      sizeMismatches.push(file.path);
-    }
+    missing.push(file.path);
   }
   const installed = !unsafePathError && files.length > 0 && missing.length === 0 && sizeMismatches.length === 0;
   const partial = Boolean(revisionDir && existsSync && existsSync(revisionDir) && !installed);
@@ -363,9 +336,7 @@ async function checkSpeakrsModelCache({
     valid: false,
     checksumStatus: 'notChecked',
     validationStatus: installed ? 'installed' : partial ? 'notConfigured' : 'notConfigured',
-    reason: unsafePathError?.message || (installed ? null : directFiles
-      ? 'Run speaker setup or repair to install the current Speakrs models.'
-      : 'Speakrs model pack is not installed.'),
+    reason: unsafePathError?.message || (installed ? null : 'Run speaker setup or repair to install the current Speakrs models.'),
     modelCacheDir,
     revisionDir,
     revision,
@@ -442,223 +413,25 @@ async function checkSpeakrsModelCache({
   };
 }
 
-function findNamedFiles(rootDir, fileNames, fsModule = fs) {
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
-  const statSync = bindFsMethod(fsModule, 'statSync');
-  const wanted = new Set(fileNames);
-  const found = new Map();
-  if (!rootDir || !existsSync || !readdirSync || !statSync || !existsSync(rootDir) || wanted.size === 0) {
-    return found;
-  }
-  const queue = [rootDir];
-  while (queue.length && found.size < wanted.size) {
-    const currentDir = queue.shift();
-    for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
-      const entryPath = path.join(currentDir, entry.name);
-      const isDirectory = typeof entry.isDirectory === 'function'
-        ? entry.isDirectory()
-        : statSync(entryPath).isDirectory();
-      if (isDirectory) {
-        queue.push(entryPath);
-      } else if (wanted.has(entry.name)) {
-        found.set(entry.name, entryPath);
-      }
-    }
-  }
-  return found;
-}
-
-async function hashPinnedSpeakrsFile({
-  filePath,
-  pin,
-  name,
-  fsModule,
-  verifyChecksum,
-  verifyChecksumIfChanged,
-  missing,
-  invalid,
-} = {}) {
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  if (!existsSync?.(filePath)) {
-    missing.push(name);
-    return;
-  }
-  const actualSize = getFileSizeBytes(filePath, fsModule);
-  if (actualSize !== pin.sizeBytes) {
-    invalid.add(name);
-  }
-  if (!verifyChecksum) {
-    return;
-  }
-  const fingerprint = verifyChecksumIfChanged ? getArtifactFingerprint(filePath, fsModule) : null;
-  const cached = fingerprint ? speakrsChecksumFingerprintCache.get(fingerprint) : null;
-  if (cached && cached.expectedSha256 === pin.sha256 && cached.actualSha256 === pin.sha256) {
-    return;
-  }
-  const actualSha256 = await hashFileSha256(filePath, fsModule);
-  if (actualSha256 !== pin.sha256) {
-    invalid.add(name);
-    if (fingerprint) {
-      speakrsChecksumFingerprintCache.delete(fingerprint);
-    }
-    return;
-  }
-  if (fingerprint) {
-    speakrsChecksumFingerprintCache.set(fingerprint, {
-      expectedSha256: pin.sha256,
-      actualSha256,
-    });
-  }
-}
-
-function collectUnexpectedSpeakrsRuntimeLoaderFiles({
-  runtimeDir,
-  platform = process.platform,
-  expectedNames = [],
-  fsModule = fs,
-} = {}) {
-  const readdirSync = bindFsMethod(fsModule, 'readdirSync');
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  if (!runtimeDir || !readdirSync) {
-    throw new Error('File system cannot inspect the Speakrs runtime loader directory.');
-  }
-  if (existsSync && !existsSync(runtimeDir)) {
-    return [];
-  }
-  const expected = new Set(expectedNames.map((name) => (
-    platform === 'win32' ? String(name).toLowerCase() : String(name)
-  )));
-  const isLoaderFile = platform === 'win32'
-    ? (name) => /\.dll$/i.test(name)
-    : (name) => /\.so(?:\.|$)/.test(name);
-  let entries;
-  try {
-    entries = readdirSync(runtimeDir, { withFileTypes: true });
-  } catch (error) {
-    if (error?.code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-  return entries
-    .map((entry) => String(entry.name || ''))
-    .filter((name) => isLoaderFile(name) && !expected.has(platform === 'win32' ? name.toLowerCase() : name))
-    .sort();
-}
-
+// Speakrs has no private runtime to check: on Windows and Linux it loads only the
+// NVIDIA driver, on macOS Core ML. A `runtimes/speakrs-ort` tree of an earlier
+// version is not read, only counted and removed.
 async function checkSpeakrsRuntimeCache({
   userDataDir,
   platform = process.platform,
   arch = process.arch,
-  fsModule = fs,
   catalog = AI_MODEL_CATALOG,
-  verifyChecksum = false,
-  verifyChecksumIfChanged = false,
 } = {}) {
-  const artifact = getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog);
-  const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const readFileSync = bindFsMethod(fsModule, 'readFileSync');
-  const runtimeArtifacts = artifact?.runtimeArtifacts || [];
-  const directFiles = artifact?.modelPack?.transport === 'files';
-  // Only the legacy Windows ORT archive pack used an extracted runtime. Linux
-  // Speakrs is driver-only since H-7 and never reads a private runtime.
-  const requiresExtractedRuntime = !directFiles && platform === 'win32' && arch === 'x64';
-  if (!requiresExtractedRuntime) {
-    return {
-      supported: true,
-      installed: true,
-      partial: false,
-      valid: true,
-      skipped: true,
-      validationStatus: 'ready',
-      reason: null,
-      runtimeDir,
-      artifact,
-    };
-  }
-  const expectedNames = getSpeakrsRequiredRuntimeLibraryNames(platform, arch);
-  const expectedDllPins = getSpeakrsExtractedRuntimeDllPins(runtimeArtifacts, platform, arch);
-  const incompleteReason = 'No complete Speakrs ONNX Runtime artifact is configured for Windows.';
-  if (!artifact || runtimeArtifacts.length === 0 || runtimeArtifacts.some((entry) => (
-    !entry.id || !entry.fileName || !isPinnedSha256(entry.sha256) || !Number(entry.sizeBytes)
-  )) || !expectedDllPins) {
-    return {
-      supported: false,
-      installed: false,
-      partial: Boolean(runtimeDir && existsSync?.(runtimeDir)),
-      valid: false,
-      skipped: false,
-      validationStatus: 'unsupported',
-      reason: incompleteReason,
-      runtimeDir,
-      missingFiles: expectedNames,
-      artifact,
-    };
-  }
-
-  const runtimeManifestPath = path.join(runtimeDir, 'install.json');
-  let runtimeManifest = null;
-  try {
-    runtimeManifest = existsSync?.(runtimeManifestPath) && readFileSync
-      ? JSON.parse(readFileSync(runtimeManifestPath, 'utf8'))
-      : null;
-  } catch (_error) {
-    runtimeManifest = null;
-  }
-  const expectedArtifactPins = runtimeArtifacts.map((entry) => ({
-    id: entry.id,
-    sha256: entry.sha256,
-  }));
-  const manifestPinsMatch = JSON.stringify(runtimeManifest?.artifacts || null) === JSON.stringify(expectedArtifactPins);
-  const missing = [];
-  const invalid = new Set();
-  for (const name of expectedNames) {
-    await hashPinnedSpeakrsFile({
-      filePath: path.join(runtimeDir, name),
-      pin: expectedDllPins[name],
-      name,
-      fsModule,
-      verifyChecksum,
-      verifyChecksumIfChanged,
-      missing,
-      invalid,
-    });
-  }
-  const unexpectedLoaderFiles = collectUnexpectedSpeakrsRuntimeLoaderFiles({
-    runtimeDir,
-    platform,
-    expectedNames,
-    fsModule,
-  });
-  for (const name of unexpectedLoaderFiles) {
-    invalid.add(name);
-  }
-
-  const invalidFiles = [...invalid];
-  const installed = manifestPinsMatch && missing.length === 0 && invalidFiles.length === 0;
-  const partial = Boolean(runtimeDir && existsSync && existsSync(runtimeDir) && !installed);
   return {
     supported: true,
-    installed,
-    partial,
-    valid: installed,
-    skipped: false,
-    validationStatus: installed ? 'ready' : (invalidFiles.length || (runtimeManifest && !manifestPinsMatch)) ? 'error' : 'notConfigured',
-    reason: installed
-      ? null
-      : invalidFiles.length || (runtimeManifest && !manifestPinsMatch)
-        ? 'Speakrs ONNX Runtime files failed integrity validation.'
-        : missing.length
-          ? `Speakrs ONNX Runtime is not installed. Missing: ${missing.join(', ')}.`
-          : 'Speakrs ONNX Runtime is not installed.',
-    runtimeDir,
-    missingFiles: missing,
-    invalidFiles,
-    runtimeManifestPath,
-    runtimeManifest,
-    artifact,
+    installed: true,
+    partial: false,
+    valid: true,
+    skipped: true,
+    validationStatus: 'ready',
+    reason: null,
+    runtimeDir: getSpeakrsOrtRuntimeDir(userDataDir),
+    artifact: getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog),
   };
 }
 

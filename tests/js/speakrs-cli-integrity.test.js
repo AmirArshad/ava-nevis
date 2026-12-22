@@ -28,9 +28,12 @@ const {
 } = require('../../src/ai-addon-state');
 const { writeSpeakrsLinuxElfFixture } = require('./speakrs-linux-elf-fixture');
 
+const TEST_INSTALL_ID = 'a'.repeat(32);
+
 function createStatusCatalog() {
   const bytes = Buffer.from('model');
   const sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const file = { path: 'model.bin', fileName: 'model.bin', sha256, sizeBytes: bytes.length };
   return {
     version: 1,
     diarization: {
@@ -45,12 +48,10 @@ function createStatusCatalog() {
           'darwin-arm64': [{
             id: 'test-pack',
             kind: 'model-pack',
-            fileName: 'test.tar.gz',
-            archiveFormat: 'tar.gz',
-            downloadUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/download/test/test.tar.gz',
-            sha256,
+            transport: 'files',
             sizeBytes: bytes.length,
-            requiredFiles: [{ path: 'model.bin', fileName: 'model.bin', sha256, sizeBytes: bytes.length }],
+            requiredFiles: [file],
+            files: [{ ...file, downloadUrl: 'https://huggingface.co/example/models/resolve/pinned/model.bin' }],
           }],
         },
       }],
@@ -60,7 +61,7 @@ function createStatusCatalog() {
 }
 
 function writeReadySpeakrsStatusState(userDataDir, catalog) {
-  const modelPath = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', 'test-revision', 'model.bin');
+  const modelPath = path.join(userDataDir, 'ai-addons', 'models', 'diarization', 'speakrs', 'test-revision', TEST_INSTALL_ID, 'model.bin');
   fs.mkdirSync(path.dirname(modelPath), { recursive: true });
   fs.writeFileSync(modelPath, 'model');
   const manifestPath = path.join(userDataDir, 'ai-addons', 'manifest.json');
@@ -68,7 +69,9 @@ function writeReadySpeakrsStatusState(userDataDir, catalog) {
   fs.writeFileSync(manifestPath, JSON.stringify({
     manifestVersion: 1,
     features: {
-      diarization: { engine: 'speakrs', status: 'ready', modelId: SPEAKRS_DIARIZATION_MODEL_ID },
+      diarization: {
+        engine: 'speakrs', status: 'ready', modelId: SPEAKRS_DIARIZATION_MODEL_ID, speakrsInstallId: TEST_INSTALL_ID,
+      },
       summary: { status: 'notConfigured', modelId: catalog.summary.defaultModelId },
     },
   }));

@@ -16,57 +16,6 @@ function throwIfCanceled() {
   }
 }
 
-function flattenSelectedArchiveFiles(destinationDir, includeFileNames) {
-  if (!Array.isArray(includeFileNames) || includeFileNames.length === 0) {
-    return;
-  }
-  const wanted = new Set();
-  for (const fileName of includeFileNames) {
-    const normalized = String(fileName || '');
-    if (!normalized || normalized !== path.basename(normalized) || normalized.includes('/') || normalized.includes('\\')) {
-      throw new Error('Archive flatten received an unsafe selected filename.');
-    }
-    wanted.add(normalized);
-  }
-  const resolvedRoot = path.resolve(destinationDir);
-  const selected = new Map();
-  const queue = [resolvedRoot];
-  while (queue.length) {
-    throwIfCanceled();
-    const currentDir = queue.shift();
-    for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
-      throwIfCanceled();
-      const entryPath = path.join(currentDir, entry.name);
-      if (entry.isDirectory()) {
-        queue.push(entryPath);
-      } else if (wanted.has(entry.name)) {
-        if (selected.has(entry.name)) {
-          throw new Error(`Archive contains duplicate selected filename: ${entry.name}`);
-        }
-        selected.set(entry.name, entryPath);
-      }
-    }
-  }
-  for (const name of wanted) {
-    if (!selected.has(name)) {
-      throw new Error(`Archive did not provide required file: ${name}`);
-    }
-  }
-  for (const [name, sourcePath] of selected) {
-    throwIfCanceled();
-    const destinationPath = path.join(resolvedRoot, name);
-    if (path.resolve(sourcePath) !== destinationPath) {
-      fs.copyFileSync(sourcePath, destinationPath);
-    }
-  }
-  for (const entry of fs.readdirSync(resolvedRoot)) {
-    throwIfCanceled();
-    if (!wanted.has(entry)) {
-      fs.rmSync(path.join(resolvedRoot, entry), { recursive: true, force: true });
-    }
-  }
-}
-
 parentPort.on('message', (message) => {
   if (message?.type !== 'cancel') {
     return;
@@ -121,7 +70,6 @@ function runTarCommand(args) {
     validateTarListing(listingOutput, resolvedDestination);
     await runTarCommand(['-xzf', archivePath, '-C', resolvedDestination]);
     throwIfCanceled();
-    flattenSelectedArchiveFiles(resolvedDestination, workerData && workerData.includeFileNames);
     parentPort.postMessage({ ok: true });
   } catch (error) {
     parentPort.postMessage({
