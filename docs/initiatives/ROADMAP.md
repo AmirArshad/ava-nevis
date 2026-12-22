@@ -10,7 +10,7 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.2 is released. Continue store work in its own waves, then ship v0.5.3 (storage/restore & maintenance). |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.2 is released. Continue store work in its own waves, then ship v0.5.3 (summary and bug fixes), v0.5.4 (runtime upgrades) and v0.5.5 (storage location and restore). |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. After an app update, bring every installed AI component up to date with one **Upgrade All Components** button. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -177,26 +177,33 @@ Fast-follow release after `v0.5.1`. Not started. See the design plan.
 
 - **Optional multilingual transcription engine (`H-10` — Qwen3-ASR).** Add local transcription for Farsi (Persian) and other languages outside Parakeet v3's 25 European languages behind a removable engine-adapter boundary, offering both the lightweight (`0.6B`) and larger (`1.7B`) model options during onboarding and in Settings.
 
-### v0.5.3 — Summary fixes, code health & runtime maintenance
+### v0.5.3 — Summary fixes, code health & bug fixes
 
-Holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore moved to [`v0.6.0`](#v060--storage-location--backup-restore) on `2026-12-22`:
+Holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore moved to [`v0.5.5`](#v055--storage-location--backup-restore) and the runtime upgrades to [`v0.5.4`](#v054--runtime-upgrades--recorder-timing) on `2026-12-22`.
 
-Work runs on `release/0.5.3` in seven phases, including a code-health phase that splits the largest source files before the remaining fixes land, each cut into slices and closed by a full test run and an adversarial review. See the release plan for the phases and [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification) for status.
+Work runs on `release/0.5.3` in six phases, including a code-health phase that splits the largest source files before the remaining fixes land, each cut into slices and closed by a full test run and an adversarial review. See the release plan for the phases and [todo.md](../../todo.md#planned-release-v053--summary-fixes-code-health--bug-fixes) for status.
 
 - **CRITICAL — Fix local summary HTTP 400 failures and opaque error reporting on `llama-server`.** Parse and surface `llama-server` HTTP 400 error bodies, fail fast with a clear Repair notice when a summary runtime needs Repair, and fix long diarised meeting chunk budgeting / token estimation so timestamped chunks never overflow `n_ctx`.
 - **Local AI LLM catalogue cleanup & new Mistral Nano / Lite models.** Trim superseded/redundant models of similar sizes from the Summaries & Chat catalogue and add the two new Mistral **Nano** and **Lite** models (released `2026-12-17`).
 
-- **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
-- **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
 - **Fix legacy per-model Summaries & Chat runtime adoption during Repair** (found in the `v0.5.1` Windows live-update smoke): verify extracted Windows/macOS summary runtime files so stale per-model `models/summary/<id>/runtime/` folders (e.g. `b9173` CUDA 12) are never adopted as a current shared runtime (`b13171` CUDA 13.5) and always upgrade via Repair.
-- **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export, and the stale desktop / blank pinned taskbar icon after an upgrade. The full list is in [todo.md](../../todo.md#planned-release-v053--runtime-maintenance-kv-cache--deep-qualification).
-- **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
-- **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
+- **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export, and the stale desktop / blank pinned taskbar icon after an upgrade. The full list is in [todo.md](../../todo.md#planned-release-v053--summary-fixes-code-health--bug-fixes).
+- **Bug fixes from a full code audit**, in recording, recovery, History, export, Search, Chat, transcription and set-up.
 - **Deep hardware, summary & accessibility qualification** (Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
 
-### v0.6.0 — Storage location & backup restore
+### v0.5.4 — Runtime upgrades & recorder timing
 
-Moved out of `v0.5.3` on `2026-12-22` to keep that release smaller. Planned beside the Audio Centre. The design is locked in section 6.7 of the v0.5.0 plan.
+Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. Everything here needs checks on real hardware.
+
+- **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
+- **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
+- **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
+- **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
+- **Recorder timing.** A sound source that stalls and comes back stays in step with the other one.
+
+### v0.5.5 — Storage location & backup restore
+
+Moved out of `v0.5.3` on `2026-12-22`. It has a release of its own because it moves user data. The design is locked in section 6.7 of the v0.5.0 plan.
 
 - **Changeable storage location & ZIP64 Import/Restore.** Move recordings and Chat threads to a folder you choose, and restore a `v0.5.0+` ZIP64 export (Merge by default, with a separate confirmed option to replace all local data). A move is verified file by file before the old copy is removed, and the search index stays in the app folder.
 

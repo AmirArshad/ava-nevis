@@ -66,7 +66,8 @@ Thirteen new slices join Phase 3, one each joins Phases 2, 4 and 5, and four exi
 | **3.16** | Rendered Markdown keeps underscores in names, and right-to-left summaries and answers lay out correctly. | A6#8, A6#9 |
 | **3.17** | A transcript's header lines and the "no speech" notice are not fed to the summary as speech. | A3#1, A3#14 |
 | **3.18** | Search and Chat follow a renamed speaker for untimed labels too. | A2#6 |
-| **3.38** | Quitting waits for a running export and for cache clean-up. A storage move or restore does the same in slice 4.3, which moved to `v0.6.0`. | A4#2 |
+| **3.38** | Quitting waits for a running export and for cache clean-up. A storage move or restore does the same in slice 4.3, which moved to `v0.5.5`. | A4#2 |
+| **3.39**, **3.43** to **3.48** | Added on `2026-12-22` for the last part of Phase 3: the findings with the largest effect from the list "Confirmed, not in v0.5.3". | A1#4, A2#5, A3#8, A6#1, A6#2, A6#13, A6#17 and five added cases |
 | **4.9** | Two recordings that get the same fallback ID in one second are both imported. Do this before 4.5. | A2#3 |
 | **5.4** | Build script hardening in the file 5.1 changes: no shell for build paths, strict redirect handling, archive entry checks, a fresh extraction folder. | A5#11, A5#12, A5#14, A5+ |
 
@@ -81,7 +82,7 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 1 | Linux microphone repair applies the quiet channel's gain | Confirmed | must-fix | `streaming_post_processor.py` | Slice 3.6 |
 | 2 | One malformed handoff blocks recovery listing | Confirmed | must-fix | `capture_recovery.py` | Slice 3.7 |
 | 3 | Finalizer accepts discarded sessions | Confirmed | must-fix | `streaming_post_processor.py` | Slice 3.7 |
-| 4 | Late macOS microphone callback can fail stop | Confirmed | should-fix | `macos_recorder.py` | Not in v0.5.3 |
+| 4 | Late macOS microphone callback can fail stop | Confirmed | should-fix | `macos_recorder.py` | Slice 3.46 |
 | 5 | macOS fallback rewrites parent paths | Confirmed | should-fix | `macos_recorder.py` | Not in v0.5.3 |
 | 6 | Failed writer can commit padding | Confirmed | must-fix | `track_spool.py` | Slice 3.8 |
 | 7 | Compressor fallback exceptions | Partly | should-fix | `compressor.py` | Not in v0.5.3 |
@@ -109,7 +110,7 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 2 | Mixed date types break History | Confirmed | must-fix | `backend/meetings/store.py` | Slice 3.10 |
 | 3 | Same-second fallback IDs skip recordings | Confirmed | must-fix | `backend/meetings/scan_import.py` | Slice 4.9 |
 | 4 | Invalid metadata shapes bypass the backup | Partly | must-fix | `backend/meetings/store.py` | Slice 3.10 |
-| 5 | Weak title overlap removes a topic from a question | Partly | must-fix | `backend/history_qa/retrieval.py` | Not in v0.5.3: answer quality, needs a retrieval test set |
+| 5 | Weak title overlap removes a topic from a question | Partly | must-fix | `backend/history_qa/retrieval.py` | Slice 3.47 |
 | 6 | Untimed speaker label variants miss renames | Confirmed | must-fix | `backend/search/history_index.py` | Slice 3.18 |
 | 7 | Two transcript reads per scan candidate | Confirmed | should-fix | `backend/meeting_manager.py` | Refactor backlog |
 | 8 | Repeated SQLite snippet work | Partly | should-fix | `backend/search/history_index.py` | Refactor backlog |
@@ -133,7 +134,7 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 5 | Fixed diarization temporary file | Confirmed | should-fix | `backend/diarization/diarization_pipeline.py` | Not in v0.5.3 |
 | 6 | Guided windows beyond the end of the audio | Confirmed | should-fix | `backend/diarization/guided_transcription.py` | Fixed with slice 3.1 |
 | 7 | Guided speaker numbering | Partly | should-fix | `backend/transcription/parakeet_transcriber.py` | Checked during slice 3.1 and left: it needs about 100 speakers in one recording |
-| 8 | Qwen3-ASR cancellation and cleanup races | Confirmed | should-fix | `backend/transcription/qwen3_asr_bootstrap.py` | Not in v0.5.3 |
+| 8 | Qwen3-ASR cancellation and cleanup races | Confirmed | should-fix | `backend/transcription/qwen3_asr_bootstrap.py` | Slice 3.44 |
 | 9 | `llama-cli` generation loses diagnostics | Confirmed | should-fix | `backend/summaries/llama_runtime.py` | Looked at in slice 1.1 and left generic on purpose: the existing failure text can quote the transcript. A safe version is not in v0.5.3 |
 | 10 | Fixed smoke-test prompt file beside the model | Confirmed | should-fix | `backend/summaries/llama_runtime.py` | Not in v0.5.3 |
 | 11 | Native failure hidden by JSON parsing | Confirmed | should-fix | `backend/diarization/speakrs_runner.py` | Not in v0.5.3 |
@@ -148,8 +149,8 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 20 | Downloader removes the destination early | Partly | nice-to-have | `backend/summaries/hf_model_downloader.py` | Not in v0.5.3 |
 | + | Default sidecar paths collide for dotted names | Added | should-fix | `backend/summaries/sidecar_io.py` | Not in v0.5.3: the app always passes explicit paths |
 | + | First chunks can exceed a smaller configured context | Added | should-fix | `backend/summaries/summary_runner.py` | Fixed in slice 1.3 |
-| + | Qwen3-ASR signal handler can deadlock | Added | should-fix | `backend/transcription/qwen3_asr_transcriber.py` | Not in v0.5.3, with #8 |
-| + | Late Qwen3-ASR cancel can still report success | Added | should-fix | `backend/transcription/qwen3_asr_transcriber.py` | Not in v0.5.3, with #8 |
+| + | Qwen3-ASR signal handler can deadlock | Added | should-fix | `backend/transcription/qwen3_asr_transcriber.py` | Slice 3.44 |
+| + | Late Qwen3-ASR cancel can still report success | Added | should-fix | `backend/transcription/qwen3_asr_transcriber.py` | Slice 3.44 |
 
 ## Area 4: main process and IPC
 
@@ -175,7 +176,7 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 16 | Recorder line growth and delayed Chat termination | Partly | should-fix | `src/main/recorder-service.js` | Not in v0.5.3 |
 | + | A JSON writer accepts the library file as its target | Added | must-fix | `src/main/file-export-ipc.js` | Slice 3.14 |
 | + | Audio-only finalization still resolves an engine | Added | should-fix | `src/main/transcription-service.js` | Not in v0.5.3 |
-| + | Standalone speaker ID can leave transcript text in a temporary folder | Added | should-fix | `src/main/transcription-service.js` | Not in v0.5.3 |
+| + | Standalone speaker ID can leave transcript text in a temporary folder | Added | should-fix | `src/main/transcription-service.js` | Slice 3.45 |
 
 ## Area 5: AI add-ons, setup and build
 
@@ -207,8 +208,8 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 
 | # | Finding | Verdict | Severity | First file | Destination |
 |---|---|---|---|---|---|
-| 1 | Qwen3-ASR import before Settings has loaded | Confirmed | should-fix | `src/renderer/app.js` | Not in v0.5.3 |
-| 2 | Deletion leaves checks and interrupts playback | Confirmed | should-fix | `src/renderer/app.js` | Not in v0.5.3 |
+| 1 | Qwen3-ASR import before Settings has loaded | Confirmed | should-fix | `src/renderer/app.js` | Slice 3.48 |
+| 2 | Deletion leaves checks and interrupts playback | Confirmed | should-fix | `src/renderer/app.js` | Slice 3.43 |
 | 3 | Enter stops another chat | Confirmed | must-fix | `src/renderer/app.js` | Slice 3.15 |
 | 4 | Player shows total minutes without hours | Confirmed | nice-to-have | `src/renderer/app.js` | Not in v0.5.3 |
 | 5 | Overlapping presence polls | Partly | should-fix | `src/renderer/app.js` | Refactor backlog |
@@ -219,14 +220,14 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 10 | Activity timer resets tag focus | Confirmed | should-fix | `src/renderer/app.js` | Not in v0.5.3 |
 | 11 | Missing recording leaves loading text | Rejected | | `src/renderer/app.js` | Rejected: the error path replaces the text |
 | 12 | Legacy transcript code | Partly | nice-to-have | `src/renderer/app.js` | Refactor backlog |
-| 13 | Three regression tests missing | Confirmed | should-fix | `tests/js/` | Not in v0.5.3, with #1, #2 and #4 |
+| 13 | Three regression tests missing | Confirmed | should-fix | `tests/js/` | Slices 3.43 and 3.48. The test for #4 stays with #4 |
 | 14 | Unreachable GPU link fallback | Confirmed | nice-to-have | `src/renderer/app.js` | Refactor backlog |
 | 15 | Recovery listener cleanup | Confirmed | nice-to-have | `src/renderer/app.js` | Refactor backlog |
 | 16 | "Ask in Chat" creation failure is silent | Confirmed | should-fix | `src/renderer/app.js` | Slice 3.15 |
-| 17 | Export retry reads the old recording | Confirmed | nice-to-have | `src/renderer/app.js` | Not in v0.5.3 |
+| 17 | Export retry reads the old recording | Confirmed | nice-to-have | `src/renderer/app.js` | Slice 3.39 |
 | + | A missing recording says the saved recording is still available | Added | nice-to-have | `src/renderer/app.js` | Not in v0.5.3 |
-| + | A failed delete of the open recording leaves the player without a source | Added | should-fix | `src/renderer/app.js` | Not in v0.5.3, with #2 |
-| + | Caption retry can save the previous transcript text | Added | should-fix | `src/renderer/app.js` | Not in v0.5.3, with #17 |
+| + | A failed delete of the open recording leaves the player without a source | Added | should-fix | `src/renderer/app.js` | Slice 3.43 |
+| + | Caption retry can save the previous transcript text | Added | should-fix | `src/renderer/app.js` | Slice 3.39 |
 
 ## Refactor backlog results
 
@@ -311,21 +312,21 @@ Findings are written `F<flow>-<number>`: 1 recording, 2 transcription, 3 AI mode
 
 ## Confirmed, not in v0.5.3
 
-These are real. Each has a narrow trigger or a small effect, and none loses a saved recording. They are the first candidates for `v0.5.4`. Any of them can be promoted into a v0.5.3 phase.
+These are real. Each has a narrow trigger or a small effect, and none loses a saved recording. They are the first candidates for `v0.5.4`. The ones with the largest effect moved into v0.5.3 on `2026-12-22` as slices 3.39 and 3.43 to 3.48.
 
 | Group | Findings |
 |---|---|
-| macOS capture edge cases | A1#4, A1#5, A1#8, A1#19 |
+| macOS capture edge cases | A1#5, A1#8, A1#19 |
 | Linux and Windows recorder edge cases | A1#9, A1#13 |
 | Spool and manifest validation | A1#7, A1#12, A1#17 |
-| Qwen3-ASR cancel and cleanup | A3#8, A3#12 and two added cases |
-| Speaker ID robustness | A3#5, A3#11, A4#14 and one added case |
+| Qwen3-ASR decode cost | A3#12 |
+| Speaker ID robustness | A3#5, A3#11, A4#14 |
 | Summary edge cases | A3#3, A3#4, A3#9, A3#10, A3#20 and one added case |
 | Captions | A3#18 |
-| Chat retrieval quality | A2#5, A2#10 |
+| Chat retrieval quality | A2#10 |
 | Main process | A4#3, A4#12, A4#15, A4#16, the transcription half of A4#9 and one added case |
 | Setup | A5#5, A5#6, A5#7 |
-| Renderer | A6#1, A6#2, A6#4, A6#10, A6#13, A6#17 and three added cases |
+| Renderer | A6#4 with its test, A6#10 and one added case |
 
 ## Outside feedback, checked
 
