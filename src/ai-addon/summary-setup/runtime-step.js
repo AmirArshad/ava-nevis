@@ -2,33 +2,19 @@
 
 // Installs the pinned llama.cpp runtime next to the one in use, then swaps them.
 
-const {
-  emitSafeProgress,
-  throwIfAiAddonCanceled,
-  isAiAddonCancelError,
-} = require('../progress-events');
-const {
-  getSharedSummaryRuntimeDir,
-  updateManifestFeature,
-  createValidation,
-  buildFeatureUpdates,
-} = require('../manifest-store');
+const { throwIfAiAddonCanceled, isAiAddonCancelError } = require('../progress-events');
+const { getSharedSummaryRuntimeDir } = require('../manifest-store');
 const { installSummaryRuntime } = require('../summary-runtime-install');
-const {
-  describeLegacySummaryRuntimeRepair,
-  readSetupStatus,
-} = require('./setup-helpers');
 
 // `done` means that the setup ends here. The status promise is handed on in
 // `result`, not awaited.
 async function installPinnedRuntime({
-  request, runtimeEndPercent, summarySetupState, repairingLegacyRuntime, hadValidModelBeforeSetup,
-  installedRuntimeCache, cleanupDownloadedSummaryArtifacts, canceledValidModelStatus,
-  clearCanceledNewModelEntry, canceledValidModelError, hadValidRuntimeBeforeSetup,
+  request, runtimeEndPercent, summarySetupState, repairingLegacyRuntime, hadValidModelBeforeSetup, endCancelled,
+  endFailed, endFailedRepair,
 }) {
   const {
-    userDataDir, platform, arch, selectedModelId, artifact, runtimeArtifact, profile, fsModule, catalog, now,
-    emitProgress, downloader, extractor, cancelSignal, runExclusiveMutation, distributionMode, resourcesPath,
+    userDataDir, platform, arch, selectedModelId, artifact, fsModule, catalog, emitProgress, downloader, extractor,
+    cancelSignal, runExclusiveMutation, distributionMode, resourcesPath,
   } = request;
   try {
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
@@ -59,60 +45,9 @@ async function installPinnedRuntime({
       fsModule.rmSync(staging, { recursive: true, force: true });
     }
   } catch (runtimeError) {
-    if (isAiAddonCancelError(runtimeError) && repairingLegacyRuntime && hadValidModelBeforeSetup) {
-      const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
-      const message = `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`;
-      await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'ready', message, modelId: selectedModelId, percent: 0 });
-      return { done: true, result: readSetupStatus(request) };
-    }
-    if (isAiAddonCancelError(runtimeError)) {
-      const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
-      const canceledStatus = hadValidModelBeforeSetup ? canceledValidModelStatus : 'notConfigured';
-      if (!hadValidModelBeforeSetup) {
-        clearCanceledNewModelEntry(message);
-      } else {
-        updateManifestFeature({
-          userDataDir,
-          feature: 'summary',
-          fsModule,
-          catalog,
-          updates: buildFeatureUpdates({
-            status: canceledStatus,
-            modelId: selectedModelId,
-            artifactId: artifact && artifact.artifactId,
-            profile,
-            validation: createValidation(canceledStatus, message, now),
-            error: canceledStatus === 'error' ? canceledValidModelError : null,
-          }),
-        });
-      }
-      await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: !hadValidRuntimeBeforeSetup });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: canceledStatus, message, modelId: selectedModelId, percent: 0 });
-      return { done: true, result: readSetupStatus(request) };
-    }
-
-    const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
-    const { legacyLabel, targetLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
-    const message = keepLegacy
-      ? `Repair failed: ${runtimeError.message || `${targetLabel} could not be set up`}. The model keeps using ${legacyLabel}.`
-      : (runtimeError.message || 'Local summary runtime setup failed.');
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: keepLegacy ? 'ready' : 'error',
-        modelId: selectedModelId,
-        artifactId: artifact && artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: keepLegacy ? 'ready' : 'error', message, modelId: selectedModelId });
-    return { done: true, result: readSetupStatus(request) };
+    if (isAiAddonCancelError(runtimeError)) return endCancelled();
+    if (repairingLegacyRuntime && hadValidModelBeforeSetup) return endFailedRepair(runtimeError.message);
+    return endFailed(runtimeError.message || 'Local summary runtime setup failed.');
   }
   return { done: false };
 }

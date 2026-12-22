@@ -1,158 +1,144 @@
 'use strict';
 
-// Takes back what one summary setup put on disk, or keeps it for good.
+// How a summary setup that does not finish leaves the disk and the saved record.
 
 const { emitSafeProgress } = require('../progress-events');
 const {
-  getSummaryArtifactPath,
   getSummaryArtifactFilePaths,
-  getSummaryRuntimeDir,
+  getSharedSummaryRuntimeDir,
   bindFsMethod,
   updateManifestFeature,
   createValidation,
   buildFeatureUpdates,
 } = require('../manifest-store');
-const { clearCanceledNewSummaryModelEntry, readSetupStatus } = require('./setup-helpers');
+const {
+  clearCanceledNewSummaryModelEntry,
+  describeLegacySummaryRuntimeRepair,
+  readSetupStatus,
+} = require('./setup-helpers');
 
 function createSummarySetupCleanup({
-  request, keptShardPathsOnCancel, verifiedShardPaths, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
-  hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
+  request, summarySetupState, entryBeforeSetup, hadValidModelBeforeSetup, hadValidRuntimeBeforeSetup,
+  installedRuntimeCache, repairingLegacyRuntime,
 }) {
   const {
-    userDataDir, selectedModelId, artifact, profile, fsModule, catalog, now, emitProgress, runExclusiveMutation,
-    isStore,
+    userDataDir, selectedModelId, artifact, runtimeArtifact, profile, fsModule, catalog, now, emitProgress,
+    runExclusiveMutation, isStore,
   } = request;
-  // A cancel that keeps verified shards keeps the record the earlier run left,
-  // as a failed run does, so the shards stay visible and removable.
-  const clearCanceledNewModelEntry = (message) => {
-    if (keptShardPathsOnCancel.size > 0 && statusBeforeSetup) return;
-    clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
-  };
-  const commitPromotedRuntime = async () => {
-    if (!summarySetupState.promotedRuntimeState) {
-      return;
+  const rmSync = bindFsMethod(fsModule, 'rmSync');
+  const renameSync = bindFsMethod(fsModule, 'renameSync');
+  const existsSync = (target) => fsModule.existsSync(target);
+  const modelPaths = getSummaryArtifactFilePaths(userDataDir, artifact).map((file) => file.filePath).filter(Boolean);
+  const modelPathsBeforeSetup = modelPaths.filter(existsSync);
+
+  const removeBestEffort = (target) => {
+    if (!rmSync || !existsSync(target)) return;
+    try {
+      rmSync(target, { recursive: true, force: true });
+    } catch (_error) {
+      // A file that is in use must not hide how the setup ended.
     }
-    const { backupDir } = summarySetupState.promotedRuntimeState;
+  };
+  const removePartialDownloads = (paths) => {
+    for (const filePath of paths) {
+      for (const suffix of ['', '.meta.json', '.hf-download']) removeBestEffort(`${filePath}.download${suffix}`);
+    }
+  };
+
+  // The new runtime stays: it matched its pins, and the one it replaced did not. Also
+  // for a backup that an interrupted run left.
+  const keepNewRuntime = async () => {
     summarySetupState.promotedRuntimeState = null;
-    const rmSync = bindFsMethod(fsModule, 'rmSync');
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    if (rmSync && backupDir && existsSync?.(backupDir)) {
-      await runExclusiveMutation(async () => {
-        rmSync(backupDir, { recursive: true, force: true });
-      });
-    }
-  };
-  const cleanupDownloadedSummaryArtifacts = async ({
-    includeModel = !hadValidModelBeforeSetup,
-    includeRuntime = !hadValidRuntimeBeforeSetup,
-    includePartial = true,
-    keepModelPaths = null,
-  } = {}) => {
-    const rmSync = bindFsMethod(fsModule, 'rmSync');
-    const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    const renameSync = bindFsMethod(fsModule, 'renameSync');
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    const artifactFiles = artifact ? getSummaryArtifactFilePaths(userDataDir, artifact) : [];
-    const artifactPaths = artifactFiles.length > 0
-      ? artifactFiles.map((file) => file.filePath).filter(Boolean)
-      : (artifact ? [getSummaryArtifactPath(userDataDir, artifact)].filter(Boolean) : []);
-    if (includePartial && artifactPaths.length > 0) {
-      for (const filePath of artifactPaths) {
-        if (unlinkSync) {
-          try {
-            unlinkSync(`${filePath}.download`);
-          } catch (cleanupError) {
-            // Best effort cleanup.
-          }
-          try {
-            unlinkSync(`${filePath}.download.meta.json`);
-          } catch (cleanupError) {
-            // Best effort cleanup.
-          }
-        }
-        const hfDownloadDir = `${filePath}.download.hf-download`;
-        if (rmSync && existsSync?.(hfDownloadDir)) {
-          try {
-            rmSync(hfDownloadDir, { recursive: true, force: true });
-          } catch (cleanupError) {
-            // Best effort cleanup.
-          }
-        }
-      }
-    }
-    if (!rmSync) {
-      return;
-    }
+    const targetDir = isStore ? null : getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
+    const backupDir = `${targetDir}.backup`;
+    if (!targetDir || !rmSync || !existsSync(backupDir)) return;
     await runExclusiveMutation(async () => {
-      if (!isStore && includeRuntime) {
-        if (summarySetupState.promotedRuntimeState) {
-          const { targetDir, backupDir, hadBackup } = summarySetupState.promotedRuntimeState;
-          summarySetupState.promotedRuntimeState = null;
-          if (targetDir) {
-            rmSync(targetDir, { recursive: true, force: true });
-          }
-          if (hadBackup && backupDir && existsSync?.(backupDir) && renameSync) {
-            renameSync(backupDir, targetDir);
-          } else if (backupDir && existsSync?.(backupDir)) {
-            rmSync(backupDir, { recursive: true, force: true });
-          }
-        } else if (!hadRuntimeFilesBeforeSetup) {
-          const cleanupRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
-          if (cleanupRuntimeDir) {
-            rmSync(cleanupRuntimeDir, { recursive: true, force: true });
-          }
-        }
-      }
-      if (includeModel) {
-        // Remove only this download. The model can also own a legacy runtime.
-        for (const filePath of artifactPaths) {
-          if (keepModelPaths?.has(filePath)) continue;
-          rmSync(filePath, { force: true });
-        }
+      if (existsSync(targetDir)) {
+        removeBestEffort(backupDir);
+      } else {
+        renameSync(backupDir, targetDir);
       }
     });
   };
-  // The two ways in which the download of the model files ends the setup early. The
-  // status promise is handed on in `result`, not awaited.
-  const endCancelledDownload = async () => {
-    const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
-    clearCanceledNewModelEntry(message);
-    await cleanupDownloadedSummaryArtifacts({ includeModel: true, keepModelPaths: keptShardPathsOnCancel });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-    return { done: true, result: readSetupStatus(request) };
-  };
-  // `cleanup` is null when nothing on disk changes.
-  const endFailedDownload = async (message, cleanup = {}) => {
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
+  const restorePreviousRuntime = async () => {
+    if (!summarySetupState.promotedRuntimeState) return;
+    const { targetDir, backupDir, hadBackup } = summarySetupState.promotedRuntimeState;
+    summarySetupState.promotedRuntimeState = null;
+    await runExclusiveMutation(async () => {
+      rmSync(targetDir, { recursive: true, force: true });
+      if (hadBackup && existsSync(backupDir)) renameSync(backupDir, targetDir);
     });
-    if (cleanup) {
-      const { includeModel = true, includeRuntime = true, includePartial = true } = cleanup;
-      await cleanupDownloadedSummaryArtifacts({
-        includeModel,
-        includeRuntime: includeRuntime && !hadValidRuntimeBeforeSetup,
-        includePartial,
-        keepModelPaths: verifiedShardPaths,
-      });
+  };
+
+  const saveRecord = (status, message, error) => updateManifestFeature({
+    userDataDir,
+    feature: 'summary',
+    fsModule,
+    catalog,
+    updates: buildFeatureUpdates({
+      status,
+      modelId: selectedModelId,
+      artifactId: artifact.artifactId,
+      profile,
+      validation: createValidation(error ? 'error' : status, message, now),
+      error,
+    }),
+  });
+  const show = (phase, status, message, extra = {}) => emitSafeProgress(emitProgress, {
+    feature: 'summary', phase, status, message, modelId: selectedModelId, ...extra,
+  });
+
+  // `done` ends the setup. The status promise is handed on in `result`, not awaited.
+  // A cancel gives back the files and the record that were there before.
+  const endCancelled = async () => {
+    removePartialDownloads(modelPaths);
+    await restorePreviousRuntime();
+    const newPaths = modelPaths.filter((filePath) => !modelPathsBeforeSetup.includes(filePath) && existsSync(filePath));
+    if (newPaths.length) {
+      await runExclusiveMutation(async () => newPaths.forEach((filePath) => rmSync(filePath, { force: true })));
     }
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+    const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
+    let message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
+    if (hadValidModelBeforeSetup && repairingLegacyRuntime) {
+      message = `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`;
+    } else if (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) {
+      message = 'Summaries & Chat setup was cancelled. Existing local model and runtime were kept.';
+    }
+    const hasModelFiles = modelPaths.some(existsSync);
+    let status = entryBeforeSetup?.status || 'notConfigured';
+    if (!entryBeforeSetup && hasModelFiles) {
+      saveRecord(status, message, null);
+    } else if (entryBeforeSetup && modelPathsBeforeSetup.length && !hasModelFiles) {
+      // Its only file was damaged, and the setup had removed it already.
+      status = 'notConfigured';
+      clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
+    }
+    show('cancelled', status, message, { percent: 0 });
     return { done: true, result: readSetupStatus(request) };
   };
-  return {
-    clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts, endCancelledDownload,
-    endFailedDownload,
+
+  const endFailed = async (message) => {
+    await keepNewRuntime();
+    saveRecord('error', message, message);
+    show('error', 'error', message);
+    return { done: true, result: readSetupStatus(request) };
   };
+  // `failedPath` is the model file whose download failed. Only that download goes,
+  // no model file; `keepPartial` leaves one that can go on later.
+  const endFailedDownload = async (message, { failedPath = null, keepPartial = false } = {}) => {
+    if (failedPath && !keepPartial) removePartialDownloads([failedPath]);
+    return endFailed(message);
+  };
+  // The model runs on its older runtime again, so it stays ready.
+  const endFailedRepair = async (detail, statusOptions) => {
+    const { legacyLabel, targetLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
+    const message = `Repair failed: ${detail || `${targetLabel} could not be set up`}. The model keeps using ${legacyLabel}.`;
+    await restorePreviousRuntime();
+    saveRecord('ready', message, message);
+    show('error', 'ready', message);
+    return { done: true, result: readSetupStatus(request, statusOptions) };
+  };
+  return { keepNewRuntime, restorePreviousRuntime, endCancelled, endFailed, endFailedDownload, endFailedRepair };
 }
 
 module.exports = { createSummarySetupCleanup };

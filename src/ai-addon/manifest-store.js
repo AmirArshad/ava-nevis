@@ -25,6 +25,7 @@ const {
   inspectPackagedSpeakrsLayout,
 } = require('./speakrs-cli-integrity');
 const { isAllowedDownloadUrl } = require('./download-helpers');
+const { hideLocalPaths } = require('./progress-events');
 const { normalizeDistributionCapabilities } = require('../main/distribution-mode');
 const {
   getDirectorySizeBytes,
@@ -363,7 +364,19 @@ function saveAiAddonManifest({ userDataDir, manifest, fsModule = fs, catalog = A
   return normalized;
 }
 
-function updateManifestFeature({ userDataDir, feature, updates, fsModule = fs, catalog = AI_MODEL_CATALOG } = {}) {
+function hidePathsInRecord(updates, userDataDir) {
+  const { error, lastValidation } = updates;
+  return {
+    ...updates,
+    ...(error ? { error: hideLocalPaths(error, [userDataDir]) } : {}),
+    ...(lastValidation?.message
+      ? { lastValidation: { ...lastValidation, message: hideLocalPaths(lastValidation.message, [userDataDir]) } }
+      : {}),
+  };
+}
+
+function updateManifestFeature({ userDataDir, feature, updates: requested, fsModule = fs, catalog = AI_MODEL_CATALOG } = {}) {
+  const updates = hidePathsInRecord(requested, userDataDir);
   const manifest = loadManifest({ userDataDir, fsModule, catalog });
   const library = manifest.summaryLibrary;
   let syncedSummaryUpdate = updates;

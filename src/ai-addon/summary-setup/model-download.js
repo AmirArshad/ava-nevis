@@ -24,27 +24,20 @@ const {
 // Keeps a file from an earlier run when its full hash still matches, and removes it
 // when it does not. `done` ends the setup with the status promise in `result`.
 async function reuseExistingShard({
-  request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel, endCancelledDownload,
-  endFailedDownload, summarySetupState, shardBytes, sliceEnd, totalModelBytes, unlinkSync,
+  request, artifactPath, shard, endCancelled, endFailedDownload, summarySetupState, shardBytes, sliceEnd,
+  totalModelBytes, unlinkSync,
 }) {
   const { selectedModelId, artifact, fsModule, emitProgress, cancelSignal, runExclusiveMutation } = request;
   let existingSha256 = null;
   try {
     existingSha256 = await hashFileSha256(artifactPath, fsModule);
   } catch (existingHashError) {
-    return endFailedDownload(existingHashError?.message || 'Could not verify existing local summary model shard.', null);
-  }
-  // Record a full-hash match before looking at a cancel, so a cancel that
-  // arrived while this shard was hashed still keeps it. A hash that does
-  // not match keeps nothing.
-  if (existingSha256 === shard.sha256) {
-    verifiedShardPaths.add(artifactPath);
-    keptShardPathsOnCancel.add(artifactPath);
+    return endFailedDownload(existingHashError?.message || 'Could not verify existing local summary model shard.');
   }
   try {
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   } catch (cancelError) {
-    return endCancelledDownload();
+    return endCancelled();
   }
   if (existingSha256 === shard.sha256) {
     summarySetupState.completedModelBytes += shardBytes;
@@ -73,8 +66,8 @@ async function reuseExistingShard({
 
 // Downloads one file next to its place. A download that can go on later keeps its part.
 async function fetchModelShard({
-  request, isMultiShard, shard, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes, summarySetupState,
-  unlinkSync, endCancelledDownload, endFailedDownload,
+  request, isMultiShard, shard, artifactPath, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes,
+  summarySetupState, endCancelled, endFailedDownload,
 }) {
   const {
     userDataDir, selectedModelId, artifact, fsModule, emitProgress, downloader, huggingFaceDownloader, pythonExe,
@@ -158,55 +151,32 @@ async function fetchModelShard({
       },
     });
   } catch (downloadError) {
-    if (isAiAddonCancelError(downloadError) && unlinkSync) {
-      try {
-        unlinkSync(tempPath);
-      } catch (cleanupError) {
-        // Best effort cleanup only.
-      }
-      try {
-        unlinkSync(`${tempPath}.meta.json`);
-      } catch (cleanupError) {
-        // Best effort cleanup only.
-      }
-    }
     if (isAiAddonCancelError(downloadError)) {
-      return endCancelledDownload();
+      return endCancelled();
     }
     const hasResumableMeta = Boolean(
       tempPath
       && typeof fsModule.existsSync === 'function'
       && (fsModule.existsSync(`${tempPath}.meta.json`) || fsModule.existsSync(`${tempPath}.hf-download`)),
     );
-    const isChecksumError = Boolean(downloadError && downloadError.code === 'CHECKSUM_MISMATCH');
-    const preserveCommittedShards = isMultiShard && !isChecksumError;
     return endFailedDownload(downloadError.message || 'Local summary model download failed.', {
-      includeModel: !preserveCommittedShards && (!hasResumableMeta || isChecksumError),
-      includeRuntime: isChecksumError || (!preserveCommittedShards && !hasResumableMeta),
-      includePartial: !hasResumableMeta || isChecksumError,
+      failedPath: artifactPath,
+      keepPartial: hasResumableMeta && downloadError.code !== 'CHECKSUM_MISMATCH',
     });
   }
 
   try {
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   } catch (cancelError) {
-    if (unlinkSync) {
-      try {
-        unlinkSync(tempPath);
-      } catch (cleanupError) {
-        // Best effort cleanup only.
-      }
-    }
-    return endCancelledDownload();
+    return endCancelled();
   }
   return { done: false, modelDownloadResult };
 }
 
 // Checks the downloaded file and moves it in.
 async function verifyAndInstallShard({
-  request, sliceEnd, modelDownloadResult, shard, tempPath, unlinkSync,
-  endCancelledDownload, endFailedDownload, verifiedShardPaths, renameSync, artifactPath, summarySetupState,
-  shardBytes,
+  request, sliceEnd, modelDownloadResult, shard, artifactPath, tempPath, endCancelled, endFailedDownload,
+  renameSync, summarySetupState, shardBytes,
 }) {
   const { selectedModelId, fsModule, emitProgress, cancelSignal, runExclusiveMutation } = request;
   emitSafeProgress(emitProgress, {
@@ -226,27 +196,13 @@ async function verifyAndInstallShard({
       : await hashFileSha256(tempPath, fsModule);
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   } catch (verifyError) {
-    if (unlinkSync) {
-      try {
-        unlinkSync(tempPath);
-      } catch (_cleanupError) {
-        // Best effort cleanup only.
-      }
-    }
     if (isAiAddonCancelError(verifyError)) {
-      return endCancelledDownload();
+      return endCancelled();
     }
-    return endFailedDownload(verifyError?.message || 'Failed to verify downloaded summary setup artifact.');
+    return endFailedDownload(verifyError?.message || 'Failed to verify downloaded summary setup artifact.', { failedPath: artifactPath });
   }
   if (actualSha256 !== shard.sha256) {
-    if (unlinkSync) {
-      try {
-        unlinkSync(tempPath);
-      } catch (cleanupError) {
-        // Best effort cleanup only.
-      }
-    }
-    return endFailedDownload('Downloaded summary setup artifact checksum does not match the pinned checksum.');
+    return endFailedDownload('Downloaded summary setup artifact checksum does not match the pinned checksum.', { failedPath: artifactPath });
   }
 
   if (!renameSync) {
@@ -254,16 +210,8 @@ async function verifyAndInstallShard({
   }
   try {
     await runExclusiveMutation(async () => renameSync(tempPath, artifactPath));
-    verifiedShardPaths.add(artifactPath);
   } catch (installError) {
-    if (unlinkSync) {
-      try {
-        unlinkSync(tempPath);
-      } catch (_cleanupError) {
-        // Best effort cleanup only.
-      }
-    }
-    return endFailedDownload(installError?.message || 'Failed to install downloaded summary setup artifact.');
+    return endFailedDownload(installError?.message || 'Failed to install downloaded summary setup artifact.', { failedPath: artifactPath });
   }
   summarySetupState.completedModelBytes += shardBytes;
   return { done: false };
@@ -271,8 +219,7 @@ async function verifyAndInstallShard({
 
 // Runs the three steps above for each file. The first one that ends the setup ends the loop.
 async function downloadModelFiles({
-  request, runtimeCache, runtimeEndPercent, summarySetupState, keptShardPathsOnCancel, verifiedShardPaths,
-  endCancelledDownload, endFailedDownload,
+  request, runtimeCache, runtimeEndPercent, summarySetupState, endCancelled, endFailedDownload,
 }) {
   const { userDataDir, artifact, fsModule } = request;
   const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
@@ -307,23 +254,22 @@ async function downloadModelFiles({
 
     if (isMultiShard && existsSync?.(artifactPath)) {
       const reuseStep = await reuseExistingShard({
-        request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel, endCancelledDownload,
-        endFailedDownload, summarySetupState, shardBytes, sliceEnd, totalModelBytes, unlinkSync,
+        request, artifactPath, shard, endCancelled, endFailedDownload, summarySetupState, shardBytes, sliceEnd,
+        totalModelBytes, unlinkSync,
       });
       if (reuseStep.done) return reuseStep;
       if (reuseStep.reused) continue;
     }
 
     const fetchStep = await fetchModelShard({
-      request, isMultiShard, shard, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes, summarySetupState,
-      unlinkSync, endCancelledDownload, endFailedDownload,
+      request, isMultiShard, shard, artifactPath, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes,
+      summarySetupState, endCancelled, endFailedDownload,
     });
     if (fetchStep.done) return fetchStep;
 
     const installStep = await verifyAndInstallShard({
-      request, sliceEnd, modelDownloadResult: fetchStep.modelDownloadResult, shard, tempPath, unlinkSync,
-      endCancelledDownload, endFailedDownload, verifiedShardPaths, renameSync, artifactPath, summarySetupState,
-      shardBytes,
+      request, sliceEnd, modelDownloadResult: fetchStep.modelDownloadResult, shard, artifactPath, tempPath,
+      endCancelled, endFailedDownload, renameSync, summarySetupState, shardBytes,
     });
     if (installStep.done) return installStep;
   }

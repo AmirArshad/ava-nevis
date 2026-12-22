@@ -6,7 +6,6 @@ const { emitSafeProgress } = require('../progress-events');
 const {
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
-  getSummaryRuntimeDir,
   getSummaryStorageFit,
   updateManifestFeature,
   createValidation,
@@ -100,27 +99,4 @@ async function inspectInstalledSummary({ request, retiredModel, runtimeOnlyRepai
   return { cache, installedRuntimeCache, repairingLegacyRuntime, runtimeCache };
 }
 
-// What was there before, which decides what a failure or a cancel keeps.
-function describeSetupStart({ request, retiredModel, setupManifest, cache, runtimeCache }) {
-  const { userDataDir, selectedModelId, artifact, fsModule, catalog, isStore } = request;
-  const hadValidModelBeforeSetup = cache.valid;
-  const hadValidRuntimeBeforeSetup = runtimeCache.valid;
-  // A retired model leaves the library at notConfigured and is never downloaded
-  // again, so a cancelled Repair keeps the status it had and stays the default.
-  const statusBeforeSetup = setupManifest.summaryLibrary.models[selectedModelId]?.status;
-  const canceledValidModelStatus = retiredModel && statusBeforeSetup && statusBeforeSetup !== 'notConfigured'
-    ? statusBeforeSetup
-    : 'notConfigured';
-  // A kept error status keeps its message, so the row never shows an empty error.
-  const canceledValidModelError = canceledValidModelStatus === 'error'
-    ? (setupManifest.summaryLibrary.models[selectedModelId]?.error || null)
-    : null;
-  const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
-  const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
-  return {
-    statusBeforeSetup, hadValidModelBeforeSetup, hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
-    canceledValidModelStatus, canceledValidModelError,
-  };
-}
-
-module.exports = { inspectInstalledSummary, describeSetupStart };
+module.exports = { inspectInstalledSummary };

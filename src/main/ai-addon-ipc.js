@@ -22,6 +22,7 @@ const {
   validateDiarizationSetup,
   validateSummaryModel,
 } = require('../ai-addon-setup');
+const { hideLocalPaths } = require('../ai-addon/progress-events');
 const {
   validateSummaryModelRemovalRequest,
 } = require('../ai-addon/summary-setup');
@@ -285,7 +286,7 @@ function createAiAddonIpc(deps) {
             ...(entry.modelId ? { modelId: entry.modelId } : {}),
             phase: isCancelled ? 'cancelled' : 'error',
             status: isCancelled ? 'notConfigured' : 'error',
-            message: error?.message || (isCancelled ? 'Setup was cancelled.' : 'Setup failed.'),
+            message: hideLocalPaths(error?.message || (isCancelled ? 'Setup was cancelled.' : 'Setup failed.')),
           });
         }
         throw error;

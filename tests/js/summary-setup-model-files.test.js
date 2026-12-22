@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { cancel, failWith, sha256, outcomeOf, createSummaryFixture } = require('./summary-setup-fixture');
 
@@ -37,8 +38,8 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: net down',
-      files: { runtime: 'damaged' },
-      steps: ['save error', 'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show error/error', 'read memory'],
+      files: { runtime: 'new' },
+      steps: ['delete runtime.backup (locked)', 'save error', 'show error/error', 'read memory'],
     },
   },
   'the download fails without a message': {
@@ -78,10 +79,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: pin',
-      files: { runtime: 'damaged' },
+      files: { runtime: 'new' },
       steps: [
-        'save error', 'delete weights 0.download', 'delete weights 0.download.meta.json', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'delete weights 0.download', 'delete weights 0.download.meta.json', 'delete runtime.backup (locked)',
+        'save error', 'show error/error', 'read memory',
       ],
     },
   },
@@ -92,9 +93,8 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'damaged' },
-      feature: 'notConfigured, check notConfigured, error null',
       steps: [
-        'delete weights 0.download', 'delete weights 0.download.meta.json', 'save no record', 'delete runtime (locked)',
+        'delete weights 0.download', 'delete weights 0.download.meta.json', 'delete runtime (locked)',
         'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%', 'read memory',
       ],
     },
@@ -106,8 +106,7 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'new' },
-      feature: 'notConfigured, check notConfigured, error null',
-      steps: ['save no record', 'show cancelled/notConfigured 0%', 'read memory'],
+      steps: ['show cancelled/notConfigured 0%', 'read memory'],
     },
   },
   'cancelled right after the download': {
@@ -117,9 +116,8 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'damaged' },
-      feature: 'notConfigured, check notConfigured, error null',
       steps: [
-        'delete weights 0.download', 'save no record', 'delete runtime (locked)', 'runtime.backup -> runtime (locked)',
+        'delete weights 0.download', 'delete runtime (locked)', 'runtime.backup -> runtime (locked)',
         'show cancelled/notConfigured 0%', 'read memory',
       ],
     },
@@ -131,9 +129,8 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'damaged' },
-      feature: 'notConfigured, check notConfigured, error null',
       steps: [
-        'show validating 100%', 'delete weights 0.download', 'save no record', 'delete runtime (locked)',
+        'show validating 100%', 'delete weights 0.download', 'delete runtime (locked)',
         'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%', 'read memory',
       ],
     },
@@ -144,10 +141,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: read failed',
-      files: { runtime: 'damaged' },
+      files: { runtime: 'new' },
       steps: [
-        'show validating 100%', 'delete weights 0.download', 'save error', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)', 'save error',
+        'show error/error', 'read memory',
       ],
     },
   },
@@ -157,10 +154,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: Downloaded summary setup artifact checksum does not match the pinned checksum.',
-      files: { runtime: 'damaged' },
+      files: { runtime: 'new' },
       steps: [
-        'show validating 100%', 'delete weights 0.download', 'save error', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)', 'save error',
+        'show error/error', 'read memory',
       ],
     },
   },
@@ -170,10 +167,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: in use',
-      files: { runtime: 'damaged' },
+      files: { runtime: 'new' },
       steps: [
-        'show validating 100%', 'delete weights 0.download', 'save error', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)', 'save error',
+        'show error/error', 'read memory',
       ],
     },
   },
@@ -197,10 +194,9 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'damaged' },
-      feature: 'notConfigured, check notConfigured, error null',
       steps: [
         'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
-        'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'delete weights 0 (locked)', 'save no record',
+        'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'delete weights 0 (locked)',
         'show cancelled/notConfigured 0%', 'read memory',
       ],
     },
@@ -211,39 +207,48 @@ const CASES = {
       ends: 'throws disk full',
       record: 'none',
       shows: 'validating 100%: Checking the Summaries & Chat model…',
-      files: { 'weights 0': 'weights', runtime: 'new', 'runtime.backup': 'damaged' },
-      steps: ['show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test'],
+      files: { 'weights 0': 'weights', runtime: 'new' },
+      steps: [
+        'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
+        'delete runtime.backup (locked)',
+      ],
     },
   },
-  // When the record of a failure cannot be saved, nothing is cleaned up.
+  // A record that cannot be saved changes nothing in what stays on disk.
   'the download fails, and the record cannot be saved': {
     seed: damagedRuntime, after: 'download weights 0', run: () => ({ downloads: { 'weights 0': netDown }, on: { save: failWith('disk full') } }),
     expect: {
       ends: 'throws disk full',
       record: 'none',
       shows: 'extracting-runtime 45%: Installing the Summaries & Chat runtime…',
-      files: { runtime: 'new', 'runtime.backup': 'damaged' },
-      steps: [],
+      files: { runtime: 'new' },
+      steps: ['delete runtime.backup (locked)'],
     },
   },
   'cancelled in the download, and the record cannot be saved': {
     seed: damagedRuntime, after: 'download weights 0', run: () => ({ downloads: { 'weights 0': cancel }, on: { save: failWith('disk full') } }),
     expect: {
-      ends: 'throws disk full',
+      ends: 'returns notConfigured',
       record: 'none',
-      shows: 'extracting-runtime 45%: Installing the Summaries & Chat runtime…',
-      files: { runtime: 'new', 'runtime.backup': 'damaged' },
-      steps: [],
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      files: { runtime: 'damaged' },
+      steps: [
+        'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%',
+        'read memory',
+      ],
     },
   },
   'cancelled while the new file is checked, and the record cannot be saved': {
     seed: damagedRuntime, after: 'download weights 0', run: () => abortAt('read weights 0.download', { save: failWith('disk full') }),
     expect: {
-      ends: 'throws disk full',
+      ends: 'returns notConfigured',
       record: 'none',
-      shows: 'validating 100%: Verifying the Summaries & Chat model download…',
-      files: { runtime: 'new', 'runtime.backup': 'damaged' },
-      steps: ['show validating 100%', 'delete weights 0.download'],
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      files: { runtime: 'damaged' },
+      steps: [
+        'show validating 100%', 'delete weights 0.download', 'delete runtime (locked)',
+        'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%', 'read memory',
+      ],
     },
   },
   'the new file is wrong, and the record cannot be saved': {
@@ -252,8 +257,8 @@ const CASES = {
       ends: 'throws disk full',
       record: 'none',
       shows: 'validating 100%: Verifying the Summaries & Chat model download…',
-      files: { runtime: 'new', 'runtime.backup': 'damaged' },
-      steps: ['show validating 100%', 'delete weights 0.download'],
+      files: { runtime: 'new' },
+      steps: ['show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)'],
     },
   },
   'the new file cannot be moved in, and the record cannot be saved': {
@@ -263,20 +268,21 @@ const CASES = {
       ends: 'throws disk full',
       record: 'none',
       shows: 'validating 100%: Verifying the Summaries & Chat model download…',
-      files: { runtime: 'new', 'runtime.backup': 'damaged' },
-      steps: ['show validating 100%', 'delete weights 0.download'],
+      files: { runtime: 'new' },
+      steps: ['show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)'],
     },
   },
   'cancelled in the smoke test of a first install, and the record cannot be saved': {
     seed: damagedRuntime, after: 'download weights 0', run: () => ({ on: { 'smoke test': cancel, save: failWith('disk full') } }),
     expect: {
-      ends: 'throws disk full',
+      ends: 'returns notConfigured',
       record: 'none',
-      shows: 'validating 100%: Checking the Summaries & Chat model…',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
         'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'delete weights 0 (locked)',
+        'show cancelled/notConfigured 0%', 'read memory',
       ],
     },
   },
@@ -357,21 +363,20 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
-      steps: ['show cancelled/notConfigured 0%', 'read memory'],
+      steps: ['show cancelled/error 0%', 'read memory'],
     },
   },
   'cancelled while the first file, already there but damaged, is checked': {
     kind: 'sharded', seed: (f) => { ready(f); f.putWeights(0, 'damaged'); earlier(f); }, after: 'show downloading 0%',
     run: () => abortAt('read weights 0'),
     expect: {
-      ends: 'returns notConfigured',
-      record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
-      files: { runtime: 'new' },
-      feature: 'notConfigured, check notConfigured, error null',
-      steps: ['save no record', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%', 'read memory'],
+      ends: 'returns error',
+      record: 'error, check notConfigured, error Earlier. (default)',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      files: { runtime: 'new', 'weights 0': 'damaged' },
+      steps: ['show cancelled/error 0%', 'read memory'],
     },
   },
   'cancelled in the second file, the first one was there with a record': {
@@ -380,9 +385,11 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { 'weights 0': 'shard one', runtime: 'damaged' },
-      steps: ['delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%', 'read memory'],
+      steps: [
+        'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/error 0%', 'read memory',
+      ],
     },
   },
   'cancelled in the second file, the first one was there without a record': {
@@ -390,11 +397,10 @@ const CASES = {
     run: () => ({ downloads: { 'weights 1': cancel } }),
     expect: {
       ends: 'returns notConfigured',
-      record: 'none',
+      record: 'notConfigured, check notConfigured, error null',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
-      feature: 'notConfigured, check notConfigured, error null',
-      steps: ['save no record', 'show cancelled/notConfigured 0%', 'read memory'],
+      steps: ['save notConfigured', 'show cancelled/notConfigured 0%', 'read memory'],
     },
   },
   'cancelled in the second file, the first one is from this run': {
@@ -404,10 +410,10 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'damaged' },
-      feature: 'notConfigured, check notConfigured, error null',
       steps: [
-        'delete weights 1.download', 'delete weights 1.download.meta.json', 'save no record', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%', 'read memory',
+        'delete weights 1.download', 'delete weights 1.download.meta.json', 'delete runtime (locked)',
+        'runtime.backup -> runtime (locked)', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%',
+        'read memory',
       ],
     },
   },
@@ -418,10 +424,8 @@ const CASES = {
       record: 'none',
       shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { runtime: 'new' },
-      feature: 'notConfigured, check notConfigured, error null',
       steps: [
-        'delete weights 1.download', 'save no record', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%',
-        'read memory',
+        'delete weights 1.download', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%', 'read memory',
       ],
     },
   },
@@ -431,9 +435,9 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
-      steps: ['show validating 100%', 'delete weights 1.download', 'show cancelled/notConfigured 0%', 'read memory'],
+      steps: ['show validating 100%', 'delete weights 1.download', 'show cancelled/error 0%', 'read memory'],
     },
   },
   'the second file fails': {
@@ -462,10 +466,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: pin',
-      files: { 'weights 0': 'shard one', runtime: 'damaged' },
+      files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
-        'save error', 'delete weights 1.download', 'delete weights 1.download.meta.json', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'delete weights 1.download', 'delete weights 1.download.meta.json', 'delete runtime.backup (locked)',
+        'save error', 'show error/error', 'read memory',
       ],
     },
   },
@@ -475,10 +479,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: read failed',
-      files: { 'weights 0': 'shard one', runtime: 'damaged' },
+      files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
-        'show validating 100%', 'delete weights 1.download', 'save error', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'show validating 100%', 'delete weights 1.download', 'delete runtime.backup (locked)', 'save error',
+        'show error/error', 'read memory',
       ],
     },
   },
@@ -488,10 +492,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: Downloaded summary setup artifact checksum does not match the pinned checksum.',
-      files: { 'weights 0': 'shard one', runtime: 'damaged' },
+      files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
-        'show validating 100%', 'delete weights 1.download', 'save error', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'show validating 100%', 'delete weights 1.download', 'delete runtime.backup (locked)', 'save error',
+        'show error/error', 'read memory',
       ],
     },
   },
@@ -502,10 +506,10 @@ const CASES = {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: in use',
-      files: { 'weights 0': 'shard one', runtime: 'damaged' },
+      files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
-        'show validating 100%', 'delete weights 1.download', 'save error', 'delete runtime (locked)',
-        'runtime.backup -> runtime (locked)', 'show error/error', 'read memory',
+        'show validating 100%', 'delete weights 1.download', 'delete runtime.backup (locked)', 'save error',
+        'show error/error', 'read memory',
       ],
     },
   },
@@ -515,11 +519,11 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
         'show validating 100%', 'weights 1.download -> weights 1 (locked)', 'show validating 100%', 'smoke test',
-        'delete weights 1 (locked)', 'show cancelled/notConfigured 0%', 'read memory',
+        'delete weights 1 (locked)', 'show cancelled/error 0%', 'read memory',
       ],
     },
   },
@@ -569,7 +573,7 @@ test('a download that fails leaves the other files alone, checked or not', async
   f.putWeights(1, 'not checked');
   const result = await f.run({ downloads: { 'weights 0': netDown } });
   assert.equal(result.record.entry.status, 'error');
-  assert.deepEqual(result.files, { 'weights 1': 'not checked', runtime: 'new', 'runtime.backup': 'damaged' });
+  assert.deepEqual(result.files, { 'weights 1': 'not checked', runtime: 'new' });
 });
 
 test('a cancel in the runtime download also removes a part that an earlier run left', async (t) => {
@@ -579,7 +583,7 @@ test('a cancel in the runtime download also removes a part that an earlier run l
   repair.saveRecord('ready');
   const part = ['delete weights 0.download', 'delete weights 0.download.meta.json'];
   for (const [f, kept, steps] of [
-    [createSummaryFixture(t), {}, ['save no record', ...part, 'show cancelled/notConfigured 0%', 'read memory']],
+    [createSummaryFixture(t), {}, [...part, 'show cancelled/notConfigured 0%', 'read memory']],
     [repair, { 'weights 0': 'weights', 'old runtime': 'old' }, [...part, 'show cancelled/ready 0%', 'read memory']],
   ]) {
     f.put(`${f.modelFiles[0].filePath}.download`, 'part');
@@ -724,8 +728,7 @@ test('each downloader gets the pins of the file it fetches', async (t) => {
   }
 });
 
-// Today's behaviour, not the contract. Each is reported and waits for a decision.
-test('known fault: a cancelled check after a failed one makes the model ready again', async (t) => {
+test('a cancelled check after a failed one keeps the failure', async (t) => {
   const f = createSummaryFixture(t);
   f.putWeights(0);
   f.installRuntime();
@@ -733,39 +736,67 @@ test('known fault: a cancelled check after a failed one makes the model ready ag
   assert.equal(failed.record.entry.status, 'error');
   assert.equal(failed.record.isDefault, false);
   const cancelled = await f.run({ on: { 'smoke test': cancel } });
-  // The failed smoke test is forgotten, though nothing passed since.
-  assert.deepEqual([cancelled.record.entry.status, cancelled.record.entry.error, cancelled.record.isDefault], ['ready', null, true]);
+  assert.deepEqual(cancelled.record, failed.record);
+  assert.equal(cancelled.last.status, 'error');
 });
 
-test('known fault: the backup of a damaged runtime stays on disk for good', async (t) => {
+test('the backup of a damaged runtime goes once the outcome is known', async (t) => {
   const f = createSummaryFixture(t, { kind: 'sharded' });
   damagedRuntime(f);
   const stopped = await f.run({ downloads: { 'weights 1': netDown } });
-  assert.deepEqual(stopped.files, { 'weights 0': 'shard one', runtime: 'new', 'runtime.backup': 'damaged' });
-  // The runtime is valid now, so the next good setup never looks at the backup.
+  assert.deepEqual(stopped.files, { 'weights 0': 'shard one', runtime: 'new' });
+  // An earlier version left one beside a good runtime.
+  f.put(path.join(`${f.runtimeDir}.backup`, 'extract', f.runtime.executableName), 'damaged');
   const good = await f.run();
   assert.equal(good.status.features.summary.status, 'ready');
-  assert.equal(good.files['runtime.backup'], 'damaged');
+  assert.deepEqual(good.files, { 'weights 0': 'shard one', 'weights 1': f.weights[1], runtime: 'new' });
+  f.put(path.join(`${f.runtimeDir}.backup`, 'extract', f.runtime.executableName), 'damaged');
+  assert.equal((await f.run()).files['runtime.backup'], undefined, 'a check removes it too');
 });
 
-test('known fault: a cancel in the runtime download forgets a model file that stays on disk', async (t) => {
+test('a cancel in the runtime download keeps the record of a model file that stays on disk', async (t) => {
   const f = createSummaryFixture(t, { kind: 'sharded' });
   f.putWeights(0);
   earlier(f);
   const result = await f.run({ downloads: { 'archive 0': cancel } });
-  // The contract keeps the record of files that an earlier run left.
-  assert.equal(result.record.entry, null);
+  assert.deepEqual([result.record.entry.status, result.record.entry.error], ['error', 'Earlier.']);
   assert.deepEqual(result.files, { 'weights 0': 'shard one' });
 });
 
-test('known fault: a wrong first file also removes a good second file', async (t) => {
+test('a wrong first file leaves a second file that was never checked', async (t) => {
   for (const wrong of [writes('wrong'), wrongPin]) {
     const f = createSummaryFixture(t, { kind: 'sharded' });
     f.installRuntime();
     f.putWeights(1);
     const result = await f.run({ downloads: { 'weights 0': wrong } });
-    // The second file was never checked in this run, so it is not known to be good.
     assert.equal(result.record.entry.status, 'error');
-    assert.deepEqual(result.files, { runtime: 'new' });
+    assert.deepEqual(result.files, { 'weights 1': f.weights[1], runtime: 'new' });
+    // The next setup checks it before it is used.
+    f.putWeights(1, 'damaged');
+    const next = await f.run();
+    assert.equal(next.status.features.summary.status, 'ready');
+    assert.deepEqual(next.files, { 'weights 0': 'shard one', 'weights 1': f.weights[1], runtime: 'new' });
+  }
+});
+
+test('no saved or shown error holds a local path', async (t) => {
+  const f = createSummaryFixture(t);
+  ready(f);
+  const { filePath } = f.modelFiles[0];
+  const other = path.join(os.homedir(), 'My Models', 'llama cli.exe');
+  for (const [text, expected] of [
+    [`EPERM: operation not permitted, rename '${filePath}.download' -> '${filePath}'`,
+      "EPERM: operation not permitted, rename '[path]' -> '[path]'"],
+    [`spawn ${other} ENOENT`, null],
+    ['open /opt/models/weights.gguf failed', 'open [path] failed'],
+    ['The download stopped at 3 / 7 GB (HTTP 503).', 'The download stopped at 3 / 7 GB (HTTP 503).'],
+  ]) {
+    const { record, last } = await f.run({ on: { 'weights 0.download -> weights 0': failWith(text) } });
+    assert.equal(record.entry.status, 'error');
+    for (const shown of [record.entry.error, record.entry.lastValidation.message, last.message]) {
+      if (expected) assert.equal(shown, expected);
+      assert.ok(!shown.toLowerCase().includes(os.homedir().toLowerCase()), shown);
+      assert.ok(!shown.includes(path.basename(os.homedir())), shown);
+    }
   }
 });

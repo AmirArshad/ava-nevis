@@ -45,7 +45,7 @@ const {
   resolveSummarySetupTarget,
   refuseUnpinnedSummarySetup,
 } = require('./summary-setup/resolve-target');
-const { inspectInstalledSummary, describeSetupStart } = require('./summary-setup/installed-state');
+const { inspectInstalledSummary } = require('./summary-setup/installed-state');
 const { createSummarySetupCleanup } = require('./summary-setup/cleanup');
 const { installPinnedRuntime } = require('./summary-setup/runtime-step');
 const { downloadModelFiles } = require('./summary-setup/model-download');
@@ -169,27 +169,18 @@ async function setupSummaryModel({
   const { cache, installedRuntimeCache, repairingLegacyRuntime, runtimeCache } = await inspectInstalledSummary({
     request, retiredModel, runtimeOnlyRepair,
   });
-  const {
-    statusBeforeSetup, hadValidModelBeforeSetup, hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
-    canceledValidModelStatus, canceledValidModelError,
-  } = describeSetupStart({
-    request, retiredModel, setupManifest, cache, runtimeCache,
-  });
+  const hadValidModelBeforeSetup = cache.valid;
   const summarySetupState = { promotedRuntimeState: null, completedModelBytes: 0 };
-  // Shards that were on disk before this run and matched their full pinned
-  // SHA-256 again in it. A cancel removes only what this run downloaded.
-  const keptShardPathsOnCancel = new Set();
-  // Shards whose full pinned hash matched in this run; a later failure keeps them.
-  const verifiedShardPaths = new Set();
   const {
-    clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts, endCancelledDownload,
-    endFailedDownload,
+    keepNewRuntime, restorePreviousRuntime, endCancelled, endFailed, endFailedDownload, endFailedRepair,
   } = createSummarySetupCleanup({
-    request, keptShardPathsOnCancel, verifiedShardPaths, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
-    hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
+    request, summarySetupState, hadValidModelBeforeSetup, installedRuntimeCache, repairingLegacyRuntime,
+    entryBeforeSetup: setupManifest.summaryLibrary.models[selectedModelId] || null,
+    hadValidRuntimeBeforeSetup: runtimeCache.valid,
   });
   if (cache.valid && runtimeCache.valid) {
-    return validateInstalledSummary({ request, cleanupDownloadedSummaryArtifacts });
+    await keepNewRuntime();
+    return validateInstalledSummary({ request, endCancelled });
   }
 
   const totalRuntimeBytes = (runtimeArtifact?.artifacts || []).reduce((sum, item) => sum + (Number(item.sizeBytes) || 0), 0);
@@ -202,25 +193,22 @@ async function setupSummaryModel({
 
   if (!runtimeCache.valid) {
     const runtimeStep = await installPinnedRuntime({
-      request, runtimeEndPercent, summarySetupState, repairingLegacyRuntime, hadValidModelBeforeSetup,
-      installedRuntimeCache, cleanupDownloadedSummaryArtifacts, canceledValidModelStatus, clearCanceledNewModelEntry,
-      canceledValidModelError, hadValidRuntimeBeforeSetup,
+      request, runtimeEndPercent, summarySetupState, repairingLegacyRuntime, hadValidModelBeforeSetup, endCancelled,
+      endFailed, endFailedRepair,
     });
     if (runtimeStep.done) return runtimeStep.result;
   }
 
   if (!cache.valid) {
     const modelStep = await downloadModelFiles({
-      request, runtimeCache, runtimeEndPercent, summarySetupState, keptShardPathsOnCancel, verifiedShardPaths,
-      endCancelledDownload, endFailedDownload,
+      request, runtimeCache, runtimeEndPercent, summarySetupState, endCancelled, endFailedDownload,
     });
     if (modelStep.done) return modelStep.result;
   }
 
   return recordSummarySetupResult({
-    request, cache, repairingLegacyRuntime, hadValidModelBeforeSetup, installedRuntimeCache,
-    cleanupDownloadedSummaryArtifacts, commitPromotedRuntime, hadValidRuntimeBeforeSetup, canceledValidModelStatus,
-    keptShardPathsOnCancel, clearCanceledNewModelEntry, canceledValidModelError, summarySetupState,
+    request, cache, repairingLegacyRuntime, hadValidModelBeforeSetup, keepNewRuntime, restorePreviousRuntime,
+    endCancelled, endFailedRepair,
   });
 }
 

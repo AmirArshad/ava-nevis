@@ -1,14 +1,23 @@
 'use strict';
 
 const { spawn } = require('child_process');
+const os = require('os');
 const { redactSensitiveText, SENSITIVE_PROGRESS_KEY_SET } = require('../ai-progress-sanitizer');
+const { redactHostPathsInDiagnosticText } = require('../main/storage/export-plan');
 
 const AI_ADDON_PROGRESS_CHANNEL = 'ai-addon-progress';
 
 const AI_ADDON_CANCEL_CODE = 'AI_ADDON_SETUP_CANCELLED';
 
+// File errors quote full paths, and so the user name. The home folder goes first,
+// because the patterns stop at a space in it.
+function hideLocalPaths(text, privateRoots = []) {
+  return redactHostPathsInDiagnosticText(text, { privateRoots: [...privateRoots, os.homedir()], caseInsensitive: true })
+    .replace(/(?<=['"])\[path\][\\/][^'"]*|\[path\][\\/][^\s"'<>|]*/g, '[path]');
+}
+
 function sanitizeProgressMessage(message) {
-  return redactSensitiveText(message)
+  return hideLocalPaths(redactSensitiveText(message))
     .slice(0, 300);
 }
 
@@ -254,6 +263,7 @@ module.exports = {
   createAiAddonProgressEvent,
   isAiAddonCancelError,
   // Private helpers used by setup flows / other ai-addon modules
+  hideLocalPaths,
   emitSafeProgress,
   clampPercent,
   clampBytes,

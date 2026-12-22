@@ -1831,7 +1831,11 @@ test('summary model cancellation preserves a previously valid runtime', async ()
 
   assert.equal(status.features.summary.status, 'notConfigured');
   assert.equal(status.features.summary.error, null);
-  assert.equal(fsModule.existsSync(getSummaryArtifactPath(userDataDir, artifact)), false);
+  // The old file stays until a checked one takes its place, and it has a record.
+  assert.equal(fsModule.readFileSync(artifactPath, 'utf8'), 'corrupt previous model');
+  const { loadManifest } = require('../../src/ai-addon/manifest-store');
+  assert.equal(loadManifest({ userDataDir, fsModule, catalog }).summaryLibrary.models['summary-model'].status, 'notConfigured');
+  assert.equal(fsModule.existsSync(`${artifactPath}.download`), false);
   assert.equal(fsModule.existsSync(runtimeExecutable), true);
   assert.equal(
     fsModule.removed.includes(getSummaryRuntimeDir(userDataDir, artifact)),
@@ -1885,7 +1889,7 @@ test('summary smoke check failure preserves SHA-256-verified model and runtime f
   assert.equal(retried.features.summary.setupComplete, true);
 });
 
-test('summary cancellation during validation preserves pre-existing ready cache', async () => {
+test('summary cancellation during validation keeps files that had no record, and does not call them ready', async () => {
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({
     sha256: CHECKSUM_TARGET_SHA256,
@@ -1917,7 +1921,7 @@ test('summary cancellation during validation preserves pre-existing ready cache'
     },
   });
 
-  assert.equal(status.features.summary.status, 'ready');
+  assert.equal(status.features.summary.status, 'notConfigured');
   assert.equal(fsModule.existsSync(artifactPath), true);
   assert.equal(fsModule.existsSync(runtimeExecutable), true);
   assert.equal(fsModule.removed.length, 0);
@@ -5023,7 +5027,7 @@ test('a cancelled multi-shard setup removes only what it downloaded and keeps sh
   }
 });
 
-test('a cancel that lands while an earlier shard is being verified keeps it only when the hash matches, and keeps its setup record', async (t) => {
+test('a cancel that lands while an earlier shard is being verified keeps the shard and its setup record', async (t) => {
   const realFs = require('fs');
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   const { getSummaryModelCacheDir, getSharedSummaryRuntimeDir, loadManifest } = require('../../src/ai-addon/manifest-store');
@@ -5091,13 +5095,8 @@ test('a cancel that lands while an earlier shard is being verified keeps it only
     await runSetup(controller.signal);
     assert.deepEqual(downloadedUrls, [], `${shardOne}: nothing is downloaded after the cancel`);
     const record = loadManifest({ userDataDir, fsModule: realFs, catalog }).summaryLibrary.models[modelId];
-    if (shardOne === 'matches') {
-      assert.equal(realFs.readFileSync(shard1Path).equals(shardBytes[0]), true, 'a shard whose hash matched before the cancel is kept');
-      assert.equal(record?.status, 'error', 'its setup record stays while a verified shard is kept');
-    } else {
-      assert.equal(realFs.existsSync(shard1Path), false, 'a shard that failed its hash is not kept');
-      assert.equal(record, undefined);
-    }
+    assert.equal(realFs.existsSync(shard1Path), true, `${shardOne}: a cancel leaves the files of an earlier run`);
+    assert.deepEqual(record, recordAfterFailure, `${shardOne}: and the record`);
     assert.equal(realFs.existsSync(shard2Path), false);
   }
 });

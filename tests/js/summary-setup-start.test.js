@@ -237,12 +237,12 @@ const CASES = {
     run: () => ({ on: { 'smoke test': cancel } }),
     expect: {
       ends: 'returns ready',
-      record: 'ready, check ready, error null (default)',
-      shows: 'cancelled/ready 100%: Summaries & Chat setup was cancelled. Existing local model and runtime were kept.',
+      record: 'ready, check notConfigured, error null (default)',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Existing local model and runtime were kept.',
       files: { 'weights 0': 'weights', runtime: 'new' },
       steps: [
-        'show downloading 0%', 'show validating 95%', 'smoke test', 'delete weights 0.download', 'save ready',
-        'show cancelled/ready 100%', 'read memory',
+        'show downloading 0%', 'show validating 95%', 'smoke test', 'delete weights 0.download',
+        'show cancelled/ready 0%', 'read memory',
       ],
     },
   },
