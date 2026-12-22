@@ -138,6 +138,8 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
       click() { return element.fire('click'); },
     };
     element.attributes = attributes;
+    // A failing assertion prints the short outline and not every linked element.
+    Object.defineProperty(element, Symbol.for('nodejs.util.inspect.custom'), { value: () => outline(element) });
     return makeTarget(element, () => (element.id ? `#${element.id}` : (element.name || `${tag}${element.className ? `.${element.className}` : ''}`)));
   }
 
