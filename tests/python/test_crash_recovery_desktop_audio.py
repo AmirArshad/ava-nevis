@@ -62,8 +62,11 @@ def crashed_capture(
         segment = coordinator.session_dir / f"{name}_0000.pcm.part"
         frames = int(seconds * RATE)
         segment.write_bytes(tone(hz, frames).tobytes())
-        end = STARTED + 0.3 + begin + seconds
-        os.utime(segment, (end, end))
+        start = STARTED + 0.3 + begin
+        # The segment is made when the first audio arrives. macOS keeps that time apart, and an
+        # earlier write time moves it back, so set the start first.
+        os.utime(segment, (start, start))
+        os.utime(segment, (start + seconds, start + seconds))
         coordinator.add_track(name, sample_rate=RATE, channels=2, dtype="<f4")
         coordinator.commit_track(name, [segment.name], committed_frames=frames)
     session = coordinator.session_dir
