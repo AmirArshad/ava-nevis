@@ -19,6 +19,7 @@ This page is the triage record: one row per finding. Evidence columns name the f
 - [Area 4: main process and IPC](#area-4-main-process-and-ipc)
 - [Area 5: AI add-ons, setup and build](#area-5-ai-add-ons-setup-and-build)
 - [Area 6: renderer](#area-6-renderer)
+- [Refactor backlog results](#refactor-backlog-results)
 - [Confirmed, not in v0.5.3](#confirmed-not-in-v053)
 - [Outside feedback, checked](#outside-feedback-checked)
 
@@ -225,6 +226,34 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | + | A missing recording says the saved recording is still available | Added | nice-to-have | `src/renderer/app.js` | Not in v0.5.3 |
 | + | A failed delete of the open recording leaves the player without a source | Added | should-fix | `src/renderer/app.js` | Not in v0.5.3, with #2 |
 | + | Caption retry can save the previous transcript text | Added | should-fix | `src/renderer/app.js` | Not in v0.5.3, with #17 |
+
+## Refactor backlog results
+
+Slice R.8, `2026-12-22`. "Partly" means the parts that looked alike were not the same, and those stay apart. Times were measured on one Linux machine with a generated library.
+
+| Finding | Result |
+|---|---|
+| A1#15 In-memory helpers, thresholds | Done. The one-sided stereo thresholds are in `backend/audio/constants.py`. The two planners for enhancing a track differ and stay. |
+| A1#16 Recorder command-line code | Done in slice R.7. |
+| A2#7 Two transcript reads per scan | Waits. The second read takes 3.3 ms of a 96 ms scan of 300 recordings. |
+| A2#8 Repeated snippet work | Waits. Reusing the text saves a few milliseconds, and building snippets only for the returned rows made some two-word searches slower (28 to 81 ms, 100 to 158 ms). |
+| A2#9 Repeated engine validation | Done. Old and new agree on 800,000 generated cases. |
+| A2#11 Unreferenced helpers | Done. |
+| A2#12 Directory sync, duration text | Done for the shared cases. Two other directory syncs handle errors differently and stay. |
+| A3#15 RIFF extent checks | Done, in `backend/common/wav_extent.py`. |
+| A3#16 CUDA map inspection | Partly. Reading the map is shared in `backend/common/linux_maps.py`. The library lists and version rules differ. |
+| A3#17 Unused helpers, formatting | Done, except four small helpers that differ or that tests use. |
+| A4#10 Hashing, Python, signing helpers | Partly. The transcript hash, the macOS app path and the signature check are shared. The file hashers and the release signing checks differ. |
+| A4#11 Unused endpoints | Done. Ten preload endpoints and their handlers are gone, with the two unused writers of slice 3.14. |
+| A4#13 Search rescans files | Waits. With 1,000 recordings the part outside Python takes about 35 of 750 ms. |
+| A5#9 Speakrs archive installer | Done. Old and new agree on 4,608 generated cases. |
+| A5#10 Unused build and CUDA exports | Done. Four profile names stay, because the IPC contract pins them. |
+| A6#5 Overlapping presence polls | Waits. A poll takes 0.2 ms, and two overlap only when the main process hangs for more than a second. |
+| A6#6 History rebuild cost | Done. The list takes 19 to 20 ms with 1,000 recordings, from 63 to 65. |
+| A6#7 Chat scope rebuild cost | Done. The list takes 6 ms with 1,000 recordings, from 58. |
+| A6#12 Legacy transcript code | Done. |
+| A6#14 Unreachable GPU link fallback | Done. |
+| A6#15 Recovery listener clean-up | Done. |
 
 ## Confirmed, not in v0.5.3
 

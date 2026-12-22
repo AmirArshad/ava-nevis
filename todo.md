@@ -240,26 +240,35 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 
 - [x] **`R.0`** Extraction map in `docs/development/V0_5_3_CODE_HEALTH.md`, settled with the owner on `2026-12-21`.
 - [x] **`R.1`** Guard rails: file-size and function-length tests with ceilings that only go down, a move check, a state-object round-trip check, a free-identifier check, and a start-up smoke that fails on any uncaught renderer error. Done. The start-up smoke covers three set-ups, every tab and all wizard steps.
-- [ ] **`R.2`** Renderer scripts. Part A: `src/renderer/app.js` (20,425 lines) into 30 files by feature area, single-owner state to its owner, `onboarding-wizard-helpers.js` into two modules. Part B: the long renderer functions. **Part A done:** `app.js` is 1,221 lines. Part B open.
+- [x] **`R.2`** Renderer scripts. Part A: `src/renderer/app.js` (20,425 lines) into 30 files by feature area, single-owner state to its owner, `onboarding-wizard-helpers.js` into two modules. Part B: the long renderer functions. **Done:** `app.js` is 752 lines and no function is over the limit.
 - [x] **`R.3`** Split `src/renderer/styles.css` (11,019 lines) into 16 files loaded in the same order, with no rule changes. Part A. Done. The joined files are byte for byte the old file.
-- [ ] **`R.4`** Transcription. Part A: `src/main/transcription-service.js` (5,311 lines) into files under `src/main/transcription/`, and the plain moves in `parakeet-setup.js`. Part B: the long functions in both. **Part A done:** 361 and 1,096 lines. Part B open.
-- [ ] **`R.5`** `src/main.js` and `src/main/recorder-service.js`. Part A: a state object for each, then the job files. Part B: the `start-recording` handler, after a test that pins every failure branch. Needs a real recording after each part: part A passed on macOS, and Windows is an open manual gate. **Part A done:** `main.js` 1,412 lines, `recorder-service.js` 697. Part B open.
-- [ ] **`R.6`** Library and search. Part A: `history_index.py` into four modules, the command line out of `meeting_manager.py`. Part B: `_sync_connection`, `scan_and_sync_recordings` and `retrieve_evidence` split by job, the last after a retrieval test set. Replaces slice `4.0`. **Part A done:** `history_index.py` 703 lines, `meeting_manager.py` 1,498, `retrieval.py` 1,019. Part B open.
-- [ ] **`R.7`** Recorder backend. Part A: the command-line code the three recorders repeat moves to `backend/audio/recorder_cli.py` (audit A1#15, A1#16). Part B: `finalize_capture` split by job, after a test that pins every failure branch. Needs a real recording after each part: part A passed on macOS, and Windows is an open manual gate. **Part A done.** `macos_recorder.py` stays at 1,721 lines, reason in the map. Part B open.
-- [ ] **`R.10`** AI add-on files. Part A: `manifest-store.js` into four files, catalogue data out of `ai-addon-state.js`. Part B: `setupSummaryModel` split by job, after a test that pins every failure branch. **Part A done:** `manifest-store.js` 1,377 lines, `ai-addon-state.js` 942, `summary-setup.js` 1,874. Part B open.
-- [ ] **`R.11`** History, Chat and storage services. Part A: moves in `history-qa-service.js`, `meeting-manager-client.js` and `storage-export-service.js`. Part B: `askHistory` split by job. **Part A done:** 1,149, 1,050 and 676 lines. Part B open.
-- [ ] **`R.8`** Audit clean-up: the 21 findings marked "Refactor backlog" in the [audit record](docs/development/V0_5_3_AUDIT.md), one per commit: unused code, duplicated helpers, then measured slow paths. End of part B.
-- [ ] **`R.9`** Records at each push: `AGENTS.md` repo map through the dev harness, file names in the contracts, and before and after sizes. **Done for part A.**
+- [x] **`R.4`** Transcription. Part A: `src/main/transcription-service.js` (5,311 lines) into files under `src/main/transcription/`, and the plain moves in `parakeet-setup.js`. Part B: the long functions in both. **Done:** 361 and 1,191 lines, and the long functions there, in `qwen3-asr-setup.js` and in `gpu-runtime-resolver.js` are split.
+- [x] **`R.5`** `src/main.js` and `src/main/recorder-service.js`. Part A: a state object for each, then the job files. Part B: the `start-recording` handler, after a test that pins every failure branch. Needs a real recording after each part, see the gates below. **Done:** `main.js` 1,352 lines, `recorder-service.js` 697, the handler 64 lines of its own from 133.
+- [x] **`R.6`** Library and search. Part A: `history_index.py` into four modules, the command line out of `meeting_manager.py`. Part B: `_sync_connection`, `scan_and_sync_recordings` and `retrieve_evidence` split by job, the last after a retrieval test set. Replaces slice `4.0`. **Done:** `history_index.py` 703 lines, `meeting_manager.py` 1,253, `retrieval.py` 1,111.
+- [x] **`R.7`** Recorder backend. Part A: the command-line code the three recorders repeat moves to `backend/audio/recorder_cli.py` (audit A1#15, A1#16). Part B: `finalize_capture` split by job, after a test that pins every failure branch. Needs a real recording after each part, see the gates below. **Done:** `finalize_capture` 161 lines from 384. `macos_recorder.py` stays at 1,721 lines, reason in the map.
+- [x] **`R.10`** AI add-on files. Part A: `manifest-store.js` into four files, catalogue data out of `ai-addon-state.js`. Part B: `setupSummaryModel` split by job, after a test that pins every failure branch. **Done:** `manifest-store.js` 1,409 lines, `ai-addon-state.js` 942, `summary-setup.js` 360, `setupSummaryModel` 152 lines of its own from 1,108.
+- [x] **`R.11`** History, Chat and storage services. Part A: moves in `history-qa-service.js`, `meeting-manager-client.js` and `storage-export-service.js`. Part B: `askHistory` split by job. **Done:** 594, 1,049 and 676 lines, `askHistory` 112 from 355.
+- [x] **`R.8`** Audit clean-up: the 21 findings marked "Refactor backlog" in the [audit record](docs/development/V0_5_3_AUDIT.md), one per commit: unused code, duplicated helpers, then measured slow paths. Done `2026-12-22`: 17 done, some only in part, and 4 wait because a measurement showed no gain worth the change ([results](docs/development/V0_5_3_AUDIT.md#refactor-backlog-results)).
+- [x] **`R.9`** Records at each push: `AGENTS.md` repo map through the dev harness, file names in the contracts, and before and after sizes. Done for both parts.
 
 **Phase R part A gate:**
 
 - [x] A real recording on macOS from the part A tree: record, mute, stop, transcribe, cancel, quit while recording. Recovery after a kill was run too and lost the desktop audio, see below. Done on Apple Silicon from source, with the old tree beside it, and one recording in the packaged app. Results are in the [map](docs/development/V0_5_3_CODE_HEALTH.md#part-a-on-macos).
-- [ ] The same recording on Windows. The owner moved it to after part B.
+- [ ] The same recording on Windows. The owner moved it to after part B, so it runs once, on the part B tree.
 - [x] Hosted CI green on Windows: run `50917432723` on `1213e436`. The run on `be176d0f` had failed seven JS tests there, all caused by the tests or a check script and not by the app.
 - [ ] Hosted CI green on macOS. The packaged-app job passed in the same run. The test job failed three tests in `summary-service.behavioral.test.js` that have failed on Apple Silicon since Phase 2: they pinned Windows but not the arch. The tests are fixed, and `npm run test:all` passes on Apple Silicon locally. The hosted run got no macOS runner, and the owner deferred it on `2026-12-21`.
 - [ ] The macOS release build with `plist` 5.0.1. `npm audit` failed on a new high advisory for `plist` 3.1.0 (GHSA-rwwr-mcmf-whxp), which `electron-builder` uses to build the macOS app. It is now pinned to the patched version. The ad-hoc signed build passes the packaging verifier, locally and in hosted CI, and its plists and entitlements match the released `v0.5.2` app. The signed and notarized build has not run with it.
 - [x] Decide when to fix crash recovery, which drops the desktop audio of an interrupted recording and then deletes the capture. Decided `2026-12-22`: slice `3.21`, first in the Phase 3 recorder work. The causes are in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
 - [ ] Decide when to fix the lost `signalProcessTree` import in the Chat service. The reason is in the [map](docs/development/V0_5_3_CODE_HEALTH.md#still-open).
+
+**Phase R part B gate** (results in the [map](docs/development/V0_5_3_CODE_HEALTH.md#part-b-result)):
+
+- [x] Full suite on Linux.
+- [x] Real recording on Linux from the final tree with the same run on the part A tree: record, mute, stop, transcribe, cancel, quit while recording, kill and recover, plus Chat and a summary. Same results.
+- [ ] The same recording on Windows.
+- [ ] The same recording on macOS.
+- [ ] Hosted CI green on Windows, macOS and Linux for the last commit that changes code or tests.
+- [ ] Decide when to fix the transcript that is deleted when the library's reply is lost, and the other [older faults](docs/development/V0_5_3_CODE_HEALTH.md#faults-found-and-not-fixed) part B found.
 
 ### Phase 3 — Small fixes
 
@@ -281,7 +290,7 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
 - [ ] **`3.11`** Orphan cleanup cannot remove a capture that is being created (A2#1).
 - [ ] **`3.12`** Publishing a transcript is safe: a lost reply after a successful save cannot delete the published Markdown, and transcript files are written atomically (A4#1, A4#8, A3#13).
 - [ ] **`3.13`** The engine chosen for a recording survives a failed save and is used on retry (A4#4).
-- [ ] **`3.14`** Writers reachable from the renderer cannot overwrite library files or follow links; remove the two unused writers (A4#5, one added case).
+- [ ] **`3.14`** Writers reachable from the renderer cannot overwrite library files or follow links; the two unused writers went with `R.8` (A4#5, one added case).
 - [ ] **`3.15`** Chat: Enter in one chat cannot stop an answer in another, a failed "Ask in Chat" shows an error (A6#3, A6#16), and coded Chat failures get advice written for Chat (from the Phase 1 review).
 - [ ] **`3.16`** Rendered Markdown keeps underscores in names, and right-to-left summaries and answers lay out correctly (A6#8, A6#9).
 - [ ] **`3.17`** A transcript's header lines and its "no speech" notice are not fed to the summary as speech (A3#1, A3#14).
@@ -294,7 +303,7 @@ From the Phase 0 audit ([audit record](docs/development/V0_5_3_AUDIT.md)):
 
 **Workstream G follow-up: changeable storage location & ZIP64 Import/Restore** — allow moving `recordings/` + `chat/` user-data storage location and add matching portable ZIP64 Import/Restore (Merge default + confirmed Replace-all). Not started; the locked design is unchanged.
 
-- [ ] **`4.0`** Covered by slice `R.6`; skip if `R.6` landed. Otherwise: prep refactor, only if Merge import has to change `scan_and_sync_recordings` or `_sync_connection`: split that function by job in a behaviour-preserving commit. Skip if Merge can call both unchanged.
+- [ ] **`4.0`** Covered by slice `R.6`, which landed: skip. The old text: prep refactor, only if Merge import has to change `scan_and_sync_recordings` or `_sync_connection`: split that function by job in a behaviour-preserving commit. Skip if Merge can call both unchanged.
 - [ ] **`4.1`** One main-process data-root resolver that owns `userData/storage-config.json` and replaces every hand-built `recordings/`, `chat/` and `search/` path. `recordings/` and `chat/` follow the chosen folder; `search/` always stays in `userData`. No behaviour change.
 - [ ] **`4.2`** Startup probe and recovery when the chosen folder is missing, offline or read-only: block new recordings and offer Retry, Choose another folder or Temporarily use default location. When the folder is back, offer to merge the temporary recordings into the main library.
 - [ ] **`4.3`** Change-location flow behind the maintenance gate, in Direct builds and Microsoft Store MSIX: Move existing data (copy, SHA-256 of every file, atomic switch, delete old copy last), Copy and switch, or Start fresh. The search index is rebuilt after a switch. *Audit addition (A4#2): storage changes and export join the quit drain.*

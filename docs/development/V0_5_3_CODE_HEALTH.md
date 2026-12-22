@@ -4,7 +4,7 @@ Status: **scope settled with the owner on `2026-12-21`.** The decisions are in [
 
 This is slice `R.0` of the `v0.5.3` code-health phase in [todo.md](../../todo.md). It says, for each large file, what the file mixes, where each part goes, who owns the shared state, the order of the moves and the tests that pin behaviour first. The phase changes where code lives. It changes no behaviour.
 
-**Part A is implemented.** See [Part A result](#part-a-result) for the sizes, the corrections to this map and what was left. Part B has not started.
+**Part A is implemented.** See [Part A result](#part-a-result) for the sizes, the corrections to this map and what was left. **Part B is implemented.** See [Part B result](#part-b-result).
 
 The rules for a move are the [extraction rules](../initiatives/AVANEVIS_CODEBASE_REFACTOR.md#how-to-implement-each-extraction-read-this-first) and [abort conditions](../initiatives/AVANEVIS_CODEBASE_REFACTOR.md#abort-conditions) of the earlier refactor design. Line numbers in this page are from `release/0.5.3` at `80465465`.
 
@@ -547,11 +547,11 @@ Files still over 1,500 lines under `src/` and `backend/`: `summary-setup.js` (pa
 ### Left, with the reason
 
 - **The running-state and level methods of `macos_recorder.py`.** A test replaces two of them on the recorder, and the only way to move them is a new base class for the recorder. macOS could not be run where part A was built, and the file would still be over 1,500 lines. It keeps a ceiling of 1,721.
-- **`UPDATER_IPC_CHANNELS` and `checkMacOSPermissions` stay in `main.js`.** The first is used by the registration loop that stays there. The contract snapshot test reads the second there.
+- **`UPDATER_IPC_CHANNELS` and `checkMacOSPermissions` stay in `main.js`.** The first is used by the registration loop that stays there. The contract snapshot test read the second there. Part B removed it as unused (audit finding 11 of the main process area).
 
 ### Still open
 
-- **Audit finding 15 of the recording area** (unused in-memory helpers and duplicate thresholds in `streaming_post_processor.py`) is not done by `R.7`. It needs code deleted, which a move commit may not do. It goes to `R.8`.
+- **Audit finding 15 of the recording area** (unused in-memory helpers and duplicate thresholds in `streaming_post_processor.py`) is not done by `R.7`. It needs code deleted, which a move commit may not do. Done in `R.8`.
 - **A forced shutdown does not signal the process group of `llama-server`.** `src/main/history-qa/llama-server-lifecycle.js` imports `signalProcessTree` from a module that does not export it. The bug is older than this phase. The server itself is still killed. It is listed under `KNOWN_LOST` in `scripts/check-free-identifiers.js`, and the entry goes with the fix.
 - **Crash recovery loses desktop audio.** Two faults meet. When only the app dies, the macOS recorder should stop and save by itself, but it fails on a closed output pipe before it does, so the capture is left for recovery. The recorders also write `includeDesktop` to the capture manifest only when a recording stops. After a crash the key is missing, and `finalize_capture` in `backend/audio/streaming_post_processor.py` reads a missing key as "no desktop track". A recording of microphone and desktop audio is recovered with the microphone only, and the capture is then deleted. Two copies of one interrupted capture that differed only in that key showed it: with the key, the desktop speech was in the recovered file. The offset between the two tracks is also written only at stop, so a fix has to cover both. The old tree and `v0.5.2` have the same code, and so do the Windows and Linux recorders, where it was read and not run. Slice `3.21` fixes it.
 
@@ -598,3 +598,111 @@ An independent review compared the old and new trees and found no change in beha
 - **`history-qa-service.js`:** each of the first two files also takes one constant that only it uses, and `qa-session.js` starts at 1186. `storage-export-service.js` gave its sanitising and naming helpers to the plan and archive files.
 - **Renderer:** 83 single-owner names moved, not 87.
 - **State object names:** `recorderState`, `appState`, `qaState` and `storageState`. `exportState` was already taken.
+
+## Part B result
+
+Every function over the limit is under it, and no function budget is left. Behaviour is unchanged. The comparisons ran against `4c72466a`, the last commit of part A.
+
+### Functions
+
+Own lines, without nested functions. Where the total is the point, both are given as own/total.
+
+| Function | Before | After | Where the steps are |
+|---|---|---|---|
+| `setupSummaryModel` | 1,108 | 152 | `src/ai-addon/summary-setup/`, eight files |
+| `buildUpdateViewModel` | 519 | 106 | same file |
+| `buildBackendGpuGuidance` | 386 | 43 | same file |
+| `buildStoreGpuStatusViewModel` | 288 | 31 | same file |
+| `finalize_capture` | 384 | 161 | same file |
+| `setupQwen3Asr` | 376 | 181 | same file |
+| `checkGPUStatus` | 365 | 89 | same file |
+| `startRecording` | 363 | 215 | same file |
+| `askHistory` | 355 | 112 | `src/main/history-qa/ask-history-queue.js`, `ask-history-steps.js`, `retrieval-context.js` |
+| `_sync_connection` | 323 | 62 | same file |
+| `renderModelCard` | 299 | 75 | same file |
+| `getStatus` (Parakeet) | 290 | 130 | same file |
+| mic check `start` | 278 | 201 | same file |
+| `renderOnboardingTranscriptionStep` | 275 | 14 | same file |
+| `main` (meetings command line) | 275 | 46 | same file |
+| `scan_and_sync_recordings` | 274 | 42 | `backend/meetings/scan_sync.py` |
+| `resolveWindowsFeature` | 268 | 114 | same file |
+| `buildOnboardingTranscriptionStepView` | 265 | 205 | same file |
+| `buildSummaryRuntimeEnv` | 264 | 84 | same file |
+| `renderUpdateUi` | 264 | 16 | same file |
+| `buildOnboardingAddonsStepView`, `renderChatStream` | 251, 251 | 46, 58 | same files |
+
+The functions that were long only in total:
+
+| Function | Before | After |
+|---|---|---|
+| The `start-recording` handler | 133/787 | 64/134, in `recorder/start-recording.js`, `start-output.js`, `start-exit.js` |
+| `renderSummaryModelLibrary` | 92/672 | 88/145 |
+| `setupEventListeners` | 145/546 | 44 |
+| `checkAiAddonSetupStatus` | 215/385 | 111/122 |
+| `runParakeetMeetingJob`, `runQwen3AsrMeetingJob` | 77/371, 99/271 | 26/29, 30/33 |
+| `setupParakeet` | 188/357 | 132/171 |
+| `retrieve_evidence` | 58/338 | 58/117 |
+| `renderActivityList` | 63/306 | 46/49 |
+| `setupChatWorkspace` | 52/290 | 11 |
+| The engine set-up and validate handlers | 192/249, 164/218 | 12/12 each |
+| `setupAudioImport` | 31/336 | 31/286 |
+
+### Files
+
+| File | Before part B | After | Target |
+|---|---|---|---|
+| `src/renderer/app.js` | 1,221 | 752 | 1,000 |
+| `src/ai-addon/summary-setup.js` | 1,874 | 360 | 1,200 |
+| `src/main/history-qa-service.js` | 1,149 | 594 | 1,200 |
+| `src/main/recorder/recorder-ipc.js` | 1,130 | 317 | — |
+| `src/main/parakeet-setup.js` | 1,096 | 1,191 | 1,500 |
+| `src/main/qwen3-asr-setup.js` | 1,329 | 1,383 | 1,500 |
+| `src/ai-addon/diarization-setup.js` | 1,343 | 808 | — |
+| `src/ai-addon/manifest-store.js` | 1,377 | 1,409 | 1,500 |
+| `backend/meeting_manager.py` | 1,498 | 1,253 | 1,500 |
+| `backend/audio/streaming_post_processor.py` | 1,189 | 1,379 | 1,400 |
+| `backend/history_qa/retrieval.py` | 1,019 | 1,111 | 1,400 |
+| `backend/search/index_sync.py` | 1,159 | 1,238 | — |
+
+A file split in place grows a little, because each step has a header and its own parameters. Still over 1,500 lines under `src/` and `backend/`: `macos_recorder.py` (1,721) and `index.html`, both with their reason above.
+
+### Left whole, with the reason
+
+- **The three recorder `main` functions.** They are under the limit. They share the cancel flag and module variables on the path that discards or saves a recording, and tests read those blocks by position. The macOS one could not be run where part B was built.
+- **The device, memory and 0% progress steps, and the adoption of a shared runtime, in `setupSummaryModel`.** Their order against the first saved state is what the set-up relies on, so they stay in the main function.
+- **The microphone check and the Parakeet prompt in `startRecording`.** They return from the middle of the function, before or after the state leaves `idle`, and the attempt object only exists for the second group.
+- **`setupAudioImport`** is reshaped only in part. The rest shares variables of its closure.
+- **`AudioVisualizer`** is a class, and none of its methods is near the limit.
+
+### One difference in timing
+
+In `askHistory` each step is now awaited, which adds one turn of the promise queue. In a comparison of 30,905 generated cases, 126 differ. In all of them the cancel or unload is called from inside another call of the same question, which the app does not do.
+
+### Audit clean-up (`R.8`)
+
+The result of each of the 21 findings is in the [audit record](V0_5_3_AUDIT.md#refactor-backlog-results). Seventeen are done, some of them only for the parts that were really the same. Four wait, because a measurement showed no gain worth the change.
+
+### Faults found and not fixed
+
+All of them are older than this phase and give the same result before and after part B. The full list with failing cases is kept with the release plan. Those that touch saved work or can block the user:
+
+- **A finished Parakeet transcript can be deleted** when the library saves it but the reply to the main process is lost. A test pins today's result. It needs a decision.
+- **A stop or quit during the first seconds of a recording start** can leave the start call without an answer. The ready time-out can also end a recorder that is already stopping.
+- **A cancelled re-check of a summary model** turns a model that had failed its check back into ready. A cancel during the runtime download can drop the record of a finished model part and keep its file.
+- **Chat:** a server that fails to launch can leave the model shown as loading, and a first question that fails leaves an empty "New chat".
+- **A recording that recovery finalises directly** is accepted even when its capture was marked as discarded. No screen calls it that way today.
+
+### Part B on Linux
+
+Run on CachyOS with an NVIDIA GPU from the final tree and from `4c72466a`, each with its own user data folder and virtual audio devices.
+
+| Check | Result |
+|---|---|
+| Record microphone and desktop, mute each, stop, transcribe | Same in both trees. Each mute is visible in the levels per second |
+| Cancel, History and search, Settings, two Chat questions, summary | Same in both trees, no renderer error |
+| Quit while recording | Saved and transcribed on the next start, in both trees |
+| Kill while recording, then recover | Recovered with the microphone only in both trees. This is the fault slice `3.21` fixes |
+
+The test speech plays in a loop, so the two runs recorded different parts of it. In the final run the short recording from the quit check gave "No speech transcribed", because a loud test tone covers the speech. The old transcriber gives the same text for all four files, and with the tone filtered out all of its speech is found.
+
+Not run: the same recordings on Windows and macOS. Both are open gates.
