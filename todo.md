@@ -278,7 +278,7 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 
 ### Phase 3 — Small fixes
 
-Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`, `3.29`–`3.32`. **3B**, everything else. The open Windows recording check of Phase R part B runs before 3A changes the recorder. `3.10`, `3.12`, `3.14` and `3.31` touch no recorder file and are done locally; the rest of 3A waits for that check, and 3A is pushed as one piece.
+Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`, `3.29`–`3.32`. **3B**, everything else. `3.10`, `3.12`, `3.14` and `3.31` are done. Decided `2026-12-22`: the rest of 3A no longer waits for the open Windows recording check of Phase R part B, because no Windows machine is at hand for a while. The Windows part of `3.9` waits for one. When it is back, 3A is checked first, and `7ba60526` (before 3A) if a fault shows up. `v0.5.3` does not ship before that check.
 
 Slices `3.1`–`3.5` were found in the `v0.5.1` Windows smoke. The cancelled-summary temp folder fix is slice `1.4` and the wording fix is slice `2.6`.
 
