@@ -180,8 +180,13 @@ def test_a_desktop_writer_that_fails_while_recording_leaves_its_audio_on_disk(tm
     recorder.wait_until(lambda: recorder.committed("mic") and manifest().get("keepDesktopTrack"))
     assert manifest()["includeDesktop"] is False
     recorder.send("stop")
-    result = recorder.finish()[-1]
-    assert result["success"] is True
+    messages = recorder.finish()
+    assert messages[-1]["success"] is True
+    (warning,) = [item for item in messages if item.get("type") == "warning"]
+    assert "microphone" in warning["message"] + warning["help"]
+    # The file has no desktop audio, so the message must not promise the part before the failure.
+    assert "before this point is kept" not in warning["message"] and "up to that point" not in warning["help"]
+    assert RATE <= manifest()["tracks"]["desktop"]["committedFrames"] < 1.2 * RATE
     assert_kept(tmp_path, recorder.capture, {"audioPath": str(tmp_path / f"{STEM}.opus")})
 
 

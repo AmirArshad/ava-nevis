@@ -292,12 +292,11 @@ class TrackSpool:
             return self._result()
 
         try:
-            if not self._commit_failed:
+            # A failed track ends at its last committed frame: silence would hide what was lost,
+            # and frames that the writer could not store must not be committed here either.
+            if not self._failed:
                 if final_frame_count is not None and final_frame_count > self._written_frames:
-                    pad_frames = final_frame_count - self._written_frames
-                    self._write_silence(pad_frames)
-                    self._written_frames = final_frame_count
-
+                    self._write_silence(final_frame_count - self._written_frames)
                 self._flush_and_commit(force=True)
             self._close_current_segment()
         except Exception as exc:  # noqa: BLE001 - close must not raise into stop path
@@ -313,20 +312,6 @@ class TrackSpool:
             soft_warning_emitted=self._soft_warning_emitted,
             fail_reason=self._fail_reason,
         )
-
-    def _is_stalled(self) -> bool:
-        """True only when work has been pending longer than the stall timeout.
-
-        Idle tracks (empty queue / legitimate silence with nothing queued) are
-        never stalled. ``_pending_since`` marks when the queue last became
-        nonempty; it clears when the writer drains to empty.
-        """
-        with self._queued_lock:
-            pending = self._queued_bytes
-            pending_since = self._pending_since
-        if pending <= 0 or pending_since is None:
-            return False
-        return (self._clock() - pending_since) >= self._stall_timeout_s
 
     def _mark_failed(self, reason: str) -> None:
         self._failed = True
@@ -460,22 +445,16 @@ class TrackSpool:
                 except Exception:
                     pass
             self._write_silence(fill)
-            self._written_frames += fill
             # Excess gap is dropped from the timeline (matches macOS helper policy).
-            frame_position = self._written_frames
         elif frame_position < self._written_frames:
             overlap_frames = self._written_frames - frame_position
             overlap_bytes = overlap_frames * self._frame_bytes
             if overlap_bytes >= len(payload):
                 return
             payload = payload[overlap_bytes:]
-            frame_position = self._written_frames
 
-        if not payload:
-            return
-
-        self._write_bytes(payload)
-        self._written_frames = frame_position + (len(payload) // self._frame_bytes)
+        if payload:
+            self._write_bytes(payload)
 
     def _write_silence(self, frame_count: int) -> None:
         if frame_count <= 0:
@@ -488,6 +467,7 @@ class TrackSpool:
             remaining -= chunk_frames
 
     def _write_bytes(self, payload: bytes) -> None:
+        """Write whole frames and count each part as it is written, so a failure counts no more."""
         payload_len = len(payload)
         offset = 0
         while offset < payload_len and not self._commit_failed:
@@ -512,6 +492,7 @@ class TrackSpool:
                 self._current_handle.write(memoryview(payload)[offset : offset + take])
             self._handle_dirty = True
             self._current_segment_bytes += take
+            self._written_frames += take // self._frame_bytes
             offset += take
             if self._current_segment_bytes >= self._segment_bytes:
                 self._roll_segment()
@@ -571,8 +552,16 @@ class TrackSpool:
             return
 
         if self._current_handle is not None and self._handle_dirty:
-            self._current_handle.flush()
-            os.fsync(self._current_handle.fileno())
+            try:
+                self._current_handle.flush()
+                os.fsync(self._current_handle.fileno())
+            except OSError as exc:
+                # A second try can report success although the data is gone, so nothing after the
+                # last commit counts.
+                self._commit_failed = True
+                self._mark_failed(f"segment write failed: {exc}")
+                self._written_frames = self._committed_frames
+                return
             self._handle_dirty = False
 
         with self._commit_lock:

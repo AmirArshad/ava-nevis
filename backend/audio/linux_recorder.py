@@ -574,12 +574,14 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             if desk_result.fail_reason:
                 spool_unusable = True
                 desktop_kept_apart = self.include_mic
-                if not desktop_capture_degraded:
-                    self._note_desktop_runtime_failure(
-                        f"Desktop capture spool failed: {desk_result.fail_reason}",
-                        code="DESKTOP_SPOOL_FAILED",
-                    )
-                    desktop_capture_degraded = True
+                if self._desktop_partial_capture:
+                    # The earlier warning promised the audio that is now left out.
+                    self._desktop_runtime_warning_sent = False
+                self._note_desktop_runtime_failure(
+                    f"Desktop capture spool failed: {desk_result.fail_reason}",
+                    code="DESKTOP_SPOOL_FAILED",
+                )
+                desktop_capture_degraded = True
             include_desktop = (
                 not spool_unusable
                 and self._desktop_spool_accepted_any
@@ -1000,7 +1002,8 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             return
         # Desktop audio already committed to the spool is kept in the mix, so the
         # user-facing copy must not claim a mic-only save when it is only partial.
-        partial = bool(self._desktop_spool_accepted_any)
+        # A failed writer is the exception: its track is left out of the file.
+        partial = self._desktop_spool_accepted_any and code != "DESKTOP_SPOOL_FAILED"
         if partial:
             self._desktop_partial_capture = True
         with self.level_lock:

@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -502,6 +503,78 @@ class TrackSpoolTests(unittest.TestCase):
                 except Exception:
                     pass
                 spool._worker.join(timeout=2.0)
+                coordinator.close()
+
+    def _failed_track(self, coordinator, spool, frames=100):
+        """Close to a longer length, as at Stop, and check that only real audio is counted."""
+        spool._worker.join(5)
+        result = spool.close(final_frame_count=5000)
+        track = coordinator.get_track("mic")
+        pcm = b"".join((coordinator.session_dir / name).read_bytes() for name in track["segments"])
+        counted = np.frombuffer(pcm, dtype="<i2")[: result.committed_frames * 2]
+        self.assertIsNotNone(result.fail_reason)
+        self.assertEqual(track["committedFrames"], result.committed_frames)
+        self.assertEqual(result.committed_frames, frames)
+        self.assertEqual(result.written_frames, frames)
+        self.assertEqual(len(counted), frames * 2)
+        self.assertTrue(np.all(counted == 1000))
+
+    def test_a_track_whose_writer_failed_is_not_padded_with_silence(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            coordinator, spool = self._open_spool(Path(temp_dir))
+            try:
+                real = spool._apply_chunk
+
+                def broken(payload, position):
+                    if spool._written_frames:
+                        raise OSError("disk error")
+                    real(payload, position)
+
+                spool._apply_chunk = broken
+                self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                spool.append(_int16_stereo_frames(100))
+                self._failed_track(coordinator, spool)
+            finally:
+                coordinator.close()
+
+    def test_a_failed_segment_roll_does_not_count_what_was_not_written(self):
+        for silence in (False, True):
+            with self.subTest(silence=silence), tempfile.TemporaryDirectory() as temp_dir:
+                # 100 frames in a segment. The commit at the first roll fails.
+                coordinator, spool = self._open_spool(Path(temp_dir), segment_bytes=400)
+                try:
+                    def refuse(*_args, **_kwargs):
+                        raise OSError("no space left")
+
+                    coordinator.commit_track = refuse
+                    chunk = _int16_stereo_frames(0 if silence else 450)
+                    self.assertTrue(spool.append(chunk, frame_position=450 if silence else None))
+                    spool._worker.join(5)
+                    result = spool.close(final_frame_count=5000)
+                    self.assertIn("no space left", result.fail_reason)
+                    self.assertEqual((result.written_frames, result.committed_frames), (100, 0))
+                finally:
+                    coordinator.close()
+
+    def test_audio_that_did_not_reach_the_disk_is_never_committed(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            coordinator, spool = self._open_spool(Path(temp_dir), flush_interval_s=0.01)
+            try:
+                self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                deadline = time.monotonic() + 5
+                while spool.committed_frames < 100 and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                failures = [OSError("I/O error")]
+
+                def fsync(_fd):
+                    # The system reports a lost write once. The next call succeeds without the data.
+                    if failures:
+                        raise failures.pop()
+
+                with patch("audio.track_spool.os.fsync", fsync):
+                    self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                    self._failed_track(coordinator, spool)
+            finally:
                 coordinator.close()
 
     def test_float32_stereo_spool_round_trip(self):
