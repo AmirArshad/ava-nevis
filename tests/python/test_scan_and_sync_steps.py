@@ -7,6 +7,7 @@ checks each file again, because anything can change in between.
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -433,9 +434,12 @@ def test_audio_alone_makes_a_waiting_record(scan, monkeypatch, probed, stored):
     assert (record["duration"], record["transcriptionStatus"], record.get("transcriptionResult")) == (
         stored, "pending", None,
     )
-    assert (scan.folder / f"{NAME}.md").read_text(encoding="utf-8") == (
-        scan.manager._build_pending_transcript_placeholder(f"{NAME}.opus")
-    )
+    text = (scan.folder / f"{NAME}.md").read_text(encoding="utf-8")
+    assert _without_date(text) == _without_date(scan.manager._build_pending_transcript_placeholder(f"{NAME}.opus"))
+
+
+def _without_date(text):
+    return re.sub(r"(?m)^\*\*Date:\*\* .*$", "**Date:**", text)
 
 
 @pytest.mark.parametrize("written_before", [False, True])
@@ -458,7 +462,9 @@ def test_a_recording_kept_without_a_transcript_makes_a_failed_record(scan, writt
         "transcriptionError": manager_module.meeting_norm.AUDIO_ONLY_TRANSCRIPTION_ERROR,
         "transcriptionResult": None,
     }
-    assert (scan.folder / f"{NAME}.md").read_text(encoding="utf-8") == placeholder
+    text = (scan.folder / f"{NAME}.md").read_text(encoding="utf-8")
+    # The scan can write it a second later than this test built its own.
+    assert _without_date(text) == _without_date(placeholder)
     assert not handoff.exists()
 
 

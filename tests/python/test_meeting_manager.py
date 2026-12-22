@@ -3260,6 +3260,11 @@ def test_the_repair_only_touches_regular_files_with_a_tombstone_name(two_recordi
     assert (outside / '.meeting_1.opus.deleting.1').read_bytes() == b'outside'
 
 
+def _in_json(path):
+    """The path as JSON writes it: Windows separators are doubled."""
+    return json.dumps(str(path))[1:-1]
+
+
 def test_still_listed_is_decided_by_path_before_duplicates_are_dropped(two_recordings, monkeypatch, tmp_path):
     recordings, row, kept, files = two_recordings
     _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
@@ -3270,7 +3275,7 @@ def test_still_listed_is_decided_by_path_before_duplicates_are_dropped(two_recor
     except OSError as error:
         pytest.skip(f'This system refuses to create a link: {error}')
     text = json.dumps({**row, 'id': kept['id'], 'audioPath': kept['audioPath']})
-    text = text.replace(str(recordings / 'meeting_20260101'), str(link / 'MEETING_20260101'))
+    text = text.replace(_in_json(recordings / 'meeting_20260101'), _in_json(link / 'MEETING_20260101'))
     (recordings / 'meetings.json').write_text(f'[{json.dumps(kept)}, {text}]', encoding='utf-8')
     _scan(recordings)
     gone = {'meeting_20260101_100000.opus', 'meeting_20260101_100000.captions.json'}
@@ -3282,7 +3287,7 @@ def test_a_library_that_lists_the_files_in_another_folder_keeps_them(two_recordi
     recordings, row, kept, _files = two_recordings
     _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
     before = _contents(recordings, '.*.deleting.*')
-    moved = json.dumps([row, kept]).replace(str(recordings), 'C:/old/recordings')
+    moved = json.dumps([row, kept]).replace(_in_json(recordings), 'C:/old/recordings')
     (recordings / 'meetings.json').write_text(moved, encoding='utf-8')
     _scan(recordings)
     assert _contents(recordings, '.*.deleting.*') == before
