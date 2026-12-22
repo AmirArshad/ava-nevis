@@ -20,6 +20,7 @@ This page is the triage record: one row per finding. Evidence columns name the f
 - [Area 5: AI add-ons, setup and build](#area-5-ai-add-ons-setup-and-build)
 - [Area 6: renderer](#area-6-renderer)
 - [Refactor backlog results](#refactor-backlog-results)
+- [Second review, by user flow (slice R.12)](#second-review-by-user-flow-slice-r12)
 - [Confirmed, not in v0.5.3](#confirmed-not-in-v053)
 - [Outside feedback, checked](#outside-feedback-checked)
 
@@ -254,6 +255,59 @@ Slice R.8, `2026-12-22`. "Partly" means the parts that looked alike were not the
 | A6#12 Legacy transcript code | Done. |
 | A6#14 Unreachable GPU link fallback | Done. |
 | A6#15 Recovery listener clean-up | Done. |
+
+## Second review, by user flow (slice R.12)
+
+`2026-12-22`, on `99bcefea`. Read-only: it changed no product code or tests. Five blind audits, one per user flow, then one fresh reviewer who tried to disprove each finding, then the lead's own check of the code. The full reports stay out of the repository until the fixes ship, as above.
+
+**Result:** 70 findings. 64 confirmed, 6 partly confirmed, 0 rejected. 13 were already known, from Phase 0 or a planned slice. The other 57 are new; two of them (F1-3 and F4-1) are the same fault in two places. The reviewer added 4 cases. No finding is a way to run an unverified file or to get active content into a page.
+
+Findings are written `F<flow>-<number>`: 1 recording, 2 transcription, 3 AI model set-up, 4 Chat, library and search, 5 screens. `V-` marks a case the reviewer added.
+
+**New, by destination.** Slices 3.29 to 3.37 are new; the others take extra findings.
+
+| Slice | What | Findings |
+|---|---|---|
+| 3.3 | The ZIP export also leaves out raw captures and files left by a delete, says so when a library file is damaged, and survives a recording being deleted meanwhile. | F4-12, F4-13, V-4, part of F4-2 |
+| 3.7 | An empty capture is not offered for recovery at every start. | F1-7 |
+| 3.9 | Windows desktop audio keeps its place with late callbacks, long silence and sleep. | F1-4, V-2 |
+| 3.12 | The speaker file is written atomically too. | F2-9 |
+| 3.15 | Enter does not stop a running answer. "Unloaded" is shown only when it is true. | F5-5, F5-6 |
+| 3.22 | The macOS start limit fits the helper's. A failed save during quit is not reported as missing audio. A failed stop or cancel shows the recorder's true state. | F1-9, F1-10, F5-2 |
+| 3.23 | A library change while a question waits does not end it. Stop works during an index sync. No server outlives a crashed app. A cut answer says so. | F4-3, F4-14, F4-17, F4-18 |
+| 3.24 | Unreachable branches in the model download step go first. | F3-15 |
+| 3.27 | Export window, History, Activity, speaker name and update messages. | F5-4, F5-9, F5-11, F5-12, F5-13 |
+| **3.29** | Audio recorded after one source is lost is kept, and the loss is noticed. | F1-2, F1-5, F1-6, V-3 |
+| **3.30** | The finished recording is on disk before the raw capture is deleted. | F1-3 |
+| **3.31** | Library saves and deletes survive a crash or power cut. | F4-1, F4-2 |
+| **3.32** | The user is told when a recording fails, loses a source or can be recovered. | F1-8, F5-1, F5-8, V-1 |
+| **3.33** | Transcription retry, late cancel, and a time limit that fits long recordings. | F2-2, F2-3, F2-4, F2-11 |
+| **3.34** | Speech engine set-up survives locks, hangs and interruptions. | F2-5, F2-6, F2-7, F2-8, F2-10 |
+| **3.35** | Search finds text after a failed re-transcription and in languages without spaces, and a large index can finish. | F4-4, F4-10, F4-11 |
+| **3.36** | Chat reads dates, ranges and "latest" correctly. | F4-5, F4-6, F4-7, F4-8 |
+| **3.37** | AI model set-up keeps a working install and its records when something fails. | F3-1, F3-2, F3-4, F3-6, F3-7, F3-11, F3-12, F3-14 |
+| 4.9 | A scanned recording gets its local date, not UTC. | F4-9 |
+| Refactor backlog | A model is read three times in one check, a broken runtime download starts from zero, and small copied helpers. | F3-9, F3-13, F3-16 |
+
+**Known already:**
+
+| Finding | Covered by |
+|---|---|
+| F1-1 Crash recovery drops the desktop audio | Slice 3.21 |
+| F1-11 Orphan cleanup races a new capture | Slice 3.11 |
+| F1-12 Unused recorder code | Refactor backlog. The unused timeline builder goes with slice 3.9 |
+| F2-1 Lost commit reply deletes the transcript | Slice 3.12 |
+| F3-3, F3-5, F3-8, F3-10 Record and files after a cancel or failure | Slice 3.24 |
+| F4-15 Empty "New chat" | Slice 3.4 |
+| F4-16 Damaged library file | Slice 3.10 |
+| F5-3, F5-7 Player and checks after a delete | A6#2, not in v0.5.3 |
+| F5-10 Failed "Ask in Chat" is silent | Slice 3.15 |
+
+**Partly confirmed:** F1-12 (two tests use the unused builder as a reference), F2-2 (the limit is fixed, but how long a real recording takes was not measured), F3-6 (the app's own cancel cannot cause it), F3-10 (follows a written rule, so the contract changes with it), F5-1 (after a crash the recovery window does appear; after a failed stop nothing does), F5-4 (one of three cases does no harm).
+
+**The three questions.** Most steps do one job. State objects hide a hand-over in a few places: who owns a cancel flag after its job ended, when a new runtime becomes final, and which recording owns the export window. The tests catch many real faults, but some only repeat today's result, and several build a state a real crash never leaves. Each slice adds the test that would have failed.
+
+**Not checked:** real Windows or macOS audio devices, a real power cut, sleep, or antivirus lock, recordings of several hours, real models, GPU work and downloads, and the running app. Findings about those rest on reading or on scripts with stand-ins on Linux.
 
 ## Confirmed, not in v0.5.3
 

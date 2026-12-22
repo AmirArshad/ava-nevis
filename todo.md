@@ -274,11 +274,11 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 
 **Phase R review before Phase 3:**
 
-- [ ] **`R.12`** Review the code as it stands, split by user flow (recording, transcription, AI model set-up, Chat with library and search, screens). Read-only and blind: it judges the current code and its tests on their own merits, with no comparison to the old code. One pass. New confirmed bugs join Phase 3.
+- [x] **`R.12`** Review the code as it stands, split by user flow. *Done `2026-12-22` ([record](docs/development/V0_5_3_AUDIT.md#second-review-by-user-flow-slice-r12)): 70 findings, 64 confirmed, 6 partly, 0 rejected; 13 were known already. The new bugs join Phase 3 as slices `3.29`–`3.37` and as additions to existing slices.*
 
 ### Phase 3 — Small fixes
 
-Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`. **3B**, everything else. The open Windows recording check of Phase R part B runs before 3A changes the recorder.
+Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`, `3.29`–`3.32`. **3B**, everything else. The open Windows recording check of Phase R part B runs before 3A changes the recorder.
 
 Slices `3.1`–`3.5` were found in the `v0.5.1` Windows smoke. The cancelled-summary temp folder fix is slice `1.4` and the wording fix is slice `2.6`.
 
@@ -316,6 +316,18 @@ From Phase R part B (decided `2026-12-22`: every older fault it found is fixed i
 - [ ] **`3.26`** Chat retrieval holds a second search attempt that nothing can reach: make it work or remove it.
 - [ ] **`3.27`** Small screen faults: focus after the update panel closes, overlapping GPU checks, a failed History refresh, and a repeated log line.
 - [x] **`3.28`** **Remove the last macOS desktop-audio fallback, which could not start.** Done `2026-12-22`, ahead of the phase: the PyObjC ScreenCaptureKit fallback, its tests and its seven packages are gone. Without the bundled Swift helper, a recording that asks for desktop audio fails before any file is made and says the helper is missing. Hosted CI green on Windows, macOS and Linux, with the packaged macOS app: run `50965484458` on `a9e9be85`. Checked on a Mac with and without the helper ([map](docs/development/V0_5_3_CODE_HEALTH.md#an-older-fault-in-the-last-macos-fallback)).
+
+From the review by user flow (`R.12`, `2026-12-22`, [record](docs/development/V0_5_3_AUDIT.md#second-review-by-user-flow-slice-r12)). Slices `3.3`, `3.7`, `3.9`, `3.12`, `3.15`, `3.22`, `3.23`, `3.24`, `3.27` and `4.9` take extra findings, listed there. New slices:
+
+- [ ] **`3.29`** **Audio recorded after one source is lost is kept (F1-2, F1-5, F1-6, V-3).** Today the saved file ends where the microphone ends, and later desktop audio is deleted. Needs the owner's yes first: it changes the written rule that the microphone sets the length.
+- [ ] **`3.30`** The finished recording is forced to disk before the raw capture is deleted (F1-3).
+- [ ] **`3.31`** Library saves and deletes survive a crash or power cut: copies are forced to disk before the originals go, and an interrupted delete is repaired (F4-1, F4-2).
+- [ ] **`3.32`** The user is told when a recording fails, loses a source or can be recovered; today most of these messages reach only the closed Developer Console (F1-8, F5-1, F5-8, V-1).
+- [ ] **`3.33`** Transcription: a late cancel does not block Retry, Retry checks its files before it changes the recording, and the time limit fits long recordings (F2-2, F2-3, F2-4, F2-11).
+- [ ] **`3.34`** Speech engine set-up survives a file lock, a hung check and an interruption, and its Cancel answers at once (F2-5 to F2-8, F2-10).
+- [ ] **`3.35`** Search finds text after a failed re-transcription and in languages without spaces, and a large index can finish (F4-4, F4-10, F4-11).
+- [ ] **`3.36`** Chat reads date ranges, today and "latest" correctly, and skips recordings without text (F4-5 to F4-8).
+- [ ] **`3.37`** AI model set-up keeps a working runtime and its records when a later step fails (F3-1, F3-2, F3-4, F3-6, F3-7, F3-11, F3-12, F3-14).
 
 ### Phase 4 — Storage location and Import/Restore
 
