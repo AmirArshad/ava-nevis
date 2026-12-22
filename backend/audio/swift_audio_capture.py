@@ -22,6 +22,7 @@ import numpy as np
 from pathlib import Path
 from typing import Optional, Callable
 
+from .recorder_cli import wait_until_ready
 from .swift_helper_status import apply_helper_error, process_helper_status_line
 from .swift_pcm_alignment import SwiftPcmAligner
 
@@ -184,6 +185,8 @@ class SwiftAudioCapture:
         self.is_held: Callable[[], bool] = lambda: False
 
         self.process: Optional[subprocess.Popen] = None
+        self._process_lock = threading.Lock()
+        self._abandoned = False
         self.audio_buffer: list = []
         self.buffer_lock = threading.Lock()
         self._latest_chunk: Optional[np.ndarray] = None
@@ -424,17 +427,20 @@ class SwiftAudioCapture:
             self.helper_stream_config = None
 
             # Start the Swift helper process
-            self.process = subprocess.Popen(
-                [
-                    str(self.helper_path),
-                    "--sample-rate", str(self.sample_rate),
-                    "--channels", str(self.channels)
-                ],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                bufsize=0  # Unbuffered for real-time audio
-            )
+            with self._process_lock:
+                if self._abandoned:
+                    return False
+                self.process = subprocess.Popen(
+                    [
+                        str(self.helper_path),
+                        "--sample-rate", str(self.sample_rate),
+                        "--channels", str(self.channels)
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    bufsize=0  # Unbuffered for real-time audio
+                )
 
             print(f"  Swift helper process started (PID: {self.process.pid})", file=sys.stderr)
 
@@ -449,9 +455,14 @@ class SwiftAudioCapture:
             self._stderr_thread.start()
 
             # Wait for ready signal (covers Gatekeeper + first TCC registration)
-            if self._ready_event.wait(timeout=SWIFT_HELPER_READY_TIMEOUT_SECONDS):
+            if wait_until_ready(
+                self._ready_event, SWIFT_HELPER_READY_TIMEOUT_SECONDS, lambda: self._abandoned
+            ):
                 print("Swift audio capture ready!", file=sys.stderr)
                 return True
+
+            if self._abandoned:
+                return False
 
             if self.error_event.is_set():
                 error_message = self.last_error or "Swift helper reported an error before becoming ready"
@@ -1005,6 +1016,12 @@ class SwiftAudioCapture:
             self.warning_messages = []
             self.warning_event.clear()
             return warnings
+
+    def abandon(self) -> None:
+        """Give up a start for good, also one that has not started its helper yet."""
+        with self._process_lock:
+            self._abandoned = True
+        self.cleanup()
 
     def cleanup(self):
         """Clean up resources, joining reader threads before returning."""

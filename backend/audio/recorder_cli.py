@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 
 from .capture_hold import NOT_HELD
 from .recorder_stdin import parse_recorder_stdin_control
@@ -25,6 +26,29 @@ def add_capture_arguments(parser):
     parser.add_argument("--duration", type=int, default=0, help="Duration in seconds (0 for manual stop)")
 
 
+def _end(stdin_command, stop_event, hold, command):
+    stdin_command["cmd"] = hold.end_command(command)
+    stdin_command["received"] = True
+    stop_event.set()
+
+
+def wait_until_ready(ready, timeout, start_ended):
+    """Wait for a source to open. False after the time-out, or once a command ended the start."""
+    deadline = time.monotonic() + timeout
+    while not ready.wait(0.05):
+        if start_ended() or time.monotonic() >= deadline:
+            return False
+    return True
+
+
+def exit_after_failed_start(stdin_command, send_json):
+    """Leave a recorder that did not start. A command that ended the start gets its answer here."""
+    if "received" not in stdin_command:
+        sys.exit(1)
+    send_json({"success": True, "cancelled": True})
+    sys.exit(0)
+
+
 def read_stdin_commands(get_recorder, stdin_command, stop_event, hold=NOT_HELD):
     """Handle stop, cancel, begin and mute lines from stdin until a terminal command or its end.
 
@@ -35,8 +59,7 @@ def read_stdin_commands(get_recorder, stdin_command, stop_event, hold=NOT_HELD):
         if control is None:
             continue
         if control[0] == "terminal":
-            stdin_command["cmd"] = hold.end_command(control[1])
-            stop_event.set()
+            _end(stdin_command, stop_event, hold, control[1])
             break
         if control[0] == "begin":
             hold.begin()
@@ -52,5 +75,4 @@ def read_stdin_commands(get_recorder, stdin_command, stop_event, hold=NOT_HELD):
             continue
     else:
         # stdin EOF while capture is active — stop cleanly (no orphan).
-        stdin_command["cmd"] = hold.end_command("stop")
-        stop_event.set()
+        _end(stdin_command, stop_event, hold, "stop")

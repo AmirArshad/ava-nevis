@@ -88,7 +88,7 @@ class FakeDesktop:
         if self.session.helper_stop_error:
             raise self.session.helper_stop_error
 
-    def cleanup(self):
+    def abandon(self):
         self.session.trace.append(f"helper cleanup, sink cleared {self.audio_sink is None}")
 
     def drain_warnings(self):

@@ -64,11 +64,13 @@ def onset_seconds(path, hz):
 
 class RecorderProcess:
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
-                 wait_for="recording_started", clock_step=0.0, helper_process=False):
+                 wait_for="recording_started", clock_step=0.0, helper_process=False,
+                 helper_ready_delay=0.0):
         env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
                "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer,
                "FAKE_HOLD_TIMEOUT": str(hold_timeout), "FAKE_CLOCK_STEP": str(clock_step),
-               "FAKE_HELPER_PROCESS": "1" if helper_process else ""}
+               "FAKE_HELPER_PROCESS": "1" if helper_process else "",
+               "FAKE_HELPER_READY_DELAY": str(helper_ready_delay)}
         self.capture = Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
             [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
@@ -259,7 +261,7 @@ def _install_macos(module, delay):
         def stop_recording(self):
             self.open = False
 
-        cleanup = stop_recording
+        cleanup = abandon = stop_recording
 
         def drain_warnings(self):
             return []

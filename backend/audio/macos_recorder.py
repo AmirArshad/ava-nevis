@@ -37,7 +37,12 @@ from .macos_desktop_diagnostics import (
 )
 from .macos_pcm import _compute_subsampled_peak, _float32_to_pcm_bytes
 from .macos_stereo_repair import repair_one_sided_stereo
-from .recorder_cli import add_capture_arguments, read_stdin_commands
+from .recorder_cli import (
+    add_capture_arguments,
+    exit_after_failed_start,
+    read_stdin_commands,
+    wait_until_ready,
+)
 from .recorder_temp_paths import (
     build_recorder_temp_pcm_path,
     build_stable_wav_path_for_output,
@@ -149,6 +154,8 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
     # Tracks are placed by this clock, which nobody can set. It stops while the computer sleeps,
     # as the audio devices do. Its values never leave this process; the manifest gets frame counts.
     capture_clock = staticmethod(time.monotonic)
+    # True once a stop or cancel arrived. During start-up it ends the start.
+    _start_ended = staticmethod(lambda: False)
 
     def __init__(
         self,
@@ -430,7 +437,13 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             self.desktop_thread.daemon = True
             self.desktop_thread.start()
 
-        if self.include_mic and not self._mic_started_event.wait(timeout=MIC_START_TIMEOUT_SECONDS):
+        mic_ready = not self.include_mic or wait_until_ready(
+            self._mic_started_event, MIC_START_TIMEOUT_SECONDS, self._start_ended)
+        if self._start_ended():
+            self._abort_startup()
+            return False
+
+        if not mic_ready:
             message = f"Microphone stream did not become ready within {MIC_START_TIMEOUT_SECONDS:g} seconds."
             print(f"ERROR: {message}", file=sys.stderr)
             _send_error_message("MIC_START_TIMEOUT", message)
@@ -442,7 +455,12 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             return False
 
         if self.include_desktop and self.desktop_capture:
-            if not self._desktop_started_event.wait(timeout=DESKTOP_START_TIMEOUT_SECONDS):
+            desktop_ready = wait_until_ready(
+                self._desktop_started_event, DESKTOP_START_TIMEOUT_SECONDS, self._start_ended)
+            if self._start_ended():
+                self._abort_startup()
+                return False
+            if not desktop_ready:
                 capture_type = self.desktop_capture_type or 'unknown'
                 message = (
                     f"{capture_type} desktop audio did not become ready within "
@@ -476,9 +494,9 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             if hasattr(self.desktop_capture, "status_wakeup_event"):
                 self.desktop_capture.status_wakeup_event = None
 
-        if self.desktop_capture and hasattr(self.desktop_capture, 'cleanup'):
+        if self.desktop_capture and hasattr(self.desktop_capture, 'abandon'):
             try:
-                self.desktop_capture.cleanup()
+                self.desktop_capture.abandon()
             except Exception as e:
                 print(f"Warning: Failed to clean up desktop capture after startup error: {e}", file=sys.stderr)
 
@@ -740,7 +758,8 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
                     'rawMessage': detailed_message,
                 }
                 self._desktop_started_event.set()
-                _send_error_message(error_code, message)
+                if self._get_running():  # Else the start was given up, and whoever did that reports it.
+                    _send_error_message(error_code, message)
                 self._set_running(False)
                 return
 
@@ -1098,6 +1117,28 @@ def main():
             sys.exit(1)
 
     recorder = None
+    from .recorder_stdin import (
+        RECORDER_STDIN_CANCEL,
+        parse_recorder_stdin_command,
+        parse_recorder_stdin_control,
+        resolve_post_exception_capture_action,
+    )
+
+    stop_event = threading.Event()
+    stdin_command = {"cmd": "stop"}
+
+    def input_listener():
+        """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
+        try:
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
+        except Exception as e:
+            print(f"Error in command listener: {e}", file=sys.stderr)
+            stdin_command.update(cmd=hold.end_command("stop"), received=True)
+            stop_event.set()
+
+    input_thread = threading.Thread(target=input_listener, daemon=True)
+    input_thread.start()
+
     try:
         # Create recorder
         recorder = MacOSAudioRecorder(
@@ -1112,19 +1153,20 @@ def main():
         )
 
         # Start recording
+        recorder._start_ended = lambda: "received" in stdin_command
         if not recorder.start_recording():
-            sys.exit(1)
+            exit_after_failed_start(stdin_command, _send_json_message)
     except Exception as e:
         message = f"Recorder failed: {e}"
         print(message, file=sys.stderr)
         _send_error_message("RECORDER_FAILED", message)
         if recorder is not None:
             recorder._abort_startup()
-        sys.exit(1)
+        exit_after_failed_start(stdin_command, _send_json_message)
 
     result_emitted = False
     recording_cancelled = False
-    stdin_command = {"cmd": "stop"}
+    recorder._external_stop_event = stop_event
 
     def emit_final_result(*, exit_code: int = 0) -> None:
         nonlocal result_emitted
@@ -1174,29 +1216,6 @@ def main():
         }, getattr(recorder, 'transcription_selection', None))
         _send_json_message(result)
         sys.exit(exit_code)
-
-    from .recorder_stdin import (
-        RECORDER_STDIN_CANCEL,
-        parse_recorder_stdin_command,
-        parse_recorder_stdin_control,
-        resolve_post_exception_capture_action,
-    )
-
-    stop_event = threading.Event()
-    if recorder is not None:
-        recorder._external_stop_event = stop_event
-
-    def input_listener():
-        """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
-        try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
-        except Exception as e:
-            print(f"Error in command listener: {e}", file=sys.stderr)
-            stdin_command["cmd"] = hold.end_command("stop")
-            stop_event.set()
-
-    input_thread = threading.Thread(target=input_listener, daemon=True)
-    input_thread.start()
 
     def finish_capture_from_stdin_or_duration():
         nonlocal recording_cancelled

@@ -41,7 +41,12 @@ from .constants import (
     LINUX_CHUNK_SIZE,
     MIC_BOOST_LINEAR,
 )
-from .recorder_cli import add_capture_arguments, read_stdin_commands
+from .recorder_cli import (
+    add_capture_arguments,
+    exit_after_failed_start,
+    read_stdin_commands,
+    wait_until_ready,
+)
 from .recorder_temp_paths import (
     build_final_opus_path_for_output,
     build_recorder_temp_pcm_path,
@@ -131,6 +136,8 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
     # Tracks are placed by this clock, which nobody can set. It stops while the computer sleeps,
     # as the audio devices do. Its values never leave this process; the manifest gets frame counts.
     capture_clock = staticmethod(time.monotonic)
+    # True once a stop or cancel arrived. During start-up it ends the start.
+    _start_ended = staticmethod(lambda: False)
 
     def __init__(
         self,
@@ -392,7 +399,13 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             self.desktop_thread.daemon = True
             self.desktop_thread.start()
 
-        if self.include_mic and not self._mic_started_event.wait(timeout=MIC_START_TIMEOUT_SECONDS):
+        mic_ready = not self.include_mic or wait_until_ready(
+            self._mic_started_event, MIC_START_TIMEOUT_SECONDS, self._start_ended)
+        if self._start_ended():
+            self._abort_startup()
+            return False
+
+        if not mic_ready:
             message = (
                 f"Microphone stream did not become ready within "
                 f"{MIC_START_TIMEOUT_SECONDS:g} seconds."
@@ -407,7 +420,12 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             return False
 
         if self._desktop_enabled:
-            if not self._desktop_started_event.wait(timeout=DESKTOP_START_TIMEOUT_SECONDS):
+            desktop_ready = wait_until_ready(
+                self._desktop_started_event, DESKTOP_START_TIMEOUT_SECONDS, self._start_ended)
+            if self._start_ended():
+                self._abort_startup()
+                return False
+            if not desktop_ready:
                 self._desktop_give_up = True
                 self._note_desktop_runtime_failure(
                     f"Desktop audio did not become ready within "
@@ -1211,6 +1229,27 @@ def main() -> None:
     _send_configuring_devices_event()
 
     recorder = None
+    from .recorder_stdin import (
+        RECORDER_STDIN_CANCEL,
+        parse_recorder_stdin_command,
+        parse_recorder_stdin_control,
+        resolve_post_exception_capture_action,
+    )
+
+    stop_event = threading.Event()
+    stdin_command = {"cmd": "stop"}
+
+    def input_listener():
+        try:
+            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
+        except Exception as exc:
+            print(f"Error in command listener: {exc}", file=sys.stderr)
+            stdin_command.update(cmd=hold.end_command("stop"), received=True)
+            stop_event.set()
+
+    input_thread = threading.Thread(target=input_listener, daemon=True)
+    input_thread.start()
+
     try:
         recorder = LinuxAudioRecorder(
             mic_device_id=args.mic,
@@ -1222,19 +1261,19 @@ def main() -> None:
             audio_only=args.audio_only,
             hold=hold,
         )
+        recorder._start_ended = lambda: "received" in stdin_command
         if not recorder.start_recording():
-            sys.exit(1)
+            exit_after_failed_start(stdin_command, _send_json_message)
     except Exception as exc:
         message = f"Recorder failed: {exc}"
         print(message, file=sys.stderr)
         _send_error_message("RECORDER_FAILED", message)
         if recorder is not None:
             recorder._abort_startup()
-        sys.exit(1)
+        exit_after_failed_start(stdin_command, _send_json_message)
 
     result_emitted = False
     recording_cancelled = False
-    stdin_command = {"cmd": "stop"}
 
     def emit_final_result(*, exit_code: int = 0) -> None:
         nonlocal result_emitted
@@ -1278,26 +1317,6 @@ def main() -> None:
         }, getattr(recorder, "transcription_selection", None))
         _send_json_message(result)
         sys.exit(exit_code)
-
-    from .recorder_stdin import (
-        RECORDER_STDIN_CANCEL,
-        parse_recorder_stdin_command,
-        parse_recorder_stdin_control,
-        resolve_post_exception_capture_action,
-    )
-
-    stop_event = threading.Event()
-
-    def input_listener():
-        try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
-        except Exception as exc:
-            print(f"Error in command listener: {exc}", file=sys.stderr)
-            stdin_command["cmd"] = hold.end_command("stop")
-            stop_event.set()
-
-    input_thread = threading.Thread(target=input_listener, daemon=True)
-    input_thread.start()
 
     def finish_capture_from_stdin_or_duration():
         nonlocal recording_cancelled

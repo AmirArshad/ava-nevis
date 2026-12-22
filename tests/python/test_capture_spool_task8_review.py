@@ -780,7 +780,7 @@ def test_abort_startup_awaits_helper_reader_before_spool_release(tmp_path):
             thread.join(timeout=2.0)
         join_calls.append("joined")
 
-    recorder.desktop_capture.cleanup = fake_cleanup
+    recorder.desktop_capture.abandon = fake_cleanup
     thread.start()
     assert entered.wait(timeout=1.0)
     recorder._abort_startup()
