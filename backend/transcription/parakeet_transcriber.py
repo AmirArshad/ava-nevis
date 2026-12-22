@@ -664,12 +664,14 @@ class ParakeetTranscriber(BaseTranscriber):
                         window['audioStart'],
                         window['audioEnd'],
                     )
-                    words.extend(self.adapter.transcribe_window(
+                    heard = self.adapter.transcribe_window(
                         pcm,
                         input_start=window['audioStart'],
                         input_end=window['audioEnd'],
-                    ))
-                retained = assign_words_to_speaker_turns(words, speaker_segments)
+                    )
+                    words.extend({**word, '_window': window} for word in heard)
+                retained = assign_words_to_speaker_turns(
+                    words, [*speaker_segments, *(guided_turns.get('briefSpeakerSegments') or [])])
                 diarization = {
                     'status': 'completed',
                     'model': str(guided_turns.get('modelRef') or ''),

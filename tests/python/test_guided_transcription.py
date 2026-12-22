@@ -76,6 +76,130 @@ def test_assign_words_to_speaker_turns_drops_words_outside_unpadded_turns():
     ) == []
 
 
+def _turn(start, end, speaker):
+    return {'start': start, 'end': end, 'speaker': speaker}
+
+
+def _heard(window, *words, estimated=True):
+    """Words as one window's ASR pass returns them, marked with the window that heard them."""
+    return [
+        {'start': start, 'end': end, 'text': text, 'estimated': estimated, '_window': window}
+        for start, end, text in words
+    ]
+
+
+def _touching(words, turns):
+    """The words that overlap a turn. The references below do not cover the words beside one."""
+    return [
+        word for word in words
+        if not isinstance(word.get('start'), float) or not isinstance(word.get('text'), str)
+        or word['end'] < word['start']
+        or any(temporal_overlap(word, turn) > 0 for turn in guided.normalize_speaker_turns(turns))
+    ]
+
+
+def _spoken(assigned):
+    return [(word['speaker'], word['text']) for word in assigned]
+
+
+@pytest.mark.parametrize('word_start,word_end', [
+    (9.92, 10.0),   # ends exactly where the turn starts: the ASR put it one frame early
+    (9.76, 9.84),   # ends before the turn starts
+    (10.0, 10.16),  # starts with the turn
+    (10.0, 10.0),   # no length: Parakeet gives a one-token word a duration of zero
+])
+def test_first_word_of_a_speaker_turn_is_kept_once(word_start, word_end):
+    turns = [_turn(5.0, 9.4, 'SPEAKER_00'), _turn(10.0, 14.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = [
+        *_heard(first, (8.0, 8.4, 'Can'), (8.4, 9.3, 'you?')),
+        *_heard(second, (word_start, word_end, 'I'), (10.16, 10.4, 'will'), (10.4, 10.8, 'add')),
+    ]
+    assigned = guided.assign_words_to_speaker_turns(words, turns)
+    assert _spoken(assigned) == [
+        ('SPEAKER_00', 'Can'), ('SPEAKER_00', 'you?'),
+        ('SPEAKER_01', 'I'), ('SPEAKER_01', 'will'), ('SPEAKER_01', 'add'),
+    ]
+    assert all('_window' not in word for word in assigned)
+
+
+@pytest.mark.parametrize('word_start,word_end', [(9.92, 10.0), (10.0, 10.0)])
+def test_back_to_back_turns_keep_a_boundary_word_once_when_both_windows_heard_it(word_start, word_end):
+    turns = [_turn(5.0, 10.0, 'SPEAKER_00'), _turn(10.0, 14.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = [
+        *_heard(first, (9.0, 9.4, 'okay.'), (word_start, word_end, 'I')),
+        *_heard(second, (word_start, word_end, 'I'), (10.16, 10.4, 'will')),
+    ]
+    assert [text for _speaker, text in _spoken(guided.assign_words_to_speaker_turns(words, turns))] == [
+        'okay.', 'I', 'will',
+    ]
+
+
+def test_edge_words_of_the_neighbour_window_do_not_appear_twice():
+    turns = [_turn(5.0, 9.6, 'SPEAKER_00'), _turn(10.0, 14.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = [
+        # The first window ends inside "I will" and spells it another way.
+        *_heard(first, (9.2, 9.5, 'done.'), (9.88, 9.95, "I'll")),
+        # The second window starts inside "done." and hears it a little later.
+        *_heard(second, (9.66, 9.7, 'done.'), (9.88, 9.96, 'I'), (10.1, 10.4, 'will')),
+    ]
+    assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
+        ('SPEAKER_00', 'done.'), ('SPEAKER_01', 'I'), ('SPEAKER_01', 'will'),
+    ]
+
+
+def test_same_word_timed_differently_by_two_windows_is_kept_once():
+    turns = [_turn(5.0, 9.8, 'SPEAKER_00'), _turn(10.0, 14.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = [
+        *_heard(first, (9.7, 9.86, 'so')),
+        *_heard(second, (9.92, 9.98, 'so'), (10.1, 10.4, 'next')),
+    ]
+    assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
+        ('SPEAKER_00', 'so'), ('SPEAKER_01', 'next'),
+    ]
+
+
+def test_a_word_really_said_twice_at_a_turn_start_is_kept_twice():
+    turns = [_turn(10.0, 14.0, 'SPEAKER_01')]
+    window, = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = _heard(window, (9.84, 9.92, 'I'), (10.0, 10.16, 'I'), (10.16, 10.4, 'think'))
+    assert [word['text'] for word in guided.assign_words_to_speaker_turns(words, turns)] == ['I', 'I', 'think']
+
+
+def test_a_late_last_word_stays_with_the_speaker_who_was_talking():
+    # ONNX knows only where a word starts; its end is where the next word starts.
+    turns = [_turn(5.0, 9.6, 'SPEAKER_00'), _turn(10.0, 14.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = [
+        *_heard(first, (9.64, 9.95, 'done.')),
+        *_heard(second, (10.0, 10.4, 'Next')),
+    ]
+    assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
+        ('SPEAKER_00', 'done.'), ('SPEAKER_01', 'Next'),
+    ]
+
+
+def test_words_in_a_short_pause_of_one_speaker_are_kept():
+    turns = [_turn(5.0, 7.0, 'SPEAKER_00'), _turn(7.5, 9.0, 'SPEAKER_00')]
+    window, = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = _heard(window, (6.0, 6.4, 'and'), (7.1, 7.3, 'then'), (7.5, 7.5, 'we'), (7.6, 8.0, 'go'))
+    assert [word['text'] for word in guided.assign_words_to_speaker_turns(words, turns)] == [
+        'and', 'then', 'we', 'go',
+    ]
+
+
+def test_a_word_inside_a_dropped_short_turn_of_another_speaker_is_not_given_away():
+    turns = [_turn(5.0, 7.0, 'SPEAKER_00'), _turn(7.1, 7.4, 'SPEAKER_01'), _turn(7.5, 9.0, 'SPEAKER_00')]
+    window, = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = _heard(window, (6.0, 6.4, 'and'), (7.15, 7.35, 'yes'), (7.6, 8.0, 'go'), estimated=False)
+    assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
+        ('SPEAKER_00', 'and'), ('SPEAKER_00', 'go'),
+    ]
+
+
 def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeypatch, tmp_path):
     audio_path = tmp_path / "meeting.opus"
     audio_path.write_bytes(b"audio")
@@ -88,7 +212,10 @@ def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeyp
         guided,
         "run_diarization",
         lambda _audio, **_kwargs: (
-            [{"start": 0.0, "end": 1.8, "speaker": "SPEAKER_00"}],
+            [
+                {"start": 0.0, "end": 1.8, "speaker": "SPEAKER_00"},
+                {"start": 1.9, "end": 2.2, "speaker": "SPEAKER_01"},
+            ],
             "exclusive_speaker_diarization",
             "cuda",
         ),
@@ -105,6 +232,7 @@ def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeyp
     assert result["speakerCount"] == 1
     assert result["hasUsableWindows"] is True
     assert result["speakerSegments"] == [{"start": 0.0, "end": 1.8, "speaker": "SPEAKER_00"}]
+    assert result["briefSpeakerSegments"] == [{"start": 1.9, "end": 2.2, "speaker": "SPEAKER_01"}]
     assert not hasattr(guided, "create_transcriber"), "Whisper transcription left with H-3"
 
 
@@ -231,6 +359,7 @@ def test_assign_words_to_speaker_turns_matches_quadratic_reference_exactly():
             {"start": float("nan"), "end": 1.0, "text": "bad"},
             {"start": 1.0, "end": 2.0, "text": None},
         ])
+        words = _touching(words, turns)
         assert guided.assign_words_to_speaker_turns(words, turns) == reference_assign(words, turns)
 
 
@@ -412,6 +541,7 @@ def test_assign_words_to_speaker_turns_matches_linear_reference_and_handles_repe
         # Include an out-of-order long word (>130s) to exercise overflow bucket too.
         if trial == 0:
             words.append({"start": 0.1, "end": 140.0, "text": "the"})
+        words = _touching(words, turns)
         got = assign_words_to_speaker_turns(words, turns)
         expected = reference_assign(words, turns)
         assert got == expected

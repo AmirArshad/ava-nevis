@@ -9,14 +9,15 @@ unpadded turns (``assign_words_to_speaker_turns``).
 from __future__ import annotations
 
 import argparse
-from bisect import bisect_left, insort
+from bisect import bisect_left, bisect_right, insort
+from itertools import accumulate
 import json
 import math
 import re
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from .diarization_pipeline import (
     DEFAULT_ENGINE,
@@ -36,6 +37,9 @@ DEFAULT_TURN_PADDING_SECONDS = 0.35
 DEFAULT_MAX_WINDOW_SECONDS = 18.0
 DEFAULT_MERGE_GAP_SECONDS = 0.6
 DEFAULT_MIN_TURN_SECONDS = 0.5
+
+# How far apart two windows may time the same spoken word.
+SAME_WORD_SECONDS = 0.5
 
 _NON_WORD_RE = re.compile(r"[^\w]+")
 
@@ -125,12 +129,105 @@ def build_diarization_guided_windows(
     return windows
 
 
+def _word_key(text: str) -> str:
+    # Whitespace is a subset of [^\w], so it needs no separate clean-up first.
+    return _NON_WORD_RE.sub("", text.casefold())
+
+
+def _turns_near(turns: List[Dict[str, Any]]) -> Callable[[float, float], List[Dict[str, Any]]]:
+    """Return a lookup for the sorted ``turns`` no further than the padding from a time span."""
+    starts = [turn["start"] for turn in turns]
+    latest_ends = list(accumulate((turn["end"] for turn in turns), max))
+    reach = DEFAULT_TURN_PADDING_SECONDS + 1e-6
+
+    def lookup(start: float, end: float) -> List[Dict[str, Any]]:
+        first = bisect_left(latest_ends, start - reach)
+        last = bisect_right(starts, end + reach)
+        return [turn for turn in turns[first:last] if turn["end"] >= start - reach]
+
+    return lookup
+
+
+def _edge_word_turn(
+    start: float,
+    end: float,
+    turns: List[Dict[str, Any]],
+    brief_turns: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Return the turn a word beside every turn belongs to: the nearest one within the padding."""
+    # A turn too short to transcribe still tells who was talking.
+    brief_speakers = {
+        turn["speaker"] for turn in brief_turns
+        if turn["start"] < end and turn["end"] > start or turn["start"] <= start < turn["end"]
+    }
+    best: Optional[Dict[str, Any]] = None
+    best_rank: Optional[tuple] = None
+    for turn in turns:
+        if brief_speakers and turn["speaker"] not in brief_speakers:
+            continue
+        distance = max(turn["start"] - end, start - turn["end"], 0.0)
+        # On a tie the later turn wins: the word starts it.
+        rank = (distance, -turn["start"], turn["speaker"])
+        if best_rank is None or rank < best_rank:
+            best, best_rank = turn, rank
+    return best
+
+
+def _window_owns(window: Optional[Dict[str, Any]], turn: Dict[str, Any], start: float) -> bool:
+    if window is None:
+        return True
+    position = min(max(start, turn["start"]), turn["end"])
+    return window["speaker"] == turn["speaker"] and window["start"] <= position <= window["end"]
+
+
+def _add_edge_words(
+    assigned: List[Dict[str, Any]],
+    edge_words: List[Dict[str, Any]],
+    turns: List[Dict[str, Any]],
+    brief_turns: List[Dict[str, Any]],
+) -> None:
+    """Add the words that overlap no turn but sit at the edge of one.
+
+    Speech recognition and speaker identification time the same sound a little
+    differently, so the first word of a turn can end before the turn starts, and
+    a word can have no length at all. The padding makes the neighbour window hear
+    such a word too, so only the window of the word's own turn may add it.
+    """
+    near_turns = _turns_near(turns)
+    near_brief_turns = _turns_near(brief_turns)
+    words_by_key: Dict[str, List[Dict[str, Any]]] = {}
+    for word in assigned:
+        words_by_key.setdefault(_word_key(word["text"]), []).append(word)
+    for word in edge_words:
+        start = word["_start"]
+        # An estimated end is only where the next word starts, so it says nothing about the turn.
+        end = start if word.get("estimated") else word["_end"]
+        turn = _edge_word_turn(start, end, near_turns(start, end), near_brief_turns(start, end))
+        window = word.get("_window")
+        if turn is None or not _window_owns(window, turn, start):
+            continue
+        same_words = words_by_key.setdefault(_word_key(word["text"]), [])
+        if any(
+            other.get("_window") is not window and abs(other["_start"] - start) <= SAME_WORD_SECONDS
+            for other in same_words
+        ):
+            continue
+        candidate = {**word, "speaker": turn["speaker"]}
+        same_words.append(candidate)
+        assigned.append(candidate)
+
+
 def assign_words_to_speaker_turns(
     words: Iterable[Dict[str, Any]],
     speaker_segments: Iterable[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Keep words inside turns and resolve overlapping labels deterministically."""
-    turns = normalize_speaker_turns(speaker_segments)
+    """Give each word to a speaker turn and resolve overlapping labels deterministically.
+
+    ``_window`` on a word names the window that heard it; like every key that
+    starts with an underscore it is not part of the result.
+    """
+    all_turns = normalize_speaker_turns(speaker_segments, min_turn_seconds=0.0)
+    turns = normalize_speaker_turns(all_turns)
     if not turns:
         return []
 
@@ -144,6 +241,7 @@ def assign_words_to_speaker_turns(
         prefix_max_end.append(running_max)
 
     assigned: List[Dict[str, Any]] = []
+    edge_words: List[Dict[str, Any]] = []
     # Time-bucketed index (2-second bins) per normalized word key so duplicate
     # overlap resolution stays O(1) amortized on repeated words ("the", "and")
     # while preserving exact smallest-insertion-index semantics (L3).
@@ -205,7 +303,7 @@ def assign_words_to_speaker_turns(
             continue
         start = _to_float(word.get("start"), math.nan)
         end = _to_float(word.get("end"), math.nan)
-        if not math.isfinite(start) or not math.isfinite(end) or end <= start:
+        if not math.isfinite(start) or not math.isfinite(end) or end < start:
             continue
 
         # Turns are sorted by start; only turns with turn["start"] < end can overlap.
@@ -228,6 +326,7 @@ def assign_words_to_speaker_turns(
                     best_speaker = turn["speaker"]
 
         if best_rank is None:
+            edge_words.append({**word, "_start": start, "_end": end})
             continue
 
         candidate = {
@@ -237,8 +336,7 @@ def assign_words_to_speaker_turns(
             "_start": start,
             "_end": end,
         }
-        # Whitespace is a subset of [^\w], so it needs no separate clean-up first.
-        key = _NON_WORD_RE.sub("", text.casefold())
+        key = _word_key(text)
         duplicate_index: Optional[int] = None
         if key:
             key_bins = bins_by_key.get(key)
@@ -294,6 +392,8 @@ def assign_words_to_speaker_turns(
                 _unindex_word(key, duplicate_index, prev["_start"], prev["_end"])
                 _index_word(key, duplicate_index, start, end, sorted_insert=True)
 
+    brief_turns = [turn for turn in all_turns if turn["end"] - turn["start"] < DEFAULT_MIN_TURN_SECONDS]
+    _add_edge_words(assigned, edge_words, turns, brief_turns)
     assigned.sort(key=lambda item: (item["start"], item["end"], item["speaker"]))
     return [
         {key: value for key, value in item.items() if not key.startswith("_")}
@@ -351,6 +451,11 @@ def diarize_for_guided_transcription(
         "audioPath": str(source_audio),
         "duration": audio_duration,
         "speakerSegments": normalized_segments,
+        # Too short to transcribe on their own, but they tell who said a word beside a longer turn.
+        "briefSpeakerSegments": [
+            turn for turn in normalize_speaker_turns(speaker_segments, min_turn_seconds=0.0)
+            if turn["end"] - turn["start"] < DEFAULT_MIN_TURN_SECONDS
+        ],
         "annotationSource": annotation_source,
         "device": device,
         "modelRef": effective_model_ref,

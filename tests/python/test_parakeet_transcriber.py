@@ -94,6 +94,55 @@ def test_guided_turns_retain_speakers_in_the_candidate(tmp_path):
     assert '\nhello\n' in output.read_text()
 
 
+def test_guided_transcript_keeps_the_first_word_of_a_speaker_turn(tmp_path):
+    from backend.transcription.parakeet_segments import token_words
+
+    # Token starts as the ONNX engine reports them, on its 80 ms grid. "I" starts one step
+    # before the turn, and the padded windows of both speakers hear it.
+    tokens = [(8.0, ' Can'), (8.48, ' you'), (8.96, ' help?'), (9.92, ' I'), (10.0, ' will'),
+              (10.4, ' add'), (10.8, ' it.')]
+
+    class OnnxLikeAdapter:
+        device = 'cpu'
+
+        def transcribe_window(self, _pcm, *, input_start, input_end):
+            return token_words(
+                [{'text': text, 'start': start - input_start} for start, text in tokens
+                 if input_start <= start < input_end],
+                input_start=input_start, input_end=input_end, starts_only=True)
+
+    transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-onnx-cpu-v1', ffmpeg='ffmpeg')
+    transcriber.adapter = OnnxLikeAdapter()
+    transcriber._duration = lambda _: 15.0
+    transcriber._decode = lambda *args: b'\0' * 32000
+    output = tmp_path / 'guided.md'
+    turns = {'speakerSegments': [
+        {'start': 7.9, 'end': 9.6, 'speaker': 'SPEAKER_00'},
+        {'start': 10.04, 'end': 12.0, 'speaker': 'SPEAKER_01'},
+    ]}
+
+    result = transcriber.transcribe_file('audio.opus', str(output), guided_turns=turns)
+
+    assert [(item['speaker'], item['text']) for item in result['segments']] == [
+        ('Speaker 1', 'Can you help?'), ('Speaker 2', 'I will add it.'),
+    ]
+    assert [cue['text'] for cue in result['captionCues']] == ['Can you help?', 'I will add it.']
+    assert '\nI will add it.\n' in output.read_text()
+    assert '_window' not in json.dumps(result)
+
+    # A short turn of the second speaker between two turns of the first one is too short to
+    # transcribe, so its words must not be given to the first speaker.
+    turns = {
+        'speakerSegments': [
+            {'start': 7.9, 'end': 9.8, 'speaker': 'SPEAKER_00'},
+            {'start': 10.3, 'end': 12.0, 'speaker': 'SPEAKER_00'},
+        ],
+        'briefSpeakerSegments': [{'start': 9.85, 'end': 10.2, 'speaker': 'SPEAKER_01'}],
+    }
+    result = transcriber.transcribe_file('audio.opus', guided_turns=turns)
+    assert 'I' not in result['text'].split()
+
+
 def test_guided_turns_without_usable_windows_do_not_load_parakeet(monkeypatch):
     transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
     transcriber._duration = lambda _: 5.0
