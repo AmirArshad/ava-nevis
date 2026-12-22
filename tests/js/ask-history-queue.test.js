@@ -125,6 +125,12 @@ const EXITS = [
   ['cancelled while the memory is read', {
     on: { memory: cancel() }, error: REASON, cancelled: true, trace: `${LOAD} memory ${CANCEL_CHILD} >cancelled settled slot-free`,
   }],
+  ['cancelled during the last check', {
+    on: { 'eligibility#3': cancel() }, error: REASON, cancelled: true, trace: `${FIT} ${CANCEL_CHILD} >cancelled settled slot-free`,
+  }],
+  ['cancelled during the last check before a one-shot run', {
+    server: false, on: { 'eligibility#3': cancel() }, error: REASON, cancelled: true, trace: `${CLI_FIT} ${CANCEL_CHILD} >cancelled settled slot-free`,
+  }],
   ['the model no longer fits', {
     on: { 'eligibility#3': changed((summary) => { summary.fit = { blocked: true, reason: 'Not enough memory.' }; }) }, error: 'Not enough memory.',
     trace: `${FIT} slot-free >error ${END_CHILD} settled`,

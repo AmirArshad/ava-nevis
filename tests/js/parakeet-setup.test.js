@@ -533,6 +533,35 @@ test('validation cancellation stops before probing and preserves installed artif
   }).status, 'ready');
 });
 
+test('a cancelled validation is reported as a cancel, not as an unknown engine', async () => {
+  const controller = new AbortController();
+  const validate = (cancelSignal) => validateParakeet({
+    userDataDir: userData(), adapterId: 'no-such-adapter', cancelSignal, probeDevice: async () => null,
+  });
+  await assert.rejects(validate(controller.signal), (error) => error.code === 'PARAKEET_SELECTION_UNAVAILABLE');
+  controller.abort();
+  await assert.rejects(validate(controller.signal), (error) => error.code === 'AI_ADDON_SETUP_CANCELLED');
+});
+
+test('a device check that a cancel stops is reported as a cancel, not as a missing GPU', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  const stoppedBy = (controller) => async () => { controller.abort(); throw new Error('killed'); };
+  const setup = new AbortController();
+  await assert.rejects(
+    setupParakeet(setupOptions(root, lock, { cancelSignal: setup.signal, probeDevice: stoppedBy(setup) })),
+    (error) => error.code === 'AI_ADDON_SETUP_CANCELLED',
+  );
+  await setupParakeet(setupOptions(root, lock));
+  const check = new AbortController();
+  await assert.rejects(
+    validateParakeet({
+      userDataDir: root, lock, adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', cancelSignal: check.signal, probeDevice: stoppedBy(check),
+    }),
+    (error) => error.code === 'AI_ADDON_SETUP_CANCELLED',
+  );
+});
+
 test('removal waits for pending work and does not delete recordings', async () => {
   const root = userData();
   const lock = fixtureLock();

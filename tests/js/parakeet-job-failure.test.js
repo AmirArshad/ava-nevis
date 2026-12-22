@@ -57,6 +57,28 @@ test('cancel, delete and Quit at any step before the commit stop the job there',
   }
 });
 
+test('a cancel, delete or Quit during the engine check wins over an engine that is not ready', async (t) => {
+  for (const [way, expected] of Object.entries(WAYS)) {
+    const harness = createParakeetHarness(t, { points: { 'engine status': (job) => {
+      job[way]();
+      return { status: 'missing', code: 'PARAKEET_NOT_INSTALLED' };
+    } } });
+    assert.equal((await harness.runJob()).error?.code, expected.code, way);
+    assert.deepEqual(harness.after('engine status'), [...CLEAN, ...expected.end], way);
+  }
+});
+
+test('a cancel, delete or Quit while a Store build looks for CUDA starts no GPU check', async (t) => {
+  for (const [way, expected] of Object.entries(WAYS)) {
+    const harness = createParakeetHarness(t, { overrides: {
+      requiresStoreParakeetCuda: () => true,
+      getParakeetSystemCudaDirs: async () => { harness.control[way](); return ['cuda']; },
+    } });
+    assert.equal((await harness.runJob()).error?.code, expected.code, way);
+    assert.deepEqual(harness.after('engine status'), [...CLEAN, ...expected.end], way);
+  }
+});
+
 test('a job that is no longer wanted when the slot comes free never starts', async (t) => {
   for (const [way, expected] of Object.entries(WAYS)) {
     const harness = createParakeetHarness(t, { points: { 'slot taken': (job) => { job[way](); } } });
