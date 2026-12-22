@@ -538,7 +538,7 @@ Implemented in slices `R.1` to `R.7`, `R.10` and `R.11`: 92 move commits (51,862
 | `backend/meeting_manager.py` | 1,773 | 1,498 | 1,500 |
 | `backend/history_qa/retrieval.py` | 1,670 | 1,019 | 1,400 |
 | `backend/audio/streaming_post_processor.py` | 1,563 | 1,189 | 1,400 |
-| `backend/audio/windows_recorder.py` | 1,524 | 1,497 | 1,500 |
+| `backend/audio/windows_recorder.py` | 1,524 | 1,497, later 1,417 | 1,500 |
 | `backend/audio/linux_recorder.py` | 1,567 | 1,492 | 1,500 |
 | `backend/audio/macos_recorder.py` | 1,765 | 1,721 | 1,650, missed |
 
@@ -719,7 +719,25 @@ Run on CachyOS with an NVIDIA GPU from the final tree and from `4c72466a`, each 
 
 The test speech plays in a loop, so the two runs recorded different parts of it. In the final run the short recording from the quit check gave "No speech transcribed", because a loud test tone covers the speech. The old transcriber gives the same text for all four files, and with the tone filtered out all of its speech is found.
 
-Not run: the same recordings on Windows, which is an open gate. macOS follows.
+Windows and macOS follow.
+
+### Part B on Windows
+
+Run on Windows 11 x64 with an NVIDIA RTX 4070 on `2026-12-22`, after 3A was built, from source and in the packaged app. The two were not compared with an older tree step by step, because nothing in them pointed to the refactor.
+
+| Check | Source | Packaged |
+|---|---|---|
+| Record, mute each source, stop, transcribe, cancel, quit while recording, kill and recover | Passed | Passed |
+| First start: set-up opens, nothing is downloaded | Passed | Passed |
+| Import, and export as Markdown, text, JSON, SRT, VTT and ZIP | Passed | Not run: the file dialogs cannot be driven |
+| Parakeet on the GPU and on the CPU, Qwen3-ASR on the GPU | Passed | Passed |
+| Speaker identification | Not available: the program is not built in a source tree | Passed |
+| Summary and Chat with cited answers, model released afterwards, one model process at a time | Passed | Passed |
+| History, rename, tag, speaker name, search, delete | Passed | Passed |
+| Settings, Downloads, storage and GPU state | Passed | Passed |
+| Closing the window while recording: a question, then minimised, and the recording goes on | Passed | Not run |
+
+No error reached the console. The recordings are in the [recorder check](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332).
 
 ### Part B on macOS
 

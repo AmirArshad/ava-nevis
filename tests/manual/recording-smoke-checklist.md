@@ -203,9 +203,37 @@ Not run, because they need a person at the Mac: a real microphone and a real out
 
 **Windows**
 
-- [ ] Check in the first two lines above that desktop audio is not early or late against the microphone after the countdown.
-- [ ] Save a long recording with the virus scanner on. The save finishes and nothing is offered for recovery.
-- [ ] Do not run the clock line on Windows as a gate. That part of slice 3.9 is still to be built.
+- [x] Check in the first two lines above that desktop audio is not early or late against the microphone after the countdown. Passed `2026-12-22`.
+- [x] Save a long recording with the virus scanner on. The save finishes and nothing is offered for recovery. Passed `2026-12-22` with 20 minutes.
+- [ ] Repeat the clock and sleep lines from Linux. The Windows part of slice 3.9 is built, so both lines count here too.
+
+**Results on Windows (`2026-12-22`)**
+
+Windows 11 x64 with an NVIDIA RTX 4070, real loopback of the speakers, a virtual cable as the microphone, a test profile. "Source" ran from the branch between `c31aaf6b` and `abdba082`. "Packaged" is the unsigned app built from `9b12aff4`. The start, discard and recovery lines, speaker identification and a summary were repeated after two small changes to the look of one banner (`6a588830`). Known sounds were played at known times and found again in the saved file, so nothing here was judged by ear. In a normal recording desktop audio lies 0.045 seconds and the microphone 0.065 to 0.085 seconds behind the sound. "In step" means that the distance between the two stays the same.
+
+| Check | Source | Packaged |
+|---|---|---|
+| Nothing from the countdown in the file, nothing after it missing, in all three capture modes | Passed | Passed |
+| Discard while devices start, in the countdown and right after | Passed | Passed |
+| Quit at the same three moments. Right after the countdown, a very short recording is saved to History | Passed | Passed |
+| Mute and unmute each source while recording | Passed | Passed |
+| A device that is missing at the start: told once, the next recording works | Passed | Passed |
+| Two minutes with a pause of 20 s in the desktop sound | In step within 0.001 s | In step within 0.001 s |
+| A pause in the desktop sound across the end of the countdown and within it | Passed | Passed |
+| Stop, then quit at once: in History once | Passed | Passed |
+| Five silent minutes of desktop audio only: nothing reported lost, later sound in place | Passed, within 0.002 s | Not run |
+| Only the app ended (Parakeet, Qwen3-ASR and audio only). Windows ends the recorder with it, so the recording is offered for recovery, unlike on a Mac | Passed, in step, chosen engine kept | Passed, in step, chosen engine kept |
+| App and recorder ended together, then recovered: desktop audio in the file and in step | Passed | Passed |
+| A `v0.5.2` capture recovered: desktop audio in the file | Passed, in step within 0.02 s | Not run |
+| Failed save with Qwen3-ASR (library locked by another program, and read-only), setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself, Retry was not needed | Passed | Passed |
+| A discarded recording is not offered after a relaunch | Passed | Passed |
+| Virtual microphone or output switched off while recording, with and without the other source. Not a real unplug | Audio kept and in step. Two missing messages found and fixed | Not run |
+| Message in the window in front, notification with it minimised and closed | Passed after `9b3de2c9` and `ea3b78a0` | Not run |
+| Twenty minutes with the virus scanner on: saved, in step, nothing offered for recovery | Not run | Passed: the distance between the tracks did not change at all, and the save took 13 s |
+| Files of the library locked by another program while a transcript is published, a recovery request is written or a recording is deleted; a lost reply after a save | Passed. One older limit, see `todo.md` | Not run |
+| Save to a network path of the same PC, also over an existing file. The library folder is refused through every form of its path | Passed | Not run |
+
+Not run, because they need a person at the PC: a real microphone and a real output unplugged, a notification with the window behind another one, sleep, and a changed system clock.
 
 ## Cross-platform
 
