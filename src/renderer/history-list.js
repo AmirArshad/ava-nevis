@@ -1,6 +1,8 @@
 // The History list: loading and caching recordings, search, refresh and the list rows.
 
 let meetingHistoryRequestEpoch = 0;
+/** Counts the changes this window made to `meetings`, so an older list is not taken for the newest state. */
+let meetingListChanges = 0;
 let inFlightQueueHistoryRefreshPromise = null;
 const inFlightMeetingDetailRequests = new Map();
 const prefetchedMeetingDetails = new Map();
@@ -85,7 +87,9 @@ function storePrefetchedMeeting(key, meeting, requestGen) {
   schedulePrefetchExpirySweep();
 }
 
+/** Call this with every change of a recording: a list that was asked for before is older than the change. */
 function clearInFlightQueueHistoryRefresh() {
+  meetingListChanges += 1;
   inFlightQueueHistoryRefreshPromise = null;
 }
 
@@ -381,7 +385,7 @@ function createMeetingListItem(meeting) {
   return item;
 }
 
-// Load meeting history
+/** Loads the list. Returns what failed, for a caller that has to say so. */
 async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {}) {
   const canTrackQueueRefresh = typeof inFlightQueueHistoryRefreshPromise !== 'undefined';
   if (!scan && !fromQueueEvent && canTrackQueueRefresh && inFlightQueueHistoryRefreshPromise) {
@@ -392,6 +396,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
   }
 
   const run = (async () => {
+    const outcome = { scanFailed: false, listFailed: false };
     if (scan) {
       try {
         const scanResult = await window.electronAPI.scanRecordings();
@@ -400,13 +405,22 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
         }
       } catch (scanError) {
         console.warn('Scan failed:', scanError);
+        outcome.scanFailed = true;
       }
     }
 
     const requestEpoch = ++meetingHistoryRequestEpoch;
     try {
-      const loadedMeetings = await window.electronAPI.listMeetings();
-      if (requestEpoch !== meetingHistoryRequestEpoch) return;
+      let loadedMeetings;
+      let next;
+      do {
+        const changesAtRequest = meetingListChanges;
+        loadedMeetings = await window.electronAPI.listMeetings();
+        next = resolveLoadedList({
+          request: requestEpoch, newestRequest: meetingHistoryRequestEpoch, changesAtRequest, changes: meetingListChanges,
+        });
+      } while (next === 'ask-again');
+      if (next === 'drop') return outcome;
       meetings = loadedMeetings;
       if (meetingSearchQueryNormalized) {
         void runHistorySearch(meetingSearchQuery);
@@ -417,12 +431,13 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
       const emptyDetail = document.getElementById('meeting-details-empty');
       if (!currentMeetingId && emptyDetail) emptyDetail.style.display = meetings.length ? 'flex' : 'none';
     } catch (error) {
-      if (requestEpoch !== meetingHistoryRequestEpoch) return;
+      if (requestEpoch !== meetingHistoryRequestEpoch) return outcome;
+      outcome.listFailed = true;
       console.error('Failed to load meeting history:', error);
       setPlaceholder(meetingList, 'Could not load recordings. Refresh to try again.');
       renderActivityList();
-      return;
     }
+    return outcome;
   })();
 
   if (fromQueueEvent && canTrackQueueRefresh) {
@@ -663,11 +678,27 @@ async function deleteCheckedMeetings() {
   }
 }
 
+async function refreshHistoryFromButton() {
+  if (refreshHistory.classList.contains('spinning')) return;
+  refreshHistory.classList.add('spinning');
+  try {
+    const [outcome] = await Promise.all([
+      loadMeetingHistory({ scan: true }),
+      new Promise((resolve) => { setTimeout(resolve, 600); }),
+    ]);
+    if (outcome.listFailed) {
+      showAppToast('Could not load recordings. Refresh to try again.', 'error');
+    } else if (outcome.scanFailed) {
+      showAppToast('Could not look for new recordings. The list may be incomplete.', 'warning');
+    }
+  } finally {
+    refreshHistory.classList.remove('spinning');
+  }
+}
+
 function setupHistoryRefreshButton() {
   refreshHistory.addEventListener('click', () => {
-    refreshHistory.classList.add('spinning');
-    setTimeout(() => refreshHistory.classList.remove('spinning'), 600);
-    loadMeetingHistory({ scan: true });
+    void refreshHistoryFromButton();
   });
 }
 

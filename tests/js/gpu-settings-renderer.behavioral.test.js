@@ -111,6 +111,8 @@ function createGpuRendererHarness({
     ...gpuStatusHelpers,
     ...gpuSettingsHelpers,
     homePromptContext: { arch },
+    gpuStatusChecks: gpuSettingsHelpers.createNewestCheck(),
+    newestGpuStatusCheck: null,
     lastGpuCheckInfo: null,
     lastCudaCheckInfo: null,
     lastStoreSystemCudaStatus: null,
@@ -127,6 +129,7 @@ function createGpuRendererHarness({
     extractBalancedSource(appSource, 'function renderOfficialGuidanceLinks(container, links) {'),
     extractBalancedSource(appSource, 'function renderDirectGpuSettingsGuidance('),
     extractBalancedSource(appSource, 'function renderStoreGpuStatusPanel('),
+    extractBalancedSource(appSource, 'function renderStoreGpuRecheckButton('),
     extractBalancedSource(appSource, 'function getGpuStatusElements() {'),
     extractBalancedSource(appSource, 'function resetGpuStatusCard('),
     extractBalancedSource(appSource, 'function renderMacGpuStatus('),
@@ -136,6 +139,7 @@ function createGpuRendererHarness({
     extractBalancedSource(appSource, 'function renderFailedGpuStatus('),
     extractBalancedSource(appSource, 'function refreshGpuDependentViews('),
     extractBalancedSource(appSource, 'async function checkGPUStatus() {'),
+    extractBalancedSource(appSource, 'async function runGpuStatusCheck() {'),
   ].join('\n'), context);
 
   return { elements, state, runCheck: () => context.checkGPUStatus() };

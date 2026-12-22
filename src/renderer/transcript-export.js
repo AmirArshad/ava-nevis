@@ -2,7 +2,8 @@
 
 let activeTranscriptExportContext = null;
 let transcriptExportTriggerElement = null;
-let transcriptExportBusy = false;
+/** Recordings that are transcribed again for their subtitle timings, also after the window closed. */
+const captionRetranscriptionIds = new Set();
 
 function updateTranscriptExportSubtitleControls() {
   const form = document.getElementById('transcript-export-form');
@@ -101,9 +102,25 @@ function renderTranscriptExportFormatOptions(config, selectedFormat = 'md') {
   }
   if (retranscribeBtn) {
     retranscribeBtn.hidden = !config.canRetranscribe;
-    retranscribeBtn.disabled = false;
   }
+  renderTranscriptExportRetranscribeState();
   updateTranscriptExportSubtitleControls();
+}
+
+/** The button shows the work on the recording in the window, not on another one. */
+function renderTranscriptExportRetranscribeState() {
+  const button = document.getElementById('transcript-export-retranscribe-btn');
+  if (!button) return;
+  const busy = captionRetranscriptionIds.has(activeTranscriptExportContext?.meetingId);
+  button.disabled = busy;
+  button.textContent = busy ? 'Re-transcribing…' : 'Re-transcribe from audio';
+}
+
+function showTranscriptExportError(message) {
+  const errorEl = document.getElementById('transcript-export-error');
+  if (!errorEl) return;
+  errorEl.textContent = message;
+  errorEl.hidden = !message;
 }
 
 function closeTranscriptExportDialog({ restoreFocus = true } = {}) {
@@ -111,7 +128,6 @@ function closeTranscriptExportDialog({ restoreFocus = true } = {}) {
   if (!modal) return;
   modal.classList.add('hidden');
   activeTranscriptExportContext = null;
-  transcriptExportBusy = false;
   const trigger = transcriptExportTriggerElement;
   transcriptExportTriggerElement = null;
   if (restoreFocus && trigger && typeof trigger.focus === 'function' && !trigger.disabled) {
@@ -123,7 +139,6 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
   const modal = document.getElementById('transcript-export-modal');
   const form = document.getElementById('transcript-export-form');
   const nameEl = document.getElementById('transcript-export-meeting-name');
-  const errorEl = document.getElementById('transcript-export-error');
   const includeTimestampsEl = document.getElementById('transcript-export-include-timestamps');
   const includeSpeakersEl = document.getElementById('transcript-export-include-speakers');
   const useVoiceTagsEl = document.getElementById('transcript-export-use-voice-tags');
@@ -152,9 +167,9 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
     meetingId,
     meeting,
     config,
+    saving: false,
   };
   transcriptExportTriggerElement = triggerElement || document.activeElement;
-  transcriptExportBusy = false;
 
   const savedPrefs = typeof normalizeSettingsPreferences === 'function' && typeof loadSettings === 'function'
     ? normalizeSettingsPreferences(loadSettings())
@@ -168,10 +183,7 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
   if (includeTimestampsEl) includeTimestampsEl.checked = savedPrefs.exportIncludeTimestamps !== false;
   if (includeSpeakersEl) includeSpeakersEl.checked = savedPrefs.exportIncludeSpeakers !== false;
   if (useVoiceTagsEl) useVoiceTagsEl.checked = false;
-  if (errorEl) {
-    errorEl.textContent = '';
-    errorEl.hidden = true;
-  }
+  showTranscriptExportError('');
   if (confirmBtn) {
     confirmBtn.disabled = false;
     confirmBtn.textContent = 'Save as…';
@@ -189,31 +201,20 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
 
 async function retranscribeMeetingForCaptions(meetingId) {
   const id = String(meetingId || '').trim();
-  if (!id || transcriptExportBusy) return;
-  const retranscribeBtn = document.getElementById('transcript-export-retranscribe-btn');
-  const errorEl = document.getElementById('transcript-export-error');
-  const contextMeeting = activeTranscriptExportContext && activeTranscriptExportContext.meetingId === id
-    ? activeTranscriptExportContext.meeting
-    : null;
+  // The answer comes after a whole transcription. The window may show another recording by then.
+  const isShown = () => activeTranscriptExportContext?.meetingId === id;
+  if (!id || captionRetranscriptionIds.has(id) || (isShown() && activeTranscriptExportContext.saving)) return;
+  const contextMeeting = isShown() ? activeTranscriptExportContext.meeting : null;
   if (contextMeeting && typeof resolveTranscriptionRetryAvailability === 'function') {
     const retryAvailability = resolveTranscriptionRetryAvailability(contextMeeting);
     if (!retryAvailability.available) {
-      if (errorEl) {
-        errorEl.textContent = retryAvailability.reason || 'This recording can\'t be re-transcribed with Parakeet v3.';
-        errorEl.hidden = false;
-      }
+      showTranscriptExportError(retryAvailability.reason || 'This recording can\'t be re-transcribed with Parakeet v3.');
       return;
     }
   }
-  transcriptExportBusy = true;
-  if (retranscribeBtn) {
-    retranscribeBtn.disabled = true;
-    retranscribeBtn.textContent = 'Re-transcribing…';
-  }
-  if (errorEl) {
-    errorEl.textContent = '';
-    errorEl.hidden = true;
-  }
+  captionRetranscriptionIds.add(id);
+  renderTranscriptExportRetranscribeState();
+  if (isShown()) showTranscriptExportError('');
   addLog(`Re-transcribing recording ${id} to generate subtitle timings…`);
   try {
     const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
@@ -230,7 +231,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     } else {
       refreshed = await fetchMeetingDetailsCoalesced(id).catch(() => null);
     }
-    if (activeTranscriptExportContext && activeTranscriptExportContext.meetingId === id && refreshed) {
+    if (isShown() && refreshed) {
       activeTranscriptExportContext.content = refreshed.transcript || activeTranscriptExportContext.content;
       activeTranscriptExportContext.suggestedName = refreshed.title || activeTranscriptExportContext.suggestedName;
       activeTranscriptExportContext.config = buildExportFormatOptions({
@@ -245,17 +246,12 @@ async function retranscribeMeetingForCaptions(meetingId) {
     }
     addLog('Re-transcription completed.');
   } catch (error) {
-    if (errorEl) {
-      errorEl.textContent = `Re-transcription failed: ${error && error.message ? error.message : error}`;
-      errorEl.hidden = false;
-    }
-    addLog(`Re-transcription failed: ${error && error.message ? error.message : error}`, 'error');
+    const message = `Re-transcription failed: ${stripIpcErrorPrefix(error?.message || error)}`;
+    if (isShown()) showTranscriptExportError(message);
+    addLog(message, 'error');
   } finally {
-    transcriptExportBusy = false;
-    if (retranscribeBtn) {
-      retranscribeBtn.disabled = false;
-      retranscribeBtn.textContent = 'Re-transcribe from audio';
-    }
+    captionRetranscriptionIds.delete(id);
+    renderTranscriptExportRetranscribeState();
   }
 }
 
@@ -266,7 +262,6 @@ function setupTranscriptExportDialog() {
   const cancelBtn = document.getElementById('transcript-export-cancel');
   const retranscribeBtn = document.getElementById('transcript-export-retranscribe-btn');
   const confirmBtn = document.getElementById('transcript-export-confirm');
-  const errorEl = document.getElementById('transcript-export-error');
   if (!modal || !form || modal.dataset.bound === 'true') return;
   modal.dataset.bound = 'true';
 
@@ -275,10 +270,7 @@ function setupTranscriptExportDialog() {
       const radio = label.querySelector('input[type="radio"]');
       label.classList.toggle('is-selected', Boolean(radio && radio.checked));
     }
-    if (errorEl) {
-      errorEl.textContent = '';
-      errorEl.hidden = true;
-    }
+    showTranscriptExportError('');
     updateTranscriptExportSubtitleControls();
   });
 
@@ -320,29 +312,33 @@ function setupTranscriptExportDialog() {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (!activeTranscriptExportContext || transcriptExportBusy) return;
+    const context = activeTranscriptExportContext;
+    if (!context || context.saving || captionRetranscriptionIds.has(context.meetingId)) return;
+    // The window can be closed, and opened again, while the file is written.
+    const isShown = () => activeTranscriptExportContext === context;
+    const reportFailure = (message) => {
+      if (isShown()) showTranscriptExportError(message);
+      else showAppToast(message, 'error');
+    };
     const selectedRadio = form.querySelector('input[name="transcript-export-format"]:checked');
     const format = selectedRadio ? selectedRadio.value : 'md';
     const includeTimestamps = Boolean(document.getElementById('transcript-export-include-timestamps')?.checked ?? true);
     const includeSpeakers = Boolean(document.getElementById('transcript-export-include-speakers')?.checked ?? true);
     const useVoiceTags = Boolean(document.getElementById('transcript-export-use-voice-tags')?.checked);
 
-    transcriptExportBusy = true;
+    context.saving = true;
     if (confirmBtn) {
       confirmBtn.disabled = true;
       confirmBtn.textContent = 'Saving…';
     }
-    if (errorEl) {
-      errorEl.textContent = '';
-      errorEl.hidden = true;
-    }
+    showTranscriptExportError('');
 
     try {
       const result = await window.electronAPI.saveTranscriptAs({
-        suggestedName: activeTranscriptExportContext.suggestedName,
-        content: activeTranscriptExportContext.content,
+        suggestedName: context.suggestedName,
+        content: context.content,
         format,
-        meetingId: activeTranscriptExportContext.meetingId || undefined,
+        meetingId: context.meetingId || undefined,
         includeTimestamps,
         includeSpeakers,
         useVoiceTags,
@@ -350,17 +346,14 @@ function setupTranscriptExportDialog() {
 
       if (result && result.ok === false) {
         const message = result.error || 'Subtitle timing data is unavailable for this recording.';
-        if (errorEl) {
-          errorEl.textContent = message;
-          errorEl.hidden = false;
-        }
+        reportFailure(message);
         addLog(message, 'warning');
-        if (activeTranscriptExportContext.config) {
+        if (isShown() && context.config) {
           renderTranscriptExportFormatOptions({
-            ...activeTranscriptExportContext.config,
+            ...context.config,
             captionsUnavailableNotice: message,
-            canRetranscribe: Boolean(activeTranscriptExportContext.meetingId),
-            options: activeTranscriptExportContext.config.options.map((opt) => (
+            canRetranscribe: Boolean(context.meetingId),
+            options: context.config.options.map((opt) => (
               opt.format === 'srt' || opt.format === 'vtt'
                 ? { ...opt, available: false, disabledReason: message }
                 : opt
@@ -372,20 +365,16 @@ function setupTranscriptExportDialog() {
 
       if (result && !result.canceled && result.filePath) {
         addLog(`Transcript saved to ${result.filePath}`);
-        closeTranscriptExportDialog();
-      } else if (result && result.canceled) {
-        transcriptExportBusy = false;
+        if (isShown()) closeTranscriptExportDialog();
       }
     } catch (err) {
       console.error('Save failed:', err);
-      if (errorEl) {
-        errorEl.textContent = `Failed to save transcript: ${err.message}`;
-        errorEl.hidden = false;
-      }
-      addLog(`Failed to save transcript: ${err.message}`, 'error');
+      const message = `Failed to save transcript: ${stripIpcErrorPrefix(err.message)}`;
+      reportFailure(message);
+      addLog(message, 'error');
     } finally {
-      transcriptExportBusy = false;
-      if (confirmBtn) {
+      context.saving = false;
+      if (confirmBtn && isShown()) {
         confirmBtn.disabled = false;
         confirmBtn.textContent = 'Save as…';
       }
@@ -402,14 +391,15 @@ async function saveMeetingTranscriptToFile() {
     return;
   }
 
-  const meeting = findMeetingById(currentMeetingId);
+  const meetingId = currentMeetingId;
+  const meeting = findMeetingById(meetingId);
   let fullMeeting = meeting || null;
   let suggestedName = (meeting && meeting.title) || 'Transcript';
   const transcriptEl = document.getElementById('meeting-transcript');
   let content = (transcriptEl && transcriptEl.dataset.markdown) || '';
 
   try {
-    const loaded = await window.electronAPI.getMeeting(currentMeetingId);
+    const loaded = await window.electronAPI.getMeeting(meetingId);
     if (loaded) {
       fullMeeting = loaded;
       suggestedName = loaded.title || suggestedName;
@@ -423,6 +413,10 @@ async function saveMeetingTranscriptToFile() {
       addLog(`Failed to load transcript: ${err.message}`, 'error');
       return;
     }
+  }
+
+  if (!meetingIdsEqual(currentMeetingId, meetingId)) {
+    return;
   }
 
   if (!content.trim()) {

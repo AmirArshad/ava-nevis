@@ -860,6 +860,7 @@ async function transcribeAudio(options = {}) {
       } else {
         meetings = [meeting, ...meetings];
       }
+      clearInFlightQueueHistoryRefresh();
       renderMeetingList();
       renderActivityList();
     } else {

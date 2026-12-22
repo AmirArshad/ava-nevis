@@ -664,6 +664,9 @@ function syncMeetingInList(updatedMeeting) {
   if (typeof invalidateMeetingDetailCache === 'function') {
     invalidateMeetingDetailCache(updatedMeeting.id);
   }
+  if (typeof clearInFlightQueueHistoryRefresh === 'function') {
+    clearInFlightQueueHistoryRefresh();
+  }
 
   const index = findMeetingIndexById(updatedMeeting.id);
   if (index !== -1) {

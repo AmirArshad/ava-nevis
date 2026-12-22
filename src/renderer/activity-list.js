@@ -715,17 +715,11 @@ async function retryActivityTranscription(meetingId) {
   if (!id || activityActionBusyMeetingId) {
     return;
   }
-  activityActionBusyMeetingId = id;
-  renderActivityList();
   addLog(`Retrying transcription for ${id}...`);
   try {
-    // Fire-and-forget from Home: do not block Start. Retry IPC still awaits in main;
-    // we intentionally do not await here beyond enqueue acknowledgment if available.
-    const resultPromise = window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
-    // Mark busy briefly then clear so Start stays usable; queue-state drives chips.
-    activityActionBusyMeetingId = null;
-    renderActivityList();
-    const result = await resultPromise;
+    // This answers when the transcription ends. The queue state drives the row until then,
+    // so a retry never holds the lock that the short row actions share.
+    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
     if (result && result.meeting) {
       syncMeetingInList(result.meeting);
     }
@@ -735,7 +729,6 @@ async function retryActivityTranscription(meetingId) {
     addLog(`Retry failed: ${error.message}`, 'error');
     await loadMeetingHistory().catch(() => {});
   } finally {
-    activityActionBusyMeetingId = null;
     renderActivityList();
   }
 }

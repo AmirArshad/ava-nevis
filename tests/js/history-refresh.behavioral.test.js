@@ -5,6 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
+const { resolveLoadedList } = require('../../src/renderer/meeting-helpers');
 
 const appSource = readAppSource();
 
@@ -24,6 +25,8 @@ test('only the latest History refresh can update History and Activity', async (t
         console: { error: () => assert.fail('Superseded error was logged') },
         meetings: [],
         meetingHistoryRequestEpoch: 0,
+        meetingListChanges: 0,
+        resolveLoadedList,
         meetingSearchQueryNormalized: '',
         currentMeetingId: null,
         meetingList: {},
@@ -80,12 +83,15 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
     console,
     meetings: [],
     meetingHistoryRequestEpoch: 0,
+    meetingListChanges: 0,
+    resolveLoadedList,
     meetingSearchQueryNormalized: '',
     currentMeetingId: null,
     meetingList: {},
     inFlightQueueHistoryRefreshPromise: null,
     activeTranscriptExportContext: null,
-    transcriptExportBusy: false,
+    captionRetranscriptionIds: new Set(),
+    renderTranscriptExportRetranscribeState() {},
     addLog() {},
     setPlaceholder() {},
     renderMeetingList() {},

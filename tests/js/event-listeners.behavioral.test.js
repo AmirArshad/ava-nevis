@@ -33,7 +33,7 @@ function open({ missing, without = [], recordedBefore = false } = {}) {
   for (const name of ACTIONS) page[name] = (...args) => { calls.push([name, ...args.map(describe)]); };
   page.registerCleanup = (cleanup) => { order.push(`clean up: ${cleanup}`); };
   page.loadSettings = () => ({ hasRecordedBefore: recordedBefore });
-  page.loadMeetingHistory = async (options) => { calls.push(['loadMeetingHistory', plain(options)]); };
+  page.loadMeetingHistory = async (options) => { calls.push(['loadMeetingHistory', plain(options)]); return {}; };
   set({ audioVisualizer: { stop: () => { calls.push(['visualizer stop']); }, updateLevels: (levels) => { calls.push(['levels', levels]); } } });
   /** Fires one event and returns what it called, and the event when it was kept from the page. */
   const fire = (target, type = 'click', init) => {
@@ -122,7 +122,7 @@ test('a part that the page lacks is skipped or stops the set-up, as before', () 
   }
 });
 
-test('each button does its one thing', () => {
+test('each button does its one thing', async () => {
   const { page, byId, fire, set } = started();
   const timers = [];
   page.setTimeout = (done, delay) => timers.push([done, delay]);
@@ -133,6 +133,7 @@ test('each button does its one thing', () => {
     assert.deepEqual([fire(id), byId(id).className], [expected, 'spinning'], id);
     const [done, delay] = timers.pop();
     done();
+    await settle();
     assert.deepEqual([byId(id).className, delay], ['', 600], id);
   }
   for (const [id, expected] of [

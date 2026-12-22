@@ -177,20 +177,6 @@ test('a failed check says so, whichever question failed, and still tells the vie
   }
 });
 
-test('of two overlapping checks the one that ends last is shown, even when it started first', async () => {
-  const waiting = [];
-  const { page, badge, run } = open({ getPlatform: () => new Promise((resolve) => { waiting.push(resolve); }), getArch: 'arm64' });
-  const checks = [page.checkGPUStatus(), page.checkGPUStatus()];
-  await settle();
-  waiting[1]('darwin');
-  await checks[1];
-  assert.equal(badge(), 'Enabled (Metal)|enabled');
-  waiting[0]('freebsd');
-  await checks[0];
-  assert.equal(badge(), 'Unsupported|enabled disabled');
-  assert.equal(run('homePromptContext').platform, 'freebsd');
-});
-
 test('a page without the optional parts of the card still shows the rest', async () => {
   const missing = ['store-gpu-panel', 'gpu-info', 'gpu-row-3', 'gpu-row-4', 'gpu-label-4', 'gpu-value-4', 'direct-gpu-guidance'];
   for (const [answers, expected] of [
@@ -203,4 +189,56 @@ test('a page without the optional parts of the card still shows the rest', async
     await page.checkGPUStatus();
     assert.equal(badge(), expected);
   }
+});
+
+test('of two checks at once the newest one is shown, also when it fails', async () => {
+  for (const newestFails of [false, true]) {
+    const asked = [];
+    const page = open({ getPlatform: 'win32', getArch: 'x64', checkGPU: () => new Promise((resolve, reject) => { asked.push({ resolve, reject }); }) });
+    const older = page.page.checkGPUStatus();
+    await settle();
+    const newest = page.page.checkGPUStatus();
+    await settle();
+    let olderDone = false;
+    void older.then(() => { olderDone = true; });
+    if (newestFails) asked[1].reject(new Error('no answer'));
+    else asked[1].resolve({ hasGPU: true, gpuName: 'RTX', systemCuda: CUDA });
+    await newest;
+    const shown = [page.badge(), page.rows(), page.run('homePromptContext').hasNvidiaGpu];
+    assert.equal(shown[0], newestFails ? 'Error|disabled' : 'CUDA 13 Ready|enabled');
+    asked[0].resolve({ hasGPU: newestFails, gpuName: 'Old' });
+    await older;
+    assert.equal(olderDone, true);
+    assert.deepEqual([page.badge(), page.rows(), page.run('homePromptContext').hasNvidiaGpu], shown);
+  }
+});
+
+test('a caller whose check was replaced waits for the result that is shown', async () => {
+  const asked = [];
+  const { page, run } = open({ getPlatform: 'win32', getArch: 'x64', checkGPU: () => new Promise((resolve) => { asked.push(resolve); }) });
+  let done = false;
+  const older = page.checkGPUStatus().then(() => { done = true; });
+  await settle();
+  void page.checkGPUStatus();
+  await settle();
+  asked[0]({ hasGPU: false });
+  await settle();
+  assert.equal(done, false);
+  asked[1]({ hasGPU: true });
+  await older;
+  assert.equal(run('homePromptContext').hasNvidiaGpu, true);
+});
+
+test('a re-check of the system CUDA and a check at the same time also show the newest one', async () => {
+  const asked = [];
+  const page = open({
+    getPlatform: 'win32', getArch: 'x64', checkCUDA: () => ({ installed: true, systemCuda: CUDA }),
+    recheckSystemCuda: () => new Promise((resolve, reject) => { asked.push({ resolve, reject }); }),
+  }, { isStoreBuild: true });
+  const recheck = page.page.recheckStoreSystemCuda();
+  await page.page.checkGPUStatus();
+  asked[0].resolve({ driver: { available: false } });
+  await recheck;
+  assert.equal(page.run('homePromptContext').hasNvidiaGpu, true);
+  assert.equal(page.run('lastStoreSystemCudaStatus').driver.available, true);
 });

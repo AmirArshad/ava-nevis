@@ -66,7 +66,7 @@ test('CUDA settings surface appears on Linux only for a leftover managed CUDA 12
 });
 
 test('Linux GPU settings copy distinguishes separate feature requirements and explains the leftover CUDA 12 runtime', () => {
-  assert.equal(Object.keys(gpuSettingsHelpers).length, 12);
+  assert.equal(Object.keys(gpuSettingsHelpers).length, 13);
   assert.match(getLinuxCudaSettingsDescription(), /Tested on CachyOS/i);
   assert.match(getLinuxCudaSettingsDescription(), /Speaker Identification uses your NVIDIA driver directly/);
   assert.match(getLinuxCudaSettingsDescription(), /Summaries & Chat requires a CUDA 13-capable NVIDIA driver/);

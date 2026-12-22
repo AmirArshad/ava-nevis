@@ -281,7 +281,23 @@
     };
   }
 
+  /**
+   * For checks that can overlap: `begin()` starts one and returns whether it is still the one
+   * that started last. Only that one may show its result, also when it failed.
+   */
+  function createNewestCheck() {
+    let last = 0;
+    return {
+      begin() {
+        last += 1;
+        const own = last;
+        return () => own === last;
+      },
+    };
+  }
+
   return {
+    createNewestCheck,
     isGpuRuntimeActionBusyError,
     formatGpuRuntimeBusyAlertMessage,
     resolveGpuSettingsSurface,

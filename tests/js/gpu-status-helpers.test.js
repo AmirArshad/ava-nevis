@@ -187,6 +187,7 @@ test('Settings displays the rejected recheck error alongside the last known GPU 
     console: { error() {} },
     lastStoreSystemCudaStatus: lastStatus,
     isRecheckingSystemCuda: false,
+    gpuStatusChecks: { begin: () => () => true },
   };
   await vm.runInNewContext(`${handlers}
 recheckStoreSystemCuda();`, context);

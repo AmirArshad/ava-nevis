@@ -12,7 +12,6 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckEr
   const guidanceTitle = document.getElementById('store-gpu-guidance-title');
   const guidanceBody = document.getElementById('store-gpu-guidance-body');
   const linksEl = document.getElementById('store-gpu-links');
-  const recheckBtn = document.getElementById('recheck-system-cuda-btn');
 
   if (!panel) {
     return;
@@ -103,7 +102,12 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckEr
     }
   }
 
-  if (recheckBtn) {
+  renderStoreGpuRecheckButton(vm);
+}
+
+function renderStoreGpuRecheckButton(vm) {
+  const recheckBtn = document.getElementById('recheck-system-cuda-btn');
+  if (recheckBtn && vm) {
     recheckBtn.textContent = vm.recheckButtonLabel;
     recheckBtn.disabled = vm.recheckDisabled;
   }
@@ -114,18 +118,20 @@ async function recheckStoreSystemCuda() {
     return;
   }
   isRecheckingSystemCuda = true;
+  const isNewest = gpuStatusChecks.begin();
   let recheckError = '';
   renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: true });
   try {
     const refreshed = await window.electronAPI.recheckSystemCuda();
-    lastStoreSystemCudaStatus = refreshed;
     const cudaInfo = await window.electronAPI.checkCUDA().catch(() => null);
-    const hasGpu = Boolean(refreshed && refreshed.driver && refreshed.driver.available);
-    homePromptContext = {
-      ...homePromptContext,
-      hasNvidiaGpu: hasGpu,
-      cudaInstalled: Boolean(cudaInfo && cudaInfo.installed),
-    };
+    if (isNewest()) {
+      lastStoreSystemCudaStatus = refreshed;
+      homePromptContext = {
+        ...homePromptContext,
+        hasNvidiaGpu: Boolean(refreshed && refreshed.driver && refreshed.driver.available),
+        cudaInstalled: Boolean(cudaInfo && cudaInfo.installed),
+      };
+    }
     if (typeof syncActivityPacingState === 'function') {
       syncActivityPacingState(transcriptionQueueState.jobs);
     }
@@ -151,7 +157,11 @@ async function recheckStoreSystemCuda() {
       : 'Unable to re-check system CUDA right now.';
   } finally {
     isRecheckingSystemCuda = false;
-    renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: false, recheckError });
+    if (isNewest()) {
+      renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: false, recheckError });
+    } else {
+      renderStoreGpuRecheckButton(buildStoreGpuStatusViewModel(lastStoreSystemCudaStatus));
+    }
     if (typeof renderCudaMigrationCard === 'function') {
       renderCudaMigrationCard();
     }
@@ -492,7 +502,19 @@ function refreshGpuDependentViews(ctaState, arch, checkFailed) {
   }
 }
 
+/** Ends when the result of the newest check is shown, also for a caller whose own check was replaced. */
 async function checkGPUStatus() {
+  let check = runGpuStatusCheck();
+  newestGpuStatusCheck = check;
+  await check;
+  while (check !== newestGpuStatusCheck) {
+    check = newestGpuStatusCheck;
+    await check;
+  }
+}
+
+async function runGpuStatusCheck() {
+  const isNewest = gpuStatusChecks.begin();
   const elements = getGpuStatusElements();
   const { gpuDescription, gpuInfoEl, storeGpuPanel } = elements;
   const ctaState = { platform: null, gpuInfo: null, cudaInfo: null, distributionMode: null };
@@ -503,6 +525,7 @@ async function checkGPUStatus() {
     // Get platform and distribution mode info
     const platform = await window.electronAPI.getPlatform();
     const distributionMode = await getCachedDistributionMode();
+    if (!isNewest()) return;
     ctaState.platform = platform;
     ctaState.distributionMode = distributionMode;
 
@@ -513,6 +536,7 @@ async function checkGPUStatus() {
         || (typeof window.electronAPI.recheckSystemCuda === 'function'
           ? await window.electronAPI.recheckSystemCuda()
           : null);
+      if (!isNewest()) return;
       lastStoreSystemCudaStatus = systemCuda;
       ctaState.gpuInfo = {
         hasGPU: Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available),
@@ -535,6 +559,7 @@ async function checkGPUStatus() {
       
       // Check if Apple Silicon
       const arch = await window.electronAPI.getArch();
+      if (!isNewest()) return;
       const isAppleSilicon = arch === 'arm64';
       renderMacGpuStatus(elements, isAppleSilicon);
     } else if (platform === 'win32') {
@@ -543,6 +568,7 @@ async function checkGPUStatus() {
       // otherwise Parakeet GPU and Summaries & Chat offer explicit in-app
       // downloads of their pinned CUDA 13 runtimes.
       const gpuInfo = await window.electronAPI.checkGPU();
+      if (!isNewest()) return;
       ctaState.gpuInfo = gpuInfo;
       renderWindowsGpuStatus(elements, platform, gpuInfo);
     } else if (platform === 'linux') {
@@ -552,6 +578,7 @@ async function checkGPUStatus() {
       const gpuInfo = await window.electronAPI.checkGPU();
       ctaState.gpuInfo = gpuInfo;
       const cudaInfo = await window.electronAPI.checkCUDA();
+      if (!isNewest()) return;
       ctaState.cudaInfo = cudaInfo;
       renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo);
     } else {
@@ -560,7 +587,7 @@ async function checkGPUStatus() {
   } catch (error) {
     checkFailed = true;
     console.error('Failed to check GPU status:', error);
-    renderFailedGpuStatus(elements);
+    if (isNewest()) renderFailedGpuStatus(elements);
   } finally {
     updateGPUCTA(ctaState);
     updateCudaRuntimeWarning(ctaState);
@@ -570,6 +597,7 @@ async function checkGPUStatus() {
     } catch (_error) {
       arch = homePromptContext.arch;
     }
+    if (!isNewest()) return;
     homePromptContext = {
       platform: ctaState.platform,
       arch,

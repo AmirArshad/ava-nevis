@@ -390,7 +390,12 @@ function renderHistorySpeakers(meeting, segments) {
         collapseIfNamed(document.activeElement, selfPromiseRef?.current || null);
         if (meetingSearchQueryNormalized) void runHistorySearch(meetingSearchQuery);
       } catch (error) {
-        if (historySpeakers !== state || state.requestedNames.get(speaker) !== name) return;
+        if (state.requestedNames.get(speaker) !== name) return;
+        if (historySpeakers !== state) {
+          showRecordingAlert(describeLostSpeakerName({ speaker, name, recordingTitle: meeting.title }));
+          console.warn('Speaker name update failed:', error.message);
+          return;
+        }
         state.requestedNames.set(speaker, state.names[speaker] || '');
         state.hasSaveError = true;
         status.classList?.add('is-error');

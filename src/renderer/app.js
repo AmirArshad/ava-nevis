@@ -139,6 +139,7 @@ const {
   hasUnnamedSpeakers,
   normalizeSpeakerName,
   diffSpeakerNames,
+  describeLostSpeakerName,
   getDefaultHistorySpeakersExpanded,
   summarizeSpeakerChips,
 } = window.speakerLabelHelpers;
@@ -216,8 +217,8 @@ const {
   resolveAiAddonSetupOutcome,
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
-const { meetingIdsEqual } = window.meetingHelpers;
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
+const { meetingIdsEqual, resolveLoadedList } = window.meetingHelpers;
+const { createNewestCheck, isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
 const { shouldShowStoreGpuStatusPanel, buildStoreGpuStatusViewModel } = window.gpuStatusHelpers || {
   shouldShowStoreGpuStatusPanel: () => false,
   buildStoreGpuStatusViewModel: () => null,
@@ -394,6 +395,9 @@ let summaryGenerationMeetingId = null;
 let historyLanguageCaptionMeeting = null;
 let homePromptContext = { platform: null, arch: null, hasNvidiaGpu: false, cudaInstalled: false };
 let startupCudaCheckPromise = null;
+/** The GPU status check and the system CUDA re-check share this: the one that started last is shown. */
+const gpuStatusChecks = createNewestCheck();
+let newestGpuStatusCheck = null;
 let meetings = [];
 
 let audioVisualizer = null;

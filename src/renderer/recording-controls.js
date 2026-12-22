@@ -705,7 +705,12 @@ async function showStateAfterFailedCommand(busyState) {
 
 function startRecordingPresencePoll() {
   stopRecordingPresencePoll();
-  recordingPresencePollTimer = setInterval(async () => {
+  // While main does not answer, one question waits. More would all be answered at once.
+  let waiting = false;
+  const timer = setInterval(async () => {
+    if (waiting) {
+      return;
+    }
     if (!window.electronAPI?.getRecordingState) {
       stopRecordingPresencePoll();
       return;
@@ -720,14 +725,17 @@ function startRecordingPresencePoll() {
     }
 
     let mainState;
+    waiting = true;
     try {
       mainState = await window.electronAPI.getRecordingState();
     } catch (error) {
       console.warn('Recording state poll failed:', error);
       return;
+    } finally {
+      waiting = false;
     }
 
-    if (!mainState) {
+    if (!mainState || recordingPresencePollTimer !== timer) {
       return;
     }
 
@@ -763,6 +771,7 @@ function startRecordingPresencePoll() {
       setRecordingState('idle');
     }
   }, 1000);
+  recordingPresencePollTimer = timer;
 }
 
 function getDefaultCaptureMode() {
