@@ -766,4 +766,9 @@ An independent review compared the old and new trees and found no change in beha
 
 ### An older fault in the last macOS fallback
 
-**The PyObjC ScreenCaptureKit fallback cannot start.** `backend/audio/screencapture_helper.py` reads `content.displays` as a list, but PyObjC gives a method, so the start fails with `'objc.bound_selector' object is not subscriptable`. A recording with desktop audio then reports `DESKTOP_START_FAILED` and saves nothing. It only matters when the bundled Swift helper is missing, because the helper has its own ScreenCaptureKit fallback, which works. `4c72466a` gives the same error, and `v0.5.2` has the same line. Slice `3.28` fixes it.
+**The PyObjC ScreenCaptureKit fallback cannot start.** `backend/audio/screencapture_helper.py` reads `content.displays` as a list, but PyObjC gives a method, so the start fails with `'objc.bound_selector' object is not subscriptable`. A recording with desktop audio then reports `DESKTOP_START_FAILED` and saves nothing. It only matters when the bundled Swift helper is missing, because the helper has its own ScreenCaptureKit fallback, which works. `4c72466a` gives the same error, and `v0.5.2` has the same line.
+
+Slice `3.28` removed the fallback on `2026-12-22`, with its tests and the seven PyObjC packages only it needed. `macos_recorder.py` is now 1,344 lines. Checked on Apple Silicon from source, with PyObjC blocked:
+
+- With the helper: desktop only, and microphone plus desktop, both save a recording that holds a test tone played by the Mac.
+- Without the helper: the recorder fails with `NO_DESKTOP_AUDIO_BACKEND`, names the missing helper and leaves no file.

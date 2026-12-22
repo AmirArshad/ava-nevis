@@ -309,7 +309,7 @@ From Phase R part B (decided `2026-12-22`: every older fault it found is fixed i
 - [ ] **`3.25`** Transcription cancel and set-up messages: one cancel code, no cancel shown as low disk space, a finished Qwen3-ASR install is never removed, the Store cuDNN message is right, and a damaged WAV is converted instead of failing.
 - [ ] **`3.26`** Chat retrieval holds a second search attempt that nothing can reach: make it work or remove it.
 - [ ] **`3.27`** Small screen faults: focus after the update panel closes, overlapping GPU checks, a failed History refresh, and a repeated log line.
-- [ ] **`3.28`** **The last macOS desktop-audio fallback cannot start (from the Phase R macOS check).** When the bundled Swift helper is missing, the PyObjC ScreenCaptureKit fallback fails with `'objc.bound_selector' object is not subscriptable` and the recording does not start. Older than Phase R. Make it work, or remove it and say clearly that the helper is missing. The [map](docs/development/V0_5_3_CODE_HEALTH.md#an-older-fault-in-the-last-macos-fallback) has the evidence.
+- [x] **`3.28`** **Remove the last macOS desktop-audio fallback, which could not start.** Done `2026-12-22`, ahead of the phase: the PyObjC ScreenCaptureKit fallback, its tests and its seven packages are gone. Without the bundled Swift helper, a recording that asks for desktop audio fails before any file is made and says the helper is missing. Checked on a Mac with and without the helper ([map](docs/development/V0_5_3_CODE_HEALTH.md#an-older-fault-in-the-last-macos-fallback)).
 
 ### Phase 4 — Storage location and Import/Restore
 
