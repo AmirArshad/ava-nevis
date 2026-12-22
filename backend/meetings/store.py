@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
-import shutil
+import re
+import stat
 import sys
 import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 _RACY_MTIME_WINDOW_NS = 25_000_000
 
@@ -32,6 +34,124 @@ def metadata_guard(manager):
             yield
 
 
+class LibraryContents(NamedTuple):
+    """What the library file holds. ``problem`` names the damage and is None for a sound file."""
+
+    rows: List[Dict]  # Every row that is an object, each with a usable ID. True duplicates are still in it.
+    parsed: object  # The JSON value as it was in the file.
+    readable: bool  # False when the text or the JSON is broken.
+    problem: Optional[str]
+
+
+def _audio_stem(row: Dict) -> Optional[str]:
+    audio_path = row.get('audioPath')
+    if not isinstance(audio_path, str) or not audio_path:
+        return None
+    return re.split(r'[\\/]', audio_path)[-1].rpartition('.')[0].casefold() or None
+
+
+def _free_id(row: Dict, taken: Set[str]) -> str:
+    """An ID for a row that has none: the one in its audio file name, else one made from its content."""
+    named = re.fullmatch(r'meeting_(\d{8}_\d{6}(?:_\d+)?)', _audio_stem(row) or '')
+    if named and named.group(1) not in taken:
+        return named.group(1)
+    content = json.dumps(row, sort_keys=True).encode('utf-8')
+    base = f'recovered_{hashlib.sha256(content).hexdigest()[:16]}'
+    candidate = base
+    counter = 1
+    while candidate in taken:
+        candidate = f'{base}_{counter}'
+        counter += 1
+    return candidate
+
+
+def _with_usable_ids(rows: List[Dict]) -> Tuple[List[Dict], Optional[str]]:
+    """Give a stable ID to each row without one, and to a second recording under an ID in use."""
+    def usable(row):
+        return isinstance(row.get('id'), str) and bool(row['id'].strip())
+
+    taken = {row['id'] for row in rows if usable(row)}
+    stems_by_id: Dict[str, Set[Optional[str]]] = {}
+    result = []
+    problem = None
+    for row in rows:
+        stem = _audio_stem(row)
+        if usable(row):
+            stems = stems_by_id.setdefault(row['id'], set())
+            another_recording = bool(stem and stems and stem not in stems)
+            if stems:
+                problem = 'recordings share an ID'
+            stems.add(stem)
+            if not another_recording:
+                result.append(row)
+                continue
+        else:
+            problem = 'recordings without an ID'
+        row = {**row, 'id': _free_id(row, taken)}
+        taken.add(row['id'])
+        result.append(row)
+    return result, problem
+
+
+def parse_library(raw_bytes: bytes) -> LibraryContents:
+    """Read every sound row out of the library file, whatever shape the file is in."""
+    encoding = json.detect_encoding(raw_bytes)
+    readable = True
+    problem = None
+    try:
+        text = raw_bytes.decode(encoding)
+    except UnicodeDecodeError:
+        text = raw_bytes.decode(encoding, errors='replace')
+        readable = False
+        problem = 'invalid characters'
+    try:
+        parsed = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        return LibraryContents([], None, False, f'invalid JSON: {str(exc)[:200]}')
+
+    items = parsed
+    if not isinstance(items, list):
+        problem = problem or 'not a list of recordings'
+        items = parsed.get('meetings') if isinstance(parsed, dict) else None
+        items = items if isinstance(items, list) else []
+    rows = [item for item in items if isinstance(item, dict)]
+    if len(rows) != len(items):
+        problem = problem or 'entries that are not recordings'
+    rows, id_problem = _with_usable_ids(rows)
+    return LibraryContents(rows, parsed, readable, problem or id_problem)
+
+
+def read_library(manager) -> LibraryContents:
+    """Read the library file and keep an exact copy of a damaged one. Needs the metadata guard.
+
+    When the copy fails, reading goes on, and the next save tries again and refuses to continue
+    without it.
+    """
+    manager._meetings_raw_cache = None
+    sig = _metadata_stat_signature(manager.metadata_file)
+    raw_bytes = manager.metadata_file.read_bytes()
+    contents = parse_library(raw_bytes)
+    manager._damage_without_backup = None
+    if not contents.problem:
+        manager._meetings_raw_cache = (sig, raw_bytes) if sig is not None else None
+    else:
+        manager._damage_without_backup = raw_bytes
+        try:
+            backup_path = manager._backup_corrupt_metadata(raw_bytes)
+            manager._damage_without_backup = None
+            print(
+                f"Warning: meetings metadata was corrupt ({contents.problem}) "
+                f"and has been backed up to {backup_path.name}",
+                file=sys.stderr,
+            )
+        except OSError as exc:
+            print(
+                f"Warning: meetings metadata is corrupt ({contents.problem}) and could not be backed up: {exc}",
+                file=sys.stderr,
+            )
+    return contents
+
+
 def load_meetings_unlocked(manager) -> List[Dict]:
     """Load meetings without acquiring the metadata guard."""
     cache = getattr(manager, '_meetings_raw_cache', None)
@@ -45,59 +165,57 @@ def load_meetings_unlocked(manager) -> List[Dict]:
         return json.loads(cache[1])
 
     try:
-        with open(manager.metadata_file, 'rb') as f:
-            raw_bytes = f.read()
-        parsed = json.loads(raw_bytes)
-        if sig is not None:
-            manager._meetings_raw_cache = (sig, raw_bytes)
-        return parsed
+        return read_library(manager).rows
     except FileNotFoundError:
-        manager._meetings_raw_cache = None
-        return []
-    except json.JSONDecodeError as exc:
-        manager._meetings_raw_cache = None
-        backup_path = manager._backup_corrupt_metadata(exc)
-        warning_path = backup_path.name if backup_path else manager.metadata_file.name
-        print(
-            f"Warning: meetings metadata was corrupt and has been backed up to {warning_path}",
-            file=sys.stderr,
-        )
         return []
 
 
-def backup_corrupt_metadata(manager, error: json.JSONDecodeError) -> Optional[Path]:
-    """Back up a corrupt metadata file before continuing with an empty in-memory list."""
-    if not manager.metadata_file.exists():
-        return None
+def flush_file(path: Path) -> None:
+    """Force a finished file to disk. Raises when the disk refuses."""
+    # Windows needs a writable handle for FlushFileBuffers.
+    path.chmod(path.stat().st_mode | stat.S_IWRITE)
+    with path.open('r+b') as handle:
+        os.fsync(handle.fileno())
 
-    try:
-        stat = manager.metadata_file.stat()
-        signature = (stat.st_mtime_ns, stat.st_size)
-    except OSError:
-        signature = None
 
-    if (
-        signature is not None
-        and manager._corrupt_metadata_signature == signature
-        and manager._corrupt_metadata_backup_path is not None
-        and manager._corrupt_metadata_backup_path.exists()
-    ):
-        return manager._corrupt_metadata_backup_path
+def _existing_backup(manager, raw_bytes: bytes) -> Optional[Path]:
+    for path in sorted(manager.recordings_dir.glob('meetings.corrupt.*.json')):
+        try:
+            if (not path.is_symlink() and path.is_file() and path.stat().st_size == len(raw_bytes)
+                    and path.read_bytes() == raw_bytes):
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def backup_corrupt_metadata(manager, raw_bytes: bytes) -> Path:
+    """Keep the exact bytes of a damaged library file on disk, once. Raises when that fails."""
+    existing = _existing_backup(manager, raw_bytes)
+    if existing is not None:
+        flush_file(existing)
+        return existing
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     backup_path = manager.recordings_dir / f"meetings.corrupt.{timestamp}.json"
     counter = 1
-    while backup_path.exists():
+    while os.path.lexists(backup_path):
         backup_path = manager.recordings_dir / f"meetings.corrupt.{timestamp}_{counter}.json"
         counter += 1
 
-    shutil.copy2(manager.metadata_file, backup_path)
-    manager._corrupt_metadata_backup_path = backup_path
-    manager._corrupt_metadata_signature = signature
-    print(
-        f"Warning: Backed up corrupt meetings metadata after JSON decode failure at line {error.lineno}, column {error.colno}",
-        file=sys.stderr,
-    )
+    try:
+        # Private like the library file itself.
+        with open(backup_path, 'xb', opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+            f.write(raw_bytes)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        try:
+            backup_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    sync_directory(os, manager.recordings_dir)
     return backup_path
 
 
@@ -123,6 +241,9 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
     import meeting_manager as meeting_manager_module
 
     os_mod = meeting_manager_module.os
+    if manager._damage_without_backup is not None:
+        manager._backup_corrupt_metadata(manager._damage_without_backup)
+        manager._damage_without_backup = None
     payload = json.dumps(meetings, indent=2, ensure_ascii=False).encode('utf-8')
     temp_fd, temp_path = tempfile.mkstemp(
         prefix='meetings.',
@@ -137,8 +258,6 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
             os_mod.fsync(f.fileno())
 
         os_mod.replace(temp_path, manager.metadata_file)
-        manager._corrupt_metadata_backup_path = None
-        manager._corrupt_metadata_signature = None
         new_sig = _metadata_stat_signature(manager.metadata_file)
         manager._meetings_raw_cache = (new_sig, payload) if new_sig is not None else None
 
@@ -167,21 +286,21 @@ def list_meetings_locked(manager) -> List[Dict]:
             seen_ids.add(meeting_id)
             unique_meetings.append(meeting)
             date_val = meeting.get('date', '')
-            if isinstance(date_val, str):
-                if prev_date is not None and date_val > prev_date:
-                    is_sorted_desc = False
-                prev_date = date_val
-            else:
+            if not isinstance(date_val, str):
+                date_val = ''
+            if prev_date is not None and date_val > prev_date:
                 is_sorted_desc = False
+            prev_date = date_val
         else:
             duplicates_found += 1
 
-    if duplicates_found > 0:
+    # Without a backup the duplicates only stay out of the answer, not out of the file.
+    if duplicates_found > 0 and manager._damage_without_backup is None:
         print(f"Warning: Found and removed {duplicates_found} duplicate meeting(s) from database", file=sys.stderr)
         manager._save_meetings_unlocked(unique_meetings)
 
     if not is_sorted_desc:
-        unique_meetings.sort(key=lambda m: m.get('date', ''), reverse=True)
+        unique_meetings.sort(key=lambda m: m['date'] if isinstance(m.get('date'), str) else '', reverse=True)
     return unique_meetings
 
 

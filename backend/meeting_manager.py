@@ -67,8 +67,8 @@ class MeetingManager:
         self.scan_recovery_lock_file = self.recordings_dir / "scan_recovery.lock"
         self._scan_recovery_thread_lock = threading.RLock()
         self._scan_recovery_file_lock = FileLock(str(self.scan_recovery_lock_file), timeout=120)
-        self._corrupt_metadata_backup_path: Optional[Path] = None
-        self._corrupt_metadata_signature: Optional[tuple[int, int]] = None
+        # The bytes of a damaged library file that could not be backed up yet.
+        self._damage_without_backup: Optional[bytes] = None
 
         # Another process can initialize and write History while we wait for the lock.
         if not self.metadata_file.exists():
@@ -92,9 +92,9 @@ class MeetingManager:
         """Load meetings without acquiring the metadata guard."""
         return meeting_store.load_meetings_unlocked(self)
 
-    def _backup_corrupt_metadata(self, error: json.JSONDecodeError) -> Optional[Path]:
-        """Back up a corrupt metadata file before continuing with an empty in-memory list."""
-        return meeting_store.backup_corrupt_metadata(self, error)
+    def _backup_corrupt_metadata(self, raw_bytes: bytes) -> Path:
+        """Keep the exact bytes of a damaged metadata file. Raises when that fails."""
+        return meeting_store.backup_corrupt_metadata(self, raw_bytes)
 
     def _save_meetings_unlocked(self, meetings: List[Dict]):
         """Atomically save meetings without acquiring the metadata guard."""
@@ -185,12 +185,10 @@ class MeetingManager:
             return
         # An unreadable database cannot distinguish a committed import from an
         # interrupted copy. Preserve both files and markers until it is repaired.
-        try:
-            with self.metadata_file.open(encoding='utf-8') as metadata:
-                meetings = json.load(metadata)
-        except json.JSONDecodeError as exc:
-            self._backup_corrupt_metadata(exc)
-            raise RuntimeError('Cannot reconcile audio imports with corrupt meeting metadata') from exc
+        library = meeting_store.read_library(self)
+        if not library.readable:
+            raise RuntimeError('Cannot reconcile audio imports with corrupt meeting metadata')
+        meetings = library.parsed
         if not isinstance(meetings, list) or any(
             not isinstance(meeting, dict)
             or not isinstance(meeting.get('audioPath'), str)
@@ -604,12 +602,13 @@ class MeetingManager:
             for meeting in meetings:
                 if meeting['id'] == meeting_id:
                     hydrated = meeting_norm.public_transcription_provenance(meeting)
+                    transcript_path = meeting.get('transcriptPath')
                     safe_transcript_path = self._resolve_accessible_recordings_file(
-                        Path(meeting['transcriptPath']),
+                        Path(transcript_path),
                         allowed_suffixes=('.md',),
                         must_exist=True,
                         label='transcript',
-                    )
+                    ) if isinstance(transcript_path, str) and transcript_path else None
                     transcript_text = self._read_transcript_text(safe_transcript_path) if safe_transcript_path else ""
                     if transcript_text:
                         hydrated['transcript'] = transcript_text
@@ -617,10 +616,11 @@ class MeetingManager:
                         hydrated['transcript'] = meeting['transcript']
                     else:
                         hydrated['transcript'] = ""
-                    summary = (meeting.get('ai') or {}).get('summary')
+                    ai = meeting.get('ai')
+                    summary = ai.get('summary') if isinstance(ai, dict) else None
                     summary_path = summary.get('markdownPath') if isinstance(summary, dict) else None
                     safe_summary_path = self._resolve_accessible_recordings_file(
-                        Path(summary_path),
+                        Path(str(summary_path)),
                         allowed_suffixes=('.md',),
                         must_exist=True,
                         label='summary',
@@ -753,8 +753,8 @@ class MeetingManager:
 
             changed = False
             if names_patch is not _UNSET:
-                ai = dict(meeting.get('ai') or {})
-                diarization = dict(ai.get('diarization') or {})
+                ai = dict(meeting['ai']) if isinstance(meeting.get('ai'), dict) else {}
+                diarization = dict(ai['diarization']) if isinstance(ai.get('diarization'), dict) else {}
                 old_names = normalize_speaker_names(diarization.get('speakerNames'))
                 names = {key: value for key, value in old_names.items() if value}
                 for key, value in names_patch.items():
@@ -1136,7 +1136,7 @@ class MeetingManager:
             if not meeting:
                 return None
 
-            ai = dict(meeting.get('ai') or {})
+            ai = dict(meeting['ai']) if isinstance(meeting.get('ai'), dict) else {}
             changed = False
 
             for feature, value in (

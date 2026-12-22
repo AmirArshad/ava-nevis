@@ -2752,3 +2752,226 @@ def test_store_stat_cache_returns_isolated_copies_and_detects_external_edits(tmp
 
     third = manager.list_meetings()
     assert third[0]['title'] == 'Externally Edited Title'
+
+
+# --- A damaged library file ----------------------------------------------------------------------
+
+
+def _library_row(recordings: Path, stamp: str, **fields):
+    audio = recordings / f'meeting_{stamp}.opus'
+    transcript = recordings / f'meeting_{stamp}.md'
+    audio.write_bytes(b'audio-' + stamp.encode())
+    transcript.write_text(f'# Transcript {stamp}', encoding='utf-8')
+    row = {'id': stamp, 'title': f'Title {stamp}', 'date': '2026-01-01T10:00:00',
+           'audioPath': str(audio), 'transcriptPath': str(transcript), **fields}
+    return {key: value for key, value in row.items() if value is not None}
+
+
+def _library_backups(recordings: Path):
+    return sorted(recordings.glob('meetings.corrupt.*.json'))
+
+
+def _damaged_library(shape: str, recordings: Path):
+    """The bytes of a damaged library, and the IDs that every reader must find in it."""
+    first = _library_row(recordings, '20260101_100000')
+    second = _library_row(recordings, '20260102_100000')
+    both = ['20260101_100000', '20260102_100000']
+    if shape == 'null':
+        return b'null', []
+    if shape == 'empty object':
+        return b'{}', []
+    if shape == 'zeros':
+        return b'\0' * 64, []
+    if shape == 'too deep':
+        return b'[' * 200_000, []
+    if shape == 'object around the list':
+        return json.dumps({'version': 1, 'meetings': [first, second]}).encode(), both
+    if shape == 'rows that are not objects':
+        return json.dumps([None, first, 'text', [second], 7, second]).encode(), both
+    if shape == 'invalid text':
+        return json.dumps([first, second]).encode().replace(b'Title 20260101', b'Title \xff\xfe'), both
+    if shape == 'no id':
+        first.pop('id')
+        second['id'] = None
+        return json.dumps([first, second]).encode(), both
+    if shape == 'odd ids':
+        first['id'] = ['list']
+        second['id'] = '  '
+        return json.dumps([first, second]).encode(), both
+    if shape == 'one id for two recordings':
+        second['id'] = first['id']
+        return json.dumps([first, second]).encode(), both
+    raise AssertionError(shape)
+
+
+_DAMAGED_SHAPES = [
+    'null', 'empty object', 'zeros', 'too deep', 'object around the list', 'rows that are not objects',
+    'invalid text', 'no id', 'odd ids', 'one id for two recordings',
+]
+
+
+@pytest.mark.parametrize('shape', _DAMAGED_SHAPES)
+def test_damaged_library_keeps_sound_rows_and_one_exact_backup(tmp_path, shape):
+    recordings = tmp_path / 'recordings'
+    MeetingManager(str(recordings))
+    raw, expected = _damaged_library(shape, recordings)
+    (recordings / 'meetings.json').write_bytes(raw)
+
+    # Every command of the app is a new process, so nothing may depend on memory.
+    for _ in range(3):
+        assert sorted(row['id'] for row in MeetingManager(str(recordings)).list_meetings()) == expected
+    assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
+
+    manager = MeetingManager(str(recordings))
+    for meeting_id in expected:
+        assert manager.get_meeting(meeting_id)['transcript'] == f'# Transcript {meeting_id}'
+    audio, transcript = _create_source_files(recordings, 'new_recording')
+    added = manager.add_meeting(str(audio), str(transcript), 1)
+    for meeting_id in expected:
+        assert manager.update_meeting(meeting_id, title='Renamed')['title'] == 'Renamed'
+    assert sorted(row['id'] for row in manager.list_meetings()) == sorted([*expected, added['id']])
+    for meeting_id in expected:
+        assert manager.delete_meeting(meeting_id) is True
+        assert not (recordings / f'meeting_{meeting_id}.opus').exists()
+    assert [row['id'] for row in manager.list_meetings()] == [added['id']]
+    assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
+
+
+@pytest.mark.parametrize('shape', _DAMAGED_SHAPES)
+def test_scan_of_a_damaged_library_loses_no_recording(tmp_path, shape):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    raw, _expected = _damaged_library(shape, recordings)
+    manager.metadata_file.write_bytes(raw)
+    manager.scan_and_sync_recordings()
+    assert sorted(row['id'] for row in manager.list_meetings()) == ['20260101_100000', '20260102_100000']
+    assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
+
+
+def test_mixed_date_types_are_listed_and_kept_as_they_are(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    rows = [_library_row(recordings, f'2026010{day}_100000', date=date) for day, date in
+            enumerate(['2026-01-01T10:00:00', 1767261600, '2026-01-03T10:00:00', ['odd']], start=1)]
+    rows.append(_library_row(recordings, '20260105_100000', date=None))
+    raw = json.dumps(rows).encode()
+    manager.metadata_file.write_bytes(raw)
+
+    listed = manager.list_meetings()
+    assert [row['id'] for row in listed[:2]] == ['20260103_100000', '20260101_100000']
+    assert len(listed) == 5
+    assert manager.metadata_file.read_bytes() == raw
+    assert manager.update_meeting('20260102_100000', title='Renamed')['date'] == 1767261600
+    saved = {row['id']: row for row in json.loads(manager.metadata_file.read_text(encoding='utf-8'))}
+    assert saved['20260104_100000'] == rows[3]
+    assert saved['20260105_100000'] == rows[4]
+
+
+def test_rows_without_ids_stay_apart_and_keep_their_ids(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    named = _library_row(recordings, '20260101_100000')
+    rows = [{'title': 'A'}, {'title': 'A'}, {**named, 'id': None, 'title': 'taken name'}, named,
+            {'title': 'elsewhere', 'audioPath': str(recordings / 'recording.opus')}]
+    manager.metadata_file.write_text(json.dumps(rows), encoding='utf-8')
+
+    ids = [row['id'] for row in manager.list_meetings()]
+    assert len(set(ids)) == 5
+    assert '20260101_100000' in ids
+    assert all(isinstance(meeting_id, str) and meeting_id for meeting_id in ids)
+    assert manager.get_meeting('20260101_100000')['title'] == named['title']
+    assert [row['id'] for row in MeetingManager(str(recordings)).list_meetings()] == ids
+    manager.update_meeting('20260101_100000', title='Renamed')
+    assert [row['id'] for row in manager.list_meetings()] == ids
+
+
+def test_duplicate_cleanup_backs_up_the_rows_it_drops(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    row = _library_row(recordings, '20260101_100000')
+    raw = json.dumps([row, {**row, 'title': 'Second title'}]).encode()
+    manager.metadata_file.write_bytes(raw)
+    assert [item['title'] for item in manager.list_meetings()] == [row['title']]
+    assert json.loads(manager.metadata_file.read_text(encoding='utf-8')) == [row]
+    assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
+
+
+def test_a_repeated_id_never_hides_a_row_that_points_at_audio(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    other = _library_row(recordings, '20260102_100000', id='shared')
+    rows = [{'id': 'shared', 'title': 'no audio'}, other, dict(other)]
+    manager.metadata_file.write_text(json.dumps(rows), encoding='utf-8')
+    listed = manager.list_meetings()
+    assert [(row['id'], row.get('audioPath')) for row in listed] == [
+        ('20260102_100000', other['audioPath']), ('shared', None)]
+    assert len(json.loads(manager.metadata_file.read_text(encoding='utf-8'))) == 2
+    assert MeetingManager(str(recordings)).list_meetings() == listed
+
+
+def test_a_damaged_library_is_not_overwritten_without_a_backup_on_disk(tmp_path, monkeypatch):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    raw, _expected = _damaged_library('rows that are not objects', recordings)
+    manager.metadata_file.write_bytes(raw)
+    audio, transcript = _create_source_files(recordings, 'new_recording')
+    real_fsync = os.fsync
+
+    def refuse_backup(descriptor):
+        if any(os.path.samestat(os.fstat(descriptor), path.stat()) for path in _library_backups(recordings)):
+            raise OSError('disk refused the backup')
+        real_fsync(descriptor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'fsync', refuse_backup)
+        assert len(manager.list_meetings()) == 2
+        with pytest.raises(OSError, match='disk refused the backup'):
+            manager.add_meeting(str(audio), str(transcript), 1)
+        with pytest.raises(OSError, match='disk refused the backup'):
+            manager.delete_meeting('20260101_100000')
+    assert manager.metadata_file.read_bytes() == raw
+    assert _library_backups(recordings) == []
+    assert audio.is_file() and transcript.is_file()
+    assert (recordings / 'meeting_20260101_100000.opus').is_file()
+
+    manager.add_meeting(str(audio), str(transcript), 1)
+    assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
+    assert len(manager.list_meetings()) == 3
+
+
+def test_import_recovery_preserves_files_when_metadata_is_not_text(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    raw, _expected = _damaged_library('invalid text', recordings)
+    manager.metadata_file.write_bytes(raw)
+    audio = recordings / 'meeting_20261118_120000.opus'
+    audio.write_bytes(b'preserve')
+    marker = recordings / '.meeting-import-20261118_120000'
+    marker.mkdir()
+    with pytest.raises(RuntimeError, match='corrupt meeting metadata'):
+        manager.scan_and_sync_recordings()
+    assert audio.read_bytes() == b'preserve'
+    assert marker.is_dir()
+    assert [path.read_bytes() for path in _library_backups(recordings)] == [raw]
+
+
+@pytest.mark.parametrize('field, value', [
+    ('transcriptPath', None), ('transcriptPath', 5), ('transcriptPath', 'nul\0.md'), ('audioPath', 'nul\0.opus'),
+    ('audioPath', None), ('audioPath', ['odd']),
+    ('transcript', 5), ('title', 5), ('ai', 'odd'), ('ai', {'summary': {'markdownPath': 5}, 'diarization': 'odd'}),
+    ('tag', ['odd']), ('transcriptionResult', 'odd'),
+])
+def test_a_row_with_one_odd_field_stays_usable(tmp_path, field, value):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    row = _library_row(recordings, '20260101_100000', **{field: value})
+    manager.metadata_file.write_text(json.dumps([row]), encoding='utf-8')
+    assert [item['id'] for item in manager.list_meetings()] == ['20260101_100000']
+    assert manager.get_meeting('20260101_100000')['id'] == '20260101_100000'
+    names = {'Speaker 1': 'Name'}
+    assert manager.update_meeting('20260101_100000', title='New', speaker_names=names)['title'] == 'New'
+    assert manager.update_meeting_ai('20260101_100000', summary={'status': 'failed'})['id'] == '20260101_100000'
+    manager.scan_and_sync_recordings()
+    assert manager.delete_meeting('20260101_100000') is True
+    assert manager.list_meetings() == []
+    assert _library_backups(recordings) == []

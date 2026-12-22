@@ -1052,3 +1052,31 @@ test('Qwen request and result fields reach add, stage, and commit commands', asy
   }
   assert.equal(calls.length, 3);
 });
+
+test('rows without a usable ID and invalid text leave the fast path, so Python can salvage them', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-salvage-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir, { recursive: true });
+  let spawns = 0;
+  const client = makeRealDirClient(tmpDir, () => {
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    spawns += 1;
+    setImmediate(() => {
+      proc.stdout.emit('data', Buffer.from('[{"id":"from-py"}]'));
+      proc.emit('close', 0);
+    });
+    return proc;
+  });
+  const damaged = [
+    '[{"title":"no id"}]', '[{"id":null}]', '[{"id":7}]', '[{"id":"  "}]',
+    Buffer.from('[{"id":"a","title":"\xff"}]', 'latin1'),
+  ];
+  for (const [index, content] of damaged.entries()) {
+    fs.writeFileSync(path.join(recDir, 'meetings.json'), content);
+    assert.deepEqual(await client.listMeetings(), [{ id: 'from-py' }], String(content));
+    assert.equal(spawns, index + 1);
+  }
+});

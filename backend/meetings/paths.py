@@ -33,7 +33,11 @@ def resolve_accessible_recordings_file(
         print(f"Warning: Ignoring symlink {label}: {candidate}", file=sys.stderr)
         return None
 
-    resolved = candidate.resolve(strict=False)
+    try:
+        resolved = candidate.resolve(strict=False)
+    except ValueError:  # A path no system accepts, such as one with a null character.
+        print(f"Warning: Ignoring invalid {label} path", file=sys.stderr)
+        return None
     if not manager._is_recordings_path(resolved):
         print(f"Warning: Ignoring unsafe {label} path: {candidate}", file=sys.stderr)
         return None

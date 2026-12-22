@@ -1,6 +1,7 @@
 'use strict';
 
 const nodeFs = require('node:fs');
+const { isUtf8 } = require('node:buffer');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
 const {
   isPlainObject,
@@ -384,6 +385,9 @@ function createMeetingManagerClient(deps) {
   }
 
   function parseAndNormalizeMetadataBuffer(rawBuffer) {
+    if (!isUtf8(rawBuffer)) {
+      return null;
+    }
     let parsed;
     try {
       parsed = JSON.parse(rawBuffer.toString('utf8'));
@@ -405,6 +409,10 @@ function createMeetingManagerClient(deps) {
         return null;
       }
       const idKey = Object.hasOwn(item, 'id') ? item.id : undefined;
+      if (typeof idKey !== 'string' || !idKey.trim()) {
+        // Python gives such a row a stable ID and backs the file up.
+        return null;
+      }
       if (seenIds.has(idKey)) {
         // Duplicate IDs require locked Python cleanup & persistence.
         return null;
@@ -419,9 +427,7 @@ function createMeetingManagerClient(deps) {
       }
       prevDate = dateVal;
       records.push(item);
-      if (typeof idKey === 'string') {
-        rawById.set(idKey, item);
-      }
+      rawById.set(idKey, item);
     }
 
     if (!isSortedDesc) {
