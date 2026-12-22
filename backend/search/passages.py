@@ -447,7 +447,7 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
     untimed_re = summary_pipeline.UNTIMED_SPEAKER_RE
     parse_ts = summary_pipeline.parse_timestamp
 
-    lines = str(transcript_text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = summary_pipeline.spoken_markdown(transcript_text).split("\n")
     passages: List[Dict[str, Any]] = []
     index = 0
     plain_lines: List[str] = []
@@ -507,11 +507,11 @@ def _build_markdown_passages(transcript_text: str) -> List[Dict[str, Any]]:
         cursor = index + 1
         while cursor < len(lines):
             next_stripped = lines[cursor].strip()
-            if (
-                ts_re.match(next_stripped)
-                or untimed_re.match(next_stripped)
-                or _HEADING_ANY_RE.match(next_stripped)
-                or next_stripped in ("---", "***", "___")
+            if ts_re.match(next_stripped) or untimed_re.match(next_stripped):
+                break
+            # The app writes the spoken text directly below its time, so there it is no heading or rule.
+            if (cursor > index + 1 or text_parts) and (
+                _HEADING_ANY_RE.match(next_stripped) or next_stripped in ("---", "***", "___")
             ):
                 break
             if next_stripped:

@@ -221,6 +221,16 @@ def _is_transcript_structure(line: str) -> bool:
     return bool(re.match(r"^#{1,6}(?:\s|$)", line)) or line in ("---", "***", "___")
 
 
+def spoken_markdown(markdown_text: str) -> str:
+    """The transcript below the header the app writes. Empty when it holds only the "no speech" notice."""
+    markdown = re.sub(r"\r\n?", "\n", str(markdown_text or ""))
+    header = TRANSCRIPT_HEADER_RE.match(markdown)
+    if not header:
+        return markdown
+    body = markdown[header.end():]
+    return "" if body.strip() == NO_SPEECH_NOTICE else body
+
+
 def parse_markdown_transcript(markdown_text: str) -> List[Dict[str, Any]]:
     """Parse AvaNevis Markdown transcripts into timed and untimed segments.
 
@@ -233,13 +243,7 @@ def parse_markdown_transcript(markdown_text: str) -> List[Dict[str, Any]]:
 
     Only spoken lines are returned: not the header, and not the "no speech" notice.
     """
-    markdown = re.sub(r"\r\n?", "\n", str(markdown_text or ""))
-    header = TRANSCRIPT_HEADER_RE.match(markdown)
-    if header:
-        markdown = markdown[header.end():]
-        if markdown.strip() == NO_SPEECH_NOTICE:
-            return []
-    lines = markdown.splitlines()
+    lines = spoken_markdown(markdown_text).splitlines()
     segments: List[Dict[str, Any]] = []
     index = 0
 

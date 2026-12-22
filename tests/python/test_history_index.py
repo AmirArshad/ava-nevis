@@ -1773,3 +1773,37 @@ def test_leftovers_stay_while_another_build_runs(tmp_path, monkeypatch):
         with pytest.raises(HistoryIndexBusyError):
             rebuild_history_index(rec_dir, index_path)
     assert running.exists()
+
+
+APP_HEADER = (
+    "# Audio Transcript\n\n**File:** budget.opus\n**Date:** 2026-11-16 09:00:00\n**Duration:** 0:00:42\n"
+    "**Language:** English\n**Transcribed with:** Parakeet v3\n\n---\n\n## Transcript\n\n"
+)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_only_spoken_lines_are_indexed(tmp_path, newline):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    for meeting_id, body in (
+        ("silent", "No speech transcribed.\n"),
+        ("empty", ""),
+        ("untimed", "**File:** is a word I said.\n\nThen we left.\n"),
+        ("timed", "**[00:01 - 00:03]**  \n# one\n\n**[00:04 - 00:05]** **Speaker 1:**\n---\n\n"
+                  "**[00:06 - 00:07]**  \nNo speech transcribed.\n"),
+    ):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title=meeting_id, date_iso="2026-11-16",
+                      transcript_md=APP_HEADER + body)
+        (rec_dir / f"{meeting_id}_transcript.md").write_bytes((APP_HEADER + body).replace("\n", newline).encode())
+    sync_history_index(rec_dir, index_path)
+    with closing(sqlite3.connect(index_path)) as conn:
+        rows = conn.execute(
+            "SELECT meeting_id, speaker, text FROM passages WHERE kind = 'transcript' ORDER BY meeting_id, seq_index"
+        ).fetchall()
+    assert rows == [
+        ("timed", "", "# one"), ("timed", "Speaker 1", "---"), ("timed", "", "No speech transcribed."),
+        ("untimed", "File", "is a word I said."), ("untimed", "", "Then we left."),
+    ]
+    for query, found in (("Transcribed", {"timed"}), ("File", {"untimed"}), ("Language", set()), ("Parakeet", set())):
+        result = search_history_index(rec_dir, index_path, query=query)
+        assert {m["meetingId"] for m in result["meetings"]} == found
