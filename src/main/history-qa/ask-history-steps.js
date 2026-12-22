@@ -87,7 +87,7 @@ function createAskHistorySteps(context) {
   }
 
   /** Finds the evidence for a grounded question, and again when the library changes meanwhile. */
-  async function retrieveEvidence(chatTurn, search) {
+  async function retrieveEvidence({ chatTurn, ...search }) {
     chatTurn.search = search;
     for (let searches = 1; ; searches += 1) {
       chatTurn.retrieved = await searchOnce({ chatTurn, ...search }); // eslint-disable-line no-await-in-loop
@@ -96,13 +96,14 @@ function createAskHistorySteps(context) {
   }
 
   /** A question that waited searches again when any recording changed. */
-  async function refreshEvidence(chatTurn, signal) {
+  async function refreshEvidence({ chatTurn, signal }) {
     if (!chatTurn.search || chatTurn.retrieved.generation === historySearchService.getGeneration()) return;
-    await retrieveEvidence(chatTurn, { ...chatTurn.search, signal });
+    await retrieveEvidence({ chatTurn, ...chatTurn.search, signal });
   }
 
   /** Refuses an answer when a recording it uses changed after the search. */
-  function assertEvidenceCurrent({ retrieved }) {
+  function assertEvidenceCurrent({ chatTurn }) {
+    const retrieved = chatTurn.retrieved;
     if (!retrieved?.records) return;
     const generation = historySearchService.getGeneration();
     if (generation === retrieved.checkedGeneration) return;
@@ -113,7 +114,7 @@ function createAskHistorySteps(context) {
   }
 
   /** Ends the Python session that waits with the evidence of an earlier search. */
-  function endWaitingSession(chatTurn) {
+  function endWaitingSession({ chatTurn }) {
     chatTurn.cleanupQueuedSessionAbort();
     chatTurn.cleanupQueuedSessionAbort = () => {};
     chatTurn.twoPhaseSession?.dispose();
@@ -124,7 +125,7 @@ function createAskHistorySteps(context) {
   async function searchOnce({
     chatTurn, controller, signal = controller.signal, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
   }) {
-    endWaitingSession(chatTurn);
+    endWaitingSession({ chatTurn });
     chatTurn.retrieved = null;
     if (qaState.activeQaRequest?.controller === controller) qaState.activeQaRequest.phase = 'retrieving';
     const preflightRegistrar = createCancellableProcessRegistrar({

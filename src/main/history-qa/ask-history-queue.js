@@ -258,7 +258,7 @@ function createQueuedAnswer(context) {
 
     /** False when the library changed and nothing matches any more, so there is nothing to answer. */
     const hasCurrentEvidence = async () => {
-      await refreshEvidence(chatTurn, combinedController.signal);
+      await refreshEvidence({ chatTurn, signal: combinedController.signal });
       registrar.throwIfCancelled();
       return chatMode === 'general' || chatTurn.retrieved.evidence.length > 0;
     };

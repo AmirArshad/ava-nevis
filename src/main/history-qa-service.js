@@ -282,7 +282,7 @@ function createHistoryQaService(deps) {
       checkCurrent,
       assertFresh: () => {
         checkCurrent();
-        assertEvidenceCurrent(chatTurn);
+        assertEvidenceCurrent({ chatTurn });
       },
     };
     try {
@@ -311,8 +311,8 @@ function createHistoryQaService(deps) {
       };
 
       if (!isGeneralChat) {
-        await retrieveEvidence(chatTurn, {
-          controller, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
+        await retrieveEvidence({
+          chatTurn, controller, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
         });
 
         // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
