@@ -483,6 +483,28 @@ def test_preexisting_verified_opus_is_not_overwritten(tmp_path, monkeypatch):
     assert not session.exists() or not (session / MANIFEST_FILENAME).exists()
 
 
+def test_a_preexisting_final_that_does_not_reach_the_disk_keeps_the_capture(tmp_path, monkeypatch):
+    session = _build_interrupted_session(
+        tmp_path, stem="recording_keep", started_at_iso="2026-07-13T10:00:00.000Z", state="finalizing",
+        desktop_frames=None, mic_frames=4800,
+    )
+    final = tmp_path / "recording_keep.opus"
+    final.write_bytes(b"verified-final-bytes")
+    monkeypatch.setattr("backend.audio.capture_recovery.ffmpeg_can_decode", lambda *a, **k: True)
+    monkeypatch.setattr("backend.audio.capture_recovery.probe_audio_duration_seconds", lambda *a, **k: 0.1)
+    real = os.fsync
+
+    def fsync(handle):
+        if os.fstat(handle).st_ino == final.stat().st_ino:
+            raise OSError("disk error")
+        return real(handle)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    result = recover_captures(tmp_path, [session])
+    assert [item["message"] for item in result["failed"]] == ["disk error"]
+    assert json.loads((session / MANIFEST_FILENAME).read_text())["state"] == "finalizing"
+
+
 def test_truncated_preexisting_opus_does_not_delete_capture(tmp_path, monkeypatch):
     session = _build_interrupted_session(
         tmp_path,

@@ -61,6 +61,7 @@ from .constants import (
     NORMALIZED_DESKTOP_NAME,
     NORMALIZED_MIC_NAME,
 )
+from .disk_sync import sync_saved_file
 from .macos_stereo_repair import repair_one_sided_stereo
 from .processor import (
     ChannelEnhancePlan,
@@ -889,6 +890,7 @@ def _finish_completed_capture(
                 and final_duration_matches_expectation(actual, expected)
             ):
                 duration = float(actual) if actual is not None else 0.0
+                sync_saved_file(final_candidate)
                 if before_cleanup is not None:
                     before_cleanup(str(final_candidate), duration)
                 session_path = coordinator.session_dir
@@ -1359,6 +1361,9 @@ def finalize_capture(
         final_path, compress_stats = _encode_final_audio(
             run, final_pcm.path, output_path, ffmpeg_path, promote_to_path
         )
+
+        # The capture is deleted below. From here on this file is the only copy.
+        sync_saved_file(final_path)
 
         # Persist the recovery request before any irreversible manifest cleanup.
         if before_cleanup is not None:

@@ -38,6 +38,7 @@ from .constants import (
     NORMALIZED_DESKTOP_NAME,
     NORMALIZED_MIC_NAME,
 )
+from .disk_sync import sync_saved_file
 from .recorder_stdout import app_is_gone
 from .streaming_post_processor import (
     FinalizationError,
@@ -505,6 +506,7 @@ def recover_capture(
                 f"Capture session is locked (recording may still be active): {session_dir}"
             ) from exc
         try:
+            sync_saved_file(preexisting_final)
             try:
                 write_recovery_handoff(root, stem, str(preexisting_final), duration,
                                        peek.get("transcriptionSelection"), audio_only=audio_only)

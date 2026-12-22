@@ -6,6 +6,7 @@ A wrong branch here can delete the only copy of a recording.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import wave
@@ -766,3 +767,78 @@ def test_a_missing_include_desktop_key_keeps_the_desktop_track(capture, recovere
     mic_only.coordinator.set_include_desktop(False)
     mic_only.finalize()
     assert mic_only.output.read_bytes() != crashed
+
+
+# --- the finished file is on disk before the capture goes ----------------------------------------
+
+
+def watch_disk(cap, *, fail=None, error=None):
+    """Trace each forced write of a finished file or its folder, and fail the one named ``fail``."""
+    real = os.fsync
+
+    def fsync(handle):
+        inode = os.fstat(handle).st_ino
+        for path in (*cap.root.glob("*.opus"), *cap.root.glob("*.wav"), cap.root):
+            if path.stat().st_ino == inode:
+                name = "folder" if path == cap.root else path.name
+                cap.trace.append(("disk", name))
+                if name == fail:
+                    raise error or OSError(errno.EIO, "disk error")
+        return real(handle)
+
+    cap.patch.setattr(os, "fsync", fsync)
+
+
+FOLDER = [("disk", "folder")] if os.name != "nt" else []
+
+
+@pytest.mark.parametrize("way", ["opus", "wav-fallback", "promoted"])
+def test_the_finished_file_is_forced_to_disk_before_the_manifest_is_complete(capture, way):
+    cap = capture()
+    watch_disk(cap)
+    kwargs, name = {}, "meeting.opus"
+    if way == "wav-fallback":
+        name = "meeting.wav"
+
+        def encode(source, _dest, _rate, **_kwargs):
+            cap.wav.write_bytes(Path(source).read_bytes())
+            return str(cap.wav), {}
+
+        cap.patch.setattr(spp, "compress_and_report", encode)
+    elif way == "promoted":
+        name = "kept.opus"
+        kwargs["promote_to_path"] = cap.root / name
+    cap.finalize(**kwargs)
+    # The final name is on disk too, so the folder comes after the file was moved there.
+    assert cap.trace[-len([*FOLDER, *COMPLETE, *DONE]) - 2:] == [
+        ("disk", name), *FOLDER, ("hook", name, 0.1), ("final", name), *COMPLETE[1:], *DONE]
+
+
+@pytest.mark.parametrize("fail", ["meeting.opus", "folder"])
+def test_a_finished_file_that_does_not_reach_the_disk_keeps_the_capture(capture, fail):
+    if fail == "folder" and not FOLDER:
+        pytest.skip("Windows cannot flush a folder")
+    cap = capture()
+    watch_disk(cap, fail=fail)
+    assert "disk error" in str(cap.finalize_error())
+    assert not {"hook", "final", "cleanup"} & {event[0] for event in cap.trace}
+    assert cap.saved_state() == "finalizing" and INPUTS <= cap.files()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot flush a folder")
+def test_a_folder_that_cannot_be_flushed_by_design_does_not_fail_the_save(capture):
+    cap = capture()
+    watch_disk(cap, fail="folder", error=OSError(errno.EINVAL, "not supported"))
+    cap.finalize()
+    assert not cap.dir.exists()
+
+
+def test_an_earlier_complete_file_is_forced_to_disk_before_its_capture_goes(capture):
+    cap = capture()
+    _complete(cap)
+    watch_disk(cap, fail="meeting.opus")
+    assert "disk error" in str(cap.finalize_error())
+    assert cap.files() == INPUTS
+    cap.patch.setattr(os, "fsync", lambda _handle: cap.trace.append(("disk",)))
+    cap.finalize()
+    assert cap.trace.index(("disk",)) < cap.trace.index(HOOK) < cap.trace.index(("cleanup",))
