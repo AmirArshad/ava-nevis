@@ -9,8 +9,6 @@ const AdmZip = require('adm-zip');
 const { stageParakeetBaseRuntime } = require('./parakeet-base-runtime');
 const { BUILD_DOWNLOADS, getBuildDownload, hashString, verifyFileChecksum } = require('./download-manifest');
 
-const PYTHON_VERSION = '3.14.11';
-
 const BUILD_DIR = path.join(__dirname, 'resources');
 const PYTHON_DIR = path.join(BUILD_DIR, 'python');
 const FFMPEG_DIR = path.join(BUILD_DIR, 'ffmpeg');
@@ -537,10 +535,6 @@ function buildMacOSHelperVerificationCommands(helperPath) {
   ];
 }
 
-function normalizePythonPackageName(name) {
-  return String(name || '').trim().toLowerCase().replace(/[-_.]+/g, '-');
-}
-
 function buildMacOSPythonWheelhouseCommands(requirementsPath, wheelhousePath, { noDeps = true } = {}) {
   const depFlags = noDeps ? ['--no-deps'] : [];
   return {
@@ -1019,27 +1013,6 @@ function extractZip(zipPath, targetDir) {
     console.log('  Extraction complete!\n');
   } catch (error) {
     throw new Error(`Failed to extract ${zipPath}: ${error.message}`);
-  }
-}
-
-function validateTarArchiveEntries(entries) {
-  for (const rawEntry of entries || []) {
-    const entry = String(rawEntry || '');
-    if (!entry) {
-      continue;
-    }
-    if (
-      entry.includes('\0')
-      || entry.startsWith('/')
-      || entry.startsWith('\\')
-      || /^[a-zA-Z]:/.test(entry)
-    ) {
-      throw new Error(`Refusing unsafe tar archive entry path: ${entry}`);
-    }
-    const normalizedSegments = entry.replace(/\\/g, '/').split('/');
-    if (normalizedSegments.includes('..')) {
-      throw new Error(`Refusing tar archive path traversal entry: ${entry}`);
-    }
   }
 }
 
@@ -1958,13 +1931,11 @@ module.exports = {
   ensureWindowsEmbeddedPythonPathConfig,
   extractTarGz,
   resolveArchiveExtractorPython,
-  validateTarArchiveEntries,
   installPinnedPipWheel,
   buildMacOSHelperVerificationCommands,
   buildMacOSPythonWheelhouseCommands,
   resolvePrebuiltSpeakrsCliBinary,
   resolvePrebuiltSwiftHelperBinary,
-  buildWindowsPythonInstallArgs,
   applyWindowsPythonTrims,
   macOSHelperEntitlementsIncludeInherit,
   getSpeakrsCargoFeatures,
@@ -1975,7 +1946,6 @@ module.exports = {
   getChangedResourceDirectories,
   getStaleResourceDirectories,
   ensureWindowsEmptyBinDirectory,
-  listFilesRecursively,
   manifestsMatch,
   prepareResources,
   prunePackagedPip,
@@ -1984,17 +1954,12 @@ module.exports = {
   readMachOCpuType,
   readWindowsPeMachine,
   isLinuxX64ElfExecutableFileOutput,
-  resolveCargoExecutable,
   resolveCargoTargetDir,
   resolveSpeakrsCliCargoOutputPath,
   stageLegalBundle,
   stageFfmpegSourceArchive,
   stageSpeakrsValidateWav,
   writeSpeakrsPackagedIntegrityManifest,
-  writeFfmpegBinaryInfo,
-  writeFfmpegComplianceManifest,
-  verifyMacOSHelperSignature,
-  verifyMacOSSpeakrsCliSignature,
   SPEAKRS_VALIDATE_WAV_NAME,
   SPEAKRS_VALIDATE_WAV_SOURCE,
 };

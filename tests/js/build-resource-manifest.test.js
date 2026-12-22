@@ -20,7 +20,6 @@ const {
   resolveArchiveExtractorPython,
   resolvePrebuiltSwiftHelperBinary,
   ensureWindowsEmbeddedPythonPathConfig,
-  validateTarArchiveEntries,
   installPinnedPipWheel,
   ensureWindowsEmptyBinDirectory,
   getChangedResourceDirectories,
@@ -448,19 +447,6 @@ test('Windows Astral standalone Python path config creates python314._pth from s
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
-
-test('validateTarArchiveEntries allows safe relative members and rejects path traversal or absolute paths', () => {
-  assert.doesNotThrow(() => validateTarArchiveEntries([
-    'python/python.exe',
-    'python/Lib/os.py',
-    'python/DLLs/_ctypes.pyd',
-  ]));
-
-  for (const unsafeEntry of ['/etc/passwd', '../escape', 'python/../../evil.dll', 'C:\\Windows\\system32\\evil.dll', 'bad\0entry']) {
-    assert.throws(() => validateTarArchiveEntries([unsafeEntry]), /Refusing/);
-  }
-});
-
 
 test('stale resource invalidation includes bin directory on every platform', () => {
   const staleDirs = getStaleResourceDirectories().map((dirPath) => path.basename(dirPath));

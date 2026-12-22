@@ -284,9 +284,7 @@ function findLinuxPythonBytecodeHashMismatches(entries, computedHashes) {
 }
 
 module.exports = {
-  LINUX_PYTHON_BYTECODE_CACHE_TAG,
   LINUX_PYTHON_BYTECODE_COMPILE_FAILURE_ALLOWLIST,
-  LINUX_PYTHON_BYTECODE_SOURCE_ROOT,
   LINUX_PYTHON_PYC_MAGIC_HEX,
   LINUX_PYTHON_PYC_UNCHECKED_HASH_FLAGS,
   classifyLinuxPythonBytecodeCompileFailures,

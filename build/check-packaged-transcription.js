@@ -66,8 +66,6 @@ function assertPackagedParakeetRenderer(resourcesDir, { checkRetiredArtifacts = 
 }
 
 module.exports = {
-  RETIRED_WHISPER_BACKEND_FILES,
-  RETIRED_WHISPER_SITE_PACKAGES,
   assertNoRetiredWhisperArtifacts,
   assertPackagedParakeetRenderer,
 };

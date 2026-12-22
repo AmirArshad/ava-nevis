@@ -166,10 +166,6 @@ function getLinuxCudaDriverLibraryAllowlist() {
   return [...LINUX_CUDA_DRIVER_LIBRARY_ALLOWLIST];
 }
 
-function getLinuxCudaWheelPins() {
-  return LINUX_CUDA12_RUNTIME_CATALOG.wheels.map((wheel) => ({ ...wheel }));
-}
-
 function getLinuxCudaRequiredLibraries() {
   return LINUX_CUDA12_RUNTIME_CATALOG.requiredLibraries.map((library) => ({ ...library }));
 }
@@ -206,12 +202,10 @@ function assertLinuxCudaCatalogIntegrity(catalog = LINUX_CUDA12_RUNTIME_CATALOG)
 
 module.exports = {
   LINUX_CUDA12_RUNTIME_CATALOG,
-  LINUX_CUDA_DRIVER_LIBRARY_ALLOWLIST,
   assertLinuxCudaCatalogIntegrity,
   getLinuxCuda12RuntimeCatalog,
   getLinuxCudaDriverLibraryAllowlist,
   getLinuxCudaProbeLibraryFileNames,
   getLinuxCudaRequiredLibraries,
-  getLinuxCudaWheelPins,
   isPinnedSha256,
 };

@@ -15,13 +15,11 @@ const {
   getLinuxCudaDriverLibraryAllowlist,
   getLinuxCudaProbeLibraryFileNames,
   getLinuxCudaRequiredLibraries,
-  getLinuxCudaWheelPins,
 } = require('../../src/main-process/linux-cuda-runtime-catalog');
 const { comparableFsPath, comparableLinuxLibraryPathParts } = require('./comparable-fs-path');
 const {
   buildContainedLinuxCudaLibraryPath,
   collectUnexpectedLinuxCudaLoaderFiles,
-  detectUnsupportedLinuxCudaMajor,
   getLinuxCudaTombstonePath,
   isLinuxCudaStatusReadyForAdmission,
   parseLinuxCheckCudaStatus,
@@ -30,11 +28,8 @@ const {
   hashFileSha256,
   hashFileSha256Sync,
   verifyLinuxCudaRuntimeIntegrity,
-  isAcceptedLinuxCudaProfileHost,
   detectLinuxNvidiaGpu,
-  hasLinuxNvidiaGpu,
   managedLinuxCudaRuntimeExists,
-  parseOsReleaseId,
 } = require('../../src/main-process/linux-cuda-runtime-helpers');
 
 function makeRuntimeTree() {
@@ -51,7 +46,7 @@ test('Linux CUDA catalog is a complete linux-x64 pin set', () => {
   assert.equal(catalog.architecture, 'x64');
   assert.equal(catalog.platform, 'linux');
   assert.equal(LINUX_CUDA12_RUNTIME_CATALOG.cudaMajor, 12);
-  const wheels = getLinuxCudaWheelPins();
+  const { wheels } = getLinuxCuda12RuntimeCatalog();
   assert.equal(wheels.length, 2);
   for (const wheel of wheels) {
     assert.match(wheel.downloadUrl, /^https:\/\/files\.pythonhosted\.org\//);
@@ -213,14 +208,6 @@ test('Linux CUDA tombstone path is beside the active runtime, not inside it', ()
   assert.equal(tombstone, `${active}.tombstone-42-7`);
 });
 
-test('unsupported CUDA major is detected only from managed library directories', () => {
-  const { root, cublas } = makeRuntimeTree();
-  fs.writeFileSync(path.join(cublas, 'libcublas.so.13'), 'x');
-  assert.deepEqual(detectUnsupportedLinuxCudaMajor({ libraryDirs: [cublas] }), ['cuda13']);
-  assert.deepEqual(detectUnsupportedLinuxCudaMajor({ libraryDirs: [root] }), []);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
 test('driver allowlist rejects a writable directory even when the basename matches', () => {
   const writable = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-drv-'));
   assert.throws(
@@ -303,10 +290,10 @@ test('Linux CUDA probe parser requires a single JSON object and ready invariants
 });
 
 test('Linux NVIDIA detection is distro-neutral and a leftover managed tree is detected without a GPU', () => {
-  assert.equal(hasLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 3060' }), true);
-  assert.equal(hasLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4070 Ti' }), true);
-  assert.equal(hasLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4090' }), true);
-  assert.equal(hasLinuxNvidiaGpu({ gpuNames: [] }), false);
+  assert.equal(detectLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 3060' }).hasGPU, true);
+  assert.equal(detectLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4070 Ti' }).hasGPU, true);
+  assert.equal(detectLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4090' }).hasGPU, true);
+  assert.equal(detectLinuxNvidiaGpu({ gpuNames: [] }).hasGPU, false);
   const procOnly = detectLinuxNvidiaGpu({
     fsModule: {
       readdirSync: () => ['0000:01:00.0'],
@@ -327,57 +314,4 @@ test('Linux NVIDIA detection is distro-neutral and a leftover managed tree is de
   } finally {
     fs.rmSync(userData, { recursive: true, force: true });
   }
-});
-
-test('Linux CUDA tested-host record remains CachyOS x86_64 + exact RTX 4070', () => {
-  const accepted = {
-    platform: 'linux',
-    arch: 'x64',
-    osReleaseText: 'NAME="CachyOS Linux"\nID=cachyos\n',
-    gpuName: 'NVIDIA GeForce RTX 4070',
-  };
-  assert.equal(isAcceptedLinuxCudaProfileHost(accepted), true);
-  assert.equal(isAcceptedLinuxCudaProfileHost({
-    ...accepted,
-    osReleaseText: 'ID="cachyos"\n',
-  }), true);
-  assert.equal(parseOsReleaseId('ID="cachyos"\n'), 'cachyos');
-
-  assert.equal(isAcceptedLinuxCudaProfileHost({ ...accepted, gpuName: 'NVIDIA GeForce RTX 4070 Ti' }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({ ...accepted, gpuName: 'NVIDIA GeForce RTX 4070 Super' }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({
-    ...accepted,
-    osReleaseText: 'ID=omarchy\n',
-  }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({
-    ...accepted,
-    osReleaseText: 'ID=ubuntu\n',
-  }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({ ...accepted, arch: 'arm64' }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({ ...accepted, platform: 'win32' }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({
-    ...accepted,
-    gpuNames: [],
-  }), false);
-  const missingFs = {
-    readdirSync() { throw new Error('no proc nvidia'); },
-    readFileSync() { throw new Error('no proc nvidia'); },
-  };
-  assert.equal(isAcceptedLinuxCudaProfileHost({
-    ...accepted,
-    gpuName: undefined,
-    gpuNames: undefined,
-    fsModule: missingFs,
-    execFileSyncFn: () => { throw new Error('nvidia-smi missing'); },
-  }), false);
-  assert.equal(isAcceptedLinuxCudaProfileHost({
-    ...accepted,
-    gpuName: undefined,
-    gpuNames: undefined,
-    fsModule: {
-      readdirSync: () => ['0000:01:00.0'],
-      readFileSync: () => 'Model: \t\t NVIDIA GeForce RTX 4070\nIRQ: 77\n',
-    },
-    execFileSyncFn: () => { throw new Error('nvidia-smi missing'); },
-  }), true);
 });

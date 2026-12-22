@@ -11,7 +11,6 @@ const {
   LINUX_SUMMARY_CUDA13_MIN_COMPUTE_CAPABILITY,
   compareDriverVersions,
   evaluateLinuxSpeakrsGpuStatus,
-  isLinuxSpeakrsGpuReady,
   evaluateLinuxSummaryCudaStatus,
   inspectLinuxLlamaCudaMaps,
   parseMappedLibraryPaths,
@@ -160,8 +159,8 @@ test('the Speaker Identification gate reads the same nvidia-smi status: Turing+ 
   // A driver too old for Summaries (CUDA 13) can still run Speaker ID.
   const summaryTooOld = fromQuery('NVIDIA GeForce RTX 3060, 570.172.08, 8.6');
   assert.equal(summaryTooOld.statusCode, 'driverTooOld');
-  assert.equal(isLinuxSpeakrsGpuReady(summaryTooOld), true);
-  assert.equal(isLinuxSpeakrsGpuReady(fromQuery(`Tesla T4, ${LINUX_SPEAKRS_MIN_DRIVER}, 7.5`)), true);
+  assert.equal(evaluateLinuxSpeakrsGpuStatus(summaryTooOld).statusCode, 'ready');
+  assert.equal(evaluateLinuxSpeakrsGpuStatus(fromQuery(`Tesla T4, ${LINUX_SPEAKRS_MIN_DRIVER}, 7.5`)).statusCode, 'ready');
 
   const driverTooOld = evaluateLinuxSpeakrsGpuStatus(fromQuery('NVIDIA GeForce RTX 3060, 515.105.01, 8.6'));
   assert.equal(driverTooOld.statusCode, 'driverTooOld');
@@ -178,13 +177,12 @@ test('the Speaker Identification gate reads the same nvidia-smi status: Turing+ 
   for (const missing of [null, undefined, {}, { statusCode: 'ready', deviceAvailable: false }, { statusCode: 'weird', deviceAvailable: true }]) {
     const verdict = evaluateLinuxSpeakrsGpuStatus(missing);
     assert.equal(verdict.statusCode, 'notChecked');
-    assert.equal(isLinuxSpeakrsGpuReady(missing), false);
     assert.ok(verdict.error);
   }
   // A ready managed CUDA 12 runtime status is not a GPU reading.
-  assert.equal(isLinuxSpeakrsGpuReady({
+  assert.notEqual(evaluateLinuxSpeakrsGpuStatus({
     statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
-  }), false);
+  }).statusCode, 'ready');
 });
 
 test('the CUDA 13 summary probe runs nvidia-smi without a shell and fails closed on every error', async () => {

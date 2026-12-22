@@ -28,7 +28,6 @@ const {
   defineTrimRules,
   findMissingRequiredPaths,
   findPrunableViolations,
-  listPrunablePaths,
   matchPrunableFilePath,
   prunePaths,
 } = require('./windows-trim-engine');
@@ -127,10 +126,6 @@ const WINDOWS_PYTHON_REQUIRED_PATHS = Object.freeze([
   'Lib/site-packages/numpy/__init__.py',
 ]);
 
-function listWindowsPythonPrunablePaths(pythonDir) {
-  return listPrunablePaths(pythonDir, WINDOWS_PYTHON_PRUNE_RULES);
-}
-
 /** Remove every prunable path. Safe to re-run on a trimmed tree. */
 function trimWindowsPackagedPython(pythonDir) {
   let stat = null;
@@ -174,7 +169,6 @@ module.exports = {
   WINDOWS_PYTHON_PRUNE_RULES,
   WINDOWS_PYTHON_REQUIRED_PATHS,
   findWindowsPythonTrimViolations,
-  listWindowsPythonPrunablePaths,
   matchWindowsPythonPrunablePath,
   trimWindowsPackagedPython,
 };

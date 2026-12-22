@@ -12,7 +12,6 @@ const {
   WINDOWS_PYTHON_PRUNE_RULES,
   WINDOWS_PYTHON_REQUIRED_PATHS,
   findWindowsPythonTrimViolations,
-  listWindowsPythonPrunablePaths,
   matchWindowsPythonPrunablePath,
   trimWindowsPackagedPython,
 } = require('../../build/windows-python-trim');
@@ -163,9 +162,8 @@ test('Windows trims match names case-insensitively on directories and files, and
     // A lowercase lib/ (case-sensitive host, or a differently cased copy) is still Lib/.
     writeFiles(pythonDir, ['lib/idlelib/idle.py', 'lib/site-packages/numpy/linalg/tests/test_linalg.py', 'dlls/tk86t.dll']);
 
-    const listed = listWindowsPythonPrunablePaths(pythonDir).flatMap((category) => category.paths);
-    assert.ok(listed.length >= shouted.length);
-    trimWindowsPackagedPython(pythonDir);
+    const removed = trimWindowsPackagedPython(pythonDir).flatMap((category) => category.removed);
+    assert.ok(removed.length >= shouted.length);
     for (const rel of [...shouted, 'lib/idlelib/idle.py', 'lib/site-packages/numpy/linalg/tests/test_linalg.py', 'dlls/tk86t.dll']) {
       assert.equal(fs.existsSync(path.join(pythonDir, ...rel.split('/'))), false, rel);
     }

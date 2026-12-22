@@ -390,14 +390,10 @@ function findLinuxPythonTrimViolations(pythonDir) {
 }
 
 module.exports = {
-  LINUX_PYTHON_PRUNE_RULES,
-  LINUX_PYTHON_REQUIRED_ELF_SECTIONS,
   LINUX_PYTHON_STRIP_DEBUG_TARGETS,
   findLinuxPythonTrimViolations,
-  isDebugSectionName,
   listLinuxPythonPrunablePaths,
   measureTreeBytes,
-  pruneLinuxPythonDeadWeight,
   readElfSectionNames,
   stripLinuxPythonDebugInfo,
   trimLinuxPackagedPython,

@@ -231,9 +231,7 @@ module.exports = {
   defineTrimRules,
   findMissingRequiredPaths,
   findPrunableViolations,
-  listPrunablePaths,
   matchPrunableFilePath,
   prunePaths,
-  resolveDirectoriesCaseInsensitive,
   toPosix,
 };

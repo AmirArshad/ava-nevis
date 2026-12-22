@@ -11,11 +11,6 @@ const {
   findForeignPythonAbiExtensions,
 } = require('./python-abi-helpers');
 
-const ACCEPTED_LINUX_CUDA_OS_ID = 'cachyos';
-const ACCEPTED_LINUX_CUDA_GPU_NAMES = Object.freeze([
-  'nvidia geforce rtx 4070',
-  'geforce rtx 4070',
-]);
 const LINUX_LIBRARY_PATH_DELIMITER = ':';
 const HASH_READ_CHUNK_BYTES = 1024 * 1024;
 
@@ -24,28 +19,6 @@ const {
   getLinuxCuda12RuntimeCatalog,
   getLinuxCudaDriverLibraryAllowlist,
 } = require('./linux-cuda-runtime-catalog');
-
-function parseOsReleaseId(text) {
-  for (const line of String(text || '').split('\n')) {
-    const match = line.match(/^ID=(.*)$/);
-    if (!match) continue;
-    return match[1].trim().replace(/^["']|["']$/g, '').toLowerCase();
-  }
-  return '';
-}
-
-function readOsReleaseText(fsModule = fs) {
-  try {
-    return fsModule.readFileSync('/etc/os-release', 'utf8');
-  } catch (_error) {
-    return '';
-  }
-}
-
-function isAcceptedLinuxCudaGpuName(name) {
-  const normalized = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
-  return ACCEPTED_LINUX_CUDA_GPU_NAMES.includes(normalized);
-}
 
 function readNvidiaSmiGpuNames({ execFileSyncFn = execFileSync } = {}) {
   try {
@@ -118,10 +91,6 @@ function detectLinuxNvidiaGpu(options = {}) {
   };
 }
 
-function hasLinuxNvidiaGpu(options = {}) {
-  return detectLinuxNvidiaGpu(options).hasGPU;
-}
-
 function managedLinuxCudaRuntimeExists(userDataPath, fsModule = fs) {
   if (!userDataPath) {
     return false;
@@ -134,56 +103,6 @@ function managedLinuxCudaRuntimeExists(userDataPath, fsModule = fs) {
   } catch (_error) {
     return false;
   }
-}
-
-/**
- * Settings / install offer: Linux x86_64 with an NVIDIA GPU, or a leftover
- * managed runtime so Uninstall remains reachable. Distro ID and exact GPU
- * model are not gates. Tested host remains CachyOS x86_64 + RTX 4070.
- */
-/**
- * Hardware we actually accepted in Task 3. Not the offer/admission gate.
- * GPU identity prefers `/proc/driver/nvidia` so a missing `nvidia-smi` still
- * records this as the tested CachyOS + RTX 4070 host.
- */
-function isAcceptedLinuxCudaProfileHost({
-  platform = process.platform,
-  arch = process.arch,
-  osReleaseText,
-  gpuNames,
-  gpuName,
-  fsModule = fs,
-  execFileSyncFn = execFileSync,
-} = {}) {
-  if (platform !== 'linux' || arch !== 'x64') {
-    return false;
-  }
-  const releaseText = osReleaseText == null ? readOsReleaseText(fsModule) : osReleaseText;
-  if (parseOsReleaseId(releaseText) !== ACCEPTED_LINUX_CUDA_OS_ID) {
-    return false;
-  }
-  let names;
-  if (Array.isArray(gpuNames)) {
-    names = gpuNames;
-  } else if (gpuName != null) {
-    names = [gpuName];
-  } else {
-    names = readProcNvidiaGpuNames(fsModule);
-    if (!names.some(isAcceptedLinuxCudaGpuName)) {
-      names = names.concat(readNvidiaSmiGpuNames({ execFileSyncFn }));
-    }
-  }
-  return names.some(isAcceptedLinuxCudaGpuName);
-}
-
-let cachedAcceptedLinuxCudaProfileEnabled;
-
-function isAcceptedLinuxCudaProfileEnabled() {
-  if (cachedAcceptedLinuxCudaProfileEnabled !== undefined) {
-    return cachedAcceptedLinuxCudaProfileEnabled;
-  }
-  cachedAcceptedLinuxCudaProfileEnabled = isAcceptedLinuxCudaProfileHost();
-  return cachedAcceptedLinuxCudaProfileEnabled;
 }
 
 const KNOWN_CUDA_PROBE_STATUS_CODES = Object.freeze([
@@ -683,32 +602,6 @@ function getLinuxCudaTombstonePath(activePath, { now = Date.now(), pid = process
   return `${activePath}.tombstone-${now}-${pid}`;
 }
 
-function detectUnsupportedLinuxCudaMajor({
-  libraryDirs = [],
-  prefixes = getLinuxCuda12RuntimeCatalog().unsupportedLibraryPrefixes,
-  fsModule = fs,
-} = {}) {
-  const detected = [];
-  const normalizedPrefixes = prefixes.map((prefix) => String(prefix).toLowerCase());
-  for (const libraryDir of libraryDirs) {
-    let names;
-    try {
-      names = (fsModule.readdirSync || fs.readdirSync)(libraryDir);
-    } catch (_error) {
-      continue;
-    }
-    for (const name of names) {
-      const lower = String(name).toLowerCase();
-      if (normalizedPrefixes.some((prefix) => lower.startsWith(prefix))) {
-        if (!detected.includes('cuda13')) {
-          detected.push('cuda13');
-        }
-      }
-    }
-  }
-  return detected;
-}
-
 function buildProbeErrorStatus(error, extras = {}) {
   return {
     installed: false,
@@ -810,38 +703,22 @@ function parseLinuxCheckCudaStatus(output = '', { expectedProfile = 'cuda12' } =
 }
 
 module.exports = {
-  ACCEPTED_LINUX_CUDA_OS_ID,
-  ACCEPTED_LINUX_CUDA_GPU_NAMES,
-  parseOsReleaseId,
-  isAcceptedLinuxCudaGpuName,
-  listLinuxNvidiaGpuNames,
   detectLinuxNvidiaGpu,
-  hasLinuxNvidiaGpu,
   managedLinuxCudaRuntimeExists,
-  isAcceptedLinuxCudaProfileHost,
-  isAcceptedLinuxCudaProfileEnabled,
-  KNOWN_CUDA_PROBE_STATUS_CODES,
-  isKnownCudaProbeStatusCode,
   isWorldWritableMode,
-  LINUX_LIBRARY_PATH_DELIMITER,
   HASH_READ_CHUNK_BYTES,
   lstatRejectSymlink,
   validateLinuxCudaManagedRoot,
-  validateLinuxCudaLibraryDirectory,
-  validateLinuxCudaLibraryFile,
   resolveLinuxCudaDriverLibraryDirs,
   buildContainedLinuxCudaLibraryPath,
   hashFileSha256,
   hashFileSha256Sync,
   isLinuxRuntimeAbsolutePath,
   joinLinuxRuntimePath,
-  resolveLinuxRuntimePath,
   resolveRequiredLinuxCudaLibraryPath,
   verifyLinuxCudaRuntimeIntegrity,
   collectUnexpectedLinuxCudaLoaderFiles,
-  isLinuxSharedLibraryFileName,
   getLinuxCudaTombstonePath,
-  detectUnsupportedLinuxCudaMajor,
   buildProbeErrorStatus,
   parseLinuxCheckCudaStatus,
   isLinuxCudaStatusReadyForAdmission,

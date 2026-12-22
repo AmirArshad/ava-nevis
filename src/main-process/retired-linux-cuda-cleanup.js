@@ -134,7 +134,6 @@ async function cleanupRetiredLinuxCudaArtifacts({
 }
 
 module.exports = {
-  LINUX_CUDA_JAIL_SEGMENTS,
   LINUX_CUDA_RECOVERY_DIR_PATTERN,
   cleanupRetiredLinuxCudaArtifacts,
   hasLegacyCuda12SummaryRuntime,

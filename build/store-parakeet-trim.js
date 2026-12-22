@@ -21,7 +21,6 @@
 const {
   defineTrimRules,
   findPrunableViolations,
-  listPrunablePaths,
   matchPrunableFilePath,
   prunePaths,
 } = require('./windows-trim-engine');
@@ -56,10 +55,6 @@ const STORE_PARAKEET_PRUNE_RULES = defineTrimRules([
   },
 ]);
 
-function listStoreParakeetPrunablePaths(parakeetDir) {
-  return listPrunablePaths(parakeetDir, STORE_PARAKEET_PRUNE_RULES);
-}
-
 /** Remove every prunable path from a staged Store Parakeet runtime. Idempotent. */
 function trimStoreParakeetRuntime(parakeetDir) {
   return prunePaths(parakeetDir, STORE_PARAKEET_PRUNE_RULES);
@@ -77,7 +72,6 @@ function findStoreParakeetTrimViolations(parakeetDir) {
 module.exports = {
   STORE_PARAKEET_PRUNE_RULES,
   findStoreParakeetTrimViolations,
-  listStoreParakeetPrunablePaths,
   matchStoreParakeetPrunablePath,
   trimStoreParakeetRuntime,
 };

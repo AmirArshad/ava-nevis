@@ -178,10 +178,6 @@ function evaluateLinuxSpeakrsGpuStatus(gpuStatus) {
   return buildSpeakrsStatus('ready', fields);
 }
 
-function isLinuxSpeakrsGpuReady(gpuStatus) {
-  return evaluateLinuxSpeakrsGpuStatus(gpuStatus).statusCode === 'ready';
-}
-
 // Like the managed CUDA probe, nvidia-smi runs in its own POSIX process group
 // so quit, cancel and timeout reach any wrapper descendants too.
 function killProbeGroup(proc, killProcess = process.kill) {
@@ -379,14 +375,11 @@ function verifyLinuxLlamaCudaMaps({
 }
 
 module.exports = {
-  LINUX_SPEAKRS_CUDA_PROFILE,
   LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY,
   LINUX_SPEAKRS_MIN_DRIVER,
   evaluateLinuxSpeakrsGpuStatus,
-  isLinuxSpeakrsGpuReady,
   LINUX_SUMMARY_CUDA13_MIN_COMPUTE_CAPABILITY,
   LINUX_SUMMARY_CUDA13_MIN_DRIVER,
-  LINUX_SUMMARY_CUDA_PROFILE,
   compareDriverVersions,
   evaluateLinuxSummaryCudaStatus,
   inspectLinuxLlamaCudaMaps,

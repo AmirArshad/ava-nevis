@@ -111,13 +111,6 @@ function readPeCudaImportMajors(filePath, fsModule = fs, { includeNvrtc = false 
   }
 }
 
-function readPeCudaImportMajorsBuffer(buffer, { includeNvrtc = false } = {}) {
-  return parsePeCudaImportMajors((offset, length) => {
-    if (offset > buffer.length || length > buffer.length - offset) throw new Error('Truncated PE data.');
-    return buffer.subarray(offset, offset + length);
-  }, { includeNvrtc });
-}
-
 /**
  * Inspect flat-directory cuDNN 9 DLLs (cudnn64_9.dll, cudnn_ops64_9.dll) for
  * unambiguous CUDA 12 or CUDA 13 PE imports. Fails closed on invalid PE,
@@ -178,8 +171,6 @@ function readStoreLlamaCudaMajorBuffer(buffer) {
 
 module.exports = {
   readCudnnPeCudaMajor,
-  readPeCudaImportMajors,
-  readPeCudaImportMajorsBuffer,
   readStoreLlamaCudaMajor,
   readStoreLlamaCudaMajorBuffer,
 };
