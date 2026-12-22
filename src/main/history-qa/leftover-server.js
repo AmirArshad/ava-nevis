@@ -4,7 +4,8 @@
  * Finds and ends a llama-server that outlived a crash of the app. Each start writes a small
  * record. The next start of the app ends that process only when its process number, its start
  * time and its program all match, because the number may belong to another program by then.
- * Whatever cannot be read or does not match is left alone.
+ * Whatever does not match is left alone. When the check or the end fails, the record stays for
+ * the start after that.
  */
 
 const { execFile } = require('child_process');
@@ -34,19 +35,23 @@ function windowsProcessScript(pid) {
     + 'if ($p) { @{ startedAtMs = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds(); image = $p.ExecutablePath; commandLine = $p.CommandLine } | ConvertTo-Json -Compress }';
 }
 
-/** The start time and the program of a process, or null when there is none or it cannot be read. */
+/** The start time and the program of a process, or null when there is none. Rejects when that cannot be read. */
 async function inspectProcess(pid, { platform = process.platform, run = runCommand, fs = require('fs') } = {}) {
-  try {
-    if (platform === 'win32') {
-      return JSON.parse(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', windowsProcessScript(pid)]));
-    }
-    const found = parsePsLine(await run('ps', ['-ww', '-p', String(pid), '-o', 'lstart=', '-o', 'comm='], { ...process.env, LC_ALL: 'C', TZ: 'UTC' }));
-    // ps on Linux gives a shortened name instead of the path.
-    if (found && platform === 'linux') found.image = await fs.promises.readlink(`/proc/${pid}/exe`);
-    return found;
-  } catch (_error) {
-    return null;
+  if (platform === 'win32') {
+    const text = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', windowsProcessScript(pid)]);
+    return text.trim() ? JSON.parse(text) : null;
   }
+  let line;
+  try {
+    line = await run('ps', ['-ww', '-p', String(pid), '-o', 'lstart=', '-o', 'comm='], { ...process.env, LC_ALL: 'C', TZ: 'UTC' });
+  } catch (error) {
+    if (error.code === 1) return null; // ps knows no such process.
+    throw error;
+  }
+  const found = parsePsLine(line);
+  // ps on Linux gives a shortened name instead of the path. The link of another user's program cannot be read.
+  if (found && platform === 'linux') found.image = await fs.promises.readlink(`/proc/${pid}/exe`).catch(() => null);
+  return found;
 }
 
 /** On Windows the llama-server runs below a launcher, which names it and whose end closes its job. */
@@ -62,8 +67,15 @@ function isOurServer(record, found, platform) {
     || (commandLine.includes('summary_process_tree') && commandLine.includes(executable));
 }
 
+/** The saved record, or null when it is damaged or names no llama-server. */
 function parseRecord(text, platform) {
-  const { pid, spawnedFromMs, spawnedToMs, executable } = JSON.parse(text);
+  let record;
+  try {
+    record = JSON.parse(text) || {};
+  } catch (_error) {
+    return null;
+  }
+  const { pid, spawnedFromMs, spawnedToMs, executable } = record;
   const name = platform === 'win32' ? /[\\/]llama-server\.exe$/i : /\/llama-server$/;
   return Number.isInteger(pid) && pid > 1 && Number.isFinite(spawnedFromMs) && Number.isFinite(spawnedToMs)
     && typeof executable === 'string' && name.test(executable)
@@ -114,6 +126,7 @@ function createLeftoverServer({ fs, getRecordPath, platform, inspect = inspectPr
       }
     } catch (error) {
       console.warn('Could not end the local model server of the last session:', error?.code || error?.name || 'unknown error');
+      return false; // The record stays for the next start.
     }
     forget();
     return ended;

@@ -15,7 +15,7 @@ const POSIX = '/data/runtime/extract/llama-server';
 const WINDOWS = 'C:\\Data\\Jörg\\extract\\llama-server.exe';
 const LAUNCHER = `"C:\\App\\python.exe" -m summary_process_tree server Local\\AvaNevis-Summary-1 "${WINDOWS}" --port 1`;
 
-function setUp(t, { platform = 'linux', record, found }) {
+function setUp(t, { platform = 'linux', record, found, unreadable, endError }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-leftover-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const recordPath = path.join(dir, 'server.json');
@@ -23,8 +23,8 @@ function setUp(t, { platform = 'linux', record, found }) {
   const calls = { inspected: [], ended: [] };
   const leftover = createLeftoverServer({
     fs, platform, getRecordPath: () => recordPath,
-    inspect: async (pid) => { calls.inspected.push(pid); return found; },
-    end: async (pid) => { calls.ended.push(pid); },
+    inspect: async (pid) => { calls.inspected.push(pid); if (unreadable) throw unreadable; return found; },
+    end: async (pid) => { calls.ended.push(pid); if (endError) throw endError; },
   });
   return { leftover, calls, recordPath };
 }
@@ -42,7 +42,7 @@ for (const [name, options, ended] of [
   ['a program that only names the file on Windows', { platform: 'win32', record: WINDOWS_RECORD, found: { startedAtMs: T, image: 'C:\\notepad.exe', commandLine: `notepad ${WINDOWS}` } }, false],
   ['a command line that cannot be read', { platform: 'win32', record: WINDOWS_RECORD, found: { startedAtMs: T, image: null, commandLine: null } }, false],
   ['a start time that cannot be read', { record: RECORD, found: { startedAtMs: null, image: POSIX } }, false],
-  ['a process that is gone or cannot be read', { record: RECORD, found: null }, false],
+  ['a process that is gone', { record: RECORD, found: null }, false],
 ]) {
   test(`a server record is ${ended ? 'ended' : 'left alone'}: ${name}`, async (t) => {
     const { leftover, calls, recordPath } = setUp(t, options);
@@ -52,6 +52,25 @@ for (const [name, options, ended] of [
     assert.equal(fs.existsSync(recordPath), false);
   });
 }
+
+test('a server that could not be checked or ended is tried again at the next start', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const failure = Object.assign(new Error('timed out'), { killed: true });
+  for (const options of [{ unreadable: failure }, { found: { startedAtMs: T, image: POSIX }, endError: failure }]) {
+    const { leftover, recordPath } = setUp(t, { record: RECORD, ...options });
+    assert.equal(await leftover.endLeftover(), false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(recordPath, 'utf8')), RECORD);
+  }
+});
+
+test('a process that is gone is told from one that could not be read', async () => {
+  const fail = (error) => async () => { throw Object.assign(new Error('failed'), error); };
+  assert.equal(await inspectProcess(4711, { platform: 'win32', run: async () => '\r\n' }), null);
+  assert.equal(await inspectProcess(4711, { platform: 'darwin', run: fail({ code: 1 }) }), null);
+  await assert.rejects(inspectProcess(4711, { platform: 'win32', run: fail({ killed: true, code: null }) }));
+  await assert.rejects(inspectProcess(4711, { platform: 'win32', run: fail({ code: 'ENOENT' }) }));
+  await assert.rejects(inspectProcess(4711, { platform: 'darwin', run: fail({ killed: true, code: null }) }));
+});
 
 test('a corrupt or foreign record names no process and does not fail the start', async (t) => {
   for (const record of ['', '{"pid":', 'null', '[]', { ...RECORD, pid: '4711' }, { ...RECORD, pid: 1 }, { ...RECORD, pid: -4711 },
