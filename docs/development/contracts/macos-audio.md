@@ -14,7 +14,7 @@ Preferred: bundled Swift `audiocapture-helper` using a **CoreAudio process tap**
 - Gap detection uses the **previous buffer's frame count** as expected cadence, not a flat 100 ms threshold, and subtracts that duration to avoid +1-buffer over-fill drift.
 - `swift_audio_capture.py` must keep desktop frames float32 through `samples_to_frames` — **no float64 upcast**; the mixer and stereo repair expect float32-compatible numpy arrays.
 - The reader batches small helper writes to about 4,096 frames or 60 ms before handing them on. Live mute is applied **before** batching, so each frame keeps the mute state from when it arrived. The reader waits in `select()` on the helper's output and an internal wake-up pipe. This works on macOS and Linux only, and the helper ships only on macOS.
-- Helper ready wait is 15 s; the outer desktop start wait is 20 s, so a boundary race still surfaces the specific helper error. Stdin EOF stops the helper (no busy-spin orphan).
+- Helper ready wait is 15 s; the outer desktop start wait is 20 s, so a boundary race still surfaces the specific helper error. The app's own start limit is longer than both (see "Start limit" in `recording.md`). Stdin EOF stops the helper (no busy-spin orphan).
 - The end of the helper's output after "ready" and before a stop was requested means that the helper died. The recorder warns with `DESKTOP_AUDIO_FAILED` and keeps the desktop audio before it. The rules for each late failure are in "Lost sources" in `recording.md`.
 - CoreAudio can expose tap input as **multiple channel buffers even when the format is not marked non-interleaved**. Preserve the helper's interleaved stdout normalization and the Python mixer's one-sided stereo repair, or desktop speech dies in the MLX/ffmpeg mono downmix.
 

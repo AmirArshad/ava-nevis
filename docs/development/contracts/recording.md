@@ -1,6 +1,6 @@
 # Recording contract
 
-Recorder control flow is structured line-delimited JSON on stdout (`levels`, `event`, `warning`, `error`); stderr is diagnostics only. Update platform recorders, `recorder-service`, output helpers/facade, and recorder-contract tests together. Stdin accepts only exact terminal tokens (`stop`, `cancel`) and exact non-terminal live source-mute tokens (`mute_mic`, `unmute_mic`, `mute_desktop`, `unmute_desktop`); stop failures emit structured `success:false` with a recoverable path when one exists.
+Recorder control flow is structured line-delimited JSON on stdout (`levels`, `event`, `warning`, `error`); stderr is diagnostics only. Update platform recorders, `recorder-service`, output helpers/facade, and recorder-contract tests together. Stdin accepts only exact terminal tokens (`stop`, `cancel`), the non-terminal `begin_capture` (see "Held start") and exact non-terminal live source-mute tokens (`mute_mic`, `unmute_mic`, `mute_desktop`, `unmute_desktop`); stop failures emit structured `success:false` with a recoverable path when one exists.
 
 Capture is separate durable mic/desktop spools, mixed only after stop at 48 kHz stereo/mono-compatible Opus. Never restore whole-session RAM mixing. Discard never persists/enqueues, tombstones before cleanup, and cannot resurrect a discarded session. Stop/cancel are first-command-wins; preserve session IDs, quit result sharing, power-save blocking, state transitions, bounded cancellation, and never auto-stop for disk space/reminders.
 
@@ -34,7 +34,29 @@ Change startup/progress in `backend/audio/windows_recorder.py`, `macos_recorder.
 - Renderer cancel carries the known `sessionId`; main rejects a mismatch with `RECORDING_SESSION_MISMATCH` so a stale Start continuation cannot cancel a newer session. Pre-spawn cancel may omit the ID and stays generation-guarded.
 - Quit-cancel recovery and a pending Stop IPC share one stop result: stop awaits the quit workflow before returning, so `alreadyPersistedForQuit` closes the dialog-open race. A quit cancel issued after `stop` was sent must await and persist that result — never claim "recording continues".
 - Disk space warns below 10 GB and flags critical below 2 GB, but **never auto-stops**. Hourly recording reminders are best-effort and likewise never auto-stop.
-- Recorder startup keeps its 15 s / 10 s wall clock even while the startup-cancel callback is installed. Cancel gets the stop wall-clock budget plus bounded post-kill settlement: **a child that never closes must not leave the cancel promise permanently latched**, while capture presence stays `cancelling` until process truth changes. The recorder service (`recorder-service.js` and `src/main/recorder/`) publishes the authoritative `starting`/`recording`/`stopping`/`cancelling`/`idle` transitions and owns the recording heartbeat and the power-save blocker — dropping the blocker lets the machine sleep mid-recording.
+- **Start limit.** A recorder has 15 s to become ready the first time and 10 s after that. On macOS a recording with desktop audio gets 20 s more, because the recorder waits up to 20 s for its helper and only its own error names the cause. The countdown is added on top. When the time is over, main sends `cancel`, waits 5 s and only then ends the process, and the start answers `STARTUP_FAILED` with the reason. A recorder that is stopping, saving or cancelling is never ended by this limit.
+- **Every start call gets exactly one answer.** A stop or quit before the recording has begun answers it with `RECORDING_STOPPED` and `cancelled: true` when the recorder closes. After the wait for the maintenance gate a start checks the quit flag again, so nothing is spawned after a confirmed quit.
+- Output of a recorder that is not the current process and session is ignored, in every branch. A process error of a recorder that was spawned does not end the recording: only its close does.
+- After a failed stop or cancel the renderer asks main for its state. It goes idle only when main is idle.
+- Cancel gets the stop wall-clock budget plus bounded post-kill settlement: **a child that never closes must not leave the cancel promise permanently latched**, while capture presence stays `cancelling` until process truth changes. The recorder service (`recorder-service.js` and `src/main/recorder/`) publishes the authoritative `starting`/`recording`/`stopping`/`cancelling`/`idle` transitions and owns the recording heartbeat and the power-save blocker — dropping the blocker lets the machine sleep mid-recording.
+
+### Held start
+
+The app counts down for three seconds while the recorder opens its devices. Nothing from that time is kept, and nothing after it is lost.
+
+- Main starts the recorder with `--hold-capture` and measures `countdownMs` (at most 10 s) from the moment the start call arrives. It writes `begin_capture` once the recorder is ready (`recording_started`) and the countdown is over. The recorder then sends `capture_started` once, and only that event answers the start call and sets `startedAt`. Until then main is `starting`.
+- While held, the recorder sends levels but appends no audio and sets no first-frame time. A chunk that arrives after the opening is kept whole. `recording_start_time` is set again at the opening, so every placement counts from there.
+- If `begin_capture` does not arrive within 15 s of the ready event, the recorder opens by itself. Main owns the countdown, so a window that hangs cannot keep a recorder waiting.
+- `stop`, `cancel` or the end of stdin before the opening is a discard and answers `{"success":true,"cancelled":true}`. On Linux and macOS this also holds while the devices are still opening, with exit code 0, no capture and no helper process left. Windows reads commands from the start too, but acts on them when start-up is over.
+
+### What the user is told
+
+- Main decides which warnings the user must see and marks them `alert: true`. The renderer shows only those as a message, and again when the window gets the focus. The same events raise a system notification only while the window is not in front.
+- These are a lost microphone (`MIC_NO_DATA`, `MIC_CALLBACK_STALLED`), the five late desktop failures, a lost heartbeat, a failed start, a failed recording and a failed stop. `DESKTOP_CALLBACK_STALLED` only goes to the log, because Windows sends no desktop audio while nothing plays.
+- An error passed to `setTranscriptMessage` is shown as a message. The Developer Console alone is not enough: it is closed by default.
+- A stop that saved nothing starts the search for interrupted captures, but only after the recorder has closed and freed `session.lock`.
+- `DESKTOP_ONLY_SOURCE_LOST` publishes `stopping`. The result with `endReason` is saved to History and reported as ended early, never as a crash.
+- The heartbeat skips a check that is itself late, so waking from sleep raises no warning. The "may be paused" warning ends with the next levels or any change of state.
 
 ### Lost sources
 
@@ -42,6 +64,10 @@ Change startup/progress in `backend/audio/windows_recorder.py`, `macos_recorder.
 - **Which late desktop failures keep the earlier audio.** Every lost source does: a vanished Linux monitor, a macOS helper that was killed, reported an error, could not be read or did not stop properly. The track ends at its last real frame and is mixed at its place. The exception is a failed desktop *writer* beside a microphone: the track is left out of the file, `keepDesktopTrack` keeps the capture, and the message says that the file has microphone audio only.
 - **Killed macOS helper.** The end of the helper's output is a failure (`DESKTOP_AUDIO_FAILED`) only after it was ready and before it was asked to stop. `SwiftAudioCapture` marks the stop before it sends the command, so a normal stop, a cancel or a clean-up never counts as a crash, and an error the helper reports after that mark is only logged. Once desktop audio is reported as lost, later desktop chunks are dropped, because the app no longer offers a mute for them.
 - **Desktop-only.** When the only source is lost, the recorder sends the error `DESKTOP_ONLY_SOURCE_LOST`, stops itself, saves what was committed, and ends with its normal `success:true` result plus `"endReason":"DESKTOP_ONLY_SOURCE_LOST"` and exit code 0. Without usable audio it ends with the usual `success:false` result. A failed writer is such a loss too, and what it had committed is saved. Silence and mute are not a loss. On Windows no callbacks arrive while nothing plays, so `DESKTOP_CALLBACK_STALLED` never ends a recording; only a stream that is no longer active or a failed writer does. On Linux the monitor must be missing from `source_list()`, or its stream must fail; a second thread asks when `record()` has been blocked for 2 seconds.
+
+### Clocks
+
+Linux and macOS place audio, time preroll and align the tracks by `time.monotonic()` (`capture_clock`). Its values mean nothing in another process, so they never go into the manifest: it holds frame counts. The macOS helper measures delivery gaps by system uptime. Windows still uses wall time for placement and preroll, until its timing is measured on real hardware.
 
 ### Spool commits
 
@@ -51,7 +77,15 @@ already committed. The macOS recorder groups related manifest updates with
 `CaptureManifestCoordinator.batch()`: one atomic write for the whole block, or a full
 rollback if any part fails. A failed commit is final for that track: the writer stops, later
 appends return `False`, and the recorder reports the failure. It must never retry in a
-loop or report frames that were not committed.
+loop or report frames that were not committed. A track whose writer failed is never
+padded with silence, and only frames that reached the disk count as written.
+
+While recording, `includeDesktop` and `alignment` are written with the normal track
+commits and never cause a commit of their own. An explicit `includeDesktop: false`
+leaves the desktop track out on purpose. A missing key means not known.
+`keepDesktopTrack: true` means that the capture holds desktop audio that is not in the
+saved file: the capture stays after the save, is not offered again and does not block
+the import of the file. Known limit: nothing removes such a capture later.
 
 ### Post-processing mix architecture
 
@@ -64,6 +98,14 @@ Preserve: 48 kHz, stereo, mono-compatible stereo for transcription downmixes, Op
 **Length of the finished file**, the same on `windows-v1`, `macos-v1` and `linux-v1`, and the same after a stop, a quit and a crash: it ends with the microphone, unless the desktop audio at its place in the file runs more than 5 seconds past that. Then the microphone is filled with silence to the end of the desktop audio. A microphone that never delivered counts as ending at zero. The limit has to exceed what a normal recording shows: the last blocks of two devices (under a second), and on Windows, where wall time still places the desktop audio, a sample clock that drifts by 100 ppm over a working day (about 3 seconds). `finished_length` in `capture_alignment.py` is the only place with this rule; the finalizer and `expected_output_duration_seconds` both use it. The silence is made chunk by chunk, so memory stays bounded. macOS and Linux must not pad the desktop track to the microphone at close: with a leading pad that silence would count as desktop audio past the microphone's end. A complete capture of v0.5.2 or earlier, whose file was cut at the microphone, is finalized again while its segments are all there; otherwise that file is accepted.
 
 **Temp-file gotchas:** post-processing temps use a deliberately non-scanned `.pcm.tmp` extension (`backend/audio/recorder_temp_paths.py`). Scan-import recovers orphan temps into `{stem}.wav`, or deletes them when a final Opus/WAV already exists. Temps at or below WAV-header size are **dropped, not promoted**. macOS recovery must promote a leftover `.pcm.tmp` to a stable `{stem}.wav` before emitting `outputPath` — never hand Electron the volatile temp path.
+
+### Saving and recovering a capture
+
+- **Order.** The finished file, and its folder where the system allows it, is forced to disk (`disk_sync.py`). Then the handoff is written, the manifest is marked complete, and the capture is deleted. If a step fails, the capture stays.
+- **Desktop audio after a crash.** With `includeDesktop` missing, committed desktop audio is mixed in. This covers captures of v0.5.2 and earlier. A macOS or Linux capture without `alignment` is placed by the times of its segment files, or without an offset when those are implausible or more than 20 s apart. A Windows capture is never moved. If the desktop audio cannot be read, the microphone is saved and the capture is kept.
+- **Only the app dies.** The recorder drops its output, stops, saves and writes a recovery handoff before it deletes the capture. Without that handoff the capture stays.
+- **Discarded and empty captures.** A discarded session is never finalized, also not by a direct call. Discarded captures, and captures in which no track holds audio, committed or on disk, are removed only under their session lock. Any doubt keeps them.
+- **Capture creation.** `capture_create.lock` in the recordings folder is held while a capture's folder, lock and manifest are made. The orphan clean-up removes nothing without it.
 
 ### Audio-only captures
 
@@ -96,9 +138,20 @@ handoff only after the backend verifies the matching request in meeting metadata
 The scanner deadline ends once its subprocess has closed and its result is parsed.
 Maintenance admission stays held until handoff staging settles. Success notifications
 and auto-resume require both the scan and the handoff to succeed.
+An invalid handoff is skipped and left in place, and the others are still offered.
 A lost response or failed staging/ack remains replayable; a matching completed
 attempt is acknowledged without resetting it to pending. Audio and prior outputs
 remain intact on failed recovery or transcription.
+
+**Failed History save.** Main keeps the transcription request of a stopped recording in
+memory until the app closes. While History has no request for a recording whose save
+failed, resume and Retry use the kept one and store it before the job is queued. An
+explicit choice in Retry wins. Resume also queues a recording that the scan imported as
+completed with engine `unknown`, if a request was kept for it. It skips a recording
+without a stored request while that is being saved, once it was saved, or when it is
+audio only. A stop result whose History save fails during a quit is kept and saved again;
+if that also fails, main sends `recording-failed` with `RECORDING_HISTORY_SAVE_FAILED`
+and the renderer scans.
 
 When scan/import creates a meeting without a transcript for a recovered capture, preserve
 the positive finite duration from its matching durable recovery handoff. Check
