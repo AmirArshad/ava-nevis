@@ -131,6 +131,55 @@ Evidence 2026-08-27 on `test host` (Omarchy 4.0.1) used the product recorder CLI
 - [ ] `Recover Now` refused while recording; recovery banner hidden while capture state ≠ `idle`; concurrent Recover activations join one action.
 - [ ] `start-recording` during startup scan waits briefly for gate release instead of hard busy error; scan and accepted recovery never overlap file mutation.
 
+## v0.5.3 recorder check (slices 3.2 to 3.32)
+
+Run this once on Linux, macOS and Windows before `v0.5.3` ships. Use a test profile, not your real library. "Mode" means microphone and desktop audio unless a line says otherwise. For each line note the platform, the build and the result.
+
+If something fails on Windows, repeat that line on `7ba60526`, the last commit before these changes. If it fails there too, it is an older fault.
+
+**Starting, stopping and quitting (all platforms)**
+
+- [ ] Say "one, two, three, four, five, six" from the moment you press Start. The saved file holds nothing from the countdown, and no word after its end is missing.
+- [ ] Press Discard while devices are starting, during the countdown, and right after it. Each time the app returns to Ready, no recording appears, and no recorder process is left in the task manager.
+- [ ] Quit the app at the same three moments. No recorder process is left, and the next launch offers nothing to recover.
+- [ ] Record two minutes with someone clapping near a speaker that plays the same sound. Microphone and desktop audio stay together at the start and at the end.
+- [ ] Stop, then quit at once. The recording is in History after the next launch, once.
+
+**Losing a source (all platforms)**
+
+- [ ] Unplug the microphone after 20 seconds while desktop audio plays on for 30 seconds, then stop. The app says the microphone was lost. The file holds all of the desktop audio, with silence for the microphone.
+- [ ] Record desktop audio only and let nothing play for five minutes. The recording goes on and no source is reported as lost.
+- [ ] Record desktop audio only and remove the output device. The app says so, and what was recorded is saved or offered for recovery.
+- [ ] Repeat the first line with the window minimised, and with it closed to the tray where that is available. A system notification appears.
+
+**Crash recovery (all platforms)**
+
+- [ ] Play a known sound, record one minute, then end only the app from the task manager. On the next launch the recording is in History or offered for recovery, and the desktop audio is in the file.
+- [ ] Repeat, but end the app and the recorder together. Recover the recording. The desktop audio is in the file and in step with the microphone.
+- [ ] Choose Qwen3-ASR, make the save to History fail (on a test profile, make `meetings.json` read-only or lock it), then Retry. The recording is transcribed with Qwen3-ASR.
+- [ ] Discard a recording and relaunch. It is not offered.
+
+**Linux**
+
+- [ ] Remove or switch off the output device that is being recorded, once with the microphone and once with desktop audio only.
+- [ ] Record with a microphone that delivers one side only. Both sides are heard at the same loudness, without distortion.
+- [ ] Set the system clock one hour forward and one hour back while recording. The length and the timing are right.
+- [ ] Put the computer to sleep for a minute while recording, then stop. The audio before and after the sleep is saved.
+
+**macOS**
+
+- [ ] Build the audio helper first. Its source changed in this phase and has not been compiled yet.
+- [ ] Repeat the clock and sleep lines from Linux.
+- [ ] End the audio helper from Activity Monitor while recording. The app says that desktop audio was lost, and the audio before that is saved.
+- [ ] On a first start, leave the permission dialog open for ten seconds, then allow it. Repeat, but press Discard while the dialog is open: no recorder and no helper are left.
+- [ ] End `v0.5.2` during a recording, then open the new version and recover it. The desktop audio is in the file.
+
+**Windows**
+
+- [ ] Check in the first two lines above that desktop audio is not early or late against the microphone after the countdown.
+- [ ] Save a long recording with the virus scanner on. The save finishes and nothing is offered for recovery.
+- [ ] Do not run the clock line on Windows as a gate. That part of slice 3.9 is still to be built.
+
 ## Cross-platform
 
 - [ ] On an isolated profile, confirm first launch opens setup and no transcription model download begins until you start one. After explicit setup, run a short English and a supported non-English fixture. Verify the language picker labels saved requests and Parakeet detects the actual spoken language. Check transcript and subtitle export. Record results against [H-9](../../docs/development/V0_5_QUALIFICATION.md).

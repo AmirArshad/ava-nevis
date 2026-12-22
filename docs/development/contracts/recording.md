@@ -35,6 +35,8 @@ Change startup/progress in `backend/audio/windows_recorder.py`, `macos_recorder.
 - Quit-cancel recovery and a pending Stop IPC share one stop result: stop awaits the quit workflow before returning, so `alreadyPersistedForQuit` closes the dialog-open race. A quit cancel issued after `stop` was sent must await and persist that result — never claim "recording continues".
 - Disk space warns below 10 GB and flags critical below 2 GB, but **never auto-stops**. Hourly recording reminders are best-effort and likewise never auto-stop.
 - **Start limit.** A recorder has 15 s to become ready the first time and 10 s after that. On macOS a recording with desktop audio gets 20 s more, because the recorder waits up to 20 s for its helper and only its own error names the cause. The countdown is added on top. When the time is over, main sends `cancel`, waits 5 s and only then ends the process, and the start answers `STARTUP_FAILED` with the reason. A recorder that is stopping, saving or cancelling is never ended by this limit.
+- A quit sends `stop`. When the recorder does not end in time and the user keeps the app open, a recorder that has not recorded anything is ended by force, because the start limit leaves a stopping recorder alone. One that has recorded may still be saving and is never ended there.
+- A stop that arrives while a recording that ended by itself is being added to History waits for that save and gets its result.
 - **Every start call gets exactly one answer.** A stop or quit before the recording has begun answers it with `RECORDING_STOPPED` and `cancelled: true` when the recorder closes. After the wait for the maintenance gate a start checks the quit flag again, so nothing is spawned after a confirmed quit.
 - Output of a recorder that is not the current process and session is ignored, in every branch. A process error of a recorder that was spawned does not end the recording: only its close does.
 - After a failed stop or cancel the renderer asks main for its state. It goes idle only when main is idle.
@@ -45,7 +47,8 @@ Change startup/progress in `backend/audio/windows_recorder.py`, `macos_recorder.
 The app counts down for three seconds while the recorder opens its devices. Nothing from that time is kept, and nothing after it is lost.
 
 - Main starts the recorder with `--hold-capture` and measures `countdownMs` (at most 10 s) from the moment the start call arrives. It writes `begin_capture` once the recorder is ready (`recording_started`) and the countdown is over. The recorder then sends `capture_started` once, and only that event answers the start call and sets `startedAt`. Until then main is `starting`.
-- While held, the recorder sends levels but appends no audio and sets no first-frame time. A chunk that arrives after the opening is kept whole. `recording_start_time` is set again at the opening, so every placement counts from there.
+- While held, the recorder sends levels but appends no audio and sets no first-frame time. A chunk that arrives after the opening is kept whole, except on the macOS desktop track. `recording_start_time` is set again at the opening, so every placement counts from there.
+- The macOS helper sends the silence of a pause only when sound comes back. A pause that began before the opening therefore arrives after it. The recorder counts from the last desktop chunk it dropped, removes everything up to the opening, and the desktop track then starts at the opening.
 - If `begin_capture` does not arrive within 15 s of the ready event, the recorder opens by itself. Main owns the countdown, so a window that hangs cannot keep a recorder waiting.
 - `stop`, `cancel` or the end of stdin before the opening is a discard and answers `{"success":true,"cancelled":true}`. On Linux and macOS this also holds while the devices are still opening, with exit code 0, no capture and no helper process left. Windows reads commands from the start too, but acts on them when start-up is over.
 
@@ -68,6 +71,8 @@ The app counts down for three seconds while the recorder opens its devices. Noth
 ### Clocks
 
 Linux and macOS place audio, time preroll and align the tracks by `time.monotonic()` (`capture_clock`). Its values mean nothing in another process, so they never go into the manifest: it holds frame counts. The macOS helper measures delivery gaps by system uptime. Windows still uses wall time for placement and preroll, until its timing is measured on real hardware.
+
+Known limit on Linux, and for the macOS microphone: a source that delivers nothing for a while and then comes back is appended directly after its last frame, so from then on it is early by the length of the gap. No audio is lost. The macOS helper fills such gaps itself, up to 180 seconds.
 
 ### Spool commits
 
