@@ -296,22 +296,15 @@ test('macOS checkAudioOutputSupport coalesces concurrent system_profiler probes,
   assert.equal(spawnCount, 1);
   assert.equal(r3.deviceName, 'MacBook Pro Speakers');
 
-  // 3. Explicit refresh bypasses cache.
-  const refreshPromise = service.checkAudioOutputSupport({ refresh: true });
-  assert.equal(spawnCount, 2);
-  pending.complete({ code: 1, stdout: '' });
-  const failedRefresh = await refreshPromise;
-  assert.deepEqual(failedRefresh, { supported: true, warning: null });
-
-  // 4. After TTL expiry, probe runs fresh; a failed probe must not be cached.
+  // 3. After TTL expiry, probe runs fresh; a failed probe must not be cached.
   clock += 12000;
   const expiredPromise = service.checkAudioOutputSupport();
-  assert.equal(spawnCount, 3);
+  assert.equal(spawnCount, 2);
   pending.complete({ code: 1, stdout: '' });
-  await expiredPromise;
+  assert.deepEqual(await expiredPromise, { supported: true, warning: null });
 
   const retryPromise = service.checkAudioOutputSupport();
-  assert.equal(spawnCount, 4);
+  assert.equal(spawnCount, 3);
   pending.complete({ code: 0, stdout: spPayload });
   const recovered = await retryPromise;
   assert.equal(recovered.deviceName, 'MacBook Pro Speakers');
@@ -618,10 +611,9 @@ test('src/renderer/index.html defers all scripts in <head> in exact order and us
   assert.match(html, /class="rail-logo-mark"[\s\S]*?decoding="async"/);
 });
 
-test('L5: preload forwards validated { refresh: true } for getAudioDevices/checkAudioOutput and Refresh Devices uses it', () => {
+test('L5: preload forwards validated { refresh: true } for getAudioDevices and Refresh Devices uses it', () => {
   const preloadSource = readUtf8(path.join(ROOT, 'src', 'preload.js'));
   const appSource = readAppSource();
   assert.match(preloadSource, /getAudioDevices:\s*\(options\)\s*=>\s*ipcRenderer\.invoke\(\s*'get-audio-devices'[\s\S]*?options\.refresh === true/);
-  assert.match(preloadSource, /checkAudioOutput:\s*\(options\)\s*=>\s*ipcRenderer\.invoke\(\s*'check-audio-output'[\s\S]*?options\.refresh === true/);
   assert.match(appSource, /loadAudioDevices\(\{\s*refresh:\s*true\s*\}\)/);
 });

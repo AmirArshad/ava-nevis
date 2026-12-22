@@ -3,8 +3,8 @@
 /**
  * File-export IPC service for the AvaNevis main process.
  *
- * Registers the transcript/speaker-segment save channels plus the legal-notices
- * opener, and owns the safe save-dialog default-name helper. Handler bodies are
+ * Registers the transcript save dialog channel plus the legal-notices opener, and
+ * owns the safe save-dialog default-name helper. Handler bodies are
  * moved verbatim from `src/main.js`; cross-module dependencies (including the
  * main entrypoint `__dirname` as `dirname`) are injected via `deps`.
  */
@@ -479,39 +479,6 @@ function createFileExportIpc(deps) {
   }
 
   function registerIpc(ipcMain) {
-    ipcMain.handle('save-transcript-file', async (event, options = {}) => {
-      const { filePath, content } = options;
-      if (!filePath || typeof content !== 'string') {
-        throw new Error('save-transcript-file requires filePath and content');
-      }
-
-      const recordingsDir = path.join(app.getPath('userData'), 'recordings');
-      if (!isSafeRecordingsMarkdownPath({ filePath, recordingsDir })) {
-        throw new Error('Transcript file must be a Markdown file in the recordings directory.');
-      }
-
-      const resolvedPath = path.resolve(filePath);
-      await fs.promises.writeFile(resolvedPath, content, 'utf8');
-      return { success: true, filePath: resolvedPath };
-    });
-
-    ipcMain.handle('save-speaker-segments-file', async (event, options = {}) => {
-      const { filePath, content } = options;
-      if (!filePath || typeof content !== 'string') {
-        throw new Error('save-speaker-segments-file requires filePath and content');
-      }
-
-      const recordingsDir = path.join(app.getPath('userData'), 'recordings');
-      if (!isSafeRecordingsJsonPath({ filePath, recordingsDir })) {
-        throw new Error('Speaker segment file must be a JSON file in the recordings directory.');
-      }
-
-      const resolvedPath = path.resolve(filePath);
-      const parsed = JSON.parse(content);
-      await fs.promises.writeFile(resolvedPath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
-      return { success: true, filePath: resolvedPath };
-    });
-
     /**
      * Show a Save dialog and write the supplied transcript text to disk.
      *

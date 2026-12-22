@@ -21,7 +21,6 @@ const PRELOAD_PATH = path.join(ROOT, 'src', 'preload.js');
 
 /** Sorted snapshot of ipcMain.handle channel names (Phase 0.1). */
 const EXPECTED_INVOKE_CHANNELS = [
-  'add-meeting',
   'ask-history',
   'cancel-data-export',
   'cancel-diarization-setup',
@@ -33,9 +32,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'cancel-summary-model-setup',
   'cancel-transcription-engine-setup',
   'cancel-update-download',
-  'check-audio-output',
   'check-cuda',
-  'check-disk-space',
   'check-for-updates',
   'check-gpu',
   'clear-transient-caches',
@@ -55,10 +52,8 @@ const EXPECTED_INVOKE_CHANNELS = [
   'get-audio-devices',
   'get-chat-thread',
   'get-distribution-mode',
-  'get-history-index-status',
   'get-history-qa-eligibility',
   'get-history-qa-model-state',
-  'get-macos-permission-status',
   'get-meeting',
   'get-platform',
   'get-recording-recovery-state',
@@ -76,7 +71,6 @@ const EXPECTED_INVOKE_CHANNELS = [
   'open-legal-notices',
   'open-system-settings',
   'open-update-release-page',
-  'rebuild-history-index',
   'recheck-system-cuda',
   'recover-recording',
   'remove-diarization-setup',
@@ -87,9 +81,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'resume-pending-transcriptions',
   'retry-transcription',
   'run-recording-preflight',
-  'save-speaker-segments-file',
   'save-transcript-as',
-  'save-transcript-file',
   'scan-recordings',
   'search-history',
   'select-import-audio',
@@ -107,8 +99,6 @@ const EXPECTED_INVOKE_CHANNELS = [
   'update-chat-thread-model',
   'update-chat-thread-scope',
   'update-meeting',
-  'update-meeting-ai',
-  'validate-devices',
   'validate-diarization-setup',
   'validate-summary-model',
   'validate-transcription-engine',
@@ -407,10 +397,6 @@ test('Phase 0.1 scan roots include main.js and survive a future src/main/ tree',
 
 test('main.js Python spawn sites consume asynchronous child errors', () => {
   const source = readUtf8(path.join(ROOT, 'src', 'main.js'));
-  const permissionFunction = source.match(/function checkMacOSPermissions\(\)[\s\S]*?\n\}/);
-  assert.ok(permissionFunction, 'expected checkMacOSPermissions function');
-  assert.match(permissionFunction[0], /proc\.on\(['"]error['"]/);
-
   const systemInfoHandler = source.match(/ipcMain\.handle\(['"]get-system-info['"][\s\S]*?\n\}\);/);
   assert.ok(systemInfoHandler, 'expected get-system-info handler');
   assert.match(systemInfoHandler[0], /python\.on\(['"]error['"]/);

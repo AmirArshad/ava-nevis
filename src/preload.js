@@ -47,12 +47,6 @@ function addListener(channel, callback) {
   return () => ipcRenderer.removeListener(channel, wrappedCallback);
 }
 
-function addOnceListener(channel, callback) {
-  const wrappedCallback = (_event, data) => callback(data);
-  ipcRenderer.once(channel, wrappedCallback);
-  return () => ipcRenderer.removeListener(channel, wrappedCallback);
-}
-
 // Expose protected methods to renderer process
 contextBridge.exposeInMainWorld('electronAPI', {
   // Get audio devices
@@ -65,12 +59,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   warmUpAudioSystem: () => ipcRenderer.invoke('warm-up-audio-system'),
 
   // Pre-recording safety checks
-  validateDevices: (options) => ipcRenderer.invoke('validate-devices', options),
-  checkDiskSpace: () => ipcRenderer.invoke('check-disk-space'),
-  checkAudioOutput: (options) => ipcRenderer.invoke(
-    'check-audio-output',
-    options && options.refresh === true ? { refresh: true } : undefined,
-  ),
   runRecordingPreflight: (options) => ipcRenderer.invoke('run-recording-preflight', options),
 
   // Recording controls
@@ -127,12 +115,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listMeetings: () => ipcRenderer.invoke('list-meetings'),
   getMeeting: (meetingId) => ipcRenderer.invoke('get-meeting', meetingId),
   deleteMeeting: (meetingId) => ipcRenderer.invoke('delete-meeting', meetingId),
-  addMeeting: (meetingData) => ipcRenderer.invoke('add-meeting', meetingData),
   // Speaker-name patches carry the transcript hash and, when available, the attempt ID.
   updateMeeting: (meetingId, updates) => ipcRenderer.invoke('update-meeting', { meetingId, updates }),
-  updateMeetingAi: (meetingId, updates) => ipcRenderer.invoke('update-meeting-ai', { meetingId, updates }),
-  saveTranscriptFile: (options) => ipcRenderer.invoke('save-transcript-file', options),
-  saveSpeakerSegmentsFile: (options) => ipcRenderer.invoke('save-speaker-segments-file', options),
   /**
    * @param {object} options
    * @param {string} [options.suggestedName]
@@ -147,8 +131,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveTranscriptAs: (options) => ipcRenderer.invoke('save-transcript-as', options),
   scanRecordings: () => ipcRenderer.invoke('scan-recordings'),
   searchHistory: (options = {}) => ipcRenderer.invoke('search-history', options),
-  rebuildHistoryIndex: () => ipcRenderer.invoke('rebuild-history-index'),
-  getHistoryIndexStatus: () => ipcRenderer.invoke('get-history-index-status'),
 
   // Grounded local Q&A & threaded Chat
   getHistoryQaEligibility: (options) => ipcRenderer.invoke('get-history-qa-eligibility', options),
@@ -186,7 +168,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getPlatform: () => ipcRenderer.invoke('get-platform'),
   getArch: () => ipcRenderer.invoke('get-arch'),
   getDistributionMode: () => ipcRenderer.invoke('get-distribution-mode'),
-  getMacOSPermissionStatus: () => ipcRenderer.invoke('get-macos-permission-status'),
   openSystemSettings: (type) => ipcRenderer.invoke('open-system-settings', type),
   buildFileUrl,
 

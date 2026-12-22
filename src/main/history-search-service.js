@@ -601,42 +601,10 @@ function createHistorySearchService(deps) {
     return runPromise.then(cloneSearchResult);
   }
 
-  async function rebuildIndex() {
-    if (isQuitCommitted()) {
-      throw new Error('Cannot rebuild history index while the app is quitting.');
-    }
-    return enqueueOperation(async () => {
-      const syncGen = dirtyGeneration;
-      const preDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
-      clearSearchCache();
-      const result = await runSearchCli(['rebuild']);
-      if (dirtyGeneration === syncGen) {
-        const postDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
-        dirty = false;
-        lastSyncedDiskKey = preDisk.key === postDisk.key ? preDisk.key : null;
-      }
-      return result;
-    });
-  }
-
-  async function getIndexStatus() {
-    return enqueueOperation(() => runSearchCli(['status']));
-  }
-
   function registerIpc(ipcMain) {
     ipcMain.handle('search-history', async (event, options = {}) => {
       assertTrustedRendererSender(event);
       return searchHistory(options || {});
-    });
-
-    ipcMain.handle('rebuild-history-index', async (event) => {
-      assertTrustedRendererSender(event);
-      return rebuildIndex();
-    });
-
-    ipcMain.handle('get-history-index-status', async (event) => {
-      assertTrustedRendererSender(event);
-      return getIndexStatus();
     });
   }
 
@@ -650,8 +618,6 @@ function createHistorySearchService(deps) {
     triggerBackgroundSync,
     ensureSynced,
     searchHistory,
-    rebuildIndex,
-    getIndexStatus,
     registerIpc,
     isDirty: () => dirty,
   };

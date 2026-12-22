@@ -320,17 +320,16 @@ function createDeviceIpc(deps) {
    * active output device, but we still surface the current output target so
    * manual validation can confirm behavior on real hardware.
    */
-  function checkAudioOutputSupport(options = {}) {
+  function checkAudioOutputSupport() {
     if (platform !== 'darwin') {
       // Windows WASAPI loopback works with all devices
       return { supported: true, warning: null };
     }
 
-    const forceRefresh = Boolean(options && options.refresh === true);
-    if (!forceRefresh && cachedAudioOutput && (now() - cachedAudioOutput.cachedAt) < audioOutputCacheTtlMs) {
+    if (cachedAudioOutput && (now() - cachedAudioOutput.cachedAt) < audioOutputCacheTtlMs) {
       return Promise.resolve({ ...cachedAudioOutput.result });
     }
-    if (!forceRefresh && inFlightAudioOutputProbe) {
+    if (inFlightAudioOutputProbe) {
       return inFlightAudioOutputProbe.then((result) => ({ ...result }));
     }
 
@@ -417,9 +416,7 @@ function createDeviceIpc(deps) {
       }
     });
 
-    if (!forceRefresh) {
-      inFlightAudioOutputProbe = probe;
-    }
+    inFlightAudioOutputProbe = probe;
     return probe.then((result) => ({ ...result }));
   }
 
@@ -538,26 +535,6 @@ function createDeviceIpc(deps) {
   }
 
   function registerIpc(ipcMain) {
-    ipcMain.handle('validate-devices', async (event, options) => {
-      return validateSelectedDevices(options);
-    });
-
-    /**
-     * Check disk space before recording.
-     * Returns available space and warnings.
-     */
-    ipcMain.handle('check-disk-space', async () => {
-      return await checkDiskSpace();
-    });
-
-    ipcMain.handle('check-audio-output', async (event, options) => {
-      return checkAudioOutputSupport(options);
-    });
-
-    ipcMain.handle('get-macos-permission-status', async () => {
-      return getMacOSPermissionStatus();
-    });
-
     ipcMain.handle('get-audio-devices', async (event, options) => {
       const forceRefresh = Boolean(options && options.refresh === true);
       if (forceRefresh) {

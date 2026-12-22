@@ -67,9 +67,7 @@ const SERVICES = [
       'get-meeting',
       'delete-meeting',
       'scan-recordings',
-      'add-meeting',
       'update-meeting',
-      'update-meeting-ai',
     ],
   },
   {

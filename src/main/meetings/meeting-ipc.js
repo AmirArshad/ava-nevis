@@ -1,6 +1,6 @@
 'use strict';
 
-// List, get, delete, scan, add and update handlers of the recording library.
+// List, get, delete, scan and update handlers of the recording library.
 
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { isCanonicalSpeakerKey, normalizeSpeakerName } = require('../../renderer/speaker-label-helpers');
@@ -9,8 +9,8 @@ function registerMeetingIpc(ipcMain, context) {
   const {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     appendSpawnLogBuffer, assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
-    afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate, addMeetingToHistory,
-    updateMeetingAiMetadata, scanRecordings, listMeetings, getMeeting,
+    afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
+    scanRecordings, listMeetings, getMeeting,
   } = context;
 
   ipcMain.handle('list-meetings', async () => listMeetings());
@@ -85,14 +85,6 @@ function registerMeetingIpc(ipcMain, context) {
    * Scan recordings directory and sync with database
    */
   ipcMain.handle('scan-recordings', async () => scanRecordings());
-
-  /**
-   * Add a meeting (called after transcription)
-   */
-  ipcMain.handle('add-meeting', async (event, meetingData) => {
-    assertTrustedRendererSender(event);
-    return addMeetingToHistory(meetingData);
-  });
 
   ipcMain.handle('update-meeting', async (event, payload) => {
     assertTrustedRendererSender(event);
@@ -183,14 +175,6 @@ function registerMeetingIpc(ipcMain, context) {
 
       python.on('error', (err) => reject(err));
     })));
-  });
-
-  ipcMain.handle('update-meeting-ai', async (event, payload) => {
-    assertTrustedRendererSender(event);
-
-    const meetingId = payload && payload.meetingId;
-    const updates = (payload && payload.updates) || {};
-    return updateMeetingAiMetadata(meetingId, updates);
   });
 }
 

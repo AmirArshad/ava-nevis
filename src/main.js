@@ -1046,63 +1046,6 @@ const { createWindow } = createAppWindow({
   dirname: __dirname,
 });
 
-function checkMacOSPermissions() {
-  console.log('Checking macOS permissions...');
-
-  const proc = spawnTrackedPython(getBackendModuleArgs('check_permissions'), {
-    cwd: pythonConfig.backendPath,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  let stdout = '';
-  let stderr = '';
-
-  proc.stdout.on('data', (data) => {
-    stdout = appendSpawnLogBuffer(stdout, data);
-  });
-
-  proc.stderr.on('data', (data) => {
-    stderr = appendSpawnLogBuffer(stderr, data);
-  });
-
-  proc.on('close', (code) => {
-    try {
-      const result = JSON.parse(stdout);
-
-      // Log permission status
-      console.log('Permission check result:', result);
-
-      // If any permission is missing, the app will still work - permissions
-      // will be requested when the user first tries to use the feature
-      if (!result.all_granted) {
-        console.warn('Some permissions are missing - will request on first use');
-
-        if (!result.microphone.granted) {
-          console.warn('Microphone permission:', result.microphone.error);
-        }
-
-        if (result.screen_recording?.granted === false) {
-          console.warn('Screen Recording permission:', result.screen_recording.error);
-        } else if (result.screen_recording?.skipped) {
-          console.log('Screen Recording proactive check skipped (System Audio Recording probed at capture start)');
-        }
-      } else {
-        console.log('All permissions granted!');
-      }
-    } catch (error) {
-      // If we can't parse the result, it's not critical - permissions
-      // will be requested when needed
-      console.warn('Could not parse permission check result:', error);
-      if (stderr) {
-        console.warn('Permission check stderr:', stderr);
-      }
-    }
-  });
-  proc.on('error', (error) => {
-    console.warn('Permission check unavailable:', error.message);
-  });
-}
-
 // Initialize app
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) {
@@ -1283,10 +1226,9 @@ app.on('will-quit', () => {
 // IPC Handlers - Communication between UI and Python backend
 // ============================================================================
 
-// Device probes (validate-devices, check-disk-space, check-audio-output,
-// get-audio-devices, warm-up-audio-system, get-macos-permission-status) are
-// registered by registerDeviceIpc above. run-recording-preflight is registered
-// by createRecorderService.
+// Device probes (get-audio-devices, warm-up-audio-system) are registered by
+// registerDeviceIpc above. run-recording-preflight is registered by
+// createRecorderService.
 
 // Updater IPC handlers (get-update-state, check-for-updates, download-update,
 // cancel-update-download, install-update-now, set-auto-download-updates,
@@ -1304,10 +1246,8 @@ function getRecordingsDir() {
 
 // retry-transcription is registered by createTranscriptionService above.
 
-// update-meeting and update-meeting-ai are registered by
-// registerMeetingManagerClient above. save-transcript-file,
-// save-speaker-segments-file, and save-transcript-as are registered by
-// registerFileExportIpc above.
+// update-meeting is registered by registerMeetingManagerClient above.
+// save-transcript-as is registered by registerFileExportIpc above.
 
 /**
  * Get platform information (for UI platform detection)

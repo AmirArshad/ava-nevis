@@ -161,21 +161,15 @@ test('IPC handlers enforce sender check and register all 3 search channels', asy
     },
   });
 
-  assert.deepEqual([...handlers.keys()].sort(), [
-    'get-history-index-status',
-    'rebuild-history-index',
-    'search-history',
-  ]);
+  assert.deepEqual([...handlers.keys()], ['search-history']);
 
   await assert.rejects(() => handlers.get('search-history')({ trusted: false }, { query: 'hi' }), /Untrusted IPC sender/);
-  await assert.rejects(() => handlers.get('rebuild-history-index')({ trusted: false }), /Untrusted IPC sender/);
-  await assert.rejects(() => handlers.get('get-history-index-status')({ trusted: false }), /Untrusted IPC sender/);
 
-  const status = await handlers.get('get-history-index-status')({ trusted: true });
-  assert.deepEqual(status, { ok: true });
+  const result = await handlers.get('search-history')({ trusted: true }, { query: 'hi' });
+  assert.deepEqual(result, { ok: true });
 });
 
-test('ensureSynced and rebuildIndex refuse new work once quit is committed', async (t) => {
+test('ensureSynced refuses new work once quit is committed', async (t) => {
   const tmpDir = makeTempDir();
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
@@ -185,7 +179,6 @@ test('ensureSynced and rebuildIndex refuse new work once quit is committed', asy
   });
 
   await assert.rejects(() => service.ensureSynced(), /while the app is quitting/);
-  await assert.rejects(() => service.rebuildIndex(), /while the app is quitting/);
 });
 
 test('private query is passed on stdin and stale search results are rejected', async (t) => {
@@ -494,7 +487,7 @@ test('M4: disk fingerprint scanning is async (zero readdirSync/lstatSync), coale
   spyFs.promises.readdir = origReaddir;
 });
 
-test('rebuild reports a busy index, and keeps the exit code for any other failure', async (t) => {
+test('search reports a busy index, and keeps the exit code for any other failure', async (t) => {
   const tmpDir = makeTempDir();
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
@@ -510,8 +503,8 @@ test('rebuild reports a busy index, and keeps the exit code for any other failur
   });
 
   stderr = 'Warning: skipped one file\r\nHistory index is busy: another program has the index file open\r\n';
-  await assert.rejects(handlers.get('rebuild-history-index')({}), /^Error: History index is busy\. Try again in a moment\.$/);
+  await assert.rejects(handlers.get('search-history')({}, { query: 'hi' }), /^Error: History index is busy\. Try again in a moment\.$/);
 
   stderr = 'PermissionError: [WinError 5] Access is denied\n';
-  await assert.rejects(handlers.get('rebuild-history-index')({}), /failed with exit code 1/);
+  await assert.rejects(handlers.get('search-history')({}, { query: 'hi' }), /failed with exit code 1/);
 });

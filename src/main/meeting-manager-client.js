@@ -809,8 +809,8 @@ function createMeetingManagerClient(deps) {
     registerMeetingIpc(ipcMain, {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       appendSpawnLogBuffer, assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
-      afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate, addMeetingToHistory,
-      updateMeetingAiMetadata, scanRecordings, listMeetings, getMeeting,
+      afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
+      scanRecordings, listMeetings, getMeeting,
     });
   }
 
