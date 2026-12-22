@@ -17,7 +17,6 @@ from search.history_index import (
     _connect_sqlite,
     _ensure_synced_connection,
     _raise_if_busy,
-    build_scope_sql_filters,
     estimate_meeting_transcripts,
     extract_query_tokens,
     fetch_meeting_passages,
@@ -33,6 +32,7 @@ from .query_parsing import (
     match_entities,
     normalize_scope,
     parse_temporal_constraints,
+    pick_latest,
 )
 
 MAX_EVIDENCE_BLOCKS = 32
@@ -40,6 +40,8 @@ MAX_EVIDENCE_TOKENS = 20_000
 MAX_DIRECT_EVIDENCE_BLOCKS = 64
 OVERVIEW_MAX_EVIDENCE_BLOCKS = 64
 MAX_OVERVIEW_MEETINGS = 3
+# shortcut: a longer period is sampled evenly, summarize it in parts when that reads too little.
+MAX_PERIOD_OVERVIEW_MEETINGS = 16
 MAX_MERGED_PASSAGE_GAP_MS = 10_000
 MAX_MERGED_PASSAGE_SPAN_MS = 35_000
 MAX_MERGED_PASSAGE_CHARS = 550
@@ -163,47 +165,6 @@ def build_retrieval_query(
     if not allow_raw_fallback:
         return "", []
     return " ".join(raw_tokens), raw_tokens
-
-
-def _count_scoped_meetings(
-    recordings_dir: Path,
-    index_path: Path,
-    *,
-    meeting_ids: Optional[Sequence[str]],
-    date_from: Optional[str],
-    date_to: Optional[str],
-    tags: Optional[Sequence[str]] = None,
-    conn: Optional[sqlite3.Connection] = None,
-) -> Tuple[int, int]:
-    owned_conn: Optional[sqlite3.Connection] = None
-    active_conn = conn
-    if active_conn is None:
-        if not index_path.exists():
-            return 0, 0
-        owned_conn, _stats = _ensure_synced_connection(recordings_dir, index_path, perform_sync=False)
-        active_conn = owned_conn
-    try:
-        total_meetings = int(active_conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
-        if meeting_ids is not None:
-            cleaned_ids = [str(mid).strip() for mid in meeting_ids if str(mid or "").strip()]
-            if not cleaned_ids:
-                return total_meetings, 0
-        clauses, params = build_scope_sql_filters(
-            meeting_ids=meeting_ids,
-            date_from=date_from,
-            date_to=date_to,
-            tags=tags,
-        )
-        # build_scope_sql_filters emits p.meeting_id for meeting_ids; rewrite alias to m.
-        m_clauses = [clause.replace("p.meeting_id", "m.meeting_id") for clause in clauses]
-        where_sql = f"WHERE {' AND '.join(m_clauses)}" if m_clauses else ""
-        scoped_count = int(
-            active_conn.execute(f"SELECT COUNT(*) FROM indexed_meetings m {where_sql}", params).fetchone()[0]
-        )
-        return total_meetings, scoped_count
-    finally:
-        if owned_conn is not None:
-            owned_conn.close()
 
 
 def _merge_adjacent_candidates(
@@ -463,7 +424,7 @@ def _retrieve_overview_evidence(
     if not conn_headers or block_cap <= 0 or token_cap <= 0:
         return []
 
-    chosen_headers = list(conn_headers[:MAX_OVERVIEW_MEETINGS])
+    chosen_headers = list(conn_headers)
     chosen_ids = [h["meetingId"] for h in chosen_headers]
     order_map = {mid: idx for idx, mid in enumerate(chosen_ids)}
 
@@ -662,7 +623,8 @@ class _RetrievalRun:
     scoped_tags: Optional[List[str]] = None
     scoped_headers: List[Dict[str, Any]] = field(default_factory=list)
     total_indexed: int = 0
-    scoped_count: int = 0
+    # The recordings the answer is based on. A question about days without any counts the whole scope.
+    read_count: int = 0
     temporal: Dict[str, Any] = field(default_factory=dict)
     eff_from: Optional[str] = None
     eff_to: Optional[str] = None
@@ -693,16 +655,9 @@ def _parse_question(run: _RetrievalRun, now: Optional[date | datetime]) -> None:
             date_to=run.normalized_scope["dateTo"],
             tags=run.scoped_tags,
         )
-
-    run.total_indexed, run.scoped_count = _count_scoped_meetings(
-        run.rec_dir,
-        run.idx_path,
-        meeting_ids=run.normalized_scope["meetingIds"],
-        date_from=run.normalized_scope["dateFrom"],
-        date_to=run.normalized_scope["dateTo"],
-        tags=run.scoped_tags,
-        conn=run.conn,
-    )
+        # A recording that waits for its transcript, or in which nobody spoke, has nothing to read.
+        run.scoped_headers = [h for h in run.scoped_headers if h["hasText"]]
+        run.total_indexed = int(run.conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
 
     available_dates = [str(h.get("date") or "")[:10] for h in run.scoped_headers if h.get("date")]
     run.temporal = parse_temporal_constraints(run.raw_question, available_dates, now=now)
@@ -728,7 +683,8 @@ def _parse_question(run: _RetrievalRun, now: Optional[date | datetime]) -> None:
             run.filtered_headers = [h for h in run.filtered_headers if str(h.get("date") or "")[:10] in candidate_date_set]
 
     if run.temporal["latestOnly"] and run.filtered_headers:
-        run.filtered_headers = run.filtered_headers[:1]
+        run.filtered_headers = pick_latest(run.filtered_headers, run.temporal["latestNoun"])
+    run.read_count = len(run.filtered_headers) or len(run.scoped_headers)
 
     run.entities = match_entities(run.temporal["strippedQuestion"], run.filtered_headers)
     run.entity_ids = set(run.entities["meetingIds"])
@@ -813,7 +769,7 @@ def _build_result(
             "tags": run.entities["matchedTags"],
         },
         "totalIndexedMeetings": run.total_indexed,
-        "searchedMeetingCount": run.scoped_count,
+        "searchedMeetingCount": run.read_count,
         "matchedMeetingCount": len({item["meetingId"] for item in evidence}),
         "evidence": evidence,
     }
@@ -832,6 +788,8 @@ def _direct_evidence(run: _RetrievalRun, strong_ids: Set[str], token_cap: int) -
         block_cap=min(MAX_DIRECT_EVIDENCE_BLOCKS, run.block_limit) if run.block_limit is not None else MAX_DIRECT_EVIDENCE_BLOCKS,
         token_cap=token_cap,
     )
+    if direct:
+        run.read_count = len(direct_headers)
     return direct
 
 
@@ -892,9 +850,11 @@ def _gather_candidates(
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Hits, widened or deepened where that helps, with nearby passages. Also the recording order."""
     candidates, per_meeting = _search_passages(run, query_tokens, target_headers)
+    run.read_count = len(target_headers)
     if not candidates and target_headers != run.filtered_headers and not (run.deepen and run.prior_headers):
         target_headers = run.filtered_headers
         candidates, per_meeting = _search_passages(run, query_tokens, target_headers)
+        run.read_count = len(target_headers)
 
     meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
     if run.conn is not None and 1 <= len(meeting_order) <= 4:
@@ -1019,6 +979,11 @@ def retrieve_evidence(
                 return _build_result(run, "direct_full", direct)
 
         def overview(headers: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+            if run.temporal["dateFrom"]:
+                headers = _uniform_sample(list(headers), MAX_PERIOD_OVERVIEW_MEETINGS)
+            else:
+                headers = headers[:MAX_OVERVIEW_MEETINGS]
+            run.read_count = len(headers)
             evidence = _retrieve_overview_evidence(
                 headers,
                 rec_dir=run.rec_dir,

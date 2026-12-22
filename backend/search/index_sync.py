@@ -21,6 +21,7 @@ from .index_common import (
 from .passages import (
     _build_markdown_passages,
     _chunk_plain_paragraphs,
+    _get_summary_pipeline,
     _group_caption_cues,
     _is_placeholder_transcript,
     _parse_duration_seconds,
@@ -770,7 +771,8 @@ def _build_passages_for_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any
             )
             seq += 1
 
-        if snapshot["summary_text"]:
+        # Older versions could summarize the header of a recording in which nobody spoke.
+        if snapshot["summary_text"] and _get_summary_pipeline().spoken_markdown(snapshot["transcript_text"]).strip():
             for item in _chunk_plain_paragraphs(snapshot["summary_text"], kind="summary"):
                 text = _strip_sentinels(item["text"])
                 if not text:

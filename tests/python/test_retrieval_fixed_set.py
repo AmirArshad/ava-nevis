@@ -124,6 +124,16 @@ CASES = {
     "latest with a topic": ("What did the most recent recording say about pilings?", {"max_evidence_tokens": 900}),
     "recent is only a hint": ("What came up recently?", {}),
     "two dates leave out the days between": ("What happened on 2026-09-05 and 2026-09-11?", {}),
+    "between two dates": ("What happened between 2026-09-05 and 2026-09-11?", {}),
+    "from one date to another with a topic": (
+        "What was said about the storm from 5 to 14 September 2026?", {"max_evidence_tokens": 900},
+    ),
+    "a dash between two dates": ("What happened 2026-09-05 - 2026-09-11?", {}),
+    "weekdays": ("What was said from Monday to Wednesday?", {"max_evidence_blocks": 3}),
+    "a period with more than three recordings": ("What happened between August and September 2026?", {}),
+    "a topic in a period without it": ("Was the turbine named between 2026-09-05 and 2026-09-11?", {}),
+    "the latest on a topic": ("What is the latest on the storm?", {"max_evidence_tokens": 900}),
+    "the latest with a tag": ("Summarize the latest podcast", {}),
     "date outside the scope": (
         "What happened on 2026-09-10?", {"scope": {"type": "all", "dateFrom": "2026-09-11"}},
     ),

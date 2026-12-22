@@ -431,7 +431,10 @@ def list_indexed_meeting_headers(
             m.language,
             m.tag,
             m.transcript_hash,
-            (CASE WHEN m.summary_hash != '' THEN 1 ELSE 0 END) AS has_summary
+            (CASE WHEN m.summary_hash != '' THEN 1 ELSE 0 END) AS has_summary,
+            EXISTS (
+                SELECT 1 FROM passages t WHERE t.meeting_id = m.meeting_id AND t.kind != 'title'
+            ) AS has_text
         FROM indexed_meetings m
         {where_sql}
         ORDER BY m.date_iso DESC, m.meeting_id DESC
@@ -469,6 +472,7 @@ def list_indexed_meeting_headers(
             "tag": str(row["tag"] or ""),
             "transcriptHash": str(row["transcript_hash"] or ""),
             "hasSummary": bool(row["has_summary"]),
+            "hasText": bool(row["has_text"]),
             "speakers": speakers_by_meeting.get(str(row["meeting_id"]), []),
         }
         for row in rows

@@ -388,7 +388,6 @@ def test_oversized_first_evidence_is_bounded_with_metadata_and_history(monkeypat
     from backend.history_qa import retrieval
     from backend.history_qa.qa_runner import build_qa_messages
     monkeypatch.setattr(retrieval, 'search_history_index', lambda *a, **k: {'meetings': [{'meetingId': 'm1', 'title': '題' * 1000, 'matches': [{'text': '漢' * 30000, 'speaker': '名' * 1000}]}]})
-    monkeypatch.setattr(retrieval, '_count_scoped_meetings', lambda *a, **k: (1, 1))
     monkeypatch.setattr(retrieval, '_build_source_hash_lookup', lambda *a, **k: {})
     result = retrieval.retrieve_evidence(tmp_path, tmp_path / 'index', question='launch', max_evidence_tokens=500)
     assert len(result['evidence']) == 1
