@@ -13,6 +13,7 @@ const state = require('../../src/ai-addon-state');
 const store = require('../../src/ai-addon/manifest-store');
 const { createAiAddonCancelError } = require('../../src/ai-addon/progress-events');
 const { setupSummaryModel } = require('../../src/ai-addon/summary-setup');
+const { getLinuxCudaDriverLibraryAllowlist } = require('../../src/main-process/linux-cuda-runtime-catalog');
 
 const NOW = '2026-01-02T03:04:05.000Z';
 const GIB = 2 ** 30;
@@ -25,6 +26,19 @@ const READY_CUDA_12 = {
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const cancel = () => { throw createAiAddonCancelError('cancelled by the test'); };
 const failWith = (message, extra = {}) => () => { throw Object.assign(new Error(message), extra); };
+
+// A file system with the NVIDIA driver library of Linux, whether this machine has one or not.
+function withLinuxDriver(fsModule = fs) {
+  const isDriver = (target) => path.basename(String(target)) === 'libcuda.so.1';
+  const folders = getLinuxCudaDriverLibraryAllowlist().map((dir) => path.normalize(dir));
+  return {
+    ...fsModule,
+    existsSync: (target) => isDriver(target) || fsModule.existsSync(target),
+    statSync: (target, ...rest) => (isDriver(target) ? { isFile: () => true } : fsModule.statSync(target, ...rest)),
+    realpathSync: (target, ...rest) => (isDriver(target) || folders.includes(path.normalize(String(target)))
+      ? path.normalize(String(target)) : fsModule.realpathSync(target, ...rest)),
+  };
+}
 
 function pin(target, text) {
   target.sha256 = sha256(text);
@@ -147,7 +161,7 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
       return value;
     };
     const fsModule = {
-      ...fs,
+      ...(platform === 'linux' ? withLinuxDriver() : fs),
       renameSync: (from, to) => act(to === manifestPath ? 'save' : `${nameOf(from)} -> ${nameOf(to)}`, () => fs.renameSync(from, to)),
       rmSync: (target, ...rest) => (fs.existsSync(target) ? act(`delete ${nameOf(target)}`, () => fs.rmSync(target, ...rest)) : undefined),
       unlinkSync: (target) => (fs.existsSync(target) ? act(`delete ${nameOf(target)}`, () => fs.unlinkSync(target)) : fs.unlinkSync(target)),
@@ -251,5 +265,5 @@ function outcomeOf(f, run) {
 }
 
 module.exports = {
-  NOW, GIB, cancel, failWith, sha256, outcomeOf, createSummaryFixture,
+  NOW, GIB, cancel, failWith, sha256, outcomeOf, createSummaryFixture, withLinuxDriver,
 };

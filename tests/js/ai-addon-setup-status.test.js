@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { GIB, sha256, createSummaryFixture } = require('./summary-setup-fixture');
+const { GIB, sha256, createSummaryFixture, withLinuxDriver } = require('./summary-setup-fixture');
 const store = require('../../src/ai-addon/manifest-store');
 const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
 
@@ -386,19 +386,20 @@ test('Linux: an older CUDA 12 runtime keeps the admission it had, from the recor
     statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
   };
   const summaryCudaStatus = { statusCode: 'missing', ready: false };
+  const fsModule = withLinuxDriver();
   saveLibrary(f, f.modelId, { [f.modelId]: { status: 'ready' } });
-  const admitted = await statusOf(f, { cudaStatus: cuda12, summaryCudaStatus });
+  const admitted = await statusOf(f, { cudaStatus: cuda12, summaryCudaStatus, fsModule });
   assert.equal(admitted.features.summary.availability.supported, true);
   assert.equal(admitted.features.summary.status, 'ready');
   assert.equal(rowOf(admitted, f.modelId).status, 'ready');
 
-  const refused = await statusOf(f, { cudaStatus: { ...cuda12, statusCode: 'missing', installed: false, runtimeLoadable: false }, summaryCudaStatus });
+  const refused = await statusOf(f, { cudaStatus: { ...cuda12, statusCode: 'missing', installed: false, runtimeLoadable: false }, summaryCudaStatus, fsModule });
   assert.equal(refused.features.summary.availability.supported, false);
   assert.equal(refused.features.summary.status, 'unsupported');
   assert.equal(rowOf(refused, f.modelId).status, 'unsupported');
   assert.equal(rowOf(refused, f.modelId).fit.blocked, true);
 
   saveLibrary(f, null, { 'gemma-4-12b': { status: 'ready' } });
-  const noRecord = await statusOf(f, { cudaStatus: cuda12, summaryCudaStatus, summaryModelId: f.modelId });
+  const noRecord = await statusOf(f, { cudaStatus: cuda12, summaryCudaStatus, summaryModelId: f.modelId, fsModule });
   assert.equal(noRecord.features.summary.status, 'notConfigured');
 });
