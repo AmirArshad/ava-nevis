@@ -40,31 +40,11 @@ def print_timing_report(recorder) -> None:
     else:
         print(f"  DESKTOP first capture: NEVER (preroll never elapsed or no callbacks)", file=sys.stderr)
 
-    # KEY DIAGNOSTIC: Compare when each stream first captured audio.
-    # NOTE: WASAPI loopback only delivers callbacks while desktop audio is
-    # actually playing, so a positive delta just means the desktop was silent
-    # for that long at the start. Desktop spool writes place silence on disk
-    # relative to the mic's first capture (via timestamp_to_frame_position),
-    # so this offset is corrected during capture (no overlap, no lost audio).
-    if recorder.mic_first_capture_time is not None and recorder.desktop_first_capture_time is not None:
-        capture_delta = recorder.desktop_first_capture_time - recorder.mic_first_capture_time
-        print(f"", file=sys.stderr)
-        print(f"  CAPTURE TIME DELTA: {capture_delta:.4f}s", file=sys.stderr)
-        if capture_delta > 0.1:
-            print(
-                f"  Desktop audio started {capture_delta:.4f}s after the mic "
-                f"(expected for loopback when the desktop is initially silent; "
-                f"spool placement inserts matching leading silence).",
-                file=sys.stderr,
-            )
-        elif capture_delta < -0.1:
-            print(
-                f"  Desktop audio started {abs(capture_delta):.4f}s before the mic "
-                f"(pre-reference frames are trimmed at spool write).",
-                file=sys.stderr,
-            )
-        else:
-            print(f"  (Captures started within 100ms - timing looks OK)", file=sys.stderr)
+    # Loopback sends nothing while the computer plays nothing, so pauses are normal there.
+    for name, placement in (("MIC", recorder._mic_placement), ("DESKTOP", recorder._desktop_placement)):
+        if placement is not None:
+            print(f"  {name} pauses filled: {placement.pauses}, {placement.silence_seconds:.3f}s of silence",
+                  file=sys.stderr)
 
     print(f"=" * 60, file=sys.stderr)
     print(f"", file=sys.stderr)

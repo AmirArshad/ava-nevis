@@ -1,12 +1,8 @@
-"""The system clock moves while a recording runs: no audio is dropped and no track is shifted.
-
-Linux and macOS only. How the Windows recorder places audio waits for a check on real hardware.
-"""
+"""The system clock moves while a recording runs: no audio is dropped and no track is shifted."""
 
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import time
 
@@ -15,22 +11,19 @@ import pytest
 
 from backend.audio.capture_recovery import recover_capture
 from backend.audio.swift_audio_capture import SwiftAudioCapture
-from recorder_process import DESKTOP_HZ, MIC_HZ, RATE, RecorderProcess, decode, onset_seconds, tone_strength
+from recorder_process import DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, RecorderProcess, decode, onset_seconds, tone_strength
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-needs_posix = pytest.mark.skipif(os.name == "nt", reason="select() needs POSIX pipes")
-PLATFORMS = ("linux", "macos")
 
 
 @needs_ffmpeg
-@needs_posix
 @pytest.mark.parametrize("ending", ["stop", "crash"])
 @pytest.mark.parametrize("step", [-30.0, 15.0], ids=["back", "forward"])
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_moved_system_clock_shifts_and_drops_nothing(tmp_path, platform, step, ending):
     """The clock moves after the microphone started and before the desktop does."""
     recorder = RecorderProcess(
-        platform, tmp_path / "meeting.wav", desktop_delay=0.8, clock_step=step, helper_process=True)
+        platform, tmp_path / "meeting.wav", desktop_delay=0.8, clock_step=step, helper_process=platform == "macos")
     recorder.wait_committed(2)
     mic_seconds = recorder.committed("mic") / RATE
     if ending == "stop":

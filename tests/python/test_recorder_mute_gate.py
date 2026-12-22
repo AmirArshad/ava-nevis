@@ -420,8 +420,8 @@ def test_stdin_control_sequence_mute_tokens_do_not_trigger_stop_event():
     assert stdin_command["cmd"] == "cancel"
 
 
-def test_windows_recorder_mute_gates_deferred_and_live_callbacks(tmp_path, monkeypatch, capsys):
-    """Windows callbacks must zero muted PCM before deferred queue and spool writes."""
+def test_windows_recorder_mute_gates_waiting_and_live_blocks(tmp_path, monkeypatch, capsys):
+    """Windows callbacks must zero muted PCM before a block waits or is written."""
     fake_devices = [
         {"name": "Mic", "maxInputChannels": 1, "defaultSampleRate": 48000.0},
         {"name": "Loopback", "maxInputChannels": 2, "defaultSampleRate": 48000.0},
@@ -462,7 +462,9 @@ def test_windows_recorder_mute_gates_deferred_and_live_callbacks(tmp_path, monke
         capture_mode="mic-and-desktop",
     )
     rec.is_recording = True
-    rec.recording_start_time = time.time() - 1.0
+    clock = [10.0]
+    rec.capture_clock = lambda: clock[0]
+    rec.recording_start_time = 9.0
     rec.mic_first_capture_time = None
     rec.desktop_first_capture_time = None
     rec.mic_first_callback_time = None
@@ -481,6 +483,8 @@ def test_windows_recorder_mute_gates_deferred_and_live_callbacks(tmp_path, monke
 
     rec._mic_spool = FakeSpool(mic_written)
     rec._desktop_spool = FakeSpool(desk_written)
+    rec._mic_placement = win_mod.TrackPlacement(48000, 1, rec._write_mic)
+    rec._desktop_placement = win_mod.TrackPlacement(48000, 2, rec._write_desktop)
     # Use zero fade to verify immediate zeroing on the very first deferred chunk too.
     rec._mute_controller = RecorderMuteController(
         include_mic=True,
@@ -497,23 +501,14 @@ def test_windows_recorder_mute_gates_deferred_and_live_callbacks(tmp_path, monke
     loud_desk = np.full((512, 2), 22000, dtype="<i2").tobytes()
     loud_mic = np.full((512, 1), 18000, dtype="<i2").tobytes()
 
-    # Desktop callback arrives BEFORE mic_first_capture_time -> deferred queue must hold only zeros!
-    rec._desktop_callback(loud_desk, 512, None, 0)
-    assert rec.desktop_level == 0.0
-    assert len(rec._deferred_desktop_chunks) == 1
-    assert rec._deferred_desktop_chunks[0][1] == b"\x00" * len(loud_desk)
-
-    # Mic callback sets mic_first_capture_time, writes zeroed mic PCM, advances mic_total_bytes,
-    # and flushes deferred desktop zeros.
-    rec._mic_callback(loud_mic, 512, None, 0)
-    assert rec.mic_level == 0.0
-    assert rec.mic_total_bytes == len(loud_mic)
-    assert rec.mic_first_capture_time is not None
-    assert len(mic_written) == 1
-    assert mic_written[0][0] == b"\x00" * len(loud_mic)
-
-    # Live desktop callback after mic_first_capture_time also writes strictly zeros.
-    rec._desktop_callback(loud_desk, 512, None, 0)
-    assert rec.desktop_level == 0.0
-    assert len(desk_written) >= 1
+    # The first block waits for the second one, so both kinds are written here.
+    for _ in range(2):
+        rec._desktop_callback(loud_desk, 512, None, 0)
+        rec._mic_callback(loud_mic, 512, None, 0)
+        assert rec.desktop_level == 0.0 and rec.mic_level == 0.0
+        clock[0] += 512 / 48000
+    rec._settle_placements()
+    assert rec.mic_total_bytes == 2 * len(loud_mic)
+    assert len(mic_written) == len(desk_written) == 2
+    assert all(pcm == b"\x00" * len(loud_mic) for pcm, _ in mic_written)
     assert all(pcm == b"\x00" * len(loud_desk) for pcm, _ in desk_written)

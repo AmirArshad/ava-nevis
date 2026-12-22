@@ -11,8 +11,8 @@ from typing import Optional
 
 # Desktop audio that runs further than this past the end of the microphone is kept, and the
 # microphone is filled with silence. Less is cut. It has to exceed what a normal recording shows:
-# the last blocks of two devices (under a second), and on Windows, where wall time places the
-# desktop audio, a sample clock that drifts by 100 ppm over a whole working day (three seconds).
+# the last blocks of two devices (under a second), and two sample clocks that drift apart by
+# 100 ppm over a whole working day (three seconds).
 DESKTOP_OVERRUN_LIMIT_SECONDS = 5.0
 
 

@@ -17,7 +17,7 @@ Module structure:
 - constants.py: Configuration values
 - streaming_post_processor.py: Bounded finalization (resample/enhance/mix/encode)
 - track_spool.py / capture_manifest.py: Durable capture segments
-- timeline.py: timestamp_to_frame_position for desktop placement
+- track_placement.py: Where each block of audio belongs in its track
 """
 
 import sys
@@ -26,6 +26,8 @@ import threading
 import time
 import platform
 from pathlib import Path
+from typing import Optional
+
 import numpy as np
 import pyaudiowpatch as pyaudio
 
@@ -84,7 +86,7 @@ from .constants import (
     LEVEL_SUBSAMPLE_FACTOR,
     MIC_BOOST_LINEAR,
 )
-from .timeline import timestamp_to_frame_position
+from .track_placement import TrackPlacement, awake_seconds
 from .windows_callback_health import evaluate_callback_stalls
 from .windows_timing_report import print_timing_report
 from .capture_hold import NOT_HELD, CaptureHold
@@ -98,20 +100,12 @@ from .capture_manifest import (
 from .capture_desktop_mix import install_live_mix
 from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
-from .track_spool import (
-    DEFAULT_MAX_QUEUE_BYTES,
-    DEFAULT_STALL_TIMEOUT_S,
-    TrackSpool,
-)
+from .track_spool import TrackSpool
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .source_loss import end_without_source, with_end_reason
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE, resolve_capture_mode
 from .mute_gate import RecorderMuteController
 
-# Bound desktop PCM deferred until mic_first_capture_time exists (matches spool queue).
-DEFERRED_DESKTOP_MAX_BYTES = DEFAULT_MAX_QUEUE_BYTES
-# Hard-fail if the mic never produces a first capture while desktop is deferred.
-DEFERRED_DESKTOP_MAX_WAIT_S = DEFAULT_STALL_TIMEOUT_S
 
 # Store final output path for meeting manager (legacy interface)
 _final_output_path = None
@@ -133,6 +127,8 @@ class AudioRecorder:
 
     _hold = NOT_HELD
     end_reason = None
+    # Places audio, times the preroll and watches the callbacks.
+    capture_clock = staticmethod(awake_seconds)
 
     def __init__(
         self,
@@ -269,12 +265,8 @@ class AudioRecorder:
         self._desktop_spool = None
         self._async_capture_error = None
         self._spool_error_lock = threading.Lock()
-        # Desktop chunks that arrived before mic_first_capture_time was known.
-        # Serialized with direct desktop appends via `_desktop_spool_lock`.
-        self._deferred_desktop_chunks = []
-        self._deferred_desktop_bytes = 0
-        self._deferred_desktop_started_at = None
-        self._desktop_spool_lock = threading.Lock()
+        self._mic_placement = None
+        self._desktop_placement = None
         self._desktop_spool_accepted_any = False
         self._desktop_spool_warning = None
 
@@ -439,7 +431,7 @@ class AudioRecorder:
     def _mic_callback(self, in_data, frame_count, time_info, status):
         """Callback for microphone."""
         held = self._hold.held
-        current_time = time.time()
+        current_time = self.capture_clock()
         self.last_mic_callback_time = current_time
 
         if status:
@@ -481,32 +473,17 @@ class AudioRecorder:
                         "Capture spool was not ready when microphone audio arrived."
                     )
                     return (in_data, pyaudio.paComplete)
-                accepted = self._mic_spool.append(gated_data)
-                if not accepted:
-                    self._note_async_capture_error(
-                        "Audio capture writer stalled; recording was stopped to preserve committed audio."
-                    )
+                if self.mic_first_capture_time is None:
+                    self.mic_first_capture_time = current_time
+                if not self._mic_placement.add(gated_data, current_time, self._timeline_start()):
                     return (in_data, pyaudio.paComplete)
-                with self.lock:
-                    self.mic_total_bytes += len(gated_data)
-                # Set mic reference and flush deferred desktop under one lock so a
-                # concurrent desktop callback cannot append ahead of older deferred PCM.
-                with self._desktop_spool_lock:
-                    if self.mic_first_capture_time is None:
-                        self.mic_first_capture_time = current_time
-                        print(
-                            f"DEBUG MIC: First CAPTURE at {elapsed:.4f}s elapsed "
-                            f"(preroll={self.preroll_seconds}s)",
-                            file=sys.stderr,
-                        )
-                    self._flush_deferred_desktop_spool_locked()
 
         return (in_data, pyaudio.paContinue)
 
     def _desktop_callback(self, in_data, frame_count, time_info, status):
         """Callback for desktop audio."""
         held = self._hold.held
-        current_time = time.time()
+        current_time = self.capture_clock()
         self.last_desktop_callback_time = current_time
 
         if status:
@@ -525,7 +502,7 @@ class AudioRecorder:
             # This ensures they skip the same wall-clock period and stay in sync
             elapsed = current_time - self.recording_start_time
 
-            # Gate PCM before level computation, deferred queue, and spool write (zero-leak mute)
+            # Gate PCM before level computation and spool write (zero-leak mute)
             desktop_gate = self._get_mute_controller().desktop
             gated_data = desktop_gate.process_int16_bytes(
                 in_data, self.loopback_channels or 2
@@ -546,30 +523,16 @@ class AudioRecorder:
                 # DEBUG: Track first capture time
                 if self.desktop_first_capture_time is None:
                     self.desktop_first_capture_time = current_time
-                    print(f"DEBUG DESKTOP: First CAPTURE at {elapsed:.4f}s elapsed (preroll={self.preroll_seconds}s)", file=sys.stderr)
 
-                with self._desktop_spool_lock:
-                    if self._desktop_spool_warning:
-                        # Already degraded to mic-only; ignore further desktop PCM.
-                        return (in_data, pyaudio.paContinue)
-                    if self._desktop_spool is None:
-                        self._note_desktop_spool_failure(
-                            "Capture spool was not ready when desktop audio arrived."
-                        )
-                        return (in_data, pyaudio.paContinue)
-                    reference = (
-                        self.mic_first_capture_time
-                        if self.include_mic else self.recording_start_time
+                if self._desktop_spool_warning:
+                    # Already degraded to mic-only; ignore further desktop PCM.
+                    return (in_data, pyaudio.paContinue)
+                if self._desktop_spool is None:
+                    self._note_desktop_spool_failure(
+                        "Capture spool was not ready when desktop audio arrived."
                     )
-                    if reference is None:
-                        # Defer until mic reference exists (do not silently drop).
-                        if not self._enqueue_deferred_desktop_locked(current_time, gated_data):
-                            return (in_data, pyaudio.paComplete)
-                        return (in_data, pyaudio.paContinue)
-                    # Flush any leftover deferred chunks before accepting live audio.
-                    self._flush_deferred_desktop_spool_locked()
-                    if not self._append_desktop_spool_chunk(current_time, gated_data, reference):
-                        return (in_data, pyaudio.paContinue)
+                    return (in_data, pyaudio.paContinue)
+                self._desktop_placement.add(gated_data, current_time, self._timeline_start())
 
         return (in_data, pyaudio.paContinue)
 
@@ -622,22 +585,23 @@ class AudioRecorder:
         with self._spool_error_lock:
             return self._async_capture_error
 
-    def _append_desktop_spool_chunk(self, timestamp: float, in_data: bytes, reference: float) -> bool:
-        """Place one desktop chunk on the spool. Returns False on desktop-only failure.
+    def _timeline_start(self) -> float:
+        """Both tracks start here: at the opening of a held capture, or after the preroll."""
+        return self.recording_start_time + self.preroll_seconds
 
-        Caller must hold ``_desktop_spool_lock``. Desktop spool failures degrade to
-        mic-only; they must not hard-stop the whole recording.
-        """
-        frame_pos = timestamp_to_frame_position(
-            timestamp,
-            reference,
-            self.loopback_sample_rate,
-        )
-        if frame_pos < 0:
-            # Pre-mic-reference frames are trimmed (matches reconstruct_desktop_timeline).
-            return True
-        accepted = self._desktop_spool.append(in_data, frame_position=frame_pos)
-        if not accepted:
+    def _write_mic(self, pcm: bytes, frame_position: int) -> bool:
+        if not self._mic_spool.append(pcm, frame_position=frame_position):
+            self._note_async_capture_error(
+                "Audio capture writer stalled; recording was stopped to preserve committed audio."
+            )
+            return False
+        with self.lock:
+            self.mic_total_bytes += len(pcm)
+        return True
+
+    def _write_desktop(self, pcm: bytes, frame_position: int) -> bool:
+        """Desktop spool failures degrade to mic-only; they must not stop the whole recording."""
+        if not self._desktop_spool.append(pcm, frame_position=frame_position):
             self._note_desktop_spool_failure(
                 "Desktop audio capture writer stalled"
                 + ("; continuing with microphone only." if self.include_mic else ".")
@@ -646,48 +610,11 @@ class AudioRecorder:
         self._desktop_spool_accepted_any = True
         return True
 
-    def _enqueue_deferred_desktop_locked(self, timestamp: float, in_data: bytes) -> bool:
-        """Queue desktop PCM until mic reference exists. Caller holds ``_desktop_spool_lock``."""
-        payload = bytes(in_data)
-        if self._deferred_desktop_started_at is None:
-            self._deferred_desktop_started_at = timestamp
-        waited = timestamp - self._deferred_desktop_started_at
-        if waited > DEFERRED_DESKTOP_MAX_WAIT_S:
-            self._note_async_capture_error(
-                "Microphone capture did not start while desktop audio was deferred; "
-                "recording was stopped to bound memory use."
-            )
-            return False
-        next_bytes = self._deferred_desktop_bytes + len(payload)
-        if next_bytes > DEFERRED_DESKTOP_MAX_BYTES:
-            self._note_async_capture_error(
-                "Deferred desktop audio exceeded the capture memory bound while waiting "
-                "for microphone capture; recording was stopped to preserve committed audio."
-            )
-            return False
-        self._deferred_desktop_chunks.append((timestamp, payload))
-        self._deferred_desktop_bytes = next_bytes
-        return True
-
-    def _flush_deferred_desktop_spool(self) -> None:
-        """Write desktop chunks that arrived before the mic reference existed."""
-        with self._desktop_spool_lock:
-            self._flush_deferred_desktop_spool_locked()
-
-    def _flush_deferred_desktop_spool_locked(self) -> None:
-        """Flush deferred desktop PCM. Caller must hold ``_desktop_spool_lock``."""
-        if not self._deferred_desktop_chunks or self._desktop_spool is None:
-            return
-        reference = self.mic_first_capture_time
-        if reference is None:
-            return
-        deferred = self._deferred_desktop_chunks
-        self._deferred_desktop_chunks = []
-        self._deferred_desktop_bytes = 0
-        self._deferred_desktop_started_at = None
-        for timestamp, payload in deferred:
-            if not self._append_desktop_spool_chunk(timestamp, payload, reference):
-                return
+    def _settle_placements(self, now: Optional[float] = None) -> None:
+        """Write the blocks that still wait for the one after them."""
+        for placement in (self._mic_placement, self._desktop_placement):
+            if placement is not None:
+                placement.settle(now)
 
     def _close_streams(self):
         """Stop and close any partially opened PyAudio streams."""
@@ -739,7 +666,9 @@ class AudioRecorder:
             self._mic_spool = TrackSpool(
                 self._capture_manifest, self._capture_manifest.session_dir, "mic",
                 sample_rate=self.mic_sample_rate, channels=self.mic_channels, dtype="<i2",
+                max_silence_gap_s=None,
             )
+            self._mic_placement = TrackPlacement(self.mic_sample_rate, self.mic_channels, self._write_mic)
         if self.include_desktop:
             self._capture_manifest.add_track(
                 "desktop",
@@ -754,18 +683,25 @@ class AudioRecorder:
                 sample_rate=self.loopback_sample_rate,
                 channels=self.loopback_channels,
                 dtype="<i2",
+                max_silence_gap_s=None,
             )
+            self._desktop_placement = TrackPlacement(
+                self.loopback_sample_rate, self.loopback_channels, self._write_desktop)
         self._capture_manifest.set_primary_track("mic" if self.include_mic else "desktop")
 
+    def _mic_heard_since(self) -> Optional[float]:
+        """When the microphone was last known to work. One that never delivers counts from the opening."""
+        if not self.include_mic or self._hold.held:
+            return None
+        return max(self.recording_start_time, self.last_mic_callback_time or self.recording_start_time)
+
     def _live_alignment_frames(self) -> None:
-        """Desktop audio is placed on the microphone timeline as it is written."""
+        """Both tracks are placed on one timeline as they are written."""
         return None
 
     def _close_capture_spools_for_mix(self) -> None:
         """Close/commit spools and prepare the manifest for bounded finalization."""
-        # Place any remaining deferred desktop audio before closing.
-        if self.include_desktop:
-            self._flush_deferred_desktop_spool()
+        self._settle_placements()
 
         mic_result = None
         desk_result = None
@@ -780,21 +716,8 @@ class AudioRecorder:
             if mic_spool is not None:
                 mic_result = mic_spool.close()
             if desk_spool is not None:
-                # Never materialize an empty or failed desktop track as full-duration silence.
-                desktop_failed = bool(desk_spool.fail_reason)
-                pad_to = None
-                mic_frames = 0 if mic_result is None else mic_result.committed_frames
-                if (
-                    self.include_mic
-                    and not desktop_failed
-                    and self._desktop_spool_accepted_any
-                    and mic_frames > 0
-                    and self.mic_sample_rate > 0
-                    and (mic_result is None or not mic_result.fail_reason)
-                ):
-                    mic_duration = mic_frames / float(self.mic_sample_rate)
-                    pad_to = int(mic_duration * self.loopback_sample_rate)
-                desk_result = desk_spool.close(final_frame_count=pad_to)
+                # It ends at its last real frame. The mixer fills the rest.
+                desk_result = desk_spool.close()
         except Exception:
             for leftover in (mic_spool, desk_spool):
                 if leftover is None:
@@ -999,9 +922,8 @@ class AudioRecorder:
         self.last_mic_callback_time = None
         self.last_desktop_callback_time = None
         self._async_capture_error = None
-        self._deferred_desktop_chunks = []
-        self._deferred_desktop_bytes = 0
-        self._deferred_desktop_started_at = None
+        self._mic_placement = None
+        self._desktop_placement = None
         self._desktop_spool_accepted_any = False
         self._desktop_spool_warning = None
         self.end_reason = None
@@ -1020,7 +942,7 @@ class AudioRecorder:
         # Set recording start time BEFORE starting streams
         # This is the single reference point for both streams' preroll timing
         # Setting it here (not in callbacks) ensures both streams use the SAME reference
-        self.recording_start_time = time.time()
+        self.recording_start_time = self.capture_clock()
 
         # DEBUG: Track first capture times to verify synchronization
         self.mic_first_capture_time = None
@@ -1119,11 +1041,13 @@ class AudioRecorder:
                 time.sleep(WATCHDOG_CHECK_INTERVAL)
 
                 if self.is_recording:
+                    now = self.capture_clock()
+                    self._settle_placements(now)
                     stall_state = evaluate_callback_stalls(
-                        now=time.time(),
+                        now=now,
                         threshold_seconds=WATCHDOG_STALL_THRESHOLD,
                         mixing_mode=self.mixing_mode,
-                        last_mic_callback_time=self.last_mic_callback_time,
+                        last_mic_callback_time=self._mic_heard_since(),
                         last_desktop_callback_time=self.last_desktop_callback_time,
                         mic_warning_shown=self.mic_watchdog_warning_shown,
                         desktop_warning_shown=self.desktop_watchdog_warning_shown,

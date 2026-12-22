@@ -91,6 +91,7 @@ class TrackSpool:
         stall_timeout_s: float = DEFAULT_STALL_TIMEOUT_S,
         flush_interval_s: float = DEFAULT_FLUSH_INTERVAL_S,
         on_soft_warning: Optional[Callable[..., None]] = None,
+        max_silence_gap_s: Optional[float] = MAX_SILENCE_GAP_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         pause_writer: Optional[threading.Event] = None,
         close_join_timeout_s: Optional[float] = None,
@@ -122,6 +123,7 @@ class TrackSpool:
         self._idle_poll_timeout_s = (
             float(idle_poll_timeout_s) if idle_poll_timeout_s is not None else None
         )
+        self._max_silence_gap_s = max_silence_gap_s
         self._idle_empty_polls = 0
         self._on_soft_warning = on_soft_warning
         self._clock = clock
@@ -431,7 +433,9 @@ class TrackSpool:
 
         if frame_position > self._written_frames:
             gap = frame_position - self._written_frames
-            max_gap = max(1, int(self._sample_rate * MAX_SILENCE_GAP_SECONDS))
+            # None: the caller's clock cannot jump, so the gap is as long as it says.
+            limit = self._max_silence_gap_s
+            max_gap = gap if limit is None else max(1, int(self._sample_rate * limit))
             fill = min(gap, max_gap)
             if gap > max_gap and not self._silence_gap_warning_emitted:
                 self._silence_gap_warning_emitted = True
@@ -440,7 +444,7 @@ class TrackSpool:
 
                     print(
                         f"Track spool {self._track_name}: clamped {gap} frame silence gap "
-                        f"to {max_gap} frames (~{MAX_SILENCE_GAP_SECONDS:.0f}s)",
+                        f"to {max_gap} frames (~{limit:.0f}s)",
                         file=sys.stderr,
                     )
                 except Exception:
@@ -466,6 +470,10 @@ class TrackSpool:
             chunk_frames = min(remaining, max_chunk_frames)
             self._write_bytes(b"\x00" * (chunk_frames * self._frame_bytes))
             remaining -= chunk_frames
+            with self._queued_lock:
+                # Hours of silence take a while to write. That is progress, not a stall.
+                if self._pending_since is not None:
+                    self._pending_since = self._clock()
 
     def _write_bytes(self, payload: bytes) -> None:
         """Write whole frames and count each part as it is written, so a failure counts no more."""

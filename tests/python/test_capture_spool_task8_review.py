@@ -19,7 +19,6 @@ _fake_pyaudio.paContinue = 0
 _fake_pyaudio.paComplete = 1
 sys.modules.setdefault("pyaudiowpatch", _fake_pyaudio)
 
-from backend.audio.timeline import reconstruct_desktop_timeline
 from backend.audio.swift_audio_capture import SwiftAudioCapture
 from backend.audio.capture_spool_runtime import load_track_pcm_array, load_track_segment_bytes
 import backend.audio.macos_recorder as macos_mod
@@ -60,7 +59,7 @@ def _make_windows_spool_recorder(tmp_path, *, sample_rate=4, channels=2):
     recorder.desktop_frame_count = 0
     recorder.mic_level = 0.0
     recorder.desktop_level = 0.0
-    recorder.recording_start_time = time.time()
+    recorder.recording_start_time = recorder.capture_clock()
     recorder.mic_first_capture_time = None
     recorder.desktop_first_capture_time = None
     recorder.mic_first_callback_time = None
@@ -77,10 +76,6 @@ def _make_windows_spool_recorder(tmp_path, *, sample_rate=4, channels=2):
     recorder._desktop_spool = None
     recorder._async_capture_error = None
     recorder._spool_error_lock = threading.Lock()
-    recorder._deferred_desktop_chunks = []
-    recorder._deferred_desktop_bytes = 0
-    recorder._deferred_desktop_started_at = None
-    recorder._desktop_spool_lock = threading.Lock()
     recorder._desktop_spool_accepted_any = False
     recorder._desktop_spool_warning = None
     recorder._open_capture_spools()
@@ -231,11 +226,8 @@ def test_desktop_only_close_is_terminal_without_usable_desktop_audio(
         recorder.loopback_channels = 2
         recorder._desktop_spool_warning = None
         recorder._desktop_spool_accepted_any = False
-        recorder._deferred_desktop_chunks = []
-        recorder._deferred_desktop_bytes = 0
-        recorder._deferred_desktop_started_at = None
-        recorder._desktop_spool_lock = threading.Lock()
         recorder.mic_total_bytes = 0
+        recorder._mic_placement = recorder._desktop_placement = None
     else:
         recorder = macos_mod.MacOSAudioRecorder.__new__(macos_mod.MacOSAudioRecorder)
         recorder.sample_rate = 48000
@@ -272,70 +264,41 @@ def test_desktop_only_close_is_terminal_without_usable_desktop_audio(
         recorder._release_capture_spools()
 
 
-def test_windows_startup_callbacks_reach_spool_and_deferred_desktop_matches_reconstruct(tmp_path):
-    """Critical 1: open spools first; defer desktop until mic reference; no silent drops."""
+def test_windows_startup_callbacks_of_both_sources_reach_their_spools(tmp_path):
+    """Critical 1: open spools first; desktop audio before the first microphone audio is kept."""
     recorder = _make_windows_spool_recorder(tmp_path)
-    t0 = 100.0
-    mic_payload = _stereo_i2([1, 1, 1, 1])  # 2 stereo frames
-    desk_early = _stereo_i2([9, 9, 9, 9])
-    desk_late = _stereo_i2([2, 2, 2, 2])
-
-    # Desktop arrives before mic reference exists — must be deferred, not dropped.
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
-        recorder.recording_start_time = t0
-        recorder._desktop_callback(desk_early, 2, None, None)
-        assert recorder._deferred_desktop_chunks
-        assert recorder._desktop_spool_accepted_any is False
-
-        recorder._mic_callback(mic_payload, 2, None, None)
-        assert recorder.mic_first_capture_time == t0
-        assert recorder._deferred_desktop_chunks == []
-
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0 + 1.0):
-        recorder._desktop_callback(desk_late, 2, None, None)
-
-    # Another mic chunk so mic duration matches reconstruct fixture (4 frames / 4 Hz = 1s... use 8 frames)
-    mic2 = _stereo_i2([1] * 16)  # 8 frames
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0 + 0.1):
-        recorder._mic_callback(mic2, 8, None, None)
+    now = [100.0]
+    recorder.capture_clock = lambda: now[0]
+    recorder.recording_start_time = 99.5
+    recorder._desktop_callback(_stereo_i2([9, 9, 9, 9]), 2, None, None)
+    recorder._mic_callback(_stereo_i2([1, 1, 1, 1]), 2, None, None)
+    now[0] = 101.5
+    recorder._desktop_callback(_stereo_i2([2, 2, 2, 2]), 2, None, None)
+    now[0] = 102.0
+    recorder._mic_callback(_stereo_i2([1] * 16), 8, None, None)
 
     recorder.is_recording = False
     recorder._close_capture_spools_for_mix()
 
-    expected = reconstruct_desktop_timeline(
-        desktop_frames=[(t0, desk_early), (t0 + 1.0, desk_late)],
-        mic_frames=[mic_payload, mic2],
-        mic_first_capture_time=t0,
-        mic_sample_rate=4,
-        mic_channels=2,
-        loopback_sample_rate=4,
-        loopback_channels=2,
-    )
     assert recorder.get_async_capture_error() is None
-    desk_track = recorder._capture_manifest.get_track("desktop")
-    desk_pcm = np.frombuffer(
-        load_track_segment_bytes(
-            recorder._capture_manifest.session_dir,
-            desk_track["segments"],
-        ),
-        dtype=np.int16,
-    )
-    assert np.array_equal(desk_pcm, expected)
-    mic_track = recorder._capture_manifest.get_track("mic")
-    mic_bytes = load_track_segment_bytes(
-        recorder._capture_manifest.session_dir,
-        mic_track["segments"],
-    )
-    assert mic_payload in mic_bytes or mic_bytes.startswith(mic_payload)
-    assert recorder._capture_manifest.to_dict().get("includeDesktop") is True
-    assert recorder._capture_manifest.to_dict().get("processingProfile") == "windows-v1"
+    manifest = recorder._capture_manifest
+
+    def samples(track):
+        return np.frombuffer(
+            load_track_segment_bytes(manifest.session_dir, manifest.get_track(track)["segments"]), dtype=np.int16
+        ).tolist()
+
+    assert samples("desktop") == [9] * 4 + [0] * 8 + [2] * 4
+    assert samples("mic") == [1] * 20
+    assert manifest.to_dict().get("includeDesktop") is True
+    assert manifest.to_dict().get("processingProfile") == "windows-v1"
     recorder._release_capture_spools()
 
 
 def test_windows_empty_desktop_spool_does_not_become_silence_track(tmp_path):
     recorder = _make_windows_spool_recorder(tmp_path)
     t0 = 50.0
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
+    with mock.patch.object(recorder, "capture_clock", lambda: t0):
         recorder.recording_start_time = t0
         recorder._mic_callback(_stereo_i2([3, 3, 3, 3]), 2, None, None)
         recorder._mic_callback(_stereo_i2([4, 4, 4, 4]), 2, None, None)
@@ -350,7 +313,7 @@ def test_windows_mic_spool_close_fail_reason_is_hard_failure(tmp_path):
     recorder = _make_windows_spool_recorder(tmp_path)
     try:
         t0 = 10.0
-        with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
+        with mock.patch.object(recorder, "capture_clock", lambda: t0):
             recorder.recording_start_time = t0
             assert recorder._mic_callback(_stereo_i2([1, 1]), 1, None, None)[1] == windows_mod.pyaudio.paContinue
 
@@ -517,7 +480,7 @@ def _make_macos_spool_recorder(tmp_path, *, channels=2):
         drain_warnings=lambda: [],
     )
     recorder.desktop_capture_type = "swift"
-    recorder.recording_start_time = time.time()
+    recorder.recording_start_time = recorder.capture_clock()
     recorder.mic_capture_start_time = recorder.recording_start_time
     recorder.desktop_capture_start_time = None
     recorder.desktop_capture_end_time = None
@@ -843,14 +806,15 @@ def test_windows_desktop_spool_close_fail_reason_is_mic_only_warning(tmp_path, m
         t0 = 20.0
         mic = _stereo_i2([1] * 16)  # 8 frames
         desk = _stereo_i2([5] * 8)  # 4 frames
-        with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
-            recorder.recording_start_time = t0
+        with mock.patch.object(recorder, "capture_clock", lambda: t0):
+            recorder.recording_start_time = t0 - 2.0
             recorder._mic_callback(mic, 8, None, None)
             recorder._desktop_callback(desk, 4, None, None)
+        recorder._settle_placements()
 
         # Inject writer failure after some desktop PCM was accepted.
         recorder._desktop_spool._test_raise_on_write = True
-        assert recorder._desktop_spool.append(_stereo_i2([6] * 8), frame_position=4) is True
+        assert recorder._desktop_spool.append(_stereo_i2([6] * 8), frame_position=8) is True
         assert _wait_until(lambda: recorder._desktop_spool.fail_reason is not None)
 
         close_calls = []
@@ -942,10 +906,6 @@ def test_windows_start_recording_opens_spools_after_sample_rate_fallback(tmp_pat
     recorder._desktop_spool = None
     recorder._async_capture_error = None
     recorder._spool_error_lock = threading.Lock()
-    recorder._deferred_desktop_chunks = []
-    recorder._deferred_desktop_bytes = 0
-    recorder._deferred_desktop_started_at = None
-    recorder._desktop_spool_lock = threading.Lock()
     recorder._desktop_spool_accepted_any = False
     recorder._desktop_spool_warning = None
     recorder.mic_watchdog_warning_shown = False
@@ -972,105 +932,3 @@ def test_windows_start_recording_opens_spools_after_sample_rate_fallback(tmp_pat
     finally:
         recorder.is_recording = False
         recorder._abort_start_recording()
-
-
-def test_windows_deferred_flush_serializes_ahead_of_live_desktop_append(tmp_path):
-    """Medium 3: live desktop append must not leapfrog deferred flush."""
-    recorder = _make_windows_spool_recorder(tmp_path)
-    t0 = 100.0
-    early = _stereo_i2([9, 9, 9, 9])  # 2 frames at t0
-    live = _stereo_i2([2, 2, 2, 2])  # 2 frames at t0+1
-    mic = _stereo_i2([1, 1, 1, 1])
-
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
-        recorder.recording_start_time = t0
-        recorder._desktop_callback(early, 2, None, None)
-        assert len(recorder._deferred_desktop_chunks) == 1
-
-    append_order = []
-    original_append = recorder._append_desktop_spool_chunk
-
-    def tracking_append(timestamp, in_data, reference):
-        append_order.append((timestamp, in_data))
-        # While mic holds the desktop lock during flush, a concurrent live desktop
-        # callback must block — simulate that by attempting a nested desktop write.
-        return original_append(timestamp, in_data, reference)
-
-    recorder._append_desktop_spool_chunk = tracking_append
-
-    barrier = threading.Barrier(2)
-    results = {}
-
-    def mic_thread():
-        barrier.wait(timeout=2.0)
-        with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
-            recorder._mic_callback(mic, 2, None, None)
-        results["mic"] = True
-
-    def desktop_thread():
-        barrier.wait(timeout=2.0)
-        # Brief yield so mic can acquire the lock first when scheduling allows.
-        time.sleep(0.01)
-        with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0 + 1.0):
-            recorder._desktop_callback(live, 2, None, None)
-        results["desk"] = True
-
-    threads = [
-        threading.Thread(target=mic_thread),
-        threading.Thread(target=desktop_thread),
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=3.0)
-
-    assert results == {"mic": True, "desk": True}
-    assert recorder._deferred_desktop_chunks == []
-    assert append_order[0][0] == t0
-    assert append_order[0][1] == early
-    assert append_order[-1][0] == t0 + 1.0
-    assert append_order[-1][1] == live
-    recorder.is_recording = False
-    recorder._release_capture_spools()
-
-
-def test_windows_deferred_desktop_bytes_bound_hard_fails(tmp_path):
-    """Medium 4: deferred desktop PCM must not grow unbounded without mic capture."""
-    recorder = _make_windows_spool_recorder(tmp_path)
-    t0 = 5.0
-    frame_chunk = _stereo_i2([7, 7])  # 1 stereo frame = 4 bytes
-    bulk_frames = 16384
-    bulk_chunk = frame_chunk * bulk_frames  # 64 KiB
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
-        recorder.recording_start_time = t0
-        # Fill up to the exact byte bound (using bulk chunks then 1-frame chunks),
-        # then one more 1-frame chunk must hard-fail.
-        max_bytes = windows_mod.DEFERRED_DESKTOP_MAX_BYTES
-        while recorder._deferred_desktop_bytes + len(bulk_chunk) <= max_bytes:
-            status = recorder._desktop_callback(bulk_chunk, bulk_frames, None, None)[1]
-            assert status == windows_mod.pyaudio.paContinue
-        while recorder._deferred_desktop_bytes + len(frame_chunk) <= max_bytes:
-            status = recorder._desktop_callback(frame_chunk, 1, None, None)[1]
-            assert status == windows_mod.pyaudio.paContinue
-        status = recorder._desktop_callback(frame_chunk, 1, None, None)[1]
-        assert status == windows_mod.pyaudio.paComplete
-    err = recorder.get_async_capture_error()
-    assert err and "Deferred desktop audio exceeded" in err
-    recorder._release_capture_spools()
-
-
-def test_windows_deferred_desktop_wait_bound_hard_fails(tmp_path):
-    """Medium 4: prolonged missing mic capture while deferring desktop hard-fails."""
-    recorder = _make_windows_spool_recorder(tmp_path)
-    t0 = 5.0
-    chunk = _stereo_i2([8, 8])
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=t0):
-        recorder.recording_start_time = t0
-        assert recorder._desktop_callback(chunk, 1, None, None)[1] == windows_mod.pyaudio.paContinue
-    late = t0 + windows_mod.DEFERRED_DESKTOP_MAX_WAIT_S + 0.1
-    with mock.patch("backend.audio.windows_recorder.time.time", return_value=late):
-        status = recorder._desktop_callback(chunk, 1, None, None)[1]
-        assert status == windows_mod.pyaudio.paComplete
-    err = recorder.get_async_capture_error()
-    assert err and "Microphone capture did not start" in err
-    recorder._release_capture_spools()

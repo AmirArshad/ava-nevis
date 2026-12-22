@@ -21,13 +21,6 @@ LINUX_CHUNK_SIZE = 1024
 DEFAULT_PREROLL_SECONDS = 1.5  # Discard first 1.5s for device warm-up
 # In production, the 3-second countdown handles warm-up, so preroll can be 0
 
-# Timeline reconstruction (WASAPI gap handling)
-MAX_SILENCE_CHUNK_SECONDS = 10  # Cap individual silence allocations at 10 seconds
-# This prevents massive single allocations for long gaps
-# 10 seconds * 48000 Hz * 2 channels = 960,000 samples * 2 bytes = ~1.9 MB per chunk
-
-GAP_THRESHOLD_SECONDS = 0.1  # Only count gaps > 100ms (ignore normal frame jitter)
-
 # Audio processing
 NORMALIZATION_HIGH_THRESHOLD = 0.7  # Normalize down if peak > 0.7
 NORMALIZATION_LOW_THRESHOLD = 0.1  # Boost if peak < 0.1

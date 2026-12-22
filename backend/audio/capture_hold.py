@@ -7,7 +7,6 @@ Every time that audio is placed by starts at that moment.
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any, Callable, Optional
 
 from .recorder_stdin import RECORDER_STDIN_CANCEL
@@ -50,8 +49,8 @@ class CaptureHold:
             if self._recorder is None:
                 self._begin_requested = True
                 return
-            # In the clock that the recorder places its audio by. Only Windows still uses wall time.
-            self._recorder.recording_start_time = getattr(self._recorder, "capture_clock", time.time)()
+            # In the clock that the recorder places its audio by.
+            self._recorder.recording_start_time = self._recorder.capture_clock()
             self.held = False
             self._stop_timer()
         self._send_event("capture_started", "Recording audio.")
