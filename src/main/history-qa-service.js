@@ -313,6 +313,7 @@ function createHistoryQaService(deps) {
       if (!isGeneralChat) {
         await retrieveEvidence({
           chatTurn, controller, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
+          ignorePeriod: options.ignorePeriod === true,
         });
 
         // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!

@@ -2347,15 +2347,16 @@
  },
  "a title word is also the subject": {
   "question": "What was the budget for Acme?",
-  "retrievalQuery": "budget",
+  "retrievalQuery": "budget Acme",
   "queryTokens": [
-   "budget"
+   "budget",
+   "Acme"
   ],
   "retrievalMode": "targeted",
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
-  "matchedMeetingCount": 4,
+  "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
     "Acme Meeting"
@@ -2364,38 +2365,21 @@
    "tags": []
   },
   "evidence": [
-   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
-   "m_canteen:1 transcript 10.0-22.0 Priya 920473515c87",
-   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c",
-   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
-   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
-   "m_canteen:2 transcript 70.0-82.0 Priya 43e1251cc540",
-   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91",
-   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
-   "m_budget:4 summary None-None - fb1e5e222d3c",
-   "m_canteen:3 transcript 130.0-142.0 Priya 6a00c144ee45",
-   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
-   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
-   "m_canteen:4 transcript 190.0-202.0 Priya 7c73133d704f",
-   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
-   "m_canteen:5 transcript 250.0-262.0 Priya 9695f6a974c3",
-   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d",
-   "m_canteen:6 transcript 310.0-322.0 Priya db82d2aad601",
-   "m_canteen:7 transcript 370.0-382.0 Priya c4ce298aa9a8",
-   "m_canteen:8 transcript 430.0-442.0 Priya 654ba4ba1f50"
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
   ]
  },
  "a title word is also the subject, few blocks": {
   "question": "What was the budget for Acme?",
-  "retrievalQuery": "budget",
+  "retrievalQuery": "budget Acme",
   "queryTokens": [
-   "budget"
+   "budget",
+   "Acme"
   ],
   "retrievalMode": "targeted",
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
-  "matchedMeetingCount": 3,
+  "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
     "Acme Meeting"
@@ -2404,22 +2388,21 @@
    "tags": []
   },
   "evidence": [
-   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
-   "m_canteen:1 transcript 10.0-22.0 Priya 920473515c87",
-   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c"
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
   ]
  },
  "a title word is also the subject, in a period": {
   "question": "What was the budget for Acme in September 2026?",
-  "retrievalQuery": "budget",
+  "retrievalQuery": "budget Acme",
   "queryTokens": [
-   "budget"
+   "budget",
+   "Acme"
   ],
   "retrievalMode": "targeted",
   "detectedDateFilter": "2026-09-01 – 2026-09-30",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 6,
-  "matchedMeetingCount": 3,
+  "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
     "Acme Meeting"
@@ -2428,30 +2411,21 @@
    "tags": []
   },
   "evidence": [
-   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
-   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c",
-   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
-   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113",
-   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91",
-   "m_harbor:18 transcript 1030.0-1042.0 Priya c053034617c1",
-   "m_budget:4 summary None-None - fb1e5e222d3c",
-   "m_harbor:28 transcript 1630.0-1642.0 Priya ffa55f6cc8a7",
-   "m_budget:2 transcript 25.0-37.0 Bob fd53f139db94",
-   "m_harbor:38 transcript 2230.0-2242.0 Priya 8fbad6d757c6",
-   "m_harbor:48 transcript 2830.0-2842.0 Priya f23d553e9c3d"
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
   ]
  },
  "a title word is also the subject, between dates": {
   "question": "What was the Acme budget between 5 and 11 September 2026?",
-  "retrievalQuery": "budget",
+  "retrievalQuery": "Acme budget",
   "queryTokens": [
+   "Acme",
    "budget"
   ],
   "retrievalMode": "targeted",
   "detectedDateFilter": "2026-09-05 – 2026-09-11",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 5,
-  "matchedMeetingCount": 2,
+  "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
     "Acme Meeting"
@@ -2460,8 +2434,7 @@
    "tags": []
   },
   "evidence": [
-   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
-   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c"
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
   ]
  },
  "a title is meant": {
@@ -2554,10 +2527,11 @@
  },
  "a title word is meant and it has the subject": {
   "question": "Was the renewal signed with Acme?",
-  "retrievalQuery": "renewal signed",
+  "retrievalQuery": "renewal signed Acme",
   "queryTokens": [
    "renewal",
-   "signed"
+   "signed",
+   "Acme"
   ],
   "retrievalMode": "targeted",
   "detectedDateFilter": "",
@@ -2577,16 +2551,17 @@
  },
  "a title word is meant and the subject is elsewhere": {
   "question": "Was irrigation a subject with Acme?",
-  "retrievalQuery": "irrigation subject",
+  "retrievalQuery": "irrigation subject Acme",
   "queryTokens": [
    "irrigation",
-   "subject"
+   "subject",
+   "Acme"
   ],
   "retrievalMode": "targeted",
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
-  "matchedMeetingCount": 1,
+  "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [
     "Acme Meeting"
@@ -2596,14 +2571,18 @@
   },
   "evidence": [
    "m_untimed:1 transcript None-None - 0e51023f53c5",
-   "m_untimed:2 summary None-None - 0c8208b7fc5f"
+   "m_planning:2 transcript 70.0-82.0 Nadia 322b3608cebc",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f",
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
   ]
  },
  "a full title with a title word as the subject": {
   "question": "What did Quarterly Planning say about Acme?",
-  "retrievalQuery": "",
-  "queryTokens": [],
-  "retrievalMode": "overview",
+  "retrievalQuery": "Acme",
+  "queryTokens": [
+   "Acme"
+  ],
+  "retrievalMode": "targeted",
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
@@ -2617,8 +2596,8 @@
    "tags": []
   },
   "evidence": [
-   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91",
-   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c"
+   "m_planning:2 transcript 70.0-82.0 Nadia 322b3608cebc",
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
   ]
  },
  "a full title and a title word": {
@@ -2646,8 +2625,9 @@
  },
  "a speaker and a title word": {
   "question": "What did Nadia say about Acme hiring?",
-  "retrievalQuery": "hiring",
+  "retrievalQuery": "Acme hiring",
   "queryTokens": [
+   "Acme",
    "hiring"
   ],
   "retrievalMode": "targeted",
@@ -2765,5 +2745,168 @@
    "tags": []
   },
   "evidence": []
+ },
+ "months that are the subject, over everything": {
+  "question": "What was said about the lease from March to April?",
+  "retrievalQuery": "lease",
+  "queryTokens": [
+   "lease"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 13,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_lease:1 transcript 10.0-22.0 Alice f317cefdacc1"
+  ]
+ },
+ "a subject in a period, over everything": {
+  "question": "Which budget was named between 5 and 11 September 2026?",
+  "retrievalQuery": "budget named",
+  "queryTokens": [
+   "budget",
+   "named"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 13,
+  "matchedMeetingCount": 4,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_canteen:1 transcript 10.0-22.0 Priya 920473515c87",
+   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da",
+   "m_budget:3 transcript 40.0-52.0 Alice 977ac0d3c113"
+  ]
+ },
+ "only a period, over everything": {
+  "question": "What happened between 5 and 11 September 2026?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "overview",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 13,
+  "matchedMeetingCount": 11,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_harbor:1 transcript 10.0-22.0 Marcus 729846eebeb8",
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_infra:1 transcript 10.0-22.0 Alice 0069413ddedd",
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91",
+   "m_acme:1 transcript 10.0-22.0 Nadia 576a0a82baec",
+   "m_podcast:1 transcript 10.0-22.0 Marcus 1e8fc88ab21a",
+   "m_canteen:1 transcript 10.0-22.0 Priya 920473515c87",
+   "m_untimed:1 transcript None-None - 0e51023f53c5",
+   "m_german:1 transcript 10.0-22.0 Jürgen 3658cae61a3b",
+   "m_lease:1 transcript 10.0-22.0 Alice f317cefdacc1",
+   "m_twin_b:1 transcript 10.0-22.0 Nadia f2df91da8100",
+   "m_budget:4 summary None-None - fb1e5e222d3c",
+   "m_untimed:2 summary None-None - 0c8208b7fc5f"
+  ]
+ },
+ "a period outside the only recording, over everything": {
+  "question": "What was agreed from March to April?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 1,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_lease:1 transcript 10.0-22.0 Alice f317cefdacc1",
+   "m_lease:2 transcript 70.0-82.0 Alice 5fd815e9d0d9"
+  ]
+ },
+ "a period next to the dates of the scope, over everything": {
+  "question": "Which budget was named in July 2026?",
+  "retrievalQuery": "",
+  "queryTokens": [],
+  "retrievalMode": "direct_full",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 2,
+  "matchedMeetingCount": 2,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_acme:1 transcript 10.0-22.0 Nadia 576a0a82baec",
+   "m_acme:2 transcript 70.0-82.0 Chen f816b80e1c76",
+   "m_acme:3 transcript 130.0-142.0 Nadia c68617f9cb1b",
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91",
+   "m_planning:2 transcript 70.0-82.0 Nadia 322b3608cebc",
+   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c"
+  ]
+ },
+ "a pronoun and a period after an answer, over everything": {
+  "question": "What did they say about the budget yesterday?",
+  "retrievalQuery": "budget",
+  "queryTokens": [
+   "budget"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 13,
+  "matchedMeetingCount": 4,
+  "matchedEntities": {
+   "titles": [],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_budget:1 transcript 10.0-22.0 Alice be6a7a68d24a",
+   "m_canteen:1 transcript 10.0-22.0 Priya 920473515c87",
+   "m_planning:3 transcript 130.0-142.0 Bob 99732206651c",
+   "m_harbor:8 transcript 430.0-442.0 Priya 259e2ed635da"
+  ]
+ },
+ "no period to leave out": {
+  "question": "What was the budget for Acme?",
+  "retrievalQuery": "budget Acme",
+  "queryTokens": [
+   "budget",
+   "Acme"
+  ],
+  "retrievalMode": "targeted",
+  "detectedDateFilter": "",
+  "totalIndexedMeetings": 13,
+  "searchedMeetingCount": 13,
+  "matchedMeetingCount": 1,
+  "matchedEntities": {
+   "titles": [
+    "Acme Meeting"
+   ],
+   "speakers": [],
+   "tags": []
+  },
+  "evidence": [
+   "m_planning:1 transcript 10.0-22.0 Bob 406d25f58a91"
+  ]
  }
 }

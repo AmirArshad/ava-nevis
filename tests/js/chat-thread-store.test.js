@@ -189,6 +189,8 @@ test('chat thread store preserves extended v3.1 failure statuses, inspectedSourc
   assert.equal(noMatch.assistantMessage.detectedDateFilter, '2026-09-05');
   assert.equal(noMatch.assistantMessage.retrievalMode, 'targeted');
 
+  assert.equal('ignorePeriod' in noMatch.assistantMessage, false);
+
   const verFail = await store.appendTurn(thread.id, {
     question: 'Summarize points',
     status: 'verification_failed',
@@ -218,6 +220,17 @@ test('chat thread store preserves extended v3.1 failure statuses, inspectedSourc
   assert.equal(reloaded.messages[1].status, 'no_matching_excerpts');
   assert.equal(reloaded.messages[3].status, 'verification_failed');
   assert.equal(reloaded.messages[3].inspectedSources[0].tag, 'interview');
+});
+
+test('a question about three periods keeps all of them', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-chat-periods-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const store = makeStore(tmpDir);
+  const thread = await store.createThread();
+  // Only 64 characters were kept before.
+  const periods = '2026-09-01 – 2026-09-05 / 2026-10-01 – 2026-10-05 / 2026-11-01 – 2026-11-05';
+  await store.appendTurn(thread.id, { question: 'q', detectedDateFilter: periods });
+  assert.equal((await store.getThread(thread.id)).messages.at(-1).detectedDateFilter, periods);
 });
 
 test('chat thread store normalizes, dedupes, persists, and validates scope.tags', async (t) => {

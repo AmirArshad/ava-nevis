@@ -734,6 +734,15 @@
   margin-top: 4px;
 }
 
+.chat-period-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .chat-turn-assistant.is-streaming {
   border-bottom: 0;
 }

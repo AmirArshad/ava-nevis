@@ -185,7 +185,11 @@ function sanitizeMessage(raw) {
       entry.failureReason = raw.failureReason.trim().slice(0, 80);
     }
     if (typeof raw.detectedDateFilter === 'string' && raw.detectedDateFilter.trim()) {
-      entry.detectedDateFilter = raw.detectedDateFilter.trim().slice(0, 64);
+      entry.detectedDateFilter = raw.detectedDateFilter.trim().slice(0, 400);
+    }
+    if (raw.ignorePeriod === true) {
+      // The question was asked over everything, and Retry asks it that way again.
+      entry.ignorePeriod = true;
     }
     if (raw.chatMode === 'general' || raw.chatMode === 'grounded') {
       entry.chatMode = raw.chatMode;
@@ -457,6 +461,7 @@ function createChatThreadStore(deps) {
       chatMode = null,
       retrievalMode = null,
       inspectedSources = [],
+      ignorePeriod = false,
       modelId = null,
       modelName = null,
       scope = null,
@@ -496,6 +501,7 @@ function createChatThreadStore(deps) {
         chatMode,
         retrievalMode,
         inspectedSources,
+        ignorePeriod,
         modelId,
         modelName,
       });

@@ -237,6 +237,45 @@
     return false;
   }
 
+  const PERIOD_MONTH = { month: 'long' };
+
+  /** '1 to 5 December 2026' for the stored '2026-12-01 – 2026-12-05', or null when it cannot be read. */
+  function formatSearchedPeriod(detectedDateFilter) {
+    const readDay = (iso) => {
+      const [year, month, day] = iso.split('-').map(Number);
+      const date = new Date(year, month - 1, day);
+      const valid = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+      return valid ? { year, month: formatEnglishDate(date, PERIOD_MONTH), day } : null;
+    };
+    const parts = String(detectedDateFilter || '').split(' / ').map((part) => {
+      const match = /^(\d{4}-\d{2}-\d{2})(?: – (\d{4}-\d{2}-\d{2}))?$/.exec(part.trim());
+      const from = match && readDay(match[1]);
+      const to = match && readDay(match[2] || match[1]);
+      if (!from || !to) return null;
+      const last = `${to.day} ${to.month} ${to.year}`;
+      if (from.year !== to.year) return `${from.day} ${from.month} ${from.year} to ${last}`;
+      if (from.month !== to.month) return `${from.day} ${from.month} to ${last}`;
+      return from.day === to.day ? last : `${from.day} to ${last}`;
+    });
+    if (parts.includes(null)) return null;
+    return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+  }
+
+  /** The period that the question named and the search was limited to, with the way out of it. */
+  function buildSearchedPeriodView(message, scope = null) {
+    if (message?.role !== 'assistant' || message.chatMode === 'general' || !message.detectedDateFilter) {
+      return null;
+    }
+    const period = formatSearchedPeriod(message.detectedDateFilter);
+    let actionLabel = isScopeFiltered(scope) ? 'Search without this period' : 'Search everything';
+    // General chat searches nothing.
+    if (scope?.type === 'none') actionLabel = '';
+    return {
+      text: period ? `Searched ${period} only.` : 'Searched only the dates in your question.',
+      actionLabel,
+    };
+  }
+
   function buildAssistantNoticeView(message, scope = null) {
     const status = String(message?.status || '').trim();
     if (!['no_matching_excerpts', 'insufficient_evidence', 'verification_failed'].includes(status)) {
@@ -264,13 +303,10 @@
           ? 'No indexed recordings match the current filter.'
           : 'No indexed recordings are available yet.';
       } else if (detectedDateFilter) {
+        const period = formatSearchedPeriod(detectedDateFilter) || 'the dates in your question';
         title = filtered
-          ? `No transcripts matched "${detectedDateFilter}" in the current filter.`
-          : `No recordings matched "${detectedDateFilter}".`;
-      }
-      const detailParts = [searchedLabel];
-      if (detectedDateFilter) {
-        detailParts.push(`Date filter: ${detectedDateFilter}`);
+          ? `Nothing found for ${period} in the current filter.`
+          : `Nothing found for ${period}.`;
       }
       const actions = [];
       if (filtered && scope?.type === 'selected_meetings') {
@@ -289,7 +325,7 @@
         variant: 'no_matching_excerpts',
         title,
         explanation: '',
-        detail: detailParts.join(' · '),
+        detail: searchedLabel,
         actions,
         showInspectedSources: false,
       };
@@ -327,13 +363,6 @@
       ? `Found ${evidenceCount} matching passage${evidenceCount === 1 ? '' : 's'}, but they don't answer that specific question.`
       : (messageContent || 'Not enough matching information in the selected transcripts or summaries to answer that.');
     const explanation = evidenceCount > 0 ? messageContent : '';
-    const detailParts = [];
-    if (searchedCount > 0) {
-      detailParts.push(searchedLabel);
-    }
-    if (detectedDateFilter) {
-      detailParts.push(`Date filter: ${detectedDateFilter}`);
-    }
     const actions = [];
     if (filtered) {
       actions.push({ id: 'search_all', label: 'Search all recordings' });
@@ -346,7 +375,7 @@
       variant: 'insufficient_evidence',
       title,
       explanation,
-      detail: detailParts.join(' · '),
+      detail: searchedCount > 0 ? searchedLabel : '',
       actions,
       showInspectedSources: hasInspectedSources,
     };
@@ -527,6 +556,7 @@
   return {
     buildAssistantNoticeView,
     buildModelMemoryPillView,
+    buildSearchedPeriodView,
     buildStarterPrompts,
     canSendChatInput,
     describeChatFailure,

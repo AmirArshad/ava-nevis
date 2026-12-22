@@ -9,6 +9,7 @@ const { createElectronTestLaunch } = require('./electron-test-helpers');
 const {
   buildAssistantNoticeView,
   buildModelMemoryPillView,
+  buildSearchedPeriodView,
   buildStarterPrompts,
   canSendChatInput,
   describeChatFailure,
@@ -247,7 +248,8 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
     { type: 'selected_meetings', meetingIds: ['m1', 'm2'], dateFrom: '2026-09-01' },
   );
   assert.equal(noMatch.variant, 'no_matching_excerpts');
-  assert.match(noMatch.title, /2026-09-05/);
+  assert.equal(noMatch.title, 'Nothing found for 5 September 2026 in the current filter.');
+  assert.equal(noMatch.detail, 'Searched 2 recordings');
   assert.deepEqual(noMatch.actions.map((a) => a.id), ['search_all', 'reset_filters', 'ask_without_recordings']);
   assert.equal(noMatch.showInspectedSources, false);
 
@@ -286,7 +288,11 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
     { status: 'no_matching_excerpts', searchedMeetingCount: 5, detectedDateFilter: '2026-09-05' },
     { type: 'all' },
   );
-  assert.equal(unfilteredDate.title, 'No recordings matched "2026-09-05".');
+  assert.equal(unfilteredDate.title, 'Nothing found for 5 September 2026.');
+  assert.equal(
+    buildAssistantNoticeView({ status: 'no_matching_excerpts', searchedMeetingCount: 5, detectedDateFilter: 'May' }).title,
+    'Nothing found for the dates in your question.',
+  );
 
   const unfilteredEmpty = buildAssistantNoticeView(
     { status: 'no_matching_excerpts', searchedMeetingCount: 0 },
@@ -483,4 +489,33 @@ test('an answer cut at the length limit says so', () => {
   assert.equal(notice.title, 'This answer reached the length limit.');
   assert.match(notice.detail, /shorter answer/);
   assert.equal(formatAssistantTurnMeta({ status: 'verification_failed', failureReason: 'length_limit' }), '');
+});
+
+test('buildSearchedPeriodView says which period was searched and offers the rest', () => {
+  const view = (detectedDateFilter, scope = { type: 'all' }, extra = {}) => (
+    buildSearchedPeriodView({ role: 'assistant', detectedDateFilter, ...extra }, scope)
+  );
+  for (const [stored, text] of [
+    ['2026-12-01 – 2026-12-05', 'Searched 1 to 5 December 2026 only.'],
+    ['2026-11-28 – 2026-12-03', 'Searched 28 November to 3 December 2026 only.'],
+    ['2025-12-28 – 2026-01-03', 'Searched 28 December 2025 to 3 January 2026 only.'],
+    ['2026-09-05', 'Searched 5 September 2026 only.'],
+    ['2026-09-05 – 2026-09-05', 'Searched 5 September 2026 only.'],
+    ['2026-09-05 / 2026-09-11', 'Searched 5 September 2026 and 11 September 2026 only.'],
+    ['2026-09-01 – 2026-09-02 / 2026-09-05 / 2026-09-11', 'Searched 1 to 2 September 2026, 5 September 2026 and 11 September 2026 only.'],
+    // An older chat stored at most 64 characters, and no day is guessed.
+    ['2026-09-01 – 2026-09-02 / 2026-09', 'Searched only the dates in your question.'],
+    ['2026-02-31', 'Searched only the dates in your question.'],
+  ]) assert.deepEqual(view(stored), { text, actionLabel: 'Search everything' }, stored);
+
+  // A filter the user set stays, so the button does not promise everything.
+  for (const scope of [{ type: 'selected_meetings', meetingIds: ['m1'] }, { type: 'all', dateFrom: '2026-12-01' }, { type: 'all', tags: ['call'] }]) {
+    assert.equal(view('2026-12-01', scope).actionLabel, 'Search without this period');
+  }
+  assert.equal(view('2026-12-01', { type: 'none' }).actionLabel, '', 'General chat searches nothing');
+  assert.equal(view(''), null);
+  assert.equal(view(undefined), null, 'an older chat without the field');
+  assert.equal(view('2026-12-01', { type: 'all' }, { chatMode: 'general' }), null);
+  assert.equal(buildSearchedPeriodView({ role: 'user', detectedDateFilter: '2026-12-01' }), null);
+  assert.equal(buildSearchedPeriodView(null), null);
 });

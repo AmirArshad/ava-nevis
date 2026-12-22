@@ -177,7 +177,7 @@ function createQueuedAnswer(context) {
     question, chatMode, activeContextTokens, retrieved, admitted, modelPath, runtimeDir, executionMode, serverUrl, serverToken,
   }) {
     const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
-    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns } = retrieved;
+    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, ignorePeriod } = retrieved;
     return {
       question,
       chatMode,
@@ -186,6 +186,7 @@ function createQueuedAnswer(context) {
       searchedMeetingCount,
       detectedDateFilter,
       retrievalMode,
+      ...(ignorePeriod ? { ignorePeriod } : {}),
       contextTokens: runnerContextTokens,
       executionMode,
       inferenceDescriptor: withSummaryKvCacheType(

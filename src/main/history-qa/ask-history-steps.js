@@ -124,6 +124,7 @@ function createAskHistorySteps(context) {
   /** One search. The Python session stays open for the answer when there is any evidence. */
   async function searchOnce({
     chatTurn, controller, signal = controller.signal, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
+    ignorePeriod,
   }) {
     endWaitingSession({ chatTurn });
     chatTurn.retrieved = null;
@@ -166,6 +167,7 @@ function createAskHistorySteps(context) {
       ...(historyTurns.length > 0 ? { history: historyTurns } : {}),
       ...(threadContext ? { threadContext } : {}),
       ...(priorTurnContext ? { priorTurnContext } : {}),
+      ...(ignorePeriod ? { ignorePeriod } : {}),
       sync: false,
     };
     const runRetrieval = () => {
@@ -228,12 +230,13 @@ function createAskHistorySteps(context) {
 
     return {
       evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, records, generation, checkedGeneration: generation,
+      ignorePeriod,
     };
   }
 
   /** Saves and returns the answer of a question without evidence. No model is loaded for it. */
   async function answerNoMatch({ chatTurn, options, question }) {
-    const { searchedMeetingCount, detectedDateFilter, retrievalMode } = chatTurn.retrieved;
+    const { searchedMeetingCount, detectedDateFilter, retrievalMode, ignorePeriod } = chatTurn.retrieved;
     const noMatchAnswer = searchedMeetingCount === 0
       ? 'No indexed recordings match the selected filter yet.'
       : (detectedDateFilter
@@ -250,6 +253,7 @@ function createAskHistorySteps(context) {
       citations: [],
       searchedMeetingCount,
       evidenceCount: 0,
+      ...(ignorePeriod ? { ignorePeriod } : {}),
       scope: options.scope || null,
     }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
     emitQaProgress({
@@ -273,7 +277,7 @@ function createAskHistorySteps(context) {
 
   /** Saves and returns the answer. A General chat keeps no citations, sources or counts. */
   async function saveAnswer({ chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, qaResult }) {
-    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode } = chatTurn.retrieved;
+    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, ignorePeriod } = chatTurn.retrieved;
     const finalStatus = qaResult.status || 'answered';
     const finalFailureReason = qaResult.failureReason || null;
     const finalDateFilter = isGeneralChat ? null : (qaResult.detectedDateFilter || detectedDateFilter || null);
@@ -304,6 +308,7 @@ function createAskHistorySteps(context) {
       modelName: eligibility.modelName,
       searchedMeetingCount: finalSearchedMeetingCount,
       evidenceCount: finalEvidenceCount,
+      ...(ignorePeriod ? { ignorePeriod } : {}),
       scope: options.scope || null,
     }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
 

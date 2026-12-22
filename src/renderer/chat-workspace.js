@@ -350,7 +350,7 @@ function closeChatMobileSidebar({ restoreFocus = false, animate = true } = {}) {
   }
 }
 
-async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false } = {}) {
+async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false, ignorePeriod = false } = {}) {
   if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
     return;
   }
@@ -396,6 +396,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
       threadId: originThreadId,
       question,
       scope,
+      ...(ignorePeriod ? { ignorePeriod } : {}),
       ...(effectiveModelId ? { modelId: effectiveModelId } : {}),
       ...(!originThreadId && newThreadOverride ? { threadModelId: newThreadOverride } : {}),
     });

@@ -619,6 +619,10 @@ class _RetrievalRun:
     raw_query_tokens: List[str]
     normalized_scope: Dict[str, Any]
     block_limit: Optional[int]
+    # The user asked to search again without the period that the question names.
+    ignore_period: bool = False
+    # The words of that period. They can be the subject: "the lease from March to April".
+    period_tokens: List[str] = field(default_factory=list)
     # Set by _parse_question.
     scoped_tags: Optional[List[str]] = None
     scoped_headers: List[Dict[str, Any]] = field(default_factory=list)
@@ -661,6 +665,13 @@ def _parse_question(run: _RetrievalRun, now: Optional[date | datetime]) -> None:
 
     available_dates = [str(h.get("date") or "")[:10] for h in run.scoped_headers if h.get("date")]
     run.temporal = parse_temporal_constraints(run.raw_question, available_dates, now=now)
+    run.ignore_period = run.ignore_period and bool(run.temporal["dateFrom"])
+    if run.ignore_period:
+        kept = {tok.casefold() for tok in extract_query_tokens(run.temporal["strippedQuestion"])}
+        run.period_tokens = [
+            tok for tok in run.raw_query_tokens if tok.casefold() not in kept and not _is_generic_token(tok)
+        ]
+        run.temporal.update(dateFrom=None, dateTo=None, candidateDates=[], detectedLabel=None)
 
     run.eff_from, run.eff_to, run.date_conflict = _intersect_date_bounds(
         run.normalized_scope["dateFrom"],
@@ -694,6 +705,9 @@ def _parse_question(run: _RetrievalRun, now: Optional[date | datetime]) -> None:
         tok for tok in cleaned_tokens
         if tok.casefold() not in run.entities["matchedTokens"] and not _is_generic_token(tok)
     ]
+    # A question with no other word than one from a title is about that recording.
+    if all(tok.casefold() in run.entities["weakTitleTokens"] for tok in run.topic_tokens):
+        run.topic_tokens = []
 
 
 def _resolve_follow_up(
@@ -709,7 +723,9 @@ def _resolve_follow_up(
     run.deepen = bool(_DEEPEN_RE.search(run.raw_question))
     run.pronoun = bool(_PRONOUN_FOLLOW_UP_RE.search(run.raw_question))
     # An explicit current entity or time constraint takes precedence over the thread.
-    has_date_filter = bool(run.temporal["dateFrom"] or run.temporal["dateTo"] or run.temporal["latestOnly"])
+    has_date_filter = bool(
+        run.temporal["dateFrom"] or run.temporal["dateTo"] or run.temporal["latestOnly"] or run.ignore_period
+    )
     conversational = all(tok.casefold() in _CONVERSATIONAL_FOLLOW_UP_WORDS for tok in run.topic_tokens)
     has_cue = any(tok.casefold() in _FOLLOW_UP_CUES for tok in run.raw_query_tokens)
     run.follow_up = (run.deepen or run.pronoun or (conversational and has_cue)) and not run.entity_ids and not has_date_filter
@@ -733,7 +749,7 @@ def _resolve_follow_up(
         prior_topic = [
             tok
             for tok in prior_tokens
-            if tok.casefold() not in prior_entities["matchedTokens"]
+            if tok.casefold() not in prior_entities["matchedTokens"] | prior_entities["weakTitleTokens"]
             and tok.casefold() not in _CONVERSATIONAL_FOLLOW_UP_WORDS
             and not _is_generic_token(tok)
         ]
@@ -865,6 +881,17 @@ def _gather_candidates(
             if matched_headers:
                 candidates, per_meeting = _search_passages(run, query_tokens, matched_headers)
                 meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
+    if run.period_tokens:
+        # Passages that name the subject together with the period come first.
+        hits, _ = _search_passages(run, [*query_tokens, *run.period_tokens], target_headers)
+        texts = [f'{hit["speaker"]} {hit["text"]}'.casefold() for hit in hits]
+        named = [
+            hit for hit, text in zip(hits, texts)
+            if all(tok.casefold() in text for tok in run.period_tokens)
+            and any(tok.casefold() in text for tok in query_tokens)
+        ]
+        candidates = [*named, *candidates]
+        meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
     if run.conn is not None:
         anchor_ids = list(dict.fromkeys([*meeting_order, *(h["meetingId"] for h in run.prior_headers)]))
         candidates += _nearby_candidates(
@@ -930,9 +957,13 @@ def retrieve_evidence(
     max_evidence_blocks: Optional[int] = None,
     max_evidence_tokens: Optional[int] = None,
     sync: bool = True,
+    ignore_period: bool = False,
     now: Optional[date | datetime] = None,
 ) -> Dict[str, Any]:
-    """Route scoped Q&A to full transcripts, targeted passages, or an overview."""
+    """Route scoped Q&A to full transcripts, targeted passages, or an overview.
+
+    ``ignore_period`` searches the whole scope although the question names a period.
+    """
     rec_dir = Path(recordings_dir)
     idx_path = Path(index_path)
     normalized_scope = normalize_scope(scope)
@@ -962,6 +993,7 @@ def retrieve_evidence(
             raw_query_tokens=raw_query_tokens,
             normalized_scope=normalized_scope,
             block_limit=block_limit,
+            ignore_period=ignore_period,
         )
         _parse_question(run, now)
         _resolve_follow_up(run, thread_context, prior_turn_context)
@@ -979,7 +1011,7 @@ def retrieve_evidence(
                 return _build_result(run, "direct_full", direct)
 
         def overview(headers: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-            if run.temporal["dateFrom"]:
+            if run.temporal["dateFrom"] or run.ignore_period:
                 headers = _uniform_sample(list(headers), MAX_PERIOD_OVERVIEW_MEETINGS)
             else:
                 headers = headers[:MAX_OVERVIEW_MEETINGS]
@@ -1059,6 +1091,7 @@ def main() -> None:
         ),
         max_evidence_tokens=QAPromptBudget(payload, question).evidence_tokens(),
         sync=bool(payload.get("sync", True)),
+        ignore_period=payload.get("ignorePeriod") is True,
     )
     print(json.dumps(result, ensure_ascii=False))
 

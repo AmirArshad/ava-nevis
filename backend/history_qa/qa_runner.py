@@ -65,6 +65,11 @@ _ANSWER_MARKDOWN_KEY_RE = re.compile(r'"answerMarkdown"\s*:\s*"')
 _HEX_4_RE = re.compile(r"^[0-9a-fA-F]{4}$")
 _STREAM_CITATION_RE = re.compile(r"\[E\d+(?:\s*[,;/]\s*E\d+)*\]")
 _STREAM_TRAILING_CITATION_RE = re.compile(r"\s*\[E\d*(?:\s*[,;/]\s*(?:E\d*)?)*$")
+# The model would otherwise leave out passages from other dates than the question names.
+_IGNORED_PERIOD_NOTE = (
+    "(Recordings of every date were searched on purpose. Answer from all passages, "
+    "also those dated outside the period named in this question.)"
+)
 _DIRECT_FULL_EVIDENCE_ACK = "Understood. I have the recording passages ready and will cite them inline with [Ek]."
 
 
@@ -401,7 +406,7 @@ class QAPromptBudget:
             MIN_GENERATION_TOKENS, min(MAX_GENERATION_TOKENS, int(payload.get("maxTokens") or MAX_GENERATION_TOKENS))
         )
         self.evidence_limit = payload.get("maxEvidenceTokens")
-        self.question = question
+        self.question = f"{question}\n{_IGNORED_PERIOD_NOTE}" if payload.get("ignorePeriod") is True else question
         self.history = payload.get("history")
         self.chat_mode = _resolve_chat_mode(payload)
         self.retrieval_mode = str(payload.get("retrievalMode") or "").strip()
@@ -874,6 +879,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             max_evidence_blocks=payload.get("maxEvidenceBlocks"),
             max_evidence_tokens=budget.evidence_tokens(),
             sync=bool(payload.get("sync", True)),
+            ignore_period=payload.get("ignorePeriod") is True,
         )
         evidence = retrieval["evidence"]
         searched_meeting_count = int(retrieval.get("searchedMeetingCount") or 0)
@@ -1023,6 +1029,7 @@ def run_two_phase_session(stdin=None, stdout=None) -> None:
         ),
         max_evidence_tokens=QAPromptBudget(retrieve_payload, question).evidence_tokens(),
         sync=bool(retrieve_payload.get("sync", False)),
+        ignore_period=retrieve_payload.get("ignorePeriod") is True,
     )
     evidence = list(retrieval.get("evidence") or [])
     phase1 = {

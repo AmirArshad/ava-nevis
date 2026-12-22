@@ -76,6 +76,19 @@ test('failed send restores its originating new-chat draft without replacing anot
   assert.equal(f.input.value, 'original question\nadditional text');
 });
 
+test('only the question that asks for everything leaves its period out', async () => {
+  const asked = [];
+  const f = fixture({
+    askHistory: async (request) => { asked.push(request); return { thread: { id: 'a' } }; },
+    listChatThreads: async () => ({ threads: [{ id: 'a' }] }),
+    getChatThread: async (id) => ({ thread: { id } }),
+  });
+  await f.context.sendChatQuestionText('What was said in May?', { ignorePeriod: true });
+  f.input.value = 'And in June?';
+  await f.sendCurrentChatQuestion();
+  assert.deepEqual(asked.map(({ question, ignorePeriod }) => [question, ignorePeriod]), [['What was said in May?', true], ['And in June?', undefined]]);
+});
+
 test('sending in one chat never stops the answer of another, and Stop does', async () => {
   const ask = deferred();
   const asked = [];

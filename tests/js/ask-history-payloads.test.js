@@ -169,6 +169,34 @@ test('the retrieval gets the question, the scope and the earlier turns, and no m
   checkOfflineEnv(h.spawns[0].env);
 });
 
+for (const server of [true, false]) {
+  test(`a question over everything says so to the search and the prompt, and is stored so: ${server ? 'server' : 'one-shot'}`, async (t) => {
+    const h = createChatHarness(t, { server, retrieval: { ...RETRIEVED, retrievalMode: 'targeted' } });
+    const { result } = await h.ask({ ignorePeriod: true, scope: { type: 'all', dateFrom: '2026-11-01' } });
+    assert.equal(h.requestFor('retrieve').ignorePeriod, true);
+    assert.equal(h.requestFor('retrieve').scope.dateFrom, '2026-11-01', 'the filter the user set stays');
+    assert.equal(h.requestFor('answer').ignorePeriod, true);
+    assert.equal(result.assistantMessage.ignorePeriod, true);
+    assert.equal((await h.readThreads())[0].messages[1].ignorePeriod, true);
+  });
+}
+
+test('only a plain true leaves the period out, and never in General chat', async (t) => {
+  const h = createChatHarness(t, { retrieval: { evidence: [], searchedMeetingCount: 1 } });
+  await h.ask({ ignorePeriod: 'yes' });
+  assert.equal('ignorePeriod' in h.requestFor('retrieve'), false);
+  const general = createChatHarness(t);
+  const { result } = await general.ask({ ignorePeriod: true, scope: { type: 'none' } });
+  assert.equal('ignorePeriod' in general.requestFor('answer'), false);
+  assert.equal('ignorePeriod' in result.assistantMessage, false);
+});
+
+test('a question over everything that finds nothing is stored so for Retry', async (t) => {
+  const h = createChatHarness(t, { retrieval: { evidence: [], searchedMeetingCount: 1 } });
+  const { result } = await h.ask({ ignorePeriod: true });
+  assert.deepEqual([result.assistantMessage.status, result.assistantMessage.ignorePeriod], ['no_matching_excerpts', true]);
+});
+
 test('the separate retrieval call gets the folders as arguments', async (t) => {
   const h = createChatHarness(t, { stdinWritable: false, retrieval: { evidence: [] } });
   await h.ask();

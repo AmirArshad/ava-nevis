@@ -688,6 +688,7 @@ def match_entities(
             "meetingIds": [],
             "strongMeetingIds": [],
             "matchedTokens": set(),
+            "weakTitleTokens": set(),
             "matchedTitles": [],
             "matchedSpeakers": [],
             "matchedTags": [],
@@ -697,6 +698,7 @@ def match_entities(
     exact_title_ids: List[str] = []
     strong_ids: List[str] = []
     matched_tokens: Set[str] = set()
+    weak_title_tokens: Set[str] = set()
     matched_titles: List[str] = []
     matched_speakers: List[str] = []
     matched_tags: List[str] = []
@@ -734,7 +736,7 @@ def match_entities(
             if len(overlap) >= 2 or (len(distinctive_title_tokens) == 1 and len(overlap) == 1):
                 is_title_match = True
                 is_strong_title = len(overlap) >= 2
-                matched_tokens.update(overlap)
+                (matched_tokens if is_strong_title else weak_title_tokens).update(overlap)
 
         speaker_hit = False
         for speaker in header.get("speakers") or []:
@@ -769,13 +771,17 @@ def match_entities(
             if is_strong_title or speaker_hit or tag_hit:
                 strong_ids.append(mid)
 
-    final_ids = exact_title_ids if exact_title_ids and not matched_speakers and not matched_tags else matched_ids
-    final_strong_ids = exact_title_ids if exact_title_ids and not matched_speakers and not matched_tags else strong_ids
+    only_exact_titles = bool(exact_title_ids) and not matched_speakers and not matched_tags
+    # One title word can also be the subject of the question. Next to a full title it is nothing else.
+    weak_title_tokens = set() if only_exact_titles else weak_title_tokens - matched_tokens
+    final_ids = exact_title_ids if only_exact_titles else matched_ids
+    final_strong_ids = exact_title_ids if only_exact_titles else strong_ids
 
     return {
         "meetingIds": list(dict.fromkeys(final_ids)),
         "strongMeetingIds": list(dict.fromkeys(final_strong_ids)),
         "matchedTokens": matched_tokens,
+        "weakTitleTokens": weak_title_tokens,
         "matchedTitles": list(dict.fromkeys(matched_titles)),
         "matchedSpeakers": list(dict.fromkeys(matched_speakers)),
         "matchedTags": list(dict.fromkeys(matched_tags)),

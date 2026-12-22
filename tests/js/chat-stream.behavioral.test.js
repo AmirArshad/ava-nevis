@@ -170,6 +170,49 @@ test('a notice uses the nearest earlier question and has no actions without one'
   assert.equal(calls[0][1], 'And who?');
 });
 
+test('an answer that is limited to a period says so and is asked again over everything', async () => {
+  const answered = { role: 'assistant', content: 'Ship it.', status: 'answered', detectedDateFilter: '2026-12-01 – 2026-12-05' };
+  const nothing = { role: 'assistant', status: 'no_matching_excerpts', searchedMeetingCount: 3, detectedDateFilter: '2026-12-01 – 2026-12-05' };
+  for (const [message, scope, label] of [
+    [answered, ALL, 'Search everything'], [nothing, ALL, 'Search everything'], [nothing, FILTERED, 'Search without this period'],
+  ]) {
+    const { all, text, calls } = chat({ messages: [QUESTION, message], scope });
+    assert.match(text('chat-period-row')[0], /^Searched 1 to 5 December 2026 only\./);
+    const [button] = all('chat-period-btn');
+    assert.deepEqual([button.textContent, button.tagName, button.disabled], [label, 'BUTTON', false]);
+    assert.equal(button.getAttribute('aria-describedby'), all('chat-period-row')[0].children[0].id);
+    calls.length = 0;
+    button.click();
+    await settle();
+    assert.deepEqual(calls, [['sendChatQuestionText', QUESTION.content, { overrideScope: null, ignorePeriod: true }]], 'the scope stays');
+  }
+  const messages = [QUESTION, answered];
+  assert.equal(chat({ messages, scope: { ...ALL, type: 'none' } }).all('chat-period-btn').length, 0);
+  assert.equal(chat({ messages: [answered] }).all('chat-period-btn').length, 0, 'the question is gone');
+  assert.equal(chat({ messages: [QUESTION, { role: 'assistant', content: 'Ship it.' }] }).all('chat-period-row').length, 0);
+  for (const state of [{ sending: true, sendingKey: 'thread:other' }, { scopeUpdatePending: true }, { eligibility: { eligible: false } }]) {
+    const blocked = chat({ messages, state });
+    assert.equal(blocked.all('chat-period-btn')[0].disabled, true, JSON.stringify(state));
+  }
+  const running = chat({ messages });
+  running.run('chatState.sending = true');
+  running.calls.length = 0;
+  running.all('chat-period-btn')[0].click();
+  await settle();
+  assert.deepEqual(running.calls, [], 'an answer in another chat keeps running');
+  running.run('chatState.sending = false');
+  running.page.renderChatStream();
+  assert.equal(running.all('chat-period-btn')[0].disabled, false, 'the button works when that answer is done');
+});
+
+test('Retry of a question over everything stays over everything', async () => {
+  const { all, calls } = chat({ messages: [QUESTION, { role: 'assistant', status: 'verification_failed', ignorePeriod: true }] });
+  calls.length = 0;
+  all('chat-callout-action-btn')[0].click();
+  await settle();
+  assert.deepEqual(calls, [['sendChatQuestionText', QUESTION.content, { overrideScope: null, ignorePeriod: true }]]);
+});
+
 test('the sources drawer lists each citation with its time, tag, speaker and excerpt', () => {
   const citations = [
     { meetingId: '7', meetingTitle: 'Standup', startSec: 65, tag: 'lecture', speaker: 'Ana', meetingDate: '2026-03-04T10:00:00Z', excerpt: 'We ship.' },

@@ -2637,3 +2637,43 @@ def test_an_answer_cut_at_the_length_limit_says_so(stream, mode, replies, status
         server.server_close()
     assert pending == []
     assert (result["status"], result.get("failureReason")) == (status, failure_reason)
+
+
+def test_a_question_over_everything_reaches_the_search_and_the_prompt(tmp_path, monkeypatch):
+    """The answer has to use passages outside the period that the question still names."""
+    import io
+
+    from backend.history_qa import qa_runner
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    _seed_meeting(
+        rec_dir, "orion", "Orion Sync", "2026-11-18T10:00:00",
+        "**[00:10 - 00:30]** **Alice:**\nOrion release date is November 14.\n",
+    )
+    sync_history_index(rec_dir, index_path)
+    prompts = []
+
+    def complete(**kwargs):
+        prompts.append(kwargs["messages"][-1]["content"])
+        return json.dumps({"answerMarkdown": "November 14 [E1].", "citedEvidenceIds": ["E1"], "insufficientEvidence": False})
+
+    monkeypatch.setattr(qa_runner, "call_llama_server", complete)
+    question = "What is the Orion release date from 1 to 5 March 2026?"
+
+    def ask(**extra):
+        lines = [
+            {"recordingsDir": str(rec_dir), "indexPath": str(index_path), "question": question, "sync": False, **extra},
+            {"question": question, "executionMode": "server", "serverUrl": "http://127.0.0.1:9", **extra},
+        ]
+        out = io.StringIO()
+        qa_runner.run_two_phase_session(stdin=io.StringIO("".join(f"{json.dumps(line)}\n" for line in lines)), stdout=out)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    limited = ask()
+    assert (len(limited), limited[0]["evidenceCount"], prompts) == (1, 0, [])
+    assert limited[0]["detectedDateFilter"] == "2026-03-01 \u2013 2026-03-05"
+    retrieved, answered = ask(ignorePeriod=True)
+    assert (retrieved["evidenceCount"], retrieved["detectedDateFilter"]) == (1, "")
+    assert (answered["status"], answered["detectedDateFilter"]) == ("answered", "")
+    assert prompts[0].endswith(f"{question}\n{qa_runner._IGNORED_PERIOD_NOTE}")

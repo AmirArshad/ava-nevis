@@ -342,6 +342,28 @@ TITLE_CASES = {
     ),
     "a subject in a period": ("Which budget was named between 5 and 11 September 2026?", {}),
     "months that are the subject": ("What was said about the lease from March to April?", {}),
+    # The same questions over everything.
+    "months that are the subject, over everything": (
+        "What was said about the lease from March to April?", {"ignore_period": True},
+    ),
+    "a subject in a period, over everything": (
+        "Which budget was named between 5 and 11 September 2026?", {"ignore_period": True, "max_evidence_blocks": 5},
+    ),
+    "only a period, over everything": (
+        "What happened between 5 and 11 September 2026?", {"ignore_period": True, "max_evidence_tokens": 900},
+    ),
+    "a period outside the only recording, over everything": (
+        "What was agreed from March to April?", {"ignore_period": True, "scope": {**ONLY, "meetingIds": ["m_lease"]}},
+    ),
+    "a period next to the dates of the scope, over everything": (
+        "Which budget was named in July 2026?",
+        {"ignore_period": True, "scope": {"type": "all", "dateFrom": "2026-09-08", "dateTo": "2026-09-09"}},
+    ),
+    "a pronoun and a period after an answer, over everything": (
+        "What did they say about the budget yesterday?",
+        {"ignore_period": True, "thread_context": _follow("What about hiring?", "m_acme"), "max_evidence_blocks": 4},
+    ),
+    "no period to leave out": ("What was the budget for Acme?", {"ignore_period": True}),
 }
 
 
@@ -422,6 +444,33 @@ def test_the_question_gets_the_same_passages_in_the_same_order(library, name):
 @pytest.mark.parametrize("name", TITLE_CASES)
 def test_a_question_with_a_title_word_gets_the_same_passages(title_library, name):
     assert _summary(_ask(title_library, name)) == json.loads(EXPECTED.read_text(encoding="utf-8"))[name]
+
+
+def test_everything_is_the_scope_the_user_set(title_library):
+    """Only the period of the question is left out. The dates and recordings of the scope stay."""
+    def found(name):
+        return {item["meetingId"] for item in _ask(title_library, name)["evidence"]}
+
+    assert found("a period next to the dates of the scope, over everything") == {"m_acme", "m_planning"}
+    assert found("a period outside the only recording, over everything") == {"m_lease"}
+    assert found("months that are the subject") == set()
+    assert found("months that are the subject, over everything") == {"m_lease"}
+    assert "m_acme" not in found("a pronoun and a period after an answer, over everything")
+
+
+def test_passages_that_name_the_subject_with_the_period_come_first(tmp_path):
+    lines = [("Bob", f"The night rota needs change {index}.") for index in range(50)]
+    lines.append(("Bob", "The night rota runs from Monday to Friday."))
+    plan = ("m_rota", "Works Council", "2026-01-15T09:00:00", "", 3100.0, _lines(lines), None)
+    built = _build_library(tmp_path, [*LIBRARY, plan])
+    ask = {"question": "What about the night rota from Monday to Friday?", "now": NOW, "sync": False}
+    everything = retrieve_evidence(*built, **ask, ignore_period=True)
+    assert everything["evidence"][0]["text"] == "The night rota runs from Monday to Friday."
+    assert len(everything["evidence"]) > 10
+    assert everything["detectedDateFilter"] == ""
+    limited = retrieve_evidence(*built, **ask)
+    assert {item["meetingId"] for item in limited["evidence"]} == {"m_harbor"}
+    assert limited["detectedDateFilter"] == "2026-09-14 \u2013 2026-09-18"
 
 
 def test_the_expected_file_has_no_other_questions():

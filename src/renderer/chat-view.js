@@ -665,8 +665,8 @@ function findPrecedingUserQuestion(threadMessages, idx) {
   return '';
 }
 
-async function handleChatNoticeAction(actionId, precedingQuestion) {
-  if (!precedingQuestion || !isChatModelEligible() || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
+async function handleChatNoticeAction(actionId, precedingQuestion, { ignorePeriod = false } = {}) {
+  if (!precedingQuestion || chatActionsBlocked()) {
     return;
   }
   const navigation = chatState.navigation;
@@ -674,7 +674,37 @@ async function handleChatNoticeAction(actionId, precedingQuestion) {
   if (nextScope && !(await applyChatScope(nextScope))) return;
   if (navigation !== chatState.navigation) return;
   if (chatState.popoverOpen) toggleChatScopePopover(false);
-  await sendChatQuestionText(precedingQuestion, { overrideScope: nextScope });
+  await sendChatQuestionText(precedingQuestion, { overrideScope: nextScope, ...(ignorePeriod ? { ignorePeriod } : {}) });
+}
+
+function chatActionsBlocked() {
+  return !isChatModelEligible() || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
+}
+
+/** The period an answer is limited to, with one button that asks the question again without it. */
+function appendChatSearchedPeriod(wrap, { threadMessages, msgIdx }) {
+  const view = window.chatHelpers.buildSearchedPeriodView(threadMessages[msgIdx], getCurrentChatScope());
+  if (!view) return;
+  const row = document.createElement('div');
+  row.className = 'chat-period-row';
+  const textEl = document.createElement('span');
+  textEl.id = `chat-period-text-${msgIdx}`;
+  textEl.textContent = view.text;
+  row.appendChild(textEl);
+  const precedingQuestion = findPrecedingUserQuestion(threadMessages, msgIdx);
+  if (view.actionLabel && precedingQuestion) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-small btn-secondary chat-period-btn';
+    btn.textContent = view.actionLabel;
+    btn.setAttribute('aria-describedby', textEl.id);
+    btn.disabled = chatActionsBlocked();
+    btn.addEventListener('click', () => {
+      void handleChatNoticeAction('retry', precedingQuestion, { ignorePeriod: true });
+    });
+    row.appendChild(btn);
+  }
+  wrap.appendChild(row);
 }
 
 /** Why a question got no answer, with the actions that ask it again another way. */
@@ -705,15 +735,14 @@ function appendChatNotice(wrap, notice, { threadMessages, msgIdx }) {
   if (precedingQuestion && Array.isArray(notice.actions) && notice.actions.length > 0) {
     const actionsRow = document.createElement('div');
     actionsRow.className = 'chat-callout-actions';
-    const noticeActionEligible = isChatModelEligible();
     for (const action of notice.actions) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-small btn-secondary chat-callout-action-btn';
       btn.textContent = action.label;
-      btn.disabled = !noticeActionEligible || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
+      btn.disabled = chatActionsBlocked();
       btn.addEventListener('click', () => {
-        void handleChatNoticeAction(action.id, precedingQuestion);
+        void handleChatNoticeAction(action.id, precedingQuestion, { ignorePeriod: threadMessages[msgIdx].ignorePeriod === true });
       });
       actionsRow.appendChild(btn);
     }
@@ -921,6 +950,7 @@ function renderChatStream() {
       answerProseEl = appendChatAnswer(wrap, msg);
     }
 
+    appendChatSearchedPeriod(wrap, { threadMessages, msgIdx });
     appendChatSources(wrap, msg, notice);
     appendChatTurnMeta(wrap, msg, { notice, answerProseEl });
 
