@@ -1,5 +1,5 @@
-"""Every way a macOS recording can start, stop, cancel or fail: what is sent to Electron, in
-which order the threads, spools and manifest are closed, and what is left on disk.
+"""How a macOS recording starts, stops, cancels and fails: what is sent to Electron, in which
+order the threads, spools and manifest are closed, and what is left on disk.
 
 The recorder, its spools and its manifest are real. Only the devices and the final encode are
 fakes, so this runs on every host. A wrong branch here can lose a recording.
@@ -21,10 +21,14 @@ import backend.audio.track_spool as spool_mod
 from backend.audio.streaming_post_processor import FinalizationError
 
 RATE = 48000
+SELECTION = {
+    "schemaVersion": 1, "attemptId": "12345678-1234-4234-8234-123456789abc", "engine": "whisper",
+    "language": "en", "artifactRevision": None, "modelSize": "small",
+}
 
 
 class TracedEvent(threading.Event):
-    """Records each set(), and that no recorder lock is held while waiters are woken."""
+    """Records each set(). Waiters may only wake once the recorder has stopped and freed its lock."""
 
     def __init__(self, session, name):
         super().__init__()
@@ -34,6 +38,7 @@ class TracedEvent(threading.Event):
         lock = self.session.recorder._running_lock
         assert lock.acquire(timeout=1), f"{self.name} was set while the running lock was held"
         lock.release()
+        assert not self.session.recorder.is_running, f"{self.name} was set before the recorder stopped"
         self.session.trace.append(f"signal {self.name}")
         super().set()
 
@@ -57,6 +62,7 @@ class FakeDesktop:
 
     start_error = None
     start_gate = None
+    drain_error = None
 
     def __init__(self, session):
         self.session = session
@@ -86,6 +92,8 @@ class FakeDesktop:
         self.session.trace.append(f"helper cleanup, sink cleared {self.audio_sink is None}")
 
     def drain_warnings(self):
+        if self.drain_error:
+            raise self.drain_error
         warnings, self.warnings = self.warnings, []
         return warnings
 
@@ -98,6 +106,7 @@ class Session:
         self.callback = None
         self.mic_error = None
         self.mic_gate = None
+        self.mic_close_error = None
         self.helper_stop_error = None
         self.manifest_errors = {}
         self._patch_devices()
@@ -128,6 +137,8 @@ class Session:
                 return self
 
             def __exit__(self, *exc):
+                if session.mic_close_error:
+                    raise session.mic_close_error
                 return False
 
         devices = [{"name": "Test mic", "max_input_channels": 1}]
@@ -165,7 +176,15 @@ class Session:
         trace_manifest("close", lambda: "close manifest")
 
         def finalize(manifest_path, output_path, *, coordinator, progress_callback, **_):
-            session.finalized.append(coordinator.to_dict())
+            data = coordinator.to_dict()
+            session.finalized.append(data)
+            session.samples = {
+                name: np.concatenate([np.empty(0, dtype=track["dtype"])] + [
+                    np.fromfile(path, dtype=track["dtype"])
+                    for path in sorted(Path(manifest_path).parent.glob(f"{name}_*.pcm*"))
+                ]).reshape(-1, track["channels"])
+                for name, track in data["tracks"].items()
+            }
             assert Path(manifest_path).is_file() and output_path == str(session.output)
             progress_callback("audio_mixing", "Mixing...")
             if session.finalize_error:
@@ -330,9 +349,50 @@ def test_stop_ends_the_threads_then_commits_both_tracks_then_finalizes(session):
     assert data["includeDesktop"] is True and data["primaryTrack"] == "mic"
     assert {n: t["committedFrames"] for n, t in data["tracks"].items()} == {"mic": 4800, "desktop": 4800}
     assert set(data["alignment"].values()) == {0}
+    assert s.samples["mic"].shape == (4800, 1) and np.all(s.samples["mic"] == 0.25)
+    assert s.samples["desktop"].shape == (4800, 2)
+    assert np.all(s.samples["desktop"][:2400] == 0.5) and not s.samples["desktop"][2400:].any()
     assert s.recorder.recording_failure is None and s.recorder.recording_duration == 2.5
     assert s.recorder.final_output_path.endswith("recording.opus")
     assert s.codes[-1] == "audio_mixing" and released(s)
+
+
+@pytest.mark.parametrize("mic_at, desktop_at, expected", [
+    (0.25, 0.5, {"desktopLeadingPadFrames": 12000}),
+    (0.5, 0.25, {"micLeadingPadFrames": 12000}),
+    (0.0, -0.25, {"desktopTrimFrames": 12000}),
+])
+def test_stop_saves_how_far_the_tracks_started_apart(session, mic_at, desktop_at, expected):
+    s = session()
+    s.start()
+    s.record()
+    s.recorder.recording_start_time = 1000.0
+    s.recorder.mic_capture_start_time = 1000.0 + mic_at
+    s.desktop.first_audio_time = 1000.0 + desktop_at
+    s.recorder.stop_recording()
+    alignment = s.finalized[0]["alignment"]
+    assert {name: frames for name, frames in alignment.items() if frames} == expected
+
+
+def test_a_muted_source_is_silent_in_its_track_and_comes_back(session):
+    s = session()
+    s.start()
+    for muted in (True, False):
+        for source in ("mic", "desktop"):
+            s.recorder.set_source_muted(source, muted)
+        s.record(mic=4800, desktop=4800)
+    s.recorder.stop_recording()
+    for name, level in (("mic", 0.25), ("desktop", 0.5)):
+        track = s.samples[name]
+        assert len(track) == 9600
+        assert not track[2400:4800].any() and np.all(track[-2400:] == level), name
+
+
+def test_the_capture_keeps_the_transcription_choice_for_a_recovery(session):
+    s = session()
+    s.recorder.transcription_selection = SELECTION
+    s.start()
+    assert s.recorder._capture_manifest.to_dict()["transcriptionSelection"] == SELECTION
 
 
 def test_a_second_recording_does_not_inherit_the_desktop_audio_of_the_first(session):
@@ -401,6 +461,55 @@ def test_a_late_desktop_failure_saves_the_microphone_only(session):
     assert "close desktop pad None" in s.trace and "include desktop False" in s.trace
     assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
     assert "NO_DESKTOP_AUDIO_CAPTURED" not in s.codes
+
+
+def test_a_helper_that_dies_just_before_stop_saves_the_microphone_only(session):
+    s = session()
+    s.start()
+    s.record()
+    s.desktop.last_error = "helper died"
+    s.desktop.error_event.set()
+    s.recorder.stop_recording()
+    assert s.codes.count("DESKTOP_AUDIO_FAILED") == 1 and "close desktop pad None" in s.trace
+    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+
+
+def test_a_desktop_track_that_fails_only_at_stop_is_left_out_of_the_mix(session):
+    s = session()
+    s.start()
+    s.record()
+    s.recorder._desktop_spool._mark_failed("disk stalled")
+    s.recorder.stop_recording()
+    [warning] = [m for m in s.sent if m.get("code") == "DESKTOP_SPOOL_FAILED"]
+    assert warning["message"] == (
+        "Desktop capture spool failed: disk stalled Continuing with microphone audio only.")
+    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+
+
+def test_a_desktop_thread_that_fails_after_the_start_keeps_the_microphone(session):
+    s = session()
+    s.start()
+    s.record()
+    s.desktop.drain_error = RuntimeError("bad status")
+    threading.Event.set(s.recorder._desktop_wake_event)  # As the helper does, while recording.
+    wait_for(lambda: "DESKTOP_RECORDING_FAILED" in s.codes)
+    s.desktop.drain_error = None
+    assert s.recorder.is_recording() and not s.recorder._has_async_recording_error()
+    s.recorder.stop_recording()
+    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+
+
+def test_a_microphone_that_fails_after_the_start_is_a_failure_and_keeps_the_capture(session):
+    s = session()
+    s.start()
+    s.record()
+    s.mic_close_error = RuntimeError("device lost")
+    s.recorder.stop_recording()
+    assert "MIC_RECORDING_FAILED" in s.codes and "MIC_START_FAILED" not in s.codes
+    assert s.recorder.recording_failure == {
+        "code": "RECORDING_THREAD_FAILED", "message": "Microphone recording failed: device lost",
+    }
+    assert s.finalized == [] and s.captures == ["recording.capture"] and released(s)
 
 
 def test_a_helper_that_fails_to_stop_saves_the_microphone_only(session):
@@ -485,6 +594,17 @@ def test_a_manifest_that_cannot_take_the_desktop_settings_fails_the_stop(session
         "code": "CAPTURE_SPOOL_CLOSE_FAILED",
         "message": "Failed to close capture spools: Failed to persist desktop mix settings before finalization: read-only",
     }
+    assert s.finalized == [] and "DESKTOP_MANIFEST_UPDATE_FAILED" not in s.codes
+    assert s.captures == ["recording.capture"] and released(s)
+
+
+def test_desktop_only_stop_fails_when_the_manifest_cannot_be_written(session):
+    s = session(mode="desktop-only")
+    s.start()
+    s.record(mic=0)
+    s.manifest_errors["set_include_desktop"] = [OSError("read-only")]
+    s.recorder.stop_recording()
+    assert s.recorder.recording_failure["code"] == "CAPTURE_SPOOL_CLOSE_FAILED"
     assert s.finalized == [] and "DESKTOP_MANIFEST_UPDATE_FAILED" not in s.codes
     assert s.captures == ["recording.capture"] and released(s)
 
