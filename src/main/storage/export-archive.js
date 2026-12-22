@@ -25,6 +25,37 @@ function createExportArchive(context) {
     buildExportPlan,
   } = context;
 
+  function askForDestination(event) {
+    const win = BrowserWindow && event && event.sender && typeof BrowserWindow.fromWebContents === 'function'
+      ? BrowserWindow.fromWebContents(event.sender)
+      : null;
+    const defaultFileName = `avanevis-export-${formatDateStamp(nowFn())}.zip`;
+    return dialog.showSaveDialog(win, {
+      title: 'Export AvaNevis Data',
+      defaultPath: defaultFileName,
+      filters: [
+        { name: 'ZIP Archive', extensions: ['zip'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+    });
+  }
+
+  function buildManifest({ files, totalUncompressedBytes, warnings }) {
+    return {
+      schema: EXPORT_SCHEMA_VERSION,
+      appVersion: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
+      exportedAt: nowFn().toISOString(),
+      platform,
+      excluded: ['ai-addons', 'whisper-cache', 'search-index', 'tokens'],
+      totals: {
+        fileCount: files.length,
+        totalUncompressedBytes,
+      },
+      files,
+      warnings,
+    };
+  }
+
   async function exportUserDataZip(event, options = {}) {
     if (storageState.activeExport) {
       return {
@@ -47,18 +78,7 @@ function createExportArchive(context) {
     };
 
     try {
-      const win = BrowserWindow && event && event.sender && typeof BrowserWindow.fromWebContents === 'function'
-        ? BrowserWindow.fromWebContents(event.sender)
-        : null;
-      const defaultFileName = `avanevis-export-${formatDateStamp(nowFn())}.zip`;
-      const dialogResult = await dialog.showSaveDialog(win, {
-        title: 'Export AvaNevis Data',
-        defaultPath: defaultFileName,
-        filters: [
-          { name: 'ZIP Archive', extensions: ['zip'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
+      const dialogResult = await askForDestination(event);
 
       if (!dialogResult || dialogResult.canceled || !dialogResult.filePath || controller.signal.aborted) {
         return { success: false, cancelled: true };
@@ -223,19 +243,7 @@ function createExportArchive(context) {
         manifestFiles.sort((a, b) => (a.path < b.path ? -1 : (a.path > b.path ? 1 : 0)));
         const totalUncompressedBytes = manifestFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
         const warnings = buildExportWarnings(notes);
-        const manifest = {
-          schema: EXPORT_SCHEMA_VERSION,
-          appVersion: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
-          exportedAt: nowFn().toISOString(),
-          platform,
-          excluded: ['ai-addons', 'whisper-cache', 'search-index', 'tokens'],
-          totals: {
-            fileCount: manifestFiles.length,
-            totalUncompressedBytes,
-          },
-          files: manifestFiles,
-          warnings,
-        };
+        const manifest = buildManifest({ files: manifestFiles, totalUncompressedBytes, warnings });
 
         reportProgress('finalizing', 'manifest.json', true);
         await zip.addBuffer('manifest.json', `${JSON.stringify(manifest, null, 2)}\n`, {
