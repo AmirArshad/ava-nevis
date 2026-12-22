@@ -616,7 +616,7 @@ def test_approx_bytes_none_when_no_segments(tmp_path):
         tmp_path,
         stem="recording_empty_bytes",
         started_at_iso="2026-07-13T10:00:00.000Z",
-        mic_frames=0,
+        mic_frames=4800,
         desktop_frames=None,
     )
     # Remove segment file so byte estimate is unknown.

@@ -1304,6 +1304,8 @@ def finalize_capture(
                 f"Missing or invalid processingProfile on capture manifest: {profile!r}"
             )
         primary_track_name = resolve_primary_track(data)
+        if data["state"] == "discarded":
+            raise FinalizationError("This recording was discarded and is not saved.")
 
         completed = _finish_completed_capture(
             coordinator,

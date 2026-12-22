@@ -340,9 +340,17 @@ def test_a_track_shorter_than_committed_keeps_the_capture(capture):
     assert INPUTS <= cap.files()
 
 
-@pytest.mark.parametrize("state", ["recording", "error", "discarded", "complete"])
+def test_a_discarded_capture_is_refused_before_any_write(capture):
+    cap = capture()
+    cap.coordinator.set_state("discarded")
+    error = cap.finalize_error()
+    assert "discarded" in str(error) and error.recoverable_path is None
+    assert cap.trace == [] and cap.saved_state() == "discarded" and cap.files() == INPUTS
+
+
+@pytest.mark.parametrize("state", ["recording", "error", "complete"])
 def test_states_that_are_finalized_from_the_tracks(capture, state):
-    """``complete`` without a final path, and ``discarded``, take the same way as an open capture."""
+    """``complete`` without a final path takes the same way as an open capture."""
     cap = capture()
     cap.coordinator.set_state(state)
     cap.finalize()

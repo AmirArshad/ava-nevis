@@ -125,6 +125,7 @@ class CaptureTranscriptionSelectionTests(unittest.TestCase):
                 transcription_selection=selection,
             )
             session_dir = coordinator.session_dir
+            (session_dir / "mic_0000.pcm.part").write_bytes(b"\1" * 8)
             coordinator.close()
 
             candidates = list_interrupted_captures(recordings_dir)

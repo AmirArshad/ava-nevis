@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from filelock import FileLock, Timeout
 
@@ -211,6 +211,8 @@ def scan_recovery_guard(manager):
 _LEGACY_TEMP_WAV_SUFFIXES = (".temp.wav", "_temp.wav")
 _RECORDER_TEMP_PCM_SUFFIX = ".pcm.tmp"
 _CAPTURE_SESSION_DIR_SUFFIX = ".capture"
+_CAPTURE_MANIFEST = "manifest.json"
+_CAPTURE_LOCK = "session.lock"
 _CAPTURE_SEGMENT_SUFFIX = ".pcm.part"
 _RECOVERY_STAGING_SUFFIXES = (".recovering.opus", ".recovering.wav")
 
@@ -279,39 +281,81 @@ def has_sibling_capture_session(audio_file: Path) -> bool:
     return True
 
 
+def _remove_capture_if(session_dir: Path, may_go: Callable[[Path], bool]) -> bool:
+    """Delete a capture folder when ``may_go`` says so while nothing else holds its lock.
+
+    The manifest goes last, so a folder that can only be deleted in part keeps its mark.
+    """
+    if session_dir.is_symlink():
+        return False
+    lock = FileLock(str(session_dir / _CAPTURE_LOCK))
+    try:
+        lock.acquire(timeout=0)
+    except (Timeout, OSError, NotImplementedError):
+        return False
+    try:
+        if not may_go(session_dir):
+            return False
+        for path in session_dir.iterdir():
+            if path.name in (_CAPTURE_MANIFEST, _CAPTURE_LOCK):
+                continue
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        (session_dir / _CAPTURE_MANIFEST).unlink(missing_ok=True)
+    except OSError:
+        return False
+    finally:
+        lock.release()
+    # Only the lock file is left. Windows cannot delete it while it is held.
+    shutil.rmtree(session_dir, ignore_errors=True)
+    return not session_dir.exists()
+
+
+def _has_nothing_to_recover(session_dir: Path) -> bool:
+    """A discarded capture, or one in which no track holds audio, committed or on disk.
+
+    Anything that is not understood counts as audio.
+    """
+    try:
+        data = json.loads((session_dir / _CAPTURE_MANIFEST).read_text(encoding="utf-8"))
+        if data["state"] == "discarded":
+            return True
+        if data["state"] not in ("recording", "finalizing", "error"):
+            return False
+        if any(type(track["committedFrames"]) is not int or track["committedFrames"] != 0
+               for track in data["tracks"].values()):
+            return False
+        own = (_CAPTURE_MANIFEST, f"{_CAPTURE_MANIFEST}.tmp", _CAPTURE_LOCK)
+        return all(path.name in own or (path.is_file() and path.stat().st_size == 0)
+                   for path in session_dir.iterdir())
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def remove_capture_with_nothing_to_recover(session_dir: Path) -> bool:
+    """True when the folder is gone. A recorder that still holds the capture keeps it."""
+    return _remove_capture_if(session_dir, _has_nothing_to_recover)
+
+
 def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:
-    """Best-effort remove ``*.capture`` dirs whose manifest is marked discarded.
+    """Best-effort remove ``*.capture`` dirs that are discarded or hold no audio at all.
 
     Returns the number of directories removed. Safe to call from scan-import;
     never promotes audio.
     """
-    cleaned = 0
     if not recordings_dir.is_dir():
-        return cleaned
+        return 0
     try:
         entries = list(recordings_dir.iterdir())
     except OSError:
-        return cleaned
-
-    for entry in entries:
-        if not entry.is_dir() or not entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX):
-            continue
-        manifest = entry / "manifest.json"
-        if not manifest.is_file():
-            continue
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError):
-            continue
-        if not isinstance(data, dict) or data.get("state") != "discarded":
-            continue
-        try:
-            shutil.rmtree(entry, ignore_errors=True)
-            if not entry.exists():
-                cleaned += 1
-        except OSError:
-            pass
-    return cleaned
+        return 0
+    return sum(
+        remove_capture_with_nothing_to_recover(entry)
+        for entry in entries
+        if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and (entry / _CAPTURE_MANIFEST).is_file()
+    )
 
 
 def cleanup_orphan_capture_sessions(recordings_dir: Path) -> int:

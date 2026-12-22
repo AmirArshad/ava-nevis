@@ -28,7 +28,6 @@ from .capture_manifest import (
     SESSION_LOCK_FILENAME,
     CaptureManifestCoordinator,
     CaptureManifestError,
-    discard_capture_session,
     is_discarded_manifest_data,
     validate_manifest_data,
     validate_started_at_iso,
@@ -260,15 +259,18 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
 
     Skips sessions whose ``session.lock`` cannot be acquired with ``timeout=0``.
     Orders valid candidates oldest-first by ``startedAtIso`` (nulls last).
-    Also best-effort sweeps manifest-less orphan capture dirs (never promotes).
+    Also best-effort sweeps manifest-less orphan capture dirs, discarded sessions and
+    sessions without any audio (never promotes).
     """
     root = resolve_recordings_root(recordings_dir)
     candidates: List[Dict[str, Any]] = []
 
-    # Sweep Windows cancel leftovers that lost their discarded marker.
+    # Sweep what can never become a recording: Windows cancel leftovers that lost their discarded
+    # marker, discarded sessions, and sessions that ended before any audio arrived.
     try:
-        from meetings.scan_import import cleanup_orphan_capture_sessions
+        from meetings.scan_import import cleanup_discarded_capture_sessions, cleanup_orphan_capture_sessions
 
+        cleanup_discarded_capture_sessions(root)
         cleanup_orphan_capture_sessions(root)
     except Exception:
         pass
@@ -293,7 +295,6 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
             continue
         # Cancelled sessions are cleanup-only — never offer for recovery/promote.
         if is_discarded_manifest_data(data):
-            discard_capture_session(resolved)
             continue
         # Its recording is saved. Only desktop audio that could not go into it is left here.
         if data.get("state") == "complete" and capture_must_be_kept(data):
@@ -400,10 +401,10 @@ def list_recovery_handoffs(recordings_dir: PathLike) -> List[Dict[str, Any]]:
     root = resolve_recordings_root(recordings_dir)
     handoffs = []
     for target in sorted(root.glob(f"*{HANDOFF_SUFFIX}")):
-        if target.is_symlink():
-            raise CaptureRecoveryError("Recovery handoff must not be a symlink")
-        stem = _safe_output_stem(target.name[:-len(HANDOFF_SUFFIX)])
         try:
+            if target.is_symlink():
+                raise ValueError("Recovery handoff must not be a symlink")
+            stem = _safe_output_stem(target.name[:-len(HANDOFF_SUFFIX)])
             payload = json.loads(target.read_text(encoding="utf-8"))
             if payload.get("audioOnly") is True:
                 continue
@@ -412,7 +413,9 @@ def list_recovery_handoffs(recordings_dir: PathLike) -> List[Dict[str, Any]]:
                     or not audio.is_file() or not isinstance(payload.get("transcriptionSelection"), dict)):
                 raise ValueError("Invalid recovery handoff")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise CaptureRecoveryError(f"Invalid recovery handoff: {target.name}") from exc
+            # The others still have to be offered. This one stays where it is.
+            print(f"Warning: Skipping invalid recovery handoff {target.name}: {exc}", file=sys.stderr)
+            continue
         handoffs.append({**payload, "recoveryHandoff": True})
     return handoffs
 
@@ -436,6 +439,18 @@ def acknowledge_recovery_handoff(recordings_dir: PathLike, audio_path: str) -> N
     if not saved or saved.get("transcriptionRequest") != handoff["transcriptionSelection"]:
         raise CaptureRecoveryError("Recovered transcription request is not durable")
     target.unlink()
+
+
+def _finish_discard(session_dir: Path) -> Dict[str, Any]:
+    """Delete a discarded session, unless its recorder still holds it and deletes it itself."""
+    from meetings.scan_import import remove_capture_with_nothing_to_recover
+
+    return {
+        "success": True,
+        "cancelled": True,
+        "captureDir": str(session_dir),
+        "cleaned": remove_capture_with_nothing_to_recover(session_dir),
+    }
 
 
 def recover_capture(
@@ -467,13 +482,7 @@ def recover_capture(
         raise CaptureRecoveryError(f"Invalid capture manifest: {exc}") from exc
 
     if is_discarded_manifest_data(peek):
-        discard_capture_session(session_dir)
-        return {
-            "success": True,
-            "cancelled": True,
-            "captureDir": str(session_dir),
-            "cleaned": True,
-        }
+        return _finish_discard(session_dir)
 
     output_opus = _resolve_output_beside_root(root, stem, ".opus")
     output_wav = _resolve_output_beside_root(root, stem, ".wav")
@@ -505,6 +514,9 @@ def recover_capture(
             raise CaptureRecoveryError(
                 f"Capture session is locked (recording may still be active): {session_dir}"
             ) from exc
+        if coordinator.state == "discarded":
+            coordinator.close()
+            return _finish_discard(session_dir)
         try:
             sync_saved_file(preexisting_final)
             try:
