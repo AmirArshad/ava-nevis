@@ -7,8 +7,12 @@ checks each file again, because anything can change in between.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -246,14 +250,24 @@ def test_a_path_that_leads_outside_the_folder_is_skipped(scan, monkeypatch, caps
     assert not (scan.folder / f"{NAME}.md").exists()
 
 
-def test_a_known_id_under_another_file_name_is_skipped(scan, capsys):
+def test_another_recording_with_a_known_id_gets_its_own(scan):
     scan.audio()
     scan.run()
-    capsys.readouterr()
     scan.audio("recording_2026-07-13T12-00-00")
+    assert scan.run() == (2, 1, 1)
+    assert sorted(scan.ids()) == [ID, f"{ID}_1"]
     assert scan.run() == (2, 0, 2)
+
+
+def test_another_file_of_a_listed_recording_is_not_a_second_recording(scan, capsys):
+    scan.audio()
+    scan.transcript()
+    scan.run()
+    capsys.readouterr()
+    scan.audio(suffix=".wav")
+    assert scan.run() == (1, 0, 1)
     assert not _second_pass_ran(scan)
-    assert _lines(capsys) == [f"Skipping recording_2026-07-13T12-00-00.opus: ID {ID} already exists"]
+    assert _lines(capsys) == [f"Skipping {NAME}.wav: its recording is in History already"]
 
 
 def test_a_known_audio_name_is_skipped_without_a_message(scan, capsys):
@@ -331,8 +345,11 @@ def _swap_for_folder(scan):
     (_swap_for_folder, []),
     (_start_capture, []),
     (lambda scan: _add_record(scan, audioPath=str(scan.folder / f"{NAME}.opus")), []),
-    (lambda scan: _add_record(scan, id=ID), [f"Skipping {NAME}.opus: ID {ID} already exists"]),
-], ids=["audio gone", "audio is a folder", "capture appeared", "name taken", "id taken"])
+    (lambda scan: _add_record(scan, audioPath=str(scan.folder / f"{NAME}.wav")),
+     [f"Skipping {NAME}.opus: its recording is in History already"]),
+    (lambda scan: _add_record(scan, transcriptPath=str(scan.folder / f"{NAME}.md")),
+     [f"Skipping {NAME}.opus: its recording is in History already"]),
+], ids=["audio gone", "audio is a folder", "capture appeared", "name taken", "other audio of it", "transcript taken"])
 def test_the_second_pass_checks_again(scan, monkeypatch, capsys, change, lines):
     scan.audio()
     scan.between = lambda: change(scan)
@@ -366,12 +383,73 @@ def test_a_file_that_becomes_a_link_is_skipped(scan, tmp_path, capsys, suffix, l
     assert _lines(capsys) == lines
 
 
-def test_two_new_files_with_one_id_add_the_first(scan, capsys):
+def test_an_id_that_is_taken_between_the_passes_gets_a_number(scan):
     scan.audio()
-    scan.audio("recording_2026-07-13T12-00-00")
-    assert scan.run() == (2, 1, 1)
-    assert [Path(record["audioPath"]).name for record in scan.records()] == [f"{NAME}.opus"]
-    assert f"Skipping recording_2026-07-13T12-00-00.opus: ID {ID} already exists" in _lines(capsys)
+    scan.between = lambda: _add_record(scan, id=ID)
+    assert scan.run() == (1, 1, 0)
+    assert sorted(scan.ids()) == [ID, f"{ID}_1"]
+
+
+def test_new_files_with_one_id_are_all_added_with_their_own_files(scan):
+    names = [NAME, f"{NAME}_1", "recording_2026-07-13T12-00-00"]
+    for name in names:
+        scan.audio(name)
+        scan.transcript(name, TRANSCRIPT.replace("Hello", name))
+    assert scan.run() == (3, 3, 0)
+    records = {record["id"]: record for record in scan.records()}
+    # A file name that holds an ID keeps it.
+    assert {key: Path(record["audioPath"]).stem for key, record in records.items()} == {
+        ID: names[0], f"{ID}_1": names[1], f"{ID}_2": names[2],
+    }
+    for record in records.values():
+        stem = Path(record["audioPath"]).stem
+        assert Path(record["transcriptPath"]).name == f"{stem}.md"
+        assert stem in Path(record["transcriptPath"]).read_text(encoding="utf-8")
+    assert scan.run() == (3, 0, 3)
+    assert scan.manager.delete_meeting(f"{ID}_2")
+    assert (scan.folder / f"{NAME}.opus").exists() and (scan.folder / f"{NAME}_1.opus").exists()
+
+
+def test_files_without_a_date_scanned_in_one_second_are_all_added(scan, monkeypatch):
+    fixed = datetime(2026, 7, 13, 12, 0, 0)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    monkeypatch.setattr(manager_module.meeting_scan, "datetime", Clock)
+    for name in ("alpha", "beta", "gamma"):
+        scan.audio(name)
+    assert scan.run() == (3, 3, 0)
+    assert sorted((record["title"], record["id"]) for record in scan.records()) == [
+        ("Recording alpha", ID), ("Recording beta", f"{ID}_1"), ("Recording gamma", f"{ID}_2"),
+    ]
+    assert scan.run() == (3, 0, 3)
+
+
+@pytest.mark.parametrize(("zone", "date", "shown"), [
+    ("IST-5:30", "2026-07-14T01:00:00", "2026-07-14 01:00:00"),
+    ("PST8", "2026-07-13T11:30:00", "2026-07-13 11:30:00"),
+    ("UTC0", "2026-07-13T19:30:00", "2026-07-13 19:30:00"),
+])
+def test_the_date_and_title_of_a_recorder_file_are_local_time(tmp_path, zone, date, shown):
+    """The recorder writes UTC into its file names. Another process, because the time zone is read at its start."""
+    (tmp_path / "recording_2026-07-13T19-30-00.opus").write_bytes(b"audio")
+    (tmp_path / "meeting_20260713_120000.opus").write_bytes(b"audio")
+    code = (
+        "import json, sys\nfrom meeting_manager import MeetingManager\n"
+        "manager = MeetingManager(recordings_dir=sys.argv[1])\nmanager.scan_and_sync_recordings()\n"
+        "print(json.dumps([[m['id'], m['date'], m['title']] for m in manager.list_meetings()]))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], env={**os.environ, "TZ": zone},
+        cwd=Path(__file__).parents[2] / "backend", capture_output=True, text=True, check=True, timeout=60,
+    )
+    assert sorted(json.loads(done.stdout)) == [
+        [ID, "2026-07-13T12:00:00", "Recording 2026-07-13 12:00"],
+        ["20260713_193000", date, f"Recording {shown}"],
+    ]
 
 
 def test_a_transcript_path_that_is_a_folder_is_skipped(scan, capsys):

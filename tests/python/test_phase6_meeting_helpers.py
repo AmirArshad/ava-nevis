@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from unittest import mock
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from meeting_manager import MeetingManager
@@ -178,7 +178,14 @@ class MeetingScanImportTests(unittest.TestCase):
             now=datetime(2026, 1, 1, 0, 0, 0),
         )
         self.assertEqual(meeting_id, "20251201_133143")
-        self.assertEqual(title, "Recording 2025-12-01 13:31:43")
+        local = datetime(2025, 12, 1, 13, 31, 43, tzinfo=timezone.utc).astimezone()
+        self.assertEqual(title, f"Recording {local:%Y-%m-%d %H:%M:%S}")
+
+        # A time that does not exist is shown as it is written.
+        self.assertEqual(
+            parse_scan_meeting_id_and_title("recording_2025-13-01T99-31-43"),
+            ("20251301_993143", "Recording 2025-13-01 99:31:43"),
+        )
 
 
 class MeetingPathsSecurityTests(unittest.TestCase):

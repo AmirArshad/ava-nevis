@@ -19,7 +19,7 @@ from . import scan_import as meeting_scan
 
 
 def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
-    """Settle unfinished deletes and imports. Returns the audio names and the ids that History holds."""
+    """Settle unfinished deletes and imports. Returns the audio names and the file stems that History holds."""
     with manager._metadata_guard():
         manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()
@@ -29,9 +29,9 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
             for m in snapshot_meetings
             if isinstance(m.get('audioPath'), str) and m['audioPath']
         }
-        snapshot_ids = {m['id'] for m in snapshot_meetings if m.get('id')}
+        snapshot_stems = meeting_scan.listed_stems(snapshot_meetings)
         meeting_scan.remove_stored_handoffs(manager.recordings_dir, snapshot_meetings)
-    return snapshot_audio_names, snapshot_ids
+    return snapshot_audio_names, snapshot_stems
 
 
 def recover_recorder_temps(manager) -> None:
@@ -54,7 +54,7 @@ def discover_scan_candidates(
     manager,
     audio_files: List[Path],
     snapshot_audio_names: Set[str],
-    snapshot_ids: Set[str],
+    snapshot_stems: Set[str],
 ) -> Tuple[List[meeting_scan.ScanCandidate], int, int]:
     """Examine the files without the metadata guard. Returns candidates, scanned and skipped."""
     scanned = 0
@@ -70,6 +70,11 @@ def discover_scan_candidates(
             continue
 
         if audio_file.name in snapshot_audio_names:
+            skipped += 1
+            continue
+
+        if audio_file.stem in snapshot_stems:
+            print(f"Skipping {audio_file.name}: its recording is in History already", file=sys.stderr)
             skipped += 1
             continue
 
@@ -90,11 +95,6 @@ def discover_scan_candidates(
             continue
 
         meeting_id, title = meeting_scan.parse_scan_meeting_id_and_title(audio_file.stem)
-        if meeting_id in snapshot_ids:
-            print(f"Skipping {audio_file.name}: ID {meeting_id} already exists", file=sys.stderr)
-            skipped += 1
-            continue
-
         captions_file = transcript_captions.captions_sidecar_path_for_audio(resolved_audio)
         try:
             audio_identity = meeting_scan.file_identity(audio_file)
@@ -140,6 +140,7 @@ def discover_scan_candidates(
                 audio_identity=audio_identity,
                 audio_only=audio_only,
                 request=None if has_existing_transcript else meeting_scan.handoff_request(audio_file),
+                started_at=meeting_scan.recorder_file_local_start(audio_file.stem),
             )
         )
     return candidates, scanned, skipped
@@ -163,6 +164,7 @@ def commit_scan_candidates(
             if isinstance(m.get('audioPath'), str) and m['audioPath']
         }
         existing_ids = {m['id'] for m in existing_meetings if m.get('id')}
+        existing_stems = meeting_scan.listed_stems(existing_meetings)
 
         newly_added: List[tuple[Path, Dict]] = []
         created_placeholders: List[Path] = []
@@ -178,8 +180,8 @@ def commit_scan_candidates(
                 if candidate.audio_file.name in existing_audio_names:
                     skipped += 1
                     continue
-                if candidate.meeting_id in existing_ids:
-                    print(f"Skipping {candidate.audio_file.name}: ID {candidate.meeting_id} already exists", file=sys.stderr)
+                if candidate.audio_file.stem in existing_stems:
+                    print(f"Skipping {candidate.audio_file.name}: its recording is in History already", file=sys.stderr)
                     skipped += 1
                     continue
                 if candidate.transcript_file.is_symlink():
@@ -250,8 +252,10 @@ def commit_scan_candidates(
                         "language": request["language"],
                         "model": request.get("modelId") or request.get("modelSize") or "unknown",
                     }
+                # Another recording may have this ID: its file name gives the same time, or none.
+                meeting_id = meeting_scan.free_scan_id(candidate.meeting_id, existing_ids, manager.recordings_dir)
                 meeting = manager._build_direct_meeting_record(
-                    meeting_id=candidate.meeting_id,
+                    meeting_id=meeting_id,
                     audio_path=str(resolved_audio),
                     transcript_path=str(resolved_transcript),
                     duration=duration,
@@ -269,14 +273,17 @@ def commit_scan_candidates(
                         "engine": "unknown",
                     },
                 )
+                if candidate.started_at is not None:
+                    meeting['date'] = candidate.started_at.isoformat()
                 if request is not None:
                     meeting_norm.set_first_transcription_request(meeting, request)
                 if not placeholder_created and candidate.matched_captions is not None:
                     meeting['captionsPath'] = str(candidate.matched_captions['path'])
                     meeting['captionsSourceTranscriptHash'] = candidate.matched_captions['hash']
                 existing_meetings.insert(0, meeting)
-                existing_ids.add(candidate.meeting_id)
+                existing_ids.add(meeting_id)
                 existing_audio_names.add(Path(meeting['audioPath']).name)
+                existing_stems.add(candidate.audio_file.stem)
                 newly_added.append((candidate.audio_file, meeting))
 
             if newly_added:

@@ -11,9 +11,9 @@ import sys
 import wave
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from filelock import FileLock, Timeout
 
@@ -35,6 +35,7 @@ class ScanCandidate:
     audio_identity: object = None
     audio_only: Optional[Dict] = None
     request: Optional[Dict] = None
+    started_at: Optional[datetime] = None
 
 
 def file_identity(path: Path):
@@ -600,6 +601,49 @@ def extract_duration_from_transcript_file(transcript_file: Path) -> float:
         return 0.0
 
 
+def recorder_file_local_start(filename_stem: str) -> Optional[datetime]:
+    """When a ``recording_*`` file was started, in local time without a zone like every date in History.
+
+    The recorder writes UTC into the file name.
+    """
+    match = re.match(r"recording_(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})", filename_stem)
+    if not match:
+        return None
+    try:
+        started = datetime.strptime(match.group(1), "%Y-%m-%dT%H-%M-%S").replace(tzinfo=timezone.utc)
+        return started.astimezone().replace(tzinfo=None)
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def listed_stems(meetings: List[Dict]) -> Set[str]:
+    """The names, without extension, of the audio and transcript files that History holds.
+
+    Files that share such a name belong to one recording.
+    """
+    return {
+        Path(meeting[key]).stem
+        for meeting in meetings
+        for key in ("audioPath", "transcriptPath")
+        if isinstance(meeting.get(key), str) and meeting[key]
+    }
+
+
+def free_scan_id(meeting_id: str, taken: Set[str], recordings_dir: Path) -> str:
+    """The ID itself, or with a number when it is taken. An ID in the name of a waiting file stays free for it."""
+    if meeting_id not in taken:
+        return meeting_id
+    base = "_".join(meeting_id.split("_")[:2])
+    counter = 1
+    while True:
+        candidate = f"{base}_{counter}"
+        if candidate not in taken and not any(
+            (recordings_dir / f"meeting_{candidate}{suffix}").exists() for suffix in (".opus", ".wav")
+        ):
+            return candidate
+        counter += 1
+
+
 def parse_scan_meeting_id_and_title(
     filename_stem: str,
     *,
@@ -610,7 +654,7 @@ def parse_scan_meeting_id_and_title(
 
     Supports:
     - meeting_YYYYMMDD_HHMMSS[_N]
-    - recording_* with ISO-like timestamp
+    - recording_* with ISO-like timestamp (UTC in the ID, local time in the title)
     - fallback to current timestamp
     """
     meeting_match = re.match(r"meeting_(\d{8}_\d{6}(?:_\d+)?)$", filename_stem)
@@ -629,7 +673,8 @@ def parse_scan_meeting_id_and_title(
     if recording_match:
         date_str, time_str = recording_match.groups()
         meeting_id = date_str.replace("-", "") + "_" + time_str.replace("-", "")
-        title = f"Recording {date_str} {time_str.replace('-', ':')}"
+        local = recorder_file_local_start(filename_stem)
+        title = f"Recording {local:%Y-%m-%d %H:%M:%S}" if local else f"Recording {date_str} {time_str.replace('-', ':')}"
         return meeting_id, title
 
     stamp = now or datetime.now()

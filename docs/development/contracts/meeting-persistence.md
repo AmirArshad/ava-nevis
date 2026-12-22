@@ -25,6 +25,12 @@ Public methods stay instance methods — the tests monkeypatch them as seams.
 - **Doubt:** a leftover is never removed when the library is damaged or empty, or when it is named in `recordings/.library-leftovers-to-keep`. That record gets the leftovers and import markers present when the library is found damaged or empty, or is written again after it went missing. It also gets, once, every leftover that an earlier version left. An unreadable record keeps everything.
 - **Known limits:** leftovers in doubt stay hidden on disk until someone removes them by hand. Going back to an older version, losing the library there and updating again is not covered.
 
+### IDs and dates of scanned recordings
+
+- The ID comes from the file name, or from the time of the scan when the name holds none. If another recording has that ID, the scanned one gets the next free number (`20260713_120000_1`), chosen under the library lock. A number that is in the name of a waiting `meeting_*` file is left for that file.
+- A file belongs to a listed recording when its name without extension is that of a listed audio or transcript file. It is then skipped, so two recordings never share a transcript, and a second scan adds nothing twice.
+- Recorder files (`recording_YYYY-MM-DDTHH-MM-SS`) carry UTC in their name. The ID keeps it. The date and the title are local time, like those of every other recording. Recordings that an earlier version scanned keep their date.
+
 ### Reading metadata from Node
 
 `list-meetings` and `get-meeting` read `meetings.json` directly in

@@ -564,7 +564,7 @@ class MeetingManager:
         with self._scan_recovery_guard():
             # Phase A: reconcile pending import transactions and snapshot known
             # meetings under a short metadata guard.
-            snapshot_audio_names, snapshot_ids = meeting_scan_sync.snapshot_known_meetings(self)
+            snapshot_audio_names, snapshot_stems = meeting_scan_sync.snapshot_known_meetings(self)
 
             # Phase B: perform slow temp recovery and candidate discovery outside
             # the metadata guard so History operations do not contend.
@@ -573,7 +573,7 @@ class MeetingManager:
 
             audio_files = self._select_scannable_audio_files(self.recordings_dir)
             candidates, scanned, skipped = meeting_scan_sync.discover_scan_candidates(
-                self, audio_files, snapshot_audio_names, snapshot_ids
+                self, audio_files, snapshot_audio_names, snapshot_stems
             )
 
             # Phase C: re-reconcile import transactions, re-verify candidates
