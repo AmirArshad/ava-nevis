@@ -738,6 +738,7 @@ Run on Apple Silicon (macOS 26.7.4) with synthetic speech and quiet tones, each 
 | `npm run build:mac:dir` and the packaging verifier, ad-hoc signed | Passed in the [part A run](#part-a-on-macos) | Pass | Pass, with the new files in the package |
 | Packaged app: record, mute, stop, transcribe | Passed in the part A run | Pass | Same |
 | Packaged app: cancel, quit while recording, both kills | Not run | Same as from source | Same |
+| The same build signed with the Developer ID and the hardened runtime, not notarized: packaging verifier, strict signature check, and record, mute, stop, transcribe | Not run | Not run | Pass |
 | Swift ScreenCaptureKit fallback, forced: record, mute, stop, transcribe | Not run | Not run | Pass, both tracks line up |
 | PyObjC ScreenCaptureKit fallback, forced | Does not start | Not run | Does not start, same error. See [below](#an-older-fault-in-the-last-macos-fallback) |
 
