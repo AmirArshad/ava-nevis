@@ -6,7 +6,9 @@
  */
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const os = require('node:os');
+const path = require('node:path');
 const test = require('node:test');
 const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
 const {
@@ -15,6 +17,7 @@ const {
 
 const FRENCH = { engine: 'parakeet', language: 'fr' };
 const SPAWNED = ['state starting 1', 'mkdir recordings', 'power on prevent-display-sleep', 'spawn 1'];
+const CLEARED = ['power off 7', 'state idle null'];
 
 test('a refused start answers with its reason and leaves the state alone', async (t) => {
   const refusals = [
@@ -233,4 +236,293 @@ test('known fault: a quit confirmed while a start waits for the gate does not st
   assert.deepEqual(h.log, SPAWNED);
   assert.equal(gate.getOwner(), 'idle');
   assert.equal(answer.settled, false);
+});
+
+// ----- Failures before the recorder is ready -----
+
+const failed = (message) => ({ success: false, code: 'STARTUP_FAILED', sessionId: 1, message });
+const CANCELLED = {
+  success: false,
+  cancelled: true,
+  code: 'RECORDING_CANCELLED',
+  sessionId: 1,
+  message: 'Recording was discarded before it finished starting.',
+};
+
+test('a cancel from inside the starting publish ends the start before any set-up', async (t) => {
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      onCaptureStateChanged: (state) => {
+        harness.log.push(`state ${state.state} ${state.sessionId}`);
+        if (state.state === 'starting') void harness.service.cancelRecordingProcess();
+      },
+    }),
+  });
+  const answer = h.start();
+  await flush();
+  assert.deepEqual(answer.value, CANCELLED);
+  assert.deepEqual(h.log, ['state starting 1', 'state cancelling 1', 'state idle null', 'start -> RECORDING_CANCELLED']);
+  assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
+  assert.deepEqual(h.pendingTimeouts(), []);
+});
+
+test('a throw during set-up settles the start and undoes what was set', async (t) => {
+  const boom = () => { throw new Error('boom'); };
+  const throwing = (log, text) => (...args) => { log.push([text, ...args].join(' ')); throw new Error('boom'); };
+  const cases = [
+    ['user data path', () => ({ app: { getPath: boom } }), ['state starting 1', 'state idle null']],
+    ['folder', (h) => ({ fs: { ...fs, mkdirSync: throwing(h.log, 'mkdir') } }), null],
+    ['power save', (h) => ({ powerSaveBlocker: { start: throwing(h.log, 'power on'), stop: boom } }),
+      ['state starting 1', 'mkdir recordings', 'power on prevent-display-sleep', 'state idle null']],
+    ['recorder module', () => ({ resolveRecorderModule: boom }), [...SPAWNED.slice(0, 3), ...CLEARED]],
+    ['spawn', (h) => ({ spawnTrackedPython: throwing(h.log, 'spawn') }), null],
+  ];
+  for (const [name, overrides, log] of cases) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const h = createStartHarness(t2, { overrides });
+      const answer = h.start({ audioOnly: true });
+      await flush();
+      assert.deepEqual(answer.value, failed('boom'));
+      if (log) assert.deepEqual(h.log, [...log, 'start -> STARTUP_FAILED']);
+      else assert.equal(h.log.at(-2), 'state idle null');
+      assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+      assert.deepEqual(h.pendingTimeouts(), []);
+      assert.deepEqual(h.procs, []);
+    });
+  }
+});
+
+test('an error without a message still answers', async (t) => {
+  const h = createStartHarness(t, { overrides: { resolveRecorderModule: () => { throw null; } } }); // eslint-disable-line no-throw-literal
+  const answer = h.start();
+  await flush();
+  assert.deepEqual(answer.value, failed('Failed to start recording.'));
+});
+
+test('the state is ready for the recorder when it is spawned', async (t) => {
+  let atSpawn = null;
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      spawnTrackedPython: (args, options) => {
+        atSpawn = harness.state();
+        harness.spawned.push({ args, options });
+        const proc = harness.createProc();
+        const on = proc.stdin.on.bind(proc.stdin);
+        proc.stdin.on = (...rest) => { harness.log.push(`stdin listener, process ${harness.state().process}`); return on(...rest); };
+        return proc;
+      },
+    }),
+  });
+  h.start({ audioOnly: true, transcriptionSelection: FRENCH });
+  assert.equal(atSpawn.audioOnly, true);
+  assert.equal(atSpawn.request.language, 'fr');
+  assert.equal(atSpawn.powerSaveId, 7);
+  assert.equal(atSpawn.process, null);
+  assert.deepEqual(h.log.slice(-1), ['stdin listener, process null']);
+  const { args, options } = h.spawned[0];
+  const output = args[args.indexOf('--output') + 1];
+  assert.equal(output, path.join(h.recordingsDir, 'recording_2023-11-14T22-13-20.wav'));
+  assert.deepEqual(args.slice(0, 10), [
+    '-m', 'audio.linux_recorder', '--mic', '0', '--loopback', '1', '--capture-mode', 'mic-and-desktop', '--output', output,
+  ]);
+  assert.deepEqual(options, { cwd: h.userData, env: { AVANEVIS_FFMPEG: 'ffmpeg' } });
+  assert.doesNotThrow(() => h.procs[0].stdin.emit('error', new Error('EPIPE')));
+});
+
+test('known fault: a recorder without stdout is left without listeners', async (t) => {
+  // Node gives such a process when it runs out of file handles. A fix handles its error event and changes this test on purpose.
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      spawnTrackedPython: () => Object.assign(harness.createProc(), { stdout: undefined }),
+    }),
+  });
+  const answer = h.start();
+  await flush();
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+  assert.match(answer.value.message, /reading 'on'/);
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+  assert.equal(h.procs[0].killed, false);
+  assert.deepEqual(h.procs[0].eventNames(), []);
+  assert.throws(() => h.procs[0].emit('error', new Error('EMFILE')), /EMFILE/);
+});
+
+test('a throw after the output is wired detaches it again', async (t) => {
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      spawnTrackedPython: () => {
+        const proc = harness.createProc();
+        proc.stderr.on = () => { throw new Error('no stderr'); };
+        return proc;
+      },
+    }),
+  });
+  const answer = h.start();
+  await flush();
+  assert.deepEqual(answer.value, failed('no stderr'));
+  assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
+  assert.equal(h.procs[0].killed, false);
+  assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+});
+
+test('a cancel from inside the spawn settles the start, and the set-up still runs to its end', async (t) => {
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      spawnTrackedPython: () => {
+        void harness.service.cancelRecordingProcess();
+        return harness.createProc();
+      },
+    }),
+  });
+  const answer = h.start();
+  assert.equal(h.state().generation, 1);
+  await flush();
+  assert.deepEqual(answer.value, CANCELLED);
+  // The second cancel comes from the check after the spawn. The state is idle by then, so it only counts.
+  assert.deepEqual(h.state(), { ...IDLE, process: 1, generation: 2, counter: 1 });
+  assert.equal(h.procs[0].listenerCount('close'), 1);
+  assert.equal(h.procs[0].listenerCount('error'), 1);
+  await h.tick(10_000);
+  assert.equal(h.procs[0].killed, false);
+});
+
+test('a failed cancel after the spawn is logged', async (t) => {
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      spawnTrackedPython: () => {
+        void harness.service.cancelRecordingProcess();
+        return harness.createProc();
+      },
+    }),
+  });
+  const answer = h.start();
+  // A stop sent in the same turn makes that cancel fail.
+  h.rawState.stopCommandSent = true;
+  await flush();
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.warnings[0], /^Post-spawn cancel failed: Recording is already stopping/);
+  assert.deepEqual(answer.value, CANCELLED);
+});
+
+test('an exit before ready answers with the first recorder error, else the exit code and a tip', async (t) => {
+  const stage = (event) => ({ type: 'event', event });
+  const refresh = '\n\nTip: Try refreshing your audio devices or restarting the app.';
+  const inUse = '\n\nTip: Check that your selected audio devices are not in use by another application.';
+  const cases = [
+    ['nothing said', [], 1, `Recording failed to start. Process exited with code 1.${refresh}`],
+    ['no exit code', [], null, `Recording failed to start. Process exited without an exit code.${refresh}`],
+    ['configuring', [stage('configuring_devices')], 2, `Recording failed to start. Process exited with code 2.${inUse}`],
+    ['microphone open', [stage('mic_stream_opened')], 2, 'Recording failed to start. Process exited with code 2.'],
+    ['two errors', [{ type: 'error', code: 'A', message: 'first' }, { type: 'error', message: 'second' }], 1, 'first'],
+    ['error field', [{ type: 'error', error: 'only error' }], 1, 'only error'],
+  ];
+  for (const [name, messages, code, message] of cases) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const h = createStartHarness(t2);
+      const answer = h.start();
+      assert.deepEqual(h.pendingTimeouts(), [10_000]);
+      // eslint-disable-next-line no-await-in-loop
+      for (const item of messages) await h.write(item);
+      h.restart();
+      await h.close(code);
+      assert.deepEqual(answer.value, failed(message));
+      assert.deepEqual(h.log, [...CLEARED, 'start -> STARTUP_FAILED']);
+      assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+      assert.deepEqual(h.pendingTimeouts(), []);
+      assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
+    });
+  }
+});
+
+test('a process error before ready answers with it, and the later close changes nothing', async (t) => {
+  for (const [error, message] of [[new Error('spawn ENOENT'), 'spawn ENOENT'], [undefined, 'Recorder process failed to start.']]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(message, async (t2) => {
+      const h = createStartHarness(t2);
+      const answer = h.start();
+      h.restart();
+      h.procs[0].emit('error', error);
+      assert.deepEqual(h.pendingTimeouts(), []);
+      await flush();
+      assert.deepEqual(answer.value, failed(message));
+      await h.close(-2);
+      assert.deepEqual(h.log, [...CLEARED, 'start -> STARTUP_FAILED']);
+      assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+      assert.equal(h.procs[0].killed, false);
+      assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
+    });
+  }
+});
+
+test('a recorder that is not ready in time is killed, with guidance for the stage it reached', async (t) => {
+  const stage = (event) => ({ type: 'event', event });
+  const slow = '\n\nThe audio system is taking longer than expected to initialize.\nThis can happen on first launch. Please try again.';
+  const devices = '\n\nAudio device configuration is taking too long.\nCheck that your devices are properly connected and not in use.';
+  const streams = '\n\nAudio streams are opening but not fully ready.\nTry selecting different audio devices or restarting the app.';
+  const late = (seconds) => `Recording failed to start within ${seconds} seconds.`;
+  const cases = [
+    ['later start', {}, null, null, 10_000, `${late(10)}${slow}`],
+    ['first start', { isFirstRecording: true }, null, null, 15_000, `${late(15)}${slow}`],
+    ['given limit', {}, 2500, null, 2500, `${late(2.5)}${slow}`],
+    ['unusable limit', {}, 0, null, 10_000, `${late(10)}${slow}`],
+    ['configuring', {}, null, stage('configuring_devices'), 10_000, `${late(10)}${devices}`],
+    ['microphone', {}, null, stage('mic_stream_opened'), 10_000, `${late(10)}${streams}`],
+    ['desktop', {}, null, stage('desktop_stream_opened'), 10_000, `${late(10)}${streams}`],
+    ['other stage', {}, null, stage('desktop_capture_disabled'), 10_000, late(10)],
+    ['recorder error', {}, null, { type: 'error', message: 'mic denied' }, 10_000, 'mic denied'],
+  ];
+  for (const [name, options, recordingStartupTimeoutMs, message, limit, expected] of cases) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const h = createStartHarness(t2, { overrides: { recordingStartupTimeoutMs } });
+      const answer = h.start(options);
+      if (message) await h.write(message);
+      h.restart();
+      await h.tick(limit - 1);
+      assert.equal(answer.settled, false);
+      await h.tick(1);
+      assert.deepEqual(answer.value, failed(expected));
+      assert.deepEqual(h.log, ['kill 1', ...CLEARED, 'start -> STARTUP_FAILED']);
+      assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+      assert.equal(h.procs[0].stdout.listenerCount('data'), 0);
+      await h.close(null);
+      assert.equal(h.log.length, 4);
+    });
+  }
+});
+
+test('the time-out kills only the process of its own start, once', async (t) => {
+  await t.test('already killed', async (t2) => {
+    const h = createStartHarness(t2);
+    const answer = h.start();
+    h.procs[0].killed = true;
+    await h.tick(10_000);
+    assert.equal(answer.value.code, 'STARTUP_FAILED');
+    assert.equal(h.log.includes('kill 1'), false);
+  });
+  await t.test('replaced', async (t2) => {
+    const h = createStartHarness(t2);
+    const answer = h.start();
+    h.rawState.pythonProcess = h.createProc();
+    await h.tick(10_000);
+    assert.equal(answer.value.code, 'STARTUP_FAILED');
+    assert.deepEqual(h.procs.map((proc) => proc.killed), [false, false]);
+  });
+});
+
+test('the time-out leaves a cancelled start to the cancel, whichever sign of it is left', async (t) => {
+  for (const sign of [{ recordingCancelPromise: Promise.resolve() }, { cancelCommandSent: true }, { startupCancelGeneration: 1 }]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(Object.keys(sign)[0], async (t2) => {
+      const h = createStartHarness(t2);
+      const answer = h.start();
+      Object.assign(h.rawState, sign);
+      h.restart();
+      await h.tick(10_000);
+      assert.equal(answer.settled, false);
+      assert.deepEqual(h.log, []);
+      assert.equal(h.state().session, 1);
+    });
+  }
 });
