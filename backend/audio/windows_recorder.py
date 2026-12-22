@@ -104,6 +104,7 @@ from .track_spool import (
     TrackSpool,
 )
 from .streaming_post_processor import FinalizationError, finalize_capture
+from .source_loss import end_without_source, with_end_reason
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE, resolve_capture_mode
 from .mute_gate import RecorderMuteController
 
@@ -131,6 +132,7 @@ class AudioRecorder:
     """
 
     _hold = NOT_HELD
+    end_reason = None
 
     def __init__(
         self,
@@ -580,12 +582,15 @@ class AudioRecorder:
     def _note_desktop_spool_failure(self, message: str) -> None:
         """Degrade to mic-only without stopping the meeting (desktop may fail mid-capture).
 
-        Desktop-only has no microphone to degrade onto, so its copy must never
-        offer one; that failure is made terminal by ``_close_capture_spools_for_mix``.
+        Desktop-only has no microphone to degrade onto, so that recording ends and is saved.
         """
         if self._desktop_spool_warning:
             return
         self._desktop_spool_warning = message
+        if not self.include_mic:
+            end_without_source(self, message, _send_error_message)
+            self.is_recording = False
+            return
         print(f"WARNING: {message}", file=sys.stderr)
         try:
             _send_warning_message(
@@ -594,13 +599,24 @@ class AudioRecorder:
                 help=(
                     "The meeting continues with microphone audio. "
                     "Desktop/system audio may be missing."
-                    if self.include_mic else
-                    "This recording requested desktop audio only, so it cannot "
-                    "continue without it."
                 ),
             )
         except Exception:
             pass
+
+    def end_if_desktop_stream_stopped(self) -> None:
+        """End a desktop-only recording whose stream was closed by the system.
+
+        No callbacks alone mean nothing: none arrive while the computer plays nothing.
+        """
+        if self.include_mic or not self.is_recording or self.desktop_stream is None:
+            return
+        try:
+            active = self.desktop_stream.is_active()
+        except Exception:
+            return
+        if not active:
+            self._note_desktop_spool_failure("The desktop audio device is no longer available.")
 
     def get_async_capture_error(self):
         with self._spool_error_lock:
@@ -623,7 +639,8 @@ class AudioRecorder:
         accepted = self._desktop_spool.append(in_data, frame_position=frame_pos)
         if not accepted:
             self._note_desktop_spool_failure(
-                "Desktop audio capture writer stalled; continuing with microphone only."
+                "Desktop audio capture writer stalled"
+                + ("; continuing with microphone only." if self.include_mic else ".")
             )
             return False
         self._desktop_spool_accepted_any = True
@@ -799,7 +816,8 @@ class AudioRecorder:
                 f"Desktop capture spool failed; continuing with microphone only. "
                 f"({desk_result.fail_reason})"
                 if self.include_mic else
-                f"Desktop capture spool failed. ({desk_result.fail_reason})"
+                f"Desktop capture spool failed. The end of the recording may be missing. "
+                f"({desk_result.fail_reason})"
             )
             if not self._desktop_spool_warning:
                 self._desktop_spool_warning = warning
@@ -812,16 +830,13 @@ class AudioRecorder:
                             "The meeting audio was saved from the microphone. "
                             "Desktop/system audio may be missing."
                             if self.include_mic else
-                            "This recording requested desktop audio only, so it "
-                            "cannot be saved without usable desktop audio."
+                            "The desktop audio written before that is saved."
                         ),
                     )
                 except Exception:
                     pass
-            include_desktop = False
-        elif self._desktop_spool_warning:
-            include_desktop = False
-        elif desk_result is not None:
+        # Without a microphone, what was written before a failure is all there is to save.
+        if desk_result is not None and not (self.include_mic and self._desktop_spool_warning):
             include_desktop = bool(
                 self._desktop_spool_accepted_any
                 and desk_result.committed_frames > 0
@@ -989,6 +1004,7 @@ class AudioRecorder:
         self._deferred_desktop_started_at = None
         self._desktop_spool_accepted_any = False
         self._desktop_spool_warning = None
+        self.end_reason = None
         self._get_mute_controller().reset()
 
         # Increase chunk size on Windows for better resilience to backgrounding
@@ -1306,6 +1322,7 @@ def main():
             for i in range(args.duration):
                 if not recorder.is_recording or stop_event.is_set() or recorder.get_async_capture_error():
                     break
+                recorder.end_if_desktop_stream_stopped()
                 time.sleep(1)
             if stdin_command["cmd"] == RECORDER_STDIN_CANCEL:
                 recorder.cancel_recording()
@@ -1323,6 +1340,7 @@ def main():
             # PERFORMANCE: Reduced from 20 FPS to 5 FPS to minimize CPU/IPC overhead
             # Visualization still looks smooth, but uses 75% less resources
             while not stop_event.is_set():
+                recorder.end_if_desktop_stream_stopped()
                 async_err = recorder.get_async_capture_error()
                 if async_err or not recorder.is_recording:
                     break
@@ -1445,6 +1463,7 @@ def main():
                 "audioPath": str(_final_output_path),
                 "duration": _recording_duration,
             }, getattr(recorder, "transcription_selection", None))
+            recording_info = with_end_reason(recording_info, recorder)
             _send_json_message(recording_info)
             _final_output_path = None
 

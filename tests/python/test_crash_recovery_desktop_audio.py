@@ -147,6 +147,29 @@ def test_an_earlier_recovery_without_desktop_audio_is_not_accepted(tmp_path):
         assert not session.exists()
 
 
+def test_a_file_that_an_earlier_version_cut_at_the_microphone_is_made_again(tmp_path):
+    """v0.5.2 was closed between saving that file and removing the capture."""
+    session = crashed_capture(
+        tmp_path, mic_seconds=2.0, desktop_seconds=9.0, change=lambda data: data.update(includeDesktop=False))
+    copy = tmp_path / "copy"
+    shutil.copytree(session, copy)
+    earlier = recover_capture(tmp_path, session)
+    assert earlier["duration"] == pytest.approx(2.0, abs=0.05)
+    cut = Path(earlier["audioPath"]).read_bytes()
+    data = json.loads((copy / MANIFEST_FILENAME).read_text())
+    data.update(includeDesktop=True, finalRelativePath=Path(earlier["audioPath"]).name,
+                alignment={"desktopTrimFrames": 0, "desktopLeadingPadFrames": 0, "micLeadingPadFrames": 0})
+    for state, all_segments, seconds in (("finalizing", True, 9.0), ("complete", True, 9.0), ("complete", False, 2.0)):
+        shutil.copytree(copy, session)
+        (session / MANIFEST_FILENAME).write_text(json.dumps({**data, "state": state}))
+        if not all_segments:
+            (session / "desktop_0000.pcm.part").unlink()
+        Path(earlier["audioPath"]).write_bytes(cut)
+        recovered = recover_capture(tmp_path, session)
+        assert recovered["duration"] == pytest.approx(seconds, abs=0.05)
+        assert not session.exists()
+
+
 def test_a_desktop_track_left_out_on_purpose_stays_out(tmp_path):
     session = crashed_capture(tmp_path, change=lambda data: data.update(includeDesktop=False))
     recovered = recover_capture(tmp_path, session)

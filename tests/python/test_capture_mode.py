@@ -430,8 +430,8 @@ def test_expected_duration_uses_desktop_timeline_for_desktop_primary() -> None:
 def test_expected_duration_still_follows_the_mic_timeline_by_default() -> None:
     finalizer = importlib.import_module("backend.audio.streaming_post_processor")
 
-    # Default two-track: duration is bounded by the microphone timeline even
-    # when the desktop track is longer.
+    # Default two-track: the microphone sets the length when the desktop track is only a little
+    # longer.
     assert finalizer.expected_output_duration_seconds({
         "primaryTrack": "mic",
         "includeDesktop": True,

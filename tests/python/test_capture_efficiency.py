@@ -724,6 +724,8 @@ def test_macos_recorder_main_emits_live_recording_thread_failed_on_mic_stall(
         def _consume_desktop_helper_failure(self):
             return None
 
+        check_microphone_data = _consume_desktop_helper_failure
+
         def get_audio_levels(self):
             # Simulate mic writer stall: record error, then _set_running(False)
             # sets _external_stop_event while main loop is about to re-check it.

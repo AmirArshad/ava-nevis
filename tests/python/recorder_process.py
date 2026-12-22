@@ -55,6 +55,12 @@ def decode(path):
     return np.frombuffer(raw, dtype=np.float32)
 
 
+def heard_between(path, hz):
+    """The first and the last moment of a tone in an audio file, in seconds."""
+    loud = np.flatnonzero(tone_strength(decode(path), hz) > 0.02)
+    return None if loud.size == 0 else (float(loud[0]) / 10, float(loud[-1] + 1) / 10)
+
+
 def onset_seconds(path, hz):
     """When a tone starts in an audio file, or None when it is not there."""
     strength = tone_strength(decode(path), hz)
@@ -65,12 +71,15 @@ def onset_seconds(path, hz):
 class RecorderProcess:
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
-                 helper_ready_delay=0.0):
+                 helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
+                 mic_no_data_seconds=10.0):
         env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
                "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer,
                "FAKE_HOLD_TIMEOUT": str(hold_timeout), "FAKE_CLOCK_STEP": str(clock_step),
                "FAKE_HELPER_PROCESS": "1" if helper_process else "",
-               "FAKE_HELPER_READY_DELAY": str(helper_ready_delay)}
+               "FAKE_HELPER_READY_DELAY": str(helper_ready_delay),
+               "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
+               "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds)}
         self.capture = Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
             [sys.executable, __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
@@ -124,9 +133,13 @@ class RecorderProcess:
         self.process.stdin.write(f"{line}\n")
         self.process.stdin.flush()
 
-    def finish(self, timeout=30):
+    def finish(self, timeout=15):
         """Wait for the recorder to end by itself and return the messages it sent."""
-        self.process.wait(timeout)
+        try:
+            self.process.wait(timeout)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            raise
         for reader in self.readers:
             reader.join(5)
         self.process.stdin.close()
@@ -165,10 +178,16 @@ def _block_played(hz, blocks):
         _move_wall_clock(float(os.environ["FAKE_CLOCK_STEP"]))
 
 
+def _ended(hz, seconds):
+    """The source delivers no more. Zero: it never ends. Below zero: it never starts."""
+    limit = float(os.environ["FAKE_MIC_SECONDS" if hz == MIC_HZ else "FAKE_DESKTOP_SECONDS"])
+    return bool(limit) and seconds >= limit
+
+
 def _paced_tone(hz, delay, deliver, running):
     time.sleep(delay)
     started, sent = time.monotonic(), 0
-    while running():
+    while running() and not _ended(hz, sent / RATE):
         _block_played(hz, sent // BLOCK)
         time.sleep(max(0.0, started + (sent + BLOCK) / RATE - time.monotonic()))
         deliver(tone(hz, BLOCK, start=sent))
@@ -176,6 +195,12 @@ def _paced_tone(hz, delay, deliver, running):
 
 
 def _install_linux(module, delay):
+    """A lost monitor is no longer listed, and its stream blocks, or goes on with silence.
+
+    FAKE_DESKTOP_END: "lost" (silence), "blocked".
+    """
+    lost = threading.Event()
+
     class Stream:
         def __init__(self, hz):
             self.blocks = 0
@@ -193,9 +218,14 @@ def _install_linux(module, delay):
         def record(self, numframes):
             _block_played(self.hz, self.blocks)
             start = self.blocks * numframes
+            ended = _ended(self.hz, start / RATE)
+            if ended and self.hz == DESKTOP_HZ:
+                lost.set()
+            if ended and (self.hz == MIC_HZ or os.environ["FAKE_DESKTOP_END"] == "blocked"):
+                threading.Event().wait()
             self.blocks += 1
             time.sleep(max(0.0, self.started + (start + numframes) / RATE - time.monotonic()))
-            return tone(self.hz, numframes, start=start)
+            return tone(self.hz, numframes, start=start, level=0.0 if ended else 0.2)
 
     def device(name, hz):
         return types.SimpleNamespace(id=name, name=name, channels=2, recorder=lambda **_kwargs: Stream(hz))
@@ -204,7 +234,8 @@ def _install_linux(module, delay):
 
     class Pulse:
         def source_list(self):
-            return [types.SimpleNamespace(name=item.name) for item in devices]
+            return [types.SimpleNamespace(name=item.name) for item in devices
+                    if item.name == "mic" or not lost.is_set()]
 
         def close(self):
             return None
@@ -277,6 +308,8 @@ def _install_macos(module, delay):
 
 
 def _install_windows(module, delay):
+    """FAKE_DESKTOP_END: "lost" (the stream ends), "silent" (it stays open and calls nobody)."""
+
     class Stream:
         def __init__(self, index, callback):
             self.hz = MIC_HZ if index == 0 else DESKTOP_HZ
@@ -287,8 +320,12 @@ def _install_windows(module, delay):
                 pcm = (data * 32767).astype("<i2").tobytes()
                 self.callback(pcm, len(data), None, 0)
 
-            threading.Thread(target=_paced_tone, daemon=True, args=(
-                self.hz, delay if self.hz == DESKTOP_HZ else 0.0, deliver, lambda: self.open)).start()
+            def play():
+                _paced_tone(self.hz, delay if self.hz == DESKTOP_HZ else 0.0, deliver, lambda: self.open)
+                if self.hz == DESKTOP_HZ and os.environ["FAKE_DESKTOP_END"] == "lost":
+                    self.open = False
+
+            threading.Thread(target=play, daemon=True).start()
 
         def is_active(self):
             return self.open
@@ -339,6 +376,9 @@ def _main():
     module = importlib.import_module(f"backend.audio.{platform}_recorder")
     from backend.audio import capture_hold
 
+    from backend.audio import source_loss
+
+    source_loss.MIC_NO_DATA_SECONDS = float(os.environ["FAKE_MIC_NO_DATA"])
     capture_hold.HOLD_TIMEOUT_SECONDS = float(os.environ["FAKE_HOLD_TIMEOUT"])
     globals()[f"_install_{platform}"](module, float(os.environ["FAKE_DESKTOP_DELAY"]))
     module.main()

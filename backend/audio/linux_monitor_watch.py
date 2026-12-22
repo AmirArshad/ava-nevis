@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from typing import Any, Callable
 
 from .linux_devices import _pulse_source_names
@@ -11,6 +12,8 @@ from .linux_devices import _pulse_source_names
 # in-flight source_list(). Correctness (never free a libpulse mainloop under an
 # active call) must not turn into an unbounded stall on the stop path.
 WATCH_PULSE_CLOSE_TIMEOUT_SECONDS = 2.0
+# A running monitor delivers silence all the time, so this long without a chunk is unusual.
+BLOCKED_MONITOR_SECONDS = 2.0
 
 
 class LinuxMonitorWatch:
@@ -97,6 +100,23 @@ class LinuxMonitorWatch:
             except Exception:
                 self._close_watch_pulse()
                 raise
+
+    def _watch_blocked_monitor(self) -> None:
+        """Notice a vanished monitor whose stream delivers nothing more.
+
+        The capture thread is then blocked inside ``record()`` and never gets to its own check.
+        """
+        while self._get_running() and not self._desktop_give_up and not self._desktop_runtime_failure:
+            time.sleep(0.5)
+            if time.monotonic() - self._last_desktop_data_time < BLOCKED_MONITOR_SECONDS:
+                continue
+            if self._monitor_still_listed():
+                continue
+            if self._get_running() and not self._desktop_give_up and not self._desktop_runtime_failure:
+                self._note_desktop_runtime_failure(
+                    f"Desktop monitor {self.desktop_device_id} disappeared from Pulse.",
+                    code="DESKTOP_MONITOR_VANISHED",
+                )
 
     def _monitor_still_listed(self) -> bool:
         if not self._desktop_pulse_name:

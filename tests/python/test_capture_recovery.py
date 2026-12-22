@@ -585,7 +585,7 @@ def test_preexisting_windows_mic_capped_final_is_accepted(tmp_path, monkeypatch)
         started_at_iso="2026-07-13T10:00:00.000Z",
         state="finalizing",
         mic_frames=48000 * 60,
-        desktop_frames=48000 * 120,
+        desktop_frames=48000 * 64,
         profile="windows-v1",
     )
     final = tmp_path / "recording_windows_capped.opus"
@@ -768,7 +768,7 @@ def test_preexisting_linux_mic_capped_final_is_accepted(tmp_path, monkeypatch):
         started_at_iso="2026-08-25T00:00:00.000Z",
         state="finalizing",
         mic_frames=48000 * 60,
-        desktop_frames=48000 * 120,
+        desktop_frames=48000 * 64,
         profile="linux-v1",
         dtype="<f4",
     )
@@ -803,7 +803,7 @@ def test_preexisting_linux_overlong_final_is_not_accepted(tmp_path, monkeypatch)
         started_at_iso="2026-08-25T00:00:00.000Z",
         state="finalizing",
         mic_frames=48000 * 60,
-        desktop_frames=48000 * 120,
+        desktop_frames=48000 * 64,
         profile="linux-v1",
         dtype="<f4",
     )

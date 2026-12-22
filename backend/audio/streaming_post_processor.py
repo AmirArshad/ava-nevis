@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, Iterator, Optional
 
 import numpy as np
 
+from .capture_alignment import finished_length
 from .capture_desktop_mix import (
     capture_must_be_kept,
     desktop_choice_is_unknown,
@@ -84,12 +85,6 @@ def _profile_enhances_mic_before_mix(profile: str) -> bool:
 
 def _profile_enhances_after_mix(profile: str) -> bool:
     return profile == "macos-v1"
-
-
-def _profile_caps_at_mic(profile: str) -> bool:
-    # Close() may pad the desktop spool to mic_frames, then mix-time leading pad
-    # would otherwise extend the finished file past the microphone timeline.
-    return profile in ("windows-v1", "macos-v1", "linux-v1")
 
 
 def resolve_primary_track(data: Dict[str, Any]) -> str:
@@ -286,14 +281,9 @@ def _aligned_frame_count(
     *,
     include_desktop: bool,
     alignment: Dict[str, int],
-    profile: str = "macos-v1",
+    sample_rate: int = TARGET_RATE,
 ) -> tuple[int, int, int]:
-    """Return (mic_start_pad, desk_start_pad_after_trim, total_frames).
-
-    Every v1 profile caps at the microphone timeline. Desktop trim/leading-pad
-    still shift where system audio sits inside that window; they must not make
-    the finished meeting longer than the mic track.
-    """
+    """Return (mic_start_pad, desk_start_pad_after_trim, total_frames). See ``finished_length``."""
     mic_pad = int(alignment.get("micLeadingPadFrames") or 0)
     desk_trim = int(alignment.get("desktopTrimFrames") or 0)
     desk_pad = int(alignment.get("desktopLeadingPadFrames") or 0)
@@ -302,9 +292,7 @@ def _aligned_frame_count(
         return mic_pad, 0, mic_total
     desk_kept = max(0, desk_frames - desk_trim)
     desk_total = desk_kept + desk_pad
-    if _profile_caps_at_mic(profile):
-        return mic_pad, desk_pad, mic_total
-    return mic_pad, desk_pad, max(mic_total, desk_total)
+    return mic_pad, desk_pad, int(finished_length(mic_total if mic_frames > 0 else 0, desk_total, sample_rate))
 
 
 def _stream_final_wav_via_ffmpeg(
@@ -462,12 +450,12 @@ _PREEXISTING_DURATION_MIN_SLACK_S = 0.1
 _PREEXISTING_DURATION_RATIO_SLACK = 0.05
 
 
-def expected_output_duration_seconds(data: Dict[str, Any]) -> Optional[float]:
-    """Expected final meeting duration using the same profile/alignment rules as finalize.
+def expected_output_duration_seconds(
+    data: Dict[str, Any], *, cut_at_microphone: bool = False
+) -> Optional[float]:
+    """Expected final meeting duration, by the same rules as finalize, from the manifest alone.
 
-    Uses track ``committedFrames``/``sampleRate`` and the same alignment
-    geometry as ``_aligned_frame_count``. Every v1 profile is bounded by the
-    microphone timeline.
+    ``cut_at_microphone`` gives the length that v0.5.2 and earlier saved.
     """
     tracks = data.get("tracks") or {}
     try:
@@ -492,10 +480,9 @@ def expected_output_duration_seconds(data: Dict[str, Any]) -> Optional[float]:
         mic_rate = int(mic.get("sampleRate") or 0)
     except (TypeError, ValueError):
         return None
-    if mic_frames <= 0 or mic_rate <= 0:
+    if mic_rate <= 0:
         return None
 
-    profile = data.get("processingProfile") or "macos-v1"
     include_desktop = desktop_goes_into_mix(data)
     alignment = (data.get("alignment") or {}) if include_desktop else {}
     mic_pad = int(alignment.get("micLeadingPadFrames") or 0)
@@ -510,31 +497,32 @@ def expected_output_duration_seconds(data: Dict[str, Any]) -> Optional[float]:
             include_desktop = False
         if desk_frames <= 0 or desk_rate <= 0:
             include_desktop = False
+    if mic_frames <= 0 and not include_desktop:
+        return None
 
     alignment_frames = {
         "micLeadingPadFrames": mic_pad,
         "desktopTrimFrames": int(alignment.get("desktopTrimFrames") or 0),
         "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
     }
+    if cut_at_microphone and mic_frames > 0:
+        return (mic_frames + mic_pad) / float(mic_rate)
     if not include_desktop or desk_rate == mic_rate:
         _, _, total_frames = _aligned_frame_count(
             mic_frames,
             desk_frames,
             include_desktop=include_desktop,
             alignment=alignment_frames,
-            profile=profile,
+            sample_rate=mic_rate,
         )
         return total_frames / float(mic_rate)
 
-    # Rare mismatched native rates: convert in the seconds domain, then apply
-    # the same mic-timeline cap as ``_aligned_frame_count``.
-    mic_seconds = (mic_frames + max(0, mic_pad)) / float(mic_rate)
+    # Mismatched native rates: the same rule in seconds.
+    mic_seconds = (mic_frames + max(0, mic_pad)) / float(mic_rate) if mic_frames > 0 else 0.0
     desk_trim = int(alignment_frames["desktopTrimFrames"])
     desk_pad = int(alignment_frames["desktopLeadingPadFrames"])
     desk_seconds = (max(0, desk_frames - desk_trim) + max(0, desk_pad)) / float(desk_rate)
-    if _profile_caps_at_mic(profile):
-        return mic_seconds
-    return max(mic_seconds, desk_seconds)
+    return finished_length(mic_seconds, desk_seconds)
 
 
 def final_duration_matches_expectation(
@@ -884,11 +872,15 @@ def _finish_completed_capture(
                 if final_candidate.is_file()
                 else None
             )
-            if (
-                final_candidate.is_file()
-                and ffmpeg_can_decode(final_candidate, ffmpeg_exe)
-                and final_duration_matches_expectation(actual, expected)
+            complete = final_duration_matches_expectation(actual, expected)
+            if not complete and final_duration_matches_expectation(
+                actual, expected_output_duration_seconds(data, cut_at_microphone=True)
             ):
+                # An earlier version cut the desktop audio at the end of the microphone.
+                if segments_hold_committed_audio(coordinator.session_dir, data):
+                    return None
+                complete = True  # Its clean-up had begun, so this file is all there is.
+            if final_candidate.is_file() and complete and ffmpeg_can_decode(final_candidate, ffmpeg_exe):
                 duration = float(actual) if actual is not None else 0.0
                 sync_saved_file(final_candidate)
                 if before_cleanup is not None:
@@ -925,7 +917,9 @@ def _normalize_capture_tracks(
     A recovery saves the microphone alone when the desktop track is damaged, and keeps the capture.
     """
     mic_track = coordinator.get_track(settings.primary_track_name)
-    if int(mic_track.get("committedFrames") or 0) <= 0:
+    has_primary = int(mic_track.get("committedFrames") or 0) > 0
+    # A microphone that never delivered is silence beside the desktop audio.
+    if not has_primary and not settings.include_desktop:
         raise FinalizationError(f"No {settings.primary_track_name} audio was captured")
 
     mic_frames, mic_stats = _normalize_track_to_stereo_file(
@@ -952,7 +946,7 @@ def _normalize_capture_tracks(
             )
             desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
         except (FinalizationError, OSError) as exc:
-            if not recovered or not track_is_unreadable(exc):
+            if not recovered or not has_primary or not track_is_unreadable(exc):
                 raise
             print(f"Recovering without desktop audio, the capture is kept: {exc}", file=sys.stderr)
             coordinator.write_mix_settings(includeDesktop=False, keepDesktopTrack=True)
@@ -1005,7 +999,6 @@ def _align_capture_tracks(
             "desktopTrimFrames": int(alignment.get("desktopTrimFrames") or 0),
             "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
         },
-        profile=settings.profile,
     )
     desk_trim = int(alignment.get("desktopTrimFrames") or 0)
 

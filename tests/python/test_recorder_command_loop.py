@@ -61,6 +61,11 @@ class _FakeRecorder:
     def get_audio_levels(self):
         return 0.0, 0.0
 
+    def check_microphone_data(self):
+        return None
+
+    end_if_desktop_stream_stopped = check_microphone_data
+
     def get_async_capture_error(self):
         return None
 

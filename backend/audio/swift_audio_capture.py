@@ -187,6 +187,8 @@ class SwiftAudioCapture:
         self.process: Optional[subprocess.Popen] = None
         self._process_lock = threading.Lock()
         self._abandoned = False
+        # Set before the helper is told to stop. After that its end is no fault.
+        self._stop_requested = False
         self.audio_buffer: list = []
         self.buffer_lock = threading.Lock()
         self._latest_chunk: Optional[np.ndarray] = None
@@ -430,6 +432,7 @@ class SwiftAudioCapture:
             with self._process_lock:
                 if self._abandoned:
                     return False
+                self._stop_requested = False
                 self.process = subprocess.Popen(
                     [
                         str(self.helper_path),
@@ -704,6 +707,7 @@ class SwiftAudioCapture:
                             break
                         new_data = os.read(stdout_fd, chunk_bytes)
                         if not new_data:
+                            saw_eof = True
                             break
 
                         read_time = time.monotonic()
@@ -731,6 +735,14 @@ class SwiftAudioCapture:
                     print(f"  Warning: Error draining remaining data: {e}", file=sys.stderr)
 
             print(f"  Audio reader stopped: {total_samples} total samples in {chunk_count} chunks", file=sys.stderr)
+            # Everything the helper wrote has been handed on. Before "ready", the start reports it.
+            if (
+                saw_eof and self._ready_event.is_set()
+                and not self._stop_requested and not self.error_event.is_set()
+            ):
+                self.last_error = "The macOS audio helper stopped unexpectedly."
+                self.error_event.set()
+                self._notify_status_wakeup()
 
         except Exception as e:
             if self._recording_event.is_set():
@@ -842,6 +854,7 @@ class SwiftAudioCapture:
         if not self._recording_event.is_set():
             return None
 
+        self._stop_requested = True
         print("Stopping Swift audio capture...", file=sys.stderr)
 
         # Log buffer state before stopping
@@ -1025,6 +1038,7 @@ class SwiftAudioCapture:
 
     def cleanup(self):
         """Clean up resources, joining reader threads before returning."""
+        self._stop_requested = True
         self._recording_event.clear()
         self._ready_event.clear()
         self._signal_wakeup_pipes()

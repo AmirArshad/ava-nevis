@@ -64,6 +64,7 @@ from .linux_devices import (
     _soundcard_device_matches,
 )
 from .linux_monitor_watch import LinuxMonitorWatch
+from .source_loss import SourceLoss, with_end_reason
 from .mute_gate import RecorderMuteController
 from .track_spool import TrackSpool
 
@@ -129,7 +130,7 @@ def _send_error_message(code: str, message: str, **extra: Any) -> None:
     )
 
 
-class LinuxAudioRecorder(LinuxMonitorWatch):
+class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
     """Linux recorder: SoundCard PCM + pulsectl device/monitor watch."""
 
     _hold = NOT_HELD
@@ -191,7 +192,6 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
         self._desktop_spool_channels = None
         self._desktop_spool_accepted_any = False
         self._spool_close_fail_reason = None
-        self._desktop_partial_capture = False
 
         self.mic_level = 0.0
         self.desktop_level = 0.0
@@ -228,8 +228,6 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
 
         self.final_output_path = None
         self.recording_duration = 0.0
-        self._desktop_runtime_failure = None
-        self._desktop_runtime_warning_sent = False
 
         print("Initialized Linux audio recorder", file=sys.stderr)
         print(f"  Mic device: {self.mic_device_id}", file=sys.stderr)
@@ -275,8 +273,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             self._watch_pulse_closed = False
         with self._error_lock:
             self._last_error = None
-        self._desktop_runtime_failure = None
-        self._desktop_runtime_warning_sent = False
+        self._reset_source_loss()
         self._desktop_give_up = False
         self._get_mute_controller().reset()
         self._mic_started_event.clear()
@@ -492,7 +489,6 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
         )
         self._desktop_spool_accepted_any = False
         self._spool_close_fail_reason = None
-        self._desktop_partial_capture = False
         self._capture_manifest = CaptureManifestCoordinator.create(
             self.output_path,
             started_at_ns=started_ns,
@@ -553,9 +549,6 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
         return alignment_from_start_times(self, self.desktop_capture_start_time)
 
     def _close_capture_spools_for_mix(self) -> None:
-        mic_frames = 0
-        include_desktop = False
-        desktop_kept_apart = False
         if self._mic_spool is not None:
             mic_result = self._mic_spool.close()
             self._mic_spool = None
@@ -566,54 +559,8 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                 with self._error_lock:
                     self._last_error = self._spool_close_fail_reason
                 self._error_event.set()
-            else:
-                mic_frames = mic_result.committed_frames
 
-        if self._desktop_spool is not None:
-            # Two distinct conditions. A *capture-side* loss (vanished Pulse
-            # monitor, stream error, writer stall) leaves everything already
-            # committed perfectly usable — on Linux that is the routine case of
-            # the user switching audio output mid-meeting, so discarding the
-            # whole desktop track would throw away the entire meeting's system
-            # audio. A *spool* failure means the durable segment state itself is
-            # untrustworthy, and only that excludes the track.
-            desktop_capture_degraded = bool(self._desktop_runtime_failure)
-            spool_unusable = False
-            # Only pad to the mic timeline when desktop capture ran to the end;
-            # a truncated track must stop at its last real frame, and the mixer
-            # zero-fills the remainder.
-            pad_to = None
-            if (
-                not desktop_capture_degraded
-                and not spool_unusable
-                and self._desktop_spool_accepted_any
-                and mic_frames > 0
-            ):
-                pad_to = mic_frames
-            desk_result = self._desktop_spool.close(final_frame_count=pad_to)
-            self._desktop_spool = None
-            if desk_result.fail_reason:
-                spool_unusable = True
-                desktop_kept_apart = self.include_mic
-                if self._desktop_partial_capture:
-                    # The earlier warning promised the audio that is now left out.
-                    self._desktop_runtime_warning_sent = False
-                self._note_desktop_runtime_failure(
-                    f"Desktop capture spool failed: {desk_result.fail_reason}",
-                    code="DESKTOP_SPOOL_FAILED",
-                )
-                desktop_capture_degraded = True
-            include_desktop = (
-                not spool_unusable
-                and self._desktop_spool_accepted_any
-                and desk_result.committed_frames > 0
-            )
-            if include_desktop and desktop_capture_degraded:
-                print(
-                    "Desktop capture ended early; keeping "
-                    f"{desk_result.committed_frames} committed desktop frames",
-                    file=sys.stderr,
-                )
+        include_desktop, desktop_kept_apart = self._close_desktop_spool()
 
         # Desktop-primary (desktop-only) finalization is a one-track contract:
         # `includeDesktop` means "mix a *secondary* desktop track onto the mic
@@ -823,6 +770,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
 
                 while self._get_running():
                     chunk = recorder.record(numframes=self.chunk_size)
+                    self.last_mic_data_time = self.capture_clock()
                     # record() blocks, so stop may have closed the spools while we
                     # were inside it. Appending then returns False, and reporting
                     # that as a writer stall would make stop_recording skip
@@ -913,7 +861,8 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                 print("Desktop audio stream opened", file=sys.stderr)
                 _send_event_message("desktop_stream_opened", "Desktop audio stream opened")
 
-                last_watch = time.monotonic()
+                last_watch = self._last_desktop_data_time = time.monotonic()
+                threading.Thread(target=self._watch_blocked_monitor, daemon=True).start()
                 while self._get_running() and not self._desktop_give_up:
                     chunk = recorder.record(numframes=self.chunk_size)
                     # record() blocks, so stop/cancel may have run underneath us.
@@ -925,7 +874,7 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
                         break
                     if not self._get_running():
                         break
-                    now = time.monotonic()
+                    now = self._last_desktop_data_time = time.monotonic()
                     if now - last_watch >= DESKTOP_MONITOR_POLL_SECONDS:
                         last_watch = now
                         if not self._monitor_still_listed():
@@ -1005,64 +954,11 @@ class LinuxAudioRecorder(LinuxMonitorWatch):
             if not self._desktop_started_event.is_set():
                 self._desktop_started_event.set()
 
-    def _note_desktop_runtime_failure(
-        self,
-        message: str,
-        *,
-        code: str = "DESKTOP_RECORDING_FAILED",
-        warn: bool = True,
-    ) -> None:
-        if not self._desktop_runtime_failure:
-            self._desktop_runtime_failure = message
-        # `warn=False` records the cause without emitting: used at startup for
-        # desktop-only, where the caller immediately reports the same text as a
-        # terminal `error`. Emitting both would duplicate it in the UI log.
-        if not warn:
-            with self.level_lock:
-                self.desktop_level = 0.0
-            return
-        # Desktop audio already committed to the spool is kept in the mix, so the
-        # user-facing copy must not claim a mic-only save when it is only partial.
-        # A failed writer is the exception: its track is left out of the file.
-        partial = self._desktop_spool_accepted_any and code != "DESKTOP_SPOOL_FAILED"
-        if partial:
-            self._desktop_partial_capture = True
-        with self.level_lock:
-            self.desktop_level = 0.0
-        if self._desktop_runtime_warning_sent:
-            return
-        self._desktop_runtime_warning_sent = True
-        print(f"WARNING: {message}", file=sys.stderr)
-        if partial:
-            _send_warning_message(
-                code,
-                f"{message} Desktop audio recorded before this point is kept.",
-                help=(
-                    "Desktop audio capture stopped part-way through. The saved file "
-                    "contains the desktop audio captured up to that point, plus the "
-                    "full microphone recording."
-                    if self.include_mic else
-                    "Desktop audio capture stopped part-way through. The saved file "
-                    "contains the desktop audio captured up to that point."
-                ),
-            )
-            return
-        if not self.include_mic:
-            # Desktop-only has no microphone to fall back to; never offer one.
-            _send_warning_message(
-                code,
-                message,
-                help=(
-                    "Desktop audio capture failed and this recording requested "
-                    "desktop audio only."
-                ),
-            )
-            return
-        _send_warning_message(
-            code,
-            f"{message} Continuing with microphone audio only.",
-            help="Desktop audio capture failed. The saved file will contain microphone audio only.",
-        )
+    def _warn(self, code: str, message: str, **extra: Any) -> None:
+        _send_warning_message(code, message, **extra)
+
+    def _error(self, code: str, message: str, **extra: Any) -> None:
+        _send_error_message(code, message, **extra)
 
     def _has_async_recording_error(self) -> bool:
         return self._error_event.is_set()
@@ -1310,11 +1206,11 @@ def main() -> None:
             _send_json_message(result)
             sys.exit(1 if exit_code == 0 else exit_code)
 
-        result = with_transcription_selection({
+        result = with_end_reason(with_transcription_selection({
             "success": True,
             "outputPath": recovered_path or args.output,
             "duration": recorder.recording_duration,
-        }, getattr(recorder, "transcription_selection", None))
+        }, getattr(recorder, "transcription_selection", None)), recorder)
         _send_json_message(result)
         sys.exit(exit_code)
 
@@ -1342,6 +1238,7 @@ def main() -> None:
                     break
                 if not recorder.is_recording():
                     break
+                recorder.check_microphone_data()
                 time.sleep(1)
             finish_capture_from_stdin_or_duration()
         else:
@@ -1355,6 +1252,7 @@ def main() -> None:
                     break
                 if not recorder.is_recording():
                     break
+                recorder.check_microphone_data()
                 try:
                     mic, desktop = recorder.get_audio_levels()
                     _send_json_message({

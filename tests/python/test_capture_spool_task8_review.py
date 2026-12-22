@@ -171,27 +171,21 @@ def test_windows_desktop_only_spool_has_no_microphone_track(tmp_path):
     recorder._release_capture_spools()
 
 
-def test_windows_desktop_only_spool_failure_never_offers_a_microphone_fallback(tmp_path):
-    """desktop-only has no mic to degrade onto; its copy must not promise one."""
+def test_windows_desktop_only_spool_failure_ends_the_recording(tmp_path, monkeypatch):
+    """desktop-only has no mic to go on with; its copy must not promise one."""
     recorder = windows_mod.AudioRecorder.__new__(windows_mod.AudioRecorder)
     recorder.include_mic = False
     recorder.include_desktop = True
+    recorder.is_recording = True
     recorder._desktop_spool_warning = None
-
-    warned = []
-    original = windows_mod._send_warning_message
-    windows_mod._send_warning_message = lambda code, message, **kw: warned.append(
-        (code, message, kw)
-    )
-    try:
-        recorder._note_desktop_spool_failure("Desktop capture spool failed: disk full")
-    finally:
-        windows_mod._send_warning_message = original
-
-    assert warned and warned[0][0] == "DESKTOP_SPOOL_FAILED"
-    help_text = (warned[0][2].get("help") or "").lower()
-    assert "microphone" not in help_text, help_text
-    assert "continues with microphone audio" not in help_text
+    sent = []
+    monkeypatch.setattr(
+        windows_mod, "_send_error_message", lambda code, message, **kw: sent.append((code, message + kw["help"])))
+    recorder._note_desktop_spool_failure("Desktop capture spool failed: disk full.")
+    recorder._note_desktop_spool_failure("again")
+    ((code, text),) = sent
+    assert code == recorder.end_reason == "DESKTOP_ONLY_SOURCE_LOST"
+    assert "microphone" not in text.lower() and recorder.is_recording is False
 
 
 def test_windows_default_spool_failure_still_degrades_to_mic_only(tmp_path):
@@ -510,6 +504,7 @@ def _make_macos_spool_recorder(tmp_path, *, channels=2):
     recorder._error_lock = threading.Lock()
     recorder._desktop_runtime_failure = None
     recorder._desktop_runtime_warning_sent = False
+    recorder.level_lock = threading.Lock()
     recorder.include_mic = True
     recorder.include_desktop = True
     recorder.desktop_capture = SimpleNamespace(
@@ -555,7 +550,7 @@ def test_macos_empty_desktop_spool_stays_mic_only(tmp_path):
 
 
 def test_macos_desktop_sink_failure_closes_without_pad_and_uses_mic_only(tmp_path, monkeypatch):
-    """Critical 4: late desktop failure must not mix a partial desktop track."""
+    """A desktop track whose writer failed must not go into the mix."""
     recorder = _make_macos_spool_recorder(tmp_path)
     warnings = []
     monkeypatch.setattr(

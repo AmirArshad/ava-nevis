@@ -339,17 +339,17 @@ def test_stop_ends_the_threads_then_commits_both_tracks_then_finalizes(session):
     s.trace.clear()
     s.recorder.stop_recording()
     assert s.trace == [
-        *JOINED, "close mic pad None", "close desktop pad 4800",
+        *JOINED, "close mic pad None", "close desktop pad None",
         "include desktop True", "state finalizing",
     ]
     assert s.desktop.stopped_with_sink and s.desktop.audio_sink is None and s.desktop.status_wakeup_event is None
     [data] = s.finalized
     assert data["includeDesktop"] is True and data["primaryTrack"] == "mic"
-    assert {n: t["committedFrames"] for n, t in data["tracks"].items()} == {"mic": 4800, "desktop": 4800}
+    assert {n: t["committedFrames"] for n, t in data["tracks"].items()} == {"mic": 4800, "desktop": 2400}
     assert set(data["alignment"].values()) == {0}
     assert s.samples["mic"].shape == (4800, 1) and np.all(s.samples["mic"] == 0.25)
-    assert s.samples["desktop"].shape == (4800, 2)
-    assert np.all(s.samples["desktop"][:2400] == 0.5) and not s.samples["desktop"][2400:].any()
+    # The mixer fills the rest. A pad would count as desktop audio after the microphone's end.
+    assert s.samples["desktop"].shape == (2400, 2) and np.all(s.samples["desktop"] == 0.5)
     assert s.recorder.recording_failure is None and s.recorder.recording_duration == 2.5
     assert s.recorder.final_output_path.endswith("recording.opus")
     assert s.codes[-1] == "audio_mixing" and released(s)
@@ -444,7 +444,7 @@ def test_desktop_only_stop_without_audio_fails_and_saves_nothing(session):
 # --- failures while recording --------------------------------------------------------------
 
 
-def test_a_late_desktop_failure_saves_the_microphone_only(session):
+def test_a_late_desktop_failure_keeps_the_desktop_audio_before_it(session):
     s = session()
     s.start()
     s.record()
@@ -453,15 +453,17 @@ def test_a_late_desktop_failure_saves_the_microphone_only(session):
     assert s.recorder._consume_desktop_helper_failure() == "Desktop audio capture failed: helper died"
     s.recorder._consume_desktop_helper_failure()
     assert s.codes.count("DESKTOP_AUDIO_FAILED") == 1 and s.recorder.is_recording()
+    # The app can no longer mute it, so nothing more is kept.
+    assert s.desktop.audio_filter(np.ones((480, 2), dtype=np.float32)) is None
     assert s.recorder.set_source_muted("desktop", True) is False
     s.trace.clear()
     s.recorder.stop_recording()
-    assert "close desktop pad None" in s.trace and "include desktop False" in s.trace
-    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+    assert "close desktop pad None" in s.trace and "include desktop True" in s.trace
+    assert s.finalized[0]["includeDesktop"] is True and len(s.samples["desktop"]) == 2400 and s.recorder.recording_failure is None
     assert "NO_DESKTOP_AUDIO_CAPTURED" not in s.codes
 
 
-def test_a_helper_that_dies_just_before_stop_saves_the_microphone_only(session):
+def test_a_helper_that_dies_just_before_stop_keeps_its_audio(session):
     s = session()
     s.start()
     s.record()
@@ -469,7 +471,7 @@ def test_a_helper_that_dies_just_before_stop_saves_the_microphone_only(session):
     s.desktop.error_event.set()
     s.recorder.stop_recording()
     assert s.codes.count("DESKTOP_AUDIO_FAILED") == 1 and "close desktop pad None" in s.trace
-    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+    assert s.finalized[0]["includeDesktop"] is True and s.recorder.recording_failure is None
 
 
 def test_a_desktop_track_that_fails_only_at_stop_is_left_out_of_the_mix(session):
@@ -480,7 +482,7 @@ def test_a_desktop_track_that_fails_only_at_stop_is_left_out_of_the_mix(session)
     s.recorder.stop_recording()
     [warning] = [m for m in s.sent if m.get("code") == "DESKTOP_SPOOL_FAILED"]
     assert warning["message"] == (
-        "Desktop capture spool failed: disk stalled Continuing with microphone audio only.")
+        "Desktop capture spool failed: disk stalled. Continuing with microphone audio only.")
     assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
 
 
@@ -494,7 +496,7 @@ def test_a_desktop_thread_that_fails_after_the_start_keeps_the_microphone(sessio
     s.desktop.drain_error = None
     assert s.recorder.is_recording() and not s.recorder._has_async_recording_error()
     s.recorder.stop_recording()
-    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+    assert s.finalized[0]["includeDesktop"] is True and s.recorder.recording_failure is None
 
 
 def test_a_microphone_that_fails_after_the_start_is_a_failure_and_keeps_the_capture(session):
@@ -510,14 +512,14 @@ def test_a_microphone_that_fails_after_the_start_is_a_failure_and_keeps_the_capt
     assert s.finalized == [] and s.captures == ["recording.capture"] and released(s)
 
 
-def test_a_helper_that_fails_to_stop_saves_the_microphone_only(session):
+def test_a_helper_that_fails_to_stop_keeps_its_audio(session):
     s = session()
     s.start()
     s.record()
     s.helper_stop_error = RuntimeError("no answer")
     s.recorder.stop_recording()
     assert "DESKTOP_STOP_FAILED" in s.codes and s.desktop.audio_sink is None
-    assert s.finalized[0]["includeDesktop"] is False and s.recorder.recording_failure is None
+    assert s.finalized[0]["includeDesktop"] is True and s.recorder.recording_failure is None
 
 
 def test_a_stalled_microphone_writer_stops_the_session_and_keeps_the_capture(session):

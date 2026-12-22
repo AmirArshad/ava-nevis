@@ -121,6 +121,11 @@ def test_macos_recorder_desktop_sink_failure_degrades_to_mic_only():
     recorder._desktop_runtime_failure = None
     recorder._desktop_runtime_warning_sent = False
     recorder._error_event = threading.Event()
+    recorder.level_lock = threading.Lock()
+    recorder._running_lock = threading.Lock()
+    recorder.is_running = True
+    recorder._desktop_spool = None
+    recorder._desktop_spool_accepted_any = False
     # Default two-source capture: the degradation copy must still offer mic-only.
     recorder.include_mic = True
     recorder.include_desktop = True
@@ -149,14 +154,19 @@ def test_macos_recorder_desktop_sink_failure_degrades_to_mic_only():
     assert recorder._has_async_recording_error() is False
 
 
-def test_macos_desktop_only_sink_failure_never_offers_a_microphone_fallback():
-    """desktop-only has no mic to degrade onto; its copy must not promise one."""
+def test_macos_desktop_only_sink_failure_ends_the_recording():
+    """desktop-only has no mic to go on with; its copy must not promise one."""
     from backend.audio import macos_recorder as macos_mod
 
     recorder = macos_mod.MacOSAudioRecorder.__new__(macos_mod.MacOSAudioRecorder)
     recorder._desktop_runtime_failure = None
     recorder._desktop_runtime_warning_sent = False
     recorder._error_event = threading.Event()
+    recorder.level_lock = threading.Lock()
+    recorder._running_lock = threading.Lock()
+    recorder.is_running = True
+    recorder._desktop_spool = None
+    recorder._desktop_spool_accepted_any = False
     recorder.include_mic = False
     recorder.include_desktop = True
     recorder.desktop_capture = SimpleNamespace(
@@ -167,15 +177,16 @@ def test_macos_desktop_only_sink_failure_never_offers_a_microphone_fallback():
 
     warned = []
 
-    original = macos_mod._send_warning_message
-    macos_mod._send_warning_message = lambda code, message, **kw: warned.append(
+    original = macos_mod._send_error_message
+    macos_mod._send_error_message = lambda code, message, **kw: warned.append(
         (code, message, kw)
     )
     try:
         recorder._consume_desktop_helper_failure()
     finally:
-        macos_mod._send_warning_message = original
+        macos_mod._send_error_message = original
 
-    assert warned and warned[0][0] == "DESKTOP_AUDIO_FAILED"
+    assert warned and warned[0][0] == "DESKTOP_ONLY_SOURCE_LOST"
     assert "microphone" not in warned[0][1].lower()
     assert "microphone audio only" not in (warned[0][2].get("help") or "").lower()
+    assert recorder.is_running is False

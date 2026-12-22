@@ -9,7 +9,9 @@ from typing import Any
 
 
 def apply_helper_error(capture: Any, payload: dict) -> None:
-    """Store the first actionable helper error for startup reporting."""
+    """Store the first actionable helper error, unless the helper was already told to stop."""
+    if getattr(capture, "_stop_requested", False):
+        return
     error = payload.get('error', '')
     code = payload.get('code', 'unknown')
 

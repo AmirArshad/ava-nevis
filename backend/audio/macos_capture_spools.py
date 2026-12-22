@@ -25,8 +25,11 @@ class MacOSCaptureSpools:
     def _gate_desktop_chunk(self, chunk: np.ndarray) -> Optional[np.ndarray]:
         """Apply live desktop mute gate at capture time (before Swift read batching).
 
-        None drops the chunk: the capture is held, and only its level is shown.
+        None drops the chunk: the capture is held, and only its level is shown, or the desktop
+        audio was reported as lost, and then the app offers no mute for it any more.
         """
+        if self._desktop_runtime_failure:
+            return None
         held = self._hold.held
         gated = self._get_mute_controller().desktop.process_float32(chunk)
         if not held:
@@ -117,9 +120,6 @@ class MacOSCaptureSpools:
 
     def _close_capture_spools_for_mix(self) -> None:
         """Close/commit spools and prepare the manifest for bounded finalization."""
-        mic_frames = 0
-        include_desktop = False
-        desktop_kept_apart = False
         if self._mic_spool is not None:
             mic_result = self._mic_spool.close()
             self._mic_spool = None
@@ -130,40 +130,8 @@ class MacOSCaptureSpools:
                 with self._error_lock:
                     self._last_error = self._spool_close_fail_reason
                 self._error_event.set()
-            else:
-                mic_frames = mic_result.committed_frames
 
-        if self._desktop_spool is not None:
-            desktop_failed = bool(self._desktop_runtime_failure)
-            # Late desktop failure: close at last valid frame (no mic-length pad)
-            # and discard desktop for mic-only mix. Empty desktop: never pad silence.
-            # v2.9 keeps this conservative policy. Linux may mix already-committed
-            # desktop after a vanished monitor; macOS helper failure is not proven
-            # safe to keep (partial/corrupt CoreAudio or ScreenCaptureKit output).
-            pad_to = None
-            if (
-                self.include_mic
-                and
-                not desktop_failed
-                and self._desktop_spool_accepted_any
-                and mic_frames > 0
-            ):
-                pad_to = mic_frames
-            desk_result = self._desktop_spool.close(final_frame_count=pad_to)
-            self._desktop_spool = None
-            desktop_kept_apart = self.include_mic and bool(desk_result.fail_reason)
-            if desk_result.fail_reason and not desktop_failed:
-                self._note_desktop_runtime_failure(
-                    f"Desktop capture spool failed: {desk_result.fail_reason}",
-                    code="DESKTOP_SPOOL_FAILED",
-                )
-                desktop_failed = True
-
-            include_desktop = (
-                not desktop_failed
-                and self._desktop_spool_accepted_any
-                and desk_result.committed_frames > 0
-            )
+        include_desktop, desktop_kept_apart = self._close_desktop_spool()
 
         if not self.include_mic:
             if not include_desktop:

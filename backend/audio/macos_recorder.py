@@ -31,6 +31,7 @@ from .capture_mode import resolve_capture_mode
 from .mute_gate import RecorderMuteController
 from .macos_capture_spools import MacOSCaptureSpools
 from .macos_capture_state import MacOSCaptureState
+from .source_loss import SourceLoss, with_end_reason
 from .macos_desktop_diagnostics import (
     build_desktop_diagnostics,
     format_desktop_diagnostics_summary,
@@ -140,7 +141,7 @@ except ImportError as e:
     print(f"Swift audio capture import failed: {e}", file=sys.stderr)
 
 
-class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
+class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
     """
     macOS audio recorder with sounddevice (microphone) and the Swift helper (desktop).
 
@@ -271,9 +272,6 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         self.final_output_path = None
         self.recording_duration = 0.0
         self.desktop_diagnostics = {}
-        # Late desktop failures degrade to mic-only; mic failures remain hard errors.
-        self._desktop_runtime_failure = None
-        self._desktop_runtime_warning_sent = False
         self._get_mute_controller().reset()
 
         print(f"Initialized macOS audio recorder", file=sys.stderr)
@@ -341,8 +339,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         self._error_event.clear()
         with self._error_lock:
             self._last_error = None
-        self._desktop_runtime_failure = None
-        self._desktop_runtime_warning_sent = False
+        self._reset_source_loss()
         self._get_mute_controller().reset()
 
         self._mic_started_event.clear()
@@ -628,6 +625,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
                 if not self._get_running():
                     return
 
+                self.last_mic_data_time = self.capture_clock()
                 if status:
                     print(f"Mic status: {status}", file=sys.stderr)
 
@@ -805,41 +803,14 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
                 _send_error_message("DESKTOP_START_FAILED", error_message)
                 self._set_running(False)
             else:
-                # After a successful start, keep mic capture running and degrade
-                # to mic-only at stop (matches Windows warn-and-continue policy).
+                # After a successful start the microphone keeps running.
                 self._note_desktop_runtime_failure(error_message, code="DESKTOP_RECORDING_FAILED")
 
-    def _note_desktop_runtime_failure(self, message: str, *, code: str = "DESKTOP_RECORDING_FAILED") -> None:
-        """Record a late desktop failure without discarding microphone audio.
+    def _warn(self, code: str, message: str, **extra: Any) -> None:
+        _send_warning_message(code, message, **extra)
 
-        v2.9 retains this conservative macOS policy: a late helper failure
-        excludes the desktop track from the mix (mic-only), unlike Linux
-        capture-side loss which keeps already-committed desktop frames.
-
-        Desktop-only has no microphone to degrade onto, so its copy must never
-        offer one; that failure is made terminal by ``_close_capture_spools_for_mix``.
-        """
-        if not self._desktop_runtime_failure:
-            self._desktop_runtime_failure = message
-        if self._desktop_runtime_warning_sent:
-            return
-        self._desktop_runtime_warning_sent = True
-        print(f"WARNING: {message}", file=sys.stderr)
-        if not self.include_mic:
-            _send_warning_message(
-                code,
-                message,
-                help=(
-                    "Desktop audio capture failed after recording started and this "
-                    "recording requested desktop audio only."
-                ),
-            )
-            return
-        _send_warning_message(
-            code,
-            f"{message} Continuing with microphone audio only.",
-            help="Desktop audio capture failed after recording started. The saved file will contain microphone audio only.",
-        )
+    def _error(self, code: str, message: str, **extra: Any) -> None:
+        _send_error_message(code, message, **extra)
 
     def _warn_desktop_manifest_update_failed(self, error: Exception) -> None:
         _send_warning_message(
@@ -849,7 +820,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         )
 
     def _consume_desktop_helper_failure(self) -> Optional[str]:
-        """If the Swift helper failed mid-session, warn once and continue mic-only."""
+        """If the Swift helper failed mid-session, report it once and go on without it."""
         if not self.desktop_capture or not hasattr(self.desktop_capture, 'error_event'):
             return None
         if not self.desktop_capture.error_event.is_set():
@@ -1018,7 +989,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             self._release_capture_spools()
             return
 
-        # Process and save audio (mic-only when desktop failed late)
+        # Process and save audio
         print(f"Processing audio...", file=sys.stderr)
         try:
             ok = self._finalize_from_capture_spools()
@@ -1208,12 +1179,12 @@ def main():
             _send_json_message(result)
             sys.exit(1 if exit_code == 0 else exit_code)
 
-        result = with_transcription_selection({
+        result = with_end_reason(with_transcription_selection({
             'success': True,
             'outputPath': recovered_path or args.output,
             'duration': recorder.recording_duration,
             'desktopDiagnostics': recorder.desktop_diagnostics,
-        }, getattr(recorder, 'transcription_selection', None))
+        }, getattr(recorder, 'transcription_selection', None)), recorder)
         _send_json_message(result)
         sys.exit(exit_code)
 
@@ -1256,6 +1227,7 @@ def main():
                 recorder._consume_desktop_helper_failure()
                 if not recorder.is_recording():
                     break
+                recorder.check_microphone_data()
                 stop_event.wait(1)
             emit_async_recording_error_if_needed()
             finish_capture_from_stdin_or_duration()
@@ -1268,11 +1240,11 @@ def main():
                 if emit_async_recording_error_if_needed():
                     break
 
-                # Late desktop helper failures degrade to mic-only; keep recording.
                 recorder._consume_desktop_helper_failure()
 
                 if not recorder.is_recording():
                     break
+                recorder.check_microphone_data()
 
                 try:
                     # Send audio levels as JSON to stdout (Electron will parse this)

@@ -320,6 +320,8 @@ def test_a_missing_profile_stops_before_any_write(capture, owned):
 @pytest.mark.parametrize("primary", ["mic", "desktop"])
 def test_an_empty_primary_track_is_refused(capture, primary):
     cap = capture(primary=primary)
+    if primary == "mic":
+        cap.coordinator.set_include_desktop(False)
     segment = MIC if primary == "mic" else DESKTOP
     cap.coordinator.commit_track(primary, [segment], committed_frames=0)
     error = cap.finalize_error()
@@ -328,6 +330,15 @@ def test_an_empty_primary_track_is_refused(capture, primary):
     assert cap.trace == START
     assert cap.saved_state() == "finalizing"
     assert segment in cap.files()
+
+
+def test_a_microphone_that_never_delivered_is_silence_beside_the_desktop_audio(capture):
+    cap = capture()
+    cap.coordinator.commit_track("mic", [MIC], committed_frames=0)
+    result = cap.finalize()
+    assert result.duration == pytest.approx(0.1)
+    samples = np.frombuffer(cap.output.read_bytes()[-FRAMES * 4:], dtype="<i2") / 32767
+    assert samples == pytest.approx(0.3, abs=0.01)
 
 
 def test_a_track_shorter_than_committed_keeps_the_capture(capture):

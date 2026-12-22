@@ -109,13 +109,12 @@ def test_linux_stop_path_guards_processing_exceptions():
 
 def test_linux_late_desktop_failure_does_not_hard_fail_stop():
     source = _read(LINUX_RECORDER)
-    assert "def _note_desktop_runtime_failure" in source
     resolve = source.split("def _resolve_async_recording_failure", 1)[1].split(
         "def _finalize_recording_failure", 1
     )[0]
     assert "DESKTOP_AUDIO_FAILED" not in resolve
     desktop_except = source.split("ERROR in desktop recording", 1)[1].split(
-        "def _note_desktop_runtime_failure", 1
+        "def _warn(", 1
     )[0]
     assert "_note_desktop_runtime_failure" in desktop_except
     assert "_error_event.set()" not in desktop_except
@@ -134,14 +133,13 @@ def test_macos_stop_path_guards_processing_exceptions():
 
 def test_macos_late_desktop_failure_does_not_hard_fail_stop():
     source = _read(MACOS_RECORDER)
-    assert "def _note_desktop_runtime_failure" in source
     resolve = source.split("def _resolve_async_recording_failure", 1)[1].split(
         "def _finalize_recording_failure", 1
     )[0]
     assert "DESKTOP_AUDIO_FAILED" not in resolve
     assert "_consume_desktop_helper_failure" in resolve
     desktop_except = source.split("ERROR in desktop recording", 1)[1].split(
-        "def _note_desktop_runtime_failure", 1
+        "def _warn(", 1
     )[0]
     assert "_note_desktop_runtime_failure" in desktop_except
     assert "_error_event.set()" not in desktop_except

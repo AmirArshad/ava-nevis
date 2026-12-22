@@ -973,7 +973,7 @@ def test_aligned_mix_opens_each_normalized_input_once_per_pass(tmp_path, monkeyp
     assert open_counts == {mic_path: 1, desk_path: 1}
 
 
-def test_v1_profiles_cap_aligned_frame_count_at_mic():
+def test_desktop_audio_lengthens_the_file_only_beyond_the_limit():
     from audio.streaming_post_processor import _aligned_frame_count
 
     alignment = {
@@ -981,33 +981,21 @@ def test_v1_profiles_cap_aligned_frame_count_at_mic():
         "desktopTrimFrames": 0,
         "desktopLeadingPadFrames": 0,
     }
-    for profile in ("windows-v1", "macos-v1", "linux-v1"):
-        mic_pad, desk_pad, total = _aligned_frame_count(
-            1000,
-            5000,
-            include_desktop=True,
-            alignment=alignment,
-            profile=profile,
-        )
-        assert total == 1000, profile
-        assert mic_pad == 0
-        assert desk_pad == 0
-
-    # pad_to=mic_frames plus a desktop leading pad must not extend past mic.
-    for profile in ("windows-v1", "macos-v1", "linux-v1"):
-        _, desk_pad, total = _aligned_frame_count(
-            1000,
-            1000,
-            include_desktop=True,
-            alignment={
-                "micLeadingPadFrames": 0,
-                "desktopTrimFrames": 0,
-                "desktopLeadingPadFrames": 200,
-            },
-            profile=profile,
-        )
-        assert total == 1000, profile
-        assert desk_pad == 200
+    mic, limit = 60 * 48000, 5 * 48000
+    for desktop, change, expected in (
+        (mic - 1000, {}, mic),
+        (mic + limit, {}, mic),
+        (mic + limit + 1, {}, mic + limit + 1),
+        # What counts is where the desktop audio ends in the file.
+        (mic + limit, {"desktopLeadingPadFrames": 200}, mic + limit + 200),
+        (mic + limit + 200, {"desktopTrimFrames": 200}, mic),
+        (mic + limit + 200, {"micLeadingPadFrames": 200}, mic + 200),
+    ):
+        _, _, total = _aligned_frame_count(
+            mic, desktop, include_desktop=True, alignment={**alignment, **change})
+        assert total == expected, (desktop, change)
+    assert _aligned_frame_count(mic, 2 * mic, include_desktop=False, alignment=alignment)[2] == mic
+    assert _aligned_frame_count(0, 1000, include_desktop=True, alignment=alignment)[2] == 1000
 
 
 def test_final_duration_matches_expectation():
@@ -1024,7 +1012,7 @@ def test_final_duration_matches_expectation():
     assert final_duration_matches_expectation(120.0, None) is False
 
 
-def test_expected_output_duration_v1_profiles_cap_at_mic():
+def test_expected_output_duration_follows_the_length_rule():
     from audio.streaming_post_processor import expected_output_duration_seconds
 
     data = {
@@ -1040,9 +1028,16 @@ def test_expected_output_duration_v1_profiles_cap_at_mic():
             "desktop": {"committedFrames": 48000 * 120, "sampleRate": 48000},
         },
     }
-    for profile in ("windows-v1", "macos-v1", "linux-v1"):
-        data["processingProfile"] = profile
-        assert expected_output_duration_seconds(data) == 60.0, profile
+    assert expected_output_duration_seconds(data) == 120.0
+    assert expected_output_duration_seconds(data, cut_at_microphone=True) == 60.0
+    data["tracks"]["desktop"]["sampleRate"] = 44100  # Windows: each device has its own rate.
+    for seconds, expected in ((120, 120.0), (65, 60.0), (66, 66.0)):
+        data["tracks"]["desktop"]["committedFrames"] = 44100 * seconds
+        assert expected_output_duration_seconds(data) == expected
+    data["tracks"]["desktop"].update(committedFrames=48000 * 120, sampleRate=48000)
+    data["includeDesktop"] = False
+    assert expected_output_duration_seconds(data) == 60.0
+    data["includeDesktop"] = True
 
     data["alignment"]["desktopLeadingPadFrames"] = 4800
     data["tracks"]["desktop"]["committedFrames"] = 48000 * 60
@@ -1056,10 +1051,7 @@ def test_linux_v1_profile_helpers():
     assert spp._profile_uses_one_sided("linux-v1") is True
     assert spp._profile_enhances_mic_before_mix("linux-v1") is True
     assert spp._profile_enhances_after_mix("linux-v1") is False
-    assert spp._profile_caps_at_mic("linux-v1") is True
     assert spp._profile_requires_native_48k("macos-v1") is True
-    assert spp._profile_caps_at_mic("macos-v1") is True
-    assert spp._profile_caps_at_mic("windows-v1") is True
 
 
 def test_linux_v1_float32_session_finalizes(tmp_path, monkeypatch):
@@ -1080,7 +1072,7 @@ def test_linux_v1_float32_session_finalizes(tmp_path, monkeypatch):
         coordinator=coordinator,
     )
     got = _read_wav_int16(Path(result.final_path))
-    # linux-v1 is bounded by the microphone timeline (interleaved stereo int16).
+    # linux-v1 ends with the microphone here (interleaved stereo int16).
     assert abs(len(got) // 2 - 4800) <= 2
 
 

@@ -1,14 +1,26 @@
 """Shared macOS/Linux capture start-alignment frame geometry.
 
 Timestamp math for spool manifests and the legacy in-memory aligner lives
-here so both platforms persist the same trim/pad counts. Mix duration is
-capped separately in ``streaming_post_processor`` against the microphone
-timeline.
+here so both platforms persist the same trim/pad counts, and the rule for the
+length of the finished file.
 """
 
 from __future__ import annotations
 
 from typing import Optional
+
+# Desktop audio that runs further than this past the end of the microphone is kept, and the
+# microphone is filled with silence. Less is cut. It has to exceed what a normal recording shows:
+# the last blocks of two devices (under a second), and on Windows, where wall time places the
+# desktop audio, a sample clock that drifts by 100 ppm over a whole working day (three seconds).
+DESKTOP_OVERRUN_LIMIT_SECONDS = 5.0
+
+
+def finished_length(mic_end: float, desktop_end: float, rate: float = 1.0) -> float:
+    """Where the finished file ends, in frames of ``rate``, or in seconds."""
+    if mic_end <= 0 or desktop_end - mic_end > DESKTOP_OVERRUN_LIMIT_SECONDS * rate:
+        return desktop_end
+    return mic_end
 
 
 def compute_capture_alignment_frames(
