@@ -40,8 +40,10 @@ DEFAULT_MIN_TURN_SECONDS = 0.5
 
 # How far apart two windows may time the same spoken word.
 SAME_WORD_SECONDS = 0.5
-# Two words that start this close together are one sound: two steps of the speech engine.
-SAME_SOUND_SECONDS = 0.16
+# Two words that start this close together are one sound: one step of the speech engine.
+SAME_SOUND_SECONDS = 0.081
+# How much of an estimated word is sound. The rest of its time can be silence.
+ESTIMATED_WORD_SECONDS = 0.3
 
 _NON_WORD_RE = re.compile(r"[^\w]+")
 
@@ -177,8 +179,9 @@ def _window_owns(window: Optional[Dict[str, Any]], turn: Dict[str, Any], start: 
 class _KeptWords:
     """The words of the result so far, to find the one that another window heard too."""
 
-    def __init__(self, words: List[Dict[str, Any]]) -> None:
+    def __init__(self, words: List[Dict[str, Any]], heard: Dict[int, Dict[str, List[float]]]) -> None:
         self.words = words
+        self._heard = heard
         self._by_key: Dict[str, List[Dict[str, Any]]] = {}
         self._by_start: List[Dict[str, Any]] = []
         for word in words:
@@ -199,39 +202,47 @@ class _KeptWords:
             other for other in self._by_key.get(_word_key(word["text"]), [])
             if other.get("_window") is not window
             and abs(other["_start"] - word["_start"]) <= SAME_WORD_SECONDS
-            and id(window) not in other.get("_heard", ())
+            and id(window) not in other.get("_matched", ())
         ]
         if not matches:
             return False
         nearest = min(matches, key=lambda other: abs(other["_start"] - word["_start"]))
-        nearest.setdefault("_heard", set()).add(id(window))
+        nearest.setdefault("_matched", set()).add(id(window))
         return True
+
+    def _window_heard(self, window: Optional[Dict[str, Any]], word: Dict[str, Any]) -> bool:
+        starts = self._heard.get(id(window), {}).get(_word_key(word["text"]), ())
+        return any(abs(start - word["_start"]) <= SAME_WORD_SECONDS for start in starts)
 
     def covers_sound(self, word: Dict[str, Any]) -> bool:
         """Say whether another window heard this sound as another word.
 
-        A kept word that the window of ``word`` heard too is not that word.
+        When one of the two windows heard both words, they are not one sound.
         shortcut: a word that starts where one window ends and the next begins can
         look like a piece of the word before it; compare the audio when it matters.
         """
         window = word.get("_window")
-        start = word["_start"]
-        end = start if word.get("estimated") else word["_end"]
-        # No spoken word is longer than this, and an earlier one cannot reach the sound.
+        start, end = _sound(word)
+        # An earlier word cannot reach the sound: no spoken word is this long.
         first = bisect_left(self._by_start, start - 2.0, key=lambda item: item["_start"])
         for other in self._by_start[first:]:
-            other_start = other["_start"]
+            other_start, other_end = _sound(other)
             if other_start > max(end, start + SAME_SOUND_SECONDS):
                 break
-            if other.get("_window") is window or id(window) in other.get("_heard", ()):
-                continue
-            other_end = other["_end"]
-            if other.get("estimated"):
-                other_end = min(other_end, other_start + SAME_WORD_SECONDS)
-            if abs(other_start - start) <= SAME_SOUND_SECONDS or other_start < end and start < other_end \
-                    or other_start <= start < other_end:
+            same_sound = abs(other_start - start) <= SAME_SOUND_SECONDS or other_start < end and start < other_end
+            if (
+                same_sound
+                and other.get("_window") is not window
+                and not self._window_heard(window, other)
+                and not self._window_heard(other.get("_window"), word)
+            ):
                 return True
         return False
+
+
+def _sound(word: Dict[str, Any]) -> tuple[float, float]:
+    end = word["_end"]
+    return word["_start"], min(end, word["_start"] + ESTIMATED_WORD_SECONDS) if word.get("estimated") else end
 
 
 def _add_edge_words(
@@ -240,6 +251,7 @@ def _add_edge_words(
     neighbour_words: List[Dict[str, Any]],
     turns: List[Dict[str, Any]],
     brief_turns: List[Dict[str, Any]],
+    heard: Dict[int, Dict[str, List[float]]],
 ) -> None:
     """Add the words that overlap no turn, and those that only a neighbour window heard.
 
@@ -249,7 +261,7 @@ def _add_edge_words(
     such a word too. The window of the word's own turn comes first; a word of
     another window is added only when it is no second hearing of the same sound.
     """
-    kept = _KeptWords(assigned)
+    kept = _KeptWords(assigned, heard)
     near_turns = _turns_near(turns)
     near_brief_turns = _turns_near(brief_turns)
     known_speakers = {turn["speaker"] for turn in turns}
@@ -268,9 +280,7 @@ def _add_edge_words(
             unowned.append(candidate)
         elif not kept.match_same_word(candidate):
             kept.add(candidate)
-    # First find every word that was heard twice: those say which other words are not the same sound.
-    unowned.sort(key=lambda item: item["_start"])
-    for word in [item for item in unowned if not kept.match_same_word(item)]:
+    for word in sorted(unowned, key=lambda item: item["_start"]):
         if not kept.match_same_word(word) and not kept.covers_sound(word):
             kept.add(word)
 
@@ -301,6 +311,8 @@ def assign_words_to_speaker_turns(
     assigned: List[Dict[str, Any]] = []
     edge_words: List[Dict[str, Any]] = []
     neighbour_words: List[Dict[str, Any]] = []
+    # Where each window heard each word.
+    heard: Dict[int, Dict[str, List[float]]] = {}
     # Time-bucketed index (2-second bins) per normalized word key so duplicate
     # overlap resolution stays O(1) amortized on repeated words ("the", "and")
     # while preserving exact smallest-insertion-index semantics (L3).
@@ -364,6 +376,9 @@ def assign_words_to_speaker_turns(
         end = _to_float(word.get("end"), math.nan)
         if not math.isfinite(start) or not math.isfinite(end) or end < start:
             continue
+        window = word.get("_window")
+        if window is not None:
+            heard.setdefault(id(window), {}).setdefault(_word_key(text), []).append(start)
 
         # Turns are sorted by start; only turns with turn["start"] < end can overlap.
         hi = bisect_left(turn_starts, end)
@@ -395,7 +410,7 @@ def assign_words_to_speaker_turns(
             "_start": start,
             "_end": end,
         }
-        if not _window_owns(word.get("_window"), best_turn, start):
+        if not _window_owns(window, best_turn, start):
             neighbour_words.append(candidate)
             continue
         key = _word_key(text)
@@ -455,7 +470,7 @@ def assign_words_to_speaker_turns(
                 _index_word(key, duplicate_index, start, end, sorted_insert=True)
 
     brief_turns = [turn for turn in all_turns if turn["end"] - turn["start"] < DEFAULT_MIN_TURN_SECONDS]
-    _add_edge_words(assigned, edge_words, neighbour_words, turns, brief_turns)
+    _add_edge_words(assigned, edge_words, neighbour_words, turns, brief_turns, heard)
     assigned.sort(key=lambda item: (item["start"], item["end"], item["speaker"]))
     return [
         {key: value for key, value in item.items() if not key.startswith("_")}
