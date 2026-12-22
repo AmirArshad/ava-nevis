@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import sys
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -646,6 +647,318 @@ def _nearby_candidates(
     return extra
 
 
+@dataclass
+class _RetrievalRun:
+    """What the steps of one question share. A retry after a rebuild starts with a new one."""
+
+    conn: Optional[sqlite3.Connection]
+    rec_dir: Path
+    idx_path: Path
+    raw_question: str
+    raw_query_tokens: List[str]
+    normalized_scope: Dict[str, Any]
+    block_limit: Optional[int]
+    # Set by _parse_question.
+    scoped_tags: Optional[List[str]] = None
+    scoped_headers: List[Dict[str, Any]] = field(default_factory=list)
+    total_indexed: int = 0
+    scoped_count: int = 0
+    temporal: Dict[str, Any] = field(default_factory=dict)
+    eff_from: Optional[str] = None
+    eff_to: Optional[str] = None
+    date_conflict: bool = False
+    filtered_headers: List[Dict[str, Any]] = field(default_factory=list)
+    entities: Dict[str, Any] = field(default_factory=dict)
+    entity_ids: Set[str] = field(default_factory=set)
+    entity_headers: List[Dict[str, Any]] = field(default_factory=list)
+    topic_tokens: List[str] = field(default_factory=list)
+    # Set by _resolve_follow_up, which can also shorten topic_tokens.
+    deepen: bool = False
+    pronoun: bool = False
+    follow_up: bool = False
+    cited_keys: Set[str] = field(default_factory=set)
+    prior_headers: List[Dict[str, Any]] = field(default_factory=list)
+    carry_tokens: List[str] = field(default_factory=list)
+
+
+def _parse_question(run: _RetrievalRun, now: Optional[date | datetime]) -> None:
+    """Read dates, named recordings, speakers and topic words from the question."""
+    run.scoped_tags = run.normalized_scope["tags"] or None
+    run.scoped_headers = []
+    if run.conn is not None:
+        run.scoped_headers = list_indexed_meeting_headers(
+            run.conn,
+            meeting_ids=run.normalized_scope["meetingIds"],
+            date_from=run.normalized_scope["dateFrom"],
+            date_to=run.normalized_scope["dateTo"],
+            tags=run.scoped_tags,
+        )
+
+    run.total_indexed, run.scoped_count = _count_scoped_meetings(
+        run.rec_dir,
+        run.idx_path,
+        meeting_ids=run.normalized_scope["meetingIds"],
+        date_from=run.normalized_scope["dateFrom"],
+        date_to=run.normalized_scope["dateTo"],
+        tags=run.scoped_tags,
+        conn=run.conn,
+    )
+
+    available_dates = [str(h.get("date") or "")[:10] for h in run.scoped_headers if h.get("date")]
+    run.temporal = parse_temporal_constraints(run.raw_question, available_dates, now=now)
+
+    run.eff_from, run.eff_to, run.date_conflict = _intersect_date_bounds(
+        run.normalized_scope["dateFrom"],
+        run.normalized_scope["dateTo"],
+        run.temporal["dateFrom"],
+        run.temporal["dateTo"],
+    )
+
+    # Filter headers by parsed temporal constraint (respecting disambiguated candidate dates).
+    candidate_date_set = set(run.temporal["candidateDates"])
+    run.filtered_headers = list(run.scoped_headers)
+    if run.date_conflict:
+        run.filtered_headers = []
+    else:
+        if run.eff_from:
+            run.filtered_headers = [h for h in run.filtered_headers if str(h.get("date") or "")[:10] >= run.eff_from[:10]]
+        if run.eff_to:
+            run.filtered_headers = [h for h in run.filtered_headers if str(h.get("date") or "")[:10] <= run.eff_to[:10]]
+        if candidate_date_set:
+            run.filtered_headers = [h for h in run.filtered_headers if str(h.get("date") or "")[:10] in candidate_date_set]
+
+    if run.temporal["latestOnly"] and run.filtered_headers:
+        run.filtered_headers = run.filtered_headers[:1]
+
+    run.entities = match_entities(run.temporal["strippedQuestion"], run.filtered_headers)
+    run.entity_ids = set(run.entities["meetingIds"])
+    run.entity_headers = [h for h in run.filtered_headers if h["meetingId"] in run.entity_ids]
+    _, cleaned_tokens = build_retrieval_query(run.temporal["strippedQuestion"], allow_raw_fallback=False)
+    run.topic_tokens = [
+        tok for tok in cleaned_tokens
+        if tok.casefold() not in run.entities["matchedTokens"] and not _is_generic_token(tok)
+    ]
+
+
+def _resolve_follow_up(
+    run: _RetrievalRun,
+    thread_context: Optional[Dict[str, Any]],
+    prior_turn_context: Optional[Dict[str, Any]],
+) -> None:
+    """Decide whether the question continues the thread, and what it takes over from it."""
+    thread = thread_context if isinstance(thread_context, dict) else {}
+    prior_turn = prior_turn_context or thread.get("priorTurnContext")
+    prior = {**thread, **(prior_turn if isinstance(prior_turn, dict) else {})}
+    last_question = str(prior.get("lastQuestion") or "")
+    run.deepen = bool(_DEEPEN_RE.search(run.raw_question))
+    run.pronoun = bool(_PRONOUN_FOLLOW_UP_RE.search(run.raw_question))
+    # An explicit current entity or time constraint takes precedence over the thread.
+    has_date_filter = bool(run.temporal["dateFrom"] or run.temporal["dateTo"] or run.temporal["latestOnly"])
+    conversational = all(tok.casefold() in _CONVERSATIONAL_FOLLOW_UP_WORDS for tok in run.topic_tokens)
+    has_cue = any(tok.casefold() in _FOLLOW_UP_CUES for tok in run.raw_query_tokens)
+    run.follow_up = (run.deepen or run.pronoun or (conversational and has_cue)) and not run.entity_ids and not has_date_filter
+    run.deepen = run.deepen and run.follow_up
+    prior_ids = set(_context_strings(prior, "lastCitedMeetingIds"))
+    run.cited_keys = set(_context_strings(prior, "lastCitedPassageKeys"))
+    prior_ids.update(key.rsplit(":", 1)[0] for key in run.cited_keys if ":" in key)
+    run.prior_headers = [h for h in run.filtered_headers if run.follow_up and h["meetingId"] in prior_ids]
+    explicit_hints = _context_strings(prior, "priorEntities") + _context_strings(prior, "speakers")
+    run.carry_tokens = []
+    if run.follow_up and (run.deepen or run.pronoun or run.prior_headers):
+        hint_headers = run.prior_headers or run.filtered_headers
+        prior_entities = match_entities(last_question, hint_headers)
+        hinted_speakers = prior_entities["matchedSpeakers"]
+        if not explicit_hints and not hinted_speakers:
+            hinted_speakers = match_entities(
+                str(prior.get("lastAssistantSummary") or ""), hint_headers
+            )["matchedSpeakers"]
+        hints = [*explicit_hints, *hinted_speakers]
+        _, prior_tokens = build_retrieval_query(last_question, allow_raw_fallback=False)
+        prior_topic = [
+            tok
+            for tok in prior_tokens
+            if tok.casefold() not in prior_entities["matchedTokens"]
+            and tok.casefold() not in _CONVERSATIONAL_FOLLOW_UP_WORDS
+            and not _is_generic_token(tok)
+        ]
+        if not hints:
+            # A name mentioned in speech may not be a named speaker in the index.
+            hints = [tok for tok in prior_topic if tok[0].isupper()]
+        if not hints:
+            hints = prior_topic
+        _, run.carry_tokens = build_retrieval_query(" ".join(hints), allow_raw_fallback=False)
+        if not run.prior_headers:
+            carry_ids = set(prior_entities["strongMeetingIds"]) or set(
+                match_entities(" ".join(hints), hint_headers)["strongMeetingIds"]
+            )
+            run.prior_headers = [h for h in hint_headers if h["meetingId"] in carry_ids]
+        run.topic_tokens = [tok for tok in run.topic_tokens if tok.casefold() not in _CONVERSATIONAL_FOLLOW_UP_WORDS]
+
+
+def _build_result(
+    run: _RetrievalRun,
+    mode: str,
+    evidence: List[Dict[str, Any]],
+    tokens: Sequence[str] = (),
+) -> Dict[str, Any]:
+    return {
+        "question": run.raw_question,
+        "retrievalQuery": " ".join(tokens),
+        "queryTokens": list(tokens),
+        "retrievalMode": mode,
+        "detectedDateFilter": run.temporal["detectedLabel"] or "",
+        "matchedEntities": {
+            "titles": run.entities["matchedTitles"],
+            "speakers": run.entities["matchedSpeakers"],
+            "tags": run.entities["matchedTags"],
+        },
+        "totalIndexedMeetings": run.total_indexed,
+        "searchedMeetingCount": run.scoped_count,
+        "matchedMeetingCount": len({item["meetingId"] for item in evidence}),
+        "evidence": evidence,
+    }
+
+
+def _direct_evidence(run: _RetrievalRun, strong_ids: Set[str], token_cap: int) -> List[Dict[str, Any]]:
+    """The full transcripts of the recordings in question, or nothing when they do not fit."""
+    strong_entity_headers = [h for h in run.entity_headers if h["meetingId"] in strong_ids]
+    direct_headers = run.prior_headers if (run.deepen or not run.topic_tokens) and run.prior_headers else run.filtered_headers
+    if run.entity_headers and not run.topic_tokens:
+        direct_headers = run.entity_headers
+    elif strong_entity_headers and 1 <= len(strong_entity_headers) <= MAX_OVERVIEW_MEETINGS:
+        direct_headers = strong_entity_headers
+    direct = _retrieve_direct_evidence(
+        run.conn, direct_headers,
+        block_cap=min(MAX_DIRECT_EVIDENCE_BLOCKS, run.block_limit) if run.block_limit is not None else MAX_DIRECT_EVIDENCE_BLOCKS,
+        token_cap=token_cap,
+    )
+    return direct
+
+
+def _search_passages(
+    run: _RetrievalRun,
+    query_tokens: Sequence[str],
+    headers: Sequence[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Search the given recordings. Returns the hits and the passage budget they were searched with."""
+    per_meeting = _passage_budget(len(headers), deepen=run.deepen)
+    if not query_tokens:
+        return [], per_meeting
+    meeting_ids = run.normalized_scope["meetingIds"]
+    if run.conn is not None and (headers != run.scoped_headers or meeting_ids is not None):
+        meeting_ids = [h["meetingId"] for h in headers]
+    response = search_history_index(
+        run.rec_dir,
+        run.idx_path,
+        query=" ".join(query_tokens),
+        limit=12,
+        max_matches_per_meeting=per_meeting,
+        meeting_ids=meeting_ids,
+        date_from=run.eff_from,
+        date_to=run.eff_to,
+        tags=run.scoped_tags,
+        sync=False,
+        conn=run.conn,
+        qa_stopwords=_CONVERSATIONAL_FOLLOW_UP_WORDS,
+    )
+    hits = []
+    for meeting in response["meetings"]:
+        mid = meeting["meetingId"]
+        for passage in meeting["matches"]:
+            text = str(passage.get("text") or "").strip()
+            kind = passage.get("kind") or "transcript"
+            if not text or kind == "title" or passage.get("matchedBody") is False:
+                continue
+            hits.append({
+                **passage,
+                "meetingId": mid,
+                "meetingTitle": meeting.get("title") or "Untitled recording",
+                "meetingDate": meeting.get("date") or "",
+                "tag": meeting.get("tag") or "",
+                "kind": kind,
+                "seqIndex": passage.get("seqIndex") or 0,
+                "startMs": passage.get("startMs"),
+                "endMs": passage.get("endMs"),
+                "speaker": passage.get("speaker") or "",
+                "text": text,
+            })
+    return hits, per_meeting
+
+
+def _gather_candidates(
+    run: _RetrievalRun,
+    query_tokens: Sequence[str],
+    target_headers: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Hits, widened or deepened where that helps, with nearby passages. Also the recording order."""
+    candidates, per_meeting = _search_passages(run, query_tokens, target_headers)
+    if not candidates and target_headers != run.filtered_headers and not (run.deepen and run.prior_headers):
+        target_headers = run.filtered_headers
+        candidates, per_meeting = _search_passages(run, query_tokens, target_headers)
+
+    meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
+    if run.conn is not None and 1 <= len(meeting_order) <= 4:
+        upgraded_budget = _passage_budget(len(meeting_order), deepen=run.deepen)
+        if upgraded_budget > per_meeting:
+            matched_id_set = set(meeting_order)
+            matched_headers = [h for h in target_headers if h["meetingId"] in matched_id_set]
+            if matched_headers:
+                candidates, per_meeting = _search_passages(run, query_tokens, matched_headers)
+                meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
+    if run.conn is not None:
+        anchor_ids = list(dict.fromkeys([*meeting_order, *(h["meetingId"] for h in run.prior_headers)]))
+        candidates += _nearby_candidates(
+            run.conn, candidates, run.cited_keys, anchors=anchor_ids, passage_budget=per_meeting, deepen=run.deepen,
+        )
+    return candidates, meeting_order
+
+
+def _rank_and_trim(
+    run: _RetrievalRun,
+    candidates: List[Dict[str, Any]],
+    meeting_order: List[str],
+    token_cap: int,
+) -> List[Dict[str, Any]]:
+    """The passages in the order Chat gets them, cut to the block and token budgets."""
+    for item in candidates:
+        item["alreadyCited"] = f'{item["meetingId"]}:{item["seqIndex"]}' in run.cited_keys
+    # Spend the first slots across recordings in router order. Within each recording,
+    # put fresh matching passages and expansion context ahead of previously cited text.
+    carried = {tok.casefold() for tok in run.carry_tokens}
+    by_meeting: Dict[str, List[Dict[str, Any]]] = {}
+    for item in _merge_adjacent_candidates(candidates):
+        by_meeting.setdefault(item["meetingId"], []).append(item)
+    routed_ids = list(dict.fromkeys([*meeting_order, *by_meeting]))
+    for items in by_meeting.values():
+        items.sort(key=lambda item: (
+            run.deepen and item["alreadyCited"],
+            bool(item.get("isNeighbor")),
+            item["kind"] != "transcript",
+            item.get("contextDistance", 0),
+            not any(tok.casefold() in carried for tok in extract_query_tokens(item.get("speaker"))),
+            item.get("rank", 0),
+            item["seqIndex"],
+        ))
+
+    matched_recordings = len(routed_ids)
+    final_per_meeting = _passage_budget(matched_recordings, deepen=run.deepen)
+    ordered = [
+        by_meeting[mid][slot]
+        for slot in range(final_per_meeting)
+        for mid in routed_ids
+        if mid in by_meeting and slot < len(by_meeting[mid])
+    ]
+    block_cap = run.block_limit if run.block_limit is not None else (
+        final_per_meeting if matched_recordings <= 1 else MAX_EVIDENCE_BLOCKS
+    )
+    if matched_recordings >= 5:
+        token_cap = min(token_cap, 18_000)
+    missing_hash_ids = [c["meetingId"] for c in ordered if not c.get("sourceTranscriptHash")]
+    header_hashes = _build_source_hash_lookup(run.rec_dir, run.idx_path, missing_hash_ids, conn=run.conn) if missing_hash_ids else {}
+    evidence = _pack_evidence_items(ordered, block_cap=block_cap, token_cap=token_cap, hash_lookup=header_hashes)
+    return evidence
+
+
 def retrieve_evidence(
     recordings_dir: str | Path,
     index_path: str | Path,
@@ -681,285 +994,64 @@ def retrieve_evidence(
     block_limit = max(0, int(max_evidence_blocks)) if max_evidence_blocks is not None else None
 
     def _run_with_conn(conn: Optional[sqlite3.Connection]) -> Dict[str, Any]:
-        scoped_tags = normalized_scope["tags"] or None
-        scoped_headers: List[Dict[str, Any]] = []
-        if conn is not None:
-            scoped_headers = list_indexed_meeting_headers(
-                conn,
-                meeting_ids=normalized_scope["meetingIds"],
-                date_from=normalized_scope["dateFrom"],
-                date_to=normalized_scope["dateTo"],
-                tags=scoped_tags,
-            )
-
-        total_indexed, scoped_count = _count_scoped_meetings(
-            rec_dir,
-            idx_path,
-            meeting_ids=normalized_scope["meetingIds"],
-            date_from=normalized_scope["dateFrom"],
-            date_to=normalized_scope["dateTo"],
-            tags=scoped_tags,
+        run = _RetrievalRun(
             conn=conn,
+            rec_dir=rec_dir,
+            idx_path=idx_path,
+            raw_question=raw_question,
+            raw_query_tokens=raw_query_tokens,
+            normalized_scope=normalized_scope,
+            block_limit=block_limit,
         )
+        _parse_question(run, now)
+        _resolve_follow_up(run, thread_context, prior_turn_context)
 
-        available_dates = [str(h.get("date") or "")[:10] for h in scoped_headers if h.get("date")]
-        temporal = parse_temporal_constraints(raw_question, available_dates, now=now)
-
-        eff_from, eff_to, date_conflict = _intersect_date_bounds(
-            normalized_scope["dateFrom"],
-            normalized_scope["dateTo"],
-            temporal["dateFrom"],
-            temporal["dateTo"],
-        )
-
-        # Filter headers by parsed temporal constraint (respecting disambiguated candidate dates).
-        candidate_date_set = set(temporal["candidateDates"])
-        filtered_headers = list(scoped_headers)
-        if date_conflict:
-            filtered_headers = []
-        else:
-            if eff_from:
-                filtered_headers = [h for h in filtered_headers if str(h.get("date") or "")[:10] >= eff_from[:10]]
-            if eff_to:
-                filtered_headers = [h for h in filtered_headers if str(h.get("date") or "")[:10] <= eff_to[:10]]
-            if candidate_date_set:
-                filtered_headers = [h for h in filtered_headers if str(h.get("date") or "")[:10] in candidate_date_set]
-
-        if temporal["latestOnly"] and filtered_headers:
-            filtered_headers = filtered_headers[:1]
-
-        entities = match_entities(temporal["strippedQuestion"], filtered_headers)
-        entity_ids = set(entities["meetingIds"])
-        entity_headers = [h for h in filtered_headers if h["meetingId"] in entity_ids]
-        _, cleaned_tokens = build_retrieval_query(temporal["strippedQuestion"], allow_raw_fallback=False)
-        topic_tokens = [
-            tok for tok in cleaned_tokens
-            if tok.casefold() not in entities["matchedTokens"] and not _is_generic_token(tok)
-        ]
-
-        thread = thread_context if isinstance(thread_context, dict) else {}
-        prior_turn = prior_turn_context or thread.get("priorTurnContext")
-        prior = {**thread, **(prior_turn if isinstance(prior_turn, dict) else {})}
-        last_question = str(prior.get("lastQuestion") or "")
-        deepen = bool(_DEEPEN_RE.search(raw_question))
-        pronoun = bool(_PRONOUN_FOLLOW_UP_RE.search(raw_question))
-        # An explicit current entity or time constraint takes precedence over the thread.
-        has_date_filter = bool(temporal["dateFrom"] or temporal["dateTo"] or temporal["latestOnly"])
-        conversational = all(tok.casefold() in _CONVERSATIONAL_FOLLOW_UP_WORDS for tok in topic_tokens)
-        has_cue = any(tok.casefold() in _FOLLOW_UP_CUES for tok in raw_query_tokens)
-        follow_up = (deepen or pronoun or (conversational and has_cue)) and not entity_ids and not has_date_filter
-        deepen = deepen and follow_up
-        prior_ids = set(_context_strings(prior, "lastCitedMeetingIds"))
-        cited_keys = set(_context_strings(prior, "lastCitedPassageKeys"))
-        prior_ids.update(key.rsplit(":", 1)[0] for key in cited_keys if ":" in key)
-        prior_headers = [h for h in filtered_headers if follow_up and h["meetingId"] in prior_ids]
-        explicit_hints = _context_strings(prior, "priorEntities") + _context_strings(prior, "speakers")
-        carry_tokens: List[str] = []
-        if follow_up and (deepen or pronoun or prior_headers):
-            hint_headers = prior_headers or filtered_headers
-            prior_entities = match_entities(last_question, hint_headers)
-            hinted_speakers = prior_entities["matchedSpeakers"]
-            if not explicit_hints and not hinted_speakers:
-                hinted_speakers = match_entities(
-                    str(prior.get("lastAssistantSummary") or ""), hint_headers
-                )["matchedSpeakers"]
-            hints = [*explicit_hints, *hinted_speakers]
-            _, prior_tokens = build_retrieval_query(last_question, allow_raw_fallback=False)
-            prior_topic = [
-                tok
-                for tok in prior_tokens
-                if tok.casefold() not in prior_entities["matchedTokens"]
-                and tok.casefold() not in _CONVERSATIONAL_FOLLOW_UP_WORDS
-                and not _is_generic_token(tok)
-            ]
-            if not hints:
-                # A name mentioned in speech may not be a named speaker in the index.
-                hints = [tok for tok in prior_topic if tok[0].isupper()]
-            if not hints:
-                hints = prior_topic
-            _, carry_tokens = build_retrieval_query(" ".join(hints), allow_raw_fallback=False)
-            if not prior_headers:
-                carry_ids = set(prior_entities["strongMeetingIds"]) or set(
-                    match_entities(" ".join(hints), hint_headers)["strongMeetingIds"]
-                )
-                prior_headers = [h for h in hint_headers if h["meetingId"] in carry_ids]
-            topic_tokens = [tok for tok in topic_tokens if tok.casefold() not in _CONVERSATIONAL_FOLLOW_UP_WORDS]
-
-        def result(
-            mode: str,
-            evidence: List[Dict[str, Any]],
-            tokens: Sequence[str] = (),
-        ) -> Dict[str, Any]:
-            return {
-                "question": raw_question,
-                "retrievalQuery": " ".join(tokens),
-                "queryTokens": list(tokens),
-                "retrievalMode": mode,
-                "detectedDateFilter": temporal["detectedLabel"] or "",
-                "matchedEntities": {
-                    "titles": entities["matchedTitles"],
-                    "speakers": entities["matchedSpeakers"],
-                    "tags": entities["matchedTags"],
-                },
-                "totalIndexedMeetings": total_indexed,
-                "searchedMeetingCount": scoped_count,
-                "matchedMeetingCount": len({item["meetingId"] for item in evidence}),
-                "evidence": evidence,
-            }
-
-        if not raw_query_tokens or date_conflict or (scoped_headers and not filtered_headers):
-            return result("targeted", [], topic_tokens)
+        if not run.raw_query_tokens or run.date_conflict or (run.scoped_headers and not run.filtered_headers):
+            return _build_result(run, "targeted", [], run.topic_tokens)
 
         token_cap = max(0, min(MAX_EVIDENCE_TOKENS, (
             max_evidence_tokens if max_evidence_tokens is not None else MAX_EVIDENCE_TOKENS
         )))
-        strong_ids = set(entities["strongMeetingIds"])
-        strong_entity_headers = [h for h in entity_headers if h["meetingId"] in strong_ids]
-        direct_headers = prior_headers if (deepen or not topic_tokens) and prior_headers else filtered_headers
-        if entity_headers and not topic_tokens:
-            direct_headers = entity_headers
-        elif strong_entity_headers and 1 <= len(strong_entity_headers) <= MAX_OVERVIEW_MEETINGS:
-            direct_headers = strong_entity_headers
+        strong_ids = set(run.entities["strongMeetingIds"])
         if conn is not None:
-            direct = _retrieve_direct_evidence(
-                conn, direct_headers,
-                block_cap=min(MAX_DIRECT_EVIDENCE_BLOCKS, block_limit) if block_limit is not None else MAX_DIRECT_EVIDENCE_BLOCKS,
-                token_cap=token_cap,
-            )
+            direct = _direct_evidence(run, strong_ids, token_cap)
             if direct:
-                return result("direct_full", direct)
+                return _build_result(run, "direct_full", direct)
 
         def overview(headers: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             evidence = _retrieve_overview_evidence(
                 headers,
-                rec_dir=rec_dir,
-                idx_path=idx_path,
-                block_cap=block_limit if block_limit is not None else OVERVIEW_MAX_EVIDENCE_BLOCKS,
+                rec_dir=run.rec_dir,
+                idx_path=run.idx_path,
+                block_cap=run.block_limit if run.block_limit is not None else OVERVIEW_MAX_EVIDENCE_BLOCKS,
                 token_cap=token_cap,
-                conn=conn,
+                conn=run.conn,
             )
-            return result("overview", evidence)
+            return _build_result(run, "overview", evidence)
 
-        if not topic_tokens and not (follow_up and (deepen or pronoun) and (carry_tokens or cited_keys)):
-            return overview(entity_headers or prior_headers or filtered_headers)
+        if not run.topic_tokens and not (run.follow_up and (run.deepen or run.pronoun) and (run.carry_tokens or run.cited_keys)):
+            return overview(run.entity_headers or run.prior_headers or run.filtered_headers)
 
-        target_headers = prior_headers or [h for h in entity_headers if h["meetingId"] in strong_ids] or filtered_headers
-        query_tokens = list(dict.fromkeys([*topic_tokens, *carry_tokens])) if follow_up and deepen else topic_tokens or carry_tokens
+        target_headers = run.prior_headers or [h for h in run.entity_headers if h["meetingId"] in strong_ids] or run.filtered_headers
+        query_tokens = list(dict.fromkeys([*run.topic_tokens, *run.carry_tokens])) if run.follow_up and run.deepen else run.topic_tokens or run.carry_tokens
 
-        def search(headers: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
-            per_meeting = _passage_budget(len(headers), deepen=deepen)
-            if not query_tokens:
-                return [], per_meeting
-            meeting_ids = normalized_scope["meetingIds"]
-            if conn is not None and (headers != scoped_headers or meeting_ids is not None):
-                meeting_ids = [h["meetingId"] for h in headers]
-            response = search_history_index(
-                rec_dir,
-                idx_path,
-                query=" ".join(query_tokens),
-                limit=12,
-                max_matches_per_meeting=per_meeting,
-                meeting_ids=meeting_ids,
-                date_from=eff_from,
-                date_to=eff_to,
-                tags=scoped_tags,
-                sync=False,
-                conn=conn,
-                qa_stopwords=_CONVERSATIONAL_FOLLOW_UP_WORDS,
-            )
-            hits = []
-            for meeting in response["meetings"]:
-                mid = meeting["meetingId"]
-                for passage in meeting["matches"]:
-                    text = str(passage.get("text") or "").strip()
-                    kind = passage.get("kind") or "transcript"
-                    if not text or kind == "title" or passage.get("matchedBody") is False:
-                        continue
-                    hits.append({
-                        **passage,
-                        "meetingId": mid,
-                        "meetingTitle": meeting.get("title") or "Untitled recording",
-                        "meetingDate": meeting.get("date") or "",
-                        "tag": meeting.get("tag") or "",
-                        "kind": kind,
-                        "seqIndex": passage.get("seqIndex") or 0,
-                        "startMs": passage.get("startMs"),
-                        "endMs": passage.get("endMs"),
-                        "speaker": passage.get("speaker") or "",
-                        "text": text,
-                    })
-            return hits, per_meeting
-
-        candidates, per_meeting = search(target_headers)
-        if not candidates and target_headers != filtered_headers and not (deepen and prior_headers):
-            target_headers = filtered_headers
-            candidates, per_meeting = search(target_headers)
-
-        meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
-        if conn is not None and 1 <= len(meeting_order) <= 4:
-            upgraded_budget = _passage_budget(len(meeting_order), deepen=deepen)
-            if upgraded_budget > per_meeting:
-                matched_id_set = set(meeting_order)
-                matched_headers = [h for h in target_headers if h["meetingId"] in matched_id_set]
-                if matched_headers:
-                    candidates, per_meeting = search(matched_headers)
-                    meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
-        if conn is not None:
-            anchor_ids = list(dict.fromkeys([*meeting_order, *(h["meetingId"] for h in prior_headers)]))
-            candidates += _nearby_candidates(
-                conn, candidates, cited_keys, anchors=anchor_ids, passage_budget=per_meeting, deepen=deepen,
-            )
+        candidates, meeting_order = _gather_candidates(run, query_tokens, target_headers)
         if not candidates:
-            if follow_up and (deepen or not topic_tokens) and prior_headers:
-                if conn is not None:
+            if run.follow_up and (run.deepen or not run.topic_tokens) and run.prior_headers:
+                if run.conn is not None:
                     direct_fallback = _retrieve_direct_evidence(
-                        conn,
-                        prior_headers,
-                        block_cap=min(MAX_DIRECT_EVIDENCE_BLOCKS, block_limit) if block_limit is not None else MAX_DIRECT_EVIDENCE_BLOCKS,
+                        run.conn,
+                        run.prior_headers,
+                        block_cap=min(MAX_DIRECT_EVIDENCE_BLOCKS, run.block_limit) if run.block_limit is not None else MAX_DIRECT_EVIDENCE_BLOCKS,
                         token_cap=token_cap,
                     )
                     if direct_fallback:
-                        return result("direct_full", direct_fallback)
-                return overview(prior_headers)
-            return result("targeted", [], query_tokens)
+                        return _build_result(run, "direct_full", direct_fallback)
+                return overview(run.prior_headers)
+            return _build_result(run, "targeted", [], query_tokens)
 
-        for item in candidates:
-            item["alreadyCited"] = f'{item["meetingId"]}:{item["seqIndex"]}' in cited_keys
-        # Spend the first slots across recordings in router order. Within each recording,
-        # put fresh matching passages and expansion context ahead of previously cited text.
-        carried = {tok.casefold() for tok in carry_tokens}
-        by_meeting: Dict[str, List[Dict[str, Any]]] = {}
-        for item in _merge_adjacent_candidates(candidates):
-            by_meeting.setdefault(item["meetingId"], []).append(item)
-        routed_ids = list(dict.fromkeys([*meeting_order, *by_meeting]))
-        for items in by_meeting.values():
-            items.sort(key=lambda item: (
-                deepen and item["alreadyCited"],
-                bool(item.get("isNeighbor")),
-                item["kind"] != "transcript",
-                item.get("contextDistance", 0),
-                not any(tok.casefold() in carried for tok in extract_query_tokens(item.get("speaker"))),
-                item.get("rank", 0),
-                item["seqIndex"],
-            ))
-
-        matched_recordings = len(routed_ids)
-        final_per_meeting = _passage_budget(matched_recordings, deepen=deepen)
-        ordered = [
-            by_meeting[mid][slot]
-            for slot in range(final_per_meeting)
-            for mid in routed_ids
-            if mid in by_meeting and slot < len(by_meeting[mid])
-        ]
-        block_cap = block_limit if block_limit is not None else (
-            final_per_meeting if matched_recordings <= 1 else MAX_EVIDENCE_BLOCKS
-        )
-        if matched_recordings >= 5:
-            token_cap = min(token_cap, 18_000)
-        missing_hash_ids = [c["meetingId"] for c in ordered if not c.get("sourceTranscriptHash")]
-        header_hashes = _build_source_hash_lookup(rec_dir, idx_path, missing_hash_ids, conn=conn) if missing_hash_ids else {}
-        evidence = _pack_evidence_items(ordered, block_cap=block_cap, token_cap=token_cap, hash_lookup=header_hashes)
-        return result("targeted", evidence, query_tokens)
+        evidence = _rank_and_trim(run, candidates, meeting_order, token_cap)
+        return _build_result(run, "targeted", evidence, query_tokens)
 
     conn: Optional[sqlite3.Connection] = None
     if sync or idx_path.exists():
