@@ -712,3 +712,142 @@ test('Store summary guidance and view model reconcile CUDA major defaults (absen
     ['Download CUDA 13 Toolkit', 'Download cuDNN 9 for CUDA 13'],
   );
 });
+
+test('Store GPU view model gives each overall state its own badge, tones and guidance', () => {
+  const driver = { available: true, gpuName: 'RTX 4070', driverVersion: '585.10', maxCudaVersion: '13.1' };
+  const cudnn13 = { found: true, version: '9.5', cudaMajor: 13, installations: [{ cudaMajor: 13 }] };
+  const cudnn12 = { found: true, version: '9.5', cudaMajor: 12, installations: [{ cudaMajor: 12 }] };
+  const llama = (extra) => ({ llamaCpp: { ready: false, ...extra } });
+  const missing = llama({ code: 'MISSING_CUDA_TOOLKIT', cudaMajor: 13, guidance: 'Install CUDA 13, then select Re-check.' });
+  // state, options, badge, [driver, toolkit, cuDNN tones], [speakrs, summaries, Parakeet status], guidance title, links
+  const table = [
+    ['cold cache', null, {}, ['Not checked', ''], ['muted', 'muted', 'muted'],
+      ['NVIDIA GPU needed', 'NVIDIA GPU needed', 'NVIDIA GPU needed'], 'Running in CPU mode', ['Download NVIDIA drivers']],
+    ['no driver', {}, {}, ['CPU only', ''], ['muted', 'muted', 'muted'],
+      ['NVIDIA GPU needed', 'NVIDIA GPU needed', 'NVIDIA GPU needed'], 'Running in CPU mode', ['Download NVIDIA drivers']],
+    ['checking', { driver }, { isRechecking: true }, ['Checking…', 'installing'], ['success', 'warning', 'warning'],
+      ['NVIDIA GPU needed', 'Runtime unavailable', 'Not ready'], 'Install CUDA 13 Toolkit and cuDNN 9', ['Download CUDA 13 Toolkit', 'Download cuDNN 9 for CUDA 13']],
+    ['driver only', { driver }, {}, ['Setup needed', 'disabled'], ['success', 'warning', 'warning'],
+      ['NVIDIA GPU needed', 'Runtime unavailable', 'Not ready'], 'Install CUDA 13 Toolkit and cuDNN 9', ['Download CUDA 13 Toolkit', 'Download cuDNN 9 for CUDA 13']],
+    ['driver only, CUDA 12 summaries', { driver, backends: llama({ cudaMajor: 12 }) }, {}, ['Setup needed', 'disabled'], ['success', 'warning', 'warning'],
+      ['NVIDIA GPU needed', 'Runtime unavailable', 'Not ready'], 'Install CUDA Toolkits and cuDNN 9',
+      ['CUDA 12 Toolkit Archive', 'Download CUDA 13 Toolkit', 'Download cuDNN 9 for CUDA 13']],
+    ['ready', { driver, overallStatus: 'ready', cuda13: { version: '13.1' }, cudnn9: cudnn13,
+      backends: { speakrs: { ready: true }, llamaCpp: { ready: true }, parakeetGpu: { ready: true } } }, {}, ['GPU ready', 'enabled'],
+    ['success', 'success', 'success'], ['Ready', 'Ready (CUDA 13)', 'Ready (CUDA 13 + cuDNN 9)'], '', []],
+    ['old GPU', { driver: { ...driver, computeCapability: 6.1 }, overallStatus: 'partial' }, {}, ['CPU only', 'disabled'], ['success', 'warning', 'warning'],
+      ['NVIDIA GPU needed', 'Runtime unavailable', 'Not ready'], 'GPU not supported by CUDA 13', []],
+    ['old GPU per backend', { driver, overallStatus: 'unsupported_gpu', backends: { speakrs: { status: 'unsupported_gpu' },
+      llamaCpp: { status: 'unsupported_gpu' }, parakeetGpu: { status: 'unsupported_gpu' } } }, {}, ['CPU only', 'disabled'], ['success', 'warning', 'warning'],
+    ['Turing+ GPU needed', 'Turing+ GPU needed', 'Turing+ GPU needed'], 'GPU not supported by CUDA 13', []],
+    ['old driver', { driver, overallStatus: 'driver_too_old', cuda13: { version: '13.1' }, backends: { speakrs: { status: 'driver_too_old' },
+      llamaCpp: { status: 'driver_too_old' }, parakeetGpu: { status: 'driver_too_old' } } }, {}, ['Driver update needed', 'disabled'], ['warning', 'warning', 'warning'],
+    ['Driver update needed', 'Driver update needed', 'Driver update needed'], 'Update your NVIDIA driver', ['Download NVIDIA drivers']],
+    ['partial, no cuDNN', { driver, overallStatus: 'partial', cuda13: { version: '13.1' }, cudnn9: cudnn12,
+      backends: { speakrs: { ready: true }, llamaCpp: { ready: true }, parakeetGpu: { status: 'missing_cudnn' } } }, {}, ['Partial GPU', 'disabled'],
+    ['success', 'success', 'warning'], ['Ready', 'Ready (CUDA 13)', 'cuDNN 9 needed'], 'Install cuDNN 9 for GPU transcription', ['Download cuDNN 9 for CUDA 13']],
+    ['partial, cuDNN but no Toolkit', { driver, overallStatus: 'partial', cuda12: { version: '12.8' }, cudnn9: cudnn13,
+      backends: { speakrs: { ready: true }, llamaCpp: { ready: true, cudaMajor: 12 }, parakeetGpu: { status: 'missing_cuda_toolkit', code: 'MISSING_CUDA_13' } } }, {},
+    ['Partial GPU', 'disabled'], ['success', 'success', 'success'], ['Ready', 'Ready (CUDA 12)', 'CUDA 13 needed'],
+    'Install CUDA 13 Toolkit for GPU transcription', ['Download CUDA 13 Toolkit']],
+    ['partial, neither', { driver, overallStatus: 'partial', cuda12: { version: '12.8' },
+      backends: { speakrs: { ready: true }, llamaCpp: { ready: true, cudaMajor: 12 }, parakeetGpu: { status: 'incompatible_cuda_major' } } }, {},
+    ['Partial GPU', 'disabled'], ['success', 'success', 'warning'], ['Ready', 'Ready (CUDA 12)', 'CUDA 13 + cuDNN 9 needed'],
+    'Install CUDA 13 Toolkit and cuDNN 9 for GPU transcription', ['Download CUDA 13 Toolkit', 'Download cuDNN 9 for CUDA 13']],
+    ['summaries miss CUDA 13', { driver, backends: missing }, {}, ['Setup needed', 'disabled'], ['success', 'warning', 'warning'],
+      ['NVIDIA GPU needed', 'CUDA 13 needed', 'Not ready'], 'Install CUDA 13 Toolkit for GPU features', ['Download CUDA 13 Toolkit']],
+  ];
+  for (const [name, data, options, badge, tones, statuses, title, links] of table) {
+    const view = buildStoreGpuStatusViewModel(data, options);
+    assert.deepEqual([view.badgeText, view.badgeClass], badge, name);
+    assert.deepEqual(view.components.map((item) => item.tone), tones, name);
+    assert.deepEqual(view.features.slice(1).map((item) => item.statusText), statuses, name);
+    assert.equal(view.guidance.title, title, name);
+    assert.deepEqual(view.guidance.links.map((link) => link.label), links, name);
+    assert.equal(view.recheckDisabled, options.isRechecking === true, name);
+    assert.equal(view.recheckButtonLabel, options.isRechecking ? 'Re-checking…' : 'Re-check system CUDA', name);
+    // Speaker Identification and Summaries & Chat: ready, fixable on this GPU, or not for this PC.
+    const fixable = Boolean(data?.driver) && title !== 'GPU not supported by CUDA 13';
+    for (const feature of view.features.slice(1, 3)) {
+      assert.equal(feature.tone, feature.ready ? 'success' : (fixable ? 'warning' : 'muted'), `${name} ${feature.id}`);
+    }
+  }
+  const notReady = (cudaMajor) => buildStoreGpuStatusViewModel({ driver, backends: llama({ cudaMajor }) }).guidance.body;
+  assert.match(notReady(13), /Summaries & Chat need the CUDA 13 Toolkit/);
+  assert.match(notReady(12), /Summaries & Chat need the CUDA 12 Toolkit/);
+});
+
+test('Store GPU guidance joins the Summaries & Chat and Parakeet advice without repeating itself', () => {
+  const driver = { available: true, gpuName: 'RTX 4070' };
+  const toolkit = (cudaMajor, guidance) => ({ code: 'MISSING_CUDA_TOOLKIT', cudaMajor, guidance });
+  const parakeetGpu = { status: 'missing_cuda_toolkit', guidance: 'Parakeet needs CUDA 13.' };
+  const cudnn9 = { found: true, cudaMajor: 13 };
+  const body = (data) => buildStoreGpuStatusViewModel({ driver, ...data }).guidance.body;
+  const alone = 'Install CUDA 12, then select Re-check.';
+  const cases = [
+    [{ backends: { llamaCpp: toolkit(12, alone) } }, alone],
+    [{ backends: { llamaCpp: toolkit(12, alone), parakeetGpu } },
+      'Install CUDA 12. Parakeet needs CUDA 13. CUDA 12 and CUDA 13 Toolkits can be installed side-by-side.'],
+    [{ backends: { llamaCpp: toolkit(12, alone), parakeetGpu: { ...parakeetGpu, ready: true } } }, alone],
+    [{ cudnn9, backends: { llamaCpp: toolkit(13, ''), parakeetGpu } },
+      'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, then select Re-check.'],
+    [{ backends: { llamaCpp: toolkit(13, ''), parakeetGpu } },
+      'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, and add cuDNN 9 (for CUDA 13) for Parakeet GPU, then select Re-check.'],
+    [{ backends: { llamaCpp: { code: 'LLAMA_CUDA_RUNTIME_UNVERIFIED', guidance: 'Update the app. Select Re-check after installing.' }, parakeetGpu } },
+      'Update the app. Parakeet needs CUDA 13.'],
+    [{ backends: { llamaCpp: { code: 'LLAMA_CUDA_RUNTIME_UNVERIFIED', guidance: 'Update the app. Select Re-check after installing.' }, parakeetGpu: { ...parakeetGpu, ready: true } } },
+      'Update the app. Select Re-check after installing.'],
+  ];
+  for (const [data, expected] of cases) assert.equal(body(data), expected);
+  // The major of an installation list wins over the single value.
+  const listed = buildStoreGpuStatusViewModel({ driver, cudnn9: { found: true, cudaMajor: 13, installations: [{ cudaMajor: 12 }] } });
+  assert.equal(listed.components[2].tone, 'warning');
+});
+
+test('Store backend guidance names exactly what each feature is missing', () => {
+  const driver = { available: true, gpuName: 'RTX 4070' };
+  const cuda12 = { version: '12.8' };
+  const cuda13 = { version: '13.1' };
+  const cudnn13 = { found: true, cudaMajor: 13 };
+  const guide = (backend, systemCuda) => buildBackendGpuGuidance({ backend, platform: 'win32', isStoreBuild: true, systemCuda: { driver, ...systemCuda } });
+  const entry = (name, value) => ({ backends: { [name]: value } });
+  const table = [
+    ['summary', {}, 'CUDA 13 Toolkit', 'Install CUDA 13 Toolkit for Summaries & Chat', 'Download CUDA 13 Toolkit'],
+    ['summary', entry('llamaCpp', { cudaMajor: 12 }), 'CUDA 12 Toolkit', 'Install CUDA 12 Toolkit for Summaries & Chat', 'CUDA 12 Toolkit Archive'],
+    ['summary', { cuda12, ...entry('llamaCpp', { cudaMajor: 12 }) }, 'CUDA 12 Toolkit', 'Summaries & Chat runtime unavailable', 'CUDA 12 Toolkit Archive'],
+    ['summary', { cuda13, ...entry('llamaCpp', { ready: true }) }, null, 'Summaries & Chat GPU ready', undefined],
+    ['parakeet', { cuda13 }, 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)', 'Install CUDA 13 Toolkit and cuDNN 9 for Parakeet GPU', 'Download CUDA 13 Toolkit'],
+    ['parakeet', { cudnn9: cudnn13 }, 'CUDA 13 Toolkit', 'Install CUDA 13 Toolkit for Parakeet GPU', 'Download CUDA 13 Toolkit'],
+    ['parakeet', { cudnn9: { ...cudnn13, installations: [{ cudaMajor: 12 }] } }, 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)',
+      'Install CUDA 13 Toolkit and cuDNN 9 for Parakeet GPU', 'Download CUDA 13 Toolkit'],
+    ['parakeet', entry('parakeetGpu', { code: 'CUDA_13_REQUIRED' }), 'CUDA 13 Toolkit', 'Install CUDA 13 Toolkit for Parakeet GPU', 'Download CUDA 13 Toolkit'],
+    ['parakeet', entry('parakeetGpu', { status: 'missing_cudnn' }), 'cuDNN 9 (for CUDA 13)', 'Install cuDNN 9 (for CUDA 13) for Parakeet GPU', 'Download cuDNN 9 for CUDA 13'],
+    ['parakeet', entry('parakeetGpu', { status: 'driver_too_old' }), 'NVIDIA driver', 'Update your NVIDIA driver', 'Download NVIDIA drivers'],
+    ['speakrs', entry('speakrs', { ready: true }), null, 'Speaker Identification GPU ready', undefined],
+    ['speakrs', {}, 'NVIDIA driver', 'NVIDIA driver required for Speaker Identification', 'Download NVIDIA drivers'],
+    ['speakrs', entry('speakrs', { status: 'unsupported_gpu' }), 'Turing or newer NVIDIA GPU', 'GPU not supported by CUDA 13', undefined],
+  ];
+  for (const [backend, systemCuda, missingComponent, title, link] of table) {
+    const label = `${backend} ${JSON.stringify(systemCuda)}`;
+    const guidance = guide(backend, systemCuda);
+    assert.equal(guidance.missingComponent, missingComponent, label);
+    assert.equal(guidance.title, title, label);
+    assert.equal(guidance.links[0]?.label, link, label);
+  }
+  assert.equal(guide('summary', {}).message, 'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat, then select Re-check.');
+  assert.equal(guide('summary', entry('llamaCpp', { cudaMajor: 12 })).message, 'Install NVIDIA CUDA 12 Toolkit for Summaries & Chat, then select Re-check.');
+  assert.equal(guide('parakeet', {}).links.length, 2);
+  assert.match(guide('parakeet', {}).message, /Toolkit and cuDNN 9/);
+  assert.equal(guide('parakeet', { cudnn9: cudnn13 }).links.length, 1);
+  assert.match(guide('parakeet', { cudnn9: cudnn13 }).message, /requires CUDA 13 Toolkit\./);
+});
+
+test('an unknown backend or platform falls back to the unsupported guidance', () => {
+  for (const platform of ['win32', 'linux', 'freebsd']) {
+    const guidance = buildBackendGpuGuidance({ backend: 'something-new', platform, gpuInfo: { hasGPU: true } });
+    assert.equal(guidance.title, 'GPU acceleration unsupported', platform);
+  }
+  const summary = buildBackendGpuGuidance({ backend: 'summary', platform: 'win32', gpuInfo: { hasGPU: true }, availability: { supported: false } });
+  assert.equal(summary.action, 'cpu_only');
+  assert.equal(summary.title, 'NVIDIA GPU and driver required for Summaries & Chat');
+});
