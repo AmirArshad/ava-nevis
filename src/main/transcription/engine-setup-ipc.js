@@ -661,152 +661,147 @@ function registerEngineSetupIpc(ipcMain, context) {
     return { ok: true, operationId: targetOperationId || opts.operationId || null };
   });
 
-  ipcMain.handle('validate-transcription-engine', async (event, options = {}) => {
-    assertTrustedRendererSender(event);
-    const opts = options && typeof options === 'object' ? options : {};
-    if (opts.engine === ENGINE_QWEN3_ASR) {
-      if (isStoreDistributionMode()) {
-        return {
-          ok: false,
-          engine: ENGINE_QWEN3_ASR,
-          code: STORE_RUNTIME_DOWNLOAD_DISABLED,
-          message: QWEN3_ASR_STORE_DISABLED_REASON,
-        };
-      }
-      if (isQuitCommitted()) {
-        return {
-          ok: false,
-          engine: ENGINE_QWEN3_ASR,
-          code: 'QUIT_IN_PROGRESS',
-          message: 'Qwen3-ASR validation was skipped because the app is quitting.',
-        };
-      }
-      const busy = rejectConcurrentQwen3AsrOperation();
-      if (busy) {
-        return busy;
-      }
-      const modelId = (typeof opts.modelId === 'string' && opts.modelId.trim())
-        ? opts.modelId.trim()
-        : QWEN3_ASR_DEFAULT_MODEL_ID;
-      const device = (typeof opts.device === 'string' && opts.device.trim())
-        ? opts.device.trim()
-        : null;
-      const operationId = crypto.randomUUID();
-      const controller = new AbortController();
-      const startedAt = Date.now();
-      parakeetSetupControllers.set(operationId, controller);
-      parakeetSetupSnapshots.set(operationId, {
-        id: `qwen3-asr:${modelId}`,
-        source: ENGINE_QWEN3_ASR,
-        feature: ENGINE_QWEN3_ASR,
+  async function validateQwen3AsrEngine(opts) {
+    if (isStoreDistributionMode()) {
+      return {
+        ok: false,
+        engine: ENGINE_QWEN3_ASR,
+        code: STORE_RUNTIME_DOWNLOAD_DISABLED,
+        message: QWEN3_ASR_STORE_DISABLED_REASON,
+      };
+    }
+    if (isQuitCommitted()) {
+      return {
+        ok: false,
+        engine: ENGINE_QWEN3_ASR,
+        code: 'QUIT_IN_PROGRESS',
+        message: 'Qwen3-ASR validation was skipped because the app is quitting.',
+      };
+    }
+    const busy = rejectConcurrentQwen3AsrOperation();
+    if (busy) {
+      return busy;
+    }
+    const modelId = (typeof opts.modelId === 'string' && opts.modelId.trim())
+      ? opts.modelId.trim()
+      : QWEN3_ASR_DEFAULT_MODEL_ID;
+    const device = (typeof opts.device === 'string' && opts.device.trim())
+      ? opts.device.trim()
+      : null;
+    const operationId = crypto.randomUUID();
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    parakeetSetupControllers.set(operationId, controller);
+    parakeetSetupSnapshots.set(operationId, {
+      id: `qwen3-asr:${modelId}`,
+      source: ENGINE_QWEN3_ASR,
+      feature: ENGINE_QWEN3_ASR,
+      engine: ENGINE_QWEN3_ASR,
+      modelId,
+      operationId,
+      operation: 'validate',
+      phase: 'waiting-for-validation',
+      status: 'active',
+      downloadedBytes: 0,
+      totalBytes: 0,
+      percent: 0,
+      speedBytesPerSec: null,
+      etaSeconds: null,
+      cancellable: true,
+      startedAt,
+      updatedAt: startedAt,
+    });
+    sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 });
+    try {
+      const validationResult = await createAbortableComputeAction({
+        cancelSignal: controller.signal,
+        cancelMessage: 'Qwen3-ASR validation was cancelled.',
+        onWaiting: () => sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 }),
+        action: async () => {
+          assertQwen3AsrOperationAllowed(controller.signal, 'validation');
+          sendQwen3AsrProgress(operationId, 'validating', { modelId, percent: 50 });
+          const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
+          const cpuSupportsAvx2 = await resolveCpuAvx2Support();
+          const fileCheck = await validateQwen3AsrImplementation({
+            userDataDir: app.getPath('userData'),
+            modelId,
+            device: device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
+            platform: process.platform,
+            arch: process.arch,
+            cpuSupportsAvx2,
+            hasCuda13,
+            distributionMode,
+            cancelSignal: controller.signal,
+            fsModule: fs,
+          });
+          if (!fileCheck || !fileCheck.ok) {
+            throw createQwen3AsrError(
+              (fileCheck && fileCheck.message) || 'Qwen3-ASR validation failed.',
+              (fileCheck && fileCheck.code) || 'QWEN3_ASR_ARTIFACT_INVALID',
+            );
+          }
+          assertQwen3AsrOperationAllowed(controller.signal, 'validation');
+          const modelSpec = getQwen3AsrModelSpec(fileCheck.modelId || modelId);
+          const modelPath = resolveQwen3AsrModelFilePath(fileCheck.modelDir, modelSpec);
+          const runtimeBin = fileCheck.executablePath;
+          const bootstrapResult = await runWallClockComputeAction({
+            timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
+            label: 'Qwen3-ASR validation',
+            terminateProcess: terminateProcessBestEffort,
+            action: (registerProcess) => runQwen3AsrBootstrapValidate({
+              runtimeBin,
+              modelPath,
+              modelId: fileCheck.modelId || modelId,
+              device: fileCheck.device || device || 'cpu',
+              cancelSignal: controller.signal,
+              registerProcess,
+            }),
+          });
+          return { fileCheck, bootstrapResult };
+        },
+      });
+      const updatedStatus = await getQwen3AsrEngineStatus({
+        modelId: validationResult.fileCheck.modelId || modelId,
+        device: validationResult.fileCheck.device || device,
+        includeStorage: true,
+      });
+      sendQwen3AsrProgress(operationId, 'completed', {
+        modelId: validationResult.fileCheck.modelId || modelId,
+        status: updatedStatus.status || 'ready',
+      });
+      return {
+        ...updatedStatus,
+        ok: true,
+        operationId,
+        validation: validationResult.bootstrapResult,
+      };
+    } catch (error) {
+      const isCancelled = Boolean(
+        error.code === 'AI_ADDON_SETUP_CANCELLED'
+        || error.code === 'QWEN3_ASR_SETUP_CANCELLED'
+        || controller.signal.aborted,
+      );
+      const code = error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'QWEN3_ASR_RUNTIME_INVALID');
+      sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+        modelId,
+        code,
+        message: error.message,
+      });
+      return {
+        ok: false,
         engine: ENGINE_QWEN3_ASR,
         modelId,
         operationId,
-        operation: 'validate',
-        phase: 'waiting-for-validation',
-        status: 'active',
-        downloadedBytes: 0,
-        totalBytes: 0,
-        percent: 0,
-        speedBytesPerSec: null,
-        etaSeconds: null,
-        cancellable: true,
-        startedAt,
-        updatedAt: startedAt,
-      });
-      sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 });
-      try {
-        const validationResult = await createAbortableComputeAction({
-          cancelSignal: controller.signal,
-          cancelMessage: 'Qwen3-ASR validation was cancelled.',
-          onWaiting: () => sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 }),
-          action: async () => {
-            assertQwen3AsrOperationAllowed(controller.signal, 'validation');
-            sendQwen3AsrProgress(operationId, 'validating', { modelId, percent: 50 });
-            const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
-            const cpuSupportsAvx2 = await resolveCpuAvx2Support();
-            const fileCheck = await validateQwen3AsrImplementation({
-              userDataDir: app.getPath('userData'),
-              modelId,
-              device: device || resolveDefaultQwen3AsrDeviceSync({ hasCuda13, cpuSupportsAvx2 }),
-              platform: process.platform,
-              arch: process.arch,
-              cpuSupportsAvx2,
-              hasCuda13,
-              distributionMode,
-              cancelSignal: controller.signal,
-              fsModule: fs,
-            });
-            if (!fileCheck || !fileCheck.ok) {
-              throw createQwen3AsrError(
-                (fileCheck && fileCheck.message) || 'Qwen3-ASR validation failed.',
-                (fileCheck && fileCheck.code) || 'QWEN3_ASR_ARTIFACT_INVALID',
-              );
-            }
-            assertQwen3AsrOperationAllowed(controller.signal, 'validation');
-            const modelSpec = getQwen3AsrModelSpec(fileCheck.modelId || modelId);
-            const modelPath = resolveQwen3AsrModelFilePath(fileCheck.modelDir, modelSpec);
-            const runtimeBin = fileCheck.executablePath;
-            const bootstrapResult = await runWallClockComputeAction({
-              timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
-              label: 'Qwen3-ASR validation',
-              terminateProcess: terminateProcessBestEffort,
-              action: (registerProcess) => runQwen3AsrBootstrapValidate({
-                runtimeBin,
-                modelPath,
-                modelId: fileCheck.modelId || modelId,
-                device: fileCheck.device || device || 'cpu',
-                cancelSignal: controller.signal,
-                registerProcess,
-              }),
-            });
-            return { fileCheck, bootstrapResult };
-          },
-        });
-        const updatedStatus = await getQwen3AsrEngineStatus({
-          modelId: validationResult.fileCheck.modelId || modelId,
-          device: validationResult.fileCheck.device || device,
-          includeStorage: true,
-        });
-        sendQwen3AsrProgress(operationId, 'completed', {
-          modelId: validationResult.fileCheck.modelId || modelId,
-          status: updatedStatus.status || 'ready',
-        });
-        return {
-          ...updatedStatus,
-          ok: true,
-          operationId,
-          validation: validationResult.bootstrapResult,
-        };
-      } catch (error) {
-        const isCancelled = Boolean(
-          error.code === 'AI_ADDON_SETUP_CANCELLED'
-          || error.code === 'QWEN3_ASR_SETUP_CANCELLED'
-          || controller.signal.aborted,
-        );
-        const code = error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'QWEN3_ASR_RUNTIME_INVALID');
-        sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
-          modelId,
-          code,
-          message: error.message,
-        });
-        return {
-          ok: false,
-          engine: ENGINE_QWEN3_ASR,
-          modelId,
-          operationId,
-          code,
-          message: error.message,
-        };
-      } finally {
-        parakeetSetupControllers.delete(operationId);
-        parakeetSetupSnapshots.delete(operationId);
-      }
+        code,
+        message: error.message,
+      };
+    } finally {
+      parakeetSetupControllers.delete(operationId);
+      parakeetSetupSnapshots.delete(operationId);
     }
-    const rejected = requireParakeetEngine(opts);
-    if (rejected) {
-      return rejected;
-    }
+  }
+
+  async function validateParakeetEngine(opts) {
     if (isQuitCommitted()) {
       return {
         ok: false,
@@ -878,6 +873,19 @@ function registerEngineSetupIpc(ipcMain, context) {
       parakeetSetupSnapshots.delete(operationId);
       invalidateParakeetProbeCache();
     }
+  }
+
+  ipcMain.handle('validate-transcription-engine', async (event, options = {}) => {
+    assertTrustedRendererSender(event);
+    const opts = options && typeof options === 'object' ? options : {};
+    if (opts.engine === ENGINE_QWEN3_ASR) {
+      return await validateQwen3AsrEngine(opts);
+    }
+    const rejected = requireParakeetEngine(opts);
+    if (rejected) {
+      return rejected;
+    }
+    return await validateParakeetEngine(opts);
   });
 
   ipcMain.handle('remove-transcription-engine', async (event, options = {}) => {
