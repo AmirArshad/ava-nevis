@@ -5,7 +5,6 @@
 
 const { emitSafeProgress, isAiAddonCancelError } = require('../progress-events');
 const {
-  checkAiAddonSetupStatus,
   updateManifestFeature,
   loadManifest,
   createValidation,
@@ -13,7 +12,7 @@ const {
 } = require('../manifest-store');
 const {
   describeLegacySummaryRuntimeRepair,
-  getSummaryStatusTargetModelId,
+  readSetupStatus,
 } = require('./setup-helpers');
 const { validateSummaryModel } = require('./validate-model');
 
@@ -23,7 +22,7 @@ async function validateInstalledSummary({ request, cleanupDownloadedSummaryArtif
   const {
     userDataDir, platform, arch, selectedModelId, artifact, profile, safeStorage, fsModule, catalog, now,
     emitProgress, runtimeValidator, cancelSignal, cudaStatus, summaryCudaStatus, initialDeviceMemory,
-    getDeviceMemory, readLatestDeviceMemory, runExclusiveMutation, distributionMode, resourcesPath,
+    getDeviceMemory, runExclusiveMutation, distributionMode, resourcesPath,
   } = request;
   try {
     return await validateSummaryModel({
@@ -66,20 +65,7 @@ async function validateInstalledSummary({ request, cleanupDownloadedSummaryArtif
         }),
       });
       emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'ready', message, modelId: selectedModelId, percent: 100 });
-      return checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      });
+      return readSetupStatus(request);
     }
     throw validationError;
   }
@@ -96,7 +82,7 @@ async function recordSummarySetupResult({
   const {
     userDataDir, platform, arch, selectedModelId, artifact, runtimeArtifact, profile, safeStorage, fsModule,
     catalog, now, emitProgress, runtimeValidator, cancelSignal, cudaStatus, summaryCudaStatus,
-    initialDeviceMemory, getDeviceMemory, readLatestDeviceMemory, runExclusiveMutation, distributionMode,
+    initialDeviceMemory, getDeviceMemory, runExclusiveMutation, distributionMode,
     resourcesPath, isStore,
   } = request;
   try {
@@ -151,22 +137,7 @@ async function recordSummarySetupResult({
         }),
       });
       emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'ready', message, modelId: selectedModelId });
-      return checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        verifyChecksums: true,
-        verifySelectedSummaryOnly: true,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      });
+      return readSetupStatus(request, { verifyChecksums: true, verifySelectedSummaryOnly: true });
     }
     await commitPromotedRuntime();
     return validated;
@@ -207,20 +178,7 @@ async function recordSummarySetupResult({
         });
       }
       emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status, message, modelId: selectedModelId, percent });
-      return checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      });
+      return readSetupStatus(request);
     }
     if (!isStore && repairingLegacyRuntime && hadValidModelBeforeSetup && summarySetupState.promotedRuntimeState) {
       await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });

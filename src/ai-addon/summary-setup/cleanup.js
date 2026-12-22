@@ -2,20 +2,25 @@
 
 // Takes back what one summary setup put on disk, or keeps it for good.
 
+const { emitSafeProgress } = require('../progress-events');
 const {
   getSummaryArtifactPath,
   getSummaryArtifactFilePaths,
   getSummaryRuntimeDir,
   bindFsMethod,
+  updateManifestFeature,
+  createValidation,
+  buildFeatureUpdates,
 } = require('../manifest-store');
-const { clearCanceledNewSummaryModelEntry } = require('./setup-helpers');
+const { clearCanceledNewSummaryModelEntry, readSetupStatus } = require('./setup-helpers');
 
 function createSummarySetupCleanup({
-  request, keptShardPathsOnCancel, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
+  request, keptShardPathsOnCancel, verifiedShardPaths, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
   hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
 }) {
   const {
-    userDataDir, selectedModelId, artifact, profile, fsModule, catalog, now, runExclusiveMutation, isStore,
+    userDataDir, selectedModelId, artifact, profile, fsModule, catalog, now, emitProgress, runExclusiveMutation,
+    isStore,
   } = request;
   // A cancel that keeps verified shards keeps the record the earlier run left,
   // as a failed run does, so the shards stay visible and removable.
@@ -107,7 +112,47 @@ function createSummarySetupCleanup({
       }
     });
   };
-  return { clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts };
+  // The two ways in which the download of the model files ends the setup early. The
+  // status promise is handed on in `result`, not awaited.
+  const endCancelledDownload = async () => {
+    const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
+    clearCanceledNewModelEntry(message);
+    await cleanupDownloadedSummaryArtifacts({ includeModel: true, keepModelPaths: keptShardPathsOnCancel });
+    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
+    return { done: true, result: readSetupStatus(request) };
+  };
+  // `cleanup` is null when nothing on disk changes.
+  const endFailedDownload = async (message, cleanup = {}) => {
+    updateManifestFeature({
+      userDataDir,
+      feature: 'summary',
+      fsModule,
+      catalog,
+      updates: buildFeatureUpdates({
+        status: 'error',
+        modelId: selectedModelId,
+        artifactId: artifact.artifactId,
+        profile,
+        validation: createValidation('error', message, now),
+        error: message,
+      }),
+    });
+    if (cleanup) {
+      const { includeModel = true, includeRuntime = true, includePartial = true } = cleanup;
+      await cleanupDownloadedSummaryArtifacts({
+        includeModel,
+        includeRuntime: includeRuntime && !hadValidRuntimeBeforeSetup,
+        includePartial,
+        keepModelPaths: verifiedShardPaths,
+      });
+    }
+    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
+    return { done: true, result: readSetupStatus(request) };
+  };
+  return {
+    clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts, endCancelledDownload,
+    endFailedDownload,
+  };
 }
 
 module.exports = { createSummarySetupCleanup };

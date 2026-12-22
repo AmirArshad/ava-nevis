@@ -10,6 +10,7 @@ const {
   getSummaryRuntimeCudaMajor,
 } = require('../../ai-addon-state');
 const {
+  checkAiAddonSetupStatus,
   getSummaryModelCacheDir,
   getSharedSummaryRuntimeDir,
   getLegacySummaryRuntimeDir,
@@ -207,9 +208,33 @@ function getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule,
   return defaultId ? undefined : selectedModelId;
 }
 
+// The status that a finished setup step gives back, with a new memory reading.
+async function readSetupStatus(request, extra = {}) {
+  const {
+    userDataDir, platform, arch, selectedModelId, safeStorage, fsModule, catalog, cudaStatus, summaryCudaStatus,
+    readLatestDeviceMemory, distributionMode, resourcesPath,
+  } = request;
+  return checkAiAddonSetupStatus({
+    userDataDir,
+    platform,
+    arch,
+    safeStorage,
+    fsModule,
+    catalog,
+    cudaStatus,
+    summaryCudaStatus,
+    deviceMemory: await readLatestDeviceMemory(),
+    summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
+    distributionMode,
+    resourcesPath,
+    ...extra,
+  });
+}
+
 module.exports = {
   describeLegacySummaryRuntimeRepair,
   clearCanceledNewSummaryModelEntry,
   cleanupAdoptedLegacySummaryRuntimes,
   getSummaryStatusTargetModelId,
+  readSetupStatus,
 };

@@ -16,62 +16,23 @@ const {
   isHuggingFaceSummaryArtifact,
 } = require('../download-helpers');
 const {
-  checkAiAddonSetupStatus,
   getSummaryArtifactFilePaths,
   bindFsMethod,
-  updateManifestFeature,
   hashFileSha256,
-  createValidation,
-  buildFeatureUpdates,
 } = require('../manifest-store');
-const { getSummaryStatusTargetModelId } = require('./setup-helpers');
 
 // Keeps a file from an earlier run when its full hash still matches, and removes it
 // when it does not. `done` ends the setup with the status promise in `result`.
 async function reuseExistingShard({
-  request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel,
-  clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, summarySetupState,
-  shardBytes, sliceEnd, totalModelBytes, unlinkSync,
+  request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel, endCancelledDownload,
+  endFailedDownload, summarySetupState, shardBytes, sliceEnd, totalModelBytes, unlinkSync,
 }) {
-  const {
-    userDataDir, platform, arch, selectedModelId, artifact, profile, safeStorage, fsModule, catalog, now,
-    emitProgress, cancelSignal, cudaStatus, summaryCudaStatus, readLatestDeviceMemory, runExclusiveMutation,
-    distributionMode, resourcesPath,
-  } = request;
+  const { selectedModelId, artifact, fsModule, emitProgress, cancelSignal, runExclusiveMutation } = request;
   let existingSha256 = null;
   try {
     existingSha256 = await hashFileSha256(artifactPath, fsModule);
   } catch (existingHashError) {
-    const message = existingHashError?.message || 'Could not verify existing local summary model shard.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return endFailedDownload(existingHashError?.message || 'Could not verify existing local summary model shard.', null);
   }
   // Record a full-hash match before looking at a cancel, so a cancel that
   // arrived while this shard was hashed still keeps it. A hash that does
@@ -83,24 +44,7 @@ async function reuseExistingShard({
   try {
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   } catch (cancelError) {
-    const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
-    clearCanceledNewModelEntry(message);
-    await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return endCancelledDownload();
   }
   if (existingSha256 === shard.sha256) {
     summarySetupState.completedModelBytes += shardBytes;
@@ -130,13 +74,11 @@ async function reuseExistingShard({
 // Downloads one file next to its place. A download that can go on later keeps its part.
 async function fetchModelShard({
   request, isMultiShard, shard, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes, summarySetupState,
-  unlinkSync, clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts,
-  hadValidRuntimeBeforeSetup, keptShardPathsOnCancel, verifiedShardPaths,
+  unlinkSync, endCancelledDownload, endFailedDownload,
 }) {
   const {
-    userDataDir, platform, arch, selectedModelId, artifact, profile, safeStorage, fsModule, catalog, now,
-    emitProgress, downloader, huggingFaceDownloader, pythonExe, backendPath, cancelSignal, cudaStatus,
-    summaryCudaStatus, readLatestDeviceMemory, distributionMode, resourcesPath,
+    userDataDir, selectedModelId, artifact, fsModule, emitProgress, downloader, huggingFaceDownloader, pythonExe,
+    backendPath, cancelSignal,
   } = request;
   const shardArtifact = isMultiShard
     ? {
@@ -229,40 +171,8 @@ async function fetchModelShard({
       }
     }
     if (isAiAddonCancelError(downloadError)) {
-      const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
-      clearCanceledNewModelEntry(message);
-      await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-      return { done: true, result: checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      }) };
+      return endCancelledDownload();
     }
-    const message = downloadError.message || 'Local summary model download failed.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
     const hasResumableMeta = Boolean(
       tempPath
       && typeof fsModule.existsSync === 'function'
@@ -270,27 +180,11 @@ async function fetchModelShard({
     );
     const isChecksumError = Boolean(downloadError && downloadError.code === 'CHECKSUM_MISMATCH');
     const preserveCommittedShards = isMultiShard && !isChecksumError;
-    await cleanupDownloadedSummaryArtifacts({
+    return endFailedDownload(downloadError.message || 'Local summary model download failed.', {
       includeModel: !preserveCommittedShards && (!hasResumableMeta || isChecksumError),
-      includeRuntime: !hadValidRuntimeBeforeSetup && (isChecksumError || (!preserveCommittedShards && !hasResumableMeta)),
+      includeRuntime: isChecksumError || (!preserveCommittedShards && !hasResumableMeta),
       includePartial: !hasResumableMeta || isChecksumError,
-      keepModelPaths: verifiedShardPaths,
     });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
   }
 
   try {
@@ -303,24 +197,7 @@ async function fetchModelShard({
         // Best effort cleanup only.
       }
     }
-    const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
-    clearCanceledNewModelEntry(message);
-    await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return endCancelledDownload();
   }
   return { done: false, modelDownloadResult };
 }
@@ -328,14 +205,10 @@ async function fetchModelShard({
 // Checks the downloaded file and moves it in.
 async function verifyAndInstallShard({
   request, sliceEnd, modelDownloadResult, shard, tempPath, unlinkSync,
-  clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup,
-  keptShardPathsOnCancel, verifiedShardPaths, renameSync, artifactPath, summarySetupState, shardBytes,
+  endCancelledDownload, endFailedDownload, verifiedShardPaths, renameSync, artifactPath, summarySetupState,
+  shardBytes,
 }) {
-  const {
-    userDataDir, platform, arch, selectedModelId, artifact, profile, safeStorage, fsModule, catalog, now,
-    emitProgress, cancelSignal, cudaStatus, summaryCudaStatus, readLatestDeviceMemory, runExclusiveMutation,
-    distributionMode, resourcesPath,
-  } = request;
+  const { selectedModelId, fsModule, emitProgress, cancelSignal, runExclusiveMutation } = request;
   emitSafeProgress(emitProgress, {
     feature: 'summary',
     phase: 'validating',
@@ -361,56 +234,9 @@ async function verifyAndInstallShard({
       }
     }
     if (isAiAddonCancelError(verifyError)) {
-      const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
-      clearCanceledNewModelEntry(message);
-      await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: keptShardPathsOnCancel });
-      emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'notConfigured', message, modelId: selectedModelId, percent: 0 });
-      return { done: true, result: checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      }) };
+      return endCancelledDownload();
     }
-    const message = verifyError?.message || 'Failed to verify downloaded summary setup artifact.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: verifiedShardPaths });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return endFailedDownload(verifyError?.message || 'Failed to verify downloaded summary setup artifact.');
   }
   if (actualSha256 !== shard.sha256) {
     if (unlinkSync) {
@@ -420,37 +246,7 @@ async function verifyAndInstallShard({
         // Best effort cleanup only.
       }
     }
-    const message = 'Downloaded summary setup artifact checksum does not match the pinned checksum.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: verifiedShardPaths });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return endFailedDownload('Downloaded summary setup artifact checksum does not match the pinned checksum.');
   }
 
   if (!renameSync) {
@@ -467,37 +263,7 @@ async function verifyAndInstallShard({
         // Best effort cleanup only.
       }
     }
-    const message = installError?.message || 'Failed to install downloaded summary setup artifact.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    await cleanupDownloadedSummaryArtifacts({ includeModel: true, includeRuntime: !hadValidRuntimeBeforeSetup, keepModelPaths: verifiedShardPaths });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return endFailedDownload(installError?.message || 'Failed to install downloaded summary setup artifact.');
   }
   summarySetupState.completedModelBytes += shardBytes;
   return { done: false };
@@ -505,9 +271,8 @@ async function verifyAndInstallShard({
 
 // Runs the three steps above for each file. The first one that ends the setup ends the loop.
 async function downloadModelFiles({
-  request, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, runtimeCache,
-  runtimeEndPercent, summarySetupState, keptShardPathsOnCancel,
-  clearCanceledNewModelEntry,
+  request, runtimeCache, runtimeEndPercent, summarySetupState, keptShardPathsOnCancel, verifiedShardPaths,
+  endCancelledDownload, endFailedDownload,
 }) {
   const { userDataDir, artifact, fsModule } = request;
   const artifactFiles = getSummaryArtifactFilePaths(userDataDir, artifact);
@@ -519,8 +284,6 @@ async function downloadModelFiles({
   const modelStartPercent = !runtimeCache.valid ? runtimeEndPercent : 0;
   const totalModelBytes = artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
     || Math.max(0, Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || 0);
-  // Shards whose full pinned hash matched in this run; a later failure keeps them.
-  const verifiedShardPaths = new Set();
 
   for (let index = 0; index < artifactFiles.length; index += 1) {
     const shard = artifactFiles[index];
@@ -544,9 +307,8 @@ async function downloadModelFiles({
 
     if (isMultiShard && existsSync?.(artifactPath)) {
       const reuseStep = await reuseExistingShard({
-        request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel,
-        clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, summarySetupState,
-        shardBytes, sliceEnd, totalModelBytes, unlinkSync,
+        request, artifactPath, shard, verifiedShardPaths, keptShardPathsOnCancel, endCancelledDownload,
+        endFailedDownload, summarySetupState, shardBytes, sliceEnd, totalModelBytes, unlinkSync,
       });
       if (reuseStep.done) return reuseStep;
       if (reuseStep.reused) continue;
@@ -554,16 +316,14 @@ async function downloadModelFiles({
 
     const fetchStep = await fetchModelShard({
       request, isMultiShard, shard, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes, summarySetupState,
-      unlinkSync, clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts,
-      hadValidRuntimeBeforeSetup, keptShardPathsOnCancel, verifiedShardPaths,
+      unlinkSync, endCancelledDownload, endFailedDownload,
     });
     if (fetchStep.done) return fetchStep;
 
     const installStep = await verifyAndInstallShard({
       request, sliceEnd, modelDownloadResult: fetchStep.modelDownloadResult, shard, tempPath, unlinkSync,
-      clearCanceledNewModelEntry, cleanupDownloadedSummaryArtifacts,
-      hadValidRuntimeBeforeSetup, keptShardPathsOnCancel, verifiedShardPaths, renameSync, artifactPath,
-      summarySetupState, shardBytes,
+      endCancelledDownload, endFailedDownload, verifiedShardPaths, renameSync, artifactPath, summarySetupState,
+      shardBytes,
     });
     if (installStep.done) return installStep;
   }

@@ -8,7 +8,6 @@ const {
   isAiAddonCancelError,
 } = require('../progress-events');
 const {
-  checkAiAddonSetupStatus,
   getSharedSummaryRuntimeDir,
   updateManifestFeature,
   createValidation,
@@ -17,7 +16,7 @@ const {
 const { installSummaryRuntime } = require('../summary-runtime-install');
 const {
   describeLegacySummaryRuntimeRepair,
-  getSummaryStatusTargetModelId,
+  readSetupStatus,
 } = require('./setup-helpers');
 
 // `done` means that the setup ends here. The status promise is handed on in
@@ -28,9 +27,8 @@ async function installPinnedRuntime({
   clearCanceledNewModelEntry, canceledValidModelError, hadValidRuntimeBeforeSetup,
 }) {
   const {
-    userDataDir, platform, arch, selectedModelId, artifact, runtimeArtifact, profile, safeStorage, fsModule,
-    catalog, now, emitProgress, downloader, extractor, cancelSignal, cudaStatus, summaryCudaStatus,
-    readLatestDeviceMemory, runExclusiveMutation, distributionMode, resourcesPath,
+    userDataDir, platform, arch, selectedModelId, artifact, runtimeArtifact, profile, fsModule, catalog, now,
+    emitProgress, downloader, extractor, cancelSignal, runExclusiveMutation, distributionMode, resourcesPath,
   } = request;
   try {
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
@@ -66,20 +64,7 @@ async function installPinnedRuntime({
       const message = `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`;
       await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: true });
       emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: 'ready', message, modelId: selectedModelId, percent: 0 });
-      return { done: true, result: checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      }) };
+      return { done: true, result: readSetupStatus(request) };
     }
     if (isAiAddonCancelError(runtimeError)) {
       const message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
@@ -104,20 +89,7 @@ async function installPinnedRuntime({
       }
       await cleanupDownloadedSummaryArtifacts({ includeModel: false, includeRuntime: !hadValidRuntimeBeforeSetup });
       emitSafeProgress(emitProgress, { feature: 'summary', phase: 'cancelled', status: canceledStatus, message, modelId: selectedModelId, percent: 0 });
-      return { done: true, result: checkAiAddonSetupStatus({
-        userDataDir,
-        platform,
-        arch,
-        safeStorage,
-        fsModule,
-        catalog,
-        cudaStatus,
-        summaryCudaStatus,
-        deviceMemory: await readLatestDeviceMemory(),
-        summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-        distributionMode,
-        resourcesPath,
-      }) };
+      return { done: true, result: readSetupStatus(request) };
     }
 
     const keepLegacy = repairingLegacyRuntime && hadValidModelBeforeSetup;
@@ -140,20 +112,7 @@ async function installPinnedRuntime({
       }),
     });
     emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: keepLegacy ? 'ready' : 'error', message, modelId: selectedModelId });
-    return { done: true, result: checkAiAddonSetupStatus({
-      userDataDir,
-      platform,
-      arch,
-      safeStorage,
-      fsModule,
-      catalog,
-      cudaStatus,
-      summaryCudaStatus,
-      deviceMemory: await readLatestDeviceMemory(),
-      summaryModelId: getSummaryStatusTargetModelId({ userDataDir, selectedModelId, fsModule, catalog }),
-      distributionMode,
-      resourcesPath,
-    }) };
+    return { done: true, result: readSetupStatus(request) };
   }
   return { done: false };
 }

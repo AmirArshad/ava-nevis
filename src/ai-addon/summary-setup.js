@@ -179,8 +179,13 @@ async function setupSummaryModel({
   // Shards that were on disk before this run and matched their full pinned
   // SHA-256 again in it. A cancel removes only what this run downloaded.
   const keptShardPathsOnCancel = new Set();
-  const { clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts } = createSummarySetupCleanup({
-    request, keptShardPathsOnCancel, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
+  // Shards whose full pinned hash matched in this run; a later failure keeps them.
+  const verifiedShardPaths = new Set();
+  const {
+    clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts, endCancelledDownload,
+    endFailedDownload,
+  } = createSummarySetupCleanup({
+    request, keptShardPathsOnCancel, verifiedShardPaths, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
     hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
   });
   if (cache.valid && runtimeCache.valid) {
@@ -206,9 +211,8 @@ async function setupSummaryModel({
 
   if (!cache.valid) {
     const modelStep = await downloadModelFiles({
-      request, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, runtimeCache,
-      runtimeEndPercent, summarySetupState, keptShardPathsOnCancel,
-      clearCanceledNewModelEntry,
+      request, runtimeCache, runtimeEndPercent, summarySetupState, keptShardPathsOnCancel, verifiedShardPaths,
+      endCancelledDownload, endFailedDownload,
     });
     if (modelStep.done) return modelStep.result;
   }
