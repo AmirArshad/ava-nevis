@@ -24,7 +24,7 @@ function sha256Hash(text) {
   return `sha256:${crypto.createHash('sha256').update(String(text), 'utf8').digest('hex')}`;
 }
 
-function createHarness(t, { getMeeting = null, showSaveDialogImpl = null } = {}) {
+function createHarness(t, { getMeeting = null, showSaveDialogImpl = null, fsImpl = fs } = {}) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-file-export-'));
   const userDataDir = path.join(rootDir, 'userData');
   const recordingsDir = path.join(userDataDir, 'recordings');
@@ -50,7 +50,7 @@ function createHarness(t, { getMeeting = null, showSaveDialogImpl = null } = {})
       isPackaged: false,
     },
     path,
-    fs,
+    fs: fsImpl,
     dialog: {
       showSaveDialog: async (win, options) => {
         dialogCalls.push({ win, options });
@@ -1120,4 +1120,232 @@ test('save-transcript-as keeps bracketed times inside spoken text consistently f
     includeTimestamps: false,
   });
   assert.equal(fs.readFileSync(plain.filePath, 'utf8'), 'Speaker 1:\nPlease see [10:30] in the doc.\n');
+});
+
+// Both write sites: the Summary save (no format) and the transcript export.
+const SAVE_REQUESTS = [
+  { suggestedName: 'Save', content: 'new content' },
+  { suggestedName: 'Save', content: 'new content', format: 'md' },
+];
+const DATA_FOLDER_REFUSAL = /AvaNevis keeps its own data in that folder/;
+const LINK_REFUSAL = /is a link or not a regular file/;
+
+function createSaveHarness(t, fsPromises = {}) {
+  let target = '';
+  const harness = createHarness(t, {
+    showSaveDialogImpl: async () => ({ canceled: false, filePath: target }),
+    fsImpl: { ...fs, promises: { ...fs.promises, ...fsPromises } },
+  });
+  return {
+    ...harness,
+    saveTo: (filePath, request) => {
+      target = filePath;
+      return harness.handlers['save-transcript-as'](harness.fakeEvent, request);
+    },
+  };
+}
+
+async function assertSaveRefused(harness, filePath, pattern) {
+  for (const request of SAVE_REQUESTS) {
+    await assert.rejects(harness.saveTo(filePath, request), (error) => {
+      assert.match(error.message, pattern);
+      assert.equal(error.message.includes(harness.rootDir), false, 'the message must not name a private path');
+      return true;
+    });
+  }
+}
+
+function linkOrSkip(t, target, linkPath, type) {
+  try {
+    fs.symlinkSync(target, linkPath, type);
+    return true;
+  } catch (error) {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+    t.skip('Windows refused to create a link');
+    return false;
+  }
+}
+
+test('save-transcript-as refuses library files and new files in the app data folder', async (t) => {
+  const harness = createSaveHarness(t);
+  const library = path.join(harness.recordingsDir, 'meetings.json');
+  fs.writeFileSync(library, 'library');
+
+  await assertSaveRefused(harness, library, DATA_FOLDER_REFUSAL);
+  await assertSaveRefused(harness, path.join(harness.userDataDir, 'new.md'), DATA_FOLDER_REFUSAL);
+  await assertSaveRefused(
+    harness,
+    [harness.exportsDir, '..', 'userData', 'recordings', 'meetings.json'].join(path.sep),
+    DATA_FOLDER_REFUSAL,
+  );
+
+  assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+  assert.deepEqual(fs.readdirSync(harness.recordingsDir), ['meetings.json']);
+  assert.deepEqual(fs.readdirSync(harness.userDataDir), ['recordings']);
+});
+
+test('save-transcript-as recognises the app data folder when the path differs only in letter case', async (t) => {
+  // Acts like a case-insensitive disk whose realpath keeps the typed letter case.
+  const onDisk = (filePath) => String(filePath).replace('USERDATA', 'userData');
+  const harness = createSaveHarness(t, {
+    realpath: async (filePath) => {
+      const real = await fs.promises.realpath(onDisk(filePath));
+      return String(filePath).includes('USERDATA') ? real.replace('userData', 'USERDATA') : real;
+    },
+    stat: (filePath, options) => fs.promises.stat(onDisk(filePath), options),
+    lstat: (filePath, options) => fs.promises.lstat(onDisk(filePath), options),
+    access: (filePath, mode) => fs.promises.access(onDisk(filePath), mode),
+    open: (filePath, ...args) => fs.promises.open(onDisk(filePath), ...args),
+    rename: (from, to) => fs.promises.rename(onDisk(from), onDisk(to)),
+    writeFile: (filePath, ...args) => fs.promises.writeFile(onDisk(filePath), ...args),
+  });
+  const library = path.join(harness.recordingsDir, 'meetings.json');
+  fs.writeFileSync(library, 'library');
+
+  await assertSaveRefused(harness, library.replace('userData', 'USERDATA'), DATA_FOLDER_REFUSAL);
+  assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+});
+
+test('save-transcript-as refuses the data folder through a linked parent and follows other linked parents', async (t) => {
+  const harness = createSaveHarness(t);
+  const library = path.join(harness.recordingsDir, 'meetings.json');
+  fs.writeFileSync(library, 'library');
+  const dataLink = path.join(harness.rootDir, 'data-link');
+  const documentsLink = path.join(harness.rootDir, 'documents-link');
+  if (!linkOrSkip(t, harness.recordingsDir, dataLink, 'junction')) return;
+  if (!linkOrSkip(t, harness.exportsDir, documentsLink, 'junction')) return;
+
+  await assertSaveRefused(harness, path.join(dataLink, 'meetings.json'), DATA_FOLDER_REFUSAL);
+  await assertSaveRefused(harness, path.join(dataLink, 'new.md'), DATA_FOLDER_REFUSAL);
+  assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+
+  const filePath = path.join(documentsLink, 'notes.md');
+  assert.deepEqual(await harness.saveTo(filePath, SAVE_REQUESTS[0]), { canceled: false, filePath });
+  assert.equal(fs.readFileSync(path.join(harness.exportsDir, 'notes.md'), 'utf8'), 'new content');
+});
+
+test('save-transcript-as refuses library files of a recordings folder that is linked to another place', async (t) => {
+  const harness = createSaveHarness(t);
+  const movedDir = path.join(harness.rootDir, 'moved-recordings');
+  fs.mkdirSync(movedDir);
+  fs.writeFileSync(path.join(movedDir, 'meetings.json'), 'library');
+  fs.rmdirSync(harness.recordingsDir);
+  if (!linkOrSkip(t, movedDir, harness.recordingsDir, 'junction')) return;
+
+  await assertSaveRefused(harness, path.join(movedDir, 'meetings.json'), DATA_FOLDER_REFUSAL);
+  assert.equal(fs.readFileSync(path.join(movedDir, 'meetings.json'), 'utf8'), 'library');
+});
+
+test('save-transcript-as refuses a target that is a link, a dangling link or a folder', async (t) => {
+  const harness = createSaveHarness(t);
+  const library = path.join(harness.recordingsDir, 'meetings.json');
+  const missing = path.join(harness.rootDir, 'missing.md');
+  const folder = path.join(harness.exportsDir, 'folder.md');
+  fs.writeFileSync(library, 'library');
+  fs.mkdirSync(folder);
+
+  const link = path.join(harness.exportsDir, 'link.md');
+  const dangling = path.join(harness.exportsDir, 'dangling.md');
+  if (!linkOrSkip(t, library, link) || !linkOrSkip(t, missing, dangling)) return;
+  await assertSaveRefused(harness, link, LINK_REFUSAL);
+  await assertSaveRefused(harness, dangling, LINK_REFUSAL);
+  await assertSaveRefused(harness, folder, LINK_REFUSAL);
+  assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+  assert.equal(fs.existsSync(missing), false);
+});
+
+test('save-transcript-as replaces a hard link instead of writing into the library file behind it', async (t) => {
+  const harness = createSaveHarness(t);
+  const library = path.join(harness.recordingsDir, 'meetings.json');
+  const hardLink = path.join(harness.exportsDir, 'hard.md');
+  fs.writeFileSync(library, 'library');
+
+  for (const request of SAVE_REQUESTS) {
+    fs.rmSync(hardLink, { force: true });
+    fs.linkSync(library, hardLink);
+    await harness.saveTo(hardLink, request);
+    assert.equal(fs.readFileSync(hardLink, 'utf8'), 'new content');
+    assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+  }
+});
+
+test('save-transcript-as does not follow a link that is swapped in after the check', async (t) => {
+  let swap = () => {};
+  const harness = createSaveHarness(t, {
+    open: (...args) => { swap(); return fs.promises.open(...args); },
+    writeFile: (...args) => { swap(); return fs.promises.writeFile(...args); },
+  });
+  const library = path.join(harness.recordingsDir, 'meetings.json');
+  const target = path.join(harness.exportsDir, 'notes.md');
+  fs.writeFileSync(library, 'library');
+  if (!linkOrSkip(t, library, path.join(harness.rootDir, 'probe'))) return;
+  swap = () => {
+    fs.rmSync(target, { force: true });
+    fs.symlinkSync(library, target);
+  };
+
+  await harness.saveTo(target, SAVE_REQUESTS[0]);
+  assert.equal(fs.readFileSync(library, 'utf8'), 'library');
+  assert.equal(fs.lstatSync(target).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'new content');
+});
+
+test('save-transcript-as keeps the old file and leaves no temporary file when a write or rename fails', async (t) => {
+  const fail = (code) => Object.assign(new Error(`${code}: failed, open '/private/place'`), { code });
+  const partialWriteFile = async (filePath) => {
+    await fs.promises.writeFile(filePath, 'new');
+    throw fail('ENOSPC');
+  };
+  const failures = {
+    ENOSPC: {
+      writeFile: partialWriteFile,
+      open: async (filePath, ...args) => {
+        const handle = await fs.promises.open(filePath, ...args);
+        handle.writeFile = () => partialWriteFile(filePath);
+        return handle;
+      },
+    },
+    EACCES: { rename: async () => { throw fail('EACCES'); } },
+    EROFS: { open: async () => { throw fail('EROFS'); } },
+  };
+
+  for (const [code, fsPromises] of Object.entries(failures)) {
+    const harness = createSaveHarness(t, fsPromises);
+    const target = path.join(harness.exportsDir, 'notes.md');
+    fs.writeFileSync(target, 'old content');
+    for (const request of SAVE_REQUESTS) {
+      const error = await harness.saveTo(target, request).then(() => null, (reason) => reason);
+      assert.equal(fs.readFileSync(target, 'utf8'), 'old content');
+      assert.match(error.message, new RegExp(`could not be saved there \\(${code}\\)`));
+      assert.doesNotMatch(error.message, /private/);
+      assert.deepEqual(fs.readdirSync(harness.exportsDir), ['notes.md']);
+    }
+  }
+});
+
+test('save-transcript-as keeps the permissions of the file it replaces', { skip: process.platform === 'win32' }, async (t) => {
+  const harness = createSaveHarness(t);
+  const target = path.join(harness.exportsDir, 'notes.md');
+  for (const mode of [0o600, 0o666]) {
+    fs.writeFileSync(target, 'old content');
+    fs.chmodSync(target, mode);
+    await harness.saveTo(target, SAVE_REQUESTS[0]);
+    assert.equal(fs.statSync(target).mode & 0o777, mode);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'new content');
+  }
+});
+
+test('save-transcript-as does not replace a read-only file', {
+  skip: typeof process.getuid === 'function' && process.getuid() === 0,
+}, async (t) => {
+  const harness = createSaveHarness(t);
+  const target = path.join(harness.exportsDir, 'notes.md');
+  fs.writeFileSync(target, 'old content');
+  fs.chmodSync(target, 0o444);
+  try {
+    await assertSaveRefused(harness, target, /could not be saved there/);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'old content');
+  } finally {
+    fs.chmodSync(target, 0o644);
+  }
 });

@@ -9,6 +9,7 @@
  * main entrypoint `__dirname` as `dirname`) are injected via `deps`.
  */
 
+const { randomUUID } = require('crypto');
 const {
   VALID_EXPORT_FORMATS,
   applySpeakerNamesToMarkdown,
@@ -118,6 +119,106 @@ function createFileExportIpc(deps) {
     const stats = await fs.promises.lstat(targetPath);
     if (stats.isSymbolicLink() || !stats.isFile()) {
       throw new Error(`Invalid ${label} file.`);
+    }
+  }
+
+  async function readRealPathIfPresent(targetPath) {
+    try {
+      return await fs.promises.realpath(targetPath);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') return null;
+      throw error;
+    }
+  }
+
+  /**
+   * True when `realDir` is, or is inside, the app data folder or the real
+   * location of a linked recordings folder. Folders are compared by name and by
+   * file identity, because realpath may keep the typed letter case.
+   */
+  async function isInsideAppData(realDir) {
+    const foldCase = (value) => (
+      process.platform === 'win32' || process.platform === 'darwin' ? value.toLowerCase() : value
+    );
+    const userDataDir = app.getPath('userData');
+    const protectedDirs = [];
+    for (const dir of [userDataDir, path.join(userDataDir, 'recordings')]) {
+      const realPath = await readRealPathIfPresent(dir);
+      if (realPath) {
+        protectedDirs.push({
+          name: foldCase(realPath),
+          stats: await fs.promises.stat(realPath, { bigint: true }),
+        });
+      }
+    }
+
+    for (let dir = realDir; ; dir = path.dirname(dir)) {
+      const name = foldCase(dir);
+      // An unreadable ancestor, such as a network share root, is compared by name only.
+      const stats = await fs.promises.stat(dir, { bigint: true }).catch(() => null);
+      if (protectedDirs.some((entry) => (
+        entry.name === name
+        || (stats && stats.ino !== 0n && stats.ino === entry.stats.ino && stats.dev === entry.stats.dev)
+      ))) {
+        return true;
+      }
+      if (path.dirname(dir) === dir) return false;
+    }
+  }
+
+  /** Replace `targetPath` in one step, so no link is followed and no partial file is left. */
+  async function replaceFileAtomically(targetPath, content, existingMode) {
+    const tempPath = path.join(path.dirname(targetPath), `.avanevis-export-${randomUUID()}.tmp`);
+    const handle = await fs.promises.open(tempPath, 'wx', existingMode ?? 0o666);
+    try {
+      try {
+        await handle.writeFile(content, 'utf8');
+        if (existingMode !== null) {
+          // Some disks refuse chmod. The file then keeps the stricter mode it was created with.
+          await handle.chmod(existingMode).catch(() => {});
+        }
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await fs.promises.rename(tempPath, targetPath);
+    } catch (error) {
+      await fs.promises.unlink(tempPath).catch(() => {});
+      throw error;
+    }
+  }
+
+  /**
+   * Write an export to the path from the Save dialog. Refusals throw, because
+   * both renderer callers show a thrown message; `ok: false` means missing
+   * subtitle timings to them. Messages never contain a path.
+   */
+  async function writeExportFile(filePath, content) {
+    let refusal = '';
+    try {
+      const realDir = await fs.promises.realpath(path.dirname(filePath));
+      const targetPath = path.join(realDir, path.basename(filePath));
+      const stats = await fs.promises.lstat(targetPath).catch((error) => {
+        if (error && error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (await isInsideAppData(realDir)) {
+        refusal = 'AvaNevis keeps its own data in that folder. Choose another folder.';
+      } else if (stats && !stats.isFile()) {
+        refusal = 'The selected file is a link or not a regular file. Choose another name or folder.';
+      } else {
+        if (stats) {
+          // A rename would replace a read-only file without asking.
+          await fs.promises.access(targetPath, fs.constants.W_OK);
+        }
+        await replaceFileAtomically(targetPath, content, stats ? stats.mode & 0o777 : null);
+      }
+    } catch (error) {
+      const code = error && error.code ? ` (${error.code})` : '';
+      throw new Error(`The file could not be saved there${code}. Choose another folder or name.`, { cause: error });
+    }
+    if (refusal) {
+      throw new Error(refusal);
     }
   }
 
@@ -478,7 +579,7 @@ function createFileExportIpc(deps) {
           return { canceled: true };
         }
 
-        await fs.promises.writeFile(result.filePath, content, 'utf8');
+        await writeExportFile(result.filePath, content);
         return { canceled: false, filePath: result.filePath };
       }
 
@@ -546,7 +647,7 @@ function createFileExportIpc(deps) {
         return { canceled: true };
       }
 
-      await fs.promises.writeFile(result.filePath, outputText, 'utf8');
+      await writeExportFile(result.filePath, outputText);
       return { canceled: false, ok: true, filePath: result.filePath, format };
     });
 
