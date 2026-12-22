@@ -893,7 +893,7 @@ class AudioRecorder:
             if spool is None:
                 continue
             try:
-                spool.close()
+                spool.close(discard=True)
             except Exception:
                 pass
         self._mic_spool = None

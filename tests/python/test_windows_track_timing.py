@@ -361,6 +361,59 @@ def test_sound_behind_a_long_silence_waits_for_the_disk(tmp_path, monkeypatch, s
         coordinator.close()
 
 
+def test_writing_a_long_backlog_is_not_a_stall(tmp_path, monkeypatch):
+    """Each part takes a slow disk a while, but every one of them is written."""
+    now, writing, go_on = [0.0], threading.Event(), threading.Event()
+    coordinator, spool = make_spool(tmp_path, stall_timeout_s=30, clock=lambda: now[0])
+    pcm = np.full(4, 7, dtype=np.int16).tobytes()
+    pause = spool._test_block_writer = threading.Event()
+    ensure_open = spool._ensure_segment_open
+    parts = []
+
+    def slow_disk():
+        now[0] += 20
+        parts.append(1)
+        if len(parts) == 4:
+            writing.set()
+            assert go_on.wait(10)
+        ensure_open()
+
+    spool._ensure_segment_open = slow_disk
+    try:
+        for _ in range(6):
+            assert spool.append(pcm)
+        pause.set()
+        assert writing.wait(10)
+        assert spool.append(pcm)
+        go_on.set()
+        assert spool.close().committed_frames == 14 and spool.fail_reason is None
+    finally:
+        go_on.set()
+        coordinator.close()
+
+
+def test_a_discard_does_not_wait_for_all_the_silence(tmp_path, monkeypatch):
+    writing, go_on = threading.Event(), threading.Event()
+    monkeypatch.setattr(track_spool, "MAX_SILENCE_CHUNK_BYTES", 8)
+    coordinator, spool = make_spool(tmp_path, max_silence_gap_s=None, close_join_timeout_s=0.3)
+    write = spool._write_bytes
+
+    def slow_write(payload):
+        write(payload)
+        writing.set()
+        go_on.wait(0.1)
+
+    spool._write_bytes = slow_write
+    try:
+        assert spool.append(np.full(4, 7, dtype=np.int16).tobytes(), frame_position=100)
+        assert writing.wait(10)
+        assert spool.close(discard=True).written_frames < 50
+    finally:
+        go_on.set()
+        spool._worker.join(10)
+        coordinator.close()
+
+
 def test_after_a_long_silence_the_queue_has_its_normal_limit_again(tmp_path):
     pause = threading.Event()
     pause.set()

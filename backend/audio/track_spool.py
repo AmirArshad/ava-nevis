@@ -264,7 +264,8 @@ class TrackSpool:
             return False
         return True
 
-    def close(self, final_frame_count: Optional[int] = None) -> TrackSpoolResult:
+    def close(self, final_frame_count: Optional[int] = None, *, discard: bool = False) -> TrackSpoolResult:
+        """End the track. With ``discard`` nobody needs the audio, so a busy writer is not waited for long."""
         if self._closed:
             return self._result()
 
@@ -290,7 +291,7 @@ class TrackSpool:
         else:
             join_timeout = max(5.0, self._stall_timeout_s + 1.0)
         self._worker.join(timeout=join_timeout)
-        while self._worker.is_alive() and self._written_at is not None:
+        while not discard and self._worker.is_alive() and self._written_at is not None:
             # Hours of silence can take longer than that. Go on waiting while the disk takes the audio.
             remaining = self._written_at + join_timeout - time.monotonic()
             if remaining <= 0:
@@ -484,10 +485,6 @@ class TrackSpool:
             chunk_frames = min(remaining, max_chunk_frames)
             self._write_bytes(b"\x00" * (chunk_frames * self._frame_bytes))
             remaining -= chunk_frames
-            with self._queued_lock:
-                # Hours of silence take a while to write. That is progress, not a stall.
-                if self._pending_since is not None:
-                    self._pending_since = self._clock()
 
     def _write_bytes(self, payload: bytes) -> None:
         """Write whole frames and count each part as it is written, so a failure counts no more."""
@@ -518,6 +515,10 @@ class TrackSpool:
             self._written_frames += take // self._frame_bytes
             offset += take
             self._written_at = time.monotonic()
+            with self._queued_lock:
+                # Hours of silence and the sound behind it take a while. That is progress, not a stall.
+                if self._pending_since is not None:
+                    self._pending_since = self._clock()
             if self._current_segment_bytes >= self._segment_bytes:
                 self._roll_segment()
                 if self._commit_failed:
