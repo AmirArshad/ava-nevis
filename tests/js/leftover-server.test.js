@@ -15,7 +15,8 @@ const POSIX = '/data/runtime/extract/llama-server';
 const WINDOWS = 'C:\\Data\\Jörg\\extract\\llama-server.exe';
 const LAUNCHER = `"C:\\App\\python.exe" -m summary_process_tree server Local\\AvaNevis-Summary-1 "${WINDOWS}" --port 1`;
 
-function setUp(t, { platform = 'linux', record, found, unreadable, endError }) {
+function setUp(t, options) {
+  const { platform = 'linux', record, found, unreadable } = options;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-leftover-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const recordPath = path.join(dir, 'server.json');
@@ -24,7 +25,7 @@ function setUp(t, { platform = 'linux', record, found, unreadable, endError }) {
   const leftover = createLeftoverServer({
     fs, platform, getRecordPath: () => recordPath,
     inspect: async (pid) => { calls.inspected.push(pid); if (unreadable) throw unreadable; return found; },
-    end: async (pid) => { calls.ended.push(pid); if (endError) throw endError; },
+    end: async (pid) => { calls.ended.push(pid); if (options.endError) throw options.endError; },
   });
   return { leftover, calls, recordPath };
 }
@@ -61,6 +62,24 @@ test('a server that could not be checked or ended is tried again at the next sta
     assert.equal(await leftover.endLeftover(), false);
     assert.deepEqual(JSON.parse(fs.readFileSync(recordPath, 'utf8')), RECORD);
   }
+});
+
+test('a failed check is tried again before the next server starts, and a good one is not', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const options = { record: RECORD, found: { startedAtMs: T, image: POSIX }, endError: new Error('taskkill failed') };
+  const { leftover, calls, recordPath } = setUp(t, options);
+  assert.equal(await leftover.endLeftover(), false);
+  options.endError = null;
+  assert.equal(await leftover.endLeftover(), true);
+  assert.equal(await leftover.endLeftover(), true);
+  assert.deepEqual(calls, { inspected: [4711, 4711], ended: [4711, 4711] });
+  assert.equal(fs.existsSync(recordPath), false);
+
+  const second = setUp(t, { record: RECORD, found: { startedAtMs: T, image: POSIX }, endError: new Error('taskkill failed') });
+  assert.equal(await second.leftover.endLeftover(), false);
+  second.leftover.remember({ pid: 4712 }, POSIX, T);
+  assert.equal(await second.leftover.endLeftover(), false);
+  assert.deepEqual(second.calls.inspected, [4711], 'the server of this session is never taken for a leftover');
 });
 
 test('a process that is gone is told from one that could not be read', async () => {

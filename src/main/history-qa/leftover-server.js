@@ -4,8 +4,10 @@
  * Finds and ends a llama-server that outlived a crash of the app. Each start writes a small
  * record. The next start of the app ends that process only when its process number, its start
  * time and its program all match, because the number may belong to another program by then.
- * Whatever does not match is left alone. When the check or the end fails, the record stays for
- * the start after that.
+ * Whatever does not match is left alone. When the check or the end fails, it is tried again before
+ * the next server starts, or at the next start of the app.
+ * shortcut: a second failure in one session loses the record to the new server. Keep a list of
+ * records when that is seen on a real PC.
  */
 
 const { execFile } = require('child_process');
@@ -95,6 +97,7 @@ function createLeftoverServer({ fs, getRecordPath, platform, inspect = inspectPr
   /** Notes a server that was just started. Without the record it is only not found after a crash. */
   function remember(proc, executable, spawnedFromMs) {
     if (!Number.isInteger(proc.pid)) return;
+    ending = Promise.resolve(false); // From now on the record names a server of this session.
     try {
       fs.writeFileSync(getRecordPath(), JSON.stringify({ pid: proc.pid, spawnedFromMs, spawnedToMs: Date.now(), executable }), { mode: 0o600 });
     } catch (error) {
@@ -126,13 +129,14 @@ function createLeftoverServer({ fs, getRecordPath, platform, inspect = inspectPr
       }
     } catch (error) {
       console.warn('Could not end the local model server of the last session:', error?.code || error?.name || 'unknown error');
-      return false; // The record stays for the next start.
+      ending = null; // The record stays: the next server start, or the next start of the app, tries again.
+      return false;
     }
     forget();
     return ended;
   }
 
-  /** Runs once per start of the app and never fails. */
+  /** Runs until it worked once, and never fails. */
   function endLeftover() {
     if (!ending) ending = run();
     return ending;
