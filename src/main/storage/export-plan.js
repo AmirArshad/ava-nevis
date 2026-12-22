@@ -590,10 +590,8 @@ function createExportPlan(context) {
       recordingFiles.push({ portablePath: `recordings/${rel}`, filePath: fullPath, sizeBytes: stats.size, mtime: stats.mtime });
       return true;
     }, {
-      onUnreadable: (fullPath) => {
-        const name = path.basename(fullPath);
-        if (!isExcludedRecordingFileName(name) && !isExcludedRecordingDirName(name)) notes.unreadable.push(name);
-      },
+      // Raw audio too: it may be the only copy of a recording.
+      onUnreadable: (fullPath) => notes.unreadable.push(path.relative(realDir, fullPath).split(path.sep).join('/') || 'recordings'),
     });
     throwIfExportAborted(signal);
     notes.captures.sort();
@@ -790,12 +788,14 @@ function createExportPlan(context) {
   /** Chats that a damaged `threads.json` held. The chat store moved that file aside under a new name. */
   async function planDamagedChatFiles(plan) {
     const { items, chatDir, notes, signal } = plan;
-    const names = await fs.promises.readdir(chatDir).catch((error) => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    });
+    const orUnreadable = (name, none) => (error) => {
+      if (error.code === 'EACCES' || error.code === 'EPERM') notes.unreadable.push(name);
+      else if (error.code !== 'ENOENT') throw error;
+      return none;
+    };
+    const names = await fs.promises.readdir(chatDir).catch(orUnreadable('chat', []));
     for (const name of names.filter((item) => /^threads\.corrupt\.\d+\.json$/.test(item)).sort()) {
-      const buffer = await readRegularFile(path.join(chatDir, name), chatDir);
+      const buffer = await readRegularFile(path.join(chatDir, name), chatDir).catch(orUnreadable(name, null));
       throwIfExportAborted(signal);
       if (buffer === null) continue;
       notes.damaged.push(name);

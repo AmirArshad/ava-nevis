@@ -228,18 +228,36 @@ test('files that a delete removes during the export are skipped and named, and t
 
 test('files and folders that the system does not let the app read are named', async (t) => {
   const lib = library(t);
-  for (const name of ['a.opus', 'locked.opus', 'locked.lock', 'closed/b.opus']) lib.write(name, name);
+  for (const name of ['a.opus', 'sub/locked.opus', 'locked.pcm.tmp', 'closed/b.opus']) lib.write(name, name);
+  lib.write('chat/threads.corrupt.1.json', '{', lib.userData);
   const refuse = (full) => { throw Object.assign(new Error(`EPERM: ${full}`), { code: 'EPERM' }); };
   const promises = {
     ...fs.promises,
-    lstat: async (full) => (/locked\.(?:opus|lock)$/.test(full) ? refuse(full) : fs.promises.lstat(full)),
+    lstat: async (full) => (/locked\.(?:opus|pcm\.tmp)$/.test(full) ? refuse(full) : fs.promises.lstat(full)),
     readdir: async (full, options) => (path.basename(full) === 'closed' ? refuse(full) : fs.promises.readdir(full, options)),
+    readFile: async (full, options) => (/corrupt/.test(full) ? refuse(full) : fs.promises.readFile(full, options)),
   };
   const { result, files } = await lib.run({}, { fs: { ...fs, promises } });
   assert.ok(files.has('recordings/a.opus'));
   const unreadable = warning(result, 'FILE_UNREADABLE');
-  assert.deepEqual(unreadable.names, ['closed', 'locked.opus']);
+  assert.deepEqual(unreadable.names, ['closed', 'locked.pcm.tmp', 'sub/locked.opus', 'threads.corrupt.1.json']);
   assert.doesNotMatch(unreadable.message, TRACES);
+});
+
+test('a recordings folder that cannot be listed is named without its real name', async (t) => {
+  const lib = library(t);
+  const real = path.join(lib.root, 'JohnSmith-private');
+  fs.renameSync(lib.recordings, real);
+  fs.symlinkSync(real, lib.recordings, 'junction');
+  const promises = {
+    ...fs.promises,
+    readdir: async (full, options) => {
+      if (path.basename(full) === 'JohnSmith-private') throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      return fs.promises.readdir(full, options);
+    },
+  };
+  const { result } = await lib.run({}, { fs: { ...fs, promises } });
+  assert.deepEqual(warning(result, 'FILE_UNREADABLE').names, ['recordings']);
 });
 
 test('a damaged chat file that the app set aside goes in, with a warning', async (t) => {
