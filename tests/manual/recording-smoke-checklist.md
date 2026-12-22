@@ -238,6 +238,6 @@ Start each row without Parakeet installed unless it says otherwise. Run on packa
 
 ## Related guardrails
 
-- Compare recorder failure-mode output with `tests/manual/fixtures/macos-no-desktop-audio.log` when desktop capture degrades to mic-only.
-- Compare recorder failure-mode output with `tests/manual/fixtures/macos-screen-recording-warning.log` when Screen Recording permission is missing.
+- Compare recorder failure-mode output with the `NO_DESKTOP_AUDIO_CAPTURED` messages in `tests/js/main-process-helpers.test.js` when desktop capture degrades to mic-only.
+- Compare recorder failure-mode output with the Screen Recording messages in `tests/js/main-process-helpers.test.js` when Screen Recording permission is missing.
 - Use `tests/manual/recording-transcription-regression-checklist.md` for the minimum pre/post-change validation pass.

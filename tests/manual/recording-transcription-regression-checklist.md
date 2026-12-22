@@ -13,8 +13,8 @@ Use this lightweight checklist for any future recording, transcription, or cross
 
 - [ ] Recorder `stdout` remains reserved for machine-readable JSON messages/final results.
 - [ ] Recorder `stderr` remains human-readable status/debug output.
-- [ ] Structured recorder messages still match Electron expectations in `src/main.js`.
-- [ ] Compare failure-mode output against representative fixtures in `tests/manual/fixtures/`.
+- [ ] Structured recorder messages still match Electron expectations in `src/main/recorder/start-output.js` and `src/main-process/recorder-output-helpers.js`.
+- [ ] Compare failure-mode output with the messages pinned in `tests/js/main-process-helpers.test.js`.
 
 ## 3. Run the minimum manual flows for the touched area
 
