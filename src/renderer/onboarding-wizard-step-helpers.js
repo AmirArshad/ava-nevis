@@ -383,6 +383,90 @@
     return Boolean(guidance && !guidance.missingComponent);
   }
 
+  /** The step on a device that has no transcription engine. */
+  function buildUnsupportedTranscriptionStepView({ sourceStatus, normalizedPlatform, error }) {
+    const msg = normalizedPlatform === 'darwin'
+      ? 'Parakeet v3 requires Apple Silicon (arm64). This Mac can record audio but cannot transcribe it.'
+      : (sourceStatus.message || 'Parakeet v3 transcription is not supported on this device.');
+    return {
+      state: 'unsupported',
+      isUnsupported: true,
+      isReady: false,
+      isBusy: false,
+      canSetup: false,
+      canCancel: false,
+      showVariantPicker: false,
+      variants: [],
+      selectedAdapterId: '',
+      selectedDevice: '',
+      variantTitle: 'Unavailable on this hardware',
+      variantDetail: '',
+      downloadBytes: null,
+      downloadSummary: '',
+      consentNote: '',
+      gpuNote: '',
+      unsupportedMessage: msg,
+      statusBadge: 'Unsupported',
+      statusTone: 'muted',
+      setupButtonLabel: '',
+      setupOperation: 'install',
+      cancelButtonLabel: 'Cancel',
+      errorText: String(error || '').trim(),
+      progress: { visible: false, percent: null, indeterminate: false, text: '' },
+    };
+  }
+
+  /** The CPU and GPU choices. The caller offers them only when both adapters can be installed. */
+  function buildTranscriptionVariantOptions({
+    cpuAdapter, cudaAdapter, cpuBytes, cudaBytes, chosenCuda, describeVariant, fmt,
+  }) {
+    return [
+      {
+        adapterId: cpuAdapter.adapterId,
+        device: 'cpu',
+        label: 'CPU (int8), default',
+        badge: 'Default',
+        downloadBytes: cpuBytes,
+        sizeLabel: cpuBytes ? fmt(cpuBytes) : 'Model weights',
+        detail: describeVariant('cpu'),
+        selected: !chosenCuda,
+      },
+      {
+        adapterId: cudaAdapter.adapterId,
+        device: 'cuda',
+        label: 'NVIDIA GPU (CUDA 13)',
+        badge: 'Optional GPU',
+        downloadBytes: cudaBytes,
+        sizeLabel: cudaBytes ? fmt(cudaBytes) : 'GPU download',
+        detail: describeVariant('cuda'),
+        selected: chosenCuda,
+      },
+    ];
+  }
+
+  /** Why this PC has an NVIDIA GPU but cannot use it for transcription, or an empty string. */
+  function describeUnavailableTranscriptionGpu({
+    gpuInfo, systemCuda, cudaEligible, store, normalizedPlatform, hasInstall,
+  }) {
+    let gpuNote = '';
+    const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
+    const cpuAvailability = hasInstall ? '' : ' CPU transcription is available after downloading the Parakeet model.';
+    if (hasGpu && !cudaEligible) {
+      if (store) {
+        gpuNote = `GPU transcription requires the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this PC.${cpuAvailability}`;
+      } else {
+        const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
+        if (computeCap !== null && computeCap < 7.5) {
+          gpuNote = `GPU transcription requires a Turing or newer NVIDIA GPU.${cpuAvailability}`;
+        } else {
+          const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
+          gpuNote = `GPU transcription requires NVIDIA driver ${minDriver} or newer for CUDA 13.${cpuAvailability}`;
+        }
+      }
+    }
+    return gpuNote;
+  }
+
   function buildOnboardingTranscriptionStepView({
     parakeetStatus = null,
     platform = '',
@@ -443,35 +527,7 @@
       : null;
 
     if (isUnsupported) {
-      const msg = normalizedPlatform === 'darwin'
-        ? 'Parakeet v3 requires Apple Silicon (arm64). This Mac can record audio but cannot transcribe it.'
-        : (sourceStatus.message || 'Parakeet v3 transcription is not supported on this device.');
-      return {
-        state: 'unsupported',
-        isUnsupported: true,
-        isReady: false,
-        isBusy: false,
-        canSetup: false,
-        canCancel: false,
-        showVariantPicker: false,
-        variants: [],
-        selectedAdapterId: '',
-        selectedDevice: '',
-        variantTitle: 'Unavailable on this hardware',
-        variantDetail: '',
-        downloadBytes: null,
-        downloadSummary: '',
-        consentNote: '',
-        gpuNote: '',
-        unsupportedMessage: msg,
-        statusBadge: 'Unsupported',
-        statusTone: 'muted',
-        setupButtonLabel: '',
-        setupOperation: 'install',
-        cancelButtonLabel: 'Cancel',
-        errorText: String(error || '').trim(),
-        progress: { visible: false, percent: null, indeterminate: false, text: '' },
-      };
+      return buildUnsupportedTranscriptionStepView({ sourceStatus, normalizedPlatform, error });
     }
 
     const positiveBytes = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null);
@@ -584,46 +640,14 @@
     const effectiveBytes = chosenCuda ? cudaBytes : cpuBytes;
 
     const variants = canOfferCudaOptIn
-      ? [
-        {
-          adapterId: cpuAdapter.adapterId,
-          device: 'cpu',
-          label: 'CPU (int8), default',
-          badge: 'Default',
-          downloadBytes: cpuBytes,
-          sizeLabel: cpuBytes ? fmt(cpuBytes) : 'Model weights',
-          detail: describeVariant('cpu'),
-          selected: !chosenCuda,
-        },
-        {
-          adapterId: cudaAdapter.adapterId,
-          device: 'cuda',
-          label: 'NVIDIA GPU (CUDA 13)',
-          badge: 'Optional GPU',
-          downloadBytes: cudaBytes,
-          sizeLabel: cudaBytes ? fmt(cudaBytes) : 'GPU download',
-          detail: describeVariant('cuda'),
-          selected: chosenCuda,
-        },
-      ]
+      ? buildTranscriptionVariantOptions({
+        cpuAdapter, cudaAdapter, cpuBytes, cudaBytes, chosenCuda, describeVariant, fmt,
+      })
       : [];
 
-    let gpuNote = '';
-    const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
-    const cpuAvailability = hasInstall ? '' : ' CPU transcription is available after downloading the Parakeet model.';
-    if (hasGpu && !cudaEligible) {
-      if (store) {
-        gpuNote = `GPU transcription requires the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this PC.${cpuAvailability}`;
-      } else {
-        const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
-        if (computeCap !== null && computeCap < 7.5) {
-          gpuNote = `GPU transcription requires a Turing or newer NVIDIA GPU.${cpuAvailability}`;
-        } else {
-          const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
-          gpuNote = `GPU transcription requires NVIDIA driver ${minDriver} or newer for CUDA 13.${cpuAvailability}`;
-        }
-      }
-    }
+    const gpuNote = describeUnavailableTranscriptionGpu({
+      gpuInfo, systemCuda, cudaEligible, store, normalizedPlatform, hasInstall,
+    });
 
     const variantTitle = effectiveDevice === 'cuda'
       ? 'NVIDIA GPU (CUDA 13)'

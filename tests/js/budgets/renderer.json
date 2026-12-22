@@ -11,7 +11,6 @@
     "renderChatStream": [251],
     "renderOnboardingTranscriptionStep": [275],
     "start": [278],
-    "buildOnboardingTranscriptionStepView": [265],
     "buildOnboardingAddonsStepView": [251]
   }
 }
