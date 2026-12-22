@@ -43,7 +43,6 @@ These components are included when you build installers via
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
 | pyaudiowpatch, sounddevice | MIT |
 | huggingface-hub, hf-xet, httpx2, httpcore2 | Apache-2.0 / BSD |
-| pyobjc-* (macOS) | MIT |
 
 Full pinned versions: `requirements-windows-build.txt`, `requirements-macos-build.txt`, `requirements-linux-build.txt`, and bundled Parakeet base runtime locks (`build/parakeet/{windows-cpu,linux-cpu,macos-metal}.lock.json`). A generated table of bundled pins lives in [legal/PYTHON-BUNDLED-PACKAGES.md](legal/PYTHON-BUNDLED-PACKAGES.md) (refresh with `npm run legal:sbom`).
 

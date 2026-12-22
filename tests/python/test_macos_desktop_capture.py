@@ -1,4 +1,3 @@
-import backend.audio.screencapture_helper as helper_module
 import backend.audio.macos_recorder as macos_recorder_module
 import backend.audio.swift_audio_capture as swift_capture_module
 import backend.check_permissions as check_permissions_module
@@ -6,17 +5,6 @@ from pathlib import Path
 from types import SimpleNamespace
 import subprocess
 import pytest
-
-
-def test_classify_permission_error_detects_common_permission_failures():
-    assert helper_module._classify_permission_error('User is not authorized for screen capture') is True
-    assert helper_module._classify_permission_error('Permission denied by system settings') is True
-    assert helper_module._classify_permission_error('Display stream failed to start') is False
-
-
-def test_build_capture_start_error_uses_consistent_pyobjc_contract_wording():
-    message = helper_module._build_capture_start_error('pyobjc', 'No displays available')
-    assert message == 'pyobjc desktop audio failed to start: No displays available'
 
 
 def test_check_screen_recording_permission_uses_last_permission_payload(monkeypatch):
@@ -219,7 +207,7 @@ def test_swift_audio_capture_stop_preserves_buffer_when_kill_wait_times_out(monk
     assert capture.process is None
 
 
-def test_check_permissions_uses_swift_helper_before_pyobjc(monkeypatch):
+def test_check_permissions_reports_the_swift_helper_result(monkeypatch):
     monkeypatch.setattr(
         check_permissions_module,
         '_check_screen_recording_permission_with_swift_helper',
@@ -230,6 +218,17 @@ def test_check_permissions_uses_swift_helper_before_pyobjc(monkeypatch):
 
     assert granted is False
     assert error == 'Screen Recording permission not granted'
+
+
+@pytest.mark.parametrize('helper_result', [None, (False, 'audiocapture-helper not available')])
+def test_a_missing_helper_never_counts_as_a_screen_recording_grant(monkeypatch, helper_result):
+    monkeypatch.setattr(
+        check_permissions_module, '_check_screen_recording_permission_with_swift_helper', lambda: helper_result)
+
+    granted, error = check_permissions_module.check_screen_recording_permission()
+
+    assert granted is False
+    assert 'audiocapture-helper' in error
 
 
 def test_check_permissions_can_skip_proactive_screen_recording_check(monkeypatch, capsys):
@@ -516,21 +515,18 @@ def test_macos_one_sided_stereo_repair_keeps_balanced_float32_unchanged():
     assert np.allclose(repaired, audio)
 
 
-def test_desktop_audio_availability_reports_missing_backends(monkeypatch):
+def test_desktop_audio_availability_reports_a_missing_helper(monkeypatch):
     monkeypatch.setattr(check_permissions_module, '_is_swift_capture_available', lambda: (False, 'missing helper'))
-    monkeypatch.setattr(check_permissions_module, '_is_pyobjc_screencapture_available', lambda: (False, 'missing pyobjc'))
 
     available, backend, error = check_permissions_module.check_desktop_audio_capture_availability()
 
     assert available is False
     assert backend is None
     assert 'missing helper' in error
-    assert 'missing pyobjc' in error
 
 
-def test_desktop_audio_availability_prefers_swift(monkeypatch):
+def test_desktop_audio_availability_uses_the_swift_helper(monkeypatch):
     monkeypatch.setattr(check_permissions_module, '_is_swift_capture_available', lambda: (True, ''))
-    monkeypatch.setattr(check_permissions_module, '_is_pyobjc_screencapture_available', lambda: (True, ''))
 
     available, backend, error = check_permissions_module.check_desktop_audio_capture_availability()
 

@@ -92,7 +92,6 @@ def test_macos_recorder_rejects_an_invalid_capture_mode_before_opening_capture(
 
     monkeypatch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", True)
     monkeypatch.setattr(macos, "SwiftAudioCapture", ExplodingDesktopCapture)
-    monkeypatch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
 
     with pytest.raises(capture_mode.CaptureModeError):
         macos.MacOSAudioRecorder(
@@ -140,7 +139,6 @@ def test_macos_mic_only_does_not_construct_desktop_capture(tmp_path, monkeypatch
 
     monkeypatch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", True)
     monkeypatch.setattr(macos, "SwiftAudioCapture", DesktopCapture)
-    monkeypatch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
 
     recorder = macos.MacOSAudioRecorder(
         mic_device_id=0,
@@ -162,7 +160,6 @@ def test_macos_desktop_only_reports_a_missing_backend_before_creating_spools(
     macos = importlib.import_module("backend.audio.macos_recorder")
 
     monkeypatch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", False)
-    monkeypatch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
 
     output = tmp_path / "meeting.wav"
     recorder = macos.MacOSAudioRecorder(
@@ -188,6 +185,7 @@ def test_macos_desktop_only_reports_a_missing_backend_before_creating_spools(
 
     errors = [item for item in payloads if item.get("type") == "error"]
     assert any(item.get("code") == "NO_DESKTOP_AUDIO_BACKEND" for item in errors), errors
+    assert any("audiocapture-helper is missing" in str(item) for item in errors), errors
     assert not any(item.get("code") == "CAPTURE_SPOOL_OPEN_FAILED" for item in errors), errors
     # No orphan capture session directory may be left behind.
     assert not (tmp_path / "meeting.capture").exists()
@@ -199,7 +197,6 @@ def test_macos_cli_mic_only_skips_desktop_backend_requirement(monkeypatch, tmp_p
     queried = []
 
     monkeypatch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", False)
-    monkeypatch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
     monkeypatch.setattr(macos.sd, "query_devices", lambda: queried.append(True) or [])
     monkeypatch.setattr(sys, "argv", [
         "macos_recorder.py", "--mic", "0", "--loopback", "-1",
@@ -250,7 +247,6 @@ def test_macos_cli_desktop_only_skips_microphone_enumeration(monkeypatch, tmp_pa
     macos = importlib.import_module("backend.audio.macos_recorder")
 
     monkeypatch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", True)
-    monkeypatch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
     monkeypatch.setattr(
         macos.sd,
         "query_devices",
@@ -305,7 +301,6 @@ def test_macos_cli_desktop_request_reports_missing_backend_with_structured_stdou
     macos = importlib.import_module("backend.audio.macos_recorder")
 
     monkeypatch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", False)
-    monkeypatch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
     monkeypatch.setattr(sys, "argv", [
         "macos_recorder.py", "--mic", "0", "--loopback", "-1",
         "--capture-mode", "desktop-only", "--output", str(tmp_path / "meeting.opus"),

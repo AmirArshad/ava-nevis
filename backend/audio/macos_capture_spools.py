@@ -41,12 +41,6 @@ class MacOSCaptureSpools:
                     self.desktop_level = 0.0 if desktop_gate.is_muted() else level
         return accepted
 
-    def _desktop_audio_sink(self, chunk: np.ndarray) -> bool:
-        """Forward helper float32 chunks to the desktop spool (sink mode)."""
-        if self._desktop_spool is None:
-            return False
-        return self._write_gated_desktop_chunk(self._gate_desktop_chunk(chunk))
-
     def _open_capture_spools(self, *, mic_channels: Optional[int] = None) -> None:
         started_ns = time.time_ns()
         started_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + ".000Z"

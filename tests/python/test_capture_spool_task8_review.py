@@ -571,12 +571,12 @@ def test_macos_desktop_sink_failure_closes_without_pad_and_uses_mic_only(tmp_pat
     assert recorder._mic_spool.append(mic.tobytes())
 
     good = np.ones((2, 2), dtype=np.float32) * 0.5
-    assert recorder._desktop_audio_sink(good) is True
+    assert recorder._write_gated_desktop_chunk(recorder._gate_desktop_chunk(good)) is True
     assert _wait_until(lambda: recorder._desktop_spool.committed_frames > 0)
     committed_before = recorder._desktop_spool.committed_frames
     # Force a sink rejection path via helper error + rejected further appends.
     recorder._desktop_spool._mark_failed("injected desktop stall")
-    assert recorder._desktop_audio_sink(good) is False
+    assert recorder._write_gated_desktop_chunk(recorder._gate_desktop_chunk(good)) is False
     recorder.desktop_capture.error_event.set()
     recorder.desktop_capture.last_error = "Desktop audio sink rejected audio (writer backpressure)"
     recorder._consume_desktop_helper_failure()
@@ -660,7 +660,6 @@ def test_macos_fixed_duration_exits_promptly_on_async_error(monkeypatch):
 
     monkeypatch.setattr(macos_mod, "MacOSAudioRecorder", fake_ctor)
     monkeypatch.setattr(macos_mod, "SWIFT_CAPTURE_AVAILABLE", True)
-    monkeypatch.setattr(macos_mod, "SCREENCAPTURE_AVAILABLE", False)
     monkeypatch.setattr(macos_mod, "_send_configuring_devices_event", lambda: None)
     monkeypatch.setattr(
         macos_mod.sd,
@@ -755,7 +754,7 @@ def test_abort_startup_awaits_helper_reader_before_spool_release(tmp_path):
     entered = threading.Event()
     release_gate = threading.Event()
 
-    original_sink = recorder._desktop_audio_sink
+    original_sink = recorder._write_gated_desktop_chunk
 
     def blocking_sink(chunk):
         entered.set()

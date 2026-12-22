@@ -124,16 +124,6 @@ def _is_swift_capture_available() -> tuple[bool, str]:
         return False, str(e)
 
 
-def _is_pyobjc_screencapture_available() -> tuple[bool, str]:
-    try:
-        import ScreenCaptureKit  # noqa: F401
-        import AVFoundation  # noqa: F401
-        import CoreAudio  # noqa: F401
-        return True, ""
-    except Exception as e:
-        return False, str(e)
-
-
 def check_desktop_audio_capture_availability() -> tuple[bool, str | None, str]:
     """
     Check whether this runtime has a desktop-audio backend available.
@@ -145,14 +135,9 @@ def check_desktop_audio_capture_availability() -> tuple[bool, str | None, str]:
     if swift_available:
         return True, "swift", ""
 
-    pyobjc_available, pyobjc_error = _is_pyobjc_screencapture_available()
-    if pyobjc_available:
-        return True, "pyobjc", "Swift audiocapture-helper unavailable; using PyObjC ScreenCaptureKit fallback"
-
     return False, None, (
         "Desktop audio capture backend unavailable. "
-        f"Swift helper: {swift_error or 'not available'}. "
-        f"PyObjC fallback: {pyobjc_error or 'not available'}."
+        f"Swift helper: {swift_error or 'not available'}."
     )
 
 
@@ -179,52 +164,10 @@ def check_screen_recording_permission() -> tuple[bool, str]:
         Tuple of (has_permission, error_message)
     """
     swift_result = _check_screen_recording_permission_with_swift_helper()
-    if swift_result is not None:
-        swift_granted, swift_error = swift_result
-        if swift_granted:
-            return True, ""
-
-        swift_error_lower = (swift_error or "").lower()
-
-        # If the shipped helper is available, its result matches the runtime path.
-        if "not available" not in swift_error_lower and "not found" not in swift_error_lower:
-            return False, swift_error or "Screen Recording permission denied"
-
-    try:
-        from ScreenCaptureKit import SCShareableContent
-        from Foundation import NSRunLoop, NSDate
-
-        # Track permission status
-        permission_granted = [None]  # Use list for callback modification
-        error_message = [None]
-
-        def completion_handler(content, error):
-            """Callback when shareable content is retrieved."""
-            if error:
-                permission_granted[0] = False
-                error_message[0] = str(error)
-            else:
-                permission_granted[0] = True
-
-        # Request shareable content (triggers permission prompt if needed)
-        SCShareableContent.getShareableContentWithCompletionHandler_(completion_handler)
-
-        # Run the event loop for up to 2 seconds to wait for callback
-        timeout = NSDate.dateWithTimeIntervalSinceNow_(2.0)
-        NSRunLoop.currentRunLoop().runUntilDate_(timeout)
-
-        # Check result
-        if permission_granted[0] is None:
-            return False, "Timeout waiting for Screen Recording permission check"
-        elif permission_granted[0]:
-            return True, ""
-        else:
-            return False, error_message[0] or "Screen Recording permission denied"
-
-    except ImportError as e:
-        return False, f"ScreenCaptureKit not available: {e}"
-    except Exception as e:
-        return False, f"Error checking Screen Recording permission: {e}"
+    if swift_result is None:
+        return False, "Screen Recording permission could not be checked: audiocapture-helper is unavailable"
+    granted, error = swift_result
+    return (True, "") if granted else (False, error or "Screen Recording permission denied")
 
 
 def main():

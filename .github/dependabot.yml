@@ -28,10 +28,6 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
-    ignore:
-      - dependency-name: "pyobjc*"
-        update-types:
-          - version-update:semver-major
     groups:
       python-runtime-pins:
         patterns:
@@ -40,10 +36,6 @@ updates:
         update-types:
           - patch
           - minor
-      # PyObjC framework wheels are released and tested as one version.
-      pyobjc:
-        patterns:
-          - "pyobjc*"
 
   - package-ecosystem: cargo
     directory: /native/speakrs-cli

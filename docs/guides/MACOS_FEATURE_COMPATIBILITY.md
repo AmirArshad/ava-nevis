@@ -14,7 +14,7 @@ This document tracks the current state of major user-facing features on macOS.
 | --- | --- | --- |
 | Window/tray behavior | Implemented | Uses Electron APIs; macOS tray uses template PNG assets (`iconTemplate*.png`) and saturated red `REC` assets (`iconRecording*.png`). |
 | Recording while minimized | Implemented | Recorder runs in Python subprocesses; not tied to renderer visibility. |
-| Desktop audio capture | Implemented | Swift helper preferred: CoreAudio process tap on macOS 14.2+, Swift ScreenCaptureKit fallback, PyObjC ScreenCaptureKit fallback. System Audio Recording and/or Screen Recording permission may be required depending on the path. |
+| Desktop audio capture | Implemented | Bundled Swift helper: CoreAudio process tap on macOS 14.2+, with its own ScreenCaptureKit fallback. System Audio Recording and/or Screen Recording permission may be required depending on the path. |
 | Microphone capture | Implemented | Uses `sounddevice` on macOS. |
 | Audio visualizer | Implemented | Recorder emits structured `levels` messages consumed by the renderer. |
 | Stop-and-save workflow | Implemented | Main-process stop flow is guarded against duplicate stop races; durable `{stem}.capture/` spools support interrupted-capture recovery. |

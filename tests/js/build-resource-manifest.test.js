@@ -343,7 +343,7 @@ test('buildResourceManifest tracks pinned packaged dependency requirements', () 
 });
 
 
-test('macOS build pins ship no retired Whisper, torch or scipy packages (H-3)', () => {
+test('macOS build pins ship no retired Whisper, torch, scipy or PyObjC packages (H-3)', () => {
   const pins = fs.readFileSync(path.join(__dirname, '..', '..', 'requirements-macos-build.txt'), 'utf8')
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -352,7 +352,8 @@ test('macOS build pins ship no retired Whisper, torch or scipy packages (H-3)', 
   for (const retired of ['mlx-whisper', 'torch', 'scipy', 'numba', 'llvmlite', 'tiktoken', 'sympy', 'networkx']) {
     assert.equal(pins.includes(retired), false, `${retired} must not be pinned`);
   }
-  for (const required of ['numpy', 'soxr', 'sounddevice', 'huggingface-hub', 'pyobjc-framework-screencapturekit']) {
+  assert.deepEqual(pins.filter((name) => name.startsWith('pyobjc')), []);
+  for (const required of ['numpy', 'soxr', 'sounddevice', 'huggingface-hub']) {
     assert.ok(pins.includes(required), `expected ${required} to stay pinned`);
   }
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'build', 'prepare-resources.js'), 'utf8');

@@ -144,7 +144,6 @@ class Session:
         devices = [{"name": "Test mic", "max_input_channels": 1}]
         self.patch.setattr(macos, "sd", SimpleNamespace(InputStream=InputStream, query_devices=lambda: devices))
         self.patch.setattr(macos, "SWIFT_CAPTURE_AVAILABLE", True)
-        self.patch.setattr(macos, "SCREENCAPTURE_AVAILABLE", False)
         self.patch.setattr(macos, "SwiftAudioCapture", lambda **_: FakeDesktop(self))
         self.patch.setattr(macos, "_send_json_message", self.sent.append)
 
@@ -209,8 +208,7 @@ class Session:
         if mic:
             self.callback(np.full((mic, 1), 0.25, dtype=np.float32), mic, None, None)
         if desktop:
-            chunk = self.desktop.audio_filter(np.full((desktop, 2), 0.5, dtype=np.float32)) if hasattr(
-                self.desktop, "audio_filter") else np.full((desktop, 2), 0.5, dtype=np.float32)
+            chunk = self.desktop.audio_filter(np.full((desktop, 2), 0.5, dtype=np.float32))
             self.desktop.first_audio_time = self.recorder.mic_capture_start_time or time.time()
             self.desktop.last_audio_time = self.desktop.first_audio_time
             assert self.desktop.audio_sink(chunk)
@@ -708,5 +706,4 @@ def test_levels_stay_in_range_and_a_muted_source_reads_zero(session):
 def test_desktop_audio_after_the_spool_is_gone_is_refused(session):
     s = session()
     chunk = np.zeros((480, 2), dtype=np.float32)
-    assert s.recorder._desktop_audio_sink(chunk) is False
     assert s.recorder._write_gated_desktop_chunk(chunk) is False

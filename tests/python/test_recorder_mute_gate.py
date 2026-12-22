@@ -287,8 +287,8 @@ def test_macos_recorder_mute_gates_desktop_sink_and_levels(tmp_path, capsys):
 
     # First sink chunk completes 5ms fade; second chunk is strictly zero bytes.
     chunk = np.full((1024, 2), 0.8, dtype=np.float32)
-    assert rec._desktop_audio_sink(chunk) is True
-    assert rec._desktop_audio_sink(chunk) is True
+    assert rec._write_gated_desktop_chunk(rec._gate_desktop_chunk(chunk)) is True
+    assert rec._write_gated_desktop_chunk(rec._gate_desktop_chunk(chunk)) is True
     assert len(written) == 2
     assert written[1] == b"\x00" * chunk.nbytes
 

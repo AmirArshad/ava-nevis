@@ -217,24 +217,11 @@ jobs:
     - name: Validate Python syntax (recursive under backend/)
       run: python scripts/check_python_syntax.py
 
-    - name: Test PyObjC imports
+    - name: Test native macOS imports
       run: |
-        echo "Testing PyObjC framework imports..."
+        echo "Testing native Python imports..."
         python -c "
         import sys
-        try:
-            from ScreenCaptureKit import SCShareableContent, SCContentFilter, SCStreamConfiguration, SCStream
-            print('✓ ScreenCaptureKit imports OK')
-        except ImportError as e:
-            print(f'⚠ ScreenCaptureKit import failed: {e}')
-            # Don't fail - PyObjC may have issues on CI runners
-
-        try:
-            from AVFoundation import AVAudioFormat
-            print('✓ AVFoundation imports OK')
-        except ImportError as e:
-            print(f'⚠ AVFoundation import failed: {e}')
-
         try:
             import sounddevice as sd
             print('✓ sounddevice imports OK')

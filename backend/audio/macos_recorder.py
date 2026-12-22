@@ -1,7 +1,7 @@
 """
-macOS audio recorder implementation using sounddevice and ScreenCaptureKit.
+macOS audio recorder implementation using sounddevice and the bundled Swift helper.
 
-Uses sounddevice for microphone input and ScreenCaptureKit for desktop audio capture.
+Uses sounddevice for microphone input and ``audiocapture-helper`` for desktop audio capture.
 Implements the same durable-spool + post-processing mix approach as Windows.
 
 Capture always spills to ``{stem}.capture/`` track spools during recording.
@@ -112,12 +112,16 @@ def _send_error_message(code: str, message: str, **extra):
     )
 
 
-# Import Swift audio capture helper (preferred for macOS 13+)
-# Falls back to PyObjC ScreenCaptureKit if Swift helper not available
+# Desktop audio comes only from the bundled Swift helper, which has its own
+# ScreenCaptureKit fallback for when the CoreAudio tap cannot start.
 SWIFT_CAPTURE_AVAILABLE = False
-SCREENCAPTURE_AVAILABLE = False
 SwiftAudioCapture = None
-ScreenCaptureAudioRecorder = None
+DESKTOP_HELPER_MISSING_MESSAGE = (
+    "Desktop audio capture is unavailable because the bundled audiocapture-helper is missing or could not be loaded."
+)
+DESKTOP_HELPER_MISSING_HELP = (
+    "Reinstall AvaNevis or rebuild the macOS package so audiocapture-helper is bundled and signed."
+)
 
 try:
     from .swift_audio_capture import SwiftAudioCapture, is_swift_capture_available
@@ -125,24 +129,14 @@ try:
         SWIFT_CAPTURE_AVAILABLE = True
         print("Using Swift audiocapture-helper for desktop audio", file=sys.stderr)
     else:
-        print("Swift audiocapture-helper not found, trying PyObjC fallback...", file=sys.stderr)
+        print("WARNING: Swift audiocapture-helper not found; desktop audio capture is unavailable", file=sys.stderr)
 except ImportError as e:
     print(f"Swift audio capture import failed: {e}", file=sys.stderr)
-
-# Fallback to PyObjC ScreenCaptureKit (may not work on macOS 15+)
-if not SWIFT_CAPTURE_AVAILABLE:
-    try:
-        from .screencapture_helper import ScreenCaptureAudioRecorder
-        SCREENCAPTURE_AVAILABLE = True
-        print("Using PyObjC ScreenCaptureKit for desktop audio (fallback)", file=sys.stderr)
-    except ImportError:
-        print("WARNING: No desktop audio capture available", file=sys.stderr)
-        print("  Desktop audio capture will be disabled", file=sys.stderr)
 
 
 class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
     """
-    macOS audio recorder with sounddevice (microphone) and ScreenCaptureKit (desktop).
+    macOS audio recorder with sounddevice (microphone) and the Swift helper (desktop).
 
     Uses durable capture spools and post-processing mix:
     - Records mic and desktop to ``{stem}.capture/`` track spools
@@ -153,7 +147,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
     def __init__(
         self,
         mic_device_id: int,
-        desktop_device_id: int,  # For ScreenCaptureKit or future implementation
+        desktop_device_id: int,  # Reserved: the helper captures all system audio
         output_path: str,
         sample_rate: int = 48000,
         channels: int = 2,
@@ -227,9 +221,9 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         self.mic_info: Optional[dict[str, Any]] = None
         self.desktop_info = None
 
-        # Desktop audio recorder (Swift helper preferred, PyObjC fallback)
+        # Desktop audio recorder (Swift helper)
         self.desktop_capture: Optional[Any] = None
-        self.desktop_capture_type = None  # 'swift' or 'pyobjc'
+        self.desktop_capture_type = None  # 'swift' once the helper is set up
 
         if self.include_desktop and SWIFT_CAPTURE_AVAILABLE:
             try:
@@ -244,29 +238,6 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             except Exception as e:
                 print(f"  WARNING: Could not initialize Swift capture: {e}", file=sys.stderr)
                 self.desktop_capture = None
-
-        # Fallback to PyObjC ScreenCaptureKit
-        if self.include_desktop and self.desktop_capture is None and SCREENCAPTURE_AVAILABLE:
-            try:
-                if ScreenCaptureAudioRecorder is None:
-                    raise RuntimeError("ScreenCaptureAudioRecorder unavailable")
-                self.desktop_capture = ScreenCaptureAudioRecorder(
-                    sample_rate=sample_rate,
-                    channels=channels
-                )
-                self.desktop_capture_type = 'pyobjc'
-                print(f"  PyObjC ScreenCaptureKit initialized for desktop audio (fallback)", file=sys.stderr)
-                _send_warning_message(
-                    "PYOBJC_FALLBACK_ACTIVE",
-                    "Using PyObjC ScreenCaptureKit fallback for desktop audio capture.",
-                    help="The native Swift helper is preferred. Re-test desktop capture carefully when running on the PyObjC fallback.",
-                )
-            except Exception as e:
-                print(f"  WARNING: Could not initialize PyObjC capture: {e}", file=sys.stderr)
-                self.desktop_capture = None
-
-        # Legacy alias for compatibility
-        self.screencapture_recorder = self.desktop_capture
 
         # Pre-roll: discard first ~1.5 seconds (device warm-up)
         # PRODUCTION FIX: In the real app, the 3-second countdown handles warm-up
@@ -412,11 +383,10 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         # capture-spool/primary-track failure from a desktop-less session, and
         # so no orphan capture directory is created.
         if self.include_desktop and not self.desktop_capture:
-            message = "Desktop audio capture is unavailable because no ScreenCaptureKit backend is available."
-            help_text = "Reinstall AvaNevis or rebuild the macOS package so audiocapture-helper is bundled and signed."
-            print(message, file=sys.stderr)
-            print(f"  Swift helper or PyObjC ScreenCaptureKit required", file=sys.stderr)
-            _send_error_message("NO_DESKTOP_AUDIO_BACKEND", message, help=help_text)
+            print(DESKTOP_HELPER_MISSING_MESSAGE, file=sys.stderr)
+            _send_error_message(
+                "NO_DESKTOP_AUDIO_BACKEND", DESKTOP_HELPER_MISSING_MESSAGE, help=DESKTOP_HELPER_MISSING_HELP
+            )
             self._set_running(False)
             return False
 
@@ -434,13 +404,10 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             self._release_and_discard_startup_capture()
             return False
         if self.include_desktop and self.desktop_capture is not None:
-            if hasattr(self.desktop_capture, "audio_filter"):
-                # Gate aligned desktop PCM before read batching so mute/unmute
-                # transitions never retroactively affect buffered frames.
-                self.desktop_capture.audio_filter = self._gate_desktop_chunk
-                self.desktop_capture.audio_sink = self._write_gated_desktop_chunk
-            else:
-                self.desktop_capture.audio_sink = self._desktop_audio_sink
+            # Gate aligned desktop PCM before read batching so mute/unmute
+            # transitions never retroactively affect buffered frames.
+            self.desktop_capture.audio_filter = self._gate_desktop_chunk
+            self.desktop_capture.audio_sink = self._write_gated_desktop_chunk
 
         if self.include_mic:
             self.mic_thread = threading.Thread(target=self._record_microphone)
@@ -729,14 +696,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
 
     def _record_desktop(self):
         """
-        Record desktop audio using Swift helper or ScreenCaptureKit fallback.
-
-        Uses the native Swift audiocapture-helper (preferred) or PyObjC
-        ScreenCaptureKit to capture system audio output.
-
-        References:
-        - https://developer.apple.com/documentation/screencapturekit
-        - https://github.com/Mnpn/Azayaka (example implementation)
+        Record desktop audio with the bundled Swift audiocapture-helper.
         """
         if not self.desktop_capture:
             print(f"Desktop audio capture not available, skipping", file=sys.stderr)
@@ -783,54 +743,14 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
             if hasattr(self.desktop_capture, "status_wakeup_event"):
                 self.desktop_capture.status_wakeup_event = desktop_wake
 
-            # Event-driven wait for Swift sink mode: _desktop_audio_sink() already
-            # updates desktop_level on each arriving chunk, so this thread only
-            # wakes on helper warnings, errors, or stop/cancel (zero idle polling).
-            if (
-                self.desktop_capture_type == 'swift'
-                and getattr(self.desktop_capture, "audio_sink", None) is not None
-                and hasattr(self.desktop_capture, "status_wakeup_event")
-            ):
-                while self._get_running():
-                    desktop_wake.clear()
-                    self._drain_desktop_warnings(capture_type)
-                    if not self._get_running():
-                        break
-                    desktop_wake.wait()
-            else:
-                # Fallback path (PyObjC or non-sink capture): poll levels at 10 Hz
-                # using stop_signal.wait(0.1) for instantaneous stop wakeup.
-                level_error_logged = False
-                desktop_gate = self._get_mute_controller().desktop
-                while self._get_running():
-                    self._drain_desktop_warnings(capture_type)
-
-                    try:
-                        if desktop_gate.is_muted():
-                            with self.level_lock:
-                                self.desktop_level = 0.0
-                        else:
-                            level = None
-                            latest = getattr(self.desktop_capture, "latest_audio_chunk", None)
-                            if latest is not None:
-                                level = _compute_subsampled_peak(latest)
-                            else:
-                                with self.desktop_capture.buffer_lock:
-                                    if self.desktop_capture.audio_buffer:
-                                        latest_buffer = self.desktop_capture.audio_buffer[-1]
-                                        level = _compute_subsampled_peak(latest_buffer)
-
-                            if level is not None:
-                                with self.level_lock:
-                                    self.desktop_level = (
-                                        0.0 if desktop_gate.is_muted() else level
-                                    )
-                    except Exception as level_err:
-                        if not level_error_logged:
-                            print(f"Warning: Error calculating desktop audio level: {level_err}", file=sys.stderr)
-                            level_error_logged = True
-
-                    stop_signal.wait(0.1)
+            # The sink already updates desktop_level on each arriving chunk, so this
+            # thread only wakes on helper warnings, errors, or stop/cancel (zero idle polling).
+            while self._get_running():
+                desktop_wake.clear()
+                self._drain_desktop_warnings(capture_type)
+                if not self._get_running():
+                    break
+                desktop_wake.wait()
 
             print(f"Desktop recording thread stopped", file=sys.stderr)
 
@@ -894,7 +814,7 @@ class MacOSAudioRecorder(MacOSCaptureState, MacOSCaptureSpools):
         )
 
     def _consume_desktop_helper_failure(self) -> Optional[str]:
-        """If the Swift/PyObjC helper failed mid-session, warn once and continue mic-only."""
+        """If the Swift helper failed mid-session, warn once and continue mic-only."""
         if not self.desktop_capture or not hasattr(self.desktop_capture, 'error_event'):
             return None
         if not self.desktop_capture.error_event.is_set():
@@ -1126,18 +1046,12 @@ def main():
     log_recorder_ffmpeg_path()
     include_mic, include_desktop = resolve_capture_mode(args.capture_mode)
 
-    if include_desktop and (SWIFT_CAPTURE_AVAILABLE or SCREENCAPTURE_AVAILABLE):
-        if SWIFT_CAPTURE_AVAILABLE:
-            print(f"  Using: Swift audiocapture-helper (native)", file=sys.stderr)
-        else:
-            print(f"  Using: PyObjC ScreenCaptureKit (fallback)", file=sys.stderr)
+    if include_desktop and SWIFT_CAPTURE_AVAILABLE:
+        print(f"  Using: Swift audiocapture-helper (native)", file=sys.stderr)
     elif include_desktop:
-        message = "Desktop audio capture is unavailable because neither Swift helper nor PyObjC ScreenCaptureKit is available."
-        print(f"\n✗ {message}", file=sys.stderr)
+        print(f"\n✗ {DESKTOP_HELPER_MISSING_MESSAGE}", file=sys.stderr)
         _send_error_message(
-            "NO_DESKTOP_AUDIO_BACKEND",
-            message,
-            help="Reinstall AvaNevis or rebuild the macOS package so audiocapture-helper is bundled and signed.",
+            "NO_DESKTOP_AUDIO_BACKEND", DESKTOP_HELPER_MISSING_MESSAGE, help=DESKTOP_HELPER_MISSING_HELP
         )
         sys.exit(1)
 

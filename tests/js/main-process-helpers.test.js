@@ -1653,7 +1653,7 @@ test('getRecorderEventAction maps required stdout startup events to renderer act
       event: 'desktop_capture_disabled',
       message: 'Desktop audio capture is disabled. Recording microphone only.',
       code: 'NO_DESKTOP_AUDIO',
-      help: 'Ensure audiocapture-helper is bundled or install PyObjC as fallback.',
+      help: 'Ensure audiocapture-helper is bundled.',
     }),
     {
       initProgress: {
@@ -1663,7 +1663,7 @@ test('getRecorderEventAction maps required stdout startup events to renderer act
       warning: {
         code: 'NO_DESKTOP_AUDIO',
         message: 'Desktop audio capture is disabled. Recording microphone only.',
-        help: 'Ensure audiocapture-helper is bundled or install PyObjC as fallback.',
+        help: 'Ensure audiocapture-helper is bundled.',
         type: 'desktop_capture_disabled',
       },
       recordingStartedMessage: null,

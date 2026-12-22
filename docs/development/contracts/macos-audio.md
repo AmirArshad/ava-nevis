@@ -1,12 +1,12 @@
 # macOS desktop-audio contract
 
-The bundled Swift helper prefers CoreAudio process taps on macOS 14.2+, then Swift and PyObjC ScreenCaptureKit fallbacks. Helper stdout is raw interleaved float32 PCM only; JSON diagnostics belong on stderr. Preserve FIFO zero-fill ordering/cap, prior-buffer cadence, float32 processing, multi-buffer interleaving, bounded ready waits, and stdin-EOF shutdown.
+The bundled Swift helper prefers CoreAudio process taps on macOS 14.2+, then its own ScreenCaptureKit fallback. Helper stdout is raw interleaved float32 PCM only; JSON diagnostics belong on stderr. Preserve FIFO zero-fill ordering/cap, prior-buffer cadence, float32 processing, multi-buffer interleaving, bounded ready waits, and stdin-EOF shutdown.
 
 CoreAudio requires System Audio Recording; ScreenCaptureKit requires Screen Recording. Do not conflate their preflight results. Packaged changes must retain helper build, staging, entitlements/signing, bundle inclusion, permission attribution, and transcript-level browser-speech verification.
 
 ### macOS desktop audio capture
 
-Preferred: bundled Swift `audiocapture-helper` using a **CoreAudio process tap** on macOS 14.2+. Falls back to Swift ScreenCaptureKit when tap startup fails or macOS is older; PyObjC ScreenCaptureKit is the final fallback.
+Preferred: bundled Swift `audiocapture-helper` using a **CoreAudio process tap** on macOS 14.2+. Falls back to Swift ScreenCaptureKit when tap startup fails or macOS is older. The helper is the only desktop-audio backend: without it, a recording that asks for desktop audio fails before any file is made, with `NO_DESKTOP_AUDIO_BACKEND` and a message that names the missing helper. Never add a silent microphone-only fallback there.
 
 **Helper contract.** stdout is raw interleaved float32 PCM and nothing else — Electron never parses it. All JSON status, diagnostics, warnings, and errors go to **stderr**, parsed by `backend/audio/swift_audio_capture.py`.
 

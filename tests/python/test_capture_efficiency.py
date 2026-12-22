@@ -323,7 +323,7 @@ def test_macos_recorder_sink_updates_desktop_level_and_batches_manifest_setup(tm
     recorder._open_capture_spools(mic_channels=2)
     try:
         chunk = np.full((64, 2), -0.42, dtype=np.float32)
-        assert recorder._desktop_audio_sink(chunk) is True
+        assert recorder._write_gated_desktop_chunk(recorder._gate_desktop_chunk(chunk)) is True
         mic_lvl, desk_lvl = recorder.get_audio_levels()
         assert mic_lvl == 0.0
         assert desk_lvl == pytest.approx(0.42, abs=1e-5)
@@ -331,7 +331,7 @@ def test_macos_recorder_sink_updates_desktop_level_and_batches_manifest_setup(tm
         # Muting zeroes desktop level immediately and on subsequent sink chunks.
         assert recorder.set_source_muted("desktop", True) is True
         assert recorder.get_audio_levels()[1] == 0.0
-        assert recorder._desktop_audio_sink(chunk) is True
+        assert recorder._write_gated_desktop_chunk(recorder._gate_desktop_chunk(chunk)) is True
         assert recorder.get_audio_levels()[1] == 0.0
 
         # Stopping signals all event-driven waits instantaneously.
