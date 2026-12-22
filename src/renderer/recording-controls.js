@@ -467,10 +467,11 @@ function updateButtonUI() {
       button.classList.add('processing'); // Use processing style (grey)
       button.disabled = true;
       icon.textContent = '⏳';
-      text.textContent = `Starting in ${countdownValue}...`;
+      // The recorder can be slower than the countdown. Nothing is recorded until it has begun.
+      text.textContent = countdownValue > 0 ? `Starting in ${countdownValue}...` : 'Still starting…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = 'Preparing…';
+      statusText.textContent = countdownValue > 0 ? 'Preparing…' : 'The recorder is still starting…';
       break;
 
     default:

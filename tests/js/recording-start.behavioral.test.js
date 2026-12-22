@@ -57,11 +57,9 @@ function open({ during = {}, answers = {}, values = {}, mic = 'mic-1', desktop =
     inState = false;
   };
   page.startCountdown = () => {
-    const { promise, cancel } = startCountdown();
+    const cancel = startCountdown();
     trace.push('countdown');
-    const id = ticks.size;
-    step('count').then(() => { for (let n = 0; n < 3; n += 1) ticks.get(id)(); });
-    return { promise, cancel: () => { trace.push('countdown cancelled'); cancel(); } };
+    return () => { trace.push('countdown cancelled'); cancel(); };
   };
   set({
     parakeetEngineStatus: { status: 'ready' }, isFirstRecording: false, selectedRecordingTag: 'lecture', currentAudioFile: 'old.wav', currentRecordingDurationSeconds: 9,
@@ -76,15 +74,17 @@ function open({ during = {}, answers = {}, values = {}, mic = 'mic-1', desktop =
     await settle();
     return trace;
   };
-  return { ...loaded, trace, state, start };
+  /** One second of the countdown passes. */
+  const second = () => { for (const tick of [...ticks.values()]) tick(); };
+  return { ...loaded, trace, state, start, second };
 }
 
-const REQUEST = { micId: 'mic-1', loopbackId: 'desk-1', captureMode: 'mic-and-desktop', isFirstRecording: false, transcriptionSelection: { engine: 'parakeet', language: 'en' }, audioOnly: false, isLastAttempt: false };
+const REQUEST = { micId: 'mic-1', loopbackId: 'desk-1', captureMode: 'mic-and-desktop', isFirstRecording: false, transcriptionSelection: { engine: 'parakeet', language: 'en' }, audioOnly: false, isLastAttempt: false, countdownMs: 3000 };
 const CHECKS = ['state starting', 'stop mic test', ['preflight', { micId: 'mic-1', desktopId: 'desk-1', captureMode: 'mic-and-desktop' }]];
-const attempt = (request = {}) => ['resetActiveRecordingMuteState', 'state countdown', 'countdown', 'count', ['start', { ...REQUEST, ...request }]];
+const attempt = (request = {}) => ['resetActiveRecordingMuteState', 'state countdown', 'countdown', ['start', { ...REQUEST, ...request }]];
 const FIRST = [...CHECKS, 'log: Starting recording…', ...attempt()];
 const FAILED_ONCE = ['cancel active countdown', 'warning: Attempt 1 failed. Retrying…', 'log: Retrying recording (attempt 2/2)…', 'wait'];
-const RUNNING = ['state recording', 'startTimer', 'visualizer mic-and-desktop', 'syncSourceMuteControlsUI', 'log: Recording started!'];
+const RUNNING = ['countdown cancelled', 'state recording', 'startTimer', 'visualizer mic-and-desktop', 'syncSourceMuteControlsUI', 'log: Recording started!'];
 const CANCEL = ['cancel', { sessionId: 's1' }];
 
 const IDLE = ['idle', null, false, null, 'old.wav', 9];
@@ -109,7 +109,7 @@ async function run({ at, action, ...options } = {}, mode) {
   return { ...page, trace, end: page.state() };
 }
 
-test('a start leaves idle at once and shows the recording only after main and the countdown', async () => {
+test('a start leaves idle at once and shows the recording only when main says that it began', async () => {
   const page = open();
   const started = page.page.startRecording();
   assert.deepEqual([page.trace[0], page.state()[0]], ['state starting', 'starting'], 'before the first wait');
@@ -123,7 +123,7 @@ test('a start leaves idle at once and shows the recording only after main and th
   assert.equal(after.run('currentRecordingMeeting'), null);
 
   const first = await run({ values: { isFirstRecording: true } });
-  assert.deepEqual(first.trace, [...CHECKS, 'log: Starting recording…', ...attempt({ isFirstRecording: true }), ['saveSettings', { hasRecordedBefore: true }], ...RUNNING]);
+  assert.deepEqual(first.trace, [...CHECKS, 'log: Starting recording…', ...attempt({ isFirstRecording: true }), RUNNING[0], ['saveSettings', { hasRecordedBefore: true }], ...RUNNING.slice(1)]);
   assert.equal(first.run('isFirstRecording'), false);
 
   const plainStart = await run({ answers: { start: [{ success: true }] }, values: { activeRecordingSessionId: 'before', activeDesktopDegraded: false } });
@@ -224,9 +224,6 @@ test('a start that is discarded stops at the wait it is in, and a newer start is
   const upTo = (name) => CHECKS.slice(0, CHECKS.findIndex((entry) => (Array.isArray(entry) ? entry[0] : entry) === name) + 1);
   const CHECKED = 'warning: Recording discarded during startup checks.';
   const DISCARDED = 'warning: Recording cancelled during startup.';
-  const COUNTDOWN = 'warning: Recording discarded during countdown.';
-  const slowCount = { prepare: (page) => { page.electronAPI.startRecording = async () => STARTED; } };
-  const FAST = FIRST.slice(0, -1);
   for (const [at, options, ownTrace, ownEnd, newerTrace] of [
     ['stop mic test', {}, [...upTo('stop mic test'), CHECKED, 'state idle'], IDLE, [...upTo('stop mic test'), CHECKED]],
     ['preflight', {}, [...CHECKS, CHECKED, 'state idle'], IDLE, [...CHECKS, CHECKED]],
@@ -238,8 +235,6 @@ test('a start that is discarded stops at the wait it is in, and a newer start is
     ['start', { answers: { start: [{ ...STARTED, cancelled: true }] } }, [...FIRST, 'countdown cancelled', DISCARDED, 'state idle'], IDLE_CLEARED, [...FIRST, 'countdown cancelled']],
     ['start', { answers: { start: [new Error('x')] } }, [...FIRST, 'cancel active countdown', 'state idle'], IDLE, FIRST],
     ['wait', { answers: retry }, [...FIRST, ...FAILED_ONCE, 'state idle'], IDLE, [...FIRST, ...FAILED_ONCE]],
-    ['count', slowCount, [...FAST, COUNTDOWN, CANCEL, 'state idle'], IDLE_CLEARED, FAST],
-    ['count', { ...slowCount, answers: { cancel: [new Error('x')] } }, [...FAST, COUNTDOWN, CANCEL, 'state idle'], IDLE_CLEARED, FAST],
   ]) {
     const name = `${at} ${JSON.stringify(options)}`;
     const copy = () => ({ ...options, answers: Object.fromEntries(Object.entries(options.answers || {}).map(([key, list]) => [key, [...list]])) });
@@ -253,9 +248,37 @@ test('a start that is discarded stops at the wait it is in, and a newer start is
   assert.deepEqual([early.trace, early.end], [[...CHECKS, 'warning: Recording discarded before start.', 'state idle'], IDLE]);
 });
 
-test('a countdown that was cancelled ends the start, also without a discard request', async () => {
-  const { trace, end } = await run({ at: 'count', action: (page) => () => page().run('cancelActiveCountdown()'), prepare: (page) => { page.electronAPI.startRecording = async () => STARTED; } });
-  assert.deepEqual([trace, end], [[...FIRST.slice(0, -1), 'cancel active countdown', 'warning: Recording discarded during countdown.', CANCEL, 'state idle'], IDLE_CLEARED]);
+test('the countdown only counts: a recorder that is slower is shown as still starting', async () => {
+  let answer;
+  const page = open();
+  page.page.electronAPI.startRecording = () => new Promise((resolve) => { answer = resolve; });
+  // The page of these tests leaves the button alone.
+  const shown = [];
+  page.page.updateButtonUI = () => { shown.push(page.run('countdownValue')); };
+  const started = page.start();
+  while (!answer) await settle();
+  shown.length = 0;
+  for (let n = 0; n < 5; n += 1) page.second();
+  assert.deepEqual([shown, page.state()[0]], [[2, 1, 0], 'countdown']);
+  answer({ ...STARTED, startedAt: 9000 });
+  await started;
+  assert.deepEqual([page.state()[0], page.run('recordingStartTime')], ['recording', 9000]);
+});
+
+test('the button counts down and then says that the recorder is still starting', () => {
+  const { page, byId, run, set } = loadRendererPage();
+  for (const name of ['button-icon', 'button-text']) {
+    const part = page.document.createElement('span');
+    part.className = name;
+    byId('record-btn').append(part);
+  }
+  const texts = [];
+  for (const countdownValue of [3, 1, 0]) {
+    set({ recordingHydrated: true, countdownValue });
+    page.setRecordingState('countdown');
+    texts.push([run('recordBtn').querySelector('.button-text').textContent, byId('status-text').textContent]);
+  }
+  assert.deepEqual(texts, [['Starting in 3...', 'Preparing…'], ['Starting in 1...', 'Preparing…'], ['Still starting…', 'The recorder is still starting…']]);
 });
 
 const NOT_CONFIRMED = (text) => `error: Could not confirm cancel after a discarded start: ${text}`;
@@ -307,12 +330,6 @@ test('an error while a discarded start is cleaned up ends it, without a second a
     const result = await run({ at: 'start', action: discard, answers: { cancel: [answer] }, prepare });
     assert.deepEqual([result.trace, result.end.slice(0, 4)], [[...FIRST, 'countdown cancelled', CANCEL, ...after], end], name);
   }
-  const countdown = await run({ at: 'count', action: discard, prepare: (page) => {
-    page.electronAPI.startRecording = async () => STARTED;
-    breakOn('addLog', 'Recording discarded during countdown.')(page);
-  } });
-  assert.deepEqual([countdown.trace, countdown.end], [[...FIRST.slice(0, -1), 'warning: Recording discarded during countdown.', ...last], IDLE]);
-
   // Without a discard request the same error counts as a failed attempt.
   const retried = await run({ answers: { start: [{ cancelled: true }] }, prepare: breakOn('addLog', 'Recording cancelled during startup.') });
   assert.deepEqual(retried.trace, [...FIRST, 'countdown cancelled', 'warning: Recording cancelled during startup.', ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), ...RUNNING]);

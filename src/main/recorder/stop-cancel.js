@@ -42,6 +42,8 @@ function createStopCancel(context) {
     const currentProcess = recorderState.pythonProcess;
     let selectionSnapshot = recorderState.activeCaptureTranscriptionRequest;
     const audioOnlySnapshot = recorderState.activeCaptureAudioOnly;
+    // Before the recording has started nothing was kept, so nothing can fail to save.
+    const nothingRecorded = !recorderState.recordingStartTime;
 
     let sendFailed = false;
     const stopPromise = new Promise((resolve, reject) => {
@@ -91,7 +93,7 @@ function createStopCancel(context) {
         // exits where Windows may still emit audioPath from finally.
         try {
           const parsed = parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot, audioOnlySnapshot);
-          if (parsed) {
+          if (parsed && (parsed.audioPath || !nothingRecorded)) {
             resolve(parsed);
             return;
           }
@@ -101,11 +103,20 @@ function createStopCancel(context) {
             resolve(liveResult);
             return;
           }
+          if (nothingRecorded) {
+            resolve({ success: true, cancelled: true });
+            return;
+          }
           if (code === 0) {
             reject(error);
             return;
           }
           // Fall through to exit-code rejection when stdout is unusable.
+        }
+
+        if (nothingRecorded) {
+          resolve({ success: true, cancelled: true });
+          return;
         }
 
         if (code === 0) {

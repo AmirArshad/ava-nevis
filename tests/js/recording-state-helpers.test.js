@@ -308,22 +308,6 @@ test('resolveCompensatingCancelOutcome only confirms cancelled success', () => {
   );
 });
 
-test('shouldAbortStartAfterCountdown covers discard and cancelled countdown', () => {
-  const { shouldAbortStartAfterCountdown } = require('../../src/renderer/recording-state-helpers');
-  assert.equal(shouldAbortStartAfterCountdown({
-    discardRequested: true,
-    countdownResult: { cancelled: false },
-  }), true);
-  assert.equal(shouldAbortStartAfterCountdown({
-    discardRequested: false,
-    countdownResult: { cancelled: true },
-  }), true);
-  assert.equal(shouldAbortStartAfterCountdown({
-    discardRequested: false,
-    countdownResult: { cancelled: false },
-  }), false);
-});
-
 test('getRecordingPresenceView shows recording, stopping, and cancelling pills', () => {
   assert.deepEqual(getRecordingPresenceView('recording', '1:02:03'), {
     visible: true,

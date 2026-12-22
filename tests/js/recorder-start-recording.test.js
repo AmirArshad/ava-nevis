@@ -12,7 +12,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
 const {
-  EVENT, IDLE, STARTING, createStartHarness, flush,
+  EVENT, IDLE, NOW, READY, STARTING, createStartHarness, flush,
 } = require('./recorder-start-harness');
 
 const FRENCH = { engine: 'parakeet', language: 'fr' };
@@ -682,12 +682,13 @@ test('a stop before ready answers the start when the recorder closes', async (t)
   await flush();
   assert.deepEqual(h.state(), { ...STARTING, stopPromise: true, stopSent: true, published: 'stopping' });
   await h.close(1);
-  assert.match(stop.error.message, /exit code 1/);
+  // Nothing was recorded yet, so this is a discard and not a failed save.
+  assert.deepEqual(stop.value, { success: true, cancelled: true });
   assert.deepEqual(answer.value, STOPPED);
   assert.deepEqual(h.pendingTimeouts(), []);
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
   assert.deepEqual(h.log.slice(0, 4), ['stdin 1: stop', 'state stopping 1', ...CLEARED]);
-  assert.deepEqual(h.log.slice(4).sort(), ['start -> RECORDING_STOPPED', 'stop rejected']);
+  assert.deepEqual(h.log.slice(4).sort(), ['start -> RECORDING_STOPPED', 'stop -> ok']);
 });
 
 test('a recorder that becomes ready while it stops stays stopping, and its audio goes to the stop', async (t) => {
@@ -745,4 +746,128 @@ test('a forced quit before ready answers the start when the killed recorder clos
   assert.deepEqual(h.log, ['kill 1 SIGKILL', ...CLEARED, 'start -> STARTUP_FAILED']);
   assert.deepEqual(h.pendingTimeouts(), []);
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
+});
+
+// ----- The countdown: the recorder opens the devices, and keeps audio from its end -----
+
+const STARTED = { type: 'event', event: 'capture_started', message: 'Recording started!' };
+const HELD = { countdownMs: 3000 };
+
+test('a recorder that is ready before the countdown ends keeps no audio until then', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start(HELD);
+  assert.ok(h.spawned[0].args.includes('--hold-capture'));
+  await h.wait(1000);
+  await h.write({ ...READY });
+  await h.write({ type: 'levels', mic: 0.1, desktop: 0.1 });
+  h.restart();
+  await h.wait(1000);
+  assert.deepEqual([h.log, answer.settled, h.state().published, h.state().heartbeat], [[], false, 'starting', false]);
+  await h.wait(1000);
+  assert.deepEqual(h.log, ['stdin 1: begin_capture']);
+  assert.equal(answer.settled, false, 'only the recorder knows when it began');
+  await h.tick(40);
+  await h.write(STARTED);
+  assert.deepEqual([answer.value.success, answer.value.startedAt], [true, NOW + 3040]);
+  assert.deepEqual([h.state().published, h.state().startedAt, h.state().heartbeat], ['recording', NOW + 3040, true]);
+  await h.write(STARTED);
+  assert.equal(h.log.filter((line) => line.startsWith('start ->')).length, 1);
+});
+
+test('a recorder that is slower than the countdown begins as soon as it is ready', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start(HELD);
+  await h.wait(8000);
+  assert.equal(h.log.includes('stdin 1: begin_capture'), false);
+  await h.write({ ...READY });
+  assert.equal(h.log.filter((line) => line === 'stdin 1: begin_capture').length, 1);
+  await h.write(STARTED);
+  assert.equal(answer.value.startedAt, NOW + 8000);
+});
+
+test('a recorder that begins by itself is shown at once', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start(HELD);
+  await h.write({ ...READY });
+  h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+  await h.wait(3000);
+  assert.equal(answer.settled, false);
+  await h.write(STARTED);
+  assert.equal(answer.value.success, true);
+});
+
+test('the countdown counts from the start call, also while it waits for admission', async (t) => {
+  let admit;
+  const gate = { admitStartRecording: () => new Promise((resolve) => { admit = () => resolve({ ok: true, owner: 'start' }); }), release() {} };
+  const h = createStartHarness(t, { overrides: { recordingsMaintenanceGate: gate } });
+  h.start(HELD);
+  await h.wait(2000);
+  admit();
+  await flush();
+  await h.write({ ...READY });
+  await h.wait(1000);
+  assert.equal(h.log.at(-1), 'stdin 1: begin_capture');
+});
+
+test('the start time-out leaves room for the countdown, which has a limit itself', async (t) => {
+  for (const [countdownMs, held, timeout] of [[3000, true, 13_000], [60_000, true, 20_000], [0, false, 10_000], ['x', false, 10_000], [undefined, false, 10_000]]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(String(countdownMs), async (t2) => {
+      const h = createStartHarness(t2);
+      h.start({ countdownMs });
+      assert.equal(h.spawned[0].args.includes('--hold-capture'), held);
+      assert.ok(h.pendingTimeouts().includes(timeout));
+      assert.equal(h.pendingTimeouts().length, held ? 2 : 1);
+    });
+  }
+});
+
+test('a recorder that is told to begin and never does is ended', async (t) => {
+  const h = createStartHarness(t);
+  const answer = h.start(HELD);
+  await h.write({ ...READY });
+  await h.wait(13_000);
+  assert.equal(h.log.at(-1), 'stdin 1: cancel');
+  await h.write({ success: true, cancelled: true });
+  await h.close(0);
+  assert.equal(answer.value.code, 'STARTUP_FAILED');
+});
+
+test('a discard, a stop or a quit during the countdown ends as a discard, and the recorder never begins', async (t) => {
+  for (const [command, code] of [['cancel', 'RECORDING_CANCELLED'], ['stop', 'RECORDING_STOPPED'], ['quit', 'RECORDING_STOPPED']]) {
+    for (const [end, result, exitCode] of [['confirmed', { success: true, cancelled: true }, 0], ...(command === 'cancel' ? [] : [['failed', { success: false, message: 'No audio.' }, 1], ['silent', null, 1]])]) {
+      // eslint-disable-next-line no-await-in-loop
+      await t.test(`${command}, ${end}`, async (t2) => {
+        const dialogs = [];
+        const h = createStartHarness(t2, { overrides: { dialog: { showMessageBox: async () => { dialogs.push(1); return { response: 0 }; } } } });
+        const answer = h.start(HELD);
+        await h.write({ ...READY });
+        const call = command === 'quit' ? null : h[command]();
+        const quit = command === 'quit' ? h.service.handleQuitDuringRecording({ state: 'starting' }) : null;
+        await h.wait(5000);
+        assert.equal(h.log.includes('stdin 1: begin_capture'), false);
+        if (result) await h.write(result);
+        await h.close(exitCode);
+        await quit;
+        if (call) assert.deepEqual(call.value, { success: true, cancelled: true });
+        assert.equal(answer.value.code, code);
+        assert.equal(answer.value.cancelled, true);
+        assert.equal(h.log.includes('app.quit'), command === 'quit');
+        assert.deepEqual([dialogs, h.meetings, h.notifications], [[], [], []]);
+        assert.equal(h.spawned.length, 1);
+      });
+    }
+  }
+});
+
+test('a microphone that sends nothing during the countdown is told with the start', async (t) => {
+  const h = createStartHarness(t);
+  h.start(HELD);
+  await h.write({ ...READY });
+  await h.write({ type: 'warning', code: 'MIC_NO_DATA', message: 'No microphone audio.' });
+  assert.deepEqual(h.notifications, []);
+  await h.wait(3000);
+  await h.write(STARTED);
+  assert.deepEqual(h.notifications.map((copy) => copy.title), ['AvaNevis lost the microphone']);
+  assert.deepEqual(h.payloads('recording-warning').map((warning) => Boolean(warning.alert)), [false, true]);
 });

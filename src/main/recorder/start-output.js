@@ -86,7 +86,12 @@ function createStartOutput(context) {
       if (!startAttempt.recordingStarted && /^(DESKTOP_|NO_DESKTOP_)/.test(warning.code || '')) {
         startAttempt.desktopStartProblem = true;
       }
-      let lostSourceTitle = startAttempt.recordingStarted ? LOST_SOURCE_TITLES[warning.code] : null;
+      let lostSourceTitle = LOST_SOURCE_TITLES[warning.code] || null;
+      if (lostSourceTitle && !startAttempt.recordingStarted) {
+        // Told with the start of the recording, if there is one.
+        startAttempt.lostSourceBeforeStart = warning;
+        lostSourceTitle = null;
+      }
 
       if (
         warning.code
@@ -200,6 +205,29 @@ function createStartOutput(context) {
         desktopDegraded: Boolean(recorderState.activeDesktopDegraded),
         ...(desktopFailedToStart ? { desktopFailedToStart } : {}),
       });
+      if (startAttempt.lostSourceBeforeStart) {
+        sendStructuredWarning(startAttempt.lostSourceBeforeStart);
+      }
+    };
+
+    /** Lets a held recorder keep audio once it is ready and the countdown is over. */
+    const beginCaptureWhenDue = () => {
+      if (
+        !startAttempt.recorderReady
+        || !startAttempt.countdownOver
+        || startAttempt.startupSettled
+        || recorderState.pythonProcess !== startAttempt.proc
+        || startCancelled()
+        || recorderState.stopCommandSent
+      ) {
+        return;
+      }
+      try {
+        startAttempt.proc.stdin.write('begin_capture\n');
+      } catch (error) {
+        // The start time-out ends a recorder that does not begin.
+        console.warn('Could not tell the recorder to begin:', error?.message || error);
+      }
     };
 
     /** The only source is gone. The recorder saves what it has and ends, without a stop from here. */
@@ -301,7 +329,12 @@ function createStartOutput(context) {
               ) {
                 recorderState.activeDesktopDegraded = true;
               }
-              markRecordingStarted(eventAction.recordingStartedMessage);
+              if (startAttempt.holdsCapture && message.payload.event === 'recording_started') {
+                startAttempt.recorderReady = true;
+                beginCaptureWhenDue();
+              } else {
+                markRecordingStarted(eventAction.recordingStartedMessage);
+              }
             } else if (eventAction.progressMessage) {
               sendToRenderer('recording-progress', eventAction.progressMessage);
             }
@@ -367,7 +400,7 @@ function createStartOutput(context) {
       }
     };
 
-    return { onStdoutData, sendStructuredWarning, failActiveRecording };
+    return { onStdoutData, sendStructuredWarning, failActiveRecording, beginCaptureWhenDue };
   }
 
   return { createOutputHandlers };

@@ -322,7 +322,10 @@ function getRecorderEventAction(eventPayload = {}) {
         progressMessage: null,
       };
 
+    // A recorder that was started with --hold-capture is ready at `recording_started` and keeps
+    // audio from `capture_started`. start-output.js tells the two apart.
     case 'recording_started':
+    case 'capture_started':
       return {
         initProgress: null,
         warning: null,

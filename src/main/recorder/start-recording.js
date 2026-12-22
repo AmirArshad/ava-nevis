@@ -11,6 +11,8 @@ const { buildRecorderBusyResponse, isRecorderBusy } = require('../../main-proces
 const { createStartExit } = require('./start-exit');
 const { createStartOutput } = require('./start-output');
 
+const MAX_COUNTDOWN_MS = 10000;
+
 function createStartRecording(context) {
   const {
     normalizeCaptureMode,
@@ -118,7 +120,13 @@ function createStartRecording(context) {
       return { done: true, result: { success: false, ...deviceArgs.error } };
     }
 
-    return { done: false, captureMode, audioOnly, resolvedTranscriptionRequest, deviceArgs };
+    return { done: false, captureMode, audioOnly, resolvedTranscriptionRequest, deviceArgs, countdownMs: resolveCountdownMs(options) };
+  }
+
+  /** How long the screen counts down. The recorder keeps no audio before that. */
+  function resolveCountdownMs(options) {
+    const countdownMs = Number(options?.countdownMs);
+    return Number.isFinite(countdownMs) && countdownMs > 0 ? Math.min(countdownMs, MAX_COUNTDOWN_MS) : 0;
   }
 
   function openRecordingSession(captureMode) {
@@ -171,6 +179,7 @@ function createStartRecording(context) {
         clearTimeout(startAttempt.timeoutHandle);
         startAttempt.timeoutHandle = null;
       }
+      clearTimeout(startAttempt.countdownHandle);
       clearRecordingRuntimeState(reason, { expectedSessionId: sessionId });
       resolve({ success: false, ...answer, sessionId });
     };
@@ -197,7 +206,7 @@ function createStartRecording(context) {
   }
 
   function spawnRecorder({ startAttempt, request }) {
-    const { captureMode, audioOnly, resolvedTranscriptionRequest, deviceArgs } = request;
+    const { captureMode, audioOnly, resolvedTranscriptionRequest, deviceArgs, countdownMs } = request;
 
     // Generate unique filename with timestamp
     const timestamp = new Date().toISOString()
@@ -244,6 +253,9 @@ function createStartRecording(context) {
     }
     if (audioOnly) {
       recorderArgs.push('--audio-only');
+    }
+    if (countdownMs > 0) {
+      recorderArgs.push('--hold-capture');
     }
     recorderState.activeCaptureTranscriptionRequest = resolvedTranscriptionRequest;
     recorderState.activeCaptureAudioOnly = audioOnly;
@@ -401,8 +413,23 @@ function createStartRecording(context) {
     }
   }
 
+  /**
+   * Main and not the window ends the countdown, so that a window that hangs cannot keep the recorder
+   * waiting. It counts from the moment the user asked, also while the recorder is still loading.
+   */
+  function armCountdown({ startAttempt, countdownMs, requestedAt, beginCaptureWhenDue }) {
+    if (countdownMs === 0) {
+      return;
+    }
+    startAttempt.countdownHandle = setTimeout(() => {
+      startAttempt.countdownOver = true;
+      beginCaptureWhenDue();
+    }, Math.max(0, requestedAt + countdownMs - Date.now()));
+  }
+
   async function startRecording(event, options) {
     assertTrustedRendererSender(event);
+    const requestedAt = Date.now();
 
     const request = validateStartRequest(options);
     if (request.done) {
@@ -484,6 +511,11 @@ function createStartRecording(context) {
         startupFailureMessage: null,
         desktopStartProblem: false,
         startupSettled: false,
+        holdsCapture: request.countdownMs > 0,
+        recorderReady: false,
+        countdownOver: false,
+        countdownHandle: null,
+        lostSourceBeforeStart: null,
         onStdoutData: null,
         timeoutHandle: null,
       };
@@ -530,11 +562,15 @@ function createStartRecording(context) {
           failActiveRecording: output.failActiveRecording,
         });
         connectRecorder({ startAttempt, output, exit });
+        armCountdown({
+          startAttempt, countdownMs: request.countdownMs, requestedAt, beginCaptureWhenDue: output.beginCaptureWhenDue,
+        });
 
         armStartupTimeout({
           startAttempt,
           attemptCancelGeneration,
-          timeout: resolveStartupTimeoutMs({
+          // The countdown is not the recorder's time.
+          timeout: request.countdownMs + resolveStartupTimeoutMs({
             captureMode: request.captureMode, isFirstRecording: options.isFirstRecording,
           }),
           settleStartupFailure,

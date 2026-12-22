@@ -10,6 +10,7 @@ let startRecordingEpoch = 0;
 /** Set when the user confirms Discard during starting/countdown/preflight. */
 let discardRequestedForStart = false;
 const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
+const COUNTDOWN_SECONDS = 3;
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
 
@@ -285,8 +286,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       resetActiveRecordingMuteState();
       setRecordingState('countdown');
 
-      const { promise: countdownPromise, cancel: cancelCountdown } = startCountdown();
-      const recordingPromise = window.electronAPI.startRecording({
+      const cancelCountdown = startCountdown();
+      // Answers when the recorder keeps audio, which is at the end of the countdown or later.
+      const recordingResult = await window.electronAPI.startRecording({
         micId: toOpaqueDeviceId(micId),
         loopbackId: toOpaqueDeviceId(desktopId),
         captureMode,
@@ -294,9 +296,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         transcriptionSelection: activeRecordingTranscriptionSelection,
         audioOnly: recordAudioOnly,
         isLastAttempt: attempt >= maxAttempts,
+        countdownMs: COUNTDOWN_SECONDS * 1000,
       });
-
-      const recordingResult = await recordingPromise;
 
       if (isStartRecordingResultDiscarded({
         discardRequested: discardRequestedForStart,
@@ -331,24 +332,10 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         throw new Error(recordingResult.message || 'Recording failed to start.');
       }
 
-      // Bind session ID before countdown so stale events from a prior attempt are ignored.
       if (recordingResult?.sessionId != null) {
         activeRecordingSessionId = recordingResult.sessionId;
       }
-
-      const countdownResult = await countdownPromise;
-      if (shouldAbortStartAfterCountdown({
-        discardRequested: startWasDiscarded(),
-        countdownResult,
-      })) {
-        await discardStartAfterCountdown(recordingResult, startAttempt);
-        return;
-      }
-
-      if (!isCurrentStartAttempt()) {
-        return;
-      }
-
+      cancelCountdown();
       showRecordingStarted(recordingResult, captureMode);
       return; // Success! Exit the retry loop
 
@@ -493,23 +480,6 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
   setIdleIfCurrentStart();
 }
 
-async function discardStartAfterCountdown(recordingResult, { isCurrentStartAttempt, setIdleIfCurrentStart }) {
-  // Only cancel/tear down UI for this attempt — never a newer Start B.
-  if (isCurrentStartAttempt()) {
-    addLog('Recording discarded during countdown.', 'warning');
-    try {
-      await window.electronAPI.cancelRecording({
-        sessionId: recordingResult.sessionId,
-      });
-    } catch (_) {
-      // Main may already be idle / cancelling.
-    }
-    currentAudioFile = null;
-    currentRecordingDurationSeconds = 0;
-    setIdleIfCurrentStart();
-  }
-}
-
 function showRecordingStarted(recordingResult, captureMode) {
   // After first successful recording, set flag to false
   if (isFirstRecording) {
@@ -571,48 +541,24 @@ function reportStartFailure(error, maxAttempts) {
   }
 }
 
-// Countdown function
+/** Counts down on the screen and returns what ends it. Main decides when the recording begins. */
 function startCountdown() {
-  let interval = null;
-  let settled = false;
-  let resolveCountdown = null;
+  countdownValue = COUNTDOWN_SECONDS;
+  updateButtonUI();
 
-  const promise = new Promise((resolve) => {
-    resolveCountdown = resolve;
-    countdownValue = 3;
+  const interval = setInterval(() => {
+    countdownValue -= 1;
     updateButtonUI();
-
-    interval = setInterval(() => {
-      countdownValue -= 1;
-
-      if (countdownValue > 0) {
-        updateButtonUI();
-      } else {
-        settled = true;
-        clearInterval(interval);
-        interval = null;
-        activeCountdownCancel = null;
-        resolve({ cancelled: false });
-      }
-    }, 1000);
-  });
-
-  const cancel = () => {
-    if (interval) {
+    if (countdownValue <= 0) {
       clearInterval(interval);
-      interval = null;
     }
-    if (!settled) {
-      settled = true;
-      if (typeof resolveCountdown === 'function') {
-        resolveCountdown({ cancelled: true });
-      }
-    }
+  }, 1000);
+
+  activeCountdownCancel = () => {
+    clearInterval(interval);
     activeCountdownCancel = null;
   };
-
-  activeCountdownCancel = cancel;
-  return { promise, cancel };
+  return activeCountdownCancel;
 }
 
 // Stop recording and auto-transcribe
@@ -645,6 +591,12 @@ async function stopRecording() {
       loadMeetingHistory({ scan: true }).catch((error) => {
         console.warn('Could not refresh history after quit-persisted stop:', error);
       });
+      return;
+    }
+
+    if (result?.cancelled) {
+      addLog('Recording stopped before anything was recorded.', 'warning');
+      setRecordingState('idle');
       return;
     }
 

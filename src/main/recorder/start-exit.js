@@ -31,6 +31,7 @@ function createStartExit(context) {
   }) {
     const handleProcessClosed = (code) => {
       clearTimeout(startAttempt.timeoutHandle);
+      clearTimeout(startAttempt.countdownHandle);
 
       // Stale close from an older child must not clear a newer session.
       if (recorderState.pythonProcess && recorderState.pythonProcess !== startAttempt.proc) {

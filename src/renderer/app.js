@@ -19,7 +19,6 @@ const {
   isStartRecordingResultDiscarded,
   shouldIssueCompensatingCancelAfterStart,
   resolveCompensatingCancelOutcome,
-  shouldAbortStartAfterCountdown,
   isRecordingStopInProgressError,
   isRecordingCancelFinalizedError,
   canHydratedRendererStopRecording,

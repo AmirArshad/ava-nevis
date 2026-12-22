@@ -76,16 +76,6 @@
   }
 
   /**
-   * After countdown settles, abort into cancel when Discard won or countdown was cancelled.
-   */
-  function shouldAbortStartAfterCountdown({
-    discardRequested = false,
-    countdownResult = null,
-  } = {}) {
-    return Boolean(discardRequested || countdownResult?.cancelled);
-  }
-
-  /**
    * Electron ipcRenderer.invoke strips custom Error.code; match message text
    * (same pattern as isGpuRuntimeActionBusyError).
    */
@@ -377,7 +367,6 @@
     isStartRecordingResultDiscarded,
     shouldIssueCompensatingCancelAfterStart,
     resolveCompensatingCancelOutcome,
-    shouldAbortStartAfterCountdown,
     isRecordingStopInProgressError,
     isRecordingCancelFinalizedError,
     canHydratedRendererStopRecording,
