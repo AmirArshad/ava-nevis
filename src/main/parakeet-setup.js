@@ -465,6 +465,287 @@ async function recordDeviceEvidence({
   fsModule.writeFileSync(path.join(runtimeDestination, DEVICE_RECORD), JSON.stringify(evidence));
 }
 
+// Downloads into staging every file that no installed copy can supply. Returns the download size.
+async function stageParakeetDownloads({
+  operationId,
+  target,
+  bundled,
+  storeMode,
+  stage,
+  modelDestination,
+  vadDestination,
+  downloader,
+  cancelSignal,
+  emitProgress,
+  assertSetupMayProceed,
+  fsModule,
+}) {
+  const fullPlan = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !bundled });
+  const installedRoots = { model: modelDestination, vad: vadDestination };
+  const plan = [];
+  for (const file of fullPlan) {
+    assertSetupMayProceed();
+    if (!await reuseInstalledFile({
+      file, installedRoot: installedRoots[file.kind], stagingRoot: stage, fsModule, cancelSignal,
+    })) {
+      plan.push(file);
+    }
+  }
+  if (storeMode && plan.some((f) => f.kind === 'wheel')) {
+    throw createStoreRuntimeDownloadDisabledError(
+      'Parakeet runtime wheel downloads are disabled in Store builds.',
+    );
+  }
+  let completed = 0;
+  let highestEmittedBytes = 0;
+  const total = plan.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
+  const speedTracker = createTransferSpeedTracker();
+  const resolveAggregateTransferStats = (downloadedBytes, progress = null) => {
+    const tracked = speedTracker.update(downloadedBytes, total);
+    const speedBytesPerSec = Number.isFinite(progress?.speedBytesPerSec) && progress.speedBytesPerSec > 0
+      ? Math.round(progress.speedBytesPerSec)
+      : tracked.speedBytesPerSec;
+    let etaSeconds = tracked.etaSeconds;
+    if (speedBytesPerSec && total > 0) {
+      const remaining = Math.max(0, total - downloadedBytes);
+      etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
+    } else if (Number.isFinite(progress?.etaSeconds) && progress.etaSeconds >= 0) {
+      etaSeconds = Math.round(progress.etaSeconds);
+    }
+    return {
+      ...(speedBytesPerSec != null ? { speedBytesPerSec } : {}),
+      ...(etaSeconds != null ? { etaSeconds } : {}),
+    };
+  };
+  for (const file of plan) {
+    assertSetupMayProceed();
+    emitProgress({
+      operationId,
+      phase: 'downloading',
+      downloadedBytes: highestEmittedBytes,
+      totalBytes: total,
+    });
+    const expectedFileBytes = Math.max(0, Number(file.sizeBytes) || 0);
+    await receiveDownload({
+      file,
+      stagingRoot: stage,
+      downloader,
+      cancelSignal,
+      fsModule,
+      onProgress: (progress) => {
+        if (cancelSignal && cancelSignal.aborted) {
+          return;
+        }
+        const rawDownloaded = Math.max(0, Math.floor(Number(progress && progress.downloaded) || 0));
+        const fileDownloaded = expectedFileBytes > 0
+          ? Math.min(rawDownloaded, expectedFileBytes)
+          : rawDownloaded;
+        const nextDownloaded = Math.min(completed + fileDownloaded, total);
+        if (nextDownloaded > highestEmittedBytes) {
+          highestEmittedBytes = nextDownloaded;
+          emitProgress({
+            operationId,
+            phase: 'downloading',
+            downloadedBytes: highestEmittedBytes,
+            totalBytes: total,
+            ...resolveAggregateTransferStats(highestEmittedBytes, progress),
+          });
+        }
+      },
+    });
+    assertSetupMayProceed();
+    completed += Number(file.sizeBytes) || 0;
+    const completedClamped = Math.min(completed, total);
+    if (completedClamped > highestEmittedBytes) {
+      highestEmittedBytes = completedClamped;
+      emitProgress({
+        operationId,
+        phase: 'downloading',
+        downloadedBytes: highestEmittedBytes,
+        totalBytes: total,
+        ...resolveAggregateTransferStats(highestEmittedBytes),
+      });
+    }
+  }
+  return total;
+}
+
+// Unpacks the downloaded runtime in staging and checks it against the lock. Returns its folder.
+async function stageParakeetRuntime({
+  target,
+  records,
+  stage,
+  materializeRuntime,
+  cancelSignal,
+  assertSetupMayProceed,
+  fsModule,
+}) {
+  const runtimeStage = path.join(stage, 'runtime');
+  fsModule.mkdirSync(runtimeStage, { recursive: true });
+  if (typeof materializeRuntime === 'function') {
+    await materializeRuntime({
+      stagingRoot: stage,
+      runtimeDir: runtimeStage,
+      lock: target.lock,
+      fsModule,
+      cancelSignal,
+    });
+  }
+  assertSetupMayProceed();
+  verifyRuntimeTree(runtimeStage, target.lock, fsModule);
+  await verifyRuntimeHashes(runtimeStage, target.lock, fsModule, cancelSignal);
+  assertSetupMayProceed();
+  writeInstallRecord(runtimeStage, records.runtime.map((file) => file.path), fsModule);
+  return runtimeStage;
+}
+
+// Probes the device with the shipped runtime, then moves the staged models into place.
+async function promoteBundledParakeet({
+  userDataDir,
+  platform,
+  arch,
+  osRelease,
+  fsModule,
+  target,
+  expectedPythonVersion,
+  distributionMode,
+  resourcesPath,
+  expectedDevice,
+  probeDevice,
+  cancelSignal,
+  isQuitCommitted,
+  assertSetupMayProceed,
+  modelStage,
+  modelDestination,
+  vadStage,
+  vadDestination,
+  bundled,
+  bundledCheck,
+}) {
+  const deviceEvidence = await probeDeviceEvidence({
+    runtimeDir: bundledCheck.runtimeDir,
+    expectedDevice,
+    adapterId: target.adapterId,
+    probeDevice,
+    cancelSignal,
+    isQuitCommitted,
+    operation: 'setup',
+  });
+  assertSetupMayProceed();
+  if (!hasPositiveDeviceEvidence(deviceEvidence, expectedDevice)) {
+    throw deviceUnavailableError(expectedDevice, 'device');
+  }
+
+  // Keep this check adjacent to the synchronous renames: cancellation or
+  // quit can wait during probing, but may not promote a stale operation.
+  assertSetupMayProceed();
+  const promoted = [];
+  try {
+    promoted.push(stagePromotion(modelStage, modelDestination, fsModule));
+    if (vadDestination) {
+      promoted.push(stagePromotion(vadStage, vadDestination, fsModule));
+    }
+  } catch (error) {
+    rollbackPromotions(promoted, fsModule);
+    throw error;
+  }
+  commitPromotions(promoted, fsModule);
+  writeDeviceRecordAtomically(storeDeviceRecordPath(userDataDir, target.adapterId), deviceEvidence, fsModule);
+  if (bundled.kind === 'base') {
+    // A runtime this adapter downloaded before it shipped bundled is now unused.
+    pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, null, fsModule);
+  }
+  cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
+  removeSupersededOnnxModel(userDataDir, target, fsModule);
+  invalidateStatusCache();
+  return getStatus({
+    userDataDir,
+    platform,
+    arch,
+    osRelease,
+    fsModule,
+    lock: target.lock,
+    adapterId: target.adapterId,
+    device: target.device,
+    expectedPythonVersion,
+    distributionMode,
+    resourcesPath,
+  });
+}
+
+// Probes the device with the staged runtime, then moves the staged models and runtime into place.
+async function promoteDownloadedParakeet({
+  userDataDir,
+  platform,
+  arch,
+  osRelease,
+  fsModule,
+  target,
+  expectedPythonVersion,
+  distributionMode,
+  resourcesPath,
+  expectedDevice,
+  probeDevice,
+  cancelSignal,
+  isQuitCommitted,
+  assertSetupMayProceed,
+  modelStage,
+  modelDestination,
+  vadStage,
+  vadDestination,
+  runtimeStage,
+  runtimeDestination,
+}) {
+  await recordDeviceEvidence({
+    runtimeDir: runtimeStage,
+    expectedDevice,
+    adapterId: target.adapterId,
+    probeDevice,
+    fsModule,
+    cancelSignal,
+    isQuitCommitted,
+    operation: 'setup',
+  });
+  assertSetupMayProceed();
+  const deviceEvidence = readJson(path.join(runtimeStage, DEVICE_RECORD), fsModule);
+  if (!hasPositiveDeviceEvidence(deviceEvidence, expectedDevice)) {
+    throw deviceUnavailableError(expectedDevice, 'device');
+  }
+
+  // Keep this check adjacent to the synchronous renames: cancellation or
+  // quit can wait during probing, but may not promote a stale operation.
+  assertSetupMayProceed();
+  const promoted = [];
+  try {
+    promoted.push(stagePromotion(modelStage, modelDestination, fsModule));
+    if (vadDestination) {
+      promoted.push(stagePromotion(vadStage, vadDestination, fsModule));
+    }
+    promoted.push(stagePromotion(runtimeStage, runtimeDestination, fsModule));
+  } catch (error) {
+    rollbackPromotions(promoted, fsModule);
+    throw error;
+  }
+  commitPromotions(promoted, fsModule);
+  pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, target.lock.lockDigest, fsModule);
+  cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
+  removeSupersededOnnxModel(userDataDir, target, fsModule);
+  invalidateStatusCache();
+  return getStatus({
+    userDataDir,
+    platform,
+    arch,
+    osRelease,
+    fsModule,
+    lock: target.lock,
+    adapterId: target.adapterId,
+    device: target.device,
+    expectedPythonVersion,
+    distributionMode,
+    resourcesPath,
+  });
+}
+
 async function setupParakeet({
   userDataDir,
   operationId,
@@ -572,93 +853,10 @@ async function setupParakeet({
   try {
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
-    const fullPlan = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !bundled });
-    const installedRoots = { model: modelDestination, vad: vadDestination };
-    const plan = [];
-    for (const file of fullPlan) {
-      assertSetupMayProceed();
-      if (!await reuseInstalledFile({
-        file, installedRoot: installedRoots[file.kind], stagingRoot: stage, fsModule, cancelSignal,
-      })) {
-        plan.push(file);
-      }
-    }
-    if (storeMode && plan.some((f) => f.kind === 'wheel')) {
-      throw createStoreRuntimeDownloadDisabledError(
-        'Parakeet runtime wheel downloads are disabled in Store builds.',
-      );
-    }
-    let completed = 0;
-    let highestEmittedBytes = 0;
-    const total = plan.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
-    const speedTracker = createTransferSpeedTracker();
-    const resolveAggregateTransferStats = (downloadedBytes, progress = null) => {
-      const tracked = speedTracker.update(downloadedBytes, total);
-      const speedBytesPerSec = Number.isFinite(progress?.speedBytesPerSec) && progress.speedBytesPerSec > 0
-        ? Math.round(progress.speedBytesPerSec)
-        : tracked.speedBytesPerSec;
-      let etaSeconds = tracked.etaSeconds;
-      if (speedBytesPerSec && total > 0) {
-        const remaining = Math.max(0, total - downloadedBytes);
-        etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
-      } else if (Number.isFinite(progress?.etaSeconds) && progress.etaSeconds >= 0) {
-        etaSeconds = Math.round(progress.etaSeconds);
-      }
-      return {
-        ...(speedBytesPerSec != null ? { speedBytesPerSec } : {}),
-        ...(etaSeconds != null ? { etaSeconds } : {}),
-      };
-    };
-    for (const file of plan) {
-      assertSetupMayProceed();
-      emitProgress({
-        operationId,
-        phase: 'downloading',
-        downloadedBytes: highestEmittedBytes,
-        totalBytes: total,
-      });
-      const expectedFileBytes = Math.max(0, Number(file.sizeBytes) || 0);
-      await receiveDownload({
-        file,
-        stagingRoot: stage,
-        downloader,
-        cancelSignal,
-        fsModule,
-        onProgress: (progress) => {
-          if (cancelSignal && cancelSignal.aborted) {
-            return;
-          }
-          const rawDownloaded = Math.max(0, Math.floor(Number(progress && progress.downloaded) || 0));
-          const fileDownloaded = expectedFileBytes > 0
-            ? Math.min(rawDownloaded, expectedFileBytes)
-            : rawDownloaded;
-          const nextDownloaded = Math.min(completed + fileDownloaded, total);
-          if (nextDownloaded > highestEmittedBytes) {
-            highestEmittedBytes = nextDownloaded;
-            emitProgress({
-              operationId,
-              phase: 'downloading',
-              downloadedBytes: highestEmittedBytes,
-              totalBytes: total,
-              ...resolveAggregateTransferStats(highestEmittedBytes, progress),
-            });
-          }
-        },
-      });
-      assertSetupMayProceed();
-      completed += Number(file.sizeBytes) || 0;
-      const completedClamped = Math.min(completed, total);
-      if (completedClamped > highestEmittedBytes) {
-        highestEmittedBytes = completedClamped;
-        emitProgress({
-          operationId,
-          phase: 'downloading',
-          downloadedBytes: highestEmittedBytes,
-          totalBytes: total,
-          ...resolveAggregateTransferStats(highestEmittedBytes),
-        });
-      }
-    }
+    const total = await stageParakeetDownloads({
+      operationId, target, bundled, storeMode, stage, modelDestination, vadDestination, downloader, cancelSignal,
+      emitProgress, assertSetupMayProceed, fsModule,
+    });
     assertSetupMayProceed();
     emitProgress({
       operationId,
@@ -670,22 +868,9 @@ async function setupParakeet({
     const vadStage = path.join(stage, 'vad');
     let runtimeStage = null;
     if (!bundled) {
-      runtimeStage = path.join(stage, 'runtime');
-      fsModule.mkdirSync(runtimeStage, { recursive: true });
-      if (typeof materializeRuntime === 'function') {
-        await materializeRuntime({
-          stagingRoot: stage,
-          runtimeDir: runtimeStage,
-          lock: target.lock,
-          fsModule,
-          cancelSignal,
-        });
-      }
-      assertSetupMayProceed();
-      verifyRuntimeTree(runtimeStage, target.lock, fsModule);
-      await verifyRuntimeHashes(runtimeStage, target.lock, fsModule, cancelSignal);
-      assertSetupMayProceed();
-      writeInstallRecord(runtimeStage, records.runtime.map((file) => file.path), fsModule);
+      runtimeStage = await stageParakeetRuntime({
+        target, records, stage, materializeRuntime, cancelSignal, assertSetupMayProceed, fsModule,
+      });
     }
     writeInstallRecord(modelStage, records.model.map((file) => file.path), fsModule);
     if (records.vad.length) {
@@ -712,106 +897,16 @@ async function setupParakeet({
           downloadedBytes: total,
           totalBytes: total,
         });
+        const promotion = {
+          userDataDir, platform, arch, osRelease, fsModule, target, expectedPythonVersion, distributionMode, resourcesPath,
+          expectedDevice, probeDevice, cancelSignal, isQuitCommitted, assertSetupMayProceed,
+          modelStage, modelDestination, vadStage, vadDestination,
+        };
         if (bundled) {
-          const deviceEvidence = await probeDeviceEvidence({
-            runtimeDir: bundledCheck.runtimeDir,
-            expectedDevice,
-            adapterId: target.adapterId,
-            probeDevice,
-            cancelSignal,
-            isQuitCommitted,
-            operation: 'setup',
-          });
-          assertSetupMayProceed();
-          if (!hasPositiveDeviceEvidence(deviceEvidence, expectedDevice)) {
-            throw deviceUnavailableError(expectedDevice, 'device');
-          }
-
-          // Keep this check adjacent to the synchronous renames: cancellation or
-          // quit can wait during probing, but may not promote a stale operation.
-          assertSetupMayProceed();
-          const promoted = [];
-          try {
-            promoted.push(stagePromotion(modelStage, modelDestination, fsModule));
-            if (vadDestination) {
-              promoted.push(stagePromotion(vadStage, vadDestination, fsModule));
-            }
-          } catch (error) {
-            rollbackPromotions(promoted, fsModule);
-            throw error;
-          }
-          commitPromotions(promoted, fsModule);
-          writeDeviceRecordAtomically(storeDeviceRecordPath(userDataDir, target.adapterId), deviceEvidence, fsModule);
-          if (bundled.kind === 'base') {
-            // A runtime this adapter downloaded before it shipped bundled is now unused.
-            pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, null, fsModule);
-          }
-          cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
-          removeSupersededOnnxModel(userDataDir, target, fsModule);
-          invalidateStatusCache();
-          return getStatus({
-            userDataDir,
-            platform,
-            arch,
-            osRelease,
-            fsModule,
-            lock: target.lock,
-            adapterId: target.adapterId,
-            device: target.device,
-            expectedPythonVersion,
-            distributionMode,
-            resourcesPath,
-          });
+          return await promoteBundledParakeet({ ...promotion, bundled, bundledCheck });
         }
 
-        await recordDeviceEvidence({
-          runtimeDir: runtimeStage,
-          expectedDevice,
-          adapterId: target.adapterId,
-          probeDevice,
-          fsModule,
-          cancelSignal,
-          isQuitCommitted,
-          operation: 'setup',
-        });
-        assertSetupMayProceed();
-        const deviceEvidence = readJson(path.join(runtimeStage, DEVICE_RECORD), fsModule);
-        if (!hasPositiveDeviceEvidence(deviceEvidence, expectedDevice)) {
-          throw deviceUnavailableError(expectedDevice, 'device');
-        }
-
-        // Keep this check adjacent to the synchronous renames: cancellation or
-        // quit can wait during probing, but may not promote a stale operation.
-        assertSetupMayProceed();
-        const promoted = [];
-        try {
-          promoted.push(stagePromotion(modelStage, modelDestination, fsModule));
-          if (vadDestination) {
-            promoted.push(stagePromotion(vadStage, vadDestination, fsModule));
-          }
-          promoted.push(stagePromotion(runtimeStage, runtimeDestination, fsModule));
-        } catch (error) {
-          rollbackPromotions(promoted, fsModule);
-          throw error;
-        }
-        commitPromotions(promoted, fsModule);
-        pruneObsoleteRuntimeGenerations(userDataDir, target.adapterId, target.lock.lockDigest, fsModule);
-        cleanupLegacyV2Models(userDataDir, fsModule, { preserveModelDir: modelDestination });
-        removeSupersededOnnxModel(userDataDir, target, fsModule);
-        invalidateStatusCache();
-        return getStatus({
-          userDataDir,
-          platform,
-          arch,
-          osRelease,
-          fsModule,
-          lock: target.lock,
-          adapterId: target.adapterId,
-          device: target.device,
-          expectedPythonVersion,
-          distributionMode,
-          resourcesPath,
-        });
+        return await promoteDownloadedParakeet({ ...promotion, runtimeStage, runtimeDestination });
       },
     });
   } catch (error) {
