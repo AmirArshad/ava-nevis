@@ -50,7 +50,6 @@ const { normalizeDistributionCapabilities } = require('./distribution-mode');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const {
   sliceMessagesSinceModeSwitch,
-  summarizeAssistantForContext,
   buildChatHistoryTurns,
 } = require('./history-qa/chat-history');
 const {
@@ -63,6 +62,7 @@ const {
   defaultHttpHealthProbe,
   awaitAbortable,
 } = require('./history-qa/llama-server-binary');
+const { filterMessagesToScope, summarizePriorTurns } = require('./history-qa/retrieval-context');
 const { createLlamaServerLifecycle } = require('./history-qa/llama-server-lifecycle');
 const { createQaSession } = require('./history-qa/qa-session');
 
@@ -70,7 +70,6 @@ const HISTORY_QA_MODEL_STATE_CHANNEL = 'history-qa-model-state';
 const HISTORY_QA_PROGRESS_CHANNEL = 'history-qa-progress';
 const DEFAULT_IDLE_UNLOAD_MS = 10 * 60 * 1000;
 const DEFAULT_SERVER_STARTUP_TIMEOUT_MS = 120 * 1000;
-const GENERIC_SPEAKER_RE = /^(?:speaker(?:\s+|_)\d+|unknown)$/i;
 
 /**
  * @param {object} deps
@@ -359,124 +358,10 @@ function createHistoryQaService(deps) {
           checkCurrent();
           if (historySearchService.getGeneration() !== generation) throw new Error('History changed while answering; please retry.');
         };
-        const scopedSelectedIds = effectiveScope && effectiveScope.type === 'selected_meetings'
-          ? new Set((effectiveScope.meetingIds || []).map(String))
-          : null;
-        const scopedTags = Array.isArray(effectiveScope?.tags) && effectiveScope.tags.length
-          ? new Set(effectiveScope.tags)
-          : null;
-        const dateFrom = effectiveScope?.dateFrom || '';
-        const dateTo = effectiveScope?.dateTo || '';
-        const hasScopeFilter = scopedSelectedIds || scopedTags || dateFrom || dateTo;
-        const turnMatchesScope = (assistant) => {
-          if (!hasScopeFilter) return true;
-          if (!Array.isArray(assistant.citations) || !assistant.citations.length) return false;
-          return assistant.citations.every((citation) => {
-            if (!citation || typeof citation !== 'object') return false;
-            if (scopedSelectedIds && !scopedSelectedIds.has(String(citation.meetingId))) return false;
-            if (scopedTags && !scopedTags.has(citation.tag)) return false;
-            if (dateFrom || dateTo) {
-              const day = typeof citation.meetingDate === 'string' ? citation.meetingDate.slice(0, 10) : '';
-              if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
-              if ((dateFrom && day < dateFrom) || (dateTo && day > dateTo)) return false;
-            }
-            return true;
-          });
-        };
-        existingMessages = hasScopeFilter ? modeIsolatedMessages.filter((message, index) => {
-          if (message.role === 'user') {
-            const next = modeIsolatedMessages[index + 1];
-            return next?.role === 'assistant' && next.status === 'answered' && turnMatchesScope(next);
-          }
-          return message.role === 'assistant' && message.status === 'answered'
-            && modeIsolatedMessages[index - 1]?.role === 'user' && turnMatchesScope(message);
-        }) : modeIsolatedMessages;
+        existingMessages = filterMessagesToScope(modeIsolatedMessages, effectiveScope);
         historyTurns = buildChatHistoryTurns(existingMessages, chatMode);
 
-        let lastCitedMeetingIds = [];
-        let lastCitedPassageKeys = [];
-        let lastCitedSpeakers = [];
-        let lastAssistantSummary = '';
-        let lastQuestion = '';
-        let lastAnsweredIdx = -1;
-        let lastCitedMsg = null;
-        for (let i = existingMessages.length - 1; i >= 0; i -= 1) {
-          const msg = existingMessages[i];
-          if (msg.role === 'assistant' && msg.status === 'answered') {
-            lastAnsweredIdx = i;
-            lastAssistantSummary = summarizeAssistantForContext(msg.content);
-            if (Array.isArray(msg.citations) && msg.citations.length > 0) {
-              lastCitedMsg = msg;
-              lastCitedMeetingIds = [...new Set(msg.citations.map((c) => c.meetingId).filter(Boolean))];
-            }
-            break;
-          }
-        }
-        if (lastAnsweredIdx !== -1) {
-          for (let i = lastAnsweredIdx - 1; i >= 0; i -= 1) {
-            const msg = existingMessages[i];
-            if (msg.role === 'user' && msg.content) {
-              lastQuestion = String(msg.content);
-              break;
-            }
-          }
-          if (lastCitedMeetingIds.length === 0) {
-            for (let i = lastAnsweredIdx - 1; i >= 0; i -= 1) {
-              const msg = existingMessages[i];
-              if (
-                msg.role === 'assistant'
-                && msg.status === 'answered'
-                && Array.isArray(msg.citations)
-                && msg.citations.length > 0
-              ) {
-                lastCitedMsg = msg;
-                lastCitedMeetingIds = [...new Set(msg.citations.map((c) => c.meetingId).filter(Boolean))];
-                break;
-              }
-            }
-          }
-        } else {
-          for (let i = existingMessages.length - 1; i >= 0; i -= 1) {
-            const msg = existingMessages[i];
-            if (msg.role === 'user' && msg.content) {
-              lastQuestion = String(msg.content);
-              break;
-            }
-          }
-        }
-        if (lastCitedMsg && Array.isArray(lastCitedMsg.citations)) {
-          lastCitedPassageKeys = [...new Set(
-            lastCitedMsg.citations
-              .map((c) => (typeof c?.passageKey === 'string' ? c.passageKey.trim() : ''))
-              .filter(Boolean),
-          )];
-          lastCitedSpeakers = [...new Set(
-            lastCitedMsg.citations
-              .map((c) => (typeof c?.speaker === 'string' ? c.speaker.trim() : ''))
-              .filter((spk) => spk && !GENERIC_SPEAKER_RE.test(spk)),
-          )];
-        }
-        const mentionedText = `${lastQuestion} ${lastAssistantSummary}`.toLowerCase();
-        const hasOtherNamedSubject = /\s[A-Z][a-z]{2,}/.test(lastQuestion)
-          && !lastCitedSpeakers.some((spk) => mentionedText.includes(spk.toLowerCase()));
-        const hintedSpeakers = hasOtherNamedSubject ? [] : lastCitedSpeakers;
-        const threadContext = (lastCitedMeetingIds.length > 0 || lastQuestion)
-          ? { lastCitedMeetingIds, lastQuestion }
-          : null;
-        const hasPriorTurnHints = (
-          lastCitedPassageKeys.length > 0
-          || hintedSpeakers.length > 0
-          || Boolean(lastAssistantSummary)
-        );
-        const priorTurnContext = hasPriorTurnHints
-          ? {
-              ...(lastQuestion ? { lastQuestion } : {}),
-              ...(lastCitedMeetingIds.length > 0 ? { lastCitedMeetingIds } : {}),
-              ...(lastCitedPassageKeys.length > 0 ? { lastCitedPassageKeys } : {}),
-              ...(hintedSpeakers.length > 0 ? { speakers: hintedSpeakers } : {}),
-              ...(lastAssistantSummary ? { lastAssistantSummary } : {}),
-            }
-          : null;
+        const { threadContext, priorTurnContext } = summarizePriorTurns(existingMessages);
 
         const recordingsDir = path.join(app.getPath('userData'), 'recordings');
         const indexPath = historySearchService.getIndexPath();

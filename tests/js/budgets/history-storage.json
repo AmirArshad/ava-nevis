@@ -2,6 +2,6 @@
   "covers": "history-qa-service, meeting-manager-client and storage-export-service, and the files split from them",
   "files": {},
   "functions": {
-    "askHistory": [355]
+    "askHistory": [274]
   }
 }
