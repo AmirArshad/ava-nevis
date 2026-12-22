@@ -26,6 +26,7 @@ from meetings import delete_tx as meeting_delete
 from meetings import normalization as meeting_norm
 from meetings import paths as meeting_paths
 from meetings import scan_import as meeting_scan
+from meetings import scan_sync as meeting_scan_sync
 from meetings import store as meeting_store
 from meetings.speaker_names import normalize_speaker_names
 from transcription import captions as transcript_captions
@@ -572,256 +573,24 @@ class MeetingManager:
         with self._scan_recovery_guard():
             # Phase A: reconcile pending import transactions and snapshot known
             # meetings under a short metadata guard.
-            with self._metadata_guard():
-                self._reconcile_import_transactions_unlocked()
-                snapshot_meetings = self._list_meetings_locked()
-                snapshot_audio_names = {
-                    Path(m['audioPath']).name
-                    for m in snapshot_meetings
-                    if isinstance(m.get('audioPath'), str) and m['audioPath']
-                }
-                snapshot_ids = {m['id'] for m in snapshot_meetings if m.get('id')}
+            snapshot_audio_names, snapshot_ids = meeting_scan_sync.snapshot_known_meetings(self)
 
             # Phase B: perform slow temp recovery and candidate discovery outside
             # the metadata guard so History operations do not contend.
-            scanned = 0
             added = 0
-            skipped = 0
-            candidates: List[meeting_scan.ScanCandidate] = []
-
-            try:
-                temp_recovery = meeting_scan.recover_or_cleanup_recorder_temps(self.recordings_dir)
-                if temp_recovery.get("recovered") or temp_recovery.get("cleaned"):
-                    print(
-                        "Recorder temp recovery: "
-                        f"recovered={temp_recovery.get('recovered', 0)} "
-                        f"cleaned={temp_recovery.get('cleaned', 0)} "
-                        f"skipped={temp_recovery.get('skipped', 0)}",
-                        file=sys.stderr,
-                    )
-            except Exception as temp_err:
-                print(f"Warning: Recorder temp recovery failed: {temp_err}", file=sys.stderr)
+            meeting_scan_sync.recover_recorder_temps(self)
 
             audio_files = self._select_scannable_audio_files(self.recordings_dir)
-
-            for audio_file in audio_files:
-                scanned += 1
-
-                if audio_file.is_symlink():
-                    print(f"Warning: Skipping symlink audio file during scan: {audio_file.name}", file=sys.stderr)
-                    skipped += 1
-                    continue
-
-                if audio_file.name in snapshot_audio_names:
-                    skipped += 1
-                    continue
-
-                transcript_file = meeting_scan.transcript_candidate_for_audio(audio_file)
-                if transcript_file.is_symlink():
-                    print(f"Warning: Skipping symlink transcript during scan: {transcript_file.name}", file=sys.stderr)
-                    skipped += 1
-                    continue
-
-                resolved_audio = audio_file.resolve(strict=False)
-                resolved_transcript = transcript_file.resolve(strict=False)
-                if not self._is_recordings_path(resolved_audio) or not self._is_recordings_path(resolved_transcript):
-                    print(
-                        f"Warning: Skipping {audio_file.name}: resolved path escapes recordings directory",
-                        file=sys.stderr,
-                    )
-                    skipped += 1
-                    continue
-
-                meeting_id, title = meeting_scan.parse_scan_meeting_id_and_title(audio_file.stem)
-                if meeting_id in snapshot_ids:
-                    print(f"Skipping {audio_file.name}: ID {meeting_id} already exists", file=sys.stderr)
-                    skipped += 1
-                    continue
-
-                captions_file = transcript_captions.captions_sidecar_path_for_audio(resolved_audio)
-                try:
-                    audio_identity = meeting_scan.file_identity(audio_file)
-                    transcript_identity = meeting_scan.file_identity(transcript_file)
-                    captions_identity = meeting_scan.file_identity(captions_file)
-                    handoff_file = meeting_scan.recovery_handoff_path(audio_file)
-                    handoff_identity = meeting_scan.file_identity(handoff_file)
-                    has_existing_transcript = transcript_file.is_file()
-                    audio_only = meeting_scan.audio_only_handoff(audio_file)
-                    duration = 0.0
-                    matched_captions = None
-                    if has_existing_transcript and audio_only is None:
-                        duration = meeting_scan.extract_duration_from_transcript_file(transcript_file)
-                        transcript_text = self._read_transcript_text(resolved_transcript)
-                        if transcript_text:
-                            matched_captions = self._find_valid_sibling_captions(resolved_audio, transcript_text)
-                    else:
-                        duration = meeting_scan.recovery_handoff_duration(audio_file)
-                        if duration is None:
-                            duration = meeting_scan.probe_audio_duration_from_file(audio_file) or 0.0
-                    if (audio_identity != meeting_scan.file_identity(audio_file)
-                            or transcript_identity != meeting_scan.file_identity(transcript_file)
-                            or captions_identity != meeting_scan.file_identity(captions_file)
-                            or handoff_identity != meeting_scan.file_identity(handoff_file)):
-                        skipped += 1
-                        continue
-                except OSError:
-                    skipped += 1
-                    continue
-
-                candidates.append(
-                    meeting_scan.ScanCandidate(
-                        audio_file=audio_file,
-                        transcript_file=transcript_file,
-                        meeting_id=meeting_id,
-                        title=title,
-                        duration=duration,
-                        has_existing_transcript=has_existing_transcript,
-                        transcript_identity=transcript_identity,
-                        captions_identity=captions_identity,
-                        matched_captions=matched_captions,
-                        handoff_identity=handoff_identity,
-                        audio_identity=audio_identity,
-                        audio_only=audio_only,
-                    )
-                )
+            candidates, scanned, skipped = meeting_scan_sync.discover_scan_candidates(
+                self, audio_files, snapshot_audio_names, snapshot_ids
+            )
 
             # Phase C: re-reconcile import transactions, re-verify candidates
             # against live metadata/filesystem state, write placeholders, and
             # commit all newly discovered meetings in one atomic metadata write.
             if candidates:
-                with self._metadata_guard():
-                    self._reconcile_import_transactions_unlocked()
-                    existing_meetings = self._list_meetings_locked()
-                    existing_audio_names = {
-                        Path(m['audioPath']).name
-                        for m in existing_meetings
-                        if isinstance(m.get('audioPath'), str) and m['audioPath']
-                    }
-                    existing_ids = {m['id'] for m in existing_meetings if m.get('id')}
-
-                    newly_added: List[tuple[Path, Dict]] = []
-                    created_placeholders: List[Path] = []
-
-                    try:
-                        for candidate in candidates:
-                            if candidate.audio_file.is_symlink() or not candidate.audio_file.is_file():
-                                skipped += 1
-                                continue
-                            if meeting_scan.has_sibling_capture_session(candidate.audio_file):
-                                skipped += 1
-                                continue
-                            if candidate.audio_file.name in existing_audio_names:
-                                skipped += 1
-                                continue
-                            if candidate.meeting_id in existing_ids:
-                                print(f"Skipping {candidate.audio_file.name}: ID {candidate.meeting_id} already exists", file=sys.stderr)
-                                skipped += 1
-                                continue
-                            if candidate.transcript_file.is_symlink():
-                                print(f"Warning: Skipping symlink transcript during scan: {candidate.transcript_file.name}", file=sys.stderr)
-                                skipped += 1
-                                continue
-
-                            resolved_audio = candidate.audio_file.resolve(strict=False)
-                            resolved_transcript = candidate.transcript_file.resolve(strict=False)
-                            if not self._is_recordings_path(resolved_audio) or not self._is_recordings_path(resolved_transcript):
-                                print(
-                                    f"Warning: Skipping {candidate.audio_file.name}: resolved path escapes recordings directory",
-                                    file=sys.stderr,
-                                )
-                                skipped += 1
-                                continue
-
-                            captions_file = transcript_captions.captions_sidecar_path_for_audio(resolved_audio)
-                            try:
-                                if (candidate.audio_identity != meeting_scan.file_identity(candidate.audio_file)
-                                        or candidate.transcript_identity != meeting_scan.file_identity(candidate.transcript_file)
-                                        or candidate.captions_identity != meeting_scan.file_identity(captions_file)
-                                        or candidate.handoff_identity != meeting_scan.file_identity(
-                                            meeting_scan.recovery_handoff_path(candidate.audio_file))):
-                                    skipped += 1
-                                    continue
-                            except OSError:
-                                skipped += 1
-                                continue
-                            if candidate.has_existing_transcript:
-                                placeholder_created = False
-                                duration = candidate.duration
-                            elif candidate.transcript_identity is not None:
-                                skipped += 1
-                                continue
-                            else:
-                                placeholder = (
-                                    meeting_norm.build_audio_only_transcript_placeholder(candidate.audio_file.name)
-                                    if candidate.audio_only is not None
-                                    else self._build_pending_transcript_placeholder(candidate.audio_file.name)
-                                )
-                                try:
-                                    with candidate.transcript_file.open('x', encoding='utf-8') as output:
-                                        output.write(placeholder)
-                                except Exception as e:
-                                    print(
-                                        f"Warning: Could not create placeholder transcript for {candidate.audio_file.name}: {e}",
-                                        file=sys.stderr,
-                                    )
-                                    skipped += 1
-                                    continue
-                                placeholder_created = True
-                                created_placeholders.append(candidate.transcript_file)
-                                print(
-                                    f"Created pending transcript placeholder for {candidate.audio_file.name}",
-                                    file=sys.stderr,
-                                )
-                                duration = candidate.duration
-
-                            # An audio-only recording has no transcript even when its placeholder was
-                            # already written, and it must never look like it awaits transcription.
-                            audio_only = candidate.audio_only
-                            awaits_transcript = placeholder_created and audio_only is None
-                            meeting = self._build_direct_meeting_record(
-                                meeting_id=candidate.meeting_id,
-                                audio_path=str(resolved_audio),
-                                transcript_path=str(resolved_transcript),
-                                duration=duration,
-                                language=audio_only["language"] if audio_only else "en",
-                                model=audio_only["model"] if audio_only else "unknown",
-                                title=candidate.title,
-                                transcription_status=(
-                                    "failed" if audio_only else "pending" if awaits_transcript else "completed"
-                                ),
-                                transcription_error=(
-                                    meeting_norm.AUDIO_ONLY_TRANSCRIPTION_ERROR if audio_only else None
-                                ),
-                                transcription_result=None if placeholder_created or audio_only else {
-                                    "schemaVersion": 1,
-                                    "engine": "unknown",
-                                },
-                            )
-                            if not placeholder_created and candidate.matched_captions is not None:
-                                meeting['captionsPath'] = str(candidate.matched_captions['path'])
-                                meeting['captionsSourceTranscriptHash'] = candidate.matched_captions['hash']
-                            existing_meetings.insert(0, meeting)
-                            existing_ids.add(candidate.meeting_id)
-                            existing_audio_names.add(Path(meeting['audioPath']).name)
-                            newly_added.append((candidate.audio_file, meeting))
-
-                        if newly_added:
-                            self._save_meetings_unlocked(existing_meetings)
-                    except Exception:
-                        for placeholder_path in created_placeholders:
-                            try:
-                                placeholder_path.unlink(missing_ok=True)
-                            except OSError:
-                                pass
-                        raise
-
-                    for audio_file, meeting in newly_added:
-                        print(
-                            f"Added meeting from filesystem: {audio_file.name} (ID: {meeting['id']})",
-                            file=sys.stderr,
-                        )
-                    added += len(newly_added)
-                    known_audio_names = existing_audio_names
+                added, commit_skipped, known_audio_names = meeting_scan_sync.commit_scan_candidates(self, candidates)
+                skipped += commit_skipped
             else:
                 known_audio_names = snapshot_audio_names
             meeting_scan.cleanup_settled_audio_only_handoffs(self.recordings_dir, known_audio_names)

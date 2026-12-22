@@ -29,7 +29,7 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 |------|---------|
 | Devices | `backend/device_helpers.py` — blocklist, record shaping, dedupe, sort, macOS virtual loopback |
 | Common | `backend/common/sensitive_text.py`, `backend/common/hf_runtime.py`, `backend/common/process_priority.py` |
-| Meetings | `backend/meetings/cli.py` (command line of `meeting_manager.py`), `normalization.py`, `speaker_names.py`, `scan_import.py`, `paths.py`, `store.py`, `delete_tx.py` |
+| Meetings | `backend/meetings/cli.py` (command line of `meeting_manager.py`), `normalization.py`, `speaker_names.py`, `scan_import.py`, `scan_sync.py` (the steps of a folder scan), `paths.py`, `store.py`, `delete_tx.py` |
 | Recorder stdout | `backend/audio/recorder_stdout.py` — structured `send_*` emitters; platform recorders keep thin wrappers |
 | Recorder command line | `backend/audio/recorder_cli.py` — shared arguments and the stdin command loop; `linux_devices.py`, `macos_pcm.py` hold platform helpers |
 | Recorder temps | `backend/audio/recorder_temp_paths.py` — non-scanned `.pcm.tmp` paths |
