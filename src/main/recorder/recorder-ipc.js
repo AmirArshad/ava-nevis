@@ -13,7 +13,6 @@ const { createStartRecording } = require('./start-recording');
 function createRecorderIpc(context) {
   const {
     normalizeCaptureMode,
-    path,
     assertTrustedRendererSender,
     getQuitWorkflowPromise,
     validateSelectedDevices,
@@ -27,8 +26,7 @@ function createRecorderIpc(context) {
     deferRecordingRecovery,
     recoverInterruptedCaptures,
     consumeQuitPersistedFlag,
-    rememberCapturedTranscriptionRequest,
-    capturedAudioOnlyPaths,
+    rememberCapturedChoice,
     waitForRecordingStop,
     waitForRecordingCancel,
     notifyWhenAway,
@@ -177,22 +175,8 @@ function createRecorderIpc(context) {
       // Quit-cancel recovery may already have persisted this path; tell the
       // renderer to skip the normal transcribe-and-save flow for the same file.
       const delivered = consumeQuitPersistedFlag(result);
-      if (
-        delivered?.audioOnly === true
-        && delivered.audioPath
-        && !delivered.cancelled
-        && !delivered.alreadyPersistedForQuit
-      ) {
-        capturedAudioOnlyPaths.add(path.resolve(String(delivered.audioPath)));
-      }
-      if (
-        delivered
-        && delivered.audioPath
-        && delivered.transcriptionSelection
-        && !delivered.cancelled
-        && !delivered.alreadyPersistedForQuit
-      ) {
-        rememberCapturedTranscriptionRequest(delivered.audioPath, delivered.transcriptionSelection);
+      if (delivered?.audioPath && !delivered.cancelled && !delivered.alreadyPersistedForQuit) {
+        rememberCapturedChoice(delivered);
       }
       return delivered;
     });

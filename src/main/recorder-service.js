@@ -502,65 +502,47 @@ function createRecorderService(deps) {
     }
   }
 
-  // The request of each recording that was stopped, until History holds it. Handing one out does not
-  // remove it: the save it is for can fail.
-  const capturedTranscriptionByAudioPath = new Map();
+  // By file name: a scan stores the real path of the recordings folder, which can differ from ours.
+  const getCaptureKey = (audioPath) => path.basename(String(audioPath));
+
+  // The engine and language of each stopped recording. Handing one out does not remove it, because the
+  // save it is for can fail; then the transcription service uses it for the row that a scan adds.
+  const capturedTranscriptionByFileName = new Map();
 
   function rememberCapturedTranscriptionRequest(audioPath, request) {
     if (!audioPath || !request || typeof request !== 'object') {
       return;
     }
-    capturedTranscriptionByAudioPath.set(path.resolve(String(audioPath)), request);
+    capturedTranscriptionByFileName.set(getCaptureKey(audioPath), request);
   }
 
   function consumeCapturedTranscriptionRequest(audioPath) {
     if (!audioPath) {
       return null;
     }
-    return capturedTranscriptionByAudioPath.get(path.resolve(String(audioPath))) || null;
+    return capturedTranscriptionByFileName.get(getCaptureKey(audioPath)) || null;
   }
 
-  /**
-   * After a failed save the scan adds the recording to History without the engine and language that
-   * the user chose. This stores them with it, so that a retry uses them.
-   */
-  async function storeRequestsOfUnsavedRecordings() {
-    if (capturedTranscriptionByAudioPath.size === 0 || !listMeetings || !stageTranscriptionRequest) {
-      return;
-    }
-    const meetings = await listMeetings();
-    for (const [audioPath, request] of [...capturedTranscriptionByAudioPath]) {
-      const meeting = meetings.find((item) => item?.audioPath && path.basename(item.audioPath) === path.basename(audioPath));
-      if (!meeting) {
-        continue;
-      }
-      // The scan writes engine "unknown" when it finds the waiting-for-transcription file of a failed save.
-      const isTranscribed = meeting.transcriptionStatus === 'completed'
-        && meeting.transcriptionResult?.engine !== 'unknown';
-      // An audio-only recording waits for the user, and a stored request would queue it.
-      if (!meeting.transcriptionRequest && !isTranscribed && !isCapturedAudioOnly(audioPath)) {
-        const staged = await stageTranscriptionRequest(meeting.id, request);
-        if (staged?.transcriptionRequest?.attemptId !== request.attemptId) {
-          continue;
-        }
-      }
-      capturedTranscriptionByAudioPath.delete(audioPath);
-    }
-  }
-
-  // Paths of finished audio-only captures awaiting finalization. Consumed once finalizeRecordingTranscription
+  // File names of finished audio-only captures awaiting finalization. Consumed once finalizeRecordingTranscription
   // has saved the recording, so the set stays bounded and a failed save keeps the choice.
-  const capturedAudioOnlyPaths = new Set();
+  const capturedAudioOnlyFiles = new Set();
+
+  function rememberCapturedChoice({ audioPath, transcriptionSelection, audioOnly }) {
+    if (audioOnly === true) {
+      capturedAudioOnlyFiles.add(getCaptureKey(audioPath));
+    }
+    rememberCapturedTranscriptionRequest(audioPath, transcriptionSelection);
+  }
 
   function isCapturedAudioOnly(audioPath) {
-    return Boolean(audioPath) && capturedAudioOnlyPaths.has(path.resolve(String(audioPath)));
+    return Boolean(audioPath) && capturedAudioOnlyFiles.has(getCaptureKey(audioPath));
   }
 
   function consumeCapturedAudioOnly(audioPath) {
     if (!audioPath) {
       return false;
     }
-    return capturedAudioOnlyPaths.delete(path.resolve(String(audioPath)));
+    return capturedAudioOnlyFiles.delete(getCaptureKey(audioPath));
   }
 
   // What main froze at start goes on every saved result: the request, and the audio-only choice.
@@ -601,8 +583,18 @@ function createRecorderService(deps) {
     return dialog.showMessageBox(options);
   }
 
+  /** Saves a recording that no stop call delivers. If that fails, the user's choice is kept for the scan. */
+  async function persistOrKeepChoice(recordingInfo, texts) {
+    try {
+      return await persistRecoveredRecording(recordingInfo, texts);
+    } catch (error) {
+      rememberCapturedChoice(recordingInfo);
+      throw error;
+    }
+  }
+
   async function persistStoppedRecordingForQuit(recordingInfo) {
-    return persistRecoveredRecording(recordingInfo, {
+    return persistOrKeepChoice(recordingInfo, {
       title: 'Recording saved before quit',
       heading: 'Recording Saved Before Quit',
       body: [
@@ -614,7 +606,7 @@ function createRecorderService(deps) {
 
   async function persistRecoveredRecordingAfterUnexpectedExit(recordingInfo) {
     if (recordingInfo.endReason) {
-      return persistRecoveredRecording(recordingInfo, {
+      return persistOrKeepChoice(recordingInfo, {
         title: 'Recording ended early',
         heading: 'Recording Ended Early',
         body: [
@@ -623,7 +615,7 @@ function createRecorderService(deps) {
         ].join('\n'),
       });
     }
-    return persistRecoveredRecording(recordingInfo, {
+    return persistOrKeepChoice(recordingInfo, {
       title: 'Recording recovered after unexpected exit',
       heading: 'Recording Recovered After Unexpected Exit',
       body: [
@@ -711,7 +703,7 @@ function createRecorderService(deps) {
     getTranscriptionTargetOptions, recorderState, startDiskSpaceMonitor, publishCaptureState,
     getCaptureState, discoverInterruptedCaptures, getRecordingRecoveryState, deferRecordingRecovery,
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,
-    rememberCapturedTranscriptionRequest, capturedAudioOnlyPaths, attachCapturedTranscriptionSelection,
+    rememberCapturedChoice, attachCapturedTranscriptionSelection,
     cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel,
     persistRecoveredRecordingAfterUnexpectedExit,
   });
@@ -731,12 +723,7 @@ function createRecorderService(deps) {
     getRecordingRecoveryState,
     recoverInterruptedCaptures,
     deferRecordingRecovery,
-    notifyScanImportSucceeded: () => {
-      storeRequestsOfUnsavedRecordings().catch((error) => {
-        console.warn('Could not store the transcription choice of a recovered recording:', error?.message || error);
-      });
-      notifyScanImportSucceeded();
-    },
+    notifyScanImportSucceeded,
     consumeCapturedTranscriptionRequest,
     consumeCapturedAudioOnly,
     isCapturedAudioOnly,

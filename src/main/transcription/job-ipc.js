@@ -44,7 +44,7 @@ function registerJobIpc(ipcMain, context) {
     lookupMeetingById, updateMeetingTranscriptionStatus, requireDiarizationComputeAdmission,
     transcriptionTargetOptions, qwen3AsrTargetOptions, newWorkTargetOptions,
     resolveReplacementParakeetRequest, snapshotTranscriptionRequest, stageTranscriptionRequestForAttempt,
-    choiceSelection, finalizeRecordingTranscription, resumePendingTranscriptions,
+    choiceSelection, getKeptRequest, finalizeRecordingTranscription, resumePendingTranscriptions,
   } = context;
 
   ipcMain.handle('diarize-transcript', async (event, options = {}) => {
@@ -424,20 +424,22 @@ function registerJobIpc(ipcMain, context) {
         // refresh), refresh it against the same adapter when available without
         // silently substituting CPU for an explicit GPU recording. A recording
         // last transcribed by Whisper (or with no saved request) moves to Parakeet v3.
-        const savedEngine = meeting.transcriptionRequest
-          ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
+        // After a failed save, History has no request and the one kept for the recording is used.
+        const savedRequest = meeting.transcriptionRequest || getKeptRequest(meeting);
+        const savedEngine = savedRequest
+          ? String(savedRequest.engine || '').trim().toLowerCase()
           : '';
         if (savedEngine === ENGINE_QWEN3_ASR) {
           const qwenTargetOpts = await qwen3AsrTargetOptions();
-          const stored = validateStoredRequest(meeting.transcriptionRequest, qwenTargetOpts);
+          const stored = validateStoredRequest(savedRequest, qwenTargetOpts);
           if (stored.ok) {
             nextRequest = { ...stored.request };
           } else {
-            const savedLang = (meeting.transcriptionRequest && meeting.transcriptionRequest.language)
+            const savedLang = (savedRequest && savedRequest.language)
               || meeting.language || '';
-            const savedModelId = meeting.transcriptionRequest && meeting.transcriptionRequest.modelId;
-            const savedDevice = meeting.transcriptionRequest && meeting.transcriptionRequest.device;
-            const savedContextTerms = meeting.transcriptionRequest && meeting.transcriptionRequest.contextTerms;
+            const savedModelId = savedRequest && savedRequest.modelId;
+            const savedDevice = savedRequest && savedRequest.device;
+            const savedContextTerms = savedRequest && savedRequest.contextTerms;
             const refreshed = resolveTranscriptionRequest(
               {
                 engine: ENGINE_QWEN3_ASR,
@@ -456,13 +458,13 @@ function registerJobIpc(ipcMain, context) {
             nextRequest = { ...refreshed.request };
           }
         } else if (savedEngine === 'parakeet') {
-          const stored = validateStoredRequest(meeting.transcriptionRequest, transcriptionTargetOptions());
+          const stored = validateStoredRequest(savedRequest, transcriptionTargetOptions());
           if (stored.ok) {
             nextRequest = { ...stored.request };
           } else {
-            const savedLang = (meeting.transcriptionRequest && meeting.transcriptionRequest.language)
+            const savedLang = (savedRequest && savedRequest.language)
               || meeting.language || '';
-            const savedAdapterId = meeting.transcriptionRequest && meeting.transcriptionRequest.adapterId;
+            const savedAdapterId = savedRequest && savedRequest.adapterId;
             const refreshed = resolveTranscriptionRequest(
               {
                 engine: 'parakeet',
@@ -481,7 +483,7 @@ function registerJobIpc(ipcMain, context) {
         } else {
           nextRequest = {
             ...resolveReplacementParakeetRequest(
-              (meeting.transcriptionRequest && meeting.transcriptionRequest.language) || meeting.language || '',
+              (savedRequest && savedRequest.language) || meeting.language || '',
             ),
           };
         }

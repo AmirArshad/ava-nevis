@@ -693,8 +693,12 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
   assert.match(source, /startRecording\(\{[\s\S]{0,500}?audioOnly: recordAudioOnly,/);
 });
 
-async function recordAndStop(harness, name, extra) {
-  const started = await startRecording(harness, FRENCH, extra);
+function plainRow(row) {
+  return JSON.parse(JSON.stringify(row));
+}
+
+async function recordAndStop(harness, name, extra, selection = FRENCH) {
+  const started = await startRecording(harness, selection, extra);
   assert.equal(started.success, true);
   const audioPath = writeRecording(harness, name);
   const stopPromise = harness.handlers['stop-recording']({ sender: {} });
@@ -706,70 +710,207 @@ async function recordAndStop(harness, name, extra) {
   return audioPath;
 }
 
-// The row that the scan makes when it finds the placeholder transcript of a save that failed.
-function scannedRow(audioPath, extra = {}) {
+const QWEN = { engine: 'qwen3-asr', language: 'fr', device: 'cpu' };
+const later = (turns = 20) => new Promise((resolve) => { const turn = (left) => (left ? setImmediate(turn, left - 1) : resolve()); turn(turns); });
+
+/**
+ * A recorder and a transcription service that share one History, connected as in main.js.
+ * The save of a stopped recording fails until `failSave` is false. Jobs are queued and never run.
+ */
+function createFailedSaveHarness({ failStage = false } = {}) {
+  const rows = [];
+  const control = { failSave: true, failStage, duringSave: null };
+  const history = {
+    listMeetings: async () => rows.map((row) => ({ ...row })),
+    addMeetingToHistory: async (meeting) => {
+      await control.duringSave?.();
+      if (control.failSave) throw new Error('History could not be written');
+      const row = { id: 'saved', ...meeting, audioPath: '/r/meeting_1.opus' };
+      rows.push(row);
+      return { ...row };
+    },
+    stageTranscriptionRequest: async (meetingId, request) => {
+      if (control.failStage) throw new Error('disk full');
+      const row = rows.find((item) => item.id === meetingId);
+      Object.assign(row, { transcriptionRequest: { ...request }, transcriptionStatus: 'pending' });
+      return { ...row };
+    },
+  };
+  const recorder = createRecorderHarness(history);
+  const handlers = {};
+  const service = createTranscriptionService({
+    app: { getPath: () => recorder.recordingsDir, isPackaged: false },
+    path, fs, os,
+    pythonConfig: { backendPath: recorder.recordingsDir, pythonPath: 'python' },
+    spawnTrackedPython: () => { throw new Error('transcription must not spawn'); },
+    getBackendModuleArgs: (moduleName, args) => [moduleName, ...(args || [])],
+    enqueueAiComputeAction: () => new Promise(() => {}),
+    detectCpuAvx2SupportImplementation: () => false,
+    getCachedCudaStatus: () => ({ available: false }),
+    buildCudaRuntimeEnv: (env) => env || {},
+    getAiAddonRuntimeOptions: () => ({}),
+    runWallClockComputeAction: async ({ label, action }) => (String(label).startsWith('Meeting lookup')
+      ? { ...rows[0] }
+      : action((proc) => proc, { signal: undefined })),
+    collectPythonProcessOutput: () => ({ getStdout: () => '', getStderr: () => '', assertStdoutWithinLimit() {} }),
+    sendToRenderer() {},
+    appendSpawnLogBuffer: (buffer, chunk) => `${buffer}${chunk}`,
+    appendSpawnJsonStdout: (buffer) => buffer,
+    assertTrustedRendererSender() {},
+    getRecordingsDir: () => recorder.recordingsDir,
+    assertSafeExistingRecordingAudioPath: (value) => value,
+    assertSafeExistingSegmentsPath: (value) => value,
+    assertSafeExistingTranscriptPath: (value) => value,
+    terminateProcessBestEffort: async () => {},
+    summarizeDiarizationError: (value) => value,
+    sanitizeTranscriptionError: (value) => value,
+    buildTranscriptionPlaceholderMarkdown: () => '# pending\n',
+    formatDurationForTranscript: () => '0:00',
+    consumeCapturedTranscriptionRequest: (audioPath) => recorder.service.consumeCapturedTranscriptionRequest(audioPath),
+    consumeCapturedAudioOnly: (audioPath) => recorder.service.consumeCapturedAudioOnly(audioPath),
+    isCapturedAudioOnly: (audioPath) => recorder.service.isCapturedAudioOnly(audioPath),
+    excludeIncompleteTranscription: async (meetingId) => {
+      const row = rows.find((item) => item.id === meetingId);
+      Object.assign(row, { transcriptionStatus: 'failed', transcriptionResumeExcluded: true });
+      return { ...row };
+    },
+    isQuitCommitted: () => false,
+    ...history,
+  });
+  service.registerIpc({ handle: (channel, handler) => { handlers[channel] = handler; } });
   return {
-    id: 'scanned-1',
-    audioPath,
-    transcriptionStatus: 'completed',
-    transcriptionResult: { schemaVersion: 1, engine: 'unknown' },
-    ...extra,
+    recorder, service, rows, control,
+    jobs: () => service.getTranscriptionQueueStatePayload().jobs.map((job) => job.meetingId),
+    retry: (transcriptionSelection) => {
+      handlers['retry-transcription']({ sender: {} }, { meetingId: rows[0].id, ...(transcriptionSelection ? { transcriptionSelection } : {}) }).catch(() => {});
+      return later();
+    },
+    // The scan writes the real path of the folder, which differs from the recorder's when a link leads to it.
+    imported: (audioPath, extra) => rows.push({
+      id: 'scanned', audioPath: path.join('/real/recordings', path.basename(audioPath)), transcriptPath: '/real/recordings/a.md',
+      language: 'en', model: 'unknown', ...extra,
+    }),
+    // What main.js does when a scan succeeds.
+    scanFinished: () => {
+      recorder.service.notifyScanImportSucceeded();
+      return service.resumePendingTranscriptions({ reason: 'post-scan' });
+    },
   };
 }
 
-async function scanFinished(harness) {
-  harness.service.notifyScanImportSucceeded();
-  for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+// The scan finds the transcript file that the failed save left, or finds none.
+const SCANNED = [
+  { transcriptionStatus: 'completed', transcriptionResult: { schemaVersion: 1, engine: 'unknown' } },
+  { transcriptionStatus: 'pending' },
+];
+
+async function recordAndFailToSave(h, selection, extra) {
+  const audioPath = await recordAndStop(h.recorder, 'recording_unsaved.wav', extra, selection);
+  const result = await h.service.finalizeRecordingTranscription({ audioPath, language: 'en' });
+  assert.equal(result.code, 'PENDING_MEETING_PERSIST_FAILED');
+  return audioPath;
 }
 
-test('a recording whose save failed keeps its engine and language for the next save', async () => {
-  const harness = createRecorderHarness();
-  const audioPath = await recordAndStop(harness, 'recording_failed_save.wav');
-  const first = harness.service.consumeCapturedTranscriptionRequest(audioPath);
-  assert.equal(first.language, 'fr');
-  assert.deepEqual(harness.service.consumeCapturedTranscriptionRequest(audioPath), first);
+function assertChoice(h, selection, message) {
+  const { engine, language } = h.rows[0].transcriptionRequest || {};
+  assert.deepEqual([engine, language], [selection.engine, selection.language], message);
+  assert.deepEqual(h.jobs(), [h.rows[0].id], message);
+}
+
+test('after a failed save the scan and the resume behind it queue the recording once with the chosen engine', async () => {
+  for (const selection of [FRENCH, QWEN]) {
+    for (const row of SCANNED) {
+      const h = createFailedSaveHarness();
+      h.imported(await recordAndFailToSave(h, selection), row);
+      const scanned = h.scanFinished();
+      await Promise.all([scanned, h.service.resumePendingTranscriptions()]);
+      await later();
+      assertChoice(h, selection, JSON.stringify([selection, row]));
+    }
+  }
 });
 
-test('the scan after a failed save stores the chosen engine and language with the recording', async () => {
-  const rows = [];
-  const staged = [];
-  let stageFails = true;
-  const harness = createRecorderHarness({
-    listMeetings: async () => rows,
-    stageTranscriptionRequest: async (meetingId, request) => {
-      if (stageFails) throw new Error('disk full');
-      staged.push({ meetingId, request });
-      return { id: meetingId, transcriptionRequest: request };
-    },
-  });
-  const audioPath = await recordAndStop(harness, 'recording_scanned.wav');
-  const chosen = harness.service.consumeCapturedTranscriptionRequest(audioPath);
+test('Retry after a failed save uses the chosen engine, before and after the resume, unless the user picks another', async () => {
+  for (const row of SCANNED) {
+    const first = createFailedSaveHarness();
+    first.imported(await recordAndFailToSave(first, QWEN), row);
+    await first.retry();
+    await first.scanFinished();
+    assertChoice(first, QWEN, 'Retry first');
 
-  await scanFinished(harness);
-  rows.push(scannedRow(audioPath));
-  await scanFinished(harness);
-  assert.equal(staged.length, 0, 'the choice is kept while it cannot be stored');
+    const both = createFailedSaveHarness();
+    both.imported(await recordAndFailToSave(both, QWEN), row);
+    await Promise.all([both.retry(), both.scanFinished()]);
+    assertChoice(both, QWEN, 'at the same time');
 
-  stageFails = false;
-  await scanFinished(harness);
-  assert.deepEqual(staged, [{ meetingId: 'scanned-1', request: chosen }]);
-
-  await scanFinished(harness);
-  assert.equal(staged.length, 1, 'a stored choice is not stored again');
+    const other = createFailedSaveHarness();
+    other.imported(await recordAndFailToSave(other, QWEN), row);
+    await other.retry({ engine: 'parakeet', language: 'de' });
+    await other.scanFinished();
+    assertChoice(other, { engine: 'parakeet', language: 'de' }, 'another choice');
+  }
 });
 
-test('the scan leaves a saved, a transcribed and an audio-only recording as they are', async () => {
+test('a choice that could not be stored after a scan is used after the next one', async () => {
+  const h = createFailedSaveHarness({ failStage: true });
+  h.imported(await recordAndFailToSave(h, QWEN), SCANNED[0]);
+  await h.scanFinished();
+  assert.deepEqual([h.jobs(), h.rows[0].transcriptionRequest], [[], undefined]);
+  h.control.failStage = false;
+  await h.scanFinished();
+  assertChoice(h, QWEN, 'the chosen engine');
+});
+
+test('Retry uses the chosen engine when History took the recording but not the request', async () => {
+  const h = createFailedSaveHarness({ failStage: true });
+  h.control.failSave = false;
+  const { push } = h.rows;
+  h.rows.push = (row) => { delete row.transcriptionRequest; return push.call(h.rows, row); };
+  await recordAndFailToSave(h, QWEN);
+  h.control.failStage = false;
+  assert.equal((await h.service.resumePendingTranscriptions()).enqueuedCount, 0);
+  await h.retry();
+  assertChoice(h, QWEN, 'the chosen engine');
+});
+
+test('the scan leaves a recording with its own request, a transcribed one and an audio-only one as they are', async () => {
+  const own = { schemaVersion: 1, engine: 'parakeet', language: 'de' };
   const cases = [
-    [{ transcriptionStatus: 'pending', transcriptionRequest: { attemptId: 'other', engine: 'parakeet' } }],
-    [{ transcriptionResult: { schemaVersion: 1, engine: 'parakeet' } }],
-    [{ transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }, { audioOnly: true }],
+    [{ transcriptionStatus: 'failed', transcriptionRequest: own }],
+    [{ transcriptionStatus: 'completed', transcriptionResult: { schemaVersion: 1, engine: 'parakeet' } }],
+    ...SCANNED.map((row) => [row, { audioOnly: true }]),
   ];
   for (const [row, startOptions] of cases) {
-    const rows = [];
-    const harness = createRecorderHarness({ listMeetings: async () => rows });
-    const audioPath = await recordAndStop(harness, 'recording_kept.wav', startOptions);
-    rows.push(scannedRow(audioPath, row));
-    await scanFinished(harness);
-    assert.equal(harness.staged.length, 0, JSON.stringify(row));
+    const h = createFailedSaveHarness();
+    h.imported(await recordAndFailToSave(h, QWEN, startOptions), row);
+    const before = plainRow(h.rows[0]);
+    await h.scanFinished();
+    assert.deepEqual([plainRow(h.rows[0]), h.jobs()], [before, []], JSON.stringify(row));
   }
+});
+
+test('a scan during the save does not queue the recording a second time', async () => {
+  const h = createFailedSaveHarness();
+  h.control.failSave = false;
+  const audioPath = await recordAndStop(h.recorder, 'recording_slow_save.wav', {}, QWEN);
+  h.control.duringSave = async () => {
+    h.control.duringSave = null;
+    h.imported(audioPath, SCANNED[0]);
+    await h.scanFinished();
+  };
+  assert.equal((await h.service.finalizeRecordingTranscription({ audioPath })).success, true);
+  await h.scanFinished();
+  assert.deepEqual(h.jobs(), ['saved']);
+});
+
+test('a recording that main itself could not save keeps the chosen engine', async () => {
+  const h = createFailedSaveHarness();
+  await startRecording(h.recorder, QWEN);
+  const audioPath = writeRecording(h.recorder, 'recording_exit_unsaved.wav');
+  emitResult(h.recorder, audioPath);
+  h.recorder.proc.emit('close', 1);
+  await later();
+  h.imported(audioPath, SCANNED[0]);
+  await h.scanFinished();
+  assertChoice(h, QWEN, 'the chosen engine');
 });

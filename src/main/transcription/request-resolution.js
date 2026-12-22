@@ -2,6 +2,7 @@
 
 // Transcription requests: resolution, staging, finalize after a recording and resume after a start.
 
+const path = require('path');
 const {
   isSafeRecordingsMarkdownPath,
   QUEUE_JOB_STATUSES,
@@ -136,6 +137,42 @@ function createRequestResolution(context) {
     return staged;
   }
 
+  // File names of recordings whose save is running or done. A scan can add such a recording a second time.
+  const savingOrSaved = new Set();
+  // Meeting id -> audio path before the save, for a recording that History took without its request.
+  const unsavedRequestAudioPaths = new Map();
+
+  function isLeftAsItIs(audioPath) {
+    return savingOrSaved.has(path.basename(audioPath)) || isCapturedAudioOnly(audioPath) === true;
+  }
+
+  /**
+   * The request that the user chose for a recording whose save failed, while History has none for it.
+   * Null for a recording that is transcribed, audio only or being saved.
+   */
+  function getKeptRequest(meeting) {
+    // A scan stores engine "unknown" when it finds the transcript file that a failed save left.
+    const isTranscribed = meeting?.transcriptionStatus === 'completed'
+      && meeting.transcriptionResult?.engine !== 'unknown';
+    if (!meeting?.audioPath || meeting.transcriptionRequest || isTranscribed
+      || typeof consumeCapturedTranscriptionRequest !== 'function') {
+      return null;
+    }
+    const audioPath = unsavedRequestAudioPaths.get(String(meeting.id)) || meeting.audioPath;
+    if (isLeftAsItIs(audioPath)) {
+      return null;
+    }
+    return consumeCapturedTranscriptionRequest(audioPath) || null;
+  }
+
+  function isWaitingForTranscription(meeting) {
+    const status = String(meeting?.transcriptionStatus || '');
+    if (status === 'pending' && !meeting.transcriptionRequest && meeting.audioPath) {
+      return !isLeftAsItIs(meeting.audioPath);
+    }
+    return status === 'pending' || (status === 'completed' && Boolean(getKeptRequest(meeting)));
+  }
+
   function choiceSelection(selection) {
     if (!selection || typeof selection !== 'object' || Array.isArray(selection)) {
       return null;
@@ -223,7 +260,20 @@ function createRequestResolution(context) {
     return request;
   }
 
-  async function finalizeRecordingTranscription({
+  async function finalizeRecordingTranscription(options = {}) {
+    const fileName = path.basename(String(options.audioPath || ''));
+    savingOrSaved.add(fileName);
+    let saved = false;
+    try {
+      const result = await saveAndQueueRecording(options);
+      saved = result.code !== 'PENDING_MEETING_PERSIST_FAILED' && result.code !== 'ENOSPC';
+      return result;
+    } finally {
+      if (!saved) savingOrSaved.delete(fileName);
+    }
+  }
+
+  async function saveAndQueueRecording({
     audioPath,
     duration = 0,
     language = 'en',
@@ -331,6 +381,7 @@ function createRequestResolution(context) {
         }
       }
       if (!staged) {
+        unsavedRequestAudioPaths.set(String(savedMeeting.id), audioPath);
         if (typeof excludeIncompleteTranscription === 'function') {
           try {
             const excluded = await excludeIncompleteTranscription(savedMeeting.id);
@@ -415,7 +466,7 @@ function createRequestResolution(context) {
     const pending = (Array.isArray(meetings) ? meetings : []).filter((meeting) => (
       meeting
       && meeting.id
-      && String(meeting.transcriptionStatus || '') === 'pending'
+      && isWaitingForTranscription(meeting)
     ));
 
     const enqueued = [];
@@ -462,20 +513,21 @@ function createRequestResolution(context) {
 
           // A job can have saved this recording while the loop was busy with the ones before it.
           const meeting = (await listMeetings()).find((item) => String(item?.id) === meetingId);
-          if (String(meeting?.transcriptionStatus || '') !== 'pending') {
+          if (!isWaitingForTranscription(meeting)) {
             return null;
           }
 
-          // Resume uses a persisted Parakeet or Qwen3-ASR request exactly. A pending Whisper
-          // request or an older row without one gets a durable Parakeet request
-          // (H-1); a language Parakeet cannot transcribe is refused.
+          // Resume uses a persisted Parakeet or Qwen3-ASR request exactly, and after a failed save
+          // the one that was kept. A pending Whisper request or an older row without one gets a
+          // durable Parakeet request (H-1); a language Parakeet cannot transcribe is refused.
           const storedEngine = meeting.transcriptionRequest
             ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
             : '';
           const storedRequest = (storedEngine === 'parakeet' || storedEngine === ENGINE_QWEN3_ASR)
             ? await canonicalStoredRequest(meeting)
             : null;
-          let request = storedRequest ? { ...storedRequest } : null;
+          const chosenRequest = storedRequest || getKeptRequest(meeting);
+          let request = chosenRequest ? { ...chosenRequest } : null;
           let needsStage = !storedRequest;
           if (!request) {
             request = {
@@ -606,7 +658,7 @@ function createRequestResolution(context) {
 
   return {
     createRetiredWhisperError, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,
-    requestsHaveSameIdentity, stageTranscriptionRequestForAttempt, choiceSelection, validateImportSelection,
+    requestsHaveSameIdentity, stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, validateImportSelection,
     finalizeRecordingTranscription, resumePendingTranscriptions, parakeetTargetOptions,
   };
 }

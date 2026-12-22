@@ -238,7 +238,7 @@ function createTranscriptionService(deps) {
 
   const {
     createRetiredWhisperError, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,
-    requestsHaveSameIdentity, stageTranscriptionRequestForAttempt, choiceSelection, validateImportSelection,
+    requestsHaveSameIdentity, stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, validateImportSelection,
     finalizeRecordingTranscription, resumePendingTranscriptions, parakeetTargetOptions,
   } = createRequestResolution({
     app, fs, os, getCachedCudaStatus, getRecordingsDir, assertSafeExistingRecordingAudioPath,
@@ -311,7 +311,7 @@ function createTranscriptionService(deps) {
       admitMeetingTranscriptionJob, lookupMeetingById, updateMeetingTranscriptionStatus,
       requireDiarizationComputeAdmission, transcriptionTargetOptions, qwen3AsrTargetOptions,
       newWorkTargetOptions, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,
-      stageTranscriptionRequestForAttempt, choiceSelection, finalizeRecordingTranscription,
+      stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, finalizeRecordingTranscription,
       resumePendingTranscriptions,
     });
   }

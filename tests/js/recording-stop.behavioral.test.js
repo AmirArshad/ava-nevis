@@ -194,3 +194,23 @@ test('a recording that could not be queued for transcription says so', async () 
   await page.page.stopRecording();
   assert.deepEqual(page.toasts, [['error', 'The recording could not be queued for transcription. Queue is closed.']]);
 });
+
+test('a recording that was not added to History is shown again once main has stored its request', async () => {
+  const order = [];
+  const watched = (options) => {
+    const page = watch(options);
+    page.page.loadMeetingHistory = async (load) => { order.push(plain(load)?.scan ? 'scan' : 'load'); };
+    page.page.electronAPI.resumePendingTranscriptions = async () => { order.push('resume'); };
+    return page;
+  };
+  const unsaved = watched({ stop: { success: true, audioPath: '/r/a.opus', duration: 3 } });
+  unsaved.page.electronAPI.finalizeRecordingTranscription = async () => ({ success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'Disk full.' });
+  unsaved.set({ activeRecordingTranscriptionSelection: { engine: 'parakeet', language: 'en' } });
+  await unsaved.page.stopRecording();
+  await settle();
+  assert.deepEqual(order.splice(0), ['scan', 'resume', 'load']);
+
+  watched().send.onRecordingFailed({ sessionId: 4, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' });
+  await settle();
+  assert.deepEqual(order, ['scan', 'resume', 'load']);
+});

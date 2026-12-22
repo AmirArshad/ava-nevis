@@ -677,6 +677,16 @@ function reportUnsavedRecording(reason) {
   setTranscriptMessage(['The recording could not be saved.', getShortReason(reason), UNSAVED_RECORDING_HINT].filter(Boolean).join(' '), true);
 }
 
+/**
+ * Scans for a recording that was not added to History. The scan starts the resume, which stores the
+ * chosen engine; asking for the resume again waits for that, so that the list then shows Retry.
+ */
+async function lookForUnsavedRecording() {
+  await loadMeetingHistory({ scan: true });
+  await window.electronAPI.resumePendingTranscriptions();
+  await loadMeetingHistory();
+}
+
 async function discardRecording() {
   if (!shouldShowDiscardRecordingControl(recordingState)) {
     return;
@@ -882,7 +892,7 @@ async function transcribeAudio(options = {}) {
         `Recording was saved on disk, but could not be added to History yet. Scanning for it now. ${error.message}`,
         true,
       );
-      loadMeetingHistory({ scan: true }).catch((scanError) => {
+      lookForUnsavedRecording().catch((scanError) => {
         console.warn('Could not scan recordings after pending persist failure:', scanError);
       });
       setRecordingState('idle');
@@ -1081,7 +1091,7 @@ function setupCaptureEvents() {
     );
     setRecordingState('idle');
     if (failure.code === 'RECORDING_HISTORY_SAVE_FAILED') {
-      loadMeetingHistory({ scan: true }).catch((error) => {
+      lookForUnsavedRecording().catch((error) => {
         console.warn('Could not look for the recording that was not added to History:', error);
       });
     }
