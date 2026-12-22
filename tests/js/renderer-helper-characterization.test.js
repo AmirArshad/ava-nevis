@@ -20,7 +20,6 @@ const {
   formatAiAddonProgressText,
   formatBytes,
   formatStatusLabel,
-  formatTimestamp,
 } = require('../../src/renderer/formatters');
 
 const {
@@ -154,7 +153,6 @@ const EXPECTED_SCRIPT_ORDER = [
 const EXTRACTED_PURE_HELPER_NAMES = [
   'isMeetingTranscriptionRetryable',
   'getMeetingTranscriptionStatusMessage',
-  'formatTimestamp',
   'formatDate',
   'formatRelativeDate',
   'formatStatusLabel',
@@ -197,9 +195,6 @@ test('extracted pure helpers characterize summary/AI gating without DOM access',
     'This recording has not been transcribed yet.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
-
-  assert.equal(formatTimestamp(65), '01:05');
-  assert.equal(formatTimestamp(0), '00:00');
 
   assert.equal(formatStatusLabel('ready'), 'Ready');
   assert.equal(formatStatusLabel('needsAccount'), 'Needs account');

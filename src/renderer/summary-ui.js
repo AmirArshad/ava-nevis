@@ -115,9 +115,6 @@ function getSummaryButtonMeetingId(button) {
   if (!button) {
     return null;
   }
-  if (button.id === 'generate-current-summary-btn') {
-    return currentRecordingMeeting && currentRecordingMeeting.id ? String(currentRecordingMeeting.id) : null;
-  }
   return currentMeetingId ? String(currentMeetingId) : null;
 }
 

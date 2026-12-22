@@ -522,9 +522,7 @@ function showRecordingStarted(recordingResult, captureMode) {
 
   // Clear previous session meeting pointer; Activity shows queue rows.
   currentRecordingMeeting = null;
-  currentRecordingTranscriptMarkdown = '';
   currentRecordingDurationSeconds = 0;
-  applyCurrentRecordingTitle();
   addLog('Recording started!');
 }
 
@@ -853,7 +851,6 @@ async function transcribeAudio(options = {}) {
     }
     if (meeting && meeting.id) {
       currentRecordingMeeting = meeting;
-      applyCurrentRecordingTitle();
       if (savedAudioOnly) {
         addLog('Audio saved to History without a transcript.');
         setTranscriptMessage('Audio saved to History without a transcript.', false);
@@ -917,7 +914,6 @@ async function transcribeAudio(options = {}) {
 
     if (error && error.meeting) {
       currentRecordingMeeting = error.meeting;
-      applyCurrentRecordingTitle();
     }
     try {
       await loadMeetingHistory();

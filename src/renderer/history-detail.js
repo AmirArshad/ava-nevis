@@ -408,17 +408,11 @@ function refreshCurrentMeetingAudioOnlyUI() {
 }
 
 // ============================================================================
-// Inline rename: meeting title (history detail + post-recording transcript)
+// Inline rename: meeting title (history detail)
 // ============================================================================
 
-// Reflects currentRecordingMeeting (kept for summary/history sync after enqueue).
-function applyCurrentRecordingTitle() {
-  // Home Activity replaced the post-recording transcript title card.
-}
-
 // Wires an inline-rename UI for a heading + pencil button + form trio.
-// `getMeeting()` returns the meeting being renamed (history detail uses
-// `currentMeetingId`, post-recording uses `currentRecordingMeeting`).
+// `getMeeting()` returns the meeting being renamed.
 // `onSaved(updated)` fires after a successful update so callers can refresh
 // any local caches and the meeting list.
 function wireInlineTitleEditor({
@@ -457,9 +451,6 @@ function wireInlineTitleEditor({
   const exitEditMode = () => {
     form.style.display = 'none';
     heading.style.display = '';
-    // editBtn visibility is governed by the caller (e.g. post-recording hides
-    // it until a meeting exists). We only restore it if the caller wanted it
-    // visible — defer to applyCurrentRecordingTitle / selectMeeting to set it.
     editBtn.style.display = '';
     if (formId === 'meeting-title-edit-form') document.dispatchEvent(new Event('history-title-edit-finished'));
   };
@@ -568,45 +559,6 @@ function setupTitleEditors() {
       }
     },
   });
-}
-
-function renderTranscriptSegments(_segments) {
-  // Home Activity replaced the inline transcript panel (PR2).
-}
-
-function writeTranscriptMarkdown({ meeting, transcriptionResult, diarizationResult }) {
-  const sourceSegments = diarizationResult && Array.isArray(diarizationResult.segments)
-    ? diarizationResult.segments
-    : (transcriptionResult.segments || []);
-  const lines = [
-    '# Audio Transcript',
-    '',
-    `**File:** ${meeting && meeting.audioPath ? meeting.audioPath.split(/[\\/]/).pop() : 'recording'}`,
-    `**Date:** ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`,
-    `**Duration:** ${formatTimestamp(transcriptionResult.duration || 0)}`,
-    `**Language:** ${transcriptionResult.language || languageSelect.value || 'auto'}`,
-    '',
-    '---',
-    '',
-    '## Transcript',
-    '',
-  ];
-
-  sourceSegments.forEach((segment) => {
-    const startTime = formatTimestamp(segment.start || 0);
-    const endTime = formatTimestamp(segment.end || 0);
-    const speaker = segment.speaker ? ` **${segment.speaker}:**` : '';
-    lines.push(`**[${startTime} - ${endTime}]**${speaker}`);
-    lines.push(segment.text || '');
-    lines.push('');
-  });
-
-  if (!sourceSegments.length && transcriptionResult && transcriptionResult.text) {
-    lines.push(transcriptionResult.text);
-    lines.push('');
-  }
-
-  return lines.join('\n');
 }
 
 function renderMeetingDiarizationStatus(meeting, container) {
@@ -721,7 +673,6 @@ function syncMeetingInList(updatedMeeting) {
 
   if (currentRecordingMeeting && meetingIdsEqual(currentRecordingMeeting.id, updatedMeeting.id)) {
     currentRecordingMeeting = { ...currentRecordingMeeting, ...updatedMeeting };
-    applyCurrentRecordingTitle();
   }
 }
 
@@ -826,11 +777,6 @@ async function retryMeetingTranscription() {
       applyHistoryRetryButtonState(retryBtn, findMeetingById(currentMeetingId) || meeting);
     }
   }
-}
-
-// Copy transcript to clipboard (legacy Home panel removed)
-function copyTranscript() {
-  addLog('Open the recording in History to copy its transcript.', 'warning');
 }
 
 // Copy meeting transcript to clipboard

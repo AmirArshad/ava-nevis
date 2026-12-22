@@ -530,10 +530,6 @@ test('renderer export modal markup, script order, and summary/transcript save wi
   assert.ok(meetingTranscriptSaveFn, 'missing saveMeetingTranscriptToFile');
   assert.match(meetingTranscriptSaveFn, /openTranscriptExportDialog\(/);
 
-  const activeTranscriptSaveFn = extractTopLevelFunctionSource(appJs, 'saveTranscript');
-  assert.ok(activeTranscriptSaveFn, 'missing saveTranscript');
-  assert.match(activeTranscriptSaveFn, /openTranscriptExportDialog\(/);
-
   const controlsFn = extractTopLevelFunctionSource(appJs, 'updateTranscriptExportSubtitleControls');
   assert.ok(controlsFn, 'missing updateTranscriptExportSubtitleControls');
   assert.match(controlsFn, /format === 'json'/);

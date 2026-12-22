@@ -43,7 +43,7 @@ function open({ during = {}, answers = {}, values = {}, mic = 'mic-1', desktop =
   page.runRecordingPreflightChecks = (request) => step('preflight', [request], true);
   page.addLog = (text, kind) => { trace.push(`${kind || 'log'}: ${text}`); };
   page.setTranscriptMessage = (text, isError) => { trace.push(`message ${isError}: ${text}`); };
-  for (const name of ['startRecordingPresencePoll', 'startTimer', 'syncSourceMuteControlsUI', 'applyCurrentRecordingTitle', 'resetActiveRecordingMuteState', 'saveSettings', 'openSettingsAtTranscription']) {
+  for (const name of ['startRecordingPresencePoll', 'startTimer', 'syncSourceMuteControlsUI', 'resetActiveRecordingMuteState', 'saveSettings', 'openSettingsAtTranscription']) {
     page[name] = (...args) => { note(name, args); };
   }
   page.updateButtonUI = () => {};
@@ -84,7 +84,7 @@ const CHECKS = ['state starting', 'stop mic test', ['preflight', { micId: 'mic-1
 const attempt = (request = {}) => ['resetActiveRecordingMuteState', 'state countdown', 'countdown', 'count', ['start', { ...REQUEST, ...request }]];
 const FIRST = [...CHECKS, 'log: Starting recording…', ...attempt()];
 const FAILED_ONCE = ['cancel active countdown', 'warning: Attempt 1 failed. Retrying…', 'log: Retrying recording (attempt 2/2)…', 'wait'];
-const RUNNING = ['state recording', 'startTimer', 'visualizer mic-and-desktop', 'syncSourceMuteControlsUI', 'applyCurrentRecordingTitle', 'log: Recording started!'];
+const RUNNING = ['state recording', 'startTimer', 'visualizer mic-and-desktop', 'syncSourceMuteControlsUI', 'log: Recording started!'];
 const CANCEL = ['cancel', { sessionId: 's1' }];
 
 const IDLE = ['idle', null, false, null, 'old.wav', 9];
@@ -118,9 +118,9 @@ test('a start leaves idle at once and shows the recording only after main and th
   assert.deepEqual(page.state(), ['recording', 'lecture', false, 's1', 'old.wav', 0]);
   assert.equal(page.run('recordingStartTime'), 5000);
 
-  const after = await run({ values: { discardRequestedForStart: true, currentRecordingMeeting: { id: '1' }, currentRecordingTranscriptMarkdown: 'Old.' } });
+  const after = await run({ values: { discardRequestedForStart: true, currentRecordingMeeting: { id: '1' } } });
   assert.deepEqual(after.trace, [...FIRST, ...RUNNING], 'an older discard request does not count');
-  assert.deepEqual(plain(after.run('[currentRecordingMeeting, currentRecordingTranscriptMarkdown]')), [null, '']);
+  assert.equal(after.run('currentRecordingMeeting'), null);
 
   const first = await run({ values: { isFirstRecording: true } });
   assert.deepEqual(first.trace, [...CHECKS, 'log: Starting recording…', ...attempt({ isFirstRecording: true }), ['saveSettings', { hasRecordedBefore: true }], ...RUNNING]);

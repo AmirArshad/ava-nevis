@@ -6,13 +6,6 @@
 
   root.formatters = factory();
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildFormatters() {
-  // Helper function to format seconds into MM:SS
-  function formatTimestamp(seconds) {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-
   // Elapsed recording clock: MM:SS until one hour, then H:MM:SS.
   function formatElapsedDuration(totalSeconds) {
     const secondsTotal = Math.max(0, Math.floor(Number(totalSeconds) || 0));
@@ -178,6 +171,5 @@
     formatElapsedDuration,
     formatRelativeDate,
     formatStatusLabel,
-    formatTimestamp,
   };
 }));

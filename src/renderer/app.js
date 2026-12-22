@@ -173,7 +173,6 @@ const {
   formatElapsedDuration,
   formatRelativeDate,
   formatStatusLabel,
-  formatTimestamp,
 } = window.formatters;
 const {
   isAudioOnlyMeeting,
@@ -385,11 +384,8 @@ let recoveryPromptOpen = false;
 let currentMeetingId = null;
 let historySpeakers = null;
 let stopSpeakerPreview = null;
-// Tracks the meeting saved from the most recent recording (post-transcription).
-// Powers the in-place rename on the post-recording transcript card and the
-// default filename used by the "Save" button.
+// The recording saved most recently. A summary started for it opens it in History.
 let currentRecordingMeeting = null;
-let currentRecordingTranscriptMarkdown = '';
 let summaryGenerationMeetingId = null;
 let historyLanguageCaptionMeeting = null;
 let homePromptContext = { platform: null, arch: null, hasNvidiaGpu: false, cudaInstalled: false };
