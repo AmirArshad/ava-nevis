@@ -67,6 +67,24 @@ def test_load_summary_segments_tolerates_invalid_utf8_bytes(tmp_path):
     assert segments[0]['text'] == 'Valid text \ufffd invalid tail'
 
 
+def test_transcript_without_speech_is_refused_before_the_model(tmp_path, monkeypatch):
+    import backend.summaries.summary_runner as runner
+
+    transcript = tmp_path / 'meeting.md'
+    transcript.write_text(
+        '# Audio Transcript\n\n**File:** meeting.opus\n**Date:** 2026-11-25 10:00:00\n**Duration:** 0:00:42\n'
+        '**Language:** Auto\n**Transcribed with:** Parakeet v3\n\n---\n\n## Transcript\n\nNo speech transcribed.\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setattr(runner, 'resolve_llama_runtime', lambda **_kwargs: pytest.fail('must not look for a runtime'))
+    with pytest.raises(SummaryValidationError, match='^No speech was found in this recording'):
+        runner.generate_summary(
+            meeting_id='m1', transcript_path=str(transcript), runtime_dir='unused', model_path='unused',
+            run_prompt=lambda *_args: pytest.fail('must not run the model'),
+        )
+    assert list(tmp_path.iterdir()) == [transcript]
+
+
 def test_sidecar_paths_use_transcript_stem():
     paths = sidecar_paths('meeting_20260107_104555.md')
 

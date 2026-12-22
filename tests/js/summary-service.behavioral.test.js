@@ -469,6 +469,31 @@ test('missing or stale transcript confirmation rejects before inference', async 
   }
 });
 
+test('a transcript without speech is refused before any model or runner starts', async () => {
+  const header = '# Audio Transcript\r\n\r\n**File:** meeting.opus\r\n**Date:** 2026-12-01 10:00:00\r\n'
+    + '**Duration:** 0:00:42\r\n**Language:** Auto\r\n**Transcribed with:** Parakeet v3\r\n\r\n---\r\n\r\n## Transcript\r\n\r\n';
+  const generate = (text) => {
+    const harness = createHarness({ enqueueAiComputeAction: () => { throw new Error('reached the queue'); } });
+    fs.writeFileSync(harness.transcriptPath, text);
+    fs.writeFileSync(harness.outputMarkdown, 'prior summary');
+    const hash = `sha256:${createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex')}`;
+    return { harness, attempt: harness.handlers['generate-summary']({}, { ...confirmedOptions, sourceTranscriptHash: hash }) };
+  };
+  for (const body of ['', '\r\nNo speech transcribed.\r\n']) {
+    const { harness, attempt } = generate(header + body);
+    await assert.rejects(attempt, /^Error: No speech was found in this recording, so there is nothing to summarize\.$/);
+    assert.equal(harness.getSpawnedArgs().length, 1);
+    assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
+  }
+  for (const text of [
+    `${header}**[00:00 - 00:02]**\r\nNo speech transcribed.\r\n`,
+    `${header}**Date:** is a fruit.\r\n`,
+    'No speech transcribed.\n',
+  ]) {
+    await assert.rejects(generate(text).attempt, /reached the queue/);
+  }
+});
+
 test('queued model change rejects the frozen attempt without inference', async () => {
   let calls = 0;
   const harness = createHarness({ checkAiAddonSetupStatus: async () => ({ features: { summary: {

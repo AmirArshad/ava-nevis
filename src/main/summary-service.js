@@ -48,6 +48,7 @@ const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cu
 const { normalizeTag } = require('../renderer/tag-helpers');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const { hashTranscriptTextLF } = require('./transcript-hashes');
+const { isTranscriptWithoutSpeech } = require('../main-process/transcript-speech');
 
 const SUMMARY_JOB_TEMP_DIR_NAME_RE = /^avanevis-summary-[A-Za-z0-9._-]+$/;
 
@@ -455,8 +456,12 @@ function createSummaryService(deps) {
         modelPath = getSummaryArtifactPath(app.getPath('userData'), artifact);
         runtimeDir = aiStatus.features.summary.runtimeCache?.runtimeDir || getSummaryRuntimeDir(app.getPath('userData'), artifact);
         transcriptPath = assertSafeExistingTranscriptPath(meeting.transcriptPath);
-        if (hashTranscriptTextLF(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
+        const transcriptText = await fs.promises.readFile(transcriptPath, 'utf8');
+        if (hashTranscriptTextLF(transcriptText) !== sourceTranscriptHash) {
           throw new Error('Transcript changed. Confirm the transcript language again.');
+        }
+        if (isTranscriptWithoutSpeech(transcriptText)) {
+          throw new Error('No speech was found in this recording, so there is nothing to summarize.');
         }
       } catch (error) {
         clearActiveSummaryGeneration();

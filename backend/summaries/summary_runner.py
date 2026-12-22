@@ -46,6 +46,7 @@ from .summary_pipeline import (
     clear_summary_timestamps,
     estimate_diarized_token_count,
     get_summary_profile,
+    normalize_transcript_segments,
     parse_markdown_transcript,
     repair_summary_json,
     sanitize_prompt_control_tokens,
@@ -800,6 +801,8 @@ def generate_summary(
     if source_transcript_hash is not None and source_hash != source_transcript_hash:
         raise SummaryLanguageError("Transcript changed. Confirm the transcript language again.")
     segments = load_summary_segments(transcript_path, speakers_json_path, speaker_names)
+    if not normalize_transcript_segments(segments):
+        raise SummaryValidationError("No speech was found in this recording, so there is nothing to summarize.")
     runtime = apply_inference_descriptor(resolve_llama_runtime(runtime_dir=runtime_dir, model_path=model_path, platform=platform, arch=arch), inference_descriptor)
     if server_url and str(server_url).strip():
         validated_url, _port = validate_loopback_server_url(str(server_url))

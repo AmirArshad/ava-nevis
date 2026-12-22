@@ -22,6 +22,16 @@ from meetings.normalization import normalize_recording_tag
 from typing import Any, Dict, Iterable, List, Optional
 
 
+# The header the app writes above the spoken lines (``transcription/formatting.py``;
+# older versions used another title). Every version ended it with "## Transcript".
+# Keep in step with src/main-process/transcript-speech.js.
+TRANSCRIPT_HEADER_RE = re.compile(
+    r"\s*# [^\n]*\n"
+    r"(?:[ \t]*\n|---[ \t]*\n|\*\*(?:File|Date|Duration|Language|Transcribed with):\*\*[^\n]*\n)*"
+    r"## Transcript[ \t]*(?:\n|$)"
+)
+# Both engines write this line, and nothing else, below the header when they heard no speech.
+NO_SPEECH_NOTICE = "No speech transcribed."
 TRANSCRIPT_TIMESTAMP_RE = re.compile(
     r"^(?:\*\*)?\[(?P<start>\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(?P<end>\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(?P<tail>.*)$"
 )
@@ -192,13 +202,17 @@ def _next_nonempty_line(lines: List[str], start_index: int) -> tuple[int, str]:
 
 
 def _pull_following_body_line(lines: List[str], index: int) -> tuple[int, str]:
-    """Pull the next body line, refusing to consume a following timestamp header."""
+    """Pull the next body line, refusing to consume a following timestamp header.
+
+    The app writes the spoken text directly below its timestamp line, so there
+    even a line that looks like a heading or a rule is speech.
+    """
     next_index, next_text = _next_nonempty_line(lines, index + 1)
     if next_index < 0:
         return index, ""
     if (TRANSCRIPT_TIMESTAMP_RE.match(lines[next_index].strip())
             or UNTIMED_SPEAKER_RE.match(lines[next_index].strip())
-            or _is_transcript_structure(lines[next_index].strip())):
+            or (next_index > index + 1 and _is_transcript_structure(lines[next_index].strip()))):
         return index, ""
     return next_index, next_text
 
@@ -216,8 +230,16 @@ def parse_markdown_transcript(markdown_text: str) -> List[Dict[str, Any]]:
     - ``**[00:01 - 00:03]** **Speaker 1:**`` then body text on the following line
       (guided / diarization-labeled transcripts)
     - ``[00:01 - 00:03] **Speaker 2:** Follow up`` on one line
+
+    Only spoken lines are returned: not the header, and not the "no speech" notice.
     """
-    lines = str(markdown_text or "").splitlines()
+    markdown = re.sub(r"\r\n?", "\n", str(markdown_text or ""))
+    header = TRANSCRIPT_HEADER_RE.match(markdown)
+    if header:
+        markdown = markdown[header.end():]
+        if markdown.strip() == NO_SPEECH_NOTICE:
+            return []
+    lines = markdown.splitlines()
     segments: List[Dict[str, Any]] = []
     index = 0
 

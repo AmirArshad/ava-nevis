@@ -91,6 +91,54 @@ Hello world
     ]
 
 
+HEADER_LIKE_SPEECH = ['# one', '---', '**File:** is the word I said', 'No speech transcribed.', '**Speaker 2:** hi']
+
+
+@pytest.mark.parametrize('engine_label', ['Parakeet v3', 'Qwen3-ASR 1.7B', None])
+@pytest.mark.parametrize('include_speakers', [False, True])
+def test_written_transcript_reads_back_as_its_spoken_lines_only(engine_label, include_speakers):
+    from backend.transcription.formatting import build_transcript_markdown
+
+    spoken = ['Hello team.', *HEADER_LIKE_SPEECH, 'Goodbye.']
+    markdown = build_transcript_markdown(
+        audio_path='C:/audio/No speech transcribed..opus', language_label='English', duration=4000.0,
+        segments=[
+            {'start': 3590.0 + index, 'end': 3591.0 + index, 'text': text, 'speaker': 'Speaker 1'}
+            for index, text in enumerate(spoken)
+        ],
+        engine_label=engine_label, include_speakers=include_speakers,
+    )
+    segments = parse_markdown_transcript(markdown)
+    # A spoken "**Name:** text" has always been read as a speaker label; its words stay.
+    assert [segment['text'] for segment in segments] == [
+        'Hello team.', '# one', '---', 'is the word I said', 'No speech transcribed.', 'hi', 'Goodbye.',
+    ]
+    assert segments[0]['start'] == 3590.0
+    assert segments[0]['speaker'] == ('Speaker 1' if include_speakers else 'Unknown')
+
+
+@pytest.mark.parametrize('title', ['# Audio Transcript', '# Meeting Transcription'])
+@pytest.mark.parametrize('newline', ['\n', '\r\n'])
+def test_header_and_no_speech_notice_are_not_speech(title, newline):
+    header = [
+        title, '', '**File:** meeting.opus', '**Date:** 2026-11-25 10:00:00', '**Duration:** 0:00:42',
+        '**Language:** English', '**Transcribed with:** Lightning-Whisper-MLX (Apple Silicon)', '', '---', '',
+        '## Transcript', '',
+    ]
+    assert parse_markdown_transcript(newline.join(header)) == []
+    assert parse_markdown_transcript(newline.join([*header, '', 'No speech transcribed.', ''])) == []
+    # Text without times, as an older version saved it, and the notice beside real speech.
+    assert [item['text'] for item in parse_markdown_transcript(newline.join([
+        *header, '**Date:** is a fruit.', '', 'No speech transcribed.', '', 'Then we left.', '',
+    ]))] == ['is a fruit.', 'No speech transcribed.', 'Then we left.']
+
+
+def test_text_that_the_app_did_not_write_as_a_header_is_kept():
+    text = '# Notes\n\n**File:** the report today.\n\nWe agreed.\n'
+    assert [item['text'] for item in parse_markdown_transcript(text)] == ['the report today.', 'We agreed.']
+    assert [item['text'] for item in parse_markdown_transcript('No speech transcribed.\n')] == ['No speech transcribed.']
+
+
 def test_chunk_transcript_respects_token_budget_and_timestamps():
     segments = [
         {'start': 0, 'end': 5, 'speaker': 'Speaker 1', 'text': 'a' * 40},
