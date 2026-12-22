@@ -18,14 +18,14 @@ Each of these fans out further than it looks.
 
 - **Recorder process output** → Windows/macOS/Linux recorders, `src/main/recorder/start-output.js` and `stop-cancel.js`, `src/main-process/recorder-output-helpers.js` (+ facade), `tests/js/recorder-event-contract.test.js`, and any renderer UI state keyed on that progress.
 - **Saved meeting filenames or locations** → `recorder_temp_paths.py`, Windows/macOS/Linux recorders, compressor input-format handling, `backend/meeting_manager.py`, `backend/meetings/scan_import.py`, delete logic, renderer playback assumptions, `tests/python/test_recorder_temp_and_scan_recovery.py`.
-- **Model download behavior** → `src/main.js`, `src/main/parakeet-setup.js` and `src/main/parakeet/`, `src/main/transcription/engine-setup-ipc.js`, `src/main/transcription-engine-catalog.js`, the renderer setup flow, and build logic if bundled/offline semantics change.
+- **Model download behavior** → `src/main/parakeet-setup.js` and `src/main/parakeet/`, `src/main/qwen3-asr-setup.js`, `src/main/transcription/engine-setup-ipc.js`, `src/main/transcription-engine-catalog.js`, the renderer setup flow, and build logic if bundled/offline semantics change.
 - **AI catalog or runtime pins** → `src/ai-addon/catalog/` (re-exported by `src/ai-addon-state.js`), `src/ai-addon-setup.js` if cache/setup semantics move, `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `todo.md` if product defaults change, `tests/js/ai-addon-*.test.js`. Adding or renaming an engine also updates Settings About credits (`src/renderer/index.html`), `THIRD_PARTY_NOTICES.md`, and `tests/js/legal-notices.test.js`.
 
 ## IPC channel ownership
 
 Not inferable from the tree, and the highest-risk surface in the repo. Renaming or re-shaping a channel means updating the owning service, `src/preload.js`, **and every** renderer call site.
 
-Each service file wires its service and returns the public functions. The larger ones keep their jobs, and some of their handlers, in a folder next to them: `recorder/`, `transcription/` and `parakeet/`, `history-qa/`, `meetings/`, `storage/`. A file there exports one `create…(context)` or `register…(ipcMain, context)` function. Mutable state is one object, owned by the service and passed on (`recorderState`, `qaState`, `storageState`; `appState` in `app-state.js` for `src/main.js`). Read it at call time and never unpack a value from it when a context is built.
+Each service file wires its service and returns the public functions. The larger ones keep their jobs, and some of their handlers, in a folder next to them: `recorder/`, `transcription/` and `parakeet/`, `history-qa/`, `meetings/`, `storage/`. A file there that needs the service's state exports one `create…(context)` or `register…(ipcMain, context)` function; the others export plain helpers. Mutable state is one object, owned by the service and passed on (`recorderState`, `qaState`, `storageState`; `appState` in `app-state.js` for `src/main.js`). Read it at call time and never unpack a value from it when a context is built.
 
 | Service in `src/main/` | Channels |
 |---|---|
@@ -42,7 +42,7 @@ Each service file wires its service and returns the public functions. The larger
 | `gpu-runtime-service.js` | `check-gpu`, `check-cuda`, `recheck-system-cuda`, `install-gpu`, `ensure-compatible-gpu-runtime`, `uninstall-gpu` (direct Windows rejects install/ensure/uninstall with `unsupportedPlatform` since H-4; since H-7 Linux rejects install/ensure the same way and `uninstall-gpu` only removes a leftover Linux managed CUDA 12 tree; the `gpu-install-progress` push and `onGPUInstallProgress` are gone) |
 | `ai-addon-ipc.js` | `get-active-downloads-state` (trusted read-only reload snapshot across AI add-ons and Parakeet setups), `get-ai-addon-status`, `setup-diarization`, `cancel-diarization-setup`, `validate-diarization-setup`, `remove-diarization-setup`, `setup-summary-model`, `cancel-summary-model-setup`, `validate-summary-model`, `remove-summary-model`, `set-default-summary-model`, plus `ai-addon-progress` (event, `src/ai-addon/progress-events.js`) |
 | `updater-service.js` | `get-update-state`, `check-for-updates`, `download-update`, `cancel-update-download`, `install-update-now`, `set-auto-download-updates`, `open-update-release-page`, plus `update-state-changed` (event) |
-| `src/main.js` (platform/distribution) | `get-platform`, `get-arch`, `get-distribution-mode`, `get-system-info`, `open-system-settings`, plus `app-quit-progress` (event, also sent by `recorder-service.js`) |
+| `src/main.js` (platform/distribution) | `get-platform`, `get-arch`, `get-distribution-mode`, `get-system-info`, `open-system-settings`, plus `app-quit-progress` (event, sent by `quit-drain.js`, `updater-wiring.js` and `recorder/quit-during-recording.js`) |
 | `ai-compute-queue.js` | none (no IPC) — owns the compute queue itself |
 | `summary-process-slot.js` | none (no IPC) — enforces one loaded Summaries & Chat model process across Chat, summaries, and setup smoke |
 | `recording-presence-service.js` | none — tray/Dock/taskbar presentation only |
