@@ -127,7 +127,7 @@ def test_short_clip_produces_single_chunk_without_silencedetect(tmp_path, monkey
         _write_pcm_wav(out_path, duration_sec=18.5)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+    monkeypatch.setattr(chunking, "run_program", fake_run)
 
     with plan_audio_chunks(
         audio,
@@ -175,7 +175,7 @@ def test_long_clip_silence_bounded_split_and_cleanup(tmp_path, monkeypatch):
         _write_pcm_wav(out_path, duration_sec=5.0)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+    monkeypatch.setattr(chunking, "run_program", fake_run)
 
     plan = plan_audio_chunks(
         audio,
@@ -212,7 +212,7 @@ def test_temp_dir_cleaned_up_when_ffmpeg_decode_fails(tmp_path, monkeypatch):
     def fake_run(cmd, **kwargs):
         return SimpleNamespace(returncode=1, stdout="", stderr="decode error")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+    monkeypatch.setattr(chunking, "run_program", fake_run)
 
     with pytest.raises(Qwen3AsrChunkingError, match="FFmpeg failed decoding chunk"):
         with plan_audio_chunks(
@@ -266,7 +266,7 @@ def test_iter_audio_chunks_decodes_and_unlinks_one_chunk_at_a_time(tmp_path, mon
         _write_pcm_wav(out_path, duration_sec=5.0)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+    monkeypatch.setattr(chunking, "run_program", fake_run)
 
     with plan_audio_chunks(
         audio,
@@ -305,7 +305,7 @@ def test_plan_audio_chunks_honors_cancel_check_before_silencedetect_and_cleans_u
         ffmpeg_calls.append(cmd)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_run)
+    monkeypatch.setattr(chunking, "run_program", fake_run)
 
     class _Cancelled(RuntimeError):
         pass

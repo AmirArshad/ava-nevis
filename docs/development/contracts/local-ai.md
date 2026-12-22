@@ -406,6 +406,13 @@ in Store builds, while removal stays allowed). Setup/repair reserves the
 resource queue before atomic promotion, enforces an ancestor-aware symlink jail
 across staging/extract/promotion/removal, scans `extract/` for unexpected
 binaries, and runs a bounded 1 s silent-WAV inference before promotion.
+In the Python job a cancel only sets a flag, because a signal handler may take no
+lock. `run_program` in `qwen3_asr_chunking.py` runs every FFmpeg and CrispASR
+process, sees the flag within 0.2 s and stops the process before the temp folder
+is removed. The last check comes just before the transcript is written: an
+earlier cancel ends as a cancel with no transcript, a later one keeps it. On
+Windows the app ends the process tree by force, and the job runs in a Windows
+job object, so a child that starts at that moment ends too.
 Packaged Windows Qwen launches expose the bundled Python directory to CrispASR
 for app-local VC++ and OpenMP resolution. Status reads reuse the system CUDA
 probe cache without initiating a new hardware scan.

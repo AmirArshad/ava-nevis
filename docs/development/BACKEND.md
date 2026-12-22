@@ -22,7 +22,7 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 - `backend/summaries/summary_runner.py` — local summary generation and sidecar output (Summaries & Chat add-on).
 - `backend/search/history_index.py` & `backend/search/cli.py` — disposable SQLite FTS5 search index over local recordings, transcripts, speaker names, tags, and summaries.
 - `backend/history_qa/qa_runner.py` — local Chat Q&A runner (`llama-server` SSE streaming with `llama-cli` fallback) with retrieval (`retrieval.py`) and fail-closed citation verification (`citation_verifier.py`).
-- `backend/summary_process_tree.py` — POSIX process-group / Windows Job Object exit verification for the single-slot model runner.
+- `backend/summary_process_tree.py` — POSIX process-group / Windows Job Object exit verification for the single-slot model runner. The Qwen3-ASR job uses its Job Object too.
 
 ### Shared / extracted helpers (post-refactor)
 

@@ -2,8 +2,8 @@
 
 Zero ``onnxruntime`` imports. Configures UTF-8 stdio on Windows, emits
 structured progress JSON lines on stderr (matching ``parseAiBackendProgressLine``),
-writes the final JSON result on stdout, and cleans up active child processes
-and temp directories on SIGTERM/SIGINT.
+writes the final JSON result on stdout, and on SIGTERM/SIGINT lets the job stop
+its child process and remove its temp directory.
 """
 
 from __future__ import annotations
@@ -91,6 +91,21 @@ def _load_context_terms(context_terms: str, context_file: str) -> str:
             raise Qwen3AsrError(f"Context file not found: {context_file}")
         parts.append(path.read_text(encoding="utf-8", errors="replace"))
     return sanitize_context_terms(" ".join(parts))
+
+
+def _end_children_with_this_process() -> None:
+    """On Windows, let the children end with this process, however it ends.
+
+    A cancel there ends the process tree by force. A child that starts at that
+    moment is not in the tree yet and would go on alone.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        from summary_process_tree import join_kill_on_close_job, windows_api
+        join_kill_on_close_job(windows_api())
+    except OSError:
+        pass
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -181,6 +196,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             max_chunk_sec=args.max_chunk_sec,
             chunk_timeout_sec=args.chunk_timeout_sec,
         )
+        if received_signal["signum"] is not None:
+            transcriber.cancel()
 
         if args.mode == "validate":
             emit_progress(phase="validating", message="Validating Qwen3-ASR runtime...", percent=10)
@@ -253,4 +270,5 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    _end_children_with_this_process()
     raise SystemExit(main())

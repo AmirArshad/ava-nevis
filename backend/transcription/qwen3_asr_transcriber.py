@@ -11,7 +11,6 @@ import math
 import os
 import re
 import subprocess
-import threading
 import unicodedata
 import wave
 from pathlib import Path
@@ -39,6 +38,7 @@ from .qwen3_asr_chunking import (
     create_jailed_temp_dir,
     iter_audio_chunks,
     plan_audio_chunks,
+    run_program,
 )
 
 
@@ -566,27 +566,11 @@ def _write_silent_wav(path: Path, *, duration_sec: float = 1.0, sample_rate: int
     return path
 
 
-def _terminate_process_cleanly(proc: Optional[subprocess.Popen], *, grace_sec: float = 2.0) -> None:
-    if proc is None or proc.poll() is not None:
-        return
-    try:
-        proc.terminate()
-    except OSError:
-        return
-    try:
-        proc.wait(timeout=grace_sec)
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    try:
-        proc.kill()
-        proc.wait(timeout=2.0)
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-
-
 class Qwen3AsrTranscriber(BaseTranscriber):
-    """BaseTranscriber implementation driving the prebuilt ``crispasr`` GGML CLI."""
+    """BaseTranscriber implementation driving the prebuilt ``crispasr`` GGML CLI.
+
+    One instance does one job: once cancelled it stays cancelled.
+    """
 
     def __init__(
         self,
@@ -619,13 +603,10 @@ class Qwen3AsrTranscriber(BaseTranscriber):
 
         self._loaded = False
         self._runtime_version: Optional[str] = None
-        self._proc_lock = threading.Lock()
-        self._active_proc: Optional[subprocess.Popen] = None
-        self._active_session: Optional[AudioChunkPlan] = None
-        self._cancelled = threading.Event()
+        self._cancelled = False
 
     def _check_cancelled(self) -> None:
-        if self._cancelled.is_set():
+        if self._cancelled:
             raise Qwen3AsrCancelledError("Transcription cancelled.")
 
     def load_model(self) -> None:
@@ -645,19 +626,18 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         self._loaded = True
 
     def unload_model(self) -> None:
-        """Cancel any active subprocess, release temp files, and mark unloaded."""
+        """Cancel a job that still runs and mark unloaded."""
         self.cancel()
         self._loaded = False
 
     def cancel(self) -> None:
-        """Signal cancellation, terminate active child process, and clean active temp session."""
-        self._cancelled.set()
-        with self._proc_lock:
-            proc = self._active_proc
-            session = self._active_session
-        _terminate_process_cleanly(proc)
-        if session is not None:
-            session.cleanup()
+        """Ask the job to stop.
+
+        A signal handler calls this in the middle of the job's own thread, so it
+        takes no lock and waits for nothing. The job sees the flag, stops its
+        child program and removes its temp folder itself.
+        """
+        self._cancelled = True
 
     def validate_runtime(
         self,
@@ -668,14 +648,8 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         """Run ``crispasr --version`` and a 1.0 s silent WAV smoke inference inside a jailed temp dir."""
         self.load_model()
         try:
-            proc = subprocess.run(
-                [self.runtime_bin, "--version"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout_sec,
-            )
+            proc = run_program(
+                [self.runtime_bin, "--version"], timeout=timeout_sec, cancel_check=self._check_cancelled)
         except subprocess.TimeoutExpired as exc:
             raise Qwen3AsrValidationError("CrispASR --version check timed out.") from exc
         except OSError as exc:
@@ -709,14 +683,8 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 threads=self.threads,
             )
             try:
-                smoke_proc = subprocess.run(
-                    smoke_cmd,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=inference_timeout_sec,
-                )
+                smoke_proc = run_program(
+                    smoke_cmd, timeout=inference_timeout_sec, cancel_check=self._check_cancelled)
             except subprocess.TimeoutExpired as exc:
                 raise Qwen3AsrValidationError(
                     f"CrispASR smoke inference timed out after {inference_timeout_sec:.0f}s."
@@ -766,9 +734,6 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         language: str,
         context_terms: str,
     ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
-        if self._cancelled.is_set():
-            raise Qwen3AsrCancelledError("Transcription cancelled.")
-
         cmd = build_crispasr_command(
             runtime_bin=self.runtime_bin,
             model_path=self.model_path,
@@ -781,37 +746,14 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             threads=self.threads,
         )
 
-        proc: Optional[subprocess.Popen] = None
         try:
-            proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-            with self._proc_lock:
-                self._active_proc = proc
-                if self._cancelled.is_set():
-                    _terminate_process_cleanly(proc)
-                    raise Qwen3AsrCancelledError("Transcription cancelled.")
-
-            stdout_text, stderr_text = proc.communicate(timeout=self.chunk_timeout_sec)
+            proc = run_program(cmd, timeout=self.chunk_timeout_sec, cancel_check=self._check_cancelled)
         except subprocess.TimeoutExpired as exc:
-            _terminate_process_cleanly(proc)
             raise Qwen3AsrProcessError(
                 f"CrispASR timed out on chunk {chunk.index + 1} after {self.chunk_timeout_sec:.0f}s."
             ) from exc
         except OSError as exc:
             raise Qwen3AsrProcessError("Failed to launch CrispASR.") from exc
-        finally:
-            with self._proc_lock:
-                if self._active_proc is proc:
-                    self._active_proc = None
-
-        if self._cancelled.is_set():
-            raise Qwen3AsrCancelledError("Transcription cancelled.")
 
         if proc.returncode != 0:
             raise Qwen3AsrProcessError(
@@ -822,8 +764,8 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         json_path = Path(f"{output_prefix}.json")
         return parse_crispasr_output(
             json_path,
-            stdout_text=stdout_text or "",
-            stderr_text=stderr_text or "",
+            stdout_text=proc.stdout or "",
+            stderr_text=proc.stderr or "",
             chunk_duration_sec=chunk.duration_sec,
         )
 
@@ -865,7 +807,6 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         progress_callback: Optional[Callable[[int, int, int], None]] = None,
     ) -> Dict[str, Any]:
         """Transcribe ``audio_path`` into standard AvaNevis segments, Markdown, and captions."""
-        self._cancelled.clear()
         if not self._loaded:
             self.load_model()
 
@@ -894,11 +835,6 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 overlap_sec=self.overlap_sec,
                 cancel_check=self._check_cancelled,
             )
-            with self._proc_lock:
-                self._active_session = plan
-                if self._cancelled.is_set():
-                    raise Qwen3AsrCancelledError("Transcription cancelled.")
-
             total_chunks = len(plan.windows)
             duration = plan.duration_sec
 
@@ -944,8 +880,6 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                     percent = int(round((done / total_chunks) * 100)) if total_chunks > 0 else 100
                     progress_callback(done, total_chunks, min(100, max(0, percent)))
         finally:
-            with self._proc_lock:
-                self._active_session = None
             if plan is not None:
                 plan.cleanup()
 
@@ -964,6 +898,8 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         full_text = " ".join(seg["text"] for seg in all_segments).strip()
         engine_label = _MODEL_LABELS.get(self.model_id, "Qwen3-ASR")
 
+        # The last moment for a cancel. From here on the transcript is written, and it stays.
+        self._check_cancelled()
         if save_markdown and output_path:
             markdown = build_transcript_markdown(
                 audio_path=audio_path,

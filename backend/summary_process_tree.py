@@ -1,4 +1,4 @@
-"""Keep Windows Summaries & Chat launcher descendants in a queryable job."""
+"""Keep the descendants of a Windows launcher in a job that ends with it."""
 
 import ctypes
 from ctypes import wintypes
@@ -61,7 +61,8 @@ def windows_api():
     return api
 
 
-def run(api, name, command):
+def join_kill_on_close_job(api, name=None):
+    """Put this process and its later children in a job that ends when this process does."""
     job = api.CreateJobObjectW(None, name)
     if not job or ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         raise ctypes.WinError(ctypes.get_last_error())
@@ -71,6 +72,10 @@ def run(api, name, command):
         raise ctypes.WinError(ctypes.get_last_error())
     if not api.AssignProcessToJobObject(job, api.GetCurrentProcess()):
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+def run(api, name, command):
+    join_kill_on_close_job(api, name)
     # Keep the non-inherited job handle open until this launcher exits. A forced
     # launcher exit closes it as well, terminating any remaining model processes.
     return subprocess.call(command, close_fds=False)

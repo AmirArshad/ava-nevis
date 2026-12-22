@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 import wave
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ _SILENCE_START_RE = re.compile(r"silence_start:\s*(-?\d+(?:\.\d+)?)")
 _SILENCE_END_RE = re.compile(r"silence_end:\s*(-?\d+(?:\.\d+)?)")
 
 
+# How often a running program is checked for a cancel.
+CANCEL_POLL_SEC = 0.2
+
+
 class Qwen3AsrChunkingError(RuntimeError):
     """Raised when audio probing, path jailing, or FFmpeg chunking fails."""
 
@@ -46,6 +51,52 @@ class AudioChunk:
     start_sec: float
     end_sec: float
     duration_sec: float
+
+
+def run_program(
+    cmd: Sequence[str],
+    *,
+    timeout: float,
+    cancel_check: Optional[Callable[[], None]] = None,
+) -> "subprocess.CompletedProcess[str]":
+    """Run a program to its end like ``subprocess.run``; it never outlives this call.
+
+    ``cancel_check`` raises to cancel. It is asked while the program runs, so a
+    cancel only has to set a flag, also when it comes while the program starts.
+    """
+    if cancel_check is not None:
+        cancel_check()
+    deadline = time.monotonic() + timeout
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        while True:
+            if cancel_check is not None:
+                cancel_check()
+            try:
+                stdout, stderr = proc.communicate(
+                    timeout=max(0.0, min(CANCEL_POLL_SEC, deadline - time.monotonic())))
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(cmd, timeout) from None
+    except BaseException:
+        proc.kill()
+        try:
+            # Wait for the end: the caller removes the files the program had open.
+            proc.communicate(timeout=5.0)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+        raise
+    if cancel_check is not None:
+        cancel_check()
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
 
 
 def resolve_ffmpeg_path(ffmpeg_path: Optional[str] = None) -> str:
@@ -149,8 +200,13 @@ def cleanup_jailed_temp_dir(
             resolved_root = Path(str(temp_root).strip()).resolve()
             if resolved_target == resolved_root or resolved_root not in resolved_target.parents:
                 return False
-        shutil.rmtree(resolved_target, ignore_errors=True)
-        return not resolved_target.exists()
+        for _ in range(5):
+            shutil.rmtree(resolved_target, ignore_errors=True)
+            if not resolved_target.exists():
+                return True
+            # Windows keeps a file while a virus scanner still has it open.
+            time.sleep(0.1)
+        return False
     except OSError:
         return False
 
@@ -183,19 +239,17 @@ def probe_audio_duration(
     *,
     ffmpeg_path: str,
     timeout: float = 60.0,
+    cancel_check: Optional[Callable[[], None]] = None,
 ) -> float:
     """Return audio duration in seconds using WAV header or FFmpeg stderr probe."""
     wav_dur = probe_wav_duration(audio_path)
     if wav_dur is not None:
         return wav_dur
 
-    proc = subprocess.run(
+    proc = run_program(
         [ffmpeg_path, "-hide_banner", "-nostdin", "-i", str(audio_path)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
         timeout=timeout,
+        cancel_check=cancel_check,
     )
     match = _DURATION_RE.search(proc.stderr or "")
     if not match:
@@ -237,11 +291,12 @@ def detect_silences(
     noise_db: float = DEFAULT_SILENCE_NOISE_DB,
     min_silence_sec: float = DEFAULT_MIN_SILENCE_SEC,
     timeout: float = 180.0,
+    cancel_check: Optional[Callable[[], None]] = None,
 ) -> List[Tuple[float, float]]:
     """Run FFmpeg ``silencedetect`` and return silence intervals; returns ``[]`` on failure."""
     filter_expr = f"silencedetect=noise={noise_db}dB:d={min_silence_sec}"
     try:
-        proc = subprocess.run(
+        proc = run_program(
             [
                 ffmpeg_path,
                 "-hide_banner",
@@ -254,11 +309,8 @@ def detect_silences(
                 "null",
                 "-",
             ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=timeout,
+            cancel_check=cancel_check,
         )
     except (OSError, subprocess.SubprocessError):
         return []
@@ -348,6 +400,7 @@ def decode_wav_chunk(
     start_sec: Optional[float] = None,
     duration_sec: Optional[float] = None,
     timeout: float = 180.0,
+    cancel_check: Optional[Callable[[], None]] = None,
 ) -> Path:
     """Decode an audio file (or time slice) into a 16 kHz mono 16-bit PCM WAV file."""
     target = Path(output_wav)
@@ -365,14 +418,7 @@ def decode_wav_chunk(
         str(target),
     ])
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        proc = run_program(cmd, timeout=timeout, cancel_check=cancel_check)
     except subprocess.TimeoutExpired as exc:
         raise Qwen3AsrChunkingError(f"FFmpeg timed out decoding chunk: {target.name}") from exc
     except OSError as exc:
@@ -409,12 +455,8 @@ class AudioChunkPlan:
         self.temp_root = temp_root
         self.duration_sec = duration_sec
         self.single_full_file = single_full_file
-        self._cleaned = False
 
     def cleanup(self) -> bool:
-        if self._cleaned:
-            return False
-        self._cleaned = True
         return cleanup_jailed_temp_dir(self.temp_dir, temp_root=self.temp_root)
 
     def __enter__(self) -> "AudioChunkPlan":
@@ -439,8 +481,7 @@ def plan_audio_chunks(
 ) -> AudioChunkPlan:
     """Plan chunk windows for ``audio_path`` inside a jailed temp dir without decoding WAVs yet.
 
-    Checks ``cancel_check`` before probing duration, before running ``silencedetect``,
-    and after ``silencedetect`` completes. Cleans up the jailed temp dir on any error.
+    Asks ``cancel_check`` between the steps and while FFmpeg runs. Cleans up the jailed temp dir on any error.
     """
     if cancel_check is not None:
         cancel_check()
@@ -453,7 +494,7 @@ def plan_audio_chunks(
     if cancel_check is not None:
         cancel_check()
 
-    duration_sec = probe_audio_duration(source, ffmpeg_path=ffmpeg)
+    duration_sec = probe_audio_duration(source, ffmpeg_path=ffmpeg, cancel_check=cancel_check)
     if cancel_check is not None:
         cancel_check()
 
@@ -492,6 +533,7 @@ def plan_audio_chunks(
             ffmpeg_path=ffmpeg,
             noise_db=noise_db,
             min_silence_sec=min_silence_sec,
+            cancel_check=cancel_check,
         )
         if cancel_check is not None:
             cancel_check()
@@ -528,12 +570,15 @@ def decode_single_chunk(
     index: int,
     start_sec: float,
     end_sec: float,
+    *,
+    cancel_check: Optional[Callable[[], None]] = None,
 ) -> AudioChunk:
     """Decode one planned chunk window into ``plan.temp_dir``."""
     chunk_dur = round(max(0.0, end_sec - start_sec), 6)
     wav_path = plan.temp_dir / f"chunk_{index:04d}.wav"
     if plan.single_full_file and index == 0:
-        decode_wav_chunk(plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path)
+        decode_wav_chunk(
+            plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path, cancel_check=cancel_check)
     else:
         decode_wav_chunk(
             plan.source_path,
@@ -541,6 +586,7 @@ def decode_single_chunk(
             ffmpeg_path=plan.ffmpeg_path,
             start_sec=start_sec,
             duration_sec=chunk_dur,
+            cancel_check=cancel_check,
         )
     return AudioChunk(
         index=index,
@@ -560,7 +606,7 @@ def iter_audio_chunks(
     for idx, (start_sec, end_sec) in enumerate(plan.windows):
         if cancel_check is not None:
             cancel_check()
-        chunk = decode_single_chunk(plan, idx, start_sec, end_sec)
+        chunk = decode_single_chunk(plan, idx, start_sec, end_sec, cancel_check=cancel_check)
         try:
             yield chunk
         finally:

@@ -260,7 +260,7 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
         _write_pcm_wav(Path(cmd[-1]), duration_sec=5.0)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_ffmpeg_run)
+    monkeypatch.setattr(chunking, "run_program", fake_ffmpeg_run)
 
     crisp_calls = []
 
@@ -385,8 +385,8 @@ def test_crispasr_nonzero_exit_raises_and_cleans_temp_dir(tmp_path, monkeypatch)
     temp_root = tmp_path / "qwen3_tmp"
 
     monkeypatch.setattr(
-        chunking.subprocess,
-        "run",
+        chunking,
+        "run_program",
         lambda cmd, **kwargs: (
             _write_pcm_wav(Path(cmd[-1]), duration_sec=8.0)
             and SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -450,7 +450,7 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
         assert "-np" in cmd
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(transcriber_mod.subprocess, "run", fake_validate_run)
+    monkeypatch.setattr(transcriber_mod, "run_program", fake_validate_run)
 
     transcriber = Qwen3AsrTranscriber(
         runtime_bin=str(runtime_bin),
@@ -469,8 +469,8 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
 
     # Failure during --version raises Qwen3AsrValidationError.
     monkeypatch.setattr(
-        transcriber_mod.subprocess,
-        "run",
+        transcriber_mod,
+        "run_program",
         lambda cmd, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="bad binary"),
     )
     with pytest.raises(Qwen3AsrValidationError, match="exited with code 1"):
@@ -482,7 +482,7 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
             return SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr="")
         return SimpleNamespace(returncode=3, stdout="", stderr="cuda init failed")
 
-    monkeypatch.setattr(transcriber_mod.subprocess, "run", fake_smoke_fail)
+    monkeypatch.setattr(transcriber_mod, "run_program", fake_smoke_fail)
     with pytest.raises(Qwen3AsrValidationError, match="smoke inference exited with code 3"):
         transcriber.validate_runtime()
     assert list(temp_root.iterdir()) == []
@@ -508,7 +508,7 @@ def test_transcribe_file_deletes_chunk_wav_and_json_incrementally_and_supports_m
         _write_pcm_wav(Path(cmd[-1]), duration_sec=5.0)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", fake_ffmpeg_run)
+    monkeypatch.setattr(chunking, "run_program", fake_ffmpeg_run)
 
     observed_files_per_chunk = []
 
@@ -558,7 +558,7 @@ def test_transcribe_file_deletes_chunk_wav_and_json_incrementally_and_supports_m
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(chunking.subprocess, "run", cancel_in_silencedetect)
+    monkeypatch.setattr(chunking, "run_program", cancel_in_silencedetect)
     monkeypatch.setattr(transcriber_mod.subprocess, "Popen", NeverCalledPopen)
 
     with pytest.raises(Qwen3AsrCancelledError):
@@ -579,8 +579,8 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     out_md = tmp_path / "visit.md"
 
     monkeypatch.setattr(
-        transcriber_mod.subprocess,
-        "run",
+        transcriber_mod,
+        "run_program",
         lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr 0.8.60\n", stderr=""),
     )
     monkeypatch.setattr(sys, "platform", "win32")
@@ -601,10 +601,11 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     assert val_json["runtimeVersion"] == "crispasr 0.8.60"
     progress_lines = [json.loads(line) for line in captured.err.strip().splitlines()]
     assert all(ev["type"] == "progress" and ev["feature"] == "transcription" for ev in progress_lines)
+    monkeypatch.setattr(transcriber_mod, "run_program", chunking.run_program)
 
     monkeypatch.setattr(
-        chunking.subprocess,
-        "run",
+        chunking,
+        "run_program",
         lambda cmd, **kwargs: (
             _write_pcm_wav(Path(cmd[-1]), duration_sec=6.0)
             and SimpleNamespace(returncode=0, stdout="", stderr="")
