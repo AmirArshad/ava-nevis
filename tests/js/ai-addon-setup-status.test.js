@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { GIB, sha256, createSummaryFixture, withLinuxDriver } = require('./summary-setup-fixture');
+const { GIB, sha256, createSummaryFixture, withLinuxLibraries } = require('./summary-setup-fixture');
 const store = require('../../src/ai-addon/manifest-store');
 const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
 
@@ -386,7 +386,7 @@ test('Linux: an older CUDA 12 runtime keeps the admission it had, from the recor
     statusCode: 'ready', installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda12',
   };
   const summaryCudaStatus = { statusCode: 'missing', ready: false };
-  const fsModule = withLinuxDriver();
+  const fsModule = withLinuxLibraries();
   saveLibrary(f, f.modelId, { [f.modelId]: { status: 'ready' } });
   const admitted = await statusOf(f, { cudaStatus: cuda12, summaryCudaStatus, fsModule });
   assert.equal(admitted.features.summary.availability.supported, true);

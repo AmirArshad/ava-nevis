@@ -27,15 +27,21 @@ const sha256 = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const cancel = () => { throw createAiAddonCancelError('cancelled by the test'); };
 const failWith = (message, extra = {}) => () => { throw Object.assign(new Error(message), extra); };
 
-// A file system with the NVIDIA driver library of Linux, whether this machine has one or not.
-function withLinuxDriver(fsModule = fs) {
-  const isDriver = (target) => path.basename(String(target)) === 'libcuda.so.1';
+// A file system with the driver and system libraries that a Linux runtime needs, on any machine.
+function withLinuxLibraries(fsModule = fs) {
+  const { currentRuntimeArtifacts, b12631RuntimeArtifacts } = state.AI_MODEL_CATALOG.summary;
+  const libraries = [currentRuntimeArtifacts, b12631RuntimeArtifacts]
+    .flatMap((runtimes) => runtimes['linux-x64'].requiredDynamicLibraries)
+    .filter((library) => ['nvidia-driver', 'system'].includes(library.source))
+    .map((library) => library.fileName);
   const folders = getLinuxCudaDriverLibraryAllowlist().map((dir) => path.normalize(dir));
+  const isFolder = (target) => folders.includes(path.normalize(String(target)));
+  const isLibrary = (target) => isFolder(path.dirname(String(target))) && libraries.includes(path.basename(String(target)));
   return {
     ...fsModule,
-    existsSync: (target) => isDriver(target) || fsModule.existsSync(target),
-    statSync: (target, ...rest) => (isDriver(target) ? { isFile: () => true } : fsModule.statSync(target, ...rest)),
-    realpathSync: (target, ...rest) => (isDriver(target) || folders.includes(path.normalize(String(target)))
+    existsSync: (target) => isLibrary(target) || fsModule.existsSync(target),
+    statSync: (target, ...rest) => (isLibrary(target) ? { isFile: () => true } : fsModule.statSync(target, ...rest)),
+    realpathSync: (target, ...rest) => (isLibrary(target) || isFolder(target)
       ? path.normalize(String(target)) : fsModule.realpathSync(target, ...rest)),
   };
 }
@@ -161,7 +167,7 @@ function createSummaryFixture(t, { platform = 'win32', arch = 'x64', kind = 'sin
       return value;
     };
     const fsModule = {
-      ...(platform === 'linux' ? withLinuxDriver() : fs),
+      ...(platform === 'linux' ? withLinuxLibraries() : fs),
       renameSync: (from, to) => act(to === manifestPath ? 'save' : `${nameOf(from)} -> ${nameOf(to)}`, () => fs.renameSync(from, to)),
       rmSync: (target, ...rest) => (fs.existsSync(target) ? act(`delete ${nameOf(target)}`, () => fs.rmSync(target, ...rest)) : undefined),
       unlinkSync: (target) => (fs.existsSync(target) ? act(`delete ${nameOf(target)}`, () => fs.unlinkSync(target)) : fs.unlinkSync(target)),
@@ -265,5 +271,5 @@ function outcomeOf(f, run) {
 }
 
 module.exports = {
-  NOW, GIB, cancel, failWith, sha256, outcomeOf, createSummaryFixture, withLinuxDriver,
+  NOW, GIB, cancel, failWith, sha256, outcomeOf, createSummaryFixture, withLinuxLibraries,
 };
