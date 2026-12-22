@@ -20,7 +20,6 @@ const {
   loadAiAddonManifest,
   normalizeAiAddonManifest,
 } = require('../ai-addon-state');
-const { SPEAKRS_MODEL_PACK_REVISION, resolveContainedSpeakrsPath } = require('./speakrs-pack-spec');
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
   inspectPackagedSpeakrsLayout,
@@ -75,24 +74,6 @@ const {
 
 function getDiarizationModelCacheDir(userDataDir, modelId) {
   return path.join(getAiAddonPaths(userDataDir).diarizationModelCacheDir, safePathSegment(modelId));
-}
-
-function getSpeakrsSourceFilePath(userDataDir, file, revision = SPEAKRS_MODEL_PACK_REVISION) {
-  if (!file || !file.path) {
-    return null;
-  }
-  return resolveContainedSpeakrsPath(getSpeakrsModelRevisionDir(userDataDir, revision), file.path);
-}
-
-function isNativeSpeakrsCliPath(cliPath, platform = process.platform) {
-  if (!cliPath || typeof cliPath !== 'string') {
-    return false;
-  }
-  const baseName = path.basename(cliPath);
-  if (baseName.toLowerCase().endsWith('.py')) {
-    return false;
-  }
-  return baseName === getSpeakrsCliExecutableName(platform);
 }
 
 function isSafeSummaryArtifactFileName(fileName) {
@@ -514,21 +495,6 @@ function buildGpuRuntimeFootprint({ platform, diarization, summary }) {
     totalInstalledBytes: (diarization?.storage?.installedBytes || 0) + (summary?.storage?.installedBytes || 0),
     estimatedTotalInstalledBytes: (diarization?.storage?.estimatedInstalledBytes || 0) + (summary?.storage?.estimatedInstalledBytes || 0),
   };
-}
-
-function hasSpeakrsLocalState({ userDataDir, packCache, runtimeCache, fsModule = fs } = {}) {
-  const runtimePresent = Boolean(
-    runtimeCache
-    && runtimeCache.skipped !== true
-    && (runtimeCache.installed || runtimeCache.partial)
-  );
-  if (packCache?.installed || packCache?.partial || runtimePresent) {
-    return true;
-  }
-  const existsSync = bindFsMethod(fsModule, 'existsSync');
-  const modelDir = getSpeakrsModelCacheDir(userDataDir);
-  const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
-  return Boolean(existsSync && ((modelDir && existsSync(modelDir)) || (runtimeDir && existsSync(runtimeDir))));
 }
 
 function hasLegacyDiarizationLocalState({ userDataDir, fsModule = fs } = {}) {
@@ -1390,10 +1356,8 @@ module.exports = {
   getSpeakrsModelCacheDir,
   getSpeakrsModelRevisionDir,
   getSpeakrsOrtRuntimeDir,
-  getSpeakrsSourceFilePath,
   getSpeakrsUninstallPaths,
   getLegacyDiarizationUninstallPaths,
-  hasSpeakrsLocalState,
   hasLegacyDiarizationLocalState,
   resolveSpeakrsCliPath,
   resolveSpeakrsCliPathForSpawn,
@@ -1402,7 +1366,6 @@ module.exports = {
   getSpeakrsCliMissingMessage,
   getPackagedSpeakrsCliPreflightError,
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
-  isNativeSpeakrsCliPath,
   resolveSpawnDiarizationEngine,
   assertSpeakrsOnlyEngine,
   resolveSpeakrsMode,
