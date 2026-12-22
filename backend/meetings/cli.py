@@ -14,8 +14,8 @@ _VALID_TRANSCRIPTION_STATUSES = meeting_norm.VALID_TRANSCRIPTION_STATUSES
 _TRANSCRIPTION_DEVICE_CLI_CHOICES = meeting_norm.TRANSCRIPTION_DEVICE_CLI_CHOICES
 
 
-def main(MeetingManager, _UNSET):
-    """CLI for testing meeting manager."""
+def _build_parser():
+    """The commands and their options."""
     import argparse
 
     parser = argparse.ArgumentParser(description="Meeting Manager CLI")
@@ -112,179 +112,232 @@ def main(MeetingManager, _UNSET):
     )
     add_parser.add_argument('--transcription-compute-type', help='Resolved transcription compute type')
     add_parser.add_argument('--request-json', help='Bounded transcription request stored with the new meeting')
+    return parser
 
+
+def _run_list(_args, manager):
+    meetings = manager.list_meetings()
+    print(json.dumps(meetings, indent=2))
+
+
+def _run_scan(_args, manager):
+    result = manager.scan_and_sync_recordings()
+    print(json.dumps(result, indent=2))
+
+
+def _run_get(args, manager):
+    meeting = manager.get_meeting(args.id)
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_delete(args, manager):
+    if manager.delete_meeting(args.id):
+        print(f"Deleted: {args.id}")
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_update(args, manager, _UNSET):
+    tag_arg = None if args.clear_tag else (args.tag if args.tag is not None else _UNSET)
+    try:
+        names_arg = json.loads(args.speaker_names_json) if args.speaker_names_json is not None else _UNSET
+        meeting = manager.update_meeting(args.id, title=args.title, tag=tag_arg, speaker_names=names_arg, expected_source_transcript_hash=args.expected_source_transcript_hash, expected_transcription_attempt_id=args.expected_transcription_attempt_id)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_exclude_incomplete_transcription(args, manager):
+    meeting = manager.exclude_incomplete_transcription(args.id)
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_stage_transcription_request(args, manager):
+    try:
+        request = json.loads(args.request_json)
+        meeting = manager.stage_transcription_request(
+            args.id,
+            request,
+            cancel_generation=args.cancel_generation,
+            delete_generation=args.delete_generation,
+        )
+    except (json.JSONDecodeError, meeting_norm.TranscriptionMetadataError) as exc:
+        print(getattr(exc, 'code', 'INVALID_TRANSCRIPTION_REQUEST'), file=sys.stderr)
+        sys.exit(1)
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_fail_transcription_attempt(args, manager):
+    try:
+        meeting = manager.fail_transcription_attempt(args.id, args.attempt_id, args.error)
+    except meeting_norm.TranscriptionMetadataError as exc:
+        print(exc.code, file=sys.stderr)
+        sys.exit(1)
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_commit_transcription_attempt(args, manager):
+    try:
+        result = json.loads(args.result_json)
+        meeting = manager.commit_transcription_attempt(
+            args.id,
+            attempt_id=args.attempt_id,
+            candidate_path=args.candidate,
+            result=result,
+            cancel_generation=args.cancel_generation,
+            delete_generation=args.delete_generation,
+            captions_candidate_path=args.captions_candidate,
+        )
+    except (json.JSONDecodeError, meeting_norm.TranscriptionMetadataError) as exc:
+        print(getattr(exc, 'code', 'INVALID_TRANSCRIPTION_RESULT'), file=sys.stderr)
+        sys.exit(1)
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_update_transcription(args, manager):
+    meeting = manager.update_transcription(
+        args.id,
+        status=args.status,
+        error=args.error,
+        clear_error=args.clear_error,
+        language=args.language,
+        model=args.model,
+        duration=args.duration,
+        device=args.device,
+        compute_type=args.compute_type,
+    )
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_update_ai(args, manager, _UNSET):
+    diarization_metadata = None if args.clear_diarization else meeting_norm.parse_metadata(
+        args.diarization_json,
+        'diarization',
+        unset=_UNSET,
+    )
+    summary_metadata = None if args.clear_summary else meeting_norm.parse_metadata(
+        args.summary_json,
+        'summary',
+        unset=_UNSET,
+    )
+    meeting = manager.update_meeting_ai(
+        args.id,
+        diarization=diarization_metadata,
+        summary=summary_metadata,
+    )
+    if meeting:
+        print(json.dumps(meeting, indent=2))
+    else:
+        print(f"Meeting not found: {args.id}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _run_add(args, manager):
+    request = None
+    if getattr(args, 'request_json', None):
+        try:
+            request = json.loads(args.request_json)
+        except json.JSONDecodeError:
+            print('INVALID_TRANSCRIPTION_REQUEST', file=sys.stderr)
+            sys.exit(1)
+    try:
+        meeting = manager.add_meeting(
+            audio_path=args.audio,
+            transcript_path=args.transcript,
+            duration=args.duration,
+            language=args.language,
+            model=args.model,
+            title=args.title,
+            tag=args.tag,
+            transcription_status=args.transcription_status,
+            transcription_error=args.transcription_error,
+            transcription_device=args.transcription_device,
+            transcription_compute_type=args.transcription_compute_type,
+            transcription_request=request,
+        )
+    except (meeting_norm.TranscriptionMetadataError, ValueError) as exc:
+        print(getattr(exc, 'code', None) or str(exc), file=sys.stderr)
+        sys.exit(1)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        print('MEETING_STORAGE_FULL', file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps(meeting, indent=2))
+
+
+def main(MeetingManager, _UNSET):
+    """CLI for testing meeting manager."""
+    parser = _build_parser()
     args = parser.parse_args()
 
     manager = MeetingManager(recordings_dir=args.recordings_dir)
 
     if args.command == 'list':
-        meetings = manager.list_meetings()
-        print(json.dumps(meetings, indent=2))
+        _run_list(args, manager)
 
     elif args.command == 'scan':
-        result = manager.scan_and_sync_recordings()
-        print(json.dumps(result, indent=2))
+        _run_scan(args, manager)
 
     elif args.command == 'get':
-        meeting = manager.get_meeting(args.id)
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_get(args, manager)
 
     elif args.command == 'delete':
-        if manager.delete_meeting(args.id):
-            print(f"Deleted: {args.id}")
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_delete(args, manager)
 
     elif args.command == 'update':
-        tag_arg = None if args.clear_tag else (args.tag if args.tag is not None else _UNSET)
-        try:
-            names_arg = json.loads(args.speaker_names_json) if args.speaker_names_json is not None else _UNSET
-            meeting = manager.update_meeting(args.id, title=args.title, tag=tag_arg, speaker_names=names_arg, expected_source_transcript_hash=args.expected_source_transcript_hash, expected_transcription_attempt_id=args.expected_transcription_attempt_id)
-        except ValueError as exc:
-            print(str(exc), file=sys.stderr)
-            sys.exit(1)
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_update(args, manager, _UNSET)
 
     elif args.command == 'exclude-incomplete-transcription':
-        meeting = manager.exclude_incomplete_transcription(args.id)
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_exclude_incomplete_transcription(args, manager)
 
     elif args.command == 'stage-transcription-request':
-        try:
-            request = json.loads(args.request_json)
-            meeting = manager.stage_transcription_request(
-                args.id,
-                request,
-                cancel_generation=args.cancel_generation,
-                delete_generation=args.delete_generation,
-            )
-        except (json.JSONDecodeError, meeting_norm.TranscriptionMetadataError) as exc:
-            print(getattr(exc, 'code', 'INVALID_TRANSCRIPTION_REQUEST'), file=sys.stderr)
-            sys.exit(1)
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_stage_transcription_request(args, manager)
 
     elif args.command == 'fail-transcription-attempt':
-        try:
-            meeting = manager.fail_transcription_attempt(args.id, args.attempt_id, args.error)
-        except meeting_norm.TranscriptionMetadataError as exc:
-            print(exc.code, file=sys.stderr)
-            sys.exit(1)
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_fail_transcription_attempt(args, manager)
 
     elif args.command == 'commit-transcription-attempt':
-        try:
-            result = json.loads(args.result_json)
-            meeting = manager.commit_transcription_attempt(
-                args.id,
-                attempt_id=args.attempt_id,
-                candidate_path=args.candidate,
-                result=result,
-                cancel_generation=args.cancel_generation,
-                delete_generation=args.delete_generation,
-                captions_candidate_path=args.captions_candidate,
-            )
-        except (json.JSONDecodeError, meeting_norm.TranscriptionMetadataError) as exc:
-            print(getattr(exc, 'code', 'INVALID_TRANSCRIPTION_RESULT'), file=sys.stderr)
-            sys.exit(1)
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_commit_transcription_attempt(args, manager)
 
     elif args.command == 'update-transcription':
-        meeting = manager.update_transcription(
-            args.id,
-            status=args.status,
-            error=args.error,
-            clear_error=args.clear_error,
-            language=args.language,
-            model=args.model,
-            duration=args.duration,
-            device=args.device,
-            compute_type=args.compute_type,
-        )
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_update_transcription(args, manager)
 
     elif args.command == 'update-ai':
-        diarization_metadata = None if args.clear_diarization else meeting_norm.parse_metadata(
-            args.diarization_json,
-            'diarization',
-            unset=_UNSET,
-        )
-        summary_metadata = None if args.clear_summary else meeting_norm.parse_metadata(
-            args.summary_json,
-            'summary',
-            unset=_UNSET,
-        )
-        meeting = manager.update_meeting_ai(
-            args.id,
-            diarization=diarization_metadata,
-            summary=summary_metadata,
-        )
-        if meeting:
-            print(json.dumps(meeting, indent=2))
-        else:
-            print(f"Meeting not found: {args.id}", file=sys.stderr)
-            sys.exit(1)
+        _run_update_ai(args, manager, _UNSET)
 
     elif args.command == 'add':
-        request = None
-        if getattr(args, 'request_json', None):
-            try:
-                request = json.loads(args.request_json)
-            except json.JSONDecodeError:
-                print('INVALID_TRANSCRIPTION_REQUEST', file=sys.stderr)
-                sys.exit(1)
-        try:
-            meeting = manager.add_meeting(
-                audio_path=args.audio,
-                transcript_path=args.transcript,
-                duration=args.duration,
-                language=args.language,
-                model=args.model,
-                title=args.title,
-                tag=args.tag,
-                transcription_status=args.transcription_status,
-                transcription_error=args.transcription_error,
-                transcription_device=args.transcription_device,
-                transcription_compute_type=args.transcription_compute_type,
-                transcription_request=request,
-            )
-        except (meeting_norm.TranscriptionMetadataError, ValueError) as exc:
-            print(getattr(exc, 'code', None) or str(exc), file=sys.stderr)
-            sys.exit(1)
-        except OSError as exc:
-            if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
-                raise
-            print('MEETING_STORAGE_FULL', file=sys.stderr)
-            sys.exit(1)
-        print(json.dumps(meeting, indent=2))
+        _run_add(args, manager)
 
     else:
         parser.print_help()
