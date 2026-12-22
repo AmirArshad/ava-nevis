@@ -15,6 +15,9 @@ from .constants import MIC_BOOST_LINEAR
 from .macos_pcm import _compute_subsampled_peak, _float32_to_pcm_bytes
 from .track_spool import TrackSpool
 
+# More than a late chunk of a stream without a pause.
+PAUSE_SILENCE_MIN_SECONDS = 0.25
+
 
 class MacOSCaptureSpools:
     """Part of ``MacOSAudioRecorder``. The recorder's ``__init__`` sets every attribute used here.
@@ -34,10 +37,24 @@ class MacOSCaptureSpools:
         gated = self._get_mute_controller().desktop.process_float32(chunk)
         if not held:
             return self._drop_desktop_audio_before_opening(gated)
-        self._desktop_held_until = time.monotonic()
+        self._note_held_desktop_audio(len(chunk))
         with self.level_lock:
             self.desktop_level = _compute_subsampled_peak(gated)
         return None
+
+    def _note_held_desktop_audio(self, frames: int) -> None:
+        """Keep the time up to which the helper's stream was received.
+
+        That is now, except while the silence of a long pause is read: it comes all at once, and the
+        capture may open in the middle of it.
+        """
+        now = time.monotonic()
+        if self._desktop_held_until is not None:
+            position = self._desktop_held_until + frames / self.sample_rate
+            if now - position > PAUSE_SILENCE_MIN_SECONDS:
+                self._desktop_held_until = position
+                return
+        self._desktop_held_until = now
 
     def _drop_desktop_audio_before_opening(self, chunk: np.ndarray) -> Optional[np.ndarray]:
         """Start the desktop track at the opening of the hold.

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from backend.audio import macos_capture_spools
 from backend.audio.capture_hold import NOT_HELD, CaptureHold
 from backend.audio.recorder_stdin import parse_recorder_stdin_command, parse_recorder_stdin_control
 from backend.audio.swift_audio_capture import SwiftAudioCapture
@@ -174,6 +175,25 @@ def test_begin_capture_is_an_exact_command_that_does_not_end_the_capture():
     assert parse_recorder_stdin_command("begin_capture\n") is None
     for other in ("begin", "begin_capture_now", "xbegin_capture"):
         assert parse_recorder_stdin_control(other) is None
+
+
+def test_an_opening_inside_the_silence_of_a_pause_drops_the_rest_of_it(monkeypatch):
+    """The helper sends that silence at once, so its arrival does not say which time it is for."""
+    now = [100.0]
+    monkeypatch.setattr(macos_capture_spools.time, "monotonic", lambda: now[0])
+    spools = macos_capture_spools.MacOSCaptureSpools()
+    spools.sample_rate, spools._desktop_held_until, spools._desktop_frames_before_opening = 1000, None, 0
+    spools.desktop_capture = SimpleNamespace(first_audio_time=None)
+    for step in (0.02, 0.1, 0.02):  # A late chunk is not a pause.
+        now[0] += step
+        spools._note_held_desktop_audio(20)
+        assert spools._desktop_held_until == now[0]
+    now[0] += 3.0
+    spools._note_held_desktop_audio(500)
+    spools._note_held_desktop_audio(500)
+    spools.recording_start_time = now[0]
+    kept = spools._drop_desktop_audio_before_opening(np.arange(2300))
+    assert len(kept) == 300 and spools.desktop_capture.first_audio_time == now[0]
 
 
 # --- the macOS helper's reader -------------------------------------------------------------------
