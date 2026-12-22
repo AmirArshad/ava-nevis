@@ -206,8 +206,8 @@ async function setupSummaryModel({
 
   if (!cache.valid) {
     const modelStep = await downloadModelFiles({
-      request, runtimeOnlyRepair, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, runtimeCache,
-      runtimeEndPercent, summarySetupState, keptShardPathsOnCancel, hadValidModelBeforeSetup,
+      request, cleanupDownloadedSummaryArtifacts, hadValidRuntimeBeforeSetup, runtimeCache,
+      runtimeEndPercent, summarySetupState, keptShardPathsOnCancel,
       clearCanceledNewModelEntry,
     });
     if (modelStep.done) return modelStep.result;
