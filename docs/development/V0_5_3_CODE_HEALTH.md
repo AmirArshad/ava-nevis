@@ -32,7 +32,7 @@ The goal: **no source file under `src/` or `backend/` over 1,500 lines, and no f
 | `backend/history_qa/retrieval.py` | 1,670 | 1,400 or less | — | R.6 | Question parsing moves out; `retrieve_evidence` split after a test set |
 | `backend/audio/streaming_post_processor.py` | 1,563 | 1,400 or less | — | R.7 | Track reading and normalising move out; `finalize_capture` split |
 | `backend/audio/windows_recorder.py`, `linux_recorder.py` | 1,524 / 1,567 | 1,500 or less | — | R.7 | Shared command-line code moves out |
-| `backend/audio/macos_recorder.py` | 1,765 | 1,650 or less | 1,650 or less | R.7 | The same move does not bring it under 1,500. It keeps a ceiling unless the builder finds a plain move for its capture-thread methods. |
+| `backend/audio/macos_recorder.py` | 1,765 | 1,650 or less | 1,650 or less | R.7 | The same move does not bring it under 1,500. It keeps a ceiling unless the builder finds a plain move for its capture-thread methods. Done after part B, on a Mac: [1,430 lines](#the-macos-recorder). |
 
 A file split in place does not get shorter. Where a target needs it, the steps of a split function go to a new file, and the section for that file says which.
 
@@ -546,7 +546,7 @@ Files still over 1,500 lines under `src/` and `backend/`: `summary-setup.js` (pa
 
 ### Left, with the reason
 
-- **The running-state and level methods of `macos_recorder.py`.** A test replaces two of them on the recorder, and the only way to move them is a new base class for the recorder. macOS could not be run where part A was built, and the file would still be over 1,500 lines. It keeps a ceiling of 1,721.
+- **The running-state and level methods of `macos_recorder.py`.** A test replaces two of them on the recorder, and the only way to move them is a new base class for the recorder. macOS could not be run where part A was built, and the file would still be over 1,500 lines. It kept a ceiling of 1,721 until the split after part B, see [The macOS recorder](#the-macos-recorder).
 - **`UPDATER_IPC_CHANNELS` and `checkMacOSPermissions` stay in `main.js`.** The first is used by the registration loop that stays there. The contract snapshot test read the second there. Part B removed it as unused (audit finding 11 of the main process area).
 
 ### Still open
@@ -663,12 +663,13 @@ The functions that were long only in total:
 | `backend/audio/streaming_post_processor.py` | 1,189 | 1,379 | 1,400 |
 | `backend/history_qa/retrieval.py` | 1,019 | 1,111 | 1,400 |
 | `backend/search/index_sync.py` | 1,159 | 1,238 | — |
+| `backend/audio/macos_recorder.py` | 1,721 | 1,430 | 1,500 |
 
-A file split in place grows a little, because each step has a header and its own parameters. Still over 1,500 lines under `src/` and `backend/`: `macos_recorder.py` (1,721) and `index.html`, both with their reason above.
+A file split in place grows a little, because each step has a header and its own parameters. Still over 1,500 lines under `src/` and `backend/`: only `index.html`, which is markup. `macos_recorder.py` left the list after part B, see [The macOS recorder](#the-macos-recorder).
 
 ### Left whole, with the reason
 
-- **The three recorder `main` functions.** They are under the limit. They share the cancel flag and module variables on the path that discards or saves a recording, and tests read those blocks by position. The macOS one could not be run where part B was built.
+- **The three recorder `main` functions.** They are under the limit. They share the cancel flag and module variables on the path that discards or saves a recording, and tests read those blocks by position. The macOS one was looked at again on a Mac and left for the same reasons.
 - **The device, memory and 0% progress steps, and the adoption of a shared runtime, in `setupSummaryModel`.** Their order against the first saved state is what the set-up relies on, so they stay in the main function.
 - **The microphone check and the Parakeet prompt in `startRecording`.** They return from the middle of the function, before or after the state leaves `idle`, and the attempt object only exists for the second group.
 - **`setupAudioImport`** is reshaped only in part. The rest shares variables of its closure.
@@ -697,7 +698,7 @@ The new tests pass on the part A tree too, so they pin the old behaviour.
 
 ### Faults found and not fixed
 
-All of them are older than this phase and give the same result before and after part B. All of them are fixed in Phase 3 of `v0.5.3` (decided `2026-12-22`), as slices `3.4`, `3.7`, `3.12`, `4.9` and `3.22` to `3.27` in [todo.md](../../todo.md). Those that touch saved work or can block the user:
+All of them are older than this phase and give the same result before and after part B. All of them are fixed in Phase 3 of `v0.5.3` (decided `2026-12-22`), as slices `3.4`, `3.7`, `3.12`, `4.9` and `3.22` to `3.28` in [todo.md](../../todo.md). Those that touch saved work or can block the user:
 
 - **A finished Parakeet transcript can be deleted** when the library saves it but the reply to the main process is lost. A test pins today's result. Slice `3.12`.
 - **A stop or quit during the first seconds of a recording start** can leave the start call without an answer. The ready time-out can also end a recorder that is already stopping. Slice `3.22`.
@@ -718,4 +719,50 @@ Run on CachyOS with an NVIDIA GPU from the final tree and from `4c72466a`, each 
 
 The test speech plays in a loop, so the two runs recorded different parts of it. In the final run the short recording from the quit check gave "No speech transcribed", because a loud test tone covers the speech. The old transcriber gives the same text for all four files, and with the tone filtered out all of its speech is found.
 
-Not run: the same recordings on Windows and macOS. Both are open gates.
+Not run: the same recordings on Windows, which is an open gate. macOS follows.
+
+### Part B on macOS
+
+Run on Apple Silicon (macOS 26.7.4) with synthetic speech and quiet tones, each tree with its own user data folder. Part A is `4c72466a`, part B is `2553e5d4`, and the last column is the tree after [the macOS recorder](#the-macos-recorder) was split.
+
+| Check | Part A | Part B | After the split |
+|---|---|---|---|
+| `npm run test:all` | Pass: 2,214 JS and 1,199 Python tests, 11 skipped in each | Pass: 2,888 and 1,567, 11 skipped in each | Pass: 2,888 and 1,610, 11 skipped in each |
+| From source: record, mute and unmute each source, stop, transcribe | Pass | Same | Same |
+| Muted parts, read per second from the saved file | Silent, and the other source carries on | Same | Same |
+| Tracks line up: a tone heard only by the microphone against one only in the desktop audio | Within 0.1 s | Same | Same |
+| Cancel | Nothing left behind | Same | Same |
+| Quit while recording | Saved, and transcribed on the next start | Same | Same |
+| Kill the app alone, and the app with its recorder, then recover | Microphone only, the fault slice `3.21` fixes | Same | Same |
+| History, search, Settings, a Chat question on Metal with a citation, a cancelled question, a summary | Pass, no renderer error | Same | Same |
+| `npm run build:mac:dir` and the packaging verifier, ad-hoc signed | Passed in the [part A run](#part-a-on-macos) | Pass | Pass, with the new files in the package |
+| Packaged app: record, mute, stop, transcribe | Passed in the part A run | Pass | Same |
+| Packaged app: cancel, quit while recording, both kills | Not run | Same as from source | Same |
+| Swift ScreenCaptureKit fallback, forced: record, mute, stop, transcribe | Not run | Not run | Pass, both tracks line up |
+| PyObjC ScreenCaptureKit fallback, forced | Does not start | Not run | Does not start, same error. See [below](#an-older-fault-in-the-last-macos-fallback) |
+
+No fault caused by part A or part B was found.
+
+Not run: a notarized build, because the credentials are not on the test machine, and the packaged app's own permission prompts, because they need a person and a reset of the privacy settings.
+
+### The macOS recorder
+
+`macos_recorder.py` was left in part A because it could not be run there. With a Mac at hand it was split after part B, in this order:
+
+1. **Tests first.** `tests/python/test_macos_recorder_lifecycle.py` pins how a recording starts, stops, cancels and fails: the messages to the app, the order in which threads, spools and manifest are closed, and what is left on disk. The recorder, its spools and its manifest are real, and the devices are fakes. The tests pass on the part A tree too, and each of 29 planted faults fails one.
+2. **One small step.** The warning in the method that closes the spools went to a method of its own, so every message to the app stays in `macos_recorder.py`.
+3. **Two plain moves,** checked by the move check.
+
+| File | Lines | Job |
+|---|---|---|
+| `backend/audio/macos_recorder.py` | 1,430 | Start, stop and cancel, the two capture threads, their failures, every message to the app, the command line |
+| `backend/audio/macos_capture_spools.py` | 237 | The capture spools: open, write desktop audio, close for the mix, release |
+| `backend/audio/macos_capture_state.py` | 81 | Running state, wake-up events, live mute, levels |
+
+The two new files are base classes of `MacOSAudioRecorder`. The part A objection to a base class was that a test replaces two of the methods on the recorder. It does so on the object, which still wins over a base class. All attributes are still set in one place, the recorder's `__init__`. The capture threads and `_finalize_from_capture_spools` stayed: they send messages, and tests read them in that file.
+
+An independent review compared the old and new trees and found no change in behaviour. It ran 5,000 generated sessions with injected faults and 300 with real encoding through both, with the same messages, order, files and audio. Its findings were gaps in the new tests, all closed before the push: a desktop track that fails only at stop, a helper that dies just before stop, late failures of either capture thread, the alignment of the tracks, the recorded samples themselves, and that the capture threads wake only after the recorder has stopped.
+
+### An older fault in the last macOS fallback
+
+**The PyObjC ScreenCaptureKit fallback cannot start.** `backend/audio/screencapture_helper.py` reads `content.displays` as a list, but PyObjC gives a method, so the start fails with `'objc.bound_selector' object is not subscriptable`. A recording with desktop audio then reports `DESKTOP_START_FAILED` and saves nothing. It only matters when the bundled Swift helper is missing, because the helper has its own ScreenCaptureKit fallback, which works. `4c72466a` gives the same error, and `v0.5.2` has the same line. Slice `3.28` fixes it.

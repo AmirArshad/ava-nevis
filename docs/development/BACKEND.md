@@ -12,7 +12,7 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 - `backend/check_permissions.py` — macOS permission checks.
 - `backend/meeting_manager.py` — recording history CLI/orchestration (`python -m meeting_manager`); public methods remain instance-method monkeypatch seams over `backend/meetings/`.
 - `backend/audio/windows_recorder.py` — Windows microphone plus WASAPI loopback recording.
-- `backend/audio/macos_recorder.py` — macOS microphone plus desktop/system audio recording.
+- `backend/audio/macos_recorder.py` — macOS microphone plus desktop/system audio recording. `macos_capture_spools.py` holds its capture spools and `macos_capture_state.py` its running state, live mute and levels; both are base classes of the recorder.
 - `backend/audio/linux_recorder.py` — Linux microphone plus Pulse/PipeWire monitor recording.
 - `backend/transcription/parakeet_transcriber.py` — Parakeet v3 using ONNX CPU or CUDA on Windows and Linux and MLX/Metal on Apple Silicon.
 - `backend/transcription/qwen3_asr_bootstrap.py` — optional Qwen3-ASR transcription and runtime validation through the CrispASR command line.
