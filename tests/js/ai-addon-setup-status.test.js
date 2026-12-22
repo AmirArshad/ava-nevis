@@ -21,11 +21,11 @@ function statusOf(f, options = {}) {
 }
 
 const rowOf = (status, modelId) => status.summaryLibrary.models.find((row) => row.modelId === modelId);
-const saveLibrary = (f, defaultModelId, models) => store.saveAiAddonManifest({
+const saveLibrary = (f, defaultModelId, models, features = {}) => store.saveAiAddonManifest({
   userDataDir: f.userDataDir,
   catalog: f.catalog,
   manifest: {
-    features: { summary: models[defaultModelId] || {} },
+    features: { ...features, summary: models[defaultModelId] || {} },
     summaryLibrary: {
       defaultModelId,
       models: Object.fromEntries(Object.entries(models).map(([modelId, entry]) => [modelId, { modelId, ...entry }])),
@@ -274,22 +274,23 @@ function addSpeakerModel(f) {
   const key = `${f.platform}-${f.arch}`;
   model.packArtifacts = {
     [key]: [{
-      id: 'speakers-test', kind: 'model-pack', fileName: 'speakers.tar.gz', archiveFormat: 'tar.gz', sha256: sha256('pack'), sizeBytes: 4,
-      downloadUrl: 'https://github.com/AmirArshad/meeting-transcriber/releases/download/speakrs-test/speakers.tar.gz', requiredFiles: [file],
+      id: 'speakers-test', kind: 'model-pack', transport: 'files', sizeBytes: text.length, requiredFiles: [file],
+      files: [{ ...file, downloadUrl: 'https://huggingface.co/example/models/resolve/pinned/speakers.bin' }],
     }],
   };
   model.packRevision = 'test-revision';
   f.catalog.diarization = { ...f.catalog.diarization, models: [model] };
-  const target = path.join(store.getSpeakrsModelRevisionDir(f.userDataDir, 'test-revision'), 'speakers.bin');
+  const installId = 'a'.repeat(32);
+  const target = path.join(store.getSpeakrsModelRevisionDir(f.userDataDir, 'test-revision'), installId, 'speakers.bin');
   f.put(target, text);
   const cliPath = path.join(f.userDataDir, 'bin', store.getSpeakrsCliExecutableName(f.platform));
   f.put(cliPath, 'cli');
-  return { target, cliPath };
+  return { target, cliPath, installId };
 }
 
 test('each option hashes only the files it asks for', async (t) => {
   const f = createSummaryFixture(t, { platform: 'darwin', arch: 'arm64' });
-  addSpeakerModel(f);
+  const { installId } = addSpeakerModel(f);
   f.putWeights(0);
   f.installRuntime();
   const other = f.catalog.summary.models.find((model) => model.id === 'gemma-4-12b');
@@ -298,7 +299,7 @@ test('each option hashes only the files it asks for', async (t) => {
   }
   const otherFile = other.artifact.fileName || other.artifact.platformArtifacts['darwin-arm64'].fileName;
   f.put(path.join(store.getSummaryModelCacheDir(f.userDataDir, other.id), otherFile), 'other');
-  saveLibrary(f, f.modelId, { [f.modelId]: { status: 'ready' }, [other.id]: { status: 'ready' } });
+  saveLibrary(f, f.modelId, { [f.modelId]: { status: 'ready' }, [other.id]: { status: 'ready' } }, { diarization: { speakrsInstallId: installId } });
   const own = path.basename(f.modelFiles[0].filePath);
 
   const cases = [
@@ -322,9 +323,11 @@ test('each option hashes only the files it asks for', async (t) => {
 
 test('Speaker ID is complete only with its models and its program', async (t) => {
   const f = createSummaryFixture(t, { platform: 'darwin', arch: 'arm64' });
-  const { target, cliPath } = addSpeakerModel(f);
+  const { target, cliPath, installId } = addSpeakerModel(f);
   store.saveAiAddonManifest({
-    userDataDir: f.userDataDir, catalog: f.catalog, manifest: { features: { diarization: { status: 'ready', engine: 'speakrs' } } },
+    userDataDir: f.userDataDir,
+    catalog: f.catalog,
+    manifest: { features: { diarization: { status: 'ready', engine: 'speakrs', speakrsInstallId: installId } } },
   });
   const speakers = async (env, options) => (await statusOf(f, { env, ...options })).features.diarization;
   const ready = await speakers({ SPEAKRS_CLI_PATH: cliPath }, { includeStorageSizes: true });
