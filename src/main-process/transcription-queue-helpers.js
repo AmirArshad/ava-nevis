@@ -208,24 +208,6 @@ function clearTranscriptionJobDeleteTombstone(state, meetingId, expectedGenerati
 }
 
 /**
- * Head-of-queue / mid-job gate: skip transcription when quit, user cancel, or delete tombstone.
- */
-function shouldSkipJobAtHead({
-  isQuitCommitted = false,
-  isCancelled = false,
-  isDeleted = false,
-} = {}) {
-  return Boolean(isQuitCommitted) || Boolean(isCancelled) || Boolean(isDeleted);
-}
-
-function isTranscriptionJobBlocked(state, meetingId, { isQuitCommitted = false } = {}) {
-  const id = String(meetingId || '').trim();
-  return Boolean(isQuitCommitted)
-    || isTranscriptionJobCancelled(state, id)
-    || isTranscriptionJobDeleted(state, id);
-}
-
-/**
  * Delete/cancel of meeting B must not terminate meeting A's active transcription child.
  * Only the meeting that currently owns activeMeetingId may kill wall-clock jobs.
  */
@@ -234,8 +216,6 @@ function shouldTerminateComputeJobsForMeeting({ activeMeetingId, targetMeetingId
   const target = String(targetMeetingId || '').trim();
   return Boolean(active) && Boolean(target) && active === target;
 }
-
-const SESSION_READY_JOB_CAP = 5;
 
 function countBusyTranscriptionJobs(state) {
   let count = 0;
@@ -249,24 +229,6 @@ function countBusyTranscriptionJobs(state) {
     }
   }
   return count;
-}
-
-/**
- * Keep only the newest session-only Ready rows (cap) so Home Activity stays lean.
- */
-function trimSessionReadyJobs(state, maxReady = SESSION_READY_JOB_CAP) {
-  const readyIds = state.jobOrder.filter((meetingId) => {
-    const job = state.jobsByMeetingId.get(meetingId);
-    return job && job.status === QUEUE_JOB_STATUSES.ready;
-  });
-  const overflow = readyIds.length - Math.max(0, Number(maxReady) || 0);
-  if (overflow <= 0) {
-    return 0;
-  }
-  // jobOrder is enqueue order; oldest Ready entries are first among readyIds.
-  const toRemove = readyIds.slice(0, overflow);
-  toRemove.forEach((meetingId) => removeQueueJob(state, meetingId));
-  return toRemove.length;
 }
 
 function formatQueuedTranscriptionBusyMessage(queuedCount, actionLabel = 'continuing') {
@@ -314,55 +276,6 @@ function buildTranscriptionQueueStatePayload(state) {
   };
 }
 
-function formatTranscriptSegmentTimestamp(seconds) {
-  const total = Math.max(0, Number(seconds) || 0);
-  const mins = Math.floor(total / 60);
-  const secs = Math.floor(total % 60);
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-}
-
-function buildMeetingTranscriptMarkdown({
-  audioPath = '',
-  language = 'en',
-  duration = 0,
-  transcriptionResult = {},
-  diarizationResult = null,
-} = {}) {
-  const sourceSegments = diarizationResult && Array.isArray(diarizationResult.segments)
-    ? diarizationResult.segments
-    : (transcriptionResult.segments || []);
-  const basename = String(audioPath || 'recording').split(/[\\/]/).pop() || 'recording';
-  const lines = [
-    '# Audio Transcript',
-    '',
-    `**File:** ${basename}`,
-    `**Date:** ${new Date().toISOString().replace('T', ' ').slice(0, 19)}`,
-    `**Duration:** ${formatTranscriptSegmentTimestamp(duration || transcriptionResult.duration || 0)}`,
-    `**Language:** ${language || transcriptionResult.language || 'en'}`,
-    '',
-    '---',
-    '',
-    '## Transcript',
-    '',
-  ];
-
-  sourceSegments.forEach((segment) => {
-    const startTime = formatTranscriptSegmentTimestamp(segment && segment.start);
-    const endTime = formatTranscriptSegmentTimestamp(segment && segment.end);
-    const speaker = segment && segment.speaker ? ` **${segment.speaker}:**` : '';
-    lines.push(`**[${startTime} - ${endTime}]**${speaker}`);
-    lines.push((segment && segment.text) || '');
-    lines.push('');
-  });
-
-  if (!sourceSegments.length && transcriptionResult && transcriptionResult.text) {
-    lines.push(transcriptionResult.text);
-    lines.push('');
-  }
-
-  return lines.join('\n');
-}
-
 function buildSpeakerSidecarPayload({
   diarizationResult,
   audioPath,
@@ -405,7 +318,6 @@ function buildGuidedDiarizationAiMetadata({
 module.exports = {
   TRANSCRIPTION_QUEUE_STATE_CHANNEL,
   USER_CANCELLED_TRANSCRIPTION_ERROR,
-  SESSION_READY_JOB_CAP,
   QUEUE_JOB_STATUSES,
   QUEUE_JOB_PHASES,
   resolveMeetingDurationSeconds,
@@ -421,15 +333,10 @@ module.exports = {
   getTranscriptionDeleteGuardGeneration,
   clearTranscriptionJobCancelFlag,
   clearTranscriptionJobDeleteTombstone,
-  shouldSkipJobAtHead,
-  isTranscriptionJobBlocked,
   shouldTerminateComputeJobsForMeeting,
   countBusyTranscriptionJobs,
-  trimSessionReadyJobs,
   formatQueuedTranscriptionBusyMessage,
   buildTranscriptionQueueStatePayload,
-  formatTranscriptSegmentTimestamp,
-  buildMeetingTranscriptMarkdown,
   buildSpeakerSidecarPayload,
   buildGuidedDiarizationAiMetadata,
 };

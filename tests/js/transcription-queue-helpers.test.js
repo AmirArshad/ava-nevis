@@ -19,30 +19,17 @@ const {
   markTranscriptionJobDeleted,
   isTranscriptionJobDeleted,
   clearTranscriptionJobDeleteTombstone,
-  isTranscriptionJobBlocked,
-  shouldSkipJobAtHead,
   shouldTerminateComputeJobsForMeeting,
   buildTranscriptionQueueStatePayload,
-  buildMeetingTranscriptMarkdown,
   buildSpeakerSidecarPayload,
   buildGuidedDiarizationAiMetadata,
   countBusyTranscriptionJobs,
-  trimSessionReadyJobs,
   formatQueuedTranscriptionBusyMessage,
-  SESSION_READY_JOB_CAP,
 } = require('../../src/main-process/transcription-queue-helpers');
 
 test('queue state channel and cancel copy stay pinned', () => {
   assert.equal(TRANSCRIPTION_QUEUE_STATE_CHANNEL, 'transcription-queue-state');
   assert.equal(USER_CANCELLED_TRANSCRIPTION_ERROR, 'Cancelled by user');
-});
-
-test('shouldSkipJobAtHead gates quit, cancel, and delete', () => {
-  assert.equal(shouldSkipJobAtHead({}), false);
-  assert.equal(shouldSkipJobAtHead({ isQuitCommitted: true }), true);
-  assert.equal(shouldSkipJobAtHead({ isCancelled: true }), true);
-  assert.equal(shouldSkipJobAtHead({ isDeleted: true }), true);
-  assert.equal(shouldSkipJobAtHead({ isQuitCommitted: true, isCancelled: true }), true);
 });
 
 test('shouldTerminateComputeJobsForMeeting scopes kill to the active meeting only', () => {
@@ -115,9 +102,6 @@ test('cancel flag marks queued jobs cancelled and is readable at head', () => {
   assert.equal(markTranscriptionJobCancelled(state, 'meeting_c'), 1);
   assert.equal(isTranscriptionJobCancelled(state, 'meeting_c'), true);
   assert.equal(state.jobsByMeetingId.get('meeting_c').status, QUEUE_JOB_STATUSES.cancelled);
-  assert.equal(shouldSkipJobAtHead({
-    isCancelled: isTranscriptionJobCancelled(state, 'meeting_c'),
-  }), true);
 });
 
 test('generation-owned cancel clear ignores stale clear from an older reservation', () => {
@@ -177,9 +161,6 @@ test('clearTranscriptionJobCancelFlag consumes the flag so later jobs do not sel
   // observe a stale flag.
   assert.equal(clearTranscriptionJobCancelFlag(state, 'meeting_e'), true);
   assert.equal(isTranscriptionJobCancelled(state, 'meeting_e'), false);
-  assert.equal(shouldSkipJobAtHead({
-    isCancelled: isTranscriptionJobCancelled(state, 'meeting_e'),
-  }), false);
 
   // Clearing an absent flag is a safe no-op.
   assert.equal(clearTranscriptionJobCancelFlag(state, 'meeting_e'), false);
@@ -202,7 +183,6 @@ test('removeQueueJob can preserve cancel flag for delete-while-queued settlement
   markTranscriptionJobDeleted(state, 'meeting_tomb');
   assert.equal(isTranscriptionJobDeleted(state, 'meeting_tomb'), true);
   assert.equal(isTranscriptionJobCancelled(state, 'meeting_tomb'), true);
-  assert.equal(isTranscriptionJobBlocked(state, 'meeting_tomb'), true);
 
   removeQueueJob(state, 'meeting_tomb', { clearCancelFlag: false });
   assert.equal(state.jobsByMeetingId.has('meeting_tomb'), false);
@@ -211,20 +191,6 @@ test('removeQueueJob can preserve cancel flag for delete-while-queued settlement
 
   clearTranscriptionJobCancelFlag(state, 'meeting_tomb');
   clearTranscriptionJobDeleteTombstone(state, 'meeting_tomb');
-  assert.equal(isTranscriptionJobBlocked(state, 'meeting_tomb'), false);
-});
-
-test('buildMeetingTranscriptMarkdown includes speaker labels when present', () => {
-  const markdown = buildMeetingTranscriptMarkdown({
-    audioPath: 'C:/recordings/meeting.opus',
-    language: 'en',
-    duration: 65,
-    transcriptionResult: { segments: [{ start: 0, end: 1.5, text: 'Hello', speaker: 'SPEAKER_00' }] },
-  });
-  assert.match(markdown, /meeting\.opus/);
-  assert.match(markdown, /01:05/);
-  assert.match(markdown, /SPEAKER_00/);
-  assert.match(markdown, /Hello/);
 });
 
 test('sidecar and AI metadata helpers shape durable diarization fields', () => {
@@ -255,9 +221,9 @@ test('sidecar and AI metadata helpers shape durable diarization fields', () => {
   assert.equal(failed.error, 'boom');
 });
 
-test('countBusyTranscriptionJobs and trimSessionReadyJobs keep Activity lean', () => {
+test('countBusyTranscriptionJobs leaves out finished jobs', () => {
   const state = createTranscriptionQueueState();
-  for (let i = 0; i < SESSION_READY_JOB_CAP + 3; i += 1) {
+  for (let i = 0; i < 3; i += 1) {
     upsertQueueJob(state, {
       meetingId: `ready_${i}`,
       status: QUEUE_JOB_STATUSES.ready,
@@ -270,10 +236,5 @@ test('countBusyTranscriptionJobs and trimSessionReadyJobs keep Activity lean', (
     phase: QUEUE_JOB_PHASES.transcribing,
   });
   assert.equal(countBusyTranscriptionJobs(state), 1);
-  assert.equal(trimSessionReadyJobs(state), 3);
-  assert.equal(
-    [...state.jobsByMeetingId.values()].filter((job) => job.status === QUEUE_JOB_STATUSES.ready).length,
-    SESSION_READY_JOB_CAP,
-  );
   assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are queued/);
 });
