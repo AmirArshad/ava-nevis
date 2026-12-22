@@ -1149,7 +1149,7 @@ function createSummaryService(deps) {
 
 /**
  * Convenience wiring helper: build the summary service and register IPC.
- * Returns the service so quit-flow helpers in main.js can call the exported
+ * Returns the service so quit-flow helpers in quit-drain.js can call the exported
  * probes and abort helpers.
  */
 function registerSummaryService(ipcMain, deps) {

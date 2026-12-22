@@ -639,7 +639,7 @@ registerFileExportIpc(ipcMain, {
 // ============================================================================
 // Phase 3b: GPU runtime + AI add-on IPC (Pattern C)
 // Depends on python-runtime + ai-compute-queue constructed above.
-// Transcription/summary/recorder lifecycle handlers stay in this file (Phase 3c).
+// The transcription, summary and recorder services are created further down (Phase 3c).
 // ============================================================================
 
 appState.gpuRuntimeService = createGpuRuntimeService({

@@ -217,7 +217,7 @@ function createStartRecording(context) {
       .replace(/\..+/, ''); // Remove milliseconds
     const filename = `recording_${timestamp}.wav`;
 
-    // Note: audio_recorder.py will compress and save as .opus, not .wav
+    // Note: the platform recorder will compress and save as .opus, not .wav
     // But we pass .wav as the base path - the recorder will change extension
     // Use userData path which is always writable (in AppData/Roaming)
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');

@@ -1234,8 +1234,8 @@ function createGpuRuntimeService(deps) {
 
 /**
  * Convenience wiring helper: build the GPU runtime service and register IPC.
- * Returns the service so transcription handlers (still in main.js) can call
- * getCachedCudaStatus / buildCudaRuntimeEnv.
+ * Returns the service so main.js can pass getCachedCudaStatus /
+ * buildCudaRuntimeEnv to the transcription handlers in transcription/.
  */
 function registerGpuRuntimeService(ipcMain, deps) {
   const service = createGpuRuntimeService(deps);

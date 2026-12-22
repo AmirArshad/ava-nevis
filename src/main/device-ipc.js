@@ -5,7 +5,7 @@
  *
  * Owns the audio-device, disk-space, audio-output, and macOS-permission probes
  * plus their IPC channels. `run-recording-preflight` is registered by
- * `src/main/recorder-service.js` and calls the exported probe helpers.
+ * `src/main/recorder/recorder-ipc.js` and calls the exported probe helpers.
  * Handler/helper bodies are moved verbatim; cross-module dependencies are
  * injected via `deps`.
  */
@@ -653,7 +653,7 @@ function createDeviceIpc(deps) {
 
 /**
  * Convenience wiring helper: build the device service and register IPC.
- * Returns the service so `run-recording-preflight` (kept in main.js) can call
+ * Returns the service so `run-recording-preflight` (recorder/recorder-ipc.js) can call
  * the exported probe helpers.
  */
 function registerDeviceIpc(ipcMain, deps) {
