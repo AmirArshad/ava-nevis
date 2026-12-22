@@ -135,8 +135,14 @@ test('GPU-exclusive compute does not wait on a runtime action while holding the 
     );
   }
 
-  const meetingJob = extractTopLevelFunctionSource(combined, 'runParakeetMeetingJob');
-  assert.doesNotMatch(meetingJob, /waitForGpuRuntimeBeforeCompute/);
+  // The meeting job and every step of it that runs inside its queue slot.
+  for (const name of ['runParakeetMeetingJob', 'runQueuedParakeetJob', 'prepareParakeetCandidate', 'resolveParakeetGuidance',
+    'runParakeetCompute', 'runParakeetAttempt', 'runGuidedParakeetPass', 'commitParakeetAttempt', 'saveParakeetSpeakers',
+    'saveParakeetSpeakerFailure', 'settleFailedParakeetJob']) {
+    const meetingJob = extractTopLevelFunctionSource(combined, name);
+    assert.ok(meetingJob, `missing ${name} function`);
+    assert.doesNotMatch(meetingJob, /waitForGpuRuntimeBeforeCompute/, `${name} must not wait for a GPU runtime action`);
+  }
 });
 
 test('post-refactor GPU resource gate covers compute and GPU runtime actions', () => {
