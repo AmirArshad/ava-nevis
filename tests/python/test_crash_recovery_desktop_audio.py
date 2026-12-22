@@ -209,8 +209,8 @@ def test_a_desktop_writer_that_fails_while_recording_leaves_its_audio_on_disk(tm
     def manifest():
         return json.loads((recorder.capture / MANIFEST_FILENAME).read_text())
 
-    recorder.wait_until(lambda: recorder.committed("mic") and manifest().get("keepDesktopTrack"))
-    assert manifest()["includeDesktop"] is False
+    recorder.wait_until(lambda: recorder.committed("mic") and manifest().get("keepDesktopTrack")
+                        and manifest()["includeDesktop"] is False)
     recorder.send("stop")
     messages = recorder.finish()
     assert messages[-1]["success"] is True
