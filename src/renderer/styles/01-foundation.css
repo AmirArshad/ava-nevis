@@ -488,6 +488,8 @@ h5 {
   flex-shrink: 0;
 }
 
+/* .btn sets display, which outranks the hidden attribute. */
+.recording-recovery-banner-actions [hidden],
 .recording-recovery-spinner[hidden] {
   display: none !important;
 }
