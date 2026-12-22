@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { cancel, failWith, outcomeOf, createSummaryFixture } = require('./summary-setup-fixture');
+const { validateSummaryModel } = require('../../src/ai-addon/summary-setup');
 
 const STORE = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
 
@@ -350,6 +351,28 @@ for (const [name, { kind, seed, run, expect }] of Object.entries(CASES)) {
     assert.deepEqual({ ...outcomeOf(f, result), steps: result.steps }, expect);
   });
 }
+
+test('Check setup starts no active model on an older shared runtime while Repair is reachable', async (t) => {
+  const NEEDS_REPAIR = 'This model needs Repair before it can run.';
+  const cases = {
+    'an active model': { status: 'error', error: NEEDS_REPAIR },
+    'a retired model': { kind: 'retired', runs: true, status: 'ready', error: null },
+    'a device where Repair is unavailable': {
+      runs: true, options: { deviceMemory: { gpuCompatibility: 'incompatible' } }, status: 'ready', error: null,
+    },
+  };
+  for (const [name, { kind, options, runs = false, status, error }] of Object.entries(cases)) {
+    const f = createSummaryFixture(t, { kind });
+    f.putWeights(0);
+    f.put(path.join(f.oldRuntimeDir, 'extract', f.runtime.executableName), 'old');
+    f.saveRecord('ready');
+    const result = await f.run({ setup: validateSummaryModel, options });
+    assert.equal(result.steps.includes('smoke test'), runs, name);
+    assert.deepEqual([result.record.entry.status, result.record.entry.error], [status, error], name);
+    assert.equal(result.record.isDefault, true, name);
+    assert.deepEqual(result.files, { 'weights 0': 'weights', 'old runtime': 'old' }, name);
+  }
+});
 
 test('a memory reading that arrives late still refuses the model', async (t) => {
   const f = createSummaryFixture(t);

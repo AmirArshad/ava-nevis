@@ -39,12 +39,12 @@ const {
   getSummaryStatusTargetModelId,
 } = require('./setup-helpers');
 
-// True for an active model on a per-model legacy runtime folder when Repair can
-// install the pinned runtime on this device (the same repairFit the library uses).
-function isPerModelRuntimeRepairReachable({
+// True for an active model on an older runtime, shared or in its own folder, when
+// Repair can install the pinned one on this device (the repairFit the library uses).
+function isRuntimeRepairReachable({
   runtimeCache, model, artifact, platform, arch, catalog, cudaStatus, summaryCudaStatus, deviceMemory, distributionMode,
 }) {
-  if (runtimeCache?.legacyPerModelRuntime !== true || runtimeCache.runtimeOutdated !== true || !model || model.retired) {
+  if (runtimeCache?.runtimeOutdated !== true || !model || model.retired) {
     return false;
   }
   const primaryRuntimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, model.id);
@@ -149,12 +149,12 @@ async function validateSummaryModel({
     message = runtimeCache.reason;
   } else if (!cache.installed) {
     status = 'notConfigured';
-  } else if (cache.valid && runtimeCache.valid && isPerModelRuntimeRepairReachable({
+  } else if (cache.valid && runtimeCache.valid && isRuntimeRepairReachable({
     runtimeCache, model: selectedModel, artifact: cache.artifact, platform, arch, catalog,
     cudaStatus, summaryCudaStatus, deviceMemory, distributionMode,
   })) {
-    // Decision D13: an active model whose Repair is reachable does not run on an
-    // unpinned per-model folder, not even for the setup smoke test.
+    // An active model whose Repair is reachable does not run on an older runtime,
+    // not even for the setup smoke test.
     status = 'error';
     message = SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE;
   } else if (cache.valid && runtimeCache.valid && typeof runtimeValidator === 'function') {
