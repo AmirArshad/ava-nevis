@@ -16,13 +16,13 @@ from datetime import datetime
 from typing import Dict, List, Optional
 import sys
 import shutil
-import stat
 import threading
 
 from filelock import FileLock
 
 from meetings import cli as meeting_cli
 from meetings import delete_tx as meeting_delete
+from meetings import leftovers as meeting_leftovers
 from meetings import normalization as meeting_norm
 from meetings import paths as meeting_paths
 from meetings import scan_import as meeting_scan
@@ -67,8 +67,8 @@ class MeetingManager:
         self.scan_recovery_lock_file = self.recordings_dir / "scan_recovery.lock"
         self._scan_recovery_thread_lock = threading.RLock()
         self._scan_recovery_file_lock = FileLock(str(self.scan_recovery_lock_file), timeout=120)
-        # The bytes of a damaged library file that could not be backed up yet.
-        self._damage_without_backup: Optional[bytes] = None
+        # The bytes of a damaged library file until it is safe to overwrite that file.
+        self._unsecured_damage: Optional[bytes] = None
 
         # Another process can initialize and write History while we wait for the lock.
         if not self.metadata_file.exists():
@@ -95,6 +95,14 @@ class MeetingManager:
     def _backup_corrupt_metadata(self, raw_bytes: bytes) -> Path:
         """Keep the exact bytes of a damaged metadata file. Raises when that fails."""
         return meeting_store.backup_corrupt_metadata(self, raw_bytes)
+
+    def _record_leftovers_in_doubt(self, *, library_missing: bool = False) -> None:
+        """Remember what a damaged or missing library can no longer account for. Raises when that fails."""
+        meeting_leftovers.record_doubt(self, library_missing=library_missing)
+
+    def _settle_interrupted_deletes_unlocked(self) -> None:
+        """Put back or remove the files of a delete that was cut off."""
+        meeting_leftovers.settle_interrupted_deletes(self)
 
     def _save_meetings_unlocked(self, meetings: List[Dict]):
         """Atomically save meetings without acquiring the metadata guard."""
@@ -199,6 +207,7 @@ class MeetingManager:
         # Read every raw record before deduplication, which may otherwise discard
         # a record that still owns an import's audio.
         referenced = {str(Path(m['audioPath']).resolve(strict=False)) for m in meetings}
+        doubt = meeting_leftovers.names_in_doubt(self)
         for marker in markers:
             match = re.fullmatch(r'\.meeting-import-(\d{8}_\d{6}(?:_\d+)?)', marker.name)
             if not match or marker.is_symlink() or not marker.is_dir():
@@ -207,6 +216,8 @@ class MeetingManager:
             audio = self.recordings_dir / f'{stem}.opus'
             transcript = self.recordings_dir / f'{stem}.md'
             if str(audio.resolve(strict=False)) not in referenced:
+                if doubt is None or marker.name in doubt:
+                    continue  # The library may have lost this import. The scan lists its audio again.
                 for path in (audio, transcript):
                     path.unlink(missing_ok=True)
             marker.rmdir()
@@ -281,10 +292,7 @@ class MeetingManager:
 
         if is_import:
             for source in (source_audio, source_transcript):
-                # Windows needs a writable handle for FlushFileBuffers.
-                source.chmod(source.stat().st_mode | stat.S_IWRITE)
-                with source.open('r+b') as staged:
-                    os.fsync(staged.fileno())
+                meeting_store.flush_file(source)
 
         with self._metadata_guard():
             self._reconcile_import_transactions_unlocked()
@@ -343,8 +351,11 @@ class MeetingManager:
                 persisted_transcript_path = new_transcript_path
                 print(f"Persisted transcript to: {new_transcript_path}", file=sys.stderr)
 
-                if marker:
-                    self._sync_recordings_dir()
+                # The originals go after the save, so the copies must be on disk before it.
+                if not marker:
+                    meeting_store.flush_file(new_audio_path)
+                    meeting_store.flush_file(new_transcript_path)
+                self._sync_recordings_dir()
 
                 meeting = {
                     "id": meeting_id,
@@ -1205,9 +1216,14 @@ class MeetingManager:
             max_retries = 3
             retry_delay = 0.5  # 500ms
 
+            meetings = [m for m in meetings if m['id'] != meeting_id]
+            still_used = meeting_leftovers.references_by_name(meetings)
+
             moved_files: List[tuple[Path, Path, str]] = []
             try:
                 for label, file_path in self._meeting_file_references(meeting):
+                    if meeting_leftovers.is_referenced(still_used, file_path):
+                        continue
                     tombstone_path = meeting_delete.move_file_to_tombstone(
                         file_path,
                         label,
@@ -1219,7 +1235,7 @@ class MeetingManager:
 
                 # Commit metadata only after files have been moved out of their
                 # canonical paths. If metadata save fails, files are restored.
-                meetings = [m for m in meetings if m['id'] != meeting_id]
+                self._sync_recordings_dir()
                 self._save_meetings_unlocked(meetings)
             except Exception:
                 meeting_delete.restore_moved_files(moved_files)

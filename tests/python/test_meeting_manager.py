@@ -2975,3 +2975,365 @@ def test_a_row_with_one_odd_field_stays_usable(tmp_path, field, value):
     assert manager.delete_meeting('20260101_100000') is True
     assert manager.list_meetings() == []
     assert _library_backups(recordings) == []
+
+
+# --- Saves and deletes that are cut off ------------------------------------------------------------
+
+
+class _PowerCut(BaseException):
+    """Ends the work like a killed process: no ``except Exception`` may tidy up after it."""
+
+
+def _full_recording(recordings: Path, stamp: str):
+    """A row with every kind of file a recording can have, and the bytes of those files."""
+    row = _library_row(recordings, stamp)
+    stem = f'meeting_{stamp}'
+    extra = {name: recordings / f'{stem}{suffix}' for name, suffix in (
+        ('captions', '.transcript-1.captions.json'), ('sibling', '.captions.json'),
+        ('speakers', '.speakers.json'), ('json', '.summary.json'), ('markdown', '.summary.md'))}
+    for name, path in extra.items():
+        path.write_text(f'{name} {stamp}', encoding='utf-8')
+    row['captionsPath'] = str(extra['captions'])
+    row['ai'] = {'diarization': {'segmentsPath': str(extra['speakers'])},
+                 'summary': {'jsonPath': str(extra['json']), 'markdownPath': str(extra['markdown'])}}
+    return row, _contents(recordings, f'{stem}*')
+
+
+def _contents(folder: Path, pattern: str):
+    return {path.name: path.read_bytes() for path in folder.glob(pattern)}
+
+
+def _leftovers(recordings: Path):
+    return sorted(path.name for path in recordings.rglob('*.deleting.*'))
+
+
+def _cut_off_delete(recordings: Path, stamp: str, monkeypatch, *, after_save: bool):
+    manager = MeetingManager(str(recordings))
+    save = manager._save_meetings_unlocked
+
+    def cut(meetings):
+        if after_save:
+            save(meetings)
+        raise _PowerCut
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manager, '_save_meetings_unlocked', cut)
+        with pytest.raises(_PowerCut):
+            manager.delete_meeting(stamp)
+    assert _leftovers(recordings)
+
+
+def _scan(recordings: Path):
+    manager = MeetingManager(str(recordings))
+    result = manager.scan_and_sync_recordings()
+    return result, sorted(row['id'] for row in manager.list_meetings())
+
+
+@pytest.fixture
+def two_recordings(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    row, files = _full_recording(recordings, '20260101_100000')
+    kept = _library_row(recordings, '20260102_100000')
+    manager._save_meetings([row, kept])
+    return recordings, row, kept, files
+
+
+def test_add_forces_both_copies_to_disk_before_the_library(tmp_path, monkeypatch):
+    recordings = tmp_path / 'recordings'
+    audio, transcript = _create_source_files(recordings, 'recording')
+    manager = MeetingManager(str(recordings))
+    events = []
+    real_fsync = os.fsync
+
+    def noted(descriptor):
+        real_fsync(descriptor)
+        now = os.fstat(descriptor)
+        names = [path.name for path in [recordings, *recordings.iterdir()] if os.path.samestat(now, path.stat())]
+        events.extend(names)
+
+    save = manager._save_meetings_unlocked
+    monkeypatch.setattr(os, 'fsync', noted)
+    monkeypatch.setattr(manager, '_save_meetings_unlocked', lambda rows: (events.append('save'), save(rows)))
+    added = manager.add_meeting(str(audio), str(transcript), 1)
+    before = events[:events.index('save')]
+    assert before[:2] == [Path(added['audioPath']).name, Path(added['transcriptPath']).name]
+    if os.name == 'posix':
+        assert before[2:] == ['recordings']
+
+
+@pytest.mark.parametrize('refused', ['.opus', '.md'])
+def test_add_is_aborted_when_a_copy_cannot_be_forced_to_disk(tmp_path, monkeypatch, refused):
+    recordings = tmp_path / 'recordings'
+    audio, transcript = _create_source_files(recordings, 'recording')
+    manager = MeetingManager(str(recordings))
+    before = manager.metadata_file.read_bytes()
+    real_fsync = os.fsync
+
+    def refuse(descriptor):
+        if any(os.path.samestat(os.fstat(descriptor), path.stat()) for path in recordings.glob(f'meeting_*{refused}')):
+            raise OSError('disk refused the copy')
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(os, 'fsync', refuse)
+    with pytest.raises(OSError, match='disk refused the copy'):
+        manager.add_meeting(str(audio), str(transcript), 1)
+    assert audio.read_bytes() == b'audio-bytes' and transcript.is_file()
+    assert list(recordings.glob('meeting_*')) == []
+    assert manager.metadata_file.read_bytes() == before
+
+
+def test_scan_puts_back_the_files_of_a_delete_cut_off_before_the_save(two_recordings, monkeypatch):
+    recordings, row, _kept, files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    result, ids = _scan(recordings)
+    assert result['added'] == 0
+    assert ids == ['20260101_100000', '20260102_100000']
+    assert _contents(recordings, 'meeting_20260101_100000*') == files
+    assert _leftovers(recordings) == []
+
+
+def test_scan_removes_the_files_of_a_delete_cut_off_after_the_save(two_recordings, monkeypatch):
+    recordings, row, _kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=True)
+    result, ids = _scan(recordings)
+    assert (result['added'], ids) == (0, ['20260102_100000'])
+    assert _leftovers(recordings) == []
+    assert _contents(recordings, 'meeting_20260101_100000*') == {}
+    assert (recordings / 'meeting_20260102_100000.opus').is_file()
+
+
+@pytest.mark.parametrize('after_save', [False, True])
+def test_scan_settles_a_delete_whose_process_was_killed(two_recordings, after_save):
+    import subprocess
+    import sys
+
+    recordings, row, _kept, files = two_recordings
+    script = '''
+import os, sys
+from meeting_manager import MeetingManager
+manager = MeetingManager(sys.argv[1])
+save = manager._save_meetings_unlocked
+def die(meetings):
+    if sys.argv[3] == 'True':
+        save(meetings)
+    os._exit(73)
+manager._save_meetings_unlocked = die
+manager.delete_meeting(sys.argv[2])
+'''
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2] / 'backend'))
+    dead = subprocess.run([sys.executable, '-c', script, str(recordings), row['id'], str(after_save)],
+                          env=env, capture_output=True, timeout=30)
+    assert dead.returncode == 73, dead.stderr
+    assert _leftovers(recordings)
+    result, ids = _scan(recordings)
+    assert result['added'] == 0
+    assert ids == (['20260102_100000'] if after_save else ['20260101_100000', '20260102_100000'])
+    assert _contents(recordings, 'meeting_20260101_100000*') == ({} if after_save else files)
+    assert _leftovers(recordings) == []
+
+
+def test_the_repair_holds_the_library_lock(two_recordings, monkeypatch):
+    recordings, row, _kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=True)
+    manager = MeetingManager(str(recordings))
+    held = []
+    unlink = Path.unlink
+
+    def noted(self, *args, **kwargs):
+        if '.deleting.' in self.name:
+            held.append(manager._metadata_file_lock.is_locked)
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'unlink', noted)
+    manager.scan_and_sync_recordings()
+    assert held and all(held)
+
+
+@pytest.mark.parametrize('damage', [
+    'broken', 'empty file', 'null', 'empty list', 'missing', 'lost row', 'lost row, then saved', 'broken, then saved',
+    'missing, then a new recording', 'broken, then a new recording', 'row without audio',
+    'lost row, unlisted audio gone',
+])
+def test_leftovers_are_kept_when_the_library_cannot_be_trusted(two_recordings, monkeypatch, damage):
+    recordings, row, kept, files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    before = _contents(recordings, '.*.deleting.*')
+    assert sorted(before.values()) == sorted(files.values())
+    library = recordings / 'meetings.json'
+    if damage.startswith('missing'):
+        library.unlink()
+    else:
+        library.write_text({
+            'broken': '[{"id": "2026', 'empty file': '', 'null': 'null', 'empty list': '[]',
+            'lost row': json.dumps([None, kept]), 'row without audio': json.dumps([{'id': 'odd'}, kept]),
+        }[damage.partition(',')[0]], encoding='utf-8')
+    if damage.endswith('audio gone'):
+        Path(kept['audioPath']).unlink()
+    if damage.endswith('saved'):
+        MeetingManager(str(recordings))._add_meeting_direct(
+            kept['id'] if damage.startswith('broken') else 'other', kept['audioPath'], kept['transcriptPath'],
+            1, 'en', 'base', 'Kept')
+    if damage.endswith('new recording'):
+        audio, transcript = _create_source_files(recordings, 'new_recording')
+        MeetingManager(str(recordings)).add_meeting(str(audio), str(transcript), 1)
+    for _ in range(3):
+        _scan(recordings)
+    assert _contents(recordings, '.*.deleting.*') == before
+
+
+def test_a_backup_from_an_earlier_version_keeps_older_leftovers(two_recordings, monkeypatch):
+    recordings, row, kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    before = _contents(recordings, '.*.deleting.*')
+    # The earlier version backed the file up, went on with an empty list and saved.
+    (recordings / 'meetings.corrupt.20260101_000000.json').write_text('{broken', encoding='utf-8')
+    (recordings / 'meetings.json').write_text(json.dumps([kept]), encoding='utf-8')
+    _scan(recordings)
+    _scan(recordings)
+    assert _contents(recordings, '.*.deleting.*') == before
+
+
+def test_deletes_after_old_damage_are_still_settled(two_recordings, monkeypatch):
+    recordings, row, kept, _files = two_recordings
+    (recordings / 'meetings.json').write_text(json.dumps([None, row, kept]), encoding='utf-8')
+    MeetingManager(str(recordings)).update_meeting(row['id'], title='Renamed')
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=True)
+    _scan(recordings)
+    assert _leftovers(recordings) == []
+
+
+def test_putting_a_file_back_never_overwrites_a_newer_one(two_recordings, monkeypatch):
+    recordings, row, _kept, files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    transcript = Path(row['transcriptPath'])
+    transcript.write_text('newer', encoding='utf-8')
+    _scan(recordings)
+    assert transcript.read_text(encoding='utf-8') == 'newer'
+    assert list(_contents(recordings, '.*.deleting.*').values()) == [files[transcript.name]]
+    assert Path(row['audioPath']).read_bytes() == files[Path(row['audioPath']).name]
+
+
+@pytest.mark.parametrize('after_save', [False, True])
+def test_one_stuck_leftover_does_not_stop_the_scan_or_the_others(two_recordings, monkeypatch, after_save):
+    recordings, row, _kept, files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=after_save)
+    real_rename, real_unlink = os.rename, Path.unlink
+
+    def rename(source, target, *args, **kwargs):
+        if '.opus.deleting.' in str(source):
+            raise PermissionError('locked')
+        return real_rename(source, target, *args, **kwargs)
+
+    def unlink(self, *args, **kwargs):
+        if '.opus.deleting.' in self.name:
+            raise PermissionError('locked')
+        return real_unlink(self, *args, **kwargs)
+
+    (recordings / 'meeting_20260103_100000.opus').write_bytes(b'new')
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'rename', rename)
+        patch.setattr(Path, 'unlink', unlink)
+        assert _scan(recordings)[0]['added'] == 1
+        assert len(_leftovers(recordings)) == 1
+    _scan(recordings)
+    assert _leftovers(recordings) == []
+    assert _contents(recordings, 'meeting_20260101_100000*') == ({} if after_save else files)
+
+
+def test_the_repair_only_touches_regular_files_with_a_tombstone_name(two_recordings, tmp_path):
+    recordings, _row, _kept, _files = two_recordings
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / '.meeting_1.opus.deleting.1').write_bytes(b'outside')
+    others = [recordings / name for name in (
+        '.meeting_1.opus.deleting.x', 'meeting_1.opus.deleting.1', '.meeting_1.opus.deleting', '.deleting.1',
+        '.meeting_1.opus.deleting.1.2.3')]
+    for path in others:
+        path.write_bytes(b'other')
+    folder = recordings / '.meeting_2.opus.deleting.1'
+    folder.mkdir()
+    try:
+        (recordings / 'linked').symlink_to(outside, target_is_directory=True)
+        (recordings / '.meeting_3.opus.deleting.1').symlink_to(outside / '.meeting_1.opus.deleting.1')
+    except OSError as error:
+        pytest.skip(f'This system refuses to create a link: {error}')
+    _scan(recordings)
+    assert all(path.read_bytes() == b'other' for path in others)
+    assert folder.is_dir()
+    assert (recordings / '.meeting_3.opus.deleting.1').is_symlink()
+    assert (outside / '.meeting_1.opus.deleting.1').read_bytes() == b'outside'
+
+
+def test_still_listed_is_decided_by_path_before_duplicates_are_dropped(two_recordings, monkeypatch, tmp_path):
+    recordings, row, kept, files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    # Only a second row under a used ID points at the files, through a linked folder and in other letter case.
+    link = tmp_path / 'linked'
+    try:
+        link.symlink_to(recordings, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f'This system refuses to create a link: {error}')
+    text = json.dumps({**row, 'id': kept['id'], 'audioPath': kept['audioPath']})
+    text = text.replace(str(recordings / 'meeting_20260101'), str(link / 'MEETING_20260101'))
+    (recordings / 'meetings.json').write_text(f'[{json.dumps(kept)}, {text}]', encoding='utf-8')
+    _scan(recordings)
+    gone = {'meeting_20260101_100000.opus', 'meeting_20260101_100000.captions.json'}
+    assert set(_contents(recordings, 'meeting_20260101_100000*')) == set(files) - gone
+    assert len(_leftovers(recordings)) == 2
+
+
+def test_a_library_that_lists_the_files_in_another_folder_keeps_them(two_recordings, monkeypatch):
+    recordings, row, kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    before = _contents(recordings, '.*.deleting.*')
+    moved = json.dumps([row, kept]).replace(str(recordings), 'C:/old/recordings')
+    (recordings / 'meetings.json').write_text(moved, encoding='utf-8')
+    _scan(recordings)
+    assert _contents(recordings, '.*.deleting.*') == before
+
+
+def test_delete_keeps_a_file_that_another_recording_uses(two_recordings):
+    recordings, row, kept, _files = two_recordings
+    manager = MeetingManager(str(recordings))
+    manager._save_meetings([row, {**kept, 'audioPath': row['audioPath']}])
+    assert manager.delete_meeting(row['id']) is True
+    assert Path(row['audioPath']).is_file()
+    assert not Path(row['transcriptPath']).exists()
+
+
+def test_an_import_from_before_the_damage_survives_the_next_save(tmp_path):
+    recordings = tmp_path / 'recordings'
+    audio, transcript = _create_source_files(recordings / '.audio-import-test', 'audio')
+    manager = MeetingManager(str(recordings))
+    kept = _library_row(recordings, '20260102_100000')
+    imported = manager.add_meeting(str(audio), str(transcript), 1)
+    (recordings / f".meeting-import-{imported['id']}").mkdir()
+    # The damage lost the imported row, and the next save makes the file look healthy.
+    manager.metadata_file.write_text(json.dumps([None, kept]), encoding='utf-8')
+    manager.update_meeting(kept['id'], title='Renamed')
+    _result, ids = _scan(recordings)
+    assert Path(imported['audioPath']).read_bytes() == b'audio-bytes'
+    assert ids == sorted([kept['id'], imported['id']])
+
+
+def test_leftovers_seen_beside_an_empty_library_are_kept_after_a_new_recording(two_recordings, monkeypatch):
+    recordings, row, kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
+    before = _contents(recordings, '.*.deleting.*')
+    (recordings / 'meetings.json').write_text('[]', encoding='utf-8')
+    Path(kept['audioPath']).unlink()
+    assert _scan(recordings)[1] == []
+    audio, transcript = _create_source_files(recordings, 'new_recording')
+    MeetingManager(str(recordings)).add_meeting(str(audio), str(transcript), 1)
+    _scan(recordings)
+    assert _contents(recordings, '.*.deleting.*') == before
+
+
+def test_an_unreadable_record_of_doubt_keeps_every_leftover(two_recordings, monkeypatch):
+    recordings, row, _kept, _files = two_recordings
+    _cut_off_delete(recordings, row['id'], monkeypatch, after_save=True)
+    before = _contents(recordings, '.*.deleting.*')
+    (recordings / '.library-leftovers-to-keep').write_text('{broken', encoding='utf-8')
+    _scan(recordings)
+    assert _contents(recordings, '.*.deleting.*') == before

@@ -122,23 +122,22 @@ def parse_library(raw_bytes: bytes) -> LibraryContents:
 
 
 def read_library(manager) -> LibraryContents:
-    """Read the library file and keep an exact copy of a damaged one. Needs the metadata guard.
+    """Read the library file. Needs the metadata guard.
 
-    When the copy fails, reading goes on, and the next save tries again and refuses to continue
-    without it.
+    A damaged one gets an exact copy, and the leftovers it can no longer account for are recorded.
+    When that fails, reading goes on, and the next save tries again and refuses to continue without it.
     """
     manager._meetings_raw_cache = None
     sig = _metadata_stat_signature(manager.metadata_file)
     raw_bytes = manager.metadata_file.read_bytes()
     contents = parse_library(raw_bytes)
-    manager._damage_without_backup = None
+    manager._unsecured_damage = None
     if not contents.problem:
         manager._meetings_raw_cache = (sig, raw_bytes) if sig is not None else None
     else:
-        manager._damage_without_backup = raw_bytes
+        manager._unsecured_damage = raw_bytes
         try:
-            backup_path = manager._backup_corrupt_metadata(raw_bytes)
-            manager._damage_without_backup = None
+            backup_path = _secure_damage(manager)
             print(
                 f"Warning: meetings metadata was corrupt ({contents.problem}) "
                 f"and has been backed up to {backup_path.name}",
@@ -150,6 +149,14 @@ def read_library(manager) -> LibraryContents:
                 file=sys.stderr,
             )
     return contents
+
+
+def _secure_damage(manager) -> Path:
+    """Make it safe to overwrite the damaged library file. Raises when that fails."""
+    backup_path = manager._backup_corrupt_metadata(manager._unsecured_damage)
+    manager._record_leftovers_in_doubt()
+    manager._unsecured_damage = None
+    return backup_path
 
 
 def load_meetings_unlocked(manager) -> List[Dict]:
@@ -231,8 +238,8 @@ def sync_directory(os_mod, directory: Path) -> None:
         pass  # Directory fsync is unavailable on Windows.
 
 
-def save_meetings_unlocked(manager, meetings: List[Dict]):
-    """Atomically save meetings without acquiring the metadata guard.
+def write_atomically(folder: Path, target: Path, payload: bytes) -> None:
+    """Replace a file through a temp file that is already on disk.
 
     Uses ``meeting_manager.os`` so characterization tests that monkeypatch
     ``meeting_manager.os.replace`` still intercept the atomic write.
@@ -241,14 +248,10 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
     import meeting_manager as meeting_manager_module
 
     os_mod = meeting_manager_module.os
-    if manager._damage_without_backup is not None:
-        manager._backup_corrupt_metadata(manager._damage_without_backup)
-        manager._damage_without_backup = None
-    payload = json.dumps(meetings, indent=2, ensure_ascii=False).encode('utf-8')
     temp_fd, temp_path = tempfile.mkstemp(
         prefix='meetings.',
         suffix='.tmp',
-        dir=str(manager.recordings_dir),
+        dir=str(folder),
     )
 
     try:
@@ -257,17 +260,24 @@ def save_meetings_unlocked(manager, meetings: List[Dict]):
             f.flush()
             os_mod.fsync(f.fileno())
 
-        os_mod.replace(temp_path, manager.metadata_file)
-        new_sig = _metadata_stat_signature(manager.metadata_file)
-        manager._meetings_raw_cache = (new_sig, payload) if new_sig is not None else None
-
-        sync_directory(os_mod, manager.recordings_dir)
-    except BaseException:
-        manager._meetings_raw_cache = None
-        raise
+        os_mod.replace(temp_path, target)
+        sync_directory(os_mod, folder)
     finally:
         if os_mod.path.exists(temp_path):
             os_mod.unlink(temp_path)
+
+
+def save_meetings_unlocked(manager, meetings: List[Dict]):
+    """Atomically save meetings without acquiring the metadata guard."""
+    if manager._unsecured_damage is not None:
+        _secure_damage(manager)
+    elif not manager.metadata_file.exists():
+        manager._record_leftovers_in_doubt(library_missing=True)
+    payload = json.dumps(meetings, indent=2, ensure_ascii=False).encode('utf-8')
+    manager._meetings_raw_cache = None
+    write_atomically(manager.recordings_dir, manager.metadata_file, payload)
+    new_sig = _metadata_stat_signature(manager.metadata_file)
+    manager._meetings_raw_cache = (new_sig, payload) if new_sig is not None else None
 
 
 def list_meetings_locked(manager) -> List[Dict]:
@@ -295,7 +305,7 @@ def list_meetings_locked(manager) -> List[Dict]:
             duplicates_found += 1
 
     # Without a backup the duplicates only stay out of the answer, not out of the file.
-    if duplicates_found > 0 and manager._damage_without_backup is None:
+    if duplicates_found > 0 and manager._unsecured_damage is None:
         print(f"Warning: Found and removed {duplicates_found} duplicate meeting(s) from database", file=sys.stderr)
         manager._save_meetings_unlocked(unique_meetings)
 

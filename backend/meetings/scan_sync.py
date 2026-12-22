@@ -19,8 +19,9 @@ from . import scan_import as meeting_scan
 
 
 def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
-    """Settle unfinished imports. Returns the audio names and the ids that History holds."""
+    """Settle unfinished deletes and imports. Returns the audio names and the ids that History holds."""
     with manager._metadata_guard():
+        manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()
         snapshot_meetings = manager._list_meetings_locked()
         snapshot_audio_names = {
