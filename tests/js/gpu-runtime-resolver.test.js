@@ -232,6 +232,23 @@ test('Table-driven Windows resolver matrix: {none, 13, 13 without cuDNN, 12 only
   }
 });
 
+test('the Store message for Parakeet GPU names what is missing and links to it', () => {
+  const links = { cuda: 'https://developer.nvidia.com/cuda-downloads', cudnn: 'https://developer.nvidia.com/cudnn-downloads' };
+  const noFolder = (part) => ({ ...part, binDir: null, ...(part.installations ? { installations: [] } : {}) });
+  const full = makeWinSystemCuda('cuda13');
+  for (const [name, systemCuda, missing, urls] of [
+    ['no cuDNN', makeWinSystemCuda('cuda13_without_cudnn'), 'cuDNN 9 (for CUDA 13)', [links.cudnn]],
+    ['nothing', makeWinSystemCuda('driver_only'), 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)', [links.cuda, links.cudnn]],
+    ['no Toolkit', { ...full, cuda13: null, backends: {} }, 'CUDA 13 Toolkit', [links.cuda]],
+    ['a Toolkit without its folder', { ...full, cuda13: noFolder(full.cuda13), backends: {} }, 'CUDA 13 Toolkit', [links.cuda]],
+    ['cuDNN without its folder', { ...full, cudnn9: noFolder(full.cudnn9), backends: {} }, 'cuDNN 9 (for CUDA 13)', [links.cudnn]],
+  ]) {
+    const result = resolveFeatureGpuRuntime({ platform: 'win32', arch: 'x64', channel: 'store', feature: 'parakeetGpu', systemCuda });
+    assert.deepEqual([result.ready, result.missingPiece, result.links.map((link) => link.url)], [false, missing, urls], name);
+    assert.equal(result.reason, `${missing} was not detected.`, name);
+  }
+});
+
 test('Table-driven Linux and macOS resolver matrix preserves Linux Speaker Identification driver-only and CUDA 13 Summaries invariants', () => {
   const linuxStates = {
     none: { statusCode: 'noDevice', deviceAvailable: false },

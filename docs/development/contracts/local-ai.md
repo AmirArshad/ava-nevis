@@ -511,7 +511,10 @@ in the same session, and leaves no candidate transcript or captions,
 unless the commit was already sent and nothing proves that it was not saved
 (see `meeting-persistence.md`). A cancel that arrives after the job ended answers
 `NO_SUCH_JOB` and leaves no cancel flag. Retry checks the audio and transcript files
-before it saves its request, so a refused Retry changes nothing in the library. History
+before it saves its request, so a refused Retry changes nothing in the library.
+A cancel of a set-up or a file check of either engine has one code,
+`AI_ADDON_SETUP_CANCELLED`, in the progress event and in the reply, whatever error the
+cancel caused. History
 renders the persisted codes `PARAKEET_ARTIFACT_INVALID`, `PARAKEET_RUNTIME_INVALID`,
 `PARAKEET_GPU_UNAVAILABLE`, `PARAKEET_SELECTION_UNAVAILABLE`,
 `PARAKEET_NOT_INSTALLED`, `PARAKEET_UNSUPPORTED_LANGUAGE` and `WHISPER_RETIRED`

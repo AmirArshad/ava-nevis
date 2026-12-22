@@ -346,10 +346,11 @@ test('a failure is reported as an error or a cancel, with its code', async () =>
   ]) {
     for (const [name, hook, phase, code] of [
       ['without a code', () => fail('stopped'), 'error', missing], ['with a code', () => fail('stopped', 'E'), 'error', 'E'],
-      ['cancelled by either code', () => fail('stopped', cancelCode), 'cancelled', cancelCode],
+      // Whatever a cancel made fail, the event and the reply carry the one cancel code.
+      ['cancelled by the engine code', () => fail('stopped', cancelCode), 'cancelled', 'AI_ADDON_SETUP_CANCELLED'],
       ['cancelled by the shared code', () => fail('stopped', 'AI_ADDON_SETUP_CANCELLED'), 'cancelled', 'AI_ADDON_SETUP_CANCELLED'],
-      ['cancelled, with another code', (job) => { job.cancel(); fail('stopped', 'E'); }, 'cancelled', 'E'],
-      ...(engine === QWEN ? [['cancelled without a code', cancelThenFail, 'cancelled', 'AI_ADDON_SETUP_CANCELLED']] : []),
+      ['cancelled, with another code', (job) => { job.cancel(); fail('stopped', 'E'); }, 'cancelled', 'AI_ADDON_SETUP_CANCELLED'],
+      ['cancelled without a code', cancelThenFail, 'cancelled', 'AI_ADDON_SETUP_CANCELLED'],
     ]) {
       const harness = createHandlers({ points: { [point]: hook } });
       const reply = await harness.invoke(channel, { engine });
@@ -359,14 +360,5 @@ test('a failure is reported as an error or a cancel, with its code', async () =>
       assert.deepEqual([event.phase, event.code, event.message, event.modelId], [phase, code, 'stopped', engine === QWEN ? MODEL_ID : undefined], label);
       assert.equal(harness.log.at(-1), engine === QWEN ? event : 'forget probes', label);
     }
-  }
-});
-
-test('known fault: a Parakeet cancel without a code has one code in its event and another in its reply', async () => {
-  // A later fix gives both the cancel code and changes this test on purpose.
-  for (const [channel, point] of [[SETUP, 'set up'], [CHECK, 'check files']]) {
-    const harness = createHandlers({ points: { [point]: (job) => { job.cancel(); fail('stopped'); } } });
-    const { code } = await harness.invoke(channel, { engine: 'parakeet' });
-    assert.deepEqual([harness.log.at(-2).phase, harness.log.at(-2).code, code], ['cancelled', 'AI_ADDON_SETUP_CANCELLED', 'PARAKEET_ARTIFACT_INVALID']);
   }
 });

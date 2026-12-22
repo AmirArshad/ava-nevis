@@ -307,13 +307,12 @@ test('the free space that a set-up asks for counts only the parts it downloads',
   }
 });
 
-test('known fault: a cancel while an installed model is checked can be reported as low disk space', async (t) => {
-  // A later fix that stops at the cancel changes this test on purpose.
+test('a cancel while an installed model is checked is a cancel, not low disk space', async (t) => {
   const setup = createSetup(t, LINUX);
   setup.seed(['model', 'runtime']);
   const fsModule = { ...fs, statfsSync: () => ({ bsize: 1, bavail: 1 }),
     createReadStream: (...args) => { setup.controller.abort(); return fs.createReadStream(...args); } };
-  await assert.rejects(setup.run({ fsModule }), { code: 'INSUFFICIENT_DISK_SPACE' });
+  await assert.rejects(setup.run({ fsModule }), { code: CANCELLED });
   assert.equal(setup.controller.signal.aborted, true);
   assert.deepEqual(setup.tree(), setup.installed());
 });
@@ -444,12 +443,11 @@ test('the size of a download is read without following links, where the file sys
   assert.equal(without.log.at(-1), 'got weights.gguf');
 });
 
-test('known fault: a queue that fails after the install is finished leaves no install behind', async (t) => {
-  // Both older parts are gone by then, so the clean-up removes the only copy. A later fix changes this test on purpose.
+test('a queue that fails after the install is finished leaves the new install in place', async (t) => {
   const setup = createSetup(t, LINUX);
   setup.seed(['model', 'runtime'], ['model', 'runtime']);
   await assert.rejects(setup.run({ runPromotion: async ({ action }) => { await action(); throw new Error('late'); } }), /late/);
-  assert.deepEqual(Object.keys(setup.tree()).filter((name) => !name.endsWith('/')), []);
+  assert.deepEqual(setup.tree(), left(setup.installed()));
 });
 
 test('when a folder cannot move into place, both older parts return', async (t) => {

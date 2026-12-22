@@ -76,17 +76,6 @@ function isComputeCapabilityUnsupported(computeCapability) {
   return Number.isFinite(numeric) && numeric < CUDA_13_MIN_COMPUTE_CAPABILITY;
 }
 
-function hasSystemCudnn13(systemCuda) {
-  const cudnn9 = systemCuda && systemCuda.cudnn9;
-  if (!cudnn9 || !cudnn9.found) {
-    return false;
-  }
-  if (Array.isArray(cudnn9.installations) && cudnn9.installations.length > 0) {
-    return cudnn9.installations.some((item) => item && item.cudaMajor === 13);
-  }
-  return cudnn9.cudaMajor === 13;
-}
-
 function getSystemCudnn13BinDir(systemCuda) {
   const cudnn9 = systemCuda && systemCuda.cudnn9;
   if (!cudnn9 || !cudnn9.found) {
@@ -236,11 +225,10 @@ function resolveWindowsSummaries({ channel, existingManaged, backends, cuda13, c
 
 function resolveWindowsParakeetGpu({ channel, existingManaged, systemCuda, backends, cuda13, cuda12 }) {
   const parakeetBackend = backends.parakeetGpu || null;
-  const cudnn13Found = hasSystemCudnn13(systemCuda);
   const cudnn13BinDir = getSystemCudnn13BinDir(systemCuda);
   const systemParakeetReady = Boolean(
     (parakeetBackend && parakeetBackend.ready && Array.isArray(parakeetBackend.binDirs) && parakeetBackend.binDirs.length > 0)
-    || (cuda13 && cuda13.binDir && cudnn13Found && cudnn13BinDir),
+    || (cuda13 && cuda13.binDir && cudnn13BinDir),
   );
 
   if (channel === 'direct') {
@@ -287,12 +275,13 @@ function resolveWindowsParakeetGpu({ channel, existingManaged, systemCuda, backe
     });
   }
 
-  const needsCuda13 = !cuda13;
-  const needsCudnn13 = !cudnn13Found;
+  // A part without its folder cannot be used, so it counts as missing. One of the two is missing here.
+  const needsCuda13 = !(cuda13 && cuda13.binDir);
+  const needsCudnn13 = !cudnn13BinDir;
   const missingPiece = needsCuda13 && needsCudnn13
     ? 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)'
     : (needsCuda13 ? 'CUDA 13 Toolkit' : 'cuDNN 9 (for CUDA 13)');
-  const isCuda12Only = needsCuda13 && Boolean(cuda12);
+  const isCuda12Only = !cuda13 && Boolean(cuda12);
 
   const links = [];
   if (needsCuda13) links.push(CUDA_13_LINK);

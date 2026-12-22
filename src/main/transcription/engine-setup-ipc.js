@@ -57,6 +57,13 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
   }
 
+  /** A cancelled operation has one code, whatever the cancel made fail, so it is never shown as an error. */
+  function describeSetupFailure(error, controller, fallbackCode) {
+    const isCancelled = controller.signal.aborted
+      || ['AI_ADDON_SETUP_CANCELLED', 'PARAKEET_SETUP_CANCELLED', 'QWEN3_ASR_SETUP_CANCELLED'].includes(error.code);
+    return { isCancelled, code: isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : (error.code || fallbackCode) };
+  }
+
   function sendParakeetProgress(operationId, phase, extra = {}) {
     const existing = parakeetSetupSnapshots.get(operationId);
     const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
@@ -499,12 +506,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         device: setupResult?.device || updatedStatus.device,
       };
     } catch (error) {
-      const isCancelled = Boolean(
-        error.code === 'AI_ADDON_SETUP_CANCELLED'
-        || error.code === 'QWEN3_ASR_SETUP_CANCELLED'
-        || controller.signal.aborted,
-      );
-      const code = error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'QWEN3_ASR_ARTIFACT_INVALID');
+      const { isCancelled, code } = describeSetupFailure(error, controller, 'QWEN3_ASR_ARTIFACT_INVALID');
       sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
         modelId,
         code,
@@ -591,19 +593,15 @@ function registerEngineSetupIpc(ipcMain, context) {
       sendParakeetProgress(operationId, 'completed', { status: status?.status || 'ready' });
       return { ...status, operationId };
     } catch (error) {
-      const isCancelled = Boolean(
-        error.code === 'AI_ADDON_SETUP_CANCELLED'
-        || error.code === 'PARAKEET_SETUP_CANCELLED'
-        || controller.signal.aborted,
-      );
+      const { isCancelled, code } = describeSetupFailure(error, controller, 'PARAKEET_ARTIFACT_INVALID');
       sendParakeetProgress(operationId, isCancelled ? 'cancelled' : 'error', {
-        code: error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'PARAKEET_ARTIFACT_INVALID'),
+        code,
         message: error.message,
       });
       return {
         ok: false,
         operationId,
-        code: error.code || 'PARAKEET_ARTIFACT_INVALID',
+        code,
         message: error.message,
       };
     } finally {
@@ -776,12 +774,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         validation: validationResult.bootstrapResult,
       };
     } catch (error) {
-      const isCancelled = Boolean(
-        error.code === 'AI_ADDON_SETUP_CANCELLED'
-        || error.code === 'QWEN3_ASR_SETUP_CANCELLED'
-        || controller.signal.aborted,
-      );
-      const code = error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'QWEN3_ASR_RUNTIME_INVALID');
+      const { isCancelled, code } = describeSetupFailure(error, controller, 'QWEN3_ASR_RUNTIME_INVALID');
       sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
         modelId,
         code,
@@ -853,19 +846,15 @@ function registerEngineSetupIpc(ipcMain, context) {
       sendParakeetProgress(operationId, 'completed', { status: status?.status || 'ready' });
       return { ...status, operationId };
     } catch (error) {
-      const isCancelled = Boolean(
-        error.code === 'AI_ADDON_SETUP_CANCELLED'
-        || error.code === 'PARAKEET_SETUP_CANCELLED'
-        || controller.signal.aborted,
-      );
+      const { isCancelled, code } = describeSetupFailure(error, controller, 'PARAKEET_ARTIFACT_INVALID');
       sendParakeetProgress(operationId, isCancelled ? 'cancelled' : 'error', {
-        code: error.code || (isCancelled ? 'AI_ADDON_SETUP_CANCELLED' : 'PARAKEET_ARTIFACT_INVALID'),
+        code,
         message: error.message,
       });
       return {
         ok: false,
         operationId,
-        code: error.code || 'PARAKEET_ARTIFACT_INVALID',
+        code,
         message: error.message,
       };
     } finally {

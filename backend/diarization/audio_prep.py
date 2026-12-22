@@ -8,6 +8,9 @@ from pathlib import Path
 
 from common.wav_extent import verify_riff_wav_data_extent
 
+# ``wave`` raises RuntimeError when a chunk of a damaged file runs past the end.
+UNREADABLE_WAV_ERRORS = (wave.Error, OSError, EOFError, RuntimeError)
+
 
 def is_pcm16_mono_16k_wav(audio_path: Path) -> bool:
     """Return True if ``audio_path`` is already a valid 16 kHz mono PCM S16LE RIFF WAV."""
@@ -33,7 +36,7 @@ def is_pcm16_mono_16k_wav(audio_path: Path) -> bool:
             nframes = handle.getnframes()
             if nframes <= 0 or not verify_riff_wav_data_extent(audio_path, nframes * 2, st.st_size):
                 return False
-    except (wave.Error, OSError, EOFError):
+    except UNREADABLE_WAV_ERRORS:
         return False
     return True
 
@@ -81,5 +84,5 @@ def get_audio_duration_seconds(audio_path: Path) -> float:
             if frame_rate <= 0:
                 return 0.0
             return float(handle.getnframes()) / float(frame_rate)
-    except (wave.Error, OSError):
+    except UNREADABLE_WAV_ERRORS:
         return 0.0

@@ -990,9 +990,11 @@ async function promoteQwen3AsrSetup({
     qwen3AsrSetupState.runtimePromotion = promoteStagedDirectory(userDataDir, stageRuntimeDir, targetRuntimeDir, opId, fsModule);
   }
 
-  // Both promotions succeeded; remove backups.
-  qwen3AsrSetupState.modelPromotion?.commit();
-  qwen3AsrSetupState.runtimePromotion?.commit();
+  // Both parts are in place. From here on a failure must not roll the finished install back.
+  const promotions = [qwen3AsrSetupState.modelPromotion, qwen3AsrSetupState.runtimePromotion];
+  qwen3AsrSetupState.modelPromotion = null;
+  qwen3AsrSetupState.runtimePromotion = null;
+  for (const promotion of promotions) promotion?.commit();
 }
 
 /**
@@ -1078,6 +1080,9 @@ async function setupQwen3Asr({
       qwen3AsrSetupState.runtimeAlreadyValid = false;
     }
   }
+
+  // A cancel also makes the checks above fail, which must not look like a damaged install.
+  throwIfCanceled(cancelSignal);
 
   const modelDownloadBytes = qwen3AsrSetupState.modelAlreadyValid ? 0 : sumBytes(modelSpec.files);
   const runtimeDownloadBytes = qwen3AsrSetupState.runtimeAlreadyValid ? 0 : runtimeSpec.sizeBytes;

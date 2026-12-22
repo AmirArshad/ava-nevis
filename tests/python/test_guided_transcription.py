@@ -316,6 +316,33 @@ def test_audio_prep_rejects_junk_chunk_truncated_riff_wav(tmp_path):
     assert is_pcm16_mono_16k_wav(bad_wav) is False
 
 
+def test_prepare_diarization_audio_converts_a_wav_that_python_cannot_read(tmp_path, monkeypatch):
+    """A chunk that runs past the end makes ``wave`` raise RuntimeError; FFmpeg may still read the file."""
+    import struct
+    from diarization import audio_prep
+
+    fmt_payload = struct.pack("<HHIIHH", 1, 1, 16000, 32000, 2, 16)
+    body = (
+        b"WAVE"
+        + b"LIST" + struct.pack("<I", 100_000) + b"INFO"
+        + b"fmt " + struct.pack("<I", len(fmt_payload)) + fmt_payload
+        + b"data" + struct.pack("<I", 200) + b"\x01\x00" * 100
+    )
+    damaged = tmp_path / "damaged.wav"
+    damaged.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+
+    def fake_convert(cmd, **_kwargs):
+        Path(cmd[-1]).write_bytes(b"converted")
+        return type("Proc", (), {"returncode": 0})()
+
+    monkeypatch.setattr(audio_prep.subprocess, "run", fake_convert)
+    converted = audio_prep.prepare_diarization_audio(str(damaged), str(work_dir), ffmpeg_path="ffmpeg")
+    assert converted.read_bytes() == b"converted"
+    assert audio_prep.get_audio_duration_seconds(damaged) == 0.0
+
+
 def test_assign_words_to_speaker_turns_matches_linear_reference_and_handles_repeated_words():
     """L3: randomized differential test against exact linear-scan reference + repeated-word scalability."""
     import random
