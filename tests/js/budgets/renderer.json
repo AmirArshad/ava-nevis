@@ -7,7 +7,6 @@
     "startRecording": [363],
     "renderModelCard": [299],
     "checkGPUStatus": [365],
-    "renderUpdateUi": [264],
     "renderChatStream": [251],
     "renderOnboardingTranscriptionStep": [275]
   }

@@ -270,14 +270,7 @@ function applyUpdateButtonVariant(button, variant) {
   }
 }
 
-function renderUpdateUi() {
-  const vm = buildUpdateViewModel(updateUiState || {}, {
-    isRecordingActive: isRecordingActiveForUpdate(),
-    dismissedVersion: dismissedUpdateVersion,
-    aiConfirmPending: updateAiConfirmPending,
-  });
-
-  // Surface 1: Left-rail indicator
+function renderUpdateRail(vm) {
   const railBtn = document.getElementById('rail-update-btn');
   if (railBtn) {
     const shouldShowRailBtn = Boolean(vm.rail.visible || updatePopoverOpen);
@@ -322,8 +315,9 @@ function renderUpdateUi() {
     if (iconSpinner) iconSpinner.toggleAttribute('hidden', vm.rail.iconKind !== 'spinner');
     if (iconAlert) iconAlert.toggleAttribute('hidden', vm.rail.iconKind !== 'alert');
   }
+}
 
-  // Surface 2: Anchored popover
+function renderUpdatePopover(vm) {
   const popover = document.getElementById('update-popover');
   const chip = document.getElementById('update-status-chip');
   const chipLabel = document.getElementById('update-status-chip-label');
@@ -444,8 +438,9 @@ function renderUpdateUi() {
         : vm.popover.title;
     }
   }
+}
 
-  // Surface 3: Settings -> Updates card
+function renderUpdateSettingsCard(vm) {
   const settingsBadge = document.getElementById('update-settings-badge');
   const settingsDescription = document.getElementById('update-settings-description');
   const settingsVersion = document.getElementById('update-settings-version');
@@ -533,6 +528,23 @@ function renderUpdateUi() {
   if (autoDownloadHint) {
     autoDownloadHint.textContent = vm.settings.autoDownload.hint;
   }
+}
+
+function renderUpdateUi() {
+  const vm = buildUpdateViewModel(updateUiState || {}, {
+    isRecordingActive: isRecordingActiveForUpdate(),
+    dismissedVersion: dismissedUpdateVersion,
+    aiConfirmPending: updateAiConfirmPending,
+  });
+
+  // Surface 1: Left-rail indicator
+  renderUpdateRail(vm);
+
+  // Surface 2: Anchored popover
+  renderUpdatePopover(vm);
+
+  // Surface 3: Settings -> Updates card
+  renderUpdateSettingsCard(vm);
 }
 
 async function handleUpdateAction(action) {
