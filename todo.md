@@ -272,7 +272,13 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 - [x] Hosted CI green on Windows, macOS and Linux for the split of `macos_recorder.py`: run `50963079859` on `d8d2446e`, the last push that changes code or tests. It skipped the packaged macOS app, which was built and checked on a Mac instead.
 - [x] Decide when to fix the [older faults](docs/development/V0_5_3_CODE_HEALTH.md#faults-found-and-not-fixed) part B found. Decided `2026-12-22`: all of them in `v0.5.3`, in the Phase 3 slices that change the same files.
 
+**Phase R review before Phase 3:**
+
+- [ ] **`R.12`** Review the code as it stands, split by user flow (recording, transcription, AI model set-up, Chat with library and search, screens). Read-only and blind: it judges the current code and its tests on their own merits, with no comparison to the old code. One pass. New confirmed bugs join Phase 3.
+
 ### Phase 3 — Small fixes
+
+Lands in two pushes (decided `2026-12-22`). **3A**, recordings and saved data: `3.2`, `3.6`–`3.14`, `3.21`, `3.22`. **3B**, everything else. The open Windows recording check of Phase R part B runs before 3A changes the recorder.
 
 Slices `3.1`–`3.5` were found in the `v0.5.1` Windows smoke. The cancelled-summary temp folder fix is slice `1.4` and the wording fix is slice `2.6`.
 
