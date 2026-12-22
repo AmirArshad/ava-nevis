@@ -988,6 +988,22 @@ def test_recovery_handoffs_survive_lost_response_and_ack_individually(tmp_path, 
         acknowledge_recovery_handoff(tmp_path, item['audioPath'])  # Idempotent ack.
 
 
+def test_a_scanner_that_holds_the_handoff_for_a_moment_does_not_fail_the_save(tmp_path, monkeypatch):
+    replace, refused = os.replace, []
+
+    def held(source, target):
+        if len(refused) < 2:
+            refused.append(target)
+            raise PermissionError(13, "in use by another process")
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", held)
+    write_recovery_handoff(tmp_path, "recording_held", str(tmp_path / "recording_held.opus"), 1.0,
+                           {"engine": "qwen3-asr"})
+    assert len(refused) == 2
+    assert json.loads((tmp_path / "recording_held.recovery-request.json").read_text())["transcriptionSelection"]
+
+
 def test_handoff_write_failure_keeps_manifest_and_promoted_audio(tmp_path, monkeypatch):
     import backend.audio.capture_recovery as recovery
     _patch_finalize_io(monkeypatch)

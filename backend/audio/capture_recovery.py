@@ -28,6 +28,7 @@ from .capture_manifest import (
     SESSION_LOCK_FILENAME,
     CaptureManifestCoordinator,
     CaptureManifestError,
+    _replace_manifest_with_retry,
     is_discarded_manifest_data,
     validate_manifest_data,
     validate_started_at_iso,
@@ -338,7 +339,7 @@ def write_recovery_handoff(
         json.dump(payload, handle, ensure_ascii=False)
         handle.flush()
         sync_handle(handle.fileno())
-    os.replace(temporary, target)
+    _replace_manifest_with_retry(temporary, target)
     sync_folder(root)
 
 
