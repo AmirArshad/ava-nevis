@@ -541,542 +541,15 @@ function renderSummaryModelLibrary(library) {
   toolbar.appendChild(checkDevice);
   container.appendChild(toolbar);
 
-  const createDisclosureChevron = () => {
-    if (typeof document.createElementNS !== 'function') return null;
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('class', 'summary-library-chevron');
-    svg.setAttribute('width', '14');
-    svg.setAttribute('height', '14');
-    svg.setAttribute('viewBox', '0 0 16 16');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '1.75');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    svg.setAttribute('aria-hidden', 'true');
-    const pathEl = document.createElementNS(ns, 'path');
-    pathEl.setAttribute('d', 'M6 4l4 4-4 4');
-    svg.appendChild(pathEl);
-    return svg;
-  };
-  const formatCompactMemoryBytes = (bytes) => formatBytes(bytes).replace(/\.0(?=\s[A-Z]+$)/, '');
-  const tierOrder = ['compact', 'balanced', 'high-capability'];
-  const tierLabels = {
-    compact: 'Compact',
-    balanced: 'Balanced',
-    'high-capability': 'High-Capability',
-  };
-  const resolveModelTier = (model) => tierOrder.includes(model.tier) ? model.tier : null;
   const progress = aiAddonDownloadState.summary;
+
+  // One object for every card of this render.
+  const cardContext = { library, progress, disclosureState, releaseModelId };
 
   const isHardwareMemoryRestricted = (model) => {
     const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
     const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
     return Boolean(fitBlocked && model.fit?.status === 'needs_more_memory');
-  };
-
-  const renderModelCard = (model, sectionKey, parentEl) => {
-    const installed = sectionKey === 'installed';
-    const isRestricted = sectionKey === 'restricted';
-    const isAvailableRow = sectionKey === 'available';
-    const card = document.createElement('div');
-    const isDefault = model.modelId === library.defaultModelId;
-    const isLoadedInMemory = chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded';
-    const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
-    const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
-    const isUnavailable = !installed && fitBlocked;
-    card.className = `summary-library-model${isDefault ? ' is-default' : ''}${isUnavailable ? ' is-unavailable' : ''}${isAvailableRow ? ' is-available-row' : ''}${isRestricted ? ' is-restricted-row' : ''}`;
-    if (card.dataset) {
-      card.dataset.modelId = model.modelId;
-      card.dataset.librarySection = sectionKey;
-    }
-
-    const removalIncomplete = Boolean(model.removalPending || /removal is incomplete/i.test(model.error || ''));
-    const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
-    const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
-      ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
-      : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
-
-    const mainWrap = isAvailableRow ? document.createElement('div') : card;
-    if (isAvailableRow) mainWrap.className = 'summary-library-row-main';
-
-    const header = document.createElement('div');
-    header.className = 'summary-library-model-header';
-    const name = document.createElement('strong');
-    name.className = 'summary-library-model-name';
-    name.textContent = model.modelName;
-    header.appendChild(name);
-
-    const tier = resolveModelTier(model);
-    if (tier) {
-      const tierEl = document.createElement('span');
-      tierEl.className = `summary-library-tier-heading is-tier-${tier}`;
-      tierEl.textContent = tierLabels[tier];
-      header.appendChild(tierEl);
-    }
-
-    const badges = document.createElement('span');
-    badges.className = 'summary-library-badges';
-    if (isDefault) {
-      const defaultBadge = document.createElement('span');
-      defaultBadge.className = 'summary-library-badge is-default';
-      defaultBadge.textContent = 'Default';
-      badges.appendChild(defaultBadge);
-    }
-    if (isLoadedInMemory) {
-      const loadedBadge = document.createElement('span');
-      loadedBadge.className = 'summary-library-badge is-ready';
-      loadedBadge.textContent = 'In memory';
-      badges.appendChild(loadedBadge);
-    }
-    const retiredNotice = getRetiredSummaryModelNotice(model);
-    if (retiredNotice) {
-      const retiredBadge = document.createElement('span');
-      retiredBadge.className = 'summary-library-badge';
-      retiredBadge.textContent = retiredNotice.badge;
-      badges.appendChild(retiredBadge);
-    }
-    const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
-    if (!isRestricted) {
-      const stateBadge = document.createElement('span');
-      stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
-      stateBadge.textContent = stateBadgeInfo.text;
-      stateBadge.hidden = suppressReady;
-      badges.appendChild(stateBadge);
-    }
-    if (badges.children.length > 0) {
-      header.appendChild(badges);
-    }
-    mainWrap.appendChild(header);
-
-    const capabilitiesText = typeof formatSummaryModelCapabilities === 'function'
-      ? formatSummaryModelCapabilities(model)
-      : null;
-    const memorySpec = model.fit?.workingMemoryBytes != null
-      ? `${formatCompactMemoryBytes(model.fit.workingMemoryBytes)} ${model.fit.memoryType || 'memory'} recommended`
-      : null;
-
-    const storageP = document.createElement('p');
-    storageP.className = 'setting-description summary-library-model-storage';
-    if (isRestricted) {
-      const reqBytes = model.fit?.workingMemoryBytes ?? model.fit?.minimumRuntimeBytes;
-      const memType = model.fit?.memoryType || 'memory';
-      const reqText = reqBytes != null
-        ? `Requires ${formatCompactMemoryBytes(reqBytes)} ${memType}`
-        : (model.fit?.reason || 'Requires more memory');
-      const hostPrefix = memType === 'unified memory' ? 'This Mac has' : 'This device has';
-      const hostText = model.fit?.totalMemoryBytes != null
-        ? `${hostPrefix} ${formatCompactMemoryBytes(model.fit.totalMemoryBytes)}`
-        : null;
-      storageP.textContent = [
-        model.downloadBytes == null ? null : `${formatBytes(model.downloadBytes)} download`,
-        reqText,
-        hostText,
-      ].filter(Boolean).join(' · ');
-    } else if (installed) {
-      storageP.textContent = [
-        `${formatBytes(removalIncomplete ? (model.residualBytes ?? model.installedBytes ?? 0) : (model.installedBytes || 0))} ${removalIncomplete ? 'remaining after removal' : 'on disk'}`,
-        !removalIncomplete ? memorySpec : null,
-        !removalIncomplete ? capabilitiesText : null,
-      ].filter(Boolean).join(' · ');
-    } else {
-      storageP.textContent = [
-        model.downloadBytes == null ? 'Download size unknown' : `${formatBytes(model.downloadBytes)} download`,
-        model.estimatedInstalledBytes != null && model.estimatedInstalledBytes !== model.downloadBytes ? `${formatBytes(model.estimatedInstalledBytes)} installed` : null,
-        memorySpec,
-        capabilitiesText,
-      ].filter(Boolean).join(' · ');
-    }
-    mainWrap.appendChild(storageP);
-
-    if (isAvailableRow) {
-      card.appendChild(mainWrap);
-    }
-
-    const checked = summaryDeviceCheckSnapshot?.get(model.modelId);
-    const activeStorageFit = checked ? (model.storageFit || checked.storageFit) : null;
-    let deviceDetailsEl = null;
-    if (checked) {
-      const fit = checked.fit || {};
-      const storageFit = activeStorageFit || {};
-      const measured = (value) => value == null ? 'unknown' : formatBytes(value);
-      const recommendation = (value) => value == null ? '' : `, ${formatBytes(value)} recommended`;
-      const unified = fit.memoryType === 'unified memory';
-      const residentNote = !unified && fit.residentModelId && fit.availableMemoryBytes != null
-        && fit.minimumRuntimeBytes != null && fit.availableMemoryBytes < fit.minimumRuntimeBytes
-        ? ` (${fit.residentModelName || 'A local model'} is loaded. Unloading frees graphics memory.)`
-        : '';
-      const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
-      const system = unified ? null : `System RAM — ${measured(fit.systemTotalBytes)} total, ${measured(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
-      let storage = null;
-      if (activeStorageFit) {
-        storage = storageFit.requiredBytes === 0
-          ? 'Setup needs no additional disk space'
-          : `Storage — ${measured(storageFit.availableBytes)} available, ${measured(storageFit.requiredBytes)} needed for setup`;
-      }
-      deviceDetailsEl = document.createElement('p');
-      deviceDetailsEl.className = 'setting-description summary-library-model-device';
-      const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
-      deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
-    }
-
-    // Actionable warnings, failed checks, progress, and repair guidance stay outside Details.
-    if (!isRestricted && model.storageFit?.blocked && model.storageFit.reason && model.storageFit.reason !== activeStorageFit?.reason) {
-      const storageNote = document.createElement('p');
-      storageNote.className = 'setting-description summary-library-card-error';
-      storageNote.textContent = model.storageFit.reason;
-      card.appendChild(storageNote);
-    }
-
-    const fitStatus = model.fit?.status;
-    const showFitNote = Boolean(
-      !isRestricted
-      && model.fit?.reason
-      && model.fit.reason !== checked?.fit?.reason
-      && (
-        model.fit?.blocked === true || fitStatus === 'tight'
-        || (!installed && fitStatus === 'unknown')
-      ),
-    );
-    if (showFitNote) {
-      const deviceMemoryNote = fitStatus === 'needs_more_memory' && model.fit?.totalMemoryBytes != null
-        ? `Your device: ${formatBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${formatBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
-        : null;
-      const fitP = document.createElement('p');
-      fitP.className = 'setting-description summary-library-model-fit';
-      fitP.textContent = [model.fit.reason, deviceMemoryNote].filter(Boolean).join(' ');
-      card.appendChild(fitP);
-    }
-
-    const showError = Boolean(
-      model.error
-      && !(removalIncomplete && /removal is incomplete/i.test(model.error))
-      && model.error !== model.fit?.reason,
-    );
-    if (showError) {
-      const errorP = document.createElement('p');
-      errorP.className = 'setting-description summary-library-card-error';
-      errorP.textContent = model.error;
-      card.appendChild(errorP);
-    }
-    const isStoreBuild = isStoreSummaryModel(model);
-    const outdatedRuntimeRepair = Boolean(!isStoreBuild && model.runtimeOutdated === true);
-    const effectiveRepairFit = outdatedRuntimeRepair && model.repairFit ? model.repairFit : model.fit;
-    const repairBlockedOnlyByLoadedModel = effectiveRepairFit === model.fit
-      ? blockedOnlyByLoadedModel
-      : isSummaryModelBlockedOnlyByLoadedModel({ fit: effectiveRepairFit });
-    const repairFitBlocked = outdatedRuntimeRepair
-      ? (model.repairAvailable === false || (effectiveRepairFit?.blocked === true && !repairBlockedOnlyByLoadedModel))
-      : fitBlocked;
-    const repairBlockedReason = repairFitBlocked
-      ? (model.repairBlockedReason || effectiveRepairFit?.reason || null)
-      : null;
-    const repairUnavailableNote = repairBlockedReason
-      && repairBlockedReason !== model.error
-      && (!showFitNote || repairBlockedReason !== model.fit?.reason)
-      ? `Repair unavailable: ${repairBlockedReason}`
-      : null;
-    const repairNoteParts = [
-      model.repairMessage && model.repairMessage !== model.error ? model.repairMessage : null,
-      repairUnavailableNote,
-    ].filter(Boolean);
-    const showRepairNote = Boolean(
-      installed
-      && !removalIncomplete
-      && !model.retired
-      && outdatedRuntimeRepair
-      && repairNoteParts.length > 0,
-    );
-    if (showRepairNote) {
-      const repairP = document.createElement('p');
-      repairP.className = 'setting-description summary-library-model-repair';
-      repairP.textContent = repairNoteParts.join(' ');
-      card.appendChild(repairP);
-    }
-    if (retiredNotice?.replacement) {
-      const replacementP = document.createElement('p');
-      replacementP.className = 'setting-description summary-library-model-replacement';
-      replacementP.textContent = retiredNotice.replacement;
-      card.appendChild(replacementP);
-    }
-    if (!installed && !isRestricted && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
-      const warning = document.createElement('p');
-      warning.className = 'setting-description summary-library-card-error';
-      warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to free space.`;
-      card.appendChild(warning);
-    }
-    if (activeModel) {
-      card.appendChild(createSummaryCardProgressBox(progress, model.modelName));
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'ai-addon-actions';
-    if (activeModel && !progress.terminal) {
-      const cancelBtn = createSummaryCardCancelButton();
-      cancelBtn.disabled = Boolean(progress.cancelling);
-      cancelBtn.textContent = progress.cancelling ? 'Cancelling…' : 'Cancel setup';
-      actions.appendChild(cancelBtn);
-    }
-    const addAction = (label, action, disabled = false, variant = 'secondary') => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `btn btn-small btn-${variant}${variant === 'danger' ? ' summary-library-remove-btn' : ''}`;
-      button.textContent = label;
-      if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
-      button.disabled = disabled || aiAddonDownloadState.summary.active;
-      button.addEventListener('click', async () => {
-        const wasFocused = document.activeElement === button;
-        let canceled = false;
-        button.disabled = true;
-        try {
-          if ((await action()) === false) {
-            canceled = true;
-            return;
-          }
-          await refreshAiAddonSettings();
-          await refreshChatEligibility();
-        }
-        catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
-        finally {
-          button.disabled = (button.dataset?.baseDisabled === 'true') || Boolean(aiAddonDownloadState.summary.active);
-          if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
-            button.focus();
-          }
-        }
-      });
-      actions.appendChild(button);
-    };
-    const resolveLibraryModelName = (id) => (
-      library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
-    );
-    const confirmSetup = async () => {
-      if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
-      const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild)
-        || isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild);
-      let unloadLoadedModel = false;
-      if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
-        const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
-        const confirmed = await confirmUnloadSummaryModel({
-          loadedModelName,
-          targetModelName: model.modelName,
-        });
-        if (!confirmed) return false;
-        unloadLoadedModel = true;
-      }
-      const runSetup = async (shouldUnload) => {
-        if (typeof beginDownloadsIndicatorAttempt === 'function') {
-          beginDownloadsIndicatorAttempt('summary', model.modelId);
-        }
-        setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
-        try {
-          requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
-            modelId: model.modelId,
-            ...(runtimeOnlyRepair ? { runtimeOnlyRepair: true } : {}),
-            ...(shouldUnload ? { unloadLoadedModel: true } : {}),
-          }), model.modelId);
-          if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
-            setAiAddonProgressState('summary', { terminal: true, cancelling: false });
-            hideAiAddonProgressSoon('summary', 2500);
-          }
-        } catch (error) {
-          const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
-          if (loadedConflict) {
-            setAiAddonProgressState('summary', { active: false, terminal: false, cancelling: false, modelId: null, message: '' });
-            if (typeof clearDownloadsIndicatorEntry === 'function') {
-              clearDownloadsIndicatorEntry('summary');
-            }
-            const loadedModelName = loadedConflict.loadedModelName
-              || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
-              || chatState.modelState?.modelName
-              || 'A local model';
-            const confirmed = await confirmUnloadSummaryModel({
-              loadedModelName,
-              targetModelName: model.modelName,
-            });
-            if (!confirmed) return false;
-            return runSetup(true);
-          }
-          const wasCancelled = isSetupCancelError(error);
-          const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Setup failed.');
-          if (wasCancelled) {
-            if (typeof clearDownloadsIndicatorEntry === 'function') {
-              clearDownloadsIndicatorEntry('summary');
-            }
-          } else if (typeof ensureDownloadsIndicatorError === 'function') {
-            ensureDownloadsIndicatorError('summary', message, model.modelId);
-          }
-          setAiAddonProgressState('summary', {
-            active: true,
-            terminal: true,
-            cancelling: false,
-            percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
-            modelId: model.modelId,
-            message,
-          });
-          hideAiAddonProgressSoon('summary', 5000);
-          if (wasCancelled) {
-            return true;
-          }
-          throw new Error(message);
-        }
-        return true;
-      };
-      return runSetup(unloadLoadedModel);
-    };
-    const runWithUnloadPrompt = async ({ requireOtherModel, invoke }) => {
-      let unloadLoadedModel = false;
-      if (chatState.modelState?.status === 'loaded' && (!requireOtherModel || chatState.modelState.modelId !== model.modelId)) {
-        const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
-        const confirmed = await confirmUnloadSummaryModel({
-          loadedModelName,
-          targetModelName: model.modelName,
-        });
-        if (!confirmed) return false;
-        unloadLoadedModel = true;
-      }
-      try {
-        await invoke(unloadLoadedModel);
-        return true;
-      } catch (error) {
-        const loadedConflict = !unloadLoadedModel ? parseSummaryModelLoadedInMemoryError(error) : null;
-        if (!loadedConflict) throw error;
-        const loadedModelName = loadedConflict.loadedModelName
-          || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
-          || chatState.modelState?.modelName
-          || 'A local model';
-        const confirmed = await confirmUnloadSummaryModel({
-          loadedModelName,
-          targetModelName: model.modelName,
-        });
-        if (!confirmed) return false;
-        await invoke(true);
-        return true;
-      }
-    };
-    const storageBlocked = model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
-    const setupBlocked = fitBlocked || storageBlocked;
-    const repairBlocked = repairFitBlocked || storageBlocked;
-    // A retired model is never downloaded again: without its files it can only be removed.
-    if (!installed && !isRestricted && !model.retired) {
-      addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
-    } else if (installed || model.retired) {
-      if (!removalIncomplete && installed) {
-        if (model.modelId !== library.defaultModelId) {
-          const canSetAsDefault = usableSummaryModels(library).includes(model)
-            || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
-          addAction('Set as default', () => runWithUnloadPrompt({
-            requireOtherModel: false,
-            invoke: (unloadLoadedModel) => window.electronAPI.setDefaultSummaryModel({
-              modelId: model.modelId,
-              ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
-            }),
-          }), !canSetAsDefault, 'secondary');
-        }
-        addAction('Check setup', () => runWithUnloadPrompt({
-          requireOtherModel: true,
-          invoke: async (unloadLoadedModel) => {
-            try {
-              await window.electronAPI.validateSummaryModel({
-                modelId: model.modelId,
-                ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
-              });
-              if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
-                setAiAddonProgressState('summary', { terminal: true, cancelling: false });
-                hideAiAddonProgressSoon('summary', 2500);
-              }
-            } catch (error) {
-              if (!unloadLoadedModel && parseSummaryModelLoadedInMemoryError(error)) {
-                throw error;
-              }
-              if (aiAddonDownloadState.summary.active) {
-                const wasCancelled = isSetupCancelError(error);
-                setAiAddonProgressState('summary', {
-                  active: true,
-                  terminal: true,
-                  cancelling: false,
-                  percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
-                  modelId: model.modelId,
-                  message: getIpcErrorMessage(error, wasCancelled ? 'Setup check cancelled.' : 'Validation failed.'),
-                });
-                hideAiAddonProgressSoon('summary', 5000);
-                if (wasCancelled) {
-                  return;
-                }
-              }
-              throw error;
-            }
-          },
-        }), false, 'secondary');
-        if (model.retired
-          ? isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild)
-          : ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
-          addAction('Repair', confirmSetup, repairBlocked, repairBlocked ? 'secondary' : 'primary');
-        }
-      }
-      if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
-        || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {
-        addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary');
-      }
-      addAction(removalIncomplete ? 'Retry removal' : 'Remove model', async () => {
-        const others = usableSummaryModels(library)
-          .filter((item) => item.modelId !== model.modelId)
-          .sort((a, b) => (b.modelId === model.replacedByModelId ? 1 : 0) - (a.modelId === model.replacedByModelId ? 1 : 0));
-        let replacementModelId = null;
-        if (model.modelId === library.defaultModelId && others.length > 1) {
-          replacementModelId = await chooseSummaryReplacement(model, others);
-          if (!replacementModelId) return false;
-        } else {
-          replacementModelId = others[0]?.modelId || null;
-          const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
-          if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
-        }
-        await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
-        if (typeof clearResolvedDownloadFailures === 'function') {
-          clearResolvedDownloadFailures('summary', model.modelId);
-        }
-        return true;
-      }, false, 'danger');
-    }
-
-    if (actions.children.length > 0) {
-      card.appendChild(actions);
-    }
-
-    const descParts = [model.description, capabilitiesText].filter(Boolean);
-    const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl);
-    if (hasDetailsContent && (!isRestricted || deviceDetailsEl)) {
-      const details = document.createElement('details');
-      details.className = 'summary-library-details';
-      details.open = disclosureState.openDetailsIds.has(model.modelId);
-      details.addEventListener('toggle', () => {
-        if (details.open) disclosureState.openDetailsIds.add(model.modelId);
-        else disclosureState.openDetailsIds.delete(model.modelId);
-      });
-      const summary = document.createElement('summary');
-      summary.className = 'summary-library-details-summary';
-      const chevron = createDisclosureChevron();
-      if (chevron) summary.appendChild(chevron);
-      const summaryText = document.createElement('span');
-      summaryText.textContent = 'Details';
-      summary.appendChild(summaryText);
-      details.appendChild(summary);
-      const detailsBody = document.createElement('div');
-      detailsBody.className = 'summary-library-details-body';
-      if (descParts.length) {
-        const descP = document.createElement('p');
-        descP.className = 'setting-description summary-library-model-desc';
-        descP.textContent = descParts.join(' · ');
-        detailsBody.appendChild(descP);
-      }
-      if (deviceDetailsEl) {
-        detailsBody.appendChild(deviceDetailsEl);
-      }
-      details.appendChild(detailsBody);
-      card.appendChild(details);
-    }
-
-    parentEl.appendChild(card);
   };
 
   const allModels = Array.isArray(library.models) ? library.models : [];
@@ -1109,7 +582,7 @@ function renderSummaryModelLibrary(library) {
     title.textContent = headingText;
     section.appendChild(title);
     for (const model of list) {
-      renderModelCard(model, sectionKey, section);
+      renderModelCard(model, sectionKey, section, cardContext);
     }
     container.appendChild(section);
   };
@@ -1138,11 +611,591 @@ function renderSummaryModelLibrary(library) {
     const restrictedList = document.createElement('div');
     restrictedList.className = 'summary-library-restricted-list';
     for (const model of restrictedModels) {
-      renderModelCard(model, 'restricted', restrictedList);
+      renderModelCard(model, 'restricted', restrictedList, cardContext);
     }
     restrictedDetails.appendChild(restrictedList);
     container.appendChild(restrictedDetails);
   }
+}
+
+function createDisclosureChevron() {
+  if (typeof document.createElementNS !== 'function') return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'summary-library-chevron');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.75');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const pathEl = document.createElementNS(ns, 'path');
+  pathEl.setAttribute('d', 'M6 4l4 4-4 4');
+  svg.appendChild(pathEl);
+  return svg;
+}
+
+function formatCompactMemoryBytes(bytes) {
+  return formatBytes(bytes).replace(/\.0(?=\s[A-Z]+$)/, '');
+}
+
+/** The name, the tier and the badges of a card. */
+function createSummaryModelHeader(model, { installed, isRestricted, isDefault, isLoadedInMemory, activeModel, removalIncomplete, stateBadgeInfo, retiredNotice }) {
+  const tierOrder = ['compact', 'balanced', 'high-capability'];
+  const tierLabels = {
+    compact: 'Compact',
+    balanced: 'Balanced',
+    'high-capability': 'High-Capability',
+  };
+  const resolveModelTier = (model) => tierOrder.includes(model.tier) ? model.tier : null;
+
+  const header = document.createElement('div');
+  header.className = 'summary-library-model-header';
+  const name = document.createElement('strong');
+  name.className = 'summary-library-model-name';
+  name.textContent = model.modelName;
+  header.appendChild(name);
+
+  const tier = resolveModelTier(model);
+  if (tier) {
+    const tierEl = document.createElement('span');
+    tierEl.className = `summary-library-tier-heading is-tier-${tier}`;
+    tierEl.textContent = tierLabels[tier];
+    header.appendChild(tierEl);
+  }
+
+  const badges = document.createElement('span');
+  badges.className = 'summary-library-badges';
+  if (isDefault) {
+    const defaultBadge = document.createElement('span');
+    defaultBadge.className = 'summary-library-badge is-default';
+    defaultBadge.textContent = 'Default';
+    badges.appendChild(defaultBadge);
+  }
+  if (isLoadedInMemory) {
+    const loadedBadge = document.createElement('span');
+    loadedBadge.className = 'summary-library-badge is-ready';
+    loadedBadge.textContent = 'In memory';
+    badges.appendChild(loadedBadge);
+  }
+  if (retiredNotice) {
+    const retiredBadge = document.createElement('span');
+    retiredBadge.className = 'summary-library-badge';
+    retiredBadge.textContent = retiredNotice.badge;
+    badges.appendChild(retiredBadge);
+  }
+  const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
+  if (!isRestricted) {
+    const stateBadge = document.createElement('span');
+    stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
+    stateBadge.textContent = stateBadgeInfo.text;
+    stateBadge.hidden = suppressReady;
+    badges.appendChild(stateBadge);
+  }
+  if (badges.children.length > 0) {
+    header.appendChild(badges);
+  }
+  return header;
+}
+
+/** The line with the size on disk or to download, and the memory a model needs. */
+function createSummaryModelStorageLine(model, { installed, isRestricted, removalIncomplete, capabilitiesText }) {
+  const memorySpec = model.fit?.workingMemoryBytes != null
+    ? `${formatCompactMemoryBytes(model.fit.workingMemoryBytes)} ${model.fit.memoryType || 'memory'} recommended`
+    : null;
+
+  const storageP = document.createElement('p');
+  storageP.className = 'setting-description summary-library-model-storage';
+  if (isRestricted) {
+    const reqBytes = model.fit?.workingMemoryBytes ?? model.fit?.minimumRuntimeBytes;
+    const memType = model.fit?.memoryType || 'memory';
+    const reqText = reqBytes != null
+      ? `Requires ${formatCompactMemoryBytes(reqBytes)} ${memType}`
+      : (model.fit?.reason || 'Requires more memory');
+    const hostPrefix = memType === 'unified memory' ? 'This Mac has' : 'This device has';
+    const hostText = model.fit?.totalMemoryBytes != null
+      ? `${hostPrefix} ${formatCompactMemoryBytes(model.fit.totalMemoryBytes)}`
+      : null;
+    storageP.textContent = [
+      model.downloadBytes == null ? null : `${formatBytes(model.downloadBytes)} download`,
+      reqText,
+      hostText,
+    ].filter(Boolean).join(' · ');
+  } else if (installed) {
+    storageP.textContent = [
+      `${formatBytes(removalIncomplete ? (model.residualBytes ?? model.installedBytes ?? 0) : (model.installedBytes || 0))} ${removalIncomplete ? 'remaining after removal' : 'on disk'}`,
+      !removalIncomplete ? memorySpec : null,
+      !removalIncomplete ? capabilitiesText : null,
+    ].filter(Boolean).join(' · ');
+  } else {
+    storageP.textContent = [
+      model.downloadBytes == null ? 'Download size unknown' : `${formatBytes(model.downloadBytes)} download`,
+      model.estimatedInstalledBytes != null && model.estimatedInstalledBytes !== model.downloadBytes ? `${formatBytes(model.estimatedInstalledBytes)} installed` : null,
+      memorySpec,
+      capabilitiesText,
+    ].filter(Boolean).join(' · ');
+  }
+  return storageP;
+}
+
+/** What the last "Check this device" measured for a model. */
+function createSummaryDeviceCheckLine(checked, activeStorageFit) {
+  const fit = checked.fit || {};
+  const storageFit = activeStorageFit || {};
+  const measured = (value) => value == null ? 'unknown' : formatBytes(value);
+  const recommendation = (value) => value == null ? '' : `, ${formatBytes(value)} recommended`;
+  const unified = fit.memoryType === 'unified memory';
+  const residentNote = !unified && fit.residentModelId && fit.availableMemoryBytes != null
+    && fit.minimumRuntimeBytes != null && fit.availableMemoryBytes < fit.minimumRuntimeBytes
+    ? ` (${fit.residentModelName || 'A local model'} is loaded. Unloading frees graphics memory.)`
+    : '';
+  const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
+  const system = unified ? null : `System RAM — ${measured(fit.systemTotalBytes)} total, ${measured(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
+  let storage = null;
+  if (activeStorageFit) {
+    storage = storageFit.requiredBytes === 0
+      ? 'Setup needs no additional disk space'
+      : `Storage — ${measured(storageFit.availableBytes)} available, ${measured(storageFit.requiredBytes)} needed for setup`;
+  }
+  const deviceDetailsEl = document.createElement('p');
+  deviceDetailsEl.className = 'setting-description summary-library-model-device';
+  const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
+  deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
+  return deviceDetailsEl;
+}
+
+/** Storage, memory and setup problems. Returns whether the memory note is shown. */
+function appendSummaryModelProblems(card, model, { installed, isRestricted, removalIncomplete, checked, activeStorageFit }) {
+  if (!isRestricted && model.storageFit?.blocked && model.storageFit.reason && model.storageFit.reason !== activeStorageFit?.reason) {
+    const storageNote = document.createElement('p');
+    storageNote.className = 'setting-description summary-library-card-error';
+    storageNote.textContent = model.storageFit.reason;
+    card.appendChild(storageNote);
+  }
+
+  const fitStatus = model.fit?.status;
+  const showFitNote = Boolean(
+    !isRestricted
+    && model.fit?.reason
+    && model.fit.reason !== checked?.fit?.reason
+    && (
+      model.fit?.blocked === true || fitStatus === 'tight'
+      || (!installed && fitStatus === 'unknown')
+    ),
+  );
+  if (showFitNote) {
+    const deviceMemoryNote = fitStatus === 'needs_more_memory' && model.fit?.totalMemoryBytes != null
+      ? `Your device: ${formatBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${formatBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
+      : null;
+    const fitP = document.createElement('p');
+    fitP.className = 'setting-description summary-library-model-fit';
+    fitP.textContent = [model.fit.reason, deviceMemoryNote].filter(Boolean).join(' ');
+    card.appendChild(fitP);
+  }
+
+  const showError = Boolean(
+    model.error
+    && !(removalIncomplete && /removal is incomplete/i.test(model.error))
+    && model.error !== model.fit?.reason,
+  );
+  if (showError) {
+    const errorP = document.createElement('p');
+    errorP.className = 'setting-description summary-library-card-error';
+    errorP.textContent = model.error;
+    card.appendChild(errorP);
+  }
+  return showFitNote;
+}
+
+/** Whether the runtime of a model is outdated, and whether this device can repair it. */
+function resolveSummaryModelRepair(model, { blockedOnlyByLoadedModel, fitBlocked }) {
+  const isStoreBuild = isStoreSummaryModel(model);
+  const outdatedRuntimeRepair = Boolean(!isStoreBuild && model.runtimeOutdated === true);
+  const effectiveRepairFit = outdatedRuntimeRepair && model.repairFit ? model.repairFit : model.fit;
+  const repairBlockedOnlyByLoadedModel = effectiveRepairFit === model.fit
+    ? blockedOnlyByLoadedModel
+    : isSummaryModelBlockedOnlyByLoadedModel({ fit: effectiveRepairFit });
+  const repairFitBlocked = outdatedRuntimeRepair
+    ? (model.repairAvailable === false || (effectiveRepairFit?.blocked === true && !repairBlockedOnlyByLoadedModel))
+    : fitBlocked;
+  const repairBlockedReason = repairFitBlocked
+    ? (model.repairBlockedReason || effectiveRepairFit?.reason || null)
+    : null;
+  return { isStoreBuild, outdatedRuntimeRepair, repairFitBlocked, repairBlockedReason };
+}
+
+function appendSummaryModelRepairNote(card, model, { installed, removalIncomplete, showFitNote, outdatedRuntimeRepair, repairBlockedReason }) {
+  const repairUnavailableNote = repairBlockedReason
+    && repairBlockedReason !== model.error
+    && (!showFitNote || repairBlockedReason !== model.fit?.reason)
+    ? `Repair unavailable: ${repairBlockedReason}`
+    : null;
+  const repairNoteParts = [
+    model.repairMessage && model.repairMessage !== model.error ? model.repairMessage : null,
+    repairUnavailableNote,
+  ].filter(Boolean);
+  const showRepairNote = Boolean(
+    installed
+    && !removalIncomplete
+    && !model.retired
+    && outdatedRuntimeRepair
+    && repairNoteParts.length > 0,
+  );
+  if (showRepairNote) {
+    const repairP = document.createElement('p');
+    repairP.className = 'setting-description summary-library-model-repair';
+    repairP.textContent = repairNoteParts.join(' ');
+    card.appendChild(repairP);
+  }
+}
+
+/** The buttons of a card. They read the chat and setup state again when they are clicked. */
+function createSummaryModelActions(model, {
+  installed, isRestricted, activeModel, removalIncomplete, blockedOnlyByLoadedModel, fitBlocked, isStoreBuild, outdatedRuntimeRepair, repairFitBlocked,
+}, { library, progress, releaseModelId }) {
+  const actions = document.createElement('div');
+  actions.className = 'ai-addon-actions';
+  if (activeModel && !progress.terminal) {
+    const cancelBtn = createSummaryCardCancelButton();
+    cancelBtn.disabled = Boolean(progress.cancelling);
+    cancelBtn.textContent = progress.cancelling ? 'Cancelling…' : 'Cancel setup';
+    actions.appendChild(cancelBtn);
+  }
+  const addAction = (label, action, disabled = false, variant = 'secondary') => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `btn btn-small btn-${variant}${variant === 'danger' ? ' summary-library-remove-btn' : ''}`;
+    button.textContent = label;
+    if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
+    button.disabled = disabled || aiAddonDownloadState.summary.active;
+    button.addEventListener('click', async () => {
+      const wasFocused = document.activeElement === button;
+      let canceled = false;
+      button.disabled = true;
+      try {
+        if ((await action()) === false) {
+          canceled = true;
+          return;
+        }
+        await refreshAiAddonSettings();
+        await refreshChatEligibility();
+      }
+      catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
+      finally {
+        button.disabled = (button.dataset?.baseDisabled === 'true') || Boolean(aiAddonDownloadState.summary.active);
+        if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
+          button.focus();
+        }
+      }
+    });
+    actions.appendChild(button);
+  };
+  const resolveLibraryModelName = (id) => (
+    library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
+  );
+  const confirmSetup = async () => {
+    if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
+    const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild)
+      || isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild);
+    let unloadLoadedModel = false;
+    if (chatState.modelState?.status === 'loaded' && chatState.modelState.modelId !== model.modelId) {
+      const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
+      const confirmed = await confirmUnloadSummaryModel({
+        loadedModelName,
+        targetModelName: model.modelName,
+      });
+      if (!confirmed) return false;
+      unloadLoadedModel = true;
+    }
+    const runSetup = async (shouldUnload) => {
+      if (typeof beginDownloadsIndicatorAttempt === 'function') {
+        beginDownloadsIndicatorAttempt('summary', model.modelId);
+      }
+      setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
+      try {
+        requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
+          modelId: model.modelId,
+          ...(runtimeOnlyRepair ? { runtimeOnlyRepair: true } : {}),
+          ...(shouldUnload ? { unloadLoadedModel: true } : {}),
+        }), model.modelId);
+        if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+          setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+          hideAiAddonProgressSoon('summary', 2500);
+        }
+      } catch (error) {
+        const loadedConflict = !shouldUnload ? parseSummaryModelLoadedInMemoryError(error) : null;
+        if (loadedConflict) {
+          setAiAddonProgressState('summary', { active: false, terminal: false, cancelling: false, modelId: null, message: '' });
+          if (typeof clearDownloadsIndicatorEntry === 'function') {
+            clearDownloadsIndicatorEntry('summary');
+          }
+          const loadedModelName = loadedConflict.loadedModelName
+            || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
+            || chatState.modelState?.modelName
+            || 'A local model';
+          const confirmed = await confirmUnloadSummaryModel({
+            loadedModelName,
+            targetModelName: model.modelName,
+          });
+          if (!confirmed) return false;
+          return runSetup(true);
+        }
+        const wasCancelled = isSetupCancelError(error);
+        const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Setup failed.');
+        if (wasCancelled) {
+          if (typeof clearDownloadsIndicatorEntry === 'function') {
+            clearDownloadsIndicatorEntry('summary');
+          }
+        } else if (typeof ensureDownloadsIndicatorError === 'function') {
+          ensureDownloadsIndicatorError('summary', message, model.modelId);
+        }
+        setAiAddonProgressState('summary', {
+          active: true,
+          terminal: true,
+          cancelling: false,
+          percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
+          modelId: model.modelId,
+          message,
+        });
+        hideAiAddonProgressSoon('summary', 5000);
+        if (wasCancelled) {
+          return true;
+        }
+        throw new Error(message);
+      }
+      return true;
+    };
+    return runSetup(unloadLoadedModel);
+  };
+  const runWithUnloadPrompt = async ({ requireOtherModel, invoke }) => {
+    let unloadLoadedModel = false;
+    if (chatState.modelState?.status === 'loaded' && (!requireOtherModel || chatState.modelState.modelId !== model.modelId)) {
+      const loadedModelName = chatState.modelState.modelName || resolveLibraryModelName(chatState.modelState.modelId);
+      const confirmed = await confirmUnloadSummaryModel({
+        loadedModelName,
+        targetModelName: model.modelName,
+      });
+      if (!confirmed) return false;
+      unloadLoadedModel = true;
+    }
+    try {
+      await invoke(unloadLoadedModel);
+      return true;
+    } catch (error) {
+      const loadedConflict = !unloadLoadedModel ? parseSummaryModelLoadedInMemoryError(error) : null;
+      if (!loadedConflict) throw error;
+      const loadedModelName = loadedConflict.loadedModelName
+        || (loadedConflict.loadedModelId ? resolveLibraryModelName(loadedConflict.loadedModelId) : null)
+        || chatState.modelState?.modelName
+        || 'A local model';
+      const confirmed = await confirmUnloadSummaryModel({
+        loadedModelName,
+        targetModelName: model.modelName,
+      });
+      if (!confirmed) return false;
+      await invoke(true);
+      return true;
+    }
+  };
+  const storageBlocked = model.storageFit?.blocked === true || (!model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes);
+  const setupBlocked = fitBlocked || storageBlocked;
+  const repairBlocked = repairFitBlocked || storageBlocked;
+  // A retired model is never downloaded again: without its files it can only be removed.
+  if (!installed && !isRestricted && !model.retired) {
+    addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
+  } else if (installed || model.retired) {
+    if (!removalIncomplete && installed) {
+      if (model.modelId !== library.defaultModelId) {
+        const canSetAsDefault = usableSummaryModels(library).includes(model)
+          || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
+        addAction('Set as default', () => runWithUnloadPrompt({
+          requireOtherModel: false,
+          invoke: (unloadLoadedModel) => window.electronAPI.setDefaultSummaryModel({
+            modelId: model.modelId,
+            ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+          }),
+        }), !canSetAsDefault, 'secondary');
+      }
+      addAction('Check setup', () => runWithUnloadPrompt({
+        requireOtherModel: true,
+        invoke: async (unloadLoadedModel) => {
+          try {
+            await window.electronAPI.validateSummaryModel({
+              modelId: model.modelId,
+              ...(unloadLoadedModel ? { unloadLoadedModel: true } : {}),
+            });
+            if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
+              setAiAddonProgressState('summary', { terminal: true, cancelling: false });
+              hideAiAddonProgressSoon('summary', 2500);
+            }
+          } catch (error) {
+            if (!unloadLoadedModel && parseSummaryModelLoadedInMemoryError(error)) {
+              throw error;
+            }
+            if (aiAddonDownloadState.summary.active) {
+              const wasCancelled = isSetupCancelError(error);
+              setAiAddonProgressState('summary', {
+                active: true,
+                terminal: true,
+                cancelling: false,
+                percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
+                modelId: model.modelId,
+                message: getIpcErrorMessage(error, wasCancelled ? 'Setup check cancelled.' : 'Validation failed.'),
+              });
+              hideAiAddonProgressSoon('summary', 5000);
+              if (wasCancelled) {
+                return;
+              }
+            }
+            throw error;
+          }
+        },
+      }), false, 'secondary');
+      if (model.retired
+        ? isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild)
+        : ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
+        addAction('Repair', confirmSetup, repairBlocked, repairBlocked ? 'secondary' : 'primary');
+      }
+    }
+    if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
+      || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {
+      addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary');
+    }
+    addAction(removalIncomplete ? 'Retry removal' : 'Remove model', async () => {
+      const others = usableSummaryModels(library)
+        .filter((item) => item.modelId !== model.modelId)
+        .sort((a, b) => (b.modelId === model.replacedByModelId ? 1 : 0) - (a.modelId === model.replacedByModelId ? 1 : 0));
+      let replacementModelId = null;
+      if (model.modelId === library.defaultModelId && others.length > 1) {
+        replacementModelId = await chooseSummaryReplacement(model, others);
+        if (!replacementModelId) return false;
+      } else {
+        replacementModelId = others[0]?.modelId || null;
+        const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
+        if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
+      }
+      await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
+      if (typeof clearResolvedDownloadFailures === 'function') {
+        clearResolvedDownloadFailures('summary', model.modelId);
+      }
+      return true;
+    }, false, 'danger');
+  }
+  return actions;
+}
+
+function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, disclosureState }) {
+  const descParts = [model.description, capabilitiesText].filter(Boolean);
+  const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl);
+  if (hasDetailsContent && (!isRestricted || deviceDetailsEl)) {
+    const details = document.createElement('details');
+    details.className = 'summary-library-details';
+    details.open = disclosureState.openDetailsIds.has(model.modelId);
+    details.addEventListener('toggle', () => {
+      if (details.open) disclosureState.openDetailsIds.add(model.modelId);
+      else disclosureState.openDetailsIds.delete(model.modelId);
+    });
+    const summary = document.createElement('summary');
+    summary.className = 'summary-library-details-summary';
+    const chevron = createDisclosureChevron();
+    if (chevron) summary.appendChild(chevron);
+    const summaryText = document.createElement('span');
+    summaryText.textContent = 'Details';
+    summary.appendChild(summaryText);
+    details.appendChild(summary);
+    const detailsBody = document.createElement('div');
+    detailsBody.className = 'summary-library-details-body';
+    if (descParts.length) {
+      const descP = document.createElement('p');
+      descP.className = 'setting-description summary-library-model-desc';
+      descP.textContent = descParts.join(' · ');
+      detailsBody.appendChild(descP);
+    }
+    if (deviceDetailsEl) {
+      detailsBody.appendChild(deviceDetailsEl);
+    }
+    details.appendChild(detailsBody);
+    card.appendChild(details);
+  }
+}
+
+function renderModelCard(model, sectionKey, parentEl, cardContext) {
+  const { library, progress, disclosureState } = cardContext;
+  const installed = sectionKey === 'installed';
+  const isRestricted = sectionKey === 'restricted';
+  const isAvailableRow = sectionKey === 'available';
+  const card = document.createElement('div');
+  const isDefault = model.modelId === library.defaultModelId;
+  const isLoadedInMemory = chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded';
+  const blockedOnlyByLoadedModel = isSummaryModelBlockedOnlyByLoadedModel(model);
+  const fitBlocked = model.fit?.blocked === true && !blockedOnlyByLoadedModel;
+  const isUnavailable = !installed && fitBlocked;
+  card.className = `summary-library-model${isDefault ? ' is-default' : ''}${isUnavailable ? ' is-unavailable' : ''}${isAvailableRow ? ' is-available-row' : ''}${isRestricted ? ' is-restricted-row' : ''}`;
+  if (card.dataset) {
+    card.dataset.modelId = model.modelId;
+    card.dataset.librarySection = sectionKey;
+  }
+
+  const removalIncomplete = Boolean(model.removalPending || /removal is incomplete/i.test(model.error || ''));
+  const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
+  const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
+    ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
+    : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
+
+  const mainWrap = isAvailableRow ? document.createElement('div') : card;
+  if (isAvailableRow) mainWrap.className = 'summary-library-row-main';
+
+  const retiredNotice = getRetiredSummaryModelNotice(model);
+  mainWrap.appendChild(createSummaryModelHeader(model, {
+    installed, isRestricted, isDefault, isLoadedInMemory, activeModel, removalIncomplete, stateBadgeInfo, retiredNotice,
+  }));
+
+  const capabilitiesText = typeof formatSummaryModelCapabilities === 'function'
+    ? formatSummaryModelCapabilities(model)
+    : null;
+  mainWrap.appendChild(createSummaryModelStorageLine(model, { installed, isRestricted, removalIncomplete, capabilitiesText }));
+
+  if (isAvailableRow) {
+    card.appendChild(mainWrap);
+  }
+
+  const checked = summaryDeviceCheckSnapshot?.get(model.modelId);
+  const activeStorageFit = checked ? (model.storageFit || checked.storageFit) : null;
+  const deviceDetailsEl = checked ? createSummaryDeviceCheckLine(checked, activeStorageFit) : null;
+
+  // Actionable warnings, failed checks, progress, and repair guidance stay outside Details.
+  const showFitNote = appendSummaryModelProblems(card, model, { installed, isRestricted, removalIncomplete, checked, activeStorageFit });
+  const { isStoreBuild, outdatedRuntimeRepair, repairFitBlocked, repairBlockedReason } = resolveSummaryModelRepair(model, { blockedOnlyByLoadedModel, fitBlocked });
+  appendSummaryModelRepairNote(card, model, { installed, removalIncomplete, showFitNote, outdatedRuntimeRepair, repairBlockedReason });
+  if (retiredNotice?.replacement) {
+    const replacementP = document.createElement('p');
+    replacementP.className = 'setting-description summary-library-model-replacement';
+    replacementP.textContent = retiredNotice.replacement;
+    card.appendChild(replacementP);
+  }
+  if (!installed && !isRestricted && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
+    const warning = document.createElement('p');
+    warning.className = 'setting-description summary-library-card-error';
+    warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to free space.`;
+    card.appendChild(warning);
+  }
+  if (activeModel) {
+    card.appendChild(createSummaryCardProgressBox(progress, model.modelName));
+  }
+
+  const actions = createSummaryModelActions(model, {
+    installed, isRestricted, activeModel, removalIncomplete, blockedOnlyByLoadedModel, fitBlocked, isStoreBuild, outdatedRuntimeRepair, repairFitBlocked,
+  }, cardContext);
+  if (actions.children.length > 0) {
+    card.appendChild(actions);
+  }
+
+  appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, disclosureState });
+
+  parentEl.appendChild(card);
 }
 
 function chooseSummaryReplacement(model, choices) {

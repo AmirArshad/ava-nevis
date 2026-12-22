@@ -5,7 +5,6 @@
   },
   "functions": {
     "startRecording": [363],
-    "renderModelCard": [299],
     "checkGPUStatus": [365]
   }
 }
