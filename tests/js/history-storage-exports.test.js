@@ -24,6 +24,7 @@ const SERVICES = [
       'ensureUnloadedForCompetingWork',
       'abortActiveAndUnloadForQuit',
       'forceKillOnShutdown',
+      'endLeftoverServer',
       'cancelActiveQuestion',
       'askHistory',
       'registerIpc',
