@@ -22,6 +22,8 @@ Windows packaged Python uses unified Astral standalone `3.14.11+` (`Lib/`, `DLLs
 
 On macOS, `build/prepare-resources.js` applies `build/macos-python-trim.js` before compiling bytecode. It removes Tcl/Tk, `_tkinter`, tkinter, IDLE and turtle, and `verify:mac:packaged` fails if any remain. Licenses for the libraries inside the Python runtime ship in `legal/python-runtime-LICENSES.txt`; refresh it when the Python build changes.
 
+Every installer carries the source offers `legal/ffmpeg-SOURCE-OFFER.txt` and `legal/soxr-SOURCE-OFFER.txt` through the common `build/resources/legal` resource. When the `soxr` pin moves, look up its source archive, its libsoxr version and its libsoxr revision again; `tests/js/legal-notices.test.js` fails until the offer and those facts match the pins.
+
 On Windows, `build/prepare-resources.js` applies `build/windows-python-trim.js` on every prepare, after the pip install and to already prepared trees, idempotently. It prunes every `*.pdb`, `tcl/`, the Tcl/Tk DLLs and `_tkinter.pyd`, `include/`, `libs/`, `Lib/{tkinter,idlelib,turtledemo,turtle.py,pydoc_data,venv,ensurepip,test}`, site-packages `tests/` and `setuptools`/`pkg_resources`/`_distutils_hack`. Bytecode is kept and not recompiled. Rules match case-insensitively with either path separator (`build/windows-trim-engine.js`). The engine and policy sources are a Windows-only resource-manifest input (`windowsPythonTrim`). `build/after-pack.js` fails a Windows NSIS or MSIX pack when a pruned path is present or a `WINDOWS_PYTHON_REQUIRED_PATHS` entry is missing, and `scripts/verify-windows-python-trim.js` checks `dist/win-unpacked` in CI.
 
 Parakeet's private Windows interpreter disables `import site` (`-S -P`) and must retain

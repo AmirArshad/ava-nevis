@@ -39,7 +39,7 @@ These components are included when you build installers via
 | onnx-asr (`0.12.0`, Windows/Linux bundled Parakeet CPU base runtime) | MIT |
 | parakeet-mlx (`0.8.1`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
 | numpy, scipy (macOS Parakeet runtime), scikit-learn / numba / llvmlite (macOS Parakeet runtime) | BSD |
-| [soxr](https://github.com/dofuuz/python-soxr) (`1.2.0`, all platforms; its extension module statically contains the SoX Resampler library libsoxr `0.1.3` and PFFFT) | **LGPL-2.1-or-later** (PFFFT: FFTPACK BSD-style licence). The licence texts ship in the bundled `soxr-1.2.0.dist-info/licenses/`. |
+| [soxr](https://github.com/dofuuz/python-soxr) (`1.2.0`, all platforms; its extension module statically contains the SoX Resampler library libsoxr `0.1.3` and PFFFT) | **LGPL-2.1-or-later** (PFFFT: FFTPACK BSD-style licence). Source offer: [legal/soxr-SOURCE-OFFER.txt](legal/soxr-SOURCE-OFFER.txt). The licence texts ship in the bundled `soxr-1.2.0.dist-info/licenses/`. |
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
 | pyaudiowpatch, sounddevice | MIT |
 | huggingface-hub, hf-xet, httpx2, httpcore2 | Apache-2.0 / BSD |
@@ -130,7 +130,7 @@ Names such as **Parakeet**, **Qwen**, **Gemma**, **Bonsai**, **Mistral**, **Mini
 
 ---
 
-## 5. Copyleft compliance (ffmpeg)
+## 5. Copyleft compliance (ffmpeg and soxr)
 
 If you distribute AvaNevis installers that bundle ffmpeg:
 
@@ -140,7 +140,9 @@ If you distribute AvaNevis installers that bundle ffmpeg:
 4. Mention FFmpeg in release notes (see `docs/development/RELEASE_FFMPEG_NOTICE.md`).
 5. Honor GPLv3 obligations for the specific ffmpeg build you ship (license text, source offer, and any notices from the third-party binary archive).
 
-Installers intentionally omit the full source tarball to save size; the release page is the canonical source distribution channel for AvaNevis builds produced by this repository.
+If you distribute AvaNevis installers, they also bundle soxr (LGPL-2.1-or-later). Include [legal/soxr-SOURCE-OFFER.txt](legal/soxr-SOURCE-OFFER.txt), which gives the exact public source of the shipped soxr and the libsoxr it contains, and keep the licence texts in `soxr-1.2.0.dist-info/licenses/`.
+
+Installers intentionally omit the full ffmpeg source tarball to save size; the release page is the canonical source distribution channel for AvaNevis builds produced by this repository.
 
 ---
 
