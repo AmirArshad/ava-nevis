@@ -239,7 +239,7 @@ This is especially important for:
 - **Start-up smoke.** `tests/js/renderer-startup-smoke.test.js` opens the real page with stubbed IPC, visits every tab and the setup wizard, and fails on any renderer error or missing script tag. A new IPC channel that the page calls needs an answer in `tests/fixtures/electron/renderer-smoke-ipc.js`.
 - **Main process start-up.** `tests/js/main-startup.test.js` runs the real `src/main.js` in plain Node with a stub in place of Electron. It checks the registered channels, the window's paths, the names each service gets, and that quit waits for AI work. If it reports a name `main.js` does not pass, pass it, or add it to `tests/fixtures/main-startup/names-main-does-not-pass.json` when the service has its own default.
 - **Shared state objects.** `tests/js/shared-state-objects.test.js` fails when one of the state objects listed at its top (`appState`, `recorderState`, `chatTurn` and others) is copied, renamed or unpacked. Add a new one to that list.
-- **Moving code.** `scripts/apply-move.js` moves line ranges named in a manifest under `scripts/move-manifests/`. The folder is empty between moves; the header of `check-move-only.js` shows the form. `scripts/check-move-only.js` proves that a commit changed nothing else and prints the lines that connect the files. `scripts/rewrite-state-object.js` and `scripts/check-state-object-roundtrip.js` do the same for turning a service's shared `let` variables into one object. The header of each script describes its use.
+- **Moving code.** `scripts/apply-move.js` moves line ranges named in a manifest under `scripts/move-manifests/`. A finished manifest is deleted, so the folder does not exist between moves; the header of `check-move-only.js` shows the form. `scripts/check-move-only.js` proves that a commit changed nothing else and prints the lines that connect the files. `scripts/rewrite-state-object.js` and `scripts/check-state-object-roundtrip.js` do the same for turning a service's shared `let` variables into one object. The header of each script describes its use.
 
 ## Regression themes
 
@@ -312,7 +312,7 @@ py -3.14 -m pytest tests/python
 ### Recorder behavior passes tests but fails on real hardware
 
 That can still happen. Run the manual smoke checklist in `tests/manual/recording-smoke-checklist.md`.
-If the change touches recorder failure handling or process messaging, also compare output against the representative fixtures in `tests/fixtures/`.
+If the change touches recorder failure handling or process messaging, also compare the output with the messages pinned in `tests/js/main-process-helpers.test.js` and `tests/js/recorder-event-contract.test.js`.
 
 ## Validation
 

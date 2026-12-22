@@ -158,13 +158,13 @@ Pacman installs the same tree under `/opt/AvaNevis/`.
 
 ## Runtime Path Resolution
 
-`src/main.js` chooses runtime paths based on whether the app is packaged:
+`src/main/python-runtime.js` chooses runtime paths based on whether the app is packaged:
 
 - development:
   - macOS uses `python3` (or the repo `.venv`)
   - Windows uses `python` (or the repo `.venv`)
   - Linux uses `python3` (or the repo `.venv`)
-  - ffmpeg is expected on `PATH`
+  - ffmpeg is `AVANEVIS_FFMPEG` if set, then a prepared binary in `build/resources/ffmpeg`, then `ffmpeg` on `PATH`
 - packaged app:
   - Windows uses `resources/python/python.exe`
   - macOS and Linux use `resources/python/bin/python3`
@@ -207,5 +207,5 @@ This is still not a substitute for hardware recording tests, but it catches many
 - `build/download-manifest.js`
 - `build/prepare-resources.js`
 - `package.json`
-- `src/main.js`
+- `src/main/python-runtime.js`
 - `.github/workflows/ci.yml`

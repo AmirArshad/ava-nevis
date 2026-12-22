@@ -2,7 +2,7 @@
 
 The backend is a set of Python 3.14 modules spawned by the Electron main process. It records audio, enumerates devices, manages recording metadata (retaining legacy `meeting` module/file/schema names until a dedicated refactor), runs transcription, and executes optional local AI add-ons.
 
-For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, packaging), use root `AGENTS.md`. Electron spawns these modules from Pattern C services under `src/main/` (wired by `src/main.js`).
+For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, packaging), use the [contracts](../README.md#canonical-contracts). Electron spawns these modules from Pattern C services under `src/main/` (wired by `src/main.js`).
 
 ## Architecture Map
 
@@ -15,6 +15,7 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 - `backend/audio/macos_recorder.py` — macOS microphone plus desktop/system audio recording.
 - `backend/audio/linux_recorder.py` — Linux microphone plus Pulse/PipeWire monitor recording.
 - `backend/transcription/parakeet_transcriber.py` — Parakeet v3 using ONNX CPU or CUDA on Windows and Linux and MLX/Metal on Apple Silicon.
+- `backend/transcription/qwen3_asr_bootstrap.py` — optional Qwen3-ASR transcription and runtime validation through the CrispASR command line.
 - `backend/diarization/guided_transcription.py` — diarization-first speaker-guided transcription.
 - `backend/diarization/diarization_pipeline.py` — Speakrs orchestration and speaker merge.
 - `backend/diarization/speakrs_runner.py` — token-free Speakrs CLI wrapper (Windows CUDA, macOS CoreML, Linux CUDA).
@@ -31,15 +32,15 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 | Common | `backend/common/sensitive_text.py`, `backend/common/process_priority.py`, `backend/common/wav_extent.py`, `backend/common/linux_maps.py` |
 | Meetings | `backend/meetings/cli.py` (command line of `meeting_manager.py`), `normalization.py`, `speaker_names.py`, `scan_import.py`, `scan_sync.py` (the steps of a folder scan), `paths.py`, `store.py`, `delete_tx.py` |
 | Recorder stdout | `backend/audio/recorder_stdout.py` — structured `send_*` emitters; platform recorders keep thin wrappers |
-| Recorder command line | `backend/audio/recorder_cli.py` — shared arguments and the stdin command loop; `linux_devices.py`, `macos_pcm.py` hold platform helpers |
+| Recorder command line | `backend/audio/recorder_cli.py` — shared arguments and the stdin command loop; `recorder_stdin.py` parses the exact tokens and `mute_gate.py` applies live mute; `linux_devices.py`, `macos_pcm.py` hold platform helpers |
 | Recorder temps | `backend/audio/recorder_temp_paths.py` — non-scanned `.pcm.tmp` paths |
 | Durable capture | `backend/audio/capture_mode.py`, `capture_manifest.py`, `track_spool.py`, `capture_spool_runtime.py`, `capture_alignment.py`, `capture_tracks.py`, `streaming_post_processor.py`, `capture_recovery.py`, `windows_callback_health.py` — capture modes, on-disk spools, shared start-alignment pads, bounded finalize, interrupted-session recovery |
 | Audio processing | `backend/audio/processor.py`, `compressor.py`, `wav_io.py`, `timeline.py`, `constants.py` |
-| macOS capture | `backend/audio/swift_audio_capture.py`, `macos_stereo_repair.py`, `macos_desktop_diagnostics.py`, `swift_pcm_alignment.py`, `swift_helper_status.py` |
-| Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and Parakeet runtimes |
+| macOS capture | `backend/audio/swift_audio_capture.py`, `macos_stereo_repair.py`, `macos_desktop_diagnostics.py`, `swift_pcm_alignment.py`, `swift_helper_status.py`, `screencapture_helper.py` (PyObjC fallback) |
+| Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py`, `windows_cuda.py`, `qwen3_asr_transcriber.py`, `qwen3_asr_chunking.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and the Parakeet and Qwen3-ASR runtimes |
 | Diarization | `backend/diarization/audio_prep.py`, `speaker_segments.py` — ffmpeg 16 kHz mono prep and speaker-segment normalization |
 | Summaries | `backend/summaries/sidecar_io.py`, `summary_pipeline.py`, `summary_grounding.py`, `summary_language.py`, `language_labels.py`, `templates.py`, `llama_runtime.py`, `hf_model_downloader.py` |
-| Search & Chat | `backend/search/history_index.py` (schema, connection, public functions) over `index_common.py`, `passages.py`, `index_sync.py`, `index_query.py`; `backend/search/cli.py`, `backend/history_qa/query_parsing.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py` |
+| Search & Chat | `backend/search/history_index.py` (schema, connection, public functions) over `index_common.py`, `passages.py`, `index_sync.py`, `index_query.py`, `win_files.py`; `backend/search/cli.py`, `backend/history_qa/query_parsing.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py` |
 
 ## Setup
 
@@ -95,7 +96,7 @@ npm run test:python-syntax
 - Meeting metadata writes must preserve file locks, atomic temp-file writes, corrupt backups, and transactional add/delete behavior.
 - Optional AI add-ons must never write Hugging Face tokens to logs, metadata, transcripts, summaries, or progress events.
 
-For complete cross-process invariants, follow the contract index in root `AGENTS.md` to `docs/development/contracts/`.
+For complete cross-process invariants, read the [contracts](../README.md#canonical-contracts).
 
 ### Python backend
 
@@ -105,8 +106,8 @@ Spawned per-invocation by `src/main/` services — not a long-running server. Pl
 
 ## Maintenance hotspots
 
-- `src/main.js` — composition root; easy to regress via quit/compute-queue or path resolution.
-- `src/renderer/app.js` and the feature files that load before it — one shared script scope, no DOM tests; load order and shared state are easy to break.
+- `src/main.js` — composition root; easy to regress via service wiring and start or quit order.
+- `src/renderer/app.js` and the feature files that load before it — one shared script scope; load order and shared state are easy to break.
 - `src/main/recorder/` and `src/main/transcription/` (wired by `recorder-service.js` and `transcription-service.js`) — most IPC and subprocess orchestration.
 - `backend/audio/windows_recorder.py` — timing-, sample-rate-, and callback-sensitive.
 - `backend/audio/macos_recorder.py` — threading + native helper + permission edge cases.

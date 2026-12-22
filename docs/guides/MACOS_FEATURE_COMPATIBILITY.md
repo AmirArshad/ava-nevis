@@ -65,7 +65,7 @@ These areas have code coverage and smoke coverage, but still need real-hardware 
 - `src/main.js` (composition root)
 - `src/main/recorder-service.js` and `src/main/recorder/`
 - `src/main/device-ipc.js`
-- `src/renderer/app.js`
+- `src/renderer/recording-session.js` and `src/renderer/mic-preflight.js`
 - `backend/audio/macos_recorder.py`
 - `backend/audio/swift_audio_capture.py`
 - `backend/audio/macos_stereo_repair.py`
