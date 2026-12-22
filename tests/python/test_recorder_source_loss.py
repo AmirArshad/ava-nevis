@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import time
 
@@ -12,8 +11,6 @@ from backend.audio.capture_recovery import recover_capture
 from recorder_process import DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, RecorderProcess, heard_between
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake helper needs POSIX pipes")
 LOST = "DESKTOP_ONLY_SOURCE_LOST"
 
 
@@ -52,7 +49,7 @@ def test_desktop_audio_after_the_end_of_the_microphone_is_saved(tmp_path, platfo
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_microphone_that_never_delivers_does_not_cost_the_desktop_audio(tmp_path, platform):
     recorder = start(platform, tmp_path, mic_seconds=-1)
     recorder.wait_until(lambda: recorder.committed("desktop") >= 2 * RATE)
@@ -108,6 +105,35 @@ def test_a_killed_macos_helper_keeps_the_audio_before_it(tmp_path, ending):
     assert heard_between(path, DESKTOP_HZ) == pytest.approx((0.6, 2.1), abs=0.21)
     begin, end = heard_between(path, MIC_HZ)
     assert begin == 0.0 and end >= 3.9
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("ending", ["stop", "crash"])
+def test_a_lost_windows_output_is_told_and_keeps_the_audio_before_it(tmp_path, ending):
+    recorder = start("windows", tmp_path, desktop_seconds=1.5)
+    recorder.wait_until(lambda: recorder.committed("mic") >= 4 * RATE)
+    if ending == "crash":
+        recorder.kill()
+        path = recover_capture(tmp_path, recorder.capture)["audioPath"]
+    else:
+        recorder.send("stop")
+        path = saved_file(recorder.finish())
+    (warning,) = told(recorder.messages)
+    assert (warning["type"], warning["code"]) == ("warning", "DESKTOP_AUDIO_FAILED")
+    assert "before this point is kept" in warning["message"] and "only" not in warning["help"]
+    assert heard_between(path, DESKTOP_HZ) == pytest.approx((0.0, 1.5), abs=0.15)
+    begin, end = heard_between(path, MIC_HZ)
+    assert begin == 0.0 and end >= 3.9
+
+
+@needs_ffmpeg
+def test_a_quiet_windows_output_beside_a_microphone_is_not_a_loss(tmp_path):
+    recorder = start("windows", tmp_path, desktop_seconds=1.0, desktop_end="silent")
+    recorder.wait_until(lambda: recorder.committed("mic") >= 3 * RATE)
+    recorder.send("stop")
+    messages = recorder.finish()
+    assert told(messages) == []
+    saved_file(messages)
 
 
 @needs_ffmpeg
@@ -172,7 +198,7 @@ def test_silence_is_not_a_lost_source(tmp_path, platform):
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("platform", ["linux", "macos"])
+@pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_desktop_track_that_starts_late_does_not_lengthen_the_recording(tmp_path, platform):
     recorder = start(platform, tmp_path, desktop_delay=5.5 if platform == "macos" else 4.0)
     recorder.wait_until(lambda: recorder.committed("desktop") >= 1 * RATE)

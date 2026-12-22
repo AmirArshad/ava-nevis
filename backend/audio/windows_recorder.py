@@ -269,6 +269,7 @@ class AudioRecorder:
         self._desktop_placement = None
         self._desktop_spool_accepted_any = False
         self._desktop_spool_warning = None
+        self._desktop_stream_lost = False
 
         # Pre-roll: discard first N seconds for device warm-up
         # In production, the 3-second countdown handles warm-up, so preroll can be 0
@@ -567,19 +568,32 @@ class AudioRecorder:
         except Exception:
             pass
 
-    def end_if_desktop_stream_stopped(self) -> None:
-        """End a desktop-only recording whose stream was closed by the system.
+    def check_desktop_stream(self) -> None:
+        """Tell the user when the system closed the desktop stream. Without a microphone, end the recording.
 
         No callbacks alone mean nothing: none arrive while the computer plays nothing.
         """
-        if self.include_mic or not self.is_recording or self.desktop_stream is None:
+        if self._desktop_stream_lost or not self.is_recording or self.desktop_stream is None:
             return
         try:
             active = self.desktop_stream.is_active()
         except Exception:
             return
-        if not active:
-            self._note_desktop_spool_failure("The desktop audio device is no longer available.")
+        if active:
+            return
+        self._desktop_stream_lost = True
+        message = "The desktop audio device is no longer available."
+        if not self.include_mic:
+            self._note_desktop_spool_failure(message)
+        elif not self._desktop_spool_warning:
+            # The writer is fine, so the track is kept. The loss is told, the stall that follows is not.
+            self.desktop_level = 0.0
+            self.desktop_watchdog_warning_shown = True
+            _send_warning_message(
+                "DESKTOP_AUDIO_FAILED",
+                f"{message} Desktop audio recorded before this point is kept.",
+                help="The recording continues with the microphone.",
+            )
 
     def get_async_capture_error(self):
         with self._spool_error_lock:
@@ -926,6 +940,7 @@ class AudioRecorder:
         self._desktop_placement = None
         self._desktop_spool_accepted_any = False
         self._desktop_spool_warning = None
+        self._desktop_stream_lost = False
         self.end_reason = None
         self._get_mute_controller().reset()
 
@@ -1246,7 +1261,7 @@ def main():
             for i in range(args.duration):
                 if not recorder.is_recording or stop_event.is_set() or recorder.get_async_capture_error():
                     break
-                recorder.end_if_desktop_stream_stopped()
+                recorder.check_desktop_stream()
                 time.sleep(1)
             if stdin_command["cmd"] == RECORDER_STDIN_CANCEL:
                 recorder.cancel_recording()
@@ -1264,7 +1279,7 @@ def main():
             # PERFORMANCE: Reduced from 20 FPS to 5 FPS to minimize CPU/IPC overhead
             # Visualization still looks smooth, but uses 75% less resources
             while not stop_event.is_set():
-                recorder.end_if_desktop_stream_stopped()
+                recorder.check_desktop_stream()
                 async_err = recorder.get_async_capture_error()
                 if async_err or not recorder.is_recording:
                     break
