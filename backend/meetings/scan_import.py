@@ -63,8 +63,9 @@ def _read_matching_handoff(audio_file: Path) -> Optional[Dict]:
         if (not isinstance(payload, dict) or not isinstance(payload.get("audioPath"), str)
                 or Path(payload["audioPath"]).resolve(strict=False) != audio_file.resolve(strict=False)):
             return None
+        json.dumps(payload, ensure_ascii=False).encode("utf-8")  # Half a surrogate pair would fail every save.
         return payload
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         return None
 
 

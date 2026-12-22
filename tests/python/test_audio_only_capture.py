@@ -214,6 +214,21 @@ def test_a_later_scan_removes_a_stored_handoff_that_could_not_be_removed(tmp_pat
     assert _handoff(tmp_path).exists()
 
 
+@pytest.mark.parametrize("damage", ["half a surrogate pair", "deep nesting"])
+def test_a_damaged_handoff_does_not_stop_the_scan(tmp_path, damage):
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    for stem in (STEM, "recording_2026-12-01T10-30-00"):
+        shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", tmp_path / f"{stem}.wav")
+    audio = tmp_path / f"{STEM}.wav"
+    selection = {
+        "schemaVersion": 1, "attemptId": SELECTION["attemptId"], "engine": "parakeet", "language": "\ud83d",
+    }
+    text = json.dumps({"audioPath": str(audio), "duration": 3.0, "audioOnly": True, "transcriptionSelection": selection})
+    _handoff(tmp_path).write_text(text if damage == "half a surrogate pair" else "[" * 200_000)
+    assert manager.scan_and_sync_recordings()["added"] == 2
+    assert _handoff(tmp_path).exists()
+
+
 def test_linux_recorder_cli_passes_the_choice_to_the_recorder(tmp_path, monkeypatch):
     seen = []
 
