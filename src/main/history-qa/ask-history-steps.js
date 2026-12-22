@@ -1,0 +1,313 @@
+'use strict';
+
+/**
+ * The steps of one Chat question outside the compute queue: its thread and model, the retrieval,
+ * the saved answer and the failure event. A step that awaits does so on every way to success.
+ */
+
+const {
+  createCancellableProcessRegistrar,
+  buildClearedHuggingFaceTokenEnv,
+  buildHuggingFaceOfflineEnv,
+} = require('../../main-process-helpers');
+const {
+  SUMMARY_ERROR_CODES,
+  sanitizeSummaryErrorDetails,
+} = require('../../main-process/ai-progress-helpers');
+const { redactSensitiveText } = require('../../ai-progress-sanitizer');
+const { buildChatHistoryTurns } = require('./chat-history');
+const { HISTORY_QA_CANCEL_CODE, createQaCancelError, awaitAbortable } = require('./llama-server-binary');
+const { filterMessagesToScope, summarizePriorTurns } = require('./retrieval-context');
+
+function createAskHistorySteps(context) {
+  const {
+    qaState, emitQaProgress, isModelLoaded, resolveRetiredReplacementEligibility, startTwoPhaseQaSession,
+    runPythonStdinJson, app, path, getModelById, getRetiredSummaryModelById, historySearchService,
+    chatThreadStore, terminateProcessBestEffort, retrievalTimeoutMs,
+  } = context;
+
+  /** The model a new chat asks for, or null for the default one. */
+  function readRequestedModelId(options) {
+    const requestedThreadModelId = options.threadModelId == null ? null : String(options.threadModelId).trim() || null;
+    if (
+      requestedThreadModelId !== null
+      && (typeof options.threadModelId !== 'string'
+        || (!getModelById('summary', requestedThreadModelId) && !getRetiredSummaryModelById(requestedThreadModelId)))
+    ) {
+      throw new Error('Invalid Chat model selection.');
+    }
+    return requestedThreadModelId;
+  }
+
+  /** Finds or creates the thread, once its model may answer. */
+  async function resolveTurnThread({ chatTurn, options, requestedScope, requestedThreadModelId, signal }) {
+    if (options.threadId) {
+      chatTurn.thread = await chatThreadStore.getThread(options.threadId);
+    }
+    const targetModelId = (chatTurn.thread ? chatTurn.thread.modelId : requestedThreadModelId) || null;
+    const allowRetiredMigration = Boolean(chatTurn.thread && targetModelId);
+    const { eligibility, migratedFromModelId } = await awaitAbortable(resolveRetiredReplacementEligibility(targetModelId, {
+      verifyChecksums: true,
+      verifyChecksumsIfChanged: true,
+    }, { allowMigration: allowRetiredMigration }), signal);
+    if (!eligibility.eligible || (targetModelId && eligibility.modelId !== targetModelId && migratedFromModelId !== targetModelId)) {
+      if (targetModelId && !getModelById('summary', targetModelId) && !allowRetiredMigration) {
+        throw new Error('Invalid Chat model selection.');
+      }
+      const err = new Error(eligibility.reason || 'The selected Chat model is unavailable. Choose another model in Settings.');
+      if (eligibility.errorCode) {
+        err.code = eligibility.errorCode;
+        if (eligibility.errorDetails) {
+          err.details = eligibility.errorDetails;
+        }
+      }
+      throw err;
+    }
+    if (options.modelId && options.modelId !== eligibility.modelId && options.modelId !== migratedFromModelId) {
+      throw new Error('The Chat model changed. Review the model selection and retry.');
+    }
+    if (chatTurn.thread && migratedFromModelId) {
+      chatTurn.thread = await chatThreadStore.updateThreadModel(chatTurn.thread.id, eligibility.modelId);
+    }
+    if (!chatTurn.thread) {
+      chatTurn.thread = await chatThreadStore.createThread({ scope: requestedScope, modelId: requestedThreadModelId });
+    }
+    const frozenModelId = eligibility.modelId;
+    const frozenArtifact = JSON.stringify([eligibility.artifact, eligibility.runtimeArtifact, eligibility.runtimeDir]);
+    const activeContextTokens = Number(eligibility.artifact?.inference?.contextTokens) || 32768;
+    return { eligibility, frozenModelId, frozenArtifact, activeContextTokens };
+  }
+
+  /**
+   * Finds the evidence for a grounded question. The Python session stays open for the answer when
+   * there is any. From the sync on, a changed history ends the question.
+   */
+  async function retrieveEvidence({
+    chatTurn, controller, checkCurrent, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
+  }) {
+    qaState.activeQaRequest.phase = 'retrieving';
+    const preflightRegistrar = createCancellableProcessRegistrar({
+      cancelSignal: controller.signal,
+      terminateProcess: terminateProcessBestEffort,
+      registerProcess: (proc) => {
+        if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
+          qaState.activeQaRequest.process = proc;
+        }
+        return proc;
+      },
+      createCancelError: () => createQaCancelError(),
+    });
+
+    emitQaProgress({
+      threadId: chatTurn.thread.id,
+      phase: 'retrieving',
+      message: 'Searching your transcripts…',
+      percent: 10,
+    });
+
+    const generation = historySearchService.getGeneration();
+    await historySearchService.ensureSynced();
+    preflightRegistrar.throwIfCancelled();
+    chatTurn.assertFresh = () => {
+      checkCurrent();
+      if (historySearchService.getGeneration() !== generation) throw new Error('History changed while answering; please retry.');
+    };
+    const existingMessages = filterMessagesToScope(modeIsolatedMessages, effectiveScope);
+    const historyTurns = buildChatHistoryTurns(existingMessages, chatMode);
+
+    const { threadContext, priorTurnContext } = summarizePriorTurns(existingMessages);
+
+    const recordingsDir = path.join(app.getPath('userData'), 'recordings');
+    const indexPath = historySearchService.getIndexPath();
+    const retrievalPayload = {
+      question,
+      scope: effectiveScope,
+      contextTokens: activeContextTokens,
+      ...(historyTurns.length > 0 ? { history: historyTurns } : {}),
+      ...(threadContext ? { threadContext } : {}),
+      ...(priorTurnContext ? { priorTurnContext } : {}),
+      sync: false,
+    };
+    const runRetrieval = () => {
+      const preflightEnv = buildClearedHuggingFaceTokenEnv(buildHuggingFaceOfflineEnv());
+      const session = startTwoPhaseQaSession({
+        env: preflightEnv,
+        threadId: chatTurn.thread.id,
+      });
+      if (session) {
+        chatTurn.twoPhaseSession = session;
+        return session.retrieve({
+          payload: {
+            recordingsDir,
+            indexPath,
+            ...retrievalPayload,
+          },
+          timeoutMs: retrievalTimeoutMs,
+          registrar: preflightRegistrar,
+        });
+      }
+      return runPythonStdinJson({
+        moduleName: 'history_qa.retrieval',
+        args: [
+          '--recordings-dir',
+          recordingsDir,
+          '--index-path',
+          indexPath,
+          '--stdin-json',
+        ],
+        payload: retrievalPayload,
+        timeoutMs: retrievalTimeoutMs,
+        registrar: preflightRegistrar,
+        threadId: chatTurn.thread.id,
+      });
+    };
+    const retrieval = await historySearchService.enqueueOperation(async () => {
+      chatTurn.assertFresh();
+      return runRetrieval();
+    });
+    chatTurn.assertFresh();
+    preflightRegistrar.cleanup();
+    preflightRegistrar.throwIfCancelled();
+
+    const evidence = Array.isArray(retrieval.evidence) ? retrieval.evidence : [];
+    const searchedMeetingCount = Number(retrieval.searchedMeetingCount) || 0;
+    const detectedDateFilter = typeof retrieval.detectedDateFilter === 'string'
+      ? retrieval.detectedDateFilter
+      : '';
+    const retrievalMode = typeof retrieval.retrievalMode === 'string'
+      ? retrieval.retrievalMode
+      : '';
+
+    if (chatTurn.twoPhaseSession && evidence.length > 0) {
+      const handleQueuedAbort = () => {
+        chatTurn.twoPhaseSession?.dispose();
+      };
+      controller.signal.addEventListener('abort', handleQueuedAbort, { once: true });
+      chatTurn.cleanupQueuedSessionAbort = () => controller.signal.removeEventListener('abort', handleQueuedAbort);
+    }
+
+    return { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns };
+  }
+
+  /** Saves and returns the answer of a question without evidence. No model is loaded for it. */
+  async function answerNoMatch({ chatTurn, options, question, searchedMeetingCount, detectedDateFilter, retrievalMode }) {
+    const noMatchAnswer = searchedMeetingCount === 0
+      ? 'No indexed recordings match the selected filter yet.'
+      : (detectedDateFilter
+        ? `No matching excerpts were found for ${detectedDateFilter} in the selected recordings.`
+        : 'No matching excerpts were found in the selected recordings for that question.');
+    const persisted = await chatThreadStore.appendTurn(chatTurn.thread.id, {
+      question,
+      status: 'no_matching_excerpts',
+      failureReason: 'no_matching_excerpts',
+      detectedDateFilter: detectedDateFilter || null,
+      chatMode: 'grounded',
+      retrievalMode: retrievalMode || null,
+      answerMarkdown: noMatchAnswer,
+      citations: [],
+      searchedMeetingCount,
+      evidenceCount: 0,
+      scope: options.scope || null,
+    }, { beforeCommit: chatTurn.assertFresh });
+    chatTurn.assertFresh();
+    emitQaProgress({
+      threadId: chatTurn.thread.id,
+      phase: 'completed',
+      message: 'Done.',
+      percent: 100,
+    });
+    return {
+      ...persisted,
+      status: 'no_matching_excerpts',
+      chatMode: 'grounded',
+      failureReason: 'no_matching_excerpts',
+      detectedDateFilter: detectedDateFilter || null,
+      retrievalMode: retrievalMode || null,
+      modelLoaded: isModelLoaded(),
+      searchedMeetingCount,
+      evidenceCount: 0,
+    };
+  }
+
+  /** Saves and returns the answer. A General chat keeps no citations, sources or counts. */
+  async function saveAnswer({ chatTurn, options, question, chatMode, isGeneralChat, eligibility, frozenModelId, retrieved, qaResult }) {
+    const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode } = retrieved;
+    const finalStatus = qaResult.status || 'answered';
+    const finalFailureReason = qaResult.failureReason || null;
+    const finalDateFilter = isGeneralChat ? null : (qaResult.detectedDateFilter || detectedDateFilter || null);
+    const finalRetrievalMode = isGeneralChat ? null : (qaResult.retrievalMode || retrievalMode || null);
+    const finalInspectedSources = isGeneralChat
+      ? []
+      : (Array.isArray(qaResult.inspectedSources) ? qaResult.inspectedSources : []);
+    const finalCitations = isGeneralChat
+      ? []
+      : (Array.isArray(qaResult.citations) ? qaResult.citations : []);
+    const finalSearchedMeetingCount = isGeneralChat
+      ? 0
+      : (Number(qaResult.searchedMeetingCount) || searchedMeetingCount);
+    const finalEvidenceCount = isGeneralChat
+      ? 0
+      : (Number(qaResult.evidenceCount) || evidence.length);
+    const persisted = await chatThreadStore.appendTurn(chatTurn.thread.id, {
+      question,
+      status: finalStatus,
+      chatMode,
+      failureReason: finalFailureReason,
+      detectedDateFilter: finalDateFilter,
+      retrievalMode: finalRetrievalMode,
+      answerMarkdown: qaResult.answerMarkdown || '',
+      citations: finalCitations,
+      inspectedSources: finalInspectedSources,
+      modelId: frozenModelId,
+      modelName: eligibility.modelName,
+      searchedMeetingCount: finalSearchedMeetingCount,
+      evidenceCount: finalEvidenceCount,
+      scope: options.scope || null,
+    }, { beforeCommit: chatTurn.assertFresh });
+    chatTurn.assertFresh();
+
+    emitQaProgress({
+      threadId: chatTurn.thread.id,
+      phase: 'completed',
+      message: 'Done.',
+      percent: 100,
+    });
+
+    return {
+      ...persisted,
+      status: finalStatus,
+      chatMode,
+      failureReason: finalFailureReason,
+      detectedDateFilter: finalDateFilter,
+      retrievalMode: finalRetrievalMode,
+      modelLoaded: isModelLoaded(),
+      searchedMeetingCount: finalSearchedMeetingCount,
+      evidenceCount: finalEvidenceCount,
+    };
+  }
+
+  /** Sends the one event of a question that was stopped or failed. */
+  function reportFailure({ chatTurn, error }) {
+    if (error && (error.name === 'AbortError' || error.code === HISTORY_QA_CANCEL_CODE)) {
+      emitQaProgress({
+        threadId: chatTurn.thread?.id || null,
+        phase: 'cancelled',
+        message: 'Response generation was stopped.',
+      });
+    } else {
+      const errorCode = error && SUMMARY_ERROR_CODES.has(error.code) ? error.code : null;
+      const errorDetails = errorCode ? sanitizeSummaryErrorDetails(error.details) : null;
+      emitQaProgress({
+        threadId: chatTurn.thread?.id || null,
+        phase: 'error',
+        message: redactSensitiveText(error?.message || 'Local Q&A failed.'),
+        ...(errorCode ? { errorCode } : {}),
+        ...(errorDetails ? { errorDetails } : {}),
+      });
+    }
+  }
+
+  return { readRequestedModelId, resolveTurnThread, retrieveEvidence, answerNoMatch, saveAnswer, reportFailure };
+}
+
+module.exports = { createAskHistorySteps };
