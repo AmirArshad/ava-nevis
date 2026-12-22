@@ -710,7 +710,8 @@ async function recordAndStop(harness, name, extra, selection = FRENCH) {
   return audioPath;
 }
 
-const QWEN = { engine: 'qwen3-asr', language: 'fr', device: 'cpu' };
+// A Mac runs it on Metal only and refuses the CPU.
+const QWEN = { engine: 'qwen3-asr', language: 'fr', device: process.platform === 'darwin' ? 'metal' : 'cpu' };
 const later = (turns = 20) => new Promise((resolve) => { const turn = (left) => (left ? setImmediate(turn, left - 1) : resolve()); turn(turns); });
 
 /**
