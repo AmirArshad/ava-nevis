@@ -717,3 +717,25 @@ def test_a_manifest_without_mix_or_alignment_uses_the_defaults(capture):
     cap.edit_manifest(lambda data: [data.pop(key, None) for key in ("mix", "alignment")])
     cap.finalize()
     assert mixes[0].any() and np.array_equal(mixes[0], mixes[1])
+
+
+def test_known_fault_missing_include_desktop_key_drops_the_desktop_track(capture):
+    """KNOWN FAULT, pinned as it is today. The recorders write ``includeDesktop`` and the track
+    offset only when a recording stops. After a crash both are missing, the desktop track is left
+    out of the recovered file, and the capture that held it is deleted.
+
+    A later fix changes this test on purpose.
+    """
+    cap = capture()
+    cap.edit_manifest(lambda data: data.pop("includeDesktop"))
+    assert cap.saved_state() == "recording" and DESKTOP in cap.files()
+    result = cap.finalize(owned=True, recovered=True)
+    assert result.stats["includeDesktop"] is False
+    assert not cap.dir.exists()
+    crashed = cap.output.read_bytes()
+
+    # The same capture without a desktop track gives the same file.
+    mic_only = capture()
+    mic_only.coordinator.set_include_desktop(False)
+    mic_only.finalize()
+    assert mic_only.output.read_bytes() == crashed
