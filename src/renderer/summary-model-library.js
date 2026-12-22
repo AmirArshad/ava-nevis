@@ -63,9 +63,11 @@ function onSummaryModelUnloaded() {
 async function unloadSummaryModelFromUi() {
   const generation = summaryDeviceCheckGeneration;
   const result = await window.electronAPI.unloadHistoryQaModel();
+  const { message, tone } = describeModelUnload(result);
+  showAppToast(message, tone);
   if (generation !== summaryDeviceCheckGeneration) return false;
   if (result?.modelState) chatState.modelState = result.modelState;
-  if (result?.unloaded !== false) {
+  if (result?.unloaded) {
     onSummaryModelUnloaded();
     return true;
   }

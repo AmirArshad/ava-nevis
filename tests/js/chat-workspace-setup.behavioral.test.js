@@ -8,7 +8,7 @@ const ALL = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [
 const NONE = { ...ALL, type: 'none' };
 const SPIES = ['onSummaryModelUnloaded', 'renderChatModelPill', 'refreshAiAddonSettings', 'renderSummaryModelLibrary', 'syncChatProgressBanner', 'renderChatStream',
   'startNewChatThread', 'closeChatMobileSidebar', 'openChatMobileSidebar', 'renderChatThreadSidebar', 'showAppToast', 'openSettingsAtAiAddons', 'activateTab', 'dismissSummarySetupPrompts',
-  'openHistoryMeetingInChat', 'autoResizeChatInput', 'renderChatOnboardingAndComposer', 'sendCurrentChatQuestion', 'toggleChatScopePopover', 'renderScopePopover', 'applyChatScope'];
+  'openHistoryMeetingInChat', 'autoResizeChatInput', 'renderChatOnboardingAndComposer', 'sendCurrentChatQuestion', 'stopChatAnswer', 'toggleChatScopePopover', 'renderScopePopover', 'applyChatScope'];
 
 /** A page after setupChatWorkspace(). `order` lists every listener and clean-up, `calls` what a handler called. */
 function open({ missing, electronAPI = {}, matchMedia } = {}) {
@@ -28,8 +28,8 @@ function open({ missing, electronAPI = {}, matchMedia } = {}) {
   order.length = 0;
   if (matchMedia !== undefined) page.matchMedia = matchMedia;
   page.registerCleanup = (cleanup) => { order.push(`clean up: ${cleanup}`); };
+  const { openHistoryMeetingInChat } = page;
   for (const name of SPIES) page[name] = (...args) => { calls.push([name, ...args.map((arg) => (arg?.id ? `#${arg.id}` : plain(arg)))]); };
-  page.unloadSummaryModelFromUi = async () => { calls.push(['unload']); return true; };
   page.chatSendVisible = () => true;
   page.summaryLibrary = () => ({ defaultModelId: 'd' });
   page.summaryModelName = (id) => `model ${id}`;
@@ -41,14 +41,14 @@ function open({ missing, electronAPI = {}, matchMedia } = {}) {
     const event = (typeof id === 'string' ? byId(id) : id).fire(type, init);
     return [...calls, ...(event.defaultPrevented ? ['prevented'] : []), ...(event.stopped ? ['stopped'] : [])];
   };
-  return { ...loaded, order, calls, events, chat, fire };
+  return { ...loaded, order, calls, events, chat, fire, openHistoryMeetingInChat };
 }
 
 const LISTENERS = [
   'onHistoryQaModelState', 'clean up: stop onHistoryQaModelState', 'onHistoryQaProgress', 'clean up: stop onHistoryQaProgress',
   '#chat-new-thread-btn click', '#chat-sidebar-toggle click', '#chat-sidebar-open-btn click', '#chat-sidebar-scrim click', 'document keydown',
   'media (max-width: 900px) change', '#chat-thread-search input', '#chat-unload-model-btn click', '#chat-open-ai-settings-btn click', '#chat-search-history-btn click',
-  '#chat-onboarding-dismiss-btn click', '#ask-meeting-in-chat-btn click', '#chat-input input', '#chat-input keydown', '#chat-send-btn click', '#chat-scope-btn click',
+  '#chat-onboarding-dismiss-btn click', '#ask-meeting-in-chat-btn click', '#chat-input input', '#chat-input keydown', '#chat-send-btn click', '#chat-send-btn keydown', '#chat-scope-btn click',
   '#chat-scope-all-btn click', '#chat-scope-selected-btn click', '#chat-scope-none-btn click', '#chat-scope-clear-context-btn click', '#chat-scope-meeting-filter input',
   '#chat-scope-date-from input', '#chat-scope-date-from change', '#chat-scope-date-to input', '#chat-scope-date-to change', '#chat-scope-tags-toggle-btn click',
   '#chat-scope-clear-btn click', '#chat-scope-apply-btn click', 'document keydown', 'document pointerdown',
@@ -111,6 +111,8 @@ test('the progress of an answer changes the banner or the draft of its own chat'
   tell({ phase: 'error', errorCode: 'B', errorDetails: { n: 1 } });
   tell({ phase: 'done', errorCode: 'C' });
   assert.deepEqual(failure(), { errorCode: 'B', errorDetails: { n: 1 } });
+  assert.deepEqual(tell({ phase: 'error', errorCode: 'D', threadId: '2' }), [[], null, '']);
+  assert.equal(failure().errorCode, 'D', 'the failure is kept while another chat is open');
 
   const draft = { phase: 'answering', draftMarkdown: 'Hello' };
   const scroll = byId('chat-stream-scroll');
@@ -196,7 +198,8 @@ test('the open drawer keeps the focus and closes with Escape', () => {
 });
 
 test('the buttons and fields of a chat do one thing each', async () => {
-  const { page, document, byId, fire, chat, set, calls } = open();
+  let unload;
+  const { document, byId, fire, chat, set, calls } = open({ electronAPI: { unloadHistoryQaModel: async () => unload() } });
   byId('chat-thread-search').value = 'plan';
   assert.deepEqual([fire('chat-thread-search', 'input'), chat.threadFilter], [[['renderChatThreadSidebar']], 'plan']);
   byId('chat-thread-search').value = '';
@@ -213,13 +216,44 @@ test('the buttons and fields of a chat do one thing each', async () => {
   assert.deepEqual(fire('chat-input', 'input'), [['autoResizeChatInput'], ['renderChatOnboardingAndComposer']]);
   assert.deepEqual(fire('chat-input', 'keydown', { key: 'Enter' }), [['sendCurrentChatQuestion'], 'prevented']);
   for (const init of [{ key: 'a' }, { key: 'Enter', shiftKey: true }, { key: 'Enter', isComposing: true }, { key: 'Enter', keyCode: 229 }]) assert.deepEqual(fire('chat-input', 'keydown', init), []);
+  assert.deepEqual(fire('chat-input', 'keydown', { key: 'Enter', repeat: true }), ['prevented'], 'a held key does not send');
+  assert.deepEqual(fire('chat-send-btn', 'keydown', { key: 'Enter' }), []);
+  chat.sending = true;
+  assert.deepEqual(fire('chat-input', 'keydown', { key: 'Enter' }), ['prevented'], 'Enter leaves a running answer alone');
+  assert.deepEqual(fire('chat-send-btn', 'keydown', { key: 'Enter', repeat: true }), ['prevented'], 'the key that sent does not stop');
+  assert.deepEqual(fire('chat-send-btn'), [['stopChatAnswer']]);
+  chat.sending = false;
 
-  const unloaded = ['showAppToast', 'Local model unloaded from memory.', 'success'];
-  for (const [answer, expected] of [[true, [['renderChatModelPill'], ['refreshAiAddonSettings'], unloaded]], [false, [unloaded]], [new Error('Busy.'), [['showAppToast', 'Could not unload model: Busy.', 'error']]]]) {
-    page.unloadSummaryModelFromUi = async () => { if (answer instanceof Error) throw answer; return answer; };
+  const said = { deferred: /when the summary finishes/, busy: /was not unloaded/ };
+  for (const [answer, expected] of [
+    [{ unloaded: true }, [['showAppToast', 'Local model unloaded from memory.', 'success'], ['onSummaryModelUnloaded'], ['renderChatModelPill'], ['refreshAiAddonSettings']]],
+    [{ unloaded: false, deferred: true, busy: true }, said.deferred],
+    [{ unloaded: false, busy: true }, said.busy],
+    [new Error('Busy.'), [['showAppToast', 'Could not unload model: Busy.', 'error']]],
+  ]) {
+    unload = () => { if (answer instanceof Error) throw answer; return answer; };
     fire('chat-unload-model-btn');
     await settle();
-    assert.deepEqual(calls, expected);
+    if (Array.isArray(expected)) { assert.deepEqual(calls, expected); continue; }
+    assert.deepEqual(calls.map(([name, , tone]) => [name, tone]), [['showAppToast', 'info']]);
+    assert.match(calls[0][1], expected);
+  }
+});
+
+test('a failed "Ask in Chat" shows an error', async () => {
+  const createChatThread = async () => { throw new Error('EPERM: C:\\x\\threads.json'); };
+  for (const [name, api, prepare] of [
+    ['the chat cannot be made', { createChatThread }],
+    ['no chat comes back', { createChatThread: async () => ({}) }],
+    ['the chat list cannot be read', {}, (page) => { page.initChatTab = async () => { throw new Error('EPERM'); }; }],
+  ]) {
+    const { page, calls, openHistoryMeetingInChat, set } = open({ electronAPI: api });
+    set({ meetings: [{ id: '7', title: 'Standup' }] });
+    page.initChatTab = async () => {};
+    prepare?.(page);
+    calls.length = 0;
+    await openHistoryMeetingInChat('7');
+    assert.deepEqual(calls.filter(([call]) => call === 'showAppToast'), [['showAppToast', 'Could not open this recording in Chat. Please try again.', 'error']], name);
   }
 });
 

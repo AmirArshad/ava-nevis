@@ -631,9 +631,9 @@ function renderChatStarterGrid(starterGrid) {
       btn.type = 'button';
       btn.className = 'chat-starter-btn';
       btn.textContent = promptText;
-      btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
+      btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatState.sending || chatThreadDetailPending();
       btn.addEventListener('click', () => {
-        if (!isChatModelEligible()) return;
+        if (!isChatModelEligible() || chatState.sending) return;
         const input = document.getElementById('chat-input');
         if (!input) return;
         input.value = promptText;

@@ -486,6 +486,40 @@
     return raw.replace(/\[(E\d+)\]/gi, (match, id) => byId.get(id.toUpperCase()) || match);
   }
 
+  /** 'send', 'stop' or null. Enter and a held key never stop an answer: it can belong to another chat. */
+  function resolveChatSubmitAction({ trigger, repeat = false, sending = false } = {}) {
+    if (sending) return trigger === 'button' ? 'stop' : null;
+    return repeat ? null : 'send';
+  }
+
+  /** The toast for the result of `unload-history-qa-model`. */
+  function describeModelUnload(result) {
+    if (result?.unloaded) return { message: 'Local model unloaded from memory.', tone: 'success' };
+    if (result?.deferred) {
+      return { message: 'A summary is using the local model. It will be unloaded when the summary finishes.', tone: 'info' };
+    }
+    if (result?.busy) {
+      return { message: 'The local model was not unloaded because a summary or model setup is running. Try again when it finishes.', tone: 'info' };
+    }
+    return { message: 'Could not unload the local model. Please try again.', tone: 'error' };
+  }
+
+  /** Chat's own advice for a coded failure, or '' when the shared wording fits. */
+  function describeChatFailure(errorCode, scope = null) {
+    switch (errorCode) {
+      case 'SUMMARY_CONTEXT_OVERFLOW':
+        return scope?.type === 'none'
+          ? 'This chat no longer fits in the model’s context. Start a new chat, ask a shorter question, or choose a model with a larger context.'
+          : 'This question needs more text than the model’s context can hold. Choose a narrower scope, such as fewer recordings or a shorter date range, or start a new chat.';
+      case 'SUMMARY_REQUEST_REJECTED':
+        return 'The installed runtime rejected this question. Run Repair for this model in Settings > AI Add-ons.';
+      case 'SUMMARY_SERVER_ERROR':
+        return 'The local model had an error while answering. Ask again.';
+      default:
+        return '';
+    }
+  }
+
   function canSendChatInput(rawValue) {
     return String(rawValue || '').trim().length > 0;
   }
@@ -495,6 +529,8 @@
     buildModelMemoryPillView,
     buildStarterPrompts,
     canSendChatInput,
+    describeChatFailure,
+    describeModelUnload,
     filterChatThreads,
     formatAssistantAnswerCopyText,
     formatAssistantTurnMeta,
@@ -504,6 +540,7 @@
     groupThreadsByRecency,
     isCitedMeetingAvailable,
     isScopeFiltered,
+    resolveChatSubmitAction,
     resolveNoticeActionScope,
     shouldShowChatProgressBanner,
   };

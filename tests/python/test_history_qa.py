@@ -1,6 +1,9 @@
+import io
 import json
 import os
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -373,7 +376,7 @@ def test_cli_delimiters_and_redirect_handler():
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
-        with pytest.raises(RuntimeError, match="HTTP 302"):
+        with pytest.raises(ValueError, match="HTTP 302"):
             call_llama_server(server_url=f"http://127.0.0.1:{server.server_port}", server_token="token", messages=[])
         assert seen == ["/v1/chat/completions"]
     finally:
@@ -2446,6 +2449,40 @@ def test_qa_runner_reports_one_error_line_without_a_traceback(monkeypatch, capsy
     assert stderr.strip() == "ERROR: The model stopped (Bearer [redacted-token])."
 
 
+def test_qa_runner_reports_the_code_of_a_context_overflow(monkeypatch, capsys):
+    from backend.history_qa import qa_runner
+
+    body = json.dumps({
+        "error": {"type": "exceed_context_size_error", "message": "private words", "n_prompt_tokens": 9000, "n_ctx": 8192}
+    }).encode()
+
+    def refuse(*_args, **_kwargs):
+        raise urllib.error.HTTPError("http://127.0.0.1:1", 400, "Bad Request", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(qa_runner.sys, "argv", ["qa_runner", "--two-phase"])
+    monkeypatch.setattr(qa_runner.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)
+    monkeypatch.setattr(
+        qa_runner,
+        "run_two_phase_session",
+        lambda: call_llama_server(server_url="http://127.0.0.1:1", server_token="tok", messages=[{"role": "user", "content": "hi"}]),
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        qa_runner.main()
+    assert exit_info.value.code == 1
+    event, error = capsys.readouterr().err.splitlines()
+    assert json.loads(event) == {
+        "type": "progress",
+        "feature": "history-qa",
+        "phase": "error",
+        "message": "Local Q&A failed.",
+        "errorCode": "SUMMARY_CONTEXT_OVERFLOW",
+        "errorDetails": {"promptTokens": 9000, "contextTokens": 8192},
+    }
+    assert error.startswith("ERROR: Local Q&A prompt (9000 tokens)")
+    assert "private words" not in event + error
+
+
 def test_call_llama_server_classifies_http_errors_without_leaking_body():
     secret_transcript = "SECRET_CHAT_TRANSCRIPT_LINE_77"
     response_spec = {"status": 400, "body": b""}
@@ -2529,13 +2566,14 @@ def test_call_llama_server_classifies_http_errors_without_leaking_body():
         for status, body, expected_a, expected_b in cases:
             response_spec["status"] = status
             response_spec["body"] = body
-            with pytest.raises(RuntimeError) as exc_info:
+            with pytest.raises(ValueError) as exc_info:
                 call_llama_server(
                     server_url=f"http://127.0.0.1:{port}",
                     server_token="tok",
                     messages=[{"role": "user", "content": "hi"}],
                 )
             msg = str(exc_info.value)
+            assert exc_info.value.code.startswith("SUMMARY_")
             assert expected_a in msg
             assert expected_b in msg
             assert secret_transcript not in msg

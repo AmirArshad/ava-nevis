@@ -181,7 +181,9 @@ While a summary is using the resident model it returns `unloaded: false` with
 `deferred: true`, `busy: true` and `reason: 'summary_active'`, and the model unloads
 when the summary finishes. `busy` without `deferred` means a summary or setup process
 holds the model slot and nothing was queued. Callers must not report success from a
-resolved call alone.
+resolved call alone; Chat and Settings take their message from `describeModelUnload`.
+A `history-qa-progress` event with `phase: "error"` can carry `errorCode` and
+whitelisted `errorDetails`, as `summary-progress` does.
 
 ### Summaries & Chat model library
 

@@ -74,6 +74,8 @@ def emit_progress(
     *,
     percent: Optional[int] = None,
     draft_markdown: Optional[str] = None,
+    error_code: Optional[str] = None,
+    error_details: Optional[Dict[str, Any]] = None,
 ) -> None:
     event: Dict[str, Any] = {
         "type": "progress",
@@ -87,6 +89,9 @@ def emit_progress(
         event["draftMarkdown"] = redact_sensitive_text(
             draft_markdown, max_length=MAX_DRAFT_PREVIEW_CHARS, preserve_whitespace=True
         )
+    if error_code:
+        event["errorCode"] = error_code
+        event["errorDetails"] = dict(error_details or {})
     print(json.dumps(event, ensure_ascii=False), file=sys.stderr, flush=True)
 
 
@@ -690,8 +695,7 @@ def call_llama_server(
 
             raw_body = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        classified = classify_llama_server_http_error(exc, subject="Q&A")
-        raise RuntimeError(str(classified)) from exc
+        raise classify_llama_server_http_error(exc, subject="Q&A") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Could not reach local Q&A server: {exc.reason}") from exc
     except TimeoutError as exc:
@@ -1076,6 +1080,9 @@ def main() -> None:
         result = execute_qa_request(payload)
         print(json.dumps(result, ensure_ascii=False))
     except Exception as exc:
+        error_code = getattr(exc, "code", None)
+        if isinstance(error_code, str) and error_code:
+            emit_progress("error", "Local Q&A failed.", error_code=error_code, error_details=getattr(exc, "details", None))
         # Chat shows this line, so keep it to the message instead of a traceback.
         print(f"ERROR: {redact_sensitive_text(str(exc) or type(exc).__name__)}", file=sys.stderr)
         sys.exit(1)

@@ -31,6 +31,32 @@ function createQaSession(context) {
     });
   }
 
+  /** The error of a failed runner, with the code and details that it reported. */
+  function createRunnerError(stderr, fallbackMessage) {
+    const error = new Error(summarizeQaStderr(stderr) || fallbackMessage);
+    const coded = String(stderr || '').split(/\r?\n/)
+      .map((line) => parseAiBackendProgressLine(line, 'history-qa'))
+      .findLast((event) => event?.errorCode);
+    if (coded) {
+      error.code = coded.errorCode;
+      if (coded.errorDetails) error.details = coded.errorDetails;
+    }
+    return error;
+  }
+
+  // An error event is left out: askHistory sends the one event of a failed question.
+  function forwardRunnerProgress(line, threadId) {
+    const parsed = parseAiBackendProgressLine(line, 'history-qa');
+    if (!parsed || parsed.phase === 'error') return;
+    emitQaProgress({
+      threadId,
+      phase: parsed.phase,
+      message: parsed.message,
+      percent: parsed.percent,
+      ...(parsed.draftMarkdown ? { draftMarkdown: parsed.draftMarkdown } : {}),
+    });
+  }
+
   function startTwoPhaseQaSession({ env = {}, threadId }) {
     const python = spawnTrackedPython(
       getBackendModuleArgs('history_qa.qa_runner', ['--two-phase']),
@@ -85,8 +111,7 @@ function createQaSession(context) {
       if (exitError) {
         return exitError;
       }
-      const safeErr = summarizeQaStderr(stderrLog);
-      return new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
+      return createRunnerError(stderrLog, `history_qa.qa_runner exited with code ${exitCode}.`);
     };
 
     const pushStdoutText = (text) => {
@@ -121,16 +146,7 @@ function createQaSession(context) {
         if (!progressEnabled || (activeRegistrar && activeRegistrar.isCancelled())) {
           return;
         }
-        const parsed = parseAiBackendProgressLine(line, 'history-qa');
-        if (parsed) {
-          emitQaProgress({
-            threadId,
-            phase: parsed.phase,
-            message: parsed.message,
-            percent: parsed.percent,
-            ...(parsed.draftMarkdown ? { draftMarkdown: parsed.draftMarkdown } : {}),
-          });
-        }
+        forwardRunnerProgress(line, threadId);
       }
     };
 
@@ -314,8 +330,7 @@ function createQaSession(context) {
           throw new Error('history_qa.qa_runner output exceeded the maximum allowed size.');
         }
         if (exitCode !== 0 && exitCode !== null) {
-          const safeErr = summarizeQaStderr(stderrLog);
-          throw new Error(safeErr || `history_qa.qa_runner exited with code ${exitCode}.`);
+          throw createRunnerError(stderrLog, `history_qa.qa_runner exited with code ${exitCode}.`);
         }
         try {
           return JSON.parse(rawLine);
@@ -373,16 +388,7 @@ function createQaSession(context) {
             if (settled || timedOut || registrar.isCancelled()) {
               return;
             }
-            const parsed = parseAiBackendProgressLine(line, 'history-qa');
-            if (parsed) {
-              emitQaProgress({
-                threadId,
-                phase: parsed.phase,
-                message: parsed.message,
-                percent: parsed.percent,
-                ...(parsed.draftMarkdown ? { draftMarkdown: parsed.draftMarkdown } : {}),
-              });
-            }
+            forwardRunnerProgress(line, threadId);
           }
         });
       }
@@ -427,8 +433,7 @@ function createQaSession(context) {
           }
           return;
         }
-        const safeErr = summarizeQaStderr(processOutput.getStderr());
-        finish(reject, new Error(safeErr || `${moduleName} exited with code ${code}.`));
+        finish(reject, createRunnerError(processOutput.getStderr(), `${moduleName} exited with code ${code}.`));
       });
 
       python.on('error', (err) => {

@@ -21,6 +21,7 @@ function chatSource(source) {
 }
 
 function fixture(api) {
+  const toasts = [];
   const input = { value: '', style: {}, scrollHeight: 24, focus() {} };
   const context = vm.createContext({
     window: { electronAPI: api },
@@ -28,6 +29,8 @@ function fixture(api) {
     console, confirm: () => true, meetings: [],
     summaryLibrary: () => null,
     formatSummaryFailureView: require('../../src/renderer/summary-ui-helpers').formatSummaryFailureView,
+    describeChatFailure: require('../../src/renderer/chat-helpers').describeChatFailure,
+    lastHistoryQaErrorEvent: null, toasts,
   });
   const source = readAppSource();
   vm.runInContext(chatSource(source) + `
@@ -35,10 +38,11 @@ function fixture(api) {
     renderChatOnboardingAndComposer = () => {};
     renderChatStream = () => {};
     closeChatMobileSidebar = () => {};
-    showAppToast = () => {};
-    globalThis.chat = { chatState, selectChatThread, startNewChatThread, refreshChatThreadList, sendCurrentChatQuestion, deleteChatThreadWithConfirm };
+    showAppToast = (...args) => { toasts.push(args); };
+    globalThis.chat = { chatState, selectChatThread, startNewChatThread, refreshChatThreadList, sendCurrentChatQuestion, deleteChatThreadWithConfirm,
+      stopChatAnswer: typeof stopChatAnswer === 'function' ? stopChatAnswer : null };
   `, context);
-  return { ...context.chat, input };
+  return { ...context.chat, input, toasts, context };
 }
 
 test('late thread detail and list responses cannot replace a newer selection', async () => {
@@ -70,6 +74,44 @@ test('failed send restores its originating new-chat draft without replacing anot
   assert.equal(f.input.value, 'other thread draft');
   await f.startNewChatThread();
   assert.equal(f.input.value, 'original question\nadditional text');
+});
+
+test('sending in one chat never stops the answer of another, and Stop does', async () => {
+  const ask = deferred();
+  const asked = [];
+  let cancels = 0;
+  const f = fixture({
+    askHistory: (request) => { asked.push(request); return ask.promise; },
+    cancelHistoryQa: async () => { cancels += 1; throw new Error('gone'); },
+    getChatThread: async (id) => ({ thread: { id } }),
+  });
+  await f.selectChatThread('a');
+  f.input.value = 'question';
+  const sending = f.sendCurrentChatQuestion();
+  await f.selectChatThread('b');
+  f.input.value = 'next question';
+  await f.sendCurrentChatQuestion();
+  assert.deepEqual([cancels, asked.length, f.input.value], [0, 1, 'next question']);
+  await f.stopChatAnswer();
+  assert.equal(cancels, 1);
+  ask.reject(new Error('Response generation was stopped.'));
+  await sending;
+});
+
+test('a question that does not fit the model suggests a narrower scope, not a shorter recording', async () => {
+  const f = fixture({
+    askHistory: async () => {
+      f.context.lastHistoryQaErrorEvent = { errorCode: 'SUMMARY_CONTEXT_OVERFLOW', errorDetails: { promptTokens: 9000, contextTokens: 8192 } };
+      throw new Error('Local Q&A prompt (9000 tokens) exceeds the model context (8192 tokens).');
+    },
+  });
+  f.input.value = 'question';
+  await f.sendCurrentChatQuestion();
+  const [[message, tone]] = f.toasts;
+  assert.equal(tone, 'error');
+  assert.match(message, /narrower scope.*\(Details: Prompt tokens: 9000 · Context size: 8192\)/);
+  assert.doesNotMatch(message, /shorter part|splitting/);
+  assert.equal(f.input.value, 'question');
 });
 
 test('late successful send leaves a newer selection intact', async () => {
@@ -362,7 +404,7 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
 
   // On hardware that cannot run Chat, Ask in Chat shows the Chat tab but never adds an unusable chat.
   const created = [];
-  ctx.window.electronAPI.createChatThread = async (request) => { created.push(request); return {}; };
+  ctx.window.electronAPI.createChatThread = async (request) => { created.push(request); return { thread: { id: 't-more' } }; };
   ctx.chatState.eligibility = { eligible: false };
   ctx.getSummaryHardwareContext = () => ({});
   ctx.isSummaryHardwareEligible = () => false;

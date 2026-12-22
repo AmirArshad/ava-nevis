@@ -74,6 +74,11 @@ test('an empty chat with recordings offers starter questions and sends the click
   run('chatState.eligibility = { eligible: false }');
   grid.children[1].click();
   assert.deepEqual(calls, [], 'a model that is gone by now sends nothing');
+  run('chatState.eligibility = { eligible: true }; chatState.sending = true');
+  byId('chat-input').value = 'my draft';
+  grid.children[1].click();
+  assert.deepEqual([calls, byId('chat-input').value], [[], 'my draft'], 'a running answer in another chat keeps running');
+  assert.equal(chat({ state: { sending: true, sendingKey: 'thread:other' } }).byId('chat-starter-prompts').children[0].disabled, true);
   const bare = chat({ missing: ['chat-input'] });
   bare.calls.length = 0;
   bare.byId('chat-starter-prompts').children[1].click();

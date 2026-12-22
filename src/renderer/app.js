@@ -277,6 +277,8 @@ const {
   buildModelMemoryPillView,
   buildStarterPrompts,
   canSendChatInput,
+  describeChatFailure,
+  describeModelUnload,
   filterChatThreads,
   formatAssistantAnswerCopyText,
   formatAssistantTurnMeta,
@@ -284,6 +286,7 @@ const {
   formatScopeMeetingDate,
   formatScopeMeetingDateTooltip,
   groupThreadsByRecency,
+  resolveChatSubmitAction,
   resolveNoticeActionScope,
   shouldShowChatProgressBanner,
 } = window.chatHelpers;

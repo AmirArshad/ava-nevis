@@ -424,6 +424,29 @@ test('a cancel names the thread of the question once it is known', async (t) => 
   assert.deepEqual(answers, [{ canceled: true, threadId: null }, { canceled: true, threadId: late.progress()[0].threadId }]);
 });
 
+const OVERFLOW = {
+  type: 'progress', feature: 'history-qa', phase: 'error', message: 'Local Q&A failed.', errorCode: 'SUMMARY_CONTEXT_OVERFLOW',
+  errorDetails: { promptTokens: 9000, contextTokens: 8192, prompt: 'private words' },
+};
+for (const server of [true, false]) {
+  test(`a coded failure reaches the window once, with its code: ${server ? 'server' : 'one-shot'}`, async (t) => {
+    const h = createChatHarness(t, {
+      server,
+      on: { answer: (_h, proc) => { proc.stderr.emit('data', `${JSON.stringify(OVERFLOW)}\nERROR: Local Q&A prompt is too large.\n`); proc.emit('close', 1); } },
+    });
+    const { result, error } = await h.ask();
+    assert.equal(result, undefined);
+    assert.equal(error.message, 'Local Q&A prompt is too large.');
+    const failures = h.progress().filter(({ phase }) => phase === 'error');
+    assert.equal(failures.length, 1);
+    const { threadId: _threadId, ...failure } = failures[0];
+    assert.deepEqual(failure, {
+      phase: 'error', message: 'Local Q&A prompt is too large.', errorCode: 'SUMMARY_CONTEXT_OVERFLOW',
+      errorDetails: { promptTokens: 9000, contextTokens: 8192 },
+    });
+  });
+}
+
 // Transcript text, paths and the server key stay out of the window, also when a question fails.
 const SECRET_EXCERPT = 'The merger closes on Friday.';
 const LEAKY = [

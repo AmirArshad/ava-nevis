@@ -11,6 +11,8 @@ const {
   buildModelMemoryPillView,
   buildStarterPrompts,
   canSendChatInput,
+  describeChatFailure,
+  describeModelUnload,
   filterChatThreads,
   formatAssistantAnswerCopyText,
   formatAssistantTurnMeta,
@@ -18,6 +20,7 @@ const {
   formatScopeMeetingDate,
   formatScopeMeetingDateTooltip,
   groupThreadsByRecency,
+  resolveChatSubmitAction,
   isCitedMeetingAvailable,
   isScopeFiltered,
   resolveNoticeActionScope,
@@ -418,6 +421,42 @@ test('canSendChatInput rejects whitespace-only text and formatAssistantAnswerCop
     copied,
     'First point [Launch Sync · 01:05].\n\nSecond point [Design Review · Summary].\n\n```js\nconst x = 1;\n```\n\nThird [Retro · Summary].',
   );
+});
+
+test('Enter only sends, and only the button stops an answer', () => {
+  const action = (trigger, state) => resolveChatSubmitAction({ trigger, ...state });
+  assert.equal(action('enter', {}), 'send');
+  assert.equal(action('enter', { sending: true }), null);
+  assert.equal(action('enter', { repeat: true }), null);
+  assert.equal(action('enter', { repeat: true, sending: true }), null);
+  assert.equal(action('button', {}), 'send');
+  assert.equal(action('button', { sending: true }), 'stop');
+});
+
+test('the unload message says what happened to the model', () => {
+  assert.deepEqual(describeModelUnload({ unloaded: true }), { message: 'Local model unloaded from memory.', tone: 'success' });
+  const deferred = describeModelUnload({ unloaded: false, deferred: true, busy: true });
+  assert.equal(deferred.tone, 'info');
+  assert.match(deferred.message, /will be unloaded when the summary finishes/);
+  const busy = describeModelUnload({ unloaded: false, busy: true });
+  assert.equal(busy.tone, 'info');
+  assert.match(busy.message, /was not unloaded.*try again/i);
+  for (const result of [{ unloaded: false }, null]) assert.equal(describeModelUnload(result).tone, 'error');
+});
+
+test('a coded Chat failure gets advice written for Chat', () => {
+  const overflow = describeChatFailure('SUMMARY_CONTEXT_OVERFLOW', { type: 'all' });
+  assert.match(overflow, /narrower scope/);
+  assert.match(overflow, /fewer recordings/);
+  const general = describeChatFailure('SUMMARY_CONTEXT_OVERFLOW', { type: 'none' });
+  assert.match(general, /new chat/);
+  assert.doesNotMatch(general, /recording/);
+  assert.match(describeChatFailure('SUMMARY_REQUEST_REJECTED'), /question.*Repair/);
+  assert.match(describeChatFailure('SUMMARY_SERVER_ERROR'), /Ask again/);
+  for (const code of ['SUMMARY_CONTEXT_OVERFLOW', 'SUMMARY_REQUEST_REJECTED', 'SUMMARY_SERVER_ERROR']) {
+    assert.doesNotMatch(describeChatFailure(code, { type: 'all' }), /shorter part|too long|summar/i, code);
+  }
+  for (const code of ['SUMMARY_RUNTIME_REPAIR_REQUIRED', 'constructor', null, undefined]) assert.equal(describeChatFailure(code), '');
 });
 
 test('an answer cut at the length limit says so', () => {

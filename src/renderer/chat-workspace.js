@@ -434,18 +434,14 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     if (isCancelled) {
       showAppToast('Response generation stopped.', 'info');
     } else {
-      // Only the Repair refusal has wording that fits Chat. The other codes
-      // describe a summary of a recording, so Chat shows its own message.
-      const chatErrorCode = qaErrorEvent?.errorCode || error?.code;
-      const isRepairRefusal = chatErrorCode === 'SUMMARY_RUNTIME_REPAIR_REQUIRED';
       const failureView = formatSummaryFailureView({
-        errorCode: isRepairRefusal ? chatErrorCode : null,
-        errorDetails: isRepairRefusal ? (qaErrorEvent?.errorDetails || error?.details) : null,
+        errorCode: qaErrorEvent?.errorCode || error?.code,
+        errorDetails: qaErrorEvent?.errorDetails || error?.details,
         fallbackMessage: error?.message || 'Could not generate local answer.',
       });
-      const toastText = failureView.coded && failureView.detailsLine
-        ? `${failureView.message} (Details: ${failureView.detailsLine})`
-        : (failureView.message || 'Could not generate local answer.');
+      // The shared wording of most codes is about a summary of a recording, so Chat has its own.
+      const message = describeChatFailure(failureView.code, scope) || failureView.message || 'Could not generate local answer.';
+      const toastText = failureView.detailsLine ? `${message} (Details: ${failureView.detailsLine})` : message;
       showAppToast(toastText, 'error');
       if (failureView.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED') {
         void refreshChatEligibility();
@@ -463,17 +459,16 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   }
 }
 
-async function sendCurrentChatQuestion() {
-  if (chatState.sending) {
-    try {
-      await window.electronAPI.cancelHistoryQa();
-    } catch (_error) {
-      // Ignore cancel errors.
-    }
-    return;
+async function stopChatAnswer() {
+  try {
+    await window.electronAPI.cancelHistoryQa();
+  } catch (_error) {
+    // Ignore cancel errors.
   }
+}
 
-  if (chatState.scopeUpdatePending || chatThreadDetailPending()) return;
+async function sendCurrentChatQuestion() {
+  if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) return;
   const input = document.getElementById('chat-input');
   if (!input || input.disabled || (typeof isChatModelEligible === 'function' && !isChatModelEligible())) return;
   const question = input.value.replace(/\s+/g, ' ').trim();
@@ -495,6 +490,15 @@ async function openHistoryMeetingInChat(meetingId) {
   const scope = { type: 'selected_meetings', meetingIds: [targetId], dateFrom: null, dateTo: null, tags: [] };
 
   activateTab('chat');
+  try {
+    await showChatForMeeting(targetId, meeting, scope);
+  } catch (error) {
+    console.warn('Ask in Chat failed:', error);
+    showAppToast('Could not open this recording in Chat. Please try again.', 'error');
+  }
+}
+
+async function showChatForMeeting(targetId, meeting, scope) {
   const navigation = ++chatState.navigation;
   await initChatTab();
   if (navigation !== chatState.navigation) return;
@@ -521,11 +525,10 @@ async function openHistoryMeetingInChat(meetingId) {
     const title = meeting?.title ? `Ask: ${meeting.title.slice(0, 60)}` : 'New chat';
     const created = await window.electronAPI.createChatThread({ title, scope });
     if (navigation !== chatState.navigation) { void refreshChatThreadList(); return; }
-    if (created && created.thread) {
-      switchChatDraft(`thread:${created.thread.id}`);
-      chatState.activeThread = created.thread;
-      await refreshChatThreadList({ selectThreadId: created.thread.id });
-    }
+    if (!created?.thread) throw new Error('No chat was created.');
+    switchChatDraft(`thread:${created.thread.id}`);
+    chatState.activeThread = created.thread;
+    await refreshChatThreadList({ selectThreadId: created.thread.id });
   } else {
     await startNewChatThread(scope);
   }
@@ -601,14 +604,15 @@ function listenForChatModelEvents() {
       if (!progress || !chatState.sending) {
         return;
       }
-      if (progress.threadId && chatState.activeThread?.id && progress.threadId !== chatState.activeThread.id) {
-        return;
-      }
+      // One question runs at a time, so this is its failure, also while another chat is open.
       if (progress.phase === 'error' && progress.errorCode) {
         lastHistoryQaErrorEvent = {
           errorCode: progress.errorCode,
           errorDetails: progress.errorDetails || null,
         };
+      }
+      if (progress.threadId && chatState.activeThread?.id && progress.threadId !== chatState.activeThread.id) {
+        return;
       }
       const selectedId = (chatState.activeThread ? chatState.activeThread.modelId : chatState.pendingModelId) || summaryLibrary()?.defaultModelId;
       chatState.progress = progress.phase === 'loading_model'
@@ -731,7 +735,6 @@ function setupChatComposerListeners() {
         renderChatModelPill();
         void refreshAiAddonSettings();
       }
-      showAppToast('Local model unloaded from memory.', 'success');
     } catch (error) {
       showAppToast(`Could not unload model: ${error.message}`, 'error');
     }
@@ -765,13 +768,21 @@ function setupChatComposerListeners() {
     chatInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        void sendCurrentChatQuestion();
+        if (resolveChatSubmitAction({ trigger: 'enter', repeat: e.repeat, sending: chatState.sending }) === 'send') {
+          void sendCurrentChatQuestion();
+        }
       }
     });
   }
 
-  document.getElementById('chat-send-btn')?.addEventListener('click', () => {
-    void sendCurrentChatQuestion();
+  const chatSendBtn = document.getElementById('chat-send-btn');
+  chatSendBtn?.addEventListener('click', () => {
+    const action = resolveChatSubmitAction({ trigger: 'button', sending: chatState.sending });
+    void (action === 'stop' ? stopChatAnswer() : sendCurrentChatQuestion());
+  });
+  // A held Enter clicks a focused button again and again, so the key that sent would also stop.
+  chatSendBtn?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.repeat) e.preventDefault();
   });
 }
 

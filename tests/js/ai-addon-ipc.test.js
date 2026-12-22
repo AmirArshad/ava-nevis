@@ -20,6 +20,7 @@ const {
   isSetupCancelError,
   resolveAiAddonSetupOutcome,
 } = require('../../src/renderer/ai-addon-ui-helpers');
+const { describeModelUnload } = require('../../src/renderer/chat-helpers');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 
 const GiB = 1024 ** 3;
@@ -499,6 +500,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     updateHomeAiAddonCTA: () => {},
     refreshChatEligibility: async () => {},
     showAppToast: (message, tone) => toasts.push({ message, tone }),
+    describeModelUnload,
     getIpcErrorMessage,
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
@@ -694,7 +696,17 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   ctx.renderSummaryModelLibrary(library);
   await created.find((el) => el.tag === 'button' && el.textContent === 'Free memory').click();
   assert.equal(unloadCalls, 1);
+  assert.equal(toasts.at(-1).message, 'Local model unloaded from memory.');
   assert.equal(vm.runInContext('summaryDeviceCheckSnapshot', ctx), null);
+
+  // A summary still uses the model: the message says so, and the card stays as it is.
+  const { unloadHistoryQaModel } = ctx.window.electronAPI;
+  ctx.window.electronAPI.unloadHistoryQaModel = async () => ({ unloaded: false, deferred: true, busy: true });
+  created.length = 0;
+  ctx.renderSummaryModelLibrary(library);
+  await created.find((el) => el.tag === 'button' && el.textContent === 'Free memory').click();
+  assert.match(toasts.at(-1).message, /when the summary finishes/);
+  ctx.window.electronAPI.unloadHistoryQaModel = unloadHistoryQaModel;
 
   // Both status requests started before Free memory must lose to the new refresh.
   const staleCheck = Promise.withResolvers();
