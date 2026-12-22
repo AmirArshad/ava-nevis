@@ -1014,6 +1014,9 @@ def _align_capture_tracks(
     mic_enhance = None
     if settings.primary_track_name == "mic" and _profile_enhances_mic_before_mix(settings.profile):
         mic_enhance = _plan_stereo_enhance_from_stats(tracks.mic_stats)
+        if mic_one_sided.repair:
+            # The repair copies the dominant channel to both sides before the gain is applied.
+            mic_enhance = (mic_enhance[0 if mic_one_sided.dominant_left else 1],) * 2
 
     if settings.primary_track_name == "desktop":
         # Desktop-primary rides the single-track writer path, so the desktop

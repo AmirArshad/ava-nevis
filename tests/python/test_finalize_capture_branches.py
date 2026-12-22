@@ -842,3 +842,24 @@ def test_an_earlier_complete_file_is_forced_to_disk_before_its_capture_goes(capt
     cap.patch.setattr(os, "fsync", lambda _handle: cap.trace.append(("disk",)))
     cap.finalize()
     assert cap.trace.index(("disk",)) < cap.trace.index(HOOK) < cap.trace.index(("cleanup",))
+
+
+@pytest.mark.parametrize("loud", [0, 1], ids=["left", "right"])
+@pytest.mark.parametrize("level", [0.1, 0.99], ids=["quiet", "loud"])
+def test_a_one_sided_linux_microphone_gets_the_gain_of_its_loud_channel(capture, loud, level):
+    """The loud channel is copied to both sides. The gain of the other side was measured on the
+    near-silent channel that the copy replaced, and turned the copy up until it was only noise.
+    """
+    def save(channels):
+        cap = capture(profile="linux-v1")
+        cap.coordinator.set_include_desktop(False)
+        (cap.dir / MIC).write_bytes(np.column_stack(channels).astype("<f4").tobytes())
+        cap.finalize()
+        with wave.open(str(cap.output), "rb") as saved:
+            return np.frombuffer(saved.readframes(FRAMES), dtype="<i2").reshape(-1, 2)
+
+    speech = level * np.sin(2 * np.pi * 440 * np.arange(FRAMES) / 48000)
+    channels = [speech * 0.001, speech * 0.001]
+    channels[loud] = speech
+    # Both sides sound like a microphone that recorded the same speech on both sides.
+    np.testing.assert_array_equal(save(channels), save([speech, speech]))
