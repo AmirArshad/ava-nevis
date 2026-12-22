@@ -324,7 +324,8 @@ function setupStorageAndZipExportSettings() {
             ? ` (${formatStorageBytes(totalBytes)})`
             : '';
           const destination = result.filePath || result.path || 'ZIP archive';
-          setStorageActionStatus(`Exported ${count} files${size} to ${destination}.`);
+          const notes = (result.warnings || []).map((warning) => warning.message);
+          setStorageActionStatus([`Exported ${count} files${size} to ${destination}.`, ...notes].join(' '));
           return;
         }
         const message = (result && result.error) || 'Data export failed.';

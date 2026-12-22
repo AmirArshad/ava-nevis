@@ -3,6 +3,7 @@
 // The user-data export run: save dialog, temp archive, progress, manifest and clean-up.
 
 const { createZip64Writer } = require('../zip64-writer');
+const { buildExportWarnings } = require('./export-omissions');
 
 const EXPORT_SCHEMA_VERSION = 'avanevis-export-v1';
 
@@ -103,7 +104,7 @@ function createExportArchive(context) {
         });
         return { success: false, cancelled: true };
       }
-      const { items, estimatedBytes } = plan;
+      const { items, estimatedBytes, notes } = plan;
 
       const requiredBytes = estimatedBytes + DISK_SPACE_HEADROOM_BYTES;
       const spaceCheck = checkDestinationFreeSpace(targetPath, requiredBytes);
@@ -193,15 +194,19 @@ function createExportArchive(context) {
           } else {
             const buffer = item.kind === 'lazy' ? await item.produce() : item.buffer;
             throwIfExportAborted(controller.signal);
-            if (!buffer) {
-              // Source vanished since planning; skip the derived entry.
-              bytesWritten += item.sizeBytes;
-              continue;
-            }
-            entryMeta = await zip.addBuffer(item.entryName, buffer, {
+            entryMeta = buffer && await zip.addBuffer(item.entryName, buffer, {
               signal: controller.signal,
+              mtime: item.mtime,
             });
-            bytesWritten += entryMeta.sizeBytes;
+            bytesWritten += entryMeta ? entryMeta.sizeBytes : 0;
+          }
+          if (!entryMeta) {
+            // Its source was deleted since planning. A derived text goes with its transcript.
+            if (!item.derived) {
+              notes.missing.push(path.posix.basename(item.entryName));
+            }
+            bytesWritten += item.sizeBytes;
+            continue;
           }
 
           manifestFiles.push({
@@ -217,6 +222,7 @@ function createExportArchive(context) {
 
         manifestFiles.sort((a, b) => (a.path < b.path ? -1 : (a.path > b.path ? 1 : 0)));
         const totalUncompressedBytes = manifestFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
+        const warnings = buildExportWarnings(notes);
         const manifest = {
           schema: EXPORT_SCHEMA_VERSION,
           appVersion: typeof app.getVersion === 'function' ? app.getVersion() : '0.0.0',
@@ -228,6 +234,7 @@ function createExportArchive(context) {
             totalUncompressedBytes,
           },
           files: manifestFiles,
+          warnings,
         };
 
         reportProgress('finalizing', 'manifest.json', true);
@@ -266,6 +273,7 @@ function createExportArchive(context) {
           filePath: targetPath,
           fileCount: manifestFiles.length,
           totalBytes: totalUncompressedBytes,
+          warnings,
         };
       } catch (err) {
         if (!writeStream.closed) {

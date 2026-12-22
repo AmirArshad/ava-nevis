@@ -494,13 +494,16 @@ function createStorageExportService(deps = {}) {
     }
 
     const baseCandidates = [path.resolve(userDataDir)];
-    try {
-      const realUserData = resolveExistingRealPath(userDataDir, fs);
-      if (realUserData && !baseCandidates.includes(realUserData)) {
-        baseCandidates.push(realUserData);
+    // The recordings or chat folder may be a link to another place.
+    for (const dataDir of [userDataDir, path.join(userDataDir, 'recordings'), path.join(userDataDir, 'chat')]) {
+      try {
+        const realDir = resolveExistingRealPath(dataDir, fs);
+        if (realDir && !baseCandidates.includes(realDir)) {
+          baseCandidates.push(realDir);
+        }
+      } catch (_) {
+        // Ignore realpath errors if the folder does not exist yet.
       }
-    } catch (_) {
-      // Ignore realpath errors if userDataDir does not exist yet.
     }
 
     const resolvedTarget = path.resolve(targetPath);

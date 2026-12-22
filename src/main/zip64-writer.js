@@ -634,6 +634,7 @@ function createZip64Writer(outputStream, options = {}) {
     };
   }
 
+  /** Returns null, with nothing written, when the file is gone. Once open it is read to its end, even if it is deleted. */
   async function addFile(rawEntryName, filePath, opts = {}) {
     if (busy) {
       throw new Error('ZIP writer cannot add entries concurrently.');
@@ -642,11 +643,22 @@ function createZip64Writer(outputStream, options = {}) {
     assertWritable(signal);
 
     busy = true;
+    let handle = null;
     try {
       const entryName = registerEntryName(rawEntryName);
-      const stats = await fs.promises.lstat(filePath);
-      if (stats.isSymbolicLink() || !stats.isFile()) {
-        throw new Error(`Refusing to archive non-regular file: ${filePath}`);
+      let stats;
+      try {
+        stats = await fs.promises.lstat(filePath);
+        if (stats.isSymbolicLink() || !stats.isFile()) {
+          throw new Error(`Refusing to archive non-regular file: ${filePath}`);
+        }
+        handle = await fs.promises.open(filePath, 'r');
+      } catch (error) {
+        if (error && error.code === 'ENOENT') {
+          seenNames.delete(entryName);
+          return null;
+        }
+        throw error;
       }
 
       const nameBuf = Buffer.from(entryName, 'utf8');
@@ -658,7 +670,7 @@ function createZip64Writer(outputStream, options = {}) {
       const lfh = buildLocalFileHeader({ nameBuf, method, dosTime, dosDate });
       await writeChunk(lfh, signal);
 
-      const readStream = fs.createReadStream(filePath, { highWaterMark });
+      const readStream = handle.createReadStream({ highWaterMark });
       const result = useDeflate
         ? await streamDeflateFile(readStream, { signal, onBytes })
         : await streamStoreFile(readStream, { signal, onBytes });
@@ -692,6 +704,7 @@ function createZip64Writer(outputStream, options = {}) {
         sha256: result.sha256,
       };
     } finally {
+      await handle?.close().catch(() => {});
       busy = false;
     }
   }

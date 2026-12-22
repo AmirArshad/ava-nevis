@@ -12,6 +12,7 @@ const {
   applySpeakerNamesToMarkdown,
   convertTranscriptMarkdownToPlainText,
 } = require('../../renderer/subtitle-export-helpers');
+const { createOmissionChecks } = require('./export-omissions');
 
 const SECRET_KEY_RE = /token|secret|password|key|auth|credential|cookie|bearer|safestorage/i;
 const OPAQUE_DEVICE_ID_KEY_RE = /(?:deviceid|sinkid|sourceid|adapterid|hardwareid|audioid)$/i;
@@ -54,6 +55,7 @@ function isExcludedRecordingDirName(dirName) {
   return (
     lower === '.capture'
     || lower.startsWith('.capture')
+    || lower.endsWith('.capture') // Raw audio of a recording that is not finished.
     || lower.startsWith('.audio-import-')
     || lower.startsWith('.meeting-import-')
   );
@@ -73,8 +75,15 @@ function isExcludedRecordingFileName(fileName) {
   if (lower.startsWith('.meeting-import-') || lower.startsWith('.audio-import-')) {
     return true;
   }
+  // Written by backend/meetings/leftovers.py: a file that a delete renamed, and the record of the ones in doubt.
+  if (lower === '.library-leftovers-to-keep' || /^\..+\.deleting\.\d+(?:\.\d+)?$/.test(lower)) {
+    return true;
+  }
   if (
     lower.endsWith('.pcm.tmp')
+    || lower.endsWith('.pcm.part')
+    || lower.endsWith('.recovering.opus')
+    || lower.endsWith('.recovering.wav')
     || lower.endsWith('.temp.wav')
     || lower.endsWith('.lock')
     || lower.endsWith('.recovery-request.json')
@@ -90,9 +99,9 @@ function isExcludedRecordingFileName(fileName) {
  *
  * Strips any key matching secret/credential patterns, opaque hardware device
  * IDs, secret-looking values, and any string value that resembles an absolute
- * host filesystem path.
+ * host filesystem path. A path inside a longer text becomes `[path]`.
  */
-function sanitizePortableSettings(rawSettings, seen = new WeakSet()) {
+function sanitizePortableSettings(rawSettings, seen = new WeakSet(), redactOpts = {}) {
   if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
     return {};
   }
@@ -120,7 +129,7 @@ function sanitizePortableSettings(rawSettings, seen = new WeakSet()) {
       if (looksLikeAbsoluteHostPath(value) || SECRET_VALUE_RE.test(value.trim())) {
         continue;
       }
-      clean[key] = value;
+      clean[key] = redactHostPathsInDiagnosticText(value, redactOpts);
       continue;
     }
     if (Array.isArray(value)) {
@@ -132,17 +141,17 @@ function sanitizePortableSettings(rawSettings, seen = new WeakSet()) {
           sanitizedItems.push(item);
         } else if (typeof item === 'string') {
           if (!looksLikeAbsoluteHostPath(item) && !SECRET_VALUE_RE.test(item.trim())) {
-            sanitizedItems.push(item);
+            sanitizedItems.push(redactHostPathsInDiagnosticText(item, redactOpts));
           }
         } else if (item && typeof item === 'object' && !Array.isArray(item)) {
-          sanitizedItems.push(sanitizePortableSettings(item, seen));
+          sanitizedItems.push(sanitizePortableSettings(item, seen, redactOpts));
         }
       }
       clean[key] = sanitizedItems;
       continue;
     }
     if (typeof value === 'object') {
-      clean[key] = sanitizePortableSettings(value, seen);
+      clean[key] = sanitizePortableSettings(value, seen, redactOpts);
     }
   }
   return clean;
@@ -220,11 +229,21 @@ function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath
 const TOP_LEVEL_DIAGNOSTIC_KEYS = new Set(['transcriptionError']);
 const AI_FEATURE_DIAGNOSTIC_KEYS = new Set(['error']); // ai.summary.error, ai.diarization.error
 
+// In other JSON files, everything under these keys was spoken, written or chosen by the user, or is an
+// answer or summary for the user. It is never changed. All other text in those files is written by the app.
+const USER_TEXT_KEYS = new Set([
+  'text', 'word', 'speaker', 'speakerNames', 'title', 'summary', 'content', 'excerpt', 'meetingTitle', 'tag', 'tags',
+]);
+
+// A folder name may hold spaces, so a space ends a path only after its last separator. Separators may be
+// doubled, as in text that is itself JSON.
 const DIAGNOSTIC_PATH_PATTERNS = [
   /file:\/\/[^\s"'<>]+/gi,
-  /\\\\[^\s"'<>|]+/g, // UNC
-  /(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'<>|]*/g, // drive-letter
-  /(?<=^|[\s"'(=,:[])\/[^\s"'<>)\]]+\/[^\s"'<>)\]]+/g, // POSIX, 2+ segments
+  // drive-letter, also behind \\?\
+  /(?:\\{2,}[?.]\\+)?(?<![A-Za-z0-9])[A-Za-z]:(?:\\+(?:[^\\/:*?"<>|\r\n]+\\+)*|\/+(?:[^\\/:*?"<>|\r\n]+\/+)*)[^\s"'<>|]*/g,
+  /\\{2,}(?:[?.]\\+)?(?:[^\\/:*?"<>|\r\n]+\\+)*[^\s"'<>|]+/g, // UNC
+  // POSIX, 2+ segments, but not the end of a web address
+  /(?<=^|[\s"'(=,:[])(?<!https?:)\/{1,2}[^\s"'<>)\]/]+\/(?:[^"'<>)\]/:\r\n]+\/)*[^\s"'<>)\]]+/g,
 ];
 
 function escapeRegExp(text) {
@@ -242,7 +261,8 @@ function redactHostPathsInDiagnosticText(text, { privateRoots = [], caseInsensit
     .filter((root) => typeof root === 'string' && root.length > 1)
     .sort((a, b) => b.length - a.length);
   for (const root of roots) {
-    out = out.replace(new RegExp(escapeRegExp(root), caseInsensitive ? 'gi' : 'g'), '[path]');
+    const anySeparator = escapeRegExp(root).replace(/\\\\|\//g, '(?:\\\\+|/+)');
+    out = out.replace(new RegExp(`${anySeparator}(?![A-Za-z0-9_-])`, caseInsensitive ? 'gi' : 'g'), '[path]');
   }
   for (const pattern of DIAGNOSTIC_PATH_PATTERNS) {
     out = out.replace(pattern, '[path]');
@@ -265,7 +285,8 @@ function redactHostPathsInDiagnosticText(text, { privateRoots = [], caseInsensit
  *
  * App-written diagnostic text (`transcriptionError`, `ai.<feature>.error`) has
  * absolute host paths redacted; `opts.privateRoots` lists exact roots (home,
- * userData) to redact first.
+ * userData) to redact first. With `opts.redactAppText` that holds for all text
+ * except what stands under a key of USER_TEXT_KEYS.
  */
 function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
   if (!record || typeof record !== 'object') {
@@ -300,6 +321,9 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
   };
 
   const visit = (node, seen, parentKeys) => {
+    if (typeof node === 'string' && opts.redactAppText) {
+      return redactHostPathsInDiagnosticText(node, redactOpts);
+    }
     if (node === null || typeof node !== 'object') {
       return node;
     }
@@ -314,6 +338,10 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
 
     const out = {};
     for (const [key, value] of Object.entries(node)) {
+      if (opts.redactAppText && USER_TEXT_KEYS.has(key)) {
+        out[key] = value;
+        continue;
+      }
       if (typeof value === 'string' && PATH_FIELD_KEY_RE.test(key)) {
         const portable = normalizePathValue(value);
         if (portable !== undefined) {
@@ -331,6 +359,55 @@ function normalizePortableMeetingRecord(record, recordingsDir, opts = {}) {
   };
 
   return visit(record, new WeakSet(), []);
+}
+
+function getLibraryRows(library) {
+  const rows = Array.isArray(library) ? library : library && library.meetings;
+  return Array.isArray(rows) ? rows : null;
+}
+
+/** The value in a JSON file, or undefined when its text or its JSON is damaged. */
+function parseJsonBytes(bytes) {
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch (_) {
+    return undefined;
+  }
+}
+
+/** The JSON file `name` without folders of this computer, or null when it is damaged. */
+function toPortableJson(name, bytes, recordingsDir, opts) {
+  const value = parseJsonBytes(bytes);
+  if (value === undefined) {
+    return null;
+  }
+  let portable;
+  if (/^meetings\.corrupt\..*\.json$/i.test(name)) {
+    portable = normalizePortableMeetingRecord(value, recordingsDir, opts);
+  } else if (/\.summary\.json(?:\.bak)?$/i.test(name)) {
+    // All of it is the summary, except the facts about its making.
+    portable = normalizePortableMeetingRecord(value, recordingsDir, opts);
+    if (portable && portable.metadata) {
+      portable.metadata = normalizePortableMeetingRecord(portable.metadata, recordingsDir, { ...opts, redactAppText: true });
+    }
+  } else {
+    portable = normalizePortableMeetingRecord(value, recordingsDir, { ...opts, redactAppText: true });
+  }
+  return JSON.stringify(portable) === JSON.stringify(value)
+    ? bytes
+    : Buffer.from(`${JSON.stringify(portable, null, 2)}\n`, 'utf8');
+}
+
+/** A placeholder for a missing transcript quotes the last error. Every other Markdown file is the user's text. */
+function toPortableMarkdown(bytes, redactOpts) {
+  const text = bytes.toString('utf8');
+  if (!/^# Recording Awaiting Transcription\s*\n/.test(text)) {
+    return bytes;
+  }
+  return Buffer.from(text.replace(
+    /^\*\*Last error:\*\* .*$/m,
+    (line) => redactHostPathsInDiagnosticText(line, redactOpts),
+  ), 'utf8');
 }
 
 function sanitizeExportSlug(rawTitle, fallback = 'chat') {
@@ -435,7 +512,9 @@ function createExportPlan(context) {
     path, fs, platform, getUserDataDir, getHomeDir, walkDirectory, throwIfExportAborted,
   } = context;
 
-  async function readRegularUtf8File(filePath, jailDir) {
+  const { unrecoveredCaptureLabel, unrecoveredTempLabel } = createOmissionChecks({ path, fs });
+
+  async function readRegularFile(filePath, jailDir) {
     if (!isPathInsideDirectory(filePath, jailDir, fs)) {
       return null;
     }
@@ -449,7 +528,12 @@ function createExportPlan(context) {
     if (stats.isSymbolicLink() || !stats.isFile()) {
       return null;
     }
-    return fs.promises.readFile(filePath, 'utf8');
+    try {
+      return await fs.promises.readFile(filePath);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null;
+      throw err;
+    }
   }
 
   /**
@@ -477,26 +561,36 @@ function createExportPlan(context) {
 
   // Collect safe regular files from userData/recordings/
   async function planRecordingFiles(plan) {
-    const { items, existingEntryNamesLower, trackEntryName, recordingsDir, entryNameMap, signal } = plan;
+    const { items, notes, existingEntryNamesLower, trackEntryName, recordingsDir, portableOpts, entryNameMap, signal } = plan;
+    // The walk does not follow links, but the folder itself may be one.
+    const realDir = resolveExistingRealPath(recordingsDir, fs) || recordingsDir;
     const recordingFiles = [];
-    await walkDirectory(recordingsDir, ({ fullPath, name, stats, isDirectory }) => {
+    const noteLostRecording = (label) => {
+      if (label) notes.captures.push(label);
+    };
+    await walkDirectory(realDir, async ({ fullPath, name, stats, isDirectory }) => {
       if (isDirectory) {
+        if (/.\.capture$/i.test(name)) {
+          noteLostRecording(await unrecoveredCaptureLabel(fullPath));
+        }
         return !isExcludedRecordingDirName(name);
       }
       if (isExcludedRecordingFileName(name)) {
+        noteLostRecording(await unrecoveredTempLabel(fullPath, stats.size));
         return true;
       }
       if (!isPathInsideDirectory(fullPath, recordingsDir, fs)) {
         return true;
       }
-      const rel = path.relative(recordingsDir, fullPath).split(path.sep).join('/');
+      const rel = path.relative(realDir, fullPath).split(path.sep).join('/');
       if (!rel || rel.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
         return true;
       }
-      recordingFiles.push({ portablePath: `recordings/${rel}`, filePath: fullPath, sizeBytes: stats.size });
+      recordingFiles.push({ portablePath: `recordings/${rel}`, filePath: fullPath, sizeBytes: stats.size, mtime: stats.mtime });
       return true;
     });
     throwIfExportAborted(signal);
+    notes.captures.sort();
 
     // Reserve generated entry names first so recordings never take them.
     trackEntryName('recordings/meetings.json');
@@ -511,50 +605,60 @@ function createExportPlan(context) {
         entryNameMap.set(file.portablePath, entryName);
       }
       trackEntryName(entryName);
-      items.push({
+      const item = {
         kind: 'file',
         entryName,
         sourcePath: entryName !== file.portablePath ? file.portablePath : null,
         filePath: file.filePath,
         sizeBytes: file.sizeBytes,
+        mtime: file.mtime,
         category: 'recordings',
-      });
+      };
+      items.push(item);
+      const isJson = /\.json(?:\.bak)?$/i.test(entryName);
+      if (isJson || /\.md$/i.test(entryName)) {
+        item.kind = 'lazy';
+        item.produce = async () => {
+          const bytes = await readRegularFile(file.filePath, recordingsDir);
+          if (bytes === null || !isJson) {
+            return bytes && toPortableMarkdown(bytes, portableOpts);
+          }
+          const portable = toPortableJson(path.basename(file.filePath), bytes, recordingsDir, portableOpts);
+          if (portable === null) {
+            notes.damaged.push(path.basename(file.filePath));
+          }
+          return portable || bytes;
+        };
+      }
     }
   }
 
   // Read & normalize recordings/meetings.json + plan readable .txt transcripts
   async function planLibrary(plan) {
-    const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, userDataDir, recordingsDir, entryNameMap, signal } = plan;
+    const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, recordingsDir, portableOpts, notes, signal } = plan;
     const fileItemsByEntryName = new Map(items.map((item) => [item.entryName, item]));
     const meetingsJsonPath = path.join(recordingsDir, 'meetings.json');
-    const rawMeetingsJson = await readRegularUtf8File(meetingsJsonPath, recordingsDir);
+    const rawMeetingsJson = await readRegularFile(meetingsJsonPath, recordingsDir);
     throwIfExportAborted(signal);
     if (rawMeetingsJson !== null) {
-      let parsedMeetings = null;
-      try {
-        parsedMeetings = JSON.parse(rawMeetingsJson);
-      } catch (_) {
-        parsedMeetings = null;
+      const parsedMeetings = parseJsonBytes(rawMeetingsJson);
+      const rows = getLibraryRows(parsedMeetings);
+      if (!rows || rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+        notes.damaged.push('meetings.json');
       }
 
-      if (parsedMeetings && typeof parsedMeetings === 'object') {
-        const normalizeOpts = {
-          path,
-          fs,
-          entryNameMap,
-          privateRoots: [userDataDir, getHomeDir()].filter(Boolean),
-          caseInsensitivePaths: platform === 'win32',
-        };
-        let normalizedPayload;
-        let meetingsList = [];
-        if (Array.isArray(parsedMeetings)) {
-          normalizedPayload = parsedMeetings.map((rec) =>
-            normalizePortableMeetingRecord(rec, recordingsDir, normalizeOpts));
-          meetingsList = normalizedPayload;
-        } else {
-          normalizedPayload = normalizePortableMeetingRecord(parsedMeetings, recordingsDir, normalizeOpts);
-          meetingsList = Array.isArray(normalizedPayload.meetings) ? normalizedPayload.meetings : [];
-        }
+      if (!rows) {
+        // Nobody can tell what is in it, so it goes in as it is.
+        items.push({
+          kind: 'buffer',
+          entryName: 'recordings/meetings.json',
+          buffer: rawMeetingsJson,
+          sizeBytes: rawMeetingsJson.length,
+          category: 'recordings',
+        });
+      } else {
+        const normalizedPayload = normalizePortableMeetingRecord(parsedMeetings, recordingsDir, portableOpts);
+        const meetingsList = getLibraryRows(normalizedPayload);
 
         const meetingsBuf = Buffer.from(`${JSON.stringify(normalizedPayload, null, 2)}\n`, 'utf8');
         items.push({
@@ -591,16 +695,20 @@ function createExportPlan(context) {
             kind: 'lazy',
             entryName: txtEntryName,
             produce: async () => {
-              const mdText = await readRegularUtf8File(absTranscriptPath, recordingsDir);
-              if (mdText === null) {
+              const mdBytes = await readRegularFile(absTranscriptPath, recordingsDir);
+              if (mdBytes === null) {
                 return null;
               }
-              const resolvedMd = applySpeakerNamesToMarkdown(mdText, speakerNames);
+              const resolvedMd = applySpeakerNamesToMarkdown(
+                toPortableMarkdown(mdBytes, portableOpts).toString('utf8'),
+                speakerNames,
+              );
               return Buffer.from(convertTranscriptMarkdownToPlainText(resolvedMd), 'utf8');
             },
             // Plain text is never larger than the Markdown it is derived from
             // by more than a few speaker-name substitutions.
             sizeBytes: mdItem.sizeBytes,
+            derived: true,
             category: 'recordings',
           });
         }
@@ -609,22 +717,27 @@ function createExportPlan(context) {
   }
 
   // Read chat/threads.json and generate readable Markdown chat exports.
-  // Thread content is user data and is exported verbatim: the chat store
-  // holds no host paths or credentials (src/main/chat-thread-store.js).
+  // Questions, answers and excerpts are user data and are exported verbatim.
   async function planChats(plan) {
-    const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, chatDir, signal } = plan;
+    const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, chatDir, recordingsDir, portableOpts, notes, signal } = plan;
     const threadsJsonPath = path.join(chatDir, 'threads.json');
-    const rawThreadsJson = await readRegularUtf8File(threadsJsonPath, chatDir);
+    const rawThreadsJson = await readRegularFile(threadsJsonPath, chatDir);
     throwIfExportAborted(signal);
     if (rawThreadsJson !== null) {
-      let parsedThreads = null;
-      try {
-        parsedThreads = JSON.parse(rawThreadsJson);
-      } catch (_) {
-        parsedThreads = null;
-      }
+      const savedThreads = parseJsonBytes(rawThreadsJson);
+      const isSound = Array.isArray(savedThreads) || Boolean(savedThreads && Array.isArray(savedThreads.threads));
 
-      if (parsedThreads && typeof parsedThreads === 'object') {
+      if (!isSound) {
+        notes.damaged.push('threads.json');
+        items.push({
+          kind: 'buffer',
+          entryName: 'chat/threads.json',
+          buffer: rawThreadsJson,
+          sizeBytes: rawThreadsJson.length,
+          category: 'chat',
+        });
+      } else {
+        const parsedThreads = normalizePortableMeetingRecord(savedThreads, recordingsDir, { ...portableOpts, redactAppText: true });
         const threadsBuf = Buffer.from(`${JSON.stringify(parsedThreads, null, 2)}\n`, 'utf8');
         items.push({
           kind: 'buffer',
@@ -634,9 +747,7 @@ function createExportPlan(context) {
           category: 'chat',
         });
 
-        const threadArray = Array.isArray(parsedThreads)
-          ? parsedThreads
-          : (Array.isArray(parsedThreads.threads) ? parsedThreads.threads : []);
+        const threadArray = Array.isArray(parsedThreads) ? parsedThreads : parsedThreads.threads;
         const usedChatNames = new Set();
         for (let i = 0; i < threadArray.length; i += 1) {
           const thread = threadArray[i];
@@ -671,8 +782,8 @@ function createExportPlan(context) {
 
   // Sanitized portable settings.json
   function planSettings(plan, settingsSnapshot) {
-    const { items } = plan;
-    const cleanSettings = sanitizePortableSettings(settingsSnapshot);
+    const { items, portableOpts } = plan;
+    const cleanSettings = sanitizePortableSettings(settingsSnapshot, new WeakSet(), portableOpts);
     const settingsBuf = Buffer.from(`${JSON.stringify(cleanSettings, null, 2)}\n`, 'utf8');
     items.push({
       kind: 'buffer',
@@ -687,6 +798,10 @@ function createExportPlan(context) {
     const userDataDir = getUserDataDir();
     const existingEntryNames = new Set();
     const existingEntryNamesLower = new Set();
+    const recordingsDir = path.join(userDataDir, 'recordings');
+    // Portable path of a recording file that got another name in the archive -> that name.
+    const entryNameMap = new Map();
+    const caseInsensitivePaths = platform === 'win32';
     const plan = {
       /**
        * kind 'file': streamed from disk; kind 'buffer': already in memory;
@@ -700,11 +815,19 @@ function createExportPlan(context) {
         existingEntryNames.add(name);
         existingEntryNamesLower.add(name.toLowerCase());
       },
-      userDataDir,
-      recordingsDir: path.join(userDataDir, 'recordings'),
+      recordingsDir,
       chatDir: path.join(userDataDir, 'chat'),
-      // Portable path of a recording file that got another name in the archive -> that name.
-      entryNameMap: new Map(),
+      entryNameMap,
+      portableOpts: {
+        path,
+        fs,
+        entryNameMap,
+        privateRoots: [userDataDir, resolveExistingRealPath(recordingsDir, fs), getHomeDir()].filter(Boolean),
+        caseInsensitivePaths,
+        caseInsensitive: caseInsensitivePaths,
+      },
+      // What the result has to say: recordings that are left out, damaged files, files that vanished.
+      notes: { captures: [], damaged: [], missing: [] },
       signal,
     };
 
@@ -714,10 +837,10 @@ function createExportPlan(context) {
     await planChats(plan);
     planSettings(plan, settingsSnapshot);
 
-    const { items } = plan;
+    const { items, notes } = plan;
     items.sort((a, b) => (a.entryName < b.entryName ? -1 : (a.entryName > b.entryName ? 1 : 0)));
     const estimatedBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0);
-    return { items, estimatedBytes };
+    return { items, estimatedBytes, notes };
   }
 
   return { buildExportPlan };
