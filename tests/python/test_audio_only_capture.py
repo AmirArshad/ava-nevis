@@ -188,9 +188,10 @@ def test_linux_recorder_cli_passes_the_choice_to_the_recorder(tmp_path, monkeypa
 
 @pytest.mark.parametrize("platform", ["linux", "macos", "windows"])
 def test_every_recorder_wires_the_choice(platform):
+    spools = ("macos_capture_spools.py",) if platform == "macos" else ()
     source = "".join(
         (ROOT / "backend" / "audio" / name).read_text(encoding="utf-8")
-        for name in (f"{platform}_recorder.py", "recorder_cli.py")
+        for name in (f"{platform}_recorder.py", "recorder_cli.py", *spools)
     )
     for wiring in (
         '"--audio-only", action="store_true"',

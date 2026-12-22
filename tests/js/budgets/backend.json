@@ -1,7 +1,5 @@
 {
   "covers": "backend/ (Python)",
-  "files": {
-    "backend/audio/macos_recorder.py": 1655
-  },
+  "files": {},
   "pythonFunctions": {}
 }
