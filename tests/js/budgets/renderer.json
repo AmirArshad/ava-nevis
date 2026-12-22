@@ -14,7 +14,6 @@
     "buildBackendGpuGuidance": [386],
     "start": [278],
     "buildOnboardingTranscriptionStepView": [265],
-    "buildOnboardingAddonsStepView": [251],
-    "buildUpdateViewModel": [519]
+    "buildOnboardingAddonsStepView": [251]
   }
 }

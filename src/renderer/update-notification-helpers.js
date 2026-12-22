@@ -246,110 +246,99 @@
     return num;
   }
 
-  function buildUpdateViewModel(rawState, options = {}) {
-    const state = rawState && typeof rawState === 'object' ? rawState : {};
-    const status = String(state.status || 'idle');
-    const mode = String(state.mode || 'in-app');
-    const storeChannel = state.storeChannel ? String(state.storeChannel).trim() : null;
-    const isStoreManaged = mode === 'store-managed';
-    const currentVersion = String(state.currentVersion || '').trim();
-    const availableVersion = state.availableVersion ? String(state.availableVersion).trim() : null;
-    const manualPackageKind = state.manualPackageKind || null;
-    const manualInstallCommand = state.manualInstallCommand ? String(state.manualInstallCommand).trim() : null;
-    const manualCheck = Boolean(state.manualCheck);
-    const isRecordingActive = Boolean(options.isRecordingActive);
-    const dismissedVersion = options.dismissedVersion ? String(options.dismissedVersion).trim() : null;
-    const aiConfirmPending = Boolean(options.aiConfirmPending);
-    const nowMs = options.nowMs !== undefined ? options.nowMs : Date.now();
-
-    const currentTag = formatVersionTag(currentVersion);
-
-    if (isStoreManaged) {
-      const storeDescription = formatStoreUpdatesDescription(storeChannel);
-      const storeModeLabel = formatUpdateModeLabel(mode, manualPackageKind, storeChannel);
-      return {
-        status,
-        mode,
-        currentVersion,
-        availableVersion: null,
+  /** The view of an app that Microsoft Store updates: nothing to check, download or install here. */
+  function buildStoreManagedUpdateView({
+    state,
+    status,
+    mode,
+    storeChannel,
+    currentVersion,
+    manualPackageKind,
+    currentTag,
+    nowMs,
+  }) {
+    const storeDescription = formatStoreUpdatesDescription(storeChannel);
+    const storeModeLabel = formatUpdateModeLabel(mode, manualPackageKind, storeChannel);
+    return {
+      status,
+      mode,
+      currentVersion,
+      availableVersion: null,
+      versionDelta: currentTag || '',
+      progress: {
+        visible: false,
+        percent: 0,
+        percentText: '0%',
+        transferredText: '',
+        speedText: '',
+        ringDashArray: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
+        ringDashOffset: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
+      },
+      rail: {
+        visible: false,
+        showDot: false,
+        showRing: false,
+        tone: 'neutral',
+        iconKind: 'arrow-up',
+        tooltip: storeDescription,
+        ariaLabel: storeDescription,
+      },
+      popover: {
+        tone: 'neutral',
+        chipLabel: 'Store managed',
+        showTitleDot: false,
+        compact: true,
+        title: storeModeLabel,
+        subtitle: '',
         versionDelta: currentTag || '',
-        progress: {
+        hasReleaseNotes: false,
+        showProgress: false,
+        showRecordingNotice: false,
+        recordingNoticeText: 'Recording in progress — restart once recording stops.',
+        showAiConfirm: false,
+        showManualPackage: false,
+        manualGuidance: storeDescription,
+        manualInstallCommand: '',
+        showError: false,
+        errorMessage: '',
+        primaryAction: { visible: false, action: null, label: '', disabled: true, variant: 'secondary' },
+        secondaryAction: { visible: false, action: null, label: '', disabled: false },
+        tertiaryAction: { visible: false, action: null, label: '' },
+      },
+      settings: {
+        isStoreManaged: true,
+        badgeText: 'Store managed',
+        badgeTone: 'enabled',
+        versionText: currentTag || 'Unknown',
+        descriptionText: storeDescription,
+        modeText: storeModeLabel,
+        lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
+        showLastChecked: false,
+        showActions: false,
+        showGithubLink: false,
+        showAutoDownloadRow: false,
+        showProgress: false,
+        showRecordingNotice: false,
+        showError: false,
+        errorMessage: '',
+        primaryAction: {
           visible: false,
-          percent: 0,
-          percentText: '0%',
-          transferredText: '',
-          speedText: '',
-          ringDashArray: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
-          ringDashOffset: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
+          action: null,
+          label: storeModeLabel,
+          disabled: true,
+          variant: 'secondary',
         },
-        rail: {
-          visible: false,
-          showDot: false,
-          showRing: false,
-          tone: 'neutral',
-          iconKind: 'arrow-up',
-          tooltip: storeDescription,
-          ariaLabel: storeDescription,
+        autoDownload: {
+          checked: false,
+          disabled: true,
+          hint: storeDescription,
         },
-        popover: {
-          tone: 'neutral',
-          chipLabel: 'Store managed',
-          showTitleDot: false,
-          compact: true,
-          title: storeModeLabel,
-          subtitle: '',
-          versionDelta: currentTag || '',
-          hasReleaseNotes: false,
-          showProgress: false,
-          showRecordingNotice: false,
-          recordingNoticeText: 'Recording in progress — restart once recording stops.',
-          showAiConfirm: false,
-          showManualPackage: false,
-          manualGuidance: storeDescription,
-          manualInstallCommand: '',
-          showError: false,
-          errorMessage: '',
-          primaryAction: { visible: false, action: null, label: '', disabled: true, variant: 'secondary' },
-          secondaryAction: { visible: false, action: null, label: '', disabled: false },
-          tertiaryAction: { visible: false, action: null, label: '' },
-        },
-        settings: {
-          isStoreManaged: true,
-          badgeText: 'Store managed',
-          badgeTone: 'enabled',
-          versionText: currentTag || 'Unknown',
-          descriptionText: storeDescription,
-          modeText: storeModeLabel,
-          lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
-          showLastChecked: false,
-          showActions: false,
-          showGithubLink: false,
-          showAutoDownloadRow: false,
-          showProgress: false,
-          showRecordingNotice: false,
-          showError: false,
-          errorMessage: '',
-          primaryAction: {
-            visible: false,
-            action: null,
-            label: storeModeLabel,
-            disabled: true,
-            variant: 'secondary',
-          },
-          autoDownload: {
-            checked: false,
-            disabled: true,
-            hint: storeDescription,
-          },
-        },
-      };
-    }
+      },
+    };
+  }
 
-    const availableTag = formatVersionTag(availableVersion);
-    const versionDelta = currentTag && availableTag && currentTag !== availableTag
-      ? `${currentTag} → ${availableTag}`
-      : (availableTag || currentTag || '');
-
+  /** Percent, sizes and speed of a running download. */
+  function buildUpdateProgressFacts(state) {
     const rawProgress = state.progress && typeof state.progress === 'object' ? state.progress : null;
     const percent = clampPercent(rawProgress ? rawProgress.percent : 0);
     const roundedPercent = Math.round(percent);
@@ -360,7 +349,25 @@
       ? `${formatUpdateBytes(transferred)} / ${formatUpdateBytes(total)}`
       : (transferred > 0 ? formatUpdateBytes(transferred) : '');
     const ringDashOffset = Number((RAIL_UPDATE_RING_CIRCUMFERENCE * (1 - (percent / 100))).toFixed(2));
+    return {
+      percent,
+      roundedPercent,
+      transferredText,
+      speedText,
+      ringDashOffset,
+    };
+  }
 
+  /** The update button in the side rail. */
+  function buildUpdateRailView({
+    status,
+    manualCheck,
+    availableVersion,
+    availableTag,
+    dismissedVersion,
+    manualPackageKind,
+    roundedPercent,
+  }) {
     const isDismissedForCurrentAvailable = Boolean(
       dismissedVersion
       && availableVersion
@@ -438,7 +445,31 @@
         break;
     }
 
-    const lastCheckedText = formatUpdateLastChecked(state.lastCheckedAt, nowMs);
+    return {
+      visible: railVisible,
+      showDot: railShowDot,
+      showRing: railShowRing,
+      tone: railTone,
+      iconKind: railIconKind,
+      tooltip: railTooltip,
+      ariaLabel: railTooltip,
+    };
+  }
+
+  /** The update popover: text, notices and its three buttons. */
+  function buildUpdatePopoverView({
+    state,
+    status,
+    mode,
+    manualPackageKind,
+    manualInstallCommand,
+    isRecordingActive,
+    aiConfirmPending,
+    versionDelta,
+    lastCheckedText,
+    showRecordingNotice,
+    errorMessage,
+  }) {
     const formattedLastCheckedSubtitle = lastCheckedText === 'Never'
       ? ''
       : (lastCheckedText === 'Just now' ? 'Last checked just now' : `Last checked ${lastCheckedText}`);
@@ -557,7 +588,6 @@
     );
     const hasReleaseNotes = releaseNotesAllowedStatus
       && Boolean(state.releaseNotes && String(state.releaseNotes).trim());
-    const showRecordingNotice = status === 'ready-to-install' && isRecordingActive;
     const showAiConfirm = status === 'ready-to-install' && aiConfirmPending && !isRecordingActive;
     if (showAiConfirm) {
       primaryAction = { ...primaryAction, visible: false };
@@ -573,10 +603,46 @@
     const showManualPackage = mode === 'manual-package'
       && Boolean(manualInstallCommand)
       && (status === 'manual-required' || status === 'available');
-    const errorMessage = (state.error && state.error.message)
-      ? String(state.error.message)
-      : 'Could not check for updates.';
 
+    return {
+      tone: popoverTone,
+      chipLabel: popoverChipLabel,
+      showTitleDot: popoverShowTitleDot,
+      compact: popoverCompact,
+      title: popoverTitle,
+      subtitle: popoverSubtitle,
+      versionDelta,
+      hasReleaseNotes,
+      showProgress: status === 'downloading',
+      showRecordingNotice,
+      recordingNoticeText: 'Recording in progress — restart once recording stops.',
+      showAiConfirm,
+      showManualPackage,
+      manualGuidance: 'System package installs update through your package manager.',
+      manualInstallCommand: manualInstallCommand || '',
+      showError: status === 'error',
+      errorMessage,
+      primaryAction,
+      secondaryAction,
+      tertiaryAction,
+    };
+  }
+
+  /** The updates card in Settings. */
+  function buildUpdateSettingsView({
+    state,
+    status,
+    mode,
+    storeChannel,
+    manualPackageKind,
+    currentTag,
+    availableTag,
+    roundedPercent,
+    isRecordingActive,
+    showRecordingNotice,
+    errorMessage,
+    nowMs,
+  }) {
     let settingsBadgeText = 'Up to date';
     let settingsBadgeTone = 'enabled';
     let settingsPrimaryAction = {
@@ -692,6 +758,120 @@
     }
 
     return {
+      isStoreManaged: false,
+      badgeText: settingsBadgeText,
+      badgeTone: settingsBadgeTone,
+      versionText: currentTag || 'Unknown',
+      descriptionText: 'Checks GitHub Releases for new versions. No usage data is sent.',
+      modeText: formatUpdateModeLabel(mode, manualPackageKind, storeChannel),
+      lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
+      showLastChecked: true,
+      showActions: true,
+      showGithubLink: true,
+      showAutoDownloadRow: true,
+      showProgress: status === 'downloading',
+      showRecordingNotice,
+      showError: status === 'error',
+      errorMessage,
+      primaryAction: {
+        visible: true,
+        ...settingsPrimaryAction,
+      },
+      autoDownload: {
+        checked: autoDownloadSupported && Boolean(state.autoDownload),
+        disabled: !autoDownloadSupported,
+        hint: autoDownloadHint,
+      },
+    };
+  }
+
+  function buildUpdateViewModel(rawState, options = {}) {
+    const state = rawState && typeof rawState === 'object' ? rawState : {};
+    const status = String(state.status || 'idle');
+    const mode = String(state.mode || 'in-app');
+    const storeChannel = state.storeChannel ? String(state.storeChannel).trim() : null;
+    const isStoreManaged = mode === 'store-managed';
+    const currentVersion = String(state.currentVersion || '').trim();
+    const availableVersion = state.availableVersion ? String(state.availableVersion).trim() : null;
+    const manualPackageKind = state.manualPackageKind || null;
+    const manualInstallCommand = state.manualInstallCommand ? String(state.manualInstallCommand).trim() : null;
+    const manualCheck = Boolean(state.manualCheck);
+    const isRecordingActive = Boolean(options.isRecordingActive);
+    const dismissedVersion = options.dismissedVersion ? String(options.dismissedVersion).trim() : null;
+    const aiConfirmPending = Boolean(options.aiConfirmPending);
+    const nowMs = options.nowMs !== undefined ? options.nowMs : Date.now();
+
+    const currentTag = formatVersionTag(currentVersion);
+
+    if (isStoreManaged) {
+      return buildStoreManagedUpdateView({
+        state,
+        status,
+        mode,
+        storeChannel,
+        currentVersion,
+        manualPackageKind,
+        currentTag,
+        nowMs,
+      });
+    }
+
+    const availableTag = formatVersionTag(availableVersion);
+    const versionDelta = currentTag && availableTag && currentTag !== availableTag
+      ? `${currentTag} → ${availableTag}`
+      : (availableTag || currentTag || '');
+
+    const {
+      percent,
+      roundedPercent,
+      transferredText,
+      speedText,
+      ringDashOffset,
+    } = buildUpdateProgressFacts(state);
+    const rail = buildUpdateRailView({
+      status,
+      manualCheck,
+      availableVersion,
+      availableTag,
+      dismissedVersion,
+      manualPackageKind,
+      roundedPercent,
+    });
+    const lastCheckedText = formatUpdateLastChecked(state.lastCheckedAt, nowMs);
+    const showRecordingNotice = status === 'ready-to-install' && isRecordingActive;
+    const errorMessage = (state.error && state.error.message)
+      ? String(state.error.message)
+      : 'Could not check for updates.';
+
+    const popover = buildUpdatePopoverView({
+      state,
+      status,
+      mode,
+      manualPackageKind,
+      manualInstallCommand,
+      isRecordingActive,
+      aiConfirmPending,
+      versionDelta,
+      lastCheckedText,
+      showRecordingNotice,
+      errorMessage,
+    });
+    const settings = buildUpdateSettingsView({
+      state,
+      status,
+      mode,
+      storeChannel,
+      manualPackageKind,
+      currentTag,
+      availableTag,
+      roundedPercent,
+      isRecordingActive,
+      showRecordingNotice,
+      errorMessage,
+      nowMs,
+    });
+
+    return {
       status,
       mode,
       currentVersion,
@@ -706,63 +886,9 @@
         ringDashArray: Number(RAIL_UPDATE_RING_CIRCUMFERENCE.toFixed(2)),
         ringDashOffset,
       },
-      rail: {
-        visible: railVisible,
-        showDot: railShowDot,
-        showRing: railShowRing,
-        tone: railTone,
-        iconKind: railIconKind,
-        tooltip: railTooltip,
-        ariaLabel: railTooltip,
-      },
-      popover: {
-        tone: popoverTone,
-        chipLabel: popoverChipLabel,
-        showTitleDot: popoverShowTitleDot,
-        compact: popoverCompact,
-        title: popoverTitle,
-        subtitle: popoverSubtitle,
-        versionDelta,
-        hasReleaseNotes,
-        showProgress: status === 'downloading',
-        showRecordingNotice,
-        recordingNoticeText: 'Recording in progress — restart once recording stops.',
-        showAiConfirm,
-        showManualPackage,
-        manualGuidance: 'System package installs update through your package manager.',
-        manualInstallCommand: manualInstallCommand || '',
-        showError: status === 'error',
-        errorMessage,
-        primaryAction,
-        secondaryAction,
-        tertiaryAction,
-      },
-      settings: {
-        isStoreManaged: false,
-        badgeText: settingsBadgeText,
-        badgeTone: settingsBadgeTone,
-        versionText: currentTag || 'Unknown',
-        descriptionText: 'Checks GitHub Releases for new versions. No usage data is sent.',
-        modeText: formatUpdateModeLabel(mode, manualPackageKind, storeChannel),
-        lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
-        showLastChecked: true,
-        showActions: true,
-        showGithubLink: true,
-        showAutoDownloadRow: true,
-        showProgress: status === 'downloading',
-        showRecordingNotice,
-        showError: status === 'error',
-        errorMessage,
-        primaryAction: {
-          visible: true,
-          ...settingsPrimaryAction,
-        },
-        autoDownload: {
-          checked: autoDownloadSupported && Boolean(state.autoDownload),
-          disabled: !autoDownloadSupported,
-          hint: autoDownloadHint,
-        },
-      },
+      rail,
+      popover,
+      settings,
     };
   }
 
