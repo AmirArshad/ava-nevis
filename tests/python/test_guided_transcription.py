@@ -203,13 +203,95 @@ def test_words_in_a_short_pause_of_one_speaker_are_kept():
     ]
 
 
-def test_a_word_inside_a_dropped_short_turn_of_another_speaker_is_not_given_away():
+def test_a_word_in_a_short_turn_of_another_speaker_is_kept_once():
     turns = [_turn(5.0, 7.0, 'SPEAKER_00'), _turn(7.1, 7.4, 'SPEAKER_01'), _turn(7.5, 9.0, 'SPEAKER_00')]
     window, = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
     words = _heard(window, (6.0, 6.4, 'and'), (7.15, 7.35, 'yes'), (7.6, 8.0, 'go'), estimated=False)
+    # Nothing else is known of the second speaker, so the word stays with the speaker around it.
     assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
-        ('SPEAKER_00', 'and'), ('SPEAKER_00', 'go'),
+        ('SPEAKER_00', 'and'), ('SPEAKER_00', 'yes'), ('SPEAKER_00', 'go'),
     ]
+    # A speaker who also has a turn of their own gets the word.
+    assert _spoken(guided.assign_words_to_speaker_turns(words, [*turns, _turn(15.0, 18.0, 'SPEAKER_01')])) == [
+        ('SPEAKER_00', 'and'), ('SPEAKER_01', 'yes'), ('SPEAKER_00', 'go'),
+    ]
+    # Two short turns at once do not tell who spoke.
+    both = [*turns, _turn(7.1, 7.4, 'SPEAKER_02'), _turn(15.0, 18.0, 'SPEAKER_01'), _turn(18.0, 19.0, 'SPEAKER_02')]
+    assert _spoken(guided.assign_words_to_speaker_turns(words, both))[1] == ('SPEAKER_00', 'yes')
+
+
+@pytest.mark.parametrize('start,end,speaker', [
+    (9.66, 9.7, 'SPEAKER_00'),   # beside the turn of the other window
+    (9.7, 9.7, 'SPEAKER_00'),    # without length
+    (9.3, 9.5, 'SPEAKER_00'),    # inside the turn of the other window
+])
+def test_a_word_only_the_neighbour_window_heard_is_kept(start, end, speaker):
+    turns = [_turn(5.0, 9.6, 'SPEAKER_00'), _turn(9.65 if start < 9.6 else 10.0, 14.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = [*_heard(first, (8.0, 8.4, 'all')), *_heard(second, (start, end, 'done.'), (10.1, 10.4, 'will'))]
+    assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
+        ('SPEAKER_00', 'all'), (speaker, 'done.'), ('SPEAKER_01', 'will'),
+    ]
+
+
+def test_a_word_of_no_length_in_overlapping_turns_is_kept_once():
+    turns = [_turn(0.0, 10.0, 'SPEAKER_00'), _turn(8.0, 12.0, 'SPEAKER_01')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    for hearers in ([first], [second], [first, second]):
+        words = [word for window in hearers for word in _heard(window, (9.0, 9.0, 'yes'))]
+        assert [word['text'] for word in guided.assign_words_to_speaker_turns(words, turns)] == ['yes']
+
+
+def test_the_cut_of_a_long_turn_keeps_each_word_once():
+    turns = [_turn(0.0, 30.0, 'SPEAKER_00')]
+    first, second = guided.build_diarization_guided_windows(turns, audio_duration=30.0)
+    words = [
+        *_heard(first, (17.5, 17.9, 'transcribe'), (17.9, 18.1, 'the'), (18.1, 18.3, 'the')),
+        # Starts inside "transcribe", and times the next words a little later.
+        *_heard(second, (17.7, 17.98, 'scribe'), (17.98, 18.0, 'the'), (18.12, 18.3, 'the'), (18.3, 18.6, 'call')),
+    ]
+    assert [word['text'] for word in guided.assign_words_to_speaker_turns(words, turns)] == [
+        'transcribe', 'the', 'the', 'call',
+    ]
+
+
+def test_a_word_outside_every_turn_stays_with_the_window_that_heard_it():
+    turns = [_turn(5.0, 7.0, 'SPEAKER_00')]
+    window, = guided.build_diarization_guided_windows(turns, audio_duration=20.0)
+    words = _heard(window, (6.0, 6.4, 'and'), (7.4, 7.6, 'so'), estimated=False)
+    assert _spoken(guided.assign_words_to_speaker_turns(words, turns)) == [
+        ('SPEAKER_00', 'and'), ('SPEAKER_00', 'so'),
+    ]
+
+
+def test_every_word_of_a_random_talk_is_in_the_transcript_once():
+    import random
+
+    rng = random.Random(340)
+    for trial in range(60):
+        turns, cursor = [], 0.0
+        for _ in range(12):
+            start = max(0.0, cursor + rng.uniform(-1.5, 0.8))
+            length = rng.choice([rng.uniform(0.1, 0.45), rng.uniform(0.5, 6.0), rng.uniform(18.0, 22.0)])
+            turns.append(_turn(round(start, 2), round(start + length, 2), f'SPEAKER_{rng.randrange(3):02d}'))
+            cursor = max(cursor, start + length)
+        windows = guided.build_diarization_guided_windows(turns, audio_duration=cursor)
+        # Everything that is said, on the 80 ms grid of the engine. Some words have no length.
+        talk, clock = [], 0.0
+        while clock < cursor:
+            length = rng.choice([0.0, 0.08, 0.24, 0.48])
+            talk.append((round(clock, 2), round(clock + length, 2), f'word{len(talk)}'))
+            clock += length + rng.choice([0.08, 0.16, 0.64])
+        words, heard = [], set()
+        for window in windows:
+            inside = [word for word in talk if window['audioStart'] <= word[0] and word[1] <= window['audioEnd']]
+            # Each window has its own small error in time.
+            shift = rng.choice([-0.02, 0.0, 0.02])
+            words.extend(_heard(window, *((max(0.0, start + shift), max(0.0, end + shift), text) for start, end, text in inside),
+                                estimated=rng.random() < 0.5))
+            heard.update(text for _start, _end, text in inside)
+        result = [word['text'] for word in guided.assign_words_to_speaker_turns(words, turns)]
+        assert sorted(result) == sorted(heard), trial
 
 
 def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeypatch, tmp_path):

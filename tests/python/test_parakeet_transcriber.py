@@ -131,7 +131,7 @@ def test_guided_transcript_keeps_the_first_word_of_a_speaker_turn(tmp_path):
     assert '_window' not in json.dumps(result)
 
     # A short turn of the second speaker between two turns of the first one is too short to
-    # transcribe, so its words must not be given to the first speaker.
+    # transcribe on its own. Its word stays in the transcript, with the speaker around it.
     turns = {
         'speakerSegments': [
             {'start': 7.9, 'end': 9.8, 'speaker': 'SPEAKER_00'},
@@ -140,7 +140,7 @@ def test_guided_transcript_keeps_the_first_word_of_a_speaker_turn(tmp_path):
         'briefSpeakerSegments': [{'start': 9.85, 'end': 10.2, 'speaker': 'SPEAKER_01'}],
     }
     result = transcriber.transcribe_file('audio.opus', guided_turns=turns)
-    assert 'I' not in result['text'].split()
+    assert result['text'] == 'Can you help? I will add it.'
 
 
 def test_guided_turns_without_usable_windows_do_not_load_parakeet(monkeypatch):
