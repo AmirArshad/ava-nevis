@@ -310,7 +310,15 @@ def test_a_source_that_is_never_ready_aborts_the_start_and_leaves_nothing(sessio
     gate = threading.Event()
     monkeypatch.setattr(macos, f"{source.upper()}_START_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(s if source == "mic" else s.desktop, f"{'mic' if source == 'mic' else 'start'}_gate", gate)
-    threading.Timer(0.3, gate.set).start()
+
+    def open_after_the_timeout():
+        # Not after a fixed time: on a busy PC the source could be ready before the start waits for it.
+        deadline = time.monotonic() + 10
+        while code not in s.codes and time.monotonic() < deadline:
+            time.sleep(0.01)
+        gate.set()
+
+    threading.Thread(target=open_after_the_timeout, daemon=True).start()
     assert s.start() is False
     assert code in s.codes and "recording_started" not in s.codes
     assert s.captures == [] and released(s) and not s.recorder.is_recording()
