@@ -431,13 +431,15 @@ function createParakeetJob(context) {
     attemptToken = null,
   }) {
     const jobRequest = Object.freeze({ ...request });
-    let candidatePath = null;
-    let captionsCandidatePath = null;
-    let completed = false;
-    let guidedDiarizationStatus = null;
-    let guidedDiarizationResult = null;
-    let guidanceError = null;
-    let updatedMeeting = null;
+    const parakeetJobState = {
+      candidatePath: null,
+      captionsCandidatePath: null,
+      completed: false,
+      guidedDiarizationStatus: null,
+      guidedDiarizationResult: null,
+      guidanceError: null,
+      updatedMeeting: null,
+    };
     try {
       const result = await enqueueAiComputeAction(async () => {
         throwIfJobBlocked(meetingId, epoch);
@@ -455,13 +457,13 @@ function createParakeetJob(context) {
         if (!exactRequest) throw createParakeetError('Saved Parakeet selection is unavailable.', 'PARAKEET_SELECTION_UNAVAILABLE');
         const audioFile = assertSafeExistingRecordingAudioPath(meeting.audioPath);
         const parsed = path.parse(audioFile);
-        candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
-        if (!isSafeRecordingsMarkdownPath({ filePath: candidatePath, recordingsDir: getRecordingsDir() })) {
+        parakeetJobState.candidatePath = path.join(parsed.dir, `${parsed.name}.transcript-${jobRequest.attemptId}.md`);
+        if (!isSafeRecordingsMarkdownPath({ filePath: parakeetJobState.candidatePath, recordingsDir: getRecordingsDir() })) {
           throw createParakeetError('Invalid candidate transcript path.', 'PARAKEET_INVALID_OUTPUT');
         }
 
         try {
-          guidedDiarizationStatus = await runWallClockComputeAction({
+          parakeetJobState.guidedDiarizationStatus = await runWallClockComputeAction({
             timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
             label: 'Speaker Identification admission', meetingId,
             terminateProcess: terminateProcessBestEffort,
@@ -470,15 +472,15 @@ function createParakeetJob(context) {
               : resolveGuidedDiarizationStatus({ registerProcess })),
           });
           throwIfJobBlocked(meetingId, epoch);
-          if (guidedDiarizationStatus && guidedDiarizationStatus.error) {
-            guidanceError = new Error(guidedDiarizationStatus.error);
+          if (parakeetJobState.guidedDiarizationStatus && parakeetJobState.guidedDiarizationStatus.error) {
+            parakeetJobState.guidanceError = new Error(parakeetJobState.guidedDiarizationStatus.error);
           }
         } catch (error) {
           throwIfJobBlocked(meetingId, epoch);
-          guidanceError = error;
+          parakeetJobState.guidanceError = error;
         }
 
-        const canRunGuided = Boolean(guidedDiarizationStatus && !guidedDiarizationStatus.error);
+        const canRunGuided = Boolean(parakeetJobState.guidedDiarizationStatus && !parakeetJobState.guidedDiarizationStatus.error);
         if (canRunGuided) {
           upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.identifying_speakers });
         } else {
@@ -532,7 +534,7 @@ function createParakeetJob(context) {
                   const runProcess = runParakeetProcessForJob || runParakeetProcess;
                   const child = await runProcess({
                     audioFile,
-                    candidatePath,
+                    candidatePath: parakeetJobState.candidatePath,
                     request: jobRequest,
                     runtimePath: admitted.runtimePath,
                     modelPath: admitted.modelPath,
@@ -542,7 +544,7 @@ function createParakeetJob(context) {
                     registerProcess,
                     beforeSpawn: throwIfInterrupted,
                   });
-                  const markdown = await fs.promises.readFile(candidatePath, 'utf8');
+                  const markdown = await fs.promises.readFile(parakeetJobState.candidatePath, 'utf8');
                   if (!markdown.trim() || !markdown.includes('## Transcript')) {
                     throw createParakeetError('Parakeet candidate transcript is invalid.', 'PARAKEET_INVALID_OUTPUT');
                   }
@@ -595,11 +597,11 @@ function createParakeetJob(context) {
                 throwIfInterrupted();
                 const diarization = await (runParakeetDiarizationProcessForJob
                   ? runParakeetDiarizationProcessForJob({
-                    audioFile, diarizationStatus: guidedDiarizationStatus, registerProcess,
+                    audioFile, diarizationStatus: parakeetJobState.guidedDiarizationStatus, registerProcess,
                   })
                   : runParakeetDiarizationOnlyProcess({
                     audioFile,
-                    diarizationStatus: guidedDiarizationStatus,
+                    diarizationStatus: parakeetJobState.guidedDiarizationStatus,
                     preparedAudioDir: guidedAudioDir,
                     registerProcess,
                   }));
@@ -621,21 +623,21 @@ function createParakeetJob(context) {
                     preparedAudioPath,
                     skipStandaloneProbe: canSkipDirectProbe,
                   });
-                  guidedDiarizationResult = guidedResult.diarization || null;
+                  parakeetJobState.guidedDiarizationResult = guidedResult.diarization || null;
                   return guidedResult;
                 } catch (error) {
                   if (signal?.aborted || error.parakeetStage === 'admission') throw error;
                   throwIfJobBlocked(meetingId, epoch);
-                  guidanceError = error;
+                  parakeetJobState.guidanceError = error;
                 }
               } catch (error) {
                 if (signal?.aborted || error.parakeetStage === 'admission') throw error;
                 throwIfJobBlocked(meetingId, epoch);
-                guidanceError = error;
+                parakeetJobState.guidanceError = error;
               }
 
-              const safeReason = summarizeDiarizationError(guidanceError && guidanceError.message)
-                || sanitizeTranscriptionError(guidanceError && guidanceError.message)
+              const safeReason = summarizeDiarizationError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
+                || sanitizeTranscriptionError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
                 || 'Speaker-guided transcription failed.';
               sendToRenderer(
                 'transcription-progress',
@@ -658,11 +660,11 @@ function createParakeetJob(context) {
         throwIfJobBlocked(meetingId, epoch);
         upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.persisting });
         publishTranscriptionQueueState();
-        captionsCandidatePath = await writeAttemptCaptionsSidecar({
+        parakeetJobState.captionsCandidatePath = await writeAttemptCaptionsSidecar({
           audioFile,
           attemptId: jobRequest.attemptId,
           transcriptMarkdown: childResult.transcriptContent,
-          transcriptPath: candidatePath,
+          transcriptPath: parakeetJobState.candidatePath,
           transcriptionResult: childResult,
         });
         const committed = await runWallClockComputeAction({
@@ -670,8 +672,8 @@ function createParakeetJob(context) {
           label: 'Meeting status update', meetingId,
           terminateProcess: terminateProcessBestEffort,
           action: (registerProcess) => commitTranscriptionAttempt(meetingId, {
-            attemptId: jobRequest.attemptId, candidatePath,
-            ...(captionsCandidatePath ? { captionsCandidatePath } : {}),
+            attemptId: jobRequest.attemptId, candidatePath: parakeetJobState.candidatePath,
+            ...(parakeetJobState.captionsCandidatePath ? { captionsCandidatePath: parakeetJobState.captionsCandidatePath } : {}),
             result: {
               ...jobRequest,
               language: childResult.detectedLanguage
@@ -686,32 +688,32 @@ function createParakeetJob(context) {
             deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
           }, registerProcess),
         });
-        completed = true;
-        captionsCandidatePath = null;
+        parakeetJobState.completed = true;
+        parakeetJobState.captionsCandidatePath = null;
 
         let diarizationError = null;
-        if (guidedDiarizationResult) {
+        if (parakeetJobState.guidedDiarizationResult) {
           try {
             throwIfJobBlocked(meetingId, epoch);
             const persisted = await persistGuidedDiarizationArtifacts(
               committed,
-              guidedDiarizationStatus,
-              guidedDiarizationResult,
+              parakeetJobState.guidedDiarizationStatus,
+              parakeetJobState.guidedDiarizationResult,
             );
-            updatedMeeting = persisted && persisted.meeting || committed;
+            parakeetJobState.updatedMeeting = persisted && persisted.meeting || committed;
           } catch (error) {
             if (error?.code === 'TRANSCRIPTION_DELETED') throw error;
             diarizationError = summarizeDiarizationError(error.message)
               || sanitizeTranscriptionError(error.message);
           }
-        } else if (guidanceError) {
-          diarizationError = summarizeDiarizationError(guidanceError.message)
-            || sanitizeTranscriptionError(guidanceError.message);
+        } else if (parakeetJobState.guidanceError) {
+          diarizationError = summarizeDiarizationError(parakeetJobState.guidanceError.message)
+            || sanitizeTranscriptionError(parakeetJobState.guidanceError.message);
           try {
             throwIfJobBlocked(meetingId, epoch);
-            updatedMeeting = await persistDiarizationFailureArtifacts(
+            parakeetJobState.updatedMeeting = await persistDiarizationFailureArtifacts(
               meetingId,
-              guidedDiarizationStatus,
+              parakeetJobState.guidedDiarizationStatus,
               diarizationError,
             ) || committed;
           } catch (error) {
@@ -725,10 +727,10 @@ function createParakeetJob(context) {
         throwIfJobBlocked(meetingId, epoch);
         return {
           ...childResult,
-          output_file: candidatePath,
-          meeting: updatedMeeting || committed,
-          diarization: guidedDiarizationResult,
-          diarizationStatus: guidedDiarizationStatus,
+          output_file: parakeetJobState.candidatePath,
+          meeting: parakeetJobState.updatedMeeting || committed,
+          diarization: parakeetJobState.guidedDiarizationResult,
+          diarizationStatus: parakeetJobState.guidedDiarizationStatus,
           diarizationError,
         };
       });
@@ -738,9 +740,9 @@ function createParakeetJob(context) {
       publishTranscriptionQueueState();
       return result;
     } catch (error) {
-      await cleanupAttemptCaptionsSidecar(captionsCandidatePath);
-      if (!completed && candidatePath) {
-        await fs.promises.rm(candidatePath, { force: true }).catch(() => {});
+      await cleanupAttemptCaptionsSidecar(parakeetJobState.captionsCandidatePath);
+      if (!parakeetJobState.completed && parakeetJobState.candidatePath) {
+        await fs.promises.rm(parakeetJobState.candidatePath, { force: true }).catch(() => {});
       }
       const deleted = error?.code === 'TRANSCRIPTION_DELETED'
         || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
@@ -751,12 +753,12 @@ function createParakeetJob(context) {
       }
       // A user cancel terminates the child through the shared wall-clock job, whose
       // rejection text is quit-oriented; record it as a cancel, like the Whisper job.
-      const userCancelled = !completed && !isQuitCommitted()
+      const userCancelled = !parakeetJobState.completed && !isQuitCommitted()
         && !deleted
         && (error?.code === 'TRANSCRIPTION_CANCELLED'
           || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
           || getJobEpoch(meetingId) !== epoch);
-      if (!completed && !isQuitCommitted() && !deleted
+      if (!parakeetJobState.completed && !isQuitCommitted() && !deleted
           && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
         try { await failTranscriptionAttempt(meetingId, jobRequest.attemptId,
           userCancelled ? USER_CANCELLED_TRANSCRIPTION_ERROR
@@ -777,10 +779,10 @@ function createParakeetJob(context) {
       if (!superseded) {
         if (deleted) {
           removeQueueJob(transcriptionQueueState, meetingId, { clearCancelFlag: false });
-        } else if (completed) {
+        } else if (parakeetJobState.completed) {
           if (!isQuitCommitted()) {
             upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
-              phase: QUEUE_JOB_PHASES.completed, speakerCount: updatedMeeting?.ai?.diarization?.speakerCount || 0 });
+              phase: QUEUE_JOB_PHASES.completed, speakerCount: parakeetJobState.updatedMeeting?.ai?.diarization?.speakerCount || 0 });
           } else {
             removeQueueJob(transcriptionQueueState, meetingId);
           }
