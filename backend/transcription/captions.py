@@ -393,7 +393,7 @@ def validate_captions_payload(
     return True, None
 
 
-def _replace_with_retry(source: str, target: Path) -> None:
+def replace_with_retry(source: Path | str, target: Path | str) -> None:
     """On Windows, antivirus or an indexer can hold a new file for a moment."""
     for delay in (0.05, 0.1, 0.2, 0.4):
         try:
@@ -421,7 +421,7 @@ def write_text_atomic(output_path: Path | str, text: str) -> Path:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        _replace_with_retry(temp_name, target)
+        replace_with_retry(temp_name, target)
     finally:
         if os.path.exists(temp_name):
             os.unlink(temp_name)

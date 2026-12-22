@@ -1021,8 +1021,10 @@ class MeetingManager:
                 if not valid_captions:
                     raise meeting_norm.TranscriptionMetadataError('INVALID_TRANSCRIPTION_RESULT')
 
-            previous_transcript = meeting.get('transcriptPath')
-            previous_captions = meeting.get('captionsPath')
+            previous_transcript, previous_captions = (
+                value if isinstance(value, str) else None
+                for value in (meeting.get('transcriptPath'), meeting.get('captionsPath'))
+            )
             # Invalidate speakers in the same transaction as transcript replacement.
             # Failed attempts never reach this point; their prior AI outputs survive.
             if isinstance(meeting.get('ai'), dict):
@@ -1058,7 +1060,7 @@ class MeetingManager:
             if committed_captions is not None:
                 # Keep the old pair readable until metadata points to the new pair.
                 # Move the sidecar out of the staging path that the caller cleans on error.
-                os.replace(safe_captions_candidate, committed_captions)
+                transcript_captions.replace_with_retry(safe_captions_candidate, committed_captions)
                 meeting['captionsPath'] = str(committed_captions)
                 meeting['captionsSourceTranscriptHash'] = captions_transcript_hash
             else:

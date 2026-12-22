@@ -10,10 +10,13 @@ import stat
 import sys
 import tempfile
 import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple
+
+from transcription import captions as transcript_captions
 
 _RACY_MTIME_WINDOW_NS = 25_000_000
 
@@ -65,12 +68,30 @@ def _free_id(row: Dict, taken: Set[str]) -> str:
     return candidate
 
 
+def _attempt_id(row: Dict) -> Optional[str]:
+    request = row.get('transcriptionRequest')
+    attempt = request.get('attemptId') if isinstance(request, dict) else None
+    return attempt.lower() if isinstance(attempt, str) else None
+
+
+def _with_own_attempt(row: Dict) -> Dict:
+    """Give a row its own attempt ID: the attempt names its transcript file, and a failed one removes it."""
+    old = _attempt_id(row)
+    new = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{old}:{row['id']}"))
+    row = {**row, 'transcriptionRequest': {**row['transcriptionRequest'], 'attemptId': new}}
+    guard = row.get('transcriptionAttemptGuard')
+    if isinstance(guard, dict) and str(guard.get('attemptId')).lower() == old:
+        row['transcriptionAttemptGuard'] = {**guard, 'attemptId': new}
+    return row
+
+
 def _with_usable_ids(rows: List[Dict]) -> Tuple[List[Dict], Optional[str]]:
     """Give a stable ID to each row without one, and to a second recording under an ID in use."""
     def usable(row):
         return isinstance(row.get('id'), str) and bool(row['id'].strip())
 
     taken = {row['id'] for row in rows if usable(row)}
+    attempts = [_attempt_id(row) for row in rows]
     stems_by_id: Dict[str, Set[Optional[str]]] = {}
     result = []
     problem = None
@@ -89,6 +110,9 @@ def _with_usable_ids(rows: List[Dict]) -> Tuple[List[Dict], Optional[str]]:
             problem = 'recordings without an ID'
         row = {**row, 'id': _free_id(row, taken)}
         taken.add(row['id'])
+        attempt = _attempt_id(row)
+        if attempt and attempts.count(attempt) > 1:
+            row = _with_own_attempt(row)
         result.append(row)
     return result, problem
 
@@ -260,7 +284,7 @@ def write_atomically(folder: Path, target: Path, payload: bytes) -> None:
             f.flush()
             os_mod.fsync(f.fileno())
 
-        os_mod.replace(temp_path, target)
+        transcript_captions.replace_with_retry(temp_path, target)
         sync_directory(os_mod, folder)
     finally:
         if os_mod.path.exists(temp_path):

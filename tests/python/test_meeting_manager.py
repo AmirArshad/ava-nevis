@@ -3385,20 +3385,84 @@ def test_add_leaves_no_partial_copy_when_the_disk_is_full(tmp_path, monkeypatch,
     assert audio.is_file() and transcript.is_file()
 
 
-def test_a_new_transcript_keeps_the_old_files_that_another_recording_uses(two_recordings):
-    recordings, row, kept, files = two_recordings
-    manager = MeetingManager(str(recordings))
+def _commit_new_transcript(manager, recordings: Path, row, *, captions=False):
+    from backend.transcription.captions import hash_transcript_text
+
     attempt = '11111111-1111-4111-8111-111111111111'
     request = {'schemaVersion': 1, 'attemptId': attempt, 'engine': 'whisper', 'language': 'en',
                'modelSize': 'small', 'artifactRevision': None}
-    shared = {'transcriptPath': row['transcriptPath'], 'captionsPath': row['captionsPath']}
-    manager._save_meetings([row, {**kept, **shared}])
     manager.stage_transcription_request(row['id'], request)
-    candidate = recordings / f"{Path(row['audioPath']).stem}.transcript-{attempt}.md"
+    stem = Path(row['audioPath']).stem
+    candidate = recordings / f'{stem}.transcript-{attempt}.md'
     candidate.write_text('# New', encoding='utf-8')
-    manager.commit_transcription_attempt(
+    sidecar = recordings / f'{stem}.captions-{attempt}.json'
+    if captions:
+        _write_captions_sidecar(sidecar, '# New')
+    return manager.commit_transcription_attempt(
         row['id'], attempt_id=attempt, candidate_path=str(candidate),
-        result={**request, 'device': 'cpu', 'computeType': 'int8'}, cancel_generation=0, delete_generation=0)
+        captions_candidate_path=str(sidecar) if captions else None,
+        result={**request, 'device': 'cpu', 'computeType': 'int8', 'transcriptHash': hash_transcript_text('# New')},
+        cancel_generation=0, delete_generation=0)
+
+
+def test_a_new_transcript_keeps_the_old_files_that_another_recording_uses(two_recordings):
+    recordings, row, kept, files = two_recordings
+    manager = MeetingManager(str(recordings))
+    sibling = str(Path(row['audioPath']).with_suffix('.captions.json'))
+    shared = {'transcriptPath': row['transcriptPath'], 'captionsPath': row['captionsPath'], 'otherPath': sibling}
+    manager._save_meetings([row, {**kept, **shared}])
+    _commit_new_transcript(manager, recordings, row)
     for path in map(Path, shared.values()):
         assert path.read_bytes() == files[path.name]
     assert manager.get_meeting(kept['id'])['transcript'].startswith('# Transcript')
+
+
+@pytest.mark.parametrize('locked', ['.captions.json', 'meetings.json'])
+def test_a_commit_waits_for_a_file_that_is_locked_for_a_moment(two_recordings, monkeypatch, locked):
+    recordings, row, _kept, _files = two_recordings
+    manager = MeetingManager(str(recordings))
+    replace = os.replace
+    refusals = []
+
+    def locked_once(source, target):
+        if str(target).endswith(locked) and '.transcript-1111' in ''.join(os.listdir(recordings)) and not refusals:
+            refusals.append(target)
+            raise PermissionError('locked')
+        replace(source, target)
+
+    monkeypatch.setattr(os, 'replace', locked_once)
+    assert _commit_new_transcript(manager, recordings, row, captions=True)['transcriptionStatus'] == 'completed'
+    assert refusals
+    assert manager.get_meeting(row['id'])['transcript'] == '# New'
+
+
+def test_a_commit_over_an_odd_transcript_path_is_reported_as_saved(two_recordings):
+    recordings, row, kept, _files = two_recordings
+    manager = MeetingManager(str(recordings))
+    manager._save_meetings([{**row, 'transcriptPath': 5, 'captionsPath': 5}, kept])
+    assert _commit_new_transcript(manager, recordings, row)['transcriptionStatus'] == 'completed'
+
+
+def test_salvaged_recordings_never_share_an_attempt(two_recordings):
+    recordings, row, _kept, _files = two_recordings
+    attempt = '11111111-1111-4111-8111-111111111111'
+    pending = {**row, 'transcriptionStatus': 'pending', 'transcriptionRequest': {'attemptId': attempt, 'engine': 'parakeet'},
+               'transcriptionAttemptGuard': {'attemptId': attempt}}
+    twin = {key: value for key, value in pending.items() if key != 'id'}
+    (recordings / 'meetings.json').write_text(json.dumps([pending, twin]), encoding='utf-8')
+    first, second = MeetingManager(str(recordings))._load_meetings_unlocked()
+    assert first['transcriptionRequest']['attemptId'] == attempt
+    renewed = second['transcriptionRequest']
+    assert renewed['attemptId'] != attempt and renewed['engine'] == 'parakeet'
+    assert second['transcriptionAttemptGuard']['attemptId'] == renewed['attemptId']
+    assert MeetingManager(str(recordings))._load_meetings_unlocked()[1]['transcriptionRequest'] == renewed
+
+
+def test_imports_beside_a_backup_from_an_earlier_version_are_kept(two_recordings):
+    recordings, _row, _kept, _files = two_recordings
+    (recordings / 'meetings.corrupt.20260101_000000.json').write_text('{broken', encoding='utf-8')
+    (recordings / '.meeting-import-20261118_120000').mkdir()
+    (recordings / 'meeting_20261118_120000.opus').write_bytes(b'import')
+    _result, ids = _scan(recordings)
+    assert '20261118_120000' in ids
+    assert (recordings / 'meeting_20261118_120000.opus').read_bytes() == b'import'
