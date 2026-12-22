@@ -215,7 +215,7 @@ function createHistoryQaService(deps) {
     resolveEligibility, resolveRetiredReplacementEligibility, sanitizeEligibilityResponse,
     cancelActiveQuestion, reportUnloaded, confirmSummaryProcessExit, unloadModel,
     ensureUnloadedForCompetingWork, abortActiveAndUnloadForQuit, forceKillOnShutdown, buildRuntimeSpawnEnv,
-    createSetupInProgressError, ensureServerRunning,
+    createSetupInProgressError, ensureServerRunning, endLeftoverServer,
   } = createLlamaServerLifecycle({
     qaState, emitModelState, clearIdleTimer, app, path, fs, platform, arch, distributionMode, resourcesPath,
     baseEnv, getAiAddonRuntimeOptions, checkAiAddonSetupStatus, getSummaryArtifactForPlatform,
@@ -586,6 +586,7 @@ function createHistoryQaService(deps) {
     ensureUnloadedForCompetingWork,
     abortActiveAndUnloadForQuit,
     forceKillOnShutdown,
+    endLeftoverServer,
     cancelActiveQuestion,
     askHistory,
     registerIpc,

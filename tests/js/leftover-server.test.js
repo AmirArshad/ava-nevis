@@ -1,0 +1,111 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { createLeftoverServer, inspectProcess, parsePsLine } = require('../../src/main/history-qa/leftover-server');
+const { createChatHarness } = require('./ask-history-harness');
+
+const T = Date.UTC(2026, 11, 22, 10, 11, 12);
+const POSIX = '/data/runtime/extract/llama-server';
+const WINDOWS = 'C:\\Data\\Jörg\\extract\\llama-server.exe';
+const LAUNCHER = `"C:\\App\\python.exe" -m summary_process_tree server Local\\AvaNevis-Summary-1 "${WINDOWS}" --port 1`;
+
+function setUp(t, { platform = 'linux', record, found }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-leftover-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const recordPath = path.join(dir, 'server.json');
+  if (record !== undefined) fs.writeFileSync(recordPath, typeof record === 'string' ? record : JSON.stringify(record));
+  const calls = { inspected: [], ended: [] };
+  const leftover = createLeftoverServer({
+    fs, platform, getRecordPath: () => recordPath,
+    inspect: async (pid) => { calls.inspected.push(pid); return found; },
+    end: async (pid) => { calls.ended.push(pid); },
+  });
+  return { leftover, calls, recordPath };
+}
+
+const RECORD = { pid: 4711, spawnedFromMs: T, spawnedToMs: T + 50, executable: POSIX };
+const WINDOWS_RECORD = { ...RECORD, executable: WINDOWS };
+for (const [name, options, ended] of [
+  ['the same server on Linux and macOS', { record: RECORD, found: { startedAtMs: T, image: POSIX } }, true],
+  ['the launcher of the same server on Windows', { platform: 'win32', record: WINDOWS_RECORD, found: { startedAtMs: T, image: 'C:\\App\\python.exe', commandLine: LAUNCHER } }, true],
+  ['a process that started earlier', { record: RECORD, found: { startedAtMs: T - 60_000, image: POSIX } }, false],
+  ['a process that started later', { record: RECORD, found: { startedAtMs: T + 60_000, image: POSIX } }, false],
+  ['another program', { record: RECORD, found: { startedAtMs: T, image: '/usr/bin/other' } }, false],
+  ['the server of another installation', { record: RECORD, found: { startedAtMs: T, image: '/other/extract/llama-server' } }, false],
+  ['another Python on Windows', { platform: 'win32', record: WINDOWS_RECORD, found: { startedAtMs: T, image: 'C:\\App\\python.exe', commandLine: 'python.exe app.py' } }, false],
+  ['a program that only names the file on Windows', { platform: 'win32', record: WINDOWS_RECORD, found: { startedAtMs: T, image: 'C:\\notepad.exe', commandLine: `notepad ${WINDOWS}` } }, false],
+  ['a command line that cannot be read', { platform: 'win32', record: WINDOWS_RECORD, found: { startedAtMs: T, image: null, commandLine: null } }, false],
+  ['a start time that cannot be read', { record: RECORD, found: { startedAtMs: null, image: POSIX } }, false],
+  ['a process that is gone or cannot be read', { record: RECORD, found: null }, false],
+]) {
+  test(`a server record is ${ended ? 'ended' : 'left alone'}: ${name}`, async (t) => {
+    const { leftover, calls, recordPath } = setUp(t, options);
+    assert.equal(await leftover.endLeftover(), ended);
+    await leftover.endLeftover();
+    assert.deepEqual(calls, { inspected: [4711], ended: ended ? [4711] : [] });
+    assert.equal(fs.existsSync(recordPath), false);
+  });
+}
+
+test('a corrupt or foreign record names no process and does not fail the start', async (t) => {
+  for (const record of ['', '{"pid":', 'null', '[]', { ...RECORD, pid: '4711' }, { ...RECORD, pid: 1 }, { ...RECORD, pid: -4711 },
+    { ...RECORD, spawnedFromMs: null }, { ...RECORD, executable: '/usr/bin/firefox' }]) {
+    const { leftover, calls, recordPath } = setUp(t, { record, found: { startedAtMs: T, image: record.executable } });
+    assert.equal(await leftover.endLeftover(), false);
+    assert.deepEqual(calls, { inspected: [], ended: [] });
+    assert.equal(fs.existsSync(recordPath), false);
+  }
+  const { leftover } = setUp(t, {});
+  assert.equal(await leftover.endLeftover(), false);
+});
+
+test('the process table of macOS and Linux is read in every form', () => {
+  assert.deepEqual(parsePsLine('Tue Dec 22 10:11:12 2026 /Users/a b/llama-server\n'), { startedAtMs: T, image: '/Users/a b/llama-server', commandLine: '' });
+  assert.equal(parsePsLine('Wed Dec  2 10:11:12 2026     llama-server\n').startedAtMs, Date.UTC(2026, 11, 2, 10, 11, 12));
+  assert.equal(parsePsLine(''), null);
+  assert.equal(parsePsLine('di 22 dec 10:11 llama-server'), null);
+});
+
+test('a real process is found and ended, and one with another start time is not', async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-leftover-real-')));
+  const executable = path.join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+  fs.copyFileSync(process.execPath, executable);
+  const spawnedFromMs = Date.now();
+  const child = spawn(executable, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'ignore'] });
+  const closed = once(child, 'close');
+  t.after(async () => {
+    child.kill('SIGKILL');
+    await closed;
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  await once(child.stdout, 'data');
+  const create = () => createLeftoverServer({ fs, platform: process.platform, getRecordPath: () => path.join(dir, 'server.json') });
+  const found = await inspectProcess(child.pid);
+  assert.ok(Math.abs(found.startedAtMs - spawnedFromMs) < 3000, `${found.startedAtMs} ${spawnedFromMs}`);
+  fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ pid: child.pid, spawnedFromMs: 1000, spawnedToMs: 2000, executable }));
+  assert.equal(await create().endLeftover(), false);
+  assert.equal(child.exitCode, null);
+  create().remember(child, executable, spawnedFromMs);
+  assert.equal(await create().endLeftover(), true);
+  await closed;
+});
+
+test('Chat notes its server, forgets it when it ends, and waits for the leftover before it starts one', async (t) => {
+  let h;
+  const recordPath = () => path.join(h.tmpDir, 'llama-server-process.json');
+  const seen = [];
+  h = createChatHarness(t, { on: { health: () => { seen.push(JSON.parse(fs.readFileSync(recordPath(), 'utf8'))); } } });
+  // A record of a process that is certainly not ours: its start time is wrong.
+  fs.writeFileSync(recordPath(), JSON.stringify({ ...RECORD, pid: process.pid, spawnedFromMs: 1000, spawnedToMs: 2000 }));
+  assert.equal((await h.ask()).result.status, 'answered');
+  assert.equal(seen[0].pid, h.processes.server.pid);
+  assert.equal(path.basename(seen[0].executable), 'llama-server');
+  await h.service.unloadModel('manual');
+  assert.equal(fs.existsSync(recordPath()), false);
+});

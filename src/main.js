@@ -1088,6 +1088,8 @@ app.whenReady().then(async () => {
       console.warn('Updater initialization failed:', error?.message || error);
     });
     void runStartupPythonCheck();
+    // A llama-server that outlived a crash of the last session.
+    void appState.historyQaService.endLeftoverServer();
   });
 
   // Defer non-critical checks, disk cleanups, and periodic update checks off

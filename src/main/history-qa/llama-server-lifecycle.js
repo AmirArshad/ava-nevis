@@ -19,6 +19,7 @@ const { getSummaryRuntimeCudaMajor } = require('../../ai-addon-state');
 const { getSummaryKvCacheType } = require('../../ai-addon/summary-kv-cache');
 const { mergeCaseInsensitiveEnv } = require('../../main-process/path-safety-helpers');
 const { redactSensitiveText } = require('../../ai-progress-sanitizer');
+const { createLeftoverServer } = require('./leftover-server');
 const { createQaCancelError, waitAbortableMs, awaitAbortable } = require('./llama-server-binary');
 
 function createLlamaServerLifecycle(context) {
@@ -30,6 +31,9 @@ function createLlamaServerLifecycle(context) {
     serverStartupTimeoutMs, serverStopTimeoutMs, terminateProcessBestEffort, ensureSummaryProcessExited,
     getOutstandingSummaryProcess, hasActiveSummaryGeneration, hasInFlightAiAddonSetup, isQuitCommitted,
   } = context;
+  const leftoverServer = createLeftoverServer({
+    fs, platform, getRecordPath: () => path.join(app.getPath('userData'), 'llama-server-process.json'),
+  });
 
   async function resolveEligibility({
     verifyChecksums = false,
@@ -486,6 +490,8 @@ function createLlamaServerLifecycle(context) {
       throw cancelSignal.reason instanceof Error ? cancelSignal.reason : createQaCancelError();
     }
 
+    // It may still hold the memory this model needs.
+    await awaitAbortable(leftoverServer.endLeftover(), cancelSignal);
     await confirmSummaryProcessExit();
     await checkLiveAdmission();
     if (cancelSignal?.aborted || isQuitCommitted()) throw cancelSignal?.reason || createQaCancelError();
@@ -547,6 +553,7 @@ function createLlamaServerLifecycle(context) {
       reason: 'lazy_start',
     });
 
+    const spawnedFromMs = Date.now();
     let proc;
     try {
       proc = spawnServerProcess(binaryInfo.executablePath, args, {
@@ -557,6 +564,7 @@ function createLlamaServerLifecycle(context) {
       reportUnloaded('spawn_failed');
       throw error;
     }
+    leftoverServer.remember(proc, binaryInfo.executablePath, spawnedFromMs);
 
     let exited = false;
     let exitCode = null;
@@ -617,6 +625,7 @@ function createLlamaServerLifecycle(context) {
     });
 
     proc.on('close', (code) => {
+      leftoverServer.forget();
       exited = true;
       exitCode = code;
       serverEntry.exited = true;
@@ -684,7 +693,7 @@ function createLlamaServerLifecycle(context) {
     resolveEligibility, resolveRetiredReplacementEligibility, sanitizeEligibilityResponse,
     cancelActiveQuestion, reportUnloaded, confirmSummaryProcessExit, unloadModel,
     ensureUnloadedForCompetingWork, abortActiveAndUnloadForQuit, forceKillOnShutdown, buildRuntimeSpawnEnv,
-    createSetupInProgressError, ensureServerRunning,
+    createSetupInProgressError, ensureServerRunning, endLeftoverServer: leftoverServer.endLeftover,
   };
 }
 

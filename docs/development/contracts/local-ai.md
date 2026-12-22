@@ -132,10 +132,9 @@ its runtime-only Repair is cancelled (in the runtime download or in validation),
 and its error text when that status is `error`, so it stays in the library and
 stays the default: a retired entry at `notConfigured` would be dropped, and its
 weights can never be downloaded again. When a working legacy runtime is present,
-a cancel in the runtime download leaves the record as it was, and a cancel in
-validation or a failed Repair records `ready` (the failure as its error text),
-because the model keeps running on that runtime, behind the Repair gate where
-Repair is reachable. Without one, a failed Repair records `error` and keeps the
+a failed Repair records `ready` (the failure as its error text), because the
+model keeps running on that runtime, behind the Repair gate where Repair is
+reachable. Without one, a failed Repair records `error` and keeps the
 entry too. The library lists a
 retired model only while it has files under its model folder, a `ready` record or
 a pending removal; a leftover record without files (such as an old download
@@ -149,16 +148,25 @@ Multi-shard setup hashes every shard against its full pinned SHA-256 and size.
 When one shard fails (download error, checksum mismatch, or install error), the
 shards that passed in that run stay on disk and the model reports `error`, not
 ready. The next setup hashes each kept shard against its pin again, reuses the
-ones that still match and downloads only the rest. A cancel (in a download, a
-hash or validation) removes only what that run downloaded: a shard that was on
-disk before the run and matched its full pinned SHA-256 again in that run stays,
-and every partial `.download` file and every shard the run fetched is removed. A
-shard from an earlier run that the cancelled run had not hashed yet is removed
-too, so no file survives that was not verified in the run. Hashing a kept shard
-is not interrupted: when a cancel arrives during it, the shard is kept only if
-the finished hash matches. While a cancel keeps verified shards, the model keeps
-the setup record the earlier run left (as a failed run does) instead of losing
-its library entry.
+ones that still match and downloads only the rest. Only the file that failed its
+own check is deleted: a shard that the run had not checked yet stays, and the
+next setup checks it.
+
+A cancel (in a download, a hash or validation) gives back what was there before
+the run. It removes every partial `.download` file and every model file the run
+added, puts the previous runtime back, and leaves the setup record as it was, so
+a cancelled check neither makes a failed model `ready` nor forgets one. A model
+file that was on disk before the run stays, hashed or not. If it had no record,
+it gets a `notConfigured` one; if the run had already removed the only file
+because it failed its hash, the record goes too.
+
+A runtime swap keeps the old folder as `<runtime>.backup` only until the outcome
+is known. A cancel or a failed Repair puts it back. Any other ending keeps the
+new runtime, which matched its pins, and deletes the backup, also when a model
+download failed afterwards. A setup that finds a leftover backup beside a valid
+runtime deletes it.
+
+Saved and shown setup errors hold no full local path (`hideLocalPaths`).
 
 **Check this device** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s
@@ -456,7 +464,7 @@ On Linux, `resolveCudaStatusForTranscription` gates only legacy pre-H-6 CUDA 12 
 - **Zero-VRAM idle, 3-tier grounded routing & General Chat mode:** Neither app startup nor switching to the `Chat` tab starts `llama-server`. For grounded scopes (`scope.type` `'all'` or `'selected_meetings'`), every `ask-history` call first syncs the FTS5 index and runs `backend/history_qa/retrieval.py` *before* acquiring `aiComputeActionQueue`: small scopes whose timestamped transcripts fit within the model's dynamic token budget route to `direct_full` (chronological full-transcript evidence without brittle keyword filtering), while larger scopes use conversation-aware two-stage retrieval (`targeted`/`overview`) with follow-up entity carry-over, rolling turn compaction, and duration/char-capped granular timestamp blocks; zero-hit grounded queries fail closed immediately with `no_matching_excerpts` and do not load a model (a previously warm server remains resident until its normal unload). For explicit General Chat mode (`scope.type === 'none'`, `chatMode: 'general'`), `ask-history` bypasses FTS5 sync/retrieval and streams plain Markdown directly over the same local loopback server with zero citations (stripping any accidental `[E\d+]` tokens in `citation_verifier.py`). Mode switches enforce a clean conversation-history boundary (`sliceMessagesSinceModeSwitch`) so grounded excerpts and general turns never bleed across modes, and corrupt saved scopes continue to fail closed to `{ type: 'selected_meetings', meetingIds: [] }`.
 - **Library changes and Stop:** A question whose library changed while it searched, waited for the queue or loaded the model searches again. An answer is refused only when the `meetings.json` record of a recording in its evidence changed or can no longer be read (`history-qa/used-recordings.js`); the last check runs in the same turn as the commit. Stop answers at once in every phase, index sync included, and any failure after it is reported as the cancel.
 - **Loopback `llama-server` + `llama-cli` fallback:** When verified regular-file `llama-server` sits beside `llama-cli` inside `runtimeDir/extract` (and matches pinned Linux size/SHA-256), `history-qa/llama-server-lifecycle.js` starts it lazily on `127.0.0.1` with an ephemeral port reserved on loopback and released before server launch, `--no-webui --no-warmup --parallel 1 --flash-attn auto --cache-ram 1024 --reasoning off` (or `--reasoning auto` when `disableThinking: false`) plus per-model `--reasoning-effort`, `--reasoning-budget`, and `--lazy-mode` flags when configured, and a per-launch 256-bit random `LLAMA_API_KEY` env var (never passed in CLI argv, logged, or exposed to the renderer). `backend/history_qa/qa_runner.py` enforces strict `http://127.0.0.1:<port>` loopback validation, bypasses proxies via `urllib.request.ProxyHandler({})`, receives its payload on stdin (see the two-phase session below), enables `cache_prompt: true` with catalog-pinned per-family `inference.sampling` parameters (`min_p: 0.0`, family `top_p`/`top_k`, deterministic `temperature: 0.1` + `presence_penalty: 0.0` in grounded JSON mode vs `generalTemp`/`generalPresencePenalty` in General Chat), requests `response_format: {"type": "json_object"}` in grounded mode (or direct Markdown in general mode) with bounded SSE `draftMarkdown` streaming over `history-qa-progress`, and passes `citation_verifier.py` fail-closed block-level Markdown verification (with 1 bounded JSON/citation repair pass, returning `verification_failed` if unverified after repair or preserving the model's concise explanation on `insufficient_evidence`) where citation metadata comes solely from the immutable retrieved evidence map and untimed summary citations render as `Title · Summary`. When `llama-server` is absent or unverified, Q&A falls back cleanly to single-turn `llama-cli`. All catalog models (including macOS Qwen3.5) resolve to `llama.cpp b13171` for new installs while retaining `b13023`/`b9173`/`v0.3.0`/`b12631`/CUDA 12 builds as legacy-install continuity; a quantized KV cache (`--cache-type-k q8_0 --cache-type-v q8_0`, server and CLI alike) is used only where `src/ai-addon/summary-kv-cache.js` allows it: a measured model on Windows with an installed CUDA 13 build `b13171` or newer. Earlier runtimes, Linux, macOS Metal, Store builds (their bundled build is not verified) and unmeasured models keep llama.cpp's default cache.
-- **Single model process:** A resident Chat server can serve another turn only when its model, artifact and runtime identity match. The shared slot covers the server, CLI Chat, summaries and setup smoke. Main releases the slot before loading another model, testing setup, mutating live add-on files or running a competing GPU job. POSIX release requires the process group to disappear. On Windows the launcher contains the model tree in a named kill-on-close Job Object and a separate probe confirms exit. Failure to confirm release blocks a subsequent load. Manual Free memory, idle unload and quit drain use the same release check.
+- **Single model process:** A resident Chat server can serve another turn only when its model, artifact and runtime identity match. The shared slot covers the server, CLI Chat, summaries and setup smoke. Main releases the slot before loading another model, testing setup, mutating live add-on files or running a competing GPU job. POSIX release requires the process group to disappear. On Windows the launcher contains the model tree in a named kill-on-close Job Object and a separate probe confirms exit. Failure to confirm release blocks a subsequent load. Manual Free memory, idle unload and quit drain use the same release check. Each server start writes `userData/llama-server-process.json`, and its exit removes it. After a crash, the next app start (in the background) and the first server start end that process only when its process ID, start time and program all match (`history-qa/leftover-server.js`; on Windows the launcher that names the server). Anything unreadable or different is left alone, and a corrupt record is dropped.
 
 - **Two-phase Python session:** `ask-history` spawns one `history_qa.qa_runner --two-phase` process that retrieves before the compute queue is taken and then answers inside it, so one question costs one Python start. Retrieval still runs under the History index lock, and a zero-hit question ends without loading a model. The separate `history_qa.retrieval --stdin-json` and `qa_runner --stdin-json` calls remain for hosts without a writable stdin and for the `llama-cli` path.
 
