@@ -29,15 +29,11 @@ const {
 
 const {
   checkAiAddonSetupStatus,
-  checkSummaryModelCache,
   checkSummaryRuntimeCache,
-  getSummaryArtifactPath,
   getSummaryArtifactFilePaths,
   getSummaryModelCacheDir,
-  getSummaryRuntimeDir,
   getSharedSummaryRuntimeDir,
   hasOtherActiveSummaryRuntimeReference,
-  getSummaryStorageFit,
   bindFsMethod,
   updateManifestFeature,
   loadManifest,
@@ -50,11 +46,9 @@ const {
 
 const { extractRuntimeArchive } = require('./archive-install');
 
-const { createStoreBundledRuntimeMissingError } = require('../main/distribution-mode');
 const { isStoreSummaryDistribution, installSummaryRuntime } = require('./summary-runtime-install');
 const {
   describeLegacySummaryRuntimeRepair,
-  clearCanceledNewSummaryModelEntry,
   cleanupAdoptedLegacySummaryRuntimes,
   getSummaryStatusTargetModelId,
 } = require('./summary-setup/setup-helpers');
@@ -63,6 +57,8 @@ const {
   resolveSummarySetupTarget,
   refuseUnpinnedSummarySetup,
 } = require('./summary-setup/resolve-target');
+const { inspectInstalledSummary, describeSetupStart } = require('./summary-setup/installed-state');
+const { createSummarySetupCleanup } = require('./summary-setup/cleanup');
 
 async function setupSummaryModel({
   userDataDir,
@@ -176,191 +172,23 @@ async function setupSummaryModel({
       });
     }
   }
-  const cache = await checkSummaryModelCache({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog, verifyChecksum: true });
-  if (runtimeOnlyRepair && !cache.valid) {
-    const detail = String(cache.reason || 'Local summary model files are missing or failed checksum verification.').trim().replace(/\.+$/, '');
-    const message = retiredModel
-      ? `${detail}. ${retiredModel.label} has been replaced by ${retiredModel.replacedByLabel || 'a newer model'}, so its model files cannot be downloaded again. Remove it and download ${retiredModel.replacedByLabel || 'the replacement model'} instead.`
-      : `${detail}. Confirm Repair again to download replacement model weights.`;
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact && artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    const consentError = new Error(message);
-    if (!retiredModel) consentError.code = 'SUMMARY_MODEL_DOWNLOAD_CONSENT_REQUIRED';
-    throw consentError;
-  }
-  const installedRuntimeCache = await checkSummaryRuntimeCache({
-    userDataDir,
-    platform,
-    arch,
-    modelId: selectedModelId,
-    fsModule,
-    catalog,
-    verifyChecksum: true,
-    distributionMode,
-    resourcesPath,
+  const { cache, installedRuntimeCache, repairingLegacyRuntime, runtimeCache } = await inspectInstalledSummary({
+    request, retiredModel, runtimeOnlyRepair,
   });
-  // Repair of a legacy CUDA 12 install: the old build still works, but setup
-  // installs the pinned CUDA 13.5 build. The old files are removed only after
-  // the new runtime passes validation (validateSummaryModel cleanup).
-  const repairingLegacyRuntime = installedRuntimeCache.runtimeOutdated === true;
-  const runtimeCache = repairingLegacyRuntime
-    ? { ...installedRuntimeCache, installed: false, valid: false }
-    : installedRuntimeCache;
-  if (isStore && !runtimeCache.valid) {
-    const message = runtimeCache.reason || 'The bundled Store llama.cpp runtime is missing or invalid. Reinstall AvaNevis from the store.';
-    updateManifestFeature({
-      userDataDir,
-      feature: 'summary',
-      fsModule,
-      catalog,
-      updates: buildFeatureUpdates({
-        status: 'error',
-        modelId: selectedModelId,
-        artifactId: artifact && artifact.artifactId,
-        profile,
-        validation: createValidation('error', message, now),
-        error: message,
-      }),
-    });
-    emitSafeProgress(emitProgress, { feature: 'summary', phase: 'error', status: 'error', message, modelId: selectedModelId });
-    throw createStoreBundledRuntimeMissingError(message);
-  }
-  const storageFit = getSummaryStorageFit({
-    userDataDir,
-    artifact,
-    runtimeArtifact,
-    cache,
-    runtimeCache,
-    fsModule,
-    catalog,
-    distributionMode,
+  const {
+    statusBeforeSetup, hadValidModelBeforeSetup, hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
+    canceledValidModelStatus, canceledValidModelError,
+  } = describeSetupStart({
+    request, retiredModel, setupManifest, cache, runtimeCache,
   });
-  if (storageFit?.blocked) {
-    const shortfall = storageFit.requiredBytes - storageFit.availableBytes;
-    throw new Error(`Not enough free disk space for the summary model download and setup. Free ${(shortfall / 1e9).toFixed(2)} GB and retry.`);
-  }
-  const hadValidModelBeforeSetup = cache.valid;
-  const hadValidRuntimeBeforeSetup = runtimeCache.valid;
-  // A retired model leaves the library at notConfigured and is never downloaded
-  // again, so a cancelled Repair keeps the status it had and stays the default.
-  const statusBeforeSetup = setupManifest.summaryLibrary.models[selectedModelId]?.status;
-  const canceledValidModelStatus = retiredModel && statusBeforeSetup && statusBeforeSetup !== 'notConfigured'
-    ? statusBeforeSetup
-    : 'notConfigured';
-  // A kept error status keeps its message, so the row never shows an empty error.
-  const canceledValidModelError = canceledValidModelStatus === 'error'
-    ? (setupManifest.summaryLibrary.models[selectedModelId]?.error || null)
-    : null;
-  const initialRuntimeDir = isStore ? runtimeCache.runtimeDir : getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
-  const hadRuntimeFilesBeforeSetup = Boolean(initialRuntimeDir && fsModule.existsSync(initialRuntimeDir));
-  const summarySetupState = { promotedRuntimeState: null,
-    completedModelBytes: 0 };
+  const summarySetupState = { promotedRuntimeState: null, completedModelBytes: 0 };
   // Shards that were on disk before this run and matched their full pinned
   // SHA-256 again in it. A cancel removes only what this run downloaded.
   const keptShardPathsOnCancel = new Set();
-  // A cancel that keeps verified shards keeps the record the earlier run left,
-  // as a failed run does, so the shards stay visible and removable.
-  const clearCanceledNewModelEntry = (message) => {
-    if (keptShardPathsOnCancel.size > 0 && statusBeforeSetup) return;
-    clearCanceledNewSummaryModelEntry({ userDataDir, selectedModelId, profile, message, now, fsModule, catalog });
-  };
-  const commitPromotedRuntime = async () => {
-    if (!summarySetupState.promotedRuntimeState) {
-      return;
-    }
-    const { backupDir } = summarySetupState.promotedRuntimeState;
-    summarySetupState.promotedRuntimeState = null;
-    const rmSync = bindFsMethod(fsModule, 'rmSync');
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    if (rmSync && backupDir && existsSync?.(backupDir)) {
-      await runExclusiveMutation(async () => {
-        rmSync(backupDir, { recursive: true, force: true });
-      });
-    }
-  };
-  const cleanupDownloadedSummaryArtifacts = async ({
-    includeModel = !hadValidModelBeforeSetup,
-    includeRuntime = !hadValidRuntimeBeforeSetup,
-    includePartial = true,
-    keepModelPaths = null,
-  } = {}) => {
-    const rmSync = bindFsMethod(fsModule, 'rmSync');
-    const unlinkSync = bindFsMethod(fsModule, 'unlinkSync');
-    const renameSync = bindFsMethod(fsModule, 'renameSync');
-    const existsSync = bindFsMethod(fsModule, 'existsSync');
-    const artifactFiles = artifact ? getSummaryArtifactFilePaths(userDataDir, artifact) : [];
-    const artifactPaths = artifactFiles.length > 0
-      ? artifactFiles.map((file) => file.filePath).filter(Boolean)
-      : (artifact ? [getSummaryArtifactPath(userDataDir, artifact)].filter(Boolean) : []);
-    if (includePartial && artifactPaths.length > 0) {
-      for (const filePath of artifactPaths) {
-        if (unlinkSync) {
-          try {
-            unlinkSync(`${filePath}.download`);
-          } catch (cleanupError) {
-            // Best effort cleanup.
-          }
-          try {
-            unlinkSync(`${filePath}.download.meta.json`);
-          } catch (cleanupError) {
-            // Best effort cleanup.
-          }
-        }
-        const hfDownloadDir = `${filePath}.download.hf-download`;
-        if (rmSync && existsSync?.(hfDownloadDir)) {
-          try {
-            rmSync(hfDownloadDir, { recursive: true, force: true });
-          } catch (cleanupError) {
-            // Best effort cleanup.
-          }
-        }
-      }
-    }
-    if (!rmSync) {
-      return;
-    }
-    await runExclusiveMutation(async () => {
-      if (!isStore && includeRuntime) {
-        if (summarySetupState.promotedRuntimeState) {
-          const { targetDir, backupDir, hadBackup } = summarySetupState.promotedRuntimeState;
-          summarySetupState.promotedRuntimeState = null;
-          if (targetDir) {
-            rmSync(targetDir, { recursive: true, force: true });
-          }
-          if (hadBackup && backupDir && existsSync?.(backupDir) && renameSync) {
-            renameSync(backupDir, targetDir);
-          } else if (backupDir && existsSync?.(backupDir)) {
-            rmSync(backupDir, { recursive: true, force: true });
-          }
-        } else if (!hadRuntimeFilesBeforeSetup) {
-          const cleanupRuntimeDir = getSummaryRuntimeDir(userDataDir, artifact, fsModule, catalog);
-          if (cleanupRuntimeDir) {
-            rmSync(cleanupRuntimeDir, { recursive: true, force: true });
-          }
-        }
-      }
-      if (includeModel) {
-        // Remove only this download. The model can also own a legacy runtime.
-        for (const filePath of artifactPaths) {
-          if (keepModelPaths?.has(filePath)) continue;
-          rmSync(filePath, { force: true });
-        }
-      }
-    });
-  };
+  const { clearCanceledNewModelEntry, commitPromotedRuntime, cleanupDownloadedSummaryArtifacts } = createSummarySetupCleanup({
+    request, keptShardPathsOnCancel, statusBeforeSetup, summarySetupState, hadValidModelBeforeSetup,
+    hadValidRuntimeBeforeSetup, hadRuntimeFilesBeforeSetup,
+  });
   if (cache.valid && runtimeCache.valid) {
     try {
       return await validateSummaryModel({
