@@ -7,7 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
+const { Readable } = require('node:stream');
 
 const { createStorageExportService, redactHostPathsInDiagnosticText } = require('../../src/main/storage-export-service');
 const { buildTranscriptionPlaceholderMarkdown } = require('../../src/main-process/transcription-placeholder');
@@ -157,6 +158,8 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   capture('orphan', null);
   capture('saved', { state: 'complete', ...track(9) });
   capture('mic-only', { state: 'complete', keepDesktopTrack: true, ...track(9) });
+  capture('saved-mic-only', { state: 'complete', keepDesktopTrack: true, ...track(9) });
+  lib.write('saved-mic-only.opus', 'audio');
   capture('unsaved', { state: 'complete', ...track(9) });
   lib.write('saved.opus', 'audio');
   lib.write('old.pcm.tmp', Buffer.alloc(100));
@@ -169,9 +172,12 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   lib.write('capture_create.lock', '');
 
   const { result, files, json } = await lib.run();
-  assert.deepEqual([...files.keys()].sort(), ['manifest.json', 'recordings/saved.opus', 'settings.json']);
+  assert.deepEqual([...files.keys()].sort(), ['manifest.json', 'recordings/saved-mic-only.opus', 'recordings/saved.opus', 'settings.json']);
   const left = warning(result, 'CAPTURE_LEFT_OUT');
   assert.deepEqual(left.names, ['Recording 2026-01-07 10:45', 'not-committed', 'old', 'unreadable', 'unsaved']);
+  const kept = warning(result, 'DESKTOP_AUDIO_LEFT_OUT');
+  assert.deepEqual(kept.names, ['mic-only', 'saved-mic-only']);
+  assert.match(kept.message, /^2 recordings were saved without all of their desktop audio/);
   assert.match(left.message, /^5 recordings are not in the ZIP/);
   assert.deepEqual(json('manifest.json').warnings, result.warnings);
 });
@@ -288,4 +294,167 @@ test('a linked recordings folder is exported, and the ZIP may not go into its re
   const { files, json } = await lib.run();
   assert.ok(files.has('recordings/a.opus'));
   assert.deepEqual(json('recordings/meetings.json').map((row) => row.audioPath), ['recordings/a.opus', 'recordings/a.opus']);
+});
+
+/** Every byte of the ZIP belongs to an entry that is listed: nothing of a skipped file is left between them. */
+function assertNoRest(lib, files) {
+  const script = [
+    'import sys, zipfile', 'z = zipfile.ZipFile(sys.argv[1])', 'end = 0',
+    'for i in sorted(z.infolist(), key=lambda i: i.header_offset):',
+    '    assert i.header_offset == end, i.filename',
+    '    end += 30 + len(i.filename.encode()) + 20 + i.compress_size + 24',
+    'assert z.start_dir == end',
+  ].join('\n');
+  execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', script, lib.target]);
+  assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), ['export.zip']);
+  assert.equal(JSON.parse(files.get('manifest.json')).files.length, files.size - 1);
+}
+
+/** Another process that holds `file`: not to be opened at all, or not to be read from `offset` on. */
+async function holdFile(t, file, offset = null) {
+  const script = offset === null
+    ? 'import ctypes, sys\nf = ctypes.windll.kernel32.CreateFileW(sys.argv[1], 0x80000000, 0, None, 3, 0, None)\nassert f not in (-1, 0xffffffff)'
+    : 'import msvcrt, sys\nf = open(sys.argv[1], "r+b")\nf.seek(int(sys.argv[2]))\nmsvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1000)';
+  const child = spawn('python', ['-c', `${script}\nprint("held", flush=True)\nsys.stdin.read()`, file, String(offset)], { windowsHide: true });
+  const closed = new Promise((resolve) => { child.once('close', resolve); });
+  t.after(async () => { child.stdin.end(); await closed; });
+  await Promise.race([
+    new Promise((resolve) => { child.stdout.once('data', resolve); }),
+    closed.then((code) => { throw new Error(`The holder ended with ${code}`); }),
+  ]);
+}
+
+test('Windows: a file that another program locks is skipped and named, also when only its middle is locked', { skip: process.platform !== 'win32' }, async (t) => {
+  const lib = library(t);
+  const names = ['a.opus', 'b.opus', 'c.opus', 'c.wav', 'd.md', 'd.speakers.json', 'e.opus'];
+  for (const name of names) lib.write(name, Buffer.alloc(400000, name));
+  lib.write('meetings.json', [{ id: 'd', audioPath: 'd.opus', transcriptPath: 'd.md' }]);
+  // Released before the folder of the test goes.
+  await t.test('while the files are held', async (step) => {
+    await Promise.all([
+      holdFile(step, path.join(lib.recordings, 'b.opus')),
+      holdFile(step, path.join(lib.recordings, 'c.opus'), 300000),
+      holdFile(step, path.join(lib.recordings, 'c.wav'), 300000),
+      holdFile(step, path.join(lib.recordings, 'd.md')),
+      holdFile(step, path.join(lib.recordings, 'd.speakers.json')),
+    ]);
+    const { result, files } = await lib.run();
+    assert.equal(result.success, true, result.error);
+    assert.deepEqual([...files.keys()].sort(), ['manifest.json', 'recordings/a.opus', 'recordings/e.opus', 'recordings/meetings.json', 'settings.json']);
+    assert.deepEqual(files.get('recordings/e.opus'), Buffer.alloc(400000, 'e.opus'));
+    const unreadable = warning(result, 'FILE_UNREADABLE');
+    assert.deepEqual(unreadable.names, ['b.opus', 'c.opus', 'c.wav', 'd.md', 'd.speakers.json']);
+    assert.ok(!JSON.stringify(result.warnings).includes(path.basename(lib.root)));
+    assert.equal(warning(result, 'FILE_MISSING'), undefined);
+    assertNoRest(lib, files);
+  });
+});
+
+test('macOS and Linux: a file without read permission is skipped and named', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+  const lib = library(t);
+  for (const name of ['a.opus', 'b.opus', 'b.md', 'c.opus']) lib.write(name, name);
+  for (const name of ['b.opus', 'b.md']) fs.chmodSync(path.join(lib.recordings, name), 0);
+  const { result, files } = await lib.run();
+  assert.deepEqual([...files.keys()].sort(), ['manifest.json', 'recordings/a.opus', 'recordings/c.opus', 'settings.json']);
+  assert.deepEqual(warning(result, 'FILE_UNREADABLE').names, ['b.md', 'b.opus']);
+  assertNoRest(lib, files);
+});
+
+/** The disk fails while `names` are read: after `chunks` good chunks of 64 KiB. */
+function failReads(t, names, { chunks = 3, code = 'EIO' } = {}) {
+  const open = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (file, ...rest) => {
+    const handle = await open(file, ...rest);
+    if (!names.includes(path.basename(file))) return handle;
+    let left = chunks;
+    return {
+      close: () => handle.close(),
+      createReadStream: () => new Readable({
+        read() {
+          left -= 1;
+          if (left >= 0) this.push(Buffer.alloc(65536, 'x'));
+          else this.destroy(Object.assign(new Error(`${code}: read '${file}'`), { code, syscall: 'read' }));
+        },
+      }),
+    };
+  });
+}
+
+test('a file that fails in the middle leaves nothing in the ZIP, and the rest follows', async (t) => {
+  for (const chunks of [0, 1, 40]) {
+    await t.test(`after ${chunks} chunks`, async (step) => {
+      const lib = library(step);
+      for (const name of ['a.opus', 'b.opus', 'b.wav', 'c.opus', 'c.wav']) lib.write(name, Buffer.alloc(200000, name));
+      failReads(step, ['b.opus', 'b.wav'], { chunks });
+      const { result, files } = await lib.run();
+      assert.equal(result.success, true, result.error);
+      assert.deepEqual(warning(result, 'FILE_UNREADABLE').names, ['b.opus', 'b.wav']);
+      assert.deepEqual(files.get('recordings/c.wav'), Buffer.alloc(200000, 'c.wav'));
+      assertNoRest(lib, files);
+    });
+  }
+});
+
+test('a full disk, a failed write and a lack of file handles still fail the export, without a folder in the message', async (t) => {
+  const { Writable } = require('node:stream');
+  const systemError = (code, syscall) => Object.assign(new Error(`${code}: ${syscall} 'C:\\Users\\Jo Smith\\x.zip'`), { code, syscall });
+  for (const [name, setUp] of [
+    ['disk full', () => {
+      let written = 0;
+      return { createWriteStream: () => new Writable({ write(chunk, _, done) { written += chunk.length; done(written > 100000 ? systemError('ENOSPC', 'write') : null); } }) };
+    }],
+    ['write fails', () => ({ createWriteStream: () => new Writable({ write(chunk, _, done) { done(systemError('EIO', 'write')); } }) })],
+    ['the unfinished entry cannot be cut off', (step) => {
+      failReads(step, ['b.opus']);
+      return { promises: { ...fs.promises, truncate: async () => { throw systemError('EIO', 'ftruncate'); } } };
+    }],
+    ['the last step fails', () => ({ promises: { ...fs.promises, rename: async () => { throw systemError('EPERM', 'rename'); } } })],
+    ['no file handles', (step) => { failReads(step, ['b.opus'], { code: 'EMFILE' }); return {}; }],
+    ['the folder cannot be made', () => ({ promises: { ...fs.promises, mkdir: async () => { throw systemError('EPERM', 'mkdir'); } } })],
+    ['the list of recordings is locked', () => ({ promises: { ...fs.promises, readFile: async (file, ...rest) => (path.basename(file) === 'meetings.json' ? Promise.reject(systemError('EBUSY', 'open')) : fs.promises.readFile(file, ...rest)) } })],
+  ]) {
+    await t.test(name, async (step) => {
+      const lib = library(step);
+      step.mock.method(console, 'error', () => {});
+      for (const file of ['a.opus', 'b.opus', 'c.wav']) lib.write(file, Buffer.alloc(300000, file));
+      lib.write('meetings.json', []);
+      const { result } = await lib.run({}, { fs: { ...fs, ...setUp(step) } });
+      assert.equal(result.success, false);
+      assert.ok(result.code && result.error);
+      assert.doesNotMatch(result.error, TRACES);
+      assert.equal(result.warnings, undefined);
+      if (fs.existsSync(path.dirname(lib.target))) assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), []);
+    });
+  }
+});
+
+test('a recordings folder that leads to a missing drive is an error, and no folder at all is a warning', async (t) => {
+  const lib = library(t);
+  fs.rmdirSync(lib.recordings);
+  const none = await lib.run();
+  assert.equal(none.result.success, true);
+  assert.deepEqual(warning(none.result, 'NO_RECORDINGS_FOLDER').message, 'No recordings folder was found, so the ZIP holds no recordings.');
+  fs.rmSync(lib.target);
+
+  fs.symlinkSync(path.join(lib.root, 'gone', 'recordings'), lib.recordings, 'junction');
+  const { result } = await lib.run();
+  assert.equal(result.success, false);
+  assert.equal(result.code, 'RECORDINGS_FOLDER_UNAVAILABLE');
+  assert.match(result.error, /connect that drive/);
+  assert.equal(fs.existsSync(lib.target), false);
+});
+
+test('a drive that goes away during the export is an error, not a list of removed files', async (t) => {
+  const lib = library(t);
+  const real = path.join(lib.root, 'drive');
+  fs.renameSync(lib.recordings, real);
+  fs.symlinkSync(real, lib.recordings, 'junction');
+  for (const name of ['a.opus', 'b.opus']) fs.writeFileSync(path.join(real, name), name);
+  const { result } = await lib.run({}, {
+    sendToRenderer: (_channel, { phase, currentFile }) => {
+      if (phase === 'archiving' && currentFile === 'recordings/a.opus' && fs.existsSync(real)) fs.renameSync(real, `${real}-gone`);
+    },
+  });
+  assert.equal(result.code, 'RECORDINGS_FOLDER_UNAVAILABLE');
+  assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), []);
 });

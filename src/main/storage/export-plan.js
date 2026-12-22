@@ -12,7 +12,8 @@ const {
   applySpeakerNamesToMarkdown,
   convertTranscriptMarkdownToPlainText,
 } = require('../../renderer/subtitle-export-helpers');
-const { createOmissionChecks } = require('./export-omissions');
+const { SOURCE_UNREADABLE, toSourceReadError } = require('../zip64-writer');
+const { createExportError, createOmissionChecks } = require('./export-omissions');
 
 const SECRET_KEY_RE = /token|secret|password|key|auth|credential|cookie|bearer|safestorage/i;
 const OPAQUE_DEVICE_ID_KEY_RE = /(?:deviceid|sinkid|sourceid|adapterid|hardwareid|audioid)$/i;
@@ -512,28 +513,54 @@ function createExportPlan(context) {
     path, fs, platform, getUserDataDir, getHomeDir, walkDirectory, throwIfExportAborted,
   } = context;
 
-  const { unrecoveredCaptureLabel, unrecoveredTempLabel } = createOmissionChecks({ path, fs });
+  const { findCaptureLeftOut, unrecoveredTempLabel } = createOmissionChecks({ path, fs });
 
+  /** The bytes, or null when the file is gone. A file that cannot be read rejects with SOURCE_UNREADABLE. */
   async function readRegularFile(filePath, jailDir) {
-    if (!isPathInsideDirectory(filePath, jailDir, fs)) {
-      return null;
-    }
-    let stats;
     try {
-      stats = await fs.promises.lstat(filePath);
-    } catch (err) {
-      if (err && err.code === 'ENOENT') return null;
-      throw err;
-    }
-    if (stats.isSymbolicLink() || !stats.isFile()) {
-      return null;
-    }
-    try {
+      if (!isPathInsideDirectory(filePath, jailDir, fs)) {
+        return null;
+      }
+      const stats = await fs.promises.lstat(filePath);
+      if (stats.isSymbolicLink() || !stats.isFile()) {
+        return null;
+      }
       return await fs.promises.readFile(filePath);
     } catch (err) {
       if (err && err.code === 'ENOENT') return null;
-      throw err;
+      throw toSourceReadError(err);
     }
+  }
+
+  /** Reads a list that the export cannot do without. */
+  async function readIndexFile(filePath, jailDir, what) {
+    try {
+      return await readRegularFile(filePath, jailDir);
+    } catch (err) {
+      if (err.code !== SOURCE_UNREADABLE) throw err;
+      throw createExportError('LIBRARY_UNREADABLE', `AvaNevis could not read the list of ${what}. Another program may be using it. Try the export again.`, err);
+    }
+  }
+
+  /** False when there is no recordings folder. Rejects when there is one that leads nowhere, as with a missing drive. */
+  async function hasRecordingsFolder(recordingsDir) {
+    try {
+      await fs.promises.lstat(recordingsDir);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return false;
+    }
+    const stats = await fs.promises.stat(recordingsDir).catch(() => null);
+    if (!stats || !stats.isDirectory()) {
+      throw createRecordingsFolderError();
+    }
+    return true;
+  }
+
+  function createRecordingsFolderError() {
+    return createExportError(
+      'RECORDINGS_FOLDER_UNAVAILABLE',
+      'The recordings folder cannot be reached. If it is on another drive, connect that drive, then export again.',
+    );
   }
 
   /**
@@ -565,22 +592,30 @@ function createExportPlan(context) {
     // The walk does not follow links, but the folder itself may be one.
     const realDir = resolveExistingRealPath(recordingsDir, fs) || recordingsDir;
     const recordingFiles = [];
-    const noteLostRecording = (label) => {
-      if (label) notes.captures.push(label);
+    const noteUnreadable = (fullPath) => {
+      notes.unreadable.push(path.relative(realDir, fullPath).split(path.sep).join('/') || 'recordings');
     };
     await walkDirectory(realDir, async ({ fullPath, name, stats, isDirectory }) => {
       throwIfExportAborted(signal);
       if (isDirectory) {
         if (/.\.capture$/i.test(name)) {
-          noteLostRecording(await unrecoveredCaptureLabel(fullPath));
+          const leftOut = await findCaptureLeftOut(fullPath);
+          if (leftOut) (leftOut.desktopOnly ? notes.keptDesktop : notes.captures).push(leftOut.label);
         }
         return !isExcludedRecordingDirName(name);
       }
       if (isExcludedRecordingFileName(name)) {
-        noteLostRecording(await unrecoveredTempLabel(fullPath, stats.size));
+        const label = await unrecoveredTempLabel(fullPath, stats.size);
+        if (label) notes.captures.push(label);
         return true;
       }
-      if (!isPathInsideDirectory(fullPath, recordingsDir, fs)) {
+      try {
+        if (!isPathInsideDirectory(fullPath, recordingsDir, fs)) {
+          return true;
+        }
+      } catch (err) {
+        if (toSourceReadError(err).code !== SOURCE_UNREADABLE) throw err;
+        noteUnreadable(fullPath);
         return true;
       }
       const rel = path.relative(realDir, fullPath).split(path.sep).join('/');
@@ -591,10 +626,11 @@ function createExportPlan(context) {
       return true;
     }, {
       // Raw audio too: it may be the only copy of a recording.
-      onUnreadable: (fullPath) => notes.unreadable.push(path.relative(realDir, fullPath).split(path.sep).join('/') || 'recordings'),
+      onUnreadable: noteUnreadable,
     });
     throwIfExportAborted(signal);
     notes.captures.sort();
+    notes.keptDesktop.sort();
     notes.unreadable.sort();
 
     // Reserve generated entry names first so recordings never take them.
@@ -643,7 +679,7 @@ function createExportPlan(context) {
     const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, recordingsDir, portableOpts, notes, signal } = plan;
     const fileItemsByEntryName = new Map(items.map((item) => [item.entryName, item]));
     const meetingsJsonPath = path.join(recordingsDir, 'meetings.json');
-    const rawMeetingsJson = await readRegularFile(meetingsJsonPath, recordingsDir);
+    const rawMeetingsJson = await readIndexFile(meetingsJsonPath, recordingsDir, 'recordings');
     throwIfExportAborted(signal);
     if (rawMeetingsJson !== null) {
       const parsedMeetings = parseJsonBytes(rawMeetingsJson);
@@ -714,6 +750,7 @@ function createExportPlan(context) {
             // by more than a few speaker-name substitutions.
             sizeBytes: mdItem.sizeBytes,
             derived: true,
+            derivedFrom: mdItem.sourcePath || mdItem.entryName,
             category: 'recordings',
           });
         }
@@ -726,7 +763,7 @@ function createExportPlan(context) {
   async function planChats(plan) {
     const { items, existingEntryNames, existingEntryNamesLower, trackEntryName, chatDir, recordingsDir, portableOpts, notes, signal } = plan;
     const threadsJsonPath = path.join(chatDir, 'threads.json');
-    const rawThreadsJson = await readRegularFile(threadsJsonPath, chatDir);
+    const rawThreadsJson = await readIndexFile(threadsJsonPath, chatDir, 'chats');
     throwIfExportAborted(signal);
     if (rawThreadsJson !== null) {
       const savedThreads = parseJsonBytes(rawThreadsJson);
@@ -789,8 +826,9 @@ function createExportPlan(context) {
   async function planDamagedChatFiles(plan) {
     const { items, chatDir, notes, signal } = plan;
     const orUnreadable = (name, none) => (error) => {
-      if (error.code === 'EACCES' || error.code === 'EPERM') notes.unreadable.push(name);
-      else if (error.code !== 'ENOENT') throw error;
+      if (error.code === 'ENOENT') return none;
+      if (error.code !== SOURCE_UNREADABLE && toSourceReadError(error).code !== SOURCE_UNREADABLE) throw error;
+      notes.unreadable.push(name);
       return none;
     };
     const names = await fs.promises.readdir(chatDir).catch(orUnreadable('chat', []));
@@ -822,6 +860,7 @@ function createExportPlan(context) {
     const existingEntryNames = new Set();
     const existingEntryNamesLower = new Set();
     const recordingsDir = path.join(userDataDir, 'recordings');
+    const hadRecordingsFolder = await hasRecordingsFolder(recordingsDir);
     // Portable path of a recording file that got another name in the archive -> that name.
     const entryNameMap = new Map();
     const caseInsensitivePaths = platform === 'win32';
@@ -850,7 +889,9 @@ function createExportPlan(context) {
         caseInsensitive: caseInsensitivePaths,
       },
       // What the result has to say: recordings that are left out, damaged files, files that vanished.
-      notes: { captures: [], damaged: [], missing: [], unreadable: [] },
+      notes: {
+        captures: [], keptDesktop: [], damaged: [], missing: [], unreadable: [], noRecordingsFolder: !hadRecordingsFolder,
+      },
       signal,
     };
 
@@ -864,7 +905,11 @@ function createExportPlan(context) {
     const { items, notes } = plan;
     items.sort((a, b) => (a.entryName < b.entryName ? -1 : (a.entryName > b.entryName ? 1 : 0)));
     const estimatedBytes = items.reduce((sum, item) => sum + item.sizeBytes, 0);
-    return { items, estimatedBytes, notes };
+    /** A drive that goes away during the export must not end in a ZIP that only says that files are missing. */
+    const confirmRecordingsFolder = async () => {
+      if (hadRecordingsFolder && !await hasRecordingsFolder(recordingsDir)) throw createRecordingsFolderError();
+    };
+    return { items, estimatedBytes, notes, confirmRecordingsFolder };
   }
 
   return { buildExportPlan };

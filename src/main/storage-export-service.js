@@ -26,6 +26,7 @@ const {
   removeRetiredWhisperHubCache,
 } = require('../main-process/retired-whisper-cleanup');
 const { checkFreeDiskSpace } = require('../ai-addon/download-helpers');
+const { SOURCE_UNREADABLE, toSourceReadError } = require('./zip64-writer');
 const {
   looksLikeAbsoluteHostPath,
   sanitizePortableSettings,
@@ -174,11 +175,15 @@ function createStorageExportService(deps = {}) {
     return [path.resolve(path.join(getUserDataDir(), 'ai-addons'))];
   }
 
-  /** Walks regular files and folders. `onUnreadable` gets each one that the system refuses to show. */
-  async function walkDirectory(rootDir, visitor, { onUnreadable = () => {} } = {}) {
+  /**
+   * Walks regular files and folders. Without `onUnreadable` only refused access is passed over. With it, the
+   * caller gets each item that cannot be read, for whatever reason.
+   */
+  async function walkDirectory(rootDir, visitor, { onUnreadable = null } = {}) {
     const skip = (err, fullPath) => {
-      if (!err || !['ENOENT', 'EACCES', 'EPERM'].includes(err.code)) throw err;
-      if (err.code !== 'ENOENT') onUnreadable(fullPath);
+      if (err?.code === 'ENOENT') return;
+      if (onUnreadable && toSourceReadError(err).code === SOURCE_UNREADABLE) onUnreadable(fullPath);
+      else if (!['EACCES', 'EPERM'].includes(err?.code)) throw err;
     };
     let rootStats;
     try {

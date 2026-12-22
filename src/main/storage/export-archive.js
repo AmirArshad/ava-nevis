@@ -2,7 +2,7 @@
 
 // The user-data export run: save dialog, temp archive, progress, manifest and clean-up.
 
-const { createZip64Writer } = require('../zip64-writer');
+const { SOURCE_UNREADABLE, createZip64Writer } = require('../zip64-writer');
 const { buildExportWarnings } = require('./export-omissions');
 
 const EXPORT_SCHEMA_VERSION = 'avanevis-export-v1';
@@ -16,6 +16,19 @@ function formatDateStamp(date) {
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+/** The result of an export that failed. System errors hold folder names, so only their code is shown. */
+function describeExportFailure(err) {
+  if (err?.forUser) {
+    return { success: false, code: err.code, error: err.message };
+  }
+  console.error('Data export failed:', err);
+  if (err?.code === 'ENOSPC') {
+    return { success: false, code: 'EXPORT_FAILED', error: 'The destination drive is full. Free up space, then export again.' };
+  }
+  const reason = err?.code ? ` (${err.code})` : '';
+  return { success: false, code: 'EXPORT_FAILED', error: `The ZIP could not be written${reason}. Try again, or choose another folder.` };
 }
 
 function createExportArchive(context) {
@@ -54,6 +67,16 @@ function createExportArchive(context) {
       files,
       warnings,
     };
+  }
+
+  /** Names a planned item that is not in the ZIP. A derived text goes with its transcript, which is named already. */
+  function noteSkippedItem(notes, item, unreadable) {
+    const placeOf = (entryName) => entryName.replace(/^recordings\//, '');
+    if (!unreadable) {
+      if (!item.derived) notes.missing.push(path.posix.basename(item.entryName));
+    } else if (!item.derived || !notes.unreadable.includes(placeOf(item.derivedFrom))) {
+      notes.unreadable.push(placeOf(item.sourcePath || item.entryName));
+    }
   }
 
   async function exportUserDataZip(event, options = {}) {
@@ -136,7 +159,7 @@ function createExportArchive(context) {
         });
         return { success: false, cancelled: true };
       }
-      const { items, estimatedBytes, notes } = plan;
+      const { items, estimatedBytes, notes, confirmRecordingsFolder } = plan;
 
       const requiredBytes = estimatedBytes + DISK_SPACE_HEADROOM_BYTES;
       const spaceCheck = checkDestinationFreeSpace(targetPath, requiredBytes);
@@ -167,7 +190,8 @@ function createExportArchive(context) {
         });
         return { success: false, cancelled: true };
       }
-      const writeStream = fs.createWriteStream(tempPath);
+      // Appending, because the writer can cut off an entry that it could not finish.
+      const writeStream = fs.createWriteStream(tempPath, { flags: 'ax' });
       exportState.tempPath = tempPath;
       exportState.writeStream = writeStream;
       let writeStreamError = null;
@@ -180,7 +204,7 @@ function createExportArchive(context) {
       writeStream.once('close', () => {
         writeStream.removeListener('error', onWriteStreamError);
       });
-      const zip = createZip64Writer(writeStream);
+      const zip = createZip64Writer(writeStream, { truncateOutput: (size) => fs.promises.truncate(tempPath, size) });
 
       const totalFiles = items.length;
       const totalBytes = estimatedBytes;
@@ -214,30 +238,34 @@ function createExportArchive(context) {
           throwIfExportAborted(controller.signal);
 
           reportProgress('archiving', item.entryName, true);
-          let entryMeta;
-          if (item.kind === 'file') {
-            entryMeta = await zip.addFile(item.entryName, item.filePath, {
-              signal: controller.signal,
-              onBytes: (delta) => {
-                bytesWritten += delta;
-                reportProgress('archiving', item.entryName, false);
-              },
-            });
-          } else {
-            const buffer = item.kind === 'lazy' ? await item.produce() : item.buffer;
-            throwIfExportAborted(controller.signal);
-            entryMeta = buffer && await zip.addBuffer(item.entryName, buffer, {
-              signal: controller.signal,
-              mtime: item.mtime,
-            });
-            bytesWritten += entryMeta ? entryMeta.sizeBytes : 0;
+          const bytesBefore = bytesWritten;
+          let entryMeta = null;
+          let unreadable = false;
+          try {
+            if (item.kind === 'file') {
+              entryMeta = await zip.addFile(item.entryName, item.filePath, {
+                signal: controller.signal,
+                onBytes: (delta) => {
+                  bytesWritten += delta;
+                  reportProgress('archiving', item.entryName, false);
+                },
+              });
+            } else {
+              const buffer = item.kind === 'lazy' ? await item.produce() : item.buffer;
+              throwIfExportAborted(controller.signal);
+              entryMeta = buffer && await zip.addBuffer(item.entryName, buffer, {
+                signal: controller.signal,
+                mtime: item.mtime,
+              });
+              bytesWritten += entryMeta ? entryMeta.sizeBytes : 0;
+            }
+          } catch (err) {
+            if (!err || err.code !== SOURCE_UNREADABLE) throw err;
+            unreadable = true;
           }
           if (!entryMeta) {
-            // Its source was deleted since planning. A derived text goes with its transcript.
-            if (!item.derived) {
-              notes.missing.push(path.posix.basename(item.entryName));
-            }
-            bytesWritten += item.sizeBytes;
+            noteSkippedItem(notes, item, unreadable);
+            bytesWritten = bytesBefore + item.sizeBytes;
             continue;
           }
 
@@ -252,6 +280,7 @@ function createExportArchive(context) {
           reportProgress('archiving', item.entryName, true);
         }
 
+        await confirmRecordingsFolder();
         manifestFiles.sort((a, b) => (a.path < b.path ? -1 : (a.path > b.path ? 1 : 0)));
         const totalUncompressedBytes = manifestFiles.reduce((sum, f) => sum + f.sizeBytes, 0);
         const warnings = buildExportWarnings(notes);
@@ -329,12 +358,10 @@ function createExportArchive(context) {
           percent: 0,
           currentFile: '',
         });
-        return {
-          success: false,
-          code: 'EXPORT_FAILED',
-          error: err && err.message ? err.message : 'Data export failed.',
-        };
+        return describeExportFailure(err);
       }
+    } catch (err) {
+      return describeExportFailure(err);
     } finally {
       if (storageState.activeExport === exportState) {
         storageState.activeExport = null;

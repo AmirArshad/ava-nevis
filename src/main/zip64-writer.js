@@ -90,6 +90,22 @@ function createAbortError(message = 'ZIP export aborted') {
   return err;
 }
 
+const SOURCE_UNREADABLE = 'ZIP_SOURCE_UNREADABLE';
+// These say something about this process or computer, not about the one file.
+const PROCESS_LIMIT_CODES = new Set(['EMFILE', 'ENFILE', 'ENOMEM']);
+
+function createSourceError(reason, cause) {
+  const err = new Error(`A file could not be read (${reason}).`, { cause });
+  err.code = SOURCE_UNREADABLE;
+  return err;
+}
+
+/** A system error from reading one source file, marked so that an export can go on without that file. */
+function toSourceReadError(error) {
+  const code = String(error?.code || '');
+  return /^(?:E(?!RR_)|UNKNOWN$)/.test(code) && !PROCESS_LIMIT_CODES.has(code) ? createSourceError(code, error) : error;
+}
+
 function checkAborted(signal) {
   if (signal && signal.aborted) {
     throw createAbortError(
@@ -323,6 +339,8 @@ function buildZip64EocdBuffers({
  * @param {boolean} [options.forceZip64=false] - Force ZIP64 sentinels in CDH/EOCD even for small archives.
  * @param {boolean} [options.endStream=true] - Call outputStream.end() during finalize().
  * @param {number} [options.highWaterMark=65536] - Chunk size for fs.createReadStream.
+ * @param {(size: number) => Promise<void>} [options.truncateOutput] - Cuts the output file back to `size`
+ *   bytes. The stream has to append. With it, a file that fails in the middle leaves nothing behind.
  */
 function createZip64Writer(outputStream, options = {}) {
   if (!outputStream || typeof outputStream.write !== 'function') {
@@ -333,6 +351,7 @@ function createZip64Writer(outputStream, options = {}) {
     forceZip64 = false,
     endStream = true,
     highWaterMark = STREAM_HIGH_WATER_MARK,
+    truncateOutput = null,
   } = options;
 
   let bytesWritten = 0n;
@@ -575,7 +594,8 @@ function createZip64Writer(outputStream, options = {}) {
       readStream.destroy();
       deflater.destroy();
       await consumerPromise.catch(() => {});
-      throw consumerError || streamError || err;
+      // After a failed read, the consumer only sees that the deflater was closed.
+      throw err?.syscall === 'read' ? err : (consumerError || streamError || err);
     } finally {
       if (signal) {
         signal.removeEventListener('abort', onAbort);
@@ -634,7 +654,21 @@ function createZip64Writer(outputStream, options = {}) {
     };
   }
 
-  /** Returns null, with nothing written, when the file is gone. Once open it is read to its end, even if it is deleted. */
+  /** Takes the entry that began at `offset` out of the output again. */
+  async function removeUnfinishedEntry(offset) {
+    // Its last bytes may still be on their way to the file.
+    await new Promise((resolve, reject) => {
+      outputStream.write(Buffer.alloc(0), (err) => (err ? reject(err) : resolve()));
+    });
+    await truncateOutput(Number(offset));
+    bytesWritten = offset;
+  }
+
+  /**
+   * Returns null, with nothing written, when the file is gone. Once open it is read to its end, even if it is
+   * deleted. A file that cannot be opened or read rejects with SOURCE_UNREADABLE. The archive is then as it was
+   * before, and more entries can follow. Every other error, also one of the output, ends the archive.
+   */
   async function addFile(rawEntryName, filePath, opts = {}) {
     if (busy) {
       throw new Error('ZIP writer cannot add entries concurrently.');
@@ -650,7 +684,7 @@ function createZip64Writer(outputStream, options = {}) {
       try {
         stats = await fs.promises.lstat(filePath);
         if (stats.isSymbolicLink() || !stats.isFile()) {
-          throw new Error(`Refusing to archive non-regular file: ${filePath}`);
+          throw createSourceError('not a regular file');
         }
         handle = await fs.promises.open(filePath, 'r');
       } catch (error) {
@@ -658,7 +692,8 @@ function createZip64Writer(outputStream, options = {}) {
           seenNames.delete(entryName);
           return null;
         }
-        throw error;
+        seenNames.delete(entryName);
+        throw toSourceReadError(error);
       }
 
       const nameBuf = Buffer.from(entryName, 'utf8');
@@ -671,9 +706,18 @@ function createZip64Writer(outputStream, options = {}) {
       await writeChunk(lfh, signal);
 
       const readStream = handle.createReadStream({ highWaterMark });
-      const result = useDeflate
-        ? await streamDeflateFile(readStream, { signal, onBytes })
-        : await streamStoreFile(readStream, { signal, onBytes });
+      let result;
+      try {
+        result = useDeflate
+          ? await streamDeflateFile(readStream, { signal, onBytes })
+          : await streamStoreFile(readStream, { signal, onBytes });
+      } catch (error) {
+        if (error?.syscall !== 'read' || !truncateOutput) throw error;
+        assertWritable(signal);
+        await removeUnfinishedEntry(localHeaderOffset);
+        seenNames.delete(entryName);
+        throw toSourceReadError(error);
+      }
 
       const desc = buildZip64DataDescriptor({
         crc32Value: result.crc32Value,
@@ -815,6 +859,8 @@ function createZip64Writer(outputStream, options = {}) {
 }
 
 module.exports = {
+  SOURCE_UNREADABLE,
+  toSourceReadError,
   createZip64Writer,
   crc32,
   crc32Update,

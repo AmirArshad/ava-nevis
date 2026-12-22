@@ -47,8 +47,11 @@ function createOmissionChecks({ path, fs }) {
     return true;
   }
 
-  /** The name of the recording that only this `*.capture` folder holds, or null. */
-  async function unrecoveredCaptureLabel(captureDir) {
+  /**
+   * The recording whose audio only this `*.capture` folder holds, or null. `desktopOnly`: the recording itself
+   * was saved, and the folder stayed for desktop audio that is not in the saved file.
+   */
+  async function findCaptureLeftOut(captureDir) {
     const stem = path.basename(captureDir).slice(0, -'.capture'.length);
     try {
       const manifest = JSON.parse(await fs.promises.readFile(path.join(captureDir, 'manifest.json'), 'utf8'));
@@ -56,8 +59,11 @@ function createOmissionChecks({ path, fs }) {
         return null;
       }
       if (manifest.state === 'complete') {
-        // The capture stayed for desktop audio that is not in the file, or could not be removed yet.
-        if (manifest.keepDesktopTrack === true || await hasFinishedAudio(path.dirname(captureDir), stem)) {
+        if (manifest.keepDesktopTrack === true) {
+          return { label: recordingLabel(stem), desktopOnly: true };
+        }
+        // The capture could not be removed yet.
+        if (await hasFinishedAudio(path.dirname(captureDir), stem)) {
           return null;
         }
       } else if (await holdsNoAudio(captureDir, manifest)) {
@@ -67,10 +73,10 @@ function createOmissionChecks({ path, fs }) {
       // A folder without a manifest is the rest of a discarded capture.
       if (error && error.code === 'ENOENT') return null;
     }
-    return recordingLabel(stem);
+    return { label: recordingLabel(stem), desktopOnly: false };
   }
 
-  /** The same for a raw file that a recorder of an earlier version left. */
+  /** The name of the recording that is only in a raw file that a recorder of an earlier version left. */
   async function unrecoveredTempLabel(filePath, size) {
     const match = /^(.+)\.(?:pcm\.tmp|temp\.wav)$/i.exec(path.basename(filePath));
     if (!match || size <= MIN_RECORDER_TEMP_BYTES || await hasFinishedAudio(path.dirname(filePath), match[1])) {
@@ -79,7 +85,7 @@ function createOmissionChecks({ path, fs }) {
     return recordingLabel(match[1]);
   }
 
-  return { unrecoveredCaptureLabel, unrecoveredTempLabel };
+  return { findCaptureLeftOut, unrecoveredTempLabel };
 }
 
 function listNames(names) {
@@ -87,18 +93,33 @@ function listNames(names) {
   return names.length > NAMES_IN_MESSAGE ? `${shown} and ${names.length - NAMES_IN_MESSAGE} more` : shown;
 }
 
+/** A failure whose text is written for the user. Every other error may hold technical text and folder names. */
+function createExportError(code, message, cause) {
+  return Object.assign(new Error(message, { cause }), { code, forUser: true });
+}
+
 /** Plain sentences for the storage screen and the manifest. `names` holds every name. */
-function buildExportWarnings({ captures, damaged, missing, unreadable }) {
+function buildExportWarnings({ captures, keptDesktop, damaged, missing, unreadable, noRecordingsFolder }) {
   const warnings = [];
   const add = (code, names, one, many) => {
     if (names.length > 0) {
       warnings.push({ code, names: [...names], message: `${names.length === 1 ? one : many} ${listNames(names)}.` });
     }
   };
+  if (noRecordingsFolder) {
+    warnings.push({
+      code: 'NO_RECORDINGS_FOLDER', names: [], message: 'No recordings folder was found, so the ZIP holds no recordings.',
+    });
+  }
   add(
     'CAPTURE_LEFT_OUT', captures,
     'One recording is not in the ZIP because it is still running or was interrupted. Finish or recover it, then export again:',
     `${captures.length} recordings are not in the ZIP because they are still running or were interrupted. Finish or recover them, then export again:`,
+  );
+  add(
+    'DESKTOP_AUDIO_LEFT_OUT', keptDesktop,
+    'One recording was saved without all of its desktop audio. The rest is kept on this computer as raw audio and is not in the ZIP:',
+    `${keptDesktop.length} recordings were saved without all of their desktop audio. The rest is kept on this computer as raw audio and is not in the ZIP:`,
   );
   add(
     'DAMAGED_FILE_INCLUDED', damaged,
@@ -112,10 +133,10 @@ function buildExportWarnings({ captures, damaged, missing, unreadable }) {
   );
   add(
     'FILE_UNREADABLE', unreadable,
-    'The system does not let AvaNevis read one item. It is not in the ZIP:',
-    `The system does not let AvaNevis read ${unreadable.length} items. They are not in the ZIP:`,
+    'One item could not be read and is not in the ZIP. It may be damaged or in use by another program:',
+    `${unreadable.length} items could not be read and are not in the ZIP. They may be damaged or in use by another program:`,
   );
   return warnings;
 }
 
-module.exports = { createOmissionChecks, buildExportWarnings };
+module.exports = { createOmissionChecks, createExportError, buildExportWarnings };
