@@ -4,15 +4,44 @@ const resumePendingBannerEl = document.getElementById('resume-pending-banner');
 const resumePendingBannerText = document.getElementById('resume-pending-banner-text');
 /** Last applied queue-state seq; ignore stale init snapshots / out-of-order pushes. */
 let lastAppliedTranscriptionQueueSeq = 0;
+const RECORDING_ALERT_MS = 10000;
 let activityActionBusyMeetingId = null;
 let activityRenameDraft = '';
 let activityRenameOriginal = '';
 const activityJobStartedAt = new Map();
 let activityPacingRefreshTimer = null;
 
+/** Recording messages that appeared while the user was in another window. */
+let missedRecordingAlerts = [];
+
+function showMissedRecordingAlerts() {
+  const missed = missedRecordingAlerts;
+  missedRecordingAlerts = [];
+  showAppToast(
+    missed.map((alert) => alert.message).join(' '),
+    missed.some((alert) => alert.variant === 'error') ? 'error' : 'warning',
+    RECORDING_ALERT_MS,
+  );
+}
+
+/** Something happened to a recording that the user has to know. Shown again when they come back to the window. */
+function showRecordingAlert(message, variant = 'error') {
+  showAppToast(message, variant, RECORDING_ALERT_MS);
+  if (document.hasFocus()) {
+    return;
+  }
+  if (missedRecordingAlerts.length === 0) {
+    window.addEventListener('focus', showMissedRecordingAlerts, { once: true });
+  }
+  missedRecordingAlerts.push({ message: stripIpcErrorPrefix(message), variant });
+}
+
+/** The result of a recording. The log is in the closed Developer Console, so an error is also shown. */
 function setTranscriptMessage(message, isError = false) {
-  // Home Activity replaced the inline transcript panel; keep messages in the log.
   addLog(message, isError ? 'error' : 'info');
+  if (isError) {
+    showRecordingAlert(message);
+  }
 }
 
 function refreshIdleStatusPill() {

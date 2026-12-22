@@ -31,9 +31,45 @@ function createRecorderIpc(context) {
     capturedAudioOnlyPaths,
     waitForRecordingStop,
     waitForRecordingCancel,
+    notifyWhenAway,
   } = context;
 
   const { startRecording } = createStartRecording(context);
+
+  /** Waits for a stop that the user asked for, and tells a user who is not looking when it failed. */
+  async function stopAndReport() {
+    // A quit that waits for the same stop shows its own dialog.
+    const report = (copy) => {
+      if (!getQuitWorkflowPromise?.()) {
+        notifyWhenAway(copy);
+      }
+    };
+    try {
+      const result = await waitForRecordingStop({
+        forceKillOnTimeout: true,
+        timeoutMessage: 'Recording stop timeout - process took too long to finish',
+      });
+      if (result?.success === false) {
+        report(result.audioPath ? {
+          title: 'The recording was saved with errors',
+          body: result.message,
+        } : {
+          title: 'AvaNevis could not save the recording',
+          body: 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.',
+        });
+      }
+      return result;
+    } catch (error) {
+      report(recorderState.publishedCaptureState.state === 'recording' ? {
+        title: 'AvaNevis could not stop the recording',
+        body: 'The recording is still running. Open AvaNevis to try again.',
+      } : {
+        title: 'AvaNevis could not save the recording',
+        body: 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.',
+      });
+      throw error;
+    }
+  }
 
   function registerIpc(ipcMain) {
     ipcMain.handle('get-recording-state', async (event) => {
@@ -97,17 +133,26 @@ function createRecorderIpc(context) {
     /**
      * Start recording with improved timeout and progress feedback
      */
-    ipcMain.handle('start-recording', startRecording);
+    ipcMain.handle('start-recording', async (event, options) => {
+      const result = await startRecording(event, options);
+      if (
+        options?.isLastAttempt === true
+        && result?.success === false
+        && !result.cancelled
+        && result.code !== 'RECORDER_BUSY'
+        && result.code !== 'QUIT_IN_PROGRESS'
+      ) {
+        notifyWhenAway({ title: 'AvaNevis could not start recording', body: result.message });
+      }
+      return result;
+    });
 
     /**
      * Stop recording
      */
     ipcMain.handle('stop-recording', async (event) => {
       assertTrustedRendererSender(event);
-      const result = await waitForRecordingStop({
-        forceKillOnTimeout: true,
-        timeoutMessage: 'Recording stop timeout - process took too long to finish',
-      });
+      const result = await stopAndReport();
       // Close the quit-cancel race: the shared stop promise can resolve while
       // the forced-quit dialog is still open (before recoverRecordingAfterQuitCanceled
       // assigns quitStopRecoveryPromise). Await the whole quit workflow so cancel

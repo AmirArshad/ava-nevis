@@ -157,6 +157,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     recordingHydrated: true,
     rendererQuitCommitted: false,
     lastStopProgressMessage: '',
+    pausedWarningShown: false,
     countdownValue: 0,
     transcriptionQueueState: {},
     audioVisualizer: {
@@ -204,6 +205,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     extractFn('syncSourceMuteControlsUI'),
     extractFn('applyAuthoritativeMuteState'),
     extractFn('toggleRecordingSourceMute'),
+    extractFn('setPausedWarning'),
     extractFn('setRecordingState'),
     extractFn('updateRecordingPresenceUI'),
     extractFn('updateButtonUI'),

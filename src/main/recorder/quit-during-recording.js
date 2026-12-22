@@ -19,6 +19,7 @@ function createQuitDuringRecording(context) {
     recorderState,
     clearRecordingRuntimeState,
     markQuitPersistedAudioPath,
+    notifyWhenAway,
     waitForRecordingStop,
     promptForForcedQuit,
     persistStoppedRecordingForQuit,
@@ -61,6 +62,7 @@ function createQuitDuringRecording(context) {
       return;
     }
     sendToRenderer('recording-failed', { sessionId, code, message });
+    notifyWhenAway({ title: 'AvaNevis stopped recording', body: message });
   }
 
   function reportFailedQuitRecovery(error, stopped, sessionId) {

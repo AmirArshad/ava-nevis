@@ -367,7 +367,7 @@ test('levels, mutes, warnings and failures count only for the session that recor
     recording(state);
     status.textContent = '';
     byId('status-indicator').style.backgroundColor = '';
-    set({ activeDesktopDegraded: false, activeRecordingMutedSources: { mic: true, desktop: true } });
+    set({ activeDesktopDegraded: false, activeRecordingMutedSources: { mic: true, desktop: true }, pausedWarningShown: false });
     const calls = send('onRecordingWarning', { message: 'Careful', ...warning });
     return [calls, status.textContent, byId('status-indicator').style.backgroundColor, ...plain(run('[activeDesktopDegraded, activeRecordingMutedSources.desktop]'))];
   };
@@ -379,12 +379,13 @@ test('levels, mutes, warnings and failures count only for the session that recor
   for (const state of ['recording', 'countdown']) assert.deepEqual(warn(state, { code: 'DESKTOP_SPOOL_FAILED' }), [[logged, ['syncSourceMuteControlsUI']], state === 'countdown' ? 'Careful' : '', '', true, false]);
   assert.deepEqual([warn('stopping', { code: 'DESKTOP_SPOOL_FAILED' }), warn('recording', { code: 'OTHER' })], [[[logged], '', '', false, true], [[logged], '', '', false, true]]);
 
-  const failed = [['addLog', 'Recording failed: Gone', 'error'], ['stopTimer'], ['visualizer stop'], ['setTranscriptMessage', 'Recording failed: Gone', true], ['setRecordingState', 'idle']];
+  // setTranscriptMessage writes the log as well.
+  const failed = [['stopTimer'], ['visualizer stop'], ['setTranscriptMessage', 'Recording failed: Gone', true], ['setRecordingState', 'idle']];
   recording('recording');
   assert.deepEqual(send('onRecordingFailed', { sessionId: 's1', message: 'Gone' }), failed);
-  assert.deepEqual(send('onRecordingFailed', { message: 'Gone', help: 'Do this.' }), [failed[0], ['addLog', 'Do this.', 'warning'], ...failed.slice(1)]);
+  assert.deepEqual(send('onRecordingFailed', { message: 'Gone', help: 'Do this.' }), [['addLog', 'Do this.', 'warning'], ...failed]);
   set({ audioVisualizer: null });
-  assert.equal(send('onRecordingFailed', { message: 'Gone' }).length, 4);
+  assert.equal(send('onRecordingFailed', { message: 'Gone' }).length, 3);
   recording('recording');
   assert.deepEqual(send('onAudioLevels', { mic: 1 }), []);
   for (const state of ['stopping', 'cancelling']) {

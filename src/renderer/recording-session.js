@@ -9,6 +9,7 @@ let parakeetPreRecordCheckInFlight = false;
 let startRecordingEpoch = 0;
 /** Set when the user confirms Discard during starting/countdown/preflight. */
 let discardRequestedForStart = false;
+const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
 
@@ -292,6 +293,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         isFirstRecording: isFirstRecording && attempt === 1, // Only use first-recording timeout on first attempt
         transcriptionSelection: activeRecordingTranscriptionSelection,
         audioOnly: recordAudioOnly,
+        isLastAttempt: attempt >= maxAttempts,
       });
 
       const recordingResult = await recordingPromise;
@@ -531,6 +533,9 @@ function showRecordingStarted(recordingResult, captureMode) {
   currentRecordingMeeting = null;
   currentRecordingDurationSeconds = 0;
   addLog('Recording started!');
+  if (recordingResult?.desktopFailedToStart) {
+    setTranscriptMessage('Desktop audio could not be started. This recording has only your microphone.', true);
+  }
 }
 
 function reportStartFailure(error, maxAttempts) {
@@ -649,8 +654,7 @@ async function stopRecording() {
         currentAudioFile = result.audioPath;
         currentRecordingDurationSeconds = Number(result.duration || 0);
         addLog(`Recording saved with errors: ${currentAudioFile}`, 'warning');
-        addLog(`Recording failed: ${result.message || result.code}`, 'error');
-        setTranscriptMessage(result.message || 'Recording failed.', true);
+        setTranscriptMessage(`The recording was saved, but with errors: ${result.message || result.code}`, true);
         addLog(recordAudioOnly
           ? 'Saving recovered recording (audio only)…'
           : 'Starting transcription for recovered recording…');
@@ -661,8 +665,7 @@ async function stopRecording() {
         });
         return;
       }
-      addLog(`Recording failed: ${result.message || result.code}`, 'error');
-      setTranscriptMessage(result.message || 'Recording failed.', true);
+      reportUnsavedRecording(result.message || result.code);
       setRecordingState('idle');
       return;
     }
@@ -672,6 +675,9 @@ async function stopRecording() {
       currentAudioFile = result.audioPath;
       currentRecordingDurationSeconds = Number(result.duration || 0);
       addLog(`Recording saved: ${currentAudioFile}`);
+      if (result.endReason) {
+        setTranscriptMessage('Desktop audio was lost, so the recording ended early. It was saved.', true);
+      }
       if (result.desktopDiagnostics) {
         const diag = result.desktopDiagnostics;
         addLog(
@@ -692,19 +698,31 @@ async function stopRecording() {
       });
     } else {
       addLog('Warning: Recording stopped but no audio file path returned', 'warning');
-      setTranscriptMessage('Recording completed but file not found. The recording may have failed.', true);
+      reportUnsavedRecording('No audio file was found.');
       setRecordingState('idle');
     }
 
   } catch (error) {
     console.error('Failed to stop recording:', error);
-    addLog(`Error: ${error.message}`, 'error');
-    setTranscriptMessage(`Recording failed: ${error.message}`, true);
-    
     stopTimer();
     audioVisualizer.stop();
     await showStateAfterFailedCommand('stopping');
+    if (recordingState === 'recording') {
+      setTranscriptMessage(`The recording could not be stopped and is still running. Try again. ${getShortReason(error.message)}`, true);
+    } else {
+      reportUnsavedRecording(error.message);
+    }
   }
+}
+
+/** The first line of an error, short enough for a message: the recorder may add its whole log to it. */
+function getShortReason(reason) {
+  const line = stripIpcErrorPrefix(reason).split('\n')[0].slice(0, 200).replace(/[\s:.]+$/, '');
+  return line ? `${line}.` : '';
+}
+
+function reportUnsavedRecording(reason) {
+  setTranscriptMessage(['The recording could not be saved.', getShortReason(reason), UNSAVED_RECORDING_HINT].filter(Boolean).join(' '), true);
 }
 
 async function discardRecording() {
@@ -919,6 +937,7 @@ async function transcribeAudio(options = {}) {
       return;
     }
 
+    setTranscriptMessage(`The recording could not be queued for transcription. ${getShortReason(error.message)}`, true);
     if (error && error.meeting) {
       currentRecordingMeeting = error.meeting;
     }
@@ -996,6 +1015,9 @@ function setupRecordingProgressEvents() {
         audioVisualizer.stop();
       }
       setTranscriptMessage(message, false);
+      if (payload?.alert) {
+        showRecordingAlert(message, 'warning');
+      }
       setRecordingState('idle');
       loadMeetingHistory({ scan: true }).catch((error) => {
         console.warn('Could not refresh history after quit-saved recording:', error);
@@ -1019,6 +1041,10 @@ function setupCaptureEvents() {
   registerCleanup(window.electronAPI.onAudioLevels((levels) => {
     if (levels?.sessionId != null && activeRecordingSessionId != null && levels.sessionId !== activeRecordingSessionId) {
       return;
+    }
+    if (pausedWarningShown && recordingState === 'recording') {
+      setPausedWarning(false);
+      syncSourceMuteControlsUI();
     }
     if (audioVisualizer && recordingState === 'recording') {
       audioVisualizer.updateLevels(levels);
@@ -1051,6 +1077,10 @@ function setupCaptureEvents() {
     if (warning.help) {
       addLog(warning.help, 'warning');
     }
+    // Main marks the few warnings that the user has to see at once, and each only once.
+    if (warning.alert) {
+      showRecordingAlert([warning.message, warning.help].filter(Boolean).join(' '), 'warning');
+    }
 
     if (
       warning?.code
@@ -1063,8 +1093,11 @@ function setupCaptureEvents() {
     }
 
     if (warning.type === 'heartbeat_lost') {
-      statusText.textContent = 'Warning: Recording may be paused';
-      statusIndicator.style.backgroundColor = '#f59e0b';
+      if (recordingState === 'recording') {
+        setPausedWarning(true);
+      }
+    } else if (warning.code === 'DESKTOP_ONLY_SOURCE_LOST' && recordingState === 'recording') {
+      statusText.textContent = 'Desktop audio was lost. Saving the recording…';
     } else if (recordingState === 'initializing' || recordingState === 'countdown') {
       statusText.textContent = warning.message;
     }
@@ -1082,7 +1115,6 @@ function setupCaptureEvents() {
     }
 
     console.error('Recording failed:', failure);
-    addLog(`Recording failed: ${failure.message}`, 'error');
     if (failure.help) {
       addLog(failure.help, 'warning');
     }
@@ -1091,7 +1123,10 @@ function setupCaptureEvents() {
     if (audioVisualizer) {
       audioVisualizer.stop();
     }
-    setTranscriptMessage(`Recording failed: ${failure.message}`, true);
+    setTranscriptMessage(
+      failure.code === 'RECORDING_HISTORY_SAVE_FAILED' ? failure.message : `Recording failed: ${failure.message}`,
+      true,
+    );
     setRecordingState('idle');
     if (failure.code === 'RECORDING_HISTORY_SAVE_FAILED') {
       loadMeetingHistory({ scan: true }).catch((error) => {

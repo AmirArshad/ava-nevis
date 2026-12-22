@@ -1,6 +1,9 @@
 'use strict';
 
-/** What the screen shows after a stop or discard, also when it fails while main is still busy. */
+/**
+ * What the screen shows after a stop or discard, also when it fails while main is still busy, and
+ * what the user is told when a recording fails or loses a source.
+ */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -95,4 +98,99 @@ test('a recording that could not be added to History is looked for again', () =>
   page.set({ recordingState: 'recording' });
   failed({ code: 'RECORDER_EXITED', message: 'Gone.' });
   assert.equal(page.loads.length, 1);
+});
+
+/** The page while it records, with the handlers of its events and every toast it shows. */
+function watch(options) {
+  const page = open(options);
+  const send = {};
+  const toasts = [];
+  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingProgress', 'onRecordingSavedDuringQuit', 'onRecordingInitProgress']) {
+    page.page.electronAPI[name] = (handler) => { send[name] = handler; };
+  }
+  page.page.registerCleanup = () => {};
+  const { showAppToast } = page.page;
+  page.page.showAppToast = (message, variant, ...rest) => {
+    showAppToast(message, variant, ...rest);
+    toasts.push([variant, page.byId('app-toast').textContent]);
+  };
+  page.page.setupCaptureEvents();
+  page.page.setupRecordingProgressEvents();
+  page.run('audioVisualizer').updateLevels = () => {};
+  return { ...page, send, toasts };
+}
+
+test('a failed recording and a lost source are shown once, and small warnings only go to the log', () => {
+  const page = watch();
+  page.send.onRecordingWarning({ sessionId: 4, code: 'SMALL', message: 'Small.' });
+  assert.deepEqual(page.toasts, []);
+  page.send.onRecordingWarning({ sessionId: 4, code: 'MIC_NO_DATA', message: 'No microphone audio.', help: 'Check the microphone.', alert: true });
+  assert.deepEqual(page.toasts.splice(0), [['warning', 'No microphone audio. Check the microphone.']]);
+  // Main sends a warning and the failure for one event.
+  page.send.onRecordingWarning({ sessionId: 4, code: 'RECORDER_EXITED', level: 'error', message: 'It ended.' });
+  page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_EXITED', message: 'It ended.' });
+  assert.deepEqual(page.toasts, [['error', 'Recording failed: It ended.']]);
+});
+
+test('a failed stop says whether the recording still runs or its audio may be recovered', async () => {
+  const lost = 'The recording could not be saved.';
+  const hint = 'AvaNevis checks whether its audio can be recovered and offers that here.';
+  for (const [options, expected] of [
+    [{ stop: new Error("Error invoking remote method 'stop-recording': Error: Could not send stop command to recorder: EPIPE"), states: [RUNNING] },
+      'The recording could not be stopped and is still running. Try again. Could not send stop command to recorder: EPIPE.'],
+    [{ stop: new Error(`Recording stopped with exit code 1: \n${'x'.repeat(5000)}`), states: [{ state: 'idle' }] }, `${lost} Recording stopped with exit code 1. ${hint}`],
+    [{ stop: { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'Disk full.' } }, `${lost} Disk full. ${hint}`],
+    [{ stop: { success: true } }, `${lost} No audio file was found. ${hint}`],
+  ]) {
+    const page = watch(options);
+    await page.page.stopRecording();
+    assert.deepEqual(page.toasts, [['error', expected]]);
+  }
+});
+
+test('a recording that ended early is shown as saved', () => {
+  const page = watch();
+  page.send.onRecordingWarning({ sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' });
+  assert.equal(page.byId('status-text').textContent, 'Desktop audio was lost. Saving the recording…');
+  page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', message: 'Ended early. Saved.', alert: true });
+  assert.deepEqual([page.toasts, page.state(), page.loads], [[['warning', 'Ended early. Saved.']], 'idle', [{ scan: true }]]);
+});
+
+test('what happens while the user is elsewhere is shown when they come back', () => {
+  const page = watch();
+  page.page.document.hasFocus = () => false;
+  page.send.onRecordingWarning({ sessionId: 4, message: 'No microphone audio.', alert: true });
+  page.send.onRecordingFailed({ sessionId: 4, message: 'It ended.' });
+  page.toasts.length = 0;
+  page.page.document.hasFocus = () => true;
+  page.page.fire('focus');
+  assert.deepEqual(page.toasts.splice(0), [['error', 'No microphone audio. Recording failed: It ended.']]);
+  page.page.listeners = page.page.listeners.filter((entry) => !entry.options?.once);
+  page.send.onRecordingFailed({ message: 'Again.' });
+  assert.equal(page.toasts.length, 1);
+});
+
+test('the paused warning goes when sound returns or the recording ends, and leaves no colour behind', () => {
+  const colour = (page) => page.byId('status-indicator').style.backgroundColor || '';
+  const lost = { sessionId: 4, type: 'heartbeat_lost', message: 'No audio.', alert: true };
+  const back = watch();
+  back.page.syncSourceMuteControlsUI();
+  const normal = back.byId('status-text').textContent;
+  back.send.onRecordingWarning(lost);
+  assert.deepEqual([back.byId('status-text').textContent, colour(back)], ['Warning: Recording may be paused', '#f59e0b']);
+  back.send.onAudioLevels({ sessionId: 4, mic: 0, desktop: 0 });
+  assert.deepEqual([back.byId('status-text').textContent, colour(back)], [normal, '']);
+
+  const ended = watch();
+  ended.send.onRecordingWarning(lost);
+  ended.send.onRecordingFailed({ sessionId: 4, message: 'It ended.' });
+  assert.deepEqual([ended.state(), colour(ended)], ['idle', '']);
+});
+
+test('a recording that could not be queued for transcription says so', async () => {
+  const page = watch({ stop: { success: true, audioPath: '/r/a.opus', duration: 3 } });
+  page.page.electronAPI.finalizeRecordingTranscription = async () => ({ success: false, code: 'TRANSCRIPTION_FAILED', error: 'Queue is closed.' });
+  page.set({ activeRecordingTranscriptionSelection: { engine: 'parakeet', language: 'en' } });
+  await page.page.stopRecording();
+  assert.deepEqual(page.toasts, [['error', 'The recording could not be queued for transcription. Queue is closed.']]);
 });

@@ -12,6 +12,7 @@ const muteToggleInFlight = { mic: false, desktop: false };
 let timerInterval = null;
 let recordingPresencePollTimer = null;
 let recordingHydrationFailed = false; // Prior capture probe failed; next success logs recovery
+let pausedWarningShown = false; // The heartbeat was lost and no levels have come since
 let hydratedCaptureState = false; // ensureRecordingHydration ran to completion; false allows retry
 
 function handleMacOSPermissionFailure(permissionStatus) {
@@ -273,8 +274,19 @@ async function toggleRecordingSourceMute(source) {
   }
 }
 
+function setPausedWarning(shown) {
+  pausedWarningShown = shown;
+  statusIndicator.style.backgroundColor = shown ? '#f59e0b' : '';
+  if (shown) {
+    statusText.textContent = 'Warning: Recording may be paused';
+  }
+}
+
 function setRecordingState(state) {
   const previousState = recordingState;
+  if (pausedWarningShown) {
+    setPausedWarning(false);
+  }
   if (state === 'idle') {
     cancelActiveCountdown();
     activeRecordingSessionId = null;

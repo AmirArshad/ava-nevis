@@ -167,6 +167,7 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
     },
     querySelectorAll: () => [],
     execCommand: () => false,
+    hasFocus: () => true,
   });
   makeTarget(document, () => 'document');
   document.body = createElement('body');

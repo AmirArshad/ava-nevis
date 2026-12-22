@@ -107,7 +107,7 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
   t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
 
   const h = {
-    log: [], sent: [], meetings: [], procs: [], spawned: [], warnings: [], output: [], userData, recordingsDir, pendingTimeouts, flush,
+    log: [], sent: [], meetings: [], procs: [], spawned: [], notifications: [], window: null, warnings: [], output: [], userData, recordingsDir, pendingTimeouts, flush,
   };
   for (const method of ['warn', 'error']) t.mock.method(console, method, (...args) => { h.warnings.push(args.join(' ')); });
   t.mock.method(console, 'log', (...args) => { h.output.push(args.join(' ')); });
@@ -152,7 +152,8 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
       h.log.push(`send ${channel}`);
     },
     assertTrustedRendererSender() {},
-    getMainWindow: () => null,
+    getMainWindow: () => h.window,
+    notifyRecordingSafety: (copy) => { h.notifications.push(copy); },
     setIsQuitting() {},
     getAllowImmediateQuit: () => false,
     setAllowImmediateQuit() {},
@@ -242,6 +243,13 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
   };
   h.tick = async (ms) => {
     t.mock.timers.tick(ms);
+    await flush();
+  };
+  /** Lets time pass as it does while the computer is awake: a single tick() is a sleep to the timers. */
+  h.wait = async (ms) => {
+    for (let passed = 0; passed < ms; passed += 1000) {
+      t.mock.timers.tick(1000);
+    }
     await flush();
   };
   /** Starts a recording and brings it to ready. */

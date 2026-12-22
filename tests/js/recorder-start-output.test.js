@@ -142,7 +142,7 @@ test('an exit after ready with a result saves the recording once and then says s
   assert.equal(h.meetings[0].duration, 12);
   assert.equal(h.meetings[0].transcriptionStatus, 'failed');
   assert.deepEqual(h.payloads('recording-saved-during-quit'), [{
-    audioPath, duration: 12, message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.',
+    audioPath, duration: 12, message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.', alert: true,
   }]);
   assert.deepEqual(h.payloads('recording-warning'), [{
     type: 'recorder_exited_with_audio',
@@ -206,7 +206,10 @@ test('an exit while a stop or cancel runs is left to it', async (t) => {
       await flush();
       h.restart();
       await h.close(1);
-      assert.deepEqual(h.log, [...CLEARED, `${command} rejected`]);
+      // The audio of a stop that saved nothing may still be there. A discard is not looked for.
+      const looked = 'send recording-recovery-state-changed';
+      assert.deepEqual(h.log.filter((line) => line !== looked), [...CLEARED, `${command} rejected`]);
+      assert.equal(h.log.includes(looked), command === 'stop');
       assert.deepEqual(h.payloads('recording-failed'), []);
     });
   }
@@ -360,18 +363,18 @@ test('a stall of ten seconds is reported once, and again after the levels came b
   const h = createStartHarness(t);
   await h.record();
   h.restart();
-  await h.tick(10_000);
+  await h.wait(10_000);
   assert.deepEqual(h.log, []);
-  await h.tick(5000);
+  await h.wait(5000);
   assert.deepEqual(h.payloads('recording-warning'), [{
-    type: 'heartbeat_lost', sessionId: 1, message: 'Recording may have stopped unexpectedly. No audio data received for 10+ seconds.',
+    type: 'heartbeat_lost', sessionId: 1, message: 'Recording may have stopped unexpectedly. No audio data received for 10+ seconds.', alert: true,
   }]);
   assert.equal(h.state().heartbeatLost, true);
-  await h.tick(20_000);
+  await h.wait(20_000);
   assert.equal(h.log.length, 1);
   await h.write({ type: 'levels', mic: 0, desktop: 0 });
   assert.equal(h.state().heartbeatLost, false);
-  await h.tick(15_000);
+  await h.wait(15_000);
   assert.equal(h.log.length, 2);
   assert.equal(h.procs[0].killed, false);
 });
@@ -385,7 +388,7 @@ test('a stall is not reported for a recorder that was killed or replaced', async
       h.restart();
       if (change === 'killed') h.procs[0].killed = true;
       else h.rawState.pythonProcess = h.createProc();
-      await h.tick(20_000);
+      await h.wait(20_000);
       assert.deepEqual(h.log, []);
     });
   }
@@ -616,7 +619,7 @@ test('late output of an older recorder changes nothing for the newer recording',
 
   await h.write(READY, 2);
   assert.equal(newer.value.sessionId, 2);
-  await h.tick(12_000);
+  await h.wait(12_000);
   h.rawState.heartbeatLostWarningActive = true;
   h.restart();
   for (const message of late) {
@@ -630,4 +633,191 @@ test('late output of an older recorder changes nothing for the newer recording',
   await h.close(1, 2);
   assert.deepEqual(h.meetings, []);
   assert.equal(h.payloads('recording-warning').at(-1).code, 'RECORDER_EXITED');
+});
+
+/** A service whose capture list, run after a recorder has closed, finds one recoverable recording. */
+function withRecovery() {
+  return {
+    getBackendModuleArgs: (module, args) => ['-m', module, ...args],
+    collectPythonProcessOutput: (proc) => {
+      let text = '';
+      proc.stdout.on('data', (data) => { text += data; });
+      return { assertStdoutWithinLimit() {}, getStdout: () => text, getStderr: () => '' };
+    },
+  };
+}
+const FOUND = { success: true, candidates: [{ captureDir: '/r/a.capture', outputStem: 'a', approxDurationSeconds: 60 }], handoffs: [] };
+
+test('a stop that saved nothing offers its audio, but only after the recorder has closed', async (t) => {
+  const cases = {
+    'no result': [null, 1],
+    'a failed result': [{ success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'Disk full.' }, 1],
+    'a time-out': [null, null],
+  };
+  for (const [name, [result, code]] of Object.entries(cases)) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const h = createStartHarness(t2, { overrides: withRecovery });
+      await h.record();
+      const stop = h.stop();
+      if (result) await h.write(result);
+      if (name === 'a time-out') await h.wait(60_000);
+      assert.equal(h.spawned.length, 1, 'the recorder still holds its session lock');
+      await h.close(code);
+      assert.equal(stop.settled, true);
+      assert.deepEqual(h.spawned[1].args.slice(0, 2), ['-m', 'audio.capture_recovery']);
+      await h.write(FOUND, 2);
+      await h.close(0, 2);
+      assert.equal(h.service.getRecordingRecoveryState().status, 'available');
+      assert.deepEqual(h.notifications.map((copy) => copy.title), ['AvaNevis could not save the recording']);
+    });
+  }
+});
+
+test('a stop that saved the recording, and a discard, look for nothing', async (t) => {
+  for (const [command, result] of [['stop', { success: true, outputPath: 'saved.opus', duration: 3 }], ['cancel', { success: true, cancelled: true }]]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(command, async (t2) => {
+      const h = createStartHarness(t2, { overrides: withRecovery });
+      await h.record();
+      const answer = h[command]();
+      await h.write(result.outputPath ? { ...result, outputPath: h.audioFile(result.outputPath) } : result);
+      await h.close(0);
+      assert.equal(answer.value.success, true);
+      assert.equal(h.spawned.length, 1);
+      assert.deepEqual(h.notifications, []);
+    });
+  }
+});
+
+test('a failed recording and a lost source are told once, and by the system only when the window is not in front', async (t) => {
+  const events = {
+    'the recorder ends': [async (h) => { await h.close(3); await h.close(3); }, 'AvaNevis stopped recording'],
+    'no microphone data': [(h) => h.write({ type: 'warning', code: 'MIC_NO_DATA', message: 'No microphone audio.' }), 'AvaNevis lost the microphone'],
+    'no microphone data on Windows': [(h) => h.write({ type: 'warning', code: 'MIC_CALLBACK_STALLED', message: 'No microphone audio.' }), 'AvaNevis lost the microphone'],
+    'desktop audio fails twice': [async (h) => {
+      await h.write({ type: 'warning', code: 'DESKTOP_AUDIO_FAILED', message: 'Helper gone.' });
+      await h.write({ type: 'warning', code: 'DESKTOP_RECORDING_FAILED', message: 'Track closed.' });
+    }, 'AvaNevis lost desktop audio'],
+    'no levels': [(h) => h.wait(30_000), 'AvaNevis may have stopped recording'],
+  };
+  const windows = {
+    front: [{ isFocused: () => true, isDestroyed: () => false, isMinimized: () => false, isVisible: () => true }, 0],
+    behind: [{ isFocused: () => false, isDestroyed: () => false, isMinimized: () => false, isVisible: () => true }, 1],
+    closed: [null, 1],
+  };
+  for (const [name, [happen, title]] of Object.entries(events)) {
+    for (const [place, [window, count]] of Object.entries(windows)) {
+      // eslint-disable-next-line no-await-in-loop
+      await t.test(`${name}, window ${place}`, async (t2) => {
+        const h = createStartHarness(t2);
+        h.window = window;
+        await h.record();
+        await happen(h);
+        assert.deepEqual(h.notifications.map((copy) => copy.title), Array(count).fill(title));
+        const alerts = h.payloads('recording-warning').filter((warning) => warning.alert);
+        const failures = h.payloads('recording-failed');
+        assert.equal(alerts.length + failures.length, 1);
+      });
+    }
+  }
+});
+
+test('small warnings raise no alarm', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  for (const code of ['DESKTOP_CALLBACK_STALLED', 'NO_DESKTOP_AUDIO_SAMPLES', undefined]) {
+    // eslint-disable-next-line no-await-in-loop
+    await h.write({ type: 'warning', code, message: 'Small.' });
+  }
+  assert.deepEqual(h.notifications, []);
+  assert.deepEqual(h.payloads('recording-warning').map((warning) => warning.alert), [undefined, undefined, undefined]);
+});
+
+test('desktop audio that could not start is told with the start, not when the user left it out', async (t) => {
+  for (const [problem, told] of [[{ type: 'error', code: 'DESKTOP_START_TIMEOUT', message: 'Too slow.' }, true], [null, false]]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(problem ? 'failed' : 'left out', async (t2) => {
+      const h = createStartHarness(t2);
+      const answer = h.start();
+      if (problem) await h.write(problem);
+      await h.write({ ...READY, desktopStatus: 'unavailable' });
+      assert.equal(answer.value.desktopDegraded, true);
+      assert.equal(answer.value.desktopFailedToStart, told ? true : undefined);
+      assert.deepEqual(h.notifications.map((copy) => copy.title), told ? ['Desktop audio is not recorded'] : []);
+    });
+  }
+});
+
+test('a computer that wakes from sleep does not report a stall, but a recorder that stays silent does', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  await h.tick(3_600_000);
+  assert.deepEqual(h.payloads('recording-warning'), []);
+  await h.wait(20_000);
+  assert.deepEqual(h.payloads('recording-warning').map((warning) => warning.type), ['heartbeat_lost']);
+});
+
+test('a desktop-only recording that loses its source is saved and told as ended early', async (t) => {
+  const h = createStartHarness(t, { overrides: withRecovery });
+  await h.record({ captureMode: 'desktop-only' });
+  await h.write({ type: 'error', code: 'DESKTOP_ONLY_SOURCE_LOST', message: 'Desktop audio was lost.', help: 'Check it.' });
+  assert.equal(h.state().published, 'stopping');
+  // Saving takes a while and sends no levels.
+  await h.wait(60_000);
+  assert.deepEqual(h.payloads('recording-warning').map((warning) => warning.code), ['DESKTOP_ONLY_SOURCE_LOST']);
+  assert.deepEqual(h.notifications, []);
+  const audioPath = h.audioFile('early.opus');
+  await h.write({ success: true, outputPath: audioPath, duration: 30, endReason: 'DESKTOP_ONLY_SOURCE_LOST' });
+  await h.close(0);
+  assert.deepEqual(h.meetings.map((meeting) => [meeting.audioPath, meeting.title]), [[audioPath, 'Recording ended early']]);
+  const message = 'Desktop audio was lost, so the recording ended early. It was saved to History.';
+  assert.deepEqual(h.payloads('recording-saved-during-quit'), [{ audioPath, duration: 30, message, alert: true }]);
+  assert.deepEqual(h.notifications, [{ title: 'Recording ended early', body: message }]);
+  assert.deepEqual(h.payloads('recording-failed'), []);
+  assert.equal(h.payloads('recording-warning').length, 1);
+  assert.equal(h.state().published, 'idle');
+});
+
+test('a desktop-only recording that loses its source without usable audio says why', async (t) => {
+  const h = createStartHarness(t);
+  await h.record({ captureMode: 'desktop-only' });
+  await h.write({ type: 'error', code: 'DESKTOP_ONLY_SOURCE_LOST', message: 'Desktop audio was lost.' });
+  await h.write({ success: false, code: 'NO_AUDIO', message: 'Desktop audio was lost before any audio was recorded.' });
+  await h.close(1);
+  assert.deepEqual(h.payloads('recording-failed').map((failure) => failure.message), ['Desktop audio was lost before any audio was recorded.']);
+  assert.equal(h.notifications.length, 1);
+});
+
+test('a stop that comes after the recorder ended by itself still gets the recording', async (t) => {
+  const h = createStartHarness(t);
+  await h.record({ captureMode: 'desktop-only' });
+  await h.write({ type: 'error', code: 'DESKTOP_ONLY_SOURCE_LOST', message: 'Desktop audio was lost.' });
+  const audioPath = h.audioFile('early.opus');
+  await h.write({ success: true, outputPath: audioPath, duration: 30, endReason: 'DESKTOP_ONLY_SOURCE_LOST' });
+  const stop = h.stop();
+  await h.close(0);
+  assert.equal(stop.value?.audioPath, audioPath);
+  assert.equal(stop.value.endReason, 'DESKTOP_ONLY_SOURCE_LOST');
+});
+
+test('a stop that never reached the recorder says that the recording still runs', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+  h.stop();
+  await flush();
+  assert.deepEqual(h.notifications.map((copy) => copy.title), ['AvaNevis could not stop the recording']);
+});
+
+test('only the last attempt to start tells that the recording did not start', async (t) => {
+  for (const isLastAttempt of [false, true]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(String(isLastAttempt), async (t2) => {
+      const h = createStartHarness(t2);
+      h.start({ isLastAttempt });
+      await h.close(1);
+      assert.deepEqual(h.notifications.map((copy) => copy.title), isLastAttempt ? ['AvaNevis could not start recording'] : []);
+    });
+  }
 });

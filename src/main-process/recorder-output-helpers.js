@@ -231,6 +231,8 @@ function normalizeRecordingStopPayload(recordingInfo, { existsSync = () => false
       audioPath: filePath,
       duration: recordingInfo.duration,
       desktopDiagnostics: recordingInfo.desktopDiagnostics,
+      // The recorder ended by itself: its only source was lost.
+      ...(recordingInfo.endReason ? { endReason: recordingInfo.endReason } : {}),
     }, recordingInfo);
   }
 
@@ -440,9 +442,11 @@ function getRecorderCloseAction({
       };
     }
 
-    const message = exitCode === 0
-      ? 'Recorder exited unexpectedly after startup.'
-      : `Recorder exited unexpectedly after startup with code ${exitCode}.`;
+    // The recorder's own reason says more than its exit code.
+    const message = (recoveredStopResult?.success === false && recoveredStopResult.message)
+      || (exitCode === 0
+        ? 'Recorder exited unexpectedly after startup.'
+        : `Recorder exited unexpectedly after startup with code ${exitCode}.`);
 
     return {
       type: 'unexpected_exit',

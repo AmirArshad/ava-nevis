@@ -14,7 +14,16 @@ function createStartExit(context) {
     discoverInterruptedCaptures,
     clearRecordingRuntimeState,
     persistRecoveredRecordingAfterUnexpectedExit,
+    notifyWhenAway,
   } = context;
+
+  /** The recorder has closed and freed its session lock, so audio that it did not save can be offered now. */
+  function lookForUnsavedAudio() {
+    // Fire-and-forget: unref the timeout so a hung list cannot pin quit.
+    void discoverInterruptedCaptures({ unrefTimeout: true }).catch((error) => {
+      console.warn('Post-exit capture discovery failed:', error?.message || error);
+    });
+  }
 
   /** The close and error handlers of one start attempt. */
   function createExitHandlers({
@@ -47,6 +56,9 @@ function createStartExit(context) {
         // A cancel answers a start that was not ready yet. A stop leaves that to this handler.
         if (recorderState.recordingStopPromise) {
           settleStartupStopped();
+          if (startAttempt.recordingStarted && !(recoveredStopResult?.success && recoveredStopResult.audioPath)) {
+            lookForUnsavedAudio();
+          }
         }
         return;
       }
@@ -82,17 +94,15 @@ function createStartExit(context) {
         || closeAction.type === 'unexpected_exit_recovered'
       ) {
         // A crash mid-session may leave a recoverable .capture — rediscover.
-        // Fire-and-forget: unref the timeout so a hung list cannot pin quit.
-        void discoverInterruptedCaptures({ unrefTimeout: true }).catch((error) => {
-          console.warn(
-            'Post-exit capture discovery failed:',
-            error?.message || error,
-          );
-        });
+        lookForUnsavedAudio();
       }
 
       if (closeAction.type === 'unexpected_exit_recovered' && closeAction.recoveredStopResult?.audioPath) {
         const recovered = closeAction.recoveredStopResult;
+        const endedEarly = Boolean(recovered.endReason);
+        const message = endedEarly
+          ? 'Desktop audio was lost, so the recording ended early. It was saved to History.'
+          : 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.';
         // Do not mark quitPersistedAudioPaths here — no stop IPC is waiting
         // to consume the flag (that Set is only for quit-cancel ↔ stop races).
         Promise.resolve()
@@ -101,15 +111,22 @@ function createStartExit(context) {
             sendToRenderer('recording-saved-during-quit', {
               audioPath: recovered.audioPath,
               duration: recovered.duration || 0,
-              message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.',
+              message,
+              alert: true,
             });
-            if (closeAction.warning) {
+            notifyWhenAway({ title: endedEarly ? 'Recording ended early' : 'AvaNevis stopped recording', body: message });
+            if (closeAction.warning && !endedEarly) {
               sendStructuredWarning(closeAction.warning, closeAction.warning.level || 'warning');
             }
           })
           .catch((persistError) => {
             console.warn('Failed to persist recovered recording after unexpected exit:', persistError.message);
-            failActiveRecording({
+            failActiveRecording(endedEarly ? {
+              type: 'recorder_exited',
+              code: 'RECORDING_HISTORY_SAVE_FAILED',
+              message: 'Desktop audio was lost and the recording ended early. Its audio is kept, but it could not be added to History.',
+              help: 'AvaNevis looks for it again when History loads.',
+            } : {
               type: 'recorder_exited',
               code: 'RECORDER_EXITED',
               level: 'error',

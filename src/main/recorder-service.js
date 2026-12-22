@@ -231,6 +231,19 @@ function createRecorderService(deps) {
   // Audio paths persisted by quit-cancel recovery; stop IPC should not re-save/transcribe.
   const quitPersistedAudioPaths = new Set();
 
+  /** A system notification for a recording event, only when the user is not looking at the window. */
+  function notifyWhenAway({ title, body }) {
+    const mainWindow = getMainWindow();
+    if (mainWindow && !mainWindow.isDestroyed?.() && mainWindow.isFocused?.()) {
+      return;
+    }
+    try {
+      notifyRecordingSafety({ title, body });
+    } catch (error) {
+      console.warn('Recording safety notification failed:', error?.message || error);
+    }
+  }
+
   function diskSpaceLevelSeverity(level) {
     if (level === 'critical') {
       return 2;
@@ -575,6 +588,16 @@ function createRecorderService(deps) {
   }
 
   async function persistRecoveredRecordingAfterUnexpectedExit(recordingInfo) {
+    if (recordingInfo.endReason) {
+      return persistRecoveredRecording(recordingInfo, {
+        title: 'Recording ended early',
+        heading: 'Recording Ended Early',
+        body: [
+          'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.',
+          'Open History to continue with this recording.',
+        ].join('\n'),
+      });
+    }
     return persistRecoveredRecording(recordingInfo, {
       title: 'Recording recovered after unexpected exit',
       heading: 'Recording Recovered After Unexpected Exit',
@@ -649,7 +672,7 @@ function createRecorderService(deps) {
   const { handleQuitDuringRecording } = createQuitDuringRecording({
     app, sendToRenderer, setIsQuitting, getAllowImmediateQuit, setAllowImmediateQuit,
     getQuitWorkflowPromise, setQuitWorkflowPromise, hasInFlightAiWork, drainAiWorkBeforeQuit,
-    clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath,
+    clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath, notifyWhenAway,
     waitForRecordingStop, promptForForcedQuit, persistStoppedRecordingForQuit, forceKillRecordingOnShutdown,
   });
 
@@ -659,7 +682,7 @@ function createRecorderService(deps) {
     getMainWindow, getQuitWorkflowPromise, isQuitCommitted, isRecordingsScanInProgress,
     validateSelectedDevices, checkDiskSpace, checkAudioOutputSupport, getMacOSPermissionStatus,
     recordingStartupTimeoutMs, startupCancelGraceMs, terminateProcessBestEffort, recordingsMaintenanceGate,
-    resolveRecorderModule,
+    resolveRecorderModule, notifyWhenAway,
     getTranscriptionTargetOptions, recorderState, startDiskSpaceMonitor, publishCaptureState,
     getCaptureState, discoverInterruptedCaptures, getRecordingRecoveryState, deferRecordingRecovery,
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,

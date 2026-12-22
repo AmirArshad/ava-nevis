@@ -482,6 +482,7 @@ function createStartRecording(context) {
         progressStage: 'initializing',
         stdoutRemainder: '',
         startupFailureMessage: null,
+        desktopStartProblem: false,
         startupSettled: false,
         onStdoutData: null,
         timeoutHandle: null,

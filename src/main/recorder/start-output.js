@@ -11,6 +11,16 @@ const {
   parseRecorderStdoutChunk,
 } = require('../../main-process-helpers');
 
+/**
+ * Audio that the user expects is no longer recorded. The recorder reports each loss once.
+ * DESKTOP_CALLBACK_STALLED is not here: Windows also sends no desktop audio while nothing plays.
+ */
+const LOST_SOURCE_TITLES = {
+  MIC_NO_DATA: 'AvaNevis lost the microphone',
+  MIC_CALLBACK_STALLED: 'AvaNevis lost the microphone',
+};
+const HEARTBEAT_INTERVAL_MS = 5000;
+
 function createStartOutput(context) {
   const {
     LATE_DESKTOP_FAILURE_WARNING_CODES,
@@ -22,6 +32,7 @@ function createStartOutput(context) {
     publishCaptureState,
     clearRecordingRuntimeState,
     attachCapturedTranscriptionSelection,
+    notifyWhenAway,
   } = context;
 
   /** The output functions of one start attempt. */
@@ -55,6 +66,7 @@ function createStartOutput(context) {
         code: payload.code,
         help: payload.help,
       });
+      notifyWhenAway({ title: 'AvaNevis stopped recording', body: payload.message });
       sendToRenderer('recording-progress', payload.message);
       if (payload.help) {
         sendToRenderer('recording-progress', payload.help);
@@ -71,6 +83,10 @@ function createStartOutput(context) {
         level,
         sessionId,
       };
+      if (!startAttempt.recordingStarted && /^(DESKTOP_|NO_DESKTOP_)/.test(warning.code || '')) {
+        startAttempt.desktopStartProblem = true;
+      }
+      let lostSourceTitle = startAttempt.recordingStarted ? LOST_SOURCE_TITLES[warning.code] : null;
 
       if (
         warning.code
@@ -80,6 +96,9 @@ function createStartOutput(context) {
         && !recorderState.activeDesktopDegraded
       ) {
         recorderState.activeDesktopDegraded = true;
+        if (startAttempt.recordingStarted) {
+          lostSourceTitle = 'AvaNevis lost desktop audio';
+        }
         recorderState.activeMutedSources = { ...recorderState.activeMutedSources, desktop: false };
         recorderState.pendingMuteAcks.desktop = 0;
         if (recorderState.publishedCaptureState.state === 'recording') {
@@ -94,6 +113,10 @@ function createStartOutput(context) {
         });
       }
 
+      if (lostSourceTitle) {
+        payload.alert = true;
+        notifyWhenAway({ title: lostSourceTitle, body: message });
+      }
       sendToRenderer('recording-warning', payload);
       sendToRenderer('recording-progress', message);
       if (payload.help) {
@@ -121,29 +144,47 @@ function createStartOutput(context) {
       }
 
       startAttempt.recordingStarted = true;
+      // Without a reported problem the user chose to record without desktop audio.
+      const desktopFailedToStart = recorderState.activeDesktopDegraded && startAttempt.desktopStartProblem;
+      if (desktopFailedToStart) {
+        notifyWhenAway({
+          title: 'Desktop audio is not recorded',
+          body: 'Desktop audio could not be started. This recording has only your microphone.',
+        });
+      }
       recorderState.recordingStartTime = Date.now();
       publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
 
       // Heartbeat monitor: warn once per stall episode (not every 5s).
       recorderState.lastLevelUpdate = Date.now();
       recorderState.heartbeatLostWarningActive = false;
+      let lastCheck = Date.now();
       recorderState.recordingHeartbeat = setInterval(() => {
-        const timeSinceUpdate = Date.now() - recorderState.lastLevelUpdate;
+        const now = Date.now();
+        if (now - lastCheck > HEARTBEAT_INTERVAL_MS * 2) {
+          // This check itself is late: the computer slept, and the recorder with it.
+          recorderState.lastLevelUpdate = now;
+        }
+        lastCheck = now;
+        const timeSinceUpdate = now - recorderState.lastLevelUpdate;
 
         // If no audio level updates for 10 seconds, something is wrong
         if (timeSinceUpdate > 10000 && recorderState.pythonProcess === startAttempt.proc && !startAttempt.proc.killed) {
           if (!recorderState.heartbeatLostWarningActive) {
             recorderState.heartbeatLostWarningActive = true;
             console.error(`Recording heartbeat lost - no audio levels for ${timeSinceUpdate / 1000}s`);
+            const lostMessage = 'Recording may have stopped unexpectedly. No audio data received for 10+ seconds.';
             sendToRenderer('recording-warning', {
               type: 'heartbeat_lost',
               sessionId,
-              message: 'Recording may have stopped unexpectedly. No audio data received for 10+ seconds.'
+              message: lostMessage,
+              alert: true,
             });
+            notifyWhenAway({ title: 'AvaNevis may have stopped recording', body: lostMessage });
           }
           // Continue monitoring - don't auto-kill, let user decide
         }
-      }, 5000);
+      }, HEARTBEAT_INTERVAL_MS);
 
       // Periodic free-space checks; warn only on threshold escalation.
       startDiskSpaceMonitor(sessionId);
@@ -157,7 +198,19 @@ function createStartOutput(context) {
         sessionId,
         startedAt: recorderState.recordingStartTime,
         desktopDegraded: Boolean(recorderState.activeDesktopDegraded),
+        ...(desktopFailedToStart ? { desktopFailedToStart } : {}),
       });
+    };
+
+    /** The only source is gone. The recorder saves what it has and ends, without a stop from here. */
+    const markRecordingEnding = () => {
+      if (!startAttempt.recordingStarted || recorderState.publishedCaptureState.state !== 'recording') {
+        return;
+      }
+      // A recorder that saves sends no levels, so its silence means nothing.
+      clearInterval(recorderState.recordingHeartbeat);
+      recorderState.recordingHeartbeat = null;
+      publishCaptureState('stopping', sessionId, recorderState.recordingStartTime);
     };
 
     const applySourceMuteAck = (eventAction) => {
@@ -271,6 +324,9 @@ function createStartOutput(context) {
               startAttempt.startupFailureMessage = errorPayload.message;
             }
             startAttempt.progressStage = 'error';
+            if (errorPayload.code === 'DESKTOP_ONLY_SOURCE_LOST') {
+              markRecordingEnding();
+            }
             break;
           }
 

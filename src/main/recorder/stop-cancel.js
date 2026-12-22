@@ -84,6 +84,7 @@ function createStopCancel(context) {
 
         settled = true;
         cleanupListeners();
+        const liveResult = recorderState.pythonProcess === currentProcess ? recorderState.lastLiveRecorderResult : null;
         finalizeState();
 
         // Prefer a structured stdout result when present, including non-zero
@@ -95,6 +96,11 @@ function createStopCancel(context) {
             return;
           }
         } catch (error) {
+          if (liveResult?.audioPath) {
+            // The recorder had already ended by itself and sent its result before this stop.
+            resolve(liveResult);
+            return;
+          }
           if (code === 0) {
             reject(error);
             return;

@@ -79,7 +79,7 @@ function open({ during = {}, answers = {}, values = {}, mic = 'mic-1', desktop =
   return { ...loaded, trace, state, start };
 }
 
-const REQUEST = { micId: 'mic-1', loopbackId: 'desk-1', captureMode: 'mic-and-desktop', isFirstRecording: false, transcriptionSelection: { engine: 'parakeet', language: 'en' }, audioOnly: false };
+const REQUEST = { micId: 'mic-1', loopbackId: 'desk-1', captureMode: 'mic-and-desktop', isFirstRecording: false, transcriptionSelection: { engine: 'parakeet', language: 'en' }, audioOnly: false, isLastAttempt: false };
 const CHECKS = ['state starting', 'stop mic test', ['preflight', { micId: 'mic-1', desktopId: 'desk-1', captureMode: 'mic-and-desktop' }]];
 const attempt = (request = {}) => ['resetActiveRecordingMuteState', 'state countdown', 'countdown', 'count', ['start', { ...REQUEST, ...request }]];
 const FIRST = [...CHECKS, 'log: Starting recording…', ...attempt()];
@@ -315,7 +315,7 @@ test('an error while a discarded start is cleaned up ends it, without a second a
 
   // Without a discard request the same error counts as a failed attempt.
   const retried = await run({ answers: { start: [{ cancelled: true }] }, prepare: breakOn('addLog', 'Recording cancelled during startup.') });
-  assert.deepEqual(retried.trace, [...FIRST, 'countdown cancelled', 'warning: Recording cancelled during startup.', ...FAILED_ONCE, ...attempt(), ...RUNNING]);
+  assert.deepEqual(retried.trace, [...FIRST, 'countdown cancelled', 'warning: Recording cancelled during startup.', ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), ...RUNNING]);
 });
 
 test('a recorder that is busy or fails ends the start or gets one more attempt', async () => {
@@ -326,7 +326,7 @@ test('a recorder that is busy or fails ends the start or gets one more attempt',
   for (const [answer, extra] of [[new Error('x'), []], [{ success: false }, ['countdown cancelled']]]) {
     const { trace, end } = await run({ answers: { start: [answer] }, values: { isFirstRecording: true } });
     assert.deepEqual([trace.filter((entry) => entry[0] !== 'saveSettings'), end[0]],
-      [[...CHECKS, 'log: Starting recording…', ...attempt({ isFirstRecording: true }), ...extra, ...FAILED_ONCE, ...attempt(), ...RUNNING], 'recording']);
+      [[...CHECKS, 'log: Starting recording…', ...attempt({ isFirstRecording: true }), ...extra, ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), ...RUNNING], 'recording']);
   }
   let session;
   await run({ answers: { start: [{ success: false, sessionId: 's0' }] }, at: 'wait', action: (page) => () => { session = page().run('activeRecordingSessionId'); } });
@@ -335,7 +335,7 @@ test('a recorder that is busy or fails ends the start or gets one more attempt',
 
 test('after two failed attempts the reason decides what the user is told', async () => {
   const twice = (text, options = {}) => run({ answers: { start: [new Error('First.'), text === undefined ? { success: false } : { success: false, message: text }] }, ...options });
-  const before = (text) => [...FIRST, ...FAILED_ONCE, ...attempt(), 'countdown cancelled', 'cancel active countdown', `error: Recording failed after 2 attempts: ${text}`];
+  const before = (text) => [...FIRST, ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), 'countdown cancelled', 'cancel active countdown', `error: Recording failed after 2 attempts: ${text}`];
   const LINUX = 'alert Recording failed. Please check:';
   const MAC = 'confirm Recording failed. Permission might be missing.';
   for (const [text, options, after] of [
