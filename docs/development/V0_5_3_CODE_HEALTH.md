@@ -682,6 +682,19 @@ In `askHistory` each step is now awaited, which adds one turn of the promise que
 
 The result of each of the 21 findings is in the [audit record](V0_5_3_AUDIT.md#refactor-backlog-results). Seventeen are done, some of them only for the parts that were really the same. Four wait, because a measurement showed no gain worth the change.
 
+### Review of part B
+
+An independent review compared the old and new trees and found no change in behaviour. It ran 4,000 generated captures with injected faults through the old and the new `finalize_capture`, with the same results, files and audio. It had these findings:
+
+| Finding | Result |
+|---|---|
+| The renderer now removes its listener for recovery changes when the page unloads. The old code never did | Kept. It is audit finding 15 of the renderer area, and the one intended difference |
+| No test saved a recording whose desktop audio began before the microphone | Closed. A test saves one for macOS and for Linux and checks where the desktop audio lands |
+| Twelve cancel checks could be removed without a failing test | Closed. Five of them, in four places, guarded a step that no test cancelled: an engine that is not ready, the CUDA search in a Store build, the start of a validation, and the last check before Chat loads its model. Each place has a test now. The other seven repeat a check beside them that catches the same cancel |
+| Two statements in this page were out of date | Corrected |
+
+The new tests pass on the part A tree too, so they pin the old behaviour.
+
 ### Faults found and not fixed
 
 All of them are older than this phase and give the same result before and after part B. All of them are fixed in Phase 3 of `v0.5.3` (decided `2026-12-22`), as slices `3.4`, `3.7`, `3.12`, `4.9` and `3.22` to `3.27` in [todo.md](../../todo.md). Those that touch saved work or can block the user:

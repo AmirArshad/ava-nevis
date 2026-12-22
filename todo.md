@@ -264,6 +264,7 @@ It lands in two pushes. **Part A** is every move a script can prove. **Part B** 
 **Phase R part B gate** (results in the [map](docs/development/V0_5_3_CODE_HEALTH.md#part-b-result)):
 
 - [x] Full suite on Linux.
+- [x] Independent review of the whole of part B: no change in behaviour found. Its test gaps are closed.
 - [x] Real recording on Linux from the final tree with the same run on the part A tree: record, mute, stop, transcribe, cancel, quit while recording, kill and recover, plus Chat and a summary. Same results.
 - [ ] The same recording on Windows.
 - [ ] The same recording on macOS.
