@@ -4,7 +4,6 @@
     "src/renderer/index.html": 2580
   },
   "functions": {
-    "startRecording": [363],
-    "checkGPUStatus": [365]
+    "startRecording": [363]
   }
 }

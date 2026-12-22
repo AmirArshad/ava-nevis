@@ -127,6 +127,14 @@ function createGpuRendererHarness({
     extractBalancedSource(appSource, 'function renderOfficialGuidanceLinks(container, links) {'),
     extractBalancedSource(appSource, 'function renderDirectGpuSettingsGuidance('),
     extractBalancedSource(appSource, 'function renderStoreGpuStatusPanel('),
+    extractBalancedSource(appSource, 'function getGpuStatusElements() {'),
+    extractBalancedSource(appSource, 'function resetGpuStatusCard('),
+    extractBalancedSource(appSource, 'function renderMacGpuStatus('),
+    extractBalancedSource(appSource, 'function renderWindowsGpuStatus('),
+    extractBalancedSource(appSource, 'function renderLinuxGpuStatus('),
+    extractBalancedSource(appSource, 'function renderUnsupportedGpuStatus('),
+    extractBalancedSource(appSource, 'function renderFailedGpuStatus('),
+    extractBalancedSource(appSource, 'function refreshGpuDependentViews('),
     extractBalancedSource(appSource, 'async function checkGPUStatus() {'),
   ].join('\n'), context);
 

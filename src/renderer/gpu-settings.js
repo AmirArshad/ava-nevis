@@ -176,26 +176,30 @@ async function recheckStoreSystemCuda() {
   }
 }
 
-async function checkGPUStatus() {
-  const statusBadge = document.getElementById('gpu-status-badge');
-  const gpuDescription = document.getElementById('gpu-description');
-  const gpuInfoEl = document.getElementById('gpu-info');
-  const storeGpuPanel = document.getElementById('store-gpu-panel');
-  const gpuLabel1 = document.getElementById('gpu-label-1');
-  const gpuValue1 = document.getElementById('gpu-value-1');
-  const gpuLabel2 = document.getElementById('gpu-label-2');
-  const gpuValue2 = document.getElementById('gpu-value-2');
-  const gpuLabel3 = document.getElementById('gpu-label-3');
-  const gpuValue3 = document.getElementById('gpu-value-3');
-  const gpuRow3 = document.getElementById('gpu-row-3');
-  const gpuLabel4 = document.getElementById('gpu-label-4');
-  const gpuValue4 = document.getElementById('gpu-value-4');
-  const gpuRow4 = document.getElementById('gpu-row-4');
-  const installBtn = document.getElementById('install-gpu-btn');
-  const uninstallBtn = document.getElementById('uninstall-gpu-btn');
-  const gpuActions = document.getElementById('gpu-actions');
-  const ctaState = { platform: null, gpuInfo: null, cudaInfo: null, distributionMode: null };
-  let checkFailed = false;
+function getGpuStatusElements() {
+  return {
+    statusBadge: document.getElementById('gpu-status-badge'),
+    gpuDescription: document.getElementById('gpu-description'),
+    gpuInfoEl: document.getElementById('gpu-info'),
+    storeGpuPanel: document.getElementById('store-gpu-panel'),
+    gpuLabel1: document.getElementById('gpu-label-1'),
+    gpuValue1: document.getElementById('gpu-value-1'),
+    gpuLabel2: document.getElementById('gpu-label-2'),
+    gpuValue2: document.getElementById('gpu-value-2'),
+    gpuLabel3: document.getElementById('gpu-label-3'),
+    gpuValue3: document.getElementById('gpu-value-3'),
+    gpuRow3: document.getElementById('gpu-row-3'),
+    gpuLabel4: document.getElementById('gpu-label-4'),
+    gpuValue4: document.getElementById('gpu-value-4'),
+    gpuRow4: document.getElementById('gpu-row-4'),
+    installBtn: document.getElementById('install-gpu-btn'),
+    uninstallBtn: document.getElementById('uninstall-gpu-btn'),
+    gpuActions: document.getElementById('gpu-actions'),
+  };
+}
+
+function resetGpuStatusCard(elements) {
+  const { statusBadge, gpuValue3, gpuRow3, gpuValue4, gpuRow4, installBtn } = elements;
   const resetInstallButton = () => {
     installBtn.textContent = 'Install GPU acceleration';
     installBtn.dataset.mode = 'install';
@@ -221,6 +225,297 @@ async function checkGPUStatus() {
     gpuValue4.textContent = '';
     gpuValue4.className = 'info-value';
   }
+}
+
+function renderMacGpuStatus(elements, isAppleSilicon) {
+  const {
+    statusBadge, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4, gpuRow4,
+    gpuActions,
+  } = elements;
+  if (isAppleSilicon) {
+    // Apple Silicon - Metal always available
+    gpuLabel1.textContent = 'GPU';
+    gpuValue1.textContent = 'Apple Silicon (Metal)';
+    gpuValue1.className = 'info-value success';
+
+    gpuLabel2.textContent = 'Framework';
+    gpuValue2.textContent = 'MLX (Metal acceleration)';
+    gpuValue2.className = 'info-value success';
+
+    gpuLabel3.textContent = 'Status';
+    gpuValue3.textContent = 'Enabled by default';
+    gpuValue3.className = 'info-value success';
+    if (gpuRow3) gpuRow3.hidden = false;
+    if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
+    if (gpuValue4) {
+      gpuValue4.textContent = 'Built in on Apple Silicon. No extra setup needed.';
+      gpuValue4.className = 'info-value';
+    }
+    if (gpuRow4) gpuRow4.hidden = false;
+
+    statusBadge.textContent = 'Enabled (Metal)';
+    statusBadge.classList.add('enabled');
+  } else {
+    // Intel Mac — Apple Silicon (arm64) is required on macOS
+    gpuLabel1.textContent = 'Chip';
+    gpuValue1.textContent = 'Intel (x64)';
+    gpuValue1.className = 'info-value';
+
+    gpuLabel2.textContent = 'Acceleration';
+    gpuValue2.textContent = 'Unsupported on macOS (requires Apple Silicon)';
+    gpuValue2.className = 'info-value warning';
+
+    gpuLabel3.textContent = 'Framework';
+    gpuValue3.textContent = 'Apple Silicon required (Parakeet v3 / MLX / CoreML)';
+    gpuValue3.className = 'info-value';
+    if (gpuRow3) gpuRow3.hidden = false;
+    if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
+    if (gpuValue4) {
+      gpuValue4.textContent = 'Apple Silicon (arm64) is required on macOS for Parakeet v3 and local AI.';
+      gpuValue4.className = 'info-value';
+    }
+    if (gpuRow4) gpuRow4.hidden = false;
+
+    statusBadge.textContent = 'Apple Silicon required';
+    statusBadge.classList.add('disabled');
+  }
+
+  // Hide install/uninstall buttons on macOS (MLX is bundled)
+  gpuActions.style.display = 'none';
+}
+
+function renderWindowsGpuStatus(elements, platform, gpuInfo) {
+  const {
+    statusBadge, gpuDescription, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4,
+    gpuRow4, installBtn, gpuActions,
+  } = elements;
+  const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+  const systemCuda = (gpuInfo && gpuInfo.systemCuda) || null;
+  const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
+    ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, systemCuda })
+    : null;
+  gpuDescription.textContent = (directGuidance && directGuidance.description)
+    || 'Speaker Identification uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.';
+  const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver detected' : 'CPU only');
+  const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU only';
+  const isDirectDriverTooOld = badgeLabel === 'Driver update needed';
+  const detectedDriverVersion = (systemCuda && systemCuda.driver && typeof systemCuda.driver.driverVersion === 'string' && systemCuda.driver.driverVersion.trim())
+    ? systemCuda.driver.driverVersion.trim()
+    : '';
+  const hasSystemCuda13 = Boolean(systemCuda && systemCuda.cuda13 && systemCuda.cuda13.version);
+  const cudnnInstallations = systemCuda && systemCuda.cudnn9 && Array.isArray(systemCuda.cudnn9.installations)
+    ? systemCuda.cudnn9.installations
+    : [];
+  const hasVerifiedCudnn13 = Boolean(
+    systemCuda
+    && systemCuda.cudnn9
+    && systemCuda.cudnn9.found
+    && (cudnnInstallations.length > 0
+      ? cudnnInstallations.some((item) => item && item.cudaMajor === 13)
+      : systemCuda.cudnn9.cudaMajor === 13),
+  );
+
+  gpuLabel1.textContent = 'GPU detected';
+  gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+  gpuValue1.className = hasGpu && !isDirectCpuOnly ? 'info-value success' : 'info-value warning';
+
+  gpuLabel2.textContent = 'NVIDIA driver';
+  if (!hasGpu) {
+    gpuValue2.textContent = 'Not detected';
+    gpuValue2.className = 'info-value warning';
+  } else if (isDirectDriverTooOld) {
+    gpuValue2.textContent = detectedDriverVersion
+      ? `${detectedDriverVersion} · Update needed`
+      : 'Update needed';
+    gpuValue2.className = 'info-value warning';
+  } else {
+    gpuValue2.textContent = detectedDriverVersion || 'Detected';
+    gpuValue2.className = 'info-value';
+  }
+
+  gpuLabel3.textContent = 'GPU setup';
+  if (!isDirectCpuOnly && !isDirectDriverTooOld && hasSystemCuda13) {
+    gpuValue3.textContent = hasVerifiedCudnn13
+      ? `System CUDA ${systemCuda.cuda13.version} · cuDNN 9`
+      : `System CUDA ${systemCuda.cuda13.version}`;
+    gpuValue3.className = 'info-value';
+    if (gpuRow3) gpuRow3.hidden = false;
+  } else if (isDirectCpuOnly) {
+    gpuValue3.textContent = 'CPU (int8) transcription';
+    gpuValue3.className = 'info-value';
+    if (gpuRow3) gpuRow3.hidden = false;
+  } else {
+    gpuValue3.textContent = '';
+    gpuValue3.className = 'info-value';
+    if (gpuRow3) gpuRow3.hidden = true;
+  }
+
+  if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
+  if (gpuValue4) {
+    gpuValue4.textContent = '';
+    gpuValue4.className = 'info-value';
+  }
+  if (gpuRow4) gpuRow4.hidden = true;
+
+  statusBadge.textContent = badgeLabel;
+  statusBadge.classList.add(!isDirectCpuOnly && !isDirectDriverTooOld ? 'enabled' : 'disabled');
+  gpuActions.style.display = 'none';
+  installBtn.disabled = true;
+}
+
+function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
+  const {
+    statusBadge, gpuDescription, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4,
+    gpuRow4, installBtn, uninstallBtn, gpuActions,
+  } = elements;
+  const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+  const legacyRuntime = shouldShowGpuUninstallButton(platform, cudaInfo);
+  const unsupportedCopy = getUnsupportedGpuSettingsCopy(platform);
+  const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
+    ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, cudaInfo })
+    : null;
+  const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
+  const isPreTuring = hasGpu && computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
+  const linuxDriverVersion = (gpuInfo && typeof gpuInfo.driverVersion === 'string' && gpuInfo.driverVersion.trim())
+    ? gpuInfo.driverVersion.trim()
+    : ((cudaInfo && typeof cudaInfo.driverVersion === 'string' && cudaInfo.driverVersion.trim())
+      ? cudaInfo.driverVersion.trim()
+      : '');
+
+  gpuDescription.textContent = hasGpu && !isPreTuring
+    ? getLinuxCudaSettingsDescription()
+    : ((directGuidance && directGuidance.description) || unsupportedCopy.description);
+
+  gpuLabel1.textContent = 'GPU detected';
+  gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+  gpuValue1.className = hasGpu && !isPreTuring ? 'info-value success' : 'info-value warning';
+
+  gpuLabel2.textContent = 'NVIDIA driver';
+  gpuValue2.textContent = hasGpu ? (linuxDriverVersion || 'Detected') : 'Not detected';
+  gpuValue2.className = hasGpu ? 'info-value' : 'info-value warning';
+
+  gpuLabel3.textContent = 'GPU setup';
+  if (legacyRuntime) {
+    gpuValue3.textContent = 'Older CUDA 12 runtime installed';
+    gpuValue3.className = 'info-value warning';
+    if (gpuRow3) gpuRow3.hidden = false;
+  } else if (!hasGpu || isPreTuring) {
+    gpuValue3.textContent = 'CPU (int8) transcription';
+    gpuValue3.className = 'info-value';
+    if (gpuRow3) gpuRow3.hidden = false;
+  } else {
+    gpuValue3.textContent = '';
+    gpuValue3.className = 'info-value';
+    if (gpuRow3) gpuRow3.hidden = true;
+  }
+
+  if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
+  if (gpuValue4) {
+    gpuValue4.textContent = '';
+    gpuValue4.className = 'info-value';
+  }
+  if (gpuRow4) gpuRow4.hidden = true;
+
+  statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
+    || (hasGpu && !isPreTuring ? 'Driver detected' : unsupportedCopy.statusLabel);
+  statusBadge.classList.add(hasGpu && !isPreTuring ? 'enabled' : 'disabled');
+  installBtn.style.display = 'none';
+  installBtn.disabled = true;
+  uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';
+  gpuActions.style.display = legacyRuntime ? 'flex' : 'none';
+}
+
+function renderUnsupportedGpuStatus(elements, platform) {
+  const {
+    statusBadge, gpuDescription, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4,
+    gpuRow4, installBtn, gpuActions,
+  } = elements;
+  const copy = getUnsupportedGpuSettingsCopy(platform);
+  gpuDescription.textContent = copy.description;
+  gpuLabel1.textContent = 'Platform';
+  gpuValue1.textContent = platform || 'unknown';
+  gpuValue1.className = 'info-value';
+  gpuLabel2.textContent = 'Acceleration';
+  gpuValue2.textContent = 'CPU only';
+  gpuValue2.className = 'info-value';
+  gpuLabel3.textContent = 'GPU setup';
+  gpuValue3.textContent = copy.statusLabel;
+  gpuValue3.className = 'info-value warning';
+  if (gpuRow3) gpuRow3.hidden = false;
+  if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
+  if (gpuValue4) {
+    gpuValue4.textContent = copy.diagnostics;
+    gpuValue4.className = 'info-value';
+  }
+  if (gpuRow4) gpuRow4.hidden = false;
+  statusBadge.textContent = copy.statusLabel;
+  statusBadge.classList.add('disabled');
+  gpuActions.style.display = 'none';
+  installBtn.disabled = true;
+}
+
+function renderFailedGpuStatus(elements) {
+  const { statusBadge, gpuDescription, gpuValue1, gpuValue2, gpuRow3, gpuRow4, gpuActions } = elements;
+  statusBadge.textContent = 'Error';
+  statusBadge.classList.add('disabled');
+  gpuDescription.textContent = 'Failed to detect system configuration.';
+  if (gpuValue1) {
+    gpuValue1.textContent = 'Unavailable';
+    gpuValue1.className = 'info-value';
+  }
+  if (gpuValue2) {
+    gpuValue2.textContent = 'Unavailable';
+    gpuValue2.className = 'info-value';
+  }
+  if (gpuRow3) gpuRow3.hidden = true;
+  if (gpuRow4) gpuRow4.hidden = true;
+  if (gpuActions) gpuActions.style.display = 'none';
+}
+
+/** Tells every view that depends on the GPU, the platform or the CUDA files about the result of a check. */
+function refreshGpuDependentViews(ctaState, arch, checkFailed) {
+  if (checkFailed) {
+    const directGpuGuidanceEl = document.getElementById('direct-gpu-guidance');
+    if (directGpuGuidanceEl) {
+      directGpuGuidanceEl.hidden = true;
+    }
+  } else if (typeof renderDirectGpuSettingsGuidance === 'function') {
+    renderDirectGpuSettingsGuidance({
+      platform: ctaState.platform,
+      arch,
+      gpuInfo: ctaState.gpuInfo,
+      cudaInfo: ctaState.cudaInfo,
+      systemCuda: (ctaState.gpuInfo && ctaState.gpuInfo.systemCuda) || null,
+      isStoreBuild: Boolean(ctaState.distributionMode && ctaState.distributionMode.isStoreBuild),
+    });
+  }
+  if (typeof syncActivityPacingState === 'function') {
+    syncActivityPacingState(transcriptionQueueState.jobs);
+  }
+  if (typeof renderActivityList === 'function') {
+    renderActivityList();
+  }
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  if (typeof renderChatOnboardingAndComposer === 'function') {
+    renderChatOnboardingAndComposer();
+  }
+  if (typeof refreshCurrentMeetingEmptySummaryPlaceholder === 'function') {
+    refreshCurrentMeetingEmptySummaryPlaceholder();
+  }
+  if (aiAddonStatusSnapshot && typeof updateAiAddonSettings === 'function') {
+    updateAiAddonSettings(aiAddonStatusSnapshot);
+  }
+  if (typeof renderCudaMigrationCard === 'function') {
+    renderCudaMigrationCard();
+  }
+}
+
+async function checkGPUStatus() {
+  const elements = getGpuStatusElements();
+  const { gpuDescription, gpuInfoEl, storeGpuPanel } = elements;
+  const ctaState = { platform: null, gpuInfo: null, cudaInfo: null, distributionMode: null };
+  let checkFailed = false;
+  resetGpuStatusCard(elements);
 
   try {
     // Get platform and distribution mode info
@@ -259,58 +554,7 @@ async function checkGPUStatus() {
       // Check if Apple Silicon
       const arch = await window.electronAPI.getArch();
       const isAppleSilicon = arch === 'arm64';
-
-      if (isAppleSilicon) {
-        // Apple Silicon - Metal always available
-        gpuLabel1.textContent = 'GPU';
-        gpuValue1.textContent = 'Apple Silicon (Metal)';
-        gpuValue1.className = 'info-value success';
-
-        gpuLabel2.textContent = 'Framework';
-        gpuValue2.textContent = 'MLX (Metal acceleration)';
-        gpuValue2.className = 'info-value success';
-
-        gpuLabel3.textContent = 'Status';
-        gpuValue3.textContent = 'Enabled by default';
-        gpuValue3.className = 'info-value success';
-        if (gpuRow3) gpuRow3.hidden = false;
-        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
-        if (gpuValue4) {
-          gpuValue4.textContent = 'Built in on Apple Silicon. No extra setup needed.';
-          gpuValue4.className = 'info-value';
-        }
-        if (gpuRow4) gpuRow4.hidden = false;
-
-        statusBadge.textContent = 'Enabled (Metal)';
-        statusBadge.classList.add('enabled');
-      } else {
-        // Intel Mac — Apple Silicon (arm64) is required on macOS
-        gpuLabel1.textContent = 'Chip';
-        gpuValue1.textContent = 'Intel (x64)';
-        gpuValue1.className = 'info-value';
-
-        gpuLabel2.textContent = 'Acceleration';
-        gpuValue2.textContent = 'Unsupported on macOS (requires Apple Silicon)';
-        gpuValue2.className = 'info-value warning';
-
-        gpuLabel3.textContent = 'Framework';
-        gpuValue3.textContent = 'Apple Silicon required (Parakeet v3 / MLX / CoreML)';
-        gpuValue3.className = 'info-value';
-        if (gpuRow3) gpuRow3.hidden = false;
-        if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
-        if (gpuValue4) {
-          gpuValue4.textContent = 'Apple Silicon (arm64) is required on macOS for Parakeet v3 and local AI.';
-          gpuValue4.className = 'info-value';
-        }
-        if (gpuRow4) gpuRow4.hidden = false;
-
-        statusBadge.textContent = 'Apple Silicon required';
-        statusBadge.classList.add('disabled');
-      }
-
-      // Hide install/uninstall buttons on macOS (MLX is bundled)
-      gpuActions.style.display = 'none';
-
+      renderMacGpuStatus(elements, isAppleSilicon);
     } else if (platform === 'win32') {
       // Direct Windows (Decision C1, H-8): system CUDA 13 detection runs in
       // direct builds too. Verified system CUDA 13 is reported when present;
@@ -318,78 +562,7 @@ async function checkGPUStatus() {
       // downloads of their pinned CUDA 13 runtimes.
       const gpuInfo = await window.electronAPI.checkGPU();
       ctaState.gpuInfo = gpuInfo;
-      const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
-      const systemCuda = (gpuInfo && gpuInfo.systemCuda) || null;
-      const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
-        ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, systemCuda })
-        : null;
-      gpuDescription.textContent = (directGuidance && directGuidance.description)
-        || 'Speaker Identification uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.';
-      const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver detected' : 'CPU only');
-      const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU only';
-      const isDirectDriverTooOld = badgeLabel === 'Driver update needed';
-      const detectedDriverVersion = (systemCuda && systemCuda.driver && typeof systemCuda.driver.driverVersion === 'string' && systemCuda.driver.driverVersion.trim())
-        ? systemCuda.driver.driverVersion.trim()
-        : '';
-      const hasSystemCuda13 = Boolean(systemCuda && systemCuda.cuda13 && systemCuda.cuda13.version);
-      const cudnnInstallations = systemCuda && systemCuda.cudnn9 && Array.isArray(systemCuda.cudnn9.installations)
-        ? systemCuda.cudnn9.installations
-        : [];
-      const hasVerifiedCudnn13 = Boolean(
-        systemCuda
-        && systemCuda.cudnn9
-        && systemCuda.cudnn9.found
-        && (cudnnInstallations.length > 0
-          ? cudnnInstallations.some((item) => item && item.cudaMajor === 13)
-          : systemCuda.cudnn9.cudaMajor === 13),
-      );
-
-      gpuLabel1.textContent = 'GPU detected';
-      gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
-      gpuValue1.className = hasGpu && !isDirectCpuOnly ? 'info-value success' : 'info-value warning';
-
-      gpuLabel2.textContent = 'NVIDIA driver';
-      if (!hasGpu) {
-        gpuValue2.textContent = 'Not detected';
-        gpuValue2.className = 'info-value warning';
-      } else if (isDirectDriverTooOld) {
-        gpuValue2.textContent = detectedDriverVersion
-          ? `${detectedDriverVersion} · Update needed`
-          : 'Update needed';
-        gpuValue2.className = 'info-value warning';
-      } else {
-        gpuValue2.textContent = detectedDriverVersion || 'Detected';
-        gpuValue2.className = 'info-value';
-      }
-
-      gpuLabel3.textContent = 'GPU setup';
-      if (!isDirectCpuOnly && !isDirectDriverTooOld && hasSystemCuda13) {
-        gpuValue3.textContent = hasVerifiedCudnn13
-          ? `System CUDA ${systemCuda.cuda13.version} · cuDNN 9`
-          : `System CUDA ${systemCuda.cuda13.version}`;
-        gpuValue3.className = 'info-value';
-        if (gpuRow3) gpuRow3.hidden = false;
-      } else if (isDirectCpuOnly) {
-        gpuValue3.textContent = 'CPU (int8) transcription';
-        gpuValue3.className = 'info-value';
-        if (gpuRow3) gpuRow3.hidden = false;
-      } else {
-        gpuValue3.textContent = '';
-        gpuValue3.className = 'info-value';
-        if (gpuRow3) gpuRow3.hidden = true;
-      }
-
-      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
-      if (gpuValue4) {
-        gpuValue4.textContent = '';
-        gpuValue4.className = 'info-value';
-      }
-      if (gpuRow4) gpuRow4.hidden = true;
-
-      statusBadge.textContent = badgeLabel;
-      statusBadge.classList.add(!isDirectCpuOnly && !isDirectDriverTooOld ? 'enabled' : 'disabled');
-      gpuActions.style.display = 'none';
-      installBtn.disabled = true;
+      renderWindowsGpuStatus(elements, platform, gpuInfo);
     } else if (platform === 'linux') {
       // Linux (H-7): Speaker ID uses the NVIDIA driver directly; Summaries & Chat
       // and Parakeet GPU have separate CUDA 13 requirements. A leftover managed
@@ -398,102 +571,14 @@ async function checkGPUStatus() {
       ctaState.gpuInfo = gpuInfo;
       const cudaInfo = await window.electronAPI.checkCUDA();
       ctaState.cudaInfo = cudaInfo;
-      const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
-      const legacyRuntime = shouldShowGpuUninstallButton(platform, cudaInfo);
-      const unsupportedCopy = getUnsupportedGpuSettingsCopy(platform);
-      const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
-        ? buildDirectGpuSettingsGuidance({ platform, arch: homePromptContext.arch || 'x64', gpuInfo, cudaInfo })
-        : null;
-      const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
-      const isPreTuring = hasGpu && computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
-      const linuxDriverVersion = (gpuInfo && typeof gpuInfo.driverVersion === 'string' && gpuInfo.driverVersion.trim())
-        ? gpuInfo.driverVersion.trim()
-        : ((cudaInfo && typeof cudaInfo.driverVersion === 'string' && cudaInfo.driverVersion.trim())
-          ? cudaInfo.driverVersion.trim()
-          : '');
-
-      gpuDescription.textContent = hasGpu && !isPreTuring
-        ? getLinuxCudaSettingsDescription()
-        : ((directGuidance && directGuidance.description) || unsupportedCopy.description);
-
-      gpuLabel1.textContent = 'GPU detected';
-      gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
-      gpuValue1.className = hasGpu && !isPreTuring ? 'info-value success' : 'info-value warning';
-
-      gpuLabel2.textContent = 'NVIDIA driver';
-      gpuValue2.textContent = hasGpu ? (linuxDriverVersion || 'Detected') : 'Not detected';
-      gpuValue2.className = hasGpu ? 'info-value' : 'info-value warning';
-
-      gpuLabel3.textContent = 'GPU setup';
-      if (legacyRuntime) {
-        gpuValue3.textContent = 'Older CUDA 12 runtime installed';
-        gpuValue3.className = 'info-value warning';
-        if (gpuRow3) gpuRow3.hidden = false;
-      } else if (!hasGpu || isPreTuring) {
-        gpuValue3.textContent = 'CPU (int8) transcription';
-        gpuValue3.className = 'info-value';
-        if (gpuRow3) gpuRow3.hidden = false;
-      } else {
-        gpuValue3.textContent = '';
-        gpuValue3.className = 'info-value';
-        if (gpuRow3) gpuRow3.hidden = true;
-      }
-
-      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
-      if (gpuValue4) {
-        gpuValue4.textContent = '';
-        gpuValue4.className = 'info-value';
-      }
-      if (gpuRow4) gpuRow4.hidden = true;
-
-      statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
-        || (hasGpu && !isPreTuring ? 'Driver detected' : unsupportedCopy.statusLabel);
-      statusBadge.classList.add(hasGpu && !isPreTuring ? 'enabled' : 'disabled');
-      installBtn.style.display = 'none';
-      installBtn.disabled = true;
-      uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';
-      gpuActions.style.display = legacyRuntime ? 'flex' : 'none';
+      renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo);
     } else {
-      const copy = getUnsupportedGpuSettingsCopy(platform);
-      gpuDescription.textContent = copy.description;
-      gpuLabel1.textContent = 'Platform';
-      gpuValue1.textContent = platform || 'unknown';
-      gpuValue1.className = 'info-value';
-      gpuLabel2.textContent = 'Acceleration';
-      gpuValue2.textContent = 'CPU only';
-      gpuValue2.className = 'info-value';
-      gpuLabel3.textContent = 'GPU setup';
-      gpuValue3.textContent = copy.statusLabel;
-      gpuValue3.className = 'info-value warning';
-      if (gpuRow3) gpuRow3.hidden = false;
-      if (gpuLabel4) gpuLabel4.textContent = 'Diagnostics';
-      if (gpuValue4) {
-        gpuValue4.textContent = copy.diagnostics;
-        gpuValue4.className = 'info-value';
-      }
-      if (gpuRow4) gpuRow4.hidden = false;
-      statusBadge.textContent = copy.statusLabel;
-      statusBadge.classList.add('disabled');
-      gpuActions.style.display = 'none';
-      installBtn.disabled = true;
+      renderUnsupportedGpuStatus(elements, platform);
     }
   } catch (error) {
     checkFailed = true;
     console.error('Failed to check GPU status:', error);
-    statusBadge.textContent = 'Error';
-    statusBadge.classList.add('disabled');
-    gpuDescription.textContent = 'Failed to detect system configuration.';
-    if (gpuValue1) {
-      gpuValue1.textContent = 'Unavailable';
-      gpuValue1.className = 'info-value';
-    }
-    if (gpuValue2) {
-      gpuValue2.textContent = 'Unavailable';
-      gpuValue2.className = 'info-value';
-    }
-    if (gpuRow3) gpuRow3.hidden = true;
-    if (gpuRow4) gpuRow4.hidden = true;
-    if (gpuActions) gpuActions.style.display = 'none';
+    renderFailedGpuStatus(elements);
   } finally {
     updateGPUCTA(ctaState);
     updateCudaRuntimeWarning(ctaState);
@@ -511,40 +596,7 @@ async function checkGPUStatus() {
     };
     lastGpuCheckInfo = ctaState.gpuInfo || lastGpuCheckInfo;
     lastCudaCheckInfo = ctaState.cudaInfo || lastCudaCheckInfo;
-    if (checkFailed) {
-      const directGpuGuidanceEl = document.getElementById('direct-gpu-guidance');
-      if (directGpuGuidanceEl) {
-        directGpuGuidanceEl.hidden = true;
-      }
-    } else if (typeof renderDirectGpuSettingsGuidance === 'function') {
-      renderDirectGpuSettingsGuidance({
-        platform: ctaState.platform,
-        arch,
-        gpuInfo: ctaState.gpuInfo,
-        cudaInfo: ctaState.cudaInfo,
-        systemCuda: (ctaState.gpuInfo && ctaState.gpuInfo.systemCuda) || null,
-        isStoreBuild: Boolean(ctaState.distributionMode && ctaState.distributionMode.isStoreBuild),
-      });
-    }
-    if (typeof syncActivityPacingState === 'function') {
-      syncActivityPacingState(transcriptionQueueState.jobs);
-    }
-    if (typeof renderActivityList === 'function') {
-      renderActivityList();
-    }
-    updateHomeAiAddonCTA(aiAddonStatusSnapshot);
-    if (typeof renderChatOnboardingAndComposer === 'function') {
-      renderChatOnboardingAndComposer();
-    }
-    if (typeof refreshCurrentMeetingEmptySummaryPlaceholder === 'function') {
-      refreshCurrentMeetingEmptySummaryPlaceholder();
-    }
-    if (aiAddonStatusSnapshot && typeof updateAiAddonSettings === 'function') {
-      updateAiAddonSettings(aiAddonStatusSnapshot);
-    }
-    if (typeof renderCudaMigrationCard === 'function') {
-      renderCudaMigrationCard();
-    }
+    refreshGpuDependentViews(ctaState, arch, checkFailed);
   }
 }
 
