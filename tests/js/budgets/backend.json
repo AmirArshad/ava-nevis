@@ -4,7 +4,6 @@
     "backend/audio/macos_recorder.py": 1721
   },
   "pythonFunctions": {
-    "finalize_capture": [384],
     "scan_and_sync_recordings": [274],
     "main": [275],
     "_sync_connection": [323]

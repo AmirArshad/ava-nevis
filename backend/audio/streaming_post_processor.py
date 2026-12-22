@@ -765,6 +765,459 @@ def format_finalize_stage_line(stage: Dict[str, Any]) -> str:
     return f"finalize_stage {name}: {elapsed:.3f}s (total {total:.3f}s){suffix}"
 
 
+class _FinalizeRun:
+    """What the steps of one finalization share with its error handlers."""
+
+    def __init__(self) -> None:
+        # The best file to offer when a later step fails.
+        self.recoverable: Optional[str] = None
+        self.stages: list[dict[str, Any]] = []
+        self.stage_origin = 0.0
+        self.stage_mark = 0.0
+
+    def start_clock(self) -> None:
+        self.stage_origin = time.perf_counter()
+        self.stage_mark = self.stage_origin
+
+    def mark_stage(self, name: str, *, skipped: bool = False) -> None:
+        now = time.perf_counter()
+        elapsed = now - self.stage_mark
+        total = now - self.stage_origin
+        self.stage_mark = now
+        entry: dict[str, Any] = {
+            "name": name,
+            "elapsedSeconds": elapsed,
+            "totalSeconds": total,
+        }
+        if skipped:
+            entry["skipped"] = True
+        self.stages.append(entry)
+        # stderr only — stdout is the structured recorder control channel.
+        print(format_finalize_stage_line(entry), file=sys.stderr)
+
+
+@dataclass(frozen=True)
+class _FinalizeSettings:
+    profile: str
+    primary_track_name: str
+    include_desktop: bool
+    chunk_frames: int
+
+
+@dataclass(frozen=True)
+class _NormalizedTracks:
+    mic_path: Path
+    mic_frames: int
+    mic_stats: _TrackStats
+    desk_path: Optional[Path]
+    desk_frames: int
+    desk_stats: _TrackStats
+
+
+@dataclass(frozen=True)
+class _AlignedMix:
+    mic_pad: int
+    desk_pad: int
+    desk_trim: int
+    total_frames: int
+    mic_volume: float
+    desktop_volume: float
+    mic_boost: float
+    mic_one_sided: _OneSidedDecision
+    desk_one_sided: _OneSidedDecision
+    mic_enhance: Optional[tuple[ChannelEnhancePlan, ChannelEnhancePlan]]
+
+
+@dataclass(frozen=True)
+class _MixLevels:
+    apply_mix_limit: bool
+    post_mix_enhance: Optional[tuple[ChannelEnhancePlan, ChannelEnhancePlan]]
+
+
+@dataclass(frozen=True)
+class _FinalPcm:
+    path: Path
+    frames: int
+    duration: float
+
+
+def _finish_completed_capture(
+    coordinator: CaptureManifestCoordinator,
+    data: Dict[str, Any],
+    output_path: PathLike,
+    ffmpeg_path: str,
+    *,
+    owns_coordinator: bool,
+    recovered: bool,
+    before_cleanup: Optional[Callable],
+) -> Optional[FinalizationResult]:
+    """Accept a capture that an earlier run completed. None means it still has to be finalized."""
+    if coordinator.state not in ("finalizing", "error", "recording"):
+        if coordinator.state == "complete" and data.get("finalRelativePath"):
+            # Idempotent complete cleanup path for Task 10.
+            final_name = data["finalRelativePath"]
+            final_candidate = Path(output_path).with_name(final_name)
+            ffmpeg_exe = ffmpeg_path or "ffmpeg"
+            expected = expected_output_duration_seconds(data)
+            actual = (
+                probe_audio_duration_seconds(final_candidate, ffmpeg_exe)
+                if final_candidate.is_file()
+                else None
+            )
+            if (
+                final_candidate.is_file()
+                and ffmpeg_can_decode(final_candidate, ffmpeg_exe)
+                and final_duration_matches_expectation(actual, expected)
+            ):
+                duration = float(actual) if actual is not None else 0.0
+                if before_cleanup is not None:
+                    before_cleanup(str(final_candidate), duration)
+                session_path = coordinator.session_dir
+                # Close/release the lock before cleanup so Windows can unlink.
+                if owns_coordinator:
+                    try:
+                        coordinator.close()
+                    except Exception:
+                        pass
+                cleanup_completed_capture_session(session_path)
+                return FinalizationResult(
+                    final_path=str(final_candidate),
+                    duration=duration,
+                    temp_wav_path=None,
+                    recovered=recovered,
+                    stats={"idempotentComplete": True},
+                )
+            raise FinalizationError(
+                f"Complete capture final output is missing, undecodable, or truncated: {final_candidate}"
+            )
+    return None
+
+
+def _normalize_capture_tracks(
+    coordinator: CaptureManifestCoordinator,
+    settings: _FinalizeSettings,
+) -> _NormalizedTracks:
+    """Write each track as 48 kHz stereo. The primary track takes the ``mic`` names."""
+    mic_track = coordinator.get_track(settings.primary_track_name)
+    if int(mic_track.get("committedFrames") or 0) <= 0:
+        raise FinalizationError(f"No {settings.primary_track_name} audio was captured")
+
+    mic_frames, mic_stats = _normalize_track_to_stereo_file(
+        session_dir=coordinator.session_dir,
+        track=mic_track,
+        profile=settings.profile,
+        output_name=NORMALIZED_MIC_NAME,
+        track_role=settings.primary_track_name,
+        chunk_frames=settings.chunk_frames,
+    )
+    desk_frames = 0
+    desk_path: Optional[Path] = None
+    if settings.include_desktop:
+        desk_track = coordinator.get_track("desktop")
+        desk_frames, desk_stats = _normalize_track_to_stereo_file(
+            session_dir=coordinator.session_dir,
+            track=desk_track,
+            profile=settings.profile,
+            output_name=NORMALIZED_DESKTOP_NAME,
+            track_role="desktop",
+            chunk_frames=settings.chunk_frames,
+        )
+        desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
+    else:
+        desk_stats = _TrackStats()
+
+    mic_path = coordinator.session_dir / NORMALIZED_MIC_NAME
+
+    return _NormalizedTracks(
+        mic_path=mic_path,
+        mic_frames=mic_frames,
+        mic_stats=mic_stats,
+        desk_path=desk_path,
+        desk_frames=desk_frames,
+        desk_stats=desk_stats,
+    )
+
+
+def _align_capture_tracks(
+    settings: _FinalizeSettings,
+    tracks: _NormalizedTracks,
+    alignment: Dict[str, Any],
+    *,
+    mic_volume: float,
+    desktop_volume: float,
+    mic_boost: float,
+) -> _AlignedMix:
+    """Align the tracks and decide gains, one-sided repair and enhancement before the mix."""
+    # One-sided repair is a channel-balance fix on the *primary* track, not
+    # mic enhancement: macOS CoreAudio taps (and Pulse monitors) can land all
+    # energy on a single channel, which the transcription mono downmix would
+    # then halve or silence. Desktop-primary needs it at least as much as
+    # mic-primary, so this must stay keyed on the profile only.
+    mic_one_sided = (
+        _decide_one_sided(tracks.mic_stats)
+        if _profile_uses_one_sided(settings.profile)
+        else _OneSidedDecision(False)
+    )
+    desk_one_sided = (
+        _decide_one_sided(tracks.desk_stats)
+        if _profile_uses_one_sided(settings.profile) and settings.include_desktop
+        else _OneSidedDecision(False)
+    )
+
+    mic_pad, desk_pad, total_frames = _aligned_frame_count(
+        tracks.mic_frames,
+        tracks.desk_frames,
+        include_desktop=settings.include_desktop,
+        alignment={
+            "micLeadingPadFrames": int(alignment.get("micLeadingPadFrames") or 0),
+            "desktopTrimFrames": int(alignment.get("desktopTrimFrames") or 0),
+            "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
+        },
+        profile=settings.profile,
+    )
+    desk_trim = int(alignment.get("desktopTrimFrames") or 0)
+
+    # Windows/linux-v1 enhance mic before mix (faithful desktop).
+    # macOS enhances after global mix limiting.
+    mic_enhance = None
+    if settings.primary_track_name == "mic" and _profile_enhances_mic_before_mix(settings.profile):
+        mic_enhance = _plan_stereo_enhance_from_stats(tracks.mic_stats)
+
+    if settings.primary_track_name == "desktop":
+        # Desktop-primary rides the single-track writer path, so the desktop
+        # gain has to travel in the primary-track volume slot; the mic boost
+        # must never be applied to desktop audio.
+        mic_volume = desktop_volume
+        mic_boost = 1.0
+
+    return _AlignedMix(
+        mic_pad=mic_pad,
+        desk_pad=desk_pad,
+        desk_trim=desk_trim,
+        total_frames=total_frames,
+        mic_volume=mic_volume,
+        desktop_volume=desktop_volume,
+        mic_boost=mic_boost,
+        mic_one_sided=mic_one_sided,
+        desk_one_sided=desk_one_sided,
+        mic_enhance=mic_enhance,
+    )
+
+
+def _measure_mix_levels(
+    run: _FinalizeRun,
+    settings: _FinalizeSettings,
+    tracks: _NormalizedTracks,
+    mix: _AlignedMix,
+) -> _MixLevels:
+    """Read the mix once or twice to decide on limiting and on enhancement after it."""
+    mix_peak = 0.0
+    if settings.include_desktop:
+        mix_peak = _compute_mix_peak_aligned(
+            mic_path=tracks.mic_path,
+            desk_path=tracks.desk_path,
+            mic_frames=tracks.mic_frames,
+            desk_frames=tracks.desk_frames,
+            total_frames=mix.total_frames,
+            chunk_frames=settings.chunk_frames,
+            mic_pad=mix.mic_pad,
+            desk_pad=mix.desk_pad,
+            desk_trim=mix.desk_trim,
+            include_desktop=True,
+            profile=settings.profile,
+            mic_volume=mix.mic_volume,
+            desktop_volume=mix.desktop_volume,
+            mic_boost=mix.mic_boost,
+            mic_one_sided=mix.mic_one_sided,
+            desk_one_sided=mix.desk_one_sided,
+            mic_enhance=mix.mic_enhance,
+        )
+    apply_mix_limit = settings.include_desktop and mix_peak > 1.0
+    run.mark_stage("mix peak")
+
+    post_mix_enhance = None
+    if settings.primary_track_name == "mic" and _profile_enhances_after_mix(settings.profile):
+        # One bounded stats pass over the globally limited aligned mix is
+        # sufficient: centered extrema derive from global sum/min/max.
+        mixed_stats = _TrackStats()
+
+        def _iter_mixed_for_stats() -> Iterator[np.ndarray]:
+            return _iter_aligned_mix_chunks(
+                mic_path=tracks.mic_path,
+                desk_path=tracks.desk_path if settings.include_desktop else None,
+                mic_frames=tracks.mic_frames,
+                desk_frames=tracks.desk_frames,
+                total_frames=mix.total_frames,
+                chunk_frames=settings.chunk_frames,
+                mic_pad=mix.mic_pad,
+                desk_pad=mix.desk_pad,
+                desk_trim=mix.desk_trim,
+                include_desktop=settings.include_desktop,
+                profile=settings.profile,
+                mic_volume=mix.mic_volume,
+                desktop_volume=mix.desktop_volume,
+                mic_boost=mix.mic_boost if settings.include_desktop else 1.0,
+                mic_one_sided=mix.mic_one_sided,
+                desk_one_sided=mix.desk_one_sided,
+                mic_enhance=None,
+                apply_mix_limit=apply_mix_limit,
+                post_mix_enhance=None,
+            )
+
+        for mixed in _iter_mixed_for_stats():
+            _accumulate_stereo_stats(mixed_stats, mixed, include_energy=False)
+        post_mix_enhance = _plan_stereo_enhance_from_stats(mixed_stats)
+
+    run.mark_stage("post-mix stats")
+
+    return _MixLevels(apply_mix_limit=apply_mix_limit, post_mix_enhance=post_mix_enhance)
+
+
+def _write_final_pcm(
+    run: _FinalizeRun,
+    session_dir: Path,
+    settings: _FinalizeSettings,
+    tracks: _NormalizedTracks,
+    mix: _AlignedMix,
+    levels: _MixLevels,
+    output_path: PathLike,
+    ffmpeg_path: str,
+) -> _FinalPcm:
+    """Stream the mix into the capture folder and check the result."""
+    final_temp = session_dir / FINAL_CAPTURE_PCM_NAME
+    if final_temp.exists():
+        final_temp.unlink()
+    capture_temp_written = False
+    run.recoverable = None
+
+    written_frames = _stream_final_wav_via_ffmpeg(
+        ffmpeg_path=ffmpeg_path,
+        output_path=final_temp,
+        frame_iter=_iter_aligned_mix_chunks(
+            mic_path=tracks.mic_path,
+            desk_path=tracks.desk_path if settings.include_desktop else None,
+            mic_frames=tracks.mic_frames,
+            desk_frames=tracks.desk_frames,
+            total_frames=mix.total_frames,
+            chunk_frames=settings.chunk_frames,
+            mic_pad=mix.mic_pad,
+            desk_pad=mix.desk_pad,
+            desk_trim=mix.desk_trim,
+            include_desktop=settings.include_desktop,
+            profile=settings.profile,
+            mic_volume=mix.mic_volume,
+            desktop_volume=mix.desktop_volume,
+            mic_boost=mix.mic_boost if settings.include_desktop else 1.0,
+            mic_one_sided=mix.mic_one_sided,
+            desk_one_sided=mix.desk_one_sided,
+            mic_enhance=mix.mic_enhance,
+            apply_mix_limit=levels.apply_mix_limit,
+            post_mix_enhance=(
+                levels.post_mix_enhance
+                if settings.primary_track_name == "mic" and _profile_enhances_after_mix(settings.profile)
+                else None
+            ),
+        ),
+    )
+    capture_temp_written = True
+    run.mark_stage("final WAV")
+    try:
+        _verify_final_temp(final_temp, expected_frames=written_frames, ffmpeg_path=ffmpeg_path)
+    except FinalizationError as verify_exc:
+        promoted = _copy_recoverable_wav(
+            final_temp, output_path, ffmpeg_path=ffmpeg_path
+        )
+        raise FinalizationError(str(verify_exc), recoverable_path=promoted) from verify_exc
+
+    geometry = probe_wav_pcm_geometry(final_temp) or {}
+    duration = float(geometry.get("frames", written_frames)) / float(TARGET_RATE)
+    run.mark_stage("verify WAV")
+    return _FinalPcm(path=final_temp, frames=geometry.get("frames", written_frames), duration=duration)
+
+
+def _encode_final_audio(
+    run: _FinalizeRun,
+    final_temp: Path,
+    output_path: PathLike,
+    ffmpeg_path: str,
+    promote_to_path: Optional[PathLike],
+) -> tuple[str, Dict[str, Any]]:
+    """Encode, check that the output decodes, and move it to its final name."""
+    final_path, compress_stats = compress_and_report(
+        str(final_temp),
+        str(output_path),
+        TARGET_RATE,
+        ffmpeg_path=ffmpeg_path,
+        progress_message="Compressing with ffmpeg (Opus codec)...",
+    )
+    run.mark_stage("encode")
+    # Require a real decode of the meeting output before deleting recovery inputs.
+    # compress_to_opus already null-decodes Opus when ffprobe is absent; do not
+    # decode that file again. WAV fallbacks and ffprobe-only checks stay gated.
+    decode_verified = bool(
+        isinstance(compress_stats, dict) and compress_stats.get("decode_verified")
+    )
+    if not decode_verified and not ffmpeg_can_decode(final_path, ffmpeg_path):
+        run.mark_stage("verify opus")
+        promoted = _copy_recoverable_wav(
+            final_temp, output_path, ffmpeg_path=ffmpeg_path
+        )
+        raise FinalizationError(
+            f"Final output failed decode verification: {final_path}",
+            recoverable_path=promoted or (final_path if Path(final_path).is_file() else None),
+        )
+    run.mark_stage("verify opus", skipped=decode_verified)
+    run.recoverable = final_path
+
+    # Recovery staging: promote to the canonical meeting path before any
+    # irreversible complete/cleanup so a kill/replace failure keeps .capture.
+    if promote_to_path is not None:
+        staged = Path(final_path)
+        dest = Path(promote_to_path)
+        if staged.suffix.lower() != dest.suffix.lower():
+            dest = dest.with_suffix(staged.suffix)
+        try:
+            if dest.resolve(strict=False) != staged.resolve(strict=False):
+                os.replace(staged, dest)
+            final_path = str(dest)
+            run.recoverable = final_path
+        except OSError as exc:
+            raise FinalizationError(
+                f"Failed to promote recovered audio to canonical path: {exc}",
+                recoverable_path=str(staged) if staged.is_file() else None,
+            ) from exc
+
+    return final_path, compress_stats
+
+
+def _cleanup_finalized_session(coordinator: CaptureManifestCoordinator, data: Dict[str, Any]) -> None:
+    """Delete the capture. Only called when the output is verified and the manifest is complete."""
+    # Transactional cleanup only after verified completion.
+    for name in (NORMALIZED_MIC_NAME, NORMALIZED_DESKTOP_NAME, FINAL_CAPTURE_PCM_NAME):
+        path = coordinator.session_dir / name
+        try:
+            if path.is_file():
+                path.unlink()
+        except OSError:
+            pass
+    for track_name in list(data.get("tracks", {})):
+        track = coordinator.get_track(track_name)
+        for segment in track.get("segments") or []:
+            path = coordinator.session_dir / segment
+            try:
+                if path.is_file():
+                    path.unlink()
+            except OSError:
+                pass
+
+    session_dir_path = coordinator.session_dir
+    try:
+        coordinator.close()
+    except Exception:
+        pass
+    cleanup_completed_capture_session(session_dir_path)
+
+
 def finalize_capture(
     manifest_path: PathLike,
     output_path: PathLike,
@@ -802,7 +1255,7 @@ def finalize_capture(
         )
     assert coordinator is not None
 
-    recoverable: Optional[str] = None
+    run = _FinalizeRun()
     try:
         data = coordinator.to_dict()
         profile = data.get("processingProfile")
@@ -812,44 +1265,17 @@ def finalize_capture(
             )
         primary_track_name = resolve_primary_track(data)
 
-        if coordinator.state not in ("finalizing", "error", "recording"):
-            if coordinator.state == "complete" and data.get("finalRelativePath"):
-                # Idempotent complete cleanup path for Task 10.
-                final_name = data["finalRelativePath"]
-                final_candidate = Path(output_path).with_name(final_name)
-                ffmpeg_exe = ffmpeg_path or "ffmpeg"
-                expected = expected_output_duration_seconds(data)
-                actual = (
-                    probe_audio_duration_seconds(final_candidate, ffmpeg_exe)
-                    if final_candidate.is_file()
-                    else None
-                )
-                if (
-                    final_candidate.is_file()
-                    and ffmpeg_can_decode(final_candidate, ffmpeg_exe)
-                    and final_duration_matches_expectation(actual, expected)
-                ):
-                    duration = float(actual) if actual is not None else 0.0
-                    if before_cleanup is not None:
-                        before_cleanup(str(final_candidate), duration)
-                    session_path = coordinator.session_dir
-                    # Close/release the lock before cleanup so Windows can unlink.
-                    if owns_coordinator:
-                        try:
-                            coordinator.close()
-                        except Exception:
-                            pass
-                    cleanup_completed_capture_session(session_path)
-                    return FinalizationResult(
-                        final_path=str(final_candidate),
-                        duration=duration,
-                        temp_wav_path=None,
-                        recovered=recovered,
-                        stats={"idempotentComplete": True},
-                    )
-                raise FinalizationError(
-                    f"Complete capture final output is missing, undecodable, or truncated: {final_candidate}"
-                )
+        completed = _finish_completed_capture(
+            coordinator,
+            data,
+            output_path,
+            ffmpeg_path,
+            owns_coordinator=owns_coordinator,
+            recovered=recovered,
+            before_cleanup=before_cleanup,
+        )
+        if completed is not None:
+            return completed
 
         coordinator.set_state("finalizing")
         _emit_progress(progress_callback, "post_processing_started", "Finishing recording...")
@@ -863,301 +1289,67 @@ def finalize_capture(
             and bool(data.get("includeDesktop", False))
             and coordinator.has_track("desktop")
         )
-
-        _emit_progress(progress_callback, "audio_normalizing", "Normalizing audio...")
-        stage_origin = time.perf_counter()
-        stage_mark = stage_origin
-        finalize_stages: list[dict[str, Any]] = []
-
-        def _mark_finalize_stage(name: str, *, skipped: bool = False) -> None:
-            nonlocal stage_mark
-            now = time.perf_counter()
-            elapsed = now - stage_mark
-            total = now - stage_origin
-            stage_mark = now
-            entry: dict[str, Any] = {
-                "name": name,
-                "elapsedSeconds": elapsed,
-                "totalSeconds": total,
-            }
-            if skipped:
-                entry["skipped"] = True
-            finalize_stages.append(entry)
-            # stderr only — stdout is the structured recorder control channel.
-            print(format_finalize_stage_line(entry), file=sys.stderr)
-
-        mic_track = coordinator.get_track(primary_track_name)
-        if int(mic_track.get("committedFrames") or 0) <= 0:
-            raise FinalizationError(f"No {primary_track_name} audio was captured")
-
-        mic_frames, mic_stats = _normalize_track_to_stereo_file(
-            session_dir=coordinator.session_dir,
-            track=mic_track,
+        settings = _FinalizeSettings(
             profile=profile,
-            output_name=NORMALIZED_MIC_NAME,
-            track_role=primary_track_name,
+            primary_track_name=primary_track_name,
+            include_desktop=include_desktop,
             chunk_frames=chunk_frames,
         )
-        desk_frames = 0
-        desk_path: Optional[Path] = None
-        if include_desktop:
-            desk_track = coordinator.get_track("desktop")
-            desk_frames, desk_stats = _normalize_track_to_stereo_file(
-                session_dir=coordinator.session_dir,
-                track=desk_track,
-                profile=profile,
-                output_name=NORMALIZED_DESKTOP_NAME,
-                track_role="desktop",
-                chunk_frames=chunk_frames,
-            )
-            desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
-        else:
-            desk_stats = _TrackStats()
 
-        mic_path = coordinator.session_dir / NORMALIZED_MIC_NAME
-
-        # One-sided repair is a channel-balance fix on the *primary* track, not
-        # mic enhancement: macOS CoreAudio taps (and Pulse monitors) can land all
-        # energy on a single channel, which the transcription mono downmix would
-        # then halve or silence. Desktop-primary needs it at least as much as
-        # mic-primary, so this must stay keyed on the profile only.
-        mic_one_sided = (
-            _decide_one_sided(mic_stats)
-            if _profile_uses_one_sided(profile)
-            else _OneSidedDecision(False)
+        _emit_progress(progress_callback, "audio_normalizing", "Normalizing audio...")
+        run.start_clock()
+        tracks = _normalize_capture_tracks(coordinator, settings)
+        aligned = _align_capture_tracks(
+            settings,
+            tracks,
+            alignment,
+            mic_volume=mic_volume,
+            desktop_volume=desktop_volume,
+            mic_boost=mic_boost,
         )
-        desk_one_sided = (
-            _decide_one_sided(desk_stats)
-            if _profile_uses_one_sided(profile) and include_desktop
-            else _OneSidedDecision(False)
-        )
+        run.mark_stage("normalize")
 
-        mic_pad, desk_pad, total_frames = _aligned_frame_count(
-            mic_frames,
-            desk_frames,
-            include_desktop=include_desktop,
-            alignment={
-                "micLeadingPadFrames": int(alignment.get("micLeadingPadFrames") or 0),
-                "desktopTrimFrames": int(alignment.get("desktopTrimFrames") or 0),
-                "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
-            },
-            profile=profile,
-        )
-        desk_trim = int(alignment.get("desktopTrimFrames") or 0)
-
-        # Windows/linux-v1 enhance mic before mix (faithful desktop).
-        # macOS enhances after global mix limiting.
-        mic_enhance = None
-        if primary_track_name == "mic" and _profile_enhances_mic_before_mix(profile):
-            mic_enhance = _plan_stereo_enhance_from_stats(mic_stats)
-
-        if primary_track_name == "desktop":
-            # Desktop-primary rides the single-track writer path, so the desktop
-            # gain has to travel in the primary-track volume slot; the mic boost
-            # must never be applied to desktop audio.
-            mic_volume = desktop_volume
-            mic_boost = 1.0
-
-        _mark_finalize_stage("normalize")
         _emit_progress(progress_callback, "audio_mixing", "Mixing audio...")
-        mix_peak = 0.0
-        if include_desktop:
-            mix_peak = _compute_mix_peak_aligned(
-                mic_path=mic_path,
-                desk_path=desk_path,
-                mic_frames=mic_frames,
-                desk_frames=desk_frames,
-                total_frames=total_frames,
-                chunk_frames=chunk_frames,
-                mic_pad=mic_pad,
-                desk_pad=desk_pad,
-                desk_trim=desk_trim,
-                include_desktop=True,
-                profile=profile,
-                mic_volume=mic_volume,
-                desktop_volume=desktop_volume,
-                mic_boost=mic_boost,
-                mic_one_sided=mic_one_sided,
-                desk_one_sided=desk_one_sided,
-                mic_enhance=mic_enhance,
-            )
-        apply_mix_limit = include_desktop and mix_peak > 1.0
-        _mark_finalize_stage("mix peak")
-
-        post_mix_enhance = None
-        if primary_track_name == "mic" and _profile_enhances_after_mix(profile):
-            # One bounded stats pass over the globally limited aligned mix is
-            # sufficient: centered extrema derive from global sum/min/max.
-            mixed_stats = _TrackStats()
-
-            def _iter_mixed_for_stats() -> Iterator[np.ndarray]:
-                return _iter_aligned_mix_chunks(
-                    mic_path=mic_path,
-                    desk_path=desk_path if include_desktop else None,
-                    mic_frames=mic_frames,
-                    desk_frames=desk_frames,
-                    total_frames=total_frames,
-                    chunk_frames=chunk_frames,
-                    mic_pad=mic_pad,
-                    desk_pad=desk_pad,
-                    desk_trim=desk_trim,
-                    include_desktop=include_desktop,
-                    profile=profile,
-                    mic_volume=mic_volume,
-                    desktop_volume=desktop_volume,
-                    mic_boost=mic_boost if include_desktop else 1.0,
-                    mic_one_sided=mic_one_sided,
-                    desk_one_sided=desk_one_sided,
-                    mic_enhance=None,
-                    apply_mix_limit=apply_mix_limit,
-                    post_mix_enhance=None,
-                )
-
-            for mixed in _iter_mixed_for_stats():
-                _accumulate_stereo_stats(mixed_stats, mixed, include_energy=False)
-            post_mix_enhance = _plan_stereo_enhance_from_stats(mixed_stats)
-
-        _mark_finalize_stage("post-mix stats")
-        final_temp = coordinator.session_dir / FINAL_CAPTURE_PCM_NAME
-        if final_temp.exists():
-            final_temp.unlink()
-        capture_temp_written = False
-        recoverable = None
-
-        written_frames = _stream_final_wav_via_ffmpeg(
-            ffmpeg_path=ffmpeg_path,
-            output_path=final_temp,
-            frame_iter=_iter_aligned_mix_chunks(
-                mic_path=mic_path,
-                desk_path=desk_path if include_desktop else None,
-                mic_frames=mic_frames,
-                desk_frames=desk_frames,
-                total_frames=total_frames,
-                chunk_frames=chunk_frames,
-                mic_pad=mic_pad,
-                desk_pad=desk_pad,
-                desk_trim=desk_trim,
-                include_desktop=include_desktop,
-                profile=profile,
-                mic_volume=mic_volume,
-                desktop_volume=desktop_volume,
-                mic_boost=mic_boost if include_desktop else 1.0,
-                mic_one_sided=mic_one_sided,
-                desk_one_sided=desk_one_sided,
-                mic_enhance=mic_enhance,
-                apply_mix_limit=apply_mix_limit,
-                post_mix_enhance=(
-                    post_mix_enhance
-                    if primary_track_name == "mic" and _profile_enhances_after_mix(profile)
-                    else None
-                ),
-            ),
+        levels = _measure_mix_levels(run, settings, tracks, aligned)
+        final_pcm = _write_final_pcm(
+            run,
+            coordinator.session_dir,
+            settings,
+            tracks,
+            aligned,
+            levels,
+            output_path,
+            ffmpeg_path,
         )
-        capture_temp_written = True
-        _mark_finalize_stage("final WAV")
-        try:
-            _verify_final_temp(final_temp, expected_frames=written_frames, ffmpeg_path=ffmpeg_path)
-        except FinalizationError as verify_exc:
-            promoted = _copy_recoverable_wav(
-                final_temp, output_path, ffmpeg_path=ffmpeg_path
-            )
-            raise FinalizationError(str(verify_exc), recoverable_path=promoted) from verify_exc
-
-        geometry = probe_wav_pcm_geometry(final_temp) or {}
-        duration = float(geometry.get("frames", written_frames)) / float(TARGET_RATE)
-        _mark_finalize_stage("verify WAV")
 
         _emit_progress(progress_callback, "audio_encoding", "Encoding audio...")
-        final_path, compress_stats = compress_and_report(
-            str(final_temp),
-            str(output_path),
-            TARGET_RATE,
-            ffmpeg_path=ffmpeg_path,
-            progress_message="Compressing with ffmpeg (Opus codec)...",
+        final_path, compress_stats = _encode_final_audio(
+            run, final_pcm.path, output_path, ffmpeg_path, promote_to_path
         )
-        _mark_finalize_stage("encode")
-        # Require a real decode of the meeting output before deleting recovery inputs.
-        # compress_to_opus already null-decodes Opus when ffprobe is absent; do not
-        # decode that file again. WAV fallbacks and ffprobe-only checks stay gated.
-        decode_verified = bool(
-            isinstance(compress_stats, dict) and compress_stats.get("decode_verified")
-        )
-        if not decode_verified and not ffmpeg_can_decode(final_path, ffmpeg_path):
-            _mark_finalize_stage("verify opus")
-            promoted = _copy_recoverable_wav(
-                final_temp, output_path, ffmpeg_path=ffmpeg_path
-            )
-            raise FinalizationError(
-                f"Final output failed decode verification: {final_path}",
-                recoverable_path=promoted or (final_path if Path(final_path).is_file() else None),
-            )
-        _mark_finalize_stage("verify opus", skipped=decode_verified)
-        recoverable = final_path
-
-        # Recovery staging: promote to the canonical meeting path before any
-        # irreversible complete/cleanup so a kill/replace failure keeps .capture.
-        if promote_to_path is not None:
-            staged = Path(final_path)
-            dest = Path(promote_to_path)
-            if staged.suffix.lower() != dest.suffix.lower():
-                dest = dest.with_suffix(staged.suffix)
-            try:
-                if dest.resolve(strict=False) != staged.resolve(strict=False):
-                    os.replace(staged, dest)
-                final_path = str(dest)
-                recoverable = final_path
-            except OSError as exc:
-                raise FinalizationError(
-                    f"Failed to promote recovered audio to canonical path: {exc}",
-                    recoverable_path=str(staged) if staged.is_file() else None,
-                ) from exc
 
         # Persist the recovery request before any irreversible manifest cleanup.
         if before_cleanup is not None:
-            before_cleanup(final_path, duration)
+            before_cleanup(final_path, final_pcm.duration)
 
         # Mark complete + store basename only (same directory as output).
         coordinator.set_final_relative_path(Path(final_path).name)
         coordinator.set_state("complete")
 
-        # Transactional cleanup only after verified completion.
-        for name in (NORMALIZED_MIC_NAME, NORMALIZED_DESKTOP_NAME, FINAL_CAPTURE_PCM_NAME):
-            path = coordinator.session_dir / name
-            try:
-                if path.is_file():
-                    path.unlink()
-            except OSError:
-                pass
-        for track_name in list(data.get("tracks", {})):
-            track = coordinator.get_track(track_name)
-            for segment in track.get("segments") or []:
-                path = coordinator.session_dir / segment
-                try:
-                    if path.is_file():
-                        path.unlink()
-                except OSError:
-                    pass
+        _cleanup_finalized_session(coordinator, data)
 
-        session_dir_path = coordinator.session_dir
-        try:
-            coordinator.close()
-        except Exception:
-            pass
-        cleanup_completed_capture_session(session_dir_path)
-
-        _mark_finalize_stage("cleanup")
+        run.mark_stage("cleanup")
         _emit_progress(progress_callback, "post_processing_complete", "Recording saved.")
         return FinalizationResult(
             final_path=final_path,
-            duration=duration,
+            duration=final_pcm.duration,
             temp_wav_path=None,
             recovered=recovered,
             stats={
                 "processingProfile": profile,
-                "frames": int(geometry.get("frames", written_frames)),
+                "frames": int(final_pcm.frames),
                 "includeDesktop": include_desktop,
                 "compress": compress_stats,
-                "stages": finalize_stages,
+                "stages": run.stages,
             },
         )
     except FinalizationError as exc:
@@ -1180,7 +1372,7 @@ def finalize_capture(
                 )
         except Exception:
             promoted = None
-        raise FinalizationError(str(exc), recoverable_path=promoted or recoverable) from exc
+        raise FinalizationError(str(exc), recoverable_path=promoted or run.recoverable) from exc
     finally:
         if owns_coordinator and coordinator is not None and not getattr(coordinator, "_closed", False):
             try:
