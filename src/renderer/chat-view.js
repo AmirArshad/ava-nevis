@@ -580,6 +580,307 @@ function handleChatCitationClick(citation) {
   }
 }
 
+/** The buttons of an empty chat: import and record, or questions to start with. */
+function renderChatStarterGrid(starterGrid) {
+  clearElement(starterGrid);
+  const eligible = isChatModelEligible();
+  const currentScope = getCurrentChatScope();
+  const isGeneralMode = currentScope.type === 'none';
+  if (!isGeneralMode && meetings.length === 0) {
+    starterGrid.classList.add('chat-empty-actions');
+    const importBtn = document.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'btn btn-primary btn-small';
+    importBtn.dataset.emptyAction = 'import';
+    importBtn.textContent = 'Import audio';
+    importBtn.addEventListener('click', () => {
+      if (typeof triggerAudioImportFromUi === 'function') {
+        triggerAudioImportFromUi(importBtn, { openHistory: true });
+      } else {
+        activateTab('history');
+        document.getElementById('import-audio-button')?.click();
+      }
+    });
+
+    const recordBtnEl = document.createElement('button');
+    recordBtnEl.type = 'button';
+    recordBtnEl.className = 'btn btn-secondary btn-small';
+    recordBtnEl.dataset.emptyAction = 'record';
+    recordBtnEl.textContent = 'Record audio';
+    recordBtnEl.addEventListener('click', () => {
+      activateTab('record');
+      document.getElementById('record-btn')?.focus();
+    });
+
+    const generalBtn = document.createElement('button');
+    generalBtn.type = 'button';
+    generalBtn.className = 'btn btn-small btn-link-subtle';
+    generalBtn.dataset.emptyAction = 'general';
+    generalBtn.textContent = 'Use General chat';
+    generalBtn.disabled = !eligible || chatState.scopeUpdatePending || chatThreadDetailPending();
+    generalBtn.addEventListener('click', () => {
+      void applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+    });
+
+    starterGrid.append(importBtn, recordBtnEl, generalBtn);
+  } else {
+    starterGrid.classList.remove('chat-empty-actions');
+    const prompts = buildStarterPrompts(meetings, currentScope);
+    for (const promptText of prompts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-starter-btn';
+      btn.textContent = promptText;
+      btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
+      btn.addEventListener('click', () => {
+        if (!isChatModelEligible()) return;
+        const input = document.getElementById('chat-input');
+        if (!input) return;
+        input.value = promptText;
+        autoResizeChatInput();
+        renderChatOnboardingAndComposer();
+        void sendCurrentChatQuestion();
+      });
+      starterGrid.appendChild(btn);
+    }
+  }
+}
+
+function appendChatUserTurn(messagesEl, text) {
+  const wrap = document.createElement('div');
+  wrap.className = 'chat-turn-user';
+  const bubble = document.createElement('div');
+  bubble.className = 'chat-user-bubble';
+  bubble.textContent = text;
+  wrap.appendChild(bubble);
+  messagesEl.appendChild(wrap);
+}
+
+function findPrecedingUserQuestion(threadMessages, idx) {
+  for (let j = idx - 1; j >= 0; j -= 1) {
+    if (threadMessages[j]?.role === 'user' && threadMessages[j]?.content) {
+      return String(threadMessages[j].content);
+    }
+  }
+  return '';
+}
+
+async function handleChatNoticeAction(actionId, precedingQuestion) {
+  if (!precedingQuestion || !isChatModelEligible() || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
+    return;
+  }
+  const navigation = chatState.navigation;
+  const nextScope = resolveNoticeActionScope(actionId, getCurrentChatScope());
+  if (nextScope && !(await applyChatScope(nextScope))) return;
+  if (navigation !== chatState.navigation) return;
+  if (chatState.popoverOpen) toggleChatScopePopover(false);
+  await sendChatQuestionText(precedingQuestion, { overrideScope: nextScope });
+}
+
+/** Why a question got no answer, with the actions that ask it again another way. */
+function appendChatNotice(wrap, notice, { threadMessages, msgIdx }) {
+  const callout = document.createElement('div');
+  callout.className = `chat-status-callout is-${notice.variant}`;
+
+  const titleEl = document.createElement('p');
+  titleEl.className = 'chat-callout-title';
+  titleEl.textContent = notice.title;
+  callout.appendChild(titleEl);
+
+  if (notice.explanation) {
+    const explanationEl = document.createElement('p');
+    explanationEl.className = 'chat-callout-explanation';
+    explanationEl.textContent = notice.explanation;
+    callout.appendChild(explanationEl);
+  }
+
+  if (notice.detail) {
+    const detailEl = document.createElement('p');
+    detailEl.className = 'chat-callout-detail';
+    detailEl.textContent = notice.detail;
+    callout.appendChild(detailEl);
+  }
+
+  const precedingQuestion = findPrecedingUserQuestion(threadMessages, msgIdx);
+  if (precedingQuestion && Array.isArray(notice.actions) && notice.actions.length > 0) {
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'chat-callout-actions';
+    const noticeActionEligible = isChatModelEligible();
+    for (const action of notice.actions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-small btn-secondary chat-callout-action-btn';
+      btn.textContent = action.label;
+      btn.disabled = !noticeActionEligible || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
+      btn.addEventListener('click', () => {
+        void handleChatNoticeAction(action.id, precedingQuestion);
+      });
+      actionsRow.appendChild(btn);
+    }
+    callout.appendChild(actionsRow);
+  }
+
+  wrap.appendChild(callout);
+}
+
+/** Returns the element that holds the answer, which the copy button reads. */
+function appendChatAnswer(wrap, msg) {
+  const prose = document.createElement('div');
+  prose.className = 'chat-markdown';
+  renderGroundedMarkdown(prose, msg.content || '', msg.citations || [], {
+    markedLib: window.marked,
+    domPurifyLib: window.DOMPurify,
+    documentObj: document,
+    onCitationClick: handleChatCitationClick,
+  });
+  wrap.appendChild(prose);
+  return prose;
+}
+
+function appendChatSources(wrap, msg, notice) {
+  const citations = Array.isArray(msg.citations) ? msg.citations : [];
+  const inspectedSources = citations.length === 0
+    && notice?.showInspectedSources
+    && Array.isArray(msg.inspectedSources)
+    ? msg.inspectedSources
+    : [];
+  const drawerSources = citations.length > 0 ? citations : inspectedSources;
+  if (drawerSources.length > 0) {
+    const details = document.createElement('details');
+    details.className = 'chat-sources-drawer';
+
+    const summary = document.createElement('summary');
+    summary.appendChild(createChatSvgIcon('chevron-right', 14));
+    const summaryLabel = document.createElement('span');
+    summaryLabel.textContent = citations.length > 0
+      ? `Sources (${citations.length})`
+      : `Sources inspected (${inspectedSources.length})`;
+    summary.appendChild(summaryLabel);
+    details.appendChild(summary);
+
+    const list = document.createElement('div');
+    list.className = 'chat-sources-list';
+    for (const citation of drawerSources) {
+      const item = document.createElement('div');
+      item.className = 'chat-source-item';
+
+      const head = document.createElement('div');
+      head.className = 'chat-source-item-head';
+
+      const jumpPill = document.createElement('button');
+      jumpPill.type = 'button';
+      jumpPill.className = 'chat-citation-pill';
+      const tsLabel = formatCitationSeconds(citation.startSec);
+      const isSummaryCitation = isUntimedSummaryCitation(citation);
+      jumpPill.textContent = tsLabel
+        ? `${citation.meetingTitle || 'Recording'} · ${tsLabel}`
+        : (isSummaryCitation
+          ? `${citation.meetingTitle || 'Recording'} · Summary`
+          : (citation.meetingTitle || 'Recording'));
+      jumpPill.addEventListener('click', () => handleChatCitationClick(citation));
+      head.appendChild(jumpPill);
+
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'chat-turn-meta-row';
+      if (citation.tag) {
+        const tagMeta = getTagMeta(citation.tag);
+        const tagChip = document.createElement('span');
+        tagChip.className = 'chat-source-tag-chip';
+        if (tagMeta) {
+          tagChip.dataset.tag = tagMeta.slug;
+        }
+        tagChip.textContent = tagMeta ? tagMeta.label : citation.tag;
+        metaSpan.appendChild(tagChip);
+      }
+      const parts = [];
+      if (citation.speaker) parts.push(citation.speaker);
+      if (citation.meetingDate) parts.push(formatDate(citation.meetingDate));
+      if (parts.length > 0) {
+        metaSpan.appendChild(document.createTextNode(parts.join(' · ')));
+      }
+      head.appendChild(metaSpan);
+
+      const excerpt = document.createElement('p');
+      excerpt.className = 'chat-source-excerpt';
+      excerpt.textContent = citation.excerpt || '';
+
+      item.append(head, excerpt);
+      list.appendChild(item);
+    }
+    details.appendChild(list);
+    wrap.appendChild(details);
+  }
+}
+
+/** The line under a turn: model, scope and the copy button. */
+function appendChatTurnMeta(wrap, msg, { notice, answerProseEl }) {
+  const metaText = formatAssistantTurnMeta(msg, summaryModelName);
+  const showCopyBtn = Boolean(answerProseEl && !notice);
+  if (metaText || showCopyBtn) {
+    const meta = document.createElement('div');
+    meta.className = 'chat-turn-meta-row';
+    if (msg.chatMode === 'general') {
+      meta.classList.add('is-general-mode');
+    }
+    if (metaText) {
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'chat-turn-meta-text';
+      metaSpan.textContent = metaText;
+      meta.appendChild(metaSpan);
+    }
+    if (showCopyBtn) {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'chat-copy-answer-btn';
+      copyBtn.setAttribute('aria-label', 'Copy answer');
+      const setCopyVisual = (copied) => {
+        clearElement(copyBtn);
+        copyBtn.appendChild(createChatSvgIcon(copied ? 'check' : 'copy', 14));
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = copied ? 'Copied' : 'Copy';
+        copyBtn.appendChild(labelSpan);
+        copyBtn.classList.toggle('is-copied', copied);
+      };
+      setCopyVisual(false);
+      let resetTimer = null;
+      copyBtn.addEventListener('click', async () => {
+        const textToCopy = extractChatAnswerCopyText(answerProseEl, msg);
+        try {
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+            throw new Error('Clipboard unavailable');
+          }
+          await navigator.clipboard.writeText(textToCopy);
+          setCopyVisual(true);
+          if (resetTimer) clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            resetTimer = null;
+            setCopyVisual(false);
+          }, 1500);
+        } catch (_err) {
+          showAppToast('Couldn’t copy the answer.', 'error');
+        }
+      });
+      meta.appendChild(copyBtn);
+    }
+    wrap.appendChild(meta);
+  }
+}
+
+function appendChatStreamingDraft(messagesEl) {
+  const streamWrap = document.createElement('article');
+  streamWrap.className = 'chat-turn-assistant is-streaming';
+  const streamBody = document.createElement('div');
+  streamBody.id = 'chat-streaming-draft-body';
+  streamBody.className = 'chat-markdown';
+  renderGroundedMarkdown(streamBody, chatState.streamingDraft, [], {
+    markedLib: window.marked,
+    domPurifyLib: window.DOMPurify,
+    documentObj: document,
+  });
+  streamWrap.appendChild(streamBody);
+  messagesEl.appendChild(streamWrap);
+}
+
 function renderChatStream() {
   const emptyState = document.getElementById('chat-empty-state');
   const starterGrid = document.getElementById('chat-starter-prompts');
@@ -599,105 +900,13 @@ function renderChatStream() {
   }
 
   if (!hasMessages && starterGrid) {
-    clearElement(starterGrid);
-    const eligible = isChatModelEligible();
-    const currentScope = getCurrentChatScope();
-    const isGeneralMode = currentScope.type === 'none';
-    if (!isGeneralMode && meetings.length === 0) {
-      starterGrid.classList.add('chat-empty-actions');
-      const importBtn = document.createElement('button');
-      importBtn.type = 'button';
-      importBtn.className = 'btn btn-primary btn-small';
-      importBtn.dataset.emptyAction = 'import';
-      importBtn.textContent = 'Import audio';
-      importBtn.addEventListener('click', () => {
-        if (typeof triggerAudioImportFromUi === 'function') {
-          triggerAudioImportFromUi(importBtn, { openHistory: true });
-        } else {
-          activateTab('history');
-          document.getElementById('import-audio-button')?.click();
-        }
-      });
-
-      const recordBtnEl = document.createElement('button');
-      recordBtnEl.type = 'button';
-      recordBtnEl.className = 'btn btn-secondary btn-small';
-      recordBtnEl.dataset.emptyAction = 'record';
-      recordBtnEl.textContent = 'Record audio';
-      recordBtnEl.addEventListener('click', () => {
-        activateTab('record');
-        document.getElementById('record-btn')?.focus();
-      });
-
-      const generalBtn = document.createElement('button');
-      generalBtn.type = 'button';
-      generalBtn.className = 'btn btn-small btn-link-subtle';
-      generalBtn.dataset.emptyAction = 'general';
-      generalBtn.textContent = 'Use General chat';
-      generalBtn.disabled = !eligible || chatState.scopeUpdatePending || chatThreadDetailPending();
-      generalBtn.addEventListener('click', () => {
-        void applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
-      });
-
-      starterGrid.append(importBtn, recordBtnEl, generalBtn);
-    } else {
-      starterGrid.classList.remove('chat-empty-actions');
-      const prompts = buildStarterPrompts(meetings, currentScope);
-      for (const promptText of prompts) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'chat-starter-btn';
-        btn.textContent = promptText;
-        btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatThreadDetailPending();
-        btn.addEventListener('click', () => {
-          if (!isChatModelEligible()) return;
-          const input = document.getElementById('chat-input');
-          if (!input) return;
-          input.value = promptText;
-          autoResizeChatInput();
-          renderChatOnboardingAndComposer();
-          void sendCurrentChatQuestion();
-        });
-        starterGrid.appendChild(btn);
-      }
-    }
+    renderChatStarterGrid(starterGrid);
   }
-
-  const renderUserTurn = (text) => {
-    const wrap = document.createElement('div');
-    wrap.className = 'chat-turn-user';
-    const bubble = document.createElement('div');
-    bubble.className = 'chat-user-bubble';
-    bubble.textContent = text;
-    wrap.appendChild(bubble);
-    messagesEl.appendChild(wrap);
-  };
-
-  const findPrecedingUserQuestion = (idx) => {
-    for (let j = idx - 1; j >= 0; j -= 1) {
-      if (threadMessages[j]?.role === 'user' && threadMessages[j]?.content) {
-        return String(threadMessages[j].content);
-      }
-    }
-    return '';
-  };
-
-  const handleNoticeAction = async (actionId, precedingQuestion) => {
-    if (!precedingQuestion || !isChatModelEligible() || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
-      return;
-    }
-    const navigation = chatState.navigation;
-    const nextScope = resolveNoticeActionScope(actionId, getCurrentChatScope());
-    if (nextScope && !(await applyChatScope(nextScope))) return;
-    if (navigation !== chatState.navigation) return;
-    if (chatState.popoverOpen) toggleChatScopePopover(false);
-    await sendChatQuestionText(precedingQuestion, { overrideScope: nextScope });
-  };
 
   for (let msgIdx = 0; msgIdx < threadMessages.length; msgIdx += 1) {
     const msg = threadMessages[msgIdx];
     if (msg.role === 'user') {
-      renderUserTurn(msg.content);
+      appendChatUserTurn(messagesEl, msg.content);
       continue;
     }
 
@@ -707,203 +916,21 @@ function renderChatStream() {
     let answerProseEl = null;
     const notice = buildAssistantNoticeView(msg, getCurrentChatScope());
     if (notice) {
-      const callout = document.createElement('div');
-      callout.className = `chat-status-callout is-${notice.variant}`;
-
-      const titleEl = document.createElement('p');
-      titleEl.className = 'chat-callout-title';
-      titleEl.textContent = notice.title;
-      callout.appendChild(titleEl);
-
-      if (notice.explanation) {
-        const explanationEl = document.createElement('p');
-        explanationEl.className = 'chat-callout-explanation';
-        explanationEl.textContent = notice.explanation;
-        callout.appendChild(explanationEl);
-      }
-
-      if (notice.detail) {
-        const detailEl = document.createElement('p');
-        detailEl.className = 'chat-callout-detail';
-        detailEl.textContent = notice.detail;
-        callout.appendChild(detailEl);
-      }
-
-      const precedingQuestion = findPrecedingUserQuestion(msgIdx);
-      if (precedingQuestion && Array.isArray(notice.actions) && notice.actions.length > 0) {
-        const actionsRow = document.createElement('div');
-        actionsRow.className = 'chat-callout-actions';
-        const noticeActionEligible = isChatModelEligible();
-        for (const action of notice.actions) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn btn-small btn-secondary chat-callout-action-btn';
-          btn.textContent = action.label;
-          btn.disabled = !noticeActionEligible || chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending();
-          btn.addEventListener('click', () => {
-            void handleNoticeAction(action.id, precedingQuestion);
-          });
-          actionsRow.appendChild(btn);
-        }
-        callout.appendChild(actionsRow);
-      }
-
-      wrap.appendChild(callout);
+      appendChatNotice(wrap, notice, { threadMessages, msgIdx });
     } else {
-      const prose = document.createElement('div');
-      prose.className = 'chat-markdown';
-      renderGroundedMarkdown(prose, msg.content || '', msg.citations || [], {
-        markedLib: window.marked,
-        domPurifyLib: window.DOMPurify,
-        documentObj: document,
-        onCitationClick: handleChatCitationClick,
-      });
-      answerProseEl = prose;
-      wrap.appendChild(prose);
+      answerProseEl = appendChatAnswer(wrap, msg);
     }
 
-    const citations = Array.isArray(msg.citations) ? msg.citations : [];
-    const inspectedSources = citations.length === 0
-      && notice?.showInspectedSources
-      && Array.isArray(msg.inspectedSources)
-      ? msg.inspectedSources
-      : [];
-    const drawerSources = citations.length > 0 ? citations : inspectedSources;
-    if (drawerSources.length > 0) {
-      const details = document.createElement('details');
-      details.className = 'chat-sources-drawer';
-
-      const summary = document.createElement('summary');
-      summary.appendChild(createChatSvgIcon('chevron-right', 14));
-      const summaryLabel = document.createElement('span');
-      summaryLabel.textContent = citations.length > 0
-        ? `Sources (${citations.length})`
-        : `Sources inspected (${inspectedSources.length})`;
-      summary.appendChild(summaryLabel);
-      details.appendChild(summary);
-
-      const list = document.createElement('div');
-      list.className = 'chat-sources-list';
-      for (const citation of drawerSources) {
-        const item = document.createElement('div');
-        item.className = 'chat-source-item';
-
-        const head = document.createElement('div');
-        head.className = 'chat-source-item-head';
-
-        const jumpPill = document.createElement('button');
-        jumpPill.type = 'button';
-        jumpPill.className = 'chat-citation-pill';
-        const tsLabel = formatCitationSeconds(citation.startSec);
-        const isSummaryCitation = isUntimedSummaryCitation(citation);
-        jumpPill.textContent = tsLabel
-          ? `${citation.meetingTitle || 'Recording'} · ${tsLabel}`
-          : (isSummaryCitation
-            ? `${citation.meetingTitle || 'Recording'} · Summary`
-            : (citation.meetingTitle || 'Recording'));
-        jumpPill.addEventListener('click', () => handleChatCitationClick(citation));
-        head.appendChild(jumpPill);
-
-        const metaSpan = document.createElement('span');
-        metaSpan.className = 'chat-turn-meta-row';
-        if (citation.tag) {
-          const tagMeta = getTagMeta(citation.tag);
-          const tagChip = document.createElement('span');
-          tagChip.className = 'chat-source-tag-chip';
-          if (tagMeta) {
-            tagChip.dataset.tag = tagMeta.slug;
-          }
-          tagChip.textContent = tagMeta ? tagMeta.label : citation.tag;
-          metaSpan.appendChild(tagChip);
-        }
-        const parts = [];
-        if (citation.speaker) parts.push(citation.speaker);
-        if (citation.meetingDate) parts.push(formatDate(citation.meetingDate));
-        if (parts.length > 0) {
-          metaSpan.appendChild(document.createTextNode(parts.join(' · ')));
-        }
-        head.appendChild(metaSpan);
-
-        const excerpt = document.createElement('p');
-        excerpt.className = 'chat-source-excerpt';
-        excerpt.textContent = citation.excerpt || '';
-
-        item.append(head, excerpt);
-        list.appendChild(item);
-      }
-      details.appendChild(list);
-      wrap.appendChild(details);
-    }
-
-    const metaText = formatAssistantTurnMeta(msg, summaryModelName);
-    const showCopyBtn = Boolean(answerProseEl && !notice);
-    if (metaText || showCopyBtn) {
-      const meta = document.createElement('div');
-      meta.className = 'chat-turn-meta-row';
-      if (msg.chatMode === 'general') {
-        meta.classList.add('is-general-mode');
-      }
-      if (metaText) {
-        const metaSpan = document.createElement('span');
-        metaSpan.className = 'chat-turn-meta-text';
-        metaSpan.textContent = metaText;
-        meta.appendChild(metaSpan);
-      }
-      if (showCopyBtn) {
-        const copyBtn = document.createElement('button');
-        copyBtn.type = 'button';
-        copyBtn.className = 'chat-copy-answer-btn';
-        copyBtn.setAttribute('aria-label', 'Copy answer');
-        const setCopyVisual = (copied) => {
-          clearElement(copyBtn);
-          copyBtn.appendChild(createChatSvgIcon(copied ? 'check' : 'copy', 14));
-          const labelSpan = document.createElement('span');
-          labelSpan.textContent = copied ? 'Copied' : 'Copy';
-          copyBtn.appendChild(labelSpan);
-          copyBtn.classList.toggle('is-copied', copied);
-        };
-        setCopyVisual(false);
-        let resetTimer = null;
-        copyBtn.addEventListener('click', async () => {
-          const textToCopy = extractChatAnswerCopyText(answerProseEl, msg);
-          try {
-            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
-              throw new Error('Clipboard unavailable');
-            }
-            await navigator.clipboard.writeText(textToCopy);
-            setCopyVisual(true);
-            if (resetTimer) clearTimeout(resetTimer);
-            resetTimer = setTimeout(() => {
-              resetTimer = null;
-              setCopyVisual(false);
-            }, 1500);
-          } catch (_err) {
-            showAppToast('Couldn’t copy the answer.', 'error');
-          }
-        });
-        meta.appendChild(copyBtn);
-      }
-      wrap.appendChild(meta);
-    }
+    appendChatSources(wrap, msg, notice);
+    appendChatTurnMeta(wrap, msg, { notice, answerProseEl });
 
     messagesEl.appendChild(wrap);
   }
 
   if (chatSendVisible() && chatState.optimisticQuestion) {
-    renderUserTurn(chatState.optimisticQuestion);
+    appendChatUserTurn(messagesEl, chatState.optimisticQuestion);
     if (chatState.streamingDraft) {
-      const streamWrap = document.createElement('article');
-      streamWrap.className = 'chat-turn-assistant is-streaming';
-      const streamBody = document.createElement('div');
-      streamBody.id = 'chat-streaming-draft-body';
-      streamBody.className = 'chat-markdown';
-      renderGroundedMarkdown(streamBody, chatState.streamingDraft, [], {
-        markedLib: window.marked,
-        domPurifyLib: window.DOMPurify,
-        documentObj: document,
-      });
-      streamWrap.appendChild(streamBody);
-      messagesEl.appendChild(streamWrap);
+      appendChatStreamingDraft(messagesEl);
     }
   }
 
