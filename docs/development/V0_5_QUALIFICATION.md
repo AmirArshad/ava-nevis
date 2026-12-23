@@ -14,6 +14,7 @@ Every line names the commit and the build it ran on. A fix to product code after
 |---|---|---|
 | `3f1e85ce` | Start of Phase 6 | — |
 | `0911e1eb` | Windows found: a silent microphone no longer covers the recording with hiss. Only `backend/audio` changed. Final product code | Windows: full suite, both installers and their verifiers, upgrade from `v0.5.2` in Windows Sandbox, first start and recording from the Store package, recording with both sources, discard, crash recovery, stop and quit, Speaker Identification |
+| `0911e1eb` | The same row for macOS | macOS: full suite, signed app, DMG and ZIP with their verifiers, recording in all three modes, transcript with Speaker Identification, a quiet and a muted microphone, both crash recoveries, recovery dialog. An earlier signed build of `c65408ae` (product code of `3f1e85ce`) ran everything else |
 
 ### Windows
 
@@ -115,6 +116,8 @@ All of these are older than `v0.5.3` and none loses a recording. They are in [to
 
 ### macOS
 
+**Outcome:** the macOS lines of 6.1, 6.2 and 6.4 passed on the named builds. No fault of `v0.5.3` is open on macOS. Open: the checks that need a person at the Mac, listed at the end, and notarization.
+
 Apple M4 Pro, built-in microphone and speakers, only test profiles. "First build" is the signed, not notarized app from `c65408ae`. "Final build" is the same from `0911e1eb`. The scripts drove the real app, played known sounds at known times and looked for them in the saved files, so nothing here was judged by ear.
 
 **6.1, suite and installer**
@@ -140,7 +143,7 @@ Quiet Greek was over its limit with 20 samples (+2.06, which is 8 words). As the
 
 **6.2, stalled microphone writer.** Passed on the first build. The disk write of the microphone was blocked 15 seconds into a recording. The app showed `RECORDING_THREAD_FAILED` while recording, 30.3 s after the stall, and the recorder ended after 61.4 s. The app offered the recording for recovery. The recovered file holds all of the desktop audio, and the microphone up to the stall.
 
-**6.4, dialogs, focus and visualizer.** Passed at scale 1 and 2, with one older fault. The scale was set in the app window, not on a second display. Set-up, import, summary, transcript export, "Parakeet set up" and recovery dialogs fade in and out, keep the focus inside and give it back. The set-up, import and "Parakeet set up" dialogs were checked from source. The ZIP export dialog lets Tab leave it (`todo.md`). No tab of the app scrolls sideways. The canvases of the visualizer are not created before the first recording, only those of the recorded sources are created, and they are released after Stop.
+**6.4, dialogs, focus and visualizer.** Passed at scale 1 and 2, with one older fault. The scale was set in the app window, not on a second display. Set-up, import, summary, transcript export, "Parakeet set up" and recovery dialogs fade in and out, keep the focus inside and give it back. The set-up, import and "Parakeet set up" dialogs were checked from source. The recovery dialog was checked on the final build, only at the scale of the display. The ZIP export dialog lets Tab leave it (`todo.md`). No tab of the app scrolls sideways. The canvases of the visualizer are not created before the first recording, only those of the recorded sources are created, and they are released after Stop.
 
 **Recording and recovery**
 

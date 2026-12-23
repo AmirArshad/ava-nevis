@@ -398,18 +398,18 @@ Results go to [V0_5_QUALIFICATION.md](docs/development/V0_5_QUALIFICATION.md#v05
 
 - [ ] **`6.1`** Full suite, then installers built on a matching host for each platform.
   - [x] Windows. Passed `2026-12-23` at `0911e1eb`, unsigned.
-  - [ ] macOS
+  - [x] macOS. Passed `2026-12-23` at `0911e1eb`, signed, not notarized.
   - [ ] Linux
 - [ ] **`6.2`** **Deep hardware checks:**
   - [x] **Windows, CUDA 13 guidance card on Store MSIX:** passed `2026-12-23` in Windows Sandbox with a simulated driver and simulated CUDA folders. The real CUDA 12 → CUDA 13 migration check on Windows Direct and Linux was dropped on `2026-12-21`: no CUDA 12 machine is available. The migration card keeps its automated tests and has never run on a real CUDA 12 install.
-  - [ ] **macOS arm64:** 25-language Parakeet v3 MLX `bfloat16` WER qualification plus quiet, noisy, and long-recording audio accuracy checks against `float32`; forced mic-writer stall smoke on packaged `AvaNevis.app` confirming live `RECORDING_THREAD_FAILED` stdout event delivery and recoverable output reporting.
+  - [x] **macOS arm64:** 25-language Parakeet v3 MLX `bfloat16` WER qualification plus quiet, noisy, and long-recording audio accuracy checks against `float32`; forced mic-writer stall smoke on packaged `AvaNevis.app` confirming live `RECORDING_THREAD_FAILED` stdout event delivery and recoverable output reporting. Passed `2026-12-23` ([results](docs/development/V0_5_QUALIFICATION.md#macos)).
   - [ ] **Linux x86_64:** multi-hour recording & transcription disk/`tmpfs` check verifying `<userData>/temp/parakeet/` keeps decoded PCM off `/tmp` `tmpfs` and `ENOSPC`/low-space fallback decodes per-window; GPU-unavailable CUDA admission smoke (guided and unguided) confirming fail-closed `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs with zero CPU fallback.
 - [ ] **`6.3`** **Summary quality & cross-OS truncation checks:**
   - [x] Windows: formal A/B output quality comparison of `llama-server` (`response_format: json_object` + chat template) vs `llama-cli` across supported summary templates and languages. Passed `2026-12-23` with two models: the server is as good and about twice as fast.
   - [x] Windows: confirmation of the long-summary JSON truncation fix. Passed `2026-12-23` with a talk of 3,000 turns and two models.
 - [ ] **`6.4`** **UI visual & accessibility pass:** formal inspection of modal open/close fades, keyboard focus restoration, and lazy audio visualizer canvases at standard and HiDPI scales.
   - [x] Windows. Passed `2026-12-23` at scale 1 and 2, except for the ZIP export dialog listed below.
-  - [ ] macOS
+  - [x] macOS. Passed `2026-12-23` at scale 1 and 2, except for the ZIP export dialog listed below.
   - [ ] Linux (Wayland/Hyprland)
 - [ ] **`6.5`** Release notes, version bump, website sync and tag, each on its own instruction.
 
@@ -421,6 +421,11 @@ Found during Phase 6 on Windows. The first one spoiled recordings and is fixed; 
 - [ ] Settings: **Open GPU Acceleration** on the CUDA guidance card scrolls there, but the keyboard focus stays on the button.
 - [ ] Transcripts with Speaker Identification: a short word before a pause that Speaker Identification puts in no turn is never transcribed (1 of 12 first words with altered synthetic voices). It belongs to the note about turns shorter than 0.5 seconds under 3C.
 - [ ] Windows, by a person at the PC: unplug a real microphone and a real output, a microphone with one side only, two real speakers, sleep, a changed clock, and an icon pinned by hand before an upgrade ([lists](docs/development/V0_5_QUALIFICATION.md#windows)).
+
+Found during Phase 6 on macOS, older than `v0.5.3` and no recording is lost:
+
+- [ ] Transcripts with Speaker Identification: a word at the border of two turns can be in the transcript twice, once for each speaker. Seen in one of two recordings of the same talk, 1 word of about 90. `v0.5.2` gives the same result for these words (`backend/diarization/guided_transcription.py`).
+- [ ] macOS, by a person at the Mac: unplug a real microphone and a real output, mute a real headset, two real speakers, sleep, a changed clock, the first permission dialog, a save to Documents, and a screen reader ([list](docs/development/V0_5_QUALIFICATION.md#macos)).
 
 ### After v0.5.3
 
