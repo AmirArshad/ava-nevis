@@ -175,6 +175,20 @@ Run this once per platform with a test profile, from source or in a packaged app
 
 **Windows result (`2026-12-22`):** Windows 11 with an NVIDIA GPU, from source, at `2ec35d2e`, with Parakeet on the CPU, Bonsai 2 9B and Speakrs. All ticked lines passed. The Persian summary was a hand-written file, because no summary model writes Persian; the Persian Chat answer was real. The installer, unsigned, ran in Windows Sandbox: from `v0.4.1`, from `v0.5.2` as a silent update and for all users, and as a clean install. Each time Windows gave the new icon for the desktop, Start menu and pinned shortcuts, a deleted desktop shortcut stayed deleted after the silent update, and the uninstall left no app file and kept the user data. The pins there were made by copying the shortcut, so a pin made by hand is still open. The export was run again on the final code, with a chat file that Windows refuses to read. The check for a leftover server changed after these runs and is covered by automated tests only. **Linux and macOS:** open.
 
+## v0.5.3 last fixes of Phase 3
+
+Run this once per platform with a test profile, from source or in a packaged app. A line is ticked when it passed on Windows.
+
+- [x] Choose Qwen3-ASR, restart the app, and import a recording before you open Settings. It can be confirmed after about a second.
+- [x] Import a long recording with Qwen3-ASR and cancel it while it runs. It ends at once as cancelled, with no `crispasr` or `ffmpeg` process and nothing in the temporary folder. The recording stays.
+- [x] Play a recording and delete another one. The first one keeps playing, and only the deleted one loses its check mark.
+- [x] Open the audio file of one recording in a program that locks it, then export the ZIP. The export succeeds and names that recording, and the ZIP opens.
+- [x] Ask Chat a question with a month in it. The answer says which period was searched. **Search everything** asks the same question again without the period.
+- [x] Make one short recording with microphone and desktop audio, and read its transcript.
+- [ ] macOS: make one recording and stop it. It ends without an error.
+
+**Windows result (`2026-12-22`):** Windows 11 with an NVIDIA GPU, from source, at `1dd3852f` with Electron `46.0.0-beta.7`, Parakeet on the CPU, Qwen3-ASR 0.6B and Bonsai 2 9B. All ticked lines passed. The job that was cancelled had 90 minutes of audio. **Linux and macOS:** open.
+
 ## v0.5.1 Onboarding, Downloads, Chat And CUDA 13 Upgrade
 
 Use a disposable profile for each first-launch row. Run the shared rows on packaged Windows Direct, macOS and Linux builds. Rows that need a Store MSIX, macOS or a real CUDA 12 install say so.

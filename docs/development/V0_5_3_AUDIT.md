@@ -301,7 +301,7 @@ Findings are written `F<flow>-<number>`: 1 recording, 2 transcription, 3 AI mode
 | F3-3, F3-5, F3-8, F3-10 Record and files after a cancel or failure | Slice 3.24 |
 | F4-15 Empty "New chat" | Slice 3.4 |
 | F4-16 Damaged library file | Slice 3.10 |
-| F5-3, F5-7 Player and checks after a delete | A6#2, not in v0.5.3 |
+| F5-3, F5-7 Player and checks after a delete | A6#2, slice 3.43 |
 | F5-10 Failed "Ask in Chat" is silent | Slice 3.15 |
 
 **Partly confirmed:** F1-12 (two tests use the unused builder as a reference), F2-2 (the limit is fixed, but how long a real recording takes was not measured), F3-6 (the app's own cancel cannot cause it), F3-10 (follows a written rule, so the contract changes with it), F5-1 (after a crash the recovery window does appear; after a failed stop nothing does), F5-4 (one of three cases does no harm).
@@ -312,7 +312,7 @@ Findings are written `F<flow>-<number>`: 1 recording, 2 transcription, 3 AI mode
 
 ## Confirmed, not in v0.5.3
 
-These are real. Each has a narrow trigger or a small effect, and none loses a saved recording. They are the first candidates for `v0.5.4`. The ones with the largest effect moved into v0.5.3 on `2026-12-22` as slices 3.39 and 3.43 to 3.48.
+These are real. Each has a narrow trigger or a small effect, and none loses a saved recording. They are the first candidates for `v0.5.4`. The ones with the largest effect moved into v0.5.3 on `2026-12-22` as slices 3.39 and 3.43 to 3.48. They are fixed (`2026-12-22`, see `todo.md`).
 
 | Group | Findings |
 |---|---|
