@@ -4,8 +4,8 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
-- [v0.5.3 release notes](releases/v0.5.3.md) — latest release ([status](../todo.md#released-v053--summary-fixes-code-health--bug-fixes), [qualification](development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), [code audit](development/V0_5_3_AUDIT.md), [code map](development/V0_5_3_CODE_HEALTH.md))
-- [v0.5.2 release notes](releases/v0.5.2.md) ([status](../todo.md#released-v052--multilingual-asr-farsi-focus), [Persian accuracy record](development/qwen3-asr-accuracy.md)).
+- [v0.5.3 release notes](releases/v0.5.3.md) — next release, not published yet ([status](../todo.md#planned-release-v053--summary-fixes-code-health--bug-fixes), [qualification](development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), [code audit](development/V0_5_3_AUDIT.md), [code map](development/V0_5_3_CODE_HEALTH.md))
+- [v0.5.2 release notes](releases/v0.5.2.md) — latest release ([status](../todo.md#released-v052--multilingual-asr-farsi-focus), [Persian accuracy record](development/qwen3-asr-accuracy.md)).
 - [v0.5.1 release notes](releases/v0.5.1.md) ([runtime upgrades](development/V0_5_1_RUNTIME_UPGRADES.md))
 - [v0.5.0 release notes](releases/v0.5.0.md)
 - [v0.4.1 release notes](releases/v0.4.1.md)
