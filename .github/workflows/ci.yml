@@ -183,7 +183,7 @@ jobs:
     name: Test Python Backend (macOS)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: macos-26  # Apple Silicon runner
+    runs-on: macos-15  # Apple Silicon runner. Tests only; macos-26 often has no free runner.
     timeout-minutes: 45
     env:
       AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
