@@ -10,7 +10,7 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.3 is released. Continue store work in its own waves, then ship v0.5.4 (runtime upgrades) and v0.5.5 (storage location and restore). |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.3 is released. Continue store work in its own waves, then ship v0.5.4 (runtime upgrades, recorder timing, and language and set-up fixes) and v0.5.5 (storage location and restore). |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. After an app update, bring every installed AI component up to date with one **Upgrade All Components** button. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -194,13 +194,16 @@ The work ran in six phases, including a code-health phase that splits the larges
 
 ### v0.5.4 — Runtime upgrades & recorder timing
 
-Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. Everything here needs checks on real hardware.
+Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. The runtime and recorder work needs checks on real hardware. The language and set-up fixes were added on `2026-12-23`.
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
 - **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
 - **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
 - **Recorder timing.** A sound source that stalls and comes back stays in step with the other one.
+- **Transcribe saved recordings with any installed model.** A recording saved without a transcript works with the engine chosen in Settings, Parakeet v3 or Qwen3-ASR.
+- **One language from recording to summary and Chat.** The language of a recording carries through without asking again, and a correct transcript no longer fails with a false language mismatch.
+- **Clearer set-up.** The summary set-up button opens Summaries & Chat, and the prompt for a missing transcription model no longer assumes Parakeet.
 
 ### v0.5.5 — Storage location & backup restore
 
