@@ -6,7 +6,7 @@ soxr>=1.1.0              # For high-quality audio resampling (Windows recorder p
 # Transcription: Parakeet v3 CPU int8 imports onnxruntime from this environment
 onnxruntime>=1.32.0
 huggingface-hub>=2.6.0   # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
-filelock>=4.3.0         # Prevent race conditions during model downloads
+filelock>=4.7.0         # Prevent race conditions during model downloads
 
 # Patched CA bundle for explicit model/add-on HTTPS downloads (November 2026).
 certifi>=2026.11.20

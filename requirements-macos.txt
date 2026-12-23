@@ -3,7 +3,7 @@ sounddevice>=0.4.6       # Cross-platform audio I/O (for microphone)
 numpy>=2.5.0            # For audio processing and mixing
 soxr>=1.1.0             # Shared spool finalization / StatefulResampler (processor.py)
 huggingface-hub>=2.6.0        # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
-filelock>=4.3.0               # Prevent race conditions during model downloads
+filelock>=4.7.0               # Prevent race conditions during model downloads
 # Parakeet v3 MLX runs from its own bundled runtime (build/parakeet/macos-metal.lock.json).
 
 # macOS builds target Apple Silicon only - Intel Macs are not supported
