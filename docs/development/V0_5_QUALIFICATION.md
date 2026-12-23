@@ -13,10 +13,105 @@ Every line names the commit and the build it ran on. A fix to product code after
 | Commit | What changed for the app since the row above | Checks repeated |
 |---|---|---|
 | `3f1e85ce` | Start of Phase 6 | — |
+| `0911e1eb` | Windows found: a silent microphone no longer covers the recording with hiss. Only `backend/audio` changed. Final product code | Windows: full suite, both installers and their verifiers, upgrade from `v0.5.2` in Windows Sandbox, first start and recording from the Store package, recording with both sources, discard, crash recovery, stop and quit, Speaker Identification |
 
 ### Windows
 
-Not started.
+Windows 11 x64 (build 26300), NVIDIA GeForce RTX 4070 `12 GB`, driver `621.47`, Electron `46.0.0-beta.7`, package version still `0.5.2`. All runs used test profiles and synthetic speech. "First build" means the installers built from `01dcf742`, which has the product code of `3f1e85ce`. "Final build" means the installers built from `0911e1eb`.
+
+**Outcome:** the Windows lines of 6.1 to 6.4 passed on the named builds. One fault that spoiled recordings was found and fixed. Open: the checks that need a person at the PC, listed below, and signing.
+
+#### 6.1 Suite, installers and clean installs
+
+| Check | Build | Result |
+|---|---|---|
+| Full suite | `01dcf742` | Passed. JavaScript `3,153` passed and `19` skipped, Python `2,114` passed and `51` skipped, both syntax checks |
+| Full suite | `0911e1eb` | Passed. JavaScript `3,153` and `19`, Python `2,119` and `51`, both syntax checks |
+| Direct installer (NSIS), unsigned | Final | `204,736,446` bytes, SHA-256 `b04564a99fa15eee71f7136dcf5b168e746fa4e79adc1f59633fae2a82323132`. Python trim, Parakeet base runtime and Speakrs verifiers passed |
+| Store package (MSIX) with a test identity, unsigned | Final | `695,663,749` bytes, SHA-256 `79e066e74a727760ad484141e4c62104f8e86d9e85412d512ab5cbb0577ce984`. `verify:msix` passed for the package and the unpacked app |
+| Direct in Windows Sandbox: `v0.5.2` installed, Parakeet set up, one import; then the upgrade through the wizard; a new import and a 15 s recording of desktop audio | First and final | Passed. Recording, transcript and model were the same bytes after the upgrade, and setup did not open again |
+| The upgrade while AvaNevis runs | First | Passed. The wizard asks to close it and goes on |
+| Direct uninstall, then a clean install with the four-step setup | First | Passed. App, shortcuts and registry entry gone, 20 user data files unchanged |
+| Store package in Windows Sandbox: install, start from the Start menu entry, setup, import, 15 s recording of desktop audio, remove | First and final | Passed. Data only in the package's own folder. Windows deletes that folder when the package is removed |
+
+The Sandbox guest is Windows 11 build 26100 without a GPU and without a microphone. The Store package was signed for the guest with a throwaway certificate that only the guest trusted.
+
+**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. A run with the packaged macOS app was started at the same commit and still waited for a hosted Mac when this was written. An earlier one at `01dcf742` ended after 15 minutes without a Mac; its other jobs passed.
+
+#### Fault found and fixed: a silent microphone became hiss
+
+A microphone that is muted on the headset or in Windows delivers silence. The 16-bit capture adds one bit of rounding noise to it. When a recording is saved, a quiet track is made louder, and that boost had no lower limit. It raised the noise to a loud hiss over the whole recording. The raw audio is deleted after the save, so such a recording could not be repaired. `v0.5.2` has the same code.
+
+| Recording with a silent microphone and quiet tones on the desktop | Level of the sound | Level of the pauses |
+|---|---|---|
+| First build | `-15.5 dB` | `-15.8 dB` |
+| Final build | `-37.0 dB` | `-95.6 dB` |
+
+A track with a peak of `0.0001` or lower now counts as silent and is not boosted. A quiet track above that is boosted as before. Limit: a microphone whose own noise is above that value is still made louder when nobody speaks.
+
+#### 6.2 CUDA 13 guidance card in the Store package
+
+**Simulated, first build.** There is no PC with CUDA 12. The Sandbox guest got a stand-in for `nvidia-smi` and a folder with empty CUDA 12.9 files. Without them the card stays hidden. With them it shows "CUDA 12 detected", the guidance and one button that leads to GPU Acceleration; it offers no download. After a folder for CUDA 13 was added, **Re-check** removed the card. The card has never been seen on a PC with a real CUDA 12.
+
+#### 6.3 Summaries: `llama-server` against `llama-cli`
+
+First build's backend, run from the checkout with the installed runtime (`llama.cpp` `b13171`, CUDA 13.5). Summaries did not change in the final build. The measures and the limits of the verdict were written down before the first output. 21 synthetic transcripts: all 11 recording formats in English, and the meeting format in Spanish, French, German, Italian, Portuguese, Chinese, Japanese, Korean, Hindi and Punjabi. They hold 168 planted names and numbers and 28 tasks with an owner. Both paths got the same text, prompts, output schema and profile (`balanced`).
+
+| Measure | Gemma 4 12B, server | Gemma 4 12B, cli | Qwen3.5 9B, server | Qwen3.5 9B, cli |
+|---|---|---|---|---|
+| Finished | 21 of 21 | 21 of 21 | 21 of 21 | 21 of 21 |
+| Planted facts found (of 168) | 157 | 156 | 156 | 157 |
+| Tasks with the right owner (of 28) | 26 | 25 | 24 | 25 |
+| Numbers that are not in the transcript | 2 | 2 | 2 | 6 |
+| Times that are not in the transcript | 0 | 0 | 0 | 1 |
+| Open point given as a decision | 0 | 0 | 1 | 2 |
+| Lowest share of the right language | 0.97 | 0.96 | 0.97 | 0.93 |
+| Time for all 21 | 213 s | 430 s | 163 s | 355 s |
+
+**Verdict: `llama-server` is at least as good as `llama-cli` for both models, and about twice as fast.** In no transcript did it lose more than two facts against `llama-cli`. This covers two of the summary models and one run for each transcript. After the first look the scoring script was corrected once, for both paths: a range of times counts as two times, and the end of a turn counts as a real time. Three cases were run again because a check of the app deleted their temporary folders (see the first note in "Found and not fixed").
+
+**Long summaries are not cut off.** A synthetic talk of 3,000 turns with 12 planted facts, profile `detailed`, through `llama-server`: Gemma 4 12B finished in 167 s with 12 of 12 facts and no repair. Qwen3.5 9B finished in 261 s with 11 of 12 facts after three automatic repairs of its output.
+
+#### 6.4 Dialogs, keyboard and visualizer
+
+Packaged app, first build, with the device scale factor of the window set to 1 and 2. The display settings of the PC were not changed.
+
+| Check | Result |
+|---|---|
+| Import, transcript export, summary language, setup and pre-record dialogs fade in and out in about 0.16 to 0.17 s, keep the focus inside, close with Esc and give the focus back | Passed at both |
+| Recovery dialog: Tab stays inside, Esc closes it with a fade, the banner stays | Passed at scale 1, final build |
+| ZIP export dialog | Fades in. **Failed:** Tab leaves the dialog, and Esc then does nothing. `v0.5.2` does the same. Not fixed, see below. Its closing fade was not measured |
+| Every stop of the Tab key on Record, History, Chat and Settings is visible, has a focus ring and a name | Passed at both |
+| Visualizer: no canvas before a recording, one only for the source that is recorded, twice the pixels at scale 2, stopped on another screen, released after the recording | Passed at both |
+
+#### Open checks of earlier phases
+
+Final build, a virtual cable as the microphone and a virtual output for desktop audio.
+
+| Check | Result |
+|---|---|
+| Recording with both sources, transcribed | Passed. The first word of all 12 sentences is there |
+| Discard while recording | Passed, nothing is added |
+| App and recorder ended together, then recovered from the dialog | Passed, transcribed |
+| Stop, then quit at once | Passed, in History once, nothing to recover |
+| Speaker Identification: set up, two synthetic voices with 12 short turns | Two similar voices: 12 of 12 first words, but heard as one speaker. Two clearly different voices: two speakers, 11 of 12 first words. The word "Right" before a pause was in no speaker turn, so it was never transcribed. Stays open for real voices |
+| Rename a speaker, then search for the new name | Passed. The search finds that recording only |
+
+The recorder code for Windows, apart from the fix above, is the code of the check on `2026-12-22` ([list](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332)), so its long and timing runs were not repeated.
+
+#### Found and not fixed
+
+All of these are older than `v0.5.3` and none loses a recording. They are in [todo.md](../../todo.md).
+
+- A start of the app removes the temporary summary folders of another AvaNevis edition that is running, for example Direct and Store at the same time. That summary fails and can be started again.
+- The Tab key leaves the ZIP export dialog.
+- The button of the CUDA guidance card scrolls to GPU Acceleration, but the keyboard focus stays on the button.
+
+#### Not checked, with the reason
+
+- A real microphone and a real output unplugged, a microphone that delivers one side only, two real speakers, sleep, a changed clock, and an icon pinned by hand: they need a person at the PC.
+- Repair of an old `b9173` runtime and set-up through a folder link: not run on a packaged build; both keep their automated tests.
+- Windows 10, a CPU-only PC other than the Sandbox guest, a signed installer and the live update: not part of this phase.
 
 ### macOS
 
@@ -24,7 +119,16 @@ Not started.
 
 ### Linux
 
-Open. Needs the CachyOS PC and the CPU-only Omarchy laptop.
+Open. Needs the CachyOS PC and the CPU-only Omarchy laptop. For a later step, on the final commit in the table above:
+
+- 6.1: full suite, AppImage and pacman package built on CachyOS, both verifiers, a first start, and an upgrade from `v0.5.2`.
+- 6.2: a recording and transcription of several hours. Decoded audio stays in `<userData>/temp/parakeet/` and off `/tmp`, and with little space it is decoded window by window.
+- 6.2: without a usable GPU, a CUDA request ends with `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs, with and without Speaker Identification, and nothing falls back to the CPU.
+- 6.4: dialogs, focus, keyboard and visualizer on Wayland with Hyprland, at scale 1 and at a HiDPI scale.
+- Slices 3.2 to 3.32: the whole [recorder check](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332), with its Linux lines: an output removed while recording, a microphone with one side only, the clock moved, sleep.
+- Recording with a muted microphone and desktop audio: no hiss (fix `0911e1eb`).
+- Second half of Phase 3: the [list](../../tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer), and from the last fixes a cancel of Qwen3-ASR and an export with one unreadable recording.
+- One basic recording and CPU transcription on the Omarchy laptop.
 
 ## v0.5.3 slice 1.5: long diarised summary on real runs (2026-12-21)
 

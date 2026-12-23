@@ -170,10 +170,12 @@ Run this once per platform with a test profile, from source or in a packaged app
 - [x] Run Repair on the summary model, cancel it, and run it again. The model works after both.
 - [x] End the app from the task manager while a Chat model is loaded. No `llama-server` is left, at the latest after the next start.
 - [ ] Record two people who take short turns. The first word of each turn is in the transcript, once.
-- [ ] Rename a speaker, then search for the new name.
+- [x] Rename a speaker, then search for the new name.
 - [ ] Windows: pin an older AvaNevis to the taskbar and upgrade. The pin and the desktop shortcut show the new icon.
 
 **Windows result (`2026-12-22`):** Windows 11 with an NVIDIA GPU, from source, at `2ec35d2e`, with Parakeet on the CPU, Bonsai 2 9B and Speakrs. All ticked lines passed. The Persian summary was a hand-written file, because no summary model writes Persian; the Persian Chat answer was real. The installer, unsigned, ran in Windows Sandbox: from `v0.4.1`, from `v0.5.2` as a silent update and for all users, and as a clean install. Each time Windows gave the new icon for the desktop, Start menu and pinned shortcuts, a deleted desktop shortcut stayed deleted after the silent update, and the uninstall left no app file and kept the user data. The pins there were made by copying the shortcut, so a pin made by hand is still open. The export was run again on the final code, with a chat file that Windows refuses to read. The check for a leftover server changed after these runs and is covered by automated tests only. **Linux and macOS:** open.
+
+**Windows result (`2026-12-23`):** packaged app from `0911e1eb` with Speakrs. Renaming a speaker and searching for the new name passed. Short turns were tried with synthetic voices only: with two similar voices all 12 first words were there, with two clearly different ones 11 of 12. The line stays open for two real people.
 
 ## v0.5.3 last fixes of Phase 3
 

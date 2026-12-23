@@ -233,6 +233,8 @@ Windows 11 x64 with an NVIDIA RTX 4070, real loopback of the speakers, a virtual
 | Files of the library locked by another program while a transcript is published, a recovery request is written or a recording is deleted; a lost reply after a save | Passed. One older limit, see `todo.md` | Not run |
 | Save to a network path of the same PC, also over an existing file. The library folder is refused through every form of its path | Passed | Not run |
 
+**Repeated on Windows (`2026-12-23`):** packaged app from `0911e1eb`, 15 to 35 seconds each. A recording with both sources and its transcript, discard while recording, app and recorder ended together and recovered from the dialog, and stop with a quit at once passed. New check: a recording with a silent microphone has no hiss. The build before `0911e1eb` had one, and `v0.5.2` has the same code.
+
 Not run, because they need a person at the PC: a real microphone and a real output unplugged, a notification with the window behind another one, sleep, and a changed system clock.
 
 ## Cross-platform

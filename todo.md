@@ -397,21 +397,30 @@ Found during 3C and not fixed. None of them loses a recording:
 Results go to [V0_5_QUALIFICATION.md](docs/development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), one section per machine. A slice is ticked when all its lines are. The open checks of Phases 2, R and 3 are part of this phase.
 
 - [ ] **`6.1`** Full suite, then installers built on a matching host for each platform.
-  - [ ] Windows
+  - [x] Windows. Passed `2026-12-23` at `0911e1eb`, unsigned.
   - [ ] macOS
   - [ ] Linux
 - [ ] **`6.2`** **Deep hardware checks:**
-  - [ ] **Windows, CUDA 13 guidance card on Store MSIX:** verify the guidance-only card. The real CUDA 12 → CUDA 13 migration check on Windows Direct and Linux was dropped on `2026-12-21`: no CUDA 12 machine is available. The migration card keeps its automated tests and has never run on a real CUDA 12 install.
+  - [x] **Windows, CUDA 13 guidance card on Store MSIX:** passed `2026-12-23` in Windows Sandbox with a simulated driver and simulated CUDA folders. The real CUDA 12 → CUDA 13 migration check on Windows Direct and Linux was dropped on `2026-12-21`: no CUDA 12 machine is available. The migration card keeps its automated tests and has never run on a real CUDA 12 install.
   - [ ] **macOS arm64:** 25-language Parakeet v3 MLX `bfloat16` WER qualification plus quiet, noisy, and long-recording audio accuracy checks against `float32`; forced mic-writer stall smoke on packaged `AvaNevis.app` confirming live `RECORDING_THREAD_FAILED` stdout event delivery and recoverable output reporting.
   - [ ] **Linux x86_64:** multi-hour recording & transcription disk/`tmpfs` check verifying `<userData>/temp/parakeet/` keeps decoded PCM off `/tmp` `tmpfs` and `ENOSPC`/low-space fallback decodes per-window; GPU-unavailable CUDA admission smoke (guided and unguided) confirming fail-closed `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs with zero CPU fallback.
 - [ ] **`6.3`** **Summary quality & cross-OS truncation checks:**
-  - [ ] Windows: formal A/B output quality comparison of `llama-server` (`response_format: json_object` + chat template) vs `llama-cli` across supported summary templates and languages.
-  - [ ] Windows: confirmation of the long-summary JSON truncation fix.
+  - [x] Windows: formal A/B output quality comparison of `llama-server` (`response_format: json_object` + chat template) vs `llama-cli` across supported summary templates and languages. Passed `2026-12-23` with two models: the server is as good and about twice as fast.
+  - [x] Windows: confirmation of the long-summary JSON truncation fix. Passed `2026-12-23` with a talk of 3,000 turns and two models.
 - [ ] **`6.4`** **UI visual & accessibility pass:** formal inspection of modal open/close fades, keyboard focus restoration, and lazy audio visualizer canvases at standard and HiDPI scales.
-  - [ ] Windows
+  - [x] Windows. Passed `2026-12-23` at scale 1 and 2, except for the ZIP export dialog listed below.
   - [ ] macOS
   - [ ] Linux (Wayland/Hyprland)
 - [ ] **`6.5`** Release notes, version bump, website sync and tag, each on its own instruction.
+
+Found during Phase 6 on Windows. The first one spoiled recordings and is fixed; the others are older faults that lose no recording:
+
+- [x] A microphone that is muted on the headset or in the system left a loud hiss over the whole saved recording. Fixed `2026-12-23`: `0911e1eb`. `v0.5.2` has the same code.
+- [ ] Summaries: a start of the app removes the temporary summary folders of another AvaNevis edition that is running, for example Direct and Store at the same time. That summary fails and can be started again (`src/main/transcription/temp-dirs.js`).
+- [ ] Settings: Tab leaves the window for the ZIP export, and Esc then does nothing (`src/renderer/storage-settings.js`). The transcript export window has the loop that is missing here.
+- [ ] Settings: **Open GPU Acceleration** on the CUDA guidance card scrolls there, but the keyboard focus stays on the button.
+- [ ] Transcripts with Speaker Identification: a short word before a pause that Speaker Identification puts in no turn is never transcribed (1 of 12 first words with altered synthetic voices). It belongs to the note about turns shorter than 0.5 seconds under 3C.
+- [ ] Windows, by a person at the PC: unplug a real microphone and a real output, a microphone with one side only, two real speakers, sleep, a changed clock, and an icon pinned by hand before an upgrade ([lists](docs/development/V0_5_QUALIFICATION.md#windows)).
 
 ### After v0.5.3
 
