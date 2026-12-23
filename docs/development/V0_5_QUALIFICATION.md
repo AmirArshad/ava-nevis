@@ -171,6 +171,8 @@ Open. Needs the CachyOS PC and the CPU-only Omarchy laptop. For a later step, on
 - Slices 3.2 to 3.32: the whole [recorder check](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332), with its Linux lines: an output removed while recording, a microphone with one side only, the clock moved, sleep.
 - Recording with a muted microphone and desktop audio: no hiss (fix `0911e1eb`).
 - Second half of Phase 3: the [list](../../tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer), and from the last fixes a cancel of Qwen3-ASR and an export with one unreadable recording.
+- Slice 3.23: end the app from the process list while a Chat model is loaded. No `llama-server` is left after the next start.
+- Slice 3.20: the `soxr` source offer is in the AppImage and in the pacman package.
 - One basic recording and CPU transcription on the Omarchy laptop.
 
 ## v0.5.3 slice 1.5: long diarised summary on real runs (2026-12-21)
