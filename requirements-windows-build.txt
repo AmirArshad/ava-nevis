@@ -10,7 +10,7 @@ tqdm==4.70.2
 PyYAML==6.0.5
 flatbuffers==26.12.11
 packaging==26.4
-protobuf==7.37.0
+protobuf==7.37.1
 fsspec==2026.9.0
 hf-xet==1.8.2
 httpx2==2.18.1
