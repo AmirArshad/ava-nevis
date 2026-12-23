@@ -132,7 +132,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 **Symptom:** Setting up a model in **Settings → AI Add-ons → Summaries & Chat** is slow while downloading, or **Cancel setup** appears to wait briefly.
 
-**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B** / **Qwen3.5 4B**) up to ~23.4 GB (**Qwen4-35B-A3B**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
+**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B**) up to ~23.4 GB (**Qwen4-35B-A3B**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
 
 **Expected behavior:** No Hugging Face token is required for public Summaries & Chat models or Speakrs speaker identification. **Cancel setup** stops the download subprocess, waits briefly for cleanup, and removes partial files while preserving any older ready models and runtimes.
 
@@ -148,7 +148,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 **What to do:**
 - Click **Unload & Continue** when prompted, or click **Unload** in the Chat header (or **Free memory** on the model card in Settings) to release memory right away.
-- Choose a smaller **Compact** or **Balanced** model (such as **Bonsai 2 9B** or **Qwen3.5 4B**) if your GPU or unified memory is tight.
+- Choose a smaller **Compact** or **Balanced** model (such as **Bonsai 2 9B** or **Qwen3.5 9B**) if your GPU or unified memory is tight.
 - If a model is **Chat only on this device**, pick another installed model (such as **Qwen3.5 9B**) in **Prepare summary** to generate summaries.
 
 ---

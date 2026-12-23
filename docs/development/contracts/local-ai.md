@@ -527,8 +527,8 @@ loaded model.
   releases the server. Other unload reasons, such as quit, are not deferred.
 - Without a usable `llama-server`, main releases the slot and runs `llama-cli`.
 - Cancelling ends the runner and closes its connection, which stops generation.
-  Cancelling a summary passed on macOS (`2026-12-17`, `V0_5_QUALIFICATION.md`). The Linux
-  check and the `v0.5.3` output comparison with `llama-cli` are open in `todo.md`.
+  Cancelling a summary passed on macOS (`2026-12-17`) and Linux (`2026-12-23`), and the
+  comparison with `llama-cli` passed on Windows (`2026-12-23`), see `V0_5_QUALIFICATION.md`.
 
 ### Parakeet device probe reuse
 

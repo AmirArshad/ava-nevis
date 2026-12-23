@@ -13,8 +13,10 @@ Every line names the commit and the build it ran on. A fix to product code after
 | Commit | What changed for the app since the row above | Checks repeated |
 |---|---|---|
 | `3f1e85ce` | Start of Phase 6 | — |
-| `0911e1eb` | Windows found: a silent microphone no longer covers the recording with hiss. Only `backend/audio` changed. Final product code | Windows: full suite, both installers and their verifiers, upgrade from `v0.5.2` in Windows Sandbox, first start and recording from the Store package, recording with both sources, discard, crash recovery, stop and quit, Speaker Identification |
+| `0911e1eb` | Windows found: a silent microphone no longer covers the recording with hiss. Only `backend/audio` changed | Windows: full suite, both installers and their verifiers, upgrade from `v0.5.2` in Windows Sandbox, first start and recording from the Store package, recording with both sources, discard, crash recovery, stop and quit, Speaker Identification |
 | `0911e1eb` | The same row for macOS | macOS: full suite, signed app, DMG and ZIP with their verifiers, recording in all three modes, transcript with Speaker Identification, a quiet and a muted microphone, both crash recoveries, the recovery dialog, and Repair of the summary runtime with a cancel, the set-up, import and ZIP export dialogs, the visualizer and the Chat checks. 6.2, the summary and transcript export dialogs and the other open Phase 3 checks ran on an earlier signed build of `c65408ae` (product code of `3f1e85ce`). The "Parakeet set up" dialog ran from source only. The word error rates ran with the backend of the checkout |
+| `a4100bd7` | The hosted Windows tests found: a file that is held for a moment, for example by a virus scanner, ended a set-up of Summaries & Chat with an error. Only that set-up changed, it now tries again for a short time. Final product code | Linux: see the next row. Windows and macOS: the hosted tests only. The installers and app checks above did not run again, because recording, transcription and the screens are the same |
+| `a8387897` | Version set to `0.5.3`. No product code | Linux: the installers and all app checks ran on this build |
 
 ### Windows
 
@@ -37,7 +39,7 @@ Windows 11 x64 (build 26300), NVIDIA GeForce RTX 4070 `12 GB`, driver `621.47`, 
 
 The Sandbox guest is Windows 11 build 26100 without a GPU and without a microphone. The Store package was signed for the guest with a throwaway certificate that only the guest trusted.
 
-**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. The job that builds the packaged macOS app got no hosted Mac at `01dcf742` and on the first try at `0911e1eb`. The second try at `0911e1eb` got one and was still building when Phase 6 was closed, so its result is not recorded here. The packaged app was built and checked on the Mac instead, see the macOS section.
+**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. The job that builds the packaged macOS app got no hosted Mac at `01dcf742` and on the first try at `0911e1eb`. The second try at `0911e1eb` got one and passed (run `51216846130`). The packaged app was also built and checked on the Mac, see the macOS section. The run at `b60d7a80`, which has the same product code as `0911e1eb`, failed one Windows test of the summary set-up with a file lock. That is a real weakness and is fixed in `a4100bd7`. At `a8387897`, the final product code, the tests on Windows and Linux, the frontend job, the audits and the packaged macOS app passed (run `51327378147`). The macOS tests got no hosted Mac there. They passed on the next commit, which only moves that job to `macos-15` (run `51330350808`).
 
 #### Fault found and fixed: a silent microphone became hiss
 
@@ -165,18 +167,44 @@ The add-on, Chat, export and import checks that Phase 3 left open for macOS all 
 
 ### Linux
 
-Open. Needs the CachyOS PC and the CPU-only Omarchy laptop. For a later step, on the final commit in the table above:
+**Outcome:** the Linux lines of 6.1, 6.2 and 6.4 passed on the packaged app. Faults that were found and not fixed are in [todo.md](../../todo.md). Open: the CPU-only laptop, and the checks that need a person at the PC.
 
-- 6.1: full suite, the AppImage and the pacman and `.deb` packages built on CachyOS, the packaging verifier, a first start, and an upgrade from `v0.5.2`.
-- 6.2: a recording and transcription of several hours. Decoded audio stays in `<userData>/temp/parakeet/` and off `/tmp`, and with little space it is decoded window by window.
-- 6.2: without a usable GPU, a CUDA request ends with `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs, with and without Speaker Identification, and nothing falls back to the CPU.
-- 6.4: dialogs, focus, keyboard and visualizer on Wayland with Hyprland, at scale 1 and at a HiDPI scale.
-- Slices 3.2 to 3.32: the whole [recorder check](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332), with its Linux lines: an output removed while recording, a microphone with one side only, the clock moved, sleep.
-- Recording with a muted microphone and desktop audio: no hiss (fix `0911e1eb`).
-- Second half of Phase 3: the [list](../../tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer), and the whole [list of the last fixes](../../tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3), first of all a cancel of Qwen3-ASR and an export with one unreadable recording.
-- Slice 3.23: end the app from the process list while a Chat model is loaded. No `llama-server` is left after the next start.
-- Slice 3.20: the `soxr` source offer is in the AppImage and in the pacman package.
-- One basic recording and CPU transcription on the Omarchy laptop.
+CachyOS x86_64, Linux `7.4.0`, Hyprland `0.57.2` on Wayland, PipeWire, NVIDIA GeForce RTX 4070 `12 GB`, driver `620.85.02`, Electron `46.0.0-beta.7`. Every app check ran on the build from `a8387897`, package version `0.5.3`, with test profiles. The full suite ran just before that commit, on the same content. Microphone and outputs were virtual devices. Scripts drove the real app, played known sounds at known times and looked for them in the saved files, so nothing here was judged by ear.
+
+**6.1, suite and installers**
+
+| Check | Result |
+|---|---|
+| Full suite | Passed. JavaScript `3,166` passed and `6` skipped, Python `2,169` passed and `6` skipped, both syntax checks |
+| AppImage | `268,903,896` bytes, SHA-256 `12482fd1b25c70636095dff3b0c24a1582768e7636ccff2a3d707f1f01ed3afe` |
+| `.deb` | `204,054,240` bytes, SHA-256 `958bb011750391db2bf65918394c7681029d8070c673f741f6183b552ba7bac2` |
+| pacman package | `248,108,112` bytes, SHA-256 `c8f54d94af6bca1760f4c674c5d0e95a320ab7d602053599f30b662956434bfe` |
+| Packaging verifiers for the unpacked app, the three packages and Speakrs. They also look for the `soxr` source offer | Passed |
+| First start of the AppImage with an empty profile | Passed. Set-up opens and nothing is downloaded by itself |
+| pacman upgrade from `0.5.2-1` to `0.5.3-1` | Passed in a private root, without the install scripts and the dependency check: all `4,591` files are there |
+| A profile made with the installed `v0.5.2`, opened with the new app | Passed. Set-up does not open again, the library is kept (the app adds one small file of its own to the folder), Parakeet works without Repair, the add-on files are unchanged. A recording that was interrupted in `v0.5.2` is recovered in step. A new recording is transcribed with Speaker Identification |
+
+The `.deb` was only verified, not installed. These local packages are not the published ones; the release workflow builds its own from the tag.
+
+**6.2, long audio with little space.** The audio was two real recordings from a private library joined to 3 h 02 min, imported as a file. No new recording of several hours was made, by the owner's choice; the longest live recording here was 5 minutes.
+
+| Check | Result |
+|---|---|
+| 3 h 02 min with Speaker Identification | Passed in 163 s. The decoded audio was in `<userData>/temp/parakeet/`, `/tmp` grew by 84 KB, and nothing was left behind |
+| The same length with 100 MB free in the temporary folder; the full decode needs about 349 MB | Passed in 145 s, decoded window by window. **The first test file failed here twice** with `PARAKEET_RUNTIME_INVALID`: its two recordings were joined without converting them, so its time stamps jump at the join. The pass is from a converted copy. The fault is open in `todo.md` |
+| The same with Speaker Identification on | Finished in 155 s, with exactly as many characters as the run without it. It probably came back without speakers; the transcript was not read |
+
+**6.2, no usable GPU.** The GPU was hidden from the app. With and without Speaker Identification the job ended after about 4 s with `PARAKEET_GPU_UNAVAILABLE`. No Speakrs process was seen and nothing fell back to the CPU.
+
+**6.4, dialogs, focus, keyboard and visualizer.** Passed at scale 1 and 2 on a virtual display of the compositor, with one older fault. Set-up, import, transcript export, summary and pre-record dialogs fade in and out in about 0.12 s, keep the focus inside, close with Esc and give the focus back. One run on a busy PC measured no fade-in for the transcript export; the others did. The recovery dialog passed at one scale. The ZIP export dialog lets Tab leave it (`todo.md`). Every stop of the Tab key on the four tabs is visible, has a focus ring and a name, and no tab scrolls sideways; on History the first 90 stops were looked at. The visualizer creates no canvas before a recording, only the one of the recorded source, with twice the pixels at scale 2, and releases it afterwards.
+
+**Recorder, add-ons, Chat and export.** The results are in the lists: [recorder check](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332), [second half of Phase 3](../../tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer) and [last fixes of Phase 3](../../tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3). The hiss of a muted microphone is gone here too: with one bit of noise on the microphone the pauses are at `-87 dB` with desktop audio and at `-90 dB` without. A running summary was cancelled in 0.2 s and left no temporary file.
+
+**Not run**
+
+- The Omarchy laptop without an NVIDIA GPU: no recording and no CPU transcription on it for `v0.5.3`. The Linux tests of the CPU path passed.
+- A real microphone and a real output unplugged, sleep, a change of the real system clock, a real headset with its mute switch, two real speakers. They need a person at the PC. Virtual devices and a simulated clock stood in for the first, the third and the fourth.
+- A live recording of several hours, and an installed `.deb`.
 
 ## v0.5.3 slice 1.5: long diarised summary on real runs (2026-12-21)
 

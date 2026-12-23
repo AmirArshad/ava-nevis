@@ -161,10 +161,36 @@ If something fails on Windows, repeat that line on `7ba60526`, the last commit b
 
 **Linux**
 
-- [ ] Remove or switch off the output device that is being recorded, once with the microphone and once with desktop audio only.
-- [ ] Record with a microphone that delivers one side only. Both sides are heard at the same loudness, without distortion.
-- [ ] Set the system clock one hour forward and one hour back while recording. The length and the timing are right.
+- [x] Remove or switch off the output device that is being recorded, once with the microphone and once with desktop audio only. Passed `2026-12-23` with a virtual output.
+- [x] Record with a microphone that delivers one side only. Both sides are heard at the same loudness, without distortion. Passed `2026-12-23` with a virtual microphone.
+- [ ] Set the system clock one hour forward and one hour back while recording. The length and the timing are right. Passed `2026-12-23` with a simulated clock, seen only by the app and the recorder; the real clock was not changed.
 - [ ] Put the computer to sleep for a minute while recording, then stop. The audio before and after the sleep is saved.
+
+**Results on Linux (`2026-12-23`)**
+
+CachyOS, Hyprland on Wayland, PipeWire, the packaged app from `a8387897`, virtual devices, test profiles. Known sounds were played at known times and found again in the saved file, so nothing here was judged by ear. "In step" means that the distance between microphone and desktop audio stays the same.
+
+| Check | Result |
+|---|---|
+| All three capture modes: only the chosen sources are in the file, nothing from the countdown, nothing after it missing | Passed |
+| Discard while devices start, in the countdown (twice) and right after: Ready again, no file and no recorder left | Passed |
+| Quit at the same moments. Right after the countdown, a very short recording is saved to History | Passed |
+| Two minutes with both sources | Passed, in step |
+| Stop, then quit at once: in History once | Passed |
+| Microphone removed. The system moved to another microphone | Desktop audio complete. The app did not name the change |
+| Microphone removed with no other microphone in the system | Desktop audio complete. After 10 s the app says that no microphone audio arrives |
+| Output removed beside a microphone | Passed. The app says so and goes on with the microphone, in step |
+| Output removed with desktop audio only, window minimised | Passed. Saved up to that point, with a system notification |
+| Five silent minutes of desktop audio only: nothing reported lost, later sound in place | Passed |
+| Only the app ended: the recorder saves by itself, in History after the next launch | Passed, in step |
+| App and recorder ended together, then recovered from the dialog | Passed, in step |
+| Failed save with Qwen3-ASR, setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself | Passed |
+| A discarded recording is not offered after a relaunch | Passed |
+| Microphone that delivers one bit of noise, as a muted headset does | Passed, no hiss: pauses at -87 dB with desktop audio, -90 dB without |
+| Microphone with one side only | Passed, both sides at -19.9 dB, peak -3.1 dB |
+| Clock one hour forward and one hour back, simulated | Passed, length and timing right |
+
+Not run: a real microphone and a real output unplugged, a window closed to the tray, sleep, a change of the real system clock, a real muted headset.
 
 **macOS**
 
