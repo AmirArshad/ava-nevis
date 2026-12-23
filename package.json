@@ -49,7 +49,7 @@
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",
-    "acorn": "8.19.0",
+    "acorn": "8.19.2",
     "electron": "46.0.0-beta.7",
     "electron-builder": "^26.18.0",
     "eslint-scope": "9.1.2"
