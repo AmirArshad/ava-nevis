@@ -934,7 +934,7 @@ def test_stats_enhance_plan_matches_at_float32_threshold_boundaries(threshold):
     [("int16", 1), ("float32", 3.1e-5)],
     ids=["one-bit-dither", "float-from-16-bit-device"],
 )
-@pytest.mark.parametrize("profile", ["windows-v1", "macos-v1"])
+@pytest.mark.parametrize("profile", ["windows-v1", "macos-v1", "linux-v1"])
 def test_silent_microphone_does_not_become_hiss(tmp_path, monkeypatch, profile, dtype, level):
     """A muted microphone still delivers one bit of rounding noise; boosting it covers the recording."""
     _patch_finalize_io(monkeypatch)
@@ -952,6 +952,19 @@ def test_silent_microphone_does_not_become_hiss(tmp_path, monkeypatch, profile, 
     saved = _read_wav_int16(Path(result.final_path)).reshape(-1, 2)
     assert np.abs(saved[2400:21600]).max() > 3000
     assert np.abs(saved[26400:45600]).max() <= 8
+
+
+@pytest.mark.parametrize("profile", ["windows-v1", "macos-v1", "linux-v1"])
+def test_silent_microphone_alone_does_not_become_hiss(tmp_path, monkeypatch, profile):
+    _patch_finalize_io(monkeypatch)
+    noise = np.random.default_rng(3).integers(-1, 2, size=(48000, 2)).astype(np.int16)
+    coordinator, output = _build_session(
+        tmp_path, profile=profile, mic=noise, desktop=None, include_desktop=False
+    )
+    result = finalize_capture(
+        coordinator.session_dir / MANIFEST_FILENAME, output, coordinator=coordinator
+    )
+    assert np.abs(_read_wav_int16(Path(result.final_path))).max() <= 8
 
 
 def test_quiet_but_audible_track_is_still_boosted():
