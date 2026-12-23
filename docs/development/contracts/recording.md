@@ -28,6 +28,7 @@ Change startup/progress in `backend/audio/windows_recorder.py`, `macos_recorder.
 
 ### Recording data-loss guards
 
+- A quiet track is made louder when it is saved, but never one whose peak is `NORMALIZATION_SILENCE_PEAK` (`0.0001`) or lower. A muted microphone still delivers one bit of rounding noise in a 16-bit capture, and the boost turned it into a loud hiss over the whole recording.
 - `cancel-recording` (Discard) **never** calls `addMeetingToHistory` and never enqueues transcription. Stop and cancel are mutually exclusive — first command wins.
 - `cancel` skips Stage A / `finalize_capture`, tombstones the capture manifest as `discarded` before best-effort spool cleanup, and emits `{ success: true, cancelled: true }`. A crash before the discarded marker stays recoverable as a normal interrupted capture.
 - Capture sessions in `state: discarded` are cleanup-only for discovery/scan-import — **never resurrected as meetings**.

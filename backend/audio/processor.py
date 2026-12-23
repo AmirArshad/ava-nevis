@@ -14,6 +14,7 @@ import soxr
 from .constants import (
     NORMALIZATION_HIGH_THRESHOLD,
     NORMALIZATION_LOW_THRESHOLD,
+    NORMALIZATION_SILENCE_PEAK,
     NORMALIZATION_BOOST_TARGET,
     SOFT_LIMIT_THRESHOLD,
     CENTER_CHANNEL_ATTENUATION,
@@ -153,7 +154,7 @@ def _process_channel_inplace(channel: np.ndarray) -> None:
     peak = max(abs(float(channel.min())), abs(float(channel.max())))
     if peak > NORMALIZATION_HIGH_THRESHOLD:
         channel *= NORMALIZATION_HIGH_THRESHOLD / peak
-    elif 0 < peak < NORMALIZATION_LOW_THRESHOLD:
+    elif NORMALIZATION_SILENCE_PEAK < peak < NORMALIZATION_LOW_THRESHOLD:
         channel *= NORMALIZATION_BOOST_TARGET / peak
 
     # 3. Very soft limiting ONLY if clipping would occur
@@ -405,7 +406,7 @@ def plan_channel_enhance(samples: np.ndarray) -> ChannelEnhancePlan:
     scale = 1.0
     if peak > NORMALIZATION_HIGH_THRESHOLD:
         scale = NORMALIZATION_HIGH_THRESHOLD / peak
-    elif 0 < peak < NORMALIZATION_LOW_THRESHOLD:
+    elif NORMALIZATION_SILENCE_PEAK < peak < NORMALIZATION_LOW_THRESHOLD:
         scale = NORMALIZATION_BOOST_TARGET / peak
     scaled = centered * scale
     abs_max = max(abs(float(scaled.min())), abs(float(scaled.max()))) if scaled.size else 0.0

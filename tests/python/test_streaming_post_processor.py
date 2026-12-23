@@ -929,6 +929,40 @@ def test_stats_enhance_plan_matches_at_float32_threshold_boundaries(threshold):
             assert got.soft_limit is want.soft_limit
 
 
+@pytest.mark.parametrize(
+    ("dtype", "level"),
+    [("int16", 1), ("float32", 3.1e-5)],
+    ids=["one-bit-dither", "float-from-16-bit-device"],
+)
+@pytest.mark.parametrize("profile", ["windows-v1", "macos-v1"])
+def test_silent_microphone_does_not_become_hiss(tmp_path, monkeypatch, profile, dtype, level):
+    """A muted microphone still delivers one bit of rounding noise; boosting it covers the recording."""
+    _patch_finalize_io(monkeypatch)
+    noise = np.random.default_rng(3).integers(-1, 2, size=(48000, 2)) * level
+    full_scale = 32767 if dtype == "int16" else 1.0
+    tone = 0.2 * full_scale * np.sin(2 * np.pi * 440 * np.arange(24000) / 48000)
+    desktop = np.zeros((48000, 2))
+    desktop[:24000] = tone[:, None]
+    coordinator, output = _build_session(
+        tmp_path, profile=profile, mic=noise.astype(dtype), desktop=desktop.astype(dtype), dtype=dtype
+    )
+    result = finalize_capture(
+        coordinator.session_dir / MANIFEST_FILENAME, output, coordinator=coordinator
+    )
+    saved = _read_wav_int16(Path(result.final_path)).reshape(-1, 2)
+    assert np.abs(saved[2400:21600]).max() > 3000
+    assert np.abs(saved[26400:45600]).max() <= 8
+
+
+def test_quiet_but_audible_track_is_still_boosted():
+    for peak in (2e-4, 0.05):
+        frames = np.tile(np.array([[-peak, -peak], [peak, peak]], dtype=np.float32), (500, 1))
+        stats = spp._TrackStats()
+        spp._accumulate_stereo_stats(stats, frames)
+        for plan in (*spp._plan_stereo_enhance_from_stats(stats), *plan_stereo_enhance(frames)):
+            assert plan.scale * peak == pytest.approx(0.3, rel=1e-4)
+
+
 def test_aligned_mix_opens_each_normalized_input_once_per_pass(tmp_path, monkeypatch):
     from backend.audio.streaming_post_processor import _OneSidedDecision
 

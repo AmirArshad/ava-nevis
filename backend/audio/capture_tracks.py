@@ -14,6 +14,7 @@ from .constants import (
     NORMALIZATION_BOOST_TARGET,
     NORMALIZATION_HIGH_THRESHOLD,
     NORMALIZATION_LOW_THRESHOLD,
+    NORMALIZATION_SILENCE_PEAK,
     ONE_SIDED_MAX_PEAK_RATIO,
     ONE_SIDED_MAX_RMS_RATIO,
     ONE_SIDED_SILENCE_PEAK,
@@ -249,7 +250,7 @@ def _plan_stereo_enhance_from_stats(
         scale = 1.0
         if peak > NORMALIZATION_HIGH_THRESHOLD:
             scale = NORMALIZATION_HIGH_THRESHOLD / peak
-        elif 0 < peak < NORMALIZATION_LOW_THRESHOLD:
+        elif NORMALIZATION_SILENCE_PEAK < peak < NORMALIZATION_LOW_THRESHOLD:
             scale = NORMALIZATION_BOOST_TARGET / peak
         return ChannelEnhancePlan(
             mean=mean,

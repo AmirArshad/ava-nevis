@@ -24,6 +24,7 @@ DEFAULT_PREROLL_SECONDS = 1.5  # Discard first 1.5s for device warm-up
 # Audio processing
 NORMALIZATION_HIGH_THRESHOLD = 0.7  # Normalize down if peak > 0.7
 NORMALIZATION_LOW_THRESHOLD = 0.1  # Boost if peak < 0.1
+NORMALIZATION_SILENCE_PEAK = 1e-4  # At or below this (about 3 steps of 16 bit) there is no sound to boost
 NORMALIZATION_BOOST_TARGET = 0.3  # Target level when boosting quiet audio
 SOFT_LIMIT_THRESHOLD = 0.95  # Apply soft limiting if abs max > 0.95
 
