@@ -30,25 +30,27 @@ Windows 11 x64 (build 26300), NVIDIA GeForce RTX 4070 `12 GB`, driver `621.47`, 
 | Full suite | `0911e1eb` | Passed. JavaScript `3,153` and `19`, Python `2,119` and `51`, both syntax checks |
 | Direct installer (NSIS), unsigned | Final | `204,736,446` bytes, SHA-256 `b04564a99fa15eee71f7136dcf5b168e746fa4e79adc1f59633fae2a82323132`. Python trim, Parakeet base runtime and Speakrs verifiers passed |
 | Store package (MSIX) with a test identity, unsigned | Final | `695,663,749` bytes, SHA-256 `79e066e74a727760ad484141e4c62104f8e86d9e85412d512ab5cbb0577ce984`. `verify:msix` passed for the package and the unpacked app |
-| Direct in Windows Sandbox: `v0.5.2` installed, Parakeet set up, one import; then the upgrade through the wizard; a new import and a 15 s recording of desktop audio | First and final | Passed. Recording, transcript and model were the same bytes after the upgrade, and setup did not open again |
+| Direct in Windows Sandbox: `v0.5.2` installed, Parakeet set up, one import; then the upgrade through the wizard; a new import and a 15 s recording of desktop audio | First and final | Passed. Recording, transcript and library had the same hashes after the upgrade, the model files the same number and total size, and setup did not open again |
 | The upgrade while AvaNevis runs | First | Passed. The wizard asks to close it and goes on |
-| Direct uninstall, then a clean install with the four-step setup | First | Passed. App, shortcuts and registry entry gone, 20 user data files unchanged |
+| Direct uninstall, then a clean install with the four-step setup | First | Passed. App, shortcuts and registry entry gone. All 20 user data files are left with the same total size; the 11 files of the library had the same hashes |
 | Store package in Windows Sandbox: install, start from the Start menu entry, setup, import, 15 s recording of desktop audio, remove | First and final | Passed. Data only in the package's own folder. Windows deletes that folder when the package is removed |
 
 The Sandbox guest is Windows 11 build 26100 without a GPU and without a microphone. The Store package was signed for the guest with a throwaway certificate that only the guest trusted.
 
-**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. A run with the packaged macOS app was started at the same commit and still waited for a hosted Mac when this was written. An earlier one at `01dcf742` ended after 15 minutes without a Mac; its other jobs passed.
+**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. The job that builds the packaged macOS app got no hosted Mac at `01dcf742` and on the first try at `0911e1eb`. The second try at `0911e1eb` was running when this was written.
 
 #### Fault found and fixed: a silent microphone became hiss
 
 A microphone that is muted on the headset or in Windows delivers silence. The 16-bit capture adds one bit of rounding noise to it. When a recording is saved, a quiet track is made louder, and that boost had no lower limit. It raised the noise to a loud hiss over the whole recording. The raw audio is deleted after the save, so such a recording could not be repaired. `v0.5.2` has the same code.
+
+The microphone in this test was a virtual cable with nothing playing into it. It delivered only the values -1, 0 and 1. A real headset with its mute switch was not tried.
 
 | Recording with a silent microphone and quiet tones on the desktop | Level of the sound | Level of the pauses |
 |---|---|---|
 | First build | `-15.5 dB` | `-15.8 dB` |
 | Final build | `-37.0 dB` | `-95.6 dB` |
 
-A track with a peak of `0.0001` or lower now counts as silent and is not boosted. A quiet track above that is boosted as before. Limit: a microphone whose own noise is above that value is still made louder when nobody speaks.
+A track with a peak of `0.0001` or lower now counts as silent and is not boosted. A quiet microphone above that is boosted as before. The tests cover the profiles of all three systems, with and without desktop audio. Limit: a microphone whose own noise is above that value is still made louder when nobody speaks.
 
 #### 6.2 CUDA 13 guidance card in the Store package
 
@@ -69,13 +71,13 @@ First build's backend, run from the checkout with the installed runtime (`llama.
 | Lowest share of the right language | 0.97 | 0.96 | 0.97 | 0.93 |
 | Time for all 21 | 213 s | 430 s | 163 s | 355 s |
 
-**Verdict: `llama-server` is at least as good as `llama-cli` for both models, and about twice as fast.** In no transcript did it lose more than two facts against `llama-cli`. This covers two of the summary models and one run for each transcript. After the first look the scoring script was corrected once, for both paths: a range of times counts as two times, and the end of a turn counts as a real time. Three cases were run again because a check of the app deleted their temporary folders (see the first note in "Found and not fixed").
+**Verdict: `llama-server` is at least as good as `llama-cli` for both models, and about twice as fast once the model is loaded.** The app starts the server for a summary, and that start is not in the times above; `llama-cli` loads the model again for each prompt, and that is in them. With about 2.4 s for the start, a single short summary was about 1.7 times as fast with Qwen3.5 9B. In no transcript did it lose more than two facts against `llama-cli`. The one "time" of Qwen3.5 9B on `llama-cli` that is not in the transcript is the word `null`, and its six numbers are one invented date that was counted twice in parts. The verdict is the same without them. This covers two of the summary models and one run for each transcript. After the first look the scoring script was corrected once, for both paths: a range of times counts as two times, and the end of a turn counts as a real time. Three cases were run again because a check of the app deleted their temporary folders (see the first note in "Found and not fixed").
 
 **Long summaries are not cut off.** A synthetic talk of 3,000 turns with 12 planted facts, profile `detailed`, through `llama-server`: Gemma 4 12B finished in 167 s with 12 of 12 facts and no repair. Qwen3.5 9B finished in 261 s with 11 of 12 facts after three automatic repairs of its output.
 
 #### 6.4 Dialogs, keyboard and visualizer
 
-Packaged app, first build, with the device scale factor of the window set to 1 and 2. The display settings of the PC were not changed.
+Packaged app, first and final build, with the device scale factor of the window set to 1 and 2. The display settings of the PC were not changed.
 
 | Check | Result |
 |---|---|
@@ -107,10 +109,11 @@ All of these are older than `v0.5.3` and none loses a recording. They are in [to
 - A start of the app removes the temporary summary folders of another AvaNevis edition that is running, for example Direct and Store at the same time. That summary fails and can be started again.
 - The Tab key leaves the ZIP export dialog.
 - The button of the CUDA guidance card scrolls to GPU Acceleration, but the keyboard focus stays on the button.
+- A chosen microphone or output is remembered by its number in the list of Windows. When a device appears or goes away, the choice can come up empty or point to another device. Seen once here: an output went away and the choice was empty.
 
 #### Not checked, with the reason
 
-- A real microphone and a real output unplugged, a microphone that delivers one side only, two real speakers, sleep, a changed clock, and an icon pinned by hand: they need a person at the PC.
+- A real microphone and a real output unplugged, a real headset with its mute switch, a microphone that delivers one side only, two real speakers, a notification while the window is behind another one, sleep, a changed clock, and an icon pinned by hand: they need a person at the PC.
 - Repair of an old `b9173` runtime and set-up through a folder link: not run on a packaged build; both keep their automated tests.
 - Windows 10, a CPU-only PC other than the Sandbox guest, a signed installer and the live update: not part of this phase.
 
@@ -164,13 +167,13 @@ The add-on, Chat, export and import checks that Phase 3 left open for macOS all 
 
 Open. Needs the CachyOS PC and the CPU-only Omarchy laptop. For a later step, on the final commit in the table above:
 
-- 6.1: full suite, AppImage and pacman package built on CachyOS, both verifiers, a first start, and an upgrade from `v0.5.2`.
+- 6.1: full suite, the AppImage and the pacman and `.deb` packages built on CachyOS, the packaging verifier, a first start, and an upgrade from `v0.5.2`.
 - 6.2: a recording and transcription of several hours. Decoded audio stays in `<userData>/temp/parakeet/` and off `/tmp`, and with little space it is decoded window by window.
 - 6.2: without a usable GPU, a CUDA request ends with `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs, with and without Speaker Identification, and nothing falls back to the CPU.
 - 6.4: dialogs, focus, keyboard and visualizer on Wayland with Hyprland, at scale 1 and at a HiDPI scale.
 - Slices 3.2 to 3.32: the whole [recorder check](../../tests/manual/recording-smoke-checklist.md#v053-recorder-check-slices-32-to-332), with its Linux lines: an output removed while recording, a microphone with one side only, the clock moved, sleep.
 - Recording with a muted microphone and desktop audio: no hiss (fix `0911e1eb`).
-- Second half of Phase 3: the [list](../../tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer), and from the last fixes a cancel of Qwen3-ASR and an export with one unreadable recording.
+- Second half of Phase 3: the [list](../../tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer), and the whole [list of the last fixes](../../tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3), first of all a cancel of Qwen3-ASR and an export with one unreadable recording.
 - Slice 3.23: end the app from the process list while a Chat model is loaded. No `llama-server` is left after the next start.
 - Slice 3.20: the `soxr` source offer is in the AppImage and in the pacman package.
 - One basic recording and CPU transcription on the Omarchy laptop.
