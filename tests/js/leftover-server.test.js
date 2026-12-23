@@ -113,7 +113,9 @@ test('the process table of macOS and Linux is read in every form', () => {
 test('a real process is found and ended, and one with another start time is not', async (t) => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-leftover-real-')));
   const executable = path.join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
-  fs.copyFileSync(process.execPath, executable);
+  // A Node that loads its own library from beside it cannot run as a copy. On macOS a link does, and ps names the link.
+  if (process.platform === 'darwin') fs.symlinkSync(process.execPath, executable);
+  else fs.copyFileSync(process.execPath, executable);
   const spawnedFromMs = Date.now();
   const child = spawn(executable, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'ignore'] });
   const closed = once(child, 'close');
@@ -122,7 +124,7 @@ test('a real process is found and ended, and one with another start time is not'
     await closed;
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
-  await once(child.stdout, 'data');
+  await Promise.race([once(child.stdout, 'data'), closed.then(([code]) => assert.fail(`the stand-in server ended with ${code}`))]);
   const create = () => createLeftoverServer({ fs, platform: process.platform, getRecordPath: () => path.join(dir, 'server.json') });
   const found = await inspectProcess(child.pid);
   assert.ok(Math.abs(found.startedAtMs - spawnedFromMs) < 3000, `${found.startedAtMs} ${spawnedFromMs}`);
