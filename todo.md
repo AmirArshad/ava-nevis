@@ -421,6 +421,7 @@ Found during Phase 6 on Windows. The first one spoiled recordings and is fixed; 
 - [ ] Settings: **Open GPU Acceleration** on the CUDA guidance card scrolls there, but the keyboard focus stays on the button.
 - [ ] Windows: a chosen microphone or output is remembered by its number in the list of Windows. When a device appears or goes away, the choice can come up empty or point to another device. `v0.5.2` does the same.
 - [ ] Transcripts with Speaker Identification: a short word before a pause that Speaker Identification puts in no turn is never transcribed (1 of 12 first words with altered synthetic voices). It belongs to the note about turns shorter than 0.5 seconds under 3C.
+- [ ] Look at the hosted build of the packaged macOS app at `0911e1eb` before the release. It had no result yet when Phase 6 was closed.
 - [ ] Windows, by a person at the PC: unplug a real microphone and a real output, mute a real headset, a microphone with one side only, two real speakers, a notification with the window behind another one, sleep, a changed clock, and an icon pinned by hand before an upgrade ([lists](docs/development/V0_5_QUALIFICATION.md#windows)).
 
 Found during Phase 6 on macOS, older than `v0.5.3` and no recording is lost:

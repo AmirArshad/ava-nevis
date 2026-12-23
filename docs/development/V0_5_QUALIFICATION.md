@@ -37,7 +37,7 @@ Windows 11 x64 (build 26300), NVIDIA GeForce RTX 4070 `12 GB`, driver `621.47`, 
 
 The Sandbox guest is Windows 11 build 26100 without a GPU and without a microphone. The Store package was signed for the guest with a throwaway certificate that only the guest trusted.
 
-**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. The job that builds the packaged macOS app got no hosted Mac at `01dcf742` and on the first try at `0911e1eb`. The second try at `0911e1eb` was running when this was written.
+**Hosted runs:** at `0911e1eb` the tests on Windows, Linux and macOS, the frontend job and the audits passed. The job that builds the packaged macOS app got no hosted Mac at `01dcf742` and on the first try at `0911e1eb`. The second try at `0911e1eb` got one and was still building when Phase 6 was closed, so its result is not recorded here. The packaged app was built and checked on the Mac instead, see the macOS section.
 
 #### Fault found and fixed: a silent microphone became hiss
 
