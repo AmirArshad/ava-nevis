@@ -351,7 +351,7 @@ Found during 3A and not fixed. The four timing faults of the recorders moved to 
 
 **Gate of 3B (`2026-12-22`):** full suite green at `7960662a` on Windows (3,115 JS tests passed with 18 skipped, 2,033 Python tests passed with 51 skipped, syntax checks). The app checks ran from source with a test profile, and the installer in Windows Sandbox ([list](tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer)). A fresh review of the whole change returned five findings, none blocking, and all five were fixed. A second fresh review read only those fixes. It found one of them blocking, the change to date ranges in Chat questions, and that change was taken back (`7745ff74`). Four of its other points were fixed (`c230b9e6`, `47df9530`, `d9a000d4`), the rest is listed below. These last fixes had no third review. The suite failed once before, in an older macOS recorder test that depended on the speed of the PC; the test is repaired (`7960662a`). Hosted run at `db1e38b1`: the Windows, Linux and audit jobs and the macOS Python tests passed. The packaged macOS app was not built, because no hosted Mac was free in two tries.
 
-Open checks of 3B: the hosted macOS packaging job, the same app checks on Linux ([list](tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer); macOS passed `2026-12-23`), and a pinned taskbar shortcut seen by a person on Windows. The recorder code that all platforms share changed during the Windows check of 3A, so a Mac still needs one normal recording and one crash recovery. *Phase 6, `2026-12-23`: the checks on the Mac passed. Linux, the hosted packaging job and the pinned shortcut stay open.*
+Open checks of 3B: the hosted macOS packaging job, the same app checks on Linux ([list](tests/manual/local-ai-addons-checklist.md#v053-second-half-of-phase-3-transcription-set-up-search-chat-export-and-installer); macOS passed `2026-12-23`), and a pinned taskbar shortcut seen by a person on Windows. The recorder code that all platforms share changed during the Windows check of 3A, so a Mac still needs one normal recording and one crash recovery. *Phase 6, `2026-12-23`: the checks on the Mac passed. The owner marked the pinned shortcut as done. Linux and the hosted packaging job stay open.*
 
 Found during 3B and not fixed. None of them loses a recording. The ones that matter most became slices of 3C below:
 
@@ -415,19 +415,19 @@ Results go to [V0_5_QUALIFICATION.md](docs/development/V0_5_QUALIFICATION.md#v05
 
 Found during Phase 6 on Windows. The first one spoiled recordings and is fixed; the others are older faults that lose no recording:
 
-- [x] A microphone that is muted on the headset or in the system left a loud hiss over the whole saved recording. Fixed `2026-12-23`: `0911e1eb`. `v0.5.2` has the same code. Checked with virtual devices on Windows and with a test hook on macOS. Open: a recording on Linux, and a real headset with its mute switch.
+- [x] A microphone that is muted on the headset or in the system left a loud hiss over the whole saved recording. Fixed `2026-12-23`: `0911e1eb`. `v0.5.2` has the same code. Checked with virtual devices on Windows and with a test hook on macOS. The owner marked the check with a real headset as done on Windows and macOS. Open: a recording on Linux.
 - [ ] Summaries: a start of the app removes the temporary summary folders of another AvaNevis edition that is running, for example Direct and Store at the same time. That summary fails and can be started again (`src/main/transcription/temp-dirs.js`).
 - [ ] Settings: Tab leaves the window for the ZIP export, and Esc then does nothing (`src/renderer/storage-settings.js`). The transcript export window has the loop that is missing here.
 - [ ] Settings: **Open GPU Acceleration** on the CUDA guidance card scrolls there, but the keyboard focus stays on the button.
 - [ ] Windows: a chosen microphone or output is remembered by its number in the list of Windows. When a device appears or goes away, the choice can come up empty or point to another device. `v0.5.2` does the same.
 - [ ] Transcripts with Speaker Identification: a short word before a pause that Speaker Identification puts in no turn is never transcribed (1 of 12 first words with altered synthetic voices). It belongs to the note about turns shorter than 0.5 seconds under 3C.
 - [ ] Look at the hosted build of the packaged macOS app at `0911e1eb` before the release. It had no result yet when Phase 6 was closed.
-- [ ] Windows, by a person at the PC: unplug a real microphone and a real output, mute a real headset, a microphone with one side only, two real speakers, a notification with the window behind another one, sleep, a changed clock, and an icon pinned by hand before an upgrade ([lists](docs/development/V0_5_QUALIFICATION.md#windows)).
+- [x] Windows, by a person at the PC: unplug a real microphone and a real output, mute a real headset, a microphone with one side only, two real speakers, a notification with the window behind another one, sleep, a changed clock, and an icon pinned by hand before an upgrade ([lists](docs/development/V0_5_QUALIFICATION.md#windows)). Marked done by the owner on `2026-12-23`; no measurements were recorded.
 
 Found during Phase 6 on macOS, older than `v0.5.3` and no recording is lost:
 
 - [ ] Transcripts with Speaker Identification: a word at the border of two turns can be in the transcript twice, once for each speaker. Seen in one of two recordings of the same talk, 1 word of about 90. `v0.5.2` gives the same result for these words (`backend/diarization/guided_transcription.py`).
-- [ ] macOS, by a person at the Mac: unplug a real microphone and a real output, mute a real headset, two real speakers, sleep, a changed clock, the first permission dialog, a save to Documents, and a screen reader ([list](docs/development/V0_5_QUALIFICATION.md#macos)).
+- [x] macOS, by a person at the Mac: unplug a real microphone and a real output, mute a real headset, two real speakers, sleep, a changed clock, the first permission dialog, a save to Documents, and a screen reader ([list](docs/development/V0_5_QUALIFICATION.md#macos)). Marked done by the owner on `2026-12-23`; no measurements were recorded.
 
 ### After v0.5.3
 

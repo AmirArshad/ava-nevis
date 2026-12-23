@@ -20,7 +20,7 @@ Every line names the commit and the build it ran on. A fix to product code after
 
 Windows 11 x64 (build 26300), NVIDIA GeForce RTX 4070 `12 GB`, driver `621.47`, Electron `46.0.0-beta.7`, package version still `0.5.2`. All runs used test profiles and synthetic speech. "First build" means the installers built from `01dcf742`, which has the product code of `3f1e85ce`. "Final build" means the installers built from `0911e1eb`.
 
-**Outcome:** the Windows lines of 6.1 to 6.4 passed on the named builds. One fault that spoiled recordings was found and fixed. Open: the checks that need a person at the PC, listed below, and signing.
+**Outcome:** the Windows lines of 6.1 to 6.4 passed on the named builds. One fault that spoiled recordings was found and fixed. The owner marked the checks that need a person at the PC as done. Open: signing.
 
 #### 6.1 Suite, installers and clean installs
 
@@ -111,15 +111,15 @@ All of these are older than `v0.5.3` and none loses a recording. They are in [to
 - The button of the CUDA guidance card scrolls to GPU Acceleration, but the keyboard focus stays on the button.
 - A chosen microphone or output is remembered by its number in the list of Windows. When a device appears or goes away, the choice can come up empty or point to another device. Seen once here: an output went away and the choice was empty.
 
-#### Not checked, with the reason
+#### Checks by a person, and what was not checked
 
-- A real microphone and a real output unplugged, a real headset with its mute switch, a microphone that delivers one side only, two real speakers, a notification while the window is behind another one, sleep, a changed clock, and an icon pinned by hand: they need a person at the PC.
+- A real microphone and a real output unplugged, a real headset with its mute switch, a microphone that delivers one side only, two real speakers, a notification while the window is behind another one, sleep, a changed clock, and an icon pinned by hand: not part of the runs above, because they need a person at the PC. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 - Repair of an old `b9173` runtime and set-up through a folder link: not run on a packaged build; both keep their automated tests.
 - Windows 10, a CPU-only PC other than the Sandbox guest, a signed installer and the live update: not part of this phase.
 
 ### macOS
 
-**Outcome:** the macOS lines of 6.1, 6.2 and 6.4 passed on the named builds. No fault of `v0.5.3` is open on macOS. Open: the checks that need a person at the Mac, listed at the end, and notarization.
+**Outcome:** the macOS lines of 6.1, 6.2 and 6.4 passed on the named builds. No fault of `v0.5.3` is open on macOS. The owner marked the checks that need a person at the Mac as done. Open: notarization.
 
 Apple M4 Pro, built-in microphone and speakers, only test profiles. "First build" is the signed, not notarized app from `c65408ae`. "Final build" is the same from `0911e1eb`. The scripts drove the real app, played known sounds at known times and looked for them in the saved files, so nothing here was judged by ear.
 
@@ -161,7 +161,7 @@ Quiet Greek was over its limit with 20 samples (+2.06, which is 8 words). As the
 
 The add-on, Chat, export and import checks that Phase 3 left open for macOS all passed on the first build ([list](../../tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3)). Of these, the Chat checks and the cancelled Repair were repeated on the final build. The others were not, because `0911e1eb` changes only how loud a saved recording is.
 
-**Not checked, because it needs a person at the Mac:** a real microphone and a real output device unplugged, the first permission dialog, sleep and a changed system clock while recording, a save to Documents with its permission dialog, a real headset with its mute switch, two real people who take short turns, and a screen reader. The notarized build belongs to the release.
+**By a person at the Mac, not part of the runs above:** a real microphone and a real output device unplugged, the first permission dialog, sleep and a changed system clock while recording, a save to Documents with its permission dialog, a real headset with its mute switch, two real people who take short turns, and a screen reader. The notarized build belongs to the release. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 
 ### Linux
 

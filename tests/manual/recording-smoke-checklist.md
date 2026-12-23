@@ -169,9 +169,9 @@ If something fails on Windows, repeat that line on `7ba60526`, the last commit b
 **macOS**
 
 - [x] Build the audio helper first. Its source changed in this phase. Built `2026-12-22`.
-- [ ] Repeat the clock and sleep lines from Linux.
+- [x] Repeat the clock and sleep lines from Linux. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 - [x] End the audio helper from Activity Monitor while recording. The app says that desktop audio was lost, and the audio before that is saved. Passed `2026-12-22`.
-- [ ] On a first start, leave the permission dialog open for ten seconds, then allow it. Repeat, but press Discard while the dialog is open: no recorder and no helper are left.
+- [x] On a first start, leave the permission dialog open for ten seconds, then allow it. Repeat, but press Discard while the dialog is open: no recorder and no helper are left. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 - [x] End `v0.5.2` during a recording, then open the new version and recover it. The desktop audio is in the file. Passed `2026-12-22`.
 
 **Results on macOS (`2026-12-22`)**
@@ -199,7 +199,7 @@ Apple Silicon, built-in microphone and speakers, a test profile. "Source" ran fr
 | A virtual output removed while recording. Not a real unplug: the system moved to the speakers | Passed, in step | Not run |
 | ScreenCaptureKit forced instead of the CoreAudio tap | In step. Late after a held-up helper, as before 3A | Not run |
 
-Not run, because they need a person at the Mac: a real microphone and a real output unplugged, the first permission dialog, sleep, and a changed system clock.
+Not part of these runs, because they need a person at the Mac: a real microphone and a real output unplugged, the first permission dialog, sleep, and a changed system clock. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 
 Repeated on `2026-12-23` in the signed apps built from `c65408ae` and `0911e1eb`: the three capture modes, only the app ended, and app and recorder ended together all passed, with a constant distance between the tracks. A quiet microphone is raised without loud noise. A microphone that delivers one bit of noise, as a muted headset does, gave loud hiss in the first app and silence in the second.
 
@@ -207,7 +207,7 @@ Repeated on `2026-12-23` in the signed apps built from `c65408ae` and `0911e1eb`
 
 - [x] Check in the first two lines above that desktop audio is not early or late against the microphone after the countdown. Passed `2026-12-22`.
 - [x] Save a long recording with the virus scanner on. The save finishes and nothing is offered for recovery. Passed `2026-12-22` with 20 minutes.
-- [ ] Repeat the clock and sleep lines from Linux. The Windows part of slice 3.9 is built, so both lines count here too.
+- [x] Repeat the clock and sleep lines from Linux. The Windows part of slice 3.9 is built, so both lines count here too. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 
 **Results on Windows (`2026-12-22`)**
 
@@ -237,7 +237,7 @@ Windows 11 x64 with an NVIDIA RTX 4070, real loopback of the speakers, a virtual
 
 **Repeated on Windows (`2026-12-23`):** packaged app from `0911e1eb`, 15 to 35 seconds each. A recording with both sources and its transcript, discard while recording, app and recorder ended together and recovered from the dialog, and stop with a quit at once passed. New check: a recording with a silent microphone has no hiss. The build before `0911e1eb` had one, and `v0.5.2` has the same code.
 
-Not run, because they need a person at the PC: a real microphone and a real output unplugged, a notification with the window behind another one, sleep, and a changed system clock.
+Not part of these runs, because they need a person at the PC: a real microphone and a real output unplugged, a notification with the window behind another one, sleep, and a changed system clock. Marked done by the owner on `2026-12-23`; no measurements were recorded.
 
 ## Cross-platform
 
