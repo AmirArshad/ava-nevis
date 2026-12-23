@@ -201,6 +201,8 @@ Apple Silicon, built-in microphone and speakers, a test profile. "Source" ran fr
 
 Not run, because they need a person at the Mac: a real microphone and a real output unplugged, the first permission dialog, sleep, and a changed system clock.
 
+Repeated on `2026-12-23` in the signed apps built from `c65408ae` and `0911e1eb`: the three capture modes, only the app ended, and app and recorder ended together all passed, with a constant distance between the tracks. A quiet microphone is raised without loud noise. A microphone that delivers one bit of noise, as a muted headset does, gave loud hiss in the first app and silence in the second.
+
 **Windows**
 
 - [x] Check in the first two lines above that desktop audio is not early or late against the microphone after the countdown. Passed `2026-12-22`.

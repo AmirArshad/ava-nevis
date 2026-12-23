@@ -115,7 +115,47 @@ All of these are older than `v0.5.3` and none loses a recording. They are in [to
 
 ### macOS
 
-Not started.
+Apple M4 Pro, built-in microphone and speakers, only test profiles. "First build" is the signed, not notarized app from `c65408ae`. "Final build" is the same from `0911e1eb`. The scripts drove the real app, played known sounds at known times and looked for them in the saved files, so nothing here was judged by ear.
+
+**6.1, suite and installer**
+
+| Check | Result |
+|---|---|
+| Full suite on `0911e1eb` | Passed: 3,158 JS tests with 13 skipped, 2,158 Python tests with 12 skipped, syntax checks. On `01dcf742` one JS test file hung on a Mac whose Node keeps its library in a separate file. Only the test was wrong (`c65408ae`). |
+| Signed app, DMG and ZIP | Passed on both builds: both packaging verifiers and the strict signature check. Final DMG: `1,006,905,871` bytes, SHA-256 `a79caca1a8a23f906076726429c02734c9777c3232f097bd1bad456d894fc0e9`. Gatekeeper refuses it, as expected without notarization |
+| `soxr` source offer in the package | Present |
+
+**6.2, Parakeet `bfloat16` against `float32`**
+
+The limits were written down before the first run. Speech: FLEURS (CC-BY-4.0), development split, 25 languages, scored with the script of this repository. Both runs used the same audio and the same code of the app.
+
+| Audio | Samples | Word error rate `bfloat16` | `float32` | Difference | Limit | Result |
+|---|---|---|---|---|---|---|
+| Clean | 1,000 | 12.98 % | 12.98 % | +0.01 | 0.25, one language 1.0 | Passed, largest +0.54 (Slovenian) |
+| Quiet, 40 dB lower | 500 | 18.44 % | 18.37 % | +0.07 | 0.25, one language 1.5 | Passed after one repeat, see below |
+| Noisy, 5 dB above noise and other voices | 500 | 32.02 % | 32.10 % | -0.08 | 0.5, one language 2.0 | Passed, largest +1.93 (Danish) |
+| One file of 47 minutes in 6 languages | 1 | 12.67 % | 12.67 % | 0.00 | 0.25 | Passed, 4,746 and 4,744 words |
+
+Quiet Greek was over its limit with 20 samples (+2.06, which is 8 words). As the limits demanded, it ran again on 100 new samples: -0.04 quiet and -0.22 clean. `bfloat16` needs 1.75 GB of GPU memory at its peak instead of 3.2 GB, and took 21.6 s instead of 25.7 s for the long file. The noisy numbers are high in some languages with both number formats, so they say nothing against `bfloat16`.
+
+**6.2, stalled microphone writer.** Passed on the first build. The disk write of the microphone was blocked 15 seconds into a recording. The app showed `RECORDING_THREAD_FAILED` while recording, 30.3 s after the stall, and the recorder ended after 61.4 s. The app offered the recording for recovery. The recovered file holds all of the desktop audio, and the microphone up to the stall.
+
+**6.4, dialogs, focus and visualizer.** Passed at scale 1 and 2, with one older fault. The scale was set in the app window, not on a second display. Set-up, import, summary, transcript export, "Parakeet set up" and recovery dialogs fade in and out, keep the focus inside and give it back. The set-up, import and "Parakeet set up" dialogs were checked from source. The ZIP export dialog lets Tab leave it (`todo.md`). No tab of the app scrolls sideways. The canvases of the visualizer are not created before the first recording, only those of the recorded sources are created, and they are released after Stop.
+
+**Recording and recovery**
+
+| Check | First build | Final build |
+|---|---|---|
+| All three capture modes: Stop ends without an error, everything played is in the file, both tracks stay 0.09 s apart | Passed | Passed |
+| Transcript of two voices that take short turns: the first word of every turn is there, once. The voices were synthetic | Passed | Every first word is there. One word ("Who") was in the transcript twice, once for each speaker. `v0.5.2` gives the same result for the same words, see `todo.md` |
+| Only the app ended: the recorder saves by itself, in History, in step | Passed | Passed |
+| App and recorder ended together, then recovered, in step | Passed | Passed |
+| Quiet but audible microphone: raised to a normal level, no loud noise | Passed | Passed |
+| Microphone that delivers one bit of noise, as a muted headset does (put in place by a test hook) | Failed: microphone only gave loud hiss at -10 dB. With desktop audio no hiss | Passed: silent, at -90 dB |
+
+The add-on, Chat, export and import checks that Phase 3 left open for macOS all passed on the first build ([list](../../tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3)). They were not repeated on the final build, because `0911e1eb` changes only how loud a saved recording is.
+
+**Not checked, because it needs a person at the Mac:** a real microphone and a real output device unplugged, the first permission dialog, sleep and a changed system clock while recording, a save to Documents with its permission dialog, a real headset with its mute switch, two real people who take short turns, and a screen reader. The notarized build belongs to the release.
 
 ### Linux
 
