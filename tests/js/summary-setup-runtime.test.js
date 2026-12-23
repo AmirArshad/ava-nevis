@@ -599,3 +599,24 @@ test('the smoke test gets the cancel signal, on a new install and on a check', a
     assert.deepEqual(request.summaryCudaStatus, { statusCode: 'ready', ready: true });
   }
 });
+
+test('a file that is held for a moment does not end the setup', async (t) => {
+  const moves = ['runtime -> runtime.backup', 'runtime.staging -> runtime', 'weights 0.download -> weights 0'];
+  for (const move of moves) {
+    const f = createSummaryFixture(t);
+    damagedRuntime(f);
+    let held = 2;
+    const result = await f.run({
+      on: {
+        [move]: () => {
+          if (held === 0) return;
+          held -= 1;
+          throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+        },
+      },
+    });
+    assert.equal(held, 0, move);
+    assert.equal(result.record.entry.status, 'ready', move);
+    assert.deepEqual(result.files, { 'weights 0': 'weights', runtime: 'new' }, move);
+  }
+});

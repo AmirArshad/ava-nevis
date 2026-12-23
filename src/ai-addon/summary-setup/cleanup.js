@@ -16,6 +16,7 @@ const {
   describeLegacySummaryRuntimeRepair,
   readSetupStatus,
 } = require('./setup-helpers');
+const { renameWithRetrySync } = require('../../main-process/rename-retry');
 
 function createSummarySetupCleanup({
   request, summarySetupState, entryBeforeSetup, hadValidModelBeforeSetup, hadValidRuntimeBeforeSetup,
@@ -26,7 +27,6 @@ function createSummarySetupCleanup({
     runExclusiveMutation, isStore,
   } = request;
   const rmSync = bindFsMethod(fsModule, 'rmSync');
-  const renameSync = bindFsMethod(fsModule, 'renameSync');
   const existsSync = (target) => fsModule.existsSync(target);
   const modelPaths = getSummaryArtifactFilePaths(userDataDir, artifact).map((file) => file.filePath).filter(Boolean);
   const modelPathsBeforeSetup = modelPaths.filter(existsSync);
@@ -56,7 +56,7 @@ function createSummarySetupCleanup({
       if (existsSync(targetDir)) {
         removeBestEffort(backupDir);
       } else {
-        renameSync(backupDir, targetDir);
+        renameWithRetrySync(backupDir, targetDir, fsModule);
       }
     });
   };
@@ -66,7 +66,7 @@ function createSummarySetupCleanup({
     summarySetupState.promotedRuntimeState = null;
     await runExclusiveMutation(async () => {
       rmSync(targetDir, { recursive: true, force: true });
-      if (hadBackup && existsSync(backupDir)) renameSync(backupDir, targetDir);
+      if (hadBackup && existsSync(backupDir)) renameWithRetrySync(backupDir, targetDir, fsModule);
     });
   };
 

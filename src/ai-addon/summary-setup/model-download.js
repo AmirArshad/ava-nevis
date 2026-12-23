@@ -20,6 +20,7 @@ const {
   bindFsMethod,
   hashFileSha256,
 } = require('../manifest-store');
+const { renameWithRetrySync } = require('../../main-process/rename-retry');
 
 // Keeps a file from an earlier run when its full hash still matches, and removes it
 // when it does not. `done` ends the setup with the status promise in `result`.
@@ -209,7 +210,7 @@ async function verifyAndInstallShard({
     throw new Error('File system does not support installing summary setup artifacts.');
   }
   try {
-    await runExclusiveMutation(async () => renameSync(tempPath, artifactPath));
+    await runExclusiveMutation(async () => renameWithRetrySync(tempPath, artifactPath, fsModule));
   } catch (installError) {
     return endFailedDownload(installError?.message || 'Failed to install downloaded summary setup artifact.', { failedPath: artifactPath });
   }

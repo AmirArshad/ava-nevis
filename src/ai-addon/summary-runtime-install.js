@@ -31,6 +31,7 @@ const {
   createStoreRuntimeDownloadDisabledError,
   normalizeDistributionCapabilities,
 } = require('../main/distribution-mode');
+const { renameWithRetrySync } = require('../main-process/rename-retry');
 
 function isStoreSummaryDistribution(distributionMode) {
   return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
@@ -233,7 +234,7 @@ async function installSummaryRuntime({
       }
       throw new Error('File system does not support installing summary runtime archives.');
     }
-    fsModule.renameSync(tempPath, archivePath);
+    renameWithRetrySync(tempPath, archivePath, fsModule);
     emitSafeProgress(emitProgress, {
       feature: 'summary',
       phase: 'extracting-runtime',

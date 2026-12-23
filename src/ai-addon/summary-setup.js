@@ -35,6 +35,7 @@ const {
 } = require('./manifest-store');
 
 const { extractRuntimeArchive } = require('./archive-install');
+const { renameWithRetrySync } = require('../main-process/rename-retry');
 
 const { isStoreSummaryDistribution, installSummaryRuntime } = require('./summary-runtime-install');
 const {
@@ -130,7 +131,7 @@ async function setupSummaryModel({
             throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
             if (!fsModule.existsSync(sharedRuntimeDir)) {
               fsModule.mkdirSync(path.dirname(sharedRuntimeDir), { recursive: true });
-              fsModule.renameSync(candidate.runtimeDir, sharedRuntimeDir);
+              renameWithRetrySync(candidate.runtimeDir, sharedRuntimeDir, fsModule);
             }
           });
         } catch (error) {
