@@ -379,7 +379,7 @@ Found during 3B and not fixed. None of them loses a recording. The ones that mat
 - [x] **`3.48`** Importing audio with Qwen3-ASR as the engine stays blocked until Settings was opened once (audit A6#1). Done `2026-12-22`: `aa6eac16`. Checked in the real app: an import could be confirmed 0.9 seconds after the window for it opened, straight after a start.
 - [x] **`3.49`** Dependencies: newest Electron 46 (stable when it is out, else the newest beta), `filelock` 4.6.2, `dompurify` 3.5.2, `marked` 18.4.4. `protobuf` 7.37.0 is already in. `huggingface-hub` 2.8.0 waits for `v0.5.4`, because it changes how downloads resume and needs real downloads on each system. Done `2026-12-22`: Electron `46.0.0-beta.7` (`859a8286`; no stable 46 yet), `filelock` (`9580af61`), `dompurify` (`045a13da`), `marked` (`1dd3852f`). `npm audit` finds nothing, and the requirements closure check passes for all three systems. The Parakeet lock files did not change, so no add-on asks for Repair.
 
-**Gate of 3C (`2026-12-22`):** full suite green at `0d2be7ce` on Windows (3,153 JS tests passed with 19 skipped, 2,114 Python tests passed with 51 skipped, syntax checks). The changed features ran in the app from source with a test profile ([list](tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3)). A fresh review of the whole change found nothing blocking and no fault that 3C added. Two of its four points are older faults and are listed below; the other two led to corrected comments and a test label (`0d2be7ce`). No second review was needed. As decided, there was no installer, Windows Sandbox or upgrade run; Phase 6 does those.
+**Gate of 3C (`2026-12-22`):** full suite green at `0d2be7ce` on Windows (3,153 JS tests passed with 19 skipped, 2,114 Python tests passed with 51 skipped, syntax checks). The changed features ran in the app from source with a test profile ([list](tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3)). A fresh review of the whole change found nothing blocking and no fault that 3C added. Two of its four points are older faults and are listed below; the other two led to corrected comments and a test label (`0d2be7ce`). No second review was needed. As decided, there was no installer, Windows Sandbox or upgrade run; Phase 6 does those. The first hosted run (`4585a63a`) failed on Linux and macOS in one Chat test that depended on the speed of the machine. The test is repaired (`3f1e85ce`), the app did not change. In the hosted run at `3f1e85ce` the Windows, Linux, frontend and audit jobs passed; the macOS tests still waited for a hosted Mac. The packaged macOS app of 3C was not built by a hosted run.
 
 Open checks of 3C: one recording on a Mac (`3.46`), and on Linux and macOS a cancel of Qwen3-ASR and an export with one unreadable recording ([list](tests/manual/local-ai-addons-checklist.md#v053-last-fixes-of-phase-3)). They are part of Phase 6.
 
@@ -394,13 +394,23 @@ Found during 3C and not fixed. None of them loses a recording:
 - [ ] After a lost library file, a scan imports a recording whose transcription had failed or was cancelled as waiting, and it starts by itself with the default engine unless its own request was kept.
 ### Phase 6 — Qualification and release cut
 
+Results go to [V0_5_QUALIFICATION.md](docs/development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), one section per machine. A slice is ticked when all its lines are. The open checks of Phases 2, R and 3 are part of this phase.
+
 - [ ] **`6.1`** Full suite, then installers built on a matching host for each platform.
+  - [ ] Windows
+  - [ ] macOS
+  - [ ] Linux
 - [ ] **`6.2`** **Deep hardware checks:**
-  - **CUDA 13 guidance card on Store MSIX:** verify the guidance-only card. The real CUDA 12 → CUDA 13 migration check on Windows Direct and Linux was dropped on `2026-12-21`: no CUDA 12 machine is available. The migration card keeps its automated tests and has never run on a real CUDA 12 install.
-  - **Linux x86_64 stress checks:** multi-hour recording & transcription disk/`tmpfs` check verifying `<userData>/temp/parakeet/` keeps decoded PCM off `/tmp` `tmpfs` and `ENOSPC`/low-space fallback decodes per-window; GPU-unavailable CUDA admission smoke (guided and unguided) confirming fail-closed `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs with zero CPU fallback.
-  - **macOS arm64 deep checks:** 25-language Parakeet v3 MLX `bfloat16` WER qualification plus quiet, noisy, and long-recording audio accuracy checks against `float32`; forced mic-writer stall smoke on packaged `AvaNevis.app` confirming live `RECORDING_THREAD_FAILED` stdout event delivery and recoverable output reporting.
-- [ ] **`6.3`** **Summary quality & cross-OS truncation checks:** formal A/B output quality comparison of `llama-server` (`response_format: json_object` + chat template) vs `llama-cli` across supported summary templates and languages, plus Windows confirmation of the long-summary JSON truncation fix.
-- [ ] **`6.4`** **Cross-platform UI visual & accessibility pass:** formal inspection of modal open/close fades, keyboard focus restoration, and lazy audio visualizer canvases across macOS, Windows, and Linux (Wayland/Hyprland) at standard and HiDPI scales.
+  - [ ] **Windows, CUDA 13 guidance card on Store MSIX:** verify the guidance-only card. The real CUDA 12 → CUDA 13 migration check on Windows Direct and Linux was dropped on `2026-12-21`: no CUDA 12 machine is available. The migration card keeps its automated tests and has never run on a real CUDA 12 install.
+  - [ ] **macOS arm64:** 25-language Parakeet v3 MLX `bfloat16` WER qualification plus quiet, noisy, and long-recording audio accuracy checks against `float32`; forced mic-writer stall smoke on packaged `AvaNevis.app` confirming live `RECORDING_THREAD_FAILED` stdout event delivery and recoverable output reporting.
+  - [ ] **Linux x86_64:** multi-hour recording & transcription disk/`tmpfs` check verifying `<userData>/temp/parakeet/` keeps decoded PCM off `/tmp` `tmpfs` and `ENOSPC`/low-space fallback decodes per-window; GPU-unavailable CUDA admission smoke (guided and unguided) confirming fail-closed `PARAKEET_GPU_UNAVAILABLE` before Speakrs runs with zero CPU fallback.
+- [ ] **`6.3`** **Summary quality & cross-OS truncation checks:**
+  - [ ] Windows: formal A/B output quality comparison of `llama-server` (`response_format: json_object` + chat template) vs `llama-cli` across supported summary templates and languages.
+  - [ ] Windows: confirmation of the long-summary JSON truncation fix.
+- [ ] **`6.4`** **UI visual & accessibility pass:** formal inspection of modal open/close fades, keyboard focus restoration, and lazy audio visualizer canvases at standard and HiDPI scales.
+  - [ ] Windows
+  - [ ] macOS
+  - [ ] Linux (Wayland/Hyprland)
 - [ ] **`6.5`** Release notes, version bump, website sync and tag, each on its own instruction.
 
 ### After v0.5.3

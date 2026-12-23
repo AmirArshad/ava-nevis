@@ -4,6 +4,28 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## v0.5.3 Phase 6 qualification
+
+Every line names the commit and the build it ran on. A fix to product code after a run is listed here together with the checks that were repeated. What was not run is written down as open, with its reason.
+
+### Code under test
+
+| Commit | What changed for the app since the row above | Checks repeated |
+|---|---|---|
+| `3f1e85ce` | Start of Phase 6 | — |
+
+### Windows
+
+Not started.
+
+### macOS
+
+Not started.
+
+### Linux
+
+Open. Needs the CachyOS PC and the CPU-only Omarchy laptop.
+
 ## v0.5.3 slice 1.5: long diarised summary on real runs (2026-12-21)
 
 Slice `1.5` of `v0.5.3` proves the Phase 1 summary fix on real hardware in two steps. Both steps passed. No transcript or summary text is recorded here.
