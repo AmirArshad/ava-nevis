@@ -418,12 +418,14 @@ test('askHistory runs in the queue it is given', async (t) => {
   assert.equal(h.trace.includes('queue'), false);
 });
 
-test('a second question asked after a cancel is not touched by the first one, which still holds the slot', async (t) => {
-  let second;
+test('a second question asked after a cancel is not touched by the first one, which still holds the slot', { timeout: 20000 }, async (t) => {
+  // The first question ends before the second one is asked.
+  let askSecond;
+  const second = new Promise((resolve) => { askSecond = resolve; });
   const h = createChatHarness(t, {
-    on: { 'health#1': async (harness) => { await cancelLater(harness); second = harness.service.askHistory({ question: 'And now?' }); return false; } },
+    on: { 'health#1': async (harness) => { await cancelLater(harness); askSecond(harness.service.askHistory({ question: 'And now?' })); return false; } },
   });
-  const first = await h.ask();
+  const first = await h.ask({}, undefined, { alsoWaitFor: () => second });
   assert.equal(first.error.message, REASON);
   const result = await second;
   assert.equal(result.status, 'answered');

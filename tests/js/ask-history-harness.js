@@ -248,8 +248,11 @@ function createChatHarness(t, {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  /** Asks, and waits until the queue slot is free too. Returns `{ result }` or `{ error }`. */
-  h.ask = async (options = {}, ipcOptions) => {
+  /**
+   * Asks, and waits until the queue slot is free too. Returns `{ result }` or `{ error }`.
+   * `alsoWaitFor` returns another question of the test, which may take the slot after this one.
+   */
+  h.ask = async (options = {}, ipcOptions, { alsoWaitFor } = {}) => {
     // The service's timers do not keep the process alive, and neither do the fakes.
     const keepAlive = setInterval(() => {}, 5);
     let outcome;
@@ -260,6 +263,7 @@ function createChatHarness(t, {
     }
     h.trace.push('settled');
     try {
+      await alsoWaitFor?.();
       const deadline = Date.now() + 5000;
       while (h.openSlots > 0 && Date.now() < deadline) await nextTurn(); // eslint-disable-line no-await-in-loop
       for (let i = 0; i < 4; i += 1) await nextTurn(); // eslint-disable-line no-await-in-loop
