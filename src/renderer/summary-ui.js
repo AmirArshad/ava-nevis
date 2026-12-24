@@ -1,4 +1,4 @@
-// Summaries of the open recording: generation, progress, errors and the language confirmation.
+// Summaries of the open recording: generation, progress, errors and the summary language.
 
 let summaryGenerationCancelling = false;
 
@@ -29,7 +29,7 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
 
   if (!meetingIdsEqual(currentMeetingId, meetingId)) return;
   if (fullMeeting?.summary) {
-    renderSummaryMarkdown(fullMeeting.summary, { stale: fullMeeting.summaryStale });
+    renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
     // The saved summary stays on screen, so say why a new one was not made.
     if (isError) showAppToast(message, 'error', 8000);
   } else {
@@ -41,7 +41,7 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
 
 // Generate summary never opens Settings by itself. When no model is ready it
 // leaves the user on the recording with a button that does.
-function offerSummarySetupInSettings(meetingId, message, { showButton = true, buttonLabel = 'Open AI Add-ons in Settings', detailsLine = '' } = {}) {
+function offerSummarySetupInSettings(meetingId, message, { showButton = true, buttonLabel = 'Open AI Add-ons', detailsLine = '' } = {}) {
   const summaryEl = document.getElementById('meeting-summary');
   if (!summaryEl || !meetingIdsEqual(currentMeetingId, meetingId)) {
     return;
@@ -85,10 +85,18 @@ function renderSummaryMarkdown(markdown, options = {}) {
   if (markdown && markdown.trim()) {
     summaryEl.dataset.markdown = markdown;
     renderMarkdownInto(summaryEl, markdown, { aiLinkPolicy: true });
+    const note = window.summaryLanguageHelpers.getUnsureSummaryNote(options.meeting);
+    if (note) {
+      const status = document.createElement('p');
+      status.className = 'language-advice setting-description';
+      status.setAttribute('role', 'status');
+      status.textContent = note.text;
+      summaryEl.prepend(status);
+    }
     if (options.stale) {
       const warning = document.createElement('p');
       warning.className = 'summary-stale-warning';
-      warning.textContent = 'This summary may be stale because the transcript changed after it was generated. Regenerate it for the latest transcript.';
+      warning.textContent = 'The transcript changed after this summary was made. Generate it again for the latest version.';
       summaryEl.prepend(warning);
     }
     updateSummaryActionState();
@@ -276,14 +284,17 @@ function updateSummaryLanguageCaptions(meeting) {
   }
 }
 
-function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, sourceTranscriptHash, library = null) {
+function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library = null) {
   const modelSelect = document.getElementById('summary-model-select');
   const modelField = document.getElementById('summary-model-field');
   const manageModels = document.getElementById('summary-manage-models');
   const staticModelLabel = document.getElementById('summary-model-static-label');
   const usableModels = library ? usableSummaryModels(library) : [];
-  const defaultLanguage = preferredLanguage || meeting.language;
-  const modelLanguages = (item) => item?.qualifiedLanguages || item?.languagePolicy?.languages || [];
+  const helpers = window.summaryLanguageHelpers;
+  const settings = loadSettings();
+  const choice = helpers.getStartingSummaryChoice(meeting, { setting: settings.summaryLanguage, policy });
+  const defaultLanguage = helpers.resolveSummaryChoice(meeting, choice, policy).language;
+  const modelLanguages = (item) => item?.languagePolicy?.languages || [];
   let chatOnlyDefaultName = null;
   let autoSelectedModelId = null;
   if (modelField) modelField.hidden = !library;
@@ -291,8 +302,8 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
   if (library && modelSelect) {
     modelSelect.replaceChildren();
     const defaultUsable = usableModels.some((model) => model.modelId === library.defaultModelId);
-    if (!defaultUsable && usableModels.length !== 1) modelSelect.add(new Option('Choose an available model', ''));
-    for (const model of usableModels) modelSelect.add(new Option(`${model.modelName}${model.modelId === library.defaultModelId ? ' · Default' : ''}`, model.modelId));
+    if (!defaultUsable && usableModels.length !== 1) modelSelect.add(new Option('Choose an installed model', ''));
+    for (const model of usableModels) modelSelect.add(new Option(`${model.modelName}${model.modelId === library.defaultModelId ? ' · Main' : ''}`, model.modelId));
     let initialModelId = defaultUsable ? library.defaultModelId : '';
     const defaultModel = defaultUsable ? usableModels.find((item) => item.modelId === library.defaultModelId) : null;
     if (defaultModel && modelLanguages(defaultModel).length === 0) {
@@ -310,7 +321,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
       modelSelect.disabled = false;
       if (staticModelLabel) {
         staticModelLabel.hidden = false;
-        staticModelLabel.textContent = `${usableModels[0].modelName}${usableModels[0].modelId === library.defaultModelId ? ' · Default' : ''}`;
+        staticModelLabel.textContent = `${usableModels[0].modelName}${usableModels[0].modelId === library.defaultModelId ? ' · Main' : ''}`;
       }
     } else if (usableModels.length === 0) {
       modelSelect.value = '';
@@ -369,43 +380,46 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
     }
   }
   const previousFocus = document.activeElement;
-  select.replaceChildren();
-  const placeholder = document.createElement('option');
-  placeholder.value = '';
-  placeholder.textContent = 'Choose transcript language…';
-  select.appendChild(placeholder);
-  for (const id of sortLanguages(Object.keys(policy.names || {}))) {
-    const name = policy.names[id];
-    const option = document.createElement('option');
-    option.value = id;
-    option.textContent = `${name}${policy.languages.includes(id) ? '' : ' — summaries unavailable'}`;
-    select.appendChild(option);
-  }
-  select.value = Object.hasOwn(policy.names || {}, defaultLanguage) ? defaultLanguage : '';
+  fillSummaryLanguages(select, settings, policy, helpers.resolveRecordingLanguage(meeting, policy.languages), choice);
   let saving = false;
-  const selectedModel = () => usableModels.find((item) => item.modelId === modelSelect?.value);
-  const selectedLanguages = (model) => model?.qualifiedLanguages || model?.languagePolicy?.languages || (model && model.modelId !== library?.defaultModelId ? [] : policy.languages);
+  let switched = '';
+  const modelNote = document.getElementById('summary-model-note');
+  const advice = document.getElementById('summary-language-advice');
+  const action = document.getElementById('summary-model-advice-action');
   const update = () => {
-    const model = selectedModel();
-    const languages = selectedLanguages(model);
-    for (const option of (select.options || [])) {
-      if (option.value && policy.names?.[option.value]) option.textContent = `${policy.names[option.value]}${languages.includes(option.value) ? '' : ' — summaries unavailable'}`;
-    }
-    const name = policy.names?.[select.value];
-    const available = languages.includes(select.value) && (!library || Boolean(model));
+    const model = usableModels.find(item => item.modelId === modelSelect?.value);
+    const { language } = helpers.resolveSummaryChoice(meeting, select.value, policy);
+    const available = library ? modelLanguages(model).includes(language) : policy.languages.includes(language);
     submit.disabled = saving || !available;
-    const summaryHelpers = typeof window !== 'undefined' ? window.summaryLanguageHelpers : null;
-    const handoff = !name
-      ? summaryHelpers?.resolveSummaryLanguageHandoff?.(meeting?.detectedLanguage || meeting?.language, { ...policy, languages })
-      : null;
-    message.textContent = library && !model ? 'The default model is unavailable. Choose an installed model.'
-      : !languages.length ? 'This model is Chat-only on this device. Choose another model for summaries.'
-      : !name ? (handoff?.message || 'Choose the main language spoken in this recording.')
-      : available
-        ? (chatOnlyDefaultName && model?.modelId === autoSelectedModelId
-          ? `Summary will use ${name}. (${chatOnlyDefaultName} is Chat-only on this device.)`
-          : `Summary will use ${name}.`)
-        : `Summaries are not available for ${name} with this model.`;
+    const messages = helpers.getSummaryChoiceMessages(meeting, select.value, policy);
+    const lines = messages.map(item => item.text);
+    if (!messages.some(item => item.key.startsWith('differentLanguage'))) lines.unshift(`Written in ${policy.names?.[language] || helpers.resolveLanguageDisplayName(language)}.`);
+    let modelText = '';
+    if (switched) modelText = `Uses ${switched} for this summary only.`;
+    else if (chatOnlyDefaultName && model?.modelId === autoSelectedModelId) {
+      modelText = `Using ${model.modelName} for this summary. ${chatOnlyDefaultName} is for Chat only on this device.`;
+    }
+    if (modelNote) {
+      modelNote.textContent = modelText;
+      modelNote.hidden = !modelText;
+    }
+    message.textContent = available ? lines.join(' ')
+      : model ? `${model.modelName} is for Chat only on this device. Choose another model for summaries.`
+      : 'Your main model isn’t available. Pick another installed model.';
+    const note = available && helpers.getWeakLanguageNote({ model, language, usableModels, defaultModelId: library?.defaultModelId });
+    if (advice) {
+      advice.hidden = !note;
+      document.getElementById('summary-model-advice-text').textContent = note?.text || '';
+      action.disabled = saving;
+      action.textContent = note?.action.text || '';
+      action.onclick = note ? () => {
+        if (!note.betterModelId) return manageModels.click();
+        modelSelect.value = note.betterModelId;
+        switched = note.values.betterModel;
+        update();
+        modelSelect.focus();
+      } : null;
+    }
   };
   update();
   modal.classList.remove('hidden');
@@ -416,6 +430,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
       if (closed) return;
       closed = true;
       stopSpeakerPreview?.();
+      if (action) action.onclick = null;
       controller.abort();
       if (dedicatedPlayer) {
         dedicatedPlayer.removeAttribute('src');
@@ -433,7 +448,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
     const onSubmit = async (event) => {
       event.preventDefault();
       if (saving || submit.disabled) return;
-      const transcriptLanguage = select.value;
+      const request = helpers.buildSummaryLanguageRequest(meeting, select.value, policy);
       const selectedModelId = modelSelect?.value || null;
       const template = formatSelect.value;
       const editedNames = { ...names };
@@ -448,7 +463,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
       if (Object.keys(updates).length) {
         saving = true;
         submit.disabled = true;
-        message.textContent = 'Saving recording details…';
+        message.textContent = 'Saving speaker names…';
         try {
           const updated = await window.electronAPI.updateMeeting(meeting.id, updates);
           if (typeof clearInFlightQueueHistoryRefresh === 'function') {
@@ -481,12 +496,12 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
           if (closed) return;
           saving = false;
           update();
-          message.textContent = 'Could not save recording details. Try again, or reopen Prepare summary if the transcript changed.';
+          message.textContent = 'Couldn’t save speaker names. Try again, or close and reopen Prepare summary.';
           console.warn('Summary preparation update failed:', error.message);
           return;
         }
       }
-      close({ transcriptLanguage, modelId: selectedModelId, template });
+      close({ ...request, modelId: selectedModelId, template });
     };
     const onCancel = () => close(null);
     const onKey = (event) => {
@@ -505,7 +520,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
     form.addEventListener('submit', onSubmit);
     select.addEventListener('change', update);
     modelSelect?.addEventListener('change', () => {
-      if (!selectedLanguages(selectedModel()).includes(select.value)) select.value = '';
+      switched = '';
       update();
     }, { signal: controller.signal });
     manageModels?.addEventListener('click', () => {
@@ -556,8 +571,8 @@ async function generateSummaryForMeeting(meetingId) {
     activeMeetingId: summaryGenerationMeetingId,
     cancelling: summaryGenerationCancelling,
   })) {
-    addLog('Summary generation cancelled. Transcript is unchanged.', 'warning');
-    await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary generation cancelled. Transcript is unchanged.');
+    addLog('Summary cancelled. Your transcript is unchanged.', 'warning');
+    await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.');
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
     updateSummaryGenerationButtons();
@@ -572,12 +587,12 @@ async function generateSummaryForMeeting(meetingId) {
       ? library.models?.some((model) => model && model.installed && summaryModelNeedsRepair(model)) === true
       : summaryStatus?.runtimeOutdated === true;
     const message = hasOutdatedRuntime
-      ? 'This model needs Repair before it can run.'
+      ? 'This model needs repair before it can run. Repair it in Settings > AI Add-ons.'
       : getSummarySetupMessage(summaryStatus);
     addLog(message, summaryStatus && summaryStatus.status === 'unsupported' ? 'error' : 'warning');
     await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: hasOutdatedRuntime || summaryStatus?.status === 'error' });
     offerSummarySetupInSettings(normalizedMeetingId, message, {
-      buttonLabel: hasOutdatedRuntime ? 'Open Repair in Settings' : 'Open AI Add-ons in Settings',
+      buttonLabel: hasOutdatedRuntime ? 'Repair in Settings' : 'Open AI Add-ons',
     });
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
@@ -586,27 +601,26 @@ async function generateSummaryForMeeting(meetingId) {
   }
 
   try {
-    const policy = summaryStatus?.languagePolicy || usableSummaryModels(library)[0]?.languagePolicy;
-    if (!policy || (!library && !policy.languages?.length)) throw new Error('No transcript languages have been checked for the installed model.');
+    const policy = (library && usableSummaryModels(library).find(item => item.languagePolicy?.languages?.length)?.languagePolicy) || summaryStatus?.languagePolicy;
+    if (!policy || (!library && !policy.languages?.length)) throw new Error('Choose an installed model');
     await historySpeakers?.flushPendingSaves();
-    const meeting = await window.electronAPI.getMeeting(normalizedMeetingId);
+    const meeting = await window.electronAPI.getMeeting(normalizedMeetingId, { textLanguage: true });
     const sourceTranscriptHash = await hashSummaryTranscript(meeting?.transcript);
     if (summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) throw new Error('Summary generation cancelled.');
-    const preferredLanguage = window.summaryLanguageHelpers.reusableSummaryLanguage(meeting, sourceTranscriptHash, policy);
-    const selection = await confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, sourceTranscriptHash, library);
-    const transcriptLanguage = selection?.transcriptLanguage;
-    if (!transcriptLanguage || summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) {
-      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary generation cancelled. Transcript is unchanged.', { showTab: false });
+    const selection = await prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library);
+    const summaryLanguage = selection?.summaryLanguage;
+    if (!summaryLanguage || summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) {
+      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.', { showTab: false });
       return;
     }
-    if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) showSummaryMessage(`Generating local summary in ${policy.names[transcriptLanguage]}…`);
-    addLog(`Generating local summary in ${policy.names[transcriptLanguage]}...`);
+    if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) showSummaryMessage(`Writing summary in ${policy.names[summaryLanguage]}…`);
+    addLog(`Writing summary in ${policy.names[summaryLanguage]}…`);
     lastSummaryErrorEvent = null;
     const summaryProfileSelect = document.getElementById('summary-profile-select');
     const result = await window.electronAPI.generateSummary({
       meetingId: normalizedMeetingId,
-      summaryLanguage: transcriptLanguage,
-      summaryLanguageSource: 'chosen',
+      summaryLanguage,
+      summaryLanguageSource: selection.summaryLanguageSource,
       sourceTranscriptHash,
       modelId: selection.modelId || undefined,
       template: selection.template,
@@ -618,7 +632,7 @@ async function generateSummaryForMeeting(meetingId) {
       syncMeetingInList((result && result.meeting) || fullMeeting);
       if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) {
         updateSummaryLanguageCaptions(fullMeeting);
-        renderSummaryMarkdown((fullMeeting && fullMeeting.summary) || '', { stale: fullMeeting && fullMeeting.summaryStale });
+        renderSummaryMarkdown((fullMeeting && fullMeeting.summary) || '', { meeting: fullMeeting, stale: fullMeeting && fullMeeting.summaryStale });
         updateSummaryTagMismatchBanner(fullMeeting);
         activateHistoryDetailTab('summary');
       }
@@ -636,8 +650,8 @@ async function generateSummaryForMeeting(meetingId) {
     console.error('Failed to generate summary:', error);
     const wasCancelled = error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || ''));
     if (wasCancelled) {
-      addLog('Summary generation cancelled. Transcript is unchanged.', 'warning');
-      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary generation cancelled. Transcript is unchanged.');
+      addLog('Summary cancelled. Your transcript is unchanged.', 'warning');
+      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.');
       return;
     }
 
@@ -659,13 +673,13 @@ async function generateSummaryForMeeting(meetingId) {
       await restoreCurrentHistorySummary(normalizedMeetingId, failureView.message, { isError: true });
       offerSummarySetupInSettings(normalizedMeetingId, failureView.message, {
         showButton: failureView.showRepairButton,
-        buttonLabel: 'Open Repair in Settings',
+        buttonLabel: 'Repair in Settings',
         detailsLine: failureView.detailsLine,
       });
       return;
     }
 
-    const message = `Summary generation failed. Transcript is unchanged. ${stripIpcErrorPrefix(error.message)}`;
+    const message = `Couldn’t create the summary. Your transcript is unchanged. ${stripIpcErrorPrefix(error.message)}`;
     addLog(message, 'error');
     await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: true });
   } finally {
@@ -690,7 +704,7 @@ function copyMeetingSummary() {
 
   navigator.clipboard.writeText(text).then(() => {
     const btn = document.getElementById('copy-summary-btn');
-    setCopyButtonState(btn, 'Copied!', true);
+    setCopyButtonState(btn, 'Copied', true);
 
     setTimeout(() => {
       setCopyButtonState(btn, 'Copy', false);

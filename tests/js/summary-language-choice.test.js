@@ -83,7 +83,7 @@ test('the window says which summary is replaced, only when its language is anoth
     ['differentLanguage', { language: 'English', recordingLanguage: 'Italian' }],
     ['replacesSummary', { oldLanguage: 'Italian' }],
   ]);
-  assert.deepEqual(getSummaryChoiceMessages(meeting, 'recording', policy), []);
+  assert.deepEqual(summarize(getSummaryChoiceMessages(meeting, 'recording', policy)), [['replacesCurrent', {}]]);
   assert.deepEqual(
     summarize(getSummaryChoiceMessages(withSummary({ language: 'en', languageSource: 'chosen' }), 'recording', policy)),
     [['replacesSummary', { oldLanguage: 'English' }]],

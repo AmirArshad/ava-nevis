@@ -7,11 +7,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { webcrypto } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { makeTempDir } = require('./temp-dir');
-const { readAppSource } = require('./renderer-source-helpers');
+const { loadRendererPage, plain } = require('./renderer-page-helpers');
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { getRecorderModule } = require('../../src/main-process-helpers');
 const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
@@ -90,96 +89,55 @@ test('a second recording starts and stops with its own language, not the earlier
   assert.equal(service.consumeCapturedTranscriptionRequest(audioPaths.bg).language, 'bg');
 });
 
-/** The real summary window and its caller, with only the page elements and main replaced. */
-function createSummaryWindow(meetings, policy) {
-  const elements = new Map();
-  const getElement = (id) => {
-    if (!elements.has(id)) {
-      const listeners = new Map();
-      elements.set(id, {
-        id, value: '', disabled: false, hidden: false, children: [], dataset: {}, isConnected: true,
-        classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-        replaceChildren(...children) { this.children = children; },
-        appendChild(child) { this.children.push(child); },
-        add(child) { this.children.push(child); },
-        focus() {},
-        querySelectorAll: () => [],
-        addEventListener: (event, listener) => listeners.set(event, listener),
-        removeEventListener: (event) => listeners.delete(event),
-        dispatch: (event) => listeners.get(event)?.({ preventDefault() {}, stopPropagation() {} }),
-      });
-    }
-    return elements.get(id);
-  };
+/** The real page scripts; only main is replaced. */
+function openSummaryPage(meetings, policy) {
   const requests = [];
-  const noop = () => {};
-  const context = vm.createContext({
-    console, AbortController, TextEncoder, Uint8Array,
-    ...require('../../src/renderer/tag-helpers'),
-    ...require('../../src/renderer/speaker-label-helpers'),
-    ...require('../../src/renderer/summary-ui-helpers'),
-    ...require('../../src/renderer/history-detail-helpers'),
-    ...require('../../src/renderer/meeting-helpers'),
-    sortLanguages: require('../../src/renderer/transcription-engine-helpers').sortLanguages,
-    Option: class { constructor(label, value) { Object.assign(this, { label, value }); } },
-    document: { getElementById: getElement, createElement: () => ({}), activeElement: null },
-    window: {
-      crypto: webcrypto,
-      summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
-      electronAPI: {
-        getAiAddonStatus: async () => ({ features: { summary: { status: 'ready', setupComplete: true, languagePolicy: policy } } }),
-        getMeeting: async (id) => meetings[id],
-        generateSummary: async (request) => { requests.push(request); return { meeting: meetings[request.meetingId] }; },
-      },
+  const loaded = loadRendererPage({
+    globals: { crypto: webcrypto, TextEncoder, Uint8Array },
+    electronAPI: {
+      getAiAddonStatus: async () => ({ features: { summary: { status: 'ready', setupComplete: true, languagePolicy: policy } } }),
+      getMeeting: async (id) => meetings[id],
+      generateSummary: async (request) => { requests.push(request); return { meeting: meetings[request.meetingId] }; },
     },
-    historySpeakers: null, stopSpeakerPreview: null, currentMeetingId: null, currentRecordingMeeting: null,
-    summaryGenerationMeetingId: null, rendererQuitCommitted: false, aiAddonStatusSnapshot: null,
-    DEFAULT_SUMMARY_PROFILE: 'balanced', addLog: noop, syncMeetingInList: noop,
   });
-  const source = readAppSource();
-  vm.runInContext(source.slice(
-    source.indexOf('async function hashSummaryTranscript('),
-    source.indexOf('function getCurrentSummaryMarkdown('),
-  ), context);
-  vm.runInContext(`
-    var summaryGenerationCancelling = false;
-    var closeSummaryLanguageConfirmation = null;
-    function updateSummaryGenerationButtons() {}
-    async function restoreCurrentHistorySummary() {}
-  `, context);
-  return { context, requests, getElement };
+  loaded.page.Option = function Option(text, value) {
+    return Object.assign(loaded.document.createElement('option'), { textContent: text, value });
+  };
+  return { ...loaded, requests };
 }
 
 test('the summary window offers the language of the open recording and cannot send an earlier Bulgarian choice', async () => {
   const policy = getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'darwin', 'arm64');
   assert.equal(policy.languages.includes('bg'), true);
-  const { context, requests, getElement } = createSummaryWindow({
+  const { page, run, byId, requests } = openSummaryPage({
     first: { id: 'first', transcript: 'Здравейте на всички.', language: 'bg', detectedLanguage: 'bg' },
     second: { id: 'second', transcript: 'Hello everyone.', language: 'en', detectedLanguage: 'en' },
   }, policy);
-  const select = getElement('summary-transcript-language');
-  const submit = getElement('summary-language-confirm');
+  const select = byId('summary-transcript-language');
+  const submit = byId('summary-language-confirm');
   // The window opens after the transcript is hashed on another thread, which takes longer on a busy machine.
   const windowOpened = async () => {
     const deadline = Date.now() + 5000;
-    while (!context.closeSummaryLanguageConfirmation) {
+    while (!run('closeSummaryLanguageConfirmation')) {
       assert.ok(Date.now() < deadline, 'the summary window did not open');
       await nextTurn();
     }
   };
 
-  const first = context.generateSummaryForMeeting('first');
+  const first = page.generateSummaryForMeeting('first');
   await windowOpened();
-  assert.equal(select.value, 'bg');
-  getElement('summary-language-cancel').dispatch('click');
+  assert.equal(select.value, 'recording');
+  assert.match(byId('summary-language-message').textContent, /Bulgarian/);
+  byId('summary-language-cancel').fire('click');
   await first;
   assert.equal(requests.length, 0);
 
-  const second = context.generateSummaryForMeeting('second');
+  const second = page.generateSummaryForMeeting('second');
   await windowOpened();
-  assert.equal(select.value, 'en');
+  assert.equal(select.value, 'recording');
+  assert.match(byId('summary-language-message').textContent, /Written in English\./);
   assert.equal(submit.disabled, false);
-  getElement('summary-language-form').dispatch('submit');
+  byId('summary-language-form').fire('submit');
   await second;
-  assert.deepEqual(requests.map(({ meetingId, summaryLanguage, summaryLanguageSource }) => [meetingId, summaryLanguage, summaryLanguageSource]), [['second', 'en', 'chosen']]);
+  assert.deepEqual(plain(requests).map(({ meetingId, summaryLanguage, summaryLanguageSource }) => [meetingId, summaryLanguage, summaryLanguageSource]), [['second', 'en', 'recording']]);
 });

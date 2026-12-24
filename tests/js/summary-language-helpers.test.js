@@ -2,7 +2,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  reusableSummaryLanguage,
   resolveLanguageDisplayName,
   formatTranscriptLanguageCaption,
   formatSummaryLanguageCaption,
@@ -71,16 +70,6 @@ test('a recording counts as the language of its words, then the choice on Record
   assert.equal(resolveRecordingLanguage({ textLanguage: 'it' }, undefined), 'en');
 });
 
-test('confirmation belongs to unchanged transcript, model and policy; legacy output is unconfirmed', () => {
-  const summary = { language: 'es', languageSource: 'userConfirmed', sourceTranscriptHash: 'hash', modelId, languagePolicyVersion: policy.version };
-  assert.equal(reusableSummaryLanguage({ ai: { summary } }, 'hash', policy), 'es');
-  assert.equal(reusableSummaryLanguage({ ai: { summary } }, 'new-hash', policy), null);
-  assert.equal(reusableSummaryLanguage({}, 'hash', policy), null);
-  for (const [key, value] of Object.entries({ language: 'xx', languageSource: null, modelId: 'other', languagePolicyVersion: 'old' })) {
-    assert.equal(reusableSummaryLanguage({ ai: { summary: { ...summary, [key]: value } } }, 'hash', policy), null);
-  }
-});
-
 function buildDialogElements(onFocus) {
   const elements = {};
   for (const id of [
@@ -91,7 +80,7 @@ function buildDialogElements(onFocus) {
   ]) {
     const listeners = new Map();
     elements[id] = {
-      value: '', disabled: false, children: [], hidden: true,
+      dataset: {}, value: '', disabled: false, children: [], hidden: true,
       replaceChildren(...children) { this.children = children; },
       appendChild(child) { this.children.push(child); },
       add(child) { this.appendChild(child); },
@@ -116,7 +105,14 @@ function buildDialogElements(onFocus) {
 
 const { LANGUAGE_ORDER, sortLanguages } = require('../../src/renderer/transcription-engine-helpers');
 
+const controls = fs.readFileSync(path.join(__dirname, '../../src/renderer/language-controls.js'), 'utf8');
 const prepareSummaryDialogGlobals = {
+  loadSettings: () => ({}),
+  window: {
+    recordingLanguageHelpers: require('../../src/renderer/recording-language-helpers'),
+    transcriptionEngineHelpers: require('../../src/renderer/transcription-engine-helpers'),
+    summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
+  },
   sortLanguages,
   ...require('../../src/renderer/tag-helpers'),
   ...require('../../src/renderer/speaker-label-helpers'),
@@ -138,25 +134,25 @@ function createDialogHarness() {
   const priorFocus = { isConnected: true, focus() { focused.push('prior'); } };
   const context = vm.createContext({
     ...prepareSummaryDialogGlobals,
-    document: { getElementById: (id) => elements[id], createElement: () => ({}), activeElement: priorFocus },
+    document: { getElementById: (id) => elements[id], createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }), activeElement: priorFocus },
     currentMeetingId: null,
     closeSummaryLanguageConfirmation: null,
   });
   const source = readAppSource();
-  const dialogSource = source.slice(source.indexOf('function confirmSummaryTranscriptLanguage('), source.indexOf('async function generateSummaryForMeeting('));
+  const dialogSource = source.slice(source.indexOf('function prepareRecordingSummary('), source.indexOf('async function generateSummaryForMeeting('));
+  vm.runInContext(controls, context);
   vm.runInContext(dialogSource, context);
   return { context, elements, focused };
 }
 
-test('real confirmation dialog prefills meeting language, explains unavailability, and cleans up on cancellation', async () => {
+test('Prepare summary follows the recording and cleans up on cancellation', async () => {
   const { context, elements, focused } = createDialogHarness();
-  const pending = context.confirmSummaryTranscriptLanguage({ language: 'es' }, { ...policy, languages: ['en'] });
-  assert.equal(elements['summary-transcript-language'].value, 'es');
-  assert.equal(elements['summary-transcript-language'].children.map((option) => option.value).join(), ['', ...LANGUAGE_ORDER].join());
-  assert.equal(elements['summary-language-confirm'].disabled, true);
-  assert.match(elements['summary-language-message'].textContent, /not available for Spanish/);
-  elements['summary-language-form'].dispatch('submit');
-  assert.equal(elements['summary-language-modal'].hidden, false);
+  const pending = context.prepareRecordingSummary({ textLanguage: 'es' }, policy);
+  const select = elements['summary-transcript-language'];
+  assert.equal(select.value, 'recording');
+  assert.deepEqual(Array.from(select.children.flatMap(o => o.value || o.children.map(c => c.value))), ['recording', ...LANGUAGE_ORDER]);
+  assert.equal(elements['summary-language-confirm'].disabled, false);
+  assert.equal(elements['summary-language-message'].textContent, 'Written in Spanish.');
   elements['summary-language-modal'].dispatch('keydown', { key: 'Escape' });
   assert.equal(await pending, null);
   assert.equal(elements['summary-language-modal'].hidden, true);
@@ -165,19 +161,19 @@ test('real confirmation dialog prefills meeting language, explains unavailabilit
   assert.equal(focused.at(-1), 'prior');
 });
 
-test('real dialog accepts only explicit supported submission and traps focus', async () => {
+test('Prepare summary accepts an explicit language and keeps focus in the dialog', async () => {
   const { context, elements } = createDialogHarness();
-  const pending = context.confirmSummaryTranscriptLanguage({ language: 'unknown' }, policy);
-  assert.equal(elements['summary-transcript-language'].value, '');
-  assert.equal(elements['summary-language-confirm'].disabled, true);
+  const pending = context.prepareRecordingSummary({ language: 'unknown' }, policy);
+  assert.equal(elements['summary-transcript-language'].value, 'recording');
+  assert.equal(elements['summary-language-confirm'].disabled, false);
   elements['summary-transcript-language'].value = 'es';
   elements['summary-transcript-language'].dispatch('change');
-  assert.match(elements['summary-language-message'].textContent, /Summary will use Spanish/);
+  assert.match(elements['summary-language-message'].textContent, /The summary will be written in Spanish/);
   elements['summary-language-confirm'].focus();
   elements['summary-language-modal'].dispatch('keydown', { key: 'Tab' });
   assert.equal(context.document.activeElement, elements['summary-transcript-language']);
   elements['summary-language-form'].dispatch('submit');
-  assert.deepEqual({ ...await pending }, { transcriptLanguage: 'es', modelId: null, template: 'other' });
+  assert.deepEqual({ ...await pending }, { summaryLanguage: 'es', summaryLanguageSource: 'chosen', modelId: null, template: 'other' });
 });
 
 const prepareMeeting = {
@@ -194,7 +190,7 @@ function createPrepareSaveHarness(updateMeeting, withHistorySpeakers) {
   elements['meeting-tag-btn'] = {};
   elements['meeting-tag-btn-label'] = {};
   Object.assign(context, {
-    window: { electronAPI: { updateMeeting } },
+    window: { ...prepareSummaryDialogGlobals.window, electronAPI: { updateMeeting } },
     currentMeetingId: prepareMeeting.id,
     meetingTagMutationVersions: new Map([[prepareMeeting.id, 1]]),
     historySpeakers: withHistorySpeakers ? {
@@ -227,7 +223,7 @@ function createPrepareSaveHarness(updateMeeting, withHistorySpeakers) {
     clearTimeout: (timer) => refreshed.push(['clear', timer]),
     runHistorySearch: (query) => refreshed.push(['search', query]),
   });
-  const pending = context.confirmSummaryTranscriptLanguage(prepareMeeting, policy, 'en', 'transcript-hash');
+  const pending = context.prepareRecordingSummary(prepareMeeting, policy, 'transcript-hash');
   const rows = elements['summary-speaker-rows'].children;
   elements['summary-recording-tag'].value = 'interview';
   return { context, elements, pending, rows, historyFields, refreshed };
@@ -246,12 +242,12 @@ test('Prepare summary retries a failed save and synchronizes History fields and 
   await elements['summary-language-form'].dispatch('submit');
   assert.equal(elements['summary-language-modal'].hidden, false);
   assert.equal(elements['summary-language-confirm'].disabled, false);
-  assert.match(elements['summary-language-message'].textContent, /Could not save recording details/);
+  assert.match(elements['summary-language-message'].textContent, /Couldn’t save speaker names/);
   assert.equal(rows[0].field.value, ' Alice ');
   assert.deepEqual(refreshed, []);
 
   await elements['summary-language-form'].dispatch('submit');
-  assert.deepEqual({ ...await pending }, { transcriptLanguage: 'en', modelId: null, template: 'interview' });
+  assert.deepEqual({ ...await pending }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: null, template: 'interview' });
   const expectedPatch = {
     speakerNames: names,
     expectedSourceTranscriptHash: 'transcript-hash',
@@ -272,8 +268,8 @@ test('Prepare summary retries a failed save and synchronizes History fields and 
 
 test('Prepare summary defaults to the recording tag and submits a format override without editing the recording', async () => {
   const { context, elements } = createDialogHarness();
-  context.window = { electronAPI: { updateMeeting: () => assert.fail('Format selection must not edit recording details') } };
-  const pending = context.confirmSummaryTranscriptLanguage({ tag: 'meeting', language: 'en' }, policy);
+  context.window = { ...prepareSummaryDialogGlobals.window, electronAPI: { updateMeeting: () => assert.fail('Format selection must not edit recording details') } };
+  const pending = context.prepareRecordingSummary({ tag: 'meeting', language: 'en' }, policy);
   const formatSelect = elements['summary-recording-tag'];
   assert.equal(formatSelect.value, 'meeting');
   assert.equal(formatSelect.children.length, 11);
@@ -282,7 +278,7 @@ test('Prepare summary defaults to the recording tag and submits a format overrid
   formatSelect.dispatch('change');
   assert.equal(elements['summary-format-preview'].textContent, context.getTagMeta('interview').formatPreview);
   await elements['summary-language-form'].dispatch('submit');
-  assert.deepEqual({ ...await pending }, { transcriptLanguage: 'en', modelId: null, template: 'interview' });
+  assert.deepEqual({ ...await pending }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: null, template: 'interview' });
 });
 
 test('a Prepare summary save settling after cancellation leaves the reopened dialog alone', async () => {
@@ -296,7 +292,7 @@ test('a Prepare summary save settling after cancellation leaves the reopened dia
     const saving = elements['summary-language-form'].dispatch('submit');
     elements['summary-language-cancel'].dispatch('click');
     assert.equal(await pending, null);
-    const reopened = context.confirmSummaryTranscriptLanguage(prepareMeeting, policy, 'es', 'transcript-hash');
+    const reopened = context.prepareRecordingSummary(prepareMeeting, policy, 'transcript-hash');
     const message = elements['summary-language-message'].textContent;
     settle();
     await saving;
@@ -311,11 +307,11 @@ test('a Prepare summary save settling after cancellation leaves the reopened dia
 test('Prepare summary skips allocating preview audio when all speakers are named', async () => {
   const { context, elements } = createDialogHarness();
   context.Audio = class { constructor() { assert.fail('Preview audio should stay unloaded'); } };
-  const pending = context.confirmSummaryTranscriptLanguage({
+  const pending = context.prepareRecordingSummary({
     ...prepareMeeting,
     audioPath: 'recording.opus',
     ai: { diarization: { speakerNames: { 'Speaker 1': 'Alice', 'Speaker 2': 'Bob' } } },
-  }, policy, 'en', 'transcript-hash');
+  }, policy, 'transcript-hash');
   assert.equal(elements['summary-speaker-fieldset'].hidden, true);
   elements['summary-language-cancel'].dispatch('click');
   assert.equal(await pending, null);
@@ -816,10 +812,11 @@ test('a deferred summary response cannot replace the selected meeting captions o
     ...prepareSummaryDialogGlobals,
     document: {
       getElementById: (id) => elements[id] || null,
-      createElement: () => ({}),
+      createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }),
       activeElement: { isConnected: true, focus() {} },
     },
     window: {
+      ...prepareSummaryDialogGlobals.window,
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
       electronAPI: {
         getAiAddonStatus: async (options = {}) => {
@@ -833,12 +830,13 @@ test('a deferred summary response cannot replace the selected meeting captions o
             },
           };
         },
-        getMeeting: async (id) => {
+        getMeeting: async (id, options) => {
           if (id === meetingB.id) return meetingB;
           assert.equal(id, 'meeting-a');
           meetingReads += 1;
           if (meetingReads === 1) {
-            return { id: 'meeting-a', language: 'en', transcript: 'speech from A' };
+            assert.deepEqual({ ...options }, { textLanguage: true });
+            return { id: 'meeting-a', language: 'en', textLanguage: 'it', transcript: 'speech from A' };
           }
           return new Promise((resolve) => {
             releaseLateMeeting = () => resolve({
@@ -849,7 +847,8 @@ test('a deferred summary response cannot replace the selected meeting captions o
             });
           });
         },
-        generateSummary: async ({ template }) => {
+        generateSummary: async ({ template, summaryLanguage, summaryLanguageSource }) => {
+          assert.deepEqual([summaryLanguage, summaryLanguageSource], ['it', 'recording']);
           assert.equal(template, 'interview');
           return { meeting: { id: 'meeting-a' } };
         },
@@ -893,7 +892,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
   });
   const source = readAppSource();
   for (const name of [
-    'confirmSummaryTranscriptLanguage',
+    'prepareRecordingSummary',
     'updateSummaryLanguageCaptions',
     'generateSummaryForMeeting',
     'saveMeetingSummaryToFile',
@@ -903,6 +902,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
     vm.runInContext(extractTopLevelFunctionSource(source, name), context);
   }
 
+  vm.runInContext(controls, context);
   const pending = context.generateSummaryForMeeting('meeting-a');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(elements['summary-language-modal'].hidden, false);
@@ -952,13 +952,13 @@ test('a deferred summary response cannot replace the selected meeting captions o
 
 test('regeneration shows the prior confirmation as an editable default', async () => {
   const { context, elements } = createDialogHarness();
-  const pending = context.confirmSummaryTranscriptLanguage({ language: 'en' }, policy, 'es');
+  const pending = context.prepareRecordingSummary({ language: 'en', ai: { summary: { language: 'es', languageSource: 'chosen' } } }, policy);
   assert.equal(elements['summary-language-modal'].hidden, false);
   assert.equal(elements['summary-transcript-language'].value, 'es');
   elements['summary-transcript-language'].value = 'pt';
   elements['summary-transcript-language'].dispatch('change');
   elements['summary-language-form'].dispatch('submit');
-  assert.deepEqual({ ...await pending }, { transcriptLanguage: 'pt', modelId: null, template: 'other' });
+  assert.deepEqual({ ...await pending }, { summaryLanguage: 'pt', summaryLanguageSource: 'chosen', modelId: null, template: 'other' });
 });
 
 test('real regeneration cannot bypass the dialog for a reusable language', async () => {
@@ -969,7 +969,7 @@ test('real regeneration cannot bypass the dialog for a reusable language', async
     addLog() {}, updateSummaryGenerationButtons() {},
     shouldAbortSummaryGenerationAfterPreflight: () => false,
     meetingIdsEqual: (a, b) => a === b, hashSummaryTranscript: async () => 'hash',
-    window: { summaryLanguageHelpers: { reusableSummaryLanguage }, electronAPI: {
+    window: { ...prepareSummaryDialogGlobals.window, electronAPI: {
       getAiAddonStatus: async () => ({ features: { summary: { setupComplete: true, status: 'ready', languagePolicy: policy } } }),
       getMeeting: async () => ({ language: 'en', transcript: 'speech', ai: { summary: {
         language: 'es', languageSource: 'userConfirmed', sourceTranscriptHash: 'hash', modelId, languagePolicyVersion: policy.version,
@@ -1026,7 +1026,7 @@ test('Generate summary without a model stays on the recording and offers Setting
   assert.equal(settingsOpened, 0);
   assert.equal(context.summaryGenerationMeetingId, null);
   const button = summaryEl.children[0].children.at(-1);
-  assert.equal(button.textContent, 'Open AI Add-ons in Settings');
+  assert.equal(button.textContent, 'Open AI Add-ons');
   button.onclick();
   assert.equal(settingsOpened, 1);
 });
@@ -1046,18 +1046,19 @@ test('Prepare summary handles 0/1/2+ usable models and pre-selects summary-capab
     'summary-model-select': makeControl(),
     'summary-model-static-label': makeControl(),
     'summary-manage-models': makeControl(),
+    'summary-model-note': makeControl(),
   });
   context.usableSummaryModels = (lib) => (lib?.models || []).filter((m) => m.installed && m.setupComplete && m.status === 'ready');
 
   // 1 usable model: select hidden, static label shown
   const oneLib = {
     defaultModelId: 'qwen3.5-9b-q4-k-m',
-    models: [{ modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B', installed: true, setupComplete: true, status: 'ready', qualifiedLanguages: ['en', 'es'] }],
+    models: [{ modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B', installed: true, setupComplete: true, status: 'ready', languagePolicy: { languages: ['en', 'es'] } }],
   };
-  let pending = context.confirmSummaryTranscriptLanguage({ language: 'en' }, policy, 'en', 'hash', oneLib);
+  let pending = context.prepareRecordingSummary({ language: 'en' }, policy, 'hash', oneLib);
   assert.equal(elements['summary-model-select'].hidden, true);
   assert.equal(elements['summary-model-static-label'].hidden, false);
-  assert.equal(elements['summary-model-static-label'].textContent, 'Qwen3.5 9B · Default');
+  assert.equal(elements['summary-model-static-label'].textContent, 'Qwen3.5 9B · Main');
   elements['summary-language-cancel'].dispatch('click');
   await pending;
 
@@ -1065,73 +1066,42 @@ test('Prepare summary handles 0/1/2+ usable models and pre-selects summary-capab
   const multiLib = {
     defaultModelId: 'qwen3.5-4b-q4-k-m',
     models: [
-      { modelId: 'qwen3.5-4b-q4-k-m', modelName: 'Qwen3.5 4B', installed: true, setupComplete: true, status: 'ready', qualifiedLanguages: [] },
-      { modelId: 'gemma-4-e4b', modelName: 'Gemma 4 E4B', installed: true, setupComplete: true, status: 'ready', qualifiedLanguages: ['en'] },
+      { modelId: 'qwen3.5-4b-q4-k-m', modelName: 'Qwen3.5 4B', installed: true, setupComplete: true, status: 'ready', languagePolicy: { languages: [] } },
+      { modelId: 'gemma-4-e4b', modelName: 'Gemma 4 E4B', installed: true, setupComplete: true, status: 'ready', languagePolicy: { languages: ['en'] } },
     ],
   };
-  pending = context.confirmSummaryTranscriptLanguage({ language: 'en' }, policy, 'en', 'hash', multiLib);
+  pending = context.prepareRecordingSummary({ language: 'en' }, policy, 'hash', multiLib);
   assert.equal(elements['summary-model-select'].hidden, false);
   assert.equal(elements['summary-model-static-label'].hidden, true);
   assert.equal(elements['summary-model-select'].value, 'gemma-4-e4b');
-  assert.match(elements['summary-language-message'].textContent, /Qwen3\.5 4B is Chat-only on this device/);
+  assert.equal(elements['summary-model-note'].hidden, false);
+  assert.match(elements['summary-model-note'].textContent, /Qwen3\.5 4B is for Chat only on this device/);
   elements['summary-language-form'].dispatch('submit');
   const submitted = await pending;
-  assert.deepEqual({ ...submitted }, { transcriptLanguage: 'en', modelId: 'gemma-4-e4b', template: 'other' });
+  assert.deepEqual({ ...submitted }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: 'gemma-4-e4b', template: 'other' });
 });
 
 test('Prepare summary reuses saved template on regeneration unless recording tag changed', async () => {
   const { context, elements } = createDialogHarness();
-  let pending = context.confirmSummaryTranscriptLanguage({
+  let pending = context.prepareRecordingSummary({
     tag: 'meeting',
     language: 'en',
     summary: 'Existing summary',
     ai: { summary: { tag: 'meeting', template: 'interview' } },
-  }, policy, 'en');
+  }, policy);
   assert.equal(elements['summary-recording-tag'].value, 'interview');
   assert.equal(elements['summary-format-preview'].textContent, context.getTagMeta('interview').formatPreview);
   await elements['summary-language-form'].dispatch('submit');
-  assert.deepEqual({ ...await pending }, { transcriptLanguage: 'en', modelId: null, template: 'interview' });
+  assert.deepEqual({ ...await pending }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: null, template: 'interview' });
 
-  pending = context.confirmSummaryTranscriptLanguage({
+  pending = context.prepareRecordingSummary({
     tag: 'appointment',
     language: 'en',
     summary: 'Existing summary',
     ai: { summary: { tag: 'meeting', template: 'interview' } },
-  }, policy, 'en');
+  }, policy);
   assert.equal(elements['summary-recording-tag'].value, 'appointment');
   assert.equal(elements['summary-format-preview'].textContent, context.getTagMeta('appointment').formatPreview);
   await elements['summary-language-form'].dispatch('submit');
-  assert.deepEqual({ ...await pending }, { transcriptLanguage: 'en', modelId: null, template: 'appointment' });
-});
-
-
-test('resolveSummaryLanguageHandoff guides users when detected language is outside the Summary languages or auto', () => {
-  const { resolveSummaryLanguageHandoff } = require('../../src/renderer/summary-language-helpers');
-
-  const hebrew = resolveSummaryLanguageHandoff('he', policy);
-  assert.equal(hebrew.supported, false);
-  assert.equal(hebrew.detectedLanguageName, 'Hebrew');
-  assert.match(hebrew.message, /Hebrew/);
-  assert.match(hebrew.message, /40 languages/);
-
-  for (const [code, name] of [['pl', 'Polish'], ['nl', 'Dutch'], ['fa', 'Persian']]) {
-    const handoff = resolveSummaryLanguageHandoff(code, policy);
-    assert.equal(handoff.supported, true);
-    assert.equal(handoff.detectedLanguageName, name);
-    assert.equal(handoff.message, null);
-  }
-
-  const auto = resolveSummaryLanguageHandoff('auto', policy);
-  assert.equal(auto.supported, false);
-  assert.equal(auto.detectedLanguageName, null);
-  assert.match(auto.message, /not identified/i);
-
-  const missing = resolveSummaryLanguageHandoff(null, policy);
-  assert.equal(missing.supported, false);
-  assert.equal(missing.detectedLanguageName, null);
-
-  const english = resolveSummaryLanguageHandoff('en', policy);
-  assert.equal(english.supported, true);
-  assert.equal(english.detectedLanguageName, 'English');
-  assert.equal(english.message, null);
+  assert.deepEqual({ ...await pending }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: null, template: 'appointment' });
 });

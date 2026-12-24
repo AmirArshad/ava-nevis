@@ -21,16 +21,17 @@
   // Every sentence of the rules below. Names go in the braces; nothing else is put together.
   const SUMMARY_LANGUAGE_TEXTS = Object.freeze({
     sameAsRecording: 'Same as the recording',
-    sameAsRecordingNamed: 'Same as the recording ({language})',
-    replacesSummary: 'This replaces the summary in {oldLanguage}.',
+    sameAsRecordingNamed: 'Same as the recording — {language}',
+    replacesCurrent: 'This replaces the current summary.',
+    replacesSummary: 'This replaces the existing {oldLanguage} summary.',
     differentLanguage: 'The summary will be written in {language}. The transcript stays in {recordingLanguage}.',
     differentLanguageUnknownRecording: 'The summary will be written in {language}. The transcript stays as it is.',
-    modelBestInEnglish: '{model} works best in English.',
+    modelBestInEnglish: '{model} works best in English. Summaries in {language} may be less accurate or mix in English.',
     modelBestInEnglishBetter: '{model} works best in English. {betterModel} may write better {language}.',
-    modelMayVary: '{model} may write weaker {language}.',
-    modelMayVaryBetter: '{model} may write weaker {language}. {betterModel} may write better {language}.',
+    modelMayVary: 'Summaries in {language} with {model} may be less accurate or mix in English.',
+    modelMayVaryBetter: 'Summaries in {language} with {model} may be less accurate or mix in English. {betterModel} may give better results.',
     useBetterModel: 'Use {betterModel}',
-    showModels: 'See the models',
+    showModels: 'Browse models',
     unsureLanguage: 'Parts of this summary may not be in {language}. Try again or use another model.',
     labelMany: 'Many languages',
     labelEnglish: 'Best in English',
@@ -46,16 +47,6 @@
 
   const summaryMessage = (key, values) => buildMessage(SUMMARY_LANGUAGE_TEXTS, key, values);
   const languageName = (code) => resolveLanguageDisplayName(code) || String(code).toUpperCase();
-
-  function reusableSummaryLanguage(meeting, sourceTranscriptHash, policy) {
-    const summary = meeting?.ai?.summary;
-    return summary?.languageSource === 'userConfirmed'
-      && summary.sourceTranscriptHash === sourceTranscriptHash
-      && summary.languagePolicyVersion === policy?.version
-      && summary.modelId === policy?.modelId
-      && policy?.languages?.includes(summary.language)
-      ? summary.language : null;
-  }
 
   // The language a recording counts as: the words of its transcript (`textLanguage`, which
   // only `getMeeting(id, { textLanguage: true })` and the Python read return), then the
@@ -125,6 +116,8 @@
       : null;
     if (oldLanguage && oldLanguage !== language) {
       messages.push(summaryMessage('replacesSummary', { oldLanguage: languageName(oldLanguage) }));
+    } else if (oldLanguage) {
+      messages.push(summaryMessage('replacesCurrent'));
     }
     return messages;
   }
@@ -254,37 +247,6 @@
     return { visible: true, label: 'Summary language', value: name };
   }
 
-  function resolveSummaryLanguageHandoff(meetingLanguage, policy = null) {
-    const raw = typeof meetingLanguage === 'string' ? meetingLanguage.trim().toLowerCase() : '';
-    const supported = Array.isArray(policy?.languages) && policy.languages.length > 0
-      ? policy.languages
-      : Object.keys(PRIMARY_LANGUAGE_NAMES);
-    const primary = raw ? raw.split(/[-_]/)[0] : '';
-    if (primary && supported.includes(primary)) {
-      return {
-        supported: true,
-        detectedLanguage: primary,
-        detectedLanguageName: PRIMARY_LANGUAGE_NAMES[primary] || resolveLanguageDisplayName(primary),
-        message: null,
-      };
-    }
-    const detectedLanguageName = resolveLanguageDisplayName(meetingLanguage);
-    if (detectedLanguageName) {
-      return {
-        supported: false,
-        detectedLanguage: primary || raw,
-        detectedLanguageName,
-        message: `Detected transcript language: ${detectedLanguageName}. Summaries currently support ${supported.length} languages — choose a supported summary output language.`,
-      };
-    }
-    return {
-      supported: false,
-      detectedLanguage: null,
-      detectedLanguageName: null,
-      message: `Transcript language was not identified. Summaries currently support ${supported.length} languages — choose a supported summary output language.`,
-    };
-  }
-
   return {
     SAME_AS_RECORDING,
     SUMMARY_LANGUAGE_TEXTS,
@@ -296,10 +258,8 @@
     getWeakLanguageNote,
     getUnsureSummaryNote,
     describeSummaryModelLanguages,
-    reusableSummaryLanguage,
     resolveRecordingLanguage,
     resolveLanguageDisplayName,
-    resolveSummaryLanguageHandoff,
     formatTranscriptLanguageCaption,
     formatSummaryLanguageCaption,
   };
