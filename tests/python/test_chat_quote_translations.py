@@ -153,6 +153,12 @@ def test_only_so_many_quotes_are_translated(ask):
     assert shown.endswith(f"“{spoken[-1]}” [E2]")
 
 
+def test_a_quote_from_a_very_short_passage_gets_its_translation(ask):
+    short = {**ITALIAN, "evidenceId": "E1", "text": "Consegniamo a giugno, d'accordo."}
+    answer = ask(IN_ENGLISH, _grounded("They all agreed that ‘Consegniamo a giugno’ [E1]."), _translations("We deliver in June"), evidence=[short, ITALIAN])
+    assert answer == "They all agreed that ‘Consegniamo a giugno’ (We deliver in June) [E1]."
+
+
 PRICE = "Il prezzo è di 1.500 euro dal 14 marzo"
 
 

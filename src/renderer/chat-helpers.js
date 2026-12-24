@@ -515,8 +515,12 @@
     return raw.replace(/\[(E\d+)\]/gi, (match, id) => byId.get(id.toUpperCase()) || match);
   }
 
-  // A mark next to a letter or digit is an apostrophe or a measure (5"), as in answer_language.py.
-  const QUOTED_TEXT_RE = /(?<![\p{L}\p{N}_])"[^"\n]+"(?![\p{L}\p{N}_])|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」/gu;
+  // The same as in answer_language.py. A mark next to a letter or digit is an apostrophe or a measure (5").
+  const QUOTED_TEXT_RE = new RegExp([
+    /(?<!\w)"[^"\n]+"(?!\w)|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」|『[^『』\n]+』/,
+    /(?<!\w)”(?=\S)[^“”\n]+(?<=\S)”(?!\w)|(?<!\w)»(?=\S)[^«»\n]+(?<=\S)[«»](?!\w)/,
+    /(?<!\w)‘(?!\s|\d\ds?(?!\w))[^‘\n]+?(?<=\S)’(?!\w)/,
+  ].map((part) => part.source).join('|').replaceAll('\\w', '[\\p{L}\\p{N}_]'), 'gu');
   const TRANSLATION_RE = /\s*\(([^()\n]+)\)/y;
 
   /**

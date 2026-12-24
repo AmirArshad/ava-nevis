@@ -17,7 +17,7 @@ from summaries.summary_language import weekday_rule
 
 from .answer_language import (
     BLOCKQUOTE_RE, CITATION_RE, CODE_OR_QUOTED_RE, FACTS_RULE, FENCE_RE, QUOTED_RE,
-    in_passages, language_name, letters_only, passage_letters, read_language,
+    in_passages, language_name, letters_only, passage_languages, passage_letters, read_language,
 )
 from .citation_verifier import json_objects
 
@@ -27,7 +27,7 @@ MAX_QUOTE_CHARS = 300
 # A bracket after the quote, also behind its source marks or on the next line of a block quote.
 _HAS_BRACKET_RE = re.compile(r"[\s>]*(?:\[E\d+\]\s*)*[.,;:!?؟،。]?[\s>]*(?:\[E\d+\]\s*)*[(（]")
 _TRAILING_MARKS_RE = re.compile(r"\s*(?:\[E\d+\]\s*)+[.!?؟。]?\s*$")
-_NOT_IN_A_TRANSLATION_RE = re.compile(r"[\"“”„«»「」|`]|\[E\d+\]")
+_NOT_IN_A_TRANSLATION_RE = re.compile(r"[\"“”„«»「」『』|`]|\[E\d+\]")
 _NUMBER_RE = re.compile(r"\d+(?:[.,:'’٬٫،]\d+)*")
 # "1 500" is one number, and "on the 14 300 people" is two.
 _SPACED_NUMBER_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)")
@@ -81,7 +81,7 @@ def find_quotes_to_translate(
     markdown: str, cited: Sequence[Dict[str, Any]], evidence: Sequence[Dict[str, Any]], answer_language: str = "",
 ) -> QuotesToTranslate:
     own = read_language(markdown) or answer_language
-    languages = [read_language(str(item.get("text") or "")) for item in cited]
+    languages = passage_languages(cited, evidence)
     foreign: Set[str] = {language for language in languages if language} - {own}
     nothing = QuotesToTranslate((), (), own, ())
     if not own or not foreign:

@@ -498,6 +498,18 @@ def test_the_citation_check_compares_passage_numbers_and_never_words(answer):
     ('Marco said "The price is fixed" [E1].', "Marco said The price is fixed [E1]."),
     ('Marco said "The price is fixed" ("Il prezzo è fisso") [E1].', 'Marco said The price is fixed ("Il prezzo è fisso") [E1].'),
     ("Marco said «the price is fixed» [E1].", "Marco said the price is fixed [E1]."),
+    ("Han sa ”Priset är fast hela året” [E1].", "Han sa Priset är fast hela året [E1]."),
+    ("Han sa ”il prezzo è fisso” (priset är fast) [E1].", None),
+    ("Hän sanoi »Hinta on kiinteä» [E1].", "Hän sanoi Hinta on kiinteä [E1]."),
+    ("Han sagde »Prisen er fast« [E1].", "Han sagde Prisen er fast [E1]."),
+    ("Er sagte »il prezzo è fisso« (der Preis ist fest) [E1].", None),
+    ("Marco said ‘We can’t change the price’ [E1].", "Marco said We can’t change the price [E1]."),
+    ("Marco said ‘il prezzo è fisso’ (the price is fixed) [E1].", None),
+    ("マルコは『価格は固定です』と言った [E1]。", "マルコは価格は固定ですと言った [E1]。"),
+    ("マルコは「彼は『価格は固定です』と言った」 [E1]。", "マルコは彼は価格は固定ですと言った [E1]。"),
+    # Between two quotes, after a measure and in "the ‘90s" these marks open nothing.
+    ("« il prezzo è fisso » og « non cambia » [E1]", None),
+    ("En 5” och en 6” skärm, och ‘90s design’ [E1].", None),
     ("He said:\n\n> The price is fixed [E1]", "He said:\n\nThe price is fixed [E1]"),
     # Italian words that the model changed are not what was said.
     ('Marco said "Il prezzo è sempre fisso e non cambia" [E1].', "Marco said Il prezzo è sempre fisso e non cambia [E1]."),
@@ -514,9 +526,21 @@ def test_quotes_stay_as_they_are_when_the_answer_speaks_the_language_of_the_reco
     english = {**PRICE, "text": "The price is fixed and it will not change, Marco said."}
     answer = 'Marco said "the price stays fixed" [E1].'
     assert ask(ENGLISH_QUESTION, _grounded(answer), evidence=[english])["answerMarkdown"] == answer
-    # Too little text to tell its language changes nothing either.
-    for short in ("...", "Marco is in Rome in May."):
-        assert unquote_translations(answer, [{**PRICE, "text": short}], "en") == answer
+
+
+def test_a_passage_that_is_too_short_to_tell_has_the_language_of_its_recording(ask):
+    short = {**PRICE, "text": "Consegniamo a giugno, d'accordo."}
+    longer = {**PRICE, "evidenceId": "E2"}
+    other = {**longer, "meetingId": "m2", "text": "The price is fixed and it will not change, Marco said."}
+    translated = "They said “We deliver in June” [E1]."
+    for evidence in ([short], [short, longer], [short, other]):
+        assert ask(ENGLISH_QUESTION, _grounded(translated), evidence=evidence)["answerMarkdown"] == "They said We deliver in June [E1]."
+    original = "They said “Consegniamo a giugno” (We deliver in June) [E1]."
+    assert ask(ENGLISH_QUESTION, _grounded(original), evidence=[short])["answerMarkdown"] == original
+    # A recording in the language of the answer: nothing is a translation here.
+    english = [{**PRICE, "text": "Marco is in Rome in May."}, {**other, "meetingId": "m1"}]
+    answer = "They said “Marco stays in Rome” [E1]."
+    assert ask(ENGLISH_QUESTION, _grounded(answer), evidence=english)["answerMarkdown"] == answer
 
 
 def test_a_persian_answer_with_an_italian_and_a_translated_quote(ask):

@@ -536,7 +536,9 @@ test('splitQuotedText finds the quotes, and the translation in brackets after on
   };
   assert.deepEqual(isolated('He said "Il prezzo è fisso" (The price is fixed) (really).'), ['Il prezzo è fisso', 'The price is fixed']);
   assert.deepEqual(isolated('«یک» و “two”, „drei“, 「四」(four)'), ['یک', 'two', 'drei', '四', 'four']);
-  for (const plain of ['', 'No quote (here).', 'A 5" and a 6" screen', 'One " mark', '""', "It's Marco's"]) assert.deepEqual(isolated(plain), []);
+  assert.deepEqual(isolated('”två” och »tre» und »vier« and ‘we can’t’ (five) 『六』'), ['två', 'tre', 'vier', 'we can’t', 'five', '六']);
+  assert.deepEqual(isolated('« un » et « deux »'), [' un ', ' deux ']);
+  for (const plain of ['', 'No quote (here).', 'A 5" and a 6" screen', 'One " mark', '""', "It's Marco's", 'En 5” och en 6” skärm', 'the ‘90s style’', 'It’s Marco’s']) assert.deepEqual(isolated(plain), []);
   assert.deepEqual(splitQuotedText(null), []);
 });
 

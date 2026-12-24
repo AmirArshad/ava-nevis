@@ -46,7 +46,12 @@ _LINE_START = "[LANGUAGE"
 _LANGUAGE_LINE_RE = re.compile(r"\A\s*\[LANGUAGE ([^\]\n]*)\]\s*|\s*^[ \t]*\[LANGUAGE ([^\]\n]*)\]\s*\Z", re.MULTILINE)
 
 # Text in quotation marks. A mark next to a letter or digit is an apostrophe or a measure (5").
-_QUOTED = r'(?<!\w)"[^"\n]+"(?!\w)|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」'
+# Swedish, Finnish and Danish open a quote with a mark that closes one elsewhere, and ’ is also an apostrophe.
+_QUOTED = (
+    r'(?<!\w)"[^"\n]+"(?!\w)|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」|『[^『』\n]+』'
+    r"|(?<!\w)”(?=\S)[^“”\n]+(?<=\S)”(?!\w)|(?<!\w)»(?=\S)[^«»\n]+(?<=\S)[«»](?!\w)"
+    r"|(?<!\w)‘(?!\s|\d\ds?\b)[^‘\n]+?(?<=\S)’(?!\w)"
+)
 QUOTED_RE = re.compile(_QUOTED)
 CODE_OR_QUOTED_RE = re.compile(rf"(`+)[^`\n]*\1|({_QUOTED})")
 FENCE_RE = re.compile(r"^\s{0,3}(?:`{3,}|~{3,})")
@@ -321,6 +326,14 @@ def passage_letters(evidence: Sequence[Dict[str, Any]], *, titles: bool = True) 
     return "\n".join([texts, *(letters_only(str(item.get("meetingTitle") or "")) for item in evidence if titles)])
 
 
+def passage_languages(cited: Sequence[Dict[str, Any]], evidence: Sequence[Dict[str, Any]]) -> List[Optional[str]]:
+    """The language of each cited passage. One that is too short to tell has that of its recording, as far as it was found."""
+    def read_recording(meeting_id: Any) -> Optional[str]:
+        return _passage_language("\n".join(str(item.get("text") or "") for item in evidence if item.get("meetingId") == meeting_id))
+
+    return [_passage_language(str(item.get("text") or "")) or read_recording(item.get("meetingId")) for item in cited]
+
+
 def in_passages(words: str, passages: str) -> bool:
     return all(letters_only(part) in passages for part in _OMISSION_RE.split(words))
 
@@ -332,19 +345,22 @@ def unquote_translations(
 
     Only the original words may look like a quote, so a translation loses its marks, and so do words
     that the model changed. Nothing changes in an answer that speaks the language of its passages.
+    When a language is unknown, the quote can be a translation.
     """
+    evidence = cited if evidence is None else evidence
     own = read_language(markdown) or answer_language
-    foreign = {read_language(str(item.get("text") or "")) for item in cited} - {own, None}
-    if not own or not foreign:
+    if not set(passage_languages(cited, evidence)) - {own}:
         return markdown
-    passages = passage_letters(cited if evidence is None else evidence)
+    passages = passage_letters(evidence)
 
     def is_original(words: str) -> bool:
         return in_passages(words, passages)
 
     def unquote(match: re.Match[str]) -> str:
         quoted = match.group(2)
-        return match.group(0) if not quoted or is_original(quoted[1:-1]) else quoted[1:-1].strip()
+        if not quoted or is_original(quoted[1:-1]):
+            return match.group(0)
+        return CODE_OR_QUOTED_RE.sub(unquote, quoted[1:-1].strip())
 
     def is_original_line(line: str) -> bool:
         plain = CITATION_RE.sub("", BLOCKQUOTE_RE.sub("", line)).strip()
