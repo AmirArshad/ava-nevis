@@ -68,8 +68,8 @@ GENERAL_REQUEST_RULE = (
 # These marks need no escape in JSON. A model that forgets one would end its answer there.
 QUOTE_RULE = (
     "Quote a passage only in its original words and language, between “ and ”. When that is not the "
-    "language of the answer, add the translation in brackets right after it: “Il prezzo è fisso” (The price is fixed) [E1]. "
-    "Never put quotation marks around a translation."
+    "language of the answer, the original comes first and the translation follows in brackets: "
+    "“Il prezzo è fisso” (The price is fixed) [E1]. Never put quotation marks around a translation."
 )
 
 

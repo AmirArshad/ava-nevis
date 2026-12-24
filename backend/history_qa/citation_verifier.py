@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 INSUFFICIENT_EVIDENCE_MESSAGE = (
     "Not enough matching information in the selected transcripts "
@@ -47,6 +47,11 @@ _TABLE_SEP_MULTI_RE = re.compile(
 )
 _TABLE_SEP_SINGLE_RE = re.compile(r"^\s*\|\s*:?-{1,}:?\s*\|\s*$")
 _BOLD_LEAD_IN_RE = re.compile(r"^\*\*[^*\n]{1,120}\*\*:?$")
+_CLOSING_MARK_RE = re.compile(r"(?<=[^\s.!?؟。۔])[.!?؟。۔]$")
+_MAX_SHOWN_LINE = 300
+_MAX_LINE_SOURCES = 3
+# A reply that names the sources of more lines than this is longer than a new answer.
+_MAX_UNCITED_LINES = 40
 
 
 def strip_reasoning_blocks(raw_text: Any) -> str:
@@ -143,12 +148,8 @@ def _extract_balanced_json_object(text: str) -> Optional[str]:
     return None
 
 
-def parse_qa_json(raw_text: Any) -> Optional[Dict[str, Any]]:
-    """Parse strict Q&A JSON output after stripping thinking/code chrome."""
+def _json_objects(raw_text: Any) -> Iterator[Dict[str, Any]]:
     cleaned = strip_model_artifacts(raw_text)
-    if not cleaned:
-        return None
-
     for candidate in (cleaned, _extract_balanced_json_object(cleaned)):
         if not candidate:
             continue
@@ -156,8 +157,13 @@ def parse_qa_json(raw_text: Any) -> Optional[Dict[str, Any]]:
             parsed = json.loads(candidate)
         except json.JSONDecodeError:
             continue
-        if not isinstance(parsed, dict):
-            continue
+        if isinstance(parsed, dict):
+            yield parsed
+
+
+def parse_qa_json(raw_text: Any) -> Optional[Dict[str, Any]]:
+    """Parse strict Q&A JSON output after stripping thinking/code chrome."""
+    for parsed in _json_objects(raw_text):
         if "insufficientEvidence" in parsed and not isinstance(parsed["insufficientEvidence"], bool):
             continue
         if "answerMarkdown" in parsed and not isinstance(parsed["answerMarkdown"], str):
@@ -229,10 +235,10 @@ def _block_has_factual_text(text: str) -> bool:
     return bool(re.search(r"\w", stripped, re.UNICODE))
 
 
-def _parse_markdown_blocks(markdown: str) -> List[Dict[str, str]]:
-    """Parse Markdown into logical structural and factual blocks."""
+def _parse_markdown_blocks(markdown: str) -> List[Dict[str, Any]]:
+    """Parse Markdown into logical structural and factual blocks. `end` is the last line of a factual one."""
     lines = markdown.splitlines()
-    blocks: List[Dict[str, str]] = []
+    blocks: List[Dict[str, Any]] = []
     i = 0
     n = len(lines)
 
@@ -290,7 +296,7 @@ def _parse_markdown_blocks(markdown: str) -> List[Dict[str, str]]:
                     or "|" not in row_stripped
                 ):
                     break
-                blocks.append({"type": "table_row", "text": row_line})
+                blocks.append({"type": "table_row", "text": row_line, "end": i})
                 i += 1
             continue
 
@@ -314,7 +320,7 @@ def _parse_markdown_blocks(markdown: str) -> List[Dict[str, str]]:
                     break
                 item_lines.append(cont)
                 i += 1
-            blocks.append({"type": "list_item", "text": "\n".join(item_lines)})
+            blocks.append({"type": "list_item", "text": "\n".join(item_lines), "end": i - 1})
             continue
 
         # 6. Blockquote (split on blank blockquote lines)
@@ -324,14 +330,14 @@ def _parse_markdown_blocks(markdown: str) -> List[Dict[str, str]]:
                 inner = re.sub(r"^\s*>\s?", "", lines[i]).strip()
                 if not inner:
                     if quote_lines:
-                        blocks.append({"type": "blockquote", "text": "\n".join(quote_lines)})
+                        blocks.append({"type": "blockquote", "text": "\n".join(quote_lines), "end": i - 1})
                         quote_lines = []
                     i += 1
                     continue
                 quote_lines.append(inner)
                 i += 1
             if quote_lines:
-                blocks.append({"type": "blockquote", "text": "\n".join(quote_lines)})
+                blocks.append({"type": "blockquote", "text": "\n".join(quote_lines), "end": i - 1})
             continue
 
         # 7. Paragraph (contiguous plain lines)
@@ -357,12 +363,32 @@ def _parse_markdown_blocks(markdown: str) -> List[Dict[str, str]]:
         last_stripped = para_lines[-1].strip()
         if _is_lead_in_line(last_stripped):
             if len(para_lines) > 1:
-                blocks.append({"type": "paragraph", "text": "\n".join(para_lines[:-1])})
-            blocks.append({"type": "lead_in_candidate", "text": last_stripped})
+                blocks.append({"type": "paragraph", "text": "\n".join(para_lines[:-1]), "end": i - 2})
+            blocks.append({"type": "lead_in_candidate", "text": last_stripped, "end": i - 1})
         else:
-            blocks.append({"type": "paragraph", "text": "\n".join(para_lines)})
+            blocks.append({"type": "paragraph", "text": "\n".join(para_lines), "end": i - 1})
 
     return blocks
+
+
+def _introduced_lines(blocks: Sequence[Dict[str, Any]], index: int) -> List[str]:
+    """The list items or table rows that a short line like "Decisions:" introduces."""
+    block = blocks[index]
+    if block["type"] == "lead_in_candidate":
+        lines, structure = ("list_item", "table_row"), ("table_header", "table_sep")
+    elif block["type"] == "list_item" and "\n" not in block["text"].strip() and _is_lead_in_line(
+        _LIST_ITEM_START_RE.sub("", block["text"].strip(), count=1)
+    ):
+        lines, structure = ("list_item",), ()
+    else:
+        return []
+    introduced: List[str] = []
+    for follow in blocks[index + 1 :]:
+        if follow["type"] in lines:
+            introduced.append(follow["text"])
+        elif follow["type"] not in structure:
+            break
+    return introduced
 
 
 def verify_grounded_response(
@@ -425,6 +451,8 @@ def verify_grounded_response(
 
     has_content = False
     unsupported = standalone_citation
+    only_marks_missing = not standalone_citation
+    uncited: List[Dict[str, Any]] = []
     ordered_valid_ids: Dict[str, None] = {}
     exempt_types = {"heading", "table_header", "table_sep", "hr"}
 
@@ -433,37 +461,10 @@ def verify_grounded_response(
         if btype in exempt_types:
             continue
 
-        if btype == "lead_in_candidate":
-            next_block = blocks[idx + 1] if idx + 1 < len(blocks) else None
-            if next_block and next_block["type"] in ("list_item", "table_header", "table_row"):
-                # Exempt short lead-in lines immediately preceding a cited list or table.
-                has_following_citation = False
-                for follow in blocks[idx + 1 :]:
-                    if follow["type"] in ("list_item", "table_row"):
-                        if _SINGLE_EVIDENCE_RE.search(follow["text"]):
-                            has_following_citation = True
-                            break
-                    elif follow["type"] in ("table_header", "table_sep"):
-                        continue
-                    else:
-                        break
-                if has_following_citation:
-                    continue
-            btype = "paragraph"
-
-        if btype == "list_item" and "\n" not in block["text"].strip() and not _SINGLE_EVIDENCE_RE.search(block["text"]):
-            item_body = _LIST_ITEM_START_RE.sub("", block["text"].strip(), count=1).strip()
-            if _is_lead_in_line(item_body):
-                has_following_citation = False
-                for follow in blocks[idx + 1 :]:
-                    if follow["type"] == "list_item":
-                        if _SINGLE_EVIDENCE_RE.search(follow["text"]):
-                            has_following_citation = True
-                            break
-                    else:
-                        break
-                if has_following_citation:
-                    continue
+        # A short lead-in line needs no mark when the list or table after it has one.
+        introduced = _introduced_lines(blocks, idx)
+        if any(map(_SINGLE_EVIDENCE_RE.search, introduced)):
+            continue
 
         body = block["text"]
         if btype == "list_item":
@@ -471,12 +472,16 @@ def verify_grounded_response(
         ids = _SINGLE_EVIDENCE_RE.findall(body)
         if not _block_has_factual_text(body):
             unsupported |= bool(ids)
+            only_marks_missing &= not ids
             continue
 
         has_content = True
         if not ids:
             unsupported = True
-            break
+            only_marks_missing &= "end" in block
+            if not introduced:
+                uncited.append({"line": block.get("end"), "text": body.strip()})
+            continue
         ordered_valid_ids.update(dict.fromkeys(ids))
 
     if not has_content and not unsupported:
@@ -497,6 +502,9 @@ def verify_grounded_response(
             "answerMarkdown": "",
             "citations": [],
             "reason": "missing_citations",
+            # What a second try has to name the sources of. Empty when the answer must be written again.
+            "draft": cleaned_answer,
+            "uncited": uncited if only_marks_missing and len(uncited) <= _MAX_UNCITED_LINES else [],
         }
 
     citations: List[Dict[str, Any]] = []
@@ -560,6 +568,61 @@ def clip_repair_output(raw_output: Any) -> str:
     )
 
 
+# A small model leaves the marks out of a translated answer, and repeats that when it writes the answer again.
+_FOREIGN_SOURCE = "A passage in another language than the answer is its source all the same: compare what it means."
+
+
+def build_sources_prompt(uncited: Sequence[Dict[str, Any]], evidence_items: Sequence[Dict[str, Any]]) -> str:
+    """Ask which passages say the lines that have no mark, instead of asking for the whole answer again."""
+    lines = []
+    for number, item in enumerate(uncited, start=1):
+        text = " ".join(item["text"].split())
+        lines.append(f"{number}. {text if len(text) <= _MAX_SHOWN_LINE else text[:_MAX_SHOWN_LINE] + '…'}")
+    valid_ids = ", ".join(str(item["evidenceId"]) for item in evidence_items if item.get("evidenceId"))
+    return "\n\n".join([
+        "Your previous JSON answer omitted valid inline [Ek] citation markers on these lines:",
+        "\n".join(lines),
+        f"Do not write the answer again. Name for every line number the passages that say it, {_MAX_LINE_SOURCES} at most. {_FOREIGN_SOURCE} "
+        "Leave the list of a line empty when no passage says it.",
+        f"Valid evidence IDs: {valid_ids}",
+        "Reply ONLY with valid JSON in this form, with every line number:",
+        '{"sources": {"1": ["<evidence ID>"], "2": ["<evidence ID>", "<evidence ID>"]}}',
+    ])
+
+
+def sources_response_format(uncited: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    numbers = [str(number) for number in range(1, len(uncited) + 1)]
+    ids = {"type": "array", "items": {"type": "string", "pattern": "^E[0-9]+$"}, "maxItems": _MAX_LINE_SOURCES}
+    sources = {"type": "object", "properties": {number: ids for number in numbers}, "required": numbers, "additionalProperties": False}
+    schema = {"type": "object", "properties": {"sources": sources}, "required": ["sources"], "additionalProperties": False}
+    return {"type": "json_schema", "json_schema": {"name": "line_sources", "strict": True, "schema": schema}}
+
+
+def add_sources(raw_output: Any, failed: Dict[str, Any], reply: Any) -> str:
+    """The first answer with the marks that the second try named. The result is verified like any answer.
+
+    A line whose source is not named stays as it is, so the answer is refused.
+    """
+    if parse_qa_json(reply) is not None:
+        return str(reply)
+    sources = next((parsed["sources"] for parsed in _json_objects(reply) if isinstance(parsed.get("sources"), dict)), {})
+    lines = failed["draft"].splitlines()
+    for number, item in enumerate(failed["uncited"], start=1):
+        named = sources.get(str(number))
+        named = named if isinstance(named, list) else [named]
+        ids = re.findall(r"\bE\d+\b", " ".join(name for name in named if isinstance(name, str)))
+        if not ids:
+            continue
+        marks = " ".join(f"[{eid}]" for eid in dict.fromkeys(ids))
+        line = lines[item["line"]].rstrip()
+        cell = "|" if line.lstrip().startswith("|") and line.endswith("|") else ""
+        text = line.removesuffix(cell).rstrip()
+        closing = _CLOSING_MARK_RE.search(text)
+        end = closing.start() if closing else len(text)
+        lines[item["line"]] = f"{text[:end]} {marks}{text[end:]}{f' {cell}' if cell else ''}"
+    return json.dumps({**(parse_qa_json(raw_output) or {}), "answerMarkdown": "\n".join(lines)}, ensure_ascii=False)
+
+
 def build_repair_prompt(
     raw_output: Any,
     evidence_items: Sequence[Dict[str, Any]],
@@ -578,7 +641,8 @@ def build_repair_prompt(
             "Rewrite the answer so EVERY factual paragraph, bullet point, blockquote, and table data row "
             "includes at least one valid inline citation on that SAME line (for example: '- Approved the calibration [E1].'). "
             "Remove any standalone citation-only bullets or lines like '- [E1]'. "
-            "(Markdown headings, table header/separator rows, and short colon lead-in lines do not need citations.)"
+            "(Markdown headings, table header/separator rows, and short colon lead-in lines do not need citations.) "
+            f"{_FOREIGN_SOURCE}"
         )
     else:
         header = "Your previous answer was not valid JSON."

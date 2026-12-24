@@ -201,13 +201,16 @@ def test_a_request_that_found_no_passages_reaches_the_model_with_the_next_questi
 @pytest.mark.parametrize("first, second", [
     # The citations were missing, and the second try leaves the request out.
     (_grounded("Marco parle.", languageRequest="fr: Answer in French"), _grounded("Marco parle [E1].")),
+    (_grounded("Marco parle.\n- [E1]", languageRequest="fr: Answer in French"), _grounded("Marco parle [E1].")),
     # The first try was no JSON at all.
     ("Marco parle.", _grounded("Marco parle [E1].", languageRequest="fr: Answer in French")),
 ])
 def test_a_second_try_keeps_the_request(ask, first, second):
     result = ask("Answer in French. What did he say?", first, second)
     assert (result["status"], result["languageRequest"]) == ("answered", "fr")
-    assert "languageRequest" in ask.prompts[1][-1]["content"]
+    # Only a second try that writes the answer again has to say it again.
+    asks_for_sources = '"sources"' in ask.prompts[1][-1]["content"]
+    assert ("languageRequest" in ask.prompts[1][-1]["content"]) is not asks_for_sources
 
 
 def test_a_request_survives_an_answer_that_could_not_be_checked(ask):
@@ -316,3 +319,132 @@ def test_the_search_leaves_room_for_the_same_language_note():
     held = qa_runner.QAPromptBudget({"chatLanguage": chat}, ENGLISH_QUESTION)
     assert "French (fr)" in held.messages([])[-1]["content"]
     assert held.evidence_tokens() < plain.evidence_tokens()
+
+
+# --- An answer without marks --------------------------------------------------------------------
+
+WINDOWS = [
+    {**PRICE, "evidenceId": f"E{number}", "speaker": speaker, "text": text}
+    for number, speaker, text in (
+        (1, "Speaker 1", "Il fornitore di Modena costa meno, ma consegna in sei settimane. Sei settimane sono troppe."),
+        (2, "Speaker 2", "Allora teniamo il fornitore di Milano, che consegna le vetrine in tre settimane."),
+        (3, "Speaker 3", "Oggi pomeriggio chiamo l'elettricista e chiedo uno sconto."),
+    )
+]
+WINDOWS_QUESTION = "What did they decide about the shop windows, and why?"
+# An English answer about an Italian recording, right in every point and without one mark.
+UNMARKED = (
+    "## Decision on Shop Windows\n\n"
+    "The team decided to **keep the supplier from Milan**.\n\n"
+    "* **Reason:** The supplier from Modena requires **six weeks**, which is \"too many\" (\"Sei settimane sono troppe\").\n"
+    "* **Alternative:** The Milan supplier delivers in **three weeks**.\n\n"
+    "Speaker 3 agreed to call the electrician later that afternoon to request a discount."
+)
+MARKED = (
+    "## Decision on Shop Windows\n\n"
+    "The team decided to **keep the supplier from Milan** [E2].\n\n"
+    "* **Reason:** The supplier from Modena requires **six weeks**, which is too many (\"Sei settimane sono troppe\") [E1].\n"
+    "* **Alternative:** The Milan supplier delivers in **three weeks** [E2].\n\n"
+    "Speaker 3 agreed to call the electrician later that afternoon to request a discount [E3]."
+)
+
+
+def _sources(**lines):
+    return json.dumps({"sources": {name.removeprefix("line"): ids for name, ids in lines.items()}})
+
+
+def test_marks_are_the_last_thing_the_model_is_told():
+    """In a translated answer nothing else reminds a small model of them."""
+    for mode in ("targeted", "direct_full"):
+        messages = build_qa_messages(question=ENGLISH_QUESTION, evidence=[PRICE], retrieval_mode=mode)
+        rules, last = messages[0]["content"], messages[-1]["content"]
+        assert last.index("English (en)") < last.index("[Ek]")
+        assert "in another language" in last[last.index("English (en)"):]
+        assert rules.index("“Il prezzo è fisso”") < rules.index("languageRequest") < rules.index("EVERY factual paragraph")
+        assert rules.index("EVERY factual paragraph") < rules.index("Reply ONLY with valid JSON")
+
+
+def test_the_second_try_asks_only_for_the_sources_of_each_line(ask):
+    result = ask(WINDOWS_QUESTION, _grounded(UNMARKED), _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=["E3"]), evidence=WINDOWS)
+    assert (result["status"], result["answerMarkdown"]) == ("answered", MARKED)
+    assert [citation["evidenceId"] for citation in result["citations"]] == ["E2", "E1", "E3"]
+    request = ask.prompts[1][-1]["content"]
+    assert "1. The team decided to **keep the supplier from Milan**." in request
+    assert "4. Speaker 3 agreed" in request
+    assert "Decision on Shop Windows" not in request
+    assert "another language" in request and "E1, E2, E3" in request
+    assert "answerMarkdown" not in request
+
+
+def test_only_the_lines_without_a_mark_are_asked_about(ask):
+    answer = UNMARKED.replace("Milan**.", "Milan** [E2].").replace("discount.", "discount [E3, E9].")
+    result = ask(WINDOWS_QUESTION, _grounded(answer, languageRequest="fr: What did they"), _sources(line1=["E1"], line2=["E2"]), evidence=WINDOWS)
+    assert (result["status"], result["answerMarkdown"]) == ("answered", MARKED)
+    # What the first try said about the language is kept.
+    assert result["languageRequest"] == "fr"
+
+
+@pytest.mark.parametrize("reply", [
+    _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=[]),
+    _sources(line1=["E2"], line2=["E1"], line3=["E2"]),
+    _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=["E4"]),
+    _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=[3]),
+    '{"sources": "E1"}',
+    '{"sources": ["E1", "E1", "E1", "E1"]}',
+    "I cannot say.",
+    "",
+    _grounded(UNMARKED),
+])
+def test_a_line_without_a_source_still_refuses_the_answer(ask, reply):
+    result = ask(WINDOWS_QUESTION, _grounded(UNMARKED), reply, evidence=WINDOWS)
+    assert (result["status"], result["failureReason"], result["citations"]) == ("verification_failed", "missing_citations", [])
+
+
+def test_a_second_try_may_still_write_the_whole_answer(ask):
+    result = ask(WINDOWS_QUESTION, _grounded(UNMARKED), _grounded("They keep the supplier from Milan [E2]."), evidence=WINDOWS)
+    assert (result["status"], result["answerMarkdown"]) == ("answered", "They keep the supplier from Milan [E2].")
+
+
+def test_the_mark_goes_into_the_line_it_belongs_to(ask):
+    answer = (
+        "What was said:\n\n- Milan is kept,\n  as before\n- **Then:**\n  1. A call\n\n"
+        "| Who | What |\n|---|---|\n| Modena | six weeks |\nMilan | three weeks\n\n> Sei settimane\n> sono troppe!\n\nIt is late...\nThat is all:"
+    )
+    replies = _sources(line1=["E2"], line2="[E3]", line3=["E1", "E1"], line4=["E2", "E1"], line5=["E1"], line6=["E1"], line7=["E3"])
+    result = ask(WINDOWS_QUESTION, _grounded(answer), replies, evidence=WINDOWS)
+    assert result["answerMarkdown"] == (
+        "What was said:\n\n- Milan is kept,\n  as before [E2]\n- **Then:**\n  1. A call [E3]\n\n"
+        "| Who | What |\n|---|---|\n| Modena | six weeks [E1] |\nMilan | three weeks [E2] [E1]\n\n> Sei settimane\n> sono troppe [E1]!\n\n"
+        "It is late... [E1]\nThat is all: [E3]"
+    )
+
+
+@pytest.mark.parametrize("answer", [
+    # A mark on a line of its own, and code, need the answer written again.
+    "They keep Milan.\n- [E2]",
+    "They keep Milan.\n\n```\nsix weeks\n```",
+    # So does an answer that ran away.
+    "- They keep Milan.\n" * 41,
+])
+def test_what_marks_alone_cannot_repair_is_written_again(ask, answer):
+    result = ask(WINDOWS_QUESTION, _grounded(answer), _grounded("They keep Milan [E2]."), evidence=WINDOWS)
+    assert result["status"] == "answered"
+    assert "Rewrite the answer" in ask.prompts[1][-1]["content"]
+    assert "another language" in ask.prompts[1][-1]["content"]
+
+
+def test_the_server_is_held_to_the_shape_of_the_second_try(ask, monkeypatch):
+    formats = []
+
+    def complete(**kwargs):
+        formats.append(kwargs.get("response_format"))
+        return _grounded("They keep Milan.") if len(formats) == 1 else _sources(line1=["E2"])
+
+    monkeypatch.setattr(qa_runner, "call_llama_server", complete)
+    result = execute_qa_request({
+        "question": WINDOWS_QUESTION, "chatMode": "grounded", "evidence": WINDOWS, "executionMode": "server", "serverUrl": "http://127.0.0.1:9",
+    })
+    assert result["status"] == "answered"
+    assert formats[0] is None
+    sources = formats[1]["json_schema"]["schema"]["properties"]["sources"]
+    assert (formats[1]["type"], sources["required"]) == ("json_schema", ["1"])
