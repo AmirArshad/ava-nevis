@@ -255,3 +255,22 @@ test('a finished summary whose language is not sure says so above the text, and 
   assert.equal(byId('meeting-summary').children[0], note);
   assert.equal(notes({ language: 'en', languageCheck: 'passed' }).length, 0);
 });
+
+test('the button of the Summary tab says Regenerate summary once there is a summary, also after a run', () => {
+  const { page, byId, set } = loadRendererPage();
+  page.renderMarkdownInto = (element, markdown) => { element.textContent = markdown; };
+  const button = byId('regenerate-summary-btn');
+  page.renderSummaryMarkdown('');
+  assert.equal(button.textContent, 'Generate summary');
+  set({ currentMeetingId: '7', summaryGenerationMeetingId: '7' });
+  page.updateSummaryGenerationButtons();
+  const running = button.textContent;
+  assert.doesNotMatch(running, /summary$/);
+  page.renderSummaryMarkdown('The plan.', { meeting: { id: '7', summary: 'The plan.' } });
+  assert.equal(button.textContent, running, 'a run keeps its own text');
+  set({ summaryGenerationMeetingId: null });
+  page.updateSummaryGenerationButtons();
+  assert.equal(button.textContent, 'Regenerate summary');
+  page.renderSummaryMarkdown('');
+  assert.equal(button.textContent, 'Generate summary');
+});

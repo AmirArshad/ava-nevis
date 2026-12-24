@@ -117,6 +117,13 @@ function updateSummaryActionState() {
       button.disabled = !hasSummary;
     }
   });
+
+  const generateButton = document.getElementById('regenerate-summary-btn');
+  if (!generateButton) return;
+  const label = hasSummary ? 'Regenerate summary' : 'Generate summary';
+  // While a summary is written the button says Cancel, and gets this label back afterwards.
+  if (generateButton.dataset.originalLabel) generateButton.dataset.originalLabel = label;
+  else generateButton.textContent = label;
 }
 
 function getSummaryButtonMeetingId(button) {
