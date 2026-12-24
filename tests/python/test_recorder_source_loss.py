@@ -65,7 +65,9 @@ def test_a_microphone_that_never_delivers_does_not_cost_the_desktop_audio(tmp_pa
 @pytest.mark.parametrize("platform", ["linux", "macos"])
 def test_a_silent_microphone_device_is_reported_once(tmp_path, platform):
     recorder = start(platform, tmp_path, mic_seconds=0.5, mic_no_data_seconds=0.6)
-    recorder.wait_until(lambda: recorder.committed("desktop") >= 3 * RATE)
+    recorder.wait_until(lambda: told(recorder.messages))
+    longer = recorder.committed("desktop") + 2 * RATE
+    recorder.wait_until(lambda: recorder.committed("desktop") >= longer)
     recorder.send("stop")
     (warning,) = told(recorder.finish())
     assert (warning["type"], warning["code"]) == ("warning", "MIC_NO_DATA")
@@ -76,13 +78,13 @@ def test_a_silent_microphone_device_is_reported_once(tmp_path, platform):
 def test_a_held_or_muted_microphone_without_data_is_not_reported(tmp_path, platform):
     recorder = start(
         platform, tmp_path, "--hold-capture", mic_seconds=0.3, mic_no_data_seconds=0.6)
-    time.sleep(1.5)
+    recorder.wait_for_opening()
     assert told(recorder.messages) == []
     recorder.send("mute_mic")
     recorder.wait_event("source_mute_changed")
     recorder.send("begin_capture")
     recorder.wait_event("capture_started")
-    time.sleep(1.2)
+    recorder.wait_until(lambda: recorder.committed("desktop") >= 1.2 * RATE)
     assert told(recorder.messages) == []
     recorder.send("unmute_mic")
     recorder.wait_until(lambda: told(recorder.messages))

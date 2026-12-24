@@ -56,6 +56,13 @@ def test_a_moved_system_clock_shifts_and_drops_nothing(tmp_path, platform, step,
         assert np.all(np.diff(loud) == 1), "a hole in the sound"
 
 
+@pytest.fixture
+def standing_clocks(monkeypatch):
+    """What the code reads and what the test reads is one moment, on a busy computer too."""
+    for name in ("time", "monotonic"):
+        monkeypatch.setattr(time, name, lambda now=getattr(time, name)(): now)
+
+
 def test_the_helper_time_of_audio_that_was_held_back_places_nothing():
     """The helper reports its first sample during the countdown, long before the opening."""
     capture = SwiftAudioCapture(helper_path=None)
@@ -72,17 +79,16 @@ def test_the_helper_time_of_audio_that_was_held_back_places_nothing():
     assert capture.first_audio_time >= opened
 
 
-def test_the_helper_time_of_the_first_sample_is_more_exact_than_its_arrival():
+def test_the_helper_time_of_the_first_sample_is_more_exact_than_its_arrival(standing_clocks):
     capture = SwiftAudioCapture(helper_path=None)
-    sampled = time.monotonic() - 0.2
     capture._process_status_line(
         json.dumps({"type": "status", "status": "first_sample", "timestamp": time.time() - 0.2}))
     capture._ingest_audio_chunk(np.zeros((10, 2), dtype=np.float32), chunk_peak=0.0)
-    assert capture.first_audio_time == pytest.approx(sampled, abs=0.05)
+    assert capture.first_audio_time == pytest.approx(time.monotonic() - 0.2, abs=0.001)
 
 
 @pytest.mark.parametrize("step", [-30, 30])
-def test_a_clock_set_while_the_first_sample_is_on_its_way_places_nothing(step):
+def test_a_clock_set_while_the_first_sample_is_on_its_way_places_nothing(standing_clocks, step):
     capture = SwiftAudioCapture(helper_path=None)
     capture._process_status_line(
         json.dumps({"type": "status", "status": "first_sample", "timestamp": time.time() + step}))

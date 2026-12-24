@@ -16,13 +16,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from backend.audio import macos_capture_spools
+from backend.audio import macos_capture_spools, swift_audio_capture
 from backend.audio.capture_hold import NOT_HELD, CaptureHold
 from backend.audio.recorder_stdin import parse_recorder_stdin_command, parse_recorder_stdin_control
 from backend.audio.swift_audio_capture import SwiftAudioCapture
 from recorder_process import (
-    DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, RecorderProcess, decode, heard_between, onset_seconds,
-    tone_strength,
+    BLOCK, DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, TIMEOUT, RecorderProcess, decode, heard_between,
+    onset_seconds, tone_strength,
 )
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -38,6 +38,7 @@ def levels(recorder):
 def held(platform, tmp_path, *extra, **kwargs):
     recorder = RecorderProcess(platform, tmp_path / "meeting.wav", "--hold-capture", *extra, **kwargs)
     recorder.wait_until(lambda: any(item["mic"] > 0.1 and item["desktop"] > 0.1 for item in levels(recorder)))
+    recorder.wait_for_opening()
     return recorder
 
 
@@ -52,7 +53,6 @@ def assert_heard(audio, hz, begin, end):
 def test_nothing_is_kept_before_the_opening_and_everything_after_it(tmp_path, platform):
     # Both sources start before the opening and end before the stop.
     recorder = held(platform, tmp_path, mic_seconds=4.0, desktop_seconds=4.0, desktop_end="silent")
-    time.sleep(1.2)
     assert recorder.committed("mic") == recorder.committed("desktop") == 0
     assert not list(recorder.capture.glob("*.part"))
     assert not recorder.events("capture_started")
@@ -65,7 +65,7 @@ def test_nothing_is_kept_before_the_opening_and_everything_after_it(tmp_path, pl
     assert result["success"] is True and len(recorder.events("capture_started")) == 1
     audio = tmp_path / "meeting.opus"
     first, places = recorder.times()[1], recorder.places()
-    kept = {hz: recorder.ended(hz) - first[hz][2] for hz in places}
+    kept = {hz: recorder.ended(hz) - first[hz][1] for hz in places}
     end = places[MIC_HZ] + kept[MIC_HZ]  # The file ends with the microphone.
     assert len(decode(audio)) / RATE == pytest.approx(end, abs=0.11)
     for hz, place in places.items():
@@ -77,7 +77,7 @@ def test_nothing_is_kept_before_the_opening_and_everything_after_it(tmp_path, pl
 def test_desktop_only_times_start_at_the_opening(tmp_path, platform):
     recorder = RecorderProcess(
         platform, tmp_path / "meeting.wav", "--hold-capture", "--capture-mode", "desktop-only")
-    time.sleep(1.5)
+    recorder.wait_for_opening()
     recorder.send("begin_capture")
     recorder.wait_until(lambda: recorder.committed("desktop") >= 48000)
     recorder.send("stop")
@@ -90,9 +90,9 @@ def test_desktop_only_times_start_at_the_opening(tmp_path, platform):
 def test_a_pause_that_starts_before_the_opening_does_not_delay_the_desktop_audio(tmp_path, mode):
     """The macOS helper sends the silence of a pause with the sound that ends it."""
     recorder = RecorderProcess("macos", tmp_path / "meeting.wav", "--hold-capture", "--capture-mode", mode,
-                               helper_process=True, desktop_pause="1,4", mic_seconds=7.0)
+                               helper_process=True, desktop_pause="1,4", mic_seconds=7.0, open_after=2.52)
     recorder.wait_until(lambda: any(item["desktop"] > 0.1 for item in levels(recorder)))
-    time.sleep(2.5)
+    recorder.wait_for_opening()
     recorder.send("begin_capture")
     recorder.wait_until(lambda: recorder.committed("desktop") >= 2.5 * RATE)
     if mode == "mic-and-desktop":
@@ -101,10 +101,11 @@ def test_a_pause_that_starts_before_the_opening_does_not_delay_the_desktop_audio
     assert recorder.finish()[-1]["success"] is True
     audio = tmp_path / "meeting.opus"
     opened, first = recorder.times()
-    began = first[DESKTOP_HZ][1] - opened
+    came, played = first[DESKTOP_HZ]
+    began = came - BLOCK / RATE - played - opened  # Before the opening, so it is below zero.
     end = desktop_end = began + recorder.ended(DESKTOP_HZ)
     if mode == "mic-and-desktop":  # The file ends with the microphone.
-        end = recorder.places()[MIC_HZ] + recorder.ended(MIC_HZ) - first[MIC_HZ][2]
+        end = recorder.places()[MIC_HZ] + recorder.ended(MIC_HZ) - first[MIC_HZ][1]
     assert_heard(audio, DESKTOP_HZ, began + 4, min(desktop_end, end))
     assert len(decode(audio)) / RATE == pytest.approx(end, abs=0.11)
 
@@ -158,10 +159,11 @@ def test_a_command_that_comes_before_the_devices_are_ready_waits_for_them():
     hold, recorder, events, send = make_hold()
     hold.begin()
     assert hold.held and events == []
+    before = time.monotonic()
     hold.recorder_ready(recorder, send)
     hold.begin()
     assert [(name, held) for name, _start, held in events] == [("capture_started", False)]
-    assert events[0][1] == pytest.approx(time.monotonic(), abs=2)
+    assert before <= events[0][1] <= time.monotonic()
 
 
 def test_the_start_time_is_set_before_any_audio_is_let_in():
@@ -218,12 +220,16 @@ def test_an_opening_inside_the_silence_of_a_pause_drops_the_rest_of_it(monkeypat
 
 
 @pytest.mark.skipif(os.name == "nt", reason="select() needs POSIX pipes")
-def test_the_helper_reader_drops_held_audio_before_it_builds_batches():
+def test_the_helper_reader_drops_held_audio_before_it_builds_batches(monkeypatch):
+    # After the opening the time stands still, so this test cannot be late with the audio that follows.
+    stands_still = []
+    clock = SimpleNamespace(monotonic=lambda: stands_still[0] if stands_still else time.monotonic())
+    monkeypatch.setattr(swift_audio_capture, "time", clock)
     read_fd, write_fd = os.pipe()
-    received, opened = [], threading.Event()
+    received, opened, dropped = [], threading.Event(), []
     capture = SwiftAudioCapture(sample_rate=48000, channels=2, helper_path=Path("/nonexistent"))
     capture.is_held = lambda: not opened.is_set()
-    capture.audio_filter = lambda chunk: chunk if opened.is_set() else None
+    capture.audio_filter = lambda chunk: chunk if opened.is_set() else dropped.append(len(chunk))
     capture.audio_sink = lambda chunk: received.append(chunk.copy()) or True
     with os.fdopen(read_fd, "rb", buffering=0) as stdout:
         capture.process = SimpleNamespace(stdout=stdout, poll=lambda: None)
@@ -235,17 +241,18 @@ def test_the_helper_reader_drops_held_audio_before_it_builds_batches():
         time.sleep(3.3)
         for _ in range(3):
             os.write(write_fd, np.full((100, 2), -1, dtype=np.float32).tobytes())
-        time.sleep(0.02)
+        while sum(dropped) < 300 and reader.is_alive():
+            time.sleep(0.01)
         assert capture.first_audio_time is None and received == []
-        opened_at = time.monotonic()
+        stands_still.append(time.monotonic())
         opened.set()
         wanted = np.arange(600, dtype=np.float32).reshape(300, 2)
         for part in np.split(wanted, 3):
             os.write(write_fd, part.tobytes())
         os.close(write_fd)
-        reader.join(5)
+        reader.join(TIMEOUT)
         assert not reader.is_alive()
         capture._close_wakeup_pipes()
     np.testing.assert_array_equal(np.concatenate(received), wanted)
-    assert capture.first_audio_time >= opened_at
+    assert capture.first_audio_time == stands_still[0]
     assert capture.drain_warnings() == []

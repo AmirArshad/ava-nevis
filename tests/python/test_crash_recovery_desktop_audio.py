@@ -28,6 +28,7 @@ from recorder_process import (
     PLATFORMS,
     RATE,
     SELECTION,
+    TIMEOUT,
     RecorderProcess,
     onset_seconds,
     run_with_dead_app,
@@ -286,7 +287,7 @@ def test_a_recorder_whose_app_died_saves_by_itself_and_the_next_start_finds_it(t
     extra = ["--transcription-selection", json.dumps(SELECTION), *(["--audio-only"] if audio_only else [])]
     pid = run_with_dead_app(platform, tmp_path / f"{STEM}.wav", *extra)
     session, audio = tmp_path / f"{STEM}.capture", tmp_path / f"{STEM}.opus"
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + TIMEOUT
     while session.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not session.exists(), f"recorder {pid} did not save"

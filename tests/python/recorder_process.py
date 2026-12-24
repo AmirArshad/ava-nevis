@@ -1,15 +1,20 @@
 """Runs a platform recorder in its own process with fake devices, so a test can kill it.
 
-Everything but the devices is real: ``main()``, the pipes, the spools, the manifest and ffmpeg.
-The microphone plays ``MIC_HZ`` and the desktop ``DESKTOP_HZ``. Started as a script it is the
+Everything but the devices and the time is real: ``main()``, the pipes, the spools, the manifest and
+ffmpeg. The microphone plays ``MIC_HZ`` and the desktop ``DESKTOP_HZ``. Started as a script it is the
 recorder; imported it is the helper that starts one.
+
+The recorder places audio by the time a block arrives, so a fake device that a busy computer holds up
+would change the recording. ``DeviceClock`` is the time of the devices and of the recorder: it waits for
+whoever is late. A test that says when something happens therefore says it in the time of the devices
+(``open_after``, ``desktop_delay``, ``mic_seconds``) and never with a sleep of its own.
 """
 
 from __future__ import annotations
 
-import functools
 import json
 import os
+import queue  # noqa: F401  It keeps the real clock only when it is loaded before the clock is replaced.
 import re
 import subprocess
 import sys
@@ -24,6 +29,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 RATE = 48000
 BLOCK = 2400
+TIMEOUT = 120  # Seconds until something counts as never happening. A busy computer is many times slower.
 MIC_HZ, DESKTOP_HZ = 440, 1000
 PLATFORMS = ("linux", "macos", "windows")
 DEVICE_ARGS = {
@@ -83,12 +89,15 @@ def interpreter(env):
 
 
 class RecorderProcess:
-    """``places()`` says where the sound of each source belongs, however slowly the machine started them."""
+    """``places()`` says where the sound of each source belongs.
 
-    def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
+    A held capture opens ``open_after`` seconds after its devices did, however late the command comes.
+    """
+
+    def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=600.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
-                 mic_no_data_seconds=10.0, desktop_pause=""):
+                 mic_no_data_seconds=10.0, desktop_pause="0,0", open_after=1.52):
         # The fake macOS helper is a script that asks the PATH for python3. It gets this interpreter:
         # the one of the system can be missing for a moment while an installer replaces it.
         env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(sys.executable), os.environ["PATH"]]),
@@ -99,7 +108,7 @@ class RecorderProcess:
                "FAKE_HELPER_READY_DELAY": str(helper_ready_delay),
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
                "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
-               "FAKE_DESKTOP_PAUSE": desktop_pause}
+               "FAKE_DESKTOP_PAUSE": desktop_pause, "FAKE_OPEN_AFTER": str(open_after)}
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
@@ -128,7 +137,7 @@ class RecorderProcess:
         with self.changed:
             return [item for item in self.messages if item.get("event") == name]
 
-    def wait_until(self, check, timeout=20):
+    def wait_until(self, check, timeout=TIMEOUT):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
@@ -155,16 +164,20 @@ class RecorderProcess:
     def wait_committed(self, seconds):
         self.wait_until(lambda: min(self.committed("mic"), self.committed("desktop")) >= seconds * RATE)
 
+    def wait_for_opening(self):
+        """The time has come to the opening of a held capture and stands still until ``begin_capture``."""
+        self.wait_until(lambda: "FAKE waits for the opening" in "".join(self.stderr))
+
     def times(self):
         """What the devices said: the opening, and for each source its first block of the recording.
 
-        That is when the block was due, when it came, and how many seconds the source had played before it.
+        That is when the block came and how many seconds the source had played before it.
         """
         said = "".join(self.stderr)
         opened = re.findall(r"FAKE opened ([\d.]+)", said)
-        first = re.findall(r"FAKE (\d+) Hz due ([\d.]+) came ([\d.]+) after ([\d.]+)", said)
+        first = re.findall(r"FAKE (\d+) Hz came ([\d.]+) after ([\d.]+)", said)
         return float(opened[-1]) if opened else None, {
-            int(hz): (float(due), float(came), float(after)) for hz, due, came, after in first}
+            int(hz): (float(came), float(after)) for hz, came, after in first}
 
     def ended(self, hz):
         """How many seconds a source played, once it handed over the last of them, else None."""
@@ -176,39 +189,42 @@ class RecorderProcess:
 
         Linux and macOS place a track by the arrival of its first block, and the file starts with the
         earlier one. After a hold, desktop audio on macOS starts at the opening. Windows counts from the
-        opening, and what a block holds from before it is below zero. There the blocks that waited behind
-        a late first one show how late it was, as far as they reach.
+        opening, and what a block holds from before it is below zero.
         """
-        opened, times = self.times()
-        first = {hz: (due, came) for hz, (due, came, _after) in times.items()}
-        if self.hold and self.platform == "macos" and DESKTOP_HZ in first:
-            first[DESKTOP_HZ] = (opened, opened)
+        if self.process.poll() is None:  # What a source said can be read later than what was saved of it.
+            saved = {hz for hz, track in ((MIC_HZ, "mic"), (DESKTOP_HZ, "desktop")) if self.committed(track)}
+            self.wait_until(lambda: saved <= set(self.times()[1]))
+        opened, first = self.times()
+        came = {hz: at for hz, (at, _after) in first.items()}
         if self.platform == "windows":
-            from backend.audio.track_placement import MAX_WAITING_BLOCKS
-
-            return {hz: due - BLOCK / RATE - opened + max(0.0, came - due - MAX_WAITING_BLOCKS * BLOCK / RATE)
-                    for hz, (due, came) in first.items()}
-        return {hz: came - min(came for _due, came in first.values()) for hz, (_due, came) in first.items()}
+            return {hz: at - BLOCK / RATE - opened for hz, at in came.items()}
+        if self.hold and self.platform == "macos" and DESKTOP_HZ in came:
+            came[DESKTOP_HZ] = opened
+        return {hz: at - min(came.values()) for hz, at in came.items()}
 
     def send(self, line):
         self.process.stdin.write(f"{line}\n")
         self.process.stdin.flush()
 
-    def finish(self, timeout=15):
+    def finish(self, timeout=TIMEOUT):
         """Wait for the recorder to end by itself and return the messages it sent."""
         try:
             self.process.wait(timeout)
         except subprocess.TimeoutExpired:
             self.kill()
             raise
-        for reader in self.readers:
-            reader.join(5)
+        self._read_the_rest()
         self.process.stdin.close()
         return self.messages
 
     def kill(self):
         self.process.kill()
-        self.process.wait(10)
+        self.process.wait(TIMEOUT)
+        self._read_the_rest()
+
+    def _read_the_rest(self):
+        for reader in self.readers:
+            reader.join(TIMEOUT)
 
 
 def run_with_dead_app(platform, output, *extra):
@@ -220,7 +236,7 @@ def run_with_dead_app(platform, output, *extra):
     )
     done = subprocess.run(
         [sys.executable, "-c", parent, str(Path(__file__).parent), platform, str(output), *extra],
-        capture_output=True, text=True, timeout=60, check=True,
+        capture_output=True, text=True, timeout=2 * TIMEOUT, check=True,
     )
     return int(done.stdout)
 
@@ -228,15 +244,69 @@ def run_with_dead_app(platform, output, *extra):
 # --- the recorder side ---------------------------------------------------------------------------
 
 
-def _move_wall_clock(step, wall=time.time):
-    """The user or a time server sets the system clock. Audio and monotonic time go on as before."""
-    time.time = lambda: wall() + step
-    time.time_ns = lambda: int(time.time() * 1e9)
+class DeviceClock:
+    """The time of the fake devices and of the recorder. It waits for whoever is late.
+
+    Each source says when its next block is due. The time never passes that moment before the block is
+    handed over, so on a busy computer a recording takes longer and nothing in it comes late. A block is
+    handed over when its source says when the next one is due.
+    """
+
+    def __init__(self, *waited_for):
+        self._real, self._lag = time.monotonic, 0.0
+        self._wall = time.time() - time.monotonic()
+        self._changed = threading.Condition()
+        self._due = dict.fromkeys(waited_for, self._real())
+
+    def _now(self):
+        now = self._real() - self._lag
+        limit = min(self._due.values(), default=now)
+        if now > limit:
+            self._lag += now - limit
+        return min(now, limit)
+
+    def now(self):
+        with self._changed:
+            return self._now()
+
+    def wall(self):
+        return self.now() + self._wall
+
+    def set_wall_clock(self, step):
+        """The user or a time server sets the system clock. Audio and monotonic time go on as before."""
+        self._wall += step
+
+    def expect(self, who, moment):
+        with self._changed:
+            self._due[who] = moment
+            self._changed.notify_all()
+        return moment
+
+    def forget(self, who):
+        with self._changed:
+            self._due.pop(who, None)
+            self._changed.notify_all()
+
+    def wait(self, moment, running=lambda: True):
+        with self._changed:
+            while running() and (left := moment - self._now()) > 0:
+                self._changed.wait(min(max(left, 0.001), 0.05))
+
+    def stand_still(self, who):
+        """Stop the time between two blocks, until ``forget``. Returns that moment."""
+        with self._changed:
+            while any(due <= self._now() for other, due in self._due.items() if other != who):
+                self._changed.wait(0.05)
+            return self.expect(who, self._now())
+
+
+CLOCK = None
+_opened, _told = [], set()
 
 
 def _block_played(hz, blocks):
     if hz == MIC_HZ and blocks == 3 and float(os.environ["FAKE_CLOCK_STEP"]):
-        _move_wall_clock(float(os.environ["FAKE_CLOCK_STEP"]))
+        CLOCK.set_wall_clock(float(os.environ["FAKE_CLOCK_STEP"]))
 
 
 def _ended(hz, seconds):
@@ -250,52 +320,71 @@ def _say(text):
     sys.stderr.write(f"FAKE {text}\n")
 
 
-_opened, _told, _came = [], set(), {MIC_HZ: [], DESKTOP_HZ: []}
-
-
 def _say_first(hz, sent, due):
-    """The first block of a source, and once more the first one after the opening of a held capture.
-
-    That one can come before ``_opened`` is set, so it is looked up when the next one comes.
-    """
-    if hz in _told:
-        return
-    block = (due, time.monotonic(), sent / RATE)
-    _came[hz].append(block)
-    after_opening = [item for item in _came[hz] if _opened and item[1] >= _opened[0]]
-    if after_opening:
+    """The first block of a source, and once more the first one after the opening of a held capture."""
+    if hz not in _told and (_opened or sent == 0):
+        _say(f"{hz} Hz came {due} after {sent / RATE}")
+    if _opened:
         _told.add(hz)
-        block = after_opening[0]
-    if after_opening or sent == 0:
-        _say("{} Hz due {} came {} after {}".format(hz, *block))
 
 
-def _tell_the_opening(hold):
-    begin = hold.begin
+def _open_on_time(hold):
+    """The capture opens at its moment and between two blocks. The time waits for the command."""
+    ready, begin, end_command = hold.recorder_ready, hold.begin, hold.end_command
 
-    def telling(self):
-        # Between two blocks. Of one that comes in the same moment nobody could say if it is kept.
-        while self.held and any(came and time.monotonic() - came[-1][1] < 0.005 for came in _came.values()):
-            time.sleep(0.001)
-        held, now = self.held, time.monotonic()
+    def recorder_ready(self, *args):
+        if self.held:
+            moment = CLOCK.expect("opening", CLOCK.now() + float(os.environ["FAKE_OPEN_AFTER"]))
+            threading.Thread(target=lambda: (CLOCK.wait(moment), _say("waits for the opening")), daemon=True).start()
+        ready(self, *args)
+
+    def begin_on_time(self):
+        if not self.held or self._ended or self._recorder is None:
+            return begin(self)
+        now = CLOCK.stand_still("opening")
         begin(self)
-        if held and not self.held:
+        if not self.held:
             _opened.append(now)
             _say(f"opened {now}")
+        CLOCK.forget("opening")
 
-    hold.begin = telling
+    def ending(self, command):
+        CLOCK.forget("opening")
+        return end_command(self, command)
+
+    hold.recorder_ready, hold.begin, hold.end_command = recorder_ready, begin_on_time, ending
 
 
-def _paced_tone(hz, delay, deliver, running):
-    time.sleep(delay)
-    started, sent = time.monotonic(), 0
-    while running() and not _ended(hz, sent / RATE):
-        _block_played(hz, sent // BLOCK)
-        time.sleep(max(0.0, started + (sent + BLOCK) / RATE - time.monotonic()))
-        _say_first(hz, sent, started + (sent + BLOCK) / RATE)
-        deliver(tone(hz, BLOCK, start=sent))
-        sent += BLOCK
-    _say(f"{hz} Hz ended after {sent / RATE}")
+def _start_tone(hz, delay, deliver, running, at_its_end=lambda: None):
+    """A source that calls ``deliver`` for each block. In a pause nothing plays, and the silence of that
+    time comes at once with the sound that ends it, as from the macOS helper."""
+    begin = CLOCK.now() + delay
+    CLOCK.expect(hz, begin + BLOCK / RATE)
+    pause = os.environ["FAKE_DESKTOP_PAUSE"].split(",") if hz == DESKTOP_HZ else (0, 0)
+    pause_from, pause_to = (round(float(part) * RATE) for part in pause)
+
+    def play():
+        sent = 0
+        while running() and not _ended(hz, sent / RATE):
+            paused = pause_from <= sent < pause_to
+            frames = pause_to - sent if paused else BLOCK
+            due = CLOCK.expect(hz, begin + (sent + frames) / RATE)
+            CLOCK.wait(due, running)
+            if not running():
+                break
+            _block_played(hz, sent // BLOCK)
+            if not paused:
+                _say_first(hz, sent, due)
+            deliver(tone(hz, frames, start=sent, level=0.0 if paused else 0.2))
+            sent += frames
+        CLOCK.forget(hz)
+        _say(f"{hz} Hz ended after {sent / RATE}")
+        if running():
+            at_its_end()
+
+    player = threading.Thread(target=play, daemon=True)
+    player.start()
+    return player
 
 
 def _install_linux(module, delay):
@@ -312,13 +401,12 @@ def _install_linux(module, delay):
             self.told_end = False
 
         def __enter__(self):
-            if self.hz == DESKTOP_HZ:
-                time.sleep(delay)
-            self.started = time.monotonic()
+            self.started = CLOCK.expect(self.hz, CLOCK.now() + (delay if self.hz == DESKTOP_HZ else 0.0))
+            CLOCK.wait(self.started)
             return self
 
         def __exit__(self, *_args):
-            return False
+            CLOCK.forget(self.hz)
 
         def record(self, numframes):
             _block_played(self.hz, self.blocks)
@@ -330,10 +418,12 @@ def _install_linux(module, delay):
             if ended and self.hz == DESKTOP_HZ:
                 lost.set()
             if ended and (self.hz == MIC_HZ or os.environ["FAKE_DESKTOP_END"] == "blocked"):
+                CLOCK.forget(self.hz)
                 threading.Event().wait()
             self.blocks += 1
-            time.sleep(max(0.0, self.started + (start + numframes) / RATE - time.monotonic()))
-            _say_first(self.hz, start, self.started + (start + numframes) / RATE)
+            due = CLOCK.expect(self.hz, self.started + (start + numframes) / RATE)
+            CLOCK.wait(due)
+            _say_first(self.hz, start, due)
             return tone(self.hz, numframes, start=start, level=0.0 if ended else 0.2)
 
     def device(name, hz):
@@ -365,8 +455,7 @@ def _install_macos(module, delay):
             self.callback, self.open = callback, True
 
         def __enter__(self):
-            threading.Thread(target=_paced_tone, daemon=True, args=(
-                MIC_HZ, 0.0, lambda data: self.callback(data, len(data), None, None), lambda: self.open)).start()
+            _start_tone(MIC_HZ, 0.0, lambda data: self.callback(data, len(data), None, None), lambda: self.open)
 
         def __exit__(self, *_args):
             self.open = False
@@ -394,8 +483,7 @@ def _install_macos(module, delay):
             self.audio_sink(data)
 
         def start_recording(self):
-            threading.Thread(target=_paced_tone, daemon=True, args=(
-                DESKTOP_HZ, delay, self.deliver, lambda: self.open)).start()
+            _start_tone(DESKTOP_HZ, delay, self.deliver, lambda: self.open)
             return True
 
         def stop_recording(self):
@@ -406,13 +494,65 @@ def _install_macos(module, delay):
         def drain_warnings(self):
             return []
 
+    class HelperProcess(module.SwiftAudioCapture):
+        """The real class with a real process that plays what it is told, block by block.
+
+        A block is handed over when the reader has given it to the recorder.
+        """
+
+        player, playing, sent, taken, stamped = None, False, 0, 0, False
+
+        def __init__(self, **options):
+            super().__init__(helper_path=Path(__file__).with_name("fake_audiocapture_helper.py"), **options)
+
+        def start_recording(self):
+            if not super().start_recording():
+                return False
+            gate = self.audio_filter
+
+            def taking(chunk):
+                kept = chunk if gate is None else gate(chunk)
+                self.taken += len(chunk)
+                return kept
+
+            self.audio_filter, self.playing = taking, True
+            self.player = _start_tone(
+                DESKTOP_HZ, delay, self.play, lambda: self.playing, at_its_end=lambda: self.tell("die"))
+            return True
+
+        def tell(self, line):
+            try:
+                self.process.stdin.write(f"{line}\n".encode())
+            except (AttributeError, OSError):
+                self.playing = False  # The process is gone.
+
+        def play(self, data):
+            self.tell(f"{'sound' if data.any() else 'silence'} {len(data)} {time.time()}")
+            self.sent += len(data)
+            while (self.playing and not self.error_event.is_set()
+                   and not (self.stamped and self.taken >= self.sent)):
+                time.sleep(0.001)
+
+        def _process_status_line(self, line):
+            super()._process_status_line(line)
+            self.stamped = self.stamped or "first_sample" in line
+
+        def stop_recording(self):
+            self.stop_playing()
+            return super().stop_recording()
+
+        def cleanup(self):
+            self.stop_playing()
+            super().cleanup()
+
+        def stop_playing(self):
+            self.playing = False
+            if self.player is not None:
+                self.player.join()
+
     device = {"name": "fake", "max_input_channels": 2}
     module.sd = types.SimpleNamespace(InputStream=InputStream, query_devices=lambda: [device, device])
-    if os.environ["FAKE_HELPER_PROCESS"]:
-        helper_path = Path(__file__).with_name("fake_audiocapture_helper.py")
-        module.SwiftAudioCapture = functools.partial(module.SwiftAudioCapture, helper_path=helper_path)
-    else:
-        module.SwiftAudioCapture = Helper
+    module.SwiftAudioCapture = HelperProcess if os.environ["FAKE_HELPER_PROCESS"] else Helper
     module.SWIFT_CAPTURE_AVAILABLE = True
 
 
@@ -430,12 +570,11 @@ def _install_windows(module, delay):
                 pcm = (data * 32767).astype("<i2").tobytes()
                 self.callback(pcm, len(data), None, 0)
 
-            def play():
-                _paced_tone(self.hz, delay if self.hz == DESKTOP_HZ else 0.0, deliver, lambda: self.open)
+            def at_its_end():
                 if self.hz == DESKTOP_HZ and os.environ["FAKE_DESKTOP_END"] == "lost":
                     self.open = False
 
-            threading.Thread(target=play, daemon=True).start()
+            _start_tone(self.hz, delay if self.hz == DESKTOP_HZ else 0.0, deliver, lambda: self.open, at_its_end)
 
         def is_active(self):
             return self.open
@@ -455,7 +594,7 @@ def _install_windows(module, delay):
         def open(self, input_device_index, stream_callback=None, **_kwargs):
             if stream_callback is not None and not opened:
                 opened.append(True)
-                _say(f"opened {time.monotonic()}")
+                _say(f"opened {CLOCK.now()}")
             return Stream(input_device_index, stream_callback)
 
         def terminate(self):
@@ -478,8 +617,24 @@ def _fail_writer(track):
     TrackSpool._apply_chunk = broken
 
 
+def _set_clock(platform):
+    """Before any part of the recorder is loaded, because some keep the clock they find then.
+
+    Python's own modules are loaded already: their time-outs count real time.
+    """
+    global CLOCK
+    waited_for = [DESKTOP_HZ] if "desktop-only" in sys.argv else [MIC_HZ, DESKTOP_HZ]
+    CLOCK = DeviceClock(*waited_for, *(["opening"] if "--hold-capture" in sys.argv else []))
+    time.monotonic, time.time, time.time_ns = CLOCK.now, CLOCK.wall, lambda: int(CLOCK.wall() * 1e9)
+    if platform == "windows" and os.name == "nt":  # There the recorder asks the system itself.
+        from backend.audio import track_placement
+
+        track_placement.awake_seconds = CLOCK.now
+
+
 def _main():
     platform = sys.argv.pop(1)
+    _set_clock(platform)
     if os.environ["FAKE_FAILING_WRITER"]:
         _fail_writer(os.environ["FAKE_FAILING_WRITER"])
     if platform == "windows":
@@ -493,7 +648,7 @@ def _main():
 
     source_loss.MIC_NO_DATA_SECONDS = float(os.environ["FAKE_MIC_NO_DATA"])
     capture_hold.HOLD_TIMEOUT_SECONDS = float(os.environ["FAKE_HOLD_TIMEOUT"])
-    _tell_the_opening(capture_hold.CaptureHold)
+    _open_on_time(capture_hold.CaptureHold)
     globals()[f"_install_{platform}"](module, float(os.environ["FAKE_DESKTOP_DELAY"]))
     module.main()
 
