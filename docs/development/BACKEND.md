@@ -35,7 +35,8 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 | Recorder command line | `backend/audio/recorder_cli.py` — shared arguments and the stdin command loop; `recorder_stdin.py` parses the exact tokens and `mute_gate.py` applies live mute; `linux_devices.py`, `macos_pcm.py` hold platform helpers |
 | Recorder temps | `backend/audio/recorder_temp_paths.py` — non-scanned `.pcm.tmp` paths |
 | Durable capture | `backend/audio/capture_mode.py`, `capture_manifest.py`, `track_spool.py`, `capture_spool_runtime.py`, `capture_alignment.py`, `capture_tracks.py`, `streaming_post_processor.py`, `capture_recovery.py`, `windows_callback_health.py` — capture modes, on-disk spools, shared start-alignment pads, bounded finalize, interrupted-session recovery |
-| Audio processing | `backend/audio/processor.py`, `compressor.py`, `wav_io.py`, `track_placement.py`, `constants.py` |
+| Audio processing | `backend/audio/processor.py`, `compressor.py`, `wav_io.py`, `constants.py` |
+| Track placement | `backend/audio/track_placement.py` (shared), `linux_track_timing.py`, `windows_silent_output.py` — where a block belongs in its track after a gap, and the silent output that keeps Windows loopback delivering |
 | macOS capture | `backend/audio/swift_audio_capture.py`, `macos_stereo_repair.py`, `macos_desktop_diagnostics.py`, `swift_pcm_alignment.py`, `swift_helper_status.py` |
 | Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py`, `windows_cuda.py`, `qwen3_asr_transcriber.py`, `qwen3_asr_chunking.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and the Parakeet and Qwen3-ASR runtimes |
 | Diarization | `backend/diarization/audio_prep.py`, `speaker_segments.py` — ffmpeg 16 kHz mono prep and speaker-segment normalization |

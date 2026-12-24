@@ -83,21 +83,21 @@ Fixed already by Phase 1: A3#2 (final merge had no size check), A3#19 (overlap b
 | 2 | One malformed handoff blocks recovery listing | Confirmed | must-fix | `capture_recovery.py` | Slice 3.7 |
 | 3 | Finalizer accepts discarded sessions | Confirmed | must-fix | `streaming_post_processor.py` | Slice 3.7 |
 | 4 | Late macOS microphone callback can fail stop | Confirmed | should-fix | `macos_recorder.py` | Slice 3.46 |
-| 5 | macOS fallback rewrites parent paths | Confirmed | should-fix | `macos_recorder.py` | Not in v0.5.3 |
+| 5 | macOS fallback rewrites parent paths | Confirmed | should-fix | `macos_recorder.py` | Fixed in v0.5.4 (`0415017a`) |
 | 6 | Failed writer can commit padding | Confirmed | must-fix | `track_spool.py` | Slice 3.8 |
 | 7 | Compressor fallback exceptions | Partly | should-fix | `compressor.py` | Not in v0.5.3 |
-| 8 | Malformed stderr ends the Swift status reader | Confirmed | should-fix | `swift_audio_capture.py` | Not in v0.5.3 |
-| 9 | Linux desktop-only manifest retry reports the wrong mode | Confirmed | should-fix | `linux_recorder.py` | Not in v0.5.3 |
+| 8 | Malformed stderr ends the Swift status reader | Confirmed | should-fix | `swift_audio_capture.py` | Fixed in v0.5.4 (`604bee1a`) |
+| 9 | Linux desktop-only manifest retry reports the wrong mode | Confirmed | should-fix | `linux_recorder.py` | Fixed in v0.5.4 (`9d178910`) |
 | 10 | Discard cleanup bypasses the session lock | Confirmed | should-fix | `capture_recovery.py` | Slice 3.7 |
 | 11 | Wall-clock changes alter placement and preroll | Confirmed | must-fix | `windows_recorder.py` | Slice 3.9 |
 | 12 | Progress does not refresh the stall timer | Confirmed | should-fix | `track_spool.py` | Not in v0.5.3 |
-| 13 | Windows SIGINT re-enters stop | Partly | should-fix | `windows_recorder.py` | Not in v0.5.3 |
+| 13 | Windows SIGINT re-enters stop | Partly | should-fix | `windows_recorder.py` | Fixed in v0.5.4 (`aaf0fe3d`). It was worse than its title: Ctrl+C during a save saved the recording a second time without desktop audio, and during a discard it saved the discarded recording |
 | 14 | Four test gaps | Partly | should-fix | `tests/python/` | Tests ride with 3.6 to 3.9 |
 | 15 | Legacy in-memory helpers and duplicate thresholds | Confirmed | nice-to-have | `streaming_post_processor.py` | Refactor backlog |
 | 16 | Repeated recorder command-line and emitter code | Confirmed | nice-to-have | `windows_recorder.py` | Command line shared in slice R.7; the emitters stay, a test requires them |
 | 17 | Manifest, segment size and buffer validation | Confirmed | should-fix | `capture_manifest.py` | Not in v0.5.3 |
 | 18 | Failed roll overstates written frames | Confirmed | nice-to-have | `track_spool.py` | Slice 3.8 |
-| 19 | Swift warning promises a microphone track that does not exist | Confirmed | should-fix | `swift_audio_capture.py` | Not in v0.5.3 |
+| 19 | Swift warning promises a microphone track that does not exist | Confirmed | should-fix | `swift_audio_capture.py` | Fixed in v0.5.4 (`881df79d`) |
 | 20 | Discovery comment contradicts cleanup | Confirmed | nice-to-have | `capture_recovery.py` | Slice 3.7 |
 
 ## Area 2: library, search and Chat retrieval
@@ -316,8 +316,8 @@ These are real. Each has a narrow trigger or a small effect, and none loses a sa
 
 | Group | Findings |
 |---|---|
-| macOS capture edge cases | A1#5, A1#8, A1#19 |
-| Linux and Windows recorder edge cases | A1#9, A1#13 |
+| macOS capture edge cases | A1#5, A1#8, A1#19: fixed in `v0.5.4` (`2026-12-24`) |
+| Linux and Windows recorder edge cases | A1#9, A1#13: fixed in `v0.5.4` (`2026-12-24`); A1#13 was not run on Windows yet |
 | Spool and manifest validation | A1#7, A1#12, A1#17 |
 | Qwen3-ASR decode cost | A3#12 |
 | Speaker ID robustness | A3#5, A3#11, A4#14 |
