@@ -3,7 +3,6 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
-const https = require('https');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -22,13 +21,11 @@ const {
   inspectPackagedSpeakrsLayout,
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { createModelDownloader } = require('./lib/model-download');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const WAV_NAME = SPEAKRS_VALIDATE_WAV_NAME;
 const REQUIRED_MODEL_PACK_PLATFORMS = Object.freeze(['darwin-arm64', 'linux-x64', 'win32-x64']);
-const CONNECT_TIMEOUT_MS = 30000;
-const IDLE_TIMEOUT_MS = 60000;
-const MAX_REDIRECTS = 5;
 
 function fail(message) {
   throw new Error(message);
@@ -112,115 +109,7 @@ function unlinkIfExists(filePath) {
   }
 }
 
-function downloadHttps(url, destination, { redirectDepth = 0 } = {}) {
-  return new Promise((resolve, reject) => {
-    if (redirectDepth > MAX_REDIRECTS) {
-      reject(new Error(`Too many redirects downloading ${url}`));
-      return;
-    }
-    let parsed;
-    try {
-      parsed = new URL(url);
-    } catch (error) {
-      reject(new Error(`Malformed download URL: ${url}`));
-      return;
-    }
-    if (parsed.protocol !== 'https:') {
-      reject(new Error(`Refusing non-HTTPS download: ${url}`));
-      return;
-    }
-    if (!isAllowedDownloadUrl(url)) {
-      reject(new Error(`Refusing download from unallowed host: ${parsed.hostname}`));
-      return;
-    }
-
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    const file = fs.createWriteStream(destination);
-    let settled = false;
-    let idleTimer = null;
-
-    const clearIdleTimer = () => {
-      if (idleTimer) {
-        clearTimeout(idleTimer);
-        idleTimer = null;
-      }
-    };
-
-    const failDownload = (error) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearIdleTimer();
-      request.destroy();
-      file.close(() => {
-        unlinkIfExists(destination);
-        reject(error);
-      });
-    };
-
-    const armIdleTimer = () => {
-      clearIdleTimer();
-      idleTimer = setTimeout(() => {
-        failDownload(new Error(`Download stalled after ${IDLE_TIMEOUT_MS}ms with no data: ${url}`));
-      }, IDLE_TIMEOUT_MS);
-    };
-
-    const request = https.get(url, { timeout: CONNECT_TIMEOUT_MS }, (response) => {
-      if (response.statusCode >= 300 && response.statusCode < 400) {
-        file.close();
-        unlinkIfExists(destination);
-        const location = response.headers.location;
-        if (!location) {
-          failDownload(new Error(`Redirect response missing Location header for ${url}`));
-          return;
-        }
-        let redirectUrl;
-        try {
-          redirectUrl = new URL(location, url).toString();
-        } catch (error) {
-          failDownload(new Error(`Invalid redirect Location for ${url}: ${location}`));
-          return;
-        }
-        settled = true;
-        clearIdleTimer();
-        request.destroy();
-        downloadHttps(redirectUrl, destination, { redirectDepth: redirectDepth + 1 })
-          .then(resolve)
-          .catch(reject);
-        return;
-      }
-      if (response.statusCode !== 200) {
-        failDownload(new Error(`Failed to download ${url}: ${response.statusCode}`));
-        return;
-      }
-
-      armIdleTimer();
-      response.on('data', () => {
-        armIdleTimer();
-      });
-      response.on('error', failDownload);
-      response.pipe(file);
-      file.on('finish', () => {
-        clearIdleTimer();
-        file.close(() => {
-          if (!settled) {
-            settled = true;
-            resolve();
-          }
-        });
-      });
-    });
-
-    file.on('error', failDownload);
-    request.on('timeout', () => {
-      failDownload(new Error(`Download timed out after ${CONNECT_TIMEOUT_MS}ms connecting to ${url}`));
-    });
-    request.on('error', failDownload);
-  });
-}
-
-async function verifyArtifactDownload(artifact, cacheDir) {
+async function verifyArtifactDownload(artifact, cacheDir, download) {
   const dest = resolveContainedSpeakrsPath(cacheDir, artifact.path);
   const tempPath = `${dest}.download`;
   unlinkIfExists(tempPath);
@@ -236,7 +125,8 @@ async function verifyArtifactDownload(artifact, cacheDir) {
 
   process.stdout.write(`Downloading ${artifact.fileName} to verify checksum...\n`);
   try {
-    await downloadHttps(artifactDownloadUrl(artifact), tempPath);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    await download(artifactDownloadUrl(artifact), tempPath);
     const actual = hashFileSha256(tempPath);
     if (actual !== artifact.sha256) {
       fail(`Checksum mismatch for ${artifact.fileName}. Expected ${artifact.sha256}, got ${actual}.`);
@@ -336,10 +226,10 @@ async function verifyPinnedModelChecksums() {
   const artifacts = listReleaseChecksumArtifacts();
   const cacheDir = path.join(REPO_ROOT, '.cache', 'speakrs-pack-verify');
   fs.mkdirSync(cacheDir, { recursive: true });
+  const download = createModelDownloader();
   for (const artifact of artifacts) {
-    await verifyArtifactDownload(artifact, cacheDir);
+    await verifyArtifactDownload(artifact, cacheDir, download);
   }
-
 }
 
 function assertProductRejectsTestModes(executable) {

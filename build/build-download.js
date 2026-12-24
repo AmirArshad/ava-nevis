@@ -34,19 +34,20 @@ function isBuildDownloadUrl(url) {
 }
 
 /** Resolves with the response once its headers are there. Later stalls destroy the response. */
-function openResponse(url, { connectTimeoutMs, idleTimeoutMs }) {
+function openResponse(url, { connectTimeoutMs, idleTimeoutMs, signal }) {
   return new Promise((resolve, reject) => {
     let response = null;
-    const request = https.get(url, { timeout: connectTimeoutMs }, (incoming) => {
+    const request = https.get(url, { timeout: connectTimeoutMs, signal }, (incoming) => {
       response = incoming;
       request.setTimeout(idleTimeoutMs);
       resolve(response);
     });
     request.on('timeout', () => {
       const { hostname } = new URL(url);
-      (response || request).destroy(new Error(response
+      const error = new Error(response
         ? `Download stalled after ${idleTimeoutMs}ms with no data from ${hostname}`
-        : `Download timed out after ${connectTimeoutMs}ms connecting to ${hostname}`));
+        : `Download timed out after ${connectTimeoutMs}ms connecting to ${hostname}`);
+      (response || request).destroy(Object.assign(error, { code: 'ETIMEDOUT' }));
     });
     request.on('error', reject);
   });
@@ -56,20 +57,21 @@ function openResponse(url, { connectTimeoutMs, idleTimeoutMs }) {
  * Follows redirects by hand, so every hop is checked before anything is sent to it. Messages name
  * only the host of a redirect: its address can carry a signature.
  */
-async function openDownload(url, { isAllowedUrl, ...timeouts }) {
+async function openDownload(url, { isAllowedUrl, ...limits }) {
   let current = url;
   for (let redirects = 0; ; redirects += 1) {
     if (!isAllowedUrl(current)) {
       const { protocol, host } = new URL(current);
       throw new Error(`Refusing ${redirects ? 'redirect' : 'download'} to ${protocol}//${host} for ${url}: not an allowed download host`);
     }
-    const response = await openResponse(current, timeouts);
+    const response = await openResponse(current, limits);
     if (response.statusCode === 200) {
       return response;
     }
     response.destroy();
     if (!REDIRECT_STATUS_CODES.has(response.statusCode)) {
-      throw new Error(`Failed to download ${url}: HTTP ${response.statusCode} from ${new URL(current).host}`);
+      const error = new Error(`Failed to download ${url}: HTTP ${response.statusCode} from ${new URL(current).host}`);
+      throw Object.assign(error, { statusCode: response.statusCode });
     }
     if (!response.headers.location) {
       throw new Error(`Redirect response missing Location header for ${url}`);
@@ -85,7 +87,7 @@ function createProgressLogger(totalSize) {
   let downloaded = 0;
   let nextPercent = 10;
   let nextBytes = 5 * 1024 * 1024;
-  return async function* logProgress(source) {
+  return async function* countBytes(source) {
     for await (const chunk of source) {
       downloaded += chunk.length;
       if (totalSize > 0) {
@@ -108,12 +110,15 @@ async function downloadHttps(url, destination, {
   isAllowedUrl,
   connectTimeoutMs = CONNECT_TIMEOUT_MS,
   idleTimeoutMs = IDLE_TIMEOUT_MS,
+  signal,
+  logProgress = false,
 }) {
-  const response = await openDownload(url, { isAllowedUrl, connectTimeoutMs, idleTimeoutMs });
+  const response = await openDownload(url, { isAllowedUrl, connectTimeoutMs, idleTimeoutMs, signal });
   await pipeline(
     response,
-    createProgressLogger(Number(response.headers['content-length'])),
+    ...(logProgress ? [createProgressLogger(Number(response.headers['content-length']))] : []),
     fs.createWriteStream(destination, { flags: 'wx' }),
+    { signal },
   );
 }
 
@@ -188,7 +193,7 @@ async function downloadFile(download, destination) {
 
   console.log(`Downloading: ${download.url}`);
   const verifiedHash = await publishVerifiedDownload(download, destination, (staged) =>
-    downloadHttps(download.url, staged, { isAllowedUrl: isBuildDownloadUrl }));
+    downloadHttps(download.url, staged, { isAllowedUrl: isBuildDownloadUrl, logProgress: true }));
   console.log(`  Verified SHA-256: ${verifiedHash}`);
   console.log('  Download complete!\n');
 
