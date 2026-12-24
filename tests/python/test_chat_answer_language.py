@@ -7,6 +7,7 @@ import pytest
 from backend.history_qa import qa_runner
 from backend.history_qa.answer_language import (
     AUTO,
+    QUOTE_NOTE,
     hide_language_line,
     read_language_request,
     resolve_chat_language,
@@ -544,6 +545,28 @@ def test_the_server_is_held_to_the_shape_of_the_second_try(ask, monkeypatch):
     assert (formats[1]["type"], sources["required"]) == ("json_schema", ["1"])
 
 
+# --- The shape of a quote -----------------------------------------------------------------------
+
+@pytest.mark.parametrize("mode", ["targeted", "direct_full"])
+def test_the_shape_of_a_quote_stands_with_the_marks_at_the_end(mode):
+    """Shown as a line and not only told: a small model keeps the marks and forgets the translation, or the other way round."""
+    def last_lines(spoken, question=ENGLISH_QUESTION):
+        evidence = [{**PRICE, "text": SPOKEN[spoken]}]
+        messages = build_qa_messages(question=question, evidence=evidence, retrieval_mode=mode)
+        return messages[0]["content"], messages[-1]["content"].split("\n")
+
+    rules, lines = last_lines("fa")
+    assert lines[-2] == QUOTE_NOTE
+    assert "“original words” (their translation) [Ek]" in QUOTE_NOTE
+    assert lines[-1].startswith("(End every paragraph")
+    # The rule about marks shows the same shape, next to the form of the reply.
+    marks_rule = rules[rules.index("EVERY factual paragraph"):rules.index("Reply ONLY with valid JSON")]
+    assert "“original words” (their translation) [E1]" in marks_rule
+    # Nothing to translate, or nobody knows.
+    assert QUOTE_NOTE not in last_lines("en")[1]
+    assert QUOTE_NOTE not in last_lines("fa", "Marco?")[1]
+
+
 # --- Weekdays -----------------------------------------------------------------------------------
 
 FA_EN = (
@@ -563,6 +586,7 @@ def _weekdays(question, *spoken, mode="targeted", **chat):
     evidence = [{**PRICE, "evidenceId": f"E{number}", "text": SPOKEN.get(code, code)} for number, code in enumerate(spoken, 1)]
     messages = build_qa_messages(question=question, evidence=evidence, retrieval_mode=mode, language=resolve_chat_language(question, chat))
     language, *weekdays, marks = messages[-1]["content"].split("\n\n")[-1].split("\n")
+    weekdays = [line for line in weekdays if line != QUOTE_NOTE]
     # What the model forgets first stays last.
     assert language.startswith("(Answer in ") and marks.startswith("(End every paragraph")
     assert not any("weekday" in message["content"] for message in messages[:-1])
@@ -606,7 +630,7 @@ def test_the_search_leaves_room_for_the_weekdays(mode, monkeypatch):
     budget = qa_runner.QAPromptBudget({"contextTokens": 8192, "retrievalMode": mode}, ENGLISH_QUESTION)
     evidence = []
     # The search counts the passages alone.
-    monkeypatch.setattr(qa_runner, "weekday_note", lambda *_: "")
+    monkeypatch.setattr(qa_runner, "translation_notes", lambda *_: [])
     while True:
         item = {**PRICE, "evidenceId": f"E{len(evidence) + 1}", "text": SPOKEN["fa" if len(evidence) % 2 else "it"]}
         used = budget.message_tokens(budget.messages([*evidence, item])) - budget.message_tokens(budget.messages([]))

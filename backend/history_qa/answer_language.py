@@ -75,8 +75,13 @@ GENERAL_REQUEST_RULE = (
 # These marks need no escape in JSON. A model that forgets one would end its answer there.
 QUOTE_RULE = (
     "Quote a passage only in its original words and language, between “ and ”. When that is not the "
-    "language of the answer, the original comes first and the translation follows in brackets: "
-    "“Il prezzo è fisso” (The price is fixed) [E1]. Never put quotation marks around a translation."
+    "language of the answer, EVERY quote has two parts, first the original words and right after them their translation in brackets: "
+    "“Il prezzo è fisso” (The price is fixed) [E1]. Never leave the translation out, and never put quotation marks around it."
+)
+# Placeholders and no example: words of an example could end up in an answer.
+QUOTE_NOTE = (
+    "(Write every quote from a passage in another language than the answer in this shape: "
+    "“original words” (their translation) [Ek])"
 )
 
 
@@ -158,18 +163,28 @@ def language_note(language: ChatLanguage) -> str:
 _passage_language = lru_cache(maxsize=None)(read_language)
 
 
-def weekday_note(language: ChatLanguage, evidence: Sequence[Dict[str, Any]]) -> str:
-    """The weekdays of the passages and of the answer side by side, or "" when nothing is translated."""
+def translation_notes(language: ChatLanguage, evidence: Sequence[Dict[str, Any]]) -> List[str]:
+    """The lines after the question when passages are in another language than the answer.
+
+    First the weekdays of both languages side by side, for a language that has them in the table,
+    then the shape of a quote.
+    """
+    if not language.answer:
+        return []
     counts = Counter(filter(None, (_passage_language(str(item.get("text") or "")) for item in evidence)))
     ranked = sorted(counts, key=lambda code: (-counts[code], code))[:_MAX_WEEKDAY_LANGUAGES]
     common = [code for code in ranked if counts[code] >= _MIN_PASSAGE_SHARE * counts.total()]
-    return "".join(weekday_rule(language.answer, code) for code in common).strip()
+    if not set(common) - {language.answer}:
+        return []
+    return [*filter(None, ["".join(weekday_rule(language.answer, code) for code in common).strip()]), QUOTE_NOTE]
 
 
-def longest_weekday_note(language: ChatLanguage) -> str:
+def longest_translation_notes(language: ChatLanguage) -> str:
     """What the search has to leave room for, because it does not know the passages yet."""
+    if not language.answer:
+        return ""
     rules = sorted((weekday_rule(language.answer, code) for code in LANGUAGE_NAMES), key=lambda rule: len(rule.encode("utf-8")))
-    return "".join(rules[-_MAX_WEEKDAY_LANGUAGES:]).strip()
+    return "".join([*rules[-_MAX_WEEKDAY_LANGUAGES:], "\n", QUOTE_NOTE])
 
 
 def _words(text: str) -> str:

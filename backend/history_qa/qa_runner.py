@@ -46,13 +46,13 @@ from .answer_language import (
     find_language_to_check,
     hide_language_line,
     language_note,
-    longest_weekday_note,
+    longest_translation_notes,
     read_language,
     read_language_request,
     resolve_chat_language,
     split_language_line,
+    translation_notes,
     unquote_translations,
-    weekday_note,
 )
 from .citation_verifier import (
     INSUFFICIENT_EVIDENCE_MESSAGE,
@@ -374,7 +374,7 @@ def build_qa_messages(
             f"7. {QUOTE_RULE}",
             f"8. {GROUNDED_REQUEST_RULE}",
             # After the rules about language: a small model forgets the marks of a translated answer.
-            "9. Put inline [E1] or [E1] [E2] citations on the SAME line at the end of EVERY factual paragraph, bullet, blockquote, and table row (e.g. '- Approved calibration [E1].'), also when the passage is in another language than the answer. NEVER put [E1] on a separate line or standalone bullet like '- [E1]'. [E1]..[En] applies only to the current turn's `Evidence passages` list. (Headings, table headers/separators, and short colon lead-ins need no citations.)",
+            "9. Put inline [E1] or [E1] [E2] citations on the SAME line at the end of EVERY factual paragraph, bullet, blockquote, and table row (e.g. '- Approved calibration [E1].'), also when the passage is in another language than the answer (a quote is then '- “original words” (their translation) [E1]'). NEVER put [E1] on a separate line or standalone bullet like '- [E1]'. [E1]..[En] applies only to the current turn's `Evidence passages` list. (Headings, table headers/separators, and short colon lead-ins need no citations.)",
             "10. Reply ONLY with valid JSON (no fences or prose):",
             '{"languageRequest": "", "answerMarkdown": "<Markdown with inline [Ek] citations>", "citedEvidenceIds": ["E1"], "insufficientEvidence": false}',
         ]
@@ -399,7 +399,7 @@ def build_qa_messages(
     digest = next((turn["content"] for turn in turns if turn["role"] == "context"), "")
     language = language or resolve_chat_language(question)
     # The marks stay last: they are what a small model forgets first.
-    answer_in = "\n".join(filter(None, (language_note(language), weekday_note(language, evidence), _MARKS_NOTE)))
+    answer_in = "\n".join([language_note(language), *translation_notes(language, evidence), _MARKS_NOTE])
     messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
     if retrieval_mode == "direct_full" and evidence_lines:
         # Place immutable full-scope evidence before conversation turns (strictly in
@@ -502,7 +502,7 @@ class QAPromptBudget:
         # Allow small-context models to retain some evidence by reducing their generation reserve.
         available = self.context_limit - self.message_tokens(self.messages([]))
         reserve = self._reserve_for_evidence(available)
-        available -= reserve + estimate_token_count(longest_weekday_note(self.language))
+        available -= reserve + estimate_token_count(longest_translation_notes(self.language))
         if self.evidence_limit is not None:
             available = min(available, int(self.evidence_limit))
         return max(0, available)
