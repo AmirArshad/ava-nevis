@@ -90,37 +90,7 @@ func makeCoreAudioError(_ message: String, status: OSStatus) -> NSError {
     )
 }
 
-// Delivery-gap silence fill: SCK (and sometimes the CoreAudio tap) stops delivering
-// buffers when no system audio plays. Without zero-fill, mid-recording gaps collapse
-// and desync desktop speech from the mic timeline. Cap fill length to bound pressure;
-// gaps longer than the cap still shift subsequent desktop audio earlier by (gap − cap).
-// Silence is enqueued into the same FIFO as real PCM (before the resuming buffer) so
-// writer starvation cannot reorder fill relative to surrounding audio.
-let audioGapFillMinThresholdSeconds: TimeInterval = 0.05
-let audioGapFillIntervalMultiplier: Double = 2.0
-let maxAudioGapFillSeconds: TimeInterval = 180.0  // 3 minutes
 let silenceGapLogThresholdSeconds: TimeInterval = 1.0
-
-/// Compute how many seconds of zero-fill to insert for a delivery gap.
-/// Uses the previous buffer's duration as the expected cadence (not a flat 0.1s),
-/// and subtracts that duration from the elapsed time to avoid +1-buffer over-fill.
-/// Callers measure with `systemUptime`: setting the system clock must not look like a gap, and
-/// neither must sleep, during which the microphone records nothing either.
-func deliveryGapFillSeconds(
-    secondsSinceLastBuffer: TimeInterval,
-    lastBufferFrames: Int,
-    sampleRate: Int
-) -> TimeInterval {
-    guard lastBufferFrames > 0, sampleRate > 0 else { return 0 }
-    let lastBufferDuration = Double(lastBufferFrames) / Double(sampleRate)
-    let missing = secondsSinceLastBuffer - lastBufferDuration
-    let threshold = max(
-        audioGapFillMinThresholdSeconds,
-        lastBufferDuration * audioGapFillIntervalMultiplier
-    )
-    guard missing > threshold else { return 0 }
-    return min(missing, maxAudioGapFillSeconds)
-}
 
 /// kAudioHardwareIllegalOperationError ('nope') — common TCC denial shape for process taps.
 func isSystemAudioPermissionOSStatus(_ status: OSStatus) -> Bool {
@@ -173,12 +143,9 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     private var hasLoggedAudioFormat = false
     private var extractionErrorCount = 0
     private let maxExtractionErrors = 5  // Only log first N errors to avoid spam
-    private var pendingAudioChunks: [Data] = []
-    private var pendingChunkStartIndex = 0
-    private var pendingChunkBytes = 0
-    private var lastBufferFrames = 0
-    private var droppedChunkCount = 0
-    private let maxQueuedBytes = 4 * 1024 * 1024
+    private var queue = PcmQueue(maxBytes: AudioCaptureDelegate.maxQueuedBytes)
+    private var timeline: DeliveryTimeline
+    private static let maxQueuedBytes = 4 * 1024 * 1024
     private let queueDropWarningInterval = 25
     private let writerSignal = DispatchSemaphore(value: 0)
     private let writerCompletionGroup = DispatchGroup()
@@ -195,6 +162,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     init(expectedChannels: Int, sampleRate: Int = 48000) {
         self.expectedChannels = expectedChannels
         self.sampleRate = max(sampleRate, 1)
+        timeline = DeliveryTimeline(sampleRate: self.sampleRate)
         super.init()
     }
 
@@ -207,17 +175,14 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         firstAudioTime = nil
         lastAudioTime = nil
         lastAudioUptime = nil
-        lastBufferFrames = 0
+        timeline = DeliveryTimeline(sampleRate: sampleRate)
         silencePeriodLogged = false
         hasLoggedAudioFormat = false
         extractionErrorCount = 0
         outputLock.unlock()
 
         queueLock.lock()
-        pendingAudioChunks.removeAll(keepingCapacity: true)
-        pendingChunkStartIndex = 0
-        pendingChunkBytes = 0
-        droppedChunkCount = 0
+        queue = PcmQueue(maxBytes: AudioCaptureDelegate.maxQueuedBytes)
         queueLock.unlock()
 
         ensureWriterLoopStarted()
@@ -240,8 +205,8 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         outputLock.unlock()
 
         queueLock.lock()
-        let finalDroppedChunks = droppedChunkCount
-        let finalQueuedBytes = pendingChunkBytes
+        let finalDroppedChunks = queue.droppedChunks
+        let finalQueuedBytes = queue.queuedBytes
         queueLock.unlock()
 
         // Log final stats
@@ -302,7 +267,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         let currentFrames = bytesPerFrame > 0 ? audioData.count / bytesPerFrame : 0
         var shouldLogAudioResumed = false
         var silenceDuration: TimeInterval = 0
-        var gapToFill: TimeInterval = 0
+        let gapToFill: TimeInterval
 
         // Single lock region for state updates
         outputLock.lock()
@@ -311,11 +276,6 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         }
         if let lastUptime = lastAudioUptime {
             silenceDuration = uptime - lastUptime
-            gapToFill = deliveryGapFillSeconds(
-                secondsSinceLastBuffer: silenceDuration,
-                lastBufferFrames: lastBufferFrames,
-                sampleRate: sampleRate
-            )
             if silenceDuration > silenceThreshold && silencePeriodLogged {
                 shouldLogAudioResumed = true
                 silencePeriodLogged = false
@@ -323,7 +283,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         }
         lastAudioTime = now
         lastAudioUptime = uptime
-        lastBufferFrames = currentFrames
+        gapToFill = timeline.silence(before: currentFrames, arrived: uptime)
         outputLock.unlock()
 
         // Enqueue silence into the same FIFO *before* the resuming buffer so order
@@ -486,37 +446,11 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
 
     private func enqueueAudioData(_ data: Data, allowGrowthBeyondCap: Bool = false) -> EnqueueResult {
         queueLock.lock()
-        var droppedDuringEnqueue = false
-
-        if !allowGrowthBeyondCap {
-            while pendingChunkBytes + data.count > maxQueuedBytes && pendingChunkStartIndex < pendingAudioChunks.count {
-                let dropped = pendingAudioChunks[pendingChunkStartIndex]
-                pendingChunkStartIndex += 1
-                pendingChunkBytes -= dropped.count
-                droppedChunkCount += 1
-                droppedDuringEnqueue = true
-            }
-            compactPendingAudioChunksIfNeededLocked()
-
-            if pendingChunkBytes + data.count > maxQueuedBytes {
-                droppedChunkCount += 1
-                let result = EnqueueResult(
-                    queuedBytes: pendingChunkBytes,
-                    droppedChunkCount: droppedChunkCount,
-                    droppedDuringEnqueue: true
-                )
-                queueLock.unlock()
-                return result
-            }
-        }
-
-        pendingAudioChunks.append(data)
-        pendingChunkBytes += data.count
-
+        let dropped = queue.append(data, allowGrowthBeyondCap: allowGrowthBeyondCap)
         let result = EnqueueResult(
-            queuedBytes: pendingChunkBytes,
-            droppedChunkCount: droppedChunkCount,
-            droppedDuringEnqueue: droppedDuringEnqueue
+            queuedBytes: queue.queuedBytes,
+            droppedChunkCount: queue.droppedChunks,
+            droppedDuringEnqueue: dropped
         )
         queueLock.unlock()
 
@@ -527,30 +461,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     private func dequeueAudioChunk() -> Data? {
         queueLock.lock()
         defer { queueLock.unlock() }
-
-        guard pendingChunkStartIndex < pendingAudioChunks.count else {
-            compactPendingAudioChunksIfNeededLocked()
-            return nil
-        }
-
-        let chunk = pendingAudioChunks[pendingChunkStartIndex]
-        pendingChunkStartIndex += 1
-        pendingChunkBytes -= chunk.count
-        compactPendingAudioChunksIfNeededLocked()
-        return chunk
-    }
-
-    private func compactPendingAudioChunksIfNeededLocked() {
-        if pendingChunkStartIndex == pendingAudioChunks.count {
-            pendingAudioChunks.removeAll(keepingCapacity: true)
-            pendingChunkStartIndex = 0
-            return
-        }
-
-        if pendingChunkStartIndex > 32 && pendingChunkStartIndex * 2 >= pendingAudioChunks.count {
-            pendingAudioChunks.removeFirst(pendingChunkStartIndex)
-            pendingChunkStartIndex = 0
-        }
+        return queue.next()
     }
 
     private func shouldStopWriterLoop() -> Bool {
@@ -559,7 +470,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         outputLock.unlock()
 
         queueLock.lock()
-        let queueEmpty = pendingChunkStartIndex >= pendingAudioChunks.count
+        let queueEmpty = queue.isEmpty
         queueLock.unlock()
 
         return !capturing && queueEmpty
