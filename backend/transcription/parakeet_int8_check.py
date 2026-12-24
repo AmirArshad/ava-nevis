@@ -10,7 +10,8 @@ from __future__ import annotations
 #       [h.make_tensor_value_info('y', T.INT32, [4, 32])],
 #       [n(np.full((32, 32), 127, np.int8), 'w'), n(np.array(128, np.uint8), 'az'),
 #        n(np.zeros(32, np.int8), 'wz')])
-#   h.make_model(graph, opset_imports=[h.make_opsetid('', 13)], ir_version=7).SerializeToString()
+#   h.make_model(graph, opset_imports=[h.make_opsetid('', 13)], ir_version=7,
+#                producer_name='').SerializeToString()
 _MODEL = (
     bytes.fromhex(
         '080712003a95090a200a01610a01770a02617a0a02777a120179220d4d61744d756c496e74656765'
