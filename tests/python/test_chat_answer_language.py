@@ -25,6 +25,7 @@ from backend.history_qa.qa_runner import (
     extract_partial_answer_markdown,
     extract_partial_general_markdown,
 )
+from backend.summaries.language_label_data import WEEKDAYS
 from backend.summaries.summary_language import LANGUAGE_NAMES
 
 ITALIAN = "Allora, il prezzo è fisso e non cambia fino al 14 marzo, ha detto Marco."
@@ -624,6 +625,58 @@ def test_a_persian_answer_with_an_italian_and_a_translated_quote(ask):
     persian = {**PRICE, "text": PERSIAN}
     answer = 'They said "قیمت ثابت است" (the price is fixed) [E1].'
     assert ask(ENGLISH_QUESTION, _grounded(answer), evidence=[persian])["answerMarkdown"] == answer
+
+
+PAIRS = list(zip(WEEKDAYS["de"].split(" | "), WEEKDAYS["en"].split(" | ")))
+WEEKDAY_TABLE = "\n".join(["| Jour en allemand | Jour en anglais |", "|:---|:---|", *(f"| {german} | {english} |" for german, english in PAIRS)])
+RISK = (
+    "# Risque identifié\n\nLe risque principal est que **l'interface avec la comptabilité n'a pas encore été testée**{0}.\n\n"
+    "Sans ce test, l'équipe ne procédera pas au changement de système{0}.\n\n{1}"
+    "Le responsable s'engage à contacter la comptabilité le **mercredi** [E1]."
+)
+
+
+def test_the_weekday_table_of_the_prompt_is_no_part_of_the_answer(ask):
+    """In a real run the model wrote the table into its answer. No passage says it, so the whole answer was refused."""
+    sources = json.dumps({"sources": {"1": ["E1"], "2": ["E1"]}})
+    result = ask("What is the risk?", _grounded(RISK.format("", f"{WEEKDAY_TABLE}\n\n")), sources, _asks_for(""))
+    assert (result["status"], result["answerMarkdown"]) == ("answered", RISK.format(" [E1]", ""))
+    assert "Montag" not in ask.prompts[1][-1]["content"]
+
+
+@pytest.mark.parametrize("copied", [
+    WEEKDAY_TABLE,
+    WEEKDAY_TABLE.replace("| Montag | Monday |", "| **montag** | “Monday” |"),
+    f"Les jours :\n\n{WEEKDAY_TABLE}",
+    "\n".join(f"- {german} = {english}" for german, english in PAIRS),
+    "\n".join(f"{number}. {german} ({english})" for number, (german, english) in enumerate(PAIRS, 1)),
+    # Some of these names are the same.
+    "\n".join(f"- {czech}: {polish}" for czech, polish in zip(WEEKDAYS["cs"].split(" | "), WEEKDAYS["pl"].split(" | "))),
+    "\n".join(["| fa | en |", "|---|---|", *(f"| {day} | {english} |" for day, (_, english) in zip(WEEKDAYS["fa"].split(" | "), PAIRS))]),
+])
+def test_a_copy_of_the_weekdays_goes_wherever_it_stands(copied):
+    for answer, shown in (
+        (f"Fixe [E1].\n\n{copied}\n\nJeudi [E1].", "Fixe [E1].\n\nJeudi [E1]."), (f"Fixe [E1].\n\n{copied}", "Fixe [E1]."), (f"{copied}\n\nFixe [E1].", "Fixe [E1]."),
+    ):
+        verified = verify_grounded_response(_grounded(answer), [PRICE])
+        assert (verified["status"], verified["answerMarkdown"]) == ("answered", shown)
+    assert verify_grounded_response(_grounded(copied), [PRICE])["ok"] is False
+
+
+@pytest.mark.parametrize("content", [
+    # What is open on which day is an answer, and so are the days that were named.
+    WEEKDAY_TABLE.replace("| Sonntag | Sunday |", "| Sonntag | closed |"),
+    WEEKDAY_TABLE.replace("| Sonntag | Sunday |", "| Sonntag | Monday |"),
+    WEEKDAY_TABLE.replace("| Sonntag | Sunday |", ""),
+    "| Heard | Day |\n|---|---|\n| Montag | Monday |\n| Freitag | Friday |",
+    "- Montag (Monday)\n- Freitag (Friday)",
+    "\n".join(f"- {english}" for _, english in PAIRS),
+    "\n".join(f"| {english} | {english} |" for _, english in PAIRS),
+    f"```\n{WEEKDAY_TABLE}\n```",
+])
+def test_a_table_or_list_with_content_still_needs_its_sources(content):
+    verified = verify_grounded_response(_grounded(f"Fixe [E1].\n\n{content}"), [PRICE])
+    assert verified["ok"] is False and content.strip() in verified["draft"]
 
 
 # --- The two phases -----------------------------------------------------------------------------

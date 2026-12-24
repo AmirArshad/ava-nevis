@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+import unicodedata
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+
+from summaries.language_label_data import WEEKDAYS
 
 INSUFFICIENT_EVIDENCE_MESSAGE = (
     "Not enough matching information in the selected transcripts "
@@ -48,6 +51,7 @@ _TABLE_SEP_MULTI_RE = re.compile(
 _TABLE_SEP_SINGLE_RE = re.compile(r"^\s*\|\s*:?-{1,}:?\s*\|\s*$")
 _BOLD_LEAD_IN_RE = re.compile(r"^\*\*[^*\n]{1,120}\*\*:?$")
 _CLOSING_MARK_RE = re.compile(r"(?<=[^\s.!?؟。۔])[.!?؟。۔]$")
+_BETWEEN_WEEKDAYS_RE = re.compile(r"[|=:→()（）]|\s[-–—]\s|->")
 _MAX_SHOWN_LINE = 300
 _MAX_LINE_SOURCES = 3
 # A reply that names the sources of more lines than this is longer than a new answer.
@@ -391,6 +395,55 @@ def _introduced_lines(blocks: Sequence[Dict[str, Any]], index: int) -> List[str]
     return introduced
 
 
+def _weekday_letters(name: str) -> str:
+    return "".join(filter(str.isalnum, unicodedata.normalize("NFKC", name).casefold()))
+
+
+# From Monday to Sunday, what the day is called in every language.
+_WEEKDAY_NAMES: List[Set[str]] = [set(map(_weekday_letters, names)) for names in zip(*(days.split(" | ") for days in WEEKDAYS.values()))]
+
+
+def _is_weekday_table(lines: Sequence[str]) -> bool:
+    """Whether these are the seven days in their order, each only with its name in two or more languages."""
+    names = [list(filter(None, map(_weekday_letters, _BETWEEN_WEEKDAYS_RE.split(line)))) for line in lines]
+    return (
+        len(names) == len(_WEEKDAY_NAMES)
+        and all(len(day) > 1 and known.issuperset(day) for day, known in zip(names, _WEEKDAY_NAMES))
+        # Related languages share some of the names, but never all.
+        and any(len(set(day)) > 1 for day in names)
+    )
+
+
+def _drop_copied_weekdays(markdown: str) -> str:
+    """The answer without a table or list of all seven weekdays in two languages.
+
+    The prompt ends with such a table (`weekday_rule`), and a small model can copy it into its answer.
+    Fewer days, or a day with anything else beside it, can be what was said, and stay.
+    """
+    lines = markdown.splitlines()
+    blocks = _parse_markdown_blocks(markdown)
+    dropped: Set[int] = set()
+    index = 0
+    while index < len(blocks):
+        kind = blocks[index]["type"]
+        end = index + 1
+        while end < len(blocks) and kind in ("table_row", "list_item") and blocks[end]["type"] == kind:
+            end += 1
+        run = blocks[index:end]
+        if _is_weekday_table([_LIST_ITEM_START_RE.sub("", block["text"], count=1) for block in run]):
+            # A table has two lines above its first row, and a line like "The weekdays:" can introduce either.
+            before = index - (2 if kind == "table_row" else 0) - 1
+            first = run[0]["end"] - (2 if kind == "table_row" else 0)
+            if before >= 0 and blocks[before]["type"] == "lead_in_candidate":
+                first = blocks[before]["end"]
+            dropped.update(range(first, run[-1]["end"] + 1))
+        index = end
+    if not dropped:
+        return markdown
+    kept = [line for number, line in enumerate(lines) if number not in dropped and not (number - 1 in dropped and not line.strip())]
+    return "\n".join(kept).strip("\n")
+
+
 def verify_grounded_response(
     raw_text: Any,
     evidence_items: Sequence[Dict[str, Any]],
@@ -447,6 +500,7 @@ def verify_grounded_response(
         }
 
     cleaned_answer, standalone_citation = _normalize_inline_citations(raw_answer, set(evidence_map))
+    cleaned_answer = _drop_copied_weekdays(cleaned_answer)
     blocks = _parse_markdown_blocks(cleaned_answer)
 
     has_content = False
