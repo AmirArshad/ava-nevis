@@ -375,6 +375,23 @@ def _parse_safe_hf_repo_path(filename: str) -> Path:
     return Path(*parts)
 
 
+def _remove_unfinished_downloads(download_dir: Path) -> None:
+    """Delete the partial files of earlier attempts that were killed.
+
+    huggingface_hub gives every attempt its own ``*.incomplete`` name and never reads
+    an older one, so each leftover only takes up disk space, up to the model's size.
+    """
+    folder = str(download_dir / ".cache" / "huggingface" / "download")
+    if os.name == "nt" and not folder.startswith("\\\\"):
+        # The names are long enough to pass MAX_PATH.
+        folder = f"\\\\?\\{folder}"
+    for leftover in Path(folder).rglob("*.incomplete"):
+        try:
+            leftover.unlink()
+        except OSError:
+            pass  # Still held by a process that is ending; the next attempt removes it.
+
+
 def download_hugging_face_file(
     *,
     repo: str,
@@ -403,11 +420,11 @@ def download_hugging_face_file(
 
     from huggingface_hub import hf_hub_download  # type: ignore[import-not-found]
 
-    # Preserve existing download_dir so interrupted HF downloads can resume from
-    # .cache/huggingface/download/*.incomplete on retry. Explicit cancellation
-    # cleans up download_dir from the main process, and integrity failures wipe
-    # it below.
+    # Keep an existing download_dir: it can hold a file that arrived in full before
+    # the process ended. Explicit cancellation cleans up download_dir from the main
+    # process, and integrity failures wipe it below.
     download_dir.mkdir(parents=True, exist_ok=True)
+    _remove_unfinished_downloads(download_dir)
 
     _emit({
         "type": "progress",

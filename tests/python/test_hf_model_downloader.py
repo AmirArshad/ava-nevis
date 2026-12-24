@@ -760,6 +760,41 @@ def _finish(process):
     return process.returncode, [json.loads(line) for line in stdout.splitlines() if line.strip()], stderr
 
 
+def _unfinished_files(tmp_path):
+    return sorted(tmp_path.rglob('*.incomplete'))
+
+
+def test_a_killed_download_starts_again_and_its_partial_file_is_removed(tmp_path, loopback_server):
+    content = b'gguf' * (_HUB_CHUNK // 4) + b'the end of the model'
+    server = _FileServer(content, hold_first=True)
+    endpoint = f'http://127.0.0.1:{loopback_server(server)}'
+    sha256 = hashlib.sha256(content).hexdigest()
+    destination = tmp_path / 'cache' / 'model.gguf'
+
+    process = _start_downloader(tmp_path, endpoint, sha256)
+    _wait_for_first_block(process)
+    process.kill()
+    process.communicate()
+    server.release.set()
+    left, = _unfinished_files(tmp_path)
+    assert not destination.exists(), 'a partial file never counts as the model'
+
+    # A leftover of the full size is no different.
+    left.with_name('full-size.incomplete').write_bytes(b'x' * len(content))
+    # An attempt that fails leaves the folder but not the leftovers.
+    failed_code, events, _stderr = _finish(_start_downloader(tmp_path, endpoint, sha256, HF_HUB_OFFLINE='1'))
+    assert failed_code == 1 and events[-1]['code'] == 'CONNECTION_FAILED'
+    assert _unfinished_files(tmp_path) == []
+    assert not destination.exists()
+
+    code, events, stderr = _finish(_start_downloader(tmp_path, endpoint, sha256))
+    assert code == 0, stderr
+    assert events[-1]['type'] == 'result'
+    assert destination.read_bytes() == content
+    assert 'range' not in server.downloads[-1], 'the hub starts a new attempt from the beginning'
+    assert sorted(path.name for path in destination.parent.iterdir()) == ['model.gguf']
+
+
 @pytest.mark.parametrize('later, ranges, outcome', [
     ('same file', True, 'ok'),
     ('same file', False, 'ok'),
