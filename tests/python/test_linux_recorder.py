@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from backend.audio.capture_manifest import MANIFEST_FILENAME
 from backend.audio.capture_recovery import list_interrupted_captures, recover_capture
@@ -1341,3 +1342,31 @@ def test_desktop_soundcard_mismatch_degrades_to_mic_only(tmp_path, monkeypatch, 
     assert any(item.get("code") == "DESKTOP_START_FAILED" for item in warnings)
     assert recorder.recording_failure is None
     assert Path(recorder.final_output_path).is_file()
+
+
+@pytest.mark.parametrize("mode, warned", [("desktop-only", []), ("mic-only", ["DESKTOP_MANIFEST_UPDATE_FAILED"])])
+def test_a_manifest_write_that_fails_once_never_names_a_microphone_that_was_not_recorded(
+    tmp_path, monkeypatch, capsys, mode, warned
+):
+    seen = _patch_finalize_success(monkeypatch)
+    recorder = _make_recorder(
+        tmp_path, soundcard=FakeSoundCard(), pulse=FakePulse([MIC_NAME, MONITOR_NAME]), capture_mode=mode)
+    assert recorder.start_recording() is True
+    spool = recorder._desktop_spool if mode == "desktop-only" else recorder._mic_spool
+    assert _wait_until(lambda: spool.committed_frames > 0)
+    manifest = recorder._capture_manifest
+    write, failed = manifest.set_state, []
+
+    def fails_once(state):
+        if state == "finalizing" and not failed:
+            failed.append(state)
+            raise OSError("the manifest is locked")
+        write(state)
+
+    manifest.set_state = fails_once
+    recorder.stop_recording()
+
+    assert failed and recorder.recording_failure is None
+    assert (seen["manifest"]["state"], seen["manifest"]["includeDesktop"]) == ("finalizing", False)
+    warnings = [item for item in _stdout_payloads(capsys) if item.get("type") == "warning"]
+    assert [item["code"] for item in warnings] == warned

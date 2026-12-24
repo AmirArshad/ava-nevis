@@ -649,14 +649,18 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                     raise RuntimeError(
                         f"Failed to persist desktop mix settings before finalization: {exc}"
                     ) from exc
-                try:
-                    _send_warning_message(
-                        "DESKTOP_MANIFEST_UPDATE_FAILED",
-                        f"Could not update capture manifest ({exc}); continuing with microphone only.",
-                        help="The meeting audio was saved from the microphone. Desktop/system audio may be missing.",
-                    )
-                except Exception:
-                    pass
+                if self.include_mic:
+                    try:
+                        _send_warning_message(
+                            "DESKTOP_MANIFEST_UPDATE_FAILED",
+                            f"Could not update capture manifest ({exc}); continuing with microphone only.",
+                            help="The meeting audio was saved from the microphone. Desktop/system audio may be missing.",
+                        )
+                    except Exception:
+                        pass
+                else:
+                    # The desktop track is the whole file. Nothing is missing once the second try works.
+                    print(f"Could not update capture manifest ({exc}); trying again.", file=sys.stderr)
                 try:
                     if desktop_kept_apart:
                         self._capture_manifest.write_mix_settings(keepDesktopTrack=True)
