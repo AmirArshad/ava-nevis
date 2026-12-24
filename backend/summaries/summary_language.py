@@ -156,20 +156,19 @@ def _slice_language_sample(prose: str, limit: int) -> str:
     return prose[:head] + "\n" + prose[middle - half_mid:middle + (mid - half_mid)] + "\n" + prose[-tail:]
 
 
-def check_summary_language(
-    summary,
-    language,
+def _ask_language(
+    prose: str,
     runtime,
     run_prompt,
     work_path,
-    name,
+    name: str,
     *,
-    transcript=False,
-    tag: Optional[str] = None,
+    transcript: bool,
     count_tokens=None,
     max_prompt_tokens: Optional[int] = None,
     context_tokens: Optional[int] = None,
-):
+) -> Dict[str, Any]:
+    """Let the local model name the language of `prose`. The caller judges the answer."""
     from .llama_runtime import (
         LlamaServerHttpError,
         SUMMARY_ERROR_CONTEXT_OVERFLOW,
@@ -177,7 +176,6 @@ def check_summary_language(
     )
     from .summary_pipeline import extract_json_object
 
-    prose = summary_prose(summary, tag=tag)
     # This is an evidence floor, not a script-based language detector.
     if sum(c.isalpha() for c in prose) < 40:
         raise SummaryLanguageError("Summary language is indeterminate: too little substantive prose.")
@@ -220,13 +218,42 @@ def check_summary_language(
         if isinstance(reasoning_budget, int) and not isinstance(reasoning_budget, bool) and reasoning_budget > 0:
             max_tokens += min(reasoning_budget, 512)
     try:
-        result = extract_json_object(run_prompt(runtime, str(path), max_tokens))
+        return extract_json_object(run_prompt(runtime, str(path), max_tokens))
     except SummaryRuntimeError:
         raise
     except ValueError as exc:
         raise SummaryLanguageError("Summary language check was indeterminate.") from exc
-    share = result.get("share")
-    predominant = not transcript or (type(share) in (int, float) and INPUT_MIN_LANGUAGE_SHARE <= share <= 1)
-    if result.get("certain") is not True or detected_language_code(result.get("language")) != language or not predominant:
+
+
+def _require_language(answer: Dict[str, Any], language: str, *, predominant: bool = True) -> None:
+    if answer.get("certain") is not True or detected_language_code(answer.get("language")) != language or not predominant:
         raise SummaryLanguageError("Summary language mismatch or indeterminate result. Confirm the transcript language and retry.")
-    return summary
+
+
+def check_transcript_language(text: str, language: str, runtime, run_prompt, work_path, **prompt_fit) -> None:
+    """Is the transcript mainly in the language the user confirmed?
+
+    `prompt_fit` is `count_tokens`, `max_prompt_tokens` and `context_tokens`, as in `_ask_language`.
+    """
+    answer = _ask_language(str(text), runtime, run_prompt, work_path, "transcript", transcript=True, **prompt_fit)
+    share = answer.get("share")
+    predominant = type(share) in (int, float) and INPUT_MIN_LANGUAGE_SHARE <= share <= 1
+    _require_language(answer, language, predominant=predominant)
+
+
+def check_output_language(
+    summary: Dict[str, Any],
+    language: str,
+    runtime,
+    run_prompt,
+    work_path,
+    name: str,
+    *,
+    tag: Optional[str] = None,
+    **prompt_fit,
+) -> None:
+    """Is the generated summary in the language it should be in? `prompt_fit` as above."""
+    answer = _ask_language(
+        summary_prose(summary, tag=tag), runtime, run_prompt, work_path, name, transcript=False, **prompt_fit,
+    )
+    _require_language(answer, language)

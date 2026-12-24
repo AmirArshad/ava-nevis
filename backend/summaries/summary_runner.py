@@ -33,7 +33,7 @@ from .llama_runtime import (
     smoke_test_llama_runtime,
     validate_loopback_server_url,
 )
-from .summary_language import (LANGUAGE_POLICY_VERSION, is_model_language_supported, SummaryLanguageError, language_instruction, check_summary_language)
+from .summary_language import (LANGUAGE_POLICY_VERSION, is_model_language_supported, SummaryLanguageError, language_instruction, check_output_language, check_transcript_language)
 from .sidecar_io import save_summary_outputs, sidecar_paths
 from .templates import TEMPLATE_VERSION, build_summary_json_schema, get_template, resolve_template_id
 from .summary_pipeline import (
@@ -260,7 +260,7 @@ def run_summary_prompt_with_repair(
             summary = repair_summary_json(raw_output, tag=template_id)
             summary = assert_summary_grounded_in_transcript(summary, chunk_text, language=language, tag=template_id)
             if language:
-                check_summary_language(
+                check_output_language(
                     summary,
                     language,
                     runtime,
@@ -664,15 +664,12 @@ def generate_summary_from_segments(
         work_path = Path(work_dir)
         if language:
             emit_progress(meeting_id, "language-check", "Checking the confirmed transcript language locally.")
-            check_summary_language(
-                {"summary": "\n".join(str(segment.get("text") or "") for segment in segments)},
+            check_transcript_language(
+                "\n".join(str(segment.get("text") or "") for segment in segments),
                 language,
                 runtime,
                 run_prompt,
                 work_path,
-                "transcript",
-                transcript=True,
-                tag=template_id,
                 count_tokens=count_tokens,
                 max_prompt_tokens=max_prompt_tokens,
                 context_tokens=effective_context,

@@ -6,7 +6,7 @@ import pytest
 
 from summaries.summary_language import (
     LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, SummaryLanguageError, build_language_check_prompt,
-    check_summary_language, detected_language_code, language_instruction, summary_prose,
+    check_output_language, check_transcript_language, detected_language_code, language_instruction, summary_prose,
 )
 from summaries.summary_pipeline import build_chunk_summary_prompt, build_final_merge_prompt, render_summary_markdown
 from summaries.summary_runner import generate_summary_from_segments, build_json_repair_prompt, generate_summary
@@ -114,8 +114,8 @@ def test_detector_region_and_script_tags_preserve_primary_language(tag, code):
 @pytest.mark.parametrize('share', [None, True, '0.7', -1, .5, .59, 1.1, float('nan')])
 def test_input_share_fails_closed_for_missing_invalid_or_balanced_evidence(tmp_path, share):
     with pytest.raises(SummaryLanguageError, match='indeterminate'):
-        check_summary_language({'summary': SPANISH}, 'es', {},
-            lambda *_: json.dumps({'language': 'es', 'certain': True, 'share': share}), tmp_path, 'input', transcript=True)
+        check_transcript_language(SPANISH, 'es', {},
+            lambda *_: json.dumps({'language': 'es', 'certain': True, 'share': share}), tmp_path)
 
 
 def test_input_predominance_threshold_does_not_relax_output_classifier(tmp_path):
@@ -124,16 +124,16 @@ def test_input_predominance_threshold_does_not_relax_output_classifier(tmp_path)
         if 'share as a number' in prompt:
             return '{"language":"es","certain":true,"share":0.6}'
         return '{"language":"unknown","certain":false}'
-    check_summary_language({'summary': SPANISH}, 'es', {}, classifier, tmp_path, 'input', transcript=True)
+    check_transcript_language(SPANISH, 'es', {}, classifier, tmp_path)
     with pytest.raises(SummaryLanguageError, match='indeterminate'):
-        check_summary_language({'summary': SPANISH}, 'es', {}, classifier, tmp_path, 'output')
+        check_output_language({'summary': SPANISH}, 'es', {}, classifier, tmp_path, 'output')
 
 
 @pytest.mark.parametrize('neighbor', REVIEW_FIXTURES['neighbors'])
 def test_out_of_list_neighbor_code_rejects_even_when_certain(tmp_path, neighbor):
     closest = {'mr': 'hi', 'ne': 'hi', 'ur': 'pa', 'ca': 'es', 'gl': 'pt'}[neighbor]
     with pytest.raises(SummaryLanguageError, match='mismatch'):
-        check_summary_language({'summary': REVIEW_FIXTURES['neighbors'][neighbor]}, closest, {},
+        check_output_language({'summary': REVIEW_FIXTURES['neighbors'][neighbor]}, closest, {},
             lambda *_: json.dumps({'language': neighbor, 'certain': True}), tmp_path, 'neighbor')
 
 
@@ -161,12 +161,12 @@ def test_detector_bounds_long_meetings_and_samples_across_them():
 ])
 def test_wrong_or_indeterminate_prose_rejects(tmp_path, result):
     with pytest.raises(SummaryLanguageError, match='mismatch or indeterminate'):
-        check_summary_language({'summary': SPANISH}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
+        check_output_language({'summary': SPANISH}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
 
 
 def test_short_names_and_dates_are_indeterminate_without_inference(tmp_path):
     with pytest.raises(SummaryLanguageError, match='too little substantive prose'):
-        check_summary_language({'summary': 'Mira Friday', 'topics': []}, 'en', {}, lambda *_: pytest.fail('must not infer'), tmp_path, 'short')
+        check_output_language({'summary': 'Mira Friday', 'topics': []}, 'en', {}, lambda *_: pytest.fail('must not infer'), tmp_path, 'short')
 
 
 def test_names_above_floor_reach_classifier_and_still_fail_closed(tmp_path):
@@ -177,13 +177,13 @@ def test_names_above_floor_reach_classifier_and_still_fail_closed(tmp_path):
         calls.append(args)
         return '{"language":"unknown","certain":false}'
     with pytest.raises(SummaryLanguageError, match='indeterminate'):
-        check_summary_language({'summary': prose}, 'en', {}, run_prompt, tmp_path, 'short')
+        check_output_language({'summary': prose}, 'en', {}, run_prompt, tmp_path, 'short')
     assert len(calls) == 1
 
 
 def test_language_check_malformed_result_fails_closed(tmp_path):
     with pytest.raises(SummaryLanguageError, match='indeterminate'):
-        check_summary_language({'summary': SPANISH}, 'es', {}, lambda *_: 'not JSON', tmp_path, 'malformed')
+        check_output_language({'summary': SPANISH}, 'es', {}, lambda *_: 'not JSON', tmp_path, 'malformed')
 
 
 def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkeypatch):
@@ -303,28 +303,28 @@ def test_model_language_policy_unlocks_chat_models_and_rejects_unknown():
     assert not is_model_language_supported('unknown-model', 'en')
 
 
-def test_check_summary_language_adds_bounded_reasoning_budget_headroom(tmp_path):
+def test_language_check_adds_bounded_reasoning_budget_headroom(tmp_path):
     budgets = []
 
     def run_prompt(_runtime, _path, max_tokens):
         budgets.append(max_tokens)
         return '{"language":"es","certain":true,"share":1}'
 
-    check_summary_language({'summary': SPANISH}, 'es', {}, run_prompt, tmp_path, 'default', transcript=True)
-    check_summary_language(
-        {'summary': SPANISH}, 'es',
+    check_transcript_language(SPANISH, 'es', {}, run_prompt, tmp_path)
+    check_transcript_language(
+        SPANISH, 'es',
         {'inference': {'disableThinking': False, 'reasoningBudget': 256}},
-        run_prompt, tmp_path, 'inkling', transcript=True,
+        run_prompt, tmp_path,
     )
-    check_summary_language(
-        {'summary': SPANISH}, 'es',
+    check_transcript_language(
+        SPANISH, 'es',
         {'inference': {'disableThinking': False, 'reasoningBudget': 4096}},
-        run_prompt, tmp_path, 'capped', transcript=True,
+        run_prompt, tmp_path,
     )
     assert budgets == [96, 352, 608]
 
 
-def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversized_prose(tmp_path):
+def test_language_check_propagates_runtime_http_error_and_shrinks_oversized_prose(tmp_path):
     from summaries.llama_runtime import LlamaServerHttpError
 
     def raise_overflow(_rt, _path, _max_tokens):
@@ -335,7 +335,7 @@ def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversi
         )
 
     with pytest.raises(LlamaServerHttpError) as exc_info:
-        check_summary_language({'summary': SPANISH}, 'es', {}, raise_overflow, tmp_path, 'ovf', transcript=True)
+        check_transcript_language(SPANISH, 'es', {}, raise_overflow, tmp_path)
     assert exc_info.value.code == 'SUMMARY_CONTEXT_OVERFLOW'
 
     long_prose = (SPANISH + ' ') * 60
@@ -352,14 +352,12 @@ def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversi
         seen_prompts.append(Path(path).read_text(encoding='utf-8'))
         return '{"language":"es","certain":true,"share":1}'
 
-    check_summary_language(
-        {'summary': long_prose},
+    check_transcript_language(
+        long_prose,
         'es',
         {},
         capture_prompt,
         tmp_path,
-        'shrunk',
-        transcript=True,
         count_tokens=count_tokens,
         max_prompt_tokens=1800,
     )
@@ -367,7 +365,7 @@ def test_check_summary_language_propagates_runtime_http_error_and_shrinks_oversi
     assert len(seen_prompts[0]) <= 1800
 
 
-def test_check_summary_language_does_not_judge_a_sample_shrunk_below_the_evidence_floor(tmp_path):
+def test_language_check_does_not_judge_a_sample_shrunk_below_the_evidence_floor(tmp_path):
     from summaries.llama_runtime import LlamaServerHttpError
 
     prose = 'palabra ' * 15  # 105 letters: above the floor before any shrinking
@@ -386,14 +384,12 @@ def test_check_summary_language_does_not_judge_a_sample_shrunk_below_the_evidenc
         .build_language_check_messages('', transcript=True)
     )
     with pytest.raises(LlamaServerHttpError) as exc_info:
-        check_summary_language(
-            {'summary': prose},
+        check_transcript_language(
+            prose,
             'es',
             {},
             run_prompt,
             tmp_path,
-            'floor',
-            transcript=True,
             count_tokens=count_tokens,
             max_prompt_tokens=fixed_overhead + 20,
         )
@@ -402,7 +398,7 @@ def test_check_summary_language_does_not_judge_a_sample_shrunk_below_the_evidenc
     assert calls == []
 
 
-def test_check_summary_language_writes_json_schema_sidecar(tmp_path):
+def test_language_check_writes_json_schema_sidecar(tmp_path):
     from summaries.summary_language import build_language_check_json_schema
 
     seen = {}
@@ -412,13 +408,13 @@ def test_check_summary_language_writes_json_schema_sidecar(tmp_path):
         seen['schema'] = json.loads(p.with_name(f'{p.name}.schema.json').read_text(encoding='utf-8'))
         return '{"language":"es","certain":true,"share":1}'
 
-    check_summary_language({'summary': SPANISH}, 'es', {}, capture, tmp_path, 'tx', transcript=True)
+    check_transcript_language(SPANISH, 'es', {}, capture, tmp_path)
     assert seen['schema'] == build_language_check_json_schema(transcript=True)
     assert seen['schema']['type'] == 'json_schema'
     assert set(seen['schema']['json_schema']['schema']['required']) == {'language', 'certain', 'share'}
     assert seen['schema']['json_schema']['schema']['additionalProperties'] is False
 
-    check_summary_language({'summary': SPANISH}, 'es', {}, capture, tmp_path, 'out', transcript=False)
+    check_output_language({'summary': SPANISH}, 'es', {}, capture, tmp_path, 'out')
     assert seen['schema'] == build_language_check_json_schema(transcript=False)
     assert set(seen['schema']['json_schema']['schema']['required']) == {'language', 'certain'}
     assert 'share' not in seen['schema']['json_schema']['schema']['properties']
