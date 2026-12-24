@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from .parakeet_segments import InvalidParakeetOutput, token_words
 
@@ -60,6 +61,25 @@ def _build_session_options(ort, *, intra_threads: int | None = None, disable_spi
     return so
 
 
+def _build_exact_int8_options(ort, *, intra_threads: int):
+    """Return tuned options with exact int8 maths, or None when the runtime has no such option.
+
+    x64 processors without VNNI add up int8 products in 16 bits, which overflows
+    without an error and garbles the text. The entry makes ONNX Runtime use its
+    exact, slower maths. A runtime that does not know the key stores and ignores
+    it; a refused entry is a RuntimeError.
+    """
+    so = _build_session_options(ort, intra_threads=intra_threads)
+    add_entry = getattr(so, 'add_session_config_entry', None)
+    if not callable(add_entry):
+        return None
+    try:
+        add_entry('session.x64quantprecision', '1')
+    except RuntimeError:
+        return None
+    return so
+
+
 def _resolve_onnx_model_name(model_id: str) -> str:
     key = str(model_id or 'parakeet-tdt-0.6b-v3').strip()
     return _ONNX_MODEL_NAMES.get(key, 'nemo-parakeet-tdt-0.6b-v3')
@@ -100,6 +120,14 @@ class _BaseOnnxParakeet:
             return [dict(_CUDA_PROVIDER_OPTIONS)]
         return None
 
+    def _reopen_decoder(self, ort, model, sess_options) -> None:
+        """Give the decoder its own options: onnx-asr opens it with those of the encoder."""
+        # shortcut: the int8 decoder keeps the default maths, drop this second
+        # opening when the decoder needs the exact maths too.
+        model.asr._decoder_joint = ort.InferenceSession(
+            str(Path(self.model_dir) / f'decoder_joint-model.{self._quantization}.onnx'),
+            sess_options=sess_options, providers=[self._provider])
+
     def load_model(self):
         import onnx_asr
         import onnxruntime as ort
@@ -126,7 +154,15 @@ class _BaseOnnxParakeet:
             load_kwargs['provider_options'] = provider_options
         if self._quantization is not None:
             load_kwargs['quantization'] = self._quantization
+        exact_options = None
+        if self.device == 'cpu' and self._quantization == 'int8':
+            exact_options = _build_exact_int8_options(ort, intra_threads=asr_intra_threads)
+        if exact_options is not None:
+            # asr_config covers the encoder and the decoder, not the resamplers.
+            load_kwargs['asr_config'] = {'sess_options': exact_options, 'providers': [self._provider]}
         model = onnx_asr.load_model(_resolve_onnx_model_name(self.model_id), **load_kwargs)
+        if exact_options is not None:
+            self._reopen_decoder(ort, model, asr_sess_options)
         model = model.with_vad(vad, batch_size=1, threshold=.5, neg_threshold=.35,
                                min_speech_duration_ms=250, min_silence_duration_ms=500,
                                max_speech_duration_s=20, speech_pad_ms=30).with_timestamps()
