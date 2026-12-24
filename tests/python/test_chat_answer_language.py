@@ -410,9 +410,9 @@ def test_only_a_few_calls_look_for_a_request(ask):
 
 
 SHOP = "Please answer in French from now on. When does the shop open?"
-# The model leaves out the words of the request, and one line has no source.
+# The model leaves out the words of the request, and the first line has no source.
 REFUSED = _grounded(
-    "Le magasin est prévu pour s'ouvrir le **samedi 7 juin** [E1].\n\nIl n'est pas spécifié si cette date est l'ouverture officielle.", languageRequest="fr",
+    "Il n'est pas spécifié si la date est l'ouverture officielle.\n\nLe magasin est prévu pour s'ouvrir le **samedi 7 juin** [E1].", languageRequest="fr",
 )
 
 
@@ -786,7 +786,7 @@ def test_only_the_lines_without_a_mark_are_asked_about(ask):
 
 
 @pytest.mark.parametrize("reply", [
-    _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=[]),
+    _sources(line1=["E2"], line2=["E1"], line3=[], line4=["E3"]),
     _sources(line1=["E2"], line2=["E1"], line3=["E2"]),
     _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=["E4"]),
     _sources(line1=["E2"], line2=["E1"], line3=["E2"], line4=[3]),

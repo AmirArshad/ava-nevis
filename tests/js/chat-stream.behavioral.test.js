@@ -320,3 +320,51 @@ test('an answer shows its language hint after its sources, as a status that is n
   assert.equal(hint.classList.contains('error'), false);
   assert.match(shown({ languageHint: 'model_best_in_english' })[0].textContent, /works best in English/);
 });
+
+test('an answer with something left out says so right below it, and so does its copy', async () => {
+  const NOTE = 'Part of this answer was left out because it was not found in your recordings.';
+  const answer = (extra) => ({ role: 'assistant', status: 'answered', content: 'Yes.', citations: [{ meetingId: '7', startSec: 5 }], ...extra });
+  for (const leftOutLines of [1, 7]) {
+    const { all, page, messagesEl } = chat({ messages: [QUESTION, answer({ leftOutLines })] });
+    const [note] = all('language-advice');
+    assert.deepEqual([note.textContent, note.getAttribute('role'), all('chat-markdown')[0].textContent], [NOTE, 'status', 'Yes.']);
+    const order = messagesEl.children[1].children.map((element) => element.className);
+    assert.deepEqual(order.slice(0, 3), ['chat-markdown', note.className, 'chat-sources-drawer']);
+    const written = [];
+    page.navigator.clipboard = { writeText: async (value) => { written.push(value); } };
+    all('chat-copy-answer-btn')[0].click();
+    await settle(); // eslint-disable-line no-await-in-loop
+    assert.deepEqual(written, [`Yes.\n\n${NOTE}`]);
+  }
+  // An old chat, and a refused answer with its own text and its Retry.
+  assert.equal(chat({ messages: [QUESTION, answer()] }).all('language-advice').length, 0);
+  const refused = chat({ messages: [QUESTION, answer({ status: 'verification_failed', leftOutLines: 1 })] });
+  assert.deepEqual([refused.all('language-advice').length, refused.all('chat-callout-action-btn')[0].textContent], [0, 'Retry']);
+  // A shown answer has no Retry, with or without the note.
+  assert.equal(chat({ messages: [QUESTION, answer({ leftOutLines: 1 })] }).all('chat-callout-action-btn').length, 0);
+});
+
+test('the answer takes the place of its draft, so a line that was left out does not stay on screen', async () => {
+  const LEFT_OUT = 'Nobody said who signs.';
+  let finish;
+  const loaded = loadRendererPage({
+    electronAPI: {
+      askHistory: () => new Promise((resolve) => { finish = resolve; }),
+      listChatThreads: async () => ({ threads: [{ id: 't1' }] }),
+    },
+  });
+  const { page, byId, run, set } = loaded;
+  set({ meetings: [], summaryLibrary: () => null });
+  run("Object.assign(chatState, { draftKey: 'thread:t1', activeThread: { id: 't1', messages: [] }, eligibility: { eligible: true } })");
+  const shown = () => byId('chat-messages').textContent;
+  const asking = page.sendChatQuestionText(QUESTION.content);
+  run(`chatState.streamingDraft = 'We ship. ${LEFT_OUT}'`);
+  page.renderChatStream();
+  assert.ok(shown().includes(LEFT_OUT), 'the draft is not checked yet');
+  finish({ thread: { id: 't1', messages: [QUESTION, { role: 'assistant', status: 'answered', content: 'We ship.', leftOutLines: 1 }] } });
+  await asking;
+  assert.equal(shown().includes(LEFT_OUT), false);
+  assert.match(shown(), /We ship\..*Part of this answer was left out/s);
+  assert.equal(byId('chat-messages').querySelectorAll('.is-streaming').length, 0);
+  assert.equal(run('chatState.streamingDraft'), '');
+});

@@ -12,6 +12,7 @@ const {
   applySpeakerNamesToMarkdown,
   convertTranscriptMarkdownToPlainText,
 } = require('../../renderer/subtitle-export-helpers');
+const { describeLeftOutLines } = require('../../renderer/chat-helpers');
 const { SOURCE_UNREADABLE, toSourceReadError } = require('../zip64-writer');
 const { createExportError, createOmissionChecks } = require('./export-omissions');
 
@@ -490,6 +491,8 @@ function renderChatThreadMarkdown(thread) {
     lines.push(`## ${roleLabel}${headerSuffix}`, '');
     const body = typeof msg.content === 'string' ? msg.content.trim() : '';
     lines.push(body || '_Empty message_', '');
+    const leftOut = msg.role === 'assistant' ? describeLeftOutLines(msg) : '';
+    if (leftOut) lines.push(`_${leftOut}_`, '');
 
     if (msg.role === 'assistant' && Array.isArray(msg.citations) && msg.citations.length > 0) {
       lines.push('### Citations', '');

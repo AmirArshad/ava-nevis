@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import AbstractSet, Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from summaries.language_label_data import WEEKDAYS
 
@@ -52,6 +52,10 @@ _TABLE_SEP_SINGLE_RE = re.compile(r"^\s*\|\s*:?-{1,}:?\s*\|\s*$")
 _BOLD_LEAD_IN_RE = re.compile(r"^\*\*[^*\n]{1,120}\*\*:?$")
 _CLOSING_MARK_RE = re.compile(r"(?<=[^\s.!?؟。۔])[.!?؟。۔]$")
 _BETWEEN_WEEKDAYS_RE = re.compile(r"[|=:→()（）]|\s[-–—]\s|->")
+# Text that starts with a word, and not with the bullet, number or letter of an entry.
+_PLAIN_START_RE = re.compile(r"""[*_~"'“”„«»‘’「『(¿¡]*(?!\w{1,3}[.)、])[^\W\d_]""")
+# "These points:" and "Was it approved?" need the line that follows.
+_UNFINISHED_LINE_RE = re.compile(r"[:;,?؟،؛–—-][\s*_~`|.]*$")
 _MAX_SHOWN_LINE = 300
 _MAX_LINE_SOURCES = 3
 # A reply that names the sources of more lines than this is longer than a new answer.
@@ -652,14 +656,21 @@ def sources_response_format(uncited: Sequence[Dict[str, Any]]) -> Dict[str, Any]
     return {"type": "json_schema", "json_schema": {"name": "line_sources", "strict": True, "schema": schema}}
 
 
+def _read_sources(reply: Any) -> Dict[str, Any]:
+    """What the second try said about each line, or nothing when it wrote a whole answer instead."""
+    if parse_qa_json(reply) is not None:
+        return {}
+    return next((parsed["sources"] for parsed in json_objects(reply) if isinstance(parsed.get("sources"), dict)), {})
+
+
 def add_sources(raw_output: Any, failed: Dict[str, Any], reply: Any) -> str:
     """The first answer with the marks that the second try named. The result is verified like any answer.
 
-    A line whose source is not named stays as it is, so the answer is refused.
+    A line whose source is not named stays as it is, so the answer does not pass.
     """
     if parse_qa_json(reply) is not None:
         return str(reply)
-    sources = next((parsed["sources"] for parsed in json_objects(reply) if isinstance(parsed.get("sources"), dict)), {})
+    sources = _read_sources(reply)
     lines = failed["draft"].splitlines()
     for number, item in enumerate(failed["uncited"], start=1):
         named = sources.get(str(number))
@@ -675,6 +686,64 @@ def add_sources(raw_output: Any, failed: Dict[str, Any], reply: Any) -> str:
         end = closing.start() if closing else len(text)
         lines[item["line"]] = f"{text[:end]} {marks}{text[end:]}{f' {cell}' if cell else ''}"
     return json.dumps({**(parse_qa_json(raw_output) or {}), "answerMarkdown": "\n".join(lines)}, ensure_ascii=False)
+
+
+def leave_out_lines(draft: str, unsourced: AbstractSet[int]) -> Optional[Tuple[str, int]]:
+    """The answer without the paragraphs that no passage says, and how many these are. None when it has to be refused.
+
+    `unsourced` has the last line of each such paragraph. No line that stays may read differently without them, so:
+
+    - Only paragraphs at the end can go, with the headings above them that are left empty. Whatever follows a
+      paragraph can refer to it ("But that was cancelled"), also in the next section ("Because of that").
+    - The last line that stays must be finished.
+    - A list, table or quote is never shortened, because the text above it can count its entries. The same goes
+      for a paragraph or a heading that starts like an entry.
+
+    The result still has to pass `verify_grounded_response`.
+    """
+    lines = draft.splitlines()
+    blocks = _parse_markdown_blocks(draft)
+    last = max((index for index, block in enumerate(blocks) if "end" in block and _SINGLE_EVIDENCE_RE.search(block["text"])), default=None)
+    if last is None or _UNFINISHED_LINE_RE.search(unicodedata.normalize("NFKC", _SINGLE_EVIDENCE_RE.sub("", blocks[last]["text"]))):
+        return None
+    left_out: Set[int] = set()
+    for block in blocks[last + 1 :]:
+        if block["type"] == "hr":
+            continue
+        if block["type"] == "heading":
+            first = block["text"].lstrip("#").strip()
+        elif block["type"] in ("paragraph", "lead_in_candidate"):
+            left_out.add(block["end"])
+            first = lines[block["end"] - block["text"].count("\n")]
+        else:
+            return None
+        if _SINGLE_EVIDENCE_RE.search(block["text"]) or not _PLAIN_START_RE.match(unicodedata.normalize("NFKC", first)):
+            return None
+    # Also when one of them stands further up.
+    if not left_out or left_out != unsourced:
+        return None
+    return "\n".join(lines[: blocks[last]["end"] + 1]), len(left_out)
+
+
+def verify_repaired_response(
+    raw_output: Any, failed: Dict[str, Any], reply: Any, evidence_items: Sequence[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Verify the first answer with the sources that the second try named.
+
+    When it found none for the last paragraphs, the answer is verified once more without them, and
+    `leftOutLines` says how many they were.
+    """
+    verified = verify_grounded_response(add_sources(raw_output, failed, reply), evidence_items)
+    if verified["ok"] or not verified.get("uncited"):
+        return verified
+    sources = _read_sources(reply)
+    # Only an empty list says that there is no source. A line without a reply, or with a passage that does not exist, stays.
+    unsourced = {item["line"] for number, item in enumerate(failed["uncited"], start=1) if sources.get(str(number)) == []}
+    kept = leave_out_lines(verified["draft"], unsourced)
+    if kept is None:
+        return verified
+    shortened = verify_grounded_response(json.dumps({"answerMarkdown": kept[0]}, ensure_ascii=False), evidence_items)
+    return {**shortened, "leftOutLines": kept[1]} if shortened["status"] == "answered" else verified
 
 
 def build_repair_prompt(

@@ -358,6 +358,11 @@ function createChatSvgIcon(kind, size = 14) {
   return svg;
 }
 
+/** What the copy button copies: the answer, and below it that something was left out. */
+function buildChatCopyText(proseEl, msg) {
+  return [extractChatAnswerCopyText(proseEl, msg), window.chatHelpers.describeLeftOutLines(msg)].filter(Boolean).join('\n\n');
+}
+
 function extractChatAnswerCopyText(proseEl, msg) {
   const formatted = typeof formatAssistantAnswerCopyText === 'function'
     ? formatAssistantAnswerCopyText(msg?.content || '', msg?.citations || [])
@@ -769,6 +774,15 @@ function renderChatMarkdown(container, markdown, citations = []) {
   });
 }
 
+/** A line of the app below an answer, which is no part of the answer. */
+function appendChatRemark(wrap, text) {
+  const remark = document.createElement('p');
+  remark.className = 'language-advice setting-description';
+  remark.setAttribute('role', 'status');
+  remark.textContent = text;
+  wrap.appendChild(remark);
+}
+
 /** Returns the element that holds the answer, which the copy button reads. */
 function appendChatAnswer(wrap, msg) {
   const prose = document.createElement('div');
@@ -893,7 +907,7 @@ function appendChatTurnMeta(wrap, msg, { notice, answerProseEl }) {
       setCopyVisual(false);
       let resetTimer = null;
       copyBtn.addEventListener('click', async () => {
-        const textToCopy = extractChatAnswerCopyText(answerProseEl, msg);
+        const textToCopy = buildChatCopyText(answerProseEl, msg);
         try {
           if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
             throw new Error('Clipboard unavailable');
@@ -964,18 +978,14 @@ function renderChatStream() {
       appendChatNotice(wrap, notice, { threadMessages, msgIdx });
     } else {
       answerProseEl = appendChatAnswer(wrap, msg);
+      const leftOut = window.chatHelpers.describeLeftOutLines(msg);
+      if (leftOut) appendChatRemark(wrap, leftOut);
     }
 
     appendChatSearchedPeriod(wrap, { threadMessages, msgIdx });
     appendChatSources(wrap, msg, notice);
     const languageHint = window.chatHelpers.buildChatLanguageHintView(msg);
-    if (languageHint) {
-      const hint = document.createElement('p');
-      hint.className = 'language-advice setting-description';
-      hint.setAttribute('role', 'status');
-      hint.textContent = languageHint.text;
-      wrap.appendChild(hint);
-    }
+    if (languageHint) appendChatRemark(wrap, languageHint.text);
     appendChatTurnMeta(wrap, msg, { notice, answerProseEl });
 
     messagesEl.appendChild(wrap);

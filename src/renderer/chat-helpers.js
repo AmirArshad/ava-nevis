@@ -537,6 +537,13 @@
     }
   }
 
+  /** What an answer says when paragraphs were left out because no passage says them, or ''. */
+  function describeLeftOutLines(message) {
+    return message?.status === 'answered' && message.leftOutLines > 0
+      ? 'Part of this answer was left out because it was not found in your recordings.'
+      : '';
+  }
+
   /** 'send', 'stop' or null. Enter and a held key never stop an answer: it can belong to another chat. */
   function resolveChatSubmitAction({ trigger, repeat = false, sending = false } = {}) {
     if (sending) return trigger === 'button' ? 'stop' : null;
@@ -583,6 +590,7 @@
     buildStarterPrompts,
     canSendChatInput,
     describeChatFailure,
+    describeLeftOutLines,
     describeModelUnload,
     filterChatThreads,
     formatAssistantAnswerCopyText,

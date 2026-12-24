@@ -335,6 +335,7 @@ function createAskHistorySteps(context) {
       modelName: eligibility.modelName,
       searchedMeetingCount: finalSearchedMeetingCount,
       evidenceCount: finalEvidenceCount,
+      ...(qaResult.leftOutLines ? { leftOutLines: qaResult.leftOutLines } : {}),
       ...(ignorePeriod ? { ignorePeriod } : {}),
       ...(qaResult.languageRequest ? { languageRequest: qaResult.languageRequest } : {}),
       ...(languageHint ? { languageHint } : {}),

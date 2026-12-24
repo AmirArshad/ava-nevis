@@ -61,7 +61,6 @@ from .citation_verifier import (
     INSUFFICIENT_EVIDENCE_MESSAGE,
     NO_MATCHING_EXCERPTS_MESSAGE,
     VERIFICATION_FAILED_MESSAGE,
-    add_sources,
     build_repair_prompt,
     build_sources_prompt,
     clip_repair_output,
@@ -73,6 +72,7 @@ from .citation_verifier import (
     strip_stray_evidence_markers,
     verify_general_response,
     verify_grounded_response,
+    verify_repaired_response,
 )
 from .quote_translations import (
     add_translations,
@@ -1113,9 +1113,10 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             repaired_output = complete(
                 repair_messages, allow_stream=False, response_format=sources_response_format(uncited) if uncited else None,
             )
-            if uncited:
-                repaired_output = add_sources(raw_output, verified, repaired_output)
-            verified = verify_grounded_response(repaired_output, evidence)
+            verified = (
+                verify_repaired_response(raw_output, verified, repaired_output, evidence) if uncited
+                else verify_grounded_response(repaired_output, evidence)
+            )
             requests.append((parse_qa_json(repaired_output) or {}).get("languageRequest"))
 
     answer = verified["answerMarkdown"]
@@ -1167,6 +1168,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         "chatMode": "grounded",
         **spoken,
         **({"failureReason": LENGTH_LIMIT_REASON} if was_cut else {}),
+        **({"leftOutLines": verified["leftOutLines"]} if "leftOutLines" in verified else {}),
         "answerMarkdown": redact_sensitive_text(answer, max_length=0, preserve_whitespace=True),
         "citations": verified["citations"],
         "detectedDateFilter": detected_date_filter,

@@ -230,6 +230,18 @@ test('renderChatThreadMarkdown formats thread metadata, messages, and citations 
   assert.ok(md.includes('[E1] Weekly Sync (2026-04-01) — We ship v0.5.0 on Friday.'));
 });
 
+test('a chat in the export says below an answer that something was left out of it', () => {
+  const render = (extra) => renderChatThreadMarkdown({
+    title: 'Launch',
+    messages: [{ role: 'assistant', status: 'answered', content: 'We ship [E1].', citations: [{ evidenceId: 'E1', meetingTitle: 'Sync' }], ...extra }],
+  });
+  const note = '_Part of this answer was left out because it was not found in your recordings._';
+  assert.ok(render({ leftOutLines: 2 }).includes(`We ship [E1].\n\n${note}\n\n### Citations`));
+  for (const extra of [{}, { leftOutLines: 0 }, { leftOutLines: 1, status: 'verification_failed' }, { leftOutLines: 1, role: 'user' }]) {
+    assert.equal(render(extra).includes('left out'), false, JSON.stringify(extra));
+  }
+});
+
 test('get-storage-usage, open-data-folder, clear-transient-caches and remove-retired-whisper-cache enforce safety and busy refusal', async (t) => {
   const rootDir = makeTempDir();
   t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));

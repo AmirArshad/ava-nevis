@@ -191,6 +191,10 @@ function sanitizeMessage(raw) {
     if (typeof raw.detectedDateFilter === 'string' && raw.detectedDateFilter.trim()) {
       entry.detectedDateFilter = raw.detectedDateFilter.trim().slice(0, 400);
     }
+    if (entry.status === 'answered' && Number.isSafeInteger(raw.leftOutLines) && raw.leftOutLines > 0) {
+      // Beside the answer and not in it, so that no later question sends it to the model.
+      entry.leftOutLines = raw.leftOutLines;
+    }
     if (raw.ignorePeriod === true) {
       // The question was asked over everything, and Retry asks it that way again.
       entry.ignorePeriod = true;
@@ -476,6 +480,7 @@ function createChatThreadStore(deps) {
       chatMode = null,
       retrievalMode = null,
       inspectedSources = [],
+      leftOutLines = 0,
       ignorePeriod = false,
       languageRequest = null,
       languageHint = null,
@@ -519,6 +524,7 @@ function createChatThreadStore(deps) {
         chatMode,
         retrievalMode,
         inspectedSources,
+        leftOutLines,
         ignorePeriod,
         languageHint,
         hintLanguages,
