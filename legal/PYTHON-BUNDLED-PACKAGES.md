@@ -46,7 +46,7 @@ Generated: 2026-12-23T11:28:27.717Z
 | parakeet-mlx | 0.8.1 | build/parakeet/macos-metal.lock.json |
 | platformdirs | 4.14.10 | build/parakeet/macos-metal.lock.json |
 | pooch | 1.9.0 | build/parakeet/macos-metal.lock.json |
-| protobuf | 7.37.0 | requirements-windows-build.txt, requirements-linux-build.txt |
+| protobuf | 7.37.1 | requirements-windows-build.txt, requirements-linux-build.txt |
 | pulsectl | 24.12.0 | requirements-linux-build.txt |
 | pyaudiowpatch | 0.2.12.9 | requirements-windows-build.txt |
 | pycparser | 3.12 | requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
