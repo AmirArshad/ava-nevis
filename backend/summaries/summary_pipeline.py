@@ -818,18 +818,6 @@ def clear_summary_timestamps(summary: Dict[str, Any], *, tag: Optional[str] = No
     return summary
 
 
-# Match only clear denials that the transcript/content was absent. Do not match
-# affirmative phrases like "the transcript provided by the vendor".
-UNGROUNDED_SUMMARY_RE = re.compile(
-    r"(?i)\b(?:"
-    r"no (?:meeting|recording|audio|appointment|call|interview|lecture|podcast|video|voice[- ]note|brainstorm|music|session)?\s*(?:content|transcript)|"
-    r"(?:transcript|content)\s+(?:was\s+|were\s+)?not\s+(?:provided|found|available)|"
-    r"(?:transcript|content)\s+(?:is|was|were)\s+(?:missing|empty)|"
-    r"only\s+.{0,80}?(?:system\s+status|exit\s+commands?)"
-    r")\b",
-)
-
-
 def transcript_chunk_has_speech(chunk_text: str) -> bool:
     """Return True when a chunk looks like real spoken transcript content."""
     cleaned = _clean_text(chunk_text)
@@ -860,9 +848,7 @@ def assert_summary_grounded_in_transcript(
     normalized = validate_summary_json(summary, tag=tag)
     if not transcript_chunk_has_speech(chunk_text):
         return normalized
-    if UNGROUNDED_SUMMARY_RE.search(normalized["summary"]) or denies_transcript(
-        summary_prose(normalized, tag=tag)
-    ):
+    if denies_transcript(summary_prose(normalized, tag=tag)):
         raise SummaryValidationError(
             "summary denied transcript content even though speech was provided"
         )

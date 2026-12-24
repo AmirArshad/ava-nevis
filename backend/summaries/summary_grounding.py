@@ -2,8 +2,8 @@
 
 These match clear denials, not affirmative mentions of a supplied transcript, and only words for
 the transcript of the recording: an ad without approved "content" or a missing "printout" is an
-ordinary topic of a meeting. A sentence like that inside a longer summary is never a denial either.
-They supplement the established English guard; they are not a general factual
+ordinary topic of a meeting. The older English patterns also take "content" alone. In every language
+a sentence like that inside a longer summary is no denial. They are not a general factual
 grounding detector or an exhaustive list of every possible denial paraphrase.
 """
 import re
@@ -25,6 +25,13 @@ def _denials(word: str, of: str, clear: str, before: str, after: str) -> tuple:
 
 
 DENIAL_PATTERNS = {
+    # Not affirmative phrases like "the transcript provided by the vendor".
+    "en": (
+        r"\bno (?:meeting|recording|audio|appointment|call|interview|lecture|podcast|video|voice[- ]note|brainstorm|music|session)?\s*(?:content|transcript)\b",
+        r"\b(?:transcript|content)\s+(?:was\s+|were\s+)?not\s+(?:provided|found|available)\b",
+        r"\b(?:transcript|content)\s+(?:is|was|were)\s+(?:missing|empty)\b",
+        r"\bonly\s+.{0,80}?(?:system\s+status|exit\s+commands?)\b",
+    ),
     "es": (
         r"\bno se (?:ha )?(?:proporcion[oó]|facilit[oó]|incluy[oó])(?: ninguna| una| la)? (?:transcripci[oó]n|contenido de la (?:reuni[oó]n|grabaci[oó]n|llamada|conversaci[oó]n))",
         r"\b(?:transcripci[oó]n|contenido de la (?:reuni[oó]n|grabaci[oó]n|llamada|conversaci[oó]n)).{0,35}(?:no (?:fue|est[aá]|se ha) (?:proporcionad|disponible)|(?:est[aá]|es) (?:ausente|vac[ií]))",
@@ -218,6 +225,12 @@ _DENIAL_RES = [
     for patterns in DENIAL_PATTERNS.values()
 ]
 
+# What a refusal in English often goes on with. It counts only beside a denial.
+_REFUSAL_GOES_ON_RE = re.compile(
+    r"\bplease (?:provide|share|upload|paste|supply|send)\b.{0,40}\b(?:transcript|recording|audio|content|text)\b|"
+    r"\b(?:cannot|can['’]t|could not|unable to|(?:not |im)possible to)\b.{0,40}\bsummar",
+    re.IGNORECASE,
+)
 
 # Thai puts a space between sentences and no full stop.
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?؟।])\s+|(?<=[。！？])|(?<=[\u0e00-\u0e7f])\s+|\n+")
@@ -235,8 +248,11 @@ def denies_transcript(prose: str) -> bool:
     Every language is tried: a model that ignores the transcript may ignore the language too,
     and a summary in another language than the requested one is kept with a mark.
     """
-    denied = sum(
-        _letters(sentence) for sentence in _SENTENCE_END_RE.split(prose)
-        if any(pattern.search(sentence) for pattern in _DENIAL_RES)
-    )
-    return denied > 0 and 2 * denied >= _letters(prose)
+    sentences = _SENTENCE_END_RE.split(prose)
+    denials = [sentence for sentence in sentences if any(pattern.search(sentence) for pattern in _DENIAL_RES)]
+    if not denials:
+        return False
+    refusal = [*denials, *(
+        sentence for sentence in sentences if sentence not in denials and _REFUSAL_GOES_ON_RE.search(sentence)
+    )]
+    return 2 * sum(map(_letters, refusal)) >= _letters(prose)

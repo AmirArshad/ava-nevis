@@ -211,12 +211,10 @@ def test_localized_markdown_preserves_schema_keys_and_legacy_output():
 
 def test_a_missing_transcript_is_recognised_in_every_summary_language_and_nowhere_else():
     from summaries.summary_grounding import denies_transcript
-    from summaries.summary_pipeline import UNGROUNDED_SUMMARY_RE
     fixtures = json.loads((Path(__file__).parents[1] / 'manual/summary-language-fixtures.json').read_text(encoding='utf-8'))
     for group in ('denials', 'affirmative'):
         assert {key.split('-')[0] for key in REVIEW_FIXTURES[group]} == set(LANGUAGE_NAMES)
-    assert UNGROUNDED_SUMMARY_RE.search(REVIEW_FIXTURES['denials']['en'])
-    assert all(denies_transcript(text) for language, text in REVIEW_FIXTURES['denials'].items() if language != 'en')
+    assert all(denies_transcript(text) for text in REVIEW_FIXTURES['denials'].values())
     assert not any(denies_transcript(text) for text in [*REVIEW_FIXTURES['affirmative'].values(), *fixtures.values()])
 
 

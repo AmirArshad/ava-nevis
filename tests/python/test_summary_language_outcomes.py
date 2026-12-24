@@ -456,6 +456,11 @@ MISSING_THINGS = {
     'fr': "Aucun contenu publicitaire n'est disponible", 'it': 'Il contenuto del corso non è disponibile',
     'pt': 'O conteúdo do curso não está disponível', 'zh': '没有提供价格记录表', 'cs': 'Přepis majetku nebyl dodán',
 }
+# The English patterns are wider, so these are kept inside a longer text only.
+ENGLISH_MISSING_THINGS = [
+    'No content was approved for the ad yet', 'The transcript was not available in the mobile app',
+    'The support page shows only the system status',
+]
 REFUSALS = {
     'ar': 'لم يتم توفير نص الاجتماع.', 'vi': 'Không có bản ghi cuộc họp nào được cung cấp.', 'pl': 'Brak transkrypcji.',
     'da': 'Der er ingen udskrift af mødet.', 'sv': 'Utskriften av mötet saknas.', 'tr': 'Toplantı metni sağlanmadı.',
@@ -466,7 +471,7 @@ REFUSALS = {
 
 
 @pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
-@pytest.mark.parametrize('sentence', [*MISSING_THINGS.values(), *(text for key, text in REFUSALS.items() if key != 'en')])
+@pytest.mark.parametrize('sentence', [*MISSING_THINGS.values(), *ENGLISH_MISSING_THINGS, *REFUSALS.values()])
 def test_a_summary_that_mentions_something_missing_is_kept(monkeypatch, sentence, parts):
     monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
     mentions = {'summary': f"{sentence.rstrip('.。')}. {LONG_SUMMARY['summary']}"}
@@ -491,6 +496,17 @@ def test_a_reply_that_only_says_there_is_no_transcript_is_asked_for_again(monkey
     assert _names(prompts)[:2] == [CHUNK, CHUNK]
     with pytest.raises(SummaryValidationError, match='denied transcript content'):
         summarize([ITALIAN] * parts, replies={'summary': refusal})
+
+
+@pytest.mark.parametrize('refusal', [
+    'No transcript was provided. Please provide the transcript of the meeting so that I can write the summary you asked for.',
+    'The transcript is empty. It is therefore not possible to write a summary of the topics, decisions and action items.',
+    'No meeting content was provided; only system status and exit commands were observed.',
+    'The recording contains only exit commands.',
+])
+def test_an_english_refusal_is_still_refused_with_the_sentence_that_often_follows(refusal):
+    with pytest.raises(SummaryValidationError, match='denied transcript content'):
+        summarize(ITALIAN, replies={'summary': refusal})
 
 
 def test_a_missing_transcript_beside_other_points_is_no_refusal():
