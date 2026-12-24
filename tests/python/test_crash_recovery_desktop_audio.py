@@ -187,9 +187,9 @@ def test_a_desktop_track_left_out_on_purpose_stays_out(tmp_path):
     assert not session.exists()
 
 
-def assert_kept(root, session, recovered):
+def assert_kept(root, session, recovered, mic=0.0):
     """The microphone is saved and listed, the capture stays, and no later start offers it again."""
-    assert onset_seconds(recovered["audioPath"], MIC_HZ) == 0.0
+    assert onset_seconds(recovered["audioPath"], MIC_HZ) == pytest.approx(mic, abs=0.11 if mic else 0)
     assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is None
     assert {path.name for path in session.iterdir()} - {"session.lock"} >= {
         MANIFEST_FILENAME, "desktop_0000.pcm.part",
@@ -220,7 +220,9 @@ def test_a_desktop_writer_that_fails_while_recording_leaves_its_audio_on_disk(tm
     # The file has no desktop audio, so the message must not promise the part before the failure.
     assert "before this point is kept" not in warning["message"] and "up to that point" not in warning["help"]
     assert RATE <= manifest()["tracks"]["desktop"]["committedFrames"] < 1.2 * RATE
-    assert_kept(tmp_path, recorder.capture, {"audioPath": str(tmp_path / f"{STEM}.opus")})
+    # Without desktop audio the file starts with the microphone, on Windows with the opening.
+    mic = recorder.places()[MIC_HZ] if platform == "windows" else 0.0
+    assert_kept(tmp_path, recorder.capture, {"audioPath": str(tmp_path / f"{STEM}.opus")}, mic)
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)
