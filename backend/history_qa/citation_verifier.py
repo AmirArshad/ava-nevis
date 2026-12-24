@@ -58,17 +58,29 @@ _BETWEEN_WEEKDAYS_RE = re.compile(r"[|=:→()（）]|\s[-–—]\s|->")
 _OPENING = r"""[*_~"'“”„«»‘’「『(¿¡]*"""
 # A bullet, "2.", "b)", "B:", "Step 2", "Option B", "Phase II", "Correction:" or "Remarque –", and a letter alone as a heading.
 _ENTRY_START_RE = re.compile(
-    rf"{_OPENING}(?:[^\W\d_]{{1,3}}[.)、]|[^\W\d_](?:[-‐‑]|\W*$)|[^\s\d]{{1,20}}(?:[\s\W_]{{0,4}}\d|[\s\W_]{{1,4}}(?:[A-Z]|[IVX]+)(?!['’\w]))"
+    rf"{_OPENING}(?:[^\W\d_]{{1,3}}[*_~]*[.)、]|[^\W\d_](?:[-‐‑]|\W*$)|[^\s\d]{{1,20}}(?:[\s\W_]{{0,4}}\d|[\s\W_]{{1,4}}(?:[A-Z]|[IVX]+)(?!['’\w]))"
     r"|(?:\S+\s+){0,5}\S*(?::(?!\d)|[–—―]|[-‐‑](?=[\s*_~]|$)))"
 )
 _FIRST_LETTER_RE = re.compile(rf"{_OPENING}([^\W\d_])")
 # The last characters of a line: how it ends, with the closing marks around that.
 _STOPS, _NO_STOPS = r".!。۔։।॥።။។៕", r"?؟՞፧;؛:,،、…–—―‐‑\-"
-_LINE_END_RE = re.compile(rf"[{_STOPS}{_NO_STOPS}\s*_~`|\"'“”«»‘’」』)\]]*$")
+_AT_LINE_END = rf"[{_STOPS}{_NO_STOPS}\s*_~`|\"'“”«»‘’」』)\]]"
+_LINE_END_RE = re.compile(rf"(?<!{_AT_LINE_END}){_AT_LINE_END}*$")
 _SINGLE_QUOTED_RE = re.compile(r"(?<!\w)'(?=\S)[^\n]+?(?<=\S)'(?!\w)")
 _BRACKETS_RE = re.compile(r"\([^()]*\)")
-_OPEN_QUOTE_RE = re.compile(r"""["“”„«»‘‚‹›「」『』(]|(?<!\w)'(?=\w)""")
-_UNDERLINE_RE = re.compile(r"\s{0,3}(?:=+|-+)\s*$")
+_OPEN_QUOTE_RE = re.compile(r"""["“”„«»‘‚‹›「」『』《》〈〉【】❛❜❝❞()\[\]{}]|(?<!\w)'(?=\S)|(?<=[^\w\s])['’](?!\w)""")
+# "Dr." or "J." at the end of a line, and "am 3."
+_SHORT_WORD_RE = re.compile(r"(?<![\w'’])[^\W\d_]{1,4}$")
+_SHORT_NUMBER_RE = re.compile(r"(?<!\S)[^\w\s]*\d{1,2}$")
+# "Agenda item B", in the first words of a line.
+_LETTER_AS_NUMBER_RE = re.compile(r"(?<=[^\W\d_] )(?:[A-Z]|[IVX]+)(?![\w'’-])")
+# The marks that plain text can have, each with the letter that stands for it in `_PLAIN_TEXT_RE`.
+_PLAIN_MARKS = {**dict.fromkeys(_STOPS, "."), **dict.fromkeys(",،", ","), **dict.fromkeys(";؛、", ";"), **dict.fromkeys("'’-‐‑\u200c\u200d", "j"), "\t": " "}
+_PLAIN_WORD = r"(?:am*|0)+(?:j(?:am*|0)+)*"
+# After the first word comes the next one, or a comma. "B," is the letter of an entry.
+_PLAIN_TEXT_RE = re.compile(rf"(?!a,){_PLAIN_WORD}(?: +|, *){_PLAIN_WORD}(?:[ .,;]+{_PLAIN_WORD})*[ .,;]*")
+# shortcut: a longer answer is refused, because some patterns take quadratic time. Raise it when real answers get this long.
+_MAX_SHORTENED_ANSWER = 6_000
 _MAX_SHOWN_LINE = 300
 _MAX_LINE_SOURCES = 3
 # A reply that names the sources of more lines than this is longer than a new answer.
@@ -706,9 +718,42 @@ def _shape(text: str) -> str:
 
 
 def _is_finished(text: str) -> bool:
-    """Whether this ends with a full stop or an exclamation mark, and with no question mark, colon, comma or dash near it."""
-    end = _LINE_END_RE.search(_shape(text))[0]
-    return bool(re.search(rf"[{_STOPS}]", end)) and not re.search(rf"[{_NO_STOPS}]|\.\.", end)
+    """Whether this ends with a full stop or an exclamation mark after a whole word, and with no question mark, colon, comma or dash near it."""
+    text = _shape(text)
+    # A question mark can stand behind a character that is not visible.
+    visible = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    for line in (text, visible):
+        end = _LINE_END_RE.search(line)
+        if not re.search(rf"[{_STOPS}]", end[0]) or re.search(rf"[{_NO_STOPS}]|\.\.", end[0]):
+            return False
+    words = "".join(char for char in visible[: end.start()] if unicodedata.category(char)[0] != "M")
+    if not words[-1:].isalnum() or "." in words.split()[-1] or _SHORT_NUMBER_RE.search(words):
+        return False
+    # "Dr." waits for a name.
+    short = _SHORT_WORD_RE.search(words)
+    return not short or not (short[0][0].isupper() or (len(short[0]) == 1 and short[0].upper() != short[0].lower()))
+
+
+def _is_plain_text(line: str) -> bool:
+    """Whether this is a line of plain text: words, spaces, commas, semicolons and full stops, and none of the first words a number."""
+    # A sign like "Ⓑ" or "①" is a letter or a digit after NFKC.
+    if line[:1].isspace() or any(unicodedata.category(char) in ("Sm", "Sc", "Sk", "So", "Nl", "No") for char in line):
+        return False
+    text = _shape(line)
+    kinds = []
+    for char in text:
+        category = unicodedata.category(char)
+        kind = "a" if category[0] == "L" else {"Nd": "0", "Mn": "m", "Mc": "m", "Zs": " "}.get(category) or _PLAIN_MARKS.get(char)
+        if kind is None:
+            return False
+        kinds.append(kind)
+    first = " ".join(text.split()[:4])
+    return (
+        bool(_PLAIN_TEXT_RE.fullmatch("".join(kinds)))
+        and ".." not in text
+        and not re.search(r"\d", first)
+        and not _LETTER_AS_NUMBER_RE.search(first)
+    )
 
 
 def _starts_a_sentence(text: str) -> bool:
@@ -723,7 +768,7 @@ def _has_open_quote(text: str) -> bool:
     text = _shape(text).replace("\n", " ")
     for pairs in (QUOTED_RE, _SINGLE_QUOTED_RE, _BRACKETS_RE):
         text = pairs.sub(" ", text)
-    return bool(_OPEN_QUOTE_RE.search(text))
+    return bool(_OPEN_QUOTE_RE.search(text)) or any(unicodedata.category(char) in ("Ps", "Pe", "Pi") for char in text)
 
 
 def leave_out_lines(draft: str, unsourced: AbstractSet[int]) -> Optional[Tuple[str, int]]:
@@ -731,47 +776,38 @@ def leave_out_lines(draft: str, unsourced: AbstractSet[int]) -> Optional[Tuple[s
 
     `unsourced` has the last line of each such paragraph. No line that stays may read differently without them, so:
 
-    - Only paragraphs at the end can go, with the headings above them that are left empty. Whatever follows a
-      paragraph can refer to it ("But that was cancelled"), also in the next section ("Because of that").
-    - The text on both sides of the cut must be whole: a blank line between them, a finished sentence before it
-      and a new one after it, with no quote left open on either side.
-    - A list, table or quote is never shortened, because the text above it can count its entries. The same goes
-      for a paragraph or a heading that starts like an entry.
+    - Only paragraphs at the end can go. Whatever follows a paragraph can refer to it ("But that was cancelled"),
+      also in the next section ("Because of that").
+    - What goes is plain text and nothing else, see `_is_plain_text`. A heading, list, table, quote, emphasis,
+      quotation mark, bracket or label can belong to what stays, so with any of these the answer is refused.
+    - What stays is whole: it ends with a finished sentence and a blank line, and leaves no quote open.
 
-    What only the meaning tells is not seen: a last paragraph that corrects the ones before it, or "Third, …".
+    What only the meaning tells is not seen: a last paragraph that corrects or limits the ones before it
+    ("However, that approval was withdrawn"), and an entry in plain words ("Step two is …", "Third, …").
     The result still has to pass `verify_grounded_response`.
     """
+    if len(draft) > _MAX_SHORTENED_ANSWER:
+        return None
     lines = draft.splitlines()
     blocks = _parse_markdown_blocks(draft)
     last = max((index for index, block in enumerate(blocks) if "end" in block and _SINGLE_EVIDENCE_RE.search(block["text"])), default=None)
-    if last is None or not _is_finished(blocks[last]["text"]) or any(_has_open_quote(block["text"]) for block in blocks[: last + 1]):
+    if last is None:
         return None
     cut = blocks[last]["end"] + 1
     if "".join(lines[cut : cut + 1]).strip():
         return None
-    left_out: Set[int] = set()
-    underlined = 0
-    for block in blocks[last + 1 :]:
-        if block["type"] == "hr":
-            continue
-        if block["type"] == "heading":
-            first = block["text"].lstrip("#")
-        elif block["type"] in ("paragraph", "lead_in_candidate"):
-            end = block["end"]
-            left_out.add(end)
-            first = lines[end - block["text"].count("\n")]
-            if first[:1].isspace():
-                return None
-            # A line above "===" or "---" is a heading for the page.
-            underlined += any(map(_UNDERLINE_RE.match, lines[end + 1 : end + 2] + block["text"].split("\n")[1:]))
-        else:
-            return None
-        if _SINGLE_EVIDENCE_RE.search(block["text"]) or not _starts_a_sentence(first) or _has_open_quote(block["text"]):
-            return None
+    gone = blocks[last + 1 :]
+    if any(block["type"] != "paragraph" for block in gone) or not all(_is_plain_text(line) and _starts_a_sentence(line) for line in lines[cut:] if line.strip()):
+        return None
+    if any(_SINGLE_EVIDENCE_RE.search(block["text"]) or _has_open_quote(block["text"]) for block in gone):
+        return None
+    if not _is_finished(blocks[last]["text"]) or any(_has_open_quote(block["text"]) for block in blocks[: last + 1]):
+        return None
+    left_out = {block["end"] for block in gone}
     # Also when one of them stands further up.
     if not left_out or left_out != unsourced:
         return None
-    return "\n".join(lines[:cut]), max(1, len(left_out) - underlined)
+    return "\n".join(lines[:cut]), len(left_out)
 
 
 def verify_repaired_response(

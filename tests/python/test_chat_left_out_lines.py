@@ -1,6 +1,7 @@
 """What Chat does with an answer that has lines without a source: every way out of the check and its one second try."""
 
 import json
+import time
 
 import pytest
 
@@ -175,37 +176,40 @@ def _shorten(answer):
     (f"{ASKS}\n\n{UNSOURCED}", ASKS, 1),
     (f"{ASKS}\n\n{MILAN}\n\n{UNSOURCED}", f"{ASKS}\n\n{MILAN}", 1),
     (f"{ASKS}\n\n{UNSOURCED}\n\nNobody asked.", ASKS, 2),
-    # A paragraph of several lines is one.
-    (f"{ASKS}\n\nIt is not said\nwho signs.", ASKS, 1),
-    # A heading, a line like "Open points:" and a rule go with what stood below them.
-    (f"## Budget\n\n{ASKS}\n\n---\n\n## Open\n\n{UNSOURCED}", f"## Budget\n\n{ASKS}", 1),
-    (f"{ASKS}\n\n**Open points**\n\n{UNSOURCED}", ASKS, 2),
-    (f"{ASKS}\n\n{UNSOURCED}\n\n## Sources", ASKS, 1),
+    (f"## Budget\n\n{ASKS}\n\n{UNSOURCED}", f"## Budget\n\n{ASKS}", 1),
     # A whole list, table or quote stays whole.
     (f"Decisions:\n\n{ENTRIES}\n\n{UNSOURCED}", f"Decisions:\n\n{ENTRIES}", 1),
     ("| What |\n|---|\n| Milan. [E2] |\n\nNobody signs.", "| What |\n|---|\n| Milan. [E2] |", 1),
     (f"> I ask for 14,000 euros. [E1]\n\n{UNSOURCED}", "> I ask for 14,000 euros. [E1]", 1),
-    # A last section goes completely, also with the sections in it. A heading with something left below it stays.
-    (f"## Budget\n\n{ASKS}\n\n## Signature\n\n{UNSOURCED}\n\n### Open\n\nNobody asked.", f"## Budget\n\n{ASKS}", 2),
-    (f"## Budget\n\n### Shop\n\n{ASKS}\n\n### Signature\n\n{UNSOURCED}", f"## Budget\n\n### Shop\n\n{ASKS}", 1),
-    # In other scripts, and with a paragraph that starts in bold or in quotation marks.
+    # In other scripts.
     ("مارکو ۱۴ هزار یورو می‌خواهد [E1].\n\nگفته نشد چه کسی امضا می‌کند.", "مارکو ۱۴ هزار یورو می‌خواهد [E1].", 1),
-    ("马可要一万四千欧元 [E1]。\n\n没有说谁签字。", "马可要一万四千欧元 [E1]。", 1),
-    (f"{ASKS}\n\n**Nobody** signs.", ASKS, 1),
+    ("马可要一万四千欧元 [E1]。\n\n没有说谁签字，也没有说日期。", "马可要一万四千欧元 [E1]。", 1),
     ("मार्को को चौदह हज़ार यूरो चाहिए [E1]।\n\nकिसी ने हस्ताक्षर नहीं किए।", "मार्को को चौदह हज़ार यूरो चाहिए [E1]।", 1),
     ("მარკოს თოთხმეტი ათასი ევრო უნდა [E1].\n\nარავინ აწერს ხელს.", "მარკოს თოთხმეტი ათასი ევრო უნდა [E1].", 1),
     # What stands around the full stop.
     *((f"{line}\n\n{UNSOURCED}", line, 1) for line in (
         "> \"I ask for 14,000 euros. Before Friday.\" [E1]", "“I ask for 14,000 euros.” [E1]", "«I ask for 14,000 euros.» [E1]", "**I ask for it!** [E1]",
-        "“Chiedo quattordicimila euro” (I ask for 14,000 euros.) [E1]", "Marco’s price isn’t 'low', he says [E1].", "He asks for 14,000 €. [E1] [E2]", "„Ich will es.“ [E1]",
+        "“Chiedo quattordicimila euro” (I ask for 14,000 euros.) [E1]", "Marco’s price isn’t 'low', he says [E1].", "He asks for 14,000. [E1] [E2]", "„Ich will es.“ [E1]", "The rent is 1,200 in 2025 [E1].",
     )),
-    # The page draws these as headings, so they are none of the lines that were left out.
-    (f"{ASKS}\n\nSignature\n=========\n\n{UNSOURCED}", ASKS, 1),
-    (f"{ASKS}\n\nSignature\n---\n\n{UNSOURCED}", ASKS, 1),
-    (f"{ASKS}\n\n“Nobody signs” was not said.", ASKS, 1),
 ])
 def test_the_last_paragraphs_can_go(answer, shown, left_out):
     assert _shorten(answer) == (shown, left_out)
+
+
+# Sentences as they come at the end of real answers. No passage says them.
+REAL = [
+    "Il n'est pas spécifié si cette date est sujette à modification en cas de retard dans les travaux ou l'approbation bancaire, mais la réunion se termine par la confirmation de cette date.",
+    "Il n'est pas spécifié si cette date correspond à l'ouverture officielle ou à une date interne de référence, mais elle est présentée comme la date finale de l'ouverture.",
+    "Cependant, le calendrier des travaux ne semble pas directement lié à la date d'ouverture de juin, laissant supposer une période de préparation ou d'attente entre la fin des travaux et l'ouverture.",
+    "The provided transcript passages do not contain any information regarding who is responsible for paying for the storage or maintenance of the old database during this 30-day retention period.",
+    "گفته نشد چه کسی قرارداد را امضا می\u200cکند، و هیچ تاریخی هم برای آن نمی\u200cگویند.",
+]
+
+
+@pytest.mark.parametrize("gone", [*([line] for line in REAL), REAL[:2], [REAL[2].replace("'", "’"), REAL[3]]])
+def test_plain_paragraphs_at_the_end_can_go(gone):
+    kept = "Le magasin ouvre le **samedi 7 juin**, a dit Marco [E1]."
+    assert _shorten("\n\n".join([kept, *gone])) == (kept, len(gone))
 
 
 @pytest.mark.parametrize("answer", [
@@ -274,6 +278,18 @@ def test_the_last_paragraphs_can_go(answer, shown, left_out):
     # A numbered section out of the middle or off the end, like a step.
     f"## 1. Call\n\n{ASKS}\n\n## 2. Sign\n\n{UNSOURCED}\n\n## 3. Order\n\n{MILAN}",
     f"## 1. Call\n\n{ASKS}\n\n## 2. Sign\n\n{UNSOURCED}",
+    # A heading, a rule or a line like "Open points" after the last line that stays, also underlined.
+    f"{ASKS}\n\n## Signature\n\n{UNSOURCED}",
+    f"{ASKS}\n\n---\n\n{UNSOURCED}",
+    f"{ASKS}\n\n{UNSOURCED}\n\n## Sources",
+    f"{ASKS}\n\n{UNSOURCED}\n\n---",
+    f"{ASKS}\n\n**Open points**\n\n{UNSOURCED}",
+    f"{ASKS}\n\nSignature\n=========\n\n{UNSOURCED}",
+    f"{ASKS}\n\nSignature\n---\n\n{UNSOURCED}",
+    f"{ASKS}\n\nSignature\n-\n\n{UNSOURCED}",
+    f"## Budget\n\n{ASKS}\n\n## Signature\n\n{UNSOURCED}\n\n### Open\n\nNobody asked.",
+    # A paragraph that goes on in a second line.
+    f"{ASKS}\n\nIt is not said\nwho signs.",
     # Code stays as it is.
     f"{ASKS}\n\n```\nsix weeks [E1]\n```\n\n{UNSOURCED}",
     # A mark in a heading above the lines that would go.
@@ -299,6 +315,33 @@ def test_everything_else_is_refused(answer):
     "A: call the electrician [E1].\n\nB: turn off the power.",
     "الف- با برقکار تماس بگیرید [E1].\n\nب- برق را قطع کنید.",
     "The shop opens on 7 June [E1].\n\n**Correction:** the opening was moved to 14 June.",
+    # A quote in marks that are also an apostrophe, or in another script.
+    "Marco said: '€14,000 is enough [E1].\n\nBut only for this year.'",
+    "Marco said: '**I will sign it** [E1].\n\nBut only after the lawyer reads it.'",
+    "Marco said: 'I will sign it at the lawyers' office [E1].\n\nBut only after they read it.'",
+    "Marco said: ‘I will sign it at the lawyers’ office [E1].\n\nBut only after they read it.’",
+    *(f"马可说：{left}我签字 [E1]。\n\n但是要等律师。{right}" for left, right in ("《》", "【】", "❝❞", "[]")),
+    # A footnote.
+    *(f"The budget is 14,000 euros{mark} [E1].\n\n{mark}Only for the first half of the year.{end}" for mark, end in (("*", ""), ("**", ""), ("*", "*"), ("†", ""), ("¹", ""))),
+    # Entries with emphasis around the letter, a number further on, or another mark after the letter.
+    *(f"{a}. Call the electrician [E1].\n\n{b} Turn off the power." for a, b in (("_A_", "_B_."), ("_A_", "_B_)"), ("__A__", "__B__."))),
+    "Agenda item 1 is the budget [E1].\n\nAgenda item 2 is the signature.",
+    "Agenda item A is the budget [E1].\n\nAgenda item B is the signature.",
+    "## Action item 1\n\nCall the electrician [E1].\n\n## Action item 2\n\nTurn off the power.",
+    "Il punto numero 1 è il prezzo [E1].\n\nIl punto numero 2 è la firma.",
+    "## Step one\n\nCall the electrician [E1].\n\n## Step two\n\nTurn off the power.",
+    "VII. Call the electrician [E1].\n\nVIII. Turn off the power.",
+    "## VII. Electrician\n\nCall [E1].\n\n## VIII. Power\n\nTurn it off.",
+    *(f"A{mark} Call the electrician [E1].\n\nB{mark} Turn off the power." for mark in (" |", " →", " =", "/", "]", ",", "\\")),
+    "Ⓐ Call the electrician [E1].\n\nⒷ Turn off the power.",
+    # An abbreviation or a date goes on after its full stop.
+    *(f"The contract goes to {title} [E1]\n\nRossi on Friday." for title in ("Dr.", "Mr.", "Prof.", "e.g.", "J.", "**Dr.**")),
+    "Das Geschäft öffnet am 3. [E1]\n\nMai ist zu früh.",
+    # A question behind something that is not a letter, also when that is not visible.
+    *(f"Is it approved?{mark}. [E1]\n\nMarco said no." for mark in ("\u200b", " 🤔", "\ufe0f", "\u2060")),
+    "They want three things ⋯. [E1]\n\nNobody asked.",
+    # The rest of a list item, below a line that is not indented.
+    "1. Call [E1].\n\n   ### Step two\n\nNobody signs.",
 ])
 def test_what_stays_does_not_depend_on_what_would_go(answer):
     assert _shorten(answer) is None
@@ -329,7 +372,10 @@ def test_a_line_that_is_not_finished_keeps_nothing(kept):
     # The end of a quote, which can have started with a mark that is not known as one.
     "But only after the lawyer reads it.”", "But only after the lawyer reads it.\"", "But only after the lawyer reads it.»",
     # Indented, like the rest of a list item.
-    " Nobody asked.",
+    " Nobody asked.", "\u00a0Nobody asked.",
+    # Marks that plain text does not have.
+    *(f"Nobody {mark} asked." for mark in "*_~|#>=/\\→+&%@<$€`:?…–—•†🙂\"“”‘’«»()[]{}"), "Nobody asked...", "Nobody -asked.", "Nobody asked-", "Nobody\u200b asked.",
+    "**Nobody** asked.", "“Nobody asked” was not said.",
 ])
 def test_text_that_belongs_to_the_line_before_it_does_not_go(gone):
     assert _shorten(f"{ASKS}\n\n{gone}") is None
@@ -338,17 +384,36 @@ def test_text_that_belongs_to_the_line_before_it_does_not_go(gone):
 @pytest.mark.parametrize("cut", ["\n", "\n>\n", "\n---\n\n", "\n## Open\n\n"])
 def test_a_blank_line_stands_between_what_stays_and_what_goes(cut):
     assert _shorten(f"> {ASKS}{cut}Nobody asked.") is None
-    assert _shorten(f"> {ASKS}\n{cut}Nobody asked.") is not None or cut == "\n>\n"
 
 
 @pytest.mark.parametrize("kept, gone", [
     ("The budget was approved [E1].", "However, that approval was withdrawn a week later."),
     ("There are three reasons [E1].\n\nFirst, it is cheap [E1].\n\nSecond, it is fast [E2].", "Third, it is safe."),
     ("第一，给电工打电话 [E1]。", "第二，关掉电源。"),
+    ("Step one is the call [E1].", "Step two is the power."),
 ])
 def test_known_and_open_only_the_meaning_tells_that_this_belongs_to_what_stays(kept, gone):
     """Not wanted: the reader loses a correction or an entry, and has only the note. Nothing in the shape of the text shows it."""
     assert _shorten(f"{kept}\n\n{gone}") == (kept, 1)
+
+
+@pytest.mark.parametrize("size", [5_900, 12_000, 48_000])
+@pytest.mark.parametrize("answer", [
+    "Marco asks [E1].\n\n{}Nobody asked.", "Marco {} asks [E1].\n\nNobody asked.", "Marco asks{}. [E1]\n\nNobody asked.", "{}Marco asks [E1].\n\nNobody asked.",
+])
+def test_a_long_run_of_marks_takes_no_time(answer, size):
+    for marks in ("*", "*\"“", "-", "'a "):
+        draft = answer.format(marks * (size // len(marks)))
+        started = time.perf_counter()
+        leave_out_lines(draft, {2})
+        # Far above what it takes, for a busy computer.
+        assert time.perf_counter() - started < 1
+
+
+def test_an_answer_that_is_very_long_is_refused():
+    kept = " ".join([ASKS] * 170)
+    assert _shorten(f"{kept}\n\n{UNSOURCED}") == (kept, 1)
+    assert _shorten(f"{kept} {kept}\n\n{UNSOURCED}") is None
 
 
 def test_a_line_that_was_not_asked_about_does_not_go():
@@ -406,19 +471,18 @@ NOT_SAID = "Il n'est pas spécifié si cette date est l'ouverture officielle."
 
 
 def test_the_request_for_a_language_and_the_quotes_are_read_from_what_is_shown(ask):
-    """The question that was refused in real runs. English passages, a French answer, and a quote on both sides of the cut."""
+    """The question that was refused in real runs. English passages, a French answer, and a quote in it."""
     first = f"{OPENS}, “I want to know it before Friday” [E1]."
-    last = f"{NOT_SAID} “The offer from Milan is the better one”."
     found = json.dumps({"words": "Please answer in French from now on"})
     translated = json.dumps({"translations": {"1": "Je veux le savoir avant vendredi"}})
-    replies = [_answer(f"{first}\n\n{last}"), _sources([]), *([found, translated] if ask.mode == "server" else [])]
+    replies = [_answer(f"{first}\n\n{NOT_SAID}"), _sources([]), *([found, translated] if ask.mode == "server" else [])]
     result = ask(*replies, question=SHOP)
     assert (result["status"], result["leftOutLines"], result["answerLanguage"]) == ("answered", 1, "fr")
     assert NOT_SAID not in result["answerMarkdown"]
     if ask.mode == "server":
         assert result["languageRequest"] == "fr"
         assert result["answerMarkdown"] == f"{OPENS}, “I want to know it before Friday” (Je veux le savoir avant vendredi) [E1]."
-        assert "I want to know it before Friday" in ask.prompts[-1] and "The offer from Milan" not in ask.prompts[-1]
+        assert "I want to know it before Friday" in ask.prompts[-1] and NOT_SAID not in ask.prompts[-1]
 
 
 @pytest.mark.parametrize("replies, cut, status, reason, left_out", [
