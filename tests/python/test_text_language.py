@@ -1,5 +1,7 @@
 """The detector that reads the language of finished text (backend/common/text_language.py)."""
+import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -69,7 +71,7 @@ def test_too_little_to_tell_gives_nothing(text):
     # "in" is a word of five languages here, so it decides nothing alone.
     ('Is Marco in Rome in May?', 'en'),
     ('Answer in French', None),
-    ('Rome in May', None),
+    ('Rome in May', 'en'),
     ('Ich wohne in Berlin', 'de'),
     ('Abito in Italia con Marco', 'it'),
     ('What did she say about the price?', 'en'),
@@ -77,6 +79,55 @@ def test_too_little_to_tell_gives_nothing(text):
 ])
 def test_a_word_that_languages_share_decides_nothing_alone(text, expected):
     assert detect_text_language(text) == expected
+
+
+@pytest.mark.parametrize('text, expected', [
+    # Short recordings that came out as Latvian or Filipino, because "no" and "may" stood only in those lists.
+    ('Hello hello, test test, one two three. No, no. Okay.', None),
+    ('Launch is May fifth. Review, May twelfth. Budget, May nineteenth. Okay.', 'en'),
+    ('No, no. Vale. No sé. Venga, hasta luego. No, gracias.', None),
+    ('Buongiorno Marco. No, no. Grazie.', None),
+    ('No, no, that was Bob. No. Okay, no, Tuesday. No, maybe Friday. Right, no, I said no. Yes. Okay. '
+     'Great, thanks, no, no worries, bye. Call Anna later, no rush, maybe Wednesday, okay, bye bye now.', 'en'),
+    # The same with other words: Dutch "de", Portuguese "as", French "plus", Czech "den", Estonian "on".
+    ('De Marco. De Roma. Hasta luego, gracias.', None),
+    ('As planned, Marketing. As usual, Bob. Okay, thanks.', None),
+    ('Sales plus Marketing plus Finance. Okay, thanks.', None),
+    ('Den Marco, den Paul. Alles klar, danke.', None),
+    ('Come on, come on. On Monday, Bob.', 'en'),
+    # And in Cyrillic: "do" was only Ukrainian here, and "da" only Bulgarian and Macedonian.
+    ('Хорошо, спасибо, до свидания.', None),
+    ('Да, да. Спасибо, да.', None),
+])
+def test_one_common_word_never_names_a_language(text, expected):
+    assert detect_text_language(text) == expected
+
+
+def test_no_single_word_carries_the_answer_however_often_it_is_said():
+    # Two Polish words, but only the repeated one puts Polish ahead of English.
+    assert detect_text_language('Jak, jak, jak, to the car, it was not here') != 'pl'
+    # One word and a name with the letters of the language are not enough. One word and such a letter in a plain word are.
+    assert detect_text_language('Jak Łukasz Wałęsa') is None
+    assert detect_text_language('Jak długo potrwa spotkanie') == 'pl'
+
+
+def test_one_word_is_enough_among_a_few_languages_that_the_caller_names():
+    text = 'Marta manda il preventivo lunedì'
+    assert detect_text_language(text, candidates={'en', 'it'}) == 'it'
+    assert detect_text_language(text) is None
+    assert detect_text_language(text, candidates=DETECTABLE_LANGUAGES) is None
+
+
+RECORDINGS = json.loads(
+    (Path(__file__).parents[1] / 'manual/chat-search-language-fixtures.json').read_text(encoding='utf-8')
+)['recordings']
+
+
+@pytest.mark.parametrize('recording', RECORDINGS, ids=lambda recording: recording['id'])
+def test_a_made_up_recording_is_recognized_and_no_part_of_it_is_taken_for_another_language(recording):
+    turns = recording['turns']
+    assert detect_text_language('\n'.join(turns)) == recording['language']
+    assert {detect_text_language(turn) for turn in turns} <= {recording['language'], None}
 
 
 def test_a_mixed_text_gives_its_main_language():

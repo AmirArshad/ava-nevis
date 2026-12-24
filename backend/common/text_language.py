@@ -10,24 +10,29 @@ Standard library only: the transcription runtimes import this file too.
 from __future__ import annotations
 
 import re
-from typing import Dict, FrozenSet, Iterable, Optional
+from collections import Counter
+from typing import Callable, Dict, FrozenSet, Iterable, Optional
 
 _CYRILLIC_STOPWORDS = {
     'ru': frozenset({
         'и', 'в', 'не', 'на', 'я', 'что', 'с', 'он', 'как', 'это',
         'по', 'но', 'они', 'к', 'мы', 'из', 'у', 'за', 'для', 'от',
+        'да', 'до', 'во', 'со', 'те',
     }),
     'uk': frozenset({
         'і', 'в', 'не', 'на', 'що', 'з', 'як', 'це', 'та', 'до',
         'по', 'але', 'вони', 'ми', 'за', 'для', 'від', 'він', 'вона', 'чи',
+        'у', 'те',
     }),
     'bg': frozenset({
         'и', 'в', 'на', 'да', 'за', 'от', 'с', 'се', 'че', 'не',
         'е', 'съм', 'това', 'какво', 'като', 'но', 'аз', 'ние', 'те', 'по',
+        'до',
     }),
     'mk': frozenset({
         'и', 'во', 'на', 'да', 'за', 'од', 'со', 'се', 'дека', 'не',
         'е', 'сум', 'тоа', 'што', 'како', 'но', 'јас', 'ние', 'тие', 'ќе',
+        'до', 'те',
     }),
 }
 
@@ -40,36 +45,47 @@ _LATIN_STOPWORDS = {
         'in', 'does', 'did', 'can', 'if', 'how', 'who', 'where', 'why', 'yes', 'he', 'she',
         'his', 'them', 'these', 'those', 'because', 'into', 'very', 'than', 'then', 'here',
         'some', 'any', 'said', 'know', 'think', 'want', 'need',
+        'no', 'on', 'may', 'as', 'so', 'do', 'be', 'by', 'or', 'an', 'my', 'me', 'up', 'out',
+        'more', 'see', 'per', 'come', 'men', 'ten', 'care', 'plus',
     }),
     'fr': frozenset({
         'le', 'la', 'les', 'des', 'une', 'est', 'sont', 'dans', 'pour', 'avec',
         'sur', 'pas', 'que', 'qui', 'nous', 'vous', 'mais', 'cette', 'elle', 'être',
         'tout', 'monde', 'aujourd', 'hui', 'très', 'aussi', 'comme', 'plus', 'fait',
+        'de', 'un', 'en', 'et', 'on', 'si', 'son', 'il', 'je', 'par', 'sa', 'non', 'ni', 'nos',
+        'dit', 'as', 'là', 'à',
     }),
     'de': frozenset({
         'der', 'die', 'das', 'und', 'ist', 'sind', 'nicht', 'ein', 'eine', 'mit',
         'für', 'auf', 'ich', 'sie', 'wir', 'auch', 'sich', 'von', 'werden', 'haben',
         'heute', 'hallo', 'zusammen', 'oder', 'aber', 'kann', 'noch', 'nach', 'über', 'in',
+        'den', 'des', 'er', 'so', 'ja', 'was', 'es', 'am', 'an', 'im', 'zu', 'dem',
     }),
     'es': frozenset({
         'el', 'la', 'los', 'las', 'una', 'con', 'por', 'para', 'como', 'pero',
         'más', 'este', 'esta', 'son', 'está', 'que', 'qué', 'del', 'todo', 'todos',
         'muy', 'sobre', 'hoy', 'pasó', 'hola', 'estamos', 'tiene', 'también', 'cuando',
+        'no', 'un', 'de', 'en', 'si', 'su', 'le', 'les', 'dos', 'ni', 'nos', 'mis', 'has', 'y',
     }),
     'pt': frozenset({
         'os', 'as', 'uma', 'com', 'por', 'para', 'não', 'mais', 'como', 'mas',
         'isso', 'está', 'são', 'que', 'dos', 'das', 'nos', 'muito', 'você', 'também',
         'hoje', 'bom', 'falar', 'tudo', 'sobre', 'onde', 'quando', 'ainda', 'pode',
+        'de', 'no', 'do', 'na', 'nem', 'sem', 'vai', 'este', 'esta', 'todo', 'todos', 'ali', 'um',
+        'em', 'é', 'e', 'à',
     }),
     'it': frozenset({
         'il', 'gli', 'una', 'che', 'con', 'per', 'sono', 'della', 'delle', 'questo',
         'questa', 'anche', 'come', 'più', 'non', 'dal', 'nel', 'alla', 'essere', 'hanno',
         'siamo', 'città', 'molto', 'oggi', 'ciao', 'tutti', 'bene', 'dove', 'quando', 'in',
+        'no', 'un', 'le', 'la', 'li', 'si', 'sa', 'vi', 'su', 'del', 'all', 'vai', 'qui', 'di',
+        'è', 'e',
     }),
     'nl': frozenset({
         'de', 'het', 'een', 'van', 'en', 'dat', 'zijn', 'voor', 'met', 'niet',
         'aan', 'maar', 'ook', 'wordt', 'heeft', 'deze', 'dit', 'naar', 'bij', 'uit',
         'vandaag', 'wij', 'ons', 'jullie', 'waar', 'wanneer', 'alleen', 'moeten', 'in',
+        'je', 'om', 'die', 'is', 'kan', 'of', 'er', 'te', 'op',
     }),
     'pl': frozenset({
         'nie', 'jest', 'się', 'jak', 'ale', 'czy', 'tak', 'dla', 'przez', 'tego',
@@ -80,36 +96,44 @@ _LATIN_STOPWORDS = {
         'jsou', 'není', 'jsem', 'jsme', 'který', 'která', 'které', 'také', 'ještě', 'pouze',
         'velmi', 'však', 'proto', 'nebo', 'jako', 'tento', 'tato', 'bude', 'může', 'při',
         'dobrý', 'den', 'jak', 'máte', 'dnes', 'ráno', 'ahoj', 'prosím', 'děkuji',
+        'do', 'na', 'je', 'si', 'od', 'po', 'to', 'se',
     }),
     'sk': frozenset({
         'nie', 'som', 'sme', 'ktorý', 'ktorá', 'ktoré', 'tiež', 'ešte', 'veľmi', 'však',
         'preto', 'alebo', 'ako', 'tento', 'táto', 'bude', 'môže', 'pri', 'ale', 'pre',
+        'sa', 'na', 'je', 'po', 'do', 'si', 'od', 'to', 'so',
     }),
     'hu': frozenset({
         'hogy', 'nem', 'egy', 'van', 'volt', 'vagy', 'már', 'még', 'csak', 'mint',
         'ezért', 'nagyon', 'lesz', 'ezt', 'azt', 'minden', 'akkor', 'pedig', 'után',
         'kérem', 'következő', 'beszéljünk', 'köszönöm', 'szia', 'igen', 'kell', 'vagyok',
+        'is', 'ki', 'el', 'le', 'más', 'az', 'és',
     }),
     'ro': frozenset({
         'este', 'sunt', 'care', 'pentru', 'sau', 'dar', 'mai', 'fost', 'foarte', 'acest',
         'această', 'când', 'dacă', 'după', 'doar', 'într', 'către', 'poate', 'toate', 'asupra',
+        'de', 'la', 'din', 'un', 'le', 'nu', 'și', 'să', 'în',
     }),
     'sv': frozenset({
         'och', 'att', 'det', 'som', 'är', 'för', 'med', 'inte', 'har', 'till',
         'på', 'från', 'om', 'men', 'kan', 'var', 'jag', 'vi', 'också', 'skulle',
+        'den', 'din', 'de', 'en', 'alla', 'igen',
     }),
     'da': frozenset({
         'og', 'det', 'at', 'som', 'er', 'for', 'med', 'ikke', 'har', 'til',
         'på', 'fra', 'om', 'men', 'kan', 'var', 'jeg', 'vi', 'også', 'skulle',
+        'den', 'din', 'der', 'de', 'en', 'et', 'dit', 'kun', 'igen', 'have',
     }),
     'fi': frozenset({
         'ja', 'on', 'ei', 'että', 'oli', 'olla', 'ole', 'mutta', 'kuin', 'kun',
         'niin', 'vain', 'myös', 'hän', 'sen', 'tämä', 'nämä', 'ovat', 'sekä', 'kanssa',
         'päivä', 'hyvä', 'sää', 'lämmin', 'kiitos', 'hei', 'tänään', 'meidän', 'voidaan',
+        'et', 'tai', 'alla', 'se',
     }),
     'et': frozenset({
         'ja', 'on', 'ei', 'et', 'oli', 'ole', 'kui', 'aga', 'või', 'ning',
         'ka', 'see', 'need', 'nad', 'oma', 'mis', 'kes', 'siis', 'väga', 'juba',
+        'sa', 'ma',
     }),
     'lv': frozenset({
         'un', 'ir', 'nav', 'ka', 'par', 'ar', 'no', 'uz', 'bet', 'vai',
@@ -118,23 +142,28 @@ _LATIN_STOPWORDS = {
     'lt': frozenset({
         'ir', 'yra', 'kad', 'su', 'iš', 'į', 'bet', 'taip', 'tai', 'tas',
         'šis', 'kas', 'kur', 'tik', 'labai', 'buvo', 'bus', 'tačiau',
+        'per', 'po', 'tu',
     }),
     'hr': frozenset({
         'je', 'su', 'nije', 'sam', 'smo', 'ali', 'ili', 'kao', 'što', 'koji',
         'koja', 'koje', 'za', 'od', 'na', 'samo', 'vrlo', 'može', 'bude', 'također',
+        'ako', 'kad', 'sa', 'do', 'da', 'se', 'to',
     }),
     'sl': frozenset({
         'in', 'je', 'so', 'ni', 'sem', 'smo', 'ali', 'kot', 'kaj', 'ki',
         'za', 'od', 'na', 'samo', 'zelo', 'lahko', 'bo', 'tudi', 'vendar', 'ker',
+        'do', 'to', 'po', 'pri', 'med', 'ko', 'si', 'da', 'se',
     }),
     'mt': frozenset({
         'li', 'fil', 'fuq', 'minn', 'għal', 'biex', 'mhux', 'huwa', 'hija', 'kif',
         'meta', 'jekk', 'iżda', 'wkoll', 'aktar', 'dan', 'din', 'kollha',
+        'il', 'ta',
     }),
     'tr': frozenset({
         've', 'bir', 'bu', 'için', 'ile', 'çok', 'ama', 'değil', 'gibi', 'daha',
         'kadar', 'olarak', 'şey', 'evet', 'hayır', 'sonra', 'şimdi', 'nasıl', 'çünkü', 'ben',
         'biz', 'siz', 'var', 'yok', 'merhaba', 'teşekkür', 'bugün', 'yarın', 'lütfen',
+        'son',
     }),
     'vi': frozenset({
         'và', 'là', 'của', 'có', 'không', 'một', 'những', 'cho', 'được', 'trong',
@@ -155,6 +184,7 @@ _LATIN_STOPWORDS = {
         'ang', 'ng', 'mga', 'sa', 'ay', 'at', 'si', 'ni', 'ko', 'mo',
         'po', 'hindi', 'ito', 'kung', 'ako', 'ikaw', 'siya', 'tayo', 'sila', 'naman',
         'lang', 'din', 'rin', 'may', 'wala', 'salamat', 'kasi', 'pero', 'dahil', 'paano',
+        'na',
     }),
 }
 
@@ -238,6 +268,8 @@ _SCRIPT_LETTERS = {
 }
 # A Chinese, Japanese or Korean character carries about as much as two letters.
 _SCRIPT_WEIGHT = {'han': 2, 'kana': 2, 'hangul': 2}
+# A caller that names so few languages expects one of them, so there one telling word is enough.
+_FEW_CANDIDATES = 5
 # Letters of a script needed before it can be named.
 _MIN_SCRIPT_LETTERS = 4
 _SPACED_SCRIPTS = frozenset({'latin', 'greek', 'cyrillic', 'arabic', 'devanagari', 'gurmukhi'})
@@ -283,14 +315,41 @@ def _empty_scores(table: Dict[str, object], candidates: Optional[FrozenSet[str]]
     return {language: 0 for language in table if candidates is None or language in candidates}
 
 
-def _add_word_scores(scores: Dict[str, int], words: Iterable[str], languages_of: Dict[str, tuple], points: int) -> None:
-    for word in words:
-        for language in languages_of.get(word, ()):
+def _add_word_scores(scores: Dict[str, int], words: Iterable[str], languages_of: Dict[str, tuple], points: int) -> Dict[str, int]:
+    """Add the points of the telling words. Returns the points that each of these words gave."""
+    points_of = {word: count * points for word, count in Counter(words).items() if word in languages_of}
+    for word, value in points_of.items():
+        for language in languages_of[word]:
             if language in scores:
-                scores[language] += points
+                scores[language] += value
+    return points_of
 
 
-def _detect_latin(lowered: str, words, hint, candidates) -> Optional[str]:
+def _pick_by_words(
+    scores: Dict[str, int], points_of: Dict[str, int], languages_of: Dict[str, tuple], hint: Optional[str],
+    *, floor: int, has_letters_of: Callable[[str], bool], candidates: Optional[FrozenSet[str]],
+) -> Optional[str]:
+    """`_pick`, but only when no single word decides: "No, no. Okay." is not Latvian.
+
+    The language needs two different words, and no other may be ahead of it without any one of them.
+    `has_letters_of` says if the text has letters that only this language uses: as good as one word.
+    Among a few candidates one word is enough: a leftover of the recording's language in a summary.
+    """
+    picked = _pick(scores, hint, floor=floor)
+    if picked is None or (candidates is not None and len(candidates) <= _FEW_CANDIDATES):
+        return picked
+    own = {word: value for word, value in points_of.items() if picked in languages_of[word]}
+    if len(own) < 2 and not (own and has_letters_of(picked)):
+        return None
+    for word, value in own.items():
+        for language, score in scores.items():
+            if score > scores[picked] - value and language != picked and language not in languages_of[word] \
+                    and frozenset({language, picked}) not in _CLOSE_PAIRS:
+                return None
+    return picked
+
+
+def _detect_latin(raw: str, lowered: str, words, hint, candidates) -> Optional[str]:
     scores = _empty_scores(_LATIN_STOPWORDS, candidates)
     # A telling letter counts at most twice, so one name cannot outweigh the words.
     char_bonus: Dict[str, int] = {}
@@ -299,20 +358,28 @@ def _detect_latin(lowered: str, words, hint, candidates) -> Optional[str]:
         if language in scores and char_bonus.get(language, 0) < 2:
             char_bonus[language] = char_bonus.get(language, 0) + 1
             scores[language] += 1
-    _add_word_scores(scores, words, _LATIN_WORDS, 3)
-    # A word that several languages share, such as "in", scores for each of them and so decides nothing alone.
-    return _pick(scores, hint, floor=3)
+    points_of = _add_word_scores(scores, words, _LATIN_WORDS, 3)
+
+    def has_letters_of(language: str) -> bool:
+        # Not in a name: "Talk to Łukasz" is not Polish.
+        letters = _LATIN_CHAR_HINTS.get(language, frozenset())
+        return any(word[0].islower() and not letters.isdisjoint(word) for word in _WORD_RE.findall(raw))
+
+    return _pick_by_words(scores, points_of, _LATIN_WORDS, hint, floor=3, has_letters_of=has_letters_of, candidates=candidates)
 
 
 def _detect_cyrillic(lowered: str, words, hint, candidates) -> Optional[str]:
     scores = _empty_scores(_CYRILLIC_STOPWORDS, candidates)
+    letters_of = set()
     for pattern, points in _CYRILLIC_HINTS:
         found = len(pattern.findall(lowered))
         for language, value in points:
             if found and language in scores:
                 scores[language] += value * found
-    _add_word_scores(scores, words, _CYRILLIC_WORDS, 2)
-    return _pick(scores, hint, floor=1)
+                if len(points) == 1:
+                    letters_of.add(language)
+    points_of = _add_word_scores(scores, words, _CYRILLIC_WORDS, 2)
+    return _pick_by_words(scores, points_of, _CYRILLIC_WORDS, hint, floor=1, has_letters_of=letters_of.__contains__, candidates=candidates)
 
 
 def _detect_arabic(raw: str, hint, candidates) -> Optional[str]:
@@ -356,6 +423,8 @@ def detect_text_language(
     Croatian and Slovenian, Indonesian and Malay, Mandarin and Cantonese), and Chinese
     characters without a telling one. Clear words always win over it.
     `candidates` limits the answer to these codes.
+    One common word never names a language, because it is a word of others too. In Latin and Cyrillic
+    letters it takes two, unless `candidates` has only a few codes.
     """
     raw = str(text or '').strip()
     if not raw:
@@ -377,7 +446,7 @@ def detect_text_language(
         return None
 
     if script == 'latin':
-        return _detect_latin(lowered, words, hint, allowed)
+        return _detect_latin(raw, lowered, words, hint, allowed)
     if script == 'cyrillic':
         return _detect_cyrillic(lowered, words, hint, allowed)
     if script == 'arabic':
