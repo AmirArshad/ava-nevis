@@ -34,7 +34,8 @@ def summarize(text, *, transcript_answer=SURE, summary_answer=SURE, summary=SHOR
         if name == 'transcript-language.prompt.txt':
             return json.dumps(transcript_answer)
         if name.endswith('-language.prompt.txt'):
-            return json.dumps({key: value for key, value in summary_answer.items() if key != 'share'})
+            answer = summary_answer() if callable(summary_answer) else summary_answer
+            return json.dumps({key: value for key, value in answer.items() if key != 'share'} if isinstance(answer, dict) else answer)
         return json.dumps(summary)
 
     try:
@@ -83,13 +84,47 @@ def test_a_refused_transcript_says_why_and_stops_before_the_summary(text, answer
     assert calls == ([] if text == 'Mira Friday' else ['transcript-language.prompt.txt'])
 
 
+# A real run (Qwen3.5 9B): clear English, but the model named Bulgarian because of the names.
+NAMES_ENGLISH = 'Okay, quick note about Sofia and Plovdiv. Ivan Petrov and Maria Dimitrova will call Georgi on Monday.'
+NAMES_SUMMARY = {
+    'summary': 'A brief note regarding Sofia and Plovdiv, with Ivan Petrov and Maria Dimitrova scheduled to call Georgi on Monday.',
+    'topics': [{'title': 'Call', 'details': 'Ivan Petrov and Maria Dimitrova will contact Georgi on Monday.'}],
+}
+UNSURE_BULGARIAN = {'language': 'bg', 'certain': False}
+
+
+@pytest.mark.parametrize('text,summary,answer', [
+    (NAMES_ENGLISH, NAMES_SUMMARY, UNSURE_BULGARIAN),
+    (SHORT_ENGLISH, SHORT_SUMMARY, UNKNOWN),
+    (SHORT_ENGLISH, SHORT_SUMMARY, {'language': 'en', 'certain': 'false'}),
+    (SHORT_ENGLISH, SHORT_SUMMARY, ['no usable answer']),
+    # Under the evidence floor the model is not even asked.
+    (SHORT_ENGLISH, {'summary': 'A short sound test.'}, BULGARIAN),
+])
+def test_a_short_summary_is_kept_unless_the_model_is_certain_of_another_language(text, summary, answer):
+    result, calls = summarize(text, summary=summary, summary_answer=answer)
+    assert not isinstance(result, Exception), f'refused: {result}'
+    assert result['summary'] == summary['summary']
+    # Doubt about a short text does not cost a second generation.
+    assert calls.count('chunk-1.prompt.txt') == 1
+
+
+def test_a_short_summary_is_kept_when_only_the_first_try_was_certainly_another_language():
+    answers = iter([{'language': 'bg', 'certain': True}, UNSURE_BULGARIAN])
+    result, calls = summarize(NAMES_ENGLISH, summary=NAMES_SUMMARY, summary_answer=lambda: next(answers))
+    assert not isinstance(result, Exception), f'refused: {result}'
+    assert calls.count('chunk-1.prompt.txt') == 2
+
+
 @pytest.mark.parametrize('summary,answer,reason', [
     (LONG_SUMMARY, BULGARIAN, MISMATCH),
     (SHORT_SUMMARY, BULGARIAN, MISMATCH),
-    (SHORT_SUMMARY, UNKNOWN, TOO_LITTLE),
-    ({'summary': 'A short sound test.'}, SURE, TOO_LITTLE),
+    (NAMES_SUMMARY, BULGARIAN, MISMATCH),
+    # Length does not explain doubt about a long summary.
     (LONG_SUMMARY, UNSURE, UNCLEAR),
+    (LONG_SUMMARY, UNSURE_BULGARIAN, UNCLEAR),
     (LONG_SUMMARY, UNKNOWN, UNCLEAR),
+    (LONG_SUMMARY, ['no usable answer'], NO_ANSWER),
 ])
 def test_a_refused_summary_says_why_after_one_more_try(summary, answer, reason):
     error, calls = summarize(SHORT_ENGLISH, summary=summary, summary_answer=answer)
@@ -102,8 +137,10 @@ def test_the_two_checks_and_their_reasons_never_share_a_message():
     messages = [
         str(kind(reason, 'en'))
         for kind in (TranscriptLanguageError, OutputLanguageError)
-        for reason in (MISMATCH, TOO_LITTLE, UNCLEAR, NO_ANSWER)
+        for reason in kind.messages
     ]
+    # A summary is never refused for being short.
+    assert set(TranscriptLanguageError.messages) - set(OutputLanguageError.messages) == {TOO_LITTLE}
     assert len(set(messages)) == len(messages)
 
 
@@ -113,6 +150,12 @@ def test_the_check_asks_for_a_best_guess_on_short_prose_without_naming_the_expec
         assert 'return its code, with certain=false if you are not sure' in prompt
         assert 'could equally be another language' in prompt
         assert 'expected' not in prompt and 'confirmed' not in prompt
+
+
+def test_the_summary_check_says_that_names_do_not_decide_the_language():
+    rule = 'Names of people, places, products and organizations can come from any language'
+    assert rule in build_language_check_prompt(NAMES_SUMMARY['summary'])
+    assert rule not in build_language_check_prompt(NAMES_SUMMARY['summary'], transcript=True)
 
 
 SHOW_FAILURE = """
@@ -133,8 +176,8 @@ process.stdout.write(formatSummaryFailureView({ errorCode: event.errorCode, fall
      'A summary needs a few full sentences.'),
     ({'summary_answer': BULGARIAN}, SHORT_SUMMARY,
      'The model did not write the summary in English. Try again or choose another summary model.'),
-    ({}, {'summary': 'A short sound test.'},
-     'The summary is too short to confirm that it is in English. The recording may have too little speech to summarize.'),
+    ({'summary_answer': UNKNOWN}, LONG_SUMMARY,
+     'It is not clear that the summary is in English. Try again or choose another summary model.'),
 ])
 def test_each_message_reaches_the_window_unchanged_and_without_text_from_the_recording(
     tmp_path, monkeypatch, capsys, answers, summary, shown,

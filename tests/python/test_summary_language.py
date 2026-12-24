@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from summaries.summary_language import (
-    LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, MISMATCH, NO_ANSWER, TOO_LITTLE, UNCLEAR,
+    LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, MISMATCH, NO_ANSWER, UNCLEAR,
     OutputLanguageError, SummaryLanguageError, TranscriptLanguageError, build_language_check_prompt,
     check_output_language, check_transcript_language, detected_language_code, language_instruction, summary_prose,
 )
@@ -15,6 +15,7 @@ from summaries.summary_pipeline import SummaryValidationError, assert_summary_gr
 from summaries.summary_runner import run_summary_prompt_with_repair
 
 SPANISH = 'El equipo aprobó una prueba piloto para el lunes. Mira preparará la lista de verificación antes del viernes. El presupuesto no cambia.'
+LONG_SPANISH = '\n'.join([SPANISH] * 4)
 REVIEW_FIXTURES = json.loads((Path(__file__).parents[1] / 'manual/summary-language-review-fixtures.json').read_text(encoding='utf-8'))
 
 
@@ -128,7 +129,7 @@ def test_input_predominance_threshold_does_not_relax_output_classifier(tmp_path)
         return '{"language":"unknown","certain":false}'
     check_transcript_language(SPANISH, 'es', {}, classifier, tmp_path)
     with pytest.raises(OutputLanguageError):
-        check_output_language({'summary': SPANISH}, 'es', {}, classifier, tmp_path, 'output')
+        check_output_language({'summary': LONG_SPANISH}, 'es', {}, classifier, tmp_path, 'output')
 
 
 @pytest.mark.parametrize('neighbor', REVIEW_FIXTURES['neighbors'])
@@ -163,34 +164,32 @@ def test_detector_bounds_long_meetings_and_samples_across_them():
     ({'language': 'unknown', 'certain': False}, UNCLEAR), ({'language': 'es', 'certain': 'true'}, UNCLEAR),
 ])
 def test_wrong_or_indeterminate_prose_rejects(tmp_path, result, reason):
-    long_prose = '\n'.join([SPANISH] * 4)
     with pytest.raises(OutputLanguageError) as refused:
-        check_output_language({'summary': long_prose}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
+        check_output_language({'summary': LONG_SPANISH}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
     assert refused.value.reason == reason
 
 
-def test_short_names_and_dates_are_indeterminate_without_inference(tmp_path):
-    with pytest.raises(OutputLanguageError, match='too short to confirm'):
-        check_output_language({'summary': 'Mira Friday', 'topics': []}, 'en', {}, lambda *_: pytest.fail('must not infer'), tmp_path, 'short')
+def test_short_names_and_dates_are_kept_without_inference(tmp_path):
+    check_output_language({'summary': 'Mira Friday', 'topics': []}, 'en', {}, lambda *_: pytest.fail('must not infer'), tmp_path, 'short')
 
 
-def test_names_above_floor_reach_classifier_and_still_fail_closed(tmp_path):
+def test_names_above_floor_reach_classifier_and_its_doubt_does_not_refuse(tmp_path):
     prose = REVIEW_FIXTURES['shortAboveFloor']
     assert sum(c.isalpha() for c in prose) > 40
     calls = []
     def run_prompt(*args):
         calls.append(args)
         return '{"language":"unknown","certain":false}'
-    with pytest.raises(OutputLanguageError) as refused:
-        check_output_language({'summary': prose}, 'en', {}, run_prompt, tmp_path, 'short')
-    assert refused.value.reason == TOO_LITTLE
+    check_output_language({'summary': prose}, 'en', {}, run_prompt, tmp_path, 'short')
     assert len(calls) == 1
 
 
 def test_language_check_malformed_result_fails_closed(tmp_path):
     with pytest.raises(OutputLanguageError) as refused:
-        check_output_language({'summary': SPANISH}, 'es', {}, lambda *_: 'not JSON', tmp_path, 'malformed')
+        check_output_language({'summary': LONG_SPANISH}, 'es', {}, lambda *_: 'not JSON', tmp_path, 'malformed')
     assert refused.value.reason == NO_ANSWER
+    with pytest.raises(TranscriptLanguageError):
+        check_transcript_language(SPANISH, 'es', {}, lambda *_: 'not JSON', tmp_path)
 
 
 def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkeypatch):
