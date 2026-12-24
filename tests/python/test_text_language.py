@@ -160,6 +160,145 @@ def test_the_chosen_language_decides_a_close_pair_only():
     assert detect_text_language(plain, hint='ja') == 'zh'
 
 
+# Short everyday lines full of words that English has too ("no", "on", "me", "to", "per").
+SHARED_WORDS = [
+    ('pl', 'Halo, halo. To test. No dobra. Do zobaczenia.'),
+    ('pl', 'Marek ma ofertę. On to wyśle do Anny. No to do jutra.'),
+    ('it', 'Come no. Per me ok. Ci sentiamo domani.'),
+    ('es', 'No, a me no. Come algo. Hasta luego.'),
+    ('fr', 'On y va. Plus tard. On me rappelle. Salut.'),
+    ('fi', 'No niin, on aika lähteä. Me mennään nyt.'),
+    ('pl', 'Cześć, tu Ola. No to do kiedy masz czas? On pyta.'),
+    ('pl', 'Dobra, no to pa. My już kończymy.'),
+    ('pl', 'Ewa, on nie może. We czwartek? No okej.'),
+    ('cs', 'No nazdar. Ten kluč má on. Tak zatím.'),
+    ('cs', 'Halo, test, test. On by přišel v sobotu.'),
+    ('sk', 'No servus. On príde by som povedal o ôsmej.'),
+    ('hr', 'No, gdje si? On me čeka vani.'),
+    ('sl', 'No, zdravo. On me ne sliši. Greva domov.'),
+    ('es', 'Hola, ¿me oyes? No, he perdido la llave.'),
+    ('es', 'Me llamo Ana. He comido ya. No importa.'),
+    ('es', 'Pepe no come carne. Me lo dijo ayer.'),
+    ('pt', 'Alô, me ouve? Ela come pouco. No sábado eu volto.'),
+    ('pt', 'Me passa o sal. Se for chuva, no carro.'),
+    ('it', 'Pronto? Non so. Come stai? Me lo dici dopo.'),
+    ('it', "Per ora no. Do un'occhiata e torno. So tutto."),
+    ('it', 'A me piace. Come mai no? Dai, a dopo.'),
+    ('fr', 'Allô ? On me dit non. Or il pleut. Plus rien.'),
+    ('fr', 'Me revoilà. On mange. Plus de pain, merci.'),
+    ('fi', 'No moi. Me ollaan kotona. He on töissä.'),
+    ('fi', 'No joo, on se hyvä. Me odotetaan täällä.'),
+    ('et', 'No tere. Me tuleme homme. Ta on tööl, all.'),
+    ('nl', 'Hoi, met Jan. We komen later, want de bus was vol.'),
+    ('nl', 'Per dag plus btw. Men zegt zoveel. We kijken wel.'),
+    ('sv', 'Hej, kom in. Per ringer sen. Be henne vänta.'),
+    ('sv', 'Tio kronor per kilo plus moms. Alla? All mjölk är slut.'),
+    ('da', 'Hej, det er Per. To minutter. By eller strand?'),
+    ('da', 'Per har to børn. Vi tager til by i dag, plus hunden.'),
+    ('de', 'Hallo, hier Per. Was will er denn? So ein Mist.'),
+    ('de', 'Zehn Euro per Stück plus Versand. Was noch? So.'),
+    ('ro', 'Alo? El are mașina. Zece lei per bucată plus taxă.'),
+    ('ro', 'Or fi acasă. Are balta pește. Care vine?'),
+    ('tr', "Alo? On lira. Ali'nin not defteri. Bir an bekle."),
+    ('hu', 'No, szia. Be van zárva. Ez az ára is.'),
+    ('hu', 'No de hát gyere be. Kávé is van.'),
+    ('fil', 'Hello po. So saan tayo, no? May ulan at hangin.'),
+    ('lt', 'Labas. Ten nieko nėra. Be cukraus. Per anksti.'),
+    ('lv', 'Čau. To gan nezināju. No Rīgas braucu.'),
+    ('vi', 'A lô. Do trời mưa. To quá. So ra thì rẻ.'),
+    ('id', 'Halo. Sepuluh ribu per kilo. Jadi per orang berapa?'),
+    ('pl', 'No to co, my idziemy. On też by chciał.'),
+    ('pl', 'We wtorek my to zrobimy. No dobra, pa.'),
+    ('pl', 'No cześć. On by to do nas przywiózł.'),
+    ('pl', 'To my, no hej. We środę plus minus.'),
+    ('cs', 'No jo, ten to ví. My bychom by to chtěli.'),
+    ('cs', 'No tak to on by musel. Ten plus ten.'),
+    ('cs', 'Halo, no, on to má. Ahoj.'),
+    ('sk', 'No dobre, on by to spravil. My to vieme.'),
+    ('sk', 'No, ten to vie. On by do mesta išiel.'),
+    ('hr', 'No dobro, on me zvao. To je more posla.'),
+    ('hr', 'On me zna. No, do sutra.'),
+    ('sl', 'No, on me kliče. To ne more biti.'),
+    ('sl', 'No ja, me zebe. On more domov.'),
+    ('es', 'Ya me voy. He visto a Marta. No me come el tiempo.'),
+    ('es', 'No me llames. He quedado. Come tú.'),
+    ('es', 'Me da igual. No he ido. Come bien.'),
+    ('pt', 'Ele me disse no carro. Come devagar.'),
+    ('pt', 'Me liga no domingo. As chaves, me dá.'),
+    ('pt', 'Ela come no trabalho. Me espera.'),
+    ('it', 'Non lo so. Te lo do io. Per me va bene.'),
+    ('it', 'Io lo so, me lo ha detto. In all, come sempre.'),
+    ('it', 'So che no. Do una mano in ufficio.'),
+    ('fr', 'Me voilà. On arrive. Plus vite, or on perd.'),
+    ('fr', 'On me dit plus. As tu fini ?'),
+    ('fi', 'No joo, me tullaan. He on jo siellä.'),
+    ('fi', 'He on kotona. No, me mennään. Moikka.'),
+    ('fi', 'No on tämä hyvä plus halpa. Me ostetaan.'),
+    ('et', 'No me lähme. On all korrusel. See on hea.'),
+    ('et', 'No kuule, me on siin. Need on all.'),
+    ('nl', 'Dat was het. We gaan, want het is laat.'),
+    ('nl', 'Ja, we gaan. Per trein, want men wacht.'),
+    ('nl', 'Was me dat wat. Ten eerste, we wachten.'),
+    ('nl', 'Nou, we zien wel. Doe me een plezier, want ik was laat.'),
+    ('sv', 'Kom in. Per ska be om all hjälp.'),
+    ('sv', 'Be Per komma in. All mat är slut plus kaffe.'),
+    ('da', 'To kaffe, tak. Per er i by. Plus to vand.'),
+    ('da', 'Vi ses i by. Per tager to med.'),
+    ('de', 'So, das will Per. Also plus eins an mich.'),
+    ('de', 'Will er so? Per Mail, plus Anruf.'),
+    ('de', 'Was will man. So, bis dann, per Du.'),
+    ('ro', 'Are timp. Or veni ei. Plus că per total e bine.'),
+    ('ro', 'Ea are treabă. Per persoană plus taxe, care or fi.'),
+    ('tr', 'On kişi. Bir not aldım. Şu an gelirim.'),
+    ('tr', 'Şu an not yok. On dakika.'),
+    ('hu', 'No, be kell menni. Ez is jó. Szia.'),
+    ('hu', 'No, gyere be. Az is ott van.'),
+    ('fil', 'So, ano, no? May tao. At ako.'),
+    ('fil', 'So punta tayo, no? May oras pa at pagkain.'),
+    ('lt', 'Be to, ten jo nebuvo. Per daug.'),
+    ('lt', 'Dėl to ten buvo. Be manęs.'),
+    ('lv', 'No rīta to darīsim. To es zinu. No mājām.'),
+    ('vi', 'Do anh ấy to quá. So với hôm qua.'),
+    ('id', 'Per hari berapa? Plus ongkir per kilo.'),
+    ('ms', 'Per bulan berapa? Plus caj per hari.'),
+]
+SHORT_ENGLISH = [
+    'No, no. I may come by at ten. See you.',
+    'So, on Monday, more or less. Per my email.',
+    'Do we need more? No, not on Friday.',
+    'Come on, be careful. See me at ten.',
+    'Yes, we can do that by Monday.',
+    'Hello, this is a short test. Okay, thanks.',
+    'So no plans. Me and my men are out.',
+    'No, we want more. He was in all day.',
+    'Hi, we are here. Is he in? Yes.',
+    'May I see it? No, not now. Maybe by ten.',
+    'On my way. Be there by ten.',
+    'We will do it. So be it.',
+    'I want to come in. No, we are not on.',
+    'He has a car. Are you in or out?',
+    'Plus, we need care for all.',
+]
+
+
+@pytest.mark.parametrize('language,text', SHARED_WORDS)
+def test_a_short_text_is_not_english_because_of_words_that_languages_share(language, text):
+    # No answer is fine: then the language that somebody chose counts.
+    assert detect_text_language(text, hint=language) in (language, None)
+    assert detect_text_language(text) != 'en'
+
+
+@pytest.mark.parametrize('hint', ['bg', 'pl', 'it', None])
+@pytest.mark.parametrize('text', SHORT_ENGLISH)
+def test_a_short_english_text_is_still_english_whatever_language_was_chosen(text, hint):
+    assert detect_text_language(text, hint=hint) == 'en'
+
+
+def test_a_close_pair_never_wins_over_the_choice_because_a_third_language_is_as_near():
+    # Croatian and Czech have as many words here, and Slovenian one more.
+    assert detect_text_language('No, gdje si? On me čeka vani.', hint='hr') in ('hr', None)
+
+
 def test_persian_written_with_arabic_letter_forms_is_persian():
     assert detect_text_language('ما امروز درباره بودجه پروژه صحبت مي كنيم و قيمت ثابت است') == 'fa'
 

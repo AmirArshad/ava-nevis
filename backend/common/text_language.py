@@ -36,6 +36,8 @@ _CYRILLIC_STOPWORDS = {
     }),
 }
 
+# Many short words belong to several languages ("no", "on", "me"). A word goes into the list of every
+# language that uses it every day, or it speaks for the wrong one.
 _LATIN_STOPWORDS = {
     'en': frozenset({
         'the', 'and', 'is', 'are', 'was', 'were', 'have', 'has', 'that', 'this',
@@ -54,18 +56,21 @@ _LATIN_STOPWORDS = {
         'tout', 'monde', 'aujourd', 'hui', 'très', 'aussi', 'comme', 'plus', 'fait',
         'de', 'un', 'en', 'et', 'on', 'si', 'son', 'il', 'je', 'par', 'sa', 'non', 'ni', 'nos',
         'dit', 'as', 'là', 'à',
+        'me', 'or',
     }),
     'de': frozenset({
         'der', 'die', 'das', 'und', 'ist', 'sind', 'nicht', 'ein', 'eine', 'mit',
         'für', 'auf', 'ich', 'sie', 'wir', 'auch', 'sich', 'von', 'werden', 'haben',
         'heute', 'hallo', 'zusammen', 'oder', 'aber', 'kann', 'noch', 'nach', 'über', 'in',
         'den', 'des', 'er', 'so', 'ja', 'was', 'es', 'am', 'an', 'im', 'zu', 'dem',
+        'per', 'plus', 'will',
     }),
     'es': frozenset({
         'el', 'la', 'los', 'las', 'una', 'con', 'por', 'para', 'como', 'pero',
         'más', 'este', 'esta', 'son', 'está', 'que', 'qué', 'del', 'todo', 'todos',
         'muy', 'sobre', 'hoy', 'pasó', 'hola', 'estamos', 'tiene', 'también', 'cuando',
         'no', 'un', 'de', 'en', 'si', 'su', 'le', 'les', 'dos', 'ni', 'nos', 'mis', 'has', 'y',
+        'me', 'come', 'he',
     }),
     'pt': frozenset({
         'os', 'as', 'uma', 'com', 'por', 'para', 'não', 'mais', 'como', 'mas',
@@ -73,6 +78,7 @@ _LATIN_STOPWORDS = {
         'hoje', 'bom', 'falar', 'tudo', 'sobre', 'onde', 'quando', 'ainda', 'pode',
         'de', 'no', 'do', 'na', 'nem', 'sem', 'vai', 'este', 'esta', 'todo', 'todos', 'ali', 'um',
         'em', 'é', 'e', 'à',
+        'me', 'come', 'for',
     }),
     'it': frozenset({
         'il', 'gli', 'una', 'che', 'con', 'per', 'sono', 'della', 'delle', 'questo',
@@ -80,79 +86,94 @@ _LATIN_STOPWORDS = {
         'siamo', 'città', 'molto', 'oggi', 'ciao', 'tutti', 'bene', 'dove', 'quando', 'in',
         'no', 'un', 'le', 'la', 'li', 'si', 'sa', 'vi', 'su', 'del', 'all', 'vai', 'qui', 'di',
         'è', 'e',
+        'me', 'so', 'do',
     }),
     'nl': frozenset({
         'de', 'het', 'een', 'van', 'en', 'dat', 'zijn', 'voor', 'met', 'niet',
         'aan', 'maar', 'ook', 'wordt', 'heeft', 'deze', 'dit', 'naar', 'bij', 'uit',
         'vandaag', 'wij', 'ons', 'jullie', 'waar', 'wanneer', 'alleen', 'moeten', 'in',
         'je', 'om', 'die', 'is', 'kan', 'of', 'er', 'te', 'op',
+        'me', 'per', 'ten', 'men', 'we', 'was', 'want', 'plus',
     }),
     'pl': frozenset({
         'nie', 'jest', 'się', 'jak', 'ale', 'czy', 'tak', 'dla', 'przez', 'tego',
         'być', 'może', 'bardzo', 'tylko', 'które', 'który', 'oraz', 'jako', 'wszystko', 'będzie',
         'ten', 'na', 'do', 'to', 'po', 'od', 'za', 'ze', 'musimy', 'jutro',
+        'no', 'on', 'by', 'my', 'we', 'plus',
     }),
     'cs': frozenset({
         'jsou', 'není', 'jsem', 'jsme', 'který', 'která', 'které', 'také', 'ještě', 'pouze',
         'velmi', 'však', 'proto', 'nebo', 'jako', 'tento', 'tato', 'bude', 'může', 'při',
         'dobrý', 'den', 'jak', 'máte', 'dnes', 'ráno', 'ahoj', 'prosím', 'děkuji',
         'do', 'na', 'je', 'si', 'od', 'po', 'to', 'se',
+        'no', 'on', 'by', 'my', 'ten', 'plus', 'tak', 'ale', 'za',
     }),
     'sk': frozenset({
         'nie', 'som', 'sme', 'ktorý', 'ktorá', 'ktoré', 'tiež', 'ešte', 'veľmi', 'však',
         'preto', 'alebo', 'ako', 'tento', 'táto', 'bude', 'môže', 'pri', 'ale', 'pre',
         'sa', 'na', 'je', 'po', 'do', 'si', 'od', 'to', 'so',
+        'no', 'on', 'by', 'my', 'ten', 'plus', 'tak', 'za',
     }),
     'hu': frozenset({
         'hogy', 'nem', 'egy', 'van', 'volt', 'vagy', 'már', 'még', 'csak', 'mint',
         'ezért', 'nagyon', 'lesz', 'ezt', 'azt', 'minden', 'akkor', 'pedig', 'után',
         'kérem', 'következő', 'beszéljünk', 'köszönöm', 'szia', 'igen', 'kell', 'vagyok',
         'is', 'ki', 'el', 'le', 'más', 'az', 'és',
+        'no', 'be',
     }),
     'ro': frozenset({
         'este', 'sunt', 'care', 'pentru', 'sau', 'dar', 'mai', 'fost', 'foarte', 'acest',
         'această', 'când', 'dacă', 'după', 'doar', 'într', 'către', 'poate', 'toate', 'asupra',
         'de', 'la', 'din', 'un', 'le', 'nu', 'și', 'să', 'în',
+        'per', 'plus', 'are', 'or',
     }),
     'sv': frozenset({
         'och', 'att', 'det', 'som', 'är', 'för', 'med', 'inte', 'har', 'till',
         'på', 'från', 'om', 'men', 'kan', 'var', 'jag', 'vi', 'också', 'skulle',
         'den', 'din', 'de', 'en', 'alla', 'igen',
+        'per', 'in', 'be', 'all', 'plus',
     }),
     'da': frozenset({
         'og', 'det', 'at', 'som', 'er', 'for', 'med', 'ikke', 'har', 'til',
         'på', 'fra', 'om', 'men', 'kan', 'var', 'jeg', 'vi', 'også', 'skulle',
         'den', 'din', 'der', 'de', 'en', 'et', 'dit', 'kun', 'igen', 'have',
+        'per', 'to', 'by', 'plus',
     }),
     'fi': frozenset({
         'ja', 'on', 'ei', 'että', 'oli', 'olla', 'ole', 'mutta', 'kuin', 'kun',
         'niin', 'vain', 'myös', 'hän', 'sen', 'tämä', 'nämä', 'ovat', 'sekä', 'kanssa',
         'päivä', 'hyvä', 'sää', 'lämmin', 'kiitos', 'hei', 'tänään', 'meidän', 'voidaan',
         'et', 'tai', 'alla', 'se',
+        'me', 'no', 'he', 'plus',
     }),
     'et': frozenset({
         'ja', 'on', 'ei', 'et', 'oli', 'ole', 'kui', 'aga', 'või', 'ning',
         'ka', 'see', 'need', 'nad', 'oma', 'mis', 'kes', 'siis', 'väga', 'juba',
         'sa', 'ma',
+        'me', 'no', 'all',
     }),
     'lv': frozenset({
         'un', 'ir', 'nav', 'ka', 'par', 'ar', 'no', 'uz', 'bet', 'vai',
         'arī', 'tas', 'šī', 'kas', 'kur', 'lai', 'tikai', 'ļoti', 'bija', 'būs',
+        'to',
     }),
     'lt': frozenset({
         'ir', 'yra', 'kad', 'su', 'iš', 'į', 'bet', 'taip', 'tai', 'tas',
         'šis', 'kas', 'kur', 'tik', 'labai', 'buvo', 'bus', 'tačiau',
         'per', 'po', 'tu',
+        'to', 'ten', 'be',
     }),
     'hr': frozenset({
         'je', 'su', 'nije', 'sam', 'smo', 'ali', 'ili', 'kao', 'što', 'koji',
         'koja', 'koje', 'za', 'od', 'na', 'samo', 'vrlo', 'može', 'bude', 'također',
         'ako', 'kad', 'sa', 'do', 'da', 'se', 'to',
+        'no', 'on', 'me', 'more', 'plus',
     }),
     'sl': frozenset({
         'in', 'je', 'so', 'ni', 'sem', 'smo', 'ali', 'kot', 'kaj', 'ki',
         'za', 'od', 'na', 'samo', 'zelo', 'lahko', 'bo', 'tudi', 'vendar', 'ker',
         'do', 'to', 'po', 'pri', 'med', 'ko', 'si', 'da', 'se',
+        'no', 'on', 'me', 'more', 'plus',
     }),
     'mt': frozenset({
         'li', 'fil', 'fuq', 'minn', 'għal', 'biex', 'mhux', 'huwa', 'hija', 'kif',
@@ -164,27 +185,32 @@ _LATIN_STOPWORDS = {
         'kadar', 'olarak', 'şey', 'evet', 'hayır', 'sonra', 'şimdi', 'nasıl', 'çünkü', 'ben',
         'biz', 'siz', 'var', 'yok', 'merhaba', 'teşekkür', 'bugün', 'yarın', 'lütfen',
         'son',
+        'on', 'not', 'an', 'in', 'ten',
     }),
     'vi': frozenset({
         'và', 'là', 'của', 'có', 'không', 'một', 'những', 'cho', 'được', 'trong',
         'này', 'với', 'các', 'đã', 'tôi', 'chúng', 'để', 'người', 'khi', 'như',
         'rất', 'cũng', 'thì', 'mà', 'về', 'đó', 'nhưng', 'phải', 'sẽ', 'chào',
+        'do', 'so', 'to', 'an',
     }),
     'id': frozenset({
         'yang', 'dan', 'ini', 'itu', 'dengan', 'untuk', 'tidak', 'dari', 'pada', 'adalah',
         'akan', 'saya', 'kami', 'kita', 'mereka', 'sudah', 'juga', 'atau', 'ada', 'dalam',
         'bisa', 'karena', 'bahwa', 'kamu', 'sedang', 'uang', 'kantor', 'mobil', 'saja',
+        'per',
     }),
     'ms': frozenset({
         'yang', 'dan', 'ini', 'itu', 'dengan', 'untuk', 'tidak', 'dari', 'pada', 'adalah',
         'akan', 'saya', 'kami', 'kita', 'mereka', 'sudah', 'juga', 'atau', 'ada', 'dalam',
         'boleh', 'kerana', 'bahawa', 'awak', 'sedang', 'wang', 'pejabat', 'kereta', 'sahaja',
+        'per',
     }),
     'fil': frozenset({
         'ang', 'ng', 'mga', 'sa', 'ay', 'at', 'si', 'ni', 'ko', 'mo',
         'po', 'hindi', 'ito', 'kung', 'ako', 'ikaw', 'siya', 'tayo', 'sila', 'naman',
         'lang', 'din', 'rin', 'may', 'wala', 'salamat', 'kasi', 'pero', 'dahil', 'paano',
         'na',
+        'so', 'no',
     }),
 }
 
@@ -305,8 +331,9 @@ def _pick(scores: Dict[str, int], hint: Optional[str], *, floor: int) -> Optiona
         return None
     best, best_score = ranked[0]
     second, second_score = ranked[1] if len(ranked) > 1 else (None, 0)
-    if second is not None and hint in (best, second) and second_score >= best_score * _CLOSE_SHARE \
-            and frozenset({best, second}) in _CLOSE_PAIRS:
+    # The other one of the pair can share its place with a third language.
+    other = second if hint == best else hint
+    if hint in scores and scores.get(other, 0) >= best_score * _CLOSE_SHARE and frozenset({best, other}) in _CLOSE_PAIRS:
         return hint
     return best if best_score > second_score else None
 
