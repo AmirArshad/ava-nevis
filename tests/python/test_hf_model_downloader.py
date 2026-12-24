@@ -698,17 +698,19 @@ _HUB_CHUNK = 10 * 1024 * 1024
 class _FileServer:
     """Serves one file as the Hub does and keeps every request it got.
 
-    ``hold_first`` sends one block of the first download, waits for ``release`` and hangs up.
+    ``hold_first`` sends one block of the first download, waits for ``release`` and ends
+    the connection, with a reset when ``reset`` is set.
     ``ranges`` is whether later requests may start in the middle, and ``later_content`` is
     what they get.
     """
 
-    def __init__(self, content, *, hold_first=False, ranges=True, later_content=None):
+    def __init__(self, content, *, hold_first=False, reset=False, ranges=True, later_content=None):
         import threading
 
         self.content = content
         self.later_content = content if later_content is None else later_content
         self.hold_first = hold_first
+        self.reset = reset
         self.ranges = ranges
         self.release = threading.Event()
         self.requests = []
@@ -739,8 +741,23 @@ class _FileServer:
             handler.wfile.flush()
             assert self.release.wait(60)
             handler.close_connection = True
+            if self.reset:
+                _reset_connection(handler)
             return
         handler.wfile.write(content[start:])
+
+
+def _reset_connection(handler):
+    """End the connection with a reset, as a dropped network or a proxy does."""
+    import socket
+    import struct
+
+    # Windows packs struct linger as two 16-bit numbers, the other systems as two ints.
+    layout = 'hh' if hasattr(socket, 'SIO_RCVALL') else 'ii'
+    handler.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack(layout, 1, 0))
+    handler.wfile.close()
+    handler.rfile.close()
+    handler.connection.close()
 
 
 def _wait_for_first_block(process):
@@ -795,6 +812,7 @@ def test_a_killed_download_starts_again_and_its_partial_file_is_removed(tmp_path
     assert sorted(path.name for path in destination.parent.iterdir()) == ['model.gguf']
 
 
+@pytest.mark.parametrize('reset', [False, True])
 @pytest.mark.parametrize('later, ranges, outcome', [
     ('same file', True, 'ok'),
     ('same file', False, 'ok'),
@@ -802,11 +820,11 @@ def test_a_killed_download_starts_again_and_its_partial_file_is_removed(tmp_path
     ('changed file', False, 'refused'),
 ])
 def test_a_transfer_that_breaks_is_picked_up_and_still_has_to_match_the_pin(
-        tmp_path, loopback_server, later, ranges, outcome):
+        tmp_path, loopback_server, later, ranges, outcome, reset):
     content = b'gguf' * (_HUB_CHUNK // 4) + b'the end of the model'
     changed = b'tampered' * (_HUB_CHUNK // 8) + b'THE END OF THE MODEL'
     server = _FileServer(
-        content, hold_first=True, ranges=ranges,
+        content, hold_first=True, reset=reset, ranges=ranges,
         later_content=content if later == 'same file' else changed,
     )
     destination = tmp_path / 'cache' / 'model.gguf'
