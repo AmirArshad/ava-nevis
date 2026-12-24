@@ -87,6 +87,7 @@ for (const [name, ensure] of Object.entries(CALLERS)) {
       [(response) => response.end('x'.repeat(CONTENTS.length)), /mismatch/i],
       [(response) => response.end(CONTENTS.slice(0, 7)), /mismatch/i],
       [(response) => response.writeHead(302, { Location: 'https://example.org/model.bin' }).end(), /Refusing redirect to https:\/\/example\.org/],
+      [(response) => response.writeHead(302, { Location: 'https://huggingface.co:444/model.bin' }).end(), /Refusing redirect to https:\/\/huggingface\.co/],
     ]) {
       await t.test(String(message), async (inner) => {
         const state = await setUp(inner, [answer, good]);
@@ -139,7 +140,14 @@ test('faults of this computer and refused addresses are not temporary', () => {
   for (const url of [SOURCE, CDN, 'https://us.gcp.cdn.hf.co/x', 'https://europe-west4.us.gcp.cdn.hf.co/x']) {
     assert.equal(isModelDownloadUrl(url), true, url);
   }
-  for (const url of ['http://us.gcp.cdn.hf.co/x', 'https://us.gcp.cdn.hf.co:444/x', 'https://evil.cdn.hf.co/x', 'https://example.org/x']) {
+  for (const url of ['http://us.gcp.cdn.hf.co/x', 'https://evil.cdn.hf.co/x', 'https://example.org/x']) {
     assert.equal(isModelDownloadUrl(url), false, url);
+  }
+  // One host the app knows as well, and one that is only in the list of this helper.
+  for (const host of ['huggingface.co', 'us.gcp.cdn.hf.co']) {
+    assert.equal(isModelDownloadUrl(`https://${host}:443/x`), true, host);
+    for (const url of [`https://${host}:444/x`, `https://user@${host}/x`, `https://:secret@${host}/x`]) {
+      assert.equal(isModelDownloadUrl(url), false, url);
+    }
   }
 });

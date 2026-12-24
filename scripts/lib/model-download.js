@@ -32,11 +32,12 @@ const HUGGING_FACE_CDN_HOSTS = new Set([
 ]);
 
 function isModelDownloadUrl(url) {
-  if (isAllowedDownloadUrl(url)) {
-    return true;
-  }
   const { protocol, hostname, port, username, password } = new URL(url);
-  return protocol === 'https:' && !port && !username && !password && HUGGING_FACE_CDN_HOSTS.has(hostname);
+  // Checked here for every host, because the check of the app does not look at the port.
+  if (protocol !== 'https:' || port || username || password) {
+    return false;
+  }
+  return isAllowedDownloadUrl(url) || HUGGING_FACE_CDN_HOSTS.has(hostname);
 }
 
 /** A timeout, a dropped connection or a server error. Anything else would fail again or hide a fault. */
