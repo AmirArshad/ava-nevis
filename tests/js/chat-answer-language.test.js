@@ -34,7 +34,7 @@ for (const scope of [{ type: 'all' }, { type: 'none' }]) {
     const ask = async (options) => (await h.ask({ scope, ...options })).result.thread;
     const thread = await ask({ question: 'Answer in French.' });
     assert.equal(thread.answerLanguage, 'fr');
-    assert.equal(h.requestFor('answer').chatLanguage, undefined);
+    assert.deepEqual(h.requestFor('answer').chatLanguage, { samples: [], named: ['fr'] });
     for (let turn = 0; turn < 6; turn += 1) {
       await ask({ threadId: thread.id }); // eslint-disable-line no-await-in-loop
       assert.equal(h.requestFor('answer').chatLanguage.requested, 'fr', `turn ${turn + 2}`);
@@ -49,6 +49,35 @@ for (const scope of [{ type: 'all' }, { type: 'none' }]) {
     assert.equal('requested' in h.requestFor('answer').chatLanguage, false);
   });
 }
+
+test('a question says which languages it names, in any language', async (t) => {
+  const h = createChatHarness(t);
+  for (const [question, named] of [
+    ['Answer in French.', ['fr']],
+    ['از این به بعد فارسی جواب بده. جلسه بعدی چه روزی است؟', ['fa']],
+    ['Réponds en français à partir de maintenant.', ['fr']],
+    ['Rispondi di nuovo in inglese.', ['en']],
+    ['دوباره انگلیسی جواب بده', ['en']],
+    ['Отвечай по-русски', ['ru']],
+    ['Vastaa englanniksi', ['en']],
+    ['أجب بالفرنسية', ['fr']],
+    ['日本語で答えてください', ['ja']],
+    ['프랑스어로 대답해 줘', ['fr']],
+    ['Trả lời bằng tiếng Pháp', ['fr']],
+    ['Not French, English please.', ['en', 'fr']],
+    ['What did they decide about the shop windows, and who will sign the contract?', undefined],
+    ['Che cosa hanno deciso per le vetrine del negozio, e perché?', undefined],
+    ['درباره قیمت چه گفتند و جلسه بعدی چه روزی است؟', undefined],
+  ]) {
+    await h.ask({ question }); // eslint-disable-line no-await-in-loop
+    assert.deepEqual(h.requestFor('answer').chatLanguage?.named?.toSorted(), named, question);
+    assert.deepEqual(h.requestFor('retrieve').chatLanguage?.named?.toSorted(), named, question);
+  }
+  // A message that no model has read is read with the next question.
+  const threadId = seedThread(h, [user('Answer in French'), assistant('No match.', { status: 'no_matching_excerpts' })]);
+  await h.ask({ threadId });
+  assert.deepEqual(h.requestFor('answer').chatLanguage.named, ['fr']);
+});
 
 test('the search and the answer get the same languages, also in one-shot runs', async (t) => {
   for (const options of [{}, { server: false }, { stdinWritable: false }]) {

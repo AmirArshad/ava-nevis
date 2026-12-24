@@ -244,6 +244,16 @@ def test_a_request_that_the_model_follows_and_does_not_report_holds(ask):
     assert (third["answerLanguage"], "languageRequest" in third) == ("fr", False)
 
 
+@pytest.mark.parametrize("question, answer, named, words, stored", [
+    ("از این به بعد فارسی جواب بده. جلسه بعدی چه روزی است؟", "جلسه بعدی روز پنجشنبه است [E1].", ["fa"], "از این به بعد فارسی جواب بده", "fa"),
+    ("Réponds en français à partir de maintenant. Quel est le prix ?", "Le prix est fixe pour tous [E1].", ["fr"], "Réponds en français", "fr"),
+    ("جلسه درباره زبان فارسی چه گفتند؟", "درباره زبان فارسی چیزی نگفتند [E1].", ["fa"], "", None),
+])
+def test_a_request_in_the_language_it_asks_for_holds(ask, question, answer, named, words, stored):
+    result = ask(question, _grounded(answer), _asks_for(words), chatLanguage={"samples": [], "named": [*named, "not a code", 5]})
+    assert result.get("languageRequest") == stored
+
+
 @pytest.mark.parametrize("question, answer, requested, words, stored", [
     # The way back, and on to a third language.
     ("Please answer in English again. Who signs the contract?", "It is Marco who will sign this for them [E1].", "fr", "answer in English again", "en"),

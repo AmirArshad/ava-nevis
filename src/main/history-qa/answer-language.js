@@ -6,14 +6,53 @@
  * takes along, because the model itself only sees the last turns, and reads what comes back.
  */
 
+const { SUMMARY_LANGUAGE_NAMES } = require('../../summary-language-policy');
+
 const MAX_SAMPLE_TURNS = 3;
 const MAX_SAMPLE_CHARS = 1000;
 const MAX_UNSEEN = 3;
+const MAX_NAMED = 5;
+// Chinese, Japanese and Thai have no spaces between words, and Korean adds endings to a word.
+const NO_WORD_BORDERS = /[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 const MODEL_HINTS = { english: 'model_best_in_english', unstated: 'model_language_unstated' };
 const MODEL_LANGUAGE_HINTS = Object.values(MODEL_HINTS);
 
-/** The `chatLanguage` of a question, or null when the chat says nothing yet. */
-function buildChatLanguage(thread) {
+const toWords = (text) => ` ${(text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || []).join(' ')} `;
+
+let languageNames = null;
+
+/**
+ * What to look for in a message to see that it names a language, in any language. The names are
+ * from the Intl of the app. It answers in English for the few languages that it lacks, so a name
+ * in one of those is not noticed.
+ */
+function getLanguageNames() {
+  if (languageNames) return languageNames;
+  const codes = Object.keys(SUMMARY_LANGUAGE_NAMES);
+  const parts = new Map(codes.map((code) => [code, new Set()]));
+  for (const locale of codes) {
+    const inLocale = new Intl.DisplayNames([locale], { type: 'language' });
+    for (const code of codes) {
+      const name = toWords(inLocale.of(code)).trim();
+      if (NO_WORD_BORDERS.test(name)) parts.get(code).add(name);
+      // Arabic joins short words like "in" to the article.
+      else if (locale === 'ar') parts.get(code).add(name.replace(/^ال/, ''));
+      // Endings change: "русский" and "по-русски", "englanti" and "englanniksi".
+      else parts.get(code).add(name.length < 6 || name.includes(' ') ? ` ${name} ` : ` ${name.slice(0, Math.max(5, name.length - 2))}`);
+    }
+  }
+  languageNames = [...parts].map(([code, set]) => [code, [...set]]);
+  return languageNames;
+}
+
+/** The languages that these messages name. Whether one is asked for is for the model to say. */
+function findNamedLanguages(texts) {
+  const words = texts.map(toWords).join('');
+  return getLanguageNames().filter(([, names]) => names.some((name) => words.includes(name))).map(([code]) => code).slice(0, MAX_NAMED);
+}
+
+/** The `chatLanguage` of a question, or null when there is nothing to say about its language. */
+function buildChatLanguage(thread, question) {
   const messages = Array.isArray(thread?.messages) ? thread.messages : [];
   const samples = [];
   const unseen = [];
@@ -31,8 +70,14 @@ function buildChatLanguage(thread) {
     if (!read && unseen.length < MAX_UNSEEN) unseen.unshift(question.content);
   }
   const requested = thread?.answerLanguage;
-  if (!requested && samples.length === 0) return null;
-  return { ...(requested ? { requested } : {}), samples, ...(unseen.length > 0 ? { unseen } : {}) };
+  const named = findNamedLanguages([...unseen, question]);
+  if (!requested && samples.length === 0 && named.length === 0) return null;
+  return {
+    ...(requested ? { requested } : {}),
+    samples,
+    ...(unseen.length > 0 ? { unseen } : {}),
+    ...(named.length > 0 ? { named } : {}),
+  };
 }
 
 /** Which hint an answer carries: once per chat, for a model that may be weak outside English. */

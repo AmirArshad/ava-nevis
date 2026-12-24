@@ -179,7 +179,7 @@ function createQueuedAnswer(context) {
   function buildAnswerPayload({
     thread, question, chatMode, activeContextTokens, retrieved, admitted, modelPath, runtimeDir, executionMode, serverUrl, serverToken,
   }) {
-    const chatLanguage = buildChatLanguage(thread);
+    const chatLanguage = buildChatLanguage(thread, question);
     const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
     const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, ignorePeriod } = retrieved;
     return {

@@ -178,7 +178,7 @@ function createAskHistorySteps(context) {
 
     const { threadContext, priorTurnContext } = summarizePriorTurns(existingMessages);
 
-    const chatLanguage = buildChatLanguage(chatTurn.thread);
+    const chatLanguage = buildChatLanguage(chatTurn.thread, question);
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     const indexPath = historySearchService.getIndexPath();
     const retrievalPayload = {

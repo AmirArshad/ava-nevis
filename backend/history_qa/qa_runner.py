@@ -885,7 +885,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         """A request that the model followed without a word about it. The answer is safe whatever happens here."""
         nonlocal reached_limit
         language = budget.language
-        written = find_language_to_check(answer, question, language) if answer else None
+        written = find_language_to_check(answer, language) if answer else None
         if not written:
             return None
         said = [*language.unseen, question]

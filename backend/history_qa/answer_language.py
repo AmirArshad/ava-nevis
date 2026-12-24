@@ -98,6 +98,8 @@ class ChatLanguage:
     unseen: Tuple[str, ...]
     # The message alone shows its language.
     clear: bool
+    # Languages that the message or an unseen one names.
+    named: Tuple[str, ...] = ()
 
 
 def _texts(value: Any) -> List[str]:
@@ -133,7 +135,12 @@ def resolve_chat_language(message: str, chat: Any = None) -> ChatLanguage:
     detected = read_language(message, hint=earlier)
     known = detected or earlier or ""
     unseen = tuple(text[:_MAX_UNSEEN_CHARS] for text in _texts(chat.get("unseen"))[-_MAX_UNSEEN:])
-    return ChatLanguage(known, requested or known, requested, unseen, bool(detected))
+    # Main finds the names in every language, and here the English ones are enough.
+    words = f" {_words(' '.join((*unseen, message)))} "
+    named = tuple(
+        code for code, name in LANGUAGE_NAMES.items() if code in _texts(chat.get("named")) or f" {name.casefold()} " in words
+    )
+    return ChatLanguage(known, requested or known, requested, unseen, bool(detected), named)
 
 
 def _name(code: str) -> str:
@@ -206,13 +213,12 @@ def read_language_request(raw: Any, messages: Sequence[str]) -> Optional[str]:
     return None
 
 
-def find_language_to_check(answer: str, question: str, language: ChatLanguage) -> Optional[str]:
+def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]:
     """The language of an answer, when it is worth asking if the user wants to have it from now on.
 
     An answer in an unexpected language follows a request, or a task ("translate this"), or is a
     slip. In the expected language only a message that names it can ask for it to hold.
     """
-    named = [code for code, name in LANGUAGE_NAMES.items() if f" {name.casefold()} " in f" {_words(question)} "]
     # A short answer is often not certain. It is enough that it does not look like the expected language.
     written = read_language(answer)
     if written is None:
@@ -220,10 +226,10 @@ def find_language_to_check(answer: str, question: str, language: ChatLanguage) -
         guess = detect_text_language(text)
         pair = {guess, language.answer} & DETECTABLE_LANGUAGES
         written = guess if guess and detect_text_language(text, hint=language.answer, candidates=pair) == guess else None
-    written = written or next((code for code in named if code != language.requested), None)
+    written = written or next((code for code in language.named if code != language.requested), None)
     if not written or written == language.requested:
         return None
-    return written if written in named or (language.answer and written != language.answer) else None
+    return written if written in language.named or (language.answer and written != language.answer) else None
 
 
 def build_request_check_messages(messages: Sequence[str], written: str) -> List[Dict[str, str]]:
