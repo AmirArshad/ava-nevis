@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { AI_MODEL_CATALOG } = require('../../src/ai-addon/catalog/model-catalog');
+const { resolveExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 const { SUMMARY_LANGUAGE_TEXTS, describeSummaryModelLanguages } = require('../../src/renderer/summary-language-helpers');
 
 const { models, retiredModels } = AI_MODEL_CATALOG.summary;
@@ -14,6 +15,14 @@ test('every summary model, retired ones too, has a language label and the page o
   for (const model of all) {
     assert.ok(['many', 'english', 'unstated'].includes(model.languageSupport), `${model.id} has no language label`);
     assert.match(model.makerUrl || '', /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+$/, `${model.id} has no page of its maker`);
+  }
+});
+
+test('the app may open the page of every maker, and no other page of that maker', () => {
+  const blocked = [...models, ...retiredModels].map(({ makerUrl }) => makerUrl).filter((url) => resolveExternalUrl(url) !== url);
+  assert.deepEqual(blocked, [], 'add the exact path to TRUSTED_HUGGING_FACE_PATHS');
+  for (const { makerUrl } of [...models, ...retiredModels]) {
+    for (const url of [`${makerUrl}/tree/main`, `${makerUrl}-other`, new URL('.', makerUrl).href]) assert.equal(resolveExternalUrl(url), null, url);
   }
 });
 
