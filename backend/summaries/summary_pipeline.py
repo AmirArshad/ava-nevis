@@ -860,7 +860,9 @@ def assert_summary_grounded_in_transcript(
     normalized = validate_summary_json(summary, tag=tag)
     if not transcript_chunk_has_speech(chunk_text):
         return normalized
-    if UNGROUNDED_SUMMARY_RE.search(normalized["summary"]) or denies_transcript(normalized["summary"]):
+    if UNGROUNDED_SUMMARY_RE.search(normalized["summary"]) or denies_transcript(
+        summary_prose(normalized, tag=tag)
+    ):
         raise SummaryValidationError(
             "summary denied transcript content even though speech was provided"
         )

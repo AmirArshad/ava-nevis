@@ -441,3 +441,57 @@ def test_a_request_with_an_unknown_language_or_source_never_reaches_the_model(tm
     with pytest.raises(SystemExit) as stopped:
         runner.main()
     assert stopped.value.code
+
+
+# Ordinary topics of a meeting: content, a text, a printout or a transcription of something else, or a missing
+# transcript as one point among others.
+MISSING_THINGS = {
+    'ar': 'لم يتم اعتماد محتوى الإعلان بعد', 'vi': 'Không có nội dung nào được thông qua hôm nay',
+    'pl': 'Brak transkrypcji w aplikacji mobilnej', 'da': 'Der er ingen udskrift til kunden',
+    'sv': 'Ingen utskrift av fakturan finns än', 'tr': 'Sözleşme metni henüz verilmedi',
+    'hu': 'A szerződés átirata hiányzik', 'ru': 'Расшифровка анализов пока отсутствует',
+    'fa': 'هیچ متنی برای تبلیغ ارائه نشد', 'id': 'Tidak ada transkrip nilai dari kampus',
+    'ms': 'Tiada transkrip akademik daripada pelajar', 'es': 'No se incluyó contenido nuevo en la web',
+    'fr': "Aucun contenu publicitaire n'est disponible", 'it': 'Il contenuto del corso non è disponibile',
+    'pt': 'O conteúdo do curso não está disponível', 'zh': '没有提供价格记录表', 'cs': 'Přepis majetku nebyl dodán',
+}
+REFUSALS = {
+    'ar': 'لم يتم توفير نص الاجتماع.', 'vi': 'Không có bản ghi cuộc họp nào được cung cấp.', 'pl': 'Brak transkrypcji.',
+    'da': 'Der er ingen udskrift af mødet.', 'sv': 'Utskriften av mötet saknas.', 'tr': 'Toplantı metni sağlanmadı.',
+    'hu': 'Nem áll rendelkezésre átirat.', 'ru': 'Расшифровка встречи отсутствует.', 'fa': 'متن جلسه ارائه نشده است.',
+    'id': 'Tidak ada transkrip.', 'ro': 'Nu a fost furnizată nicio transcriere.', 'cs': 'Nebyl poskytnut žádný přepis.',
+    'et': 'Üleskirjutus puudub.', 'zh': '未提供记录。', 'en': 'There is no transcript.',
+}
+
+
+@pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
+@pytest.mark.parametrize('sentence', [*MISSING_THINGS.values(), *(text for key, text in REFUSALS.items() if key != 'en')])
+def test_a_summary_that_mentions_something_missing_is_kept(monkeypatch, sentence, parts):
+    monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
+    mentions = {'summary': f"{sentence.rstrip('.。')}. {LONG_SUMMARY['summary']}"}
+    summary, _check, prompts = summarize([ITALIAN] * parts, replies=[mentions, SHORT_SUMMARY, mentions][:parts + (parts > 1)])
+    assert summary['summary'] == mentions['summary']
+    written = [name for name in _names(prompts) if not name.endswith('-language.prompt.txt')]
+    assert written == [CHUNK, 'chunk-2.prompt.txt', 'final-merge.prompt.txt'][:parts + (parts > 1)]
+
+
+@pytest.mark.parametrize('sentence', MISSING_THINGS.values())
+def test_something_else_that_is_missing_is_not_a_missing_transcript_even_as_the_whole_summary(sentence):
+    assert summarize(ITALIAN, replies={'summary': sentence})[0]['summary'] == sentence
+
+
+@pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
+@pytest.mark.parametrize('refusal', REFUSALS.values(), ids=list(REFUSALS))
+def test_a_reply_that_only_says_there_is_no_transcript_is_asked_for_again(monkeypatch, refusal, parts):
+    monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
+    replies = [{'summary': refusal}, SHORT_SUMMARY, SHORT_SUMMARY, SHORT_SUMMARY]
+    summary, check, prompts = summarize([ITALIAN] * parts, replies=replies)
+    assert (summary['summary'], check) == (SHORT_SUMMARY['summary'], PASSED)
+    assert _names(prompts)[:2] == [CHUNK, CHUNK]
+    with pytest.raises(SummaryValidationError, match='denied transcript content'):
+        summarize([ITALIAN] * parts, replies={'summary': refusal})
+
+
+def test_a_missing_transcript_beside_other_points_is_no_refusal():
+    reply = {'summary': REFUSALS['pl'], 'key_points': [{'point': LONG_SUMMARY['summary']}]}
+    assert summarize(ITALIAN, replies=reply)[0]['key_points']

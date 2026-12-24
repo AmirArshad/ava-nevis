@@ -1,26 +1,45 @@
 """Narrow, deterministic absence-of-transcript guards for the summary languages.
 
-These match clear denials, not affirmative mentions of a supplied transcript.
+These match clear denials, not affirmative mentions of a supplied transcript, and only words for
+the transcript of the recording: an ad without approved "content" or a missing "printout" is an
+ordinary topic of a meeting. A sentence like that inside a longer summary is never a denial either.
 They supplement the established English guard; they are not a general factual
 grounding detector or an exhaustive list of every possible denial paraphrase.
 """
 import re
 
+# Nothing more follows, so the word stands for the transcript of this recording.
+_END = r"\s*(?:[^\w\s]|$)"
+
+
+def _denials(word: str, of: str, clear: str, before: str, after: str) -> tuple:
+    """Patterns for a language whose word for a transcript also means a copy, a printout or a transfer.
+
+    `word` counts with `of` ("of the meeting"), at the end, or right before `after` ("is missing"),
+    and a `clear` word always. `before` is what stands in front of them ("was not provided").
+    """
+    return (
+        rf"\b(?:{before}).{{0,20}}\b(?:{word}\w*(?: (?:{of})|{_END})|(?:{clear}))",
+        rf"\b(?:{word}\w*(?: (?:{of}))? |(?:{clear})\w*.{{0,35}})(?:{after})",
+    )
+
+
 DENIAL_PATTERNS = {
     "es": (
-        r"\bno se (?:ha )?(?:proporcion[oó]|facilit[oó]|incluy[oó])(?: ninguna| una| la)? (?:transcripci[oó]n|contenido)",
-        r"\b(?:transcripci[oó]n|contenido).{0,35}(?:no (?:fue|est[aá]|se ha) (?:proporcionad|disponible)|(?:est[aá]|es) (?:ausente|vac[ií]))",
+        r"\bno se (?:ha )?(?:proporcion[oó]|facilit[oó]|incluy[oó])(?: ninguna| una| la)? (?:transcripci[oó]n|contenido de la (?:reuni[oó]n|grabaci[oó]n|llamada|conversaci[oó]n))",
+        r"\b(?:transcripci[oó]n|contenido de la (?:reuni[oó]n|grabaci[oó]n|llamada|conversaci[oó]n)).{0,35}(?:no (?:fue|est[aá]|se ha) (?:proporcionad|disponible)|(?:est[aá]|es) (?:ausente|vac[ií]))",
     ),
     "fr": (
-        r"\baucun(?:e)? (?:transcription|contenu).{0,50}(?:fourni|disponible|pr[eé]sent)",
-        r"\b(?:transcription|contenu).{0,35}(?:n['’](?:a|est).{0,20}(?:fourni|disponible)|(?:est|[ée]tait) (?:absent|vide))",
+        r"\baucun(?:e)? (?:transcription|contenu de (?:(?:la )?r[ée]union|l['’](?:enregistrement|appel|audio)|la conversation)).{0,50}(?:fourni|disponible|pr[eé]sent)",
+        r"\b(?:transcription|contenu de (?:(?:la )?r[ée]union|l['’](?:enregistrement|appel|audio)|la conversation)).{0,35}(?:n['’](?:a|est).{0,20}(?:fourni|disponible)|(?:est|[ée]tait) (?:absent|vide))",
     ),
     "de": (
         r"\bkein(?:e|en)? (?:transkript|besprechungsinhalt|sitzungsinhalt).{0,50}(?:bereitgestellt|vorhanden|verf[uü]gbar)",
         r"\b(?:transkript|besprechungsinhalt).{0,35}(?:nicht (?:bereitgestellt|vorhanden|verf[uü]gbar)|(?:ist|war) (?:leer|nicht vorhanden))",
     ),
     "zh": (
-        r"(?:未|没有|沒有)(?:提供|包含).{0,12}(?:转录|轉錄|记录|記錄|会议内容|會議內容)",
+        r"(?:未|没有|沒有)(?:提供|包含).{0,12}(?:转录|轉錄|(?:会议|會議)(?:记录|記錄|内容|內容))",
+        rf"(?:未|没有|沒有)提供(?:记录|記錄){_END}",
         r"(?:缺少|缺乏).{0,12}(?:会议|會議)(?:记录|記錄|内容|內容|转录|轉錄)",
         r"(?:会议|會議)(?:记录|記錄|内容|內容|转录|轉錄).{0,12}(?:缺失|为空|為空|不存在)",
     ),
@@ -28,89 +47,104 @@ DENIAL_PATTERNS = {
         r"(?:文字起こし|会議(?:の)?内容|議事録).{0,20}(?:提供されてい(?:ない|ません)|ありません|含まれていない|見つか(?:らない|りません))",
     ),
     "it": (
-        r"\bnon [eè] stat[ao] (?:fornita|fornito|inclusa|incluso).{0,20}(?:trascrizione|contenuto)",
-        r"\b(?:trascrizione|contenuto).{0,35}(?:non [eè] (?:stat[ao] )?(?:fornit|disponibile)|[eè] (?:assente|vuot))",
+        r"\bnon [eè] stat[ao] (?:fornita|fornito|inclusa|incluso).{0,20}(?:trascrizione|contenuto della (?:riunione|registrazione|chiamata|conversazione))",
+        r"\b(?:trascrizione|contenuto della (?:riunione|registrazione|chiamata|conversazione)).{0,35}(?:non [eè] (?:stat[ao] )?(?:fornit|disponibile)|[eè] (?:assente|vuot))",
     ),
     "pa": (
-        r"(?:ਪ੍ਰਤੀਲਿਪੀ|ਮੀਟਿੰਗ ਦੀ ਸਮੱਗਰੀ).{0,30}(?:ਪ੍ਰਦਾਨ ਨਹੀਂ|ਉਪਲਬਧ ਨਹੀਂ|ਮੌਜੂਦ ਨਹੀਂ|ਗਾਇਬ|ਖਾਲੀ)",
-        r"(?:نقل|میٹنگ دا متن|میٹنگ دی گل بات).{0,30}(?:فراہم نہیں|موجود نہیں|خالی)",
+        r"(?:(?:ਮੀਟਿੰਗ|ਰਿਕਾਰਡਿੰਗ|ਗੱਲਬਾਤ) (?:ਦੀ|ਦਾ) (?:ਕੋਈ )?ਪ੍ਰਤੀਲਿਪੀ|ਮੀਟਿੰਗ ਦੀ ਸਮੱਗਰੀ).{0,30}(?:ਪ੍ਰਦਾਨ ਨਹੀਂ|ਉਪਲਬਧ ਨਹੀਂ|ਮੌਜੂਦ ਨਹੀਂ|ਗਾਇਬ|ਖਾਲੀ)",
+        r"(?:میٹنگ دی (?:کوئی )?نقل|میٹنگ دا متن|میٹنگ دی گل بات).{0,30}(?:فراہم نہیں|موجود نہیں|خالی)",
     ),
     "hi": (
-        r"(?:प्रतिलेख|प्रतिलिपि|बैठक की सामग्री).{0,30}(?:प्रदान नहीं|उपलब्ध नहीं|मौजूद नहीं|गायब|अनुपस्थित|खाली)",
+        r"(?:प्रतिलेख|^\W*प्रतिलिपि|(?:बैठक|रिकॉर्डिंग|बातचीत) की (?:कोई )?प्रतिलिपि|बैठक की सामग्री).{0,30}(?:प्रदान नहीं|उपलब्ध नहीं|मौजूद नहीं|गायब|अनुपस्थित|खाली)",
     ),
     "ko": (
         r"(?:녹취록|회의 내용|회의록).{0,20}(?:제공되지|없(?:습니다|어)|누락)",
     ),
     "pt": (
-        r"\bn[aã]o foi (?:fornecid[ao]|inclu[ií]d[ao]).{0,20}(?:transcri[cç][aã]o|conte[uú]do)",
-        r"\b(?:transcri[cç][aã]o|conte[uú]do).{0,35}(?:n[aã]o (?:foi|est[aá]) (?:fornecid|dispon[ií]vel)|(?:est[aá]|[eé]) (?:ausente|vazi))",
+        r"\bn[aã]o foi (?:fornecid[ao]|inclu[ií]d[ao]).{0,20}(?:transcri[cç][aã]o|conte[uú]do da (?:reuni[aã]o|grava[cç][aã]o|chamada|conversa))",
+        r"\b(?:transcri[cç][aã]o|conte[uú]do da (?:reuni[aã]o|grava[cç][aã]o|chamada|conversa)).{0,35}(?:n[aã]o (?:foi|est[aá]) (?:fornecid|dispon[ií]vel)|(?:est[aá]|[eé]) (?:ausente|vazi))",
     ),
     "ar": (
-        r"\b(?:لم (?:يتم|يتوفر|يُقدَّم|يقدم)|لا (?:يوجد|يتوفر)).{0,20}\b(?:نص|تفريغ|محتوى)\b",
-        r"\b(?:نص|تفريغ|محتوى) (?:الاجتماع|التسجيل|المحادثة|المكالمة).{0,20}(?:غير (?:متوفر|متاح|موجود)|مفقود|فارغ)",
+        r"\b(?:لم (?:يتم|يتوفر|يُقدَّم|يقدم)|لا (?:يوجد|يتوفر)).{0,20}\b(?:نص|تفريغ|محتوى) (?:صوتي )?(?:ال|لل)(?:اجتماع|تسجيل|محادثة|مكالمة)",
+        rf"\b(?:لم (?:يتم|يتوفر|يُقدَّم|يقدم)|لا (?:يوجد|يتوفر)).{{0,20}}\b(?:نص|تفريغ){_END}",
+        r"\b(?:نص|تفريغ|محتوى) (?:ال|لل)(?:اجتماع|تسجيل|محادثة|مكالمة).{0,20}(?:غير (?:متوفر|متاح|موجود)|مفقود|فارغ)",
     ),
-    "bg": (
-        r"\bне (?:е|беше) (?:предоставен|наличен|приложен)\w*.{0,20}(?:препис|транскрип|стенограм)",
-        r"\b(?:препис|транскрип|стенограм)\w*.{0,35}(?:не (?:е|беше) (?:предоставен|наличен|приложен)|липсва|е праз)",
+    "bg": _denials(
+        r"препис", r"(?:на|от) (?:срещата|записа|разговора|обаждането)",
+        r"транскрип|стенограм",
+        r"не (?:е|беше) (?:предоставен|наличен|приложен)\w*",
+        r"не (?:е|беше) (?:предоставен|наличен|приложен)|липсва|е праз",
     ),
     "yue": (
-        r"(?:未有|冇|無|沒有)(?:提供|包含).{0,12}(?:轉錄|記錄|會議內容|文字稿)",
-        r"(?:會議記錄|會議內容|文字稿|轉錄).{0,12}(?:缺失|係空|不存在|未有提供|冇提供)",
+        r"(?:未有|冇|無|沒有)(?:提供|包含).{0,12}(?:轉錄|(?:會議|錄音)(?:記錄|內容|文字稿))",
+        r"(?:(?:會議|錄音)(?:記錄|內容|文字稿)|轉錄).{0,12}(?:缺失|係空|不存在|未有提供|冇提供)",
     ),
-    "hr": (
-        r"\bnije (?:dostavljen|dostupan|priložen)\w*.{0,20}(?:prijepis|transkript)",
-        r"\b(?:prijepis|transkript)\w*.{0,35}(?:nije (?:dostavljen|dostupan|priložen)|nedostaje|je prazan)",
+    "hr": _denials(
+        r"prijepis", r"sastanka|snimke|razgovora|poziva",
+        r"transkript",
+        r"nije (?:dostavljen|dostupan|priložen)\w*",
+        r"nije (?:dostavljen|dostupan|priložen)|nedostaje|je prazan",
     ),
-    "cs": (
-        r"\bnebyl[ao]? (?:poskytnut|k dispozici|dodán|přiložen)\w*.{0,20}přepis",
-        r"\bpřepis\w*.{0,35}(?:nebyl (?:poskytnut|k dispozici|dodán|přiložen)|není k dispozici|chybí|je prázdný)",
+    "cs": _denials(
+        r"přepis", r"schůzky|porady|jednání|nahrávky|rozhovoru|hovoru",
+        r"transkript",
+        r"nebyl[ao]? (?:poskytnut|k dispozici|dodán|přiložen)\w*",
+        r"nebyl (?:poskytnut|k dispozici|dodán|přiložen)|není k dispozici|chybí|je prázdný",
     ),
     "da": (
-        r"\bikke (?:angivet|leveret|givet|vedlagt|modtaget).{0,20}(?:udskrift|transskri)",
-        r"\bingen (?:udskrift|transskri)",
-        r"\b(?:udskrift|transskri)\w*.{0,35}(?:er ikke (?:angivet|leveret|tilgængelig|vedlagt)|mangler|er tom)",
+        *_denials(
+            r"udskrift", r"(?:af|fra) (?:mødet|samtalen|optagelsen|opkaldet)",
+            r"transskri",
+            r"ikke (?:angivet|leveret|givet|vedlagt|modtaget)",
+            r"er ikke (?:angivet|leveret|tilgængelig|vedlagt)|mangler|er tom",
+        ),
+        rf"\bingen (?:udskrift (?:tilgængelig|(?:af|fra) (?:mødet|samtalen|optagelsen|opkaldet))|transskri\w*(?:{_END}| (?:af|fra|blev|er) ))",
     ),
     "nl": (
         r"\bgeen (?:transcript|transcriptie|vergaderinhoud)\b.{0,50}(?:verstrekt|beschikbaar|aanwezig|gegeven|aangeleverd)",
         r"\b(?:transcript|transcriptie)\b.{0,35}(?:niet (?:verstrekt|beschikbaar|aanwezig)|ontbreekt|is leeg)",
     ),
     "et": (
-        r"\b(?:üleskirjutus|transkript)\w*.{0,35}(?:ei (?:esitatud|edastatud|ole (?:esitatud|saadaval))|puudub|on tühi)",
+        r"(?:(?:\b(?:koosoleku|salvestise|vestluse|kõne) |^\W*)üleskirjutus|\btranskript)\w*.{0,35}(?:ei (?:esitatud|edastatud|ole (?:esitatud|saadaval))|puudub|on tühi)",
     ),
     "fil": (
         r"\bwalang (?:ibinigay|naibigay|available|nakuha).{0,20}(?:transcript|transkrip)",
-        r"\bwalang (?:transcript|transkrip)",
+        rf"\bwalang (?:transcript|transkrip\w*)(?:{_END}| (?:ng (?:pulong|usapan|recording)|na (?:ibinigay|available)))",
         r"\b(?:transcript|transkrip)\w*.{0,35}(?:hindi (?:ibinigay|naibigay|available)|walang laman|nawawala)",
     ),
     "fi": (
         r"\b(?:litteroin|transkript)\w*.{0,35}(?:ei (?:toimitettu|annettu|ole (?:toimitettu|annettu|saatavilla))|puuttuu|on tyhjä)",
     ),
-    "el": (
-        r"\bδεν (?:δόθηκε|παρασχέθηκε|υπάρχει|είναι διαθέσιμη).{0,20}(?:απομαγνητοφώνηση|μεταγραφή)",
-        r"\b(?:απομαγνητοφώνηση|μεταγραφή).{0,35}(?:δεν (?:δόθηκε|παρασχέθηκε|υπάρχει|είναι διαθέσιμη)|λείπει|είναι κενή)",
+    "el": _denials(
+        r"(?:μεταγραφή|απομαγνητοφώνηση)", r"της (?:σύσκεψης|συνάντησης|ηχογράφησης|κλήσης|συνομιλίας)",
+        r"απομαγνητοφώνηση",
+        r"δεν (?:δόθηκε|παρασχέθηκε|υπάρχει|είναι διαθέσιμη)",
+        r"δεν (?:δόθηκε|παρασχέθηκε|υπάρχει|είναι διαθέσιμη)|λείπει|είναι κενή",
     ),
     "hu": (
-        r"\bnem (?:áll rendelkezésre|érkezett|adtak meg).{0,30}átirat",
-        r"\bátirat\w*.{0,35}(?:nem (?:áll rendelkezésre|érkezett|elérhető)|hiányzik|üres)",
+        r"\bnem (?:áll rendelkezésre|érkezett|adtak meg) (?:az? )?(?:(?:megbeszélés|értekezlet|találkozó|beszélgetés|felvétel|hívás)\w* )?átirat",
+        r"(?:(?:megbeszélés|értekezlet|találkozó|beszélgetés|felvétel|hívás)\w* |^\W*(?:az? )?)átirat\w* (?:nem (?:áll rendelkezésre|érkezett|elérhető)|hiányzik|üres)",
     ),
     "id": (
-        r"\btidak ada transkrip\b",
+        rf"\btidak ada transkrip(?:{_END}| (?:rapat|pertemuan|rekaman|percakapan|yang (?:diberikan|tersedia)))",
         r"\btranskrip\b.{0,35}(?:tidak (?:diberikan|tersedia|disediakan)|kosong)",
     ),
     "lv": (
-        r"\bnav (?:sniegt|pieejam|pievienot)\w*.{0,20}(?:atšifrējum|transkript)",
-        r"\b(?:atšifrējum|transkript)\w*.{0,35}(?:nav (?:sniegt|pieejam|pievienot)|trūkst|ir tukš)",
+        r"\bnav (?:sniegt|pieejam|pievienot)\w*.{0,20}(?:(?:sapulces|ieraksta|sarunas|zvana) atšifrējum|transkript)",
+        r"(?:(?:\b(?:sapulces|ieraksta|sarunas|zvana) |^\W*)atšifrējum|\btranskript)\w*.{0,35}(?:nav (?:sniegt|pieejam|pievienot)|trūkst|ir tukš)",
     ),
     "lt": (
         r"\b(?:nepateikt|nebuvo pateikt)\w*.{0,20}(?:stenogram|transkrip)",
         r"\b(?:stenogram|transkrip)\w*.{0,35}(?:nepateikt|neprieinam|nebuvo pateikt|trūksta|yra tušči)",
     ),
-    "mk": (
-        r"\bне (?:е|беше) (?:доставен|достапен|обезбеден)\w*.{0,20}(?:препис|транскрипт)",
-        r"\b(?:препис|транскрипт)\w*.{0,35}(?:не (?:е|беше) (?:доставен|достапен|обезбеден)|недостасува|е празен)",
+    "mk": _denials(
+        r"препис", r"(?:од|на) (?:состанокот|снимката|разговорот|повикот)",
+        r"транскрипт",
+        r"не (?:е|беше) (?:доставен|достапен|обезбеден)\w*",
+        r"не (?:е|беше) (?:доставен|достапен|обезбеден)|недостасува|е празен",
     ),
     "ms": (
-        r"\btiada transkrip\b",
+        rf"\btiada transkrip(?:{_END}| (?:mesyuarat|rakaman|perbualan|yang (?:diberikan|tersedia)))",
         r"\btranskrip\b.{0,35}(?:tidak (?:diberikan|tersedia|disediakan)|kosong)",
     ),
     "mt": (
@@ -119,47 +153,63 @@ DENIAL_PATTERNS = {
     ),
     "fa": (
         r"(?:متن|رونوشت|محتوای) (?:جلسه|مکالمه|تماس|گفتگو|گفت‌وگو|صدا).{0,20}(?:ارائه نشد|موجود نیست|در دسترس نیست|وجود ندارد|خالی است)",
-        r"\bهیچ (?:متن|رونوشت|محتوا).{0,30}(?:ارائه نشد|موجود نیست|در دسترس نیست|وجود ندارد)",
+        r"\bهیچ (?:رونوشت|متنی? (?=ارائه|موجود)|(?:متن|محتوا)ی?ی? (?:از |برای )?(?:جلسه|مکالمه|تماس|گفتگو|گفت‌وگو|صدا)).{0,30}(?:ارائه نشد|موجود نیست|در دسترس نیست|وجود ندارد)",
     ),
     "pl": (
         r"\bnie (?:dostarczono|podano|udostępniono|przekazano|załączono).{0,20}transkryp",
-        r"\bbrak transkryp",
+        rf"\bbrak transkrypcji(?:{_END}| (?:spotkania|nagrania|rozmowy|rozmów))",
         r"\btranskryp\w*.{0,35}(?:nie (?:został[ay]? (?:dostarczon|udostępnion|przekazan)|jest dostępn)|jest pust)",
     ),
-    "ro": (
-        r"\bnu (?:a fost|s-a) (?:furnizat|oferit|primit|inclus)\w*.{0,20}transcrier",
-        r"\btranscrier\w*.{0,35}(?:nu (?:a fost (?:furnizat|oferit|inclus)|este disponibil)|lipsește|este goală)",
+    "ro": _denials(
+        r"transcrier", r"a (?:întâlnirii|ședinței|înregistrării|conversației|apelului)|(?:întâlnirii|ședinței|înregistrării|conversației|apelului)",
+        r"transcript",
+        r"nu (?:a fost|s-a) (?:furnizat|oferit|primit|inclus)\w*",
+        r"nu (?:a fost (?:furnizat|oferit|inclus)|este disponibil)|lipsește|este goală",
     ),
-    "ru": (
-        r"\bне (?:был[аои]? )?предоставлен\w*.{0,20}(?:расшифровк|стенограмм|транскрип)",
-        r"\b(?:расшифровк|стенограмм|транскрип)\w*.{0,35}(?:не (?:был[аои]? )?(?:предоставлен|приложен|доступн)|отсутству|пуст(?:а|ая)?\b)",
+    "ru": _denials(
+        r"расшифровк", r"встречи|совещания|записи|разговора|беседы|звонка|аудио\w*",
+        r"стенограмм|транскрип",
+        r"не (?:был[аои]? )?предоставлен\w*",
+        r"не (?:был[аои]? )?(?:предоставлен|приложен|доступн)|отсутству|пуст(?:а|ая)?\b",
     ),
-    "sk": (
-        r"\bnebol[ao]? (?:poskytnut|k dispozícii|dodan|priložen)\w*.{0,20}prepis",
-        r"\bprepis\w*.{0,35}(?:nebol (?:poskytnut|k dispozícii|dodan|priložen)|nie je k dispozícii|chýba|je prázdny)",
+    "sk": _denials(
+        r"prepis", r"stretnutia|porady|schôdze|nahrávky|rozhovoru|hovoru",
+        r"transkript",
+        r"nebol[ao]? (?:poskytnut|k dispozícii|dodan|priložen)\w*",
+        r"nebol (?:poskytnut|k dispozícii|dodan|priložen)|nie je k dispozícii|chýba|je prázdny",
     ),
-    "sl": (
-        r"\bni (?:bil )?(?:predložen|posredovan|priložen)\w*.{0,20}prepis",
-        r"\bprepis\w*.{0,35}(?:ni (?:bil )?(?:predložen|posredovan|priložen|na voljo)|manjka|je prazen)",
+    "sl": _denials(
+        r"prepis", r"sestanka|posnetka|pogovora|klica",
+        r"transkript",
+        r"ni (?:bil )?(?:predložen|posredovan|priložen)\w*",
+        r"ni (?:bil )?(?:predložen|posredovan|priložen|na voljo)|manjka|je prazen",
     ),
     "sv": (
-        r"\bingen (?:utskrift|transkri)\w*.{0,50}(?:lämnats|tillhandahållits|bifogats|angetts|finns)",
-        r"\b(?:utskrift|transkri)\w*.{0,35}(?:inte (?:lämnats|tillhandahållits|bifogats|tillgänglig)|saknas|är tom)",
+        *_denials(
+            r"utskrift", r"(?:av|från) (?:mötet|samtalet|inspelningen)",
+            r"transkri",
+            r"inte (?:lämnats|bifogats|tillhandahållits)",
+            r"(?:har )?(?:inte (?:lämnats|tillhandahållits|bifogats)|är inte tillgänglig|saknas|är tom)",
+        ),
+        r"\bingen (?:utskrift (?:av|från) (?:mötet|samtalet|inspelningen)|transkri\w*).{0,50}(?:lämnats|tillhandahållits|bifogats|angetts|finns)",
     ),
     "th": (
         r"ไม่(?:มี|ได้)(?:การ)?(?:ให้|แนบ|ส่ง)?(?:บทถอดเสียง|เนื้อหาการประชุม)",
         r"(?:บทถอดเสียง|เนื้อหาการประชุม).{0,20}(?:ไม่(?:ได้ให้|พร้อมใช้งาน|มีอยู่)|ว่างเปล่า|ขาดหายไป)",
     ),
     "tr": (
-        r"\b(?:döküm|transkript|(?:toplantı|konuşma|görüşme)(?:nın|nin)? metni)\w*.{0,35}(?:sağlanma|verilme|sunulma|bulunm(?:uyor|adı)|mevcut değil|boş\b)",
+        r"\b(?:transkript|(?:toplantı|görüşme|kayıt|kaydı)(?:nın|nin|n)? (?:metni|dökümü))\w*.{0,35}(?:sağlanma|verilme|sunulma|bulunm(?:uyor|adı)|mevcut değil|boş\b)",
     ),
-    "uk": (
-        r"\bне (?:бул[аои]? )?надан\w*.{0,20}(?:розшифровк|стенограм|транскрип)",
-        r"\b(?:розшифровк|стенограм|транскрип)\w*.{0,35}(?:не (?:бул[аои]? )?(?:надан|додан|доступн)|відсутн|порожн)",
+    "uk": _denials(
+        r"розшифровк", r"зустрічі|наради|запису|розмови|дзвінка|аудіо\w*",
+        r"стенограм|транскрип",
+        r"не (?:бул[аои]? )?надан\w*",
+        r"не (?:бул[аои]? )?(?:надан|додан|доступн)|відсутн|порожн",
     ),
     "vi": (
-        r"\bkhông có (?:bản ghi|bản chép lời|nội dung) (?:cuộc họp|cuộc gọi|âm thanh|nào)",
-        r"\b(?:bản ghi|bản chép lời|nội dung cuộc họp)\b.{0,35}(?:không (?:được cung cấp|có sẵn)|bị thiếu|trống\b)",
+        r"\bkhông có (?:bản ghi|bản chép lời|nội dung)(?: của)? (?:cuộc họp|cuộc gọi|cuộc trò chuyện|âm thanh)",
+        r"\bkhông có (?:bản ghi|bản chép lời|nội dung) nào (?:được cung cấp|có sẵn)",
+        r"\b(?:bản chép lời|(?:bản ghi|nội dung) (?:cuộc họp|cuộc gọi|cuộc trò chuyện|âm thanh)).{0,35}(?:không (?:được cung cấp|có sẵn)|bị thiếu|trống\b)",
     ),
 }
 
@@ -169,10 +219,24 @@ _DENIAL_RES = [
 ]
 
 
-def denies_transcript(text: str) -> bool:
-    """Does this text say, in any of these languages, that there is no transcript?
+# Thai puts a space between sentences and no full stop.
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?؟।])\s+|(?<=[。！？])|(?<=[\u0e00-\u0e7f])\s+|\n+")
 
+
+def _letters(text: str) -> int:
+    return sum(map(str.isalpha, text))
+
+
+def denies_transcript(prose: str) -> bool:
+    """Does this summary say, in any of these languages, that there is no transcript, and little else?
+
+    `prose` is all text of a summary, or of the summary of one part. The sentences that deny the
+    transcript must be at least half of it. Refusing a good summary loses it, so a doubt keeps it.
     Every language is tried: a model that ignores the transcript may ignore the language too,
     and a summary in another language than the requested one is kept with a mark.
     """
-    return any(pattern.search(text) for pattern in _DENIAL_RES)
+    denied = sum(
+        _letters(sentence) for sentence in _SENTENCE_END_RE.split(prose)
+        if any(pattern.search(sentence) for pattern in _DENIAL_RES)
+    )
+    return denied > 0 and 2 * denied >= _letters(prose)
