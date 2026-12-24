@@ -133,7 +133,7 @@ function createRequestResolution(context) {
         ? status.models.find((entry) => entry && entry.id === request.modelId)
         : null;
       if (!status || status.status !== 'ready' || !modelEntry || modelEntry.status !== 'ready') {
-        throw Object.assign(new Error('Qwen3-ASR needs setup in Settings.'), { code: setupCode });
+        throw Object.assign(new Error('Set up Qwen3-ASR in Settings > Transcription first.'), { code: setupCode });
       }
       return;
     }
@@ -144,7 +144,7 @@ function createRequestResolution(context) {
       ...parakeetTargetOptions({ adapterId: request.adapterId }),
       includeStorage: false,
     });
-    if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: setupCode });
+    if (status.status !== 'ready') throw Object.assign(new Error('Set up Parakeet v3 in Settings > Transcription first.'), { code: setupCode });
   }
 
   /** Saves the request of an attempt. With `requireReadyEngine` an engine that is not set up is refused first. */

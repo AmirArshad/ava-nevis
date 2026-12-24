@@ -143,11 +143,11 @@ test('Retry refuses a saved language that the named engine cannot transcribe, an
 
 test('Retry with a named engine that is not set up is refused before the saved request changes', async () => {
   for (const [selection, states, message] of [
-    [{ engine: QWEN, modelId: MODEL }, { qwen: 'not-installed' }, /Qwen3-ASR needs setup in Settings/],
-    [{ engine: QWEN, modelId: MODEL }, { qwen: 'repair-required' }, /Qwen3-ASR needs setup in Settings/],
-    [{ engine: QWEN, modelId: 'qwen3-asr-1.7b' }, {}, /Qwen3-ASR needs setup in Settings/],
-    [{ engine: 'parakeet' }, { parakeet: 'not-installed' }, /Parakeet needs setup in Settings/],
-    [{ engine: 'parakeet' }, { parakeet: 'device-unavailable' }, /Parakeet needs setup in Settings/],
+    [{ engine: QWEN, modelId: MODEL }, { qwen: 'not-installed' }, /Set up Qwen3-ASR in Settings > Transcription first/],
+    [{ engine: QWEN, modelId: MODEL }, { qwen: 'repair-required' }, /Set up Qwen3-ASR in Settings > Transcription first/],
+    [{ engine: QWEN, modelId: 'qwen3-asr-1.7b' }, {}, /Set up Qwen3-ASR in Settings > Transcription first/],
+    [{ engine: 'parakeet' }, { parakeet: 'not-installed' }, /Set up Parakeet v3 in Settings > Transcription first/],
+    [{ engine: 'parakeet' }, { parakeet: 'device-unavailable' }, /Set up Parakeet v3 in Settings > Transcription first/],
   ]) {
     const h = createHarness({ ...states, meeting: { transcriptionStatus: 'pending' } });
     const { error } = await h.retry(selection);
@@ -185,7 +185,7 @@ test('a request saved for the GPU never moves to an engine that runs on the CPU'
     const label = JSON.stringify([request.engine, selection, cuda]);
     if (device === null) {
       assert.equal(result.error?.code, 'TRANSCRIPTION_GPU_REQUIRED', label);
-      assert.match(result.error.message, /saved to run on the GPU/, label);
+      assert.match(result.error.message, /saved to use a graphics card \(GPU\)/, label);
       assert.deepEqual([h.staged, h.jobs()], [[], []], label);
     } else {
       assert.equal(result.request?.device || result.request?.adapterId, device, `${label} ${result.error?.message}`);

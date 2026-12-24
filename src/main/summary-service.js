@@ -51,7 +51,7 @@ const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const { hashTranscriptTextLF } = require('./transcript-hashes');
 const { isTranscriptWithoutSpeech } = require('../main-process/transcript-speech');
 
-const TRANSCRIPT_CHANGED_MESSAGE = 'The transcript has changed. Open the summary window and try again.';
+const TRANSCRIPT_CHANGED_MESSAGE = 'The transcript changed. Open Prepare summary and try again.';
 
 const SUMMARY_JOB_TEMP_DIR_NAME_RE = /^avanevis-summary-[A-Za-z0-9._-]+$/;
 
@@ -443,7 +443,7 @@ function createSummaryService(deps) {
       const languagePolicy = getSummaryLanguagePolicy(selectedModelId, platform, arch);
       if (!languagePolicy.languages.includes(summaryLanguage)) {
         clearActiveSummaryGeneration();
-        throw new Error('The installed model cannot write a summary in this language. Choose another language or model.');
+        throw new Error('This model can’t write a summary in that language. Choose another language or model.');
       }
       if (!/^sha256:[a-f0-9]{64}$/.test(sourceTranscriptHash || '')) {
         clearActiveSummaryGeneration();
@@ -454,7 +454,7 @@ function createSummaryService(deps) {
       const { language: transcriptLanguage, recordingLanguage } = resolveSummaryChoice(meeting, SAME_AS_RECORDING, languagePolicy);
       if (summaryLanguageSource === SAME_AS_RECORDING && summaryLanguage !== transcriptLanguage) {
         clearActiveSummaryGeneration();
-        throw new Error('The language of this recording has changed. Open the summary window and try again.');
+        throw new Error('The recording’s language changed. Open Prepare summary and try again.');
       }
       const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch);
       if (!artifact) {
@@ -927,7 +927,7 @@ function createSummaryService(deps) {
               || result.metadata.languagePolicyVersion !== languagePolicy.version
               || result.metadata.sourceTranscriptHash !== sourceTranscriptHash
               || hashTranscriptTextLF(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
-              throw new Error('The transcript has changed, or the summary does not match the request. Open the summary window and try again.');
+              throw new Error('The transcript changed, or the summary didn’t match your choices. Open Prepare summary and try again.');
             }
 
             // Enter metadata phase before renames so quit/cancel cannot abort

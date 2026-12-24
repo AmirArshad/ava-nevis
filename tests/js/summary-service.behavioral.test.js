@@ -460,7 +460,7 @@ for (const language of [undefined, 'xx', 'unknown', 'ES', 'en;--model']) {
   test(`unavailable language ${language} rejects before inference and preserves prior output`, async () => {
     const harness = createHarness();
     fs.writeFileSync(harness.outputMarkdown, 'prior summary');
-    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguage: language }), /cannot write a summary in this language/);
+    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguage: language }), /can’t write a summary in that language/);
     assert.equal(harness.getSpawnedArgs().length, 1);
     assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
   });
@@ -501,13 +501,13 @@ test('"same as the recording" is refused when the recording is in another langua
   fs.writeFileSync(harness.outputMarkdown, 'prior summary');
   await assert.rejects(
     harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguage: 'en', summaryLanguageSource: 'recording' }),
-    /^Error: The language of this recording has changed\. Open the summary window and try again\.$/,
+    /^Error: The recording’s language changed\. Open Prepare summary and try again\.$/,
   );
   assert.equal(harness.getSpawnedArgs().length, 1);
   assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
   // The refused request leaves nothing locked.
   await harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguageSource: 'chosen' }).catch((error) => {
-    assert.match(error.message, /does not match the request/);
+    assert.match(error.message, /didn’t match your choices/);
   });
   assert.equal(harness.getSpawnedArgs().length, 3);
 });
@@ -523,7 +523,7 @@ test('a request that does not say where the language comes from starts nothing',
 test('missing or stale transcript hash rejects before inference', async () => {
   for (const sourceTranscriptHash of [undefined, `sha256:${'0'.repeat(64)}`]) {
     const harness = createHarness();
-    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, sourceTranscriptHash }), /requires the hash|has changed/);
+    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, sourceTranscriptHash }), /requires the hash|transcript changed/);
     assert.equal(harness.getSpawnedArgs().length, 1);
   }
 });
@@ -591,7 +591,7 @@ test('incorrect provenance or transcript change before finalization keeps prior 
   for (const options of [...wrong, { onGenerate: (file) => fs.writeFileSync(file, 'changed') }]) {
     const harness = createHarness(options);
     fs.writeFileSync(harness.outputMarkdown, 'prior summary');
-    await assert.rejects(harness.handlers['generate-summary']({}, confirmedOptions), /The transcript has changed, or the summary does not match the request/);
+    await assert.rejects(harness.handlers['generate-summary']({}, confirmedOptions), /The transcript changed, or the summary didn’t match your choices/);
     assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
     assert.equal(harness.getSpawnedArgs().some((args) => args.includes('update-ai')), false);
     assert.equal(fs.readdirSync(harness.recordingsDir).some((file) => file.endsWith('.tmp')), false);

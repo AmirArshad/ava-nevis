@@ -72,7 +72,7 @@ from .summary_pipeline import (
 DEFAULT_PROFILE = "balanced"
 # Who named the summary language: it follows the recording, or a person picked one.
 LANGUAGE_SOURCES = ("recording", "chosen")
-TRANSCRIPT_CHANGED_MESSAGE = "The transcript has changed. Open the summary window and try again."
+TRANSCRIPT_CHANGED_MESSAGE = "The transcript changed. Open Prepare summary and try again."
 MAX_SUMMARY_REPAIR_ATTEMPTS = 1
 MAX_CHUNK_OVERFLOW_SPLITS = 3
 MAX_CHUNK_CALIBRATION_PASSES = 3
@@ -311,7 +311,10 @@ def run_summary_prompt_with_repair(
                 doubtful = summary
             if attempt >= MAX_SUMMARY_REPAIR_ATTEMPTS:
                 break
-            emit_progress(meeting_id, "json-repair", "Regenerating the summary because its language could not be confirmed.")
+            emit_progress(
+                meeting_id, "json-repair",
+                f"Trying again to write the summary in {LANGUAGE_NAMES.get(language, language)}…",
+            )
             current_prompt_path = prompt_path
         except SummaryRuntimeError:
             if doubtful is None:
@@ -998,7 +1001,7 @@ def main() -> None:
             raise SummaryLanguageError("Summary language, transcript hash and model ID are required.")
         language_instruction(args.language)
         if not is_model_language_supported(args.model_id, args.language, args.platform, args.arch):
-            raise SummaryLanguageError("This model cannot write a summary in that language.")
+            raise SummaryLanguageError("This model can’t write a summary in that language. Choose another language or model.")
         normalized_tag = normalize_recording_tag(args.tag, strict=True) if args.tag is not None else None
         normalized_template = normalize_recording_tag(args.template, strict=True) if args.template is not None else None
         if args.template is not None and (normalized_template is None or normalized_template != args.template):

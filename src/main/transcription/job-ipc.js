@@ -124,7 +124,7 @@ function registerJobIpc(ipcMain, context) {
     const isOtherEngine = String(savedRequest?.engine || '').trim().toLowerCase() !== resolved.request.engine;
     if (savedRequestRunsOnGpu(savedRequest) && !isGpuTranscriptionRequest(resolved.request) && !(allowCpu && isOtherEngine)) {
       throw Object.assign(
-        new Error('This recording was saved to run on the GPU, and the chosen transcription model would run on the CPU.'),
+        new Error('This recording was saved to use a graphics card (GPU), while the chosen transcription setup runs on your processor (CPU).'),
         { code: 'TRANSCRIPTION_GPU_REQUIRED' },
       );
     }

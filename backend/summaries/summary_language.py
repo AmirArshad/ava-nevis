@@ -113,7 +113,7 @@ def is_model_language_supported(model_id, language, platform=None, arch=None):
 def language_instruction(language, transcript_language=None):
     """The rule of every prompt: the language of the summary, whatever the transcript is in."""
     if language not in LANGUAGE_NAMES:
-        raise SummaryLanguageError("Summary language is not supported.")
+        raise SummaryLanguageError("This model can’t write a summary in that language. Choose another language or model.")
     name = LANGUAGE_NAMES[language]
     # Found from the words or taken from the choice on Record, so it is a hint and not a fact.
     heard = (

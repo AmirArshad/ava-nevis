@@ -166,7 +166,7 @@ def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkey
 def test_a_changed_transcript_fails_before_runtime_or_output(tmp_path):
     transcript = tmp_path / 'meeting.md'
     transcript.write_text(SPANISH, encoding='utf-8')
-    with pytest.raises(SummaryLanguageError, match='The transcript has changed'):
+    with pytest.raises(SummaryLanguageError, match='The transcript changed'):
         generate_summary(meeting_id='synthetic', transcript_path=str(transcript), runtime_dir='missing', model_path='missing', language='es', source_transcript_hash='sha256:' + '0' * 64)
     assert list(tmp_path.iterdir()) == [transcript]
 
