@@ -302,7 +302,7 @@ test('summary generation button view exposes spinner and cancel hover copy', () 
     active: true,
     label: 'Summarizing…',
     hoverLabel: 'Cancel summary',
-    title: 'Click to cancel summary',
+    title: 'Select to cancel summary',
     ariaBusy: true,
   });
 

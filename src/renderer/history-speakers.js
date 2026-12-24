@@ -143,7 +143,7 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
     preview.addEventListener('click', () => playSpeakerSample(preview, player, sample, update));
     player.addEventListener('error', () => {
       preview.disabled = true;
-      preview.title = 'Recording audio is unavailable';
+      preview.title = 'Recording audio isn’t available';
     }, { once: true, signal });
     if (isHistoryCompact) {
       row.appendChild(preview);

@@ -29,35 +29,35 @@
     ready: ({ run }) => ({
       label: 'Transcribe',
       title: `Transcribe this recording with ${run}`,
-      message: `Audio saved without a transcript. Select Transcribe to create one with ${run}.`,
+      message: `Audio saved without a transcript. Select Transcribe to make one with ${run}.`,
       action: 'transcribe',
     }),
     checking: () => ({
       label: 'Transcribe',
       title: 'Checking whether transcription is ready',
-      message: 'Audio saved without a transcript. Checking whether transcription is ready…',
+      message: 'Audio saved without a transcript. Checking if transcription is ready…',
       action: null,
     }),
     unsupported: ({ label }) => ({
       label: 'Transcribe',
-      title: `${label} is not supported on this device`,
-      message: `Audio saved without a transcript. ${label} is not supported on this device.`,
+      title: `${label} can’t run on this device`,
+      message: `Audio saved without a transcript. ${label} can’t run on this device.`,
       action: null,
     }),
     setup: ({ label, readyEngineLabel }) => ({
       label: 'Set up transcription',
       title: readyEngineLabel
         ? `Set up ${label} or choose ${readyEngineLabel} in Settings > Transcription`
-        : 'Set up a transcription model in Settings > Transcription',
+        : 'Set up transcription in Settings > Transcription',
       message: readyEngineLabel
-        ? `Audio saved without a transcript. ${label} is not set up. Set it up or choose ${readyEngineLabel} in Settings > Transcription.`
-        : 'Audio saved without a transcript. Set up a transcription model to transcribe this recording.',
+        ? `Audio saved without a transcript. Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`
+        : 'Audio saved without a transcript. Set up transcription in Settings > Transcription to turn it into text.',
       action: 'setup',
     }),
     'setting-up': ({ label }) => ({
       label: 'View progress',
       title: `View ${label} setup in Settings > Transcription`,
-      message: `Audio saved without a transcript. You can transcribe this recording after ${label} setup finishes.`,
+      message: `Audio saved without a transcript. You can transcribe it once ${label} finishes setting up.`,
       action: 'setup',
     }),
     repair: ({ label, name }) => ({
@@ -69,13 +69,13 @@
     'device-unavailable': ({ label }) => ({
       label: 'Open Transcription settings',
       title: `Check the ${label} device in Settings > Transcription`,
-      message: `Audio saved without a transcript. The ${label} device is unavailable. Check it in Settings > Transcription.`,
+      message: `Audio saved without a transcript. Check the device for ${label} in Settings > Transcription.`,
       action: 'setup',
     }),
     unknown: ({ label }) => ({
       label: 'Open Transcription settings',
       title: `Check ${label} in Settings > Transcription`,
-      message: `Audio saved without a transcript. The ${label} status is unknown. Check it in Settings > Transcription.`,
+      message: `Audio saved without a transcript. Check ${label} in Settings > Transcription.`,
       action: 'setup',
     }),
   });
@@ -84,7 +84,7 @@
     const describe = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state)
       ? AUDIO_ONLY_COPY[state]
       : AUDIO_ONLY_COPY.setup;
-    return describe({ label: engineLabel, name: engineLabel.split(' ')[0], run: runLabel || engineLabel, readyEngineLabel });
+    return describe({ label: engineLabel, name: engineLabel.startsWith('Parakeet') ? 'Parakeet v3' : engineLabel.split(' ')[0], run: runLabel || engineLabel, readyEngineLabel });
   }
 
   function isMeetingTranscriptionRetryable(meeting) {
@@ -105,7 +105,7 @@
     pending: {
       available: false,
       reason: 'Available after transcription finishes.',
-      summaryMessage: 'A summary needs a transcript. You can generate one after transcription finishes.',
+      summaryMessage: 'A summary needs a transcript. You can make one after transcription finishes.',
     },
     transcribe: {
       available: false,
@@ -142,13 +142,13 @@
 
   // Parakeet jobs persist a sanitized error code; show the next step instead of the code.
   const PARAKEET_FAILURE_GUIDANCE = Object.freeze({
-    PARAKEET_ARTIFACT_INVALID: 'Parakeet files are missing or damaged. Open Settings > Transcription, run Repair, then retry this recording.',
-    PARAKEET_RUNTIME_INVALID: 'The Parakeet runtime is damaged or could not start. Open Settings > Transcription, run Repair, then retry this recording.',
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver, then retry, or choose the CPU option in Settings > Transcription.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet setup used for this recording is no longer installed. Set up Parakeet again in Settings > Transcription, then retry this recording.',
-    PARAKEET_NOT_INSTALLED: 'Parakeet is not set up on this device. Set it up in Settings > Transcription, then retry this recording.',
-    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can\'t transcribe the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.',
-    WHISPER_RETIRED: 'Whisper has been replaced, so this recording can\'t be transcribed with Whisper again. Use Retry to transcribe it with {engine}. Existing transcripts stay readable.',
+    PARAKEET_ARTIFACT_INVALID: 'Parakeet v3 files are missing or damaged. Open Settings > Transcription, run Repair, then retry this recording.',
+    PARAKEET_RUNTIME_INVALID: 'The Parakeet v3 runtime is damaged or could not start. Open Settings > Transcription, run Repair, then retry this recording.',
+    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver, then retry, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 again in Settings > Transcription, then retry this recording.',
+    PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry this recording.',
+    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
+    WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
   });
 
   function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel } = {}) {
@@ -170,20 +170,27 @@
         : 'Transcription failed for this recording.';
     }
     if (meeting.transcriptionStatus === 'pending') {
-      return 'This recording has not been transcribed yet.';
+      return 'This recording hasn’t been transcribed yet.';
     }
     return '';
+  }
+
+  /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Retry". */
+  function isFirstTranscription(meeting) {
+    return isAudioOnlyMeeting(meeting) || (meeting?.transcriptionStatus === 'pending' && !hasMeetingTranscript(meeting));
   }
 
   /** `engineChange` describes the engine of a Retry that is not the expected one, or that needs something first. */
   function getHistoryRetryButtonView(meeting, {
     retryAvailable = true, audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, engineChange = '',
   } = {}) {
+    const first = isFirstTranscription(meeting);
     const ordinaryView = {
       visible: true,
       disabled: false,
       busy: false,
-      label: engineChange ? `Retry with ${engineLabel}` : 'Retry transcription',
+      label: first ? (engineChange ? `Transcribe with ${engineLabel}` : 'Transcribe')
+        : (engineChange ? `Retry with ${engineLabel}` : 'Retry transcription'),
       title: engineChange,
       isAudioOnly: false,
       action: 'transcribe',
@@ -234,10 +241,10 @@
   }
 
   function getSummarySetupClarityText() {
-    return 'You can cancel or retry a download without affecting existing recordings or installed models.';
+    return 'You can cancel or retry a download without affecting saved recordings or installed models.';
   }
 
-  const SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE = 'This model needs Repair before it can run.';
+  const SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE = 'This model needs repair before it can run. Repair it in Settings > AI Add-ons.';
   const SUMMARY_FAILURE_CODES = Object.freeze([
     'SUMMARY_CONTEXT_OVERFLOW',
     'SUMMARY_REQUEST_REJECTED',
@@ -246,15 +253,15 @@
   ]);
   const SUMMARY_FAILURE_COPY = Object.freeze({
     SUMMARY_CONTEXT_OVERFLOW: Object.freeze({
-      message: 'This recording is too long for this model’s context even after splitting. Choose a model with a larger context or summarise a shorter part.',
+      message: 'This recording is too long for this model. Choose a model that can take more text, or summarize a shorter recording.',
       showRepairButton: false,
     }),
     SUMMARY_REQUEST_REJECTED: Object.freeze({
-      message: 'The installed summary runtime rejected the request. Run Repair for this model in Settings > AI Add-ons.',
+      message: 'The summary software couldn’t run this request. Repair this model in Settings > AI Add-ons.',
       showRepairButton: true,
     }),
     SUMMARY_SERVER_ERROR: Object.freeze({
-      message: 'The local summary server stopped with an error. Try again.',
+      message: 'The summary model stopped with an error. Try again.',
       showRepairButton: false,
     }),
     SUMMARY_RUNTIME_REPAIR_REQUIRED: Object.freeze({
@@ -338,6 +345,7 @@
     formatSummaryFailureView,
     isAudioOnlyMeeting,
     getHistoryRetryButtonView,
+    isFirstTranscription,
     shouldPromptSpeakerNamesBeforeSummary,
     haveSummarySpeakerNamesChanged,
     getMeetingTranscriptionStatusMessage,

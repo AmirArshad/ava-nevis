@@ -196,7 +196,7 @@ test('the line under a title shows the chip, the length and why a recording wait
   const long = list({ jobs: [job('queued', { durationSeconds: 125 })] });
   assert.ok(long.find('.activity-row-duration').textContent);
   const unavailable = list(saved({ language: 'zh', transcriptionRequest: { language: 'zh', engine: 'parakeet' } }));
-  assert.match(unavailable.find('.activity-row-pacing').textContent, /Language not supported/);
+  assert.match(unavailable.find('.activity-row-pacing').textContent, /can’t transcribe this language/);
   assert.equal(Boolean(long.find('.activity-row-pacing')), false);
 });
 

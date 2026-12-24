@@ -246,7 +246,8 @@ function createActivityRowActions(row, { busy, isRenaming, rowMeeting }) {
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn btn-small btn-primary';
-    retryBtn.textContent = busy ? 'Retrying…' : 'Retry';
+    retryBtn.textContent = row.status === 'waits_for_user'
+      ? 'Transcribe' : (busy ? 'Retrying…' : 'Retry');
     retryBtn.disabled = busy || isRenaming;
     retryBtn.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -727,7 +728,8 @@ async function retryActivityTranscription(meetingId) {
     addLog(retry.reason, 'warning');
     return;
   }
-  addLog(`Retrying transcription for ${meeting?.title || id}${describeRetryRun(retry)}`);
+  const first = Boolean(meeting) && isFirstTranscription(meeting);
+  addLog(`${first ? 'Transcribing' : 'Retrying transcription for'} ${meeting?.title || id}${describeRetryRun(retry)}`);
   try {
     // This answers when the transcription ends. The queue state drives the row until then,
     // so a retry never holds the lock that the short row actions share.
@@ -736,9 +738,9 @@ async function retryActivityTranscription(meetingId) {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
-    addLog('Transcription retry completed.');
+    addLog(first ? 'Transcription completed.' : 'Transcription retry completed.');
   } catch (error) {
-    addLog(`Retry failed: ${error.message}`, 'error');
+    addLog(`${first ? 'Transcription' : 'Retry'} failed: ${error.message}`, 'error');
     await loadMeetingHistory().catch(() => {});
   } finally {
     renderActivityList();

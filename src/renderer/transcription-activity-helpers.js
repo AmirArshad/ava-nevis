@@ -18,7 +18,7 @@
     unavailable: 'Can’t transcribe',
     not_transcribed: 'Not transcribed',
     // The resume at start-up leaves it: only the engine that the user picks in Settings can take it.
-    waits_for_user: 'Waiting for you to transcribe',
+    waits_for_user: 'Not transcribed',
     audio_only: 'Audio only',
   });
 
@@ -448,7 +448,7 @@
         title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
         durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
         chip: ACTIVITY_CHIP_LABELS.unavailable,
-        pacingDetail: `${isUnsupportedLanguageCode(retry.code) ? `Language not supported by ${retry.engineLabel}. ` : ''}Open the recording for details.`,
+        pacingDetail: `${isUnsupportedLanguageCode(retry.code) ? `${retry.engineLabel} can’t transcribe this language. ` : ''}Open the recording for details.`,
         status: 'failed',
         phase: 'failed',
         percent: null,
@@ -464,7 +464,7 @@
     if (isWaiting) {
       chip = ACTIVITY_CHIP_LABELS.queued;
       rowStatus = 'queued';
-    } else if (waitsForUser) {
+    } else if (waitsForUser || status === 'pending') {
       chip = ACTIVITY_CHIP_LABELS.waits_for_user;
       rowStatus = 'waits_for_user';
     }
@@ -476,7 +476,7 @@
       title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
       durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
       chip,
-      pacingDetail: isWaiting ? '' : formatRetryDetail(describeRetryEngine(retry)),
+      pacingDetail: isWaiting ? '' : status === 'pending' ? describeRetryEngine(retry) : formatRetryDetail(describeRetryEngine(retry)),
       status: rowStatus,
       phase: rowStatus,
       percent: null,

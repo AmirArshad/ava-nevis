@@ -315,7 +315,8 @@ async function refreshMeetingDetails(targetId) {
     const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) ? getRetryNotice(fullMeeting, retry) : '';
     if (transcriptionStatusMessage && (!pending || retryRefused || retry.setupNote)) {
       const statusMessage = document.createElement('p');
-      statusMessage.className = (!audioOnly && fullMeeting.transcriptionStatus === 'failed')
+      // A recording that this engine cannot take is explained, not reported as an error.
+      statusMessage.className = (!audioOnly && !retryRefused && fullMeeting.transcriptionStatus === 'failed')
         ? 'placeholder error'
         : 'placeholder';
       statusMessage.dataset.retryNotice = 'true';
@@ -327,7 +328,7 @@ async function refreshMeetingDetails(targetId) {
     }
 
     if (fullMeeting.summary) {
-      renderSummaryMarkdown(fullMeeting.summary, { stale: fullMeeting.summaryStale });
+      renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
     } else {
       showSummaryMessage(resolveEmptySummaryPlaceholderText(aiAddonStatusSnapshot));
     }
@@ -343,7 +344,7 @@ async function refreshMeetingDetails(targetId) {
       err.className = 'placeholder error';
       err.textContent = 'Failed to load transcript. The saved recording is still available above.';
       transcriptEl.appendChild(err);
-      showSummaryMessage('Summary unavailable because this recording could not be loaded.', true);
+      showSummaryMessage('Summary unavailable because this recording couldn’t load. Refresh History and try again.', true);
     }
   } finally {
     restoreInlineTitleEditorFocus();
@@ -428,9 +429,8 @@ function getAudioOnlyTexts(meeting, retry) {
 
 /** The sentence under a recording without a transcript: why there is none, and what a Retry needs first. */
 function getRetryNotice(meeting, retry) {
-  if (!retry.available) return `Transcription unavailable. ${retry.reason}`;
-  const message = getMeetingTranscriptionStatusMessage(meeting, getAudioOnlyTexts(meeting, retry));
-  return retry.setupNote && !isAudioOnlyMeeting(meeting) ? `${message}${/[.!?]$/.test(message) ? '' : '.'} ${describeRetryEngine(retry)}` : message;
+  if (!retry.available) return `Can’t transcribe this recording. ${retry.reason}`;
+  return getMeetingTranscriptionStatusMessage(meeting, getAudioOnlyTexts(meeting, retry));
 }
 
 // Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.
@@ -767,6 +767,15 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   retryBtn.disabled = Boolean(view.disabled);
   retryBtn.textContent = view.label;
   retryBtn.title = view.title || '';
+  const note = typeof document !== 'undefined' && document.getElementById('retry-engine-note');
+  if (note) {
+    // The button of a first transcription names its engine, so the line says why the other buttons wait.
+    const text = isFirstTranscription(meeting) && !retry.setupNote
+      ? [currentMeetingTranscriptGate.reason, retry.note].filter(Boolean).join(' ')
+      : describeRetryEngine(retry);
+    note.textContent = view.visible && !audioOnly ? text : '';
+    note.hidden = !note.textContent;
+  }
   // Without a transcript every other action is blocked, so transcription is the primary one.
   const needsTranscript = typeof currentMeetingTranscriptGate !== 'undefined' && currentMeetingTranscriptGate.state === 'transcribe';
   retryBtn.classList?.toggle('btn-primary', Boolean((view.isAudioOnly || needsTranscript) && !view.disabled));
@@ -789,6 +798,7 @@ async function retryMeetingTranscription() {
     return;
   }
   const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
+  const first = isFirstTranscription(meeting);
   const meetingId = String(currentMeetingId);
   let retry = getMeetingRetry(meeting);
   if (retry.needsCheck) {
@@ -819,16 +829,16 @@ async function retryMeetingTranscription() {
     refreshCurrentMeetingAudioOnlyUI();
   } else if (retryBtn) {
     retryBtn.disabled = true;
-    retryBtn.textContent = 'Retrying…';
+    retryBtn.textContent = first ? 'Transcribing…' : 'Retrying…';
   }
-  addLog(`${audioOnly ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title}${describeRetryRun(retry)}`);
+  addLog(`${first ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title}${describeRetryRun(retry)}`);
 
   try {
     const result = await window.electronAPI.retryTranscription(
       buildOrdinaryRetryOptions(meetingId, retry),
     );
     audioOnlyTranscriptionsInFlight.delete(meetingId);
-    addLog(audioOnly ? 'Transcription completed.' : 'Transcription retry completed.');
+    addLog(first ? 'Transcription completed.' : 'Transcription retry completed.');
     if (result && result.diarization) {
       addLog('Speaker-guided transcript saved!');
     } else if (result && result.diarizationError) {
@@ -840,7 +850,7 @@ async function retryMeetingTranscription() {
     await loadMeetingHistory();
     await selectMeeting(currentMeetingId);
   } catch (error) {
-    addLog(`${audioOnly ? 'Transcription' : 'Retry transcription'} failed: ${error.message}`, 'error');
+    addLog(`${first ? 'Transcription' : 'Retry transcription'} failed: ${error.message}`, 'error');
     if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {
       // The attempt may have replaced the audio-only marker; reload before enabling the button again.
       await loadMeetingHistory();
@@ -865,7 +875,7 @@ function copyMeetingTranscript() {
   navigator.clipboard.writeText(text).then(() => {
     // Visual feedback
     const btn = document.getElementById('copy-transcript-btn');
-    setCopyButtonState(btn, 'Copied!', true);
+    setCopyButtonState(btn, 'Copied', true);
 
     setTimeout(() => {
       // The user may have opened a recording without a transcript meanwhile.

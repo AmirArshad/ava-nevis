@@ -144,7 +144,7 @@ function getTranscriptExportConfig(meeting) {
   const retry = meeting ? getMeetingRetry(meeting) : { available: true };
   if (config.canRetranscribe && !retry.available) {
     config.canRetranscribe = false;
-    config.captionsUnavailableNotice = `Subtitle timings can't be regenerated from audio. ${retry.reason}`;
+    config.captionsUnavailableNotice = `Couldn’t rebuild subtitle timings from audio. ${retry.reason}`;
   } else if (config.canRetranscribe && describeRetryEngine(retry)) {
     config.captionsUnavailableNotice += ` Re-transcribe: ${describeRetryEngine(retry)}`;
   }

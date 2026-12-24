@@ -299,7 +299,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
 function setCopyButtonState(button, label, disabled) {
   clearElement(button);
 
-  if (label === 'Copied!') {
+  if (label === 'Copied') {
     const icon = document.createElement('span');
     icon.className = 'btn-icon';
     icon.textContent = '✓';

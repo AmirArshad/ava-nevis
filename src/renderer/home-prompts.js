@@ -127,7 +127,7 @@ function resolveEmptySummaryPlaceholderText(aiStatus = typeof aiAddonStatusSnaps
       dismissed: isSummarySetupPromptsDismissed(),
       transcriptMessage: typeof currentMeetingTranscriptGate !== 'undefined' ? currentMeetingTranscriptGate.summaryMessage : '',
     })
-    : 'No summary yet. Set up Summaries & Chat to generate a summary.';
+    : 'No summary yet. Set up Summaries & Chat to make one.';
 }
 
 function refreshCurrentMeetingEmptySummaryPlaceholder() {

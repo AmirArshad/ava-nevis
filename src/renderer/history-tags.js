@@ -221,9 +221,9 @@ function updateSummaryTagMismatchBanner(meeting) {
 
   textEl.textContent = [
     mismatch && `Tag changed to ${mismatch.currentLabel}.`,
-    namesChanged && 'Speaker names changed since this summary was generated.',
+    namesChanged && 'Speaker names changed after this summary was made.',
   ].filter(Boolean).join(' ');
-  regenBtn.textContent = mismatch ? `Regenerate with ${mismatch.currentLabel} format` : 'Regenerate with current names';
+  regenBtn.textContent = 'Regenerate summary';
   banner.hidden = false;
 }
 

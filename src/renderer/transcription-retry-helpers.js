@@ -178,14 +178,14 @@
     const movesToCpu = savedRequestRunsOnGpu(request) && lower(device) === 'cpu';
     const isChosenByUser = normalizeActiveEngine(context.preferences?.activeEngine) === engine;
     const notes = [
-      movesToCpu ? 'It runs on the CPU, not on the GPU this recording was saved for.' : '',
-      request && request.contextTerms && !isQwen ? 'The custom vocabulary saved with this recording is not used.' : '',
+      movesToCpu ? 'Runs on your processor (CPU) instead of the graphics card (GPU) this recording was saved for.' : '',
+      request && request.contextTerms && !isQwen ? 'Custom words saved with this recording won’t be used.' : '',
     ];
     return {
       engine,
       modelId: selection.modelId || '',
       language,
-      languageText: isQwen && language && language !== 'auto' ? `, in ${getTranscriptionLanguageLabel(language)}` : '',
+      languageText: isQwen && language && language !== 'auto' ? ` in ${getTranscriptionLanguageLabel(language)}` : '',
       state: isQwen
         ? getQwenEngineState(context, selection.modelId, selection.device)
         : getParakeetEngineState(context, selection.adapterId),
@@ -227,19 +227,19 @@
       return {
         code: LANGUAGE_CODES[engine],
         reason: unsupportedLanguageReason(language, engine),
-        shortReason: `${engine === ENGINE_QWEN3_ASR ? 'Qwen3-ASR' : 'Parakeet v3'} can't transcribe ${getTranscriptionLanguageLabel(language)}.`,
+        shortReason: `${engine === ENGINE_QWEN3_ASR ? 'Qwen3-ASR' : 'Parakeet v3'} can’t transcribe ${getTranscriptionLanguageLabel(language)}.`,
       };
     }
-    const reason = `This recording was saved to run on the GPU, and ${getEngineLabel(engine, modelId)} would run on the CPU.`;
+    const reason = `This recording was saved to use a graphics card (GPU), while ${getEngineLabel(engine, modelId)} runs on your processor (CPU).`;
     return { code: 'TRANSCRIPTION_GPU_REQUIRED', reason, shortReason: reason };
   }
 
   // What the other engine needs before it can take a recording in a language that this one cannot transcribe.
   const OTHER_ENGINE_HINTS = Object.freeze({
-    ready: '. Choose it in Settings > Transcription.',
-    setup: ' after set-up in Settings > Transcription.',
-    'setting-up': ' after set-up in Settings > Transcription.',
-    repair: ' after Repair in Settings > Transcription.',
+    ready: model => `Switch to ${model} in Settings > Transcription to transcribe this recording.`,
+    setup: model => `Set up ${model} in Settings > Transcription to transcribe this recording.`,
+    'setting-up': model => `${model} is still setting up. You can transcribe this recording once it finishes.`,
+    repair: model => `Repair ${model} in Settings > Transcription to transcribe this recording.`,
   });
 
   /** The engine that a refused language leaves, if it has that language: its state, and what the user can do. */
@@ -256,15 +256,15 @@
       ? (hasReadyModel ? 'ready' : getQwenEngineState(context, normalizeQwenModelId(preferences?.qwen3Asr?.modelId)))
       : getParakeetEngineState(context);
     const hint = OTHER_ENGINE_HINTS[state];
-    return { engine, state, hint: hint ? ` ${isQwen ? 'Qwen3-ASR' : 'Parakeet v3'} can transcribe this recording${hint}` : '' };
+    return { engine, state, hint: hint ? ' ' + hint(isQwen ? 'Qwen3-ASR' : 'Parakeet v3') : '' };
   }
 
   // What an engine needs when another one is ready but cannot take the recording.
   const ENGINE_NEEDS = Object.freeze({
-    repair: ', which needs Repair in Settings > Transcription first.',
-    setup: ', which must be set up in Settings > Transcription first.',
-    'setting-up': ', which is still being set up.',
-    'device-unavailable': ', but its device is unavailable. Check it in Settings > Transcription.',
+    repair: '. Repair it in Settings > Transcription first.',
+    setup: '. Set it up in Settings > Transcription first.',
+    'setting-up': ', which is still setting up.',
+    'device-unavailable': ', but its device isn’t available. Check it in Settings > Transcription.',
   });
 
   /**

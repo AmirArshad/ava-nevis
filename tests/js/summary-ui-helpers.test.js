@@ -39,7 +39,7 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
-    'This recording has not been transcribed yet.',
+    'This recording hasn’t been transcribed yet.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 });
@@ -61,11 +61,11 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   }
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_UNSUPPORTED_LANGUAGE' }),
-    /25 European languages\. Existing transcripts stay readable, searchable and exportable\.$/,
+    /25 European languages; existing transcripts stay readable\.$/,
   );
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'WHISPER_RETIRED' }),
-    /Whisper has been replaced, .*Use Retry to transcribe it with a current transcription model\./,
+    /Whisper is no longer included, so transcribe this recording with a current transcription model instead\./,
   );
   // Inherited keys and unknown codes keep the original text.
   assert.equal(
@@ -120,7 +120,7 @@ test('getSummarySetupClarityText explains cancel/retry safety without affecting 
   const copy = getSummarySetupClarityText();
   assert.equal(
     copy,
-    'You can cancel or retry a download without affecting existing recordings or installed models.',
+    'You can cancel or retry a download without affecting saved recordings or installed models.',
   );
   assert.doesNotMatch(copy, /no account/i);
 });
@@ -140,13 +140,13 @@ test('audio-only recordings get one button whose label, title and message agree'
 
   const cases = [
     ['ready', 'Transcribe', 'transcribe', /Select Transcribe /],
-    ['setup', 'Set up transcription', 'setup', /Set up a transcription model to transcribe this recording/],
-    ['setting-up', 'View progress', 'setup', /after Parakeet v3 setup finishes/],
-    ['repair', 'Repair Parakeet', 'setup', /Repair Parakeet v3 in Settings > Transcription/],
-    ['device-unavailable', 'Open Transcription settings', 'setup', /device is unavailable\. Check it in Settings > Transcription/],
-    ['unknown', 'Open Transcription settings', 'setup', /status is unknown\. Check it in Settings > Transcription/],
-    ['checking', 'Transcribe', null, /Checking whether/],
-    ['unsupported', 'Transcribe', null, /not supported on this device/],
+    ['setup', 'Set up transcription', 'setup', /Set up transcription in Settings > Transcription/],
+    ['setting-up', 'View progress', 'setup', /once Parakeet v3 finishes setting up/],
+    ['repair', 'Repair Parakeet v3', 'setup', /Repair Parakeet v3 in Settings > Transcription/],
+    ['device-unavailable', 'Open Transcription settings', 'setup', /Check the device for Parakeet v3 in Settings > Transcription/],
+    ['unknown', 'Open Transcription settings', 'setup', /Check Parakeet v3 in Settings > Transcription/],
+    ['checking', 'Transcribe', null, /Checking if/],
+    ['unsupported', 'Transcribe', null, /can’t run on this device/],
     ['transcribing', 'Transcribing…', null, /in progress/],
   ];
   for (const [audioOnlyState, label, action, messagePattern] of cases) {
@@ -189,7 +189,7 @@ test('audio-only recordings get one button whose label, title and message agree'
   }
   assert.equal(
     getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { audioOnlyState: 'setup', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }),
-    'Audio saved without a transcript. Parakeet v3 is not set up. Set it up or choose Qwen3-ASR 0.6B in Settings > Transcription.',
+    'Audio saved without a transcript. Set up Parakeet v3 or switch to Qwen3-ASR 0.6B in Settings > Transcription.',
   );
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.
@@ -274,7 +274,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
   });
   assert.equal(overflow.coded, true);
   assert.equal(overflow.code, 'SUMMARY_CONTEXT_OVERFLOW');
-  assert.match(overflow.message, /recording.*too long.*context/i);
+  assert.match(overflow.message, /recording.*too long.*more text/i);
   assert.doesNotMatch(overflow.message, /TRANSCRIPT SECRET|SUMMARY_/);
   assert.equal(overflow.showRepairButton, false);
   assert.equal(overflow.detailsLine, 'Prompt tokens: 34500 · Context size: 32768 · Model: gemma-4-e4b · Runtime: b13171');
@@ -291,7 +291,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
     fallbackMessage: 'raw server text',
   });
   assert.equal(rejected.coded, true);
-  assert.match(rejected.message, /rejected the request.*Repair/i);
+  assert.match(rejected.message, /couldn’t run this request.*Repair/i);
   assert.doesNotMatch(rejected.message, /raw server text|SUMMARY_/);
   assert.equal(rejected.showRepairButton, true);
   assert.equal(rejected.detailsLine, 'Error type: invalid_request_error · HTTP 400 · Model: gemma-4-e4b · Runtime: b13023');
@@ -302,7 +302,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
     fallbackMessage: 'server dump',
   });
   assert.equal(serverErr.coded, true);
-  assert.match(serverErr.message, /server stopped with an error.*Try again/i);
+  assert.match(serverErr.message, /model stopped with an error.*Try again/i);
   assert.doesNotMatch(serverErr.message, /server dump|SUMMARY_/);
   assert.equal(serverErr.showRepairButton, false);
   assert.equal(serverErr.detailsLine, 'HTTP 500 · Model: qwen3.5-9b-q4-k-m · Runtime: b13171');
@@ -314,7 +314,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
   });
   assert.equal(repair.coded, true);
   assert.equal(repair.message, SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE);
-  assert.equal(repair.message, 'This model needs Repair before it can run.');
+  assert.equal(repair.message, 'This model needs repair before it can run. Repair it in Settings > AI Add-ons.');
   assert.equal(repair.showRepairButton, true);
   assert.equal(repair.detailsLine, 'Model: gemma-4-e4b');
 

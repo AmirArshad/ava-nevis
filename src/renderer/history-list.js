@@ -15,7 +15,7 @@ const checkedMeetingIds = new Set();
 /** What a row says about a recording without a finished transcription. */
 const RECORDING_STATUS_LABELS = Object.freeze({
   audioOnly: 'Audio only',
-  languageUnavailable: 'Language not supported',
+  languageUnavailable: 'Can’t transcribe language',
   failed: 'Transcription failed',
   waitsForUser: 'Not transcribed',
   pending: 'Awaiting transcription',

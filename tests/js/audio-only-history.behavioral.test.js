@@ -186,7 +186,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   assert.equal(h.button.textContent, 'Set up transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.style.display, 'inline-flex');
-  assert.match(h.notice(), /Set up a transcription model to transcribe/);
+  assert.match(h.notice(), /Set up transcription in Settings > Transcription/);
   assert.deepEqual(h.paneButtons(), []);
 
   await h.context.retryMeetingTranscription();
@@ -205,7 +205,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   // Removing it flips back.
   h.setStatus({ status: 'not-installed' });
   assert.equal(h.button.textContent, 'Set up transcription');
-  assert.match(h.notice(), /Set up a transcription model to transcribe/);
+  assert.match(h.notice(), /Set up transcription in Settings > Transcription/);
 
   h.setStatus({ status: 'ready' });
   const run = h.context.retryMeetingTranscription();
@@ -259,7 +259,7 @@ test('an unchecked Parakeet status waits for its check, and a failed check still
   await h.context.refreshMeetingDetails('m1');
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, true);
-  assert.match(h.notice(), /Checking whether/);
+  assert.match(h.notice(), /Checking if/);
   await h.context.retryMeetingTranscription();
   assert.equal(h.retries.length + h.settingsOpens.length, 0);
 
@@ -330,7 +330,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
   assert.equal(h.button.textContent, 'Retry transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.getAttribute('aria-busy'), null);
-  assert.match(h.notice(), /^Transcription failed\. The Parakeet runtime is damaged/);
+  assert.match(h.notice(), /^Transcription failed\. The Parakeet v3 runtime is damaged/);
 });
 
 test('a rejected audio-only transcription returns to Transcribe', async () => {
@@ -359,12 +359,12 @@ test('audio-only with a language Parakeet cannot transcribe keeps its reason whe
   const h = createHarness({ meetings: [{ ...audioOnly('m1'), language: 'zh' }], parakeetStatus: { status: 'not-installed' } });
   await h.context.refreshMeetingDetails('m1');
   assert.equal(h.button.style.display, 'none');
-  assert.match(h.notice(), /^Transcription unavailable\./);
+  assert.match(h.notice(), /^Can’t transcribe this recording\./);
   await new Promise((resolve) => { setImmediate(resolve); });
-  assert.match(h.notice(), /Qwen3-ASR can transcribe this recording after set-up in Settings > Transcription\./);
+  assert.match(h.notice(), /Set up Qwen3-ASR in Settings > Transcription to transcribe this recording\./);
   h.setStatus({ status: 'ready' });
   assert.equal(h.button.style.display, 'none');
-  assert.match(h.notice(), /^Transcription unavailable\./);
+  assert.match(h.notice(), /^Can’t transcribe this recording\./);
 });
 
 test('other failed recordings, including saved Whisper requests, retry whatever the Parakeet state', async () => {

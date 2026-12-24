@@ -496,7 +496,7 @@
       active: true,
       label: cancelling ? 'Cancelling…' : 'Summarizing…',
       hoverLabel: cancelling ? 'Cancelling…' : 'Cancel summary',
-      title: cancelling ? 'Cancelling summary…' : 'Click to cancel summary',
+      title: cancelling ? 'Cancelling summary…' : 'Select to cancel summary',
       ariaBusy: true,
     };
   }
@@ -841,7 +841,7 @@
         : '';
       let baseReason = explicitUnsupportedReason
         || (guidance && guidance.message ? String(guidance.message).trim() : '')
-        || 'Summaries & Chat requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+        || 'Summaries & Chat needs an Apple Silicon Mac or a compatible NVIDIA graphics card with CUDA 13 graphics software.';
       if (missingCudaToolkit && /select Re-check\.?$/i.test(baseReason)) {
         baseReason = baseReason.replace(/select Re-check\.?$/i, 'select Re-check in Settings > GPU Acceleration.');
       }
@@ -916,7 +916,7 @@
     if (hasUsableModelInLibrary) {
       const selectionReason = (selectedModel && (selectedModel.error || (selectedModel.fit && selectedModel.fit.reason)))
         || eligibilityReason
-        || 'Choose another model below, or manage models in Settings > AI Add-ons.';
+        || 'Choose another model below, or open Settings > AI Add-ons.';
       return {
         showCard: true,
         composerDisabled: true,
@@ -924,7 +924,7 @@
         isUnsupportedHardware: false,
         isBrokenInstall: false,
         showSetupButton: true,
-        title: 'The selected model is unavailable',
+        title: 'This model isn’t available',
         reason: appendHistorySearchHint(selectionReason),
         buttonLabel: 'Manage models',
         inputPlaceholder: 'Choose another model to ask questions',
@@ -940,7 +940,7 @@
       showSetupButton: true,
       title: 'Set up Summaries & Chat',
       reason: appendHistorySearchHint(
-        'Chat needs a Summaries & Chat model on this device. Choose and download one in Settings > AI Add-ons.',
+        'Chat needs a Summaries & Chat model in Settings > AI Add-ons.',
       ),
       buttonLabel: 'Set up Summaries & Chat',
       inputPlaceholder: 'Set up Summaries & Chat first',
@@ -954,18 +954,18 @@
     transcriptMessage = '',
   } = {}) {
     if (!hasUsableModel && !hardwareSupported) {
-      return 'No summary yet. Summaries require a supported NVIDIA GPU or Apple Silicon.';
+      return 'No summary yet. Summaries need an Apple Silicon Mac or a compatible NVIDIA graphics card.';
     }
     if (transcriptMessage) {
       return transcriptMessage;
     }
     if (hasUsableModel) {
-      return 'No summary yet. Select Generate summary to create one.';
+      return 'No summary yet. Select Generate summary to make one.';
     }
     if (dismissed) {
       return 'No summary yet.';
     }
-    return 'No summary yet. Set up Summaries & Chat to generate a summary.';
+    return 'No summary yet. Set up Summaries & Chat to make one.';
   }
 
   function buildHomeAiAddonPrompt({

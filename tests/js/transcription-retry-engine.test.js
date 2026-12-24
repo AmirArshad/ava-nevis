@@ -312,11 +312,11 @@ test('a language that the scan only guessed is never forced on Qwen3-ASR', async
     ['waiting', {}, { activeEngine: QWEN }, QWEN, 'auto', 'Uses Qwen3-ASR 0.6B.'],
     ['waiting', {}, { activeEngine: QWEN, models: [] }, 'parakeet', 'auto', 'Uses Parakeet v3.'],
     ['waiting', {}, { activeEngine: 'parakeet' }, 'parakeet', 'auto', ''],
-    ['waiting', heard, { activeEngine: QWEN }, QWEN, 'de', 'Uses Qwen3-ASR 0.6B, in German.'],
+    ['waiting', heard, { activeEngine: QWEN }, QWEN, 'de', 'Uses Qwen3-ASR 0.6B in German.'],
     ['audio only', {}, { activeEngine: QWEN }, QWEN, 'auto', 'Uses Qwen3-ASR 0.6B.'],
     // The same rows with a model: somebody chose the language with it.
-    ['finished', { model: 'small' }, { activeEngine: QWEN, parakeet: 'not-installed' }, QWEN, 'en', 'Uses Qwen3-ASR 0.6B, in English.'],
-    ['waiting', { model: MODEL }, { activeEngine: QWEN }, QWEN, 'en', 'Uses Qwen3-ASR 0.6B, in English.'],
+    ['finished', { model: 'small' }, { activeEngine: QWEN, parakeet: 'not-installed' }, QWEN, 'en', 'Uses Qwen3-ASR 0.6B in English.'],
+    ['waiting', { model: MODEL }, { activeEngine: QWEN }, QWEN, 'en', 'Uses Qwen3-ASR 0.6B in English.'],
   ]) {
     const label = JSON.stringify([name, extra, choice]);
     const h = createHarness({ meeting: { ...SCANNED[name], ...extra } });
@@ -481,7 +481,7 @@ test('what the renderer offers is what main does, and what it refuses main refus
                   // Only the other engine, chosen in Settings, may use the CPU, and the page says so.
                   const usesCpu = retry.engine !== request.engine && device === 'cpu';
                   assert.match(result.request.device || result.request.adapterId, usesCpu ? /cpu/ : /cuda/, label);
-                  assert.equal(/on the CPU/.test(describeRetryEngine(retry)), usesCpu, label);
+                  assert.equal(/on your processor/.test(describeRetryEngine(retry)), usesCpu, label);
                 }
               })());
             }
