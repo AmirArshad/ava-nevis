@@ -263,5 +263,18 @@ class ScanImportTempRecoveryTests(unittest.TestCase):
                     self.assertTrue(metadata_lock.is_locked)
 
 
+def test_a_failed_macos_recording_is_found_in_a_folder_with_wav_in_its_name(tmp_path):
+    """Only the end of the path is the file type. The folder keeps its name."""
+    from backend.audio.macos_recorder import MacOSAudioRecorder
+
+    folder = tmp_path / "notes.wav files"
+    folder.mkdir()
+    opus = folder / "meeting.opus"
+    opus.write_bytes(b"x")
+    recorder = MacOSAudioRecorder.__new__(MacOSAudioRecorder)
+    recorder.final_output_path, recorder.output_path = None, str(folder / "meeting.wav")
+    assert recorder._resolve_recoverable_output_path() == str(opus)
+
+
 if __name__ == "__main__":
     unittest.main()

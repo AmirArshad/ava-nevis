@@ -45,6 +45,7 @@ from .recorder_cli import (
     wait_until_ready,
 )
 from .recorder_temp_paths import (
+    build_final_opus_path_for_output,
     build_recorder_temp_pcm_path,
     build_stable_wav_path_for_output,
     promote_recorder_temp_to_wav,
@@ -860,7 +861,7 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
         """
         if self.final_output_path and Path(self.final_output_path).exists():
             return self.final_output_path
-        preferred = self.output_path.replace('.wav', '.opus')
+        preferred = build_final_opus_path_for_output(self.output_path)
         for candidate in (preferred, self.output_path):
             if candidate and Path(candidate).exists() and not str(candidate).lower().endswith('.pcm.tmp'):
                 return candidate
