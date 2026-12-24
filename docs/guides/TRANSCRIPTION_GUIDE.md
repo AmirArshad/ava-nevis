@@ -10,7 +10,7 @@ AvaNevis records microphone audio, desktop audio or both. When using both source
 2. On Windows and Linux you can also set up the NVIDIA GPU adapter under **Run Parakeet on**. See [GPU setup](SETUP_GPU.md) for requirements and repair.
 3. Record or import audio. Open History to play the audio, search the transcript or export text and subtitles.
 
-You can record before Parakeet is ready by choosing **Record audio only**. The recording is saved without a transcript. Open it in History and select **Transcribe** after setup finishes.
+You can record before a transcription model is ready by choosing **Record audio only**. The recording is saved without a transcript. Open it in History and select **Transcribe** after setup finishes.
 
 ## Spoken language
 

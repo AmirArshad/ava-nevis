@@ -251,9 +251,9 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 ## General Issues
 
-### Start asks about Parakeet before recording
+### Start asks about transcription before recording
 
-From v0.5.1, Start shows a prompt when Parakeet isn't ready. Choose **Record audio only** to record now, then select **Transcribe** in History after setup. The other button opens **Settings → Transcription** without recording.
+From v0.5.1, Start shows a prompt when the transcription model isn't ready. Choose **Record audio only** to record now, then select **Transcribe** in History after setup. The other button opens **Settings → Transcription** without recording.
 
 ### A download stays in the top bar
 

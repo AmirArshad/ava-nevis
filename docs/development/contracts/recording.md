@@ -165,7 +165,10 @@ remain intact on failed recovery or transcription.
 **Failed History save.** Main keeps the transcription request of a stopped recording in
 memory until the app closes. While History has no request for a recording whose save
 failed, resume and Retry use the kept one and store it before the job is queued. An
-explicit choice in Retry wins. The scan imports such a recording as `pending`, or as audio
+explicit choice in Retry wins. Naming the engine of the kept request keeps that request.
+Another Qwen3-ASR model replaces only the model; the language, vocabulary and device stay.
+A refused explicit choice keeps its code, and its message names the engine and model of
+the kept request. The scan imports such a recording as `pending`, or as audio
 only, from the note beside it (see `meeting-persistence.md`). Resume also queues one that a scan
 imported as completed with engine `unknown`, if a request was kept for it. It skips a recording
 without a stored request while that is being saved, once it was saved, or when it is

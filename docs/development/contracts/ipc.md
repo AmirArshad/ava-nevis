@@ -6,6 +6,8 @@ The channel ownership table below is canonical. A channel rename or payload chan
 
 Plain HTML/CSS/JS — no React or Vue. The scripts share one global scope: one file per feature area (`history-list.js`, `recording-session.js`, `chat-view.js`, `settings-tab.js` and others), then `app.js`, which loads last and holds the shared state, `init` and the listener set-up. State that one file uses is declared in that file. State that two or more files use is in `app.js`, or in the file of its feature when it was declared there. A file must not read a name of a later script while it loads, and a top-level name may exist only once across the scripts (`tests/js/renderer-script-order.test.js`, `scripts/check-free-identifiers.js`). Put new pure logic in `src/renderer/*-helpers.js` with a matching `tests/js/*-helpers.test.js`. IPC only through `window.electronAPI`.
 
+Buttons that lead to set-up open Settings at one target (`src/renderer/navigation.js`): `openSettingsAtSummaryAddon` opens the Summaries & Chat card, `openSettingsAtDiarizationAddon` the Speaker Identification card and `openSettingsAtTranscription` the Transcription section. `openSettingsAtAiAddons` is only for the section as a whole, such as the CUDA upgrade. On the first opening of Settings the cards are drawn late, so the summary and transcription targets jump instead of scrolling smoothly, and set the focus again after `initSettingsTab.promise` unless the user has left Settings or moved the focus.
+
 Styles are `src/renderer/styles/01-…` to `16-…`, linked in the order of their numbers because later rules override earlier ones.
 
 Non-obvious: the saved `.md` transcript is the source of truth (the viewer renders it with timestamp chips); recording rename updates metadata **by meeting ID and deliberately does not rename files on disk**; keep the DPR-aware canvas/scrubber patterns when touching the visualizer or playback UI.
@@ -80,6 +82,8 @@ Missing fields mean legacy/unconfirmed output. Channel names and preload export
 shape are unchanged. When a Parakeet v3 recording's `detectedLanguage` is outside
 the 11-language Summary catalog (or `'auto'`), `resolveSummaryLanguageHandoff`
 surfaces the detected language name and requires an explicit supported language choice.
+A failed language check rejects `generate-summary` with a plain sentence and no
+`errorCode`.
 
 ### Parakeet v3 engine options & status
 
@@ -103,15 +107,26 @@ label on the recording (`transcriptionRequest.language`, and `meeting.language`
 while pending/failed or when detection returns no language), while Parakeet v3
 always detects the spoken language itself (`detectedLanguage`, `languageSource`)
 and UI copy never implies that choosing a language steers recognition. The
-renderer never sends an explicit Whisper retry selection (Retry uses the saved
-request under main's rule). `finalize-recording-transcription` accepts an
+renderer never sends a Whisper retry selection. Retry sends the engine and model chosen
+in Settings when they are ready and differ from the saved request. A recording without
+a usable saved Parakeet or Qwen3-ASR request always sends the engine that will run, once
+it is ready. Otherwise it sends no selection and main uses the saved or kept request.
+The selection carries no language: main uses the saved one. When a Retry moves to
+Qwen3-ASR from anything else, main uses `detectedLanguage` instead if `languageSource`
+is `parakeet-v3-auto` and Qwen3-ASR supports it. A recording with the model `unknown`
+and no request has a language that the scan only guessed: new requests use `auto` for it,
+in Retry and in the resume. Main refuses a named engine that is not
+ready with `TRANSCRIPTION_SETUP_REQUIRED`, and a request saved for the GPU on an engine
+that would run on the CPU with `TRANSCRIPTION_GPU_REQUIRED`. After a failed save, a
+refused explicit choice keeps its code, and its message names the engine and model of
+the request that main kept. `finalize-recording-transcription` accepts an
 optional `skipTranscription: true` flag for audio-only recordings: main writes
 the awaiting-transcription placeholder Markdown and persists the meeting with
 `transcriptionStatus: 'failed'`, `transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED'`,
 and the saved language label (without attaching a `transcriptionRequest` or
 admitting a transcription job, so `meeting_manager` keeps `transcriptionStatus: 'failed'`,
 startup resume never auto-queues it, and History can transcribe it via the
-ordinary `retry-transcription` flow once Parakeet is ready). H-3 removed the Whisper channels
+ordinary `retry-transcription` flow once a transcription engine is ready). H-3 removed the Whisper channels
 (`check-model-downloaded`, `download-model`, `cancel-download-model`,
 `transcribe-audio`, `transcribe-audio-with-speakers`, and the
 `model-download-progress` push) from main, preload and the IPC snapshot.
@@ -223,7 +238,7 @@ Windows Direct also uses the detector for feature guidance and keeps CUDA comput
 
 What the ZIP says about itself, and folder names of this computer:
 
-- **Host paths:** every JSON file in the ZIP is made portable, not only `meetings.json`. Path fields become `recordings/…` or go. In all other text written by the app, a path becomes `[path]`. Text under a user key (`USER_TEXT_KEYS` in `src/main/storage/export-plan.js`: spoken text, titles, speaker names, tags, answers) and the whole summary in `*.summary.json` are never changed. Markdown is the user's text and stays as it is, except the "Last error" line of a transcript placeholder. A JSON file without a path keeps its bytes. The library files on disk are never changed.
+- **Host paths:** every JSON file in the ZIP is made portable, not only `meetings.json`. Path fields become `recordings/…` or go. In all other text written by the app, a path becomes `[path]`. Text under a user key (`USER_TEXT_KEYS` in `src/main/storage/export-plan.js`: spoken text, titles, speaker names, tags, answers) and the whole summary in `*.summary.json` are never changed. Markdown is the user's text and stays as it is, except the "Last error" line of a transcript placeholder. A JSON file without a path keeps its bytes. The library files on disk are never changed. The `runStats` numbers in `*.summary.json` go into the ZIP unchanged; the transcript JSON export leaves them out.
 - **Damaged files:** a damaged `meetings.json`, `threads.json` or sidecar, and each `threads.corrupt.<time>.json` that the chat store set aside, goes in byte for byte, so it may hold folder names. A library list with some broken entries is still made portable. Both give the warning `DAMAGED_FILE_INCLUDED`.
 - **Left out:** `*.capture` folders and other raw or half-recovered audio, `.<name>.deleting.<pid>` files, import markers, locks, recovery handoffs and `.library-leftovers-to-keep`. Each recording that exists only as raw audio is named in the warning `CAPTURE_LEFT_OUT`. A capture that stayed for desktop audio that is not in the saved file (`keepDesktopTrack`) is named in `DESKTOP_AUDIO_LEFT_OUT`.
 - **Deleted meanwhile:** a file that is gone before its entry starts is skipped and named in `FILE_MISSING`. An entry that has started is read to its end.

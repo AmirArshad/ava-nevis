@@ -357,9 +357,9 @@ the same document (2026-09-04); Linux renderer smoke was recorded 2026-09-05
 
 ## v0.5.1 Audio-only Recordings And Record Banner
 
-Start each row without Parakeet installed unless it says otherwise. Run on packaged Windows, macOS and Linux builds. First-launch setup and the Downloads indicator are in the [add-ons checklist](local-ai-addons-checklist.md#v051-onboarding-downloads-chat-and-cuda-13-upgrade).
+Start each row without a transcription model installed unless it says otherwise. Run on packaged Windows, macOS and Linux builds. First-launch setup and the Downloads indicator are in the [add-ons checklist](local-ai-addons-checklist.md#v051-onboarding-downloads-chat-and-cuda-13-upgrade).
 
-- [ ] **Start without Parakeet:** Every start shows “Parakeet v3 isn’t set up” with **Cancel**, **Record audio only** and **Set up Parakeet**. Cancel starts nothing. **Set up Parakeet** opens **Settings → Transcription** and does not record.
+- [ ] **Start without a transcription model:** Every start shows “No transcription model is set up” with **Cancel**, **Record audio only** and **Set up transcription**. Cancel starts nothing. **Set up transcription** opens **Settings → Transcription** without choosing an engine and does not record. With one engine chosen but not set up and another ready, the prompt names the chosen engine and offers **Open Transcription settings**.
 - [ ] **Record audio only:** Record and stop. The recording is saved and plays, Activity shows **Audio only**, and nothing is queued. Repeat for mic-only and desktop-only capture.
 - [ ] **Transcribe later:** In History, the recording offers **Set up transcription**, then **View progress** during setup, then **Transcribe** when Parakeet is ready. The transcript is correct, and Copy, Export and Summary become available.
 - [ ] **No automatic queueing:** Finish Parakeet setup and relaunch. Audio-only recordings stay untranscribed until you select **Transcribe**, and they are not counted in the resume banner.

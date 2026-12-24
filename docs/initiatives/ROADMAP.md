@@ -196,13 +196,13 @@ The work ran in six phases, including a code-health phase that splits the larges
 
 In progress on `release/0.5.4` since `2026-12-24`: the language and set-up fixes come first, then recorder timing and the runtime upgrades. It is built on macOS and then tested on Windows and Linux. Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. The runtime and recorder work needs checks on real hardware. The language and set-up fixes were added on `2026-12-23`.
 
-- **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
+- **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.4`), with one version on all three systems. Where it comes from is still to be decided.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
 - **Half-size (`fp16`) Parakeet for GPU**, a 1.5 GB download instead of 2.5 GB. Speed and VRAM still need measuring.
 - **Held runtime & packaging upgrades** (`onnx-asr 0.13.0`, `@electron/asar 4.3.4+` with `electron-builder` 27, Python `3.15`, and `H-10` Stage 2 `backend/` bytecode).
 - **Recorder timing.** A sound source that stalls and comes back stays in step with the other one.
 - **Transcribe saved recordings with any installed model.** A recording saved without a transcript works with the engine chosen in Settings, Parakeet v3 or Qwen3-ASR.
-- **One language from recording to summary and Chat.** The language of a recording carries through without asking again, and a correct transcript no longer fails with a false language mismatch.
+- **Languages from recording to summary and Chat** (design approved `2026-12-24`). The set-up asks which languages you record in and suggests the engine that fits. A summary is in the language of the recording unless another one is chosen, no summary is refused because of its language, and Chat answers in the language of the message. A correct transcript no longer fails with a false language mismatch.
 - **Clearer set-up.** The summary set-up button opens Summaries & Chat, and the prompt for a missing transcription model no longer assumes Parakeet.
 
 ### v0.5.5 — Storage location & backup restore
@@ -243,6 +243,8 @@ Revisit after the core workflow is dependable:
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
+- **Translating a whole transcript** into another language, line by line. A summary in another language than the recording comes first, in `v0.5.4`.
+- **Switching the transcription engine by itself** from the language chosen on Record, when the chosen engine does not have that language. Until then the app says which engine fits and the user switches.
 - **Semantic search** across transcripts.
 - **Device and model presets** beyond audio cleanup defaults.
 

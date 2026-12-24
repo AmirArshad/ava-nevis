@@ -135,7 +135,7 @@ Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin and is wired to the
 shared `b13171` runtime (`b12631` and later carry
 the loop-layer scale fix `690b87d8`) with 32,768-token context, bounded
 minimal-reasoning settings (`--reasoning auto`, `--reasoning-effort minimal`,
-`--reasoning-budget 256`), `check_summary_language` reasoning-budget token
+`--reasoning-budget 256`), language-check reasoning-budget token
 headroom (`96 + min(reasoningBudget, 512)`), and truncated single-line CLI
 prompt-echo stripping (`17.88 GiB` peak RSS verified on Apple Silicon M4 Pro
 Metal 32k). The memory recommendation is 24 GiB VRAM or 32 GiB unified memory.
