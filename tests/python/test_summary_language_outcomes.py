@@ -9,7 +9,8 @@ import summaries.summary_language as summary_language
 import summaries.summary_runner as runner
 from summaries.llama_runtime import LlamaServerHttpError, SummaryRuntimeError
 from summaries.summary_language import (
-    LANGUAGE_NAMES, OTHER_LANGUAGE, PASSED, UNSURE, build_language_check_prompt, check_output_language, names_language,
+    LANGUAGE_NAMES, OTHER_LANGUAGE, PASSED, UNSURE, build_language_check_prompt, check_output_language, language_instruction,
+    names_language,
 )
 from summaries.summary_pipeline import SummaryValidationError
 
@@ -117,6 +118,32 @@ def test_names_times_and_numbers_are_to_stay_as_they_were_said():
         'Keep the JSON keys and the Unknown/null sentinels unchanged',
     ):
         assert rule in system['content']
+
+
+def _system(language, transcript_language, build=runner.build_chunk_summary_messages):
+    return build({'text': ITALIAN}, language=language, transcript_language=transcript_language)[0]['content']
+
+
+def test_the_weekdays_of_both_languages_stand_side_by_side_when_the_languages_differ():
+    assert (
+        'The weekdays in Persian = English: دوشنبه = Monday, سه\u200cشنبه = Tuesday, چهارشنبه = Wednesday, '
+        'پنجشنبه = Thursday, جمعه = Friday, شنبه = Saturday, یکشنبه = Sunday. '
+    ) in _system('en', 'fa')
+    assert 'The weekdays in English = Persian: Monday = دوشنبه, ' in _system('fa', 'en')
+    assert 'Thursday = پنجشنبه, Friday = جمعه, ' in _system('fa', 'en')
+    # Two languages of seven names each, whatever the pair.
+    for language in LANGUAGE_NAMES:
+        for transcript_language in LANGUAGE_NAMES:
+            added = len(language_instruction(language, transcript_language)) - len(language_instruction(language))
+            assert added < 420, (language, transcript_language)
+
+
+def test_without_two_known_languages_there_are_no_weekdays_and_the_merge_never_needs_them():
+    for language, transcript_language in (('fa', 'fa'), ('en', 'en'), ('en', None), ('en', 'xx')):
+        assert 'The weekdays in' not in _system(language, transcript_language)
+    # The chunk summaries are already in the language of the summary.
+    merge = runner.build_final_merge_messages([SHORT_SUMMARY], language='en')
+    assert 'The weekdays in' not in merge[0]['content']
 
 
 SECOND = {'summary': 'The second text says in clear English that the speaker makes a short test recording.'}

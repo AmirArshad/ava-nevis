@@ -41,6 +41,9 @@ test('real composition-root CLI builder propagates language and hash without cha
   assert.equal(args[args.indexOf('--language') + 1], 'es');
   assert.equal(args[args.indexOf('--language-source') + 1], 'recording');
   assert.equal(args[args.indexOf('--transcript-language') + 1], 'it');
+  const unknown = context.buildSummaryArgs({ meetingId: 'id', transcriptPath: 'meeting.md', runtimeDir: 'runtime', modelPath: 'model.gguf', modelId, summaryLanguage: 'es', summaryLanguageSource: 'chosen', transcriptLanguage: null, sourceTranscriptHash: 'sha256:fixture' });
+  assert.equal(unknown.includes('--transcript-language'), false);
+  assert.equal(unknown[unknown.indexOf('--source-transcript-hash') + 1], 'sha256:fixture');
   assert.equal(args[args.indexOf('--source-transcript-hash') + 1], 'sha256:fixture');
   assert.equal(args[args.indexOf('--model-id') + 1], modelId);
   assert.equal(args[args.indexOf('--tag') + 1], 'meeting');

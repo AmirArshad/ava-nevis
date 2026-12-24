@@ -86,7 +86,7 @@ function createManagedProcessArgs(context) {
       args.push('--validate-runtime');
     } else {
       args.push('--transcript', transcriptPath, '--language', summaryLanguage,
-        '--language-source', summaryLanguageSource, '--transcript-language', transcriptLanguage,
+        '--language-source', summaryLanguageSource, ...(transcriptLanguage ? ['--transcript-language', transcriptLanguage] : []),
         '--source-transcript-hash', sourceTranscriptHash);
       if (speakerNames && Object.keys(speakerNames).length) {
         args.push('--speaker-names-json', JSON.stringify(speakerNames));

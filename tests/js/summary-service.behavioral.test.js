@@ -57,6 +57,7 @@ function createHarness({
     id: 'meeting_1',
     transcriptPath,
     transcriptionStatus: 'completed',
+    language: 'en',
     ...(meetingTag ? { tag: meetingTag } : {}),
     ...meetingFields,
     ai: {
@@ -138,7 +139,7 @@ function createHarness({
       '--output-markdown', options.outputMarkdown,
       '--language', options.summaryLanguage,
       '--language-source', options.summaryLanguageSource,
-      '--transcript-language', options.transcriptLanguage,
+      ...(options.transcriptLanguage ? ['--transcript-language', options.transcriptLanguage] : []),
       '--source-transcript-hash', options.sourceTranscriptHash,
       '--model-id', options.modelId,
       '--speaker-names-json', JSON.stringify(options.speakerNames),
@@ -470,20 +471,22 @@ test('the summary language, its source, the recording language and the check are
     // An English summary of an Italian recording that says Bulgarian on Record: the words win.
     [{ textLanguage: 'it', language: 'bg' }, 'en', 'chosen', 'it', 'unsure'],
     [{ textLanguage: 'it', language: 'bg' }, 'it', 'recording', 'it', 'passed'],
-    // Too little speech: the choice on Record. With Auto: English.
+    // Too little speech: the choice on Record. With Auto it counts as English, and the runner is not told so.
     [{ textLanguage: null, language: 'fa' }, 'fa', 'recording', 'fa', 'passed'],
-    [{ textLanguage: null, language: 'auto' }, 'en', 'recording', 'en', 'passed'],
+    [{ textLanguage: null, language: 'auto' }, 'en', 'recording', null, 'passed'],
+    [{ textLanguage: null, language: 'auto' }, 'fa', 'chosen', null, 'passed'],
   ];
-  for (const [meetingFields, language, languageSource, transcriptLanguage, languageCheck] of cases) {
-    const harness = createHarness({ meetingFields, summaryMetadata: { language, languageSource, transcriptLanguage, languageCheck } });
+  for (const [meetingFields, language, languageSource, known, languageCheck] of cases) {
+    const transcriptLanguage = known || 'en';
+    const harness = createHarness({ meetingFields, summaryMetadata: { language, languageSource, transcriptLanguage: known || undefined, languageCheck } });
     const result = await harness.handlers['generate-summary']({}, {
       // What the page says about the recording is not used.
       ...confirmedOptions, summaryLanguage: language, summaryLanguageSource: languageSource, transcriptLanguage: 'de',
     });
     const args = harness.getSpawnedArgs()[1];
     assert.deepEqual(
-      ['--language', '--language-source', '--transcript-language'].map((flag) => args[args.indexOf(flag) + 1]),
-      [language, languageSource, transcriptLanguage],
+      ['--language', '--language-source', '--transcript-language'].map((flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null)),
+      [language, languageSource, known],
     );
     const saved = result.meeting.ai.summary;
     assert.deepEqual(
@@ -820,6 +823,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
     id: 'meeting_1',
     transcriptPath,
     transcriptionStatus: 'completed',
+    language: 'en',
     ai: {},
   };
   const summaryResult = {
@@ -1148,7 +1152,6 @@ test('M1: CLI fallback summary strictly releases resident llama-server before sp
         metadata: {
           language: 'en',
           languageSource: 'chosen',
-          transcriptLanguage: 'en',
           languageCheck: 'passed',
           modelId: 'qwen3.5-9b-q4-k-m',
           languagePolicyVersion: 'summary-language-v6',

@@ -3,6 +3,8 @@
 One entry per language of `summary_language.LANGUAGE_NAMES`, sorted by its English name, plus the second
 script of Chinese and Punjabi. The words of a group stand in the order of its key list, with " | " between
 them. A test checks that every group is complete. Plain, common words; titles, not sentences.
+
+`WEEKDAYS` is for the prompt and not for the page.
 """
 from __future__ import annotations
 
@@ -26,6 +28,52 @@ SECTION_KEYS = (
     "tradeoffs_and_concerns", "next_experiments", "musical_ideas", "lyrics_and_themes", "mix_and_arrangement",
     "next_takes", "key_points", "outcomes_and_takeaways",
 )
+
+# Monday to Sunday, as `Intl.DateTimeFormat(code, { weekday: "long" })` of Node writes them (Unicode CLDR).
+# tests/js/summary-weekday-names.test.js compares them. The Intl of Electron lacks some of these languages
+# and answers with English for them, so the names cannot come from the app while it runs.
+WEEKDAYS: Dict[str, str] = {
+    "ar": "الاثنين | الثلاثاء | الأربعاء | الخميس | الجمعة | السبت | الأحد",
+    "bg": "понеделник | вторник | сряда | четвъртък | петък | събота | неделя",
+    "yue": "星期一 | 星期二 | 星期三 | 星期四 | 星期五 | 星期六 | 星期日",
+    "zh": "星期一 | 星期二 | 星期三 | 星期四 | 星期五 | 星期六 | 星期日",
+    "hr": "ponedjeljak | utorak | srijeda | četvrtak | petak | subota | nedjelja",
+    "cs": "pondělí | úterý | středa | čtvrtek | pátek | sobota | neděle",
+    "da": "mandag | tirsdag | onsdag | torsdag | fredag | lørdag | søndag",
+    "nl": "maandag | dinsdag | woensdag | donderdag | vrijdag | zaterdag | zondag",
+    "en": "Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday",
+    "et": "esmaspäev | teisipäev | kolmapäev | neljapäev | reede | laupäev | pühapäev",
+    "fil": "Lunes | Martes | Miyerkules | Huwebes | Biyernes | Sabado | Linggo",
+    "fi": "maanantai | tiistai | keskiviikko | torstai | perjantai | lauantai | sunnuntai",
+    "fr": "lundi | mardi | mercredi | jeudi | vendredi | samedi | dimanche",
+    "de": "Montag | Dienstag | Mittwoch | Donnerstag | Freitag | Samstag | Sonntag",
+    "el": "Δευτέρα | Τρίτη | Τετάρτη | Πέμπτη | Παρασκευή | Σάββατο | Κυριακή",
+    "hi": "सोमवार | मंगलवार | बुधवार | गुरुवार | शुक्रवार | शनिवार | रविवार",
+    "hu": "hétfő | kedd | szerda | csütörtök | péntek | szombat | vasárnap",
+    "id": "Senin | Selasa | Rabu | Kamis | Jumat | Sabtu | Minggu",
+    "it": "lunedì | martedì | mercoledì | giovedì | venerdì | sabato | domenica",
+    "ja": "月曜日 | 火曜日 | 水曜日 | 木曜日 | 金曜日 | 土曜日 | 日曜日",
+    "ko": "월요일 | 화요일 | 수요일 | 목요일 | 금요일 | 토요일 | 일요일",
+    "lv": "Pirmdiena | Otrdiena | Trešdiena | Ceturtdiena | Piektdiena | Sestdiena | Svētdiena",
+    "lt": "pirmadienis | antradienis | trečiadienis | ketvirtadienis | penktadienis | šeštadienis | sekmadienis",
+    "mk": "понеделник | вторник | среда | четврток | петок | сабота | недела",
+    "ms": "Isnin | Selasa | Rabu | Khamis | Jumaat | Sabtu | Ahad",
+    "mt": "It-Tnejn | It-Tlieta | L-Erbgħa | Il-Ħamis | Il-Ġimgħa | Is-Sibt | Il-Ħadd",
+    "fa": "دوشنبه | سه‌شنبه | چهارشنبه | پنجشنبه | جمعه | شنبه | یکشنبه",
+    "pl": "poniedziałek | wtorek | środa | czwartek | piątek | sobota | niedziela",
+    "pt": "segunda-feira | terça-feira | quarta-feira | quinta-feira | sexta-feira | sábado | domingo",
+    "pa": "ਸੋਮਵਾਰ | ਮੰਗਲਵਾਰ | ਬੁੱਧਵਾਰ | ਵੀਰਵਾਰ | ਸ਼ੁੱਕਰਵਾਰ | ਸ਼ਨੀਵਾਰ | ਐਤਵਾਰ",
+    "ro": "luni | marți | miercuri | joi | vineri | sâmbătă | duminică",
+    "ru": "понедельник | вторник | среда | четверг | пятница | суббота | воскресенье",
+    "sk": "pondelok | utorok | streda | štvrtok | piatok | sobota | nedeľa",
+    "sl": "ponedeljek | torek | sreda | četrtek | petek | sobota | nedelja",
+    "es": "lunes | martes | miércoles | jueves | viernes | sábado | domingo",
+    "sv": "måndag | tisdag | onsdag | torsdag | fredag | lördag | söndag",
+    "th": "วันจันทร์ | วันอังคาร | วันพุธ | วันพฤหัสบดี | วันศุกร์ | วันเสาร์ | วันอาทิตย์",
+    "tr": "Pazartesi | Salı | Çarşamba | Perşembe | Cuma | Cumartesi | Pazar",
+    "uk": "понеділок | вівторок | середа | четвер | пʼятниця | субота | неділя",
+    "vi": "Thứ Hai | Thứ Ba | Thứ Tư | Thứ Năm | Thứ Sáu | Thứ Bảy | Chủ Nhật",
+}
 
 LABELS: Dict[str, Dict[str, str]] = {
     "ar": {

@@ -46,7 +46,7 @@ const {
 const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
-const { resolveRecordingLanguage } = require('../renderer/summary-language-helpers');
+const { SAME_AS_RECORDING, resolveSummaryChoice } = require('../renderer/summary-language-helpers');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const { hashTranscriptTextLF } = require('./transcript-hashes');
 const { isTranscriptWithoutSpeech } = require('../main-process/transcript-speech');
@@ -450,8 +450,9 @@ function createSummaryService(deps) {
         throw new Error('generate-summary requires the hash of the transcript');
       }
       // Main's own answer, from the words it has just read. A language the page sends is not used.
-      const transcriptLanguage = resolveRecordingLanguage(meeting, languagePolicy.languages);
-      if (summaryLanguageSource === 'recording' && summaryLanguage !== transcriptLanguage) {
+      // Without any sign of it the recording counts as English; `recordingLanguage` is then null and the model is told nothing.
+      const { language: transcriptLanguage, recordingLanguage } = resolveSummaryChoice(meeting, SAME_AS_RECORDING, languagePolicy);
+      if (summaryLanguageSource === SAME_AS_RECORDING && summaryLanguage !== transcriptLanguage) {
         clearActiveSummaryGeneration();
         throw new Error('The language of this recording has changed. Open the summary window and try again.');
       }
@@ -785,7 +786,7 @@ function createSummaryService(deps) {
           modelId: selectedModelId,
           summaryLanguage,
           summaryLanguageSource,
-          transcriptLanguage,
+          transcriptLanguage: recordingLanguage,
           sourceTranscriptHash,
           inferenceDescriptor: withSummaryKvCacheType(
             artifact.inference || { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true },
@@ -920,7 +921,7 @@ function createSummaryService(deps) {
 
             if (result.metadata.language !== summaryLanguage
               || result.metadata.languageSource !== summaryLanguageSource
-              || result.metadata.transcriptLanguage !== transcriptLanguage
+              || (result.metadata.transcriptLanguage ?? null) !== recordingLanguage
               || !['passed', 'unsure'].includes(result.metadata.languageCheck)
               || result.metadata.modelId !== selectedModelId
               || result.metadata.languagePolicyVersion !== languagePolicy.version

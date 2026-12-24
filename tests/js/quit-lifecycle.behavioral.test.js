@@ -684,7 +684,7 @@ test('F2: generate-summary enters metadata before update-ai; quit abort cannot k
       model: 'qwen3.5-9b-q4-k-m',
       generatedAt: new Date().toISOString(),
       ...summaryConfirmation(transcriptPath),
-      language: 'en', languageSource: 'chosen', transcriptLanguage: 'en', languageCheck: 'passed',
+      language: 'en', languageSource: 'chosen', languageCheck: 'passed',
       modelId: 'qwen3.5-9b-q4-k-m', languagePolicyVersion: 'summary-language-v6',
     },
     summary: { overview: 'ok' },
