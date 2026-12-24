@@ -40,7 +40,10 @@ from .answer_language import (
     GROUNDED_REQUEST_RULE,
     LANGUAGE_RULE,
     QUOTE_RULE,
+    REQUEST_CHECK_FORMAT,
     ChatLanguage,
+    build_request_check_messages,
+    find_language_to_check,
     hide_language_line,
     language_note,
     longest_weekday_note,
@@ -59,6 +62,7 @@ from .citation_verifier import (
     build_repair_prompt,
     build_sources_prompt,
     clip_repair_output,
+    json_objects,
     parse_qa_json,
     sources_response_format,
     strip_model_artifacts,
@@ -93,6 +97,8 @@ _IGNORED_PERIOD_NOTE = (
     "also those dated outside the period named in this question.)"
 )
 _MARKS_NOTE = "(End every paragraph, bullet and table row with the [Ek] of its passages, also when they are in another language than the answer.)"
+# Enough for a sentence of the user in any script.
+_REQUEST_CHECK_TOKENS = 160
 _DIRECT_FULL_EVIDENCE_ACK = "Understood. I have the recording passages ready and will cite them inline with [Ek]."
 
 
@@ -814,10 +820,11 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         allow_stream: bool = False,
         json_mode: bool = True,
         response_format: Optional[Dict[str, Any]] = None,
+        token_limit: int = MAX_GENERATION_TOKENS,
     ) -> str:
         nonlocal reached_limit
         reached_limit = False
-        max_tokens = budget.generation_tokens(turn_messages)
+        max_tokens = min(token_limit, budget.generation_tokens(turn_messages))
         if mode == "server":
             on_draft = (
                 (lambda preview: emit_progress(
@@ -874,12 +881,37 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 timeout_seconds=DEFAULT_HTTP_TIMEOUT_SECONDS,
             )
 
+    def find_unreported_request(answer: str) -> Optional[str]:
+        """A request that the model followed without a word about it. The answer is safe whatever happens here."""
+        nonlocal reached_limit
+        language = budget.language
+        written = find_language_to_check(answer, question, language) if answer else None
+        if not written:
+            return None
+        said = [*language.unseen, question]
+        answer_reached_limit = reached_limit
+        thinks = isinstance(descriptor, dict) and descriptor.get("disableThinking") is False
+        try:
+            reply = complete(
+                build_request_check_messages(said, written),
+                response_format=REQUEST_CHECK_FORMAT,
+                token_limit=MAX_GENERATION_TOKENS if thinks else _REQUEST_CHECK_TOKENS,
+            )
+        except (OSError, RuntimeError, ValueError):
+            return None
+        finally:
+            reached_limit = answer_reached_limit
+        words = next((parsed["words"] for parsed in json_objects(reply) if isinstance(parsed.get("words"), str)), "")
+        return read_language_request(f"{written}: {words}", said)
+
     def language_fields(answer: str, *requests: Any) -> Dict[str, str]:
         """What the chat has to know. `requests` is what the model said, the first try first."""
         language = budget.language
+        # The app's own sentence says nothing about the language of the model.
+        answer = "" if answer == INSUFFICIENT_EVIDENCE_MESSAGE else answer
         asked = next(filter(None, (
             read_language_request(request, [question, *language.unseen]) for request in requests
-        )), None)
+        )), None) or find_unreported_request(answer)
         expected = language.message if asked == AUTO else (asked or language.answer)
         # A finished answer is long enough to tell. It follows a message that is not, unless a request holds.
         written = read_language(answer) or expected

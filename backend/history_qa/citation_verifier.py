@@ -148,7 +148,7 @@ def _extract_balanced_json_object(text: str) -> Optional[str]:
     return None
 
 
-def _json_objects(raw_text: Any) -> Iterator[Dict[str, Any]]:
+def json_objects(raw_text: Any) -> Iterator[Dict[str, Any]]:
     cleaned = strip_model_artifacts(raw_text)
     for candidate in (cleaned, _extract_balanced_json_object(cleaned)):
         if not candidate:
@@ -163,7 +163,7 @@ def _json_objects(raw_text: Any) -> Iterator[Dict[str, Any]]:
 
 def parse_qa_json(raw_text: Any) -> Optional[Dict[str, Any]]:
     """Parse strict Q&A JSON output after stripping thinking/code chrome."""
-    for parsed in _json_objects(raw_text):
+    for parsed in json_objects(raw_text):
         if "insufficientEvidence" in parsed and not isinstance(parsed["insufficientEvidence"], bool):
             continue
         if "answerMarkdown" in parsed and not isinstance(parsed["answerMarkdown"], str):
@@ -605,7 +605,7 @@ def add_sources(raw_output: Any, failed: Dict[str, Any], reply: Any) -> str:
     """
     if parse_qa_json(reply) is not None:
         return str(reply)
-    sources = next((parsed["sources"] for parsed in _json_objects(reply) if isinstance(parsed.get("sources"), dict)), {})
+    sources = next((parsed["sources"] for parsed in json_objects(reply) if isinstance(parsed.get("sources"), dict)), {})
     lines = failed["draft"].splitlines()
     for number, item in enumerate(failed["uncited"], start=1):
         named = sources.get(str(number))

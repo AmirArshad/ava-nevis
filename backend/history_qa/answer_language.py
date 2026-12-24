@@ -4,8 +4,10 @@ An answer is in the language of the message, or in the one the user asked for. T
 that the user asked for one: `languageRequest` in the JSON of a grounded answer, a line
 `[LANGUAGE fr: ...]` in General chat. It has to copy the words of the user that ask for it, and
 the request counts only when they are in the user's messages. So a sentence in a recording can
-never set the language of a chat. Main keeps the request with the chat and sends it with every
-later question, because the model only sees the last turns.
+never set the language of a chat. A small model may follow a request and not report it, so an answer
+in an unexpected language leads to one small question about the user's messages alone. Main keeps
+the request with the chat and sends it with every later question, because the model only sees the
+last turns.
 """
 
 from __future__ import annotations
@@ -187,6 +189,55 @@ def read_language_request(raw: Any, messages: Sequence[str]) -> Optional[str]:
         if f" {words} " in f" {message} " or (_UNSPACED_RE.search(words) and words in message):
             return AUTO if code == AUTO else match.group(1)
     return None
+
+
+def find_language_to_check(answer: str, question: str, language: ChatLanguage) -> Optional[str]:
+    """The language of an answer, when it is worth asking if the user wants to have it from now on.
+
+    An answer in an unexpected language follows a request, or a task ("translate this"), or is a
+    slip. In the expected language only a message that names it can ask for it to hold.
+    """
+    named = [code for code, name in LANGUAGE_NAMES.items() if f" {name.casefold()} " in f" {_words(question)} "]
+    # A short answer is often not certain. It is enough that it does not look like the expected language.
+    written = read_language(answer)
+    if written is None:
+        text = _CITATION_RE.sub(" ", _QUOTED_RE.sub(" ", answer))
+        guess = detect_text_language(text)
+        pair = {guess, language.answer} & DETECTABLE_LANGUAGES
+        written = guess if guess and detect_text_language(text, hint=language.answer, candidates=pair) == guess else None
+    written = written or next((code for code in named if code != language.requested), None)
+    if not written or written == language.requested:
+        return None
+    return written if written in named or (language.answer and written != language.answer) else None
+
+
+def build_request_check_messages(messages: Sequence[str], written: str) -> List[Dict[str, str]]:
+    """Ask for the user's words that want answers in `written`. No recording is part of it."""
+    name = LANGUAGE_NAMES.get(written, written)
+    return [
+        {
+            "role": "system",
+            "content": "\n".join([
+                f"You read messages that a user wrote to an assistant. Does the user say that the assistant should answer in {name}?",
+                f'If so, copy the exact words that say it, in the user\'s language, for example "answer in {name}" or "{name} from now on".',
+                f'Leave words empty when the user only mentions {name}, or wants one text in it: "translate this into {name}", "write that email in {name}".',
+                'Reply ONLY with JSON: {"words": ""}',
+            ]),
+        },
+        {"role": "user", "content": "\n\n".join(messages)},
+    ]
+
+
+REQUEST_CHECK_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "request_words",
+        "strict": True,
+        "schema": {
+            "type": "object", "properties": {"words": {"type": "string"}}, "required": ["words"], "additionalProperties": False,
+        },
+    },
+}
 
 
 def split_language_line(reply: str) -> Tuple[str, str]:
