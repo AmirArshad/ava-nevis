@@ -6,7 +6,7 @@ import pytest
 
 from backend.history_qa import qa_runner
 from backend.history_qa.qa_runner import execute_qa_request
-from backend.history_qa.quote_translations import MAX_QUOTES, MAX_QUOTE_CHARS
+from backend.history_qa.quote_translations import MAX_QUOTES, MAX_QUOTE_CHARS, Quote, QuotesToTranslate, add_translations
 
 ENGLISH = {
     "evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Offsite", "speaker": "Anna", "startSec": 5,
@@ -151,6 +151,42 @@ def test_only_so_many_quotes_are_translated(ask):
     shown = ask(IN_ENGLISH, _grounded(answer), _translations(*[f"this is the point {number}" for number in range(MAX_QUOTES)]), evidence=[many])
     assert shown.count("(this is the point") == MAX_QUOTES
     assert shown.endswith(f"“{spoken[-1]}” [E2]")
+
+
+PRICE = "Il prezzo è di 1.500 euro dal 14 marzo"
+
+
+@pytest.mark.parametrize("quote, translation, usable", [
+    (PRICE, "The price is 15,000 euros from March 4", False),
+    (PRICE, "The price is 1,500 euros from March 4", False),
+    (PRICE, "The price is 1.5 euros from March 14", False),
+    (PRICE, "The price is 1,500 euros from March 14", True),
+    (PRICE, "The price is 1 500 euros from March 14th", True),
+    (PRICE, "The price is 1500 euros from March 14", True),
+    (PRICE, "قیمت از ۱۴ مارس ۱٬۵۰۰ یورو است", True),
+    (PRICE, "السعر ١٬٥٠٠ يورو من ١٤ مارس", True),
+    (PRICE, "قیمت از ۴ مارس ۱٬۵۰۰ یورو است", False),
+    # In words, or left out: nothing here is a wrong number.
+    (PRICE, "The price is fifteen hundred euros from the fourteenth of March", True),
+    ("Costa 1.500,50 euro", "It costs 1,500.50 euros", True),
+    ("Costa 1.500,50 euro", "It costs 1,500.05 euros", False),
+    ("Sono 3,5 milioni", "It is 3.5 million", True),
+    ("Sono 3,5 milioni", "It is 3.50 million", True),
+    ("Sono 3,5 milioni", "It is 35 million", False),
+    ("Sono 3,5 milioni", "It is 3 million", False),
+    ("قیمت ۱٬۵۰۰ یورو و ۳٫۵ درصد است", "The price is 1,500 euros and 3.5 percent", True),
+    ("कीमत 1,50,000 रुपये है", "The price is 150,000 rupees", True),
+    ("Ci vediamo alle 14.30 del 14.03.2025", "We meet at 14:30 on March 14, 2025", True),
+    ("Ci vediamo alle 14.30 del 14.03.2025", "We meet at 14:30 on 14/3/2025", True),
+    ("Ci vediamo alle 14.30 del 14.03.2025", "We meet at 13:40 on March 14, 2025", False),
+    ("On se voit à 14h30", "We meet at 14:30", True),
+    ("Il 14 300 persone", "On the 14th, 300 people", True),
+    ("Il prezzo è fisso", "The price is fixed at 20", False),
+])
+def test_a_translation_with_another_number_is_left_out(quote, translation, usable):
+    wanted = QuotesToTranslate((Quote(quote, 0, len(quote) + 2),), (quote,), "xx", ())
+    shown = add_translations(f"“{quote}” [E2]", wanted, _translations(translation))
+    assert shown == (f"“{quote}” ({translation}) [E2]" if usable else f"“{quote}” [E2]")
 
 
 def test_a_one_shot_run_does_not_load_the_model_again(monkeypatch):

@@ -8,6 +8,7 @@ translations. What the model returns goes into brackets and never into the quota
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Sequence, Set, Tuple
 
@@ -27,6 +28,9 @@ MAX_QUOTE_CHARS = 300
 _HAS_BRACKET_RE = re.compile(r"[\s>]*(?:\[E\d+\]\s*)*[.,;:!?؟،。]?[\s>]*(?:\[E\d+\]\s*)*[(（]")
 _TRAILING_MARKS_RE = re.compile(r"\s*(?:\[E\d+\]\s*)+[.!?؟。]?\s*$")
 _NOT_IN_A_TRANSLATION_RE = re.compile(r"[\"“”„«»「」|`]|\[E\d+\]")
+_NUMBER_RE = re.compile(r"\d+(?:[.,:'’٬٫،]\d+)*")
+# "1 500" is one number, and "on the 14 300 people" is two.
+_SPACED_NUMBER_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)")
 
 
 @dataclass(frozen=True)
@@ -126,6 +130,41 @@ def translation_token_limit(wanted: QuotesToTranslate) -> int:
     return 100 + sum(len(text) + 20 for text in wanted.texts)
 
 
+def _read_number(written: str) -> Tuple[str, List[str]]:
+    """A number without its separators, "" for a date, and its parts: "1.500,50" is 1500.5."""
+    parts = re.findall(r"\d+", written)
+    marks = re.findall(r"\D", written)
+    fraction = ""
+    if marks and (len(parts[-1]) != 3 or marks[-1] in "٫:" or (len(marks) > 1 and marks[-1] != marks[-2])):
+        fraction = parts.pop()
+        marks.pop()
+    # Groups of three digits, and in India of two before the last one.
+    grouped = len(parts[0]) <= 3 and len(parts[-1]) == 3 and len(set(marks)) == 1 and all(len(part) in (2, 3) for part in parts[1:-1])
+    if marks and not grouped:
+        return "", [str(int(part)) for part in (*parts, fraction) if part]
+    whole = str(int("".join(parts)))
+    return f"{whole}.{fraction.rstrip('0')}".rstrip("."), [whole, *([str(int(fraction))] if fraction else [])]
+
+
+def _has_only_numbers_of(translation: str, quote: str) -> bool:
+    """Whether every number in digits is also in the quote, however either of them writes it."""
+    def readings(text: str) -> List[List[Tuple[str, List[str]]]]:
+        text = "".join(str(unicodedata.decimal(character, character)) for character in unicodedata.normalize("NFKC", text))
+        joined = _SPACED_NUMBER_RE.sub(lambda match: match.group().replace(" ", ""), text)
+        return [[_read_number(written) for written in _NUMBER_RE.findall(version)] for version in dict.fromkeys((text, joined))]
+
+    quoted = readings(quote)
+    # A date gives its parts, and "3,5" is not a 3.
+    known = {number for reading in quoted for whole, parts in reading for number in ([whole] if whole else parts)}
+    sequences = [f" {' '.join(part for _, parts in reading for part in parts)} " for reading in quoted]
+
+    def is_known(whole: str, parts: List[str]) -> bool:
+        # "14:30" for "14h30", and one date for another way to write it.
+        return whole in known or (len(parts) > 1 and any(f" {' '.join(parts)} " in sequence for sequence in sequences))
+
+    return any(all(is_known(*number) for number in reading) for reading in readings(translation))
+
+
 def add_translations(markdown: str, wanted: QuotesToTranslate, reply: Any) -> str:
     """The answer with the translations that can be used. Each other quote stays as it is."""
     given = next((parsed["translations"] for parsed in json_objects(reply) if isinstance(parsed.get("translations"), dict)), {})
@@ -140,6 +179,7 @@ def add_translations(markdown: str, wanted: QuotesToTranslate, reply: Any) -> st
             letters_only(translation)
             and letters_only(translation) != letters_only(text)
             and len(translation) <= 3 * len(text) + 60
+            and _has_only_numbers_of(translation, text)
             and detect_text_language(translation, candidates=candidates) not in wanted.spoken
         ):
             usable[text] = translation
