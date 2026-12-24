@@ -587,10 +587,11 @@ def build_repair_prompt(
     parts = [
         header,
         guidance,
-        '{"answerMarkdown": "<concise Markdown answer citing [E1] etc.>", "citedEvidenceIds": ["E1"], "insufficientEvidence": false}',
+        "Keep the languages of the answer and of its quotes, and what languageRequest says.",
+        '{"languageRequest": "", "answerMarkdown": "<concise Markdown answer citing [E1] etc.>", "citedEvidenceIds": ["E1"], "insufficientEvidence": false}',
         f"Valid evidence IDs: {valid_ids or 'none'}",
         "If the evidence does not clearly support an answer, return:",
-        '{"answerMarkdown": "", "citedEvidenceIds": [], "insufficientEvidence": true}',
+        '{"languageRequest": "", "answerMarkdown": "", "citedEvidenceIds": [], "insufficientEvidence": true}',
     ]
     if include_previous_output:
         parts.extend(["Previous output:", clip_repair_output(raw_output)])

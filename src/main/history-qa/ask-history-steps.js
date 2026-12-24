@@ -15,6 +15,7 @@ const {
   sanitizeSummaryErrorDetails,
 } = require('../../main-process/ai-progress-helpers');
 const { redactSensitiveText } = require('../../ai-progress-sanitizer');
+const { buildChatLanguage, pickLanguageHint } = require('./answer-language');
 const { buildChatHistoryTurns } = require('./chat-history');
 const { HISTORY_QA_CANCEL_CODE, createQaCancelError, awaitAbortable } = require('./llama-server-binary');
 const { filterMessagesToScope, summarizePriorTurns } = require('./retrieval-context');
@@ -158,6 +159,7 @@ function createAskHistorySteps(context) {
 
     const { threadContext, priorTurnContext } = summarizePriorTurns(existingMessages);
 
+    const chatLanguage = buildChatLanguage(chatTurn.thread);
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     const indexPath = historySearchService.getIndexPath();
     const retrievalPayload = {
@@ -167,6 +169,7 @@ function createAskHistorySteps(context) {
       ...(historyTurns.length > 0 ? { history: historyTurns } : {}),
       ...(threadContext ? { threadContext } : {}),
       ...(priorTurnContext ? { priorTurnContext } : {}),
+      ...(chatLanguage ? { chatLanguage } : {}),
       ...(ignorePeriod ? { ignorePeriod } : {}),
       sync: false,
     };
@@ -294,6 +297,8 @@ function createAskHistorySteps(context) {
     const finalEvidenceCount = isGeneralChat
       ? 0
       : (Number(qaResult.evidenceCount) || evidence.length);
+    const model = getModelById('summary', frozenModelId) || getRetiredSummaryModelById(frozenModelId);
+    const languageHint = pickLanguageHint({ thread: chatTurn.thread, model, qaResult });
     const persisted = await chatThreadStore.appendTurn(chatTurn.thread.id, {
       question,
       status: finalStatus,
@@ -309,6 +314,8 @@ function createAskHistorySteps(context) {
       searchedMeetingCount: finalSearchedMeetingCount,
       evidenceCount: finalEvidenceCount,
       ...(ignorePeriod ? { ignorePeriod } : {}),
+      ...(qaResult.languageRequest ? { languageRequest: qaResult.languageRequest } : {}),
+      ...(languageHint ? { languageHint } : {}),
       scope: options.scope || null,
     }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
 

@@ -630,11 +630,7 @@ function listenForChatModelEvents() {
         } else {
           const draftEl = document.getElementById('chat-streaming-draft-body');
           if (draftEl) {
-            renderGroundedMarkdown(draftEl, chatState.streamingDraft, [], {
-              markedLib: window.marked,
-              domPurifyLib: window.DOMPurify,
-              documentObj: document,
-            });
+            renderChatMarkdown(draftEl, chatState.streamingDraft);
             syncChatProgressBanner();
             const scrollContainer = document.getElementById('chat-stream-scroll');
             if (scrollContainer) {

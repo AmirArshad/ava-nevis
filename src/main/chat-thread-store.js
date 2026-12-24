@@ -6,9 +6,12 @@
 
 const crypto = require('crypto');
 const { normalizeTagsFilter } = require('../renderer/tag-helpers');
+const { LANGUAGE_HINTS } = require('./history-qa/answer-language');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_THREAD_TITLE = 'New chat';
+// What the user asked for, or `auto` for the language of each message again.
+const LANGUAGE_REQUEST_RE = /^(?:auto|[a-z]{2,3})$/;
 const VALID_ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/;
 
 function nowIso() {
@@ -191,6 +194,9 @@ function sanitizeMessage(raw) {
       // The question was asked over everything, and Retry asks it that way again.
       entry.ignorePeriod = true;
     }
+    if (LANGUAGE_HINTS.includes(raw.languageHint)) {
+      entry.languageHint = raw.languageHint;
+    }
     if (raw.chatMode === 'general' || raw.chatMode === 'grounded') {
       entry.chatMode = raw.chatMode;
     }
@@ -202,6 +208,10 @@ function sanitizeMessage(raw) {
     }
   }
   return entry;
+}
+
+function isLanguageRequest(value) {
+  return typeof value === 'string' && LANGUAGE_REQUEST_RE.test(value);
 }
 
 function sanitizeSavedScope(scope) {
@@ -230,6 +240,7 @@ function sanitizeThreadRecord(raw) {
     updatedAt,
     scope: sanitizeSavedScope(raw.scope),
     modelId: typeof raw.modelId === 'string' ? raw.modelId.slice(0, 120) : null,
+    ...(isLanguageRequest(raw.answerLanguage) && raw.answerLanguage !== 'auto' ? { answerLanguage: raw.answerLanguage } : {}),
     messages: Array.isArray(raw.messages)
       ? raw.messages.map(sanitizeMessage).filter(Boolean)
       : [],
@@ -462,6 +473,8 @@ function createChatThreadStore(deps) {
       retrievalMode = null,
       inspectedSources = [],
       ignorePeriod = false,
+      languageRequest = null,
+      languageHint = null,
       modelId = null,
       modelName = null,
       scope = null,
@@ -502,6 +515,7 @@ function createChatThreadStore(deps) {
         retrievalMode,
         inspectedSources,
         ignorePeriod,
+        languageHint,
         modelId,
         modelName,
       });
@@ -511,6 +525,11 @@ function createChatThreadStore(deps) {
       }
       if (scope && typeof scope === 'object') {
         thread.scope = sanitizeScope(scope);
+      }
+      if (isLanguageRequest(languageRequest)) {
+        // It holds for every later question of the chat.
+        if (languageRequest === 'auto') delete thread.answerLanguage;
+        else thread.answerLanguage = languageRequest;
       }
       thread.updatedAt = assistantTime;
       await writeStoreAtomic(store, beforeCommit);

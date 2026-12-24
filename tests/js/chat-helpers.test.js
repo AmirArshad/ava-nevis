@@ -8,6 +8,7 @@ const { createElectronTestLaunch } = require('./electron-test-helpers');
 
 const {
   buildAssistantNoticeView,
+  buildChatLanguageHintView,
   buildModelMemoryPillView,
   buildSearchedPeriodView,
   buildStarterPrompts,
@@ -26,6 +27,7 @@ const {
   isScopeFiltered,
   resolveNoticeActionScope,
   shouldShowChatProgressBanner,
+  splitQuotedText,
 } = require('../../src/renderer/chat-helpers');
 
 function runChatMarkdownFixture({ signal = null, timeoutMs = 45000 } = {}) {
@@ -215,6 +217,12 @@ test('real Chromium strict CSP loads bundled marked + DOMPurify, strips XSS & fo
   assert.deepEqual(answer.tables, ['right']);
   assert.deepEqual(answer.codes, [['some_file_name', 'ltr'], ['const some_file_name = 1;\n', 'ltr']]);
   assert.deepEqual(draft, answer);
+
+  // A quote in another direction keeps its own order, and does not turn the block around it.
+  const { persian, english, streamed } = result.quotes;
+  assert.deepEqual(persian, { sides: ['p right', 'p right', 'li right'], isolated: ['The price is fixed.', 'قیمت ثابت است.', 'Il prezzo è fisso!', 'قیمت ثابت است', 'Fixed.'], stops: ['right', 'left', 'right', null, 'right'], pills: 3 });
+  assert.deepEqual(english, { sides: ['p left', 'p left'], isolated: ['قیمت ثابت است.', 'The price is fixed.', 'قیمت ثابت است.'], stops: ['left', 'right', 'left'], pills: 2 });
+  assert.deepEqual({ ...streamed, pills: 3 }, persian);
 
   assert.deepEqual(summary.blocks, [
     'h2 right', 'p right', 'li right', 'li left', 'li right', 'li right', 'p right', 'p right', 'p left',
@@ -518,4 +526,26 @@ test('buildSearchedPeriodView says which period was searched and offers the rest
   assert.equal(view('2026-12-01', { type: 'all' }, { chatMode: 'general' }), null);
   assert.equal(buildSearchedPeriodView({ role: 'user', detectedDateFilter: '2026-12-01' }), null);
   assert.equal(buildSearchedPeriodView(null), null);
+});
+
+test('splitQuotedText finds the quotes, and the translation in brackets after one', () => {
+  const isolated = (text) => {
+    const parts = splitQuotedText(text);
+    assert.equal(parts.map((part) => part.text).join(''), text);
+    return parts.filter((part) => part.isolate).map((part) => part.text);
+  };
+  assert.deepEqual(isolated('He said "Il prezzo è fisso" (The price is fixed) (really).'), ['Il prezzo è fisso', 'The price is fixed']);
+  assert.deepEqual(isolated('«یک» و “two”, „drei“, 「四」(four)'), ['یک', 'two', 'drei', '四', 'four']);
+  for (const plain of ['', 'No quote (here).', 'A 5" and a 6" screen', 'One " mark', '""', "It's Marco's"]) assert.deepEqual(isolated(plain), []);
+  assert.deepEqual(splitQuotedText(null), []);
+});
+
+test('the hint about the model names it, and only for an answer that carries one', () => {
+  const message = { role: 'assistant', modelName: 'Inkling 2 Mini' };
+  assert.deepEqual(buildChatLanguageHintView({ ...message, languageHint: 'model_best_in_english' }), {
+    hint: 'model_best_in_english', text: 'Inkling 2 Mini works best in English. Answers in other languages may be less good.',
+  });
+  assert.equal(buildChatLanguageHintView({ role: 'assistant', languageHint: 'model_language_unstated' }).text,
+    'Answers of this model in other languages than English may vary.');
+  for (const other of [message, { ...message, languageHint: 'x' }, { ...message, languageHint: 'constructor' }, null]) assert.equal(buildChatLanguageHintView(other), null);
 });

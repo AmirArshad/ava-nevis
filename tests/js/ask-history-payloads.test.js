@@ -136,6 +136,8 @@ for (const [name, messages, threadContext, priorTurnContext] of EARLIER_TURNS) {
 const INFERENCE = Object.freeze({ contextTokens: 16384, family: 'gemma', promptFormat: 'gemma', disableThinking: false });
 const DEFAULT_INFERENCE = { contextTokens: 32768, family: 'qwen', promptFormat: 'chatml', disableThinking: true };
 const FOUND = { ...RETRIEVED, searchedMeetingCount: 3, detectedDateFilter: '2026-11', retrievalMode: 'targeted' };
+/** What the language of the next answer can follow. `chat-answer-language.test.js` has the rest. */
+const CHAT_LANGUAGE = { samples: ['When is launch?', 'In December [E1].'] };
 const HISTORY = [{ role: 'user', content: 'When is launch?' }, { role: 'assistant', content: 'In December [E1].', citations: [{ meetingTitle: 'Launch Sync' }] }];
 
 /** The Hugging Face variables every Python child of a question gets, and nothing else of the host. */
@@ -163,6 +165,7 @@ test('the retrieval gets the question, the scope and the earlier turns, and no m
     priorTurnContext: {
       lastQuestion: 'When is launch?', lastCitedMeetingIds: ['m1'], lastCitedPassageKeys: ['m1:3'], speakers: ['Alice'], lastAssistantSummary: 'In December.',
     },
+    chatLanguage: CHAT_LANGUAGE,
     sync: false,
   });
   assert.deepEqual(h.spawns.map(({ label, args, trackedAs }) => [label, args, trackedAs]), [['two-phase', ['-m', 'history_qa.qa_runner', '--two-phase'], 'tracked']]);
@@ -218,14 +221,15 @@ for (const [name, { ask, messages = [], server, inference, expected }] of [
     ask: { scope: { type: 'none' } }, messages: [...TURN, ...GENERAL_TURN], server: true, inference: INFERENCE,
     expected: {
       ...GENERAL, history: [{ role: 'user', content: 'Closures?' }, { role: 'assistant', content: 'A function.' }], contextTokens: 16384, inferenceDescriptor: INFERENCE,
+      chatLanguage: { samples: ['Closures?', 'A function.', ...CHAT_LANGUAGE.samples] },
     },
   }],
   ['General chat in a one-shot run', {
     ask: { scope: { type: 'none' } }, server: false, expected: { ...GENERAL, history: [], contextTokens: 32768, inferenceDescriptor: DEFAULT_INFERENCE },
   }],
-  ['a grounded question', { messages: TURN, server: true, inference: INFERENCE, expected: { ...GROUNDED, history: HISTORY, contextTokens: 16384, inferenceDescriptor: INFERENCE } }],
+  ['a grounded question', { messages: TURN, server: true, inference: INFERENCE, expected: { ...GROUNDED, history: HISTORY, chatLanguage: CHAT_LANGUAGE, contextTokens: 16384, inferenceDescriptor: INFERENCE } }],
   ['a grounded question in a one-shot run', {
-    messages: TURN, server: false, expected: { ...GROUNDED, history: HISTORY, contextTokens: 32768, inferenceDescriptor: DEFAULT_INFERENCE },
+    messages: TURN, server: false, expected: { ...GROUNDED, history: HISTORY, chatLanguage: CHAT_LANGUAGE, contextTokens: 32768, inferenceDescriptor: DEFAULT_INFERENCE },
   }],
 ]) {
   test(`the whole prompt payload: ${name}`, async (t) => {

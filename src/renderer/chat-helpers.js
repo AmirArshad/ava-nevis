@@ -515,6 +515,47 @@
     return raw.replace(/\[(E\d+)\]/gi, (match, id) => byId.get(id.toUpperCase()) || match);
   }
 
+  // A mark next to a letter or digit is an apostrophe or a measure (5"), as in answer_language.py.
+  const QUOTED_TEXT_RE = /(?<![\p{L}\p{N}_])"[^"\n]+"(?![\p{L}\p{N}_])|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」/gu;
+  const TRANSLATION_RE = /\s*\(([^()\n]+)\)/y;
+
+  /**
+   * Cuts a text at its quotes and at the translation in brackets after one. Each of them can have
+   * another direction than the text around it, and `isolate` marks them. The marks stay outside.
+   */
+  function splitQuotedText(value) {
+    const text = String(value || '');
+    const parts = [];
+    let cursor = 0;
+    const isolate = (start, end) => {
+      if (start > cursor) parts.push({ text: text.slice(cursor, start), isolate: false });
+      parts.push({ text: text.slice(start, end), isolate: true });
+      cursor = end;
+    };
+    for (const quote of text.matchAll(QUOTED_TEXT_RE)) {
+      const end = quote.index + quote[0].length;
+      isolate(quote.index + 1, end - 1);
+      TRANSLATION_RE.lastIndex = end;
+      const translation = TRANSLATION_RE.exec(text);
+      if (translation) isolate(TRANSLATION_RE.lastIndex - 1 - translation[1].length, TRANSLATION_RE.lastIndex - 1);
+    }
+    if (cursor < text.length) parts.push({ text: text.slice(cursor), isolate: false });
+    return parts;
+  }
+
+  /** The hint about a model that may be weak in other languages. Main puts it on one answer of a chat. */
+  function buildChatLanguageHintView(message) {
+    const modelName = message?.modelName || 'This model';
+    switch (message?.languageHint) {
+      case 'model_best_in_english':
+        return { hint: message.languageHint, text: `${modelName} works best in English. Answers in other languages may be less good.` };
+      case 'model_language_unstated':
+        return { hint: message.languageHint, text: 'Answers of this model in other languages than English may vary.' };
+      default:
+        return null;
+    }
+  }
+
   /** 'send', 'stop' or null. Enter and a held key never stop an answer: it can belong to another chat. */
   function resolveChatSubmitAction({ trigger, repeat = false, sending = false } = {}) {
     if (sending) return trigger === 'button' ? 'stop' : null;
@@ -555,6 +596,7 @@
 
   return {
     buildAssistantNoticeView,
+    buildChatLanguageHintView,
     buildModelMemoryPillView,
     buildSearchedPeriodView,
     buildStarterPrompts,
@@ -573,5 +615,6 @@
     resolveChatSubmitAction,
     resolveNoticeActionScope,
     shouldShowChatProgressBanner,
+    splitQuotedText,
   };
 }));

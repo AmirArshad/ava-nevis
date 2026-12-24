@@ -10,6 +10,7 @@ const { getSummaryRuntimeCudaMajor } = require('../../ai-addon-state');
 const { withSummaryKvCacheType } = require('../../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../../main-process/linux-cuda-runtime-helpers');
 const { normalizeDistributionCapabilities } = require('../distribution-mode');
+const { buildChatLanguage } = require('./answer-language');
 const { createQaCancelError, resolveLlamaServerBinary } = require('./llama-server-binary');
 
 function createQueuedAnswer(context) {
@@ -174,8 +175,9 @@ function createQueuedAnswer(context) {
   }
 
   function buildAnswerPayload({
-    question, chatMode, activeContextTokens, retrieved, admitted, modelPath, runtimeDir, executionMode, serverUrl, serverToken,
+    thread, question, chatMode, activeContextTokens, retrieved, admitted, modelPath, runtimeDir, executionMode, serverUrl, serverToken,
   }) {
+    const chatLanguage = buildChatLanguage(thread);
     const runnerContextTokens = Number(admitted.artifact?.inference?.contextTokens) || activeContextTokens || 32768;
     const { evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, ignorePeriod } = retrieved;
     return {
@@ -183,6 +185,7 @@ function createQueuedAnswer(context) {
       chatMode,
       evidence,
       history: historyTurns,
+      ...(chatLanguage ? { chatLanguage } : {}),
       searchedMeetingCount,
       detectedDateFilter,
       retrievalMode,
@@ -307,7 +310,7 @@ function createQueuedAnswer(context) {
         }
         chatTurn.assertFresh();
         const qaPayload = buildAnswerPayload({
-          question, chatMode, activeContextTokens, retrieved: chatTurn.retrieved, admitted, modelPath, runtimeDir,
+          thread: chatTurn.thread, question, chatMode, activeContextTokens, retrieved: chatTurn.retrieved, admitted, modelPath, runtimeDir,
           executionMode, serverUrl, serverToken,
         });
         return await runAnswer({ chatTurn, registrar, admitted, userDataDir, runtimeDir, executionMode, qaPayload });

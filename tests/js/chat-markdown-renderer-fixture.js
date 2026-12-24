@@ -62,6 +62,43 @@ const PERSIAN_SUMMARY = [
   '1. نخست', '2. دوم', '', '> یک نقل قول', '', '`some_file_name` را بخوانید.', '', 'An English paragraph.',
 ].join('\n');
 
+// The same words and quotes, in a Persian and in an English answer.
+const PERSIAN_WITH_QUOTES = [
+  'مارکو گفت "The price is fixed." (قیمت ثابت است.) [E1]', '',
+  '“Il prezzo è fisso!” (قیمت ثابت است) را مارکو گفت [E1]', '',
+  '- «Fixed.» را گفت [E1]',
+].join('\n');
+const ENGLISH_WITH_QUOTES = [
+  'Marco said “قیمت ثابت است.” (The price is fixed.) and left [E1]', '',
+  '“قیمت ثابت است.” is what Marco said [E1]',
+].join('\n');
+
+/** Runs in the page: the side of each block, and where the last mark of each quote stands in it. */
+function measureQuotes(root) {
+  const box = (node, start, end) => {
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    return range.getBoundingClientRect();
+  };
+  const quotes = [...root.querySelectorAll('bdi')];
+  return {
+    sides: [...root.querySelectorAll('p, li')].map((block) => {
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      const [text, outer] = [range.getBoundingClientRect(), block.getBoundingClientRect()];
+      return `${block.tagName.toLowerCase()} ${outer.right - text.right < text.left - outer.left ? 'right' : 'left'}`;
+    }),
+    isolated: quotes.map((quote) => quote.textContent),
+    stops: quotes.map(({ firstChild: node }) => {
+      const { length } = node.data;
+      if (!/[.!]$/.test(node.data)) return null;
+      return box(node, length - 1, length).left > box(node, 0, 1).left ? 'right' : 'left';
+    }),
+    pills: root.querySelectorAll('.chat-citation-pill').length,
+  };
+}
+
 /** Runs in the page: which side every block starts on, from the place of its text. */
 function measureDirections(roots) {
   const side = (element) => {
@@ -184,6 +221,21 @@ app.whenReady().then(async () => {
       const summary = add('meeting-summary markdown-body');
       renderMarkdownInto(summary, ${JSON.stringify(PERSIAN_SUMMARY)}, { aiLinkPolicy: true });
       return (${measureDirections})({ answer, draft, summary });
+    })()`, true);
+    result.quotes = await win.webContents.executeJavaScript(`(() => {
+      const render = (text, citations) => {
+        const root = document.createElement('div');
+        root.className = 'chat-markdown';
+        root.style.width = '600px';
+        document.body.appendChild(root);
+        renderChatMarkdown(root, text, citations);
+        return (${measureQuotes})(root);
+      };
+      return {
+        persian: render(${JSON.stringify(PERSIAN_WITH_QUOTES)}, ${citArg}),
+        english: render(${JSON.stringify(ENGLISH_WITH_QUOTES)}, ${citArg}),
+        streamed: render(${JSON.stringify(PERSIAN_WITH_QUOTES)}),
+      };
     })()`, true);
   } catch (err) {
     result.error = err && err.stack ? err.stack : String(err);

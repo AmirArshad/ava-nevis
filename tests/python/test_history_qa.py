@@ -797,7 +797,7 @@ def test_christopher_follow_up_uses_full_transcript_without_fts(tmp_path, monkey
         assert "lunch menu" not in evidence_msg
         assert kwargs["messages"][2]["role"] == "assistant"
         assert kwargs["messages"][3]["content"] == "What did Christopher want?"
-        assert kwargs["messages"][-1]["content"] == "He said more than that go deeper"
+        assert kwargs["messages"][-1]["content"].startswith("He said more than that go deeper\n\n(Answer in ")
         return json.dumps({
             "answerMarkdown": "He wanted to start with the night shift [E2].\n\nHe asked for a fault report [E3].",
             "citedEvidenceIds": ["E2", "E3"],
@@ -937,7 +937,7 @@ def test_prompt_budget_preserves_recent_pairs_and_clamps_generation():
     assert sum(estimate_token_count(turn["content"]) + 12 for turn in bounded) <= 4000
 
     question = "What changed?"
-    payload = {"modelContextTokens": 3200, "history": history}
+    payload = {"modelContextTokens": 3600, "history": history}
     budget = QAPromptBudget(payload, question)
     evidence = [{"evidenceId": "E1", "text": "漢字の検証" * 260}]
     fitted, messages = budget.fit_evidence(evidence)
@@ -946,7 +946,7 @@ def test_prompt_budget_preserves_recent_pairs_and_clamps_generation():
     assert "Earlier conversation for resolving follow-ups" in messages[-1]["content"]
     generated = budget.generation_tokens(messages)
     assert 128 <= generated < 2048
-    assert generated + budget.message_tokens(messages) == 3200 - 1024
+    assert generated + budget.message_tokens(messages) == 3600 - 1024
     assert 0 < budget.evidence_tokens() < 2048
 
     # On a 32k model with pre-retrieved evidence + history, fit_evidence preserves full 2048 generation headroom.
@@ -2380,8 +2380,10 @@ def test_direct_full_multi_turn_prefix_is_byte_identical_across_turns():
         ],
         retrieval_mode="direct_full",
     )
-    # Turn 2 begins with the exact same [system, user(evidence), assistant(ack), user(Q1)] prefix!
-    assert turn2[:4] == turn1
+    # Turn 2 begins with the exact same [system, user(evidence), assistant(ack), user(Q1)] prefix,
+    # up to the language note that only the current question has.
+    assert turn2[:3] == turn1[:3]
+    assert turn1[3]["content"].startswith(f'{turn2[3]["content"]}\n\n(Answer in ')
     assert [m["role"] for m in turn2] == ["system", "user", "assistant", "user", "assistant", "user"]
 
 
@@ -2676,4 +2678,4 @@ def test_a_question_over_everything_reaches_the_search_and_the_prompt(tmp_path, 
     retrieved, answered = ask(ignorePeriod=True)
     assert (retrieved["evidenceCount"], retrieved["detectedDateFilter"]) == (1, "")
     assert (answered["status"], answered["detectedDateFilter"]) == ("answered", "")
-    assert prompts[0].endswith(f"{question}\n{qa_runner._IGNORED_PERIOD_NOTE}")
+    assert f"{question}\n{qa_runner._IGNORED_PERIOD_NOTE}" in prompts[0]

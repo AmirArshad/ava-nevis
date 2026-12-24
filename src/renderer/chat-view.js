@@ -254,6 +254,7 @@ function renderChatOnboardingAndComposer() {
     (slug) => getTagMeta(slug)?.label || slug,
   );
   if (headerTitle) {
+    headerTitle.setAttribute('dir', 'auto');
     headerTitle.textContent = chatState.activeThread
       ? chatState.activeThread.title
       : (isGeneralMode ? 'New chat' : 'Ask your recordings');
@@ -305,6 +306,7 @@ function renderChatOnboardingAndComposer() {
     }
   }
   if (input) {
+    input.setAttribute('dir', 'auto');
     input.disabled = composerDisabled;
     input.placeholder = composerDisabled
       ? (emptyStateView.inputPlaceholder || 'Set up Summaries & Chat first')
@@ -460,6 +462,7 @@ function renderChatThreadSidebar() {
         input.type = 'text';
         input.className = 'chat-thread-rename-input';
         input.maxLength = 120;
+        input.setAttribute('dir', 'auto');
         input.value = thread.title || '';
         input.setAttribute('aria-label', 'Rename chat thread');
 
@@ -520,6 +523,7 @@ function renderChatThreadSidebar() {
 
       const titleEl = document.createElement('span');
       titleEl.className = 'chat-thread-item-title';
+      titleEl.setAttribute('dir', 'auto');
       titleEl.textContent = thread.title || 'New chat';
 
       const scopeEl = document.createElement('span');
@@ -651,6 +655,7 @@ function appendChatUserTurn(messagesEl, text) {
   wrap.className = 'chat-turn-user';
   const bubble = document.createElement('div');
   bubble.className = 'chat-user-bubble';
+  bubble.setAttribute('dir', 'auto');
   bubble.textContent = text;
   wrap.appendChild(bubble);
   messagesEl.appendChild(wrap);
@@ -714,12 +719,14 @@ function appendChatNotice(wrap, notice, { threadMessages, msgIdx }) {
 
   const titleEl = document.createElement('p');
   titleEl.className = 'chat-callout-title';
+  titleEl.setAttribute('dir', 'auto');
   titleEl.textContent = notice.title;
   callout.appendChild(titleEl);
 
   if (notice.explanation) {
     const explanationEl = document.createElement('p');
     explanationEl.className = 'chat-callout-explanation';
+    explanationEl.setAttribute('dir', 'auto');
     explanationEl.textContent = notice.explanation;
     callout.appendChild(explanationEl);
   }
@@ -752,16 +759,41 @@ function appendChatNotice(wrap, notice, { threadMessages, msgIdx }) {
   wrap.appendChild(callout);
 }
 
-/** Returns the element that holds the answer, which the copy button reads. */
-function appendChatAnswer(wrap, msg) {
-  const prose = document.createElement('div');
-  prose.className = 'chat-markdown';
-  renderGroundedMarkdown(prose, msg.content || '', msg.citations || [], {
+/**
+ * A quote or its translation can be written the other way round than the answer. In a <bdi> it
+ * keeps its own order, and it does not decide the direction of the block around it.
+ */
+function isolateChatQuotes(root) {
+  for (const node of [...root.childNodes]) {
+    if (node.nodeType === 1 && !['CODE', 'PRE', 'BUTTON'].includes(node.tagName)) isolateChatQuotes(node);
+    if (node.nodeType !== 3) continue;
+    const parts = window.chatHelpers.splitQuotedText(node.nodeValue);
+    if (!parts.some((part) => part.isolate)) continue;
+    node.replaceWith(...parts.map((part) => {
+      if (!part.isolate) return document.createTextNode(part.text);
+      const quote = document.createElement('bdi');
+      quote.textContent = part.text;
+      return quote;
+    }));
+  }
+}
+
+/** Draws an answer or its live draft. */
+function renderChatMarkdown(container, markdown, citations = []) {
+  renderGroundedMarkdown(container, markdown, citations, {
     markedLib: window.marked,
     domPurifyLib: window.DOMPurify,
     documentObj: document,
     onCitationClick: handleChatCitationClick,
   });
+  isolateChatQuotes(container);
+}
+
+/** Returns the element that holds the answer, which the copy button reads. */
+function appendChatAnswer(wrap, msg) {
+  const prose = document.createElement('div');
+  prose.className = 'chat-markdown';
+  renderChatMarkdown(prose, msg.content || '', msg.citations || []);
   wrap.appendChild(prose);
   return prose;
 }
@@ -799,6 +831,7 @@ function appendChatSources(wrap, msg, notice) {
       const jumpPill = document.createElement('button');
       jumpPill.type = 'button';
       jumpPill.className = 'chat-citation-pill';
+      jumpPill.setAttribute('dir', 'auto');
       const tsLabel = formatCitationSeconds(citation.startSec);
       const isSummaryCitation = isUntimedSummaryCitation(citation);
       jumpPill.textContent = tsLabel
@@ -821,16 +854,23 @@ function appendChatSources(wrap, msg, notice) {
         tagChip.textContent = tagMeta ? tagMeta.label : citation.tag;
         metaSpan.appendChild(tagChip);
       }
-      const parts = [];
-      if (citation.speaker) parts.push(citation.speaker);
-      if (citation.meetingDate) parts.push(formatDate(citation.meetingDate));
-      if (parts.length > 0) {
-        metaSpan.appendChild(document.createTextNode(parts.join(' · ')));
+      const origin = document.createElement('span');
+      if (citation.speaker) {
+        const speaker = document.createElement('bdi');
+        speaker.className = 'chat-source-speaker';
+        speaker.setAttribute('dir', 'auto');
+        speaker.textContent = citation.speaker;
+        origin.appendChild(speaker);
       }
+      if (citation.meetingDate) {
+        origin.appendChild(document.createTextNode(`${citation.speaker ? ' · ' : ''}${formatDate(citation.meetingDate)}`));
+      }
+      if (origin.firstChild) metaSpan.appendChild(origin);
       head.appendChild(metaSpan);
 
       const excerpt = document.createElement('p');
       excerpt.className = 'chat-source-excerpt';
+      excerpt.setAttribute('dir', 'auto');
       excerpt.textContent = citation.excerpt || '';
 
       item.append(head, excerpt);
@@ -901,11 +941,7 @@ function appendChatStreamingDraft(messagesEl) {
   const streamBody = document.createElement('div');
   streamBody.id = 'chat-streaming-draft-body';
   streamBody.className = 'chat-markdown';
-  renderGroundedMarkdown(streamBody, chatState.streamingDraft, [], {
-    markedLib: window.marked,
-    domPurifyLib: window.DOMPurify,
-    documentObj: document,
-  });
+  renderChatMarkdown(streamBody, chatState.streamingDraft);
   streamWrap.appendChild(streamBody);
   messagesEl.appendChild(streamWrap);
 }

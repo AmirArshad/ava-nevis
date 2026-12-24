@@ -289,3 +289,22 @@ test('a question being sent shows with the draft of its answer', () => {
   assert.equal(elsewhere.messagesEl.children.length, 0);
   assert.equal(elsewhere.byId('chat-empty-state').hidden, false);
 });
+
+test('text of a person, a recording or the model follows its own direction', () => {
+  const citation = { evidenceId: 'E1', meetingId: '7', meetingTitle: 'جلسه', startSec: 5, speaker: 'سارا', excerpt: 'قیمت ثابت است.' };
+  const { all, run, byId, page } = chat({
+    messages: [
+      { role: 'user', content: 'قیمت چیست؟' }, { role: 'assistant', content: 'ثابت.', citations: [citation] },
+      QUESTION, { role: 'assistant', status: 'insufficient_evidence', evidenceCount: 1, content: 'چیزی نیست.' },
+    ],
+  });
+  const dir = (className) => all(className).map((element) => element.getAttribute('dir'));
+  assert.deepEqual(dir('chat-user-bubble'), ['auto', 'auto']);
+  assert.deepEqual(dir('chat-source-excerpt'), ['auto']);
+  assert.deepEqual(dir('chat-citation-pill'), ['auto']);
+  assert.deepEqual(dir('chat-source-speaker'), ['auto']);
+  assert.deepEqual([...dir('chat-callout-title'), ...dir('chat-callout-explanation')], ['auto', 'auto']);
+  run("chatState.threads = [{ id: 't1', title: 'قیمت' }]");
+  page.renderChatThreadSidebar();
+  assert.equal(byId('chat-thread-list').querySelectorAll('.chat-thread-item-title')[0].getAttribute('dir'), 'auto');
+});
