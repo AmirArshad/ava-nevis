@@ -6,8 +6,17 @@ const https = require('node:https');
 /**
  * Answers every https.get() of a test from a local server, over real sockets. `handler` gets the
  * address that was asked for, as a URL. Returns the list of those addresses.
+ *
+ * The test runs without the download cache. Hosted jobs set one for the real build: it would answer
+ * in place of the server, and made-up files would land in it.
  */
 async function serveHttpsLocally(t, handler) {
+  const cacheDir = process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+  delete process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+  t.after(() => {
+    if (cacheDir !== undefined) process.env.AVANEVIS_DOWNLOAD_CACHE_DIR = cacheDir;
+  });
+
   const requested = [];
   const server = http.createServer((request, response) => {
     const url = new URL(decodeURIComponent(request.url.slice(1)));

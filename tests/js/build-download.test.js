@@ -54,6 +54,24 @@ test('only HTTPS on the exact host is allowed, without a port or credentials', (
   }
 });
 
+test('made-up files never land in the download cache of a real build', async (t) => {
+  const cacheDir = path.join(path.dirname(tempFile(t)), 'cache');
+  const previous = process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+  process.env.AVANEVIS_DOWNLOAD_CACHE_DIR = cacheDir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
+    else process.env.AVANEVIS_DOWNLOAD_CACHE_DIR = previous;
+  });
+  await t.test('a test with the local server', async (inner) => {
+    const requested = await serveHttpsLocally(inner, (_url, response) => response.end(CONTENTS));
+    await downloadFile(DOWNLOAD, tempFile(inner));
+    await downloadFile(DOWNLOAD, tempFile(inner));
+    assert.equal(requested.length, 2);
+  });
+  assert.equal(fs.existsSync(cacheDir), false);
+  assert.equal(process.env.AVANEVIS_DOWNLOAD_CACHE_DIR, cacheDir);
+});
+
 test('a release file is followed to its allowed host, for every redirect status, relative or absolute', async (t) => {
   let status;
   const requested = await serveHttpsLocally(t, (url, response) => {
