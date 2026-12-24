@@ -36,8 +36,8 @@ _MAX_CHECKED_WORDS = 60
 _MAX_UNSEEN = 3
 _MAX_UNSEEN_CHARS = 300
 _MAX_CHECKED_FIRST = 2
-# "Switch back, please" names no language. It can only mean the one it is written in.
-_WAY_BACK_RE = re.compile(r"\b(?:switch|back|my language|language I)\b", re.IGNORECASE)
+# "Switch back, please" names no language. "Normal" is the same word in many of them.
+_WAY_BACK_RE = re.compile(r"\b(?:switch|back|my language|language I|normal\w*)\b", re.IGNORECASE)
 _MAX_WEEKDAY_LANGUAGES = 2
 # The detector can misread one short passage among many.
 _MIN_PASSAGE_SHARE = 0.1
@@ -133,8 +133,11 @@ def resolve_chat_language(message: str, chat: Any = None) -> ChatLanguage:
     chat = chat if isinstance(chat, dict) else {}
     requested = chat.get("requested")
     requested = requested if isinstance(requested, str) and _CODE_RE.fullmatch(requested) else ""
-    # The newest text first: the last question, its answer, the question before.
-    earlier = next(filter(None, map(read_language, _texts(chat.get("samples")))), None)
+    # The newest text first: the last question, its answer, the question before. While a request
+    # holds, answers are in its language, and that says nothing about the user.
+    earlier = next((
+        language for language in map(read_language, _texts(chat.get("samples"))) if language and language != requested
+    ), None)
     detected = read_language(message, hint=earlier)
     known = detected or earlier or ""
     unseen = tuple(text[:_MAX_UNSEEN_CHARS] for text in _texts(chat.get("unseen"))[-_MAX_UNSEEN:])
@@ -197,10 +200,10 @@ def longest_translation_notes(language: ChatLanguage) -> str:
     def size(text: str) -> int:
         return len(text.encode("utf-8"))
 
-    # The answer can turn out to be in a language that the message names.
+    # The answer can turn out to be in the language of the message, or in one that it names.
     return max((
         "".join([*sorted((weekday_rule(answer, code) for code in LANGUAGE_NAMES), key=size)[-_MAX_WEEKDAY_LANGUAGES:], "\n", QUOTE_NOTE])
-        for answer in (language.answer, *language.named)
+        for answer in (language.answer, language.message, *language.named)
     ), key=size)
 
 
@@ -230,10 +233,11 @@ def languages_to_check_first(message: str, language: ChatLanguage) -> List[str]:
     """
     if not language.requested:
         return []
-    named = [code for code in language.named if code != language.requested]
-    if not named and language.clear and language.message != language.requested and _WAY_BACK_RE.search(message):
-        named = [language.message]
-    return named[:_MAX_CHECKED_FIRST]
+    codes = [code for code in language.named if code != language.requested]
+    # "Stop answering in French" and "switch back" end the request without a new one.
+    if language.requested in language.named or _WAY_BACK_RE.search(message):
+        codes.append(AUTO)
+    return codes[:_MAX_CHECKED_FIRST]
 
 
 def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]:
@@ -255,19 +259,24 @@ def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]
     return written if written in language.named or (language.answer and written != language.answer) else None
 
 
-def build_request_check_messages(messages: Sequence[str], written: str) -> List[Dict[str, str]]:
-    """Ask for the user's words that want answers in `written`. No recording is part of it."""
-    name = LANGUAGE_NAMES.get(written, written)
+def build_request_check_messages(messages: Sequence[str], code: str, held: str = "") -> List[Dict[str, str]]:
+    """Ask for the user's words that want answers in this language. No recording is part of it.
+
+    With AUTO, for the words that end the request for answers in `held`.
+    """
+    name = LANGUAGE_NAMES.get(held if code == AUTO else code, held if code == AUTO else code)
+    rules = [
+        f"You read messages that a user wrote to an assistant. The assistant answers in {name}, because the user asked for it earlier. "
+        f"Does the user now say that it should stop answering in {name}, or go back to the user's own language?",
+        f'If so, copy the exact words that say it, in the user\'s language, for example "no more {name}", "switch back to my language" or "back to normal".',
+        f'Leave words empty when the user asks for {name} or only mentions it, or goes back to something else, such as an earlier subject.',
+    ] if code == AUTO else [
+        f"You read messages that a user wrote to an assistant. Does the user say that the assistant should answer in {name}?",
+        f'If so, copy the exact words that say it, in the user\'s language, for example "answer in {name}" or "{name} from now on".',
+        f'Leave words empty when the user only mentions {name}, or wants one text in it: "translate this into {name}", "write that email in {name}".',
+    ]
     return [
-        {
-            "role": "system",
-            "content": "\n".join([
-                f"You read messages that a user wrote to an assistant. Does the user say that the assistant should answer in {name}?",
-                f'If so, copy the exact words that say it, in the user\'s language, for example "answer in {name}" or "{name} from now on".',
-                f'Leave words empty when the user only mentions {name}, or wants one text in it: "translate this into {name}", "write that email in {name}".',
-                'Reply ONLY with JSON: {"words": ""}',
-            ]),
-        },
+        {"role": "system", "content": "\n".join([*rules, 'Reply ONLY with JSON: {"words": ""}'])},
         {"role": "user", "content": "\n\n".join(messages)},
     ]
 

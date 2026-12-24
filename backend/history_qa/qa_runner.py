@@ -919,7 +919,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         if code in checked:
             return checked[code]
         said = [*budget.language.unseen, question]
-        reply = complete_aside(build_request_check_messages(said, code), REQUEST_CHECK_FORMAT, _REQUEST_CHECK_TOKENS)
+        reply = complete_aside(build_request_check_messages(said, code, budget.language.requested), REQUEST_CHECK_FORMAT, _REQUEST_CHECK_TOKENS)
         words = next((parsed["words"] for parsed in json_objects(reply) if isinstance(parsed.get("words"), str)), "")
         checked[code] = read_language_request(f"{code}: {words}", said)
         return checked[code]
@@ -927,7 +927,9 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
     def follow_new_request() -> None:
         """A request in this message wins at once over the one that holds."""
         asked = next(filter(None, map(check_request, languages_to_check_first(question, budget.language))), None)
-        if asked:
+        if asked == AUTO:
+            budget.language = replace(budget.language, requested="", answer=budget.language.message)
+        elif asked:
             budget.language = replace(budget.language, requested=asked, answer=asked)
 
     def find_unreported_request(answer: str) -> Optional[str]:

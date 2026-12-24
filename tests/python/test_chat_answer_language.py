@@ -272,8 +272,6 @@ def test_every_unreported_request_is_noticed(ask, question, answer, requested, w
     ("Answer in English again. What is the budget?", {}, "Answer in English again", "en"),
     ("Please answer in Italian now. Who signs the contract?", {}, "answer in Italian now", "it"),
     ("Rispondi di nuovo in inglese. Quanto costa?", {"named": ["en"]}, "Rispondi di nuovo in inglese", "en"),
-    # No name, so it can only be the language of the message.
-    ("Please switch back. What is the budget of the project?", {}, "switch back", "en"),
     # The message that asked found nothing, so this is the first call since.
     ("What is the budget of the project?", {"unseen": ["Answer in English again"]}, "Answer in English again", "en"),
 ])
@@ -290,6 +288,41 @@ def test_a_new_request_wins_at_once_over_the_one_that_holds(ask, scope, question
     assert f"({stored})" in note and "French" not in note
 
 
+@pytest.mark.parametrize("scope", [{}, {"chatMode": "general", "evidence": ()}])
+@pytest.mark.parametrize("question, words, note", [
+    # Each of them is too short to tell its language for certain.
+    ("Please switch back to my language", "switch back to my language", "answer in English (en), the language used so far"),
+    ("Stop answering in French", "Stop answering in French", "answer in English (en), the language used so far"),
+    ("Bitte wieder normal", "wieder normal", "Answer in the language of this message"),
+    ("Please switch back. What is the budget of the project?", "switch back", "(Answer in English (en), the language of this message"),
+])
+def test_a_request_ends_without_a_new_one(ask, scope, question, words, note):
+    reply = "Fine." if scope else _grounded("Fine [E1].")
+    chat = {"requested": "fr", "samples": ["What is the budget of the project, and who signs it?"]}
+    result = ask(question, _asks_for(words), reply, chatLanguage=chat, **scope)
+    assert (result["status"], result["languageRequest"]) == ("answered", "auto")
+    before, answer = ask.prompts
+    assert "stop answering in French" in before[0]["content"]
+    last = answer[-1]["content"].rsplit("\n\n", 1)[-1]
+    assert note in last and "French" not in last
+
+
+def test_the_way_back_does_not_lead_to_the_language_that_was_held(ask):
+    # The answers so far are in French because the user asked for it. They say nothing about the user.
+    french = "Le prix est fixe pour toute l'année, et le contrat sera signé par la directrice."
+    for samples, fallback in (
+        (["And who?", french, "What is the budget of the project, and who signs it?", french], "English (en), the language used so far"),
+        (["And who?", french], "whatever language the passages"),
+    ):
+        result = ask(
+            "Switch back please", _asks_for("Switch back"), _grounded("Fine [E1]."), chatLanguage={"requested": "fr", "samples": samples},
+        )
+        assert result["languageRequest"] == "auto"
+        last = ask.prompts[-1][-1]["content"].rsplit("\n\n", 1)[-1]
+        assert fallback in last and "French" not in last
+        ask.prompts.clear()
+
+
 def test_a_new_request_holds_also_when_the_answer_is_refused(ask):
     broken = _grounded("The budget is fixed.")
     result = ask("Answer in English again. What is it?", _asks_for("Answer in English again"), broken, broken, chatLanguage={"requested": "fr"})
@@ -299,9 +332,9 @@ def test_a_new_request_holds_also_when_the_answer_is_refused(ask):
 @pytest.mark.parametrize("question, calls", [
     ("Did they speak English or Italian in the meeting?", 2),
     ("Did they come back to the budget?", 1),
+    ("Did they speak French?", 1),
     # Nothing here can be a request.
     ("Who signs the contract?", 0),
-    ("Did they speak French?", 0),
     ("When do they meet again?", 0),
 ])
 def test_a_request_that_holds_stays_until_there_is_a_new_one(ask, question, calls):
