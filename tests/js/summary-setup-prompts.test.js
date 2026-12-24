@@ -199,7 +199,7 @@ function createPromptRendererHarness({
     applyAiAddonButtonState: () => {},
     renderAiAddonProgress: () => {},
     setupAiAddonSettingsListeners: () => {},
-    openSettingsAtAiAddons: () => { openedSettingsCount += 1; },
+    openSettingsAtSummaryAddon: () => { openedSettingsCount += 1; },
     showSummaryMessage: (msg, isError = false) => {
       shownSummaryMessages.push({ msg, isError });
       const summaryEl = elements.get('meeting-summary');
@@ -236,7 +236,7 @@ function createPromptRendererHarness({
   );
   ctx.setupHomeAiAddonCTA();
   elements.get('chat-open-ai-settings-btn').addEventListener('click', () => {
-    ctx.openSettingsAtAiAddons();
+    ctx.openSettingsAtSummaryAddon();
   });
   elements.get('chat-onboarding-dismiss-btn').addEventListener('click', () => {
     ctx.dismissSummarySetupPrompts();
@@ -899,7 +899,7 @@ test('Chat submission paths never silently switch to Settings when no model is i
   const sendEnd = APP_SOURCE.indexOf('async function openHistoryMeetingInChat(', sendStart);
   assert.ok(sendStart >= 0 && sendEnd > sendStart);
   const chatSendBlock = APP_SOURCE.slice(sendStart, sendEnd);
-  assert.doesNotMatch(chatSendBlock, /openSettingsAtAiAddons|activateTab\(\s*['"]settings['"]\s*\)/);
+  assert.doesNotMatch(chatSendBlock, /openSettingsAt|activateTab\(\s*['"]settings['"]\s*\)/);
 });
 
 test('buildChatEmptyStateView blocks a Repair-needed runtime with Repair message and button', () => {

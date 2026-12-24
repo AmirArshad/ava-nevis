@@ -470,7 +470,7 @@ function renderChatModelChoice() {
   const hideUninstalledSetupAction = usable.length === 0 && !hardwareSupported;
   manage.hidden = hideUninstalledSetupAction;
   manage.textContent = usable.length ? 'Manage models' : (hasInstalledModel ? 'Manage models' : 'Set up Summaries & Chat');
-  manage.onclick = openSettingsAtAiAddons;
+  manage.onclick = openSettingsAtSummaryAddon;
 
   if (usable.length === 0 && !hasUnavailableSaved) {
     select.hidden = true;

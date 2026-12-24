@@ -400,7 +400,7 @@ function setupHomeAiAddonCTA() {
   }
   const cta = document.getElementById('ai-addon-cta');
   if (cta) {
-    cta.addEventListener('click', openSettingsAtAiAddons);
+    cta.addEventListener('click', openSettingsAtSummaryAddon);
   }
   const ctaDismiss = document.getElementById('ai-addon-cta-dismiss');
   if (ctaDismiss) {

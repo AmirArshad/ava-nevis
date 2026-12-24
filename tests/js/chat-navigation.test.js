@@ -448,7 +448,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
     console,
     confirm: () => true,
     meetings: [],
-    openSettingsAtAiAddons: () => { openedSettings += 1; },
+    openSettingsAtSummaryAddon: () => { openedSettings += 1; },
     activateTab: (tab) => { activatedTabs.push(tab); },
     summaryLibrary: () => ({
       defaultModelId: 'qwen3.5-9b-q4-k-m',
@@ -488,7 +488,7 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
     console,
     confirm: () => true,
     meetings: [],
-    openSettingsAtAiAddons: () => { openedSettings += 1; },
+    openSettingsAtSummaryAddon: () => { openedSettings += 1; },
     activateTab: (tab) => { activatedTabs.push(tab); },
     summaryLibrary: () => null,
   });

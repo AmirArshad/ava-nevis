@@ -341,7 +341,7 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
     updateAiAddonFootprintWarning: () => {},
     updateSummaryGenerationButtons: () => {},
     historyLanguageCaptionMeeting: null,
-    openSettingsAtAiAddons: () => {},
+    openSettingsAtSummaryAddon: () => {},
     renderChatOnboardingAndComposer: () => {},
     window: { electronAPI: { cancelSummaryModelSetup: async () => {} } },
   });
@@ -394,7 +394,7 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
     Option: function Option(text, value) { this.text = text; this.value = value; },
     aiAddonStatusSnapshot: null,
     chatState: { activeThread: null, pendingModelId: null, sending: false },
-    openSettingsAtAiAddons: () => {},
+    openSettingsAtSummaryAddon: () => {},
     renderChatOnboardingAndComposer: () => {},
   });
   vm.runInContext(
@@ -682,7 +682,7 @@ test('retired library cards show No longer recommended badge, replacement text, 
     formatBytes: (n) => `${n} B`,
     refreshAiAddonSettings: async () => {},
     refreshChatEligibility: async () => {},
-    openSettingsAtAiAddons: () => {},
+    openSettingsAtSummaryAddon: () => {},
     renderChatOnboardingAndComposer: () => {},
     showAppToast: (msg) => { toasts.push(msg); },
     window: {
@@ -1005,7 +1005,7 @@ test('library progress text avoids duplicate percentages, preserves 95% extracti
     updateAiAddonFootprintWarning: () => {},
     updateSummaryGenerationButtons: () => {},
     historyLanguageCaptionMeeting: null,
-    openSettingsAtAiAddons: () => {},
+    openSettingsAtSummaryAddon: () => {},
     renderChatOnboardingAndComposer: () => {},
     window: { electronAPI: { cancelSummaryModelSetup: async () => {} } },
   });
@@ -1180,7 +1180,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
     refreshChatEligibility: async () => {},
     showAppToast: (message, tone) => { toasts.push({ message, tone }); },
     historyLanguageCaptionMeeting: null,
-    openSettingsAtAiAddons: () => {},
+    openSettingsAtSummaryAddon: () => {},
     renderChatOnboardingAndComposer: () => {},
     window: {
       confirm: () => true,

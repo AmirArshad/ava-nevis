@@ -742,7 +742,7 @@ function setupChatComposerListeners() {
   });
 
   document.getElementById('chat-open-ai-settings-btn')?.addEventListener('click', () => {
-    openSettingsAtAiAddons();
+    openSettingsAtSummaryAddon();
   });
 
   document.getElementById('chat-search-history-btn')?.addEventListener('click', () => {

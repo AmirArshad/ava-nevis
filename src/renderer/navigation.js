@@ -84,6 +84,54 @@ function openSettingsAtDiarizationAddon() {
   }
 }
 
+// The one button that repairs the add-on, else the card. With several models to
+// download there is no main button, so the user chooses from the card.
+function getSummaryAddonFocusTarget(card) {
+  const setupBtn = document.getElementById('setup-summary-btn');
+  if (setupBtn && !setupBtn.hidden && !setupBtn.disabled) {
+    return setupBtn;
+  }
+  if (usableSummaryModels().length > 0) {
+    return card;
+  }
+  const repairButtons = card.querySelectorAll('[data-library-section="installed"] .btn-primary, [data-library-section="needs-attention"] .btn-primary');
+  return [...repairButtons].find((button) => !button.disabled) || card;
+}
+
+function openSettingsAtSummaryAddon() {
+  const firstOpening = !initSettingsTab.promise;
+  activateTab('settings');
+  const card = document.getElementById('summary-addon-card');
+  const cardShown = Boolean(card && !card.hidden);
+  const place = cardShown ? card : document.getElementById('ai-addons-settings');
+  if (!place) {
+    return;
+  }
+  // The first opening jumps: a smooth scroll stops short when the cards above are drawn meanwhile,
+  // while the browser keeps a place it has reached.
+  place.scrollIntoView({ block: 'start', behavior: firstOpening ? 'auto' : getPreferredScrollBehavior() });
+  const focusTarget = () => {
+    const target = cardShown ? getSummaryAddonFocusTarget(card) : place;
+    if (target === place && !place.hasAttribute('tabindex')) {
+      place.setAttribute('tabindex', '-1');
+    }
+    target.focus({ preventScroll: true });
+    return target;
+  };
+  const firstTarget = focusTarget();
+  if (!initSettingsTab.promise) {
+    return;
+  }
+  // The first opening draws the models late, which can also remove the button that has the focus.
+  initSettingsTab.promise.then(() => {
+    const active = document.activeElement;
+    const focusIsFree = !active || active === document.body || active === firstTarget;
+    if (focusIsFree && document.getElementById('settings-tab').classList.contains('active')) {
+      focusTarget();
+    }
+  }, () => {});
+}
+
 function openSettingsAtTranscription({ focusRepair = false } = {}) {
   activateTab('settings');
   const section = document.getElementById('transcription-settings');

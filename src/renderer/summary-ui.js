@@ -68,7 +68,7 @@ function offerSummarySetupInSettings(meetingId, message, { showButton = true, bu
     button.type = 'button';
     button.className = 'btn btn-small btn-secondary';
     button.textContent = buttonLabel;
-    button.addEventListener('click', openSettingsAtAiAddons);
+    button.addEventListener('click', openSettingsAtSummaryAddon);
     notice.appendChild(button);
   }
   if (hasSavedSummary) summaryEl.prepend(notice);
@@ -509,7 +509,7 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
     }, { signal: controller.signal });
     manageModels?.addEventListener('click', () => {
       close(null);
-      openSettingsAtAiAddons();
+      openSettingsAtSummaryAddon();
     }, { signal: controller.signal });
     cancel.addEventListener('click', onCancel);
     modal.addEventListener('keydown', onKey);

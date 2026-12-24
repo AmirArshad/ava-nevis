@@ -854,7 +854,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
     findMeetingById: (id) => id === meetingB.id ? meetingB : null,
     syncMeetingInList() {},
     restoreCurrentHistorySummary: async () => false,
-    openSettingsAtAiAddons() {},
+    openSettingsAtSummaryAddon() {},
     getSummarySetupMessage: () => '',
     setStatusBadge() {},
     isAiAddonSetupLockingControls: () => false,
@@ -984,7 +984,7 @@ test('Generate summary without a model stays on the recording and offers Setting
     usableSummaryModels: () => [],
     getSummarySetupMessage: () => 'Set up a model first.',
     restoreCurrentHistorySummary: async () => {},
-    openSettingsAtAiAddons: () => { settingsOpened += 1; },
+    openSettingsAtSummaryAddon: () => { settingsOpened += 1; },
     window: { electronAPI: {
       getAiAddonStatus: async () => ({ features: { summary: { status: 'notConfigured' } }, summaryLibrary: { models: [] } }),
       generateSummary: () => assert.fail('No model is installed'),

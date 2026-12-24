@@ -7,7 +7,7 @@ const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 const ALL = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
 const NONE = { ...ALL, type: 'none' };
 const SPIES = ['onSummaryModelUnloaded', 'renderChatModelPill', 'refreshAiAddonSettings', 'renderSummaryModelLibrary', 'syncChatProgressBanner', 'renderChatStream',
-  'startNewChatThread', 'closeChatMobileSidebar', 'openChatMobileSidebar', 'renderChatThreadSidebar', 'showAppToast', 'openSettingsAtAiAddons', 'activateTab', 'dismissSummarySetupPrompts',
+  'startNewChatThread', 'closeChatMobileSidebar', 'openChatMobileSidebar', 'renderChatThreadSidebar', 'showAppToast', 'openSettingsAtSummaryAddon', 'activateTab', 'dismissSummarySetupPrompts',
   'openHistoryMeetingInChat', 'autoResizeChatInput', 'renderChatOnboardingAndComposer', 'sendCurrentChatQuestion', 'stopChatAnswer', 'toggleChatScopePopover', 'renderScopePopover', 'applyChatScope'];
 
 /** A page after setupChatWorkspace(). `order` lists every listener and clean-up, `calls` what a handler called. */
@@ -206,7 +206,7 @@ test('the buttons and fields of a chat do one thing each', async () => {
   fire('chat-thread-search', 'input');
   assert.equal(chat.threadFilter, '');
   assert.deepEqual(fire('chat-new-thread-btn'), [['startNewChatThread', ALL]]);
-  assert.deepEqual(fire('chat-open-ai-settings-btn'), [['openSettingsAtAiAddons']]);
+  assert.deepEqual(fire('chat-open-ai-settings-btn'), [['openSettingsAtSummaryAddon']]);
   assert.deepEqual(fire('chat-onboarding-dismiss-btn'), [['dismissSummarySetupPrompts']]);
   assert.deepEqual([fire('chat-search-history-btn'), document.activeElement.id], [[['activateTab', 'history']], 'meeting-search']);
   assert.deepEqual(fire('ask-meeting-in-chat-btn'), []);

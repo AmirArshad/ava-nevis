@@ -632,7 +632,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
       applyAiAddonButtonState: () => {},
       renderAiAddonProgress: () => {},
       setupAiAddonSettingsListeners: () => {},
-      openSettingsAtAiAddons: () => {},
+      openSettingsAtSummaryAddon: () => {},
       openSettingsAtTranscription: (opts) => { openedTranscription.push({ focusRepair: Boolean(opts && opts.focusRepair) }); },
     });
     vm.runInContext(homeSlice, ctx);

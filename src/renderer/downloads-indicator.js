@@ -135,11 +135,7 @@ function navigateToDownloadSettings(target, downloadIdOrEntry = null) {
     return;
   }
   if (target === 'summary') {
-    activateTab('settings');
-    const card = document.getElementById('summary-addon-card') || document.getElementById('ai-addons-settings');
-    if (card && typeof card.scrollIntoView === 'function') {
-      card.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
-    }
+    openSettingsAtSummaryAddon();
     return;
   }
   openSettingsAtAiAddons();
