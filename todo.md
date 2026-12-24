@@ -2,7 +2,7 @@
 
 ## Current release: v0.5.3
 
-[v0.5.3](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.3) was published on `2026-12-23` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.3.md), [status](#released-v053--summary-fixes-code-health--bug-fixes)). Next planned release: [v0.5.4](#v054--runtime-upgrades-and-recorder-timing).
+[v0.5.3](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.3) was published on `2026-12-23` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.3.md), [status](#released-v053--summary-fixes-code-health--bug-fixes)). Next release: [v0.5.4](#v054--runtime-upgrades-and-recorder-timing), in progress on `release/0.5.4`.
 
 ### v0.5.2 transcription
 
@@ -449,15 +449,27 @@ Found during Phase 6 on Linux:
 
 ### v0.5.4 — Runtime upgrades and recorder timing
 
-Moved out of `v0.5.3` on `2026-12-22` (it was Phase 5). Nothing in `v0.5.3` depends on it. The recorder timing faults join it, because both need checks on real hardware. Slices `5.1` to `5.7` keep their old numbers. FFmpeg goes first among the runtime upgrades. Bugs found after the release of `v0.5.3` are slices `5.9` to `5.13`.
+In progress on `release/0.5.4` since `2026-12-24`. Moved out of `v0.5.3` on `2026-12-22` (it was Phase 5). Nothing in `v0.5.3` depends on it. The recorder timing faults join it, because both need checks on real hardware. Slices keep their old numbers. Bugs found after the release of `v0.5.3` are slices `5.9` to `5.13`.
 
-- [ ] **`5.1`** **Upgrade bundled FFmpeg** `8.1.2 → 8.1.3` / `9.1+` on all three OSs for upstream security fixes (`CVE-2026-137906`, WAV/filter out-of-bounds reads, HLS/DASH demuxer null dereferences). Windows `GyanD/codexffmpeg` already ships `9.1`; macOS and Linux wait for `shaka-project/static-ffmpeg-binaries` `n8.1.3`/`n9.x` or another static provider. *Checked `2026-12-22`: FFmpeg `8.1.4` and `9.1` are out, the macOS and Linux source still offers `8.1.2` only, and the CVE number above is not on the FFmpeg security page. `8.1.3` and `8.1.4` fix faults in reading WAV, MP3 and Ogg files, which are the formats an import accepts. An import already limits the file type and blocks network access.* *Decided `2026-12-21`: all three platforms move together or not at all. If the macOS and Linux source is late, research other static providers and bring the options back before any switch.*
+**Order of work.** Phases 1 to 5 are built and checked on macOS. Windows and CachyOS test the same code afterwards, so a slice that needs them stays open until Phase 6.
+
+- [ ] **Phase 1: set-up, Retry and summary bugs** — `5.9`, `5.10`, `5.12`, `5.13`, `5.5`. Beside them, two proposals for a decision: the language design for `5.11` and the FFmpeg source for `5.1`.
+- [ ] **Phase 2: one language** — `5.11`, once its design is approved.
+- [ ] **Phase 3: recorder timing** — `5.7`.
+- [ ] **Phase 4: build script, FFmpeg and dependencies** — `5.4`, `5.1`, `5.6`, `5.8`, `5.3`.
+- [ ] **Phase 5: macOS check and measurements** — `5.2` on Metal, and a signed packaged build.
+- [ ] **Phase 6: Windows and CachyOS** — the open checks of every phase, `5.2` on CUDA and the `fp16` measurement of `5.3`.
+- [ ] **Phase 7: release cut** — notes, version, merge, tag, website.
+
+**Slices.**
+
+- [ ] **`5.1`** **Upgrade bundled FFmpeg** `8.1.2 → 8.1.3` / `9.1+` on all three OSs for upstream security fixes (`CVE-2026-137906`, WAV/filter out-of-bounds reads, HLS/DASH demuxer null dereferences). Windows `GyanD/codexffmpeg` already ships `9.1`; macOS and Linux wait for `shaka-project/static-ffmpeg-binaries` `n8.1.3`/`n9.x` or another static provider. *Checked `2026-12-22`: FFmpeg `8.1.4` and `9.1` are out, the macOS and Linux source still offers `8.1.2` only, and the CVE number above is not on the FFmpeg security page. `8.1.3` and `8.1.4` fix faults in reading WAV, MP3 and Ogg files, which are the formats an import accepts. An import already limits the file type and blocks network access.* *Decided `2026-12-21`: all three platforms move together or not at all. If the macOS and Linux source is late, research other static providers and bring the options back before any switch.* *Checked `2026-12-24`: the macOS and Linux source still offers `8.1.2`, and its [change to `8.1.4`](https://github.com/shaka-project/static-ffmpeg-binaries/pull/78) is open but not finished. The Windows source has `9.0` to `9.1` and no `8.1.3` or `8.1.4`, so waiting for that change alone does not give one version for all three.*
 - [ ] **`5.2`** **Measure and evaluate `q8_0` KV cache on macOS Metal & Linux CUDA** — benchmark long-prompt quality and generation speed on Apple Silicon and Linux before enabling (kept off in `v0.5.1`).
 - [ ] **`5.3`** **Reassess held runtime & packaging upgrades:**
   - `onnx-asr 0.13.0` + Silero VAD v6.3 (no clear accuracy gain yet, and every GPU install would need Repair again).
   - Half-size (`fp16`) Parakeet for GPU: same accuracy in a first test and a 1.5 GB download instead of 2.5 GB. Speed and VRAM are not measured yet, and it needs a new precision path.
-  - `@electron/asar` `4.3.4+` (needs stable `electron-builder` 27).
-  - Python `3.15` once `cp315` wheels publish.
+  - `@electron/asar` `4.3.4+` (needs stable `electron-builder` 27). *Still held on `2026-12-24`: 27 is an alpha.*
+  - Python `3.15` once `cp315` wheels publish. *Still held on `2026-12-24`: `onnxruntime` 1.32.0, the newest, has none.*
   - **Workstream B / `H-10` Stage 2:** finalize the decision on shipping `backend/` bytecode while preserving the single-model slot invariant.
 - [ ] **`5.4`** **Build script hardening (audit A5#11, A5#12, A5#14, one added case)** in the file `5.1` changes: no shell for build paths, strict redirect handling, archive entry checks and a fresh extraction folder.
 - [ ] **`5.5`** **Record run stats for each finished summary** (from the slice `1.5` run, where chunk and token counts had to be read from `llama-server`'s log with an outside tool). Write a small stats block into the summary JSON sidecar: effective context size, number of chunks and merges, prompt tokens per chunk and per merge, splits and retries, runtime build and duration. Numbers only, never transcript or summary text, and nothing new in the UI. The runner already counts every prompt before sending it, so this adds no server calls; the `llama-cli` path has no counts and leaves them out. Check how main validates sidecar metadata before fixing the shape. Runs before `5.2`, which uses these numbers. On the same run every chunk-sized prompt was too big for the `--cache-ram 1024` prompt cache and was skipped, so also decide whether that cache is worth keeping for summaries.
@@ -469,7 +481,7 @@ Moved out of `v0.5.3` on `2026-12-22` (it was Phase 5). Nothing in `v0.5.3` depe
   - [ ] macOS: after an input device goes away, the system can move the microphone to another one. The pause in between is not filled, so the microphone is early from then on (0.12 seconds with a virtual device). The same limit as the stalled source above.
   - [ ] macOS ScreenCaptureKit, the fallback behind the CoreAudio tap: after the helper is held up for seconds, the system delivers audio it had kept, on top of the silence already filled in. Desktop audio is then late by 1.2 to 1.3 seconds a time. `7ba60526` does the same.
 
-**Bugs found in use of `v0.5.3`**, added on `2026-12-23`. None needs new hardware evidence, so they can start before the FFmpeg work.
+**Bugs found in use of `v0.5.3`**, added on `2026-12-23`. None needs new hardware evidence, so they come first.
 
 - [ ] **`5.9`** **Transcribe a saved recording with any installed model.** A recording made while no usable model was installed can only be transcribed with Parakeet later, even after Qwen3-ASR is set up. From the code: the History button only reads the Parakeet status, and Retry reuses the engine saved with the recording, or Parakeet when none is saved. It never looks at the engine chosen in Settings. Use the chosen engine when it is ready, for audio-only, failed and waiting recordings alike. When the chosen engine does not support the recording's language, say so. Never start a download.
 - [ ] **`5.10`** **False language mismatch in a summary.** Reported: a recording with the language on Bulgarian, then a quick one in English. The second had a correct transcript and English in its details, but its summary with Qwen failed with a language mismatch. The next English recording worked. Not reproduced yet. Two leads: the message is the same for a wrong language and for "not sure", which a very short transcript can cause, or the Bulgarian setting reached the second recording. Find out which before the fix, and give the two cases separate messages.

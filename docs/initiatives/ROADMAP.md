@@ -194,7 +194,7 @@ The work ran in six phases, including a code-health phase that splits the larges
 
 ### v0.5.4 — Runtime upgrades & recorder timing
 
-Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. The runtime and recorder work needs checks on real hardware. The language and set-up fixes were added on `2026-12-23`.
+In progress on `release/0.5.4` since `2026-12-24`: the language and set-up fixes come first, then recorder timing and the runtime upgrades. It is built on macOS and then tested on Windows and Linux. Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. The runtime and recorder work needs checks on real hardware. The language and set-up fixes were added on `2026-12-23`.
 
 - **Bundled FFmpeg security upgrade** (`8.1.2 → 8.1.3` / `9.1+`) once cross-platform static builds are available.
 - **macOS Metal & Linux CUDA `q8_0` KV cache measurement** before enabling quantized KV cache beyond Windows CUDA.
