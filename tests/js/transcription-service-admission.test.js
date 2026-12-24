@@ -1552,6 +1552,7 @@ test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupp
   ];
   const harness = createServiceHarness({
     listMeetings: async () => meetings,
+    getParakeetStatusForImport: async () => ({ status: 'ready' }),
     stageTranscriptionRequest: async (meetingId, request) => ({
       id: meetingId,
       transcriptionRequest: { ...request },

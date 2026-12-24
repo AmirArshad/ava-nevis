@@ -108,8 +108,9 @@ function registerJobIpc(ipcMain, context) {
   /**
    * The request of a Retry whose engine the renderer names. The renderer leaves the language out, because
    * main has the one that is saved with the recording. The saved request is only replaced when this one is staged.
+   * `allowCpu` says that the user chose another engine and was told that it runs on the CPU.
    */
-  async function resolveChosenRetryRequest(selection, savedRequest, meeting) {
+  async function resolveChosenRetryRequest(selection, savedRequest, meeting, { allowCpu = false } = {}) {
     const isQwen3 = String(selection.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
     const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
     const resolved = resolveTranscriptionRequest({
@@ -120,7 +121,8 @@ function registerJobIpc(ipcMain, context) {
     if (!resolved.ok) {
       throw Object.assign(new Error(resolved.message), { code: resolved.code });
     }
-    if (savedRequestRunsOnGpu(savedRequest) && !isGpuTranscriptionRequest(resolved.request)) {
+    const isOtherEngine = String(savedRequest?.engine || '').trim().toLowerCase() !== resolved.request.engine;
+    if (savedRequestRunsOnGpu(savedRequest) && !isGpuTranscriptionRequest(resolved.request) && !(allowCpu && isOtherEngine)) {
       throw Object.assign(
         new Error('This recording was saved to run on the GPU, and the chosen transcription model would run on the CPU.'),
         { code: 'TRANSCRIPTION_GPU_REQUIRED' },
@@ -486,7 +488,9 @@ function registerJobIpc(ipcMain, context) {
       }
       let nextRequest;
       if (explicitSelection) {
-        nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting)
+        nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting, {
+          allowCpu: options.transcriptionSelection.allowCpu === true,
+        })
           .catch((error) => nameKeptEngine(error, keptRequest));
       } else {
         // Reuse an exact current Parakeet or Qwen3-ASR request when still valid. If a saved

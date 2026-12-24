@@ -487,7 +487,8 @@
     }
 
     // Mirrors main's start-up resume, and a Retry without a selection: a saved Parakeet or Qwen3-ASR request
-    // is checked against its engine, and any other recording goes to Parakeet v3.
+    // is checked against its engine, and any other recording goes to Parakeet v3. With only Qwen3-ASR installed
+    // such a recording waits for the user (waitsForTranscribe in transcription-retry-helpers.js).
     // The engine chosen in Settings is the business of transcription-retry-helpers.js.
     function resolveTranscriptionResumeAvailability(meeting) {
       if (!meeting || typeof meeting !== 'object') {

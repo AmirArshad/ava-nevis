@@ -228,12 +228,9 @@ test('a recording that only its saved engine can take keeps its Retry, and the p
   const request = (extra) => ({ engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cpu', ...extra });
   const broken = { ...QWEN_MISSING, status: 'repair-required', models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] };
   const japanese = "Parakeet v3 can't transcribe Japanese.";
-  const gpu = 'This recording was saved to run on the GPU, and Parakeet v3 would run on the CPU.';
   for (const [saved, qwen, text] of [
     [request({ language: 'ja' }), broken, `Uses Qwen3-ASR 0.6B, which needs Repair in Settings > Transcription first. ${japanese}`],
     [request({ language: 'ja' }), QWEN_MISSING, `Uses Qwen3-ASR 0.6B, which must be set up in Settings > Transcription first. ${japanese}`],
-    [request({ device: 'cuda' }), { ...broken, device: 'cuda' }, `Uses Qwen3-ASR 0.6B, which needs Repair in Settings > Transcription first. ${gpu}`],
-    [request({ device: 'cuda' }), { ...QWEN_MISSING, device: 'cuda' }, `Uses Qwen3-ASR 0.6B, which must be set up in Settings > Transcription first. ${gpu}`],
   ]) {
     const view = open({ meeting: failed({ transcriptionRequest: saved }), activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen });
     await view.page.selectMeeting('7');
@@ -244,6 +241,17 @@ test('a recording that only its saved engine can take keeps its Retry, and the p
     void view.page.retryMeetingTranscription();
     assert.deepEqual(view.retryOptions(), [{ meetingId: '7' }]);
   }
+});
+
+test('a recording saved for the GPU can run with the chosen engine on the CPU, and the page says so before the click', async () => {
+  const meeting = failed({ transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' } });
+  const view = open({ meeting, activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen: QWEN_MISSING });
+  await view.page.selectMeeting('7');
+  assert.equal(view.button.textContent, 'Retry with Parakeet v3');
+  for (const text of [view.button.title, view.activity().textContent]) assert.match(text, /Uses Parakeet v3\..* CPU/);
+  void view.page.retryMeetingTranscription();
+  assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet', allowCpu: true } }]);
+  assert.match(view.logs.at(-1), /with Parakeet v3….* CPU/);
 });
 
 test('a chosen engine that is not set up is asked for when the ready one cannot take the recording', async () => {

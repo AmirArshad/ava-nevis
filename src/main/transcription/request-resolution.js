@@ -477,6 +477,24 @@ function createRequestResolution(context) {
     };
   }
 
+  /**
+   * Whether Qwen3-ASR is the only engine on this device, so that a new Parakeet v3 request could only fail.
+   * It reads the status only. When a status cannot be read, the resume goes on as if Parakeet v3 were there.
+   */
+  async function isOnlyQwen3AsrInstalled(parakeetRequest) {
+    try {
+      const parakeet = await getParakeetStatusForImport({
+        ...parakeetTargetOptions({ adapterId: parakeetRequest.adapterId }),
+        includeStorage: false,
+      });
+      if (parakeet?.status !== 'not-installed' && parakeet?.status !== 'unsupported') return false;
+      const qwen = await getQwen3AsrEngineStatus({ includeStorage: false, verifyChecksums: false });
+      return qwen.supported && ['ready', 'repair-required'].includes(qwen.status);
+    } catch (_error) {
+      return false;
+    }
+  }
+
   async function resumePendingTranscriptions(_options = {}) {
     if (isQuitCommitted()) {
       return { success: true, enqueuedCount: 0, meetingIds: [], skipped: [], quitSkipped: true };
@@ -540,7 +558,8 @@ function createRequestResolution(context) {
 
           // Resume uses a persisted Parakeet or Qwen3-ASR request exactly, and after a failed save
           // the one that was kept. A pending Whisper request or an older row without one gets a
-          // durable Parakeet request (H-1); a language Parakeet cannot transcribe is refused.
+          // durable Parakeet request (H-1); a language Parakeet cannot transcribe is refused. With only
+          // Qwen3-ASR installed the row stays as it is until the user transcribes it.
           const storedEngine = meeting.transcriptionRequest
             ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
             : '';
@@ -554,6 +573,9 @@ function createRequestResolution(context) {
             request = {
               ...resolveReplacementParakeetRequest(getChosenLanguage(meeting, meeting.transcriptionRequest)),
             };
+            if (await isOnlyQwen3AsrInstalled(request)) {
+              return { waitsForUser: true };
+            }
           }
           if (!request.attemptId) {
             request.attemptId = crypto.randomUUID();
@@ -581,6 +603,14 @@ function createRequestResolution(context) {
           return { jobPromise };
         });
         if (!admission) continue;
+        if (admission.waitsForUser) {
+          skipped.push({
+            meetingId,
+            code: 'TRANSCRIPTION_WAITS_FOR_USER',
+            error: 'Open it in History and transcribe it with the engine chosen in Settings.',
+          });
+          continue;
+        }
         const jobPromise = admission.jobPromise;
         enqueued.push(meetingId);
         void jobPromise.catch((jobError) => {

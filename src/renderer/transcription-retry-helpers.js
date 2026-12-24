@@ -41,7 +41,7 @@
     return Boolean(device) && lower(device) !== 'cpu';
   }
 
-  /** Whether the saved request names a GPU. Main never moves such a request to the CPU. */
+  /** Whether the saved request names a GPU. Main moves such a request to the CPU only with `allowCpu`. */
   function savedRequestRunsOnGpu(request) {
     const engine = lower(request && request.engine);
     if (engine === ENGINE_QWEN3_ASR) return isGpuDevice(request.device);
@@ -173,6 +173,14 @@
     const [adapterDevice = ''] = lower(selection.adapterId).match(/cpu|cuda|metal/) || [];
     const device = selection.device || adapterDevice || (status && status.device);
     const language = getRetryLanguage(meeting, engine);
+    // A request saved for the GPU runs on the CPU only because the user chose this engine in Settings. Main asks
+    // for `allowCpu`, which goes along when the note below says it. An engine that only stands in never does.
+    const movesToCpu = savedRequestRunsOnGpu(request) && lower(device) === 'cpu';
+    const isChosenByUser = normalizeActiveEngine(context.preferences?.activeEngine) === engine;
+    const notes = [
+      movesToCpu ? 'It runs on the CPU, not on the GPU this recording was saved for.' : '',
+      request && request.contextTerms && !isQwen ? 'The custom vocabulary saved with this recording is not used.' : '',
+    ];
     return {
       engine,
       modelId: selection.modelId || '',
@@ -182,9 +190,9 @@
         ? getQwenEngineState(context, selection.modelId, selection.device)
         : getParakeetEngineState(context, selection.adapterId),
       isSaved: false,
-      selection,
-      note: request && request.contextTerms && !isQwen ? 'The custom vocabulary saved with this recording is not used.' : '',
-      leavesGpu: savedRequestRunsOnGpu(request) && lower(device) === 'cpu',
+      selection: movesToCpu && isChosenByUser ? { ...selection, allowCpu: true } : selection,
+      note: notes.filter(Boolean).join(' '),
+      leavesGpu: movesToCpu && !isChosenByUser,
     };
   }
 
@@ -317,6 +325,17 @@
     };
   }
 
+  /**
+   * Whether the resume at start-up leaves a waiting recording for the user: nothing usable is saved with it, and of
+   * the two engines only Qwen3-ASR is installed. Main decides the same way (request-resolution.js).
+   */
+  function waitsForTranscribe(meeting, { parakeetStatus, qwenStatus } = {}) {
+    const engine = lower(getSavedRequest(meeting)?.engine);
+    return meeting?.transcriptionStatus === 'pending' && engine !== ENGINE_PARAKEET && engine !== ENGINE_QWEN3_ASR
+      && ['not-installed', 'unsupported'].includes(lower(parakeetStatus?.status))
+      && ['ready', 'repair-required'].includes(lower(qwenStatus?.status)) && qwenStatus.supported !== false;
+  }
+
   /** Whether a waiting or failed recording can still get a transcript: by Retry, or by the resume at start-up. */
   function canStillBeTranscribed(meeting, retry) {
     return Boolean(retry && retry.available)
@@ -349,5 +368,6 @@
     isUnsupportedLanguageCode,
     resolveTranscriptionRetryAvailability,
     savedRequestRunsOnGpu,
+    waitsForTranscribe,
   };
 }));
