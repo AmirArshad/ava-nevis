@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import unicodedata
 
 import pytest
 
@@ -11,6 +12,7 @@ from backend.history_qa.answer_language import (
     QUOTE_NOTE,
     hide_language_line,
     read_language_request,
+    requests_to_check_first,
     resolve_chat_language,
     split_language_line,
     unquote_translations,
@@ -23,6 +25,7 @@ from backend.history_qa.qa_runner import (
     extract_partial_answer_markdown,
     extract_partial_general_markdown,
 )
+from backend.summaries.summary_language import LANGUAGE_NAMES
 
 ITALIAN = "Allora, il prezzo è fisso e non cambia fino al 14 marzo, ha detto Marco."
 PERSIAN = "قیمت ثابت است و تا پایان ماه تغییر نمی‌کند."
@@ -295,6 +298,7 @@ def test_a_new_request_wins_at_once_over_the_one_that_holds(ask, scope, question
     ("Please switch back to my language", "switch back to my language", "answer in English (en), the language used so far"),
     ("Stop answering in French", "Stop answering in French", "answer in English (en), the language used so far"),
     ("Bitte wieder normal", "wieder normal", "Answer in the language of this message"),
+    ("Vuelve a mi idioma, por favor", "Vuelve a mi idioma", "Answer in"),
     ("Please switch back. What is the budget of the project?", "switch back", "(Answer in English (en), the language of this message"),
 ])
 def test_a_request_ends_without_a_new_one(ask, scope, question, words, note):
@@ -366,6 +370,35 @@ def test_the_languages_that_older_messages_name_come_from_main(ask):
     chat = {"requested": "fr", "unseen": ["Chi è Zyx?", "Rispondi in inglese. Chi è Zyx?"], "unseenNamed": [[], ["en"]]}
     result = ask("What was the price?", _asks_for("Rispondi in inglese"), _grounded("The price is fixed [E1]."), chatLanguage=chat)
     assert result["languageRequest"] == "en"
+
+
+# "In my language" for every language that the app can name.
+IN_MY_LANGUAGE = {
+    "ar": "بلغتي", "bg": "на моя език", "yue": "用我嘅語言", "zh": "用我的语言", "hr": "na mom jeziku", "cs": "v mém jazyce", "da": "på mit sprog",
+    "nl": "in mijn taal", "en": "in my language", "et": "minu keeles", "fil": "sa aking wika", "fi": "minun kielelläni", "fr": "dans ma langue",
+    "de": "in meiner Sprache", "el": "στη γλώσσα μου", "hi": "मेरी भाषा में", "hu": "az én nyelvemen", "id": "dalam bahasa saya",
+    "it": "nella mia lingua", "ja": "私の言語で", "ko": "내 언어로", "lv": "manā valodā", "lt": "mano kalba", "mk": "на мојот јазик",
+    "ms": "dalam bahasa saya", "mt": "bil-lingwa tiegħi", "fa": "به زبان من", "pl": "w moim języku", "pt": "na minha língua",
+    "pa": "ਮੇਰੀ ਭਾਸ਼ਾ ਵਿੱਚ", "ro": "în limba mea", "ru": "на моём языке", "sk": "v mojom jazyku", "sl": "v mojem jeziku", "es": "en mi idioma",
+    "sv": "på mitt språk", "th": "ในภาษาของฉัน", "tr": "benim dilimde", "uk": "моєю мовою", "vi": "bằng ngôn ngữ của tôi",
+}
+
+
+def test_the_word_for_language_starts_the_check_in_every_language():
+    assert IN_MY_LANGUAGE.keys() == LANGUAGE_NAMES.keys()
+    for held in ("en", "fr"):
+        for code, words in IN_MY_LANGUAGE.items():
+            for text in (words, unicodedata.normalize("NFD", words)):
+                assert (text, AUTO) in requests_to_check_first(resolve_chat_language(text, {"requested": held})), code
+    for text in ("Wer unterschreibt den Vertrag?", "Quanto costa in totale?", "Hoeveel is het totaal, en wie betaalt?", "Kim imzalıyor?"):
+        assert requests_to_check_first(resolve_chat_language(text, {"requested": "en"})) == [], text
+
+
+def test_the_way_back_is_checked_beside_every_named_language():
+    question = "Did they speak English, German or French? switch back"
+    older = "Answer in Spanish or Italian. In my language?"
+    chat = {"requested": "it", "unseen": [older]}
+    assert requests_to_check_first(resolve_chat_language(question, chat)) == [(question, "en"), (question, "fr"), (question, AUTO), (older, AUTO)]
 
 
 def test_only_a_few_calls_look_for_a_request(ask):

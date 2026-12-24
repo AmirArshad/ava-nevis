@@ -36,9 +36,15 @@ _MAX_CHECKED_WORDS = 60
 _MAX_UNSEEN = 3
 _MAX_UNSEEN_CHARS = 300
 _MAX_CHECKED_FIRST = 4
-_MAX_CHECKED_IN_A_MESSAGE = 2
-# "Switch back, please" names no language. "Normal" is the same word in many of them.
-_WAY_BACK_RE = re.compile(r"\b(?:switch|back|my language|language I|normal\w*)\b", re.IGNORECASE)
+_MAX_NAMED_IN_A_MESSAGE = 2
+# "Switch back" and "in my language" name no language. "Normal" is the same word in many of them, and
+# the rest is the word for "language" in those of LANGUAGE_NAMES. It only starts the check.
+_WAY_BACK_RE = re.compile(unicodedata.normalize("NFKC", (
+    r"\b(?:switch|back|normal\w*|dil(?:im|in|de|e)\w*|limb[aă]|мов(?:а|и|і|у|ою))\b"
+    r"|\b(?:language|langue|lingua|língua|lingwa|lengua|idioma|taal|moedertaal|sprog|språk|modersmål|język|jazyk|jazyc|jezik"
+    r"|keel|valod|kalb|wika|bahasa|език|јазик|язык)"
+    r"|sprache|kiele|nyelv|ngôn ngữ|γλώσσ|لغة|لغت|زبان|भाषा|ਭਾਸ਼ਾ|ภาษา|언어|모국어|言語|語言|语言|母語|母语"
+)), re.IGNORECASE)
 _MAX_WEEKDAY_LANGUAGES = 2
 # The detector can misread one short passage among many.
 _MIN_PASSAGE_SHARE = 0.1
@@ -253,12 +259,14 @@ def requests_to_check_first(language: ChatLanguage) -> List[Tuple[str, str]]:
         return []
     found: List[Tuple[str, str]] = []
     for message, named in language.messages:
-        codes = [code for code in named if code != language.requested]
         # "Stop answering in French" and "switch back" end the request without a new one.
-        if language.requested in named or _WAY_BACK_RE.search(message):
-            codes.append(AUTO)
-        found.extend((message, code) for code in codes[:_MAX_CHECKED_IN_A_MESSAGE])
-    return list(dict.fromkeys(found))[:_MAX_CHECKED_FIRST]
+        ends = language.requested in named or bool(_WAY_BACK_RE.search(unicodedata.normalize("NFKC", message)))
+        left = _MAX_CHECKED_FIRST - len(found)
+        if left == 0 or any(message == text for text, _ in found):
+            continue
+        codes = [code for code in named if code != language.requested][:min(_MAX_NAMED_IN_A_MESSAGE, left - ends)]
+        found.extend((message, code) for code in (*codes, *([AUTO] if ends else [])))
+    return found
 
 
 def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]:
