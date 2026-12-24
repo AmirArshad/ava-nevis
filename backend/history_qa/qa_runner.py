@@ -13,6 +13,7 @@ import http.client
 import json
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -896,8 +897,13 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             )
 
     def complete_aside(turn_messages: Sequence[Dict[str, str]], response_format: Dict[str, Any], token_limit: int) -> str:
-        """A small call beside the answer. "" when it fails, because the answer never depends on it."""
+        """A small call beside the answer. "" when it fails, because the answer never depends on it.
+
+        Not in one-shot runs: each would load the model again.
+        """
         nonlocal reached_limit
+        if mode != "server":
+            return ""
         answer_reached_limit = reached_limit
         thinks = isinstance(descriptor, dict) and descriptor.get("disableThinking") is False
         try:
@@ -907,7 +913,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 token_limit=MAX_GENERATION_TOKENS if thinks else token_limit,
                 timeout_seconds=_ASIDE_TIMEOUT_SECONDS,
             )
-        except (OSError, RuntimeError, ValueError):
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             return ""
         finally:
             reached_limit = answer_reached_limit
@@ -957,7 +963,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     def translate_quotes(answer: str, cited: Sequence[Dict[str, Any]], answer_language: str) -> str:
-        """Add the translations that the model left out. Not in one-shot runs: each would load the model again."""
+        """Add the translations that the model left out."""
         wanted = find_quotes_to_translate(answer, cited, evidence, answer_language)
         if mode != "server" or not wanted.texts:
             return answer

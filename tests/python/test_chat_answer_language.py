@@ -1,6 +1,7 @@
 """The language of a Chat answer, the request that holds, and quotes from recordings in another language."""
 
 import json
+import subprocess
 
 import pytest
 
@@ -307,6 +308,32 @@ def test_a_request_ends_without_a_new_one(ask, scope, question, words, note):
     assert note in last and "French" not in last
 
 
+@pytest.mark.parametrize("scope, reply", [
+    ({"evidence": [PRICE]}, _grounded("Le prix est fixe pour toute l'année, et le contrat sera signé demain [E1].")),
+    ({"chatMode": "general"}, "Le prix est fixe pour toute l'année, et le contrat sera signé demain."),
+])
+def test_a_one_shot_run_answers_without_asking_about_the_language(monkeypatch, scope, reply):
+    # Each call would load the model again, and one that takes too long would lose the finished answer.
+    calls = []
+
+    def run_once(*_, **kwargs):
+        calls.append(kwargs)
+        if len(calls) > 1:
+            raise subprocess.TimeoutExpired("llama-cli", 60)
+        return reply
+
+    monkeypatch.setattr(qa_runner, "resolve_llama_runtime", lambda **_: {})
+    monkeypatch.setattr(qa_runner, "apply_inference_descriptor", lambda *_: {"inference": {}})
+    monkeypatch.setattr(qa_runner, "run_llama_prompt", run_once)
+    for language in ({}, {"requested": "it"}):
+        calls.clear()
+        result = execute_qa_request({
+            "question": "Answer in French from now on. What did they say about the price?", "chatMode": "grounded", "executionMode": "cli",
+            "chatLanguage": language, **scope,
+        })
+        assert (result["status"], result["answerLanguage"], len(calls)) == ("answered", "fr", 1)
+
+
 def test_the_way_back_does_not_lead_to_the_language_that_was_held(ask):
     # The answers so far are in French because the user asked for it. They say nothing about the user.
     french = "Le prix est fixe pour toute l'année, et le contrat sera signé par la directrice."
@@ -384,14 +411,15 @@ def test_a_reported_request_needs_no_second_question(ask):
     assert (result["languageRequest"], len(ask.prompts)) == ("fr", 1)
 
 
-def test_an_answer_is_never_lost_to_the_question_about_its_language(monkeypatch):
+@pytest.mark.parametrize("error", [RuntimeError("The server stopped."), subprocess.TimeoutExpired("llama-server", 60)])
+def test_an_answer_is_never_lost_to_the_question_about_its_language(monkeypatch, error):
     replies = [_grounded(OPENING)]
 
     def complete(**kwargs):
         if replies:
             return replies.pop()
         kwargs["on_length_limit"]()
-        raise RuntimeError("The server stopped.")
+        raise error
 
     monkeypatch.setattr(qa_runner, "call_llama_server", complete)
     result = execute_qa_request({
