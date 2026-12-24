@@ -37,6 +37,9 @@ _LATIN_STOPWORDS = {
         'with', 'for', 'you', 'not', 'from', 'they', 'would', 'there', 'their', 'what',
         'will', 'about', 'which', 'when', 'your', 'just', 'should', 'could', 'been',
         'to', 'of', 'at', 'we', 'it', 'our', 'but', 'all', 'today', 'everyone', 'morning',
+        'in', 'does', 'did', 'can', 'if', 'how', 'who', 'where', 'why', 'yes', 'he', 'she',
+        'his', 'them', 'these', 'those', 'because', 'into', 'very', 'than', 'then', 'here',
+        'some', 'any', 'said', 'know', 'think', 'want', 'need',
     }),
     'fr': frozenset({
         'le', 'la', 'les', 'des', 'une', 'est', 'sont', 'dans', 'pour', 'avec',
@@ -46,7 +49,7 @@ _LATIN_STOPWORDS = {
     'de': frozenset({
         'der', 'die', 'das', 'und', 'ist', 'sind', 'nicht', 'ein', 'eine', 'mit',
         'für', 'auf', 'ich', 'sie', 'wir', 'auch', 'sich', 'von', 'werden', 'haben',
-        'heute', 'hallo', 'zusammen', 'oder', 'aber', 'kann', 'noch', 'nach', 'über',
+        'heute', 'hallo', 'zusammen', 'oder', 'aber', 'kann', 'noch', 'nach', 'über', 'in',
     }),
     'es': frozenset({
         'el', 'la', 'los', 'las', 'una', 'con', 'por', 'para', 'como', 'pero',
@@ -61,12 +64,12 @@ _LATIN_STOPWORDS = {
     'it': frozenset({
         'il', 'gli', 'una', 'che', 'con', 'per', 'sono', 'della', 'delle', 'questo',
         'questa', 'anche', 'come', 'più', 'non', 'dal', 'nel', 'alla', 'essere', 'hanno',
-        'siamo', 'città', 'molto', 'oggi', 'ciao', 'tutti', 'bene', 'dove', 'quando',
+        'siamo', 'città', 'molto', 'oggi', 'ciao', 'tutti', 'bene', 'dove', 'quando', 'in',
     }),
     'nl': frozenset({
         'de', 'het', 'een', 'van', 'en', 'dat', 'zijn', 'voor', 'met', 'niet',
         'aan', 'maar', 'ook', 'wordt', 'heeft', 'deze', 'dit', 'naar', 'bij', 'uit',
-        'vandaag', 'wij', 'ons', 'jullie', 'waar', 'wanneer', 'alleen', 'moeten',
+        'vandaag', 'wij', 'ons', 'jullie', 'waar', 'wanneer', 'alleen', 'moeten', 'in',
     }),
     'pl': frozenset({
         'nie', 'jest', 'się', 'jak', 'ale', 'czy', 'tak', 'dla', 'przez', 'tego',
@@ -297,6 +300,7 @@ def _detect_latin(lowered: str, words, hint, candidates) -> Optional[str]:
             char_bonus[language] = char_bonus.get(language, 0) + 1
             scores[language] += 1
     _add_word_scores(scores, words, _LATIN_WORDS, 3)
+    # A word that several languages share, such as "in", scores for each of them and so decides nothing alone.
     return _pick(scores, hint, floor=3)
 
 

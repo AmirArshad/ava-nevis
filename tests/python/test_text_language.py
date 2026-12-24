@@ -65,6 +65,20 @@ def test_too_little_to_tell_gives_nothing(text):
     assert detect_text_language(text) is None
 
 
+@pytest.mark.parametrize('text, expected', [
+    # "in" is a word of five languages here, so it decides nothing alone.
+    ('Is Marco in Rome in May?', 'en'),
+    ('Answer in French', None),
+    ('Rome in May', None),
+    ('Ich wohne in Berlin', 'de'),
+    ('Abito in Italia con Marco', 'it'),
+    ('What did she say about the price?', 'en'),
+    ('Can you tell me who said that?', 'en'),
+])
+def test_a_word_that_languages_share_decides_nothing_alone(text, expected):
+    assert detect_text_language(text) == expected
+
+
 def test_a_mixed_text_gives_its_main_language():
     italian, english = SENTENCES['it'], SENTENCES['en']
     assert detect_text_language(f'{italian} {italian} {english}') == 'it'
