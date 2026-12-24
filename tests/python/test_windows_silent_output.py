@@ -14,14 +14,15 @@ from windows_sound_system import (
 
 from backend.audio.capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
 from backend.audio.capture_spool_runtime import load_track_pcm_array
+from backend.audio.windows_silent_output import LoopbackPlacement
 
 
 class Recording:
     """The real recorder on a made-up sound system. ``loopback`` is the index of the recorded device."""
 
     def __init__(self, tmp_path, monkeypatch, *, mode="desktop-only", outputs=(SPEAKERS,), loopback=None,
-                 failures=None):
-        self.system = system = SoundSystem(device_list(*outputs))
+                 failures=None, rate=RATE):
+        self.system = system = SoundSystem(device_list(*outputs), rate)
         system.failures = failures or {}
         self.messages = []
         install(monkeypatch, system, self.messages.append)
@@ -273,23 +274,64 @@ def test_the_track_goes_on_to_the_last_block(recording, extra):
     np.testing.assert_array_equal(track[track != 0], numbers(0, BLOCK / RATE))
 
 
+def onsets_of(track, rate):
+    sound = np.flatnonzero(track)
+    return sound[np.flatnonzero(np.diff(sound, prepend=-rate) > rate // 4)] / rate, len(sound)
+
+
+@pytest.mark.parametrize("rate", [48000, 96000, 192000])
 @pytest.mark.parametrize("speed", [0.99, 1.01], ids=["slow", "fast"])
-def test_a_pause_still_takes_up_what_two_clocks_drifted_apart(recording, speed):
+def test_a_pause_still_takes_up_what_two_clocks_drifted_apart(recording, speed, rate):
     """Blocks arrive all the time now. The sound after a pause must be at its place again."""
-    made = recording()
-    made.system.clock = lambda: STARTED + made.system.frames / RATE / speed
+    made = recording(rate=rate)
+    made.system.clock = lambda: STARTED + made.system.frames / rate / speed
     made.recorder.capture_clock = made.system.clock
     made.start()
     starts = [10.0 * index + 5 for index in range(6)]
     for start in starts:
         made.system.play(start, 1.0)
     made.system.run(62.0)
-    track = made.tracks()["desktop"]
-    sound = np.flatnonzero(track)
-    onsets = sound[np.flatnonzero(np.diff(sound, prepend=-RATE) > RATE)] / RATE
-    assert len(sound) == len(starts) * RATE
+    onsets, frames = onsets_of(made.tracks()["desktop"], rate)
+    assert frames == len(starts) * rate
     # Without it the last one is half a second off. Within a pause of 9 seconds it can be 0.1.
     np.testing.assert_allclose(onsets, [start / speed for start in starts], atol=0.11)
+
+
+@pytest.mark.parametrize("rate", [44100, 48000, 88200, 96000, 160000, 176400, 192000])
+def test_pauses_move_no_sound_at_any_sample_rate(recording, rate):
+    """At 176.4 kHz and above a block is shorter than the lateness that counts as a pause."""
+    made = recording(rate=rate).start()
+    starts = [1.0 + 2 * index for index in range(10)]
+    for start in starts:
+        made.system.play(start, 0.5)
+    made.system.run(21.5)
+    onsets, frames = onsets_of(made.tracks()["desktop"], rate)
+    assert frames == len(starts) * rate // 2
+    np.testing.assert_allclose(onsets, starts, atol=0.0101)
+
+
+@pytest.mark.parametrize("rate", [48000, 88200, 96000, 160000, 176400, 192000])
+@pytest.mark.parametrize("sound_blocks", [1, 2, 5])
+@pytest.mark.parametrize("late", [0.0, 0.03, 0.08, 0.15, 0.25, 0.3])
+def test_a_late_callback_before_a_pause_moves_no_sound(rate, sound_blocks, late):
+    """The last block of each sound comes late, and those behind it at once. Nothing else is late."""
+    written = []
+    placement = LoopbackPlacement(rate, 1, lambda pcm, position: written.append((position, pcm)) or True)
+    held_up_until = 0.0
+    for index in range(1, 200):
+        ended = (index + 1) * BLOCK / rate
+        place = index % 20
+        if place == sound_blocks:
+            held_up_until = ended + late
+        now = max(ended, held_up_until)
+        if 1 <= place <= sound_blocks:
+            assert placement.add(np.full(BLOCK, index, dtype=np.int16).tobytes(), now, 0.0)
+        else:
+            assert placement.add_silence(bytes(2 * BLOCK), now, 0.0)
+    placement.settle()
+    placed = {int(np.frombuffer(pcm, dtype=np.int16)[0]): position for position, pcm in written if any(pcm)}
+    assert list(placed) == [index for index in range(1, 200) if 1 <= index % 20 <= sound_blocks]
+    np.testing.assert_allclose(list(placed.values()), [index * BLOCK for index in placed], atol=2)
 
 
 def test_silence_from_the_countdown_is_not_recorded(recording):

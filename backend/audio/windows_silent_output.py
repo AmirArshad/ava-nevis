@@ -10,11 +10,11 @@ The stream is a helper. Without it the recording is the same as before, only wit
 from __future__ import annotations
 
 import sys
-from typing import Any, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import pyaudiowpatch as pyaudio
 
-from .track_placement import TrackPlacement
+from .track_placement import PAUSE_SECONDS, TrackPlacement
 
 # PyAudioWPatch names the loopback of an output device after the device.
 LOOPBACK_SUFFIX = " [Loopback]"
@@ -86,36 +86,57 @@ class LoopbackPlacement(TrackPlacement):
     """Places desktop audio when blocks also arrive while nothing plays.
 
     Until the first sound nothing is written, so a recording in which nothing played stays empty.
-    When two silent blocks follow each other, the first one is left out: the clock then measures the
-    pause as it does when nothing arrives, which takes up the drift of the sample clock.
+    In a pause, silent blocks are left out until the clock shows the gap they leave. It then measures
+    the pause as it does when nothing arrives, which takes up the drift of the sample clock. If sound
+    comes back before that, the silent blocks are written after all.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._heard = False
         self._pausing = False
-        self._silent_block: Optional[Tuple[bytes, float, Optional[float]]] = None
+        self._silent_blocks: List[Tuple[bytes, float, float]] = []
 
     def add(self, pcm: bytes, now: float, opened: Optional[float] = None) -> bool:
         self._heard, self._pausing = True, False
-        return self._add_silent_block() and super().add(pcm, now, opened)
+        return self._add_silent_blocks() and super().add(pcm, now, opened)
 
-    def add_silence(self, pcm: bytes, now: float, opened: Optional[float] = None) -> bool:
+    def add_silence(self, pcm: bytes, now: float, opened: float) -> bool:
         """Take a block of zeros that arrived because the silent output plays."""
-        if self._pausing:
-            return super().add(pcm, now, opened)
-        if self._heard and self._silent_block is not None:
-            self._silent_block, self._pausing = None, True
-            return super().add(pcm, now, opened)
-        self._silent_block = (pcm, now, opened)
-        return True
+        if not self._heard:
+            self._silent_blocks = [(pcm, now, opened)]
+            return True
+        if not self._pausing:
+            confirms, shows_gap = self._look(pcm, now, opened)
+            if shows_gap:
+                self._silent_blocks, self._pausing = [], True
+            elif not confirms:
+                self._silent_blocks.append((pcm, now, opened))
+                return True
+        return super().add(pcm, now, opened)
 
     def settle(self, now: Optional[float] = None) -> bool:
         """At the end, without ``now``, the track goes on to the last block, sound or silence."""
-        if now is None and self._heard and not self._add_silent_block():
+        if now is None and self._heard and not self._add_silent_blocks():
             return False
         return super().settle(now)
 
-    def _add_silent_block(self) -> bool:
-        block, self._silent_block = self._silent_block, None
-        return block is None or super().add(*block)
+    def _look(self, pcm: bytes, now: float, opened: float) -> Tuple[bool, bool]:
+        """Does sound wait for this block to show if it was late? Would ``add`` see a pause before it?
+
+        It asks what ``add`` asks. The length of the blocks does not tell: they can be shorter than
+        ``PAUSE_SECONDS``, a late callback hides a part of the gap, and so does a track that runs ahead.
+        """
+        with self._lock:
+            if self._waiting:
+                return True, False
+            block = len(pcm) / self._frame_bytes / self._rate
+            since = now - self._last_arrival - block
+            return False, min(since, self._behind(now - opened - block)) > PAUSE_SECONDS
+
+    def _add_silent_blocks(self) -> bool:
+        blocks, self._silent_blocks = self._silent_blocks, []
+        for block in blocks:
+            if not super().add(*block):
+                return False
+        return True

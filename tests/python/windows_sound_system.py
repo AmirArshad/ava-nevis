@@ -114,9 +114,10 @@ class Stream:
 
 
 class SoundSystem:
-    def __init__(self, devices):
-        self.devices = devices
-        self.mix_rate = RATE
+    def __init__(self, devices, rate=RATE):
+        self.devices = [dict(item, defaultSampleRate=float(rate)) for item in devices]
+        self.mix_rate = rate
+        self.packet = rate // 100
         self.frames = 0
         self.sounds, self.streams, self.log, self.thrown_into_main_thread = [], [], [], []
         self.failures = {}
@@ -127,11 +128,11 @@ class SoundSystem:
             raise self.failures[kind, what]
 
     def clock(self):
-        return STARTED + self.frames / RATE
+        return STARTED + self.frames / self.mix_rate
 
     def play(self, start, seconds, *, on=SPEAKERS, samples=None):
         """Another app plays numbered frames. No number is zero, so a lost frame shows up."""
-        frames = np.arange(round(start * RATE), round((start + seconds) * RATE))
+        frames = np.arange(round(start * self.mix_rate), round((start + seconds) * self.mix_rate))
         numbers = (frames % 30000 + 1).astype(np.int16) if samples is None else samples(frames)
         self.sounds.append((on, frames[0], np.repeat(numbers[:, None], CHANNELS, axis=1)))
 
@@ -142,28 +143,28 @@ class SoundSystem:
 
     def _mixed(self, name):
         """What the output device plays in the next packet. None: no stream plays on it."""
-        mix, playing = np.zeros((PACKET, CHANNELS), dtype=np.int16), False
+        mix, playing = np.zeros((self.packet, CHANNELS), dtype=np.int16), False
         for on, first, samples in self.sounds:
-            begin, end = max(first, self.frames), min(first + len(samples), self.frames + PACKET)
+            begin, end = max(first, self.frames), min(first + len(samples), self.frames + self.packet)
             if on == name and begin < end:
                 mix[begin - self.frames:end - self.frames] += samples[begin - first:end - first]
                 playing = True
         for stream in list(self.streams):
             if stream.output and stream.active and self.devices[stream.index]["name"] == name:
-                played = stream.play(PACKET)
+                played = stream.play(self.packet)
                 mix[:len(played)] += played
                 playing = True
         return mix if playing else None
 
     def run(self, until):
-        while self.frames < round(until * RATE):
+        while self.frames < round(until * self.mix_rate):
             heard = {item["name"]: self._mixed(item["name"]) for item in self.devices if item["maxOutputChannels"]}
-            self.frames += PACKET
+            self.frames += self.packet
             for stream in list(self.streams):
                 if stream.output or not stream.active:
                     continue
                 name = self.devices[stream.index]["name"]
-                packet = (np.full((PACKET, CHANNELS), 7, dtype=np.int16) if name == MIC
+                packet = (np.full((self.packet, CHANNELS), 7, dtype=np.int16) if name == MIC
                           else heard[name.removesuffix(" [Loopback]")])
                 if packet is not None:
                     stream.deliver(packet)
