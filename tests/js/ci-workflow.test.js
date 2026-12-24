@@ -290,6 +290,55 @@ test('build download caches are scoped by runner and pinned download manifest', 
   }
 });
 
+test('the macOS Python tests run with the pinned ffmpeg, staged before them', () => {
+  const names = ci.jobs['test-backend-macos'].steps.map((step) => step.name);
+  const stage = 'Stage ffmpeg for the Python and JS tests';
+  assert.equal(getStep(ci.jobs['test-backend-macos'], stage).run, 'node scripts/stage-test-ffmpeg.js');
+  const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run Python unit tests', 'Run frontend regression tests'];
+  assert.deepEqual(names.filter((name) => order.includes(name)), order);
+  assert.match(getStep(ci.jobs['test-backend-macos'], 'Run Python unit tests').run, /pytest tests\/python -rs$/m);
+});
+
+test('the macOS Python test step fails instead of skipping when it would not use the staged ffmpeg', (t) => {
+  if (process.platform === 'win32') {
+    t.skip('the step is a bash script of the macOS job');
+    return;
+  }
+  const os = require('node:os');
+  const { spawnSync } = require('node:child_process');
+  const step = getStep(ci.jobs['test-backend-macos'], 'Run Python unit tests');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-ci-ffmpeg-')));
+  const script = (file, body) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+  };
+  try {
+    const tools = path.join(root, 'tools');
+    const staged = path.join(root, 'build', 'resources', 'ffmpeg', 'ffmpeg');
+    // Stands in for Python: answers the ffmpeg lookup from the PATH, and says when the tests start.
+    script(path.join(tools, 'python'), 'if [ "$1" = -c ]; then command -v ffmpeg || echo None; else echo "tests started: $*"; fi');
+    // GitHub runs a step without a named shell as "bash -e".
+    const run = () => spawnSync('bash', ['-e', '-c', step.run], {
+      cwd: root,
+      env: { PATH: `${tools}:/usr/bin:/bin` },
+      encoding: 'utf8',
+    });
+
+    script(path.join(tools, 'ffmpeg'), 'exit 0');
+    const other = run();
+    assert.equal(other.status, 1, other.stdout);
+    assert.match(other.stdout, /^::error::.*would use: .*tools\/ffmpeg$/m);
+    assert.doesNotMatch(other.stdout, /tests started/);
+
+    script(staged, 'exit 0');
+    const pinned = run();
+    assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+    assert.match(pinned.stdout, /^tests started: -m pytest tests\/python -rs$/m);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Swift helper caches use the same source and toolchain inputs in CI and release', () => {
   const ciJob = ci.jobs['package-macos'];
   const releaseJob = release.jobs['build-installer'];

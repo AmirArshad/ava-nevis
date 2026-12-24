@@ -208,8 +208,36 @@ jobs:
         pip install --no-deps -r requirements-macos-build.txt
         pip install -r requirements-dev.txt -c requirements-macos-build.txt
 
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        cache: 'npm'
+
+    - name: Install Node dependencies
+      run: npm ci
+
+    - name: Cache verified build downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
+
+    - name: Stage ffmpeg for the Python and JS tests
+      run: node scripts/stage-test-ffmpeg.js
+
     - name: Run Python unit tests
-      run: python -m pytest tests/python
+      run: |
+        # Without ffmpeg the tests that save a real recording skip themselves. Look it up the way they do,
+        # so the job fails if they would skip or use a file that is not the pinned one. -rs lists every skip.
+        staged="$PWD/build/resources/ffmpeg/ffmpeg"
+        export PATH="${staged%/*}:$PATH"
+        found="$(python -c "import shutil; print(shutil.which('ffmpeg'))")"
+        if [ "$found" != "$staged" ]; then
+          echo "::error::The Python tests must use the pinned ffmpeg at $staged, but would use: $found"
+          exit 1
+        fi
+        python -m pytest tests/python -rs
 
     - name: Verify native macOS build requirements closure
       run: python scripts/check-build-requirements-closure.py macos
@@ -236,24 +264,6 @@ jobs:
             print(f'✗ numpy import failed: {e}')
             sys.exit(1)
         "
-
-    - name: Set up Node.js
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
-        node-version: '24'
-        cache: 'npm'
-
-    - name: Install Node dependencies
-      run: npm ci
-
-    - name: Cache verified build downloads
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: .cache/build-downloads
-        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
-
-    - name: Stage ffmpeg for JS regression tests
-      run: node scripts/stage-test-ffmpeg.js
 
     - name: Run frontend regression tests
       env:
