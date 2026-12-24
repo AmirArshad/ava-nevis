@@ -283,7 +283,7 @@ def run_summary_prompt_with_repair(
             emit_progress(
                 meeting_id,
                 "json-repair",
-                "Regenerating summary after language mismatch or indeterminate prose."
+                "Regenerating the summary because its language could not be confirmed."
                 if isinstance(exc, SummaryLanguageError)
                 else "Regenerating a more concise summary after reaching the output length limit."
                 if truncated

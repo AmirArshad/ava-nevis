@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from .templates import get_template
 
@@ -15,6 +15,12 @@ LANGUAGE_POLICY_VERSION = "summary-language-v5"
 # A model-estimated share is approximate. Require a clear majority, rather than
 # treating language identity confidence as evidence that mixed input is dominant.
 INPUT_MIN_LANGUAGE_SHARE = 0.6
+# Fewer letters than this are never judged. An evidence floor, not a script-based
+# language detector.
+MIN_EVIDENCE_LETTERS = 40
+# About half a minute of speech. Below it a model that names the right language may
+# still say it is not certain, because of the length and not because of the language.
+SHORT_PROSE_LETTERS = 400
 
 
 def detected_language_code(value):
@@ -38,6 +44,46 @@ CHAT_MODELS = frozenset({
 
 class SummaryLanguageError(ValueError):
     """Language mismatch or insufficient evidence; never a runtime repair error."""
+
+
+# Why a check refused: the text is in another language, there is too little of it to
+# tell, no single language is clear, or the model gave no usable answer.
+MISMATCH = "mismatch"
+TOO_LITTLE = "too-little"
+UNCLEAR = "unclear"
+NO_ANSWER = "no-answer"
+
+
+class _LanguageCheckError(SummaryLanguageError):
+    """A refused check. Its message names the expected language, never text or a guess."""
+
+    messages: Dict[str, str] = {}
+
+    def __init__(self, reason: str, language: str) -> None:
+        super().__init__(self.messages[reason].format(language=LANGUAGE_NAMES.get(language, language)))
+        self.reason = reason
+
+
+class TranscriptLanguageError(_LanguageCheckError):
+    """The transcript is not shown to be in the language the user confirmed."""
+
+    messages = {
+        MISMATCH: "The transcript does not seem to be mainly in {language}. Choose the language spoken in the recording and try again.",
+        TOO_LITTLE: "This recording has too little speech to confirm that it is in {language}. Check the chosen language. A summary needs a few full sentences.",
+        UNCLEAR: "It is not clear that the transcript is mainly in {language}. It may mix several languages. Check the chosen language and try again.",
+        NO_ANSWER: "The model gave no usable answer when it checked the transcript language. Try again or choose another summary model.",
+    }
+
+
+class OutputLanguageError(_LanguageCheckError):
+    """The generated summary is not shown to be in the language it should be in."""
+
+    messages = {
+        MISMATCH: "The model did not write the summary in {language}. Try again or choose another summary model.",
+        TOO_LITTLE: "The summary is too short to confirm that it is in {language}. The recording may have too little speech to summarize.",
+        UNCLEAR: "It is not clear that the summary is in {language}. Try again or choose another summary model.",
+        NO_ANSWER: "The model gave no usable answer when it checked the summary language. Try again or choose another summary model.",
+    }
 
 
 def is_model_language_supported(model_id, language, platform=None, arch=None):
@@ -99,8 +145,10 @@ def build_language_check_messages(prose, *, transcript=False):
         + (" and share. " if transcript else ". ") +
         "Return the actual ISO 639-1 code of any language, including languages outside the app's supported list. "
         + mixture +
-        "For insufficient or ambiguous prose use language=unknown, certain=false. "
-        "Short names, labels or a few words alone are insufficient. "
+        "Judge language and certain separately. One or two readable sentences are enough to name their language: "
+        "return its code, with certain=false if you are not sure. "
+        "Use language=unknown, certain=false for insufficient prose, such as names, labels or a few words alone, "
+        "and when the prose could equally be another language. "
         "Only use certain=true when substantive sentences clearly establish one language."
     )
     user_text = "\n\n".join([
@@ -143,6 +191,10 @@ def build_language_check_json_schema(*, transcript: bool = False) -> Dict[str, A
     }
 
 
+def _letter_count(prose: str) -> int:
+    return sum(character.isalpha() for character in prose)
+
+
 def _slice_language_sample(prose: str, limit: int) -> str:
     if len(prose) <= limit:
         return prose
@@ -168,17 +220,16 @@ def _ask_language(
     max_prompt_tokens: Optional[int] = None,
     context_tokens: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Let the local model name the language of `prose`. The caller judges the answer."""
+    """Let the local model name the language of `prose`. The caller judges the answer.
+
+    Raises ValueError when the model gives no usable answer.
+    """
     from .llama_runtime import (
         LlamaServerHttpError,
         SUMMARY_ERROR_CONTEXT_OVERFLOW,
-        SummaryRuntimeError,
     )
     from .summary_pipeline import extract_json_object
 
-    # This is an evidence floor, not a script-based language detector.
-    if sum(c.isalpha() for c in prose) < 40:
-        raise SummaryLanguageError("Summary language is indeterminate: too little substantive prose.")
     path = work_path / f"{name}-language.prompt.txt"
     messages = build_language_check_messages(prose, transcript=transcript)
     if count_tokens is not None and max_prompt_tokens is not None and max_prompt_tokens > 0:
@@ -189,7 +240,7 @@ def _ask_language(
             sample = _slice_language_sample(prose, limit)
             # Keep the evidence floor on what is actually sent. A sample below
             # it is not judged; the prompt is reported as too large instead.
-            if sum(c.isalpha() for c in sample) < 40:
+            if _letter_count(sample) < MIN_EVIDENCE_LETTERS:
                 break
             messages = build_language_check_messages(sample, transcript=transcript)
             tokens = count_tokens(messages)
@@ -217,17 +268,43 @@ def _ask_language(
         reasoning_budget = inference.get("reasoningBudget")
         if isinstance(reasoning_budget, int) and not isinstance(reasoning_budget, bool) and reasoning_budget > 0:
             max_tokens += min(reasoning_budget, 512)
+    return extract_json_object(run_prompt(runtime, str(path), max_tokens))
+
+
+def _find_refusal(
+    prose: str,
+    language: str,
+    ask: Callable[[], Dict[str, Any]],
+    *,
+    transcript: bool,
+) -> Optional[str]:
+    """Return why `prose` does not count as being in `language`, or None when it does."""
+    from .llama_runtime import SummaryRuntimeError
+
+    letters = _letter_count(prose)
+    if letters < MIN_EVIDENCE_LETTERS:
+        return TOO_LITTLE
     try:
-        return extract_json_object(run_prompt(runtime, str(path), max_tokens))
+        answer = ask()
     except SummaryRuntimeError:
         raise
-    except ValueError as exc:
-        raise SummaryLanguageError("Summary language check was indeterminate.") from exc
+    except ValueError:
+        return NO_ANSWER
 
-
-def _require_language(answer: Dict[str, Any], language: str, *, predominant: bool = True) -> None:
-    if answer.get("certain") is not True or detected_language_code(answer.get("language")) != language or not predominant:
-        raise SummaryLanguageError("Summary language mismatch or indeterminate result. Confirm the transcript language and retry.")
+    named = detected_language_code(answer.get("language"))
+    certain = answer.get("certain")
+    short = letters < SHORT_PROSE_LETTERS
+    if named == language:
+        share = answer.get("share")
+        predominant = not transcript or (type(share) in (int, float) and INPUT_MIN_LANGUAGE_SHARE <= share <= 1)
+        # The model is never told which language is expected. When it names that
+        # language for a short text, its doubt is about the length.
+        if predominant and (certain is True or (short and certain is False)):
+            return None
+        return UNCLEAR
+    if named is not None and certain is True:
+        return MISMATCH
+    return TOO_LITTLE if short else UNCLEAR
 
 
 def check_transcript_language(text: str, language: str, runtime, run_prompt, work_path, **prompt_fit) -> None:
@@ -235,10 +312,12 @@ def check_transcript_language(text: str, language: str, runtime, run_prompt, wor
 
     `prompt_fit` is `count_tokens`, `max_prompt_tokens` and `context_tokens`, as in `_ask_language`.
     """
-    answer = _ask_language(str(text), runtime, run_prompt, work_path, "transcript", transcript=True, **prompt_fit)
-    share = answer.get("share")
-    predominant = type(share) in (int, float) and INPUT_MIN_LANGUAGE_SHARE <= share <= 1
-    _require_language(answer, language, predominant=predominant)
+    prose = str(text)
+    refusal = _find_refusal(prose, language, lambda: _ask_language(
+        prose, runtime, run_prompt, work_path, "transcript", transcript=True, **prompt_fit,
+    ), transcript=True)
+    if refusal:
+        raise TranscriptLanguageError(refusal, language)
 
 
 def check_output_language(
@@ -253,7 +332,9 @@ def check_output_language(
     **prompt_fit,
 ) -> None:
     """Is the generated summary in the language it should be in? `prompt_fit` as above."""
-    answer = _ask_language(
-        summary_prose(summary, tag=tag), runtime, run_prompt, work_path, name, transcript=False, **prompt_fit,
-    )
-    _require_language(answer, language)
+    prose = summary_prose(summary, tag=tag)
+    refusal = _find_refusal(prose, language, lambda: _ask_language(
+        prose, runtime, run_prompt, work_path, name, transcript=False, **prompt_fit,
+    ), transcript=False)
+    if refusal:
+        raise OutputLanguageError(refusal, language)

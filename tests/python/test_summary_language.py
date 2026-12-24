@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from summaries.summary_language import (
-    LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, SummaryLanguageError, build_language_check_prompt,
+    LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, MISMATCH, NO_ANSWER, TOO_LITTLE, UNCLEAR,
+    OutputLanguageError, SummaryLanguageError, TranscriptLanguageError, build_language_check_prompt,
     check_output_language, check_transcript_language, detected_language_code, language_instruction, summary_prose,
 )
 from summaries.summary_pipeline import build_chunk_summary_prompt, build_final_merge_prompt, render_summary_markdown
@@ -113,9 +114,10 @@ def test_detector_region_and_script_tags_preserve_primary_language(tag, code):
 
 @pytest.mark.parametrize('share', [None, True, '0.7', -1, .5, .59, 1.1, float('nan')])
 def test_input_share_fails_closed_for_missing_invalid_or_balanced_evidence(tmp_path, share):
-    with pytest.raises(SummaryLanguageError, match='indeterminate'):
+    with pytest.raises(TranscriptLanguageError) as refused:
         check_transcript_language(SPANISH, 'es', {},
             lambda *_: json.dumps({'language': 'es', 'certain': True, 'share': share}), tmp_path)
+    assert refused.value.reason == UNCLEAR
 
 
 def test_input_predominance_threshold_does_not_relax_output_classifier(tmp_path):
@@ -125,16 +127,17 @@ def test_input_predominance_threshold_does_not_relax_output_classifier(tmp_path)
             return '{"language":"es","certain":true,"share":0.6}'
         return '{"language":"unknown","certain":false}'
     check_transcript_language(SPANISH, 'es', {}, classifier, tmp_path)
-    with pytest.raises(SummaryLanguageError, match='indeterminate'):
+    with pytest.raises(OutputLanguageError):
         check_output_language({'summary': SPANISH}, 'es', {}, classifier, tmp_path, 'output')
 
 
 @pytest.mark.parametrize('neighbor', REVIEW_FIXTURES['neighbors'])
 def test_out_of_list_neighbor_code_rejects_even_when_certain(tmp_path, neighbor):
     closest = {'mr': 'hi', 'ne': 'hi', 'ur': 'pa', 'ca': 'es', 'gl': 'pt'}[neighbor]
-    with pytest.raises(SummaryLanguageError, match='mismatch'):
+    with pytest.raises(OutputLanguageError) as refused:
         check_output_language({'summary': REVIEW_FIXTURES['neighbors'][neighbor]}, closest, {},
             lambda *_: json.dumps({'language': neighbor, 'certain': True}), tmp_path, 'neighbor')
+    assert refused.value.reason == MISMATCH
 
 
 def test_checker_excludes_keys_names_timestamps_and_fixed_labels():
@@ -155,17 +158,19 @@ def test_detector_bounds_long_meetings_and_samples_across_them():
     assert all(marker in prompt for marker in ('HEAD', 'MIDDLE', 'TAIL'))
 
 
-@pytest.mark.parametrize('result', [
-    {'language': 'en', 'certain': True}, {'language': 'es', 'certain': False},
-    {'language': 'unknown', 'certain': False}, {'language': 'es', 'certain': 'true'},
+@pytest.mark.parametrize('result,reason', [
+    ({'language': 'en', 'certain': True}, MISMATCH), ({'language': 'es', 'certain': False}, UNCLEAR),
+    ({'language': 'unknown', 'certain': False}, UNCLEAR), ({'language': 'es', 'certain': 'true'}, UNCLEAR),
 ])
-def test_wrong_or_indeterminate_prose_rejects(tmp_path, result):
-    with pytest.raises(SummaryLanguageError, match='mismatch or indeterminate'):
-        check_output_language({'summary': SPANISH}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
+def test_wrong_or_indeterminate_prose_rejects(tmp_path, result, reason):
+    long_prose = '\n'.join([SPANISH] * 4)
+    with pytest.raises(OutputLanguageError) as refused:
+        check_output_language({'summary': long_prose}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
+    assert refused.value.reason == reason
 
 
 def test_short_names_and_dates_are_indeterminate_without_inference(tmp_path):
-    with pytest.raises(SummaryLanguageError, match='too little substantive prose'):
+    with pytest.raises(OutputLanguageError, match='too short to confirm'):
         check_output_language({'summary': 'Mira Friday', 'topics': []}, 'en', {}, lambda *_: pytest.fail('must not infer'), tmp_path, 'short')
 
 
@@ -176,14 +181,16 @@ def test_names_above_floor_reach_classifier_and_still_fail_closed(tmp_path):
     def run_prompt(*args):
         calls.append(args)
         return '{"language":"unknown","certain":false}'
-    with pytest.raises(SummaryLanguageError, match='indeterminate'):
+    with pytest.raises(OutputLanguageError) as refused:
         check_output_language({'summary': prose}, 'en', {}, run_prompt, tmp_path, 'short')
+    assert refused.value.reason == TOO_LITTLE
     assert len(calls) == 1
 
 
 def test_language_check_malformed_result_fails_closed(tmp_path):
-    with pytest.raises(SummaryLanguageError, match='indeterminate'):
+    with pytest.raises(OutputLanguageError) as refused:
         check_output_language({'summary': SPANISH}, 'es', {}, lambda *_: 'not JSON', tmp_path, 'malformed')
+    assert refused.value.reason == NO_ANSWER
 
 
 def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkeypatch):
