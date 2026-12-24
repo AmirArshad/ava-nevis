@@ -69,6 +69,7 @@ const {
   isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability,
 } = window.transcriptionRetryHelpers;
+const { needsFirstRecordingLanguages, buildFirstRecordingLanguages } = window.recordingLanguageHelpers;
 const {
   getRecoveryPromptView,
   getRecoveryBannerView,
@@ -467,7 +468,22 @@ function runCleanup() {
   }
 }
 
-// Initialize app with first-time setup
+// Fills in "Your languages" once, for people who used the app before that setting existed. The recordings are
+// read here: when that fails nothing is saved, and the next start tries again. Record keeps its language.
+async function fillRecordingLanguagesOnce() {
+  if (!needsFirstRecordingLanguages(loadSettings())) return;
+  try {
+    const recordings = await window.electronAPI.listMeetings();
+    // The settings are read again, because the user may have picked languages meanwhile.
+    const recordingLanguages = buildFirstRecordingLanguages({
+      settings: loadSettings(), recordings, computerLanguage: navigator.language,
+    });
+    if (recordingLanguages) saveSettings({ recordingLanguages });
+  } catch (error) {
+    console.warn('Could not fill in the recording languages:', error);
+  }
+}
+
 // Initialize app with first-time setup
 async function init() {
   const loadingScreen = document.getElementById('loading-screen');
@@ -530,6 +546,7 @@ async function init() {
 
     // Step 4: Load meeting history + Activity queue snapshot
     await loadMeetingHistory({ scan: true });
+    void fillRecordingLanguagesOnce();
     if (typeof window.electronAPI.getTranscriptionQueueState === 'function') {
       try {
         const queueState = await window.electronAPI.getTranscriptionQueueState();

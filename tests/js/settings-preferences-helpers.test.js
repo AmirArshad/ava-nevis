@@ -24,6 +24,7 @@ test('exports expected capture modes, export formats, onboarding version, and de
     defaultExportFormat: 'md',
     exportIncludeTimestamps: true,
     exportIncludeSpeakers: true,
+    summaryLanguage: 'recording',
   });
 });
 
@@ -223,4 +224,23 @@ test('buildRetiredWhisperCacheRows lists only exact retired Whisper repo folders
     ['models--Systran--faster-whisper-small', 'Whisper small (Systran)', '484.0 MB'],
     ['models--guillaumekln--faster-whisper-large-v3', 'Whisper large-v3 (guillaumekln)', '0 B'],
   ]);
+});
+
+test('"Your languages": a missing list stays missing, an emptied one stays empty, and codes are cleaned', () => {
+  assert.equal('recordingLanguages' in normalizeSettingsPreferences({}), false, 'never filled in');
+  assert.equal('recordingLanguages' in normalizeSettingsPreferences({ recordingLanguages: 'it' }), false);
+  assert.deepEqual(normalizeSettingsPreferences({ recordingLanguages: [] }).recordingLanguages, []);
+  assert.deepEqual(
+    normalizeSettingsPreferences({ recordingLanguages: [' IT ', 'fil', 'it', '', null, 'not a code'] }).recordingLanguages,
+    ['it', 'fil'],
+  );
+});
+
+test('the summary language follows the recording unless a language is chosen', () => {
+  for (const value of [undefined, null, '', 7, 'same as before']) {
+    assert.equal(normalizeSettingsPreferences({ summaryLanguage: value }).summaryLanguage, 'recording');
+  }
+  // 'recording' is no language code, so the check of the code also keeps it.
+  assert.equal(normalizeSettingsPreferences({ summaryLanguage: 'recording' }).summaryLanguage, 'recording');
+  assert.equal(normalizeSettingsPreferences({ summaryLanguage: ' EN ' }).summaryLanguage, 'en');
 });

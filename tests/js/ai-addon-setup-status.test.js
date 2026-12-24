@@ -105,6 +105,7 @@ test('the row of a half-downloaded model has every field', async (t) => {
   assert.deepEqual(rest, {
     modelId: f.modelId, modelName: f.model.label, tier: f.model.tier, description: f.model.description,
     languagePolicy: getSummaryLanguagePolicy(f.modelId, f.platform, f.arch),
+    languageSupport: f.model.languageSupport, makerUrl: f.model.makerUrl,
     installed: true, removalPending: false, residualBytes: 0, setupComplete: false, status: 'notConfigured', error: null,
     downloadBytes: first + second, modelWeightsValid: false, remainingModelDownloadBytes: second,
     runtimeDownloadBytes: runtimeBytes, runtimeBundled: false, additionalDownloadBytes: second + runtimeBytes,

@@ -54,6 +54,7 @@ for (const mode of [
       loadAudioDevices: async () => calls.push('audio'),
       ensureRecordingHydration: async () => calls.push('hydration'),
       loadMeetingHistory: async () => {}, renderActivityList: () => {},
+      fillRecordingLanguagesOnce: async () => calls.push('recording-languages'),
       refreshHomeAiAddonPrompt: async () => {}, refreshIdleStatusPill: () => {},
       readQwenStatusForPrompts: () => calls.push('qwen-status'),
       console: { log: () => {}, warn: () => {}, error: (error) => { throw error; } },
@@ -66,6 +67,7 @@ for (const mode of [
     assert.ok(calls.indexOf('preferences') < calls.indexOf('audio'), 'preferences load before devices');
     assert.ok(calls.includes('hydration'));
     assert.ok(calls.includes('qwen-status'));
+    assert.ok(calls.indexOf('preferences') < calls.indexOf('recording-languages'), 'the first fill reads loaded settings');
     assert.equal(context.recordingState, 'idle');
   });
 }

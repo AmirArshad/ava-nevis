@@ -37,9 +37,13 @@
     defaultExportFormat: 'md',
     exportIncludeTimestamps: true,
     exportIncludeSpeakers: true,
+    // Same as the recording. Any other value is a language code.
+    summaryLanguage: 'recording',
   });
 
   const SENSITIVE_OR_PATH_KEY_RE = /(?:token|secret|password|passwd|credential|auth|apikey|api_key|path|dir|directory|folder|filepath|file_path|filename|file_name|home|appdata|userdata)/i;
+
+  const LANGUAGE_CODE_RE = /^[a-z]{2,3}$/;
 
   function normalizeCaptureModePreference(value) {
     const normalized = String(value == null ? '' : value).trim().toLowerCase();
@@ -74,6 +78,18 @@
   function normalizeLanguagePreference(value) {
     const normalized = String(value == null ? '' : value).trim().toLowerCase();
     return normalized || DEFAULT_SETTINGS_PREFERENCES.language;
+  }
+
+  function normalizeSummaryLanguagePreference(value) {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return LANGUAGE_CODE_RE.test(normalized) ? normalized : DEFAULT_SETTINGS_PREFERENCES.summaryLanguage;
+  }
+
+  // "Your languages". A missing list was never filled in; an empty one was emptied by the user.
+  function normalizeRecordingLanguagesPreference(value) {
+    if (!Array.isArray(value)) return undefined;
+    const codes = value.map((code) => (typeof code === 'string' ? code.trim().toLowerCase() : ''));
+    return [...new Set(codes)].filter((code) => LANGUAGE_CODE_RE.test(code));
   }
 
   function normalizeBooleanPreference(value, fallback) {
@@ -112,8 +128,13 @@
         ? source.modelSize
         : (whisperSource && whisperSource.modelSize != null ? whisperSource.modelSize : DEFAULT_SETTINGS_PREFERENCES.model));
 
+    const { recordingLanguages: rawRecordingLanguages, ...otherSettings } = source;
+    const recordingLanguages = normalizeRecordingLanguagesPreference(rawRecordingLanguages);
+
     return {
-      ...source,
+      ...otherSettings,
+      ...(recordingLanguages ? { recordingLanguages } : {}),
+      summaryLanguage: normalizeSummaryLanguagePreference(source.summaryLanguage),
       defaultCaptureMode: normalizeCaptureModePreference(source.defaultCaptureMode),
       language: normalizeLanguagePreference(rawLanguage),
       model: normalizeModelPreference(rawModel),

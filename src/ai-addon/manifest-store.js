@@ -1045,6 +1045,8 @@ async function buildSummaryLibraryRow({
     tier: model.tier || null,
     description: model.description || '',
     languagePolicy: getSummaryLanguagePolicy(model.id, platform, arch),
+    languageSupport: model.languageSupport,
+    makerUrl: model.makerUrl,
     installed: Boolean(cache.installed || bytes || entry.removalPending),
     removalPending: Boolean(entry.removalPending),
     residualBytes: entry.removalPending ? reclaimableBytes : 0,

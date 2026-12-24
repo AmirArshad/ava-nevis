@@ -1,6 +1,13 @@
 'use strict';
 
 // Builders, shared pins and shared settings that the model catalogue files use.
+//
+// Every summary model, retired ones too, states `languageSupport`: what its
+// maker says about languages, on the page in `makerUrl`.
+//   many      the maker names many languages
+//   english   the maker says it works best in English
+//   unstated  the maker says nothing about other languages
+// It is a label for the user. It never blocks a model or a language.
 
 const DEFAULT_SUMMARY_PROFILE = 'balanced';
 
@@ -305,9 +312,11 @@ const INKLING2_INFERENCE_SAMPLING = deepFreeze({
   generalPresencePenalty: 0.0,
 });
 
-function gemmaSummaryModel(id, label, description, memoryGuidance, { tier = 'balanced', runtimeCatalog = 'gemma' } = {}) {
+function gemmaSummaryModel(id, label, description, memoryGuidance, { tier = 'balanced', runtimeCatalog = 'gemma', makerUrl } = {}) {
   return {
     id, label, description, memoryGuidance,
+    languageSupport: 'many',
+    makerUrl,
     tier,
     family: 'Gemma 4',
     runtime: 'llama.cpp',
