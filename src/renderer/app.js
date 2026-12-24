@@ -279,7 +279,7 @@ const {
   buildRetiredWhisperCacheRows,
 } = window.settingsPreferencesHelpers || {};
 const {
-  applyBlockDirections,
+  applyTextDirections,
   findUnderscoreEmphasisEnd,
   formatCitationSeconds,
   isUntimedSummaryCitation,

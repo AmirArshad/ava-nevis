@@ -759,25 +759,6 @@ function appendChatNotice(wrap, notice, { threadMessages, msgIdx }) {
   wrap.appendChild(callout);
 }
 
-/**
- * A quote or its translation can be written the other way round than the answer. In a <bdi> it
- * keeps its own order, and it does not decide the direction of the block around it.
- */
-function isolateChatQuotes(root) {
-  for (const node of [...root.childNodes]) {
-    if (node.nodeType === 1 && !['CODE', 'PRE', 'BUTTON'].includes(node.tagName)) isolateChatQuotes(node);
-    if (node.nodeType !== 3) continue;
-    const parts = window.chatHelpers.splitQuotedText(node.nodeValue);
-    if (!parts.some((part) => part.isolate)) continue;
-    node.replaceWith(...parts.map((part) => {
-      if (!part.isolate) return document.createTextNode(part.text);
-      const quote = document.createElement('bdi');
-      quote.textContent = part.text;
-      return quote;
-    }));
-  }
-}
-
 /** Draws an answer or its live draft. */
 function renderChatMarkdown(container, markdown, citations = []) {
   renderGroundedMarkdown(container, markdown, citations, {
@@ -786,7 +767,6 @@ function renderChatMarkdown(container, markdown, citations = []) {
     documentObj: document,
     onCitationClick: handleChatCitationClick,
   });
-  isolateChatQuotes(container);
 }
 
 /** Returns the element that holds the answer, which the copy button reads. */

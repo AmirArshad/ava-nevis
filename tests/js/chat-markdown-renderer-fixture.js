@@ -73,6 +73,45 @@ const ENGLISH_WITH_QUOTES = [
   '“قیمت ثابت است.” is what Marco said [E1]',
 ].join('\n');
 
+// Lines that start in the other script than most of their letters are in.
+const PERSIAN_WITH_SPEAKERS = [
+  '## Modena یا میلان برای ویترین‌ها', '',
+  '- Speaker 3 پیشنهاد کرد که می‌توان صرفه‌جویی کرد [E1].',
+  '- Speaker 2 گفت: "Io preferisco il fornitore di Milano, perché consegna in tre settimane." (من میلان را ترجیح می‌دهم.)',
+  '- Speaker 1: بله', '',
+  'Speaker 1 تصمیم گرفت با میلان بماند\nSpeaker 3 قول داد تماس بگیرد', '',
+  '1. نخست', '2. Second task in English, with many more letters.', '',
+  'علی said that the price stays the same.', '',
+  'Marco said "قیمت ثابت است" yesterday.',
+].join('\n');
+
+/** Runs in the page: the side on which the first character of each block's own text stands, line by line. */
+function measureStarts(root) {
+  const starts = [...root.querySelectorAll('h2, p, li')].map((block) => {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const sides = new Set();
+    let isLineStart = true;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.previousSibling?.nodeName === 'BR') isLineStart = true;
+      const at = node.data.search(/\S/);
+      if (!isLineStart || at < 0) continue;
+      isLineStart = false;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const [mark, box] = [range.getBoundingClientRect(), block.getBoundingClientRect()];
+      sides.add(box.right - mark.right < mark.left - box.left ? 'right' : 'left');
+    }
+    return `${block.tagName.toLowerCase()} ${[...sides].join('+')}`;
+  });
+  return {
+    starts,
+    isolated: [...root.querySelectorAll('bdi')].map((quote) => quote.textContent),
+    lists: [...root.querySelectorAll('ul, ol')].map((list) => getComputedStyle(list).direction),
+    pills: root.querySelectorAll('.chat-citation-pill').length,
+  };
+}
+
 /** Runs in the page: the side of each block, and where the last mark of each quote stands in it. */
 function measureQuotes(root) {
   const box = (node, start, end) => {
@@ -103,7 +142,7 @@ function measureQuotes(root) {
 function measureDirections(roots) {
   const side = (element) => {
     const range = document.createRange();
-    range.selectNodeContents(element);
+    range.selectNodeContents(element.querySelector(':scope > div[dir]') || element);
     const text = range.getBoundingClientRect();
     const box = element.getBoundingClientRect();
     return box.right - text.right < text.left - box.left ? 'right' : 'left';
@@ -236,6 +275,20 @@ app.whenReady().then(async () => {
         english: render(${JSON.stringify(ENGLISH_WITH_QUOTES)}, ${citArg}),
         streamed: render(${JSON.stringify(PERSIAN_WITH_QUOTES)}),
       };
+    })()`, true);
+    result.speakers = await win.webContents.executeJavaScript(`(() => {
+      const add = (className) => {
+        const root = document.createElement('div');
+        root.className = className;
+        root.style.width = '900px';
+        document.body.appendChild(root);
+        return root;
+      };
+      const answer = add('chat-markdown');
+      renderChatMarkdown(answer, ${JSON.stringify(PERSIAN_WITH_SPEAKERS)}, ${citArg});
+      const summary = add('meeting-summary markdown-body');
+      renderMarkdownInto(summary, ${JSON.stringify(PERSIAN_WITH_SPEAKERS.replace(/\n(?=Speaker 3 قول)/, '  \n'))}, { aiLinkPolicy: true });
+      return { answer: (${measureStarts})(answer), summary: (${measureStarts})(summary) };
     })()`, true);
   } catch (err) {
     result.error = err && err.stack ? err.stack : String(err);

@@ -158,18 +158,125 @@
     return String(purifyImpl.sanitize(html, STRICT_DOMPURIFY_CONFIG) || '');
   }
 
+  // The same as in answer_language.py. A mark next to a letter or digit is an apostrophe or a measure (5").
+  const QUOTED_TEXT_RE = new RegExp([
+    /(?<!\w)"[^"\n]+"(?!\w)|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」|『[^『』\n]+』/,
+    /(?<!\w)”(?=\S)[^“”\n]+(?<=\S)”(?!\w)|(?<!\w)»(?=\S)[^«»\n]+(?<=\S)[«»](?!\w)/,
+    /(?<!\w)‘(?!\s|\d\ds?(?!\w))[^‘\n]+?(?<=\S)’(?!\w)/,
+  ].map((part) => part.source).join('|').replaceAll('\\w', '[\\p{L}\\p{N}_]'), 'gu');
+  const TRANSLATION_RE = /\s*\(([^()\n]+)\)/y;
+
   /**
-   * Every block follows the direction of its own text. The outer blocks get `dir`, so list
-   * markers, quotes and table columns follow it too; the style sheet does the text inside them.
-   * Code is always left to right, and does not decide the direction of the text around it.
+   * Cuts a text at its quotes and at the translation in brackets after one. Each of them can have
+   * another direction than the text around it, and `isolate` marks them. The marks stay outside.
    */
-  function applyBlockDirections(rootNode) {
-    for (const block of rootNode.childNodes) {
-      if (block.nodeType === 1) block.setAttribute('dir', 'auto');
+  function splitQuotedText(value) {
+    const text = String(value || '');
+    const parts = [];
+    let cursor = 0;
+    const isolate = (start, end) => {
+      if (start > cursor) parts.push({ text: text.slice(cursor, start), isolate: false });
+      parts.push({ text: text.slice(start, end), isolate: true });
+      cursor = end;
+    };
+    for (const quote of text.matchAll(QUOTED_TEXT_RE)) {
+      const end = quote.index + quote[0].length;
+      isolate(quote.index + 1, end - 1);
+      TRANSLATION_RE.lastIndex = end;
+      const translation = TRANSLATION_RE.exec(text);
+      if (translation) isolate(TRANSLATION_RE.lastIndex - 1 - translation[1].length, TRANSLATION_RE.lastIndex - 1);
     }
-    for (const tag of ['pre', 'code']) {
-      for (const element of rootNode.querySelectorAll(tag)) element.setAttribute('dir', 'ltr');
+    if (cursor < text.length) parts.push({ text: text.slice(cursor), isolate: false });
+    return parts;
+  }
+
+  /**
+   * A quote or its translation can be written the other way round than the text around it. In a
+   * <bdi> it keeps its own order, and it does not decide the direction of its block.
+   */
+  function isolateQuotes(node, doc) {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 1 && !['CODE', 'PRE', 'BUTTON'].includes(child.tagName)) isolateQuotes(child, doc);
+      if (child.nodeType !== 3) continue;
+      const parts = splitQuotedText(child.nodeValue);
+      if (!parts.some((part) => part.isolate)) continue;
+      child.replaceWith(...parts.map((part) => {
+        if (!part.isolate) return doc.createTextNode(part.text);
+        const quote = doc.createElement('bdi');
+        quote.textContent = part.text;
+        return quote;
+      }));
     }
+  }
+
+  const RTL_LETTER_RE = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u;
+
+  /** The text of nodes without code, source marks and the elements in `skipped`. */
+  function readText(nodes, skipped) {
+    return nodes.map((node) => {
+      if (node.nodeType === 3) return node.nodeValue;
+      if (node.nodeType !== 1 || skipped.includes(node.tagName)) return ' ';
+      return readText([...node.childNodes], skipped);
+    }).join('');
+  }
+
+  /** The value that most of the list has. The first one decides when both are as frequent. */
+  function pickDirection(directions) {
+    const rtl = directions.filter((direction) => direction === 'rtl').length;
+    if (rtl * 2 === directions.length) return directions[0] || '';
+    return rtl * 2 > directions.length ? 'rtl' : 'ltr';
+  }
+
+  /**
+   * 'rtl' or 'ltr', after the script of most letters, or '' without letters. "Speaker 3" is never
+   * translated, so it does not count. Quotes only count when there is nothing else.
+   */
+  function getTextDirection(nodes) {
+    const skipped = ['CODE', 'PRE', 'BUTTON'];
+    for (const text of [readText(nodes, [...skipped, 'BDI']), readText(nodes, skipped)]) {
+      const letters = text.replace(/\[E\d+\]|\bSpeaker \d+/g, ' ').match(/\p{L}/gu) || [];
+      if (letters.length) return pickDirection(letters.map((letter) => (RTL_LETTER_RE.test(letter) ? 'rtl' : 'ltr')));
+    }
+    return '';
+  }
+
+  const TEXT_BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, th, td';
+
+  /** The nodes of a list item before a block inside it, such as a nested list, or all of a text block. */
+  function getOwnNodes(block) {
+    const nodes = [...block.childNodes];
+    const end = nodes.findIndex((node) => node.nodeType === 1 && node.matches(`${TEXT_BLOCKS}, ul, ol, pre, blockquote, table`));
+    return end === -1 ? nodes : nodes.slice(0, end);
+  }
+
+  /**
+   * Isolates the quotes of a rendered text, and gives every block the direction of most of its letters.
+   * A list, quote or table follows most of the texts in it, which decides the side of its markers, line
+   * and columns. Code is always left to right, and does not decide the direction of the text around it.
+   */
+  function applyTextDirections(rootNode, doc) {
+    isolateQuotes(rootNode, doc);
+    for (const outer of rootNode.childNodes) {
+      if (outer.nodeType !== 1) continue;
+      const texts = (outer.matches(TEXT_BLOCKS) ? [outer] : [...outer.querySelectorAll(TEXT_BLOCKS)])
+        .map((block) => ({ block, own: getOwnNodes(block) }))
+        .map(({ block, own }) => ({ block, own, direction: getTextDirection(own) }))
+        .filter(({ direction }) => direction);
+      const side = pickDirection(texts.map(({ direction }) => direction));
+      outer.setAttribute('dir', side || 'auto');
+      for (const { block, own, direction } of texts) {
+        if (block.tagName !== 'LI') {
+          block.setAttribute('dir', direction);
+        } else if (direction !== side) {
+          // The marker stays on the side of the list, so only the text of the item gets the direction.
+          const text = doc.createElement('div');
+          text.setAttribute('dir', direction);
+          own[0].before(text);
+          text.append(...own);
+        }
+      }
+    }
+    for (const element of rootNode.querySelectorAll('pre, code')) element.setAttribute('dir', 'ltr');
   }
 
   /**
@@ -343,7 +450,7 @@
     template.innerHTML = sanitizedHtml;
 
     const citationMap = buildCitationMap(verifiedCitations);
-    applyBlockDirections(template.content);
+    applyTextDirections(template.content, doc);
     upgradeCitationTextNodes(template.content, citationMap, doc, onCitationClick);
     enhanceCodeBlocks(template.content, doc, onCopyCode);
 
@@ -353,7 +460,7 @@
 
   return {
     STRICT_DOMPURIFY_CONFIG,
-    applyBlockDirections,
+    applyTextDirections,
     buildCitationMap,
     findUnderscoreEmphasisEnd,
     formatCitationPillLabel,
@@ -361,5 +468,6 @@
     isUntimedSummaryCitation,
     renderGroundedMarkdown,
     sanitizeMarkdownHtml,
+    splitQuotedText,
   };
 }));

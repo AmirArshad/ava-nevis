@@ -293,7 +293,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
       container.appendChild(p);
     }
   }
-  applyBlockDirections(container);
+  applyTextDirections(container, document);
 }
 
 function setCopyButtonState(button, label, disabled) {

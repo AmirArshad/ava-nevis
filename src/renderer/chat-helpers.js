@@ -515,38 +515,6 @@
     return raw.replace(/\[(E\d+)\]/gi, (match, id) => byId.get(id.toUpperCase()) || match);
   }
 
-  // The same as in answer_language.py. A mark next to a letter or digit is an apostrophe or a measure (5").
-  const QUOTED_TEXT_RE = new RegExp([
-    /(?<!\w)"[^"\n]+"(?!\w)|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」|『[^『』\n]+』/,
-    /(?<!\w)”(?=\S)[^“”\n]+(?<=\S)”(?!\w)|(?<!\w)»(?=\S)[^«»\n]+(?<=\S)[«»](?!\w)/,
-    /(?<!\w)‘(?!\s|\d\ds?(?!\w))[^‘\n]+?(?<=\S)’(?!\w)/,
-  ].map((part) => part.source).join('|').replaceAll('\\w', '[\\p{L}\\p{N}_]'), 'gu');
-  const TRANSLATION_RE = /\s*\(([^()\n]+)\)/y;
-
-  /**
-   * Cuts a text at its quotes and at the translation in brackets after one. Each of them can have
-   * another direction than the text around it, and `isolate` marks them. The marks stay outside.
-   */
-  function splitQuotedText(value) {
-    const text = String(value || '');
-    const parts = [];
-    let cursor = 0;
-    const isolate = (start, end) => {
-      if (start > cursor) parts.push({ text: text.slice(cursor, start), isolate: false });
-      parts.push({ text: text.slice(start, end), isolate: true });
-      cursor = end;
-    };
-    for (const quote of text.matchAll(QUOTED_TEXT_RE)) {
-      const end = quote.index + quote[0].length;
-      isolate(quote.index + 1, end - 1);
-      TRANSLATION_RE.lastIndex = end;
-      const translation = TRANSLATION_RE.exec(text);
-      if (translation) isolate(TRANSLATION_RE.lastIndex - 1 - translation[1].length, TRANSLATION_RE.lastIndex - 1);
-    }
-    if (cursor < text.length) parts.push({ text: text.slice(cursor), isolate: false });
-    return parts;
-  }
-
   /**
    * The hint about languages that Main puts on an answer: a model that may be weak in other
    * languages, once in a chat, or recordings in another language than a question that found nothing.
@@ -628,6 +596,5 @@
     resolveChatSubmitAction,
     resolveNoticeActionScope,
     shouldShowChatProgressBanner,
-    splitQuotedText,
   };
 }));

@@ -27,8 +27,8 @@ const {
   isScopeFiltered,
   resolveNoticeActionScope,
   shouldShowChatProgressBanner,
-  splitQuotedText,
 } = require('../../src/renderer/chat-helpers');
+const { splitQuotedText } = require('../../src/renderer/markdown-render-helpers');
 
 function runChatMarkdownFixture({ signal = null, timeoutMs = 45000 } = {}) {
   const launch = createElectronTestLaunch(
@@ -223,6 +223,14 @@ test('real Chromium strict CSP loads bundled marked + DOMPurify, strips XSS & fo
   assert.deepEqual(persian, { sides: ['p right', 'p right', 'li right'], isolated: ['The price is fixed.', 'قیمت ثابت است.', 'Il prezzo è fisso!', 'قیمت ثابت است', 'Fixed.'], stops: ['right', 'left', 'right', null, 'right'], pills: 3 });
   assert.deepEqual(english, { sides: ['p left', 'p left'], isolated: ['قیمت ثابت است.', 'The price is fixed.', 'قیمت ثابت است.'], stops: ['left', 'right', 'left'], pills: 2 });
   assert.deepEqual({ ...streamed, pills: 3 }, persian);
+
+  // Most letters decide, not the first one: "Speaker 3" and a long quote do not turn a Persian line.
+  const { answer: speakers, summary: speakerSummary } = result.speakers;
+  assert.deepEqual(speakers.starts, ['h2 right', 'li right', 'li right', 'li right', 'p right', 'li right', 'li left', 'p left', 'p left']);
+  assert.deepEqual(speakers.isolated, ['Io preferisco il fornitore di Milano, perché consegna in tre settimane.', 'من میلان را ترجیح می‌دهم.', 'قیمت ثابت است']);
+  assert.deepEqual(speakers.lists, ['rtl', 'rtl']);
+  assert.equal(speakers.pills, 1);
+  assert.deepEqual({ ...speakerSummary, pills: 1 }, speakers);
 
   assert.deepEqual(summary.blocks, [
     'h2 right', 'p right', 'li right', 'li left', 'li right', 'li right', 'p right', 'p right', 'p left',
