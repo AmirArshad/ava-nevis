@@ -9,10 +9,10 @@ import summaries.summary_language as summary_language
 import summaries.summary_runner as runner
 from summaries.llama_runtime import LlamaServerHttpError, SummaryRuntimeError
 from summaries.summary_language import (
-    LANGUAGE_NAMES, OTHER_LANGUAGE, PASSED, UNSURE, build_language_check_prompt, check_output_language, language_instruction,
-    names_language,
+    LANGUAGE_NAMES, OTHER_LANGUAGE, PASSED, UNSURE, build_language_check_prompt, check_output_language, names_language,
+    weekday_rule,
 )
-from summaries.summary_pipeline import SummaryValidationError
+from summaries.summary_pipeline import SummaryOutputTruncatedError, SummaryValidationError
 
 # About ten seconds of clear speech.
 SHORT_ENGLISH = 'Hello, this is a short test recording in English. I want to see if the summary works for it.'
@@ -86,7 +86,7 @@ def test_every_stage_asks_for_the_requested_language_and_never_for_the_one_of_th
     ]
     for name, prompt in written:
         assert 'Write every human-readable summary value in English (en), whatever language the source is in.' in prompt, name
-        assert prompt.endswith('End of the source. Write the summary in English (en).'), name
+        assert prompt.split('\n')[-1].startswith('End of the source. Write the summary in English (en).'), name
         assert '(it)' not in prompt and 'in Italian (' not in prompt, name
         assert 'transcript language' not in prompt and 'retain their language' not in prompt, name
     assert 'The transcript seems to be mainly in Italian. ' in written[0][1]
@@ -98,7 +98,7 @@ def test_the_retry_after_a_cut_off_reply_keeps_the_requested_language(tmp_path):
     runner.write_prompt(prompt, 'unused', messages=messages)
     system, user = runner.build_truncation_retry_messages(prompt)
     assert 'summary value in English (en)' in system['content']
-    assert user['content'].endswith('Write the summary in English (en).')
+    assert 'Write the summary in English (en). Translate each weekday' in user['content'].split('\n')[-1]
 
 
 def test_an_instruction_in_the_transcript_stays_quoted_and_the_request_has_the_last_word():
@@ -120,30 +120,51 @@ def test_names_times_and_numbers_are_to_stay_as_they_were_said():
         assert rule in system['content']
 
 
-def _system(language, transcript_language, build=runner.build_chunk_summary_messages):
-    return build({'text': ITALIAN}, language=language, transcript_language=transcript_language)[0]['content']
+PERSIAN_TO_ENGLISH = (
+    'End of the source. Write the summary in English (en). Translate each weekday with this table, never from memory. '
+    'The weekdays in Persian = English: دوشنبه = Monday, سه\u200cشنبه = Tuesday, چهارشنبه = Wednesday, '
+    'پنجشنبه = Thursday, جمعه = Friday, شنبه = Saturday, یکشنبه = Sunday.'
+)
 
 
-def test_the_weekdays_of_both_languages_stand_side_by_side_when_the_languages_differ():
-    assert (
-        'The weekdays in Persian = English: دوشنبه = Monday, سه\u200cشنبه = Tuesday, چهارشنبه = Wednesday, '
-        'پنجشنبه = Thursday, جمعه = Friday, شنبه = Saturday, یکشنبه = Sunday. '
-    ) in _system('en', 'fa')
-    assert 'The weekdays in English = Persian: Monday = دوشنبه, ' in _system('fa', 'en')
-    assert 'Thursday = پنجشنبه, Friday = جمعه, ' in _system('fa', 'en')
+def test_the_weekdays_stand_in_the_last_line_after_the_transcript_and_not_in_the_instruction():
+    """In real runs the same table did nothing in the instruction, and was followed in the last line."""
+    system, user = runner.build_chunk_summary_messages({'text': PERSIAN}, language='en', transcript_language='fa')
+    assert user['content'].split('\n')[-1] == PERSIAN_TO_ENGLISH
+    assert user['content'].index(PERSIAN.strip()) < user['content'].index(PERSIAN_TO_ENGLISH)
+    assert 'weekdays in Persian' not in system['content'] and 'Thursday' not in system['content']
+    _system, user = runner.build_chunk_summary_messages({'text': SHORT_ENGLISH}, language='fa', transcript_language='en')
+    assert 'The weekdays in English = Persian: Monday = دوشنبه, ' in user['content'].split('\n')[-1]
+    assert 'Thursday = پنجشنبه, Friday = جمعه, ' in user['content'].split('\n')[-1]
     # Two languages of seven names each, whatever the pair.
-    for language in LANGUAGE_NAMES:
-        for transcript_language in LANGUAGE_NAMES:
-            added = len(language_instruction(language, transcript_language)) - len(language_instruction(language))
-            assert added < 420, (language, transcript_language)
+    assert max(len(weekday_rule(one, other)) for one in LANGUAGE_NAMES for other in LANGUAGE_NAMES) < 450
 
 
-def test_without_two_known_languages_there_are_no_weekdays_and_the_merge_never_needs_them():
+def test_every_prompt_with_the_transcript_ends_with_the_weekdays_once_and_the_merge_has_none(monkeypatch):
+    monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
+    _summary, _check, prompts = summarize(
+        [PERSIAN, PERSIAN], transcript_language='fa',
+        # A malformed chunk and its repair, a chunk that is cut off and written again, a malformed merge and its repair.
+        replies=['{invalid json', SHORT_SUMMARY, SummaryOutputTruncatedError('cut off'), SHORT_SUMMARY, '{invalid json', SHORT_SUMMARY],
+    )
+    written = {name: prompt for name, prompt in prompts if not name.endswith('-language.prompt.txt')}
+    assert list(written) == [
+        CHUNK, 'chunk-1-repair-1.prompt.txt', 'chunk-2.prompt.txt', 'chunk-2-retry-1.prompt.txt',
+        'final-merge.prompt.txt', 'final-merge-repair-1.prompt.txt',
+    ]
+    for name, prompt in written.items():
+        if name.startswith('chunk'):
+            assert prompt.split('\n')[-1] == PERSIAN_TO_ENGLISH, name
+            assert prompt.count('The weekdays in') == 1, name
+        else:
+            assert prompt.split('\n')[-1] == 'End of the source. Write the summary in English (en).', name
+            assert 'The weekdays in' not in prompt, name
+
+
+def test_without_two_known_languages_there_are_no_weekdays():
     for language, transcript_language in (('fa', 'fa'), ('en', 'en'), ('en', None), ('en', 'xx')):
-        assert 'The weekdays in' not in _system(language, transcript_language)
-    # The chunk summaries are already in the language of the summary.
-    merge = runner.build_final_merge_messages([SHORT_SUMMARY], language='en')
-    assert 'The weekdays in' not in merge[0]['content']
+        _system, user = runner.build_chunk_summary_messages({'text': ITALIAN}, language=language, transcript_language=transcript_language)
+        assert user['content'].endswith(f'Write the summary in {LANGUAGE_NAMES[language]} ({language}).')
 
 
 SECOND = {'summary': 'The second text says in clear English that the speaker makes a short test recording.'}

@@ -45,6 +45,7 @@ from .summary_language import (
     is_model_language_supported,
     language_instruction,
     language_reminder,
+    weekday_rule,
 )
 from .run_stats import SummaryRunStats
 from .sidecar_io import save_summary_outputs, sidecar_paths
@@ -193,6 +194,7 @@ def build_json_repair_messages(
     language: Optional[str] = None,
     grounded_prompt: str = "",
     *,
+    transcript_language: Optional[str] = None,
     tag: Optional[str] = None,
     output_byte_limit: int = JSON_REPAIR_OUTPUT_BYTE_LIMIT,
 ) -> List[Dict[str, str]]:
@@ -210,6 +212,11 @@ def build_json_repair_messages(
         summary_json_schema_instruction(template["template_id"]),
     ])
     bounded_limit = max(0, int(output_byte_limit))
+    # The weekdays move from the end of the quoted prompt to the end of this one. A merge has none.
+    weekdays = weekday_rule(language, transcript_language)
+    if not grounded_prompt.endswith(weekdays):
+        transcript_language = None
+    grounded_prompt = grounded_prompt.removesuffix(weekdays)
     user_text = "\n\n".join([
         "Original grounded instructions and source (keep to their evidence):",
         grounded_prompt,
@@ -217,7 +224,7 @@ def build_json_repair_messages(
         # Match the byte-based chunk estimate: at most 3,000 estimated tokens
         # of quoted output, leaving reserve for instructions/template overhead.
         sanitize_prompt_control_tokens(raw_output).encode("utf-8")[:bounded_limit].decode("utf-8", errors="ignore"),
-        *([language_reminder(language)] if language else []),
+        *([language_reminder(language, transcript_language)] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},
@@ -361,6 +368,7 @@ def run_summary_prompt_with_repair(
                 raw_output,
                 language,
                 grounded_prompt,
+                transcript_language=transcript_language,
                 tag=template_id,
                 output_byte_limit=output_limit,
             )
@@ -372,6 +380,7 @@ def run_summary_prompt_with_repair(
                         raw_output,
                         language,
                         grounded_prompt,
+                        transcript_language=transcript_language,
                         tag=template_id,
                         output_byte_limit=output_limit,
                     )

@@ -628,7 +628,7 @@ def build_chunk_summary_messages(
     user_text = "\n\n".join([
         f"Chunk {chunk.get('index', 1)} transcript:",
         sanitize_prompt_control_tokens(chunk.get("text", "")),
-        *([language_reminder(language)] if language else []),
+        *([language_reminder(language, transcript_language)] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},
