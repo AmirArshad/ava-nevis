@@ -141,16 +141,22 @@ function getTranscriptExportConfig(meeting) {
     captionsStatus: (meeting && meeting.captionsStatus) || 'missing',
     hasAudio: Boolean(meeting && meeting.id && meeting.audioPath),
   });
-  const retryAvailability = meeting && typeof resolveTranscriptionRetryAvailability === 'function'
-    ? resolveTranscriptionRetryAvailability(meeting)
-    : { available: true, reason: '' };
-  if (config.canRetranscribe && !retryAvailability.available) {
+  const retry = meeting ? getMeetingRetry(meeting) : { available: true };
+  if (config.canRetranscribe && !retry.available) {
     config.canRetranscribe = false;
-    config.captionsUnavailableNotice = retryAvailability.reason
-      ? `Subtitle timings can't be regenerated from audio. ${retryAvailability.reason}`
-      : 'Subtitle timings can\'t be regenerated for this recording.';
+    config.captionsUnavailableNotice = `Subtitle timings can't be regenerated from audio. ${retry.reason}`;
+  } else if (config.canRetranscribe && retry.engineChanged) {
+    config.captionsUnavailableNotice += ` Re-transcribe: ${describeRetryEngine(retry)}`;
   }
   return config;
+}
+
+/** Names the engine that a re-transcription uses, once its status is known. The chosen format stays. */
+function refreshTranscriptExportNotice() {
+  const context = activeTranscriptExportContext;
+  const selected = document.querySelector('input[name="transcript-export-format"]:checked');
+  context.config = getTranscriptExportConfig(context.meeting);
+  renderTranscriptExportFormatOptions(context.config, selected ? selected.value : undefined);
 }
 
 /** Gives the open window the recording as it is after a re-transcription. The text from before is never kept. */
@@ -226,19 +232,24 @@ async function retranscribeMeetingForCaptions(meetingId) {
   const isShown = () => activeTranscriptExportContext?.meetingId === id;
   if (!id || captionRetranscriptionIds.has(id) || (isShown() && activeTranscriptExportContext.saving)) return;
   const contextMeeting = isShown() ? activeTranscriptExportContext.meeting : null;
-  if (contextMeeting && typeof resolveTranscriptionRetryAvailability === 'function') {
-    const retryAvailability = resolveTranscriptionRetryAvailability(contextMeeting);
-    if (!retryAvailability.available) {
-      showTranscriptExportError(retryAvailability.reason || 'This recording can\'t be re-transcribed with Parakeet v3.');
-      return;
-    }
-  }
   captionRetranscriptionIds.add(id);
   renderTranscriptExportRetranscribeState();
+  let retry = contextMeeting ? getMeetingRetry(contextMeeting) : null;
+  if (retry?.needsCheck) {
+    await checkRetryEngines(retry.uncheckedEngines);
+    retry = getMeetingRetry(contextMeeting);
+    if (isShown()) refreshTranscriptExportNotice();
+  }
+  if (retry && !retry.available) {
+    captionRetranscriptionIds.delete(id);
+    renderTranscriptExportRetranscribeState();
+    if (isShown()) showTranscriptExportError(retry.reason);
+    return;
+  }
   if (isShown()) showTranscriptExportError('');
-  addLog(`Re-transcribing recording ${id} to generate subtitle timings…`);
+  addLog(`Re-transcribing recording ${id}${retry ? ` with ${retry.engineLabel}` : ''} to generate subtitle timings…${retry?.note ? ` ${retry.note}` : ''}`);
   try {
-    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
+    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id, retry));
     if (typeof clearInFlightQueueHistoryRefresh === 'function') {
       clearInFlightQueueHistoryRefresh();
     }

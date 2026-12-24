@@ -94,7 +94,7 @@ function updateTranscriptActions(meeting, { loaded = true } = {}) {
   const audioOnly = isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || ''));
   currentMeetingTranscriptGate = getTranscriptActionGate(meeting, {
     loaded,
-    retryAvailable: !isMeetingTranscriptionRetryable(meeting) || resolveTranscriptionRetryAvailability(meeting).available,
+    retryAvailable: !isMeetingTranscriptionRetryable(meeting) || canStillBeTranscribed(meeting, getMeetingRetry(meeting)),
     ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),
   });
   const { available, reason } = currentMeetingTranscriptGate;
@@ -210,6 +210,8 @@ function getParakeetRecordStatus() {
 }
 
 function updateHomeAiAddonCTA(aiStatus) {
+  // Every engine status and every choice in Settings ends here.
+  if (typeof refreshRetryEngineUI === 'function') refreshRetryEngineUI();
   const parakeetBanner = document.getElementById('parakeet-setup-banner');
   const ctaRow = document.getElementById('ai-addon-cta-row');
   const cta = document.getElementById('ai-addon-cta');

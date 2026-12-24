@@ -1,0 +1,276 @@
+'use strict';
+
+/** Retry with an engine that the renderer names: what main accepts, refuses and saves. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { createTranscriptionService } = require('../../src/main/transcription-service');
+const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+const { ADAPTERS, getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
+const { resolveTranscriptionRetryAvailability, savedRequestRunsOnGpu } = require('../../src/renderer/transcription-retry-helpers');
+
+const QWEN = 'qwen3-asr';
+const MODEL = 'qwen3-asr-0.6b';
+const ATTEMPT = '00000000-0000-4000-8000-000000000001';
+
+/** Runs the test as another system, because the choice of CPU or GPU depends on it. */
+function onPlatform(t, platform, arch) {
+  for (const [key, value] of Object.entries({ platform, arch })) {
+    const original = Object.getOwnPropertyDescriptor(process, key);
+    Object.defineProperty(process, key, { ...original, value });
+    t.after(() => Object.defineProperty(process, key, original));
+  }
+}
+
+function savedRequest(selection, { platform = process.platform, arch = process.arch } = {}) {
+  const resolved = resolveTranscriptionRequest(selection, { platform, arch, osRelease: '24.0.0', cpuSupportsAvx2: true, hasCuda13: true });
+  assert.equal(resolved.ok, true, resolved.message);
+  return { ...resolved.request, attemptId: ATTEMPT };
+}
+
+function createHarness({
+  request = null, meeting = {}, kept = null, parakeet = 'ready', qwen = 'ready', cuda = false, onStatus = () => {},
+} = {}) {
+  const row = {
+    id: 'm1', title: 'Weekly', audioPath: '/rec/a.opus', transcriptPath: '/rec/a.md',
+    transcriptionStatus: 'failed', language: 'en', ...(request ? { transcriptionRequest: request } : {}), ...meeting,
+  };
+  const staged = [];
+  const handlers = {};
+  const spawned = [];
+  const service = createTranscriptionService({
+    app: { getPath: () => '/tmp/avanevis-retry-test', isPackaged: false },
+    path,
+    fs: { promises: {}, existsSync: () => false },
+    os,
+    pythonConfig: { backendPath: '/tmp/backend', pythonPath: 'python' },
+    spawnTrackedPython: () => { spawned.push(1); return new EventEmitter(); },
+    getBackendModuleArgs: (name, args) => [name, ...args],
+    enqueueAiComputeAction: () => new Promise(() => {}),
+    getCachedCudaStatus: () => ({ available: false }),
+    detectQwen3AsrCuda13: async () => cuda,
+    detectCpuAvx2SupportImplementation: () => true,
+    buildCudaRuntimeEnv: (env) => env || {},
+    getAiAddonRuntimeOptions: () => ({}),
+    collectPythonProcessOutput: () => ({ getStdout: () => '', getStderr: () => '', assertStdoutWithinLimit() {} }),
+    runWallClockComputeAction: async ({ label, action }) => (String(label).startsWith('Meeting lookup')
+      ? { ...row }
+      : action((proc) => proc, { signal: undefined })),
+    sendToRenderer() {},
+    appendSpawnLogBuffer: (buffer) => buffer,
+    appendSpawnJsonStdout: (buffer) => buffer,
+    assertTrustedRendererSender() {},
+    getRecordingsDir: () => '/rec',
+    assertSafeExistingRecordingAudioPath: (value) => value,
+    assertSafeExistingSegmentsPath: (value) => value,
+    assertSafeExistingTranscriptPath: (value) => value,
+    terminateProcessBestEffort: async () => {},
+    summarizeDiarizationError: (value) => value,
+    sanitizeTranscriptionError: (value) => value,
+    buildTranscriptionPlaceholderMarkdown: () => '',
+    consumeCapturedTranscriptionRequest: () => kept,
+    stageTranscriptionRequest: async (_id, next) => {
+      staged.push({ ...next });
+      return { ...row, transcriptionRequest: { ...next } };
+    },
+    getParakeetStatusForImport: async (options) => { onStatus(); return { status: parakeet, adapterId: options.adapterId }; },
+    getQwen3AsrStatusImplementation: async (options) => {
+      onStatus();
+      return {
+        supported: true, status: qwen, runtime: { installed: true, device: options.device },
+        models: [{ id: MODEL, status: qwen, ready: qwen === 'ready', installed: true }],
+      };
+    },
+    setupQwen3AsrImplementation: async () => { throw new Error('Retry must not start a download'); },
+    setupParakeetImplementation: async () => { throw new Error('Retry must not start a download'); },
+  });
+  service.registerIpc({ handle: (channel, handler) => { handlers[channel] = handler; } });
+  return {
+    row, service, staged, spawned,
+    jobs: () => service.getTranscriptionQueueStatePayload().jobs.map((job) => job.meetingId),
+    /** The saved request of an accepted Retry, or the error of a refused one. */
+    async retry(transcriptionSelection) {
+      const call = handlers['retry-transcription']({}, { meetingId: 'm1', ...(transcriptionSelection ? { transcriptionSelection } : {}) });
+      const refused = call.then(() => null, (error) => error);
+      for (let tries = 0; tries < 200; tries += 1) {
+        const error = await Promise.race([refused, new Promise((resolve) => { setTimeout(resolve, 5, 'waiting'); })]);
+        if (error !== 'waiting') return { error };
+        if (this.jobs().length) return { request: staged.at(-1) };
+      }
+      throw new Error('Retry neither queued nor refused');
+    },
+  };
+}
+
+test('Retry with the engine the renderer names keeps the language saved with the recording', async () => {
+  const cases = [
+    // Audio only: no request, so the language is on the recording.
+    [{ meeting: { language: 'fr' } }, { engine: QWEN, modelId: MODEL }, QWEN, 'fr'],
+    [{ request: savedRequest({ engine: 'parakeet', language: 'de' }), meeting: { language: 'en' } }, { engine: QWEN, modelId: MODEL }, QWEN, 'de'],
+    [{ request: savedRequest({ engine: QWEN, language: 'es' }), meeting: { language: 'en' } }, { engine: 'parakeet' }, 'parakeet', 'es'],
+    [{ request: { schemaVersion: 1, engine: 'whisper', language: 'zh', modelSize: 'small' } }, { engine: QWEN, modelId: MODEL }, QWEN, 'zh'],
+    // A selection with its own language still wins.
+    [{ meeting: { language: 'fr' } }, { engine: 'parakeet', language: 'it' }, 'parakeet', 'it'],
+  ];
+  for (const [options, selection, engine, language] of cases) {
+    const h = createHarness(options);
+    const { request, error } = await h.retry(selection);
+    assert.equal(error, undefined, error?.message);
+    assert.deepEqual([request.engine, request.language], [engine, language]);
+    assert.notEqual(request.attemptId, ATTEMPT);
+  }
+});
+
+test('Retry refuses a saved language that the named engine cannot transcribe, and saves nothing', async () => {
+  for (const [options, selection, code] of [
+    [{ meeting: { language: 'bg' } }, { engine: QWEN, modelId: MODEL }, 'QWEN3_ASR_UNSUPPORTED_LANGUAGE'],
+    [{ request: savedRequest({ engine: QWEN, language: 'fa' }) }, { engine: 'parakeet' }, 'PARAKEET_UNSUPPORTED_LANGUAGE'],
+  ]) {
+    const h = createHarness(options);
+    const { error } = await h.retry(selection);
+    assert.equal(error?.code, code);
+    assert.deepEqual([h.staged, h.jobs()], [[], []]);
+  }
+});
+
+test('Retry with a named engine that is not set up is refused before the saved request changes', async () => {
+  for (const [selection, states, message] of [
+    [{ engine: QWEN, modelId: MODEL }, { qwen: 'not-installed' }, /Qwen3-ASR needs setup in Settings/],
+    [{ engine: QWEN, modelId: MODEL }, { qwen: 'repair-required' }, /Qwen3-ASR needs setup in Settings/],
+    [{ engine: QWEN, modelId: 'qwen3-asr-1.7b' }, {}, /Qwen3-ASR needs setup in Settings/],
+    [{ engine: 'parakeet' }, { parakeet: 'not-installed' }, /Parakeet needs setup in Settings/],
+    [{ engine: 'parakeet' }, { parakeet: 'device-unavailable' }, /Parakeet needs setup in Settings/],
+  ]) {
+    const h = createHarness({ ...states, meeting: { transcriptionStatus: 'pending' } });
+    const { error } = await h.retry(selection);
+    assert.equal(error?.code, 'TRANSCRIPTION_SETUP_REQUIRED', JSON.stringify(selection));
+    assert.match(error.message, message);
+    assert.deepEqual([h.staged, h.jobs(), h.spawned], [[], [], []]);
+  }
+});
+
+test('Retry without a named engine still uses the saved request and does not ask for a status', async () => {
+  const request = savedRequest({ engine: 'parakeet', language: 'de' });
+  const h = createHarness({ request, onStatus: () => { throw new Error('no status needed'); } });
+  const result = await h.retry();
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.deepEqual({ ...result.request, attemptId: ATTEMPT }, request);
+});
+
+test('a request saved for the GPU never moves to an engine that runs on the CPU', async (t) => {
+  onPlatform(t, 'linux', 'x64');
+  const linux = { platform: 'linux', arch: 'x64' };
+  const parakeetGpu = savedRequest({ engine: 'parakeet', language: 'en', device: 'cuda' }, linux);
+  const parakeetCpu = savedRequest({ engine: 'parakeet', language: 'en', device: 'cpu' }, linux);
+  const qwenGpu = savedRequest({ engine: QWEN, language: 'en', device: 'cuda' }, linux);
+  const qwen = { engine: QWEN, modelId: MODEL };
+  for (const [request, selection, cuda, device] of [
+    [parakeetGpu, qwen, false, null],
+    [parakeetGpu, { ...qwen, device: 'cpu' }, true, null],
+    [parakeetGpu, qwen, true, 'cuda'],
+    [parakeetCpu, qwen, false, 'cpu'],
+    [qwenGpu, { engine: 'parakeet', device: 'cpu' }, true, null],
+    [qwenGpu, { engine: 'parakeet', device: 'cuda' }, true, 'parakeet-onnx-linux-cuda-v1'],
+  ]) {
+    const h = createHarness({ request, cuda });
+    const result = await h.retry(selection);
+    const label = JSON.stringify([request.engine, selection, cuda]);
+    if (device === null) {
+      assert.equal(result.error?.code, 'TRANSCRIPTION_GPU_REQUIRED', label);
+      assert.match(result.error.message, /saved to run on the GPU/, label);
+      assert.deepEqual([h.staged, h.jobs()], [[], []], label);
+    } else {
+      assert.equal(result.request?.device || result.request?.adapterId, device, `${label} ${result.error?.message}`);
+    }
+  }
+});
+
+test('a request kept after a failed save is used when the renderer names its engine, because History does not show it', async () => {
+  const kept = savedRequest({ engine: QWEN, modelId: 'qwen3-asr-1.7b', language: 'fa', contextTerms: 'Tehran' });
+  const h = createHarness({ kept, meeting: { transcriptionStatus: 'pending', language: 'en' } });
+  const { request, error } = await h.retry({ engine: QWEN, modelId: MODEL });
+  assert.equal(error, undefined, error?.message);
+  assert.deepEqual({ ...request, attemptId: ATTEMPT }, kept);
+
+  const other = createHarness({ kept: savedRequest({ engine: QWEN, language: 'de' }), meeting: { transcriptionStatus: 'pending', language: 'en' } });
+  const chosen = await other.retry({ engine: 'parakeet' });
+  assert.deepEqual([chosen.request?.engine, chosen.request?.language], ['parakeet', 'de']);
+});
+
+test('what the renderer offers is what main does, and what it refuses main refuses', async (t) => {
+  onPlatform(t, 'linux', 'x64');
+  const linux = { platform: 'linux', arch: 'x64' };
+  const model = (state) => ({ id: MODEL, status: state, ready: state === 'ready' });
+  const saved = (engine, extra) => (language) => savedRequest({ engine, language, ...extra }, linux);
+  const SAVED = {
+    none: { build: () => null, languages: ['en', 'fa', 'bg', 'xx'] },
+    whisper: { build: (language) => ({ engine: 'whisper', language, modelSize: 'small' }), languages: ['en', 'fa', 'bg', 'xx'] },
+    'parakeet cpu': { build: saved('parakeet', { device: 'cpu' }), languages: ['en', 'bg'] },
+    'parakeet cuda': { build: saved('parakeet', { device: 'cuda' }), languages: ['en', 'bg'] },
+    'qwen cpu': { build: saved(QWEN, { device: 'cpu', contextTerms: 'metformin' }), languages: ['en', 'fa'] },
+    'qwen cuda': { build: saved(QWEN, { device: 'cuda' }), languages: ['en', 'fa'] },
+  };
+  const checks = [];
+  let offered = 0;
+  let refused = 0;
+  for (const [name, { build, languages }] of Object.entries(SAVED)) {
+    for (const language of languages) {
+      for (const activeEngine of ['parakeet', QWEN]) {
+        for (const device of ['cpu', 'cuda']) {
+          for (const parakeet of ['ready', 'not-installed']) {
+            for (const qwen of ['ready', 'not-installed']) {
+              const label = JSON.stringify({ name, language, activeEngine, device, parakeet, qwen });
+              const request = build(language);
+              const harness = createHarness({ request, meeting: { language }, parakeet, qwen, cuda: device === 'cuda' });
+              const adapterId = `parakeet-onnx-linux-${device}-v1`;
+              const retry = resolveTranscriptionRetryAvailability(harness.row, {
+                preferences: { activeEngine, transcriptionLanguage: 'fr', parakeet: { adapterId, device }, qwen3Asr: { modelId: MODEL } },
+                parakeetStatus: { status: parakeet, adapterId, device },
+                qwenStatus: { status: qwen, supported: true, device, models: [model(qwen)] },
+              });
+              checks.push((async () => {
+                if (!retry.available) {
+                  refused += 1;
+                  // A caller that asks all the same gets the same answer from main.
+                  const savedEngine = request?.engine === QWEN ? QWEN : 'parakeet';
+                  const selection = activeEngine === savedEngine ? undefined
+                    : { engine: activeEngine, ...(activeEngine === QWEN ? { modelId: MODEL } : { adapterId, device }) };
+                  assert.equal((await harness.retry(selection)).error?.code, retry.code, label);
+                  return;
+                }
+                offered += 1;
+                const result = await harness.retry(retry.selection);
+                if (retry.selection && retry.state !== 'ready') {
+                  assert.equal(result.error?.code, 'TRANSCRIPTION_SETUP_REQUIRED', label);
+                  return;
+                }
+                assert.equal(result.error, undefined, `${label} ${result.error?.message}`);
+                assert.deepEqual([result.request.engine, result.request.language], [retry.engine, retry.language], label);
+                if (request?.contextTerms) {
+                  assert.equal(result.request.contextTerms || '', retry.engine === QWEN ? 'metformin' : '', label);
+                  assert.equal(Boolean(retry.note), retry.engine !== QWEN, label);
+                }
+                if (/cuda/.test(name)) assert.match(result.request.device || result.request.adapterId, /cuda/, label);
+              })());
+            }
+          }
+        }
+      }
+    }
+  }
+  await Promise.all(checks);
+  assert.equal(offered + refused, 16 * 16);
+  assert.ok(offered > 100 && refused > 30, `${offered} offered, ${refused} refused`);
+});
+
+test('both sides read the GPU of a saved request the same way, for every adapter', () => {
+  for (const adapterId of Object.values(ADAPTERS)) {
+    assert.equal(savedRequestRunsOnGpu({ engine: 'parakeet', adapterId }), getAdapterSpec(adapterId).device !== 'cpu', adapterId);
+  }
+  for (const [device, gpu] of [['cpu', false], ['cuda', true], ['metal', true], [undefined, false]]) {
+    assert.equal(savedRequestRunsOnGpu({ engine: QWEN, device }), gpu);
+  }
+});

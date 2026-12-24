@@ -7,6 +7,7 @@ const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
+const retryHelpers = require('../../src/renderer/transcription-retry-helpers');
 
 const appSource = readAppSource();
 
@@ -36,8 +37,8 @@ function createElement(tagName = 'p') {
     appendChild(child) { this.children.push(child); return child; },
     addEventListener() {},
     querySelector(selector) {
-      assert.equal(selector, '[data-audio-only-notice="true"]');
-      return this.children.find((child) => child.dataset.audioOnlyNotice === 'true') || null;
+      assert.equal(selector, '[data-retry-notice="true"]');
+      return this.children.find((child) => child.dataset.retryNotice === 'true') || null;
     },
   };
 }
@@ -66,7 +67,10 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   );
   const context = vm.createContext({
     ...summaryUiHelpers,
-    resolveTranscriptionRetryAvailability: engineHelpers.resolveTranscriptionRetryAvailability,
+    ...retryHelpers,
+    ENGINE_PARAKEET: 'parakeet',
+    ENGINE_QWEN3_ASR: 'qwen3-asr',
+    resolveTranscriptionResumeAvailability: engineHelpers.resolveTranscriptionResumeAvailability,
     buildOrdinaryRetryOptions: engineHelpers.buildOrdinaryRetryOptions,
     console,
     document: {
@@ -92,6 +96,11 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     parakeetEngineOperation: null,
     parakeetEngineOperationError: '',
     parakeetEngineSettingsBusy: false,
+    transcriptionEnginePreferences: { activeEngine: 'parakeet' },
+    qwenEngineStatus: null,
+    qwenEngineOperation: null,
+    qwenEngineOperationModelId: '',
+    qwenEngineSettingsBusy: false,
     downloadsIndicatorState: { entries: {} },
     cachedDistributionMode: { isStoreBuild: false },
     audioOnlyTranscriptionsInFlight: new Set(),
@@ -131,6 +140,10 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     'refreshMeetingDetails',
     'getUntrackedParakeetSetup',
     'getParakeetOperation',
+    'getTranscriptionRetryContext',
+    'getMeetingRetry',
+    'checkRetryEngines',
+    'checkParakeetForRetry',
     'getAudioOnlyTranscriptionState',
     'updateTranscriptActions',
     'refreshCurrentMeetingAudioOnlyUI',
@@ -150,7 +163,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     statusProbes,
     logs,
     stored,
-    notice: () => transcript.querySelector('[data-audio-only-notice="true"]')?.textContent,
+    notice: () => transcript.querySelector('[data-retry-notice="true"]')?.textContent,
     paneButtons: () => transcript.children.filter((child) => child.tagName === 'button'),
     setStatus(status) {
       context.parakeetEngineStatus = status;
@@ -308,7 +321,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
   assert.equal(h.button.textContent, 'Retry transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.getAttribute('aria-busy'), null);
-  assert.equal(h.notice(), undefined);
+  assert.match(h.notice(), /^Transcription failed\. The Parakeet runtime is damaged/);
 });
 
 test('a rejected audio-only transcription returns to Transcribe', async () => {

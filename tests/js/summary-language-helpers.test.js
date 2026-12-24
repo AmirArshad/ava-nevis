@@ -546,6 +546,7 @@ test('a ready Activity row can name speakers from the queue even with completed 
     transcriptionQueueState: { jobs: [{ meetingId: 1, speakerCount: 2 }] },
     meetings: [],
     buildActivityRows: () => [row],
+    getTranscriptionRetryContext: () => ({}),
     shouldRestoreInlineEditorFocus: () => false,
     activeOpenTagPopover: null,
     activityActionBusyMeetingId: null,

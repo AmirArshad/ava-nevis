@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
+const retryHelpers = require('../../src/renderer/transcription-retry-helpers');
 const {
   isMeetingTranscriptionRetryable,
 } = require('../../src/renderer/summary-ui-helpers');
@@ -217,7 +218,7 @@ test('renderTranscriptionEngineSettings shows engine status, adapter and storage
 test('History Retry is hidden with a plain reason when Parakeet v3 cannot transcribe the saved language (H-2)', () => {
   const context = {
     isMeetingTranscriptionRetryable,
-    resolveTranscriptionRetryAvailability: engineHelpers.resolveTranscriptionRetryAvailability,
+    getMeetingRetry: (meeting) => retryHelpers.resolveTranscriptionRetryAvailability(meeting),
   };
   vm.createContext(context);
   vm.runInContext(extractBalancedSource(appSource, 'function applyHistoryRetryButtonState('), context);
@@ -236,9 +237,9 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   }
 
   const detail = extractBalancedSource(appSource, 'async function refreshMeetingDetails(');
-  assert.match(detail, /Transcription unavailable\. \$\{retryAvailability\.reason\}/);
+  assert.match(detail, /Transcription unavailable\. \$\{retry\.reason\}/);
   assert.match(detail, /const pendingStatus = fullMeeting\.transcriptionStatus === 'pending';/);
-  assert.match(detail, /const pending = pendingStatus && retryAvailability\.available;/);
+  assert.match(detail, /const pending = pendingStatus && resolveTranscriptionResumeAvailability\(fullMeeting\)\.available;/);
   // The generated "awaiting" placeholder stays hidden for any pending recording,
   // including one Parakeet v3 cannot transcribe.
   assert.match(detail, /if \(hasMeetingTranscript\(fullMeeting\)\)/);
@@ -479,9 +480,9 @@ test('refreshTranscriptionEngineStatus ignores stale out-of-order IPC responses'
 test('Subtitle export modal disables Re-transcribe for unsupported-language recordings', () => {
   const exportDialogSrc = extractBalancedSource(appSource, 'function getTranscriptExportConfig(');
   const retranscribeSrc = extractBalancedSource(appSource, 'async function retranscribeMeetingForCaptions(');
-  assert.match(exportDialogSrc, /resolveTranscriptionRetryAvailability\(meeting\)/);
+  assert.match(exportDialogSrc, /getMeetingRetry\(meeting\)/);
   assert.match(exportDialogSrc, /config\.canRetranscribe = false/);
-  assert.match(retranscribeSrc, /resolveTranscriptionRetryAvailability\(contextMeeting\)/);
+  assert.match(retranscribeSrc, /getMeetingRetry\(contextMeeting\)/);
 });
 
 test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and populates download hint', () => {

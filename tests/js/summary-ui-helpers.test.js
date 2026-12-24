@@ -8,7 +8,6 @@ const {
   isAudioOnlyMeeting,
   hasMeetingTranscript,
   getTranscriptActionGate,
-  resolveAudioOnlyTranscriptionState,
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
@@ -66,7 +65,7 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   );
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'WHISPER_RETIRED' }),
-    /replaced by Parakeet v3/,
+    /Whisper has been replaced, .*Use Retry to transcribe it with a current transcription model\./,
   );
   // Inherited keys and unknown codes keep the original text.
   assert.equal(
@@ -126,29 +125,6 @@ test('getSummarySetupClarityText explains cancel/retry safety without affecting 
   assert.doesNotMatch(copy, /no account/i);
 });
 
-test('audio-only state follows Parakeet readiness, setup activity and running jobs', () => {
-  const resolve = resolveAudioOnlyTranscriptionState;
-  const cases = [
-    [{}, 'checking'],
-    [{ parakeetStatus: { status: 'checking' } }, 'checking'],
-    [{ parakeetStatus: { status: 'unknown' } }, 'unknown'],
-    [{ parakeetStatus: { status: 'not-installed' } }, 'setup'],
-    [{ parakeetStatus: { status: 'downloading' } }, 'setup'],
-    [{ parakeetStatus: { status: 'ready' } }, 'ready'],
-    [{ parakeetStatus: { status: 'repair-required', installed: true } }, 'repair'],
-    [{ parakeetStatus: { status: 'device-unavailable', installed: true } }, 'device-unavailable'],
-    [{ parakeetStatus: { status: 'unsupported' } }, 'unsupported'],
-    [{ parakeetStatus: null, parakeetOperation: 'install' }, 'setting-up'],
-    [{ parakeetStatus: { status: 'ready' }, parakeetOperation: 'repair' }, 'setting-up'],
-    [{ parakeetStatus: { status: 'ready' }, parakeetOperation: 'remove' }, 'setup'],
-    [{ parakeetStatus: { status: 'ready' }, parakeetOperation: 'validate' }, 'ready'],
-    [{ parakeetStatus: { status: 'not-installed' }, inFlight: true }, 'transcribing'],
-  ];
-  for (const [input, expected] of cases) {
-    assert.equal(resolve(input), expected, JSON.stringify(input));
-  }
-});
-
 test('audio-only recordings get one button whose label, title and message agree', () => {
   const audioOnlyMeeting = {
     id: 'meeting_audio_only',
@@ -188,6 +164,19 @@ test('audio-only recordings get one button whose label, title and message agree'
     assert.doesNotMatch(message, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i, audioOnlyState);
     if (action !== 'transcribe') assert.doesNotMatch(message, /Select Transcribe/, audioOnlyState);
     if (action !== 'setup') assert.doesNotMatch(message, /Set up|Settings/, audioOnlyState);
+  }
+
+  // The texts name the engine that would run.
+  const qwen = { audioOnlyState: 'repair', engineLabel: 'Qwen3-ASR 0.6B' };
+  assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, qwen).label, 'Repair Qwen3-ASR');
+  assert.match(getMeetingTranscriptionStatusMessage(audioOnlyMeeting, qwen), /Repair Qwen3-ASR 0\.6B in Settings > Transcription/);
+  for (const audioOnlyState of ['ready', 'checking', 'unsupported', 'setup', 'setting-up', 'device-unavailable', 'unknown']) {
+    const options = { audioOnlyState, engineLabel: 'Qwen3-ASR 0.6B' };
+    const texts = [getHistoryRetryButtonView(audioOnlyMeeting, options).title, getMeetingTranscriptionStatusMessage(audioOnlyMeeting, options)];
+    for (const text of texts) {
+      assert.match(text, /Qwen3-ASR 0\.6B/, audioOnlyState);
+      assert.doesNotMatch(text, /Parakeet/, audioOnlyState);
+    }
   }
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.
@@ -232,6 +221,12 @@ test('recordings that are not audio-only keep the ordinary Retry button', () => 
   assert.equal(ordinaryFailedView.label, 'Retry transcription');
   assert.equal(ordinaryFailedView.title, '');
   assert.equal(ordinaryFailedView.isAudioOnly, false);
+
+  const changed = getHistoryRetryButtonView(
+    { transcriptionStatus: 'failed', transcriptionError: 'boom' },
+    { engineLabel: 'Qwen3-ASR 0.6B', engineChange: 'Uses Qwen3-ASR 0.6B.' },
+  );
+  assert.deepEqual([changed.label, changed.title, changed.action], ['Retry with Qwen3-ASR 0.6B', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
 
   const hiddenView = getHistoryRetryButtonView(
     { transcriptionStatus: 'completed' },

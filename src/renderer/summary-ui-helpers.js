@@ -17,85 +17,69 @@
   }
 
   // One History button covers every audio-only state. `action` is what a click
-  // does; null means the button is disabled.
+  // does; null means the button is disabled. `label` names the engine that would run, `name` its family.
   const AUDIO_ONLY_COPY = Object.freeze({
-    transcribing: {
+    transcribing: () => ({
       label: 'Transcribing…',
       title: 'This recording is being transcribed',
       message: 'Transcription is in progress. View it in Activity.',
       action: null,
-    },
-    ready: {
+    }),
+    ready: ({ label }) => ({
       label: 'Transcribe',
-      title: 'Transcribe this recording with Parakeet v3',
-      message: 'Audio saved without a transcript. Select Transcribe to create one with Parakeet v3.',
+      title: `Transcribe this recording with ${label}`,
+      message: `Audio saved without a transcript. Select Transcribe to create one with ${label}.`,
       action: 'transcribe',
-    },
-    checking: {
+    }),
+    checking: ({ label }) => ({
       label: 'Transcribe',
-      title: 'Checking whether Parakeet v3 is ready',
-      message: 'Audio saved without a transcript. Checking whether Parakeet v3 is ready…',
+      title: `Checking whether ${label} is ready`,
+      message: `Audio saved without a transcript. Checking whether ${label} is ready…`,
       action: null,
-    },
-    unsupported: {
+    }),
+    unsupported: ({ label }) => ({
       label: 'Transcribe',
-      title: 'Parakeet v3 is not supported on this device',
-      message: 'Audio saved without a transcript. Parakeet v3 is not supported on this device.',
+      title: `${label} is not supported on this device`,
+      message: `Audio saved without a transcript. ${label} is not supported on this device.`,
       action: null,
-    },
-    setup: {
+    }),
+    setup: ({ label }) => ({
       label: 'Set up transcription',
-      title: 'Set up Parakeet v3 in Settings > Transcription',
-      message: 'Audio saved without a transcript. Set up Parakeet v3 to transcribe this recording.',
+      title: `Set up ${label} in Settings > Transcription`,
+      message: `Audio saved without a transcript. Set up ${label} to transcribe this recording.`,
       action: 'setup',
-    },
-    'setting-up': {
+    }),
+    'setting-up': ({ label }) => ({
       label: 'View progress',
-      title: 'View Parakeet v3 setup in Settings > Transcription',
-      message: 'Audio saved without a transcript. You can transcribe this recording after Parakeet v3 setup finishes.',
+      title: `View ${label} setup in Settings > Transcription`,
+      message: `Audio saved without a transcript. You can transcribe this recording after ${label} setup finishes.`,
       action: 'setup',
-    },
-    repair: {
-      label: 'Repair Parakeet',
-      title: 'Repair Parakeet v3 in Settings > Transcription',
-      message: 'Audio saved without a transcript. Repair Parakeet v3 in Settings > Transcription.',
+    }),
+    repair: ({ label, name }) => ({
+      label: `Repair ${name}`,
+      title: `Repair ${label} in Settings > Transcription`,
+      message: `Audio saved without a transcript. Repair ${label} in Settings > Transcription.`,
       action: 'setup',
-    },
-    'device-unavailable': {
+    }),
+    'device-unavailable': ({ label }) => ({
       label: 'Open Transcription settings',
-      title: 'Check the Parakeet v3 device in Settings > Transcription',
-      message: 'Audio saved without a transcript. The Parakeet v3 device is unavailable. Check it in Settings > Transcription.',
+      title: `Check the ${label} device in Settings > Transcription`,
+      message: `Audio saved without a transcript. The ${label} device is unavailable. Check it in Settings > Transcription.`,
       action: 'setup',
-    },
-    unknown: {
+    }),
+    unknown: ({ label }) => ({
       label: 'Open Transcription settings',
-      title: 'Check Parakeet v3 in Settings > Transcription',
-      message: 'Audio saved without a transcript. The Parakeet v3 status is unknown. Check it in Settings > Transcription.',
+      title: `Check ${label} in Settings > Transcription`,
+      message: `Audio saved without a transcript. The ${label} status is unknown. Check it in Settings > Transcription.`,
       action: 'setup',
-    },
+    }),
   });
 
-  function getAudioOnlyCopy(state) {
-    return Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state)
+  function getAudioOnlyCopy(state, engineLabel = 'Parakeet v3') {
+    const describe = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state)
       ? AUDIO_ONLY_COPY[state]
       : AUDIO_ONLY_COPY.setup;
-  }
-
-  // Only status 'ready' counts as installed, as on Record. A missing status is
-  // still being checked, which is not the same as not installed.
-  function resolveAudioOnlyTranscriptionState({
-    parakeetStatus = null,
-    parakeetOperation = null,
-    inFlight = false,
-  } = {}) {
-    if (inFlight) return 'transcribing';
-    if (parakeetOperation === 'install' || parakeetOperation === 'repair') return 'setting-up';
-    if (parakeetOperation === 'remove') return 'setup';
-    const status = String((parakeetStatus && parakeetStatus.status) || 'checking').trim().toLowerCase();
-    if (status === 'repair-required' || status === 'corrupt') return 'repair';
-    return ['ready', 'checking', 'unsupported', 'device-unavailable', 'unknown'].includes(status)
-      ? status
-      : 'setup';
+    return describe({ label: engineLabel, name: engineLabel.split(' ')[0] });
   }
 
   function isMeetingTranscriptionRetryable(meeting) {
@@ -158,15 +142,15 @@
     PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet setup used for this recording is no longer installed. Set up Parakeet again in Settings > Transcription, then retry this recording.',
     PARAKEET_NOT_INSTALLED: 'Parakeet is not set up on this device. Set it up in Settings > Transcription, then retry this recording.',
     PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can\'t transcribe the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.',
-    WHISPER_RETIRED: 'Whisper has been replaced by Parakeet v3, so this recording can\'t be transcribed with Whisper again. Use Retry transcription to transcribe it with Parakeet v3. Existing transcripts stay readable.',
+    WHISPER_RETIRED: 'Whisper has been replaced, so this recording can\'t be transcribed with Whisper again. Use Retry to transcribe it with a current transcription model. Existing transcripts stay readable.',
   });
 
-  function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking' } = {}) {
+  function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking', engineLabel } = {}) {
     if (!meeting) {
       return '';
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return getAudioOnlyCopy(audioOnlyState).message;
+      return getAudioOnlyCopy(audioOnlyState, engineLabel).message;
     }
     if (meeting.transcriptionStatus === 'failed') {
       const guidance = Object.prototype.hasOwnProperty.call(PARAKEET_FAILURE_GUIDANCE, meeting.transcriptionError)
@@ -185,13 +169,16 @@
     return '';
   }
 
-  function getHistoryRetryButtonView(meeting, { retryAvailable = true, audioOnlyState = 'checking' } = {}) {
+  /** `engineChange` describes the engine when Retry does not use the one saved with the recording. */
+  function getHistoryRetryButtonView(meeting, {
+    retryAvailable = true, audioOnlyState = 'checking', engineLabel, engineChange = '',
+  } = {}) {
     const ordinaryView = {
       visible: true,
       disabled: false,
       busy: false,
-      label: 'Retry transcription',
-      title: '',
+      label: engineChange ? `Retry with ${engineLabel}` : 'Retry transcription',
+      title: engineChange,
       isAudioOnly: false,
       action: 'transcribe',
     };
@@ -201,7 +188,7 @@
     // Once main stages the job the recording reads as pending, so an audio-only
     // job in flight keeps its own view until it settles.
     if (isAudioOnlyMeeting(meeting) || audioOnlyState === 'transcribing') {
-      const { label, title, action } = getAudioOnlyCopy(audioOnlyState);
+      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, engineLabel);
       return {
         visible: true,
         disabled: !action,
@@ -344,7 +331,6 @@
     formatSummaryFailureDetails,
     formatSummaryFailureView,
     isAudioOnlyMeeting,
-    resolveAudioOnlyTranscriptionState,
     getHistoryRetryButtonView,
     shouldPromptSpeakerNamesBeforeSummary,
     haveSummarySpeakerNamesChanged,

@@ -105,11 +105,48 @@ function createRequestResolution(context) {
     return stored.request;
   }
 
-  async function stageTranscriptionRequestForAttempt(meetingId, request) {
+  /**
+   * Refuses a request whose engine is not set up on this device. It reads the status only: nothing is
+   * downloaded, and no other engine or device takes over.
+   */
+  async function assertRequestEngineReady(request, setupCode) {
+    if (request.engine === ENGINE_QWEN3_ASR) {
+      if (isStoreDistributionMode()) {
+        throw createQwen3AsrStoreDisabledError();
+      }
+      const status = await getQwen3AsrEngineStatus({
+        modelId: request.modelId,
+        device: request.device || null,
+        includeStorage: false,
+        verifyChecksums: false,
+      });
+      const modelEntry = Array.isArray(status?.models)
+        ? status.models.find((entry) => entry && entry.id === request.modelId)
+        : null;
+      if (!status || status.status !== 'ready' || !modelEntry || modelEntry.status !== 'ready') {
+        throw Object.assign(new Error('Qwen3-ASR needs setup in Settings.'), { code: setupCode });
+      }
+      return;
+    }
+    if (request.engine !== 'parakeet') {
+      throw createRetiredWhisperError();
+    }
+    const status = await getParakeetStatusForImport({
+      ...parakeetTargetOptions({ adapterId: request.adapterId }),
+      includeStorage: false,
+    });
+    if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: setupCode });
+  }
+
+  /** Saves the request of an attempt. With `requireReadyEngine` an engine that is not set up is refused first. */
+  async function stageTranscriptionRequestForAttempt(meetingId, request, { requireReadyEngine = false } = {}) {
     if (typeof stageTranscriptionRequest !== 'function') {
       const error = new Error('Transcription request was not saved.');
       error.code = 'PENDING_MEETING_PERSIST_FAILED';
       throw error;
+    }
+    if (requireReadyEngine) {
+      await assertRequestEngineReady(request, 'TRANSCRIPTION_SETUP_REQUIRED');
     }
     let staged;
     try {
@@ -231,32 +268,7 @@ function createRequestResolution(context) {
       audioPath: '', language: options.language, modelSize: options.modelSize,
       transcriptionSelection: options.transcriptionSelection,
     });
-    if (request.engine === ENGINE_QWEN3_ASR) {
-      if (isStoreDistributionMode()) {
-        throw createQwen3AsrStoreDisabledError();
-      }
-      const status = await getQwen3AsrEngineStatus({
-        modelId: request.modelId,
-        device: request.device || null,
-        includeStorage: false,
-        verifyChecksums: false,
-      });
-      const modelEntry = Array.isArray(status?.models)
-        ? status.models.find((entry) => entry && entry.id === request.modelId)
-        : null;
-      if (!status || status.status !== 'ready' || !modelEntry || modelEntry.status !== 'ready') {
-        throw Object.assign(new Error('Qwen3-ASR needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
-      }
-      return request;
-    }
-    if (request.engine !== 'parakeet') {
-      throw createRetiredWhisperError();
-    }
-    const status = await getParakeetStatusForImport({
-      ...parakeetTargetOptions({ adapterId: request.adapterId }),
-      includeStorage: false,
-    });
-    if (status.status !== 'ready') throw Object.assign(new Error('Parakeet needs setup in Settings.'), { code: 'IMPORT_SETUP_REQUIRED' });
+    await assertRequestEngineReady(request, 'IMPORT_SETUP_REQUIRED');
     return request;
   }
 

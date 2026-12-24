@@ -16,27 +16,19 @@
     failed: 'Failed',
     cancelled: 'Cancelled',
     unavailable: 'Can’t transcribe',
+    not_transcribed: 'Not transcribed',
     audio_only: 'Audio only',
   });
 
-  // Parakeet v3 language gate (H-2). Resolved lazily: the engine helpers load
-  // after this file in index.html.
-  function resolveRetryAvailability(meeting) {
-    let engineHelpers = root.transcriptionEngineHelpers || null;
-    if (!engineHelpers && typeof require === 'function') {
-      try {
-        engineHelpers = require('./transcription-engine-helpers');
-      } catch (_error) {
-        engineHelpers = null;
-      }
-    }
-    if (!engineHelpers || typeof engineHelpers.resolveTranscriptionRetryAvailability !== 'function') {
-      return { available: true };
-    }
-    return engineHelpers.resolveTranscriptionRetryAvailability(meeting);
+  // Resolved lazily: these helpers load after this file in index.html.
+  function getEngineHelpers() {
+    return root.transcriptionEngineHelpers || require('./transcription-engine-helpers');
   }
 
-  // Resolved lazily for the same reason.
+  function getRetryHelpers() {
+    return root.transcriptionRetryHelpers || require('./transcription-retry-helpers');
+  }
+
   function isAudioOnly(meeting) {
     const summaryHelpers = root.summaryUiHelpers
       || (typeof require === 'function' ? require('./summary-ui-helpers') : null);
@@ -293,9 +285,9 @@
         || String(meeting.transcriptionStatus || '') !== 'pending') {
         return false;
       }
-      // Startup resume skips a language Parakeet v3 cannot transcribe, so it
-      // is not offered as resumable work.
-      if (!resolveRetryAvailability(meeting).available) {
+      // Startup resume skips a language that the engine of the recording cannot
+      // transcribe, so it is not offered as resumable work.
+      if (!getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available) {
         return false;
       }
       return !sessionJobIds.has(String(meeting.id));
@@ -367,6 +359,10 @@
     return { action: 'save', title: cleaned };
   }
 
+  function formatRetryDetail(engineChange) {
+    return engineChange ? `Retry: ${engineChange}` : '';
+  }
+
   function activityRowFromQueueJob(job, pacingOptions = {}) {
     if (!job || !job.meetingId) {
       return null;
@@ -411,7 +407,7 @@
     };
   }
 
-  function activityRowFromDurableMeeting(meeting) {
+  function activityRowFromDurableMeeting(meeting, retryContext) {
     if (!meeting || !meeting.id) {
       return null;
     }
@@ -434,25 +430,30 @@
         actions: ['rename', 'delete', 'open'],
       };
     }
-    const availability = resolveRetryAvailability(meeting);
-    if (!availability.available) {
+    const { canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability } = getRetryHelpers();
+    const retry = resolveTranscriptionRetryAvailability(meeting, retryContext);
+    if (!canStillBeTranscribed(meeting, retry)) {
       // Never silently "Queued": main refuses this language on every resume.
       return {
         meetingId: String(meeting.id),
         title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
         durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
         chip: ACTIVITY_CHIP_LABELS.unavailable,
-        pacingDetail: 'Language not supported by Parakeet v3. Open the recording for details.',
+        pacingDetail: `${isUnsupportedLanguageCode(retry.code) ? `Language not supported by ${retry.engineLabel}. ` : ''}Open the recording for details.`,
         status: 'failed',
         phase: 'failed',
         percent: null,
         source: 'durable',
-        unavailableCode: availability.code || 'PARAKEET_UNSUPPORTED_LANGUAGE',
+        unavailableCode: retry.code,
         actions: ['rename', 'delete', 'open'],
       };
     }
-    const chip = status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.queued;
-    const actions = status === 'failed'
+    // Start-up resume skips a waiting recording that only the engine chosen in Settings can transcribe.
+    const isWaiting = status === 'pending' && getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available;
+    const chip = isWaiting
+      ? ACTIVITY_CHIP_LABELS.queued
+      : (status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.not_transcribed);
+    const actions = !isWaiting
       ? ['rename', 'delete', 'retry', 'open']
       : ['rename', 'delete', 'cancel', 'open'];
     return {
@@ -460,9 +461,9 @@
       title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
       durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
       chip,
-      pacingDetail: '',
-      status: status === 'failed' ? 'failed' : 'queued',
-      phase: status === 'pending' ? 'queued' : 'failed',
+      pacingDetail: isWaiting ? '' : formatRetryDetail(describeRetryEngine(retry)),
+      status: isWaiting ? 'queued' : 'failed',
+      phase: isWaiting ? 'queued' : 'failed',
       percent: null,
       source: 'durable',
       actions,
@@ -480,6 +481,7 @@
     nowMs = Date.now(),
     jobStartedAtMap = null,
     hostContext = {},
+    retryContext = {},
   } = {}) {
     const jobs = Array.isArray(queueState.jobs) ? queueState.jobs : [];
     const seen = new Set();
@@ -517,6 +519,12 @@
         }
         const row = activityRowFromQueueJob(effectiveJob, pacingOptions);
         if (row) {
+          if (row.actions.includes('retry') && !row.pacingDetail && meetingsById.has(jobId)) {
+            const { describeRetryEngine, resolveTranscriptionRetryAvailability } = getRetryHelpers();
+            row.pacingDetail = formatRetryDetail(
+              describeRetryEngine(resolveTranscriptionRetryAvailability(meetingsById.get(jobId), retryContext)),
+            );
+          }
           seen.add(row.meetingId);
           rows.push(row);
         }
@@ -539,7 +547,7 @@
         continue;
       }
       // Skip durable pending that is already covered by a busy queue row.
-      const row = activityRowFromDurableMeeting(meeting);
+      const row = activityRowFromDurableMeeting(meeting, retryContext);
       if (row) {
         seen.add(row.meetingId);
         (row.status === 'audio_only' ? audioOnlyRows : rows).push(row);

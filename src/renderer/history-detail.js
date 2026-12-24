@@ -270,12 +270,12 @@ async function refreshMeetingDetails(targetId) {
     applyHistoryRetryButtonState(retryBtn, fullMeeting);
     clearElement(transcriptEl);
 
-    const retryAvailability = resolveTranscriptionRetryAvailability(fullMeeting);
-    // A pending recording whose language Parakeet v3 cannot transcribe is
+    const retry = getMeetingRetry(fullMeeting);
+    // A pending recording whose language its engine cannot transcribe is
     // skipped by startup resume, so it is never really "awaiting" anything.
     const pendingStatus = fullMeeting.transcriptionStatus === 'pending';
     const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(fullMeeting);
-    const pending = pendingStatus && retryAvailability.available;
+    const pending = pendingStatus && resolveTranscriptionResumeAvailability(fullMeeting).available;
     const transcript = String(fullMeeting.transcript || '');
     if (hasMeetingTranscript(fullMeeting)) {
       transcriptEl.dataset.markdown = transcript;
@@ -308,42 +308,24 @@ async function refreshMeetingDetails(targetId) {
       transcriptEl.appendChild(activity);
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
-    const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) && !retryAvailability.available
-      ? `Transcription unavailable. ${retryAvailability.reason}`
+    const retryRefused = isMeetingTranscriptionRetryable(fullMeeting) && !retry.available;
+    const transcriptionStatusMessage = retryRefused
+      ? `Transcription unavailable. ${retry.reason}`
       : getMeetingTranscriptionStatusMessage(
         fullMeeting,
-        audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(fullMeeting) } : undefined,
+        audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(fullMeeting), engineLabel: retry.engineLabel } : undefined,
       );
-    if (transcriptionStatusMessage && !pending) {
+    if (transcriptionStatusMessage && (!pending || retryRefused)) {
       const statusMessage = document.createElement('p');
       statusMessage.className = (!audioOnly && fullMeeting.transcriptionStatus === 'failed')
         ? 'placeholder error'
         : 'placeholder';
-      if (audioOnly) {
-        statusMessage.dataset.audioOnlyNotice = 'true';
-      }
+      statusMessage.dataset.retryNotice = 'true';
       statusMessage.textContent = transcriptionStatusMessage;
       transcriptEl.appendChild(statusMessage);
     }
-    if (
-      audioOnly
-      && (parakeetEngineStatus === null || parakeetEngineStatus.status === 'unknown')
-      && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
-      && !parakeetEngineSettingsBusy
-    ) {
-      void window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
-        .catch(() => null)
-        .then((status) => {
-          // A Settings check or setup that settled first has the newer answer.
-          if (parakeetEngineSettingsBusy
-              || (parakeetEngineStatus !== null && parakeetEngineStatus.status !== 'unknown')) {
-            return;
-          }
-          // A failed check must not leave the button waiting for an answer.
-          parakeetEngineStatus = status && typeof status.status === 'string' ? status : { status: 'unknown' };
-          updateHomeAiAddonCTA(aiAddonStatusSnapshot);
-          refreshCurrentMeetingAudioOnlyUI();
-        });
+    if (audioOnly || (isMeetingTranscriptionRetryable(fullMeeting) && retry.needsCheck)) {
+      void checkRetryEngines(retry.uncheckedEngines);
     }
 
     if (fullMeeting.summary) {
@@ -371,36 +353,92 @@ async function refreshMeetingDetails(targetId) {
 
 }
 
-// Read at render time and again at click time, so a click never acts on an old label.
-function getAudioOnlyTranscriptionState(meeting) {
-  const id = String(meeting?.id || '');
-  return resolveAudioOnlyTranscriptionState({
+function getTranscriptionRetryContext() {
+  return {
+    preferences: transcriptionEnginePreferences,
     parakeetStatus: parakeetEngineStatus,
     parakeetOperation: getParakeetOperation(),
-    inFlight: audioOnlyTranscriptionsInFlight.has(id)
-      || transcriptionQueueState.jobs.some((job) => (
-        String(job.meetingId) === id && (job.status === 'queued' || job.status === 'active')
-      )),
-  });
+    qwenStatus: qwenEngineStatus,
+    qwenOperation: qwenEngineOperation,
+    qwenOperationModelId: qwenEngineOperationModelId,
+  };
 }
 
-// Updates only the audio-only button and its notice; the rest of the detail pane stays as is.
+/** The Retry of a recording. Read at render time and again at click time, so a click never acts on an old label. */
+function getMeetingRetry(meeting) {
+  return resolveTranscriptionRetryAvailability(meeting, getTranscriptionRetryContext());
+}
+
+let shownRetryEngineKey = '';
+
+/** Draws the engine of every shown Retry again after an engine status or the choice in Settings changed. */
+function refreshRetryEngineUI() {
+  refreshCurrentMeetingAudioOnlyUI();
+  const { preferences, parakeetStatus, parakeetOperation, qwenStatus, qwenOperation, qwenOperationModelId } = getTranscriptionRetryContext();
+  const key = JSON.stringify([
+    preferences?.activeEngine, preferences?.qwen3Asr?.modelId, parakeetStatus?.status, parakeetStatus?.adapterId, parakeetOperation,
+    qwenStatus?.status, qwenStatus?.models?.map((model) => model.status), qwenOperation, qwenOperationModelId,
+  ]);
+  if (key === shownRetryEngineKey || !meetings.length) return;
+  shownRetryEngineKey = key;
+  renderActivityList();
+  renderMeetingList();
+}
+
+/** Reads the status of engines that nothing has asked about yet. It only reads: no set-up starts here. */
+async function checkRetryEngines(engines = []) {
+  if (typeof window.electronAPI?.getTranscriptionEngineStatus !== 'function') return;
+  await Promise.all([
+    engines.includes(ENGINE_PARAKEET) && !parakeetEngineSettingsBusy ? checkParakeetForRetry() : null,
+    engines.includes(ENGINE_QWEN3_ASR) && !qwenEngineSettingsBusy ? refreshQwen3AsrEngineStatus({ includeStorage: false }) : null,
+  ]);
+  refreshCurrentMeetingAudioOnlyUI();
+}
+
+async function checkParakeetForRetry() {
+  const status = await window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
+    .catch(() => null);
+  // A Settings check or setup that settled first has the newer answer.
+  if (parakeetEngineSettingsBusy
+      || (parakeetEngineStatus !== null && parakeetEngineStatus.status !== 'unknown')) {
+    return;
+  }
+  // A failed check must not leave the button waiting for an answer.
+  parakeetEngineStatus = status && typeof status.status === 'string' ? status : { status: 'unknown' };
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+}
+
+function getAudioOnlyTranscriptionState(meeting) {
+  const id = String(meeting?.id || '');
+  const inFlight = audioOnlyTranscriptionsInFlight.has(id)
+    || transcriptionQueueState.jobs.some((job) => (
+      String(job.meetingId) === id && (job.status === 'queued' || job.status === 'active')
+    ));
+  return inFlight ? 'transcribing' : getMeetingRetry(meeting).state;
+}
+
+// Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.
 function refreshCurrentMeetingAudioOnlyUI() {
   const meeting = findMeetingById(currentMeetingId);
-  if (!isAudioOnlyMeeting(meeting)) {
+  const retryBtn = document.getElementById('retry-transcription-btn');
+  // Outside audio-only recordings, a disabled button belongs to a Retry that runs.
+  if (!isMeetingTranscriptionRetryable(meeting) || (!isAudioOnlyMeeting(meeting) && retryBtn?.disabled)) {
     return;
   }
   if (!currentMeetingTranscriptGate.available) {
     updateTranscriptActions(meeting);
     refreshCurrentMeetingEmptySummaryPlaceholder();
   }
-  applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), meeting);
+  applyHistoryRetryButtonState(retryBtn, meeting);
 
-  const noticeEl = document.getElementById('meeting-transcript')?.querySelector('[data-audio-only-notice="true"]');
-  if (noticeEl && resolveTranscriptionRetryAvailability(meeting).available) {
-    const message = getMeetingTranscriptionStatusMessage(meeting, {
-      audioOnlyState: getAudioOnlyTranscriptionState(meeting),
-    });
+  const noticeEl = document.getElementById('meeting-transcript')?.querySelector('[data-retry-notice="true"]');
+  if (noticeEl) {
+    const retry = getMeetingRetry(meeting);
+    const message = retry.available
+      ? getMeetingTranscriptionStatusMessage(meeting, {
+        audioOnlyState: getAudioOnlyTranscriptionState(meeting), engineLabel: retry.engineLabel,
+      })
+      : `Transcription unavailable. ${retry.reason}`;
     if (noticeEl.textContent !== message) {
       noticeEl.textContent = message;
     }
@@ -679,21 +717,23 @@ function syncMeetingInList(updatedMeeting) {
   }
 }
 
-// Retry is offered only when main would accept it: a language Parakeet v3
+// Retry is offered only when main would accept it: a language the engine
 // cannot transcribe is explained in the transcript panel instead.
 function applyHistoryRetryButtonState(retryBtn, meeting) {
   if (!retryBtn) return;
   const retryable = isMeetingTranscriptionRetryable(meeting);
-  const availability = retryable ? resolveTranscriptionRetryAvailability(meeting) : { available: false };
+  const retry = retryable ? getMeetingRetry(meeting) : { available: false };
   const audioOnly = typeof isAudioOnlyMeeting === 'function'
     && (isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || '')));
   const view = typeof getHistoryRetryButtonView === 'function'
     ? getHistoryRetryButtonView(meeting, {
-      retryAvailable: availability.available,
+      retryAvailable: retry.available,
+      engineLabel: retry.engineLabel,
+      engineChange: describeRetryEngine(retry),
       ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),
     })
     : {
-      visible: Boolean(retryable && availability.available),
+      visible: Boolean(retryable && retry.available),
       disabled: false,
       label: 'Retry transcription',
       title: '',
@@ -724,13 +764,21 @@ async function retryMeetingTranscription() {
   if (!meeting || !isMeetingTranscriptionRetryable(meeting)) {
     return;
   }
-  const availability = resolveTranscriptionRetryAvailability(meeting);
-  if (!availability.available) {
-    addLog(availability.reason, 'warning');
-    return;
-  }
   const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
   const meetingId = String(currentMeetingId);
+  let retry = getMeetingRetry(meeting);
+  if (retry.needsCheck) {
+    if (retryBtn) retryBtn.disabled = true;
+    await checkRetryEngines(retry.uncheckedEngines);
+    retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
+    // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
+    if (String(currentMeetingId) !== meetingId) return;
+    applyHistoryRetryButtonState(retryBtn, meeting);
+  }
+  if (!retry.available) {
+    addLog(retry.reason, 'warning');
+    return;
+  }
   if (audioOnly) {
     const audioOnlyState = getAudioOnlyTranscriptionState(meeting);
     const { action } = getHistoryRetryButtonView(meeting, { audioOnlyState });
@@ -748,11 +796,11 @@ async function retryMeetingTranscription() {
     retryBtn.disabled = true;
     retryBtn.textContent = 'Retrying…';
   }
-  addLog(audioOnly ? `Transcribing ${meeting.title}…` : `Retrying transcription for ${meeting.title}…`);
+  addLog(`${audioOnly ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title} with ${retry.engineLabel}…${retry.note ? ` ${retry.note}` : ''}`);
 
   try {
     const result = await window.electronAPI.retryTranscription(
-      buildOrdinaryRetryOptions(currentMeetingId),
+      buildOrdinaryRetryOptions(meetingId, retry),
     );
     audioOnlyTranscriptionsInFlight.delete(meetingId);
     addLog(audioOnly ? 'Transcription completed.' : 'Transcription retry completed.');

@@ -111,12 +111,15 @@ test('recording selection is always Parakeet and does not change with later Sett
   );
 });
 
-test('ordinary retry has no Settings payload and no Whisper retry builder remains (H-2)', () => {
+test('a retry carries a selection only when the retry rule gives one, and no Whisper retry builder remains (H-2)', () => {
   const { buildOrdinaryRetryOptions } = requireHelpers();
 
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', {
     activeEngine: 'parakeet', whisper: { language: 'fr', modelSize: 'medium' },
   }), { meetingId: 'meeting-1' });
+  const transcriptionSelection = { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' };
+  assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', { selection: transcriptionSelection }), { meetingId: 'meeting-1', transcriptionSelection });
+  assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', { selection: null }), { meetingId: 'meeting-1' });
   assert.equal(requireHelpers().buildWhisperRetryOptions, undefined);
 });
 
@@ -457,8 +460,8 @@ test('saved language preference migrates once; unsupported values become Auto-de
   assert.equal(getTranscriptionLanguageLabel('tr'), 'Turkish');
 });
 
-test('Retry availability mirrors main: saved Parakeet requests reuse, other languages must be supported (H-2)', () => {
-  const { resolveTranscriptionRetryAvailability } = requireHelpers();
+test('Start-up resume mirrors main: saved Parakeet requests reuse, other languages must be supported (H-2)', () => {
+  const { resolveTranscriptionResumeAvailability } = requireHelpers();
   const cases = [
     [{ transcriptionStatus: 'failed', language: 'en' }, true],
     [{ transcriptionStatus: 'failed', language: '' }, true],
@@ -471,7 +474,7 @@ test('Retry availability mirrors main: saved Parakeet requests reuse, other lang
     [{ transcriptionStatus: 'failed', transcriptionRequest: { engine: 'whisper' }, language: 'Hi' }, false],
   ];
   for (const [meeting, available] of cases) {
-    const result = resolveTranscriptionRetryAvailability(meeting);
+    const result = resolveTranscriptionResumeAvailability(meeting);
     assert.equal(result.available, available, JSON.stringify(meeting));
     if (!available) {
       assert.equal(result.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
@@ -479,7 +482,7 @@ test('Retry availability mirrors main: saved Parakeet requests reuse, other lang
       assert.match(result.reason, /Existing transcripts stay readable, searchable and exportable\.$/);
     }
   }
-  assert.equal(resolveTranscriptionRetryAvailability(null).available, false);
+  assert.equal(resolveTranscriptionResumeAvailability(null).available, false);
 });
 
 test('normalizeTranscriptionEnginePreferences preserves legacy whisper modelSize (e.g. large-v3) without rewriting', () => {
@@ -526,7 +529,7 @@ test('engine switching preserves per-engine language preferences and Qwen3-ASR s
     updateTranscriptionEnginePreferences,
     snapshotTranscriptionSelection,
     formatActiveTranscriptionEngineLabel,
-    resolveTranscriptionRetryAvailability,
+    resolveTranscriptionResumeAvailability,
   } = requireHelpers();
 
   let prefs = {
@@ -563,13 +566,13 @@ test('engine switching preserves per-engine language preferences and Qwen3-ASR s
   prefs = updateTranscriptionEnginePreferences(prefs, { activeEngine: 'qwen3-asr' });
   assert.equal(prefs.transcriptionLanguage, 'fa');
 
-  // Retry availability honors Qwen3-ASR language list
+  // Start-up resume honors Qwen3-ASR language list
   assert.equal(
-    resolveTranscriptionRetryAvailability({ transcriptionRequest: { engine: 'qwen3-asr', language: 'fa' } }).available,
+    resolveTranscriptionResumeAvailability({ transcriptionRequest: { engine: 'qwen3-asr', language: 'fa' } }).available,
     true,
   );
   assert.equal(
-    resolveTranscriptionRetryAvailability({ transcriptionRequest: { engine: 'qwen3-asr', language: 'xx' } }).available,
+    resolveTranscriptionResumeAvailability({ transcriptionRequest: { engine: 'qwen3-asr', language: 'xx' } }).available,
     false,
   );
 });

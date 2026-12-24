@@ -362,6 +362,7 @@ function renderActivityList() {
     nowMs: Date.now(),
     jobStartedAtMap: typeof activityJobStartedAt !== 'undefined' ? activityJobStartedAt : null,
     hostContext: typeof homePromptContext !== 'undefined' ? homePromptContext : null,
+    retryContext: getTranscriptionRetryContext(),
   });
   const activeBeforeRender = typeof document !== 'undefined' ? document.activeElement : null;
   const focusedRow = activeBeforeRender?.closest?.('.activity-row');
@@ -715,11 +716,22 @@ async function retryActivityTranscription(meetingId) {
   if (!id || activityActionBusyMeetingId) {
     return;
   }
-  addLog(`Retrying transcription for ${id}...`);
+  const meeting = findMeetingById(id);
+  // Without the recording in the list, main uses the request saved with it.
+  let retry = meeting ? getMeetingRetry(meeting) : null;
+  if (retry?.needsCheck) {
+    await checkRetryEngines(retry.uncheckedEngines);
+    retry = getMeetingRetry(findMeetingById(id) || meeting);
+  }
+  if (retry && !retry.available) {
+    addLog(retry.reason, 'warning');
+    return;
+  }
+  addLog(`Retrying transcription for ${meeting?.title || id}${retry ? ` with ${retry.engineLabel}` : ''}…${retry?.note ? ` ${retry.note}` : ''}`);
   try {
     // This answers when the transcription ends. The queue state drives the row until then,
     // so a retry never holds the lock that the short row actions share.
-    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id));
+    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id, retry));
     if (result && result.meeting) {
       syncMeetingInList(result.meeting);
     }
@@ -750,7 +762,7 @@ async function resumePendingTranscriptionsFromBanner() {
       const skippedMeeting = entry.meetingId ? findMeetingById(entry.meetingId) : null;
       const label = skippedMeeting?.title || entry.meetingId || 'a recording';
       const reason = entry.code === 'PARAKEET_UNSUPPORTED_LANGUAGE' && skippedMeeting
-        ? (resolveTranscriptionRetryAvailability(skippedMeeting).reason || entry.error)
+        ? (resolveTranscriptionResumeAvailability(skippedMeeting).reason || entry.error)
         : (entry.error || entry.code || 'Its saved transcription options are no longer supported.');
       addLog(`Skipped pending recording ${label}: ${reason}`, 'warning');
     }

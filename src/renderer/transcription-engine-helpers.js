@@ -385,8 +385,12 @@
       };
     }
 
-    function buildOrdinaryRetryOptions(meetingId) {
-      return { meetingId: String(meetingId || '').trim() };
+    // The selection is there only when Retry uses another engine or model than the one saved with the recording.
+    function buildOrdinaryRetryOptions(meetingId, retry = null) {
+      return {
+        meetingId: String(meetingId || '').trim(),
+        ...(retry && retry.selection ? { transcriptionSelection: retry.selection } : {}),
+      };
     }
 
     function normalizeTranscriptionLanguage(value) {
@@ -482,10 +486,10 @@
       return `Parakeet v3 can't transcribe ${getTranscriptionLanguageLabel(language)}, the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.`;
     }
 
-    // Mirrors main's Retry and startup-resume rule: a saved Parakeet or Qwen3-ASR
-    // request is validated against its engine; otherwise the saved language must
-    // be supported by the active engine (Parakeet by default).
-    function resolveTranscriptionRetryAvailability(meeting, activeEngine = ENGINE_PARAKEET) {
+    // Mirrors main's start-up resume, and a Retry without a selection: a saved Parakeet or Qwen3-ASR request
+    // is checked against its engine, and any other recording goes to Parakeet v3.
+    // The engine chosen in Settings is the business of transcription-retry-helpers.js.
+    function resolveTranscriptionResumeAvailability(meeting) {
       if (!meeting || typeof meeting !== 'object') {
         return { available: false, code: null, reason: '' };
       }
@@ -493,39 +497,18 @@
         ? meeting.transcriptionRequest
         : null;
       const requestEngine = request ? normalizeTranscriptionLanguage(request.engine) : '';
-      if (requestEngine === ENGINE_QWEN3_ASR) {
-        const requestLanguage = normalizeTranscriptionLanguage(request.language);
-        if (!isSupportedTranscriptionLanguage(requestLanguage, ENGINE_QWEN3_ASR)) {
-          return {
-            available: false,
-            code: 'QWEN3_ASR_UNSUPPORTED_LANGUAGE',
-            reason: unsupportedLanguageReason(requestLanguage, ENGINE_QWEN3_ASR),
-            language: requestLanguage,
-          };
-        }
-        return { available: true, code: null, reason: '', language: requestLanguage };
-      }
-      if (requestEngine === ENGINE_PARAKEET) {
-        const requestLanguage = normalizeTranscriptionLanguage(request.language);
-        if (!isSupportedTranscriptionLanguage(requestLanguage, ENGINE_PARAKEET)) {
-          return {
-            available: false,
-            code: 'PARAKEET_UNSUPPORTED_LANGUAGE',
-            reason: unsupportedLanguageReason(requestLanguage, ENGINE_PARAKEET),
-            language: requestLanguage,
-          };
-        }
-        return { available: true, code: null, reason: '', language: requestLanguage };
-      }
-      const fallbackEngine = normalizeActiveEngine(activeEngine);
-      const language = normalizeTranscriptionLanguage((request && request.language) || meeting.language || '');
-      if (isSupportedTranscriptionLanguage(language, fallbackEngine)) {
+      const isSaved = requestEngine === ENGINE_QWEN3_ASR || requestEngine === ENGINE_PARAKEET;
+      const engine = isSaved ? requestEngine : ENGINE_PARAKEET;
+      const language = normalizeTranscriptionLanguage(isSaved
+        ? request.language
+        : ((request && request.language) || meeting.language || ''));
+      if (isSupportedTranscriptionLanguage(language, engine)) {
         return { available: true, code: null, reason: '', language };
       }
       return {
         available: false,
-        code: fallbackEngine === ENGINE_QWEN3_ASR ? 'QWEN3_ASR_UNSUPPORTED_LANGUAGE' : 'PARAKEET_UNSUPPORTED_LANGUAGE',
-        reason: unsupportedLanguageReason(language, fallbackEngine),
+        code: engine === ENGINE_QWEN3_ASR ? 'QWEN3_ASR_UNSUPPORTED_LANGUAGE' : 'PARAKEET_UNSUPPORTED_LANGUAGE',
+        reason: unsupportedLanguageReason(language, engine),
         language,
       };
     }
@@ -1225,7 +1208,8 @@
       getTranscriptionLanguageLabel,
       buildTranscriptionLanguageOptions,
       resolveTranscriptionLanguagePreference,
-      resolveTranscriptionRetryAvailability,
+      resolveTranscriptionResumeAvailability,
+      unsupportedLanguageReason,
       buildOrdinaryRetryOptions,
       buildSetupCancellationOptions,
       buildParakeetGpuGuidance,

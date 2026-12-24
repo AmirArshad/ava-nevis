@@ -31,6 +31,24 @@ const {
   resolveSpawnDiarizationEngine,
 } = require('../../ai-addon/manifest-store');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { getAdapterSpec } = require('../transcription-engine-catalog');
+
+/** Whether a request names a GPU. An older Qwen3-ASR request can name no device. */
+function isGpuTranscriptionRequest(request) {
+  const device = request?.engine === ENGINE_QWEN3_ASR ? request.device : getAdapterSpec(request.adapterId).device;
+  return Boolean(device) && device !== 'cpu';
+}
+
+function savedRequestRunsOnGpu(request) {
+  const engine = String(request?.engine || '').trim().toLowerCase();
+  if (engine !== 'parakeet' && engine !== ENGINE_QWEN3_ASR) return false;
+  try {
+    return isGpuTranscriptionRequest({ ...request, engine });
+  } catch (_error) {
+    // The adapter of another version is not in the catalog any more.
+    return /cuda|metal/.test(String(request.adapterId || ''));
+  }
+}
 
 function registerJobIpc(ipcMain, context) {
   const {
@@ -56,6 +74,29 @@ function registerJobIpc(ipcMain, context) {
     } catch (_error) {
       return 0;
     }
+  }
+
+  /**
+   * The request of a Retry whose engine the renderer names. The renderer leaves the language out, because
+   * main has the one that is saved with the recording. The saved request is only replaced when this one is staged.
+   */
+  async function resolveChosenRetryRequest(selection, savedRequest, meeting) {
+    const isQwen3 = String(selection.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
+    const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
+    const resolved = resolveTranscriptionRequest({
+      ...selection,
+      language: selection.language || savedRequest?.language || meeting.language || '',
+    }, targetOpts);
+    if (!resolved.ok) {
+      throw Object.assign(new Error(resolved.message), { code: resolved.code });
+    }
+    if (savedRequestRunsOnGpu(savedRequest) && !isGpuTranscriptionRequest(resolved.request)) {
+      throw Object.assign(
+        new Error('This recording was saved to run on the GPU, and the chosen transcription model would run on the CPU.'),
+        { code: 'TRANSCRIPTION_GPU_REQUIRED' },
+      );
+    }
+    return { ...resolved.request };
   }
 
   ipcMain.handle('diarize-transcript', async (event, options = {}) => {
@@ -401,26 +442,22 @@ function registerJobIpc(ipcMain, context) {
         throw error;
       }
 
-      const explicitSelection = choiceSelection(options.transcriptionSelection);
+      // After a failed save, History has no request and the one kept for the recording is used.
+      const savedRequest = meeting.transcriptionRequest || getKeptRequest(meeting);
+      let explicitSelection = choiceSelection(options.transcriptionSelection);
+      // The renderer cannot see a kept request, so naming the same engine does not replace it.
+      if (!meeting.transcriptionRequest && savedRequest && explicitSelection?.engine === savedRequest.engine) {
+        explicitSelection = null;
+      }
       let nextRequest;
       if (explicitSelection) {
-        const isExplicitQwen3 = String(explicitSelection.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
-        const targetOpts = isExplicitQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
-        const resolved = resolveTranscriptionRequest(explicitSelection, targetOpts);
-        if (!resolved.ok) {
-          const error = new Error(resolved.message);
-          error.code = resolved.code;
-          throw error;
-        }
-        nextRequest = { ...resolved.request };
+        nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting);
       } else {
         // Reuse an exact current Parakeet or Qwen3-ASR request when still valid. If a saved
         // Parakeet revision/lock was superseded (e.g. v2 -> v3 or future CUDA lock
         // refresh), refresh it against the same adapter when available without
         // silently substituting CPU for an explicit GPU recording. A recording
         // last transcribed by Whisper (or with no saved request) moves to Parakeet v3.
-        // After a failed save, History has no request and the one kept for the recording is used.
-        const savedRequest = meeting.transcriptionRequest || getKeptRequest(meeting);
         const savedEngine = savedRequest
           ? String(savedRequest.engine || '').trim().toLowerCase()
           : '';
@@ -493,7 +530,7 @@ function registerJobIpc(ipcMain, context) {
       }
       assertSafeExistingRecordingAudioPath(meeting.audioPath);
       assertSafeExistingTranscriptPath(meeting.transcriptPath);
-      await stageTranscriptionRequestForAttempt(meetingId, nextRequest);
+      await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine: Boolean(explicitSelection) });
 
       if (isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
         const error = new Error('Meeting was deleted before transcription finished.');

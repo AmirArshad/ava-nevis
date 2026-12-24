@@ -299,8 +299,9 @@ function createMeetingListItem(meeting) {
     statusTag.className = audioOnly
       ? 'meeting-item-duration meeting-item-audio-only-badge'
       : 'meeting-item-duration';
+    const retry = getMeetingRetry(meeting);
     const languageUnavailable = (meeting.transcriptionStatus === 'failed' || meeting.transcriptionStatus === 'pending')
-      && !resolveTranscriptionRetryAvailability(meeting).available;
+      && isUnsupportedLanguageCode(retry.code) && !canStillBeTranscribed(meeting, retry);
     statusTag.textContent = audioOnly
       ? 'Audio only'
       : (languageUnavailable

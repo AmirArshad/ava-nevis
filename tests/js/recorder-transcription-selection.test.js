@@ -748,6 +748,8 @@ function createFailedSaveHarness({ failStage = false } = {}) {
     enqueueAiComputeAction: () => new Promise(() => {}),
     detectCpuAvx2SupportImplementation: () => false,
     getCachedCudaStatus: () => ({ available: false }),
+    // A Retry that names an engine is refused when that engine is not set up.
+    getParakeetStatusForImport: async () => ({ status: 'ready' }),
     buildCudaRuntimeEnv: (env) => env || {},
     getAiAddonRuntimeOptions: () => ({}),
     runWallClockComputeAction: async ({ label, action }) => (String(label).startsWith('Meeting lookup')

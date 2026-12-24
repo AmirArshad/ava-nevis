@@ -53,7 +53,7 @@ const {
   buildTranscriptionLanguageOptions,
   isSupportedTranscriptionLanguage,
   getTranscriptionLanguageLabel,
-  resolveTranscriptionRetryAvailability,
+  resolveTranscriptionResumeAvailability,
   buildParakeetSettingsView,
   getParakeetDownloadConsentMessage,
   describeQwen3AsrModel,
@@ -61,6 +61,12 @@ const {
   getQwen3AsrRemoveConfirmMessage,
   buildQwen3AsrSettingsView,
 } = window.transcriptionEngineHelpers;
+const {
+  canStillBeTranscribed,
+  describeRetryEngine,
+  isUnsupportedLanguageCode,
+  resolveTranscriptionRetryAvailability,
+} = window.transcriptionRetryHelpers;
 const {
   getRecoveryPromptView,
   getRecoveryBannerView,
@@ -176,7 +182,6 @@ const {
 } = window.formatters;
 const {
   isAudioOnlyMeeting,
-  resolveAudioOnlyTranscriptionState,
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
