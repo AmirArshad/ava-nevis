@@ -61,6 +61,7 @@ const {
   buildQwen3AsrSettingsView,
 } = window.transcriptionEngineHelpers;
 const {
+  addsProcessorNote,
   canStillBeTranscribed,
   describeChosenEngineStatus,
   describeRetryEngine,

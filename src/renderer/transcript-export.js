@@ -236,9 +236,15 @@ async function retranscribeMeetingForCaptions(meetingId) {
   renderTranscriptExportRetranscribeState();
   let retry = contextMeeting ? getMeetingRetry(contextMeeting) : null;
   if (retry?.needsCheck) {
+    const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(contextMeeting);
     if (isShown()) refreshTranscriptExportNotice();
+    if (waitsForSecondPress(shown, retry, 'Re-transcribe')) {
+      captionRetranscriptionIds.delete(id);
+      renderTranscriptExportRetranscribeState();
+      return;
+    }
   }
   if (retry && !retry.available) {
     captionRetranscriptionIds.delete(id);

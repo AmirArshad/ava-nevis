@@ -720,15 +720,17 @@ async function retryActivityTranscription(meetingId) {
   const meeting = findMeetingById(id);
   // Without the recording in the list, main uses the request saved with it.
   let retry = meeting ? getMeetingRetry(meeting) : null;
+  const first = Boolean(meeting) && isFirstTranscription(meeting);
   if (retry?.needsCheck) {
+    const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(findMeetingById(id) || meeting);
+    if (waitsForSecondPress(shown, retry, first ? 'Transcribe' : 'Retry')) return;
   }
   if (retry && !retry.available) {
     addLog(retry.reason, 'warning');
     return;
   }
-  const first = Boolean(meeting) && isFirstTranscription(meeting);
   addLog(`${first ? 'Transcribing' : 'Retrying transcription for'} ${meeting?.title || id}${describeRetryRun(retry)}`);
   try {
     // This answers when the transcription ends. The queue state drives the row until then,

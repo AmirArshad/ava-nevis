@@ -394,6 +394,16 @@ async function checkRetryEngines(engines = []) {
   refreshCurrentMeetingAudioOnlyUI();
 }
 
+/**
+ * Whether a click must not start the Retry yet: the check after it found that the recording would move to the
+ * processor. The note is on the page by now, so the next click is the one that agrees to it.
+ */
+function waitsForSecondPress(shown, retry, buttonName) {
+  if (!addsProcessorNote(shown, retry)) return false;
+  addLog(`Not started yet. ${retry.note} Select ${buttonName} again to start.`, 'warning');
+  return true;
+}
+
 async function checkParakeetForRetry() {
   const status = await window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
     .catch(() => null);
@@ -802,12 +812,14 @@ async function retryMeetingTranscription() {
   const meetingId = String(currentMeetingId);
   let retry = getMeetingRetry(meeting);
   if (retry.needsCheck) {
+    const shown = retry;
     if (retryBtn) retryBtn.disabled = true;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
     applyHistoryRetryButtonState(retryBtn, meeting);
+    if (waitsForSecondPress(shown, retry, first ? 'Transcribe' : 'Retry')) return;
   }
   if (!retry.available) {
     addLog(retry.reason, 'warning');

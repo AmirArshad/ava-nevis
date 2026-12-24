@@ -353,12 +353,19 @@
     return retry.engineChanged ? [`Uses ${retry.runLabel}.`, retry.note].filter(Boolean).join(' ') : '';
   }
 
+  /** Whether `retry` would move a recording to the processor, while `shown`, the Retry the user pressed, did not say so. */
+  function addsProcessorNote(shown, retry) {
+    return Boolean(retry && retry.selection && retry.selection.allowCpu)
+      && !(shown.selection && shown.selection.allowCpu && describeRetryEngine(shown).includes(retry.note));
+  }
+
   /** The end of a log line that says what runs. */
   function describeRetryRun(retry) {
     return `${retry && retry.runLabel ? ` with ${retry.runLabel}` : ''}…${retry && retry.note ? ` ${retry.note}` : ''}`;
   }
 
   return {
+    addsProcessorNote,
     canStillBeTranscribed,
     describeChosenEngineStatus,
     describeRetryEngine,

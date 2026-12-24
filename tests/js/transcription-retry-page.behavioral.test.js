@@ -475,3 +475,46 @@ test('a recording that the installed engine cannot take says why, without the re
   assert.equal(notice.classList.contains('error'), false);
   assert.equal(notice.style.color || '', '');
 });
+
+test('a processor note that only the check brings is shown first, and a second press starts', async () => {
+  const saved = { transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' } };
+  const finished = { transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing' };
+  const pressHistory = (view) => view.page.retryMeetingTranscription();
+  const historyNote = (view) => view.byId('retry-engine-note').textContent;
+  for (const [name, extra, prepare, press, shownNote] of [
+    ['History', {}, (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
+    ['History, first transcription', { transcriptionStatus: 'pending', transcriptionError: undefined },
+      (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
+    ['Activity', {}, (view) => view.page.renderActivityList(), (view) => view.page.retryActivityTranscription('7'),
+      (view) => view.byId('activity-list').textContent],
+    ['the export window', finished,
+      (view) => view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: view.stored.get('7') }),
+      (view) => view.page.retranscribeMeetingForCaptions('7'),
+      (view) => view.byId('transcript-export-notice-text').textContent],
+  ]) {
+    for (const device of ['cpu', 'cuda']) {
+      const probes = { parakeet: [] };
+      const view = open({ meeting: failed({ ...saved, ...extra }), activeEngine: 'parakeet', parakeet: null, qwen: QWEN_MISSING, probes });
+      prepare(view);
+      const label = `${name}, ${device}`;
+      assert.doesNotMatch(shownNote(view), /processor/, label);
+      void press(view);
+      await settle();
+      assert.deepEqual(view.retryOptions(), [], label);
+      probes.parakeet.forEach((probe) => probe.resolve({ status: 'ready', device }));
+      await settle();
+      if (device === 'cuda') {
+        assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet' } }], label);
+        continue;
+      }
+      assert.deepEqual(view.retryOptions(), [], label);
+      assert.match(shownNote(view), /Runs on your processor \(CPU\)/, label);
+      assert.match(view.logs.at(-1), /^Not started yet\. Runs on your processor .* again to start\.$/, label);
+      if (name.startsWith('History')) assert.equal(view.button.disabled, false, label);
+      if (name === 'the export window') assert.equal(view.byId('transcript-export-retranscribe-btn').disabled, false, label);
+      void press(view);
+      await settle();
+      assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet', allowCpu: true } }], label);
+    }
+  }
+});
