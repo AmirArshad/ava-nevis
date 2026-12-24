@@ -83,7 +83,10 @@ class RecorderProcess:
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
                  mic_no_data_seconds=10.0, desktop_pause=""):
-        env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
+        # The fake macOS helper is a script that asks the PATH for python3. It gets this interpreter:
+        # the one of the system can be missing for a moment while an installer replaces it.
+        env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(sys.executable), os.environ["PATH"]]),
+               "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
                "FAKE_DESKTOP_DELAY": str(desktop_delay), "FAKE_FAILING_WRITER": failing_writer,
                "FAKE_HOLD_TIMEOUT": str(hold_timeout), "FAKE_CLOCK_STEP": str(clock_step),
                "FAKE_HELPER_PROCESS": "1" if helper_process else "",
