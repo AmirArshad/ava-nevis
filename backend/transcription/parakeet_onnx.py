@@ -1,9 +1,13 @@
 """Pinned onnx-asr Parakeet CUDA and CPU adapters over bounded PCM windows."""
 from __future__ import annotations
 
+import logging
 import os
 
+from .parakeet_int8_check import int8_products_are_exact
 from .parakeet_segments import InvalidParakeetOutput, token_words
+
+_LOGGER = logging.getLogger(__name__)
 
 _ONNX_MODEL_NAMES = {
     'parakeet-tdt-0.6b-v2': 'nemo-parakeet-tdt-0.6b-v2',
@@ -65,9 +69,9 @@ def _build_exact_int8_options(ort, *, intra_threads: int):
 
     x64 processors without VNNI add up int8 products in 16 bits, which overflows
     without an error and garbles the text. The entry makes ONNX Runtime use its
-    exact, slower maths. It also acts on processors with VNNI, where its cost is
-    not measured. A runtime that does not know the key stores and ignores it; a
-    refused entry is a RuntimeError.
+    exact, slower maths. It also acts on processors with VNNI and costs speed
+    there, so it is set only after the check. A runtime that does not know the key
+    stores and ignores it; a refused entry is a RuntimeError.
     """
     so = _build_session_options(ort, intra_threads=intra_threads)
     add_entry = getattr(so, 'add_session_config_entry', None)
@@ -77,6 +81,21 @@ def _build_exact_int8_options(ort, *, intra_threads: int):
         add_entry('session.x64quantprecision', '1')
     except RuntimeError:
         return None
+    return so
+
+
+def _exact_int8_options_if_needed(ort, *, intra_threads: int):
+    """Return exact int8 options when this processor overflows, or None for the normal ones."""
+    try:
+        if int8_products_are_exact(ort, _build_session_options(ort, intra_threads=1)):
+            _LOGGER.info('Parakeet int8 check: no overflow, normal maths')
+            return None
+        finding = 'overflow found'
+    except Exception as error:  # right text comes before speed
+        finding = f'check failed ({type(error).__name__})'
+    so = _build_exact_int8_options(ort, intra_threads=intra_threads)
+    _LOGGER.info('Parakeet int8 check: %s, exact maths %s', finding,
+                 'on' if so is not None else 'not available in this runtime')
     return so
 
 
@@ -148,7 +167,7 @@ class _BaseOnnxParakeet:
             load_kwargs['quantization'] = self._quantization
         exact_options = None
         if self.device == 'cpu' and self._quantization == 'int8':
-            exact_options = _build_exact_int8_options(ort, intra_threads=asr_intra_threads)
+            exact_options = _exact_int8_options_if_needed(ort, intra_threads=asr_intra_threads)
         if exact_options is not None:
             # onnx-asr opens the encoder and the decoder with asr_config, and the
             # resamplers with sess_options.
