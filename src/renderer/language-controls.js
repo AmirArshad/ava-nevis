@@ -158,9 +158,8 @@ function setupLanguageSettings() {
   host.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); }
   });
-  document.getElementById('settings-summary-language').onchange = event => {
-    saveSettings({ summaryLanguage: event.target.value });
-  };
+  const summaryLanguage = document.getElementById('settings-summary-language');
+  if (summaryLanguage) summaryLanguage.onchange = event => saveSettings({ summaryLanguage: event.target.value });
 }
 
 let setupLanguageDraft = null;

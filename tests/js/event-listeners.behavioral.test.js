@@ -87,7 +87,10 @@ const PARTS = [
   ['mic-mute-btn', ['#mic-mute-btn click']],
   ['desktop-mute-btn', ['#desktop-mute-btn click']],
   ...EVENTS.map((name) => [name, [name, `clean up: stop ${name}`]]),
-  [null, ['initUpdateUi()', 'setupMicPreflightControls()', 'setupRecordingAndExportSettings()', 'setupStorageAndZipExportSettings()', 'setupOnboardingWizardControls()']],
+  [null, ['initUpdateUi()', 'setupMicPreflightControls()', 'setupRecordingAndExportSettings()', 'setupStorageAndZipExportSettings()']],
+  // The languages in Settings are one part: without the picker or its button neither listener is added.
+  ['settings-language-picker', ['#settings-summary-language keydown', '#settings-language-picker keydown']],
+  [null, ['setupOnboardingWizardControls()']],
 ];
 /** Without one of these the set-up throws at that point. Every other part is skipped when it is missing. */
 const REQUIRED = ['refresh-devices', 'refresh-history', 'record-btn', 'mic-select', 'desktop-select', 'language-select', 'onRecordingProgress', 'onRecordingInitProgress', 'onTranscriptionProgress',
@@ -104,7 +107,7 @@ test('the page adds every listener once and in this order', () => {
 });
 
 test('a part that the page lacks is skipped or stops the set-up, as before', () => {
-  const alias = { 'record-mode-menu': ['record-mode-menu', 'record-mode-toggle'], 'meeting-tag-btn': ['meeting-tag-btn', 'meeting-tag-popover'], 'recording-tag-btn': ['recording-tag-btn', 'recording-tag-popover'] };
+  const alias = { 'settings-language-picker': ['settings-language-picker', 'settings-languages-toggle'], 'record-mode-menu': ['record-mode-menu', 'record-mode-toggle'], 'meeting-tag-btn': ['meeting-tag-btn', 'meeting-tag-popover'], 'recording-tag-btn': ['recording-tag-btn', 'recording-tag-popover'] };
   for (const [index, [part]] of PARTS.entries()) {
     if (!part) continue;
     for (const name of alias[part] || [part]) {

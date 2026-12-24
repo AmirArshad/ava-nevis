@@ -186,7 +186,7 @@ test('a second re-transcription checks the recording as the first one left it', 
   await retry();
   assert.equal(retries.calls.length, 2);
   assert.equal(byId('transcript-export-retranscribe-btn').hidden, true, 'this language cannot be transcribed again');
-  assert.match(byId('transcript-export-notice-text').textContent, /can't be regenerated from audio/);
+  assert.match(byId('transcript-export-notice-text').textContent, /Couldn’t rebuild subtitle timings from audio/);
   byId('transcript-export-retranscribe-btn').click();
   await settle();
   assert.equal(retries.calls.length, 2, 'a retry that main would refuse is not sent');
