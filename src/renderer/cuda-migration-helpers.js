@@ -215,7 +215,7 @@
       || candidate.code === 'PARAKEET_GPU_UNAVAILABLE',
     );
     const blockedReason = blocked
-      ? String(candidate.repairBlockedReason || gpuBlocker || candidate.message || 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet GPU.').trim()
+      ? String(candidate.repairBlockedReason || gpuBlocker || candidate.message || 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet v3 GPU.').trim()
       : null;
 
     // A repair-required status carries the download size only in its adapter list.
@@ -908,7 +908,7 @@
     }
     if (step.kind === CUDA_MIGRATION_STEP_KINDS.REPAIR_PARAKEET_CUDA) {
       if (typeof safeExecutors.repairParakeetCuda !== 'function') {
-        throw new Error('Parakeet CUDA 13 repair handler is unavailable.');
+        throw new Error('Parakeet v3 CUDA 13 repair handler is unavailable.');
       }
       return safeExecutors.repairParakeetCuda(step);
     }

@@ -37,13 +37,13 @@
 
   const PREFLIGHT_MESSAGES = Object.freeze({
     idle: '',
-    requesting: 'Requesting microphone access…',
+    requesting: 'Asking for microphone access…',
     listening: 'Listening…',
-    detected: 'Audio detected',
-    silent: 'No signal yet · Speak or check mute',
-    silentFinished: 'No signal detected · Check mute',
-    error: 'Mic unavailable · Try again',
-    permissionDenied: 'Mic access denied · Check permissions',
+    detected: 'Sound detected',
+    silent: 'No sound yet · Speak or check mute',
+    silentFinished: 'No sound detected · Check mute',
+    error: 'Microphone unavailable · Try again',
+    permissionDenied: 'Microphone blocked · Allow access in system settings',
   });
 
   function isMicPreflightAvailable({
@@ -330,13 +330,13 @@
     if (state === MIC_PREFLIGHT_STATES.DETECTED) {
       if (isFallback) {
         return {
-          message: 'Audio detected · Default mic',
+          message: 'Sound detected · Default mic',
           detailMessage: `Couldn’t verify the selected mic. Testing ${mic} instead.`,
         };
       }
       return {
-        message: `Audio detected · ${mic}`,
-        detailMessage: isDefault ? `System default · ${mic}` : `Audio detected · ${mic}`,
+        message: `Sound detected · ${mic}`,
+        detailMessage: isDefault ? `System default · ${mic}` : `Sound detected · ${mic}`,
       };
     }
     if (state === MIC_PREFLIGHT_STATES.SILENT) {

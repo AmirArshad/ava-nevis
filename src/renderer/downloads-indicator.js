@@ -189,7 +189,7 @@ async function cancelDownloadFromIndicator(id) {
     if (entry.source === 'diarization') {
       const previousMessage = aiAddonDownloadState.diarization?.message || '';
       if (typeof setAiAddonProgressState === 'function') {
-        setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+        setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and removing partial files…' });
       }
       const result = typeof window.electronAPI?.cancelDiarizationSetup === 'function'
         ? await window.electronAPI.cancelDiarizationSetup()
@@ -206,7 +206,7 @@ async function cancelDownloadFromIndicator(id) {
     if (entry.source === 'summary') {
       const previousMessage = aiAddonDownloadState.summary?.message || '';
       if (typeof setAiAddonProgressState === 'function') {
-        setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+        setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
       }
       const result = typeof window.electronAPI?.cancelSummaryModelSetup === 'function'
         ? await window.electronAPI.cancelSummaryModelSetup()

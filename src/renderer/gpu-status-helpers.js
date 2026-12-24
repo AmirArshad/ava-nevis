@@ -254,7 +254,7 @@
         ready: true,
         statusText: 'Ready',
         tone: 'success',
-        detail: 'Recording is ready. CPU (int8) transcription is available after downloading the Parakeet model.',
+        detail: 'Recording is ready. CPU (int8) transcription is available after downloading the Parakeet v3 model.',
       },
       {
         id: 'speakrs',
@@ -290,7 +290,7 @@
       },
       {
         id: 'parakeetGpu',
-        label: 'Parakeet GPU Transcription',
+        label: 'Parakeet v3 GPU Transcription',
         ready: parakeetGpuReady,
         statusText: parakeetGpuStatus.statusText,
         tone: parakeetGpuStatus.tone,
@@ -395,7 +395,7 @@
           // One CUDA 13 Toolkit serves both features; say it once.
           body = hasCuda13Cudnn9
             ? 'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, then select Re-check.'
-            : 'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, and add cuDNN 9 (for CUDA 13) for Parakeet GPU, then select Re-check.';
+            : 'Install NVIDIA CUDA 13 Toolkit for Summaries & Chat and GPU transcription, and add cuDNN 9 (for CUDA 13) for Parakeet v3 GPU, then select Re-check.';
         }
         guidance = {
           visible: true,
@@ -545,7 +545,7 @@
 
     if (!hasDriver || (entry && entry.status === 'unavailable')) {
       const messages = {
-        parakeet: 'No NVIDIA GPU or driver was detected. Parakeet GPU requires an NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 (for CUDA 13). CPU (int8) transcription does not need a GPU.',
+        parakeet: 'No NVIDIA GPU or driver was detected. Parakeet v3 GPU requires an NVIDIA driver, CUDA 13 Toolkit, and cuDNN 9 (for CUDA 13). CPU (int8) transcription does not need a GPU.',
         speakrs: 'Speaker Identification requires an NVIDIA GPU and compatible NVIDIA driver (no CUDA Toolkit or cuDNN install is required).',
         summary: 'Summaries & Chat require an NVIDIA GPU, NVIDIA driver, and matching CUDA Toolkit.',
       };
@@ -618,7 +618,7 @@
       };
     }
 
-    const featureName = 'Parakeet GPU';
+    const featureName = 'Parakeet v3 GPU';
     const cpuNote = ' CPU (int8) transcription does not need a GPU.';
     if (entry && entry.ready) {
       return {
@@ -674,8 +674,8 @@
       // from Settings > Transcription.
       if (!hasGpu) {
         return {
-          title: 'NVIDIA driver required for Parakeet GPU',
-          message: 'Parakeet GPU acceleration requires an NVIDIA GPU with a driver that supports CUDA 13. CPU (int8) transcription does not need a GPU.',
+          title: 'NVIDIA driver required for Parakeet v3 GPU',
+          message: 'Parakeet v3 GPU acceleration requires an NVIDIA GPU with a driver that supports CUDA 13. CPU (int8) transcription does not need a GPU.',
           missingComponent: 'NVIDIA driver',
           action: 'cpu_only',
           links: [driverLink],
@@ -693,7 +693,7 @@
       }
       return {
         title: 'NVIDIA GPU detected',
-        message: 'Parakeet GPU setup in Settings > Transcription downloads a separate CUDA 13 runtime. CPU (int8) transcription is also available.',
+        message: 'Parakeet v3 GPU setup in Settings > Transcription downloads a separate CUDA 13 runtime. CPU (int8) transcription is also available.',
         missingComponent: null,
         action: 'download_in_app',
         links: [],
@@ -801,15 +801,15 @@
       // Parakeet GPU has its own pinned CUDA 13 runtime.
       if (!hasGpu) {
         return {
-          title: 'NVIDIA GPU and driver required for Parakeet GPU',
-          message: 'Parakeet GPU acceleration on Linux requires an NVIDIA GPU with a driver that supports CUDA 13. CPU (int8) transcription does not need a GPU.',
+          title: 'NVIDIA GPU and driver required for Parakeet v3 GPU',
+          message: 'Parakeet v3 GPU acceleration on Linux requires an NVIDIA GPU with a driver that supports CUDA 13. CPU (int8) transcription does not need a GPU.',
           missingComponent: 'NVIDIA GPU and driver',
           links: [driverLink],
         };
       }
       return {
         title: 'NVIDIA GPU detected',
-        message: 'Parakeet GPU setup in Settings > Transcription downloads a separate CUDA 13 runtime. CPU (int8) transcription is also available.',
+        message: 'Parakeet v3 GPU setup in Settings > Transcription downloads a separate CUDA 13 runtime. CPU (int8) transcription is also available.',
         missingComponent: null,
         links: [],
       };

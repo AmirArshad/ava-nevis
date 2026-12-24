@@ -86,7 +86,7 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
     minActiveSamples: 3,
   });
   assert.equal(detected.state, MIC_PREFLIGHT_STATES.DETECTED);
-  assert.equal(detected.message, 'Audio detected');
+  assert.equal(detected.message, 'Sound detected');
 
   const silent = classifyMicPreflightResult({
     peakLevel: 0.001,
@@ -97,7 +97,7 @@ test('classifyMicPreflightResult classifies listening, detected, and silent accu
     minActiveSamples: 3,
   });
   assert.equal(silent.state, MIC_PREFLIGHT_STATES.SILENT);
-  assert.equal(silent.message, 'No signal yet · Speak or check mute');
+  assert.equal(silent.message, 'No sound yet · Speak or check mute');
 });
 
 test('resolveMicPreflightTarget resolves system default numeric ID 0, strips suffixes, excludes synthetic candidates, and disables WebRTC DSP', () => {
@@ -246,7 +246,7 @@ test('createMicPreflightController ignores first 300ms, latches after 3 consecut
 
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.DETECTED);
   assert.equal(controller.getState().active, true, 'monitoring continues live after latching detection');
-  assert.equal(controller.getState().message, 'Audio detected · MacBook Pro Microphone');
+  assert.equal(controller.getState().message, 'Sound detected · MacBook Pro Microphone');
   assert.equal(trackStopped, 0, 'tracks remain open while user watches live meter');
   assert.equal(contextClosed, 0);
 
@@ -296,13 +296,13 @@ test('createMicPreflightController shows non-destructive silent hint at 3s and u
 
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.SILENT);
   assert.equal(controller.getState().active, true, 'continues listening after 3s silent hint');
-  assert.equal(controller.getState().message, 'No signal yet · Speak or check mute');
+  assert.equal(controller.getState().message, 'No sound yet · Speak or check mute');
   assert.equal(trackStopped, 0);
 
   await controller.stop({ retainResult: true });
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.SILENT);
   assert.equal(controller.getState().active, false);
-  assert.equal(controller.getState().message, 'No signal detected · Check mute');
+  assert.equal(controller.getState().message, 'No sound detected · Check mute');
   assert.equal(trackStopped, 1);
 });
 
@@ -397,7 +397,7 @@ test('createMicPreflightController reports honest amber fallback copy when selec
   const snap = controller.getState();
   assert.equal(snap.state, MIC_PREFLIGHT_STATES.DETECTED);
   assert.equal(snap.deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.equal(snap.message, 'Audio detected · Default mic');
+  assert.equal(snap.message, 'Sound detected · Default mic');
   assert.equal(snap.detailMessage, 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.');
 });
 
@@ -497,7 +497,7 @@ test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, mark
   assert.equal(statusEl.dataset.fallback, undefined);
 
   // Fallback detection sets data-fallback="true" so amber styling wins over green detected.
-  ctx.renderMicPreflightState({ state: 'detected', active: true, level: 0.2, meterRatio: 0.85, deviceMatch: 'fallback', testedDeviceName: 'MacBook Pro Microphone', message: 'Audio detected · Default mic', detailMessage: 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.' });
+  ctx.renderMicPreflightState({ state: 'detected', active: true, level: 0.2, meterRatio: 0.85, deviceMatch: 'fallback', testedDeviceName: 'MacBook Pro Microphone', message: 'Sound detected · Default mic', detailMessage: 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.' });
   assert.equal(statusEl.dataset.state, 'detected');
   assert.equal(statusEl.dataset.fallback, 'true');
   assert.equal(btn.textContent, 'Stop test');

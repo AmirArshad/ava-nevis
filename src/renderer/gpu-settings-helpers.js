@@ -91,7 +91,7 @@
   }
 
   function getLinuxCudaSettingsDescription() {
-    return 'Speaker Identification uses your NVIDIA driver directly. Summaries & Chat requires a CUDA 13-capable NVIDIA driver, and Parakeet GPU transcription has its own setup in Settings > Transcription. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort.';
+    return 'Speaker Identification uses your NVIDIA driver directly. Summaries & Chat requires a CUDA 13-capable NVIDIA driver, and Parakeet v3 GPU transcription has its own setup in Settings > Transcription. Tested on CachyOS x86_64 with an NVIDIA RTX 4070; other NVIDIA Linux setups are best-effort.';
   }
 
   function getLinuxLegacyCudaRuntimeCopy() {
@@ -147,7 +147,7 @@
     if (platform === 'darwin') {
       if (arch === 'arm64') {
         return {
-          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Parakeet, Speaker Identification, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
+          description: 'Apple Silicon Metal, MLX, and CoreML acceleration is built in for Parakeet v3, Speaker Identification, and Summaries & Chat. No NVIDIA driver or CUDA setup is needed.',
           statusLabel: 'Apple Silicon (Built-in)',
           guidanceTitle: '',
           guidanceBody: '',
@@ -184,7 +184,7 @@
           description: 'No NVIDIA GPU or driver was detected. CPU (int8) transcription does not need a GPU. Speaker Identification and Summaries & Chat require an NVIDIA GPU and driver.',
           statusLabel: 'CPU only',
           guidanceTitle: 'NVIDIA GPU and driver required for GPU features',
-          guidanceBody: 'Install or update your NVIDIA driver to enable Speaker Identification (driver-only, no CUDA Toolkit required) and Summaries & Chat. Parakeet GPU transcription has its own setup in Settings > Transcription.',
+          guidanceBody: 'Install or update your NVIDIA driver to enable Speaker Identification (driver-only, no CUDA Toolkit required) and Summaries & Chat. Parakeet v3 GPU transcription has its own setup in Settings > Transcription.',
           links: [driverLink],
         };
       }

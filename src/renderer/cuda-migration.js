@@ -390,7 +390,7 @@ async function startCudaMigration() {
             return repairResult;
           }
           if (!repairResult || repairResult.status !== 'ready' || repairResult.runtimeOutdated === true) {
-            return { ok: false, message: (repairResult && repairResult.message) || 'Parakeet did not finish setting up.' };
+            return { ok: false, message: (repairResult && repairResult.message) || 'Parakeet v3 did not finish setting up.' };
           }
           return { ok: true };
         },
