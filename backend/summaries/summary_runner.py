@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -316,7 +317,8 @@ def run_summary_prompt_with_repair(
                 f"Trying again to write the summary in {LANGUAGE_NAMES.get(language, language)}…",
             )
             current_prompt_path = prompt_path
-        except SummaryRuntimeError:
+        except (SummaryRuntimeError, OSError, subprocess.SubprocessError):
+            # The second try failed or timed out: the first summary is kept.
             if doubtful is None:
                 raise
             break

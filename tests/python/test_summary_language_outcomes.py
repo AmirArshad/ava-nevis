@@ -1,5 +1,6 @@
 """What a user gets: always a summary in the language of the request, marked when that is not sure."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -495,3 +496,53 @@ def test_a_reply_that_only_says_there_is_no_transcript_is_asked_for_again(monkey
 def test_a_missing_transcript_beside_other_points_is_no_refusal():
     reply = {'summary': REFUSALS['pl'], 'key_points': [{'point': LONG_SUMMARY['summary']}]}
     assert summarize(ITALIAN, replies=reply)[0]['key_points']
+
+
+TIMEOUTS = [subprocess.TimeoutExpired(['llama-cli'], 900), TimeoutError('timed out'), OSError('the runtime cannot be started')]
+TIMEOUT_IDS = ['one-shot process', 'server', 'no start']
+
+
+@pytest.mark.parametrize('failure', TIMEOUTS, ids=TIMEOUT_IDS)
+def test_a_timeout_of_the_language_check_keeps_the_summary(failure):
+    # Without an answer of the model the words decide, as for any other check that fails.
+    summary, check, prompts = summarize(ITALIAN, answers=failure)
+    assert (summary['summary'], check) == (SHORT_SUMMARY['summary'], PASSED)
+    assert _names(prompts) == [CHUNK, CHECK]
+    summary, check, prompts = summarize(ITALIAN, answers=failure, replies=PARTLY, transcript_language='it')
+    assert (summary['summary'], check) == (PARTLY['summary'], UNSURE)
+    assert _names(prompts) == [CHUNK, CHECK, CHUNK, CHECK]
+
+
+@pytest.mark.parametrize('failure', TIMEOUTS, ids=TIMEOUT_IDS)
+def test_a_timeout_of_the_second_try_keeps_the_first_summary_with_a_mark(failure):
+    summary, check, prompts = summarize(ITALIAN, answers=OTHER, replies=[SHORT_SUMMARY, failure])
+    assert (summary['summary'], check) == (SHORT_SUMMARY['summary'], UNSURE)
+    assert _names(prompts) == [CHUNK, CHECK, CHUNK]
+
+
+@pytest.mark.parametrize('failure', TIMEOUTS, ids=TIMEOUT_IDS)
+def test_a_timeout_before_there_is_a_summary_is_still_an_error(failure):
+    with pytest.raises(type(failure)):
+        summarize(ITALIAN, replies=failure)
+
+
+@pytest.mark.parametrize('stop', [KeyboardInterrupt, SystemExit])
+@pytest.mark.parametrize('stopped_call', [CHECK, CHUNK])
+def test_a_stop_during_the_check_or_the_second_try_still_stops(tmp_path, stop, stopped_call):
+    calls = []
+    prompt = tmp_path / CHUNK
+    prompt.write_text('prompt', encoding='utf-8')
+
+    def run_prompt(_runtime, path, _max_tokens):
+        name = Path(path).name
+        calls.append(name)
+        if name == stopped_call and CHECK in calls:
+            raise stop()
+        return json.dumps(OTHER if name == CHECK else SHORT_SUMMARY)
+
+    with pytest.raises(stop):
+        runner.run_summary_prompt_with_repair(
+            meeting_id='synthetic', runtime={}, prompt_path=prompt, max_tokens=900, run_prompt=run_prompt,
+            work_path=tmp_path, repair_name='chunk-1', chunk_text=ITALIAN, language='en',
+        )
+    assert calls[-1] == stopped_call

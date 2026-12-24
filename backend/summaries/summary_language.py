@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import unicodedata
 from typing import Any, Dict, Optional
 
@@ -368,7 +369,8 @@ def check_output_language(
         return PASSED
     try:
         answer = _ask_language(prose, runtime, run_prompt, work_path, name, **prompt_fit)
-    except ValueError:
+    except (ValueError, OSError, subprocess.SubprocessError):
+        # Also a timeout, of the one-shot process or of the server.
         answer = {}
 
     named = answer.get("language")
