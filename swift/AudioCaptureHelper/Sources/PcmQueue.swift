@@ -5,9 +5,16 @@
 
 import Foundation
 
+/// Past the limit silence goes before audio, and only then the oldest audio. So audio that waits in
+/// front of a long silence is never lost to it.
 struct PcmQueue {
+    private struct Chunk {
+        let data: Data
+        let isSilence: Bool
+    }
+
     private let maxBytes: Int
-    private var chunks: [Data] = []
+    private var chunks: [Chunk] = []
     private var first = 0
     private(set) var queuedBytes = 0
     private(set) var droppedChunks = 0
@@ -18,13 +25,13 @@ struct PcmQueue {
 
     var isEmpty: Bool { first >= chunks.count }
 
-    /// Add audio at the end. Past the limit the oldest chunks go. Returns true when any was dropped.
-    mutating func append(_ data: Data, allowGrowthBeyondCap: Bool = false) -> Bool {
+    /// Add a chunk at the end. Silence may go past the limit. Returns true when any was dropped.
+    mutating func append(_ data: Data, isSilence: Bool = false) -> Bool {
         var dropped = false
-        if !allowGrowthBeyondCap {
+        if !isSilence {
             while queuedBytes + data.count > maxBytes, first < chunks.count {
-                queuedBytes -= chunks[first].count
-                first += 1
+                let next = chunks[first...].firstIndex(where: { $0.isSilence }) ?? first
+                queuedBytes -= chunks.remove(at: next).data.count
                 droppedChunks += 1
                 dropped = true
             }
@@ -34,7 +41,7 @@ struct PcmQueue {
                 return true
             }
         }
-        chunks.append(data)
+        chunks.append(Chunk(data: data, isSilence: isSilence))
         queuedBytes += data.count
         return dropped
     }
@@ -42,7 +49,7 @@ struct PcmQueue {
     /// Take the oldest chunk.
     mutating func next() -> Data? {
         guard first < chunks.count else { return nil }
-        let chunk = chunks[first]
+        let chunk = chunks[first].data
         first += 1
         queuedBytes -= chunk.count
         compact()

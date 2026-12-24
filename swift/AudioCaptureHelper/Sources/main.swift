@@ -265,6 +265,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         let uptime = ProcessInfo.processInfo.systemUptime
         let bytesPerFrame = expectedChannels * MemoryLayout<Float>.size
         let currentFrames = bytesPerFrame > 0 ? audioData.count / bytesPerFrame : 0
+        let timeStamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         var shouldLogAudioResumed = false
         var silenceDuration: TimeInterval = 0
         let gapToFill: TimeInterval
@@ -283,13 +284,17 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         }
         lastAudioTime = now
         lastAudioUptime = uptime
-        gapToFill = timeline.silence(before: currentFrames, arrived: uptime)
+        gapToFill = timeline.silence(
+            before: currentFrames,
+            stamp: timeStamp.isNumeric ? timeStamp.seconds : nil,
+            arrived: uptime
+        )
         outputLock.unlock()
 
         // Enqueue silence into the same FIFO *before* the resuming buffer so order
         // is correct even if the writer is still draining prior audio.
         if gapToFill > 0 {
-            enqueueSilenceGap(duration: gapToFill, captureBackend: nil)
+            enqueueSilenceGap(duration: gapToFill, sinceLastArrival: silenceDuration)
         }
 
         // Log outside of lock to avoid holding lock during I/O
@@ -413,7 +418,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     /// Insert zero-fill into the same FIFO as real PCM, before the resuming buffer.
     /// Allows temporary growth past maxQueuedBytes so gap fills are not dropped ahead
     /// of prior audio under writer starvation (timeline order > backpressure here).
-    private func enqueueSilenceGap(duration: TimeInterval, captureBackend: String?) {
+    private func enqueueSilenceGap(duration: TimeInterval, sinceLastArrival: TimeInterval) {
         let capped = min(duration, maxAudioGapFillSeconds)
         let frames = Int((capped * Double(sampleRate)).rounded())
         guard frames > 0 else { return }
@@ -423,30 +428,28 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         while remaining > 0 {
             let n = min(remaining, chunkFrames)
             let byteCount = n * expectedChannels * MemoryLayout<Float>.size
-            _ = enqueueAudioData(Data(count: byteCount), allowGrowthBeyondCap: true)
+            _ = enqueueAudioData(Data(count: byteCount), isSilence: true)
             remaining -= n
         }
 
         if capped >= silenceGapLogThresholdSeconds {
-            var payload: [String: Any] = [
+            sendJSON([
                 "type": "silence_gap_filled",
+                "captureBackend": "screencapturekit",
                 "duration": capped,
                 "requestedDuration": duration,
                 "frames": frames,
                 "sampleRate": sampleRate,
                 "channels": expectedChannels,
-                "message": "Inserted \(String(format: "%.2f", capped))s of silence for delivery gap",
-            ]
-            if let captureBackend {
-                payload["captureBackend"] = captureBackend
-            }
-            sendJSON(payload)
+                "message": "Inserted \(String(format: "%.2f", capped))s of silence for delivery gap "
+                    + "(\(String(format: "%.2f", sinceLastArrival))s since the buffer before arrived)",
+            ])
         }
     }
 
-    private func enqueueAudioData(_ data: Data, allowGrowthBeyondCap: Bool = false) -> EnqueueResult {
+    private func enqueueAudioData(_ data: Data, isSilence: Bool = false) -> EnqueueResult {
         queueLock.lock()
-        let dropped = queue.append(data, allowGrowthBeyondCap: allowGrowthBeyondCap)
+        let dropped = queue.append(data, isSilence: isSilence)
         let result = EnqueueResult(
             queuedBytes: queue.queuedBytes,
             droppedChunkCount: queue.droppedChunks,

@@ -18,8 +18,9 @@ let maxAudioGapFillSeconds: TimeInterval = 180.0  // 3 minutes
 /// Compute how many seconds of zero-fill to insert for a delivery gap.
 /// Uses the previous buffer's duration as the expected cadence (not a flat 0.1s),
 /// and subtracts that duration from the elapsed time to avoid +1-buffer over-fill.
-/// Callers measure with `systemUptime`: setting the system clock must not look like a gap, and
-/// neither must sleep, during which the microphone records nothing either.
+/// Callers measure with `systemUptime`, or with ScreenCaptureKit time stamps, which are in the same
+/// clock: setting the system clock must not look like a gap, and neither must sleep, during which
+/// the microphone records nothing either.
 func deliveryGapFillSeconds(
     secondsSinceLastBuffer: TimeInterval,
     lastBufferFrames: Int,
@@ -36,27 +37,49 @@ func deliveryGapFillSeconds(
     return min(missing, maxAudioGapFillSeconds)
 }
 
-/// Times the buffers of one stream, for `silence(before:)`.
+/// Places the buffers of one ScreenCaptureKit stream.
+///
+/// Two things look alike by the time of arrival. In a pause nothing plays, and that time needs
+/// silence. When this process was held up, the system kept part of the audio and delivers it
+/// afterwards, and that part needs none. So the time stamps of the buffers say how long a gap is.
 struct DeliveryTimeline {
     private let sampleRate: Int
-    private var lastArrival: TimeInterval?
+    private var lastStart: TimeInterval?
     private var lastFrames = 0
+    /// The end of everything handed on, silence included, in the time of the first buffer.
+    private var filledUpTo: TimeInterval = 0
 
     init(sampleRate: Int) {
         self.sampleRate = sampleRate
     }
 
-    /// Seconds of silence that go before a buffer that arrived at `arrived` (system uptime).
-    mutating func silence(before frames: Int, arrived: TimeInterval) -> TimeInterval {
-        defer {
-            lastArrival = arrived
+    /// Seconds of silence that go before a buffer.
+    ///
+    /// `stamp` is its time stamp and `arrived` the time it reached this process, both in system
+    /// uptime. A stamp that is missing, lies ahead of the arrival or goes back cannot be right;
+    /// then the time of arrival counts. The output never gets longer than the time that passed.
+    mutating func silence(before frames: Int, stamp: TimeInterval?, arrived: TimeInterval) -> TimeInterval {
+        let duration = Double(frames) / Double(sampleRate)
+        let latestStart = arrived - duration
+        var start = min(stamp ?? latestStart, latestStart)
+        guard let lastStart else {
+            self.lastStart = start
             lastFrames = frames
+            filledUpTo = start + duration
+            return 0
         }
-        guard let lastArrival else { return 0 }
-        return deliveryGapFillSeconds(
-            secondsSinceLastBuffer: arrived - lastArrival,
+        if start < lastStart {
+            start = latestStart
+        }
+        let gap = deliveryGapFillSeconds(
+            secondsSinceLastBuffer: start - lastStart,
             lastBufferFrames: lastFrames,
             sampleRate: sampleRate
         )
+        let silence = max(0, min(gap, start - filledUpTo))
+        self.lastStart = start
+        lastFrames = frames
+        filledUpTo += silence + duration
+        return silence
     }
 }
