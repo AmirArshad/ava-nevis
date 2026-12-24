@@ -122,6 +122,14 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   emptied by the user) and `summaryLanguage` (`'recording'` or a code). The rules are
   pure functions in `src/renderer/recording-language-helpers.js` and
   `src/renderer/summary-language-helpers.js`; screens call them and never repeat them.
+  Both settings stay on the page and are never sent to main.
+- Only Prepare summary calls `get-meeting` with `{ textLanguage: true }`. It then sends
+  `summaryLanguage` as a resolved code with `summaryLanguageSource` (`recording` or
+  `chosen`). A model picked for one summary travels as `modelId` and does not change
+  the main model.
+- The page reads `languageSupport`, `languagePolicy` and `makerUrl` of each model in
+  `summaryLibrary` and no longer reads `qualifiedLanguages`. It reads `languageHint`,
+  `hintLanguages` and `modelName` of a Chat answer and ignores a hint it does not know.
 - Every language list on the page uses `LANGUAGE_ORDER` in
   `src/renderer/transcription-engine-helpers.js`: English, then the other Parakeet v3
   languages by the FLEURS word error rate on its model card (read `2026-12-24`), then
@@ -129,7 +137,10 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   summary language policy stays sorted by name; it is data, not a display order.
 - `retry-transcription` accepts `transcriptionSelection.allowCpu: true` when the user
   chose another engine and was told that it runs on the processor; only then may a
-  recording saved for the graphics card be retried on the processor.
+  recording saved for the graphics card be retried on the processor. When the page
+  learns only from the check after a press that the recording would move to the
+  processor, it shows the note and starts nothing until the next press (History,
+  Activity and the export window).
 
 ### Parakeet v3 engine options & status
 

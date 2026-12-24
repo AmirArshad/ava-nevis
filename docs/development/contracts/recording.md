@@ -168,7 +168,8 @@ failed, resume and Retry use the kept one and store it before the job is queued.
 explicit choice in Retry wins. Naming the engine of the kept request keeps that request.
 Another Qwen3-ASR model replaces only the model; the language, vocabulary and device stay.
 A refused explicit choice keeps its code, and its message names the engine and model of
-the kept request. The scan imports such a recording as `pending`, or as audio
+the kept request. The page cannot see a kept request, so with only Qwen3-ASR installed it
+can show such a recording as not transcribed until the resume queues it. The scan imports such a recording as `pending`, or as audio
 only, from the note beside it (see `meeting-persistence.md`). Resume also queues one that a scan
 imported as completed with engine `unknown`, if a request was kept for it. It skips a recording
 without a stored request while that is being saved, once it was saved, or when it is
