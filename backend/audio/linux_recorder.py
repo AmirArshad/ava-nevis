@@ -64,6 +64,7 @@ from .linux_devices import (
     _soundcard_device_matches,
 )
 from .linux_monitor_watch import LinuxMonitorWatch
+from .linux_track_timing import LinuxTrackTiming
 from .source_loss import SourceLoss, with_end_reason
 from .mute_gate import RecorderMuteController
 from .track_spool import TrackSpool
@@ -137,6 +138,9 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
     # Tracks are placed by this clock, which nobody can set. It stops while the computer sleeps,
     # as the audio devices do. Its values never leave this process; the manifest gets frame counts.
     capture_clock = staticmethod(time.monotonic)
+    # Where the blocks of each source belong in their track. None while the track is not open.
+    _mic_timing: Optional[LinuxTrackTiming] = None
+    _desktop_timing: Optional[LinuxTrackTiming] = None
     # True once a stop or cancel arrived. During start-up it ends the start.
     _start_ended = staticmethod(lambda: False)
 
@@ -517,7 +521,10 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                 sample_rate=self.sample_rate,
                 channels=self._mic_spool_channels,
                 dtype="<f4",
+                max_silence_gap_s=None,  # The capture clock cannot jump, so a gap is as long as it says.
             )
+            self._mic_timing = LinuxTrackTiming(
+                self.sample_rate, self._mic_spool_channels, self._write_mic)
         if desktop_channels is not None:
             self._capture_manifest.add_track(
                 "desktop",
@@ -532,9 +539,56 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                 sample_rate=self.sample_rate,
                 channels=self._desktop_spool_channels,
                 dtype="<f4",
+                max_silence_gap_s=None,
             )
+            self._desktop_timing = LinuxTrackTiming(
+                self.sample_rate, self._desktop_spool_channels, self._write_desktop)
         if not self.include_mic:
             self._capture_manifest.set_primary_track("desktop")
+
+    def _write_mic(self, pcm: bytes, frame_position: int) -> bool:
+        """Runs in the capture thread, or in the main loop for audio that was held."""
+        spool = self._mic_spool
+        if spool is not None and spool.append(pcm, frame_position=frame_position):
+            return True
+        # Stop can close the track under this call. Closing it reports a real write failure.
+        if self._get_running():
+            with self._error_lock:
+                self._last_error = (
+                    "Audio capture writer stalled; recording was stopped "
+                    "to preserve committed audio."
+                )
+            self._error_event.set()
+            self._set_running(False)
+        return False
+
+    def _write_desktop(self, pcm: bytes, frame_position: int) -> bool:
+        spool = self._desktop_spool
+        if spool is not None and spool.append(pcm, frame_position=frame_position):
+            self._desktop_spool_accepted_any = True
+            return True
+        if self._get_running() and not self._desktop_give_up:
+            self._note_desktop_runtime_failure(
+                "Desktop capture writer stalled",
+                code="DESKTOP_SPOOL_FAILED",
+            )
+        return False
+
+    def check_microphone_data(self) -> None:
+        """The main loop's regular check. A blocked capture thread cannot write what it holds either."""
+        super().check_microphone_data()
+        now = self.capture_clock()
+        for timing in (self._mic_timing, self._desktop_timing):
+            if timing is not None:
+                timing.settle(now)
+
+    def _finish_track_timing(self) -> None:
+        """Write what is still held, before the tracks are closed. A discard does not come here."""
+        for name, timing in (("Microphone", self._mic_timing), ("Desktop", self._desktop_timing)):
+            if timing is not None:
+                timing.settle()
+                print(f"{name}: {timing.summary()}", file=sys.stderr)
+        self._mic_timing = self._desktop_timing = None
 
     def _compute_spool_alignment_frames(self) -> dict:
         return compute_capture_alignment_frames(
@@ -549,6 +603,7 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
         return alignment_from_start_times(self, self.desktop_capture_start_time)
 
     def _close_capture_spools_for_mix(self) -> None:
+        self._finish_track_timing()
         if self._mic_spool is not None:
             mic_result = self._mic_spool.close()
             self._mic_spool = None
@@ -656,6 +711,7 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
         return True
 
     def _release_capture_spools(self) -> None:
+        self._mic_timing = self._desktop_timing = None
         for spool in (self._mic_spool, self._desktop_spool):
             if spool is None:
                 continue
@@ -683,11 +739,12 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
             discard_capture_session(session_dir)
 
     def _close_spool_handles_for_discard(self) -> None:
+        self._mic_timing = self._desktop_timing = None  # What they hold is discarded too.
         for spool in (self._mic_spool, self._desktop_spool):
             if spool is None:
                 continue
             try:
-                spool.close()
+                spool.close(discard=True)  # The silence of a long gap can keep the writer busy.
             except Exception:
                 pass
         self._mic_spool = None
@@ -769,8 +826,9 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                 _send_event_message("mic_stream_opened", "Microphone stream opened")
 
                 while self._get_running():
+                    asked = self.capture_clock()
                     chunk = recorder.record(numframes=self.chunk_size)
-                    self.last_mic_data_time = self.capture_clock()
+                    arrived = self.last_mic_data_time = self.capture_clock()
                     # record() blocks, so stop may have closed the spools while we
                     # were inside it. Appending then returns False, and reporting
                     # that as a writer stall would make stop_recording skip
@@ -786,19 +844,9 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                     mic_gate = self._get_mute_controller().mic
                     frames = _normalize_capture_frames(chunk, channels)
                     frames = mic_gate.process_float32(frames)
-                    spool = self._mic_spool
-                    if spool is not None and not held:
-                        if not spool.append(frames.tobytes()):
-                            if not self._get_running():
-                                return
-                            message = (
-                                "Audio capture writer stalled; recording was stopped "
-                                "to preserve committed audio."
-                            )
-                            with self._error_lock:
-                                self._last_error = message
-                            self._error_event.set()
-                            self._set_running(False)
+                    timing = self._mic_timing
+                    if timing is not None and not held:
+                        if not timing.add(frames.tobytes(), arrived, arrived - asked):
                             return
                     if mic_gate.is_muted():
                         level = 0.0
@@ -864,7 +912,9 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                 last_watch = self._last_desktop_data_time = time.monotonic()
                 threading.Thread(target=self._watch_blocked_monitor, daemon=True).start()
                 while self._get_running() and not self._desktop_give_up:
+                    asked = self.capture_clock()
                     chunk = recorder.record(numframes=self.chunk_size)
+                    arrived = self.capture_clock()
                     # record() blocks, so stop/cancel may have run underneath us.
                     # Re-check BEFORE the vanish probe: a monitor that only
                     # "disappeared" because the session is ending must not emit
@@ -892,17 +942,9 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
                     desktop_gate = self._get_mute_controller().desktop
                     frames = _normalize_capture_frames(chunk, channels)
                     frames = desktop_gate.process_float32(frames)
-                    spool = self._desktop_spool
-                    if spool is not None and not held:
-                        if spool.append(frames.tobytes()):
-                            self._desktop_spool_accepted_any = True
-                        else:
-                            if not self._get_running() or self._desktop_give_up:
-                                break
-                            self._note_desktop_runtime_failure(
-                                "Desktop capture writer stalled",
-                                code="DESKTOP_SPOOL_FAILED",
-                            )
+                    timing = self._desktop_timing
+                    if timing is not None and not held:
+                        if not timing.add(frames.tobytes(), arrived, arrived - asked):
                             break
                     if desktop_gate.is_muted():
                         level = 0.0
