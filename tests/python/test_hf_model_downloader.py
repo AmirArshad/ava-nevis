@@ -569,10 +569,9 @@ _RUN_DOWNLOADER = (
 )
 
 
-def _run_downloader(tmp_path, endpoint, **extra_env):
-    import json
+def _downloader_call(tmp_path, endpoint, sha256='a' * 64, **extra_env):
+    """The command line and environment of a real download from ``endpoint`` into ``tmp_path``."""
     import os
-    import subprocess
     import sys
 
     destination = tmp_path / 'cache' / 'model.gguf'
@@ -586,20 +585,35 @@ def _run_downloader(tmp_path, endpoint, **extra_env):
         'PYTHONPATH': str(Path(hf_model_downloader.__file__).resolve().parents[1]),
         **extra_env,
     })
-    result = subprocess.run(
-        [
-            sys.executable, '-c', _RUN_DOWNLOADER,
-            '--repo', 'owner/model', '--revision', 'a' * 40, '--filename', 'model.gguf',
-            '--destination', str(destination), '--destination-root', str(destination.parent),
-            '--expected-sha256', 'a' * 64, '--cache-root', str(tmp_path / 'hf-cache'),
-        ],
-        capture_output=True, text=True, encoding='utf-8', env=env, timeout=120,
-    )
+    command = [
+        sys.executable, '-c', _RUN_DOWNLOADER,
+        '--repo', 'owner/model', '--revision', 'a' * 40, '--filename', 'model.gguf',
+        '--destination', str(destination), '--destination-root', str(destination.parent),
+        '--expected-sha256', sha256, '--cache-root', str(tmp_path / 'hf-cache'),
+    ]
+    return command, env
+
+
+def _run_downloader(tmp_path, endpoint, **extra_env):
+    import json
+    import subprocess
+
+    command, env = _downloader_call(tmp_path, endpoint, **extra_env)
+    result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', env=env, timeout=120)
     assert result.returncode == 1, result.stderr
     events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     log_lines = [line for line in result.stderr.splitlines() if line.startswith('ERROR: ')]
     assert len(log_lines) == 1
     return events[-1], log_lines[0]
+
+
+def _start_downloader(tmp_path, endpoint, sha256, **extra_env):
+    import subprocess
+
+    command, env = _downloader_call(tmp_path, endpoint, sha256, **extra_env)
+    return subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', env=env,
+    )
 
 
 @pytest.fixture
@@ -675,3 +689,181 @@ def test_real_hub_reports_a_transfer_that_breaks_as_interrupted(tmp_path, loopba
     event, log_line = _run_downloader(tmp_path, f'http://127.0.0.1:{port}')
     assert event == {'type': 'error', 'code': 'CONNECTION_INTERRUPTED', 'message': INTERRUPTED}
     assert 'RemoteProtocolError' in log_line
+
+
+# The hub writes and reports a download in blocks of this size.
+_HUB_CHUNK = 10 * 1024 * 1024
+
+
+class _FileServer:
+    """Serves one file as the Hub does and keeps every request it got.
+
+    ``hold_first`` sends one block of the first download, waits for ``release`` and hangs up.
+    ``ranges`` is whether later requests may start in the middle, and ``later_content`` is
+    what they get.
+    """
+
+    def __init__(self, content, *, hold_first=False, ranges=True, later_content=None):
+        import threading
+
+        self.content = content
+        self.later_content = content if later_content is None else later_content
+        self.hold_first = hold_first
+        self.ranges = ranges
+        self.release = threading.Event()
+        self.requests = []
+
+    @property
+    def downloads(self):
+        return [headers for method, _path, headers in self.requests if method == 'GET']
+
+    def __call__(self, handler):
+        headers = {name.lower(): value for name, value in handler.headers.items()}
+        first = handler.command == 'GET' and not self.downloads
+        self.requests.append((handler.command, handler.path, headers))
+        content = self.content if first or handler.command == 'HEAD' else self.later_content
+        start = 0
+        if self.ranges and headers.get('range', '').startswith('bytes='):
+            start = int(headers['range'][len('bytes='):].split('-')[0])
+        handler.send_response(206 if start else 200)
+        handler.send_header('Content-Length', str(len(content) - start))
+        if start:
+            handler.send_header('Content-Range', f'bytes {start}-{len(content) - 1}/{len(content)}')
+        handler.send_header('ETag', f'"{hashlib.sha256(self.content).hexdigest()}"')
+        handler.send_header('X-Repo-Commit', 'a' * 40)
+        handler.end_headers()
+        if handler.command != 'GET':
+            return
+        if first and self.hold_first:
+            handler.wfile.write(content[:_HUB_CHUNK])
+            handler.wfile.flush()
+            assert self.release.wait(60)
+            handler.close_connection = True
+            return
+        handler.wfile.write(content[start:])
+
+
+def _wait_for_first_block(process):
+    import json
+
+    for line in process.stdout:
+        event = json.loads(line)
+        if event.get('downloadedBytes') == _HUB_CHUNK:
+            return
+    raise AssertionError(f'the download ended early: {process.stderr.read()}')
+
+
+def _finish(process):
+    import json
+
+    stdout, stderr = process.communicate(timeout=120)
+    return process.returncode, [json.loads(line) for line in stdout.splitlines() if line.strip()], stderr
+
+
+@pytest.mark.parametrize('later, ranges, outcome', [
+    ('same file', True, 'ok'),
+    ('same file', False, 'ok'),
+    ('changed file', True, 'refused'),
+    ('changed file', False, 'refused'),
+])
+def test_a_transfer_that_breaks_is_picked_up_and_still_has_to_match_the_pin(
+        tmp_path, loopback_server, later, ranges, outcome):
+    content = b'gguf' * (_HUB_CHUNK // 4) + b'the end of the model'
+    changed = b'tampered' * (_HUB_CHUNK // 8) + b'THE END OF THE MODEL'
+    server = _FileServer(
+        content, hold_first=True, ranges=ranges,
+        later_content=content if later == 'same file' else changed,
+    )
+    destination = tmp_path / 'cache' / 'model.gguf'
+    process = _start_downloader(
+        tmp_path, f'http://127.0.0.1:{loopback_server(server)}', hashlib.sha256(content).hexdigest(),
+    )
+    _wait_for_first_block(process)
+    server.release.set()
+    code, events, stderr = _finish(process)
+
+    assert [headers.get('range') for headers in server.downloads] == [None, f'bytes={_HUB_CHUNK}-'], stderr
+    if outcome == 'ok':
+        assert code == 0, stderr
+        assert destination.read_bytes() == content
+    else:
+        assert code == 1
+        assert events[-1]['code'] == 'CHECKSUM_MISMATCH'
+        assert not destination.exists()
+    assert not Path(f'{destination}.hf-download').exists()
+
+
+def test_a_download_never_reads_sends_or_writes_a_token(tmp_path, loopback_server):
+    content = b'small model'
+    server = _FileServer(content)
+    planted = 'hf_' + 'A1b2C3d4E5' * 4
+    hub_home = tmp_path / 'hf-cache'
+    hub_home.mkdir(parents=True)
+    # A login that is about to run out, which the hub would renew and store before using it.
+    (hub_home / 'token').write_text(planted, encoding='utf-8')
+    (hub_home / 'stored_tokens').write_text(
+        f'[me]\nhf_token = {planted}\nrefresh_token = {planted}\nexpires_at = 1\n', encoding='utf-8',
+    )
+    before = {path.name: path.read_bytes() for path in hub_home.iterdir()}
+
+    code, _events, stderr = _finish(_start_downloader(
+        tmp_path, f'http://127.0.0.1:{loopback_server(server)}', hashlib.sha256(content).hexdigest(),
+        HF_TOKEN=planted, HUGGING_FACE_HUB_TOKEN=planted,
+    ))
+
+    assert code == 0, stderr
+    # Nothing but the file itself is asked for: no login renewal, usage report or update check.
+    path = f"/owner/model/resolve/{'a' * 40}/model.gguf"
+    assert [(method, asked) for method, asked, _headers in server.requests] == [('HEAD', path), ('GET', path)]
+    for _method, _path, headers in server.requests:
+        assert 'authorization' not in headers
+        assert planted not in str(headers)
+        products = [part.split('/')[0].strip() for part in headers['user-agent'].split(';')]
+        assert products == ['unknown', 'hf_hub', 'python'], 'the user agent names no machine, account or agent'
+    after = {path.name: path.read_bytes() for path in hub_home.iterdir() if path.is_file()}
+    assert after == before
+
+
+def test_offline_mode_sends_nothing_and_an_installed_file_still_loads(tmp_path, loopback_server):
+    import json
+    import subprocess
+
+    content = b'small model'
+    server = _FileServer(content)
+    endpoint = f'http://127.0.0.1:{loopback_server(server)}'
+    # What buildHuggingFaceOfflineEnv sets for the processes that load installed files.
+    offline = {'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1', 'HF_HUB_VERBOSITY': 'error'}
+    command, env = _downloader_call(tmp_path, endpoint, HF_HOME=str(tmp_path / 'hub'))
+    load = (
+        'import json, sys; from huggingface_hub import hf_hub_download, snapshot_download, model_info\n'
+        'results = {}\n'
+        'for name, call in {\n'
+        "    'file': lambda: hf_hub_download('owner/model', 'model.gguf', revision='a' * 40),\n"
+        "    'missing': lambda: hf_hub_download('owner/model', 'other.gguf', revision='a' * 40),\n"
+        "    'snapshot': lambda: snapshot_download('owner/model', revision='a' * 40),\n"
+        "    'info': lambda: model_info('owner/model'),\n"
+        '}.items():\n'
+        '    try: results[name] = str(call())\n'
+        '    except Exception as error: results[name] = type(error).__name__\n'
+        '    if len(sys.argv) > 1: break\n'
+        'print(json.dumps(results))'
+    )
+
+    def run(*args, **extra_env):
+        result = subprocess.run(
+            [command[0], '-c', load, *args], capture_output=True, text=True, encoding='utf-8',
+            env={**env, 'HF_HUB_DISABLE_XET': '1', **extra_env}, timeout=120,
+        )
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    installed = Path(run('file only')['file'])
+    assert installed.read_bytes() == content
+    server.requests.clear()
+
+    results = run(**offline)
+    assert server.requests == []
+    assert Path(results['file']).samefile(installed)
+    assert Path(results['snapshot']).is_dir()
+    assert results['missing'] == 'LocalEntryNotFoundError'
+    assert results['info'] == 'OfflineModeIsEnabled'
