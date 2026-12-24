@@ -1,4 +1,4 @@
-"""Where the audio blocks of a Windows source belong in their track.
+"""Where the audio blocks of a source belong in their track.
 
 A block ends when its callback runs, or a little earlier when the callback had to wait. Blocks
 that follow each other are appended directly, so a late callback neither cuts nor shifts audio.
@@ -6,7 +6,8 @@ WASAPI loopback sends nothing while the computer plays nothing, and a device can
 block after a pause waits for the next one: when that arrives at its normal time, the length of
 the pause is certain. Silence then fills the pause, and later audio keeps its place.
 
-No block is ever cut, except for what the first one holds from before the opening.
+No block is ever cut, except for what the first one holds from before the opening. A timeline that
+starts with its first block cuts nothing at all.
 """
 
 from __future__ import annotations
@@ -48,15 +49,27 @@ awake_seconds = _load_awake_seconds()
 
 
 class TrackPlacement:
-    """Puts one source on the timeline that starts at the opening of the recording.
+    """Puts one source on a timeline that starts at the opening of the recording or with its first block.
 
     ``write(pcm, frame_position)`` returns False when the track can take no more audio.
+    ``max_waiting_blocks`` must be more than the system keeps for the source while its callbacks are
+    held up. Kept audio that finds no room would have silence before it for time that it fills itself.
     """
 
-    def __init__(self, sample_rate: int, channels: int, write: Callable[[bytes, int], bool]) -> None:
+    def __init__(
+        self,
+        sample_rate: int,
+        channels: int,
+        write: Callable[[bytes, int], bool],
+        *,
+        sample_bytes: int = 2,
+        max_waiting_blocks: int = MAX_WAITING_BLOCKS,
+    ) -> None:
         self._rate = float(sample_rate)
-        self._frame_bytes = channels * 2
+        self._frame_bytes = channels * sample_bytes
         self._write = write
+        self._max_waiting_blocks = max_waiting_blocks
+        self._opened: Optional[float] = None
         self._lock = threading.Lock()
         self._frames = 0
         self._started = False
@@ -67,10 +80,17 @@ class TrackPlacement:
         self.pauses = 0
         self.silence_frames = 0
 
-    def add(self, pcm: bytes, now: float, opened: float) -> bool:
-        """Take a block that arrived ``now``, on a timeline that started at ``opened``."""
+    def add(self, pcm: bytes, now: float, opened: Optional[float] = None) -> bool:
+        """Take a block that arrived ``now``, on a timeline that started at ``opened``.
+
+        Without ``opened`` the timeline starts with the first block, which is written whole at once.
+        """
         with self._lock:
             block = len(pcm) / self._frame_bytes / self._rate
+            if opened is None:
+                if self._opened is None:
+                    self._opened, self._started = now - block, True
+                opened = self._opened
             since = None if self._last_arrival is None else now - self._last_arrival
             self._last_arrival = now
             behind = self._behind(now - opened - block)
@@ -80,7 +100,7 @@ class TrackPlacement:
                     # A late callback only makes a pause look longer.
                     self._gap = min(self._gap, behind)
                     in_a_rush = since < block / 2
-                    if in_a_rush and len(self._waiting) < MAX_WAITING_BLOCKS:
+                    if in_a_rush and len(self._waiting) < self._max_waiting_blocks:
                         self._wait(pcm)
                         return True
                 if not self._settle():
