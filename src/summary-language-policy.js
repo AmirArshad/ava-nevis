@@ -1,11 +1,20 @@
 'use strict';
 
-// Keep this matrix aligned with backend/summaries/summary_language.py.
-const SUMMARY_LANGUAGE_POLICY_VERSION = 'summary-language-v5';
+// Keep these lists aligned with backend/summaries/summary_language.py (a test compares them).
+// A summary can be written in every language the app can transcribe, and in Panjabi for
+// recordings of the retired Whisper engine. Sorted by name.
+const SUMMARY_LANGUAGE_POLICY_VERSION = 'summary-language-v6';
 const SUMMARY_LANGUAGE_NAMES = Object.freeze({
-  en: 'English', es: 'Spanish', fr: 'French', de: 'German',
-  zh: 'Chinese', ja: 'Japanese', it: 'Italian', pa: 'Panjabi',
-  hi: 'Hindi', ko: 'Korean', pt: 'Portuguese',
+  ar: 'Arabic', bg: 'Bulgarian', yue: 'Cantonese', zh: 'Chinese',
+  hr: 'Croatian', cs: 'Czech', da: 'Danish', nl: 'Dutch',
+  en: 'English', et: 'Estonian', fil: 'Filipino', fi: 'Finnish',
+  fr: 'French', de: 'German', el: 'Greek', hi: 'Hindi',
+  hu: 'Hungarian', id: 'Indonesian', it: 'Italian', ja: 'Japanese',
+  ko: 'Korean', lv: 'Latvian', lt: 'Lithuanian', mk: 'Macedonian',
+  ms: 'Malay', mt: 'Maltese', pa: 'Panjabi', fa: 'Persian',
+  pl: 'Polish', pt: 'Portuguese', ro: 'Romanian', ru: 'Russian',
+  sk: 'Slovak', sl: 'Slovenian', es: 'Spanish', sv: 'Swedish',
+  th: 'Thai', tr: 'Turkish', uk: 'Ukrainian', vi: 'Vietnamese',
 });
 
 const CHAT_MODELS = new Set([

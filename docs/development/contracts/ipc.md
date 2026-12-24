@@ -58,6 +58,18 @@ Without it, the channel may return the snapshot left by
 `warm-up-audio-system` once, within 5 seconds, and the macOS output check may be
 reused for 15 seconds. **Refresh Devices** sends `refresh: true`, which always probes again.
 
+### Reading a recording
+
+`get-meeting` takes an optional second argument `{ textLanguage: true }`. With it main
+reads the recording in Python, and the answer carries `textLanguage`: the main language
+of the transcript's spoken lines, read from the words by
+`backend/common/text_language.py`, or `null` when they do not tell. Without the option
+main may answer from its own fast read, which has no `textLanguage` key. The detector
+exists only in Python. `resolveRecordingLanguage` in
+`src/renderer/summary-language-helpers.js` turns the answer into the language a
+recording counts as: `textLanguage`, then the recording's `language` unless it is
+`auto`, then `en`.
+
 ### Local audio import
 
 The native picker returns the basename of one selected MP3, WAV or Opus file. Main owns the selected path and staging directory. Start accepts the same transcription selection used for recording finalization. Progress carries the preparing and saving phases. Cancellation waits for conversion and cleanup before acknowledging, and becomes unavailable when saving begins. A committed result includes the saved meeting even if queue admission fails. After saving, use the ordinary Activity cancellation and retry channels.

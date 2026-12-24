@@ -18,7 +18,7 @@ function registerMeetingIpc(ipcMain, context) {
   /**
    * Get a single meeting
    */
-  ipcMain.handle('get-meeting', async (event, meetingId) => getMeeting(meetingId));
+  ipcMain.handle('get-meeting', async (event, meetingId, options) => getMeeting(meetingId, { textLanguage: options?.textLanguage === true }));
 
   /**
    * Delete a meeting

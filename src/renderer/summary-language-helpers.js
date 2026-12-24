@@ -25,6 +25,18 @@
       ? summary.language : null;
   }
 
+  // The language a recording counts as: the words of its transcript (`textLanguage`, which
+  // only `getMeeting(id, { textLanguage: true })` and the Python read return), then the
+  // language chosen on Record or reported by the engine, then English. `languages` is the
+  // list of the summary language policy. The window and the main process both use this.
+  function resolveRecordingLanguage(meeting, languages) {
+    const known = (value) => {
+      const code = typeof value === 'string' ? value.trim().toLowerCase().split(/[-_]/)[0] : '';
+      return code && Array.isArray(languages) && languages.includes(code) ? code : null;
+    };
+    return known(meeting?.textLanguage) || known(meeting?.language) || 'en';
+  }
+
   function languageDisplayNames() {
     try {
       return new Intl.DisplayNames(['en'], {
@@ -134,6 +146,7 @@
 
   return {
     reusableSummaryLanguage,
+    resolveRecordingLanguage,
     resolveLanguageDisplayName,
     resolveSummaryLanguageHandoff,
     formatTranscriptLanguageCaption,

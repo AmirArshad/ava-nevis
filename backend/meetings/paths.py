@@ -87,6 +87,8 @@ def normalize_ai_feature_metadata(manager, feature: str, metadata: Dict) -> Dict
             'status',
             'language',
             'languageSource',
+            'transcriptLanguage',
+            'languageCheck',
             'languagePolicyVersion',
             'modelId',
             'modelProfile',
@@ -146,7 +148,11 @@ def normalize_ai_feature_metadata(manager, feature: str, metadata: Dict) -> Dict
             normalized_tag = meeting_norm.normalize_recording_tag(value, strict=False)
             if normalized_tag is not None:
                 normalized[field] = normalized_tag
-        elif field in ('language', 'languageSource', 'languagePolicyVersion', 'modelId', 'templateVersion'):
+        elif field == 'languageCheck':
+            # Did the finished summary pass its language check, or was it kept in doubt?
+            if value in ('passed', 'unsure'):
+                normalized[field] = value
+        elif field in ('language', 'languageSource', 'transcriptLanguage', 'languagePolicyVersion', 'modelId', 'templateVersion'):
             text = meeting_norm.normalize_text(value)
             if len(text) <= 64 and re.fullmatch(r'[a-zA-Z0-9._-]+', text):
                 normalized[field] = text

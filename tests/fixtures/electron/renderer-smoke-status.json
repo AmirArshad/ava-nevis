@@ -131,7 +131,7 @@
      "userTriggeredOnly": true
     },
     "languagePolicy": {
-     "version": "summary-language-v5",
+     "version": "summary-language-v6",
      "modelId": "qwen3.5-9b-q4-k-m",
      "chatReady": true,
      "languages": [
@@ -237,7 +237,7 @@
      "tier": "balanced",
      "description": "Balanced choice for everyday questions and summaries.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "qwen3.5-9b-q4-k-m",
       "chatReady": true,
       "languages": [
@@ -315,7 +315,7 @@
      "tier": "compact",
      "description": "Compact ternary 9B model for quick questions on lower-memory devices.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "bonsai-2-9b-q2-0",
       "chatReady": true,
       "languages": [
@@ -393,7 +393,7 @@
      "tier": "balanced",
      "description": "An option for pulling together themes and decisions from longer recordings.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "gemma-4-12b",
       "chatReady": true,
       "languages": [
@@ -471,7 +471,7 @@
      "tier": "balanced",
      "description": "Ternary 27B model for more involved questions and longer recordings.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "bonsai-2.5-27b-q2-0",
       "chatReady": true,
       "languages": [
@@ -549,7 +549,7 @@
      "tier": "high-capability",
      "description": "Mixture-of-experts model with fast 4B-active decode for deeper cross-recording questions.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "gemma-4-26b-a4b",
       "chatReady": true,
       "languages": [
@@ -627,7 +627,7 @@
      "tier": "high-capability",
      "description": "Mixture-of-experts model with fast 3B-active decode and lazy-loaded n-gram memory for complex analysis.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "qwen4-35b-a3b",
       "chatReady": true,
       "languages": [
@@ -705,7 +705,7 @@
      "tier": "high-capability",
      "description": "Intended for longer, more involved questions on high-memory devices.",
      "languagePolicy": {
-      "version": "summary-language-v5",
+      "version": "summary-language-v6",
       "modelId": "inkling-2-mini",
       "chatReady": true,
       "languages": [

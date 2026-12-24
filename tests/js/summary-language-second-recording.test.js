@@ -151,7 +151,7 @@ function createSummaryWindow(meetings, policy) {
 
 test('the summary window offers the language of the open recording and cannot send an earlier Bulgarian choice', async () => {
   const policy = getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'darwin', 'arm64');
-  assert.equal(policy.languages.includes('bg'), false);
+  assert.equal(policy.languages.includes('bg'), true);
   const { context, requests, getElement } = createSummaryWindow({
     first: { id: 'first', transcript: 'Здравейте на всички.', language: 'bg', detectedLanguage: 'bg' },
     second: { id: 'second', transcript: 'Hello everyone.', language: 'en', detectedLanguage: 'en' },
@@ -169,13 +169,10 @@ test('the summary window offers the language of the open recording and cannot se
 
   const first = context.generateSummaryForMeeting('first');
   await windowOpened();
-  assert.equal(select.value, '');
-  assert.equal(select.children.some((option) => option.value === 'bg'), false);
-  assert.equal(submit.disabled, true);
-  getElement('summary-language-form').dispatch('submit');
-  assert.equal(requests.length, 0);
+  assert.equal(select.value, 'bg');
   getElement('summary-language-cancel').dispatch('click');
   await first;
+  assert.equal(requests.length, 0);
 
   const second = context.generateSummaryForMeeting('second');
   await windowOpened();

@@ -592,6 +592,17 @@ class MeetingManager:
                 'skipped': skipped
             }
 
+    @staticmethod
+    def _transcript_text_language(transcript_text: str, recording_language: object) -> Optional[str]:
+        """The main language of the spoken lines, read from the words. None when they do not tell."""
+        if not transcript_text:
+            return None
+        from common.text_language import detect_text_language
+        from summaries.summary_pipeline import parse_markdown_transcript
+
+        spoken = "\n".join(str(segment.get('text') or '') for segment in parse_markdown_transcript(transcript_text))
+        return detect_text_language(spoken, hint=recording_language if isinstance(recording_language, str) else None)
+
     def get_meeting(self, meeting_id: str) -> Optional[Dict]:
         """
         Get a single meeting by ID.
@@ -621,6 +632,7 @@ class MeetingManager:
                         hydrated['transcript'] = meeting['transcript']
                     else:
                         hydrated['transcript'] = ""
+                    hydrated['textLanguage'] = self._transcript_text_language(hydrated['transcript'], meeting.get('language'))
                     ai = meeting.get('ai')
                     summary = ai.get('summary') if isinstance(ai, dict) else None
                     summary_path = summary.get('markdownPath') if isinstance(summary, dict) else None

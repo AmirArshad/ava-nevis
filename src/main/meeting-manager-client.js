@@ -774,13 +774,16 @@ function createMeetingManagerClient(deps) {
     });
   }
 
-  function getMeeting(meetingId) {
+  // `textLanguage: true` asks for the language of the transcript's words. Only the Python
+  // read finds it (backend/common/text_language.py), so that call skips the fast path.
+  function getMeeting(meetingId, options) {
     const trimmedId = String(meetingId || '').trim();
+    const wantsTextLanguage = options?.textLanguage === true;
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     const metadataFile = path.join(recordingsDir, 'meetings.json');
-    const statInfo = activeMutations === 0 && trimmedId ? statMetadataFileSync(metadataFile) : null;
+    const statInfo = !wantsTextLanguage && activeMutations === 0 && trimmedId ? statMetadataFileSync(metadataFile) : null;
 
-    const inflightKey = `${recordingsDir}\0${trimmedId}\0${mutationEpoch}\0${statInfo ? statInfo.sig : ''}`;
+    const inflightKey = `${recordingsDir}\0${trimmedId}\0${mutationEpoch}\0${statInfo ? statInfo.sig : ''}\0${wantsTextLanguage ? 'python' : ''}`;
     const existing = inFlightGetByKey.get(inflightKey);
     if (existing) {
       return existing.then((meeting) => (meeting ? cloneMeetingRecord(meeting) : meeting));

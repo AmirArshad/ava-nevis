@@ -530,6 +530,8 @@ function createFileExportIpc(deps) {
         structured: summaryStructured,
         language: meta.language ?? sidecarMeta.language ?? null,
         languageSource: meta.languageSource ?? sidecarMeta.languageSource ?? null,
+        transcriptLanguage: meta.transcriptLanguage ?? sidecarMeta.transcriptLanguage ?? null,
+        languageCheck: meta.languageCheck ?? sidecarMeta.languageCheck ?? null,
         modelId: meta.modelId ?? sidecarMeta.modelId ?? null,
         model: meta.model ?? sidecarMeta.model ?? null,
         modelProfile: meta.modelProfile ?? sidecarMeta.profile ?? null,

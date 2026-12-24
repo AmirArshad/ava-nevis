@@ -12,7 +12,7 @@ from typing import Any, Callable, Dict, Optional
 
 from .templates import get_template
 
-LANGUAGE_POLICY_VERSION = "summary-language-v5"
+LANGUAGE_POLICY_VERSION = "summary-language-v6"
 # A model-estimated share is approximate. Require a clear majority, rather than
 # treating language identity confidence as evidence that mixed input is dominant.
 INPUT_MIN_LANGUAGE_SHARE = 0.6
@@ -30,10 +30,19 @@ def detected_language_code(value):
     # neighboring languages or arbitrary model text to a supported code.
     match = re.fullmatch(r"([a-z]{2})(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?", value) if isinstance(value, str) else None
     return match.group(1) if match else None
+# Every language the app can transcribe, and Panjabi for recordings of the retired Whisper
+# engine. Sorted by name. Keep aligned with src/summary-language-policy.js (a test compares them).
 LANGUAGE_NAMES = {
-    "en": "English", "es": "Spanish", "fr": "French", "de": "German",
-    "zh": "Chinese", "ja": "Japanese", "it": "Italian", "pa": "Panjabi",
-    "hi": "Hindi", "ko": "Korean", "pt": "Portuguese",
+    "ar": "Arabic", "bg": "Bulgarian", "yue": "Cantonese", "zh": "Chinese",
+    "hr": "Croatian", "cs": "Czech", "da": "Danish", "nl": "Dutch",
+    "en": "English", "et": "Estonian", "fil": "Filipino", "fi": "Finnish",
+    "fr": "French", "de": "German", "el": "Greek", "hi": "Hindi",
+    "hu": "Hungarian", "id": "Indonesian", "it": "Italian", "ja": "Japanese",
+    "ko": "Korean", "lv": "Latvian", "lt": "Lithuanian", "mk": "Macedonian",
+    "ms": "Malay", "mt": "Maltese", "pa": "Panjabi", "fa": "Persian",
+    "pl": "Polish", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian",
+    "sk": "Slovak", "sl": "Slovenian", "es": "Spanish", "sv": "Swedish",
+    "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "vi": "Vietnamese",
 }
 
 CHAT_MODELS = frozenset({

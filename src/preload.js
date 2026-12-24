@@ -113,7 +113,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Meeting history
   listMeetings: () => ipcRenderer.invoke('list-meetings'),
-  getMeeting: (meetingId) => ipcRenderer.invoke('get-meeting', meetingId),
+  getMeeting: (meetingId, options) => ipcRenderer.invoke('get-meeting', meetingId, options),
   deleteMeeting: (meetingId) => ipcRenderer.invoke('delete-meeting', meetingId),
   // Speaker-name patches carry the transcript hash and, when available, the attempt ID.
   updateMeeting: (meetingId, updates) => ipcRenderer.invoke('update-meeting', { meetingId, updates }),

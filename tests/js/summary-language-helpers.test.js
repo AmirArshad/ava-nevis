@@ -18,8 +18,9 @@ const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
 
 test('checked language policy unlocks product languages for all chat-ready models and rejects unknown/unsupported runtimes', () => {
-  assert.deepEqual(policy.languages, ['en', 'es', 'fr', 'de', 'zh', 'ja', 'it', 'pa', 'hi', 'ko', 'pt']);
-  assert.equal(policy.languages.includes('fa'), false);
+  assert.deepEqual(policy.languages, Object.keys(SUMMARY_LANGUAGE_NAMES));
+  assert.equal(policy.languages.length, 40);
+  assert.equal(policy.languages.includes('fa'), true);
   for (const id of ['unknown', 'qwen3-14b-q4-k-m']) {
     assert.deepEqual(getSummaryLanguagePolicy(id, 'win32', 'x64').languages, []);
   }
@@ -48,12 +49,29 @@ test('real composition-root CLI builder propagates language and hash without cha
   assert.equal(validation.includes(undefined), false);
 });
 
+test('a recording counts as the language of its words, then the choice on Record, then English', () => {
+  const { resolveRecordingLanguage } = require('../../src/renderer/summary-language-helpers');
+  const { languages } = policy;
+  // The words win over the choice on Record.
+  assert.equal(resolveRecordingLanguage({ textLanguage: 'en', language: 'bg' }, languages), 'en');
+  assert.equal(resolveRecordingLanguage({ textLanguage: 'fa', language: 'auto' }, languages), 'fa');
+  // Too little speech to tell: the choice on Record, also with a region or in capitals.
+  assert.equal(resolveRecordingLanguage({ textLanguage: null, language: 'it' }, languages), 'it');
+  assert.equal(resolveRecordingLanguage({ language: 'pt-BR' }, languages), 'pt');
+  assert.equal(resolveRecordingLanguage({ language: 'YUE' }, languages), 'yue');
+  // Auto-detect, nothing, or a language outside the list: English.
+  for (const meeting of [{ textLanguage: null, language: 'auto' }, { language: '' }, { language: 'he' }, { language: 42 }, {}, null]) {
+    assert.equal(resolveRecordingLanguage(meeting, languages), 'en');
+  }
+  assert.equal(resolveRecordingLanguage({ textLanguage: 'it' }, undefined), 'en');
+});
+
 test('confirmation belongs to unchanged transcript, model and policy; legacy output is unconfirmed', () => {
   const summary = { language: 'es', languageSource: 'userConfirmed', sourceTranscriptHash: 'hash', modelId, languagePolicyVersion: policy.version };
   assert.equal(reusableSummaryLanguage({ ai: { summary } }, 'hash', policy), 'es');
   assert.equal(reusableSummaryLanguage({ ai: { summary } }, 'new-hash', policy), null);
   assert.equal(reusableSummaryLanguage({}, 'hash', policy), null);
-  for (const [key, value] of Object.entries({ language: 'fa', languageSource: null, modelId: 'other', languagePolicyVersion: 'old' })) {
+  for (const [key, value] of Object.entries({ language: 'xx', languageSource: null, modelId: 'other', languagePolicyVersion: 'old' })) {
     assert.equal(reusableSummaryLanguage({ ai: { summary: { ...summary, [key]: value } } }, 'hash', policy), null);
   }
 });
@@ -1078,19 +1096,21 @@ test('Prepare summary reuses saved template on regeneration unless recording tag
 });
 
 
-test('resolveSummaryLanguageHandoff guides users when detected language is outside the 11-language Summary catalog or auto', () => {
+test('resolveSummaryLanguageHandoff guides users when detected language is outside the Summary languages or auto', () => {
   const { resolveSummaryLanguageHandoff } = require('../../src/renderer/summary-language-helpers');
 
-  const polish = resolveSummaryLanguageHandoff('pl', policy);
-  assert.equal(polish.supported, false);
-  assert.equal(polish.detectedLanguageName, 'Polish');
-  assert.match(polish.message, /Polish/);
-  assert.match(polish.message, /11 languages/);
+  const hebrew = resolveSummaryLanguageHandoff('he', policy);
+  assert.equal(hebrew.supported, false);
+  assert.equal(hebrew.detectedLanguageName, 'Hebrew');
+  assert.match(hebrew.message, /Hebrew/);
+  assert.match(hebrew.message, /40 languages/);
 
-  const dutch = resolveSummaryLanguageHandoff('nl', policy);
-  assert.equal(dutch.supported, false);
-  assert.equal(dutch.detectedLanguageName, 'Dutch');
-  assert.match(dutch.message, /Dutch/);
+  for (const [code, name] of [['pl', 'Polish'], ['nl', 'Dutch'], ['fa', 'Persian']]) {
+    const handoff = resolveSummaryLanguageHandoff(code, policy);
+    assert.equal(handoff.supported, true);
+    assert.equal(handoff.detectedLanguageName, name);
+    assert.equal(handoff.message, null);
+  }
 
   const auto = resolveSummaryLanguageHandoff('auto', policy);
   assert.equal(auto.supported, false);

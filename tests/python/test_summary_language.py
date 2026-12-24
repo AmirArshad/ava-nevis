@@ -73,8 +73,14 @@ def test_localized_denial_failure_keeps_existing_sidecars(tmp_path, monkeypatch,
 
 
 def test_language_policy_parity_and_prompt_stages():
-    # Exact retained IDs; no Persian, implicit default or renderer instructions.
-    assert list(LANGUAGE_NAMES) == ['en', 'es', 'fr', 'de', 'zh', 'ja', 'it', 'pa', 'hi', 'ko', 'pt']
+    # Every language the app can transcribe, and Panjabi from the retired Whisper engine.
+    from common.text_language import DETECTABLE_LANGUAGES
+    from meetings.normalization import PARAKEET_SUPPORTED_LANGUAGES, QWEN3_ASR_SUPPORTED_LANGUAGES
+    assert set(LANGUAGE_NAMES) == PARAKEET_SUPPORTED_LANGUAGES | QWEN3_ASR_SUPPORTED_LANGUAGES | {'pa'}
+    assert len(LANGUAGE_NAMES) == 40
+    # The words of a transcript can name every language a summary can be written in.
+    assert set(LANGUAGE_NAMES) == DETECTABLE_LANGUAGES
+    assert list(LANGUAGE_NAMES.values()) == sorted(LANGUAGE_NAMES.values())
     for language, name in LANGUAGE_NAMES.items():
         for prompt in (
             build_chunk_summary_prompt({'text': 'quoted speech'}, language=language),
@@ -85,7 +91,7 @@ def test_language_policy_parity_and_prompt_stages():
             assert 'quoted' in prompt
             assert '"action_items"' in prompt
     with pytest.raises(SummaryLanguageError):
-        language_instruction('fa')
+        language_instruction('xx')
 
 
 def test_javascript_and_python_policy_versions_and_languages_match():
@@ -260,10 +266,14 @@ def test_stale_confirmation_fails_before_runtime_or_output(tmp_path):
 
 
 def test_localized_markdown_preserves_schema_keys_and_legacy_output():
+    from summaries.language_labels import LANGUAGE_LABELS
     for language in LANGUAGE_NAMES:
         markdown = render_summary_markdown({'summary': SPANISH, 'action_items': [{'task': 'Preparar la lista.', 'owner': 'Mira', 'timestamp': '01:02'}]}, {'language': language, 'profile': 'balanced'})
         assert 'Mira' in markdown and '01:02' in markdown
-        if language != 'en':
+        # A language without headings of its own uses the English ones.
+        if language not in LANGUAGE_LABELS:
+            assert '# Summary' in markdown
+        elif language != 'en':
             assert '# Summary' not in markdown
             assert 'None captured.' not in markdown
             assert '**Profile:**' not in markdown
@@ -305,7 +315,8 @@ def test_model_language_policy_unlocks_chat_models_and_rejects_unknown():
         assert is_model_language_supported(model, 'en', 'linux', 'x64')
         assert is_model_language_supported(model, 'en', 'win32', 'x64')
         assert not is_model_language_supported(model, 'en', 'darwin', 'x64')
-    assert not is_model_language_supported('qwen3.5-9b-q4-k-m', 'fa')
+    assert is_model_language_supported('qwen3.5-9b-q4-k-m', 'fa')
+    assert not is_model_language_supported('qwen3.5-9b-q4-k-m', 'xx')
     assert not is_model_language_supported('unknown-model', 'en')
 
 

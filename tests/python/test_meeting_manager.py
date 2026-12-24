@@ -587,6 +587,72 @@ def test_get_meeting_hydrates_transcript_from_transcript_path(tmp_path):
     assert meeting['transcript'] == 'hydrated transcript body'
 
 
+def _manager_with_transcript(tmp_path, transcript, language):
+    recordings_dir = tmp_path / 'recordings'
+    manager = MeetingManager(recordings_dir=str(recordings_dir))
+    audio_path = recordings_dir / 'meeting_20260107_104555.opus'
+    transcript_path = recordings_dir / 'meeting_20260107_104555.md'
+    audio_path.write_bytes(b'audio')
+    transcript_path.write_text(transcript, encoding='utf-8')
+    manager._save_meetings([{
+        'id': '20260107_104555', 'title': 'Meeting', 'date': '2026-01-07T10:45:55', 'duration': '0:05',
+        'durationSeconds': 5.0, 'audioPath': str(audio_path), 'transcriptPath': str(transcript_path),
+        'language': language, 'model': 'small',
+    }])
+    return manager
+
+
+def _app_transcript(*lines):
+    header = '# Meeting\n\n**Date:** 2026-01-07\n**Language:** English\n\n---\n\n## Transcript\n\n'
+    return header + ''.join(f'**[00:0{index} - 00:0{index + 1}]** **Speaker 1:**\n{line}\n\n' for index, line in enumerate(lines))
+
+
+def test_get_meeting_reads_the_language_from_the_spoken_words(tmp_path):
+    # Bulgarian was chosen on Record, the speech is English: the words win.
+    manager = _manager_with_transcript(tmp_path, _app_transcript(
+        'The team will review the notes and confirm with you.',
+        'We have to talk about the budget for this project today.',
+    ), 'bg')
+    assert manager.get_meeting('20260107_104555')['textLanguage'] == 'en'
+
+
+def test_get_meeting_text_language_ignores_the_english_header_and_speaker_labels(tmp_path):
+    manager = _manager_with_transcript(tmp_path, _app_transcript(
+        'ما امروز درباره بودجه پروژه صحبت می‌کنیم و قیمت ثابت است.',
+    ), 'auto')
+    assert manager.get_meeting('20260107_104555')['textLanguage'] == 'fa'
+
+
+@pytest.mark.parametrize('transcript', [
+    '',
+    '# Meeting\n\n---\n\n## Transcript\n\nNo speech transcribed.\n',
+    '# Meeting\n\n---\n\n## Transcript\n\n**[00:00 - 00:01]**\nOK, thanks, bye\n',
+])
+def test_get_meeting_text_language_is_none_without_enough_speech(tmp_path, transcript):
+    manager = _manager_with_transcript(tmp_path, transcript, 'it')
+    meeting = manager.get_meeting('20260107_104555')
+    assert 'textLanguage' in meeting and meeting['textLanguage'] is None
+
+
+def test_summary_metadata_keeps_the_language_fields_and_drops_unknown_values():
+    from backend.meetings.paths import normalize_ai_feature_metadata
+
+    kept = normalize_ai_feature_metadata(None, 'summary', {
+        'language': 'en', 'languageSource': 'chosen', 'transcriptLanguage': 'fil',
+        'languageCheck': 'unsure', 'languagePolicyVersion': 'summary-language-v6',
+    })
+    assert kept == {
+        'language': 'en', 'languageSource': 'chosen', 'transcriptLanguage': 'fil',
+        'languageCheck': 'unsure', 'languagePolicyVersion': 'summary-language-v6',
+    }
+    assert normalize_ai_feature_metadata(None, 'summary', {'languageCheck': 'passed'}) == {'languageCheck': 'passed'}
+    # Summaries made before this field still load: their own source value stays.
+    assert normalize_ai_feature_metadata(None, 'summary', {'languageSource': 'userConfirmed'}) == {'languageSource': 'userConfirmed'}
+    for bad in ('maybe', 'PASSED', 1, True, ['passed'], 'passed '):
+        assert 'languageCheck' not in normalize_ai_feature_metadata(None, 'summary', {'languageCheck': bad})
+    assert 'transcriptLanguage' not in normalize_ai_feature_metadata(None, 'summary', {'transcriptLanguage': 'en; rm -rf'})
+
+
 def test_update_meeting_ai_persists_derived_artifact_references(tmp_path):
     recordings_dir = tmp_path / 'recordings'
     manager = MeetingManager(recordings_dir=str(recordings_dir))

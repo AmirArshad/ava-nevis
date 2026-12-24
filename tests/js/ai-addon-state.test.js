@@ -677,7 +677,7 @@ test('catalog excludes legacy qwen3-14b placeholder and keeps features.summary s
 
 test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b13171 with tier metadata and reasoning-off flags', () => {
   const { SUMMARY_LANGUAGE_POLICY_VERSION, SUMMARY_LANGUAGE_NAMES, getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
-  assert.equal(SUMMARY_LANGUAGE_POLICY_VERSION, 'summary-language-v5');
+  assert.equal(SUMMARY_LANGUAGE_POLICY_VERSION, 'summary-language-v6');
   const allLanguages = Object.keys(SUMMARY_LANGUAGE_NAMES);
 
   const expectedPeers = [
@@ -775,7 +775,7 @@ test('Bonsai 2 and v3.2 peer models pin immutable HF artifacts on shared b13171 
       assert.equal(artifact.llamaCpp.version, 'b13171');
       assert.equal(artifact.llamaCpp.commit, runtime.commit);
       const policy = getSummaryLanguagePolicy(spec.id, platform, arch);
-      assert.equal(policy.version, 'summary-language-v5');
+      assert.equal(policy.version, 'summary-language-v6');
       assert.equal(policy.chatReady, true);
       assert.deepEqual(policy.languages, allLanguages);
     }

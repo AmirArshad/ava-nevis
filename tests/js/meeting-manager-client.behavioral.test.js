@@ -844,8 +844,18 @@ test('listMeetings and getMeeting Node fast-path match Python normalization, cac
       encoding: 'utf8',
     });
     assert.equal(pyGet.status, 0, pyGet.stderr);
-    assert.deepEqual(gotNewerAgain, JSON.parse(pyGet.stdout));
+    // Only the Python read finds the language of the words. This transcript has too few to tell.
+    const { textLanguage, ...pythonMeeting } = JSON.parse(pyGet.stdout);
+    assert.deepEqual(gotNewerAgain, pythonMeeting);
+    assert.equal(textLanguage, null);
   }
+
+  // Asking for the language of the words skips the fast path, which cannot find it.
+  await assert.rejects(client.getMeeting('m_newer', { textLanguage: true }), /Fast path must not spawn Python/);
+  assert.equal(spawnCount, 1);
+  spawnCount = 0;
+  assert.equal(Object.hasOwn(await client.getMeeting('m_newer', { textLanguage: false }), 'textLanguage'), false);
+  assert.equal(spawnCount, 0);
 
   // External edit to meetings.json is detected immediately on next listMeetings.
   meetings[1].title = 'Externally Renamed Sync';

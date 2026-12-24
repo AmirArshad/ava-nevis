@@ -615,6 +615,8 @@
       structured,
       language: normalizeOptionalString(rawSummary.language),
       languageSource: normalizeOptionalString(rawSummary.languageSource),
+      transcriptLanguage: normalizeOptionalString(rawSummary.transcriptLanguage),
+      languageCheck: normalizeOptionalString(rawSummary.languageCheck),
       modelId: normalizeOptionalString(rawSummary.modelId),
       model: normalizeOptionalString(rawSummary.model),
       modelProfile: normalizeOptionalString(rawSummary.modelProfile ?? rawSummary.profile),
