@@ -120,6 +120,7 @@ function createSummaryWindow(meetings, policy) {
     ...require('../../src/renderer/summary-ui-helpers'),
     ...require('../../src/renderer/history-detail-helpers'),
     ...require('../../src/renderer/meeting-helpers'),
+    sortLanguages: require('../../src/renderer/transcription-engine-helpers').sortLanguages,
     Option: class { constructor(label, value) { Object.assign(this, { label, value }); } },
     document: { getElementById: getElement, createElement: () => ({}), activeElement: null },
     window: {

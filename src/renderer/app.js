@@ -51,6 +51,7 @@ const {
   buildOrdinaryRetryOptions,
   buildSetupCancellationOptions,
   buildTranscriptionLanguageOptions,
+  sortLanguages,
   isSupportedTranscriptionLanguage,
   getTranscriptionLanguageLabel,
   resolveTranscriptionResumeAvailability,

@@ -86,6 +86,15 @@
       zh: 'Chinese',
     });
     const QWEN3_ASR_SUPPORTED_LANGUAGES = Object.freeze(Object.keys(QWEN3_ASR_LANGUAGE_NAMES));
+    // The one order of every language list in the app. English comes first, then the other languages of
+    // Parakeet v3, the best first: by the word error rate for the FLEURS test set on its maker's model card
+    // (nvidia/parakeet-tdt-0.6b-v3, read 2026-12-24). The languages that Parakeet v3 does not transcribe follow
+    // by their English name, because no published figure compares them with each other.
+    const LANGUAGE_ORDER = Object.freeze([
+      'en', 'it', 'es', 'pt', 'de', 'fr', 'ru', 'uk', 'pl', 'nl', 'sk', 'cs', 'ro',
+      'hr', 'bg', 'fi', 'sv', 'hu', 'et', 'da', 'lt', 'mt', 'el', 'lv', 'sl',
+      'ar', 'yue', 'zh', 'fil', 'hi', 'id', 'ja', 'ko', 'mk', 'ms', 'fa', 'pa', 'th', 'tr', 'vi',
+    ]);
     const QWEN3_ASR_PERSIAN_OPTION_LABEL = 'Persian (Farsi) — فارسی';
     const QWEN3_ASR_MODEL_METADATA = Object.freeze({
       'qwen3-asr-0.6b': Object.freeze({
@@ -434,21 +443,20 @@
 
     // Engine-aware language picker for recording defaults, import, onboarding, and Settings.
     function buildTranscriptionLanguageOptions(engine = ENGINE_PARAKEET) {
-      if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
-        const remaining = QWEN3_ASR_SUPPORTED_LANGUAGES
-          .filter((code) => code !== 'fa')
-          .map((code) => ({ value: code, label: QWEN3_ASR_LANGUAGE_NAMES[code] }))
-          .sort((left, right) => left.label.localeCompare(right.label, 'en'));
-        return [
-          { value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' },
-          { value: 'fa', label: QWEN3_ASR_PERSIAN_OPTION_LABEL },
-          ...remaining,
-        ];
-      }
-      const languages = PARAKEET_SUPPORTED_LANGUAGES
-        .map((code) => ({ value: code, label: PARAKEET_LANGUAGE_NAMES[code] }))
-        .sort((left, right) => left.label.localeCompare(right.label, 'en'));
-      return [{ value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' }, ...languages];
+      const isQwen = normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR;
+      const languages = sortLanguages(isQwen ? QWEN3_ASR_SUPPORTED_LANGUAGES : PARAKEET_SUPPORTED_LANGUAGES);
+      return [
+        { value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' },
+        ...languages.map((code) => ({
+          value: code,
+          label: code === 'fa' ? QWEN3_ASR_PERSIAN_OPTION_LABEL : getTranscriptionLanguageLabel(code),
+        })),
+      ];
+    }
+
+    /** Language codes in the order of LANGUAGE_ORDER. A code that is missing there comes last. */
+    function sortLanguages(codes) {
+      return [...LANGUAGE_ORDER.filter((code) => codes.includes(code)), ...codes.filter((code) => !LANGUAGE_ORDER.includes(code))];
     }
 
     // Reads the saved language preference. A missing preference is derived
@@ -1197,6 +1205,8 @@
       QWEN3_ASR_DEFAULT_MODEL_ID,
       QWEN3_ASR_MAX_CONTEXT_CHARS,
       QWEN3_ASR_SUPPORTED_LANGUAGES,
+      LANGUAGE_ORDER,
+      sortLanguages,
       normalizeActiveEngine,
       normalizeQwenModelId,
       clampQwenContextTerms,

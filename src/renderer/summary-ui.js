@@ -374,7 +374,8 @@ function confirmSummaryTranscriptLanguage(meeting, policy, preferredLanguage, so
   placeholder.value = '';
   placeholder.textContent = 'Choose transcript language…';
   select.appendChild(placeholder);
-  for (const [id, name] of Object.entries(policy.names || {})) {
+  for (const id of sortLanguages(Object.keys(policy.names || {}))) {
+    const name = policy.names[id];
     const option = document.createElement('option');
     option.value = id;
     option.textContent = `${name}${policy.languages.includes(id) ? '' : ' — summaries unavailable'}`;

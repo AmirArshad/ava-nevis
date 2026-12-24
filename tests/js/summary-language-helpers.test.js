@@ -114,7 +114,10 @@ function buildDialogElements(onFocus) {
   return elements;
 }
 
+const { LANGUAGE_ORDER, sortLanguages } = require('../../src/renderer/transcription-engine-helpers');
+
 const prepareSummaryDialogGlobals = {
+  sortLanguages,
   ...require('../../src/renderer/tag-helpers'),
   ...require('../../src/renderer/speaker-label-helpers'),
   ...require('../../src/renderer/summary-ui-helpers'),
@@ -149,6 +152,7 @@ test('real confirmation dialog prefills meeting language, explains unavailabilit
   const { context, elements, focused } = createDialogHarness();
   const pending = context.confirmSummaryTranscriptLanguage({ language: 'es' }, { ...policy, languages: ['en'] });
   assert.equal(elements['summary-transcript-language'].value, 'es');
+  assert.equal(elements['summary-transcript-language'].children.map((option) => option.value).join(), ['', ...LANGUAGE_ORDER].join());
   assert.equal(elements['summary-language-confirm'].disabled, true);
   assert.match(elements['summary-language-message'].textContent, /not available for Spanish/);
   elements['summary-language-form'].dispatch('submit');

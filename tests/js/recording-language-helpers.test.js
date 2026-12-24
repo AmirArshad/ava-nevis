@@ -37,7 +37,7 @@ test('each engine says which of the picked languages it covers', () => {
   assert.equal(RECORDING_LANGUAGES.length, 39);
   const [parakeet, qwen] = getEngineCoverage(['fa', 'it', 'BG', 'it', 'xx']);
   assert.deepEqual([parakeet.engine, parakeet.covered, parakeet.missing, parakeet.coversAll], ['parakeet', ['it', 'bg'], ['fa'], false]);
-  assert.deepEqual([qwen.engine, qwen.covered, qwen.missing, qwen.coversAll], ['qwen3-asr', ['fa', 'it'], ['bg'], false]);
+  assert.deepEqual([qwen.engine, qwen.covered, qwen.missing, qwen.coversAll], ['qwen3-asr', ['it', 'fa'], ['bg'], false]);
   assert.equal(parakeet.message.key, 'coversSome');
   assert.deepEqual(getEngineCoverage(['fa']).map(({ message }) => message.key), ['coversNone', 'coversAll']);
   assert.deepEqual(getEngineCoverage([]).map(({ message }) => message), [null, null]);
@@ -127,14 +127,16 @@ test('a language that only the other engine covers is there after switching to i
 
 const shape = (groups) => groups.map(({ key, options }) => [key, options.map(({ value }) => value)]);
 
-test('every language list shows the first choice, then "Your languages", then the others by name', () => {
+test('every language list shows the first choice, then "Your languages", then the others, in the one order of the app', () => {
   for (const engine of ['parakeet', 'qwen3-asr']) {
     const all = engineHelpers.buildTranscriptionLanguageOptions(engine).map(({ value }) => value);
     const groups = buildTranscriptionLanguageGroups(engine, ['it', 'en']);
     assert.deepEqual(groups.map(({ key }) => key), ['first', 'yourLanguages', 'otherLanguages']);
-    assert.deepEqual(shape(groups).slice(0, 2), [['first', ['auto']], ['yourLanguages', ['it', 'en']]]);
-    const labels = groups[2].options.map(({ label }) => label);
-    assert.deepEqual(labels, [...labels].sort((left, right) => left.localeCompare(right, 'en')));
+    assert.deepEqual(shape(groups).slice(0, 2), [['first', ['auto']], ['yourLanguages', ['en', 'it']]]);
+    const rest = groups[2].options.map(({ value }) => value);
+    assert.deepEqual(rest, engineHelpers.LANGUAGE_ORDER.filter((code) => rest.includes(code)));
+    assert.equal(buildTranscriptionLanguageGroups(engine, [])[1].options[0].value, 'en', 'English first when nothing is picked');
+    assert.equal(buildTranscriptionLanguageGroups(engine, ['it'])[2].options[0].value, 'en', 'and first of the rest when it is not picked');
     assert.deepEqual(groups.flatMap(({ options }) => options.map(({ value }) => value)).sort(), all.sort(), 'each language once');
   }
 });
@@ -148,7 +150,10 @@ test('"Your languages" are picked from everything that an engine can transcribe'
   const [all] = buildRecordingLanguageGroups([]);
   assert.deepEqual([all.key, all.options.length], ['allLanguages', 39]);
   const [yours, others] = buildRecordingLanguageGroups(['fa', 'bg']);
-  assert.deepEqual([yours.options.map(({ value }) => value), others.options.length], [['fa', 'bg'], 37]);
+  assert.deepEqual([yours.options.map(({ value }) => value), others.options.length], [['bg', 'fa'], 37]);
+  // Typing in the list keeps its order, and finds Persian by its other name.
+  const search = (text) => all.options.filter(({ label }) => label.toLowerCase().includes(text)).map(({ value }) => value);
+  assert.deepEqual([search('farsi'), search('ian').slice(0, 3)], [['fa'], ['it', 'ru', 'uk']]);
 });
 
 test('the summary list starts with "Same as the recording", with its language in the window', () => {
@@ -157,6 +162,7 @@ test('the summary list starts with "Same as the recording", with its language in
   assert.deepEqual(first.options.map(({ value }) => value), ['recording']);
   assert.match(first.options[0].label, /Italian/);
   assert.deepEqual([yours.options, others.options.length], [[{ value: 'it', label: 'Italian' }], 39]);
+  assert.deepEqual(others.options.map(({ value }) => value), engineHelpers.LANGUAGE_ORDER.filter((code) => code !== 'it'));
   assert.doesNotMatch(buildSummaryLanguageGroups(policy, ['it'])[0].options[0].label, /Italian|[{}]/);
 });
 
@@ -221,7 +227,7 @@ const recordings = (...languages) => languages.map((language) => ({ language, mo
 
 test('the first fill takes the languages of two recordings and the default language', () => {
   const fill = (settings, list, computer = 'de-DE') => buildFirstRecordingLanguages({ settings, recordings: list, systemLanguages: [computer], pageLocale: 'en-US' });
-  assert.deepEqual(fill(used, recordings('en', 'it', 'it', 'it', 'en', 'fr')), ['it', 'en']);
+  assert.deepEqual(fill(used, recordings('en', 'it', 'it', 'it', 'en', 'fr')), ['en', 'it']);
   assert.deepEqual(fill({ ...used, transcriptionLanguage: 'fr' }, recordings('it', 'it')), ['it', 'fr']);
   assert.deepEqual(fill({ ...used, transcriptionLanguage: 'it' }, recordings('it', 'it')), ['it']);
   assert.deepEqual(fill(used, recordings('auto', 'auto', 'fr')), ['de'], 'both say nothing: the computer');

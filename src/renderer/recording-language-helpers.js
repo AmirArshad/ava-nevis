@@ -22,6 +22,7 @@
     buildTranscriptionLanguageOptions,
     getTranscriptionLanguageLabel,
     isSupportedTranscriptionLanguage,
+    sortLanguages,
   } = engineHelpers;
   const { SAME_AS_RECORDING, buildMessage, getWeakLanguageNote } = summaryHelpers;
 
@@ -49,21 +50,18 @@
     { engine: ENGINE_PARAKEET, name: 'Parakeet', languages: PARAKEET_SUPPORTED_LANGUAGES },
     { engine: ENGINE_QWEN3_ASR, name: 'Qwen3-ASR', languages: QWEN3_ASR_SUPPORTED_LANGUAGES },
   ]);
-  const compareLabels = (left, right) => left.label.localeCompare(right.label, 'en');
-  const RECORDING_LANGUAGES = Object.freeze([...new Set(ENGINES.flatMap(({ languages }) => languages))]
-    .map((value) => ({ value, label: getTranscriptionLanguageLabel(value) }))
-    .sort(compareLabels)
-    .map(({ value }) => value));
+  // In the one order of every language list (LANGUAGE_ORDER), which the functions below keep.
+  const RECORDING_LANGUAGES = Object.freeze(sortLanguages([...new Set(ENGINES.flatMap(({ languages }) => languages))]));
 
   const lower = (value) => String(value == null ? '' : value).trim().toLowerCase();
   const message = (key, values) => buildMessage(RECORDING_LANGUAGE_TEXTS, key, values);
   const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
   const nameLanguages = (codes) => listFormat.format(codes.map(getTranscriptionLanguageLabel));
 
-  /** The languages of a list that the app can transcribe, each once, in the order of the list. */
+  /** The languages of a list that the app can transcribe, each once, in the one order of every list. */
   function cleanRecordingLanguages(languages) {
     const codes = Array.isArray(languages) ? languages.map(lower) : [];
-    return [...new Set(codes)].filter((code) => RECORDING_LANGUAGES.includes(code));
+    return RECORDING_LANGUAGES.filter((code) => codes.includes(code));
   }
 
   // --- Engines --------------------------------------------------------------------------------------------
@@ -172,10 +170,10 @@
 
   /** Groups for a language list: the first choices without a heading, "Your languages", then the others. */
   function groupLanguageOptions(firstOptions, options, recordingLanguages) {
-    const yours = cleanRecordingLanguages(recordingLanguages)
-      .map((code) => options.find(({ value }) => value === code))
-      .filter(Boolean);
-    const others = options.filter((option) => !yours.includes(option)).sort(compareLabels);
+    const picked = cleanRecordingLanguages(recordingLanguages);
+    const sorted = sortLanguages(options.map(({ value }) => value)).map((code) => options.find(({ value }) => value === code));
+    const yours = sorted.filter(({ value }) => picked.includes(value));
+    const others = sorted.filter(({ value }) => !picked.includes(value));
     return [
       { key: 'first', label: '', options: firstOptions },
       { key: 'yourLanguages', label: RECORDING_LANGUAGE_TEXTS.yourLanguages, options: yours },
@@ -291,7 +289,7 @@
 
   /**
    * "Your languages" for people who used the app before the setting existed: the languages of at least two
-   * recordings, most used first, and the default language. When both say nothing, the language of the computer.
+   * recordings and the default language. When both say nothing, the language of the computer.
    * Null when there is nothing to fill in: the list exists, or the set-up will ask a new user.
    */
   function buildFirstRecordingLanguages({ settings, recordings, systemLanguages, pageLocale } = {}) {
@@ -305,7 +303,6 @@
       counts.set(code, (counts.get(code) || 0) + 1);
     }
     const used = [...counts].filter(([, count]) => count >= 2)
-      .sort((left, right) => right[1] - left[1])
       .map(([code]) => code);
     const languages = cleanRecordingLanguages([...used, settings?.transcriptionLanguage]);
     return languages.length > 0

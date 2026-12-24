@@ -383,13 +383,32 @@ test('renderer language list cannot drift from main and backend Parakeet v3 lang
   assert.deepEqual(pythonLanguages.sort(), [...mainLanguages].sort());
 });
 
-test('one language picker: Auto-detect first, then the 25 languages by name (H-2)', () => {
-  const { buildTranscriptionLanguageOptions, getTranscriptionLanguageLabel } = requireHelpers();
+test('one order for every language list: English, then Parakeet v3 best first, then the others by name', () => {
+  const {
+    LANGUAGE_ORDER, PARAKEET_SUPPORTED_LANGUAGES, QWEN3_ASR_SUPPORTED_LANGUAGES, getTranscriptionLanguageLabel, sortLanguages,
+  } = requireHelpers();
+  const { SUMMARY_LANGUAGE_NAMES } = require('../../src/summary-language-policy');
+  assert.equal(
+    LANGUAGE_ORDER.join(' '),
+    'en it es pt de fr ru uk pl nl sk cs ro hr bg fi sv hu et da lt mt el lv sl ar yue zh fil hi id ja ko mk ms fa pa th tr vi',
+  );
+  const known = new Set([...PARAKEET_SUPPORTED_LANGUAGES, ...QWEN3_ASR_SUPPORTED_LANGUAGES, ...Object.keys(SUMMARY_LANGUAGE_NAMES)]);
+  assert.deepEqual([...LANGUAGE_ORDER].sort(), [...known].sort(), 'every language stands in it once');
+  assert.deepEqual([...LANGUAGE_ORDER.slice(0, 25)].sort(), [...PARAKEET_SUPPORTED_LANGUAGES].sort());
+  const others = LANGUAGE_ORDER.slice(25).map(getTranscriptionLanguageLabel);
+  assert.deepEqual(others, [...others].sort((left, right) => left.localeCompare(right, 'en')));
+
+  const codes = ['vi', 'xx', 'sl', 'en'];
+  assert.deepEqual(sortLanguages(codes), ['en', 'sl', 'vi', 'xx'], 'an unknown code is kept, at the end');
+  assert.deepEqual(codes, ['vi', 'xx', 'sl', 'en'], 'the given list stays as it is');
+});
+
+test('one language picker: Auto-detect first, then the 25 languages in the one order of the app (H-2)', () => {
+  const { LANGUAGE_ORDER, buildTranscriptionLanguageOptions, getTranscriptionLanguageLabel } = requireHelpers();
   const options = buildTranscriptionLanguageOptions();
   assert.equal(options.length, 26);
   assert.deepEqual(options[0], { value: 'auto', label: 'Auto-detect' });
-  const names = options.slice(1).map((option) => option.label);
-  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en')));
+  assert.deepEqual(options.slice(1).map((option) => option.value), LANGUAGE_ORDER.slice(0, 25));
   assert.ok(options.some((option) => option.value === 'uk' && option.label === 'Ukrainian'));
   for (const retired of ['zh', 'ja', 'pa', 'hi', 'ko', 'fa']) {
     assert.ok(!options.some((option) => option.value === retired), `${retired} is not offered`);
@@ -497,11 +516,12 @@ test('normalizeTranscriptionEnginePreferences preserves legacy whisper modelSize
   assert.equal(normalized.shouldPersist, false);
 });
 
-test('Qwen3-ASR language catalog matches main, pins Persian after Auto-detect, and aligns 1000-char vocabulary cap', () => {
+test('Qwen3-ASR language catalog matches main, keeps the one order of the app, and aligns 1000-char vocabulary cap', () => {
   const mainCatalog = require('../../src/main/qwen3-asr-catalog');
   const {
     QWEN3_ASR_SUPPORTED_LANGUAGES,
     QWEN3_ASR_MAX_CONTEXT_CHARS,
+    LANGUAGE_ORDER,
     buildTranscriptionLanguageOptions,
     isSupportedTranscriptionLanguage,
   } = requireHelpers();
@@ -514,11 +534,12 @@ test('Qwen3-ASR language catalog matches main, pins Persian after Auto-detect, a
   const qwenOptions = buildTranscriptionLanguageOptions('qwen3-asr');
   assert.equal(qwenOptions.length, 31);
   assert.deepEqual(qwenOptions[0], { value: 'auto', label: 'Auto-detect' });
-  assert.deepEqual(qwenOptions[1], { value: 'fa', label: 'Persian (Farsi) — فارسی' });
-  const remainder = qwenOptions.slice(2);
-  assert.ok(!remainder.some((opt) => opt.value === 'fa'), 'Persian is not duplicated in remainder');
-  const remainderLabels = remainder.map((opt) => opt.label);
-  assert.deepEqual(remainderLabels, [...remainderLabels].sort((a, b) => a.localeCompare(b, 'en')));
+  assert.deepEqual(
+    qwenOptions.slice(1).map((option) => option.value),
+    LANGUAGE_ORDER.filter((code) => QWEN3_ASR_SUPPORTED_LANGUAGES.includes(code)),
+  );
+  // Typing in the list finds it by either name.
+  assert.equal(qwenOptions.find((option) => option.value === 'fa').label, 'Persian (Farsi) — فارسی');
 
   assert.equal(isSupportedTranscriptionLanguage('fa', 'qwen3-asr'), true);
   assert.equal(isSupportedTranscriptionLanguage('fa', 'parakeet'), false);
