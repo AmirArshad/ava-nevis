@@ -10,7 +10,7 @@ const MAX_SAMPLE_TURNS = 3;
 const MAX_SAMPLE_CHARS = 1000;
 const MAX_UNSEEN = 3;
 const MODEL_HINTS = { english: 'model_best_in_english', unstated: 'model_language_unstated' };
-const LANGUAGE_HINTS = Object.values(MODEL_HINTS);
+const MODEL_LANGUAGE_HINTS = Object.values(MODEL_HINTS);
 
 /** The `chatLanguage` of a question, or null when the chat says nothing yet. */
 function buildChatLanguage(thread) {
@@ -40,8 +40,8 @@ function pickLanguageHint({ thread, model, qaResult }) {
   const hint = MODEL_HINTS[model?.languageSupport];
   const spoken = [qaResult.messageLanguage, qaResult.answerLanguage].filter(Boolean);
   if (!hint || spoken.every((language) => language === 'en')) return null;
-  const shown = (thread?.messages || []).some((message) => LANGUAGE_HINTS.includes(message.languageHint));
+  const shown = (thread?.messages || []).some((message) => MODEL_LANGUAGE_HINTS.includes(message.languageHint));
   return shown ? null : hint;
 }
 
-module.exports = { LANGUAGE_HINTS, buildChatLanguage, pickLanguageHint };
+module.exports = { MODEL_LANGUAGE_HINTS, buildChatLanguage, pickLanguageHint };

@@ -59,6 +59,7 @@ function createChatHarness(t, {
   inference = null,
   retrieval = RETRIEVED,
   answer = ANSWERED,
+  words = { words: [] },
   stdinWritable = true,
   neverExits = [],
   knownModels = null,
@@ -108,7 +109,7 @@ function createChatHarness(t, {
 
   function spawnPython(args, options, trackedAs) {
     const twoPhase = args.includes('--two-phase');
-    const label = twoPhase ? 'two-phase' : (args.includes('history_qa.retrieval') ? 'retrieval' : 'runner');
+    const label = twoPhase ? 'two-phase' : ({ 'history_qa.retrieval': 'retrieval', 'history_qa.search_words': 'words' }[args[1]] || 'runner');
     h.spawns.push({ label, args, env: options.env, trackedAs });
     step(`run:${label}`);
     const proc = createProcess(label);
@@ -118,7 +119,7 @@ function createChatHarness(t, {
     const receive = (data) => {
       if (data === undefined) return;
       const request = JSON.parse(String(data));
-      const op = request.op || (label === 'retrieval' ? 'retrieve' : 'answer');
+      const op = request.op || { retrieval: 'retrieve', words: 'words' }[label] || 'answer';
       if (op === 'abort') {
         h.trace.push(`abort:${label}`);
         return;
@@ -129,8 +130,8 @@ function createChatHarness(t, {
         if (proc.closed) return;
         // A hook takes over the reply, unless it returns 'reply'.
         if (on[op] && on[op](h, proc, request) !== 'reply') return;
-        reply(op === 'retrieve' ? retrieval : answer);
-        if (op === 'answer' || label === 'retrieval') proc.emit('close', 0);
+        reply({ retrieve: retrieval, words, answer }[op]);
+        if (op !== 'retrieve' || label === 'retrieval') proc.emit('close', 0);
       });
     };
     if (stdinWritable || !twoPhase) proc.stdin.write = receive;

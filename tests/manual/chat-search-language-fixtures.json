@@ -1,0 +1,643 @@
+{
+  "about": "Invented recordings and people. `passage` is the recording and the number of its turn, counted from 1. The two speakers take turns, so every turn is one passage of the search index.",
+  "recordings": [
+    {
+      "id": "it-orto",
+      "language": "it",
+      "title": "Orto condiviso",
+      "speakers": [
+        "Lucia",
+        "Tommaso"
+      ],
+      "turns": [
+        "Buongiorno a tutti, cominciamo dalle aiuole vicino al muro.",
+        "La terra è ancora fredda, aspetterei un'altra settimana prima di seminare.",
+        "I pomodori dell'anno scorso si sono ammalati quasi tutti.",
+        "Allora quest'anno li spostiamo dove batte il sole al mattino.",
+        "Contro le lumache metteremo gusci d'uovo tritati intorno alla lattuga, li raccolgono i volontari.",
+        "Mia nonna usava la cenere, ma con la pioggia sparisce subito.",
+        "Il compost è pronto, bisogna solo setacciarlo.",
+        "Porto io la carriola, quella vecchia ha una ruota bucata.",
+        "Il bidone dell'acqua piovana puzzava perché sul fondo c'erano foglie marce.",
+        "L'ho svuotato ieri e adesso l'acqua è pulita.",
+        "Dobbiamo anche decidere chi annaffia durante le vacanze.",
+        "Io resto in città, posso venire la sera.",
+        "I bambini della scuola vogliono un pezzetto di terra tutto loro.",
+        "Diamogli l'angolo dei girasoli, così imparano divertendosi.",
+        "Il cancello non si chiude più perché le radici del fico hanno sollevato la soglia.",
+        "Chiamo il fabbro, forse basta limare il bordo.",
+        "Qualcuno ha lasciato gli attrezzi fuori sotto la pioggia.",
+        "Metterei un cartello sulla porta del capanno.",
+        "Le zucchine crescono bene, ne abbiamo fin troppe.",
+        "Portiamole alla mensa, le cucinano volentieri.",
+        "La prossima volta parliamo delle rose da potare.",
+        "D'accordo, e intanto cerco qualcuno che ci presti una scala."
+      ]
+    },
+    {
+      "id": "it-coro",
+      "language": "it",
+      "title": "Prove del coro",
+      "speakers": [
+        "Bianca",
+        "Ettore"
+      ],
+      "turns": [
+        "Stasera manca metà dei tenori, facciamo quello che possiamo.",
+        "Riprendiamo dal ritornello, era troppo lento.",
+        "Sul palco i coristi devono indossare una sciarpa verde sopra il vestito nero.",
+        "Io non ho niente di nero, solo un maglione grigio.",
+        "Va bene lo stesso, dalla platea non si nota.",
+        "Il pianoforte va accordato prima di domenica.",
+        "Mentre imbiancano la sala il coro prova nel magazzino del fornaio.",
+        "Almeno lì fa caldo e c'è un buon profumo.",
+        "Portate una sedia da casa, là dentro non ce ne sono.",
+        "Dobbiamo stampare i programmi e distribuirli nei negozi.",
+        "La sala nuova ha un'eco fastidiosa, servono delle tende pesanti.",
+        "Le tende le cuce mia sorella, basta comprare la stoffa.",
+        "Abbiamo tolto la seconda canzone perché era troppo acuta per i contralti.",
+        "Peccato, a me piaceva il finale.",
+        "Al suo posto mettiamo la ninna nanna dell'anno scorso.",
+        "Quella la sappiamo tutti a memoria.",
+        "Chi accompagna gli anziani in macchina dopo lo spettacolo?",
+        "Posso fare due viaggi, abito vicino.",
+        "Il microfono gracchia, forse è il cavo.",
+        "Provo a cambiarlo domani mattina.",
+        "Ricordatevi di bere acqua calda prima di cantare.",
+        "E niente gelato fino a domenica, mi raccomando."
+      ]
+    },
+    {
+      "id": "it-falegname",
+      "language": "it",
+      "title": "Laboratorio di falegnameria",
+      "speakers": [
+        "Renata",
+        "Ivo"
+      ],
+      "turns": [
+        "La colla di ieri non ha tenuto, dobbiamo rifare l'incastro.",
+        "Forse il legno era ancora umido quando l'abbiamo incollato.",
+        "Per il tavolo la cliente ha scelto il noce, anche se le avevo consigliato la quercia.",
+        "È più scuro, ma nella sua cucina starà bene.",
+        "Le gambe le facciamo tornite o squadrate?",
+        "Squadrate, così risparmiamo mezza giornata.",
+        "In cantina l'umidità ha rovinato gli scaffali, sono pieni di muffa.",
+        "Bisogna staccarli dal muro e lasciare passare l'aria.",
+        "La sega a nastro fa un rumore strano da stamattina.",
+        "Ho cambiato la lama, ma il rumore è rimasto.",
+        "Per la finestra della signora servono due vetri nuovi.",
+        "Il vetraio consegna solo il giovedì.",
+        "L'apprendista ha imparato a usare la pialla in pochi giorni.",
+        "Ha la mano ferma, gli farei provare anche lo scalpello.",
+        "Il pavimento del laboratorio va spazzato ogni sera, la segatura è pericolosa.",
+        "Compro un aspiratore usato, me ne hanno offerto uno.",
+        "La cassettiera antica ha i pomelli originali, non buttiamoli.",
+        "Li lucido io con la cera d'api.",
+        "Il furgone è dal meccanico, le consegne slittano.",
+        "Avviso i clienti uno per uno al telefono.",
+        "Per la sedia a dondolo manca ancora la vernice.",
+        "Usiamo quella opaca, si vedono meno i graffi."
+      ]
+    },
+    {
+      "id": "it-condominio",
+      "language": "it",
+      "title": "Assemblea di condominio",
+      "speakers": [
+        "Silvana",
+        "Corrado"
+      ],
+      "turns": [
+        "Apriamo l'assemblea, manca solo la famiglia del terzo piano.",
+        "Hanno detto che arrivano dopo cena.",
+        "Sul tetto i vicini vogliono costruire un pollaio per avere uova fresche.",
+        "E chi pulisce? Io le galline non le voglio sentire all'alba.",
+        "Chiediamo prima al comune se è permesso.",
+        "Le scale sono buie, due lampadine sono bruciate da settimane.",
+        "Le cambio io, ho una scala abbastanza alta.",
+        "L'ascensore si è fermato perché uno scoiattolo ha rosicchiato i fili.",
+        "Non ci credo, da dove è entrato?",
+        "Dalla finestrella del sottotetto, adesso c'è una rete.",
+        "Il portone sbatte ogni volta che c'è vento.",
+        "Mettiamo un gommino, costa poco.",
+        "In cortile le biciclette occupano il posto della spazzatura.",
+        "Potremmo sistemarle lungo la siepe, sotto una tettoia.",
+        "Qualcuno stende i panni gocciolanti sopra il balcone degli altri.",
+        "Ne ho già parlato con loro, non succederà più.",
+        "La caldaia va controllata prima dell'inverno.",
+        "Il tecnico viene lunedì, qualcuno deve aprirgli.",
+        "Il giardiniere ha potato troppo l'alloro, sembra uno scheletro.",
+        "Ricrescerà, è una pianta robusta.",
+        "Resta da scegliere il colore della facciata.",
+        "Rimandiamo, stasera siamo tutti stanchi."
+      ]
+    },
+    {
+      "id": "de-werkstatt",
+      "language": "de",
+      "title": "Offene Radwerkstatt",
+      "speakers": [
+        "Ulrike",
+        "Henning"
+      ],
+      "turns": [
+        "Am Samstag war es so voll, dass wir Leute wegschicken mussten.",
+        "Dann öffnen wir künftig eine Stunde früher.",
+        "Die Lehrlinge sollen die Ketten mit alten Zahnbürsten reinigen, das geht am besten.",
+        "Und danach gut abtrocknen, sonst rosten sie wieder.",
+        "Der Kompressor verliert Luft, irgendwo ist ein Schlauch undicht.",
+        "Ich wickle erst einmal Klebeband darum.",
+        "Die neuen Bremsen haben gequietscht, weil Seife auf den Felgen war.",
+        "Kein Wunder, jemand hat sie mit Spülmittel geputzt.",
+        "Wir brauchen mehr Schläuche in den kleinen Größen.",
+        "Ich schreibe eine Liste für den Händler.",
+        "Der Schlüssel vom Schuppen liegt unter der umgedrehten Gießkanne.",
+        "Sag das bitte nicht so laut, die Fenster sind offen.",
+        "Ein Junge hat gefragt, ob er sein Rad selbst lackieren darf.",
+        "Klar, aber nur draußen und mit Handschuhen.",
+        "Die Lampe über der Werkbank flackert schon wieder.",
+        "Das ist bestimmt der Schalter, den tausche ich aus.",
+        "Zwei Räder stehen seit Monaten hier und niemand holt sie ab.",
+        "Wir hängen einen Zettel daran und warten noch bis Ostern.",
+        "Der Sattel von der Nachbarin ist zu hart, sie möchte einen anderen.",
+        "Im Keller liegen noch welche, such ihr einen weichen aus.",
+        "Wer macht nächste Woche den Kaffee?",
+        "Ich bringe welchen mit, und du backst."
+      ]
+    },
+    {
+      "id": "de-kueche",
+      "language": "de",
+      "title": "Besprechung der Schulküche",
+      "speakers": [
+        "Gesine",
+        "Folkert"
+      ],
+      "turns": [
+        "Heute kamen fast alle Teller leer zurück.",
+        "Außer bei der Suppe, da blieb viel stehen.",
+        "An der Suppe mochten die Kinder den Kümmel nicht, das haben fast alle gesagt.",
+        "Dann nehmen wir beim nächsten Mal Petersilie.",
+        "Die Kartoffeln waren dieses Mal sehr klein und mühsam zu schälen.",
+        "Ich rede mit dem Bauern, er hat auch größere.",
+        "Im Kuchen ersetzen wir den Zucker durch Apfelmus.",
+        "Das schmeckt sogar besser, und er bleibt länger saftig.",
+        "Eine Mutter möchte wissen, welche Nüsse wir verwenden.",
+        "Gar keine, das steht auch auf dem Aushang.",
+        "Die Spülmaschine hat den Boden überschwemmt, weil ein Löffel im Abfluss steckte.",
+        "Wir haben zu dritt eine Stunde lang gewischt.",
+        "Der große Topf hat einen Riss, den dürfen wir nicht mehr benutzen.",
+        "Schade, der war noch von meiner Vorgängerin.",
+        "Am Freitag gibt es Fisch, bitte rechtzeitig auftauen.",
+        "Der Kühlschrank ist aber schon ziemlich voll.",
+        "Die Kinder wollen einmal selbst kochen.",
+        "In kleinen Gruppen geht das, am liebsten Pfannkuchen.",
+        "Unsere Schürzen müssen gewaschen werden.",
+        "Ich nehme sie heute Abend mit nach Hause.",
+        "Brot bestellen wir ab jetzt beim Bäcker um die Ecke.",
+        "Der liefert schon vor dem ersten Klingeln."
+      ]
+    },
+    {
+      "id": "de-wandern",
+      "language": "de",
+      "title": "Planung im Wanderverein",
+      "speakers": [
+        "Roswitha",
+        "Detlef"
+      ],
+      "turns": [
+        "Der Weg am Hang ist nach dem Regen ziemlich rutschig.",
+        "Dann nehmen wir lieber den breiten Weg durch den Wald.",
+        "In der Hütte haben die Wanderer das Seil vergessen, wir brauchen es am Sonntag.",
+        "Der Wirt schickt es uns mit dem Milchwagen herunter.",
+        "Zwei Neue haben sich angemeldet, sie waren noch nie im Gebirge.",
+        "Die sollen feste Schuhe anziehen und genug trinken.",
+        "Die Brücke über den Bach ist gesperrt, weil Biber die Pfeiler angenagt haben.",
+        "Dann müssen wir den Umweg über die Mühle gehen.",
+        "An der Mühle kann man wenigstens gut rasten.",
+        "Letztes Mal gab es dort warme Brötchen.",
+        "Das Wetter soll am Wochenende umschlagen.",
+        "Wir entscheiden am Vorabend, ob wir losgehen.",
+        "Wer trägt den Verbandskasten?",
+        "Ich habe noch Platz im Rucksack.",
+        "Meine Karte ist zerrissen, ich habe sie schon zweimal geklebt.",
+        "Auf dem Gipfel war letztes Jahr so dichter Nebel, dass man nichts sah.",
+        "Trotzdem war es ein schöner Tag.",
+        "Die Hunde müssen an die Leine, dort weiden Schafe.",
+        "Der Schäfer war beim letzten Mal ziemlich verärgert.",
+        "Wir brauchen jemanden, der am Ende der Gruppe läuft.",
+        "Das übernehme ich, ich gehe sowieso langsam.",
+        "Abends treffen wir uns dann noch am Lagerfeuer."
+      ]
+    },
+    {
+      "id": "de-buecherei",
+      "language": "de",
+      "title": "Treffen der Dorfbücherei",
+      "speakers": [
+        "Adelheid",
+        "Wendelin"
+      ],
+      "turns": [
+        "Die neuen Regale stehen, aber eins wackelt noch.",
+        "Ich lege ein Stück Pappe darunter.",
+        "An verregneten Nachmittagen möchte die Bücherei ein Puppentheater anbieten.",
+        "Die Kulissen könnten wir aus Kartons basteln.",
+        "Viele Kinder kommen direkt nach der Schule.",
+        "Dann brauchen wir mehr Kissen in der Leseecke.",
+        "Die alten Landkarten haben Flecken bekommen, weil Kerzenwachs darauf getropft ist.",
+        "Wer zündet denn zwischen Büchern Kerzen an?",
+        "Das war beim Vorleseabend, als der Strom ausfiel.",
+        "Ab jetzt nehmen wir Taschenlampen.",
+        "Einige Leser bringen die Bücher viel zu spät zurück.",
+        "Wir erinnern sie freundlich und verlangen kein Geld.",
+        "Die Tür klemmt, sobald es feucht wird.",
+        "Der Tischler hobelt sie nächste Woche ab.",
+        "Eine alte Dame hat uns ihre ganze Sammlung geschenkt.",
+        "Darunter sind wunderschöne Märchen mit Bildern.",
+        "Die Bilder sollten wir hinter Glas ausstellen.",
+        "Im Winter ist es im Lesesaal viel zu kalt.",
+        "Die Heizung wird erst nach den Ferien repariert.",
+        "Bis dahin verteilen wir Decken und Tee.",
+        "Wer schreibt den Aushang für den Flohmarkt?",
+        "Ich, meine Schrift kann man wenigstens lesen."
+      ]
+    },
+    {
+      "id": "fa-farsh",
+      "language": "fa",
+      "title": "کارگاه فرش",
+      "speakers": [
+        "مهری",
+        "کاوه"
+      ],
+      "turns": [
+        "امروز دو نفر از بافنده‌ها دیر می‌رسند، راه بسته است.",
+        "پس اول نخ‌ها را مرتب کنیم تا بیایند.",
+        "بافنده‌ها پشم قرمز را با پوست انار رنگ کردند و خیلی زیبا شد.",
+        "سال پیش رنگش زود پرید، این بار بهتر است.",
+        "نقشه تازه را هنوز کسی کامل نخوانده است.",
+        "من شب آن را روی کاغذ بزرگ می‌کشم.",
+        "دار بزرگ قالی شکست چون موریانه چوبش را خورده بود.",
+        "باید چوب تازه بخریم و پیش از نصب خوب روغن بزنیم.",
+        "نجار گفت تا آخر هفته آماده می‌شود.",
+        "مشتری از ما خواسته حاشیه را باریک‌تر کنیم.",
+        "فرش‌های شسته را روی پشت‌بام خشک می‌کنند، حیاط سایه است.",
+        "فقط مراقب باد باشید، پارسال یکی افتاد پایین.",
+        "قیچی‌ها کند شده‌اند و نخ را می‌کشند.",
+        "همسایه ما چاقو تیز می‌کند، می‌برم پیش او.",
+        "بعضی گره‌ها شل است و باید دوباره بافته شود.",
+        "شاگرد تازه هنوز دستش عادت نکرده است.",
+        "چراغ بالای دار کم‌نور است و چشم را خسته می‌کند.",
+        "یک چراغ دیگر از خانه می‌آورم.",
+        "برای نمایشگاه کدام فرش را بفرستیم؟",
+        "آن که زمینه آبی دارد از همه بهتر است.",
+        "بسته‌بندی باید محکم باشد که در راه خیس نشود.",
+        "پلاستیک ضخیم داریم، در انبار است."
+      ]
+    },
+    {
+      "id": "fa-madrese",
+      "language": "fa",
+      "title": "جلسه مدرسه",
+      "speakers": [
+        "نسرین",
+        "بهرام"
+      ],
+      "turns": [
+        "از فردا کلاس‌ها نیم ساعت دیرتر شروع می‌شود.",
+        "به خانواده‌ها هم خبر داده‌ایم.",
+        "دانش‌آموزان برای خداحافظی معلم بادبادک کاغذی درست می‌کنند.",
+        "چه فکر خوبی، او بازی با باد را دوست دارد.",
+        "سقف کتابخانه چکه می‌کند و کتاب‌ها خیس شده است.",
+        "کتاب‌ها را به اتاق کناری بردیم.",
+        "اردوی مدرسه عقب افتاد چون برف جاده را بسته بود.",
+        "بچه‌ها خیلی ناراحت شدند، ولی چاره‌ای نبود.",
+        "بهار دوباره برنامه می‌گذاریم.",
+        "راننده هم قول داده همان روز بیاید.",
+        "در حیاط یک جغد بچه‌ها را ترساند، روی درخت کاج نشسته بود.",
+        "حالا هر روز برایش دنبال لانه می‌گردند.",
+        "میزهای کلاس اول خیلی کوتاه است.",
+        "چند میز بلندتر از مدرسه کناری گرفتیم.",
+        "زنگ مدرسه صدای بدی می‌دهد.",
+        "سیمش را عوض می‌کنم، شاید درست شود.",
+        "ناهار بچه‌ها امروز سرد بود.",
+        "آشپز گفت اجاق خاموش شده بود.",
+        "برای جشن چه نمایشی بازی کنیم؟",
+        "بچه‌ها قصه روباه و کلاغ را می‌خواهند.",
+        "لباس‌ها را مادرها می‌دوزند.",
+        "من هم پرده صحنه را آماده می‌کنم."
+      ]
+    },
+    {
+      "id": "fa-bagh",
+      "language": "fa",
+      "title": "باغ میوه",
+      "speakers": [
+        "پروانه",
+        "سهراب"
+      ],
+      "turns": [
+        "دیشب هوا سرد شد، شکوفه‌ها را نگاه کردی؟",
+        "بله، بیشترشان سالم مانده‌اند.",
+        "شوری آب درختان زردآلو را خشک کرده است، نه سرما.",
+        "باید از چاه بالایی آب بیاوریم.",
+        "لوله آن چاه سوراخ است و آب هدر می‌رود.",
+        "فردا با سهیل تعمیرش می‌کنم.",
+        "کنار دیوار تاک می‌کاریم تا سایه درست کند.",
+        "دیوار کمی کج شده، اول باید محکمش کنیم.",
+        "سنگ به اندازه کافی داریم، سیمان کم است.",
+        "گنجشک‌ها همه گیلاس‌ها را می‌خورند.",
+        "رویشان تور می‌کشیم، مثل سال گذشته.",
+        "نردبان چوبی دیگر امن نیست.",
+        "پله سومش ترک خورده، کسی بالا نرود.",
+        "برای چیدن سیب به چند کارگر نیاز داریم؟",
+        "همسایه‌ها کمک می‌کنند و سهم خودشان را می‌برند.",
+        "جعبه‌های میوه را کجا بگذاریم؟",
+        "در زیرزمین، آنجا همیشه خنک است.",
+        "گاو همسایه دوباره وارد باغ شد.",
+        "پرچین را باید بلندتر کنیم.",
+        "علف‌های زیر درخت‌ها خیلی بلند شده است.",
+        "داس را پیدا نکردم، شاید امانت داده‌ایم.",
+        "خودم از ده یکی می‌خرم."
+      ]
+    },
+    {
+      "id": "fa-nanvai",
+      "language": "fa",
+      "title": "نانوایی محله",
+      "speakers": [
+        "اکرم",
+        "جمشید"
+      ],
+      "turns": [
+        "صبح‌ها صف خیلی دراز می‌شود.",
+        "باید یک نفر دیگر پشت پیشخوان بایستد.",
+        "نان تلخ شده است چون کنجد روی آن سوخته بود.",
+        "آتش را کمی پایین‌تر می‌آورم.",
+        "آرد این بار دانه‌درشت است و خمیر سفت می‌شود.",
+        "کمی آب گرم بیشتر بزن و صبر کن.",
+        "عصرها نانوا خرده‌نان را رایگان به مرغدار محله می‌دهد.",
+        "این بهتر از دور ریختن است.",
+        "دودکش گرفته و دود توی مغازه می‌پیچد.",
+        "امشب پس از بستن تمیزش می‌کنم.",
+        "ترازو درست کار نمی‌کند و مردم گله دارند.",
+        "یکی از دوستانم آن را میزان می‌کند.",
+        "برای عید شیرینی هم بپزیم؟",
+        "اگر گردو ارزان شود، چرا نه.",
+        "پنجره مغازه ترک برداشته است.",
+        "شیشه‌بر گفت پنجشنبه می‌آید.",
+        "شاگردمان می‌خواهد شب‌ها درس بخواند.",
+        "پس صبح‌ها زودتر بیاید و زودتر برود.",
+        "سبدهای نان کهنه شده‌اند.",
+        "مادرم سبد می‌بافد، چند تا سفارش بدهیم.",
+        "تابلوی بالای در رنگش رفته است.",
+        "خط خوش من بد نیست، خودم می‌نویسم."
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "passage": "it-orto:5",
+      "language": "it",
+      "english": "What will the helpers scatter around the lettuce to stop the snails?",
+      "own": "Cosa metteranno i volontari intorno alla lattuga contro le lumache?",
+      "answer": "gusci d'uovo tritati",
+      "answerInEnglish": "crushed eggshells"
+    },
+    {
+      "passage": "it-orto:9",
+      "language": "it",
+      "english": "Why did the rainwater barrel smell so bad?",
+      "own": "Perché puzzava il bidone dell'acqua piovana?",
+      "answer": "foglie marce",
+      "answerInEnglish": "rotten leaves"
+    },
+    {
+      "passage": "it-orto:15",
+      "language": "it",
+      "english": "Why can't the gate be shut any longer?",
+      "own": "Perché il cancello non si chiude più?",
+      "answer": "le radici del fico",
+      "answerInEnglish": "the roots of the fig tree"
+    },
+    {
+      "passage": "it-coro:3",
+      "language": "it",
+      "english": "What do the singers have to wear on stage?",
+      "own": "Cosa devono indossare i coristi sul palco?",
+      "answer": "una sciarpa verde",
+      "answerInEnglish": "a green scarf"
+    },
+    {
+      "passage": "it-coro:7",
+      "language": "it",
+      "english": "Where does the choir rehearse while the hall is being painted?",
+      "own": "Dove prova il coro mentre imbiancano la sala?",
+      "answer": "nel magazzino del fornaio",
+      "answerInEnglish": "in the baker's storeroom"
+    },
+    {
+      "passage": "it-coro:13",
+      "language": "it",
+      "english": "Why was the second song dropped?",
+      "own": "Perché avete tolto la seconda canzone?",
+      "answer": "troppo acuta per i contralti",
+      "answerInEnglish": "too high for the low women's voices"
+    },
+    {
+      "passage": "it-falegname:3",
+      "language": "it",
+      "english": "Which wood did the customer choose for the table?",
+      "own": "Quale legno ha scelto la cliente per il tavolo?",
+      "answer": "il noce",
+      "answerInEnglish": "walnut"
+    },
+    {
+      "passage": "it-falegname:7",
+      "language": "it",
+      "english": "What ruined the shelves in the cellar?",
+      "own": "Cosa ha rovinato gli scaffali in cantina?",
+      "answer": "l'umidità",
+      "answerInEnglish": "the damp"
+    },
+    {
+      "passage": "it-condominio:3",
+      "language": "it",
+      "english": "What do the neighbours want to build on the roof?",
+      "own": "Cosa vogliono costruire i vicini sul tetto?",
+      "answer": "un pollaio",
+      "answerInEnglish": "a chicken coop"
+    },
+    {
+      "passage": "it-condominio:8",
+      "language": "it",
+      "english": "Which animal gnawed the wires of the lift?",
+      "own": "Quale animale ha rosicchiato i fili dell'ascensore?",
+      "answer": "uno scoiattolo",
+      "answerInEnglish": "a squirrel"
+    },
+    {
+      "passage": "de-werkstatt:3",
+      "language": "de",
+      "english": "What should the apprentices clean the chains with?",
+      "own": "Womit sollen die Lehrlinge die Ketten reinigen?",
+      "answer": "mit alten Zahnbürsten",
+      "answerInEnglish": "with old toothbrushes"
+    },
+    {
+      "passage": "de-werkstatt:7",
+      "language": "de",
+      "english": "Why were the new brakes squeaking?",
+      "own": "Warum haben die neuen Bremsen gequietscht?",
+      "answer": "Seife auf den Felgen",
+      "answerInEnglish": "soap on the rims"
+    },
+    {
+      "passage": "de-werkstatt:11",
+      "language": "de",
+      "english": "Where is the key to the shed hidden?",
+      "own": "Wo liegt der Schlüssel vom Schuppen?",
+      "answer": "unter der Gießkanne",
+      "answerInEnglish": "under the watering can"
+    },
+    {
+      "passage": "de-kueche:3",
+      "language": "de",
+      "english": "What did the children dislike about the soup?",
+      "own": "Was mochten die Kinder an der Suppe nicht?",
+      "answer": "den Kümmel",
+      "answerInEnglish": "the caraway"
+    },
+    {
+      "passage": "de-kueche:7",
+      "language": "de",
+      "english": "What do the cooks use instead of sugar in the cake?",
+      "own": "Wodurch ersetzen wir den Zucker im Kuchen?",
+      "answer": "durch Apfelmus",
+      "answerInEnglish": "apple sauce"
+    },
+    {
+      "passage": "de-kueche:11",
+      "language": "de",
+      "english": "Why did the dishwasher flood the floor?",
+      "own": "Warum hat die Spülmaschine den Boden überschwemmt?",
+      "answer": "ein Löffel im Abfluss",
+      "answerInEnglish": "a spoon in the drain"
+    },
+    {
+      "passage": "de-wandern:3",
+      "language": "de",
+      "english": "What did the hikers leave behind in the cabin?",
+      "own": "Was haben die Wanderer in der Hütte vergessen?",
+      "answer": "das Seil",
+      "answerInEnglish": "the rope"
+    },
+    {
+      "passage": "de-wandern:7",
+      "language": "de",
+      "english": "Why is the bridge over the stream closed?",
+      "own": "Warum ist die Brücke über den Bach gesperrt?",
+      "answer": "Biber haben die Pfeiler angenagt",
+      "answerInEnglish": "beavers gnawed the pillars"
+    },
+    {
+      "passage": "de-buecherei:3",
+      "language": "de",
+      "english": "What would the library like to offer on rainy afternoons?",
+      "own": "Was möchte die Bücherei an verregneten Nachmittagen anbieten?",
+      "answer": "ein Puppentheater",
+      "answerInEnglish": "a puppet theatre"
+    },
+    {
+      "passage": "de-buecherei:7",
+      "language": "de",
+      "english": "How did the old maps get their stains?",
+      "own": "Wovon haben die alten Landkarten Flecken bekommen?",
+      "answer": "von Kerzenwachs",
+      "answerInEnglish": "from candle wax"
+    },
+    {
+      "passage": "fa-farsh:3",
+      "language": "fa",
+      "english": "What did the weavers dye the red wool with?",
+      "own": "بافنده‌ها پشم قرمز را با چه رنگ کردند؟",
+      "answer": "پوست انار",
+      "answerInEnglish": "pomegranate peel"
+    },
+    {
+      "passage": "fa-farsh:7",
+      "language": "fa",
+      "english": "Why did the big loom break?",
+      "own": "چرا دار بزرگ قالی شکست؟",
+      "answer": "موریانه",
+      "answerInEnglish": "termites"
+    },
+    {
+      "passage": "fa-farsh:11",
+      "language": "fa",
+      "english": "Where are the washed carpets dried?",
+      "own": "فرش‌های شسته را کجا خشک می‌کنند؟",
+      "answer": "روی پشت‌بام",
+      "answerInEnglish": "on the roof"
+    },
+    {
+      "passage": "fa-madrese:3",
+      "language": "fa",
+      "english": "What are the pupils making for the farewell of their teacher?",
+      "own": "دانش‌آموزان برای خداحافظی معلم چه درست می‌کنند؟",
+      "answer": "بادبادک کاغذی",
+      "answerInEnglish": "a paper kite"
+    },
+    {
+      "passage": "fa-madrese:7",
+      "language": "fa",
+      "english": "Why was the school trip postponed?",
+      "own": "چرا اردوی مدرسه عقب افتاد؟",
+      "answer": "برف جاده را بسته بود",
+      "answerInEnglish": "snow had closed the road"
+    },
+    {
+      "passage": "fa-madrese:11",
+      "language": "fa",
+      "english": "What scared the children in the yard?",
+      "own": "چه چیزی بچه‌ها را در حیاط ترساند؟",
+      "answer": "یک جغد",
+      "answerInEnglish": "an owl"
+    },
+    {
+      "passage": "fa-bagh:3",
+      "language": "fa",
+      "english": "What made the apricot trees wither?",
+      "own": "چه چیزی درختان زردآلو را خشک کرده است؟",
+      "answer": "شوری آب",
+      "answerInEnglish": "salty water"
+    },
+    {
+      "passage": "fa-bagh:7",
+      "language": "fa",
+      "english": "What are they going to grow along the wall?",
+      "own": "کنار دیوار چه می‌کاریم؟",
+      "answer": "تاک",
+      "answerInEnglish": "grapevines"
+    },
+    {
+      "passage": "fa-nanvai:3",
+      "language": "fa",
+      "english": "Why does the bread taste bitter?",
+      "own": "چرا نان تلخ شده است؟",
+      "answer": "کنجد سوخته بود",
+      "answerInEnglish": "the sesame was burnt"
+    },
+    {
+      "passage": "fa-nanvai:7",
+      "language": "fa",
+      "english": "What does the baker hand out for free in the evenings?",
+      "own": "عصرها نانوا چه چیزی را رایگان می‌دهد؟",
+      "answer": "خرده‌نان",
+      "answerInEnglish": "bread crumbs"
+    }
+  ]
+}

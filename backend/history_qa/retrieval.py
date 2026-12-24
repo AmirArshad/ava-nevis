@@ -34,6 +34,8 @@ from .query_parsing import (
     parse_temporal_constraints,
     pick_latest,
 )
+from .answer_language import ChatLanguage
+from .search_words import MAX_NEW_WORDS, describe_languages
 
 MAX_EVIDENCE_BLOCKS = 32
 MAX_EVIDENCE_TOKENS = 20_000
@@ -621,6 +623,10 @@ class _RetrievalRun:
     block_limit: Optional[int]
     # The user asked to search again without the period that the question names.
     ignore_period: bool = False
+    # The question's words in the languages of the recordings. They join every search.
+    extra_words: Sequence[str] = ()
+    # Off: never ask for such words. Chat can still say which language the recordings are in.
+    ask_for_words: bool = True
     # The words of that period. They can be the subject: "the lease from March to April".
     period_tokens: List[str] = field(default_factory=list)
     # Set by _parse_question.
@@ -629,6 +635,8 @@ class _RetrievalRun:
     total_indexed: int = 0
     # The recordings the answer is based on. A question about days without any counts the whole scope.
     read_count: int = 0
+    # The recordings the search by words covered.
+    searched_headers: List[Dict[str, Any]] = field(default_factory=list)
     temporal: Dict[str, Any] = field(default_factory=dict)
     eff_from: Optional[str] = None
     eff_to: Optional[str] = None
@@ -824,7 +832,8 @@ def _search_passages(
     response = search_history_index(
         run.rec_dir,
         run.idx_path,
-        query=" ".join(query_tokens),
+        # The question's own words last: the index also takes the last word as the start of a word.
+        query=" ".join([*run.extra_words, *query_tokens]),
         limit=12,
         max_matches_per_meeting=per_meeting,
         meeting_ids=meeting_ids,
@@ -866,11 +875,11 @@ def _gather_candidates(
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
     """Hits, widened or deepened where that helps, with nearby passages. Also the recording order."""
     candidates, per_meeting = _search_passages(run, query_tokens, target_headers)
-    run.read_count = len(target_headers)
     if not candidates and target_headers != run.filtered_headers and not (run.deepen and run.prior_headers):
         target_headers = run.filtered_headers
         candidates, per_meeting = _search_passages(run, query_tokens, target_headers)
-        run.read_count = len(target_headers)
+    run.searched_headers = target_headers
+    run.read_count = len(target_headers)
 
     meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
     if run.conn is not None and 1 <= len(meeting_order) <= 4:
@@ -888,7 +897,7 @@ def _gather_candidates(
         named = [
             hit for hit, text in zip(hits, texts)
             if all(tok.casefold() in text for tok in run.period_tokens)
-            and any(tok.casefold() in text for tok in query_tokens)
+            and any(tok.casefold() in text for tok in [*query_tokens, *run.extra_words])
         ]
         candidates = [*named, *candidates]
         meeting_order = list(dict.fromkeys(c["meetingId"] for c in candidates))
@@ -946,6 +955,22 @@ def _rank_and_trim(
     return evidence
 
 
+def _add_language_notes(run: _RetrievalRun, language: Optional[ChatLanguage], result: Dict[str, Any]) -> Dict[str, Any]:
+    """Say when the search by words covered recordings in other languages than the question.
+
+    ``wordRequest`` is what the model needs to give the words in those languages. ``mostlyIn``
+    comes with a search that found nothing, for the hint in Chat.
+    """
+    if language is None or run.conn is None or not run.searched_headers:
+        return result
+    languages = describe_languages(run.conn, run.raw_question, language, run.searched_headers)
+    if languages["search"] and run.ask_for_words and not run.extra_words:
+        result["wordRequest"] = {"languages": languages["search"], "words": result["queryTokens"]}
+    if languages["mostly"] and not result["evidence"]:
+        result["mostlyIn"] = languages["mostly"]
+    return result
+
+
 def retrieve_evidence(
     recordings_dir: str | Path,
     index_path: str | Path,
@@ -959,10 +984,15 @@ def retrieve_evidence(
     sync: bool = True,
     ignore_period: bool = False,
     now: Optional[date | datetime] = None,
+    language: Optional[ChatLanguage] = None,
+    extra_words: Sequence[str] = (),
+    ask_for_words: bool = True,
 ) -> Dict[str, Any]:
     """Route scoped Q&A to full transcripts, targeted passages, or an overview.
 
     ``ignore_period`` searches the whole scope although the question names a period.
+    With ``language``, the language of the question, a search by words also says which other
+    languages the recordings are in. ``extra_words`` are the search words in those languages.
     """
     rec_dir = Path(recordings_dir)
     idx_path = Path(index_path)
@@ -994,6 +1024,8 @@ def retrieve_evidence(
             normalized_scope=normalized_scope,
             block_limit=block_limit,
             ignore_period=ignore_period,
+            extra_words=extra_words,
+            ask_for_words=ask_for_words,
         )
         _parse_question(run, now)
         _resolve_follow_up(run, thread_context, prior_turn_context)
@@ -1036,10 +1068,10 @@ def retrieve_evidence(
         if not candidates:
             if run.follow_up and (run.deepen or not run.topic_tokens) and run.prior_headers:
                 return overview(run.prior_headers)
-            return _build_result(run, "targeted", [], query_tokens)
+            return _add_language_notes(run, language, _build_result(run, "targeted", [], query_tokens))
 
         evidence = _rank_and_trim(run, candidates, meeting_order, token_cap)
-        return _build_result(run, "targeted", evidence, query_tokens)
+        return _add_language_notes(run, language, _build_result(run, "targeted", evidence, query_tokens))
 
     conn: Optional[sqlite3.Connection] = None
     if sync or idx_path.exists():
@@ -1066,6 +1098,16 @@ def retrieve_evidence(
                 pass
 
 
+def read_language_options(payload: Dict[str, Any], language: ChatLanguage) -> Dict[str, Any]:
+    """The arguments of ``retrieve_evidence`` that decide about recordings in other languages."""
+    words = payload.get("extraSearchWords")
+    return {
+        "language": language,
+        "extra_words": [word for word in words if isinstance(word, str)][:MAX_NEW_WORDS] if isinstance(words, list) else [],
+        "ask_for_words": payload.get("searchInOtherLanguages") is not False,
+    }
+
+
 def main() -> None:
     from history_qa.qa_runner import QAPromptBudget
 
@@ -1077,6 +1119,7 @@ def main() -> None:
 
     payload = json.loads(sys.stdin.read() or "{}")
     question = str(payload.get("question") or "")
+    budget = QAPromptBudget(payload, question)
     result = retrieve_evidence(
         Path(args.recordings_dir),
         Path(args.index_path),
@@ -1089,9 +1132,10 @@ def main() -> None:
             if payload.get("maxEvidenceBlocks") is not None
             else None
         ),
-        max_evidence_tokens=QAPromptBudget(payload, question).evidence_tokens(),
+        max_evidence_tokens=budget.evidence_tokens(),
         sync=bool(payload.get("sync", True)),
         ignore_period=payload.get("ignorePeriod") is True,
+        **read_language_options(payload, budget.language),
     )
     print(json.dumps(result, ensure_ascii=False))
 

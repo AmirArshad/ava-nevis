@@ -1,11 +1,11 @@
 (function initChatHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./formatters'));
+    module.exports = factory(require('./formatters'), require('./summary-language-helpers'));
     return;
   }
 
-  root.chatHelpers = factory(root.formatters);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildChatHelpers({ formatEnglishDate }) {
+  root.chatHelpers = factory(root.formatters, root.summaryLanguageHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildChatHelpers({ formatEnglishDate }, { resolveLanguageDisplayName }) {
   const DAY_MS = 24 * 60 * 60 * 1000;
 
   function toStartOfLocalDay(dateObj) {
@@ -543,7 +543,10 @@
     return parts;
   }
 
-  /** The hint about a model that may be weak in other languages. Main puts it on one answer of a chat. */
+  /**
+   * The hint about languages that Main puts on an answer: a model that may be weak in other
+   * languages, once in a chat, or recordings in another language than a question that found nothing.
+   */
   function buildChatLanguageHintView(message) {
     const modelName = message?.modelName || 'This model';
     switch (message?.languageHint) {
@@ -551,6 +554,12 @@
         return { hint: message.languageHint, text: `${modelName} works best in English. Answers in other languages may be less good.` };
       case 'model_language_unstated':
         return { hint: message.languageHint, text: 'Answers of this model in other languages than English may vary.' };
+      case 'recordings_in_other_language': {
+        const names = (message.hintLanguages || []).map(resolveLanguageDisplayName).filter(Boolean);
+        if (names.length === 0) return null;
+        const asking = names.length === 1 ? names[0] : 'one of these languages';
+        return { hint: message.languageHint, text: `These recordings are mostly in ${names.join(' and ')}. Asking in ${asking} may find more.` };
+      }
       default:
         return null;
     }

@@ -12,15 +12,17 @@ const { isLinuxCudaStatusReadyForAdmission } = require('../../main-process/linux
 const { normalizeDistributionCapabilities } = require('../distribution-mode');
 const { buildChatLanguage } = require('./answer-language');
 const { createQaCancelError, resolveLlamaServerBinary } = require('./llama-server-binary');
+const { createSearchWords, needsSearchWords } = require('./search-words');
 
 function createQueuedAnswer(context) {
   const {
     qaState, emitQaProgress, emitModelState, isModelLoaded, resolveEligibility, reportUnloaded,
-    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson, refreshEvidence,
+    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson, refreshEvidence, searchWithWords,
     app, path, fs, platform, distributionMode, pinnedLinuxServer, getSummaryArtifactPath, getSummaryRuntimeDir,
     getSummaryDeviceMemory, resolveCudaStatusForTranscription, resolveSummaryCudaStatus,
     terminateProcessBestEffort, qaTimeoutMs,
   } = context;
+  const addSearchWords = createSearchWords({ runPythonStdinJson, searchWithWords });
 
   /** One signal for a stopped question and for the time limit of the queue. */
   function linkAbortSignals(controller, wallClockOpts) {
@@ -260,11 +262,14 @@ function createQueuedAnswer(context) {
       createCancelError: () => createQaCancelError(),
     });
 
-    /** False when the library changed and nothing matches any more, so there is nothing to answer. */
+    /**
+     * False when there is nothing to answer: the library changed and nothing matches any more, or
+     * the search words in the language of the recordings found nothing either.
+     */
     const hasCurrentEvidence = async () => {
       await refreshEvidence({ chatTurn, signal: combinedController.signal });
       registrar.throwIfCancelled();
-      return chatMode === 'general' || chatTurn.retrieved.evidence.length > 0;
+      return chatMode === 'general' || chatTurn.retrieved.evidence.length > 0 || needsSearchWords(chatTurn);
     };
 
     try {
@@ -293,6 +298,11 @@ function createQueuedAnswer(context) {
       if (binaryInfo.mode === 'none') {
         throw new Error('Local Q&A runtime executable could not be verified.');
       }
+      // The one-shot runner would load the model a second time for the search words.
+      if (binaryInfo.mode !== 'server' && needsSearchWords(chatTurn)) {
+        await searchWithWords({ chatTurn, words: [], signal: combinedController.signal });
+        if (chatTurn.retrieved.evidence.length === 0) return null;
+      }
 
       const checkLiveAdmission = createLiveAdmissionCheck({
         registrar, frozenModelId, frozenArtifact, cudaStatus, summaryCudaStatus,
@@ -305,6 +315,13 @@ function createQueuedAnswer(context) {
       try {
         // Loading takes long enough for another change.
         if (!await hasCurrentEvidence()) return null;
+        if (needsSearchWords(chatTurn)) {
+          await addSearchWords({
+            chatTurn, question, registrar, signal: combinedController.signal, serverUrl, serverToken,
+            inferenceDescriptor: admitted.artifact.inference,
+          });
+          if (!await hasCurrentEvidence()) return null;
+        }
         if (qaState.activeQaRequest && qaState.activeQaRequest.controller === controller) {
           qaState.activeQaRequest.phase = 'generating';
         }

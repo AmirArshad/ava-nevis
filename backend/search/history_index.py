@@ -134,6 +134,7 @@ def _create_schema(conn: sqlite3.Connection, *, defer_fts_triggers: bool = False
             date_iso TEXT NOT NULL,
             duration_sec REAL NOT NULL,
             language TEXT NOT NULL,
+            spoken_language TEXT NOT NULL,
             tag TEXT NOT NULL DEFAULT '',
             speaker_names_hash TEXT NOT NULL DEFAULT '',
             transcript_hash TEXT NOT NULL,

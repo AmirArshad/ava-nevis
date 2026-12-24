@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
-from typing import AbstractSet, Any, Dict, List, Optional, Sequence, Tuple
+from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .index_common import SNIPPET_END, SNIPPET_START, _get_meeting_norm, _strip_sentinels
 from .passages import _build_window_snippet_parts, _parts_to_excerpt, snippet_text_to_parts
@@ -399,6 +399,26 @@ def _query_passages(
     return rows, tokens
 
 
+def find_known_words(conn: sqlite3.Connection, words: Iterable[str], spoken_language: str) -> Set[str]:
+    """The words that somebody says in the recordings in this language."""
+    known = set()
+    for word in words:
+        match_expr, _ = build_fts5_query(word)
+        if match_expr and conn.execute(
+            """
+            SELECT 1
+            FROM passages_fts
+            JOIN passages p ON p.passage_id = passages_fts.rowid
+            JOIN indexed_meetings m ON m.meeting_id = p.meeting_id
+            WHERE passages_fts MATCH ? AND p.kind = 'transcript' AND m.spoken_language = ?
+            LIMIT 1
+            """,
+            (f"{{text}} : ({match_expr})", spoken_language),
+        ).fetchone():
+            known.add(word)
+    return known
+
+
 def list_indexed_meeting_headers(
     conn: sqlite3.Connection,
     *,
@@ -429,6 +449,7 @@ def list_indexed_meeting_headers(
             m.date_iso,
             m.duration_sec,
             m.language,
+            m.spoken_language,
             m.tag,
             m.transcript_hash,
             (CASE WHEN m.summary_hash != '' THEN 1 ELSE 0 END) AS has_summary,
@@ -469,6 +490,7 @@ def list_indexed_meeting_headers(
             "date": str(row["date_iso"] or ""),
             "durationSeconds": float(row["duration_sec"] or 0.0),
             "language": str(row["language"] or ""),
+            "spokenLanguage": str(row["spoken_language"] or ""),
             "tag": str(row["tag"] or ""),
             "transcriptHash": str(row["transcript_hash"] or ""),
             "hasSummary": bool(row["has_summary"]),

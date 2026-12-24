@@ -18,6 +18,7 @@ const { redactSensitiveText } = require('../../ai-progress-sanitizer');
 const { buildChatLanguage, pickLanguageHint } = require('./answer-language');
 const { buildChatHistoryTurns } = require('./chat-history');
 const { HISTORY_QA_CANCEL_CODE, createQaCancelError, awaitAbortable } = require('./llama-server-binary');
+const { buildRecordingsLanguageHint } = require('./search-words');
 const { filterMessagesToScope, summarizePriorTurns } = require('./retrieval-context');
 const { createUsedRecordings } = require('./used-recordings');
 
@@ -102,6 +103,23 @@ function createAskHistorySteps(context) {
     await retrieveEvidence({ chatTurn, ...chatTurn.search, signal });
   }
 
+  /** Searches again with the words of the model. When that fails, the evidence of the first search stays. */
+  async function searchWithWords({ chatTurn, words, signal }) {
+    const { search, retrieved } = chatTurn;
+    if (words.length > 0) {
+      try {
+        await retrieveEvidence({ chatTurn, ...search, signal, extraSearchWords: words });
+        return;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        console.warn('The search with words in the language of the recordings failed:', error?.message || error);
+        endWaitingSession({ chatTurn });
+      }
+    }
+    chatTurn.search = { ...search, extraSearchWords: [] };
+    chatTurn.retrieved = retrieved;
+  }
+
   /** Refuses an answer when a recording it uses changed after the search. */
   function assertEvidenceCurrent({ chatTurn }) {
     const retrieved = chatTurn.retrieved;
@@ -125,7 +143,7 @@ function createAskHistorySteps(context) {
   /** One search. The Python session stays open for the answer when there is any evidence. */
   async function searchOnce({
     chatTurn, controller, signal = controller.signal, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
-    ignorePeriod,
+    ignorePeriod, searchInOtherLanguages, extraSearchWords = [],
   }) {
     endWaitingSession({ chatTurn });
     chatTurn.retrieved = null;
@@ -171,6 +189,8 @@ function createAskHistorySteps(context) {
       ...(priorTurnContext ? { priorTurnContext } : {}),
       ...(chatLanguage ? { chatLanguage } : {}),
       ...(ignorePeriod ? { ignorePeriod } : {}),
+      ...(searchInOtherLanguages ? {} : { searchInOtherLanguages }),
+      ...(extraSearchWords.length > 0 ? { extraSearchWords } : {}),
       sync: false,
     };
     const runRetrieval = () => {
@@ -233,11 +253,11 @@ function createAskHistorySteps(context) {
 
     return {
       evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, records, generation, checkedGeneration: generation,
-      ignorePeriod,
+      ignorePeriod, wordRequest: retrieval.wordRequest || null, mostlyIn: retrieval.mostlyIn || null,
     };
   }
 
-  /** Saves and returns the answer of a question without evidence. No model is loaded for it. */
+  /** Saves and returns the answer of a question without evidence. The model writes none of it. */
   async function answerNoMatch({ chatTurn, options, question }) {
     const { searchedMeetingCount, detectedDateFilter, retrievalMode, ignorePeriod } = chatTurn.retrieved;
     const noMatchAnswer = searchedMeetingCount === 0
@@ -257,6 +277,7 @@ function createAskHistorySteps(context) {
       searchedMeetingCount,
       evidenceCount: 0,
       ...(ignorePeriod ? { ignorePeriod } : {}),
+      ...buildRecordingsLanguageHint(chatTurn.retrieved),
       scope: options.scope || null,
     }, { beforeCommit: chatTurn.assertFresh, newThread: chatTurn.newThread });
     emitQaProgress({
@@ -361,7 +382,7 @@ function createAskHistorySteps(context) {
   }
 
   return {
-    readRequestedModelId, resolveTurnThread, retrieveEvidence, refreshEvidence, assertEvidenceCurrent, answerNoMatch,
+    readRequestedModelId, resolveTurnThread, retrieveEvidence, refreshEvidence, searchWithWords, assertEvidenceCurrent, answerNoMatch,
     saveAnswer, reportFailure,
   };
 }

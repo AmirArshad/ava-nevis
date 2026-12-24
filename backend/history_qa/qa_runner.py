@@ -62,7 +62,7 @@ from .citation_verifier import (
     verify_general_response,
     verify_grounded_response,
 )
-from .retrieval import estimate_token_count, retrieve_evidence
+from .retrieval import estimate_token_count, read_language_options, retrieve_evidence
 
 MAX_HISTORY_TOKENS = 4_000
 MAX_GENERATION_TOKENS = 2_048
@@ -1078,6 +1078,7 @@ def run_two_phase_session(stdin=None, stdout=None) -> None:
         raise ValueError("Two-phase QA runner requires recordingsDir and indexPath.")
 
     question = str(retrieve_payload.get("question") or "").strip()
+    budget = QAPromptBudget(retrieve_payload, question)
     retrieval = retrieve_evidence(
         recordings_dir,
         index_path,
@@ -1090,9 +1091,10 @@ def run_two_phase_session(stdin=None, stdout=None) -> None:
             if retrieve_payload.get("maxEvidenceBlocks") is not None
             else None
         ),
-        max_evidence_tokens=QAPromptBudget(retrieve_payload, question).evidence_tokens(),
+        max_evidence_tokens=budget.evidence_tokens(),
         sync=bool(retrieve_payload.get("sync", False)),
         ignore_period=retrieve_payload.get("ignorePeriod") is True,
+        **read_language_options(retrieve_payload, budget.language),
     )
     evidence = list(retrieval.get("evidence") or [])
     phase1 = {
@@ -1102,6 +1104,7 @@ def run_two_phase_session(stdin=None, stdout=None) -> None:
         "detectedDateFilter": str(retrieval.get("detectedDateFilter") or ""),
         "retrievalMode": str(retrieval.get("retrievalMode") or ""),
         "evidence": evidence,
+        **{key: retrieval[key] for key in ("wordRequest", "mostlyIn") if key in retrieval},
     }
     out_stream.write(json.dumps(phase1, ensure_ascii=False) + "\n")
     out_stream.flush()

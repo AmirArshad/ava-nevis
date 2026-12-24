@@ -6,7 +6,8 @@
 
 const crypto = require('crypto');
 const { normalizeTagsFilter } = require('../renderer/tag-helpers');
-const { LANGUAGE_HINTS } = require('./history-qa/answer-language');
+const { MODEL_LANGUAGE_HINTS } = require('./history-qa/answer-language');
+const { RECORDINGS_LANGUAGE_HINT, readHintLanguages } = require('./history-qa/search-words');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_THREAD_TITLE = 'New chat';
@@ -194,8 +195,11 @@ function sanitizeMessage(raw) {
       // The question was asked over everything, and Retry asks it that way again.
       entry.ignorePeriod = true;
     }
-    if (LANGUAGE_HINTS.includes(raw.languageHint)) {
+    const hintLanguages = readHintLanguages(raw.hintLanguages);
+    if (MODEL_LANGUAGE_HINTS.includes(raw.languageHint)) {
       entry.languageHint = raw.languageHint;
+    } else if (raw.languageHint === RECORDINGS_LANGUAGE_HINT && hintLanguages.length > 0) {
+      Object.assign(entry, { languageHint: raw.languageHint, hintLanguages });
     }
     if (raw.chatMode === 'general' || raw.chatMode === 'grounded') {
       entry.chatMode = raw.chatMode;
@@ -475,6 +479,7 @@ function createChatThreadStore(deps) {
       ignorePeriod = false,
       languageRequest = null,
       languageHint = null,
+      hintLanguages = [],
       modelId = null,
       modelName = null,
       scope = null,
@@ -516,6 +521,7 @@ function createChatThreadStore(deps) {
         inspectedSources,
         ignorePeriod,
         languageHint,
+        hintLanguages,
         modelId,
         modelName,
       });

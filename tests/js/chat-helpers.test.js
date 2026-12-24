@@ -547,5 +547,9 @@ test('the hint about the model names it, and only for an answer that carries one
   });
   assert.equal(buildChatLanguageHintView({ role: 'assistant', languageHint: 'model_language_unstated' }).text,
     'Answers of this model in other languages than English may vary.');
+  const recordings = (...hintLanguages) => buildChatLanguageHintView({ role: 'assistant', languageHint: 'recordings_in_other_language', hintLanguages })?.text;
+  assert.equal(recordings('it'), 'These recordings are mostly in Italian. Asking in Italian may find more.');
+  assert.equal(recordings('fa', 'de'), 'These recordings are mostly in Persian and German. Asking in one of these languages may find more.');
+  assert.equal(recordings(), undefined);
   for (const other of [message, { ...message, languageHint: 'x' }, { ...message, languageHint: 'constructor' }, null]) assert.equal(buildChatLanguageHintView(other), null);
 });

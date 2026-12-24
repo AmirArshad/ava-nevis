@@ -1960,6 +1960,7 @@ def test_null_duration_sec_does_not_outrank_stronger_bm25_match(tmp_path):
                 date_iso TEXT NOT NULL,
                 duration_sec REAL,
                 language TEXT NOT NULL,
+                spoken_language TEXT NOT NULL,
                 tag TEXT NOT NULL DEFAULT '',
                 speaker_names_hash TEXT NOT NULL DEFAULT '',
                 transcript_hash TEXT NOT NULL,

@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+from common.text_language import detect_text_language
 
 from .index_common import (
     INDEX_SCHEMA_VERSION,
@@ -29,6 +32,8 @@ from .passages import (
 from .win_files import directory_change_times
 
 INDEX_FINGERPRINT_VERSION = "fp-v3"
+
+_LANGUAGE_CODE_RE = re.compile(r"([a-z]{2,3})(?:[-_][a-z0-9]+)*")
 
 _RACY_MTIME_WINDOW_NS = 25_000_000
 
@@ -794,6 +799,14 @@ def _build_passages_for_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any
     return passages
 
 
+def _find_spoken_language(snapshot: Dict[str, Any], passages: Sequence[Dict[str, Any]]) -> str:
+    """The language of the transcript's words, else the one saved with the recording, else ''."""
+    spoken = "\n".join(passage["text"] for passage in passages if passage["kind"] == "transcript")
+    saved = _LANGUAGE_CODE_RE.fullmatch(snapshot["language"].casefold())
+    saved_code = saved.group(1) if saved else ""
+    return detect_text_language(spoken, hint=saved_code) or saved_code
+
+
 def _try_noop_sync_fast_path(
     conn: sqlite3.Connection,
     recordings_dir: Path,
@@ -962,6 +975,7 @@ def _write_fresh_index(
     passage_rows = []
     for snap in snapshots:
         mid = snap["meeting_id"]
+        passages = _build_passages_for_snapshot(snap)
         meeting_rows.append(
             (
                 mid,
@@ -969,6 +983,7 @@ def _write_fresh_index(
                 snap["date_iso"],
                 snap["duration_sec"],
                 snap["language"],
+                _find_spoken_language(snap, passages),
                 snap["tag"],
                 snap["speaker_names_hash"],
                 snap["transcript_hash"],
@@ -982,7 +997,7 @@ def _write_fresh_index(
             file_stat_rows.append(
                 (mid, snap["transcript_sig"], snap["captions_sig"], snap["summary_sig"])
             )
-        for p in _build_passages_for_snapshot(snap):
+        for p in passages:
             passage_rows.append(
                 (
                     mid,
@@ -1006,10 +1021,10 @@ def _write_fresh_index(
             conn.executemany(
                 """
                 INSERT INTO indexed_meetings (
-                    meeting_id, title, date_iso, duration_sec, language,
+                    meeting_id, title, date_iso, duration_sec, language, spoken_language,
                     tag, speaker_names_hash,
                     transcript_hash, summary_hash, captions_hash, title_hash, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 meeting_rows,
             )
@@ -1091,10 +1106,10 @@ def _write_incremental_index(
             conn.execute(
                 """
                 INSERT OR REPLACE INTO indexed_meetings (
-                    meeting_id, title, date_iso, duration_sec, language,
+                    meeting_id, title, date_iso, duration_sec, language, spoken_language,
                     tag, speaker_names_hash,
                     transcript_hash, summary_hash, captions_hash, title_hash, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     mid,
@@ -1102,6 +1117,7 @@ def _write_incremental_index(
                     snap["date_iso"],
                     snap["duration_sec"],
                     snap["language"],
+                    _find_spoken_language(snap, passages),
                     snap["tag"],
                     snap["speaker_names_hash"],
                     snap["transcript_hash"],

@@ -60,6 +60,7 @@ const { createQueuedAnswer } = require('./history-qa/ask-history-queue');
 const { createAskHistorySteps } = require('./history-qa/ask-history-steps');
 const { createLlamaServerLifecycle } = require('./history-qa/llama-server-lifecycle');
 const { createQaSession } = require('./history-qa/qa-session');
+const { needsSearchWords } = require('./history-qa/search-words');
 
 const HISTORY_QA_MODEL_STATE_CHANNEL = 'history-qa-model-state';
 const HISTORY_QA_PROGRESS_CHANNEL = 'history-qa-progress';
@@ -232,7 +233,7 @@ function createHistoryQaService(deps) {
   });
 
   const {
-    readRequestedModelId, resolveTurnThread, retrieveEvidence, refreshEvidence, assertEvidenceCurrent, answerNoMatch,
+    readRequestedModelId, resolveTurnThread, retrieveEvidence, refreshEvidence, searchWithWords, assertEvidenceCurrent, answerNoMatch,
     saveAnswer, reportFailure,
   } = createAskHistorySteps({
     qaState, emitQaProgress, isModelLoaded, resolveRetiredReplacementEligibility, startTwoPhaseQaSession,
@@ -242,7 +243,7 @@ function createHistoryQaService(deps) {
 
   const { runQueuedAnswer } = createQueuedAnswer({
     qaState, emitQaProgress, emitModelState, isModelLoaded, resolveEligibility, reportUnloaded,
-    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson, refreshEvidence,
+    confirmSummaryProcessExit, unloadModel, buildRuntimeSpawnEnv, ensureServerRunning, runPythonStdinJson, refreshEvidence, searchWithWords,
     app, path, fs, platform, distributionMode, pinnedLinuxServer, getSummaryArtifactPath, getSummaryRuntimeDir,
     getSummaryDeviceMemory, resolveCudaStatusForTranscription, resolveSummaryCudaStatus,
     terminateProcessBestEffort, qaTimeoutMs,
@@ -314,10 +315,12 @@ function createHistoryQaService(deps) {
         await retrieveEvidence({
           chatTurn, controller, question, effectiveScope, modeIsolatedMessages, chatMode, activeContextTokens,
           ignorePeriod: options.ignorePeriod === true,
+          searchInOtherLanguages: options.searchInOtherLanguages !== false,
         });
 
-        // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM!
-        if (chatTurn.retrieved.evidence.length === 0) {
+        // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM! The one exception is
+        // a question in another language than the recordings: only the model can name their words.
+        if (chatTurn.retrieved.evidence.length === 0 && !needsSearchWords(chatTurn)) {
           chatTurn.assertFresh();
           return await answerNoMatch({ chatTurn, options, question });
         }
@@ -337,15 +340,25 @@ function createHistoryQaService(deps) {
 
       const queueRunner = runQueuedCompute || ((action) => enqueueAiComputeAction(() => enqueueGpuResourceActionForQa(action)));
 
-      const qaResult = await awaitAbortable(queueRunner(async () => runWallClockComputeAction({
-        timeoutMs: qaTimeoutMs,
-        label: 'Local history Q&A',
-        terminateProcess: terminateProcessBestEffort,
-        action: (wallClockRegister, wallClockOpts) => runQueuedAnswer({
-          chatTurn, controller, wallClockRegister, wallClockOpts, question, chatMode, frozenModelId, frozenArtifact,
-          activeContextTokens,
-        }),
-      })), controller.signal);
+      const firstRetrieved = chatTurn.retrieved;
+      let qaResult = null;
+      try {
+        qaResult = await awaitAbortable(queueRunner(async () => runWallClockComputeAction({
+          timeoutMs: qaTimeoutMs,
+          label: 'Local history Q&A',
+          terminateProcess: terminateProcessBestEffort,
+          action: (wallClockRegister, wallClockOpts) => runQueuedAnswer({
+            chatTurn, controller, wallClockRegister, wallClockOpts, question, chatMode, frozenModelId, frozenArtifact,
+            activeContextTokens,
+          }),
+        })), controller.signal);
+      } catch (error) {
+        // A question that found nothing needed no model, so it does not fail when the model does.
+        const nothingFound = [firstRetrieved, chatTurn.retrieved].every((retrieved) => !retrieved?.evidence.length);
+        if (controller.signal.aborted || isGeneralChat || !nothingFound) throw error;
+        console.warn('Could not search in the language of the recordings:', error?.message || error);
+        chatTurn.retrieved = firstRetrieved;
+      }
 
       chatTurn.assertFresh();
       // A second search in the queue found nothing.
