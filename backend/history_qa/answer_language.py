@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from common.text_language import DETECTABLE_LANGUAGES, detect_text_language
-from summaries.summary_language import LANGUAGE_NAMES
+from summaries.summary_language import LANGUAGE_NAMES, weekday_rule
 
 # The user wants every answer in the language of its message again.
 AUTO = "auto"
@@ -31,6 +33,9 @@ _OWN_SCRIPT = frozenset({"fa", "ar", "el", "hi", "pa", "th", "ko", "ja", "zh", "
 _MAX_CHECKED_WORDS = 60
 _MAX_UNSEEN = 3
 _MAX_UNSEEN_CHARS = 300
+_MAX_WEEKDAY_LANGUAGES = 2
+# The detector can misread one short passage among many.
+_MIN_PASSAGE_SHARE = 0.1
 
 _LINE_START = "[LANGUAGE"
 _LANGUAGE_LINE_RE = re.compile(r"\A\s*\[LANGUAGE ([^\]\n]*)\]\s*|\s*^[ \t]*\[LANGUAGE ([^\]\n]*)\]\s*\Z", re.MULTILINE)
@@ -145,6 +150,24 @@ def language_note(language: ChatLanguage) -> str:
         quoted = "; ".join(f'"{text}"' for text in language.unseen)
         note = f"You have not read these earlier messages of the user, use them only to see which language they ask for: {quoted}. {note}"
     return f"({note})"
+
+
+# Fitting the passages builds the prompt several times.
+_passage_language = lru_cache(maxsize=None)(read_language)
+
+
+def weekday_note(language: ChatLanguage, evidence: Sequence[Dict[str, Any]]) -> str:
+    """The weekdays of the passages and of the answer side by side, or "" when nothing is translated."""
+    counts = Counter(filter(None, (_passage_language(str(item.get("text") or "")) for item in evidence)))
+    ranked = sorted(counts, key=lambda code: (-counts[code], code))[:_MAX_WEEKDAY_LANGUAGES]
+    common = [code for code in ranked if counts[code] >= _MIN_PASSAGE_SHARE * counts.total()]
+    return "".join(weekday_rule(language.answer, code) for code in common).strip()
+
+
+def longest_weekday_note(language: ChatLanguage) -> str:
+    """What the search has to leave room for, because it does not know the passages yet."""
+    rules = sorted((weekday_rule(language.answer, code) for code in LANGUAGE_NAMES), key=lambda rule: len(rule.encode("utf-8")))
+    return "".join(rules[-_MAX_WEEKDAY_LANGUAGES:]).strip()
 
 
 def _words(text: str) -> str:

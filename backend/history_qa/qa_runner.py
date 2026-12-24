@@ -43,11 +43,13 @@ from .answer_language import (
     ChatLanguage,
     hide_language_line,
     language_note,
+    longest_weekday_note,
     read_language,
     read_language_request,
     resolve_chat_language,
     split_language_line,
     unquote_translations,
+    weekday_note,
 )
 from .citation_verifier import (
     INSUFFICIENT_EVIDENCE_MESSAGE,
@@ -389,7 +391,9 @@ def build_qa_messages(
 
     turns = bound_conversation_history(history, max_tokens=history_max_tokens)
     digest = next((turn["content"] for turn in turns if turn["role"] == "context"), "")
-    answer_in = f"{language_note(language or resolve_chat_language(question))}\n{_MARKS_NOTE}"
+    language = language or resolve_chat_language(question)
+    # The marks stay last: they are what a small model forgets first.
+    answer_in = "\n".join(filter(None, (language_note(language), weekday_note(language, evidence), _MARKS_NOTE)))
     messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
     if retrieval_mode == "direct_full" and evidence_lines:
         # Place immutable full-scope evidence before conversation turns (strictly in
@@ -492,7 +496,7 @@ class QAPromptBudget:
         # Allow small-context models to retain some evidence by reducing their generation reserve.
         available = self.context_limit - self.message_tokens(self.messages([]))
         reserve = self._reserve_for_evidence(available)
-        available -= reserve
+        available -= reserve + estimate_token_count(longest_weekday_note(self.language))
         if self.evidence_limit is not None:
             available = min(available, int(self.evidence_limit))
         return max(0, available)

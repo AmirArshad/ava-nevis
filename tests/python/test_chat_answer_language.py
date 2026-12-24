@@ -448,3 +448,78 @@ def test_the_server_is_held_to_the_shape_of_the_second_try(ask, monkeypatch):
     assert formats[0] is None
     sources = formats[1]["json_schema"]["schema"]["properties"]["sources"]
     assert (formats[1]["type"], sources["required"]) == ("json_schema", ["1"])
+
+
+# --- Weekdays -----------------------------------------------------------------------------------
+
+FA_EN = (
+    "Translate each weekday with this table, never from memory. The weekdays in Persian = English: دوشنبه = Monday, "
+    "سه‌شنبه = Tuesday, چهارشنبه = Wednesday, پنجشنبه = Thursday, جمعه = Friday, شنبه = Saturday, یکشنبه = Sunday."
+)
+SPOKEN = {
+    "fa": f"{PERSIAN} این را پنجشنبه گفتند.",
+    "it": f"{ITALIAN} Questa è la data per tutti.",
+    "en": "The price is fixed and it will not change before Friday, Marco said to all of them.",
+    "de": "Der Preis ist fest und wird sich nicht bis Freitag ändern, das haben wir auch gesagt.",
+}
+
+
+def _weekdays(question, *spoken, mode="targeted", **chat):
+    """The line about weekdays after a question, or None."""
+    evidence = [{**PRICE, "evidenceId": f"E{number}", "text": SPOKEN.get(code, code)} for number, code in enumerate(spoken, 1)]
+    messages = build_qa_messages(question=question, evidence=evidence, retrieval_mode=mode, language=resolve_chat_language(question, chat))
+    language, *weekdays, marks = messages[-1]["content"].split("\n\n")[-1].split("\n")
+    # What the model forgets first stays last.
+    assert language.startswith("(Answer in ") and marks.startswith("(End every paragraph")
+    assert not any("weekday" in message["content"] for message in messages[:-1])
+    return "\n".join(weekdays) or None
+
+
+def test_the_weekdays_of_both_languages_stand_before_the_line_about_marks():
+    for mode in ("targeted", "direct_full"):
+        assert _weekdays(ENGLISH_QUESTION, "fa", mode=mode) == FA_EN
+    assert "Persian: Monday = دوشنبه, Tuesday" in _weekdays("درباره قیمت چه گفتند؟", "en")
+    # The language that the user asked for earlier decides.
+    assert "in Persian = French: دوشنبه = lundi" in _weekdays(ENGLISH_QUESTION, "fa", requested="fr")
+    assert "in English = French" in _weekdays(ENGLISH_QUESTION, "en", requested="fr")
+
+
+def test_only_the_two_most_common_languages_of_the_passages_count():
+    both = _weekdays(ENGLISH_QUESTION, "it", "fa", "fa", "it", "it", "de")
+    assert both.count("The weekdays in") == 2
+    assert both.index("in Italian = English") < both.index("in Persian = English")
+    assert "German" not in both
+    assert _weekdays(ENGLISH_QUESTION, "en", "en", "fa") == FA_EN
+    assert _weekdays(ENGLISH_QUESTION, "en", "en", "it", "it", "fa").count("The weekdays in") == 1
+    # One passage among many can be a slip of the detector.
+    assert _weekdays(ENGLISH_QUESTION, *["en"] * 20, "fa") is None
+
+
+@pytest.mark.parametrize("question, spoken, chat", [
+    (ENGLISH_QUESTION, "en", {}),
+    ("Marco?", "fa", {}),
+    (ENGLISH_QUESTION, "Marco, Roma.", {}),
+    # A language without weekday names in the table.
+    (ENGLISH_QUESTION, "fa", {"requested": "no"}),
+])
+def test_without_two_known_languages_there_are_no_weekdays(question, spoken, chat):
+    assert _weekdays(question, spoken, **chat) is None
+
+
+@pytest.mark.parametrize("mode", ["targeted", "direct_full"])
+def test_the_search_leaves_room_for_the_weekdays(mode, monkeypatch):
+    """The search does not know yet what the passages are in."""
+    budget = qa_runner.QAPromptBudget({"contextTokens": 8192, "retrievalMode": mode}, ENGLISH_QUESTION)
+    evidence = []
+    # The search counts the passages alone.
+    monkeypatch.setattr(qa_runner, "weekday_note", lambda *_: "")
+    while True:
+        item = {**PRICE, "evidenceId": f"E{len(evidence) + 1}", "text": SPOKEN["fa" if len(evidence) % 2 else "it"]}
+        used = budget.message_tokens(budget.messages([*evidence, item])) - budget.message_tokens(budget.messages([]))
+        if used > budget.evidence_tokens():
+            break
+        evidence.append(item)
+    monkeypatch.undo()
+    fitted, messages = budget.fit_evidence(evidence)
+    assert len(fitted) == len(evidence) > 10
+    assert messages[-1]["content"].count("The weekdays in") == 2
