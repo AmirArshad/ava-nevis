@@ -55,6 +55,7 @@ from .summary_pipeline import (
     SummaryOutputTruncatedError,
     SummaryValidationError,
     assert_summary_grounded_in_transcript,
+    may_deny_transcript,
     build_chunk_summary_messages,
     build_final_merge_messages,
     chunk_transcript,
@@ -75,6 +76,7 @@ DEFAULT_PROFILE = "balanced"
 LANGUAGE_SOURCES = ("recording", "chosen")
 TRANSCRIPT_CHANGED_MESSAGE = "The transcript changed. Open Prepare summary and try again."
 MAX_SUMMARY_REPAIR_ATTEMPTS = 1
+UNGROUNDED_RETRY_MESSAGE = "Regenerating summary after ungrounded model output."
 MAX_CHUNK_OVERFLOW_SPLITS = 3
 MAX_CHUNK_CALIBRATION_PASSES = 3
 MAX_TOKEN_COUNT_FAILURES = 3
@@ -278,10 +280,28 @@ def run_summary_prompt_with_repair(
 
     A summary that does not pass gets one more try, within the same budget as a repair. After
     that the better of the two is kept as UNSURE: a finished summary is never thrown away.
+    A first reply that mentions a missing transcript gets the same second try. It is used only
+    when that try gives nothing better, and never when it is a refusal and little else.
     """
+
+    def language_verdict(summary: Dict[str, Any]) -> str:
+        return check_output_language(
+            summary,
+            language,
+            runtime,
+            run_prompt,
+            work_path,
+            repair_name,
+            tag=template_id,
+            transcript_language=transcript_language,
+            count_tokens=count_tokens,
+            max_prompt_tokens=max_prompt_tokens,
+        )
+
     current_prompt_path = prompt_path
     last_error: Optional[ValueError] = None
     doubtful: Optional[Dict[str, Any]] = None
+    held: Optional[Dict[str, Any]] = None
     template_id = resolve_template_id(tag, fallback="meeting") if tag is not None else None
     summary_schema = build_summary_json_schema(template_id or "meeting")
 
@@ -291,20 +311,13 @@ def run_summary_prompt_with_repair(
             raw_output = run_prompt(runtime, str(current_prompt_path), max_tokens)
             summary = repair_summary_json(raw_output, tag=template_id)
             summary = assert_summary_grounded_in_transcript(summary, chunk_text, tag=template_id)
+            if attempt == 0 and may_deny_transcript(summary, chunk_text, tag=template_id):
+                held = summary
+                emit_progress(meeting_id, "json-repair", UNGROUNDED_RETRY_MESSAGE)
+                continue
             if not language:
                 return summary, None
-            verdict = check_output_language(
-                summary,
-                language,
-                runtime,
-                run_prompt,
-                work_path,
-                repair_name,
-                tag=template_id,
-                transcript_language=transcript_language,
-                count_tokens=count_tokens,
-                max_prompt_tokens=max_prompt_tokens,
-            )
+            verdict = language_verdict(summary)
             if verdict == PASSED:
                 return summary, PASSED
             # The later one, unless it is certainly in another language.
@@ -319,7 +332,7 @@ def run_summary_prompt_with_repair(
             current_prompt_path = prompt_path
         except (SummaryRuntimeError, OSError, subprocess.SubprocessError):
             # The second try failed or timed out: the first summary is kept.
-            if doubtful is None:
+            if doubtful is None and held is None:
                 raise
             break
         except SummaryValidationError as exc:
@@ -334,7 +347,7 @@ def run_summary_prompt_with_repair(
                 "json-repair",
                 "Regenerating a more concise summary after reaching the output length limit."
                 if truncated
-                else "Regenerating summary after ungrounded model output."
+                else UNGROUNDED_RETRY_MESSAGE
                 if denied_transcript
                 else "Repairing malformed summary JSON.",
             )
@@ -400,6 +413,13 @@ def run_summary_prompt_with_repair(
             )
             current_prompt_path = repair_prompt_path
 
+    if held is not None:
+        # The second try failed, was a refusal, or is in doubt about its language.
+        if not language:
+            return held, None
+        if language_verdict(held) == PASSED:
+            return held, PASSED
+        doubtful = doubtful or held
     if doubtful is not None:
         return doubtful, UNSURE
     raise last_error or SummaryValidationError("summary JSON repair failed")

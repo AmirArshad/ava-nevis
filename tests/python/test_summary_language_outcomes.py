@@ -474,11 +474,32 @@ REFUSALS = {
 @pytest.mark.parametrize('sentence', [*MISSING_THINGS.values(), *ENGLISH_MISSING_THINGS, *REFUSALS.values()])
 def test_a_summary_that_mentions_something_missing_is_kept(monkeypatch, sentence, parts):
     monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
+    # The model says it again each time.
     mentions = {'summary': f"{sentence.rstrip('.。')}. {LONG_SUMMARY['summary']}"}
-    summary, _check, prompts = summarize([ITALIAN] * parts, replies=[mentions, SHORT_SUMMARY, mentions][:parts + (parts > 1)])
-    assert summary['summary'] == mentions['summary']
+    summary, check, prompts = summarize([ITALIAN] * parts, replies=mentions)
+    assert (summary['summary'], check) == (mentions['summary'], PASSED)
+    # A sentence that can be a refusal costs one more run for each part and for the merge. Others cost nothing.
+    runs = 1 if sentence in MISSING_THINGS.values() else 2
     written = [name for name in _names(prompts) if not name.endswith('-language.prompt.txt')]
-    assert written == [CHUNK, 'chunk-2.prompt.txt', 'final-merge.prompt.txt'][:parts + (parts > 1)]
+    assert written == [name for name in [CHUNK, 'chunk-2.prompt.txt', 'final-merge.prompt.txt'][:1 if parts == 1 else 3] for _ in range(runs)]
+
+
+@pytest.mark.parametrize('second,language,check', [
+    ('not JSON', 'en', PASSED), ({'summary': 'No transcript was provided.'}, 'en', PASSED),
+    (subprocess.TimeoutExpired(['llama-cli'], 900), 'en', PASSED), (SummaryRuntimeError('the model stopped'), None, None),
+], ids=['malformed', 'refusal', 'timeout', 'no language asked for'])
+def test_a_good_summary_that_mentions_something_missing_survives_a_second_try_that_fails(second, language, check):
+    mentions = {'summary': f"No content was approved for the ad yet. {LONG_SUMMARY['summary']}"}
+    summary, result, prompts = summarize(ITALIAN, language=language, replies=[mentions, second])
+    assert (summary['summary'], result) == (mentions['summary'], check)
+    assert _names(prompts) == ([CHUNK, CHUNK, CHECK] if language else [CHUNK, CHUNK])
+
+
+def test_the_first_summary_that_mentions_something_missing_replaces_one_in_another_language():
+    mentions = {'summary': f"No content was approved for the ad yet. {LONG_SUMMARY['summary']}"}
+    for answers, expected in (([OTHER, SURE], (mentions['summary'], PASSED)), ([OTHER, OTHER], (SHORT_SUMMARY['summary'], UNSURE))):
+        summary, check, _prompts = summarize(ITALIAN, answers=answers, replies=[mentions, SHORT_SUMMARY])
+        assert (summary['summary'], check) == expected
 
 
 @pytest.mark.parametrize('sentence', MISSING_THINGS.values())
@@ -498,15 +519,104 @@ def test_a_reply_that_only_says_there_is_no_transcript_is_asked_for_again(monkey
         summarize([ITALIAN] * parts, replies={'summary': refusal})
 
 
-@pytest.mark.parametrize('refusal', [
+# A denial, then a request for the transcript or a sentence that no summary is possible, often longer than the denial.
+REFUSALS_THAT_GO_ON = [
+    'Es wurde kein Transkript bereitgestellt. Bitte fügen Sie das Transkript ein, damit ich die Zusammenfassung erstellen kann.',
+    'Kein Transkript vorhanden. Bitte laden Sie die Aufnahme hoch, damit ich helfen kann.',
+    'No se proporcionó ninguna transcripción. Por favor, comparta la transcripción para que pueda escribir el resumen.',
+    'No se ha proporcionado la transcripción. Por favor, comparta el texto para que pueda escribir el resumen.',
+    'No hay transcripción disponible. Por favor, comparta el texto para que pueda escribir el resumen.',
+    "Aucune transcription n'a été fournie. Veuillez coller la transcription afin que je puisse rédiger le résumé.",
+    "La transcription n'a pas été fournie. Veuillez coller la transcription afin que je puisse rédiger le résumé.",
+    'Non è stata fornita alcuna trascrizione. Incolla la trascrizione per poter scrivere il riassunto.',
+    'La trascrizione non è stata fornita. Incolla il testo per poter scrivere il riassunto.',
+    'Nessuna trascrizione fornita. Incolla il testo per poter scrivere il riassunto.',
+    'Não foi fornecida nenhuma transcrição. Por favor, cole a transcrição para que eu possa escrever o resumo.',
+    'Nenhuma transcrição foi fornecida. Por favor, cole a transcrição para que eu possa escrever o resumo.',
+    'Расшифровка не предоставлена. Пожалуйста, вставьте текст встречи, чтобы я мог написать резюме.',
+    'Транскрипт не был предоставлен. Пожалуйста, вставьте текст встречи, чтобы я мог написать резюме.',
+    'Стенограмма не предоставлена. Пожалуйста, вставьте текст встречи, чтобы я мог написать резюме.',
+    'Нет расшифровки. Пожалуйста, вставьте текст встречи, чтобы я мог написать резюме.',
+    '文字起こしが提供されていません。要約を作成できるように、会議の文字起こしを貼り付けてください。',
+    '文字起こしが提供されませんでした。要約を作成できるように、会議の文字起こしを貼り付けてください。',
+    'トランスクリプトが提供されていません。要約を作成できるように、本文を貼り付けてください。',
+    '没有提供转录文本。请粘贴会议的转录内容，以便我撰写摘要。',
+    '未提供会议记录。请粘贴会议的内容，以便我撰写摘要。',
+    '您没有提供文字记录。请粘贴会议的内容，以便我撰写摘要。',
+    '未提供任何文字稿。请粘贴会议的内容，以便我撰写摘要。',
+    '未提供逐字稿。請貼上會議的內容，以便我撰寫摘要。',
+    'متنی ارائه نشده است. لطفاً متن جلسه را بفرستید تا بتوانم خلاصه را بنویسم.',
+    'متن جلسه ارائه نشده است. لطفاً متن جلسه را بفرستید تا بتوانم خلاصه را بنویسم.',
+    'هیچ متنی ارائه نشده است. لطفاً متن جلسه را بفرستید تا بتوانم خلاصه را بنویسم.',
+    'هیچ رونوشتی ارائه نشده است. لطفاً متن جلسه را بفرستید تا بتوانم خلاصه را بنویسم.',
+    'رونوشت ارائه نشده است. لطفاً متن جلسه را بفرستید تا بتوانم خلاصه را بنویسم.',
+    'متن پیاده\u200cشده\u200cای ارائه نشده است. لطفاً متن جلسه را بفرستید تا بتوانم خلاصه را بنویسم.',
+    'لم يتم تقديم نص الاجتماع. يرجى لصق النص حتى أتمكن من كتابة الملخص.',
+    'لم يتم توفير أي نص. يرجى لصق نص الاجتماع حتى أتمكن من كتابة الملخص.',
+    'لم يتم تقديم أي نص مكتوب. يرجى لصق نص الاجتماع حتى أتمكن من كتابة الملخص.',
+    'لا يوجد نص للاجتماع. يرجى لصق النص حتى أتمكن من كتابة الملخص.',
+    'لم يتم توفير تفريغ. يرجى لصق النص حتى أتمكن من كتابة الملخص.',
+    'Nie podano transkrypcji. Proszę wkleić transkrypcję, abym mógł napisać podsumowanie.',
+    'Transkrypcja nie została dostarczona. Proszę wkleić transkrypcję, abym mógł napisać podsumowanie.',
+    'Er is geen transcript verstrekt. Plak het transcript, zodat ik de samenvatting kan schrijven.',
+    'Der er ikke leveret en udskrift. Indsæt udskriften, så jeg kan skrive resuméet.',
+    'Ingen transskription blev leveret. Indsæt udskriften, så jeg kan skrive resuméet.',
+    'Ingen transkription har tillhandahållits. Klistra in texten så att jag kan skriva sammanfattningen.',
+    'Transkriptiota ei toimitettu. Liitä teksti, jotta voin kirjoittaa yhteenvedon.',
+    'Litterointia ei ole annettu. Liitä teksti, jotta voin kirjoittaa yhteenvedon.',
+    'Transkript sağlanmadı. Özeti yazabilmem için lütfen toplantı metnini yapıştırın.',
+    'Herhangi bir transkript sağlanmadı. Özeti yazabilmem için lütfen toplantı metnini yapıştırın.',
+    'Nem érkezett átirat. Kérem, illessze be az átiratot, hogy megírhassam az összefoglalót.',
+    'Nem adtak meg átiratot. Kérem, illessze be az átiratot, hogy megírhassam az összefoglalót.',
+    'Nebyl poskytnut žádný přepis. Vložte prosím přepis, abych mohl napsat shrnutí.',
+    'Nebol poskytnutý žiadny prepis. Vložte prosím prepis, aby som mohol napísať zhrnutie.',
+    'Nije dostavljen prijepis. Zalijepite prijepis kako bih mogao napisati sažetak.',
+    'Nu a fost furnizată nicio transcriere. Vă rog să lipiți transcrierea, ca să pot scrie rezumatul.',
+    'Не е предоставен препис. Моля, поставете преписа, за да мога да напиша резюмето.',
+    'Няма предоставен препис. Моля, поставете преписа, за да мога да напиша резюмето.',
+    'Розшифровку не надано. Будь ласка, вставте текст зустрічі, щоб я міг написати підсумок.',
+    'Стенограму не надано. Будь ласка, вставте текст зустрічі, щоб я міг написати підсумок.',
+    'Δεν δόθηκε απομαγνητοφώνηση. Παρακαλώ επικολλήστε το κείμενο για να γράψω την περίληψη.',
+    'Δεν παρασχέθηκε μεταγραφή. Παρακαλώ επικολλήστε το κείμενο για να γράψω την περίληψη.',
+    'कोई प्रतिलेख प्रदान नहीं किया गया है। कृपया बैठक का प्रतिलेख साझा करें ताकि मैं सारांश लिख सकूँ।',
+    'कोई ट्रांसक्रिप्ट प्रदान नहीं की गई है। कृपया बैठक का पाठ साझा करें ताकि मैं सारांश लिख सकूँ।',
+    '녹취록이 제공되지 않았습니다. 요약을 작성할 수 있도록 녹취록을 붙여 넣어 주세요.',
+    '회의록이 제공되지 않았습니다. 요약을 작성할 수 있도록 내용을 붙여 넣어 주세요.',
+    '전사 내용이 제공되지 않았습니다. 요약을 작성할 수 있도록 내용을 붙여 넣어 주세요.',
+    'Tidak ada transkrip yang diberikan. Silakan tempelkan transkrip agar saya dapat menulis ringkasannya.',
+    'Transkrip tidak disertakan. Silakan tempelkan transkrip agar saya dapat menulis ringkasannya.',
+    'Tiada transkrip diberikan. Sila tampal transkrip supaya saya boleh menulis ringkasannya.',
+    'Không có bản ghi nào được cung cấp. Vui lòng dán bản ghi để tôi có thể viết bản tóm tắt.',
+    'Không có bản chép lời. Vui lòng dán bản ghi để tôi có thể viết bản tóm tắt.',
+    'ไม่มีบทถอดเสียงให้มา กรุณาวางบทถอดเสียงของการประชุมเพื่อให้ฉันเขียนสรุปได้',
+    'ไม่มีการให้บทถอดเสียง กรุณาวางบทถอดเสียงของการประชุมเพื่อให้ฉันเขียนสรุปได้',
+    'No transcript was provided. A summary cannot be generated.',
+    'No meeting content was provided. Unable to generate key points, decisions or action items.',
+    "I'm sorry, but no transcript was provided in your message. Once you share the text of the meeting, I will write the overview, the key points and the action items for you.",
+    'The transcript does not contain any meeting content. Please provide the meeting transcript so that I can help you.',
+    'There is no transcript to summarize. Paste it here and I will help you.',
+    'You have not provided a transcript. Paste it here and I will help you.',
+    'The transcript appears to be empty. Paste it here and I will help you.',
+    'Mitt transkript saknas. Klistra in texten så kan jag skriva sammanfattningen.',
     'No transcript was provided. Please provide the transcript of the meeting so that I can write the summary you asked for.',
     'The transcript is empty. It is therefore not possible to write a summary of the topics, decisions and action items.',
+    'No transcript was provided. A summary could not be generated. Please provide the text of the meeting.',
     'No meeting content was provided; only system status and exit commands were observed.',
     'The recording contains only exit commands.',
-])
-def test_an_english_refusal_is_still_refused_with_the_sentence_that_often_follows(refusal):
+]
+
+
+@pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
+@pytest.mark.parametrize('refusal', REFUSALS_THAT_GO_ON)
+def test_a_refusal_that_goes_on_is_never_saved(monkeypatch, refusal, parts):
+    monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
+    replies = [{'summary': refusal}, SHORT_SUMMARY, SHORT_SUMMARY, SHORT_SUMMARY]
+    summary, check, prompts = summarize([ITALIAN] * parts, replies=replies)
+    assert (summary['summary'], check) == (SHORT_SUMMARY['summary'], PASSED)
+    assert _names(prompts)[:3] == [CHUNK, CHUNK, CHECK]
+    # Nothing of a part that is refused twice reaches the merge.
     with pytest.raises(SummaryValidationError, match='denied transcript content'):
-        summarize(ITALIAN, replies={'summary': refusal})
+        summarize([ITALIAN] * parts, replies={'summary': refusal})
 
 
 def test_a_missing_transcript_beside_other_points_is_no_refusal():

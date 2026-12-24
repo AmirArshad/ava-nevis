@@ -12,7 +12,7 @@ import re
 
 from .summary_language import language_instruction, language_reminder, summary_prose
 from .language_labels import PROFILE_LABELS, get_localized_labels
-from .summary_grounding import denies_transcript
+from .summary_grounding import denies_transcript, mentions_missing_transcript
 from .templates import (
     SCHEMA_PLACEHOLDER_SUMMARY,
     get_template,
@@ -853,6 +853,11 @@ def assert_summary_grounded_in_transcript(
             "summary denied transcript content even though speech was provided"
         )
     return normalized
+
+
+def may_deny_transcript(summary: Dict[str, Any], chunk_text: str, *, tag: Optional[str] = None) -> bool:
+    """Does a summary of speech mention a missing transcript at all, also beside other points?"""
+    return transcript_chunk_has_speech(chunk_text) and mentions_missing_transcript(summary_prose(summary, tag=tag))
 
 
 def _format_scalar_or_list(value: Any) -> str:
