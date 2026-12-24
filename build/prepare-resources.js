@@ -2,12 +2,12 @@ const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
-const https = require('https');
-const { pipeline } = require('stream/promises');
-const { execFileSync, execSync, spawnSync } = require('child_process');
-const AdmZip = require('adm-zip');
+const { execFileSync, spawnSync } = require('child_process');
+const { openSafeZip, readWindowsFfmpegArchive } = require('./archive-entries');
+const { downloadFile } = require('./build-download');
 const { stageParakeetBaseRuntime } = require('./parakeet-base-runtime');
 const { BUILD_DOWNLOADS, getBuildDownload, hashString, verifyFileChecksum } = require('./download-manifest');
+const { finishStagedBinary } = require('./staged-binary');
 
 const BUILD_DIR = path.join(__dirname, 'resources');
 const PYTHON_DIR = path.join(BUILD_DIR, 'python');
@@ -16,7 +16,7 @@ const LEGAL_DIR = path.join(BUILD_DIR, 'legal');
 const BIN_DIR = path.join(BUILD_DIR, 'bin');
 const REPO_ROOT = path.join(__dirname, '..');
 const RESOURCE_MANIFEST_PATH = path.join(BUILD_DIR, 'resource-manifest.json');
-const RESOURCE_MANIFEST_VERSION = 13;
+const RESOURCE_MANIFEST_VERSION = 14;
 const REQUIREMENTS_MACOS_BUILD = path.join(__dirname, '..', 'requirements-macos-build.txt');
 const REQUIREMENTS_WINDOWS_BUILD = path.join(__dirname, '..', 'requirements-windows-build.txt');
 const REQUIREMENTS_LINUX_BUILD = path.join(__dirname, '..', 'requirements-linux-build.txt');
@@ -110,17 +110,19 @@ function copyFileIfExists(sourcePath, destPath) {
   return true;
 }
 
-function copyWindowsFfmpegUpstreamLicense(ffmpegExtractRoot) {
-  const licenseCandidates = ['LICENSE', 'COPYING.GPLv3', 'COPYING', 'license.txt'];
+function stageWindowsFfmpeg(zipPath, { ffmpegDir = FFMPEG_DIR, legalDir = LEGAL_DIR } = {}) {
+  const { binary, license } = readWindowsFfmpegArchive(zipPath);
+  fs.mkdirSync(ffmpegDir, { recursive: true });
+  fs.writeFileSync(path.join(ffmpegDir, 'ffmpeg.exe'), binary);
 
-  for (const name of licenseCandidates) {
-    const sourcePath = path.join(ffmpegExtractRoot, name);
-    if (copyFileIfExists(sourcePath, path.join(LEGAL_DIR, `ffmpeg-upstream-${name}`))) {
-      return name;
-    }
+  fs.mkdirSync(legalDir, { recursive: true });
+  for (const name of fs.readdirSync(legalDir)) {
+    if (name.startsWith('ffmpeg-upstream-')) fs.rmSync(path.join(legalDir, name));
   }
-
-  return null;
+  if (license) {
+    fs.writeFileSync(path.join(legalDir, `ffmpeg-upstream-${license.name}`), license.contents);
+    console.log(`  → Copied upstream ffmpeg license file (${license.name})\n`);
+  }
 }
 
 function copyDirectoryContents(sourceDir, destinationDir) {
@@ -341,6 +343,7 @@ function buildResourceManifest() {
 }
 
 function installPinnedPipWheel(pythonExe, pipWheelPath, pipTargetDir) {
+  openSafeZip(pipWheelPath);
   // Standalone Python already includes pip. Replace it too: its vendored
   // certificate bundle is independent of the application's certifi package.
   fs.mkdirSync(pipTargetDir, { recursive: true });
@@ -365,7 +368,7 @@ function ensurePipInstalled(pythonExe, pipTargetDir) {
         ensureWindowsEmbeddedPythonPathConfig();
       }
 
-      execSync(`"${pythonExe}" -m pip --version`, { stdio: 'inherit' });
+      execFileSync(pythonExe, ['-m', 'pip', '--version'], { stdio: 'inherit' });
     })
     .finally(() => {
       if (fs.existsSync(pipWheelPath)) {
@@ -425,7 +428,7 @@ const BIN_INPUT_KEYS = new Set([
   'speakrsValidateWav',
 ]);
 
-const MANIFEST_TOP_LEVEL_KEYS = new Set(['version', 'platform', 'downloads', 'inputs']);
+const MANIFEST_TOP_LEVEL_KEYS = new Set(['version', 'platform', 'downloads', 'inputs', 'unfinished']);
 
 function isPlainRecord(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -452,7 +455,8 @@ function getChangedResourceDirectories(currentManifest, existingManifest) {
     }
   }
 
-  const stale = new Set();
+  // Named by a run that started to rebuild them and did not get to the end.
+  const stale = new Set(allDirs.filter((dir) => [].concat(existingManifest.unfinished).includes(path.basename(dir))));
 
   const downloadKeys = new Set([
     ...Object.keys(currentManifest.downloads || {}),
@@ -590,7 +594,7 @@ function verifyMacOSBinarySignature(binaryPath) {
 
 function assertMacOSFfmpegBinaryArchitecture(ffmpegPath) {
   const requiredArch = getBuildDownload('ffmpegMac').requiredArch || 'arm64';
-  const fileOutput = execSync(`file "${ffmpegPath}"`, { encoding: 'utf8' });
+  const fileOutput = execFileSync('file', ['-b', ffmpegPath], { encoding: 'utf8' });
   if (!fileOutput.includes(requiredArch)) {
     throw new Error(
       `Bundled macOS ffmpeg is not ${requiredArch}: ${fileOutput.trim()}`
@@ -683,7 +687,7 @@ async function stageWindowsCppRuntime() {
   const archive = path.join(BUILD_DIR, 'vc-runtime.vsix');
   await downloadFile(getBuildDownload('vcRuntimeWin'), archive);
   try {
-    const zip = new AdmZip(archive);
+    const zip = openSafeZip(archive);
     const root = 'Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.';
     for (const [component, name] of [
       ['CRT', 'msvcp140.dll'],
@@ -755,266 +759,33 @@ function applyMacOSPythonBytecode(pythonDir = PYTHON_DIR, options = {}) {
 function ensureFreshResourceManifest() {
   const currentManifest = buildResourceManifest();
   const existingManifest = loadResourceManifest();
+  const matches = Boolean(existingManifest) && manifestsMatch(currentManifest, existingManifest);
 
-  if (existingManifest && manifestsMatch(currentManifest, existingManifest)) {
+  if (matches) {
     console.log('✓ Resource manifest matches current runtime inputs\n');
-    return currentManifest;
-  }
-
-  if (existingManifest) {
+  } else if (existingManifest?.unfinished) {
+    console.log('The last run did not finish; rebuilding what it had started...');
+  } else if (existingManifest) {
     console.log('Runtime inputs changed; invalidating stale build/resources artifacts...');
   } else {
     console.log('No resource manifest found; preparing fresh build/resources artifacts...');
   }
 
-  invalidateStaleResources(getChangedResourceDirectories(currentManifest, existingManifest));
+  const stale = matches ? [] : getChangedResourceDirectories(currentManifest, existingManifest);
+  const { pythonExists, ffmpegExists, swiftHelperExists } = checkExistingResources();
+  const present = new Map([[PYTHON_DIR, pythonExists], [FFMPEG_DIR, ffmpegExists], [BIN_DIR, swiftHelperExists]]);
+  const rebuild = getStaleResourceDirectories().filter((dir) => stale.includes(dir) || !present.get(dir));
+  if (existingManifest && rebuild.length > 0) {
+    // Before anything changes: the old manifest stays until this run ends, and must not vouch for
+    // directories that a failed or interrupted run left half done. Without one, all are rebuilt.
+    writeResourceManifest({ ...existingManifest, unfinished: rebuild.map((dir) => path.basename(dir)) });
+  }
+  invalidateStaleResources(rebuild);
   return currentManifest;
 }
 
 function writeResourceManifest(manifest) {
   fs.writeFileSync(RESOURCE_MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
-}
-
-function getBuildDownloadCachePath(download) {
-  const cacheDir = process.env.AVANEVIS_DOWNLOAD_CACHE_DIR;
-  if (!cacheDir || !/^[a-f0-9]{64}$/i.test(download.sha256)) {
-    return null;
-  }
-
-  const archivePath = download.archiveFileName || new URL(download.url).pathname;
-  const basename = path.posix.basename(archivePath.replaceAll('\\', '/'))
-    .replace(/[^a-zA-Z0-9._+-]/g, '_')
-    .replace(/\.+$/, '') || 'archive';
-  return path.join(cacheDir, `${download.sha256.toLowerCase()}-${basename}`);
-}
-
-async function publishVerifiedDownloadCopy(download, destination, copyTo) {
-  const stagingDir = await fs.promises.mkdtemp(path.join(path.dirname(destination), '.avanevis-download-'));
-  const staged = path.join(stagingDir, 'archive');
-  try {
-    await copyTo(staged);
-    // Verify the private snapshot that will be renamed, even if the source changed during copying.
-    await verifyFileChecksum(staged, download);
-    await fs.promises.rename(staged, destination);
-  } finally {
-    await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-async function restoreCachedDownload(download, cachePath, destination) {
-  let entry;
-  try {
-    entry = await fs.promises.lstat(cachePath, { bigint: true });
-    if (!entry.isFile()) {
-      throw new Error('Cache entry is not a regular file');
-    }
-
-    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-    const input = await fs.promises.open(cachePath, O_RDONLY | (O_NOFOLLOW || 0) | (O_NONBLOCK || 0));
-    try {
-      const opened = await input.stat({ bigint: true });
-      // Windows can report a device ID only for the open handle.
-      if (!opened.isFile() || opened.ino !== entry.ino || (entry.dev !== 0n && opened.dev !== entry.dev)) {
-        throw new Error('Cache entry changed before it could be opened');
-      }
-      await publishVerifiedDownloadCopy(download, destination, (staged) =>
-        pipeline(input.createReadStream({ autoClose: false }), fs.createWriteStream(staged, { flags: 'wx' })));
-    } finally {
-      await input.close();
-    }
-
-    console.log(`Using verified cached download: ${download.label}`);
-    return true;
-  } catch (error) {
-    if (entry) {
-      await fs.promises.unlink(cachePath).catch(() => {});
-    }
-    if (error.code !== 'ENOENT') {
-      console.warn(`Ignoring build download cache entry for ${download.label}: ${error.message}`);
-    }
-    return false;
-  }
-}
-
-async function downloadFile(download, destination) {
-  const cachePath = getBuildDownloadCachePath(download);
-  if (cachePath && await restoreCachedDownload(download, cachePath, destination)) {
-    return;
-  }
-
-  await downloadFileFromHttps(download, destination);
-
-  if (cachePath) {
-    try {
-      await fs.promises.mkdir(path.dirname(cachePath), { recursive: true });
-      await publishVerifiedDownloadCopy(download, cachePath, (staged) =>
-        fs.promises.copyFile(destination, staged, fs.constants.COPYFILE_EXCL));
-    } catch (error) {
-      console.warn(`Could not cache verified download for ${download.label}: ${error.message}`);
-    }
-  }
-}
-
-async function downloadFileFromHttps(download, destination, redirectDepth = 0) {
-  const maxRedirects = 5;
-  const connectTimeoutMs = 30000;
-  const idleTimeoutMs = 60000;
-
-  return new Promise((resolve, reject) => {
-    console.log(`Downloading: ${download.url}`);
-    const file = fs.createWriteStream(destination);
-    let settled = false;
-    let clearIdleTimer = () => {};
-
-    const fail = (error) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearIdleTimer();
-      file.close(() => {
-        if (fs.existsSync(destination)) {
-          try {
-            fs.unlinkSync(destination);
-          } catch (_unlinkError) {
-            // Best-effort cleanup.
-          }
-        }
-        reject(error);
-      });
-    };
-
-    const req = https.get(download.url, { timeout: connectTimeoutMs }, (response) => {
-      // Handle redirects (301, 302, 303, 307, 308)
-      if (response.statusCode >= 300 && response.statusCode < 400) {
-        file.close();
-        if (fs.existsSync(destination)) {
-          fs.unlinkSync(destination);
-        }
-
-        if (redirectDepth >= maxRedirects) {
-          return fail(new Error(`Too many redirects (max ${maxRedirects}) while downloading ${download.url}`));
-        }
-
-        // Handle both absolute and relative redirect URLs
-        let redirectUrl = response.headers.location;
-        if (!redirectUrl) {
-          return fail(new Error(`Redirect response missing Location header for ${download.url}`));
-        }
-        if (redirectUrl.startsWith('/')) {
-          // Relative URL - construct absolute URL from original request
-          const parsedUrl = new URL(download.url);
-          redirectUrl = `${parsedUrl.protocol}//${parsedUrl.host}${redirectUrl}`;
-        }
-
-        settled = true;
-        return downloadFileFromHttps({ ...download, url: redirectUrl }, destination, redirectDepth + 1)
-          .then(resolve).catch(reject);
-      }
-
-      if (response.statusCode !== 200) {
-        return fail(new Error(`Failed to download: ${response.statusCode}`));
-      }
-
-      const totalSize = parseInt(response.headers['content-length'], 10);
-      const hasTotalSize = Number.isFinite(totalSize) && totalSize > 0;
-      let downloadedSize = 0;
-      let lastPercent = 0;
-      let lastByteLog = 0;
-      let idleTimer = null;
-
-      clearIdleTimer = () => {
-        if (idleTimer) {
-          clearTimeout(idleTimer);
-          idleTimer = null;
-        }
-      };
-
-      const armIdleTimer = () => {
-        clearIdleTimer();
-        idleTimer = setTimeout(() => {
-          req.destroy();
-          fail(new Error(`Download stalled after ${idleTimeoutMs}ms with no data: ${download.url}`));
-        }, idleTimeoutMs);
-      };
-
-      armIdleTimer();
-
-      response.on('data', (chunk) => {
-        armIdleTimer();
-        downloadedSize += chunk.length;
-        if (hasTotalSize) {
-          const percent = Math.floor((downloadedSize / totalSize) * 100);
-          if (percent > lastPercent && percent % 10 === 0) {
-            console.log(`  Progress: ${percent}%`);
-            lastPercent = percent;
-          }
-        } else if (downloadedSize - lastByteLog >= 5 * 1024 * 1024) {
-          console.log(`  Progress: ${(downloadedSize / (1024 * 1024)).toFixed(1)} MB`);
-          lastByteLog = downloadedSize;
-        }
-      });
-
-      response.on('error', (err) => {
-        clearIdleTimer();
-        fail(err);
-      });
-
-      response.pipe(file);
-
-      file.on('finish', () => {
-        clearIdleTimer();
-        file.close(async () => {
-          if (settled) {
-            return;
-          }
-          try {
-            const verifiedHash = await verifyFileChecksum(destination, download);
-            console.log(`  Verified SHA-256: ${verifiedHash}`);
-            console.log('  Download complete!\n');
-            settled = true;
-            resolve();
-          } catch (error) {
-            fail(error);
-          }
-        });
-      });
-    });
-
-    file.on('error', (err) => {
-      clearIdleTimer();
-      req.destroy();
-      fail(err);
-    });
-
-    req.on('timeout', () => {
-      req.destroy();
-      fail(new Error(`Download timed out after ${connectTimeoutMs}ms connecting to ${download.url}`));
-    });
-
-    req.on('error', (err) => {
-      fail(err);
-    });
-  });
-}
-
-// Helper to extract zip files
-function extractZip(zipPath, targetDir) {
-  console.log(`Extracting: ${path.basename(zipPath)}`);
-
-  try {
-    // Ensure target directory exists
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
-    }
-
-    // Use adm-zip for cross-platform extraction
-    const zip = new AdmZip(zipPath);
-    zip.extractAllTo(targetDir, true);
-    console.log('  Extraction complete!\n');
-  } catch (error) {
-    throw new Error(`Failed to extract ${zipPath}: ${error.message}`);
-  }
 }
 
 const ARCHIVE_EXTRACTOR_PROBE_SCRIPT = 'import tarfile, sys; sys.exit(0 if hasattr(tarfile, "data_filter") else 1)';
@@ -1406,32 +1177,7 @@ function buildSpeakrsCli() {
   const destBinary = path.join(BIN_DIR, getSpeakrsCliBinaryName());
   fs.copyFileSync(sourceBinary, destBinary);
 
-  if (!IS_WINDOWS) {
-    execSync(`chmod +x "${destBinary}"`, { stdio: 'inherit' });
-    console.log('  Stripping debug symbols...');
-    try {
-      const beforeSize = fs.statSync(destBinary).size;
-      execSync(`strip "${destBinary}"`, { stdio: 'inherit' });
-      const afterSize = fs.statSync(destBinary).size;
-      const reduction = ((beforeSize - afterSize) / beforeSize * 100).toFixed(1);
-      console.log(`  → Stripped: ${(beforeSize / 1024).toFixed(0)}KB → ${(afterSize / 1024).toFixed(0)}KB (${reduction}% reduction)`);
-    } catch (stripError) {
-      console.log('  → Strip failed (non-critical):', stripError.message);
-    }
-  }
-
-  if (IS_MAC) {
-    console.log('  Signing speakrs-cli with inherit entitlements...');
-    const inheritEntitlements = path.join(__dirname, 'entitlements.mac.inherit.plist');
-    try {
-      execSync(`codesign --force --options runtime --entitlements "${inheritEntitlements}" --sign - "${destBinary}"`, {
-        stdio: 'inherit',
-      });
-      console.log('  → speakrs-cli signed with inherit entitlements');
-    } catch (signError) {
-      console.log('  → Signing failed (may still work if electron-builder signs it):', signError.message);
-    }
-  }
+  finishStagedBinary(destBinary);
 
   assertStagedSpeakrsCli();
   if (IS_MAC) {
@@ -1500,7 +1246,7 @@ function buildSwiftHelper() {
 
     // Check if Swift is available
     try {
-      execSync('swift --version', { stdio: 'pipe' });
+      execFileSync('swift', ['--version'], { stdio: 'pipe' });
     } catch (error) {
       console.error('ERROR: Swift not found. Please install Xcode or Swift toolchain.');
       throw new Error('Swift toolchain not available');
@@ -1515,7 +1261,7 @@ function buildSwiftHelper() {
     // SwiftPM reuses release objects in .build. Strip and sign only the staged copy below.
     console.log('  Building release configuration...');
     try {
-      execSync('swift build -c release --arch arm64', {
+      execFileSync('swift', ['build', '-c', 'release', '--arch', 'arm64'], {
         cwd: SWIFT_HELPER_DIR,
         stdio: 'inherit'
       });
@@ -1526,7 +1272,7 @@ function buildSwiftHelper() {
 
     let binPath;
     try {
-      binPath = execSync('swift build -c release --arch arm64 --show-bin-path', {
+      binPath = execFileSync('swift', ['build', '-c', 'release', '--arch', 'arm64', '--show-bin-path'], {
         cwd: SWIFT_HELPER_DIR,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'inherit']
@@ -1560,34 +1306,7 @@ function buildSwiftHelper() {
   const destBinary = path.join(BIN_DIR, SWIFT_HELPER_BINARY);
   fs.copyFileSync(sourceBinary, destBinary);
 
-  // Ensure executable
-  execSync(`chmod +x "${destBinary}"`, { stdio: 'inherit' });
-
-  // Strip debug symbols to reduce binary size (typically 50-70% reduction)
-  console.log('  Stripping debug symbols...');
-  try {
-    const beforeSize = fs.statSync(destBinary).size;
-    execSync(`strip "${destBinary}"`, { stdio: 'inherit' });
-    const afterSize = fs.statSync(destBinary).size;
-    const reduction = ((beforeSize - afterSize) / beforeSize * 100).toFixed(1);
-    console.log(`  → Stripped: ${(beforeSize / 1024).toFixed(0)}KB → ${(afterSize / 1024).toFixed(0)}KB (${reduction}% reduction)`);
-  } catch (stripError) {
-    console.log('  → Strip failed (non-critical):', stripError.message);
-  }
-
-  // Sign the helper binary with inherit entitlements
-  // This allows it to inherit Screen Recording permission from the parent app
-  console.log('  Signing helper binary with inherit entitlements...');
-  const inheritEntitlements = path.join(__dirname, 'entitlements.mac.inherit.plist');
-  try {
-    // Use ad-hoc signing (-) for development, electron-builder will re-sign for distribution
-    execSync(`codesign --force --options runtime --entitlements "${inheritEntitlements}" --sign - "${destBinary}"`, {
-      stdio: 'inherit'
-    });
-    console.log('  → Helper binary signed with inherit entitlements');
-  } catch (signError) {
-    console.log('  → Signing failed (may still work if electron-builder signs it):', signError.message);
-  }
+  finishStagedBinary(destBinary);
 
   console.log(`  ✓ Built and copied to ${destBinary}`);
   console.log('✓ Swift AudioCaptureHelper ready!\n');
@@ -1629,7 +1348,7 @@ async function prepareResources() {
       const pythonExe = path.join(PYTHON_DIR, 'bin', 'python3');
 
       // Make python executable
-      execSync(`chmod +x "${pythonExe}"`, { stdio: 'inherit' });
+      fs.chmodSync(pythonExe, 0o755);
 
       await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.14', 'site-packages'));
 
@@ -1663,14 +1382,14 @@ async function prepareResources() {
 
       console.log('[3/4] Setting up pip...');
       const pythonExe = path.join(PYTHON_DIR, 'bin', 'python3');
-      execSync(`chmod +x "${pythonExe}"`, { stdio: 'inherit' });
+      fs.chmodSync(pythonExe, 0o755);
       await ensurePipInstalled(pythonExe, path.join(PYTHON_DIR, 'lib', 'python3.14', 'site-packages'));
 
       console.log('[4/4] Installing Python dependencies...');
       const requirementsPath = fs.existsSync(REQUIREMENTS_LINUX_BUILD)
         ? REQUIREMENTS_LINUX_BUILD
         : path.join(__dirname, '..', 'requirements-linux.txt');
-      execSync(`"${pythonExe}" -m pip install --only-binary=:all: -r "${requirementsPath}"`, {
+      execFileSync(pythonExe, ['-m', 'pip', 'install', '--only-binary=:all:', '-r', requirementsPath], {
         stdio: 'inherit'
       });
 
@@ -1787,34 +1506,9 @@ async function prepareResources() {
       const ffmpegZip = path.join(BUILD_DIR, 'ffmpeg.zip');
       await downloadFile(getBuildDownload('ffmpegWin'), ffmpegZip);
 
-      console.log('[2/2] Extracting ffmpeg...');
-      const tempDir = path.join(BUILD_DIR, 'ffmpeg-temp');
-      extractZip(ffmpegZip, tempDir);
-
-      // Find the bin directory (ffmpeg extracts to a versioned folder)
-      const extractedDirs = fs.readdirSync(tempDir);
-      const ffmpegExtractRoot = path.join(tempDir, extractedDirs[0]);
-      const ffmpegBinDir = path.join(ffmpegExtractRoot, 'bin');
-
-      // Copy binaries to ffmpeg dir
-      if (!fs.existsSync(FFMPEG_DIR)) {
-        fs.mkdirSync(FFMPEG_DIR, { recursive: true });
-      }
-
-      fs.copyFileSync(
-        path.join(ffmpegBinDir, 'ffmpeg.exe'),
-        path.join(FFMPEG_DIR, 'ffmpeg.exe')
-      );
-
-      fs.mkdirSync(LEGAL_DIR, { recursive: true });
-      const upstreamLicense = copyWindowsFfmpegUpstreamLicense(ffmpegExtractRoot);
-      if (upstreamLicense) {
-        console.log(`  → Copied upstream ffmpeg license file (${upstreamLicense})\n`);
-      }
-
-      // Cleanup
+      console.log('[2/2] Staging ffmpeg...');
+      stageWindowsFfmpeg(ffmpegZip);
       fs.unlinkSync(ffmpegZip);
-      fs.rmSync(tempDir, { recursive: true, force: true });
 
       console.log('✓ ffmpeg setup complete!\n');
     } else {
@@ -1928,6 +1622,7 @@ module.exports = {
   resolveCargoTargetDir,
   resolveSpeakrsCliCargoOutputPath,
   stageLegalBundle,
+  stageWindowsFfmpeg,
   stageFfmpegSourceArchive,
   stageSpeakrsValidateWav,
   writeSpeakrsPackagedIntegrityManifest,

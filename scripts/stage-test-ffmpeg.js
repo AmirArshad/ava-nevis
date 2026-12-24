@@ -10,10 +10,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const AdmZip = require('adm-zip');
 
+const { readWindowsFfmpegArchive } = require('../build/archive-entries');
+const { downloadFile } = require('../build/build-download');
 const { BUILD_DOWNLOADS } = require('../build/download-manifest');
-const { downloadFile } = require('../build/prepare-resources');
 
 async function stageTestFfmpeg(
   platform = process.platform,
@@ -39,14 +39,7 @@ async function stageTestFfmpeg(
     try {
       const zipPath = path.join(tmpDir, 'ffmpeg.zip');
       await downloadFileFn(BUILD_DOWNLOADS.ffmpegWin, zipPath);
-      const zip = new AdmZip(zipPath);
-      const entry = zip.getEntries().find(
-        (candidate) => !candidate.isDirectory && /(?:^|\/)bin\/ffmpeg\.exe$/i.test(candidate.entryName.replace(/\\/g, '/')),
-      );
-      if (!entry) {
-        throw new Error('bin/ffmpeg.exe not found in ffmpegWin archive');
-      }
-      fs.writeFileSync(stagedDest, entry.getData(), { flag: 'wx' });
+      fs.writeFileSync(stagedDest, readWindowsFfmpegArchive(zipPath).binary, { flag: 'wx' });
       fs.renameSync(stagedDest, dest);
       return dest;
     } finally {

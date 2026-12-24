@@ -37,7 +37,7 @@ function buildDownloadFixture(t) {
   const contents = 'verified archive bytes';
   const download = {
     label: 'example build archive',
-    url: 'https://example.invalid/release/example.zip',
+    url: 'https://github.com/example/example/releases/download/1/example.zip',
     sha256: hashString(contents),
   };
   const entry = path.join(cacheDir, `${download.sha256}-example.zip`);
@@ -60,6 +60,7 @@ function mockBuildHttpsDownload(t, contents, beforeResponse = () => {}) {
     response.headers = { 'content-length': String(Buffer.byteLength(contents)) };
     const request = new EventEmitter();
     request.destroy = () => response.destroy();
+    request.setTimeout = () => {};
     process.nextTick(callback, response);
     return request;
   });
@@ -333,7 +334,7 @@ test('manifestsMatch detects Swift source changes through the resource manifest'
 test('buildResourceManifest tracks pinned packaged dependency requirements', () => {
   const manifest = buildResourceManifest();
 
-  assert.equal(manifest.version, 13);
+  assert.equal(manifest.version, 14);
   assert.equal(typeof manifest.inputs.requirementsMacosBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsWindowsBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsLinuxBuild, 'string');
@@ -500,6 +501,14 @@ test('getChangedResourceDirectories invalidates only affected resource groups an
     ['python', 'ffmpeg', 'bin'],
   );
 
+  // A run that failed or was stopped leaves the old manifest, which names what it had started on.
+  assert.deepEqual(
+    getChangedResourceDirectories(base, { ...structuredClone(base), unfinished: ['python', 'bin'] })
+      .map((dirPath) => path.basename(dirPath)),
+    ['python', 'bin'],
+  );
+  assert.equal(manifestsMatch(base, { ...structuredClone(base), unfinished: ['python'] }), false);
+
   const arrayInputs = { ...structuredClone(base), inputs: [] };
   assert.deepEqual(
     getChangedResourceDirectories(base, arrayInputs).map((dirPath) => path.basename(dirPath)),
@@ -664,6 +673,9 @@ test('production Python archive extraction enforces paths and link targets', () 
     if (process.platform !== 'win32') assert.equal(fs.readFileSync(path.join(out, 'python/symlink'), 'utf8'), 'safe');
     for (const [name, kind, link] of [
       ['/absolute', 'file', ''], ['../escape', 'file', ''], ['C:/escape', 'file', ''],
+      ['python/../../escape', 'file', ''], ['python\\..\\escape', 'file', ''], ['python\\file', 'file', ''],
+      ['python/link', 'sym', '/etc/hosts'], ['python/link', 'sym', 'C:/escape'], ['python/link', 'sym', '..\\..\\escape'],
+      ['python/link', 'hard', '/etc/hosts'],
       ['python/link', 'sym', '../../escape'], ['python/link', 'hard', '../escape'],
     ]) {
       assert.throws(() => extractTarGz(make(name, kind, link), path.join(dir, `bad-${Math.random()}`)));
