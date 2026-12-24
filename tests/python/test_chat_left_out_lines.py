@@ -180,19 +180,28 @@ def _shorten(answer):
     # A heading, a line like "Open points:" and a rule go with what stood below them.
     (f"## Budget\n\n{ASKS}\n\n---\n\n## Open\n\n{UNSOURCED}", f"## Budget\n\n{ASKS}", 1),
     (f"{ASKS}\n\n**Open points**\n\n{UNSOURCED}", ASKS, 2),
-    (f"{ASKS}\n\nThat is all:", ASKS, 1),
     (f"{ASKS}\n\n{UNSOURCED}\n\n## Sources", ASKS, 1),
     # A whole list, table or quote stays whole.
     (f"Decisions:\n\n{ENTRIES}\n\n{UNSOURCED}", f"Decisions:\n\n{ENTRIES}", 1),
-    (f"{TABLE}\n\n{UNSOURCED}", TABLE, 1),
-    (f"> I ask for 14,000 euros [E1]\n\n{UNSOURCED}", "> I ask for 14,000 euros [E1]", 1),
+    ("| What |\n|---|\n| Milan. [E2] |\n\nNobody signs.", "| What |\n|---|\n| Milan. [E2] |", 1),
+    (f"> I ask for 14,000 euros. [E1]\n\n{UNSOURCED}", "> I ask for 14,000 euros. [E1]", 1),
     # A last section goes completely, also with the sections in it. A heading with something left below it stays.
-    (f"## A\n\n{ASKS}\n\n## B\n\n{UNSOURCED}\n\n### B one\n\nNobody asked.", f"## A\n\n{ASKS}", 2),
-    (f"## A\n\n### A one\n\n{ASKS}\n\n### A two\n\n{UNSOURCED}", f"## A\n\n### A one\n\n{ASKS}", 1),
+    (f"## Budget\n\n{ASKS}\n\n## Signature\n\n{UNSOURCED}\n\n### Open\n\nNobody asked.", f"## Budget\n\n{ASKS}", 2),
+    (f"## Budget\n\n### Shop\n\n{ASKS}\n\n### Signature\n\n{UNSOURCED}", f"## Budget\n\n### Shop\n\n{ASKS}", 1),
     # In other scripts, and with a paragraph that starts in bold or in quotation marks.
     ("مارکو ۱۴ هزار یورو می‌خواهد [E1].\n\nگفته نشد چه کسی امضا می‌کند.", "مارکو ۱۴ هزار یورو می‌خواهد [E1].", 1),
     ("马可要一万四千欧元 [E1]。\n\n没有说谁签字。", "马可要一万四千欧元 [E1]。", 1),
-    (f"{ASKS}\n\n**Note:** nobody signs.", ASKS, 1),
+    (f"{ASKS}\n\n**Nobody** signs.", ASKS, 1),
+    ("मार्को को चौदह हज़ार यूरो चाहिए [E1]।\n\nकिसी ने हस्ताक्षर नहीं किए।", "मार्को को चौदह हज़ार यूरो चाहिए [E1]।", 1),
+    ("მარკოს თოთხმეტი ათასი ევრო უნდა [E1].\n\nარავინ აწერს ხელს.", "მარკოს თოთხმეტი ათასი ევრო უნდა [E1].", 1),
+    # What stands around the full stop.
+    *((f"{line}\n\n{UNSOURCED}", line, 1) for line in (
+        "> \"I ask for 14,000 euros. Before Friday.\" [E1]", "“I ask for 14,000 euros.” [E1]", "«I ask for 14,000 euros.» [E1]", "**I ask for it!** [E1]",
+        "“Chiedo quattordicimila euro” (I ask for 14,000 euros.) [E1]", "Marco’s price isn’t 'low', he says [E1].", "He asks for 14,000 €. [E1] [E2]", "„Ich will es.“ [E1]",
+    )),
+    # The page draws these as headings, so they are none of the lines that were left out.
+    (f"{ASKS}\n\nSignature\n=========\n\n{UNSOURCED}", ASKS, 1),
+    (f"{ASKS}\n\nSignature\n---\n\n{UNSOURCED}", ASKS, 1),
     (f"{ASKS}\n\n“Nobody signs” was not said.", ASKS, 1),
 ])
 def test_the_last_paragraphs_can_go(answer, shown, left_out):
@@ -272,6 +281,74 @@ def test_the_last_paragraphs_can_go(answer, shown, left_out):
 ])
 def test_everything_else_is_refused(answer):
     assert _shorten(answer) is None
+
+
+@pytest.mark.parametrize("answer", [
+    # A sentence or a quote goes on in what would be removed.
+    "The budget was approved [E1]\n\nonly for the first half of the year.",
+    "> I will sign the contract [E1]\nonly after the lawyer reads it.",
+    "Marco said: “I will sign the contract [E1].\n\nBut only after the lawyer reads it.”",
+    # For the page this is one more row of the table.
+    "Who | What\n---|---\nMarco | 14,000 [E1]\nSara",
+    # A question without its answer.
+    "“Is it approved?” [E1]\n\nMarco said no.",
+    # Steps and entries with a label.
+    "Step 1: call the electrician [E1].\n\nStep 2: turn off the power.",
+    "**Step 1:** call the electrician [E1].\n\n**Step 2:** turn off the power.",
+    "## Step 1\n\nCall the electrician [E1].\n\n## Step 2\n\nTurn off the power.",
+    "A: call the electrician [E1].\n\nB: turn off the power.",
+    "الف- با برقکار تماس بگیرید [E1].\n\nب- برق را قطع کنید.",
+    "The shop opens on 7 June [E1].\n\n**Correction:** the opening was moved to 14 June.",
+])
+def test_what_stays_does_not_depend_on_what_would_go(answer):
+    assert _shorten(answer) is None
+
+
+@pytest.mark.parametrize("kept", [
+    # No finished statement before the marks, the closing quotation marks, the brackets and the emphasis.
+    "Marco asks for it [E1]", "> Marco asks for it [E1]", "Is it approved? [E1]", "“Is it approved?” [E1].", "“Is it approved?” (He asked.) [E1]?", "(Is it approved?) [E1]",
+    "**Is it approved?** [E1]", "They want this: [E1]", "They want this:” [E1].", "They want it, [E1]", "They want it – [E1]", "They want it... [E1]", "They want it… [E1].",
+    "تأیید شد؟ [E1]", "他们要：[E1]。", "- Marco asks for it [E1]", "| Who | What |\n|---|---|\n| Marco | 14,000 [E1] |",
+    # A quote or a bracket that is still open, also further up or beside a measure.
+    "“I will sign it [E1].", "\"I will sign it [E1].", "«I will sign it [E1].", "„I will sign it [E1].", "「我签字 [E1]。", "‘I won’t sign it [E1].", "'I won't sign it [E1].",
+    "A 5\" pipe, and \"I will sign it [E1].", "I will sign it (this is what he said [E1].", "“I will sign it [E1].\n\nBefore Friday [E1].", "“One” and “two [E1].",
+    "I will sign it” [E1].",
+])
+def test_a_line_that_is_not_finished_keeps_nothing(kept):
+    assert _shorten(f"{kept}\n\nNobody asked.") is None
+
+
+@pytest.mark.parametrize("gone", [
+    # It goes on with the sentence before.
+    "only for the first half.", "**only** for the first half.", "“only for the first half.”", "только на полгода.", "(only for the first half.)",
+    # An entry by its number, letter or label.
+    "Step 2: turn it off.", "Step 2 turns it off.", "**Step 2** turns it off.", "Step (2) turns it off.", "Schritt 2 – aus.", "مرحله ۲ خاموش کردن است.", "步骤2：关掉。",
+    "Option B is Modena.", "Phase II starts later.", "B: turn it off.", "B - turn it off.", "ب- خاموش کنید.", "B-turn it off.", "ب) خاموش کنید.",
+    "**Correction:** it moved.", "**Correction**: it moved.", "Remarque : reporté.", "Il est à noter : reporté.", "Note — it moved.", "Note - it moved.", "备注：没有人签字。",
+    "Open points:", "**Open points:**", "## Step 2\n\nNobody asked.", "## B\n\nNobody asked.", "## Phase II\n\nNobody asked.", "## Note: open\n\nNobody asked.",
+    # The end of a quote, which can have started with a mark that is not known as one.
+    "But only after the lawyer reads it.”", "But only after the lawyer reads it.\"", "But only after the lawyer reads it.»",
+    # Indented, like the rest of a list item.
+    " Nobody asked.",
+])
+def test_text_that_belongs_to_the_line_before_it_does_not_go(gone):
+    assert _shorten(f"{ASKS}\n\n{gone}") is None
+
+
+@pytest.mark.parametrize("cut", ["\n", "\n>\n", "\n---\n\n", "\n## Open\n\n"])
+def test_a_blank_line_stands_between_what_stays_and_what_goes(cut):
+    assert _shorten(f"> {ASKS}{cut}Nobody asked.") is None
+    assert _shorten(f"> {ASKS}\n{cut}Nobody asked.") is not None or cut == "\n>\n"
+
+
+@pytest.mark.parametrize("kept, gone", [
+    ("The budget was approved [E1].", "However, that approval was withdrawn a week later."),
+    ("There are three reasons [E1].\n\nFirst, it is cheap [E1].\n\nSecond, it is fast [E2].", "Third, it is safe."),
+    ("第一，给电工打电话 [E1]。", "第二，关掉电源。"),
+])
+def test_known_and_open_only_the_meaning_tells_that_this_belongs_to_what_stays(kept, gone):
+    """Not wanted: the reader loses a correction or an entry, and has only the note. Nothing in the shape of the text shows it."""
+    assert _shorten(f"{kept}\n\n{gone}") == (kept, 1)
 
 
 def test_a_line_that_was_not_asked_about_does_not_go():

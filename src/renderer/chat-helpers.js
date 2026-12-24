@@ -539,7 +539,7 @@
 
   /** What an answer says when paragraphs were left out because no passage says them, or ''. */
   function describeLeftOutLines(message) {
-    return message?.status === 'answered' && message.leftOutLines > 0
+    return message?.status === 'answered' && Number.isSafeInteger(message.leftOutLines) && message.leftOutLines > 0
       ? 'Part of this answer was left out because it was not found in your recordings.'
       : '';
   }

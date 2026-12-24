@@ -337,7 +337,9 @@ test('an answer with something left out says so right below it, and so does its 
     assert.deepEqual(written, [`Yes.\n\n${NOTE}`]);
   }
   // An old chat, and a refused answer with its own text and its Retry.
-  assert.equal(chat({ messages: [QUESTION, answer()] }).all('language-advice').length, 0);
+  for (const leftOutLines of [undefined, 0, -1, '2', true, 0.5, [5], 1e99]) {
+    assert.equal(chat({ messages: [QUESTION, answer({ leftOutLines })] }).all('language-advice').length, 0, String(leftOutLines));
+  }
   const refused = chat({ messages: [QUESTION, answer({ status: 'verification_failed', leftOutLines: 1 })] });
   assert.deepEqual([refused.all('language-advice').length, refused.all('chat-callout-action-btn')[0].textContent], [0, 'Retry']);
   // A shown answer has no Retry, with or without the note.

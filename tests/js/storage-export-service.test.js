@@ -237,7 +237,9 @@ test('a chat in the export says below an answer that something was left out of i
   });
   const note = '_Part of this answer was left out because it was not found in your recordings._';
   assert.ok(render({ leftOutLines: 2 }).includes(`We ship [E1].\n\n${note}\n\n### Citations`));
-  for (const extra of [{}, { leftOutLines: 0 }, { leftOutLines: 1, status: 'verification_failed' }, { leftOutLines: 1, role: 'user' }]) {
+  // The export reads the stored file as it is.
+  const damaged = ['2', true, 0.5, [5], 1e99].map((leftOutLines) => ({ leftOutLines }));
+  for (const extra of [{}, ...damaged, { leftOutLines: 0 }, { leftOutLines: 1, status: 'verification_failed' }, { leftOutLines: 1, role: 'user' }]) {
     assert.equal(render(extra).includes('left out'), false, JSON.stringify(extra));
   }
 });
