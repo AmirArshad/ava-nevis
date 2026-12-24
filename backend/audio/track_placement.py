@@ -54,6 +54,9 @@ class TrackPlacement:
     ``write(pcm, frame_position)`` returns False when the track can take no more audio.
     ``max_waiting_blocks`` must be more than the system keeps for the source while its callbacks are
     held up. Kept audio that finds no room would have silence before it for time that it fills itself.
+    ``pause_seconds`` can be less than ``PAUSE_SECONDS`` where callbacks are seldom late. More
+    ``confirm_blocks`` then have to be late too before silence is added, because one late callback
+    looks the same as a short pause.
     """
 
     def __init__(
@@ -64,11 +67,15 @@ class TrackPlacement:
         *,
         sample_bytes: int = 2,
         max_waiting_blocks: int = MAX_WAITING_BLOCKS,
+        pause_seconds: float = PAUSE_SECONDS,
+        confirm_blocks: int = 1,
     ) -> None:
         self._rate = float(sample_rate)
         self._frame_bytes = channels * sample_bytes
         self._write = write
         self._max_waiting_blocks = max_waiting_blocks
+        self._pause_seconds = pause_seconds
+        self._confirm_blocks = confirm_blocks
         self._opened: Optional[float] = None
         self._lock = threading.Lock()
         self._frames = 0
@@ -95,19 +102,22 @@ class TrackPlacement:
             self._last_arrival = now
             behind = self._behind(now - opened - block)
             if self._waiting:
-                another_pause = behind - self._gap > PAUSE_SECONDS
+                # Two late callbacks in a row are no short pause, so only a second block confirms one.
+                limit = self._pause_seconds if len(self._waiting) > 1 else PAUSE_SECONDS
+                another_pause = behind - self._gap > limit
                 if not another_pause:
                     # A late callback only makes a pause look longer.
                     self._gap = min(self._gap, behind)
                     in_a_rush = since < block / 2
-                    if in_a_rush and len(self._waiting) < self._max_waiting_blocks:
+                    unconfirmed = self._gap > 0 and len(self._waiting) < self._confirm_blocks
+                    if unconfirmed or (in_a_rush and len(self._waiting) < self._max_waiting_blocks):
                         self._wait(pcm)
                         return True
                 if not self._settle():
                     return False
                 behind = self._behind(now - opened - block)
-            paused = since is None or since - block > PAUSE_SECONDS
-            if not self._started or behind > (PAUSE_SECONDS if paused else DRIFT_SECONDS):
+            paused = since is None or since - block > self._pause_seconds
+            if not self._started or behind > (self._pause_seconds if paused else DRIFT_SECONDS):
                 self._gap = behind
                 self._wait(pcm)
                 return True
