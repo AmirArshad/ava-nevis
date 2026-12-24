@@ -103,6 +103,7 @@ class RecorderProcess:
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
+        self.hold = "--hold-capture" in extra
         self.process = subprocess.Popen(
             [interpreter(env), __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
             cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -154,18 +155,35 @@ class RecorderProcess:
     def wait_committed(self, seconds):
         self.wait_until(lambda: min(self.committed("mic"), self.committed("desktop")) >= seconds * RATE)
 
+    def times(self):
+        """What the devices said: the opening, and for each source its first block of the recording.
+
+        That is when the block was due, when it came, and how many seconds the source had played before it.
+        """
+        said = "".join(self.stderr)
+        opened = re.findall(r"FAKE opened ([\d.]+)", said)
+        first = re.findall(r"FAKE (\d+) Hz due ([\d.]+) came ([\d.]+) after ([\d.]+)", said)
+        return float(opened[-1]) if opened else None, {
+            int(hz): (float(due), float(came), float(after)) for hz, due, came, after in first}
+
+    def ended(self, hz):
+        """How many seconds a source played, once it handed over the last of them, else None."""
+        found = re.search(rf"FAKE {hz} Hz ended after ([\d.]+)", "".join(self.stderr))
+        return float(found[1]) if found else None
+
     def places(self):
         """Where the first sound of each source belongs in the saved file, in seconds by its frequency.
 
         Linux and macOS place a track by the arrival of its first block, and the file starts with the
-        earlier one. Windows counts from the opening. There the blocks that waited behind a late first one
-        show how late it was, as far as they reach.
+        earlier one. After a hold, desktop audio on macOS starts at the opening. Windows counts from the
+        opening, and what a block holds from before it is below zero. There the blocks that waited behind
+        a late first one show how late it was, as far as they reach.
         """
-        said = "".join(self.stderr)
-        first = {int(hz): (float(due), float(came)) for hz, due, came in re.findall(
-            r"FAKE (\d+) Hz due ([\d.]+) came ([\d.]+)", said)}
+        opened, times = self.times()
+        first = {hz: (due, came) for hz, (due, came, _after) in times.items()}
+        if self.hold and self.platform == "macos" and DESKTOP_HZ in first:
+            first[DESKTOP_HZ] = (opened, opened)
         if self.platform == "windows":
-            opened = float(re.search(r"FAKE opened ([\d.]+)", said)[1])
             from backend.audio.track_placement import MAX_WAITING_BLOCKS
 
             return {hz: due - BLOCK / RATE - opened + max(0.0, came - due - MAX_WAITING_BLOCKS * BLOCK / RATE)
@@ -228,8 +246,44 @@ def _ended(hz, seconds):
 
 
 def _say(text):
-    """For ``places()``. One write, so that no other thread gets between."""
+    """For ``times()`` and ``ended()``. One write, so that no other thread gets between."""
     sys.stderr.write(f"FAKE {text}\n")
+
+
+_opened, _told, _came = [], set(), {MIC_HZ: [], DESKTOP_HZ: []}
+
+
+def _say_first(hz, sent, due):
+    """The first block of a source, and once more the first one after the opening of a held capture.
+
+    That one can come before ``_opened`` is set, so it is looked up when the next one comes.
+    """
+    if hz in _told:
+        return
+    block = (due, time.monotonic(), sent / RATE)
+    _came[hz].append(block)
+    after_opening = [item for item in _came[hz] if _opened and item[1] >= _opened[0]]
+    if after_opening:
+        _told.add(hz)
+        block = after_opening[0]
+    if after_opening or sent == 0:
+        _say("{} Hz due {} came {} after {}".format(hz, *block))
+
+
+def _tell_the_opening(hold):
+    begin = hold.begin
+
+    def telling(self):
+        # Between two blocks. Of one that comes in the same moment nobody could say if it is kept.
+        while self.held and any(came and time.monotonic() - came[-1][1] < 0.005 for came in _came.values()):
+            time.sleep(0.001)
+        held, now = self.held, time.monotonic()
+        begin(self)
+        if held and not self.held:
+            _opened.append(now)
+            _say(f"opened {now}")
+
+    hold.begin = telling
 
 
 def _paced_tone(hz, delay, deliver, running):
@@ -238,10 +292,10 @@ def _paced_tone(hz, delay, deliver, running):
     while running() and not _ended(hz, sent / RATE):
         _block_played(hz, sent // BLOCK)
         time.sleep(max(0.0, started + (sent + BLOCK) / RATE - time.monotonic()))
-        if sent == 0:
-            _say(f"{hz} Hz due {started + BLOCK / RATE} came {time.monotonic()}")
+        _say_first(hz, sent, started + (sent + BLOCK) / RATE)
         deliver(tone(hz, BLOCK, start=sent))
         sent += BLOCK
+    _say(f"{hz} Hz ended after {sent / RATE}")
 
 
 def _install_linux(module, delay):
@@ -255,6 +309,7 @@ def _install_linux(module, delay):
         def __init__(self, hz):
             self.blocks = 0
             self.hz = hz
+            self.told_end = False
 
         def __enter__(self):
             if self.hz == DESKTOP_HZ:
@@ -269,14 +324,16 @@ def _install_linux(module, delay):
             _block_played(self.hz, self.blocks)
             start = self.blocks * numframes
             ended = _ended(self.hz, start / RATE)
+            if ended and not self.told_end:
+                self.told_end = True
+                _say(f"{self.hz} Hz ended after {start / RATE}")
             if ended and self.hz == DESKTOP_HZ:
                 lost.set()
             if ended and (self.hz == MIC_HZ or os.environ["FAKE_DESKTOP_END"] == "blocked"):
                 threading.Event().wait()
             self.blocks += 1
             time.sleep(max(0.0, self.started + (start + numframes) / RATE - time.monotonic()))
-            if start == 0:
-                _say(f"{self.hz} Hz due {self.started + numframes / RATE} came {time.monotonic()}")
+            _say_first(self.hz, start, self.started + (start + numframes) / RATE)
             return tone(self.hz, numframes, start=start, level=0.0 if ended else 0.2)
 
     def device(name, hz):
@@ -436,6 +493,7 @@ def _main():
 
     source_loss.MIC_NO_DATA_SECONDS = float(os.environ["FAKE_MIC_NO_DATA"])
     capture_hold.HOLD_TIMEOUT_SECONDS = float(os.environ["FAKE_HOLD_TIMEOUT"])
+    _tell_the_opening(capture_hold.CaptureHold)
     globals()[f"_install_{platform}"](module, float(os.environ["FAKE_DESKTOP_DELAY"]))
     module.main()
 

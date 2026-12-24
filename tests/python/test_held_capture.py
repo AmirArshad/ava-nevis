@@ -20,9 +20,13 @@ from backend.audio import macos_capture_spools
 from backend.audio.capture_hold import NOT_HELD, CaptureHold
 from backend.audio.recorder_stdin import parse_recorder_stdin_command, parse_recorder_stdin_control
 from backend.audio.swift_audio_capture import SwiftAudioCapture
-from recorder_process import DESKTOP_HZ, MIC_HZ, PLATFORMS, RecorderProcess, decode, onset_seconds
+from recorder_process import (
+    DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, RecorderProcess, decode, heard_between, onset_seconds,
+    tone_strength,
+)
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+EXACT = RATE // 40  # Both tones have whole waves in it, so neither is heard in the other.
 CANCELLED = {"success": True, "cancelled": True}
 
 
@@ -37,27 +41,35 @@ def held(platform, tmp_path, *extra, **kwargs):
     return recorder
 
 
+def assert_heard(audio, hz, begin, end):
+    assert heard_between(audio, hz, EXACT) == pytest.approx((begin, end), abs=0.11)
+    loud = np.flatnonzero(tone_strength(decode(audio), hz, EXACT) > 0.05)
+    assert np.all(np.diff(loud) == 1), "a hole in the sound"
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_nothing_is_kept_before_the_opening_and_everything_after_it(tmp_path, platform):
-    recorder = held(platform, tmp_path)
+    # Both sources start before the opening and end before the stop.
+    recorder = held(platform, tmp_path, mic_seconds=4.0, desktop_seconds=4.0, desktop_end="silent")
     time.sleep(1.2)
     assert recorder.committed("mic") == recorder.committed("desktop") == 0
     assert not list(recorder.capture.glob("*.part"))
     assert not recorder.events("capture_started")
 
     recorder.send("begin_capture")
-    opened = time.monotonic()
     recorder.send("BEGIN_CAPTURE")
-    recorder.wait_committed(1)
+    recorder.wait_until(lambda: recorder.ended(MIC_HZ) and recorder.ended(DESKTOP_HZ))
     recorder.send("stop")
-    recorded = time.monotonic() - opened
     result = recorder.finish()[-1]
     assert result["success"] is True and len(recorder.events("capture_started")) == 1
     audio = tmp_path / "meeting.opus"
-    assert len(decode(audio)) / 48000 == pytest.approx(recorded, abs=0.25)
-    assert onset_seconds(audio, MIC_HZ) == 0.0
-    assert onset_seconds(audio, DESKTOP_HZ) == pytest.approx(0.0, abs=0.11)
+    first, places = recorder.times()[1], recorder.places()
+    kept = {hz: recorder.ended(hz) - first[hz][2] for hz in places}
+    end = places[MIC_HZ] + kept[MIC_HZ]  # The file ends with the microphone.
+    assert len(decode(audio)) / RATE == pytest.approx(end, abs=0.11)
+    for hz, place in places.items():
+        assert_heard(audio, hz, max(0.0, place), min(place + kept[hz], end))
 
 
 @needs_ffmpeg
@@ -78,19 +90,23 @@ def test_desktop_only_times_start_at_the_opening(tmp_path, platform):
 def test_a_pause_that_starts_before_the_opening_does_not_delay_the_desktop_audio(tmp_path, mode):
     """The macOS helper sends the silence of a pause with the sound that ends it."""
     recorder = RecorderProcess("macos", tmp_path / "meeting.wav", "--hold-capture", "--capture-mode", mode,
-                               helper_process=True, desktop_pause="1,4")
+                               helper_process=True, desktop_pause="1,4", mic_seconds=7.0)
     recorder.wait_until(lambda: any(item["desktop"] > 0.1 for item in levels(recorder)))
-    heard = time.monotonic()
     time.sleep(2.5)
     recorder.send("begin_capture")
-    opened = time.monotonic()
-    recorder.wait_until(lambda: recorder.committed("desktop") >= 2.5 * 48000)
+    recorder.wait_until(lambda: recorder.committed("desktop") >= 2.5 * RATE)
+    if mode == "mic-and-desktop":
+        recorder.wait_until(lambda: recorder.ended(MIC_HZ))
     recorder.send("stop")
-    recorded = time.monotonic() - opened
     assert recorder.finish()[-1]["success"] is True
     audio = tmp_path / "meeting.opus"
-    assert onset_seconds(audio, DESKTOP_HZ) == pytest.approx(heard + 4 - opened, abs=0.35)
-    assert len(decode(audio)) / 48000 == pytest.approx(recorded, abs=0.35)
+    opened, first = recorder.times()
+    began = first[DESKTOP_HZ][1] - opened
+    end = desktop_end = began + recorder.ended(DESKTOP_HZ)
+    if mode == "mic-and-desktop":  # The file ends with the microphone.
+        end = recorder.places()[MIC_HZ] + recorder.ended(MIC_HZ) - first[MIC_HZ][2]
+    assert_heard(audio, DESKTOP_HZ, began + 4, min(desktop_end, end))
+    assert len(decode(audio)) / RATE == pytest.approx(end, abs=0.11)
 
 
 @pytest.mark.parametrize("ending", ["stop", "cancel", "end-of-input"])

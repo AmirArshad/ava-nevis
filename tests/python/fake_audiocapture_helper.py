@@ -45,8 +45,9 @@ def main():
             continue
         if first is None:
             first = time.time() + float(os.environ.get("FAKE_CLOCK_STEP") or 0)
-            now = time.monotonic()  # The recorder passes the message on, for places() in recorder_process.py.
-            status(type="status", status="first_sample", message=f"FAKE 1000 Hz due {now} came {now}", timestamp=first)
+            now = time.monotonic()  # The recorder passes the message on, for times() in recorder_process.py.
+            status(type="status", status="first_sample", message=f"FAKE 1000 Hz due {now} came {now} after 0.0",
+                   timestamp=first)
         if paused:
             silent = round(pause_to * RATE) - sent
             sys.stdout.buffer.write(bytes(silent * 8))
@@ -58,6 +59,7 @@ def main():
         sent += BLOCK
         if lifetime and sent >= lifetime * RATE:
             os.kill(os.getpid(), signal.SIGKILL)
+    status(type="status", status="ended", message=f"FAKE 1000 Hz ended after {sent / RATE}")
     status(type="capture_stats", totalSamples=sent // BLOCK, totalBytes=sent * 8, firstAudioTimestamp=first)
 
 
