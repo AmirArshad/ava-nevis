@@ -9,7 +9,7 @@ cffi==2.1.1
 pycparser==3.12
 idna==3.22
 certifi==2026.11.20
-huggingface-hub==2.7.0
+huggingface-hub==2.8.0
 hf-xet==1.8.2
 httpx2==2.18.1
 httpcore2==2.18.1

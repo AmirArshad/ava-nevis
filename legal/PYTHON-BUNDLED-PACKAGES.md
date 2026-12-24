@@ -26,7 +26,7 @@ Generated: 2026-12-23T11:28:27.717Z
 | hf-xet | 1.8.2 | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
 | httpcore2 | platform-specific (2.18.1 vs 2.17.0) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
 | httpx2 | platform-specific (2.18.1 vs 2.17.0) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
-| huggingface-hub | platform-specific (2.7.0 vs 2.6.0) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
+| huggingface-hub | platform-specific (2.8.0 vs 2.6.0) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
 | idna | platform-specific (3.22 vs 3.21) | requirements-windows-build.txt, requirements-macos-build.txt, requirements-linux-build.txt, build/parakeet/macos-metal.lock.json |
 | joblib | 1.6.0 | build/parakeet/macos-metal.lock.json |
 | lazy-loader | 0.6 | build/parakeet/macos-metal.lock.json |
