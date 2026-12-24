@@ -172,7 +172,7 @@ PRICE = "Il prezzo è di 1.500 euro dal 14 marzo"
     (PRICE, "قیمت از ۱۴ مارس ۱٬۵۰۰ یورو است", True),
     (PRICE, "السعر ١٬٥٠٠ يورو من ١٤ مارس", True),
     (PRICE, "قیمت از ۴ مارس ۱٬۵۰۰ یورو است", False),
-    # In words, or left out: nothing here is a wrong number.
+    # In words: nothing here is a wrong number.
     (PRICE, "The price is fifteen hundred euros from the fourteenth of March", True),
     ("Costa 1.500,50 euro", "It costs 1,500.50 euros", True),
     ("Costa 1.500,50 euro", "It costs 1,500.05 euros", False),
@@ -187,9 +187,22 @@ PRICE = "Il prezzo è di 1.500 euro dal 14 marzo"
     ("Ci vediamo alle 14.30 del 14.03.2025", "We meet at 13:40 on March 14, 2025", False),
     ("On se voit à 14h30", "We meet at 14:30", True),
     ("Il 14 300 persone", "On the 14th, 300 people", True),
-    ("Il prezzo è fisso", "The price is fixed at 20", False),
+    # Transcripts often have numbers in words, and a translation may write them in digits.
+    ("ventitré maggio", "May 23", True),
+    ("venti per cento", "20 percent", True),
+    ("بیست درصد", "20 percent", True),
+    ("il 14 marzo alle due e mezza", "March 14 at 2:30", True),
+    ("il 14 marzo alle due e mezza", "March 15 at 2:30", False),
+    ("1.500 euro", "fifteen hundred euros", True),
+    ("alle 14.30", "at 2:30 PM", True),
+    ("alle 14", "at 2 p.m.", True),
+    ("alle 14.30", "at 2:30 AM", False),
+    ("alle 14.30", "at 3:30 PM", False),
+    ("alle 0.15 e alle 12.15", "at 12:15 am and 12:15 pm", True),
+    ("at 2:30 PM", "alle 14.30", True),
+    ("at 2:30 PM", "ساعت ۲:۳۰ بعدازظهر", True),
 ])
-def test_a_translation_with_another_number_is_left_out(quote, translation, usable):
+def test_a_translation_with_a_swapped_number_is_left_out(quote, translation, usable):
     wanted = QuotesToTranslate((Quote(quote, 0, len(quote) + 2),), (quote,), "xx", ())
     shown = add_translations(f"“{quote}” [E2]", wanted, _translations(translation))
     assert shown == (f"“{quote}” ({translation}) [E2]" if usable else f"“{quote}” [E2]")

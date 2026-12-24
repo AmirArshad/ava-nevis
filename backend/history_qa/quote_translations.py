@@ -31,6 +31,7 @@ _NOT_IN_A_TRANSLATION_RE = re.compile(r"[\"“”„«»「」『』|`]|\[E\d+\]
 _NUMBER_RE = re.compile(r"\d+(?:[.,:'’٬٫،]\d+)*")
 # "1 500" is one number, and "on the 14 300 people" is two.
 _SPACED_NUMBER_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)")
+_TWELVE_HOUR_RE = re.compile(r"(?<![\d.:])(1[0-2]|0?[1-9])(?:[.:](\d\d))? ?([ap])\.? ?m\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -146,23 +147,33 @@ def _read_number(written: str) -> Tuple[str, List[str]]:
     return f"{whole}.{fraction.rstrip('0')}".rstrip("."), [whole, *([str(int(fraction))] if fraction else [])]
 
 
-def _has_only_numbers_of(translation: str, quote: str) -> bool:
-    """Whether every number in digits is also in the quote, however either of them writes it."""
+def _to_24_hours(time: re.Match[str]) -> str:
+    return f"{int(time[1]) % 12 + (12 if time[3] in 'pP' else 0)}:{time[2] or '00'}"
+
+
+def _has_only_numbers_of(text: str, other: str) -> bool:
+    """Whether every number in digits is also in the other text, however either of them writes it."""
     def readings(text: str) -> List[List[Tuple[str, List[str]]]]:
         text = "".join(str(unicodedata.decimal(character, character)) for character in unicodedata.normalize("NFKC", text))
         joined = _SPACED_NUMBER_RE.sub(lambda match: match.group().replace(" ", ""), text)
-        return [[_read_number(written) for written in _NUMBER_RE.findall(version)] for version in dict.fromkeys((text, joined))]
+        versions = dict.fromkeys(version for plain in (text, joined) for version in (plain, _TWELVE_HOUR_RE.sub(_to_24_hours, plain)))
+        return [[_read_number(written) for written in _NUMBER_RE.findall(version)] for version in versions]
 
-    quoted = readings(quote)
+    others = readings(other)
     # A date gives its parts, and "3,5" is not a 3.
-    known = {number for reading in quoted for whole, parts in reading for number in ([whole] if whole else parts)}
-    sequences = [f" {' '.join(part for _, parts in reading for part in parts)} " for reading in quoted]
+    known = {number for reading in others for whole, parts in reading for number in ([whole] if whole else parts)}
+    sequences = [f" {' '.join(part for _, parts in reading for part in parts)} " for reading in others]
 
     def is_known(whole: str, parts: List[str]) -> bool:
         # "14:30" for "14h30", and one date for another way to write it.
         return whole in known or (len(parts) > 1 and any(f" {' '.join(parts)} " in sequence for sequence in sequences))
 
-    return any(all(is_known(*number) for number in reading) for reading in readings(translation))
+    return any(all(is_known(*number) for number in reading) for reading in readings(text))
+
+
+def _has_swapped_number(translation: str, quote: str) -> bool:
+    """A number of the quote is missing and there is a new one. A new one alone can be in words in the quote."""
+    return not _has_only_numbers_of(translation, quote) and not _has_only_numbers_of(quote, translation)
 
 
 def add_translations(markdown: str, wanted: QuotesToTranslate, reply: Any) -> str:
@@ -179,7 +190,7 @@ def add_translations(markdown: str, wanted: QuotesToTranslate, reply: Any) -> st
             letters_only(translation)
             and letters_only(translation) != letters_only(text)
             and len(translation) <= 3 * len(text) + 60
-            and _has_only_numbers_of(translation, text)
+            and not _has_swapped_number(translation, text)
             and detect_text_language(translation, candidates=candidates) not in wanted.spoken
         ):
             usable[text] = translation
