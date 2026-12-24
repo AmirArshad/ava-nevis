@@ -47,11 +47,11 @@ _LANGUAGE_LINE_RE = re.compile(r"\A\s*\[LANGUAGE ([^\]\n]*)\]\s*|\s*^[ \t]*\[LAN
 
 # Text in quotation marks. A mark next to a letter or digit is an apostrophe or a measure (5").
 _QUOTED = r'(?<!\w)"[^"\n]+"(?!\w)|“[^“”\n]+”|„[^„“”\n]+[“”]|«[^«»\n]+»|「[^「」\n]+」'
-_QUOTED_RE = re.compile(_QUOTED)
-_CODE_OR_QUOTED_RE = re.compile(rf"(`+)[^`\n]*\1|({_QUOTED})")
-_FENCE_RE = re.compile(r"^\s{0,3}(?:`{3,}|~{3,})")
-_BLOCKQUOTE_RE = re.compile(r"^\s*(?:>[ \t]?)+")
-_CITATION_RE = re.compile(r"\[E\d+\]")
+QUOTED_RE = re.compile(_QUOTED)
+CODE_OR_QUOTED_RE = re.compile(rf"(`+)[^`\n]*\1|({_QUOTED})")
+FENCE_RE = re.compile(r"^\s{0,3}(?:`{3,}|~{3,})")
+BLOCKQUOTE_RE = re.compile(r"^\s*(?:>[ \t]?)+")
+CITATION_RE = re.compile(r"\[E\d+\]")
 _OMISSION_RE = re.compile(r"\[?(?:…|\.{3})\]?")
 _TRAILING_BRACKETS_RE = re.compile(r"\([^()]*\)\s*$")
 
@@ -116,7 +116,7 @@ def read_language(text: str, hint: Optional[str] = None) -> Optional[str]:
     wrong way: "Is Marco in Rome in May?" is Slovenian to it. So the answer counts only when it
     stays the same without any one of the words. A script of its own is certain at once.
     """
-    text = _CITATION_RE.sub(" ", _QUOTED_RE.sub(" ", text))
+    text = CITATION_RE.sub(" ", QUOTED_RE.sub(" ", text))
     language = detect_text_language(text, hint=hint)
     words = set(_WORD_RE.findall(text.casefold()))
     if language is None or language in _OWN_SCRIPT or len(words) > _MAX_CHECKED_WORDS:
@@ -146,23 +146,23 @@ def resolve_chat_language(message: str, chat: Any = None) -> ChatLanguage:
     return ChatLanguage(known, requested or known, requested, unseen, bool(detected), named)
 
 
-def _name(code: str) -> str:
+def language_name(code: str) -> str:
     return f"{LANGUAGE_NAMES[code]} ({code})" if code in LANGUAGE_NAMES else f'the language with the ISO 639 code "{code}"'
 
 
 def language_note(language: ChatLanguage) -> str:
     """The line after the user's message. The system prompt stays the same for every question."""
     if language.requested:
-        note = f"Answer in {_name(language.requested)}, as the user asked earlier, unless the user now asks for another language."
+        note = f"Answer in {language_name(language.requested)}, as the user asked earlier, unless the user now asks for another language."
     elif language.clear:
-        note = f"Answer in {_name(language.message)}, the language of this message, unless the user asks for another language."
+        note = f"Answer in {language_name(language.message)}, the language of this message, unless the user asks for another language."
     else:
         note = (
             "Answer in the language of this message, whatever language the passages and earlier answers are in, "
             "unless the user asks for another language."
         )
         if language.message:
-            note += f" If the message is too short to tell, answer in {_name(language.message)}, the language used so far."
+            note += f" If the message is too short to tell, answer in {language_name(language.message)}, the language used so far."
     if language.unseen:
         quoted = "; ".join(f'"{text}"' for text in language.unseen)
         note = f"You have not read these earlier messages of the user, use them only to see which language they ask for: {quoted}. {note}"
@@ -245,7 +245,7 @@ def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]
     # A short answer is often not certain. It is enough that it does not look like the expected language.
     written = read_language(answer)
     if written is None:
-        text = _CITATION_RE.sub(" ", _QUOTED_RE.sub(" ", answer))
+        text = CITATION_RE.sub(" ", QUOTED_RE.sub(" ", answer))
         guess = detect_text_language(text)
         pair = {guess, language.answer} & DETECTABLE_LANGUAGES
         written = guess if guess and detect_text_language(text, hint=language.answer, candidates=pair) == guess else None
@@ -302,49 +302,58 @@ def hide_language_line(reply: str) -> str:
     return reply
 
 
-def _letters(text: str) -> str:
+def letters_only(text: str) -> str:
     return "".join(character for character in unicodedata.normalize("NFKC", text).casefold() if character.isalnum())
 
 
-def unquote_translations(markdown: str, evidence: Sequence[Dict[str, Any]], answer_language: str = "") -> str:
-    """Take the quotation marks from words that no passage has, when the passages speak another language.
+def passage_letters(evidence: Sequence[Dict[str, Any]], *, titles: bool = True) -> str:
+    """What a quote is looked up in. A quote can run from one passage into the next."""
+    texts = "".join(letters_only(str(item.get("text") or "")) for item in evidence)
+    return "\n".join([texts, *(letters_only(str(item.get("meetingTitle") or "")) for item in evidence if titles)])
 
-    Only the original words may look like a quote. Words in a language of the passages stay
-    quoted, also when the model changed one. Nothing changes in an answer that speaks the same
-    language as its passages.
+
+def in_passages(words: str, passages: str) -> bool:
+    return all(letters_only(part) in passages for part in _OMISSION_RE.split(words))
+
+
+def unquote_translations(
+    markdown: str, cited: Sequence[Dict[str, Any]], answer_language: str = "", evidence: Optional[Sequence[Dict[str, Any]]] = None,
+) -> str:
+    """Take the quotation marks from words that no passage has, when the cited ones speak another language.
+
+    Only the original words may look like a quote, so a translation loses its marks, and so do words
+    that the model changed. Nothing changes in an answer that speaks the language of its passages.
     """
     own = read_language(markdown) or answer_language
-    foreign = {read_language(str(item.get("text") or "")) for item in evidence} - {own, None}
+    foreign = {read_language(str(item.get("text") or "")) for item in cited} - {own, None}
     if not own or not foreign:
         return markdown
-    candidates = (foreign | {own}) & DETECTABLE_LANGUAGES
-    passages = "\n".join(_letters(str(item.get(key) or "")) for item in evidence for key in ("text", "meetingTitle"))
+    passages = passage_letters(cited if evidence is None else evidence)
 
     def is_original(words: str) -> bool:
-        parts = [_letters(part) for part in _OMISSION_RE.split(words)]
-        return all(part in passages for part in parts) or detect_text_language(words, candidates=candidates) in foreign
+        return in_passages(words, passages)
 
     def unquote(match: re.Match[str]) -> str:
         quoted = match.group(2)
         return match.group(0) if not quoted or is_original(quoted[1:-1]) else quoted[1:-1].strip()
 
     def is_original_line(line: str) -> bool:
-        plain = _CITATION_RE.sub("", _BLOCKQUOTE_RE.sub("", line)).strip()
-        return bool(_QUOTED_RE.search(plain)) or is_original(_TRAILING_BRACKETS_RE.sub("", plain) or plain)
+        plain = CITATION_RE.sub("", BLOCKQUOTE_RE.sub("", line)).strip()
+        return bool(QUOTED_RE.search(plain)) or is_original(_TRAILING_BRACKETS_RE.sub("", plain) or plain)
 
     lines = markdown.split("\n")
     fence = False
     index = 0
     while index < len(lines):
-        if _FENCE_RE.match(lines[index]):
+        if FENCE_RE.match(lines[index]):
             fence = not fence
         end = index
-        while not fence and end < len(lines) and _BLOCKQUOTE_RE.match(lines[end]):
+        while not fence and end < len(lines) and BLOCKQUOTE_RE.match(lines[end]):
             end += 1
         if end > index and not any(map(is_original_line, lines[index:end])):
-            lines[index:end] = [_BLOCKQUOTE_RE.sub("", line) for line in lines[index:end]]
+            lines[index:end] = [BLOCKQUOTE_RE.sub("", line) for line in lines[index:end]]
         for position in range(index, max(end, index + 1)):
             if not fence:
-                lines[position] = _CODE_OR_QUOTED_RE.sub(unquote, lines[position])
+                lines[position] = CODE_OR_QUOTED_RE.sub(unquote, lines[position])
         index = max(end, index + 1)
     return "\n".join(lines)

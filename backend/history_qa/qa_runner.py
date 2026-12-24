@@ -73,6 +73,13 @@ from .citation_verifier import (
     verify_general_response,
     verify_grounded_response,
 )
+from .quote_translations import (
+    add_translations,
+    build_translation_prompt,
+    find_quotes_to_translate,
+    translation_response_format,
+    translation_token_limit,
+)
 from .retrieval import estimate_token_count, read_language_options, retrieve_evidence
 
 MAX_HISTORY_TOKENS = 4_000
@@ -101,6 +108,8 @@ _IGNORED_PERIOD_NOTE = (
 _MARKS_NOTE = "(End every paragraph, bullet and table row with the [Ek] of its passages, also when they are in another language than the answer.)"
 # Enough for a sentence of the user in any script.
 _REQUEST_CHECK_TOKENS = 160
+# For the small calls beside the answer, which can go without them.
+_ASIDE_TIMEOUT_SECONDS = 60
 _DIRECT_FULL_EVIDENCE_ACK = "Understood. I have the recording passages ready and will cite them inline with [Ek]."
 
 
@@ -823,6 +832,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         json_mode: bool = True,
         response_format: Optional[Dict[str, Any]] = None,
         token_limit: int = MAX_GENERATION_TOKENS,
+        timeout_seconds: int = DEFAULT_HTTP_TIMEOUT_SECONDS,
     ) -> str:
         nonlocal reached_limit
         reached_limit = False
@@ -855,6 +865,8 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 server_kwargs["json_mode"] = False
             if response_format:
                 server_kwargs["response_format"] = response_format
+            if timeout_seconds != DEFAULT_HTTP_TIMEOUT_SECONDS:
+                server_kwargs["timeout_seconds"] = timeout_seconds
             if isinstance(descriptor, dict) and descriptor.get("disableThinking") is False:
                 server_kwargs["disable_thinking"] = False
             return call_llama_server(**server_kwargs)
@@ -880,30 +892,34 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 prompt_path=str(prompt_file),
                 max_tokens=max_tokens,
                 temperature=temperature,
-                timeout_seconds=DEFAULT_HTTP_TIMEOUT_SECONDS,
+                timeout_seconds=timeout_seconds,
             )
+
+    def complete_aside(turn_messages: Sequence[Dict[str, str]], response_format: Dict[str, Any], token_limit: int) -> str:
+        """A small call beside the answer. "" when it fails, because the answer never depends on it."""
+        nonlocal reached_limit
+        answer_reached_limit = reached_limit
+        thinks = isinstance(descriptor, dict) and descriptor.get("disableThinking") is False
+        try:
+            return complete(
+                turn_messages,
+                response_format=response_format,
+                token_limit=MAX_GENERATION_TOKENS if thinks else token_limit,
+                timeout_seconds=_ASIDE_TIMEOUT_SECONDS,
+            )
+        except (OSError, RuntimeError, ValueError):
+            return ""
+        finally:
+            reached_limit = answer_reached_limit
 
     checked: Dict[str, Optional[str]] = {}
 
     def check_request(code: str) -> Optional[str]:
         """Ask once whether the user wants the answers in this language. Whatever goes wrong here, the question goes on."""
-        nonlocal reached_limit
         if code in checked:
             return checked[code]
-        checked[code] = None
         said = [*budget.language.unseen, question]
-        answer_reached_limit = reached_limit
-        thinks = isinstance(descriptor, dict) and descriptor.get("disableThinking") is False
-        try:
-            reply = complete(
-                build_request_check_messages(said, code),
-                response_format=REQUEST_CHECK_FORMAT,
-                token_limit=MAX_GENERATION_TOKENS if thinks else _REQUEST_CHECK_TOKENS,
-            )
-        except (OSError, RuntimeError, ValueError):
-            return None
-        finally:
-            reached_limit = answer_reached_limit
+        reply = complete_aside(build_request_check_messages(said, code), REQUEST_CHECK_FORMAT, _REQUEST_CHECK_TOKENS)
         words = next((parsed["words"] for parsed in json_objects(reply) if isinstance(parsed.get("words"), str)), "")
         checked[code] = read_language_request(f"{code}: {words}", said)
         return checked[code]
@@ -937,6 +953,20 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             "messageLanguage": language.message if language.clear or not follows_message else written,
             "answerLanguage": written,
         }
+
+    def translate_quotes(answer: str, cited: Sequence[Dict[str, Any]], answer_language: str) -> str:
+        """Add the translations that the model left out. Not in one-shot runs: each would load the model again."""
+        wanted = find_quotes_to_translate(answer, cited, evidence, answer_language)
+        if mode != "server" or not wanted.texts:
+            return answer
+        emit_progress("verifying", "Translating quotes…", percent=96)
+        request = {"role": "user", "content": build_translation_prompt(wanted)}
+        token_limit = min(translation_token_limit(wanted), budget.generation_reserve)
+        # Behind the answer, so the transcript does not have to be read again.
+        turn = [*messages, {"role": "assistant", "content": clip_repair_output(raw_output)}, request]
+        if budget.generation_tokens(turn) < token_limit:
+            turn = [request]
+        return add_translations(answer, wanted, complete_aside(turn, translation_response_format(wanted), token_limit))
 
     if chat_mode == "general":
         follow_new_request()
@@ -1068,8 +1098,15 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             verified = verify_grounded_response(repaired_output, evidence)
             requests.append((parse_qa_json(repaired_output) or {}).get("languageRequest"))
 
+    answer = verified["answerMarkdown"]
+    spoken = language_fields(answer, *requests)
+    if verified["status"] == "answered":
+        cited_ids = {citation["evidenceId"] for citation in verified["citations"]}
+        cited = [item for item in evidence if item.get("evidenceId") in cited_ids]
+        answer = unquote_translations(
+            translate_quotes(answer, cited, spoken["answerLanguage"]), cited, spoken["answerLanguage"], evidence,
+        )
     emit_progress("completed", "Done.", percent=100)
-    spoken = language_fields(verified["answerMarkdown"], *requests)
 
     if not verified.get("ok"):
         return {
@@ -1105,10 +1142,6 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             "evidenceCount": len(evidence),
         }
 
-    cited = {citation["evidenceId"] for citation in verified["citations"]}
-    answer = unquote_translations(
-        verified["answerMarkdown"], [item for item in evidence if item.get("evidenceId") in cited], spoken["answerLanguage"],
-    )
     return {
         "status": verified["status"],
         "chatMode": "grounded",

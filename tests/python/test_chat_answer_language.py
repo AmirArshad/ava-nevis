@@ -438,8 +438,8 @@ def test_the_citation_check_compares_passage_numbers_and_never_words(answer):
     ('Marco said "The price is fixed" ("Il prezzo è fisso") [E1].', 'Marco said The price is fixed ("Il prezzo è fisso") [E1].'),
     ("Marco said «the price is fixed» [E1].", "Marco said the price is fixed [E1]."),
     ("He said:\n\n> The price is fixed [E1]", "He said:\n\nThe price is fixed [E1]"),
-    # Italian words that the model wrote a little differently are no translation.
-    ('Marco said "Il prezzo è sempre fisso e non cambia" [E1].', None),
+    # Italian words that the model changed are not what was said.
+    ('Marco said "Il prezzo è sempre fisso e non cambia" [E1].', "Marco said Il prezzo è sempre fisso e non cambia [E1]."),
     # Code and measures are no quotes.
     ('A 5" and a 6" screen are what they have [E1].', None),
     ('Use the `print("The price")` that they have [E1].', None),
@@ -568,7 +568,7 @@ def test_the_mark_goes_into_the_line_it_belongs_to(ask):
         "| Who | What |\n|---|---|\n| Modena | six weeks |\nMilan | three weeks\n\n> Sei settimane\n> sono troppe!\n\nIt is late...\nThat is all:"
     )
     replies = _sources(line1=["E2"], line2="[E3]", line3=["E1", "E1"], line4=["E2", "E1"], line5=["E1"], line6=["E1"], line7=["E3"])
-    result = ask(WINDOWS_QUESTION, _grounded(answer), replies, evidence=WINDOWS)
+    result = ask(WINDOWS_QUESTION, _grounded(answer), replies, "{}", evidence=WINDOWS)
     assert result["answerMarkdown"] == (
         "What was said:\n\n- Milan is kept,\n  as before [E2]\n- **Then:**\n  1. A call [E3]\n\n"
         "| Who | What |\n|---|---|\n| Modena | six weeks [E1] |\nMilan | three weeks [E2] [E1]\n\n> Sei settimane\n> sono troppe [E1]!\n\n"
