@@ -352,8 +352,12 @@ async function refreshMeetingDetails(targetId) {
 
 }
 
+// Meeting id -> the move to the processor that a press was held back for. The page names it from then on.
+const askedProcessorMoves = new Map();
+
 function getTranscriptionRetryContext() {
   return {
+    askedProcessorMoves,
     preferences: transcriptionEnginePreferences,
     parakeetStatus: parakeetEngineStatus,
     parakeetOperation: getParakeetOperation(),
@@ -396,10 +400,12 @@ async function checkRetryEngines(engines = []) {
 
 /**
  * Whether a click must not start the Retry yet: the check after it found that the recording would move to the
- * processor. The note is on the page by now, so the next click is the one that agrees to it.
+ * processor. The caller then draws its button again, with the note, and the next click agrees to it.
  */
-function waitsForSecondPress(shown, retry, buttonName) {
+function waitsForSecondPress(meetingId, shown, retry, buttonName) {
   if (!addsProcessorNote(shown, retry)) return false;
+  askedProcessorMoves.set(String(meetingId), getProcessorMoveKey(retry));
+  renderActivityList();
   addLog(`Not started yet. ${retry.note} Select ${buttonName} again to start.`, 'warning');
   return true;
 }
@@ -818,8 +824,9 @@ async function retryMeetingTranscription() {
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
+    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : 'Retry');
     applyHistoryRetryButtonState(retryBtn, meeting);
-    if (waitsForSecondPress(shown, retry, first ? 'Transcribe' : 'Retry')) return;
+    if (waits) return;
   }
   if (!retry.available) {
     addLog(retry.reason, 'warning');

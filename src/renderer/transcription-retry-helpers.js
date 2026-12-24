@@ -303,7 +303,10 @@
     // Parakeet v3 is no surprise when it is the chosen engine and nothing usable is saved.
     const isExpected = !candidates.some((entry) => entry.isSaved) && shown.engine === ENGINE_PARAKEET
       && normalizeActiveEngine(context.preferences?.activeEngine) === ENGINE_PARAKEET;
-    const isStillChecking = shown !== first && first.state === 'checking';
+    // A move to the processor that the user was asked about stays named, also while the saved engine is unread.
+    const wasAsked = Boolean(shown.selection && shown.selection.allowCpu)
+      && context.askedProcessorMoves?.get(String(meeting.id)) === getProcessorMoveKey(shown);
+    const isStillChecking = shown !== first && first.state === 'checking' && !wasAsked;
     const engineLabel = getEngineLabel(shown.engine, shown.modelId);
     return {
       available: Boolean(picked),
@@ -353,6 +356,11 @@
     return retry.engineChanged ? [`Uses ${retry.runLabel}.`, retry.note].filter(Boolean).join(' ') : '';
   }
 
+  /** Tells one move to the processor from another one, so that agreeing to the first is no answer to the second. */
+  function getProcessorMoveKey({ selection }) {
+    return JSON.stringify(selection);
+  }
+
   /** Whether `retry` would move a recording to the processor, while `shown`, the Retry the user pressed, did not say so. */
   function addsProcessorNote(shown, retry) {
     return Boolean(retry && retry.selection && retry.selection.allowCpu)
@@ -370,6 +378,7 @@
     describeChosenEngineStatus,
     describeRetryEngine,
     describeRetryRun,
+    getProcessorMoveKey,
     getParakeetEngineState,
     getQwenEngineState,
     isUnsupportedLanguageCode,

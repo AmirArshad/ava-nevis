@@ -66,6 +66,7 @@ const {
   describeChosenEngineStatus,
   describeRetryEngine,
   describeRetryRun,
+  getProcessorMoveKey,
   isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability,
   waitsForTranscribe,

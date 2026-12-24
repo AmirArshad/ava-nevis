@@ -725,7 +725,7 @@ async function retryActivityTranscription(meetingId) {
     const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(findMeetingById(id) || meeting);
-    if (waitsForSecondPress(shown, retry, first ? 'Transcribe' : 'Retry')) return;
+    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Retry')) return;
   }
   if (retry && !retry.available) {
     addLog(retry.reason, 'warning');

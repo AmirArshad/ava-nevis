@@ -102,6 +102,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     qwenEngineStatus: null,
     qwenEngineOperation: null,
     qwenEngineOperationModelId: '',
+    askedProcessorMoves: new Map(),
     qwenEngineSettingsBusy: false,
     refreshQwen3AsrEngineStatus: async () => {
       context.qwenEngineStatus = { status: 'not-installed', supported: true, models: [] };

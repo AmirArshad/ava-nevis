@@ -68,6 +68,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     qwenEngineStatus: null,
     qwenEngineOperation: null,
     qwenEngineOperationModelId: '',
+    askedProcessorMoves: new Map(),
     ...aiAddonUiHelpers,
     ...downloadsHelpers,
     applyDownloadsIndicatorParakeetProgress: downloadsHelpers.applyParakeetSetupProgress,

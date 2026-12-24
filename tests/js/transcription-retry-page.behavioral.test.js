@@ -518,3 +518,60 @@ test('a processor note that only the check brings is shown first, and a second p
     }
   }
 });
+
+test('a second press starts although Settings is busy and the saved engine stays unread', async () => {
+  const finished = { transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing' };
+  const toParakeet = {
+    transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' },
+    options: { activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen: null },
+    busy: 'qwenEngineSettingsBusy',
+    selection: { engine: 'parakeet', allowCpu: true },
+  };
+  const toQwen = {
+    transcriptionRequest: { engine: 'parakeet', language: 'en', adapterId: 'parakeet-onnx-linux-cuda-v1' },
+    options: { activeEngine: 'qwen3-asr', parakeet: null, qwen: QWEN_READY },
+    busy: 'parakeetEngineSettingsBusy',
+    selection: { ...SELECTION, allowCpu: true },
+  };
+  const exportWindow = {
+    prepare: (view) => view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: view.stored.get('7') }),
+    press: (view) => view.page.retranscribeMeetingForCaptions('7'),
+    note: (view) => view.byId('transcript-export-notice-text').textContent,
+  };
+  // A re-transcription that was cancelled leaves a row with Retry for a finished recording.
+  const activityRow = {
+    prepare: (view) => {
+      view.set({ transcriptionQueueState: { jobs: [{ meetingId: '7', title: 'Standup', status: 'cancelled' }], activeMeetingId: null, busyCount: 0, seq: 1 } });
+      view.page.renderActivityList();
+    },
+    press: (view) => view.page.retryActivityTranscription('7'),
+    note: (view) => view.byId('activity-list').textContent,
+  };
+  for (const { transcriptionRequest, options, busy, selection } of [toParakeet, toQwen]) {
+    for (const { prepare, press, note } of [exportWindow, activityRow]) {
+      const view = open({ meeting: failed({ ...finished, transcriptionRequest }), ...options });
+      view.set({ [busy]: true });
+      prepare(view);
+      assert.doesNotMatch(note(view), /processor/, busy);
+      void press(view);
+      await settle();
+      assert.deepEqual([view.asked, view.retryOptions()], [[], []], busy);
+      assert.match(note(view), /Runs on your processor \(CPU\)/, busy);
+      void press(view);
+      await settle();
+      assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: selection }], busy);
+      assert.equal(view.logs.filter((line) => line.startsWith('Not started yet')).length, 1, busy);
+    }
+  }
+});
+
+test('agreeing to one move to the processor is no answer for another move or another recording', () => {
+  const { getProcessorMoveKey, resolveTranscriptionRetryAvailability } = require('../../src/renderer/transcription-retry-helpers');
+  const meeting = failed({ transcriptionStatus: 'completed', transcriptionRequest: { engine: 'parakeet', language: 'en', adapterId: 'parakeet-onnx-linux-cuda-v1' } });
+  const context = { preferences: { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: SMALL } }, parakeetStatus: null, qwenStatus: QWEN_READY };
+  const key = getProcessorMoveKey(resolveTranscriptionRetryAvailability(meeting, context));
+  for (const [id, asked, named] of [['7', key, true], ['8', key, false], ['7', key.replace(SMALL, 'qwen3-asr-1.7b'), false]]) {
+    const retry = resolveTranscriptionRetryAvailability(meeting, { ...context, askedProcessorMoves: new Map([[id, asked]]) });
+    assert.deepEqual([retry.selection.allowCpu, retry.engineChanged], [true, named], `${id} ${asked}`);
+  }
+});

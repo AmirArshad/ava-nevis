@@ -692,6 +692,7 @@ const CHOSEN_PARAKEET = {
   qwenEngineStatus: null,
   qwenEngineOperation: null,
   qwenEngineOperationModelId: '',
+  askedProcessorMoves: new Map(),
 };
 
 test('startRecording transitions synchronously to starting before awaiting stopMicPreflight', async () => {
