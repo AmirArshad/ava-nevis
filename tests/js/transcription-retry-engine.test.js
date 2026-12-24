@@ -10,7 +10,7 @@ const { EventEmitter } = require('node:events');
 const { createTranscriptionService } = require('../../src/main/transcription-service');
 const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
 const { ADAPTERS, getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
-const { resolveTranscriptionRetryAvailability, savedRequestRunsOnGpu } = require('../../src/renderer/transcription-retry-helpers');
+const { describeRetryEngine, resolveTranscriptionRetryAvailability, savedRequestRunsOnGpu } = require('../../src/renderer/transcription-retry-helpers');
 
 const QWEN = 'qwen3-asr';
 const MODEL = 'qwen3-asr-0.6b';
@@ -43,6 +43,7 @@ function createHarness({
   const handlers = {};
   const spawned = [];
   const service = createTranscriptionService({
+    listMeetings: async () => [{ ...row }],
     app: { getPath: () => '/tmp/avanevis-retry-test', isPackaged: false },
     path,
     fs: { promises: {}, existsSync: () => false },
@@ -214,7 +215,7 @@ test('after a failed save Retry runs the engine and the model that the renderer 
     [keptParakeet, { activeEngine: 'parakeet' }, keptParakeet],
   ]) {
     const label = JSON.stringify([kept.engine, choice]);
-    const h = createHarness({ kept, models: [MODEL, LARGE], meeting: { transcriptionStatus: 'pending', language: 'en' } });
+    const h = createHarness({ kept, models: [MODEL, LARGE], meeting: SCANNED.waiting });
     const retry = askRenderer(h, choice);
     const { request, error } = await h.retry(retry.selection);
     assert.equal(error, undefined, `${label} ${error?.message}`);
@@ -257,6 +258,71 @@ test('from Parakeet to Qwen3-ASR, the detected language wins over the label and 
     const activeEngine = selection.engine;
     assert.equal(askRenderer(h, { activeEngine, modelId: selection.modelId }).language, language, text);
   }
+});
+
+// As backend/meetings/scan_sync.py writes them (pinned in tests/python/test_scan_and_sync_steps.py). The language is a guess.
+const GUESS = { language: 'en', model: 'unknown', transcriptionError: null };
+const SCANNED = {
+  finished: { ...GUESS, transcriptionStatus: 'completed', transcriptionResult: { schemaVersion: 1, engine: 'unknown', artifactRevision: null } },
+  waiting: { ...GUESS, transcriptionStatus: 'pending' },
+  'audio only': { ...GUESS, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' },
+};
+
+test('a language that the scan only guessed is never forced on Qwen3-ASR', async () => {
+  const heard = { detectedLanguage: 'de', languageSource: 'parakeet-v3-auto' };
+  for (const [name, extra, choice, engine, language, text] of [
+    ['finished', {}, { activeEngine: QWEN }, 'parakeet', 'auto', 'Uses Parakeet v3.'],
+    ['finished', {}, { activeEngine: QWEN, parakeet: 'not-installed' }, QWEN, 'auto', 'Uses Qwen3-ASR 0.6B.'],
+    ['waiting', {}, { activeEngine: QWEN }, QWEN, 'auto', 'Uses Qwen3-ASR 0.6B.'],
+    ['waiting', {}, { activeEngine: QWEN, models: [] }, 'parakeet', 'auto', 'Uses Parakeet v3.'],
+    ['waiting', {}, { activeEngine: 'parakeet' }, 'parakeet', 'auto', ''],
+    ['waiting', heard, { activeEngine: QWEN }, QWEN, 'de', 'Uses Qwen3-ASR 0.6B, in German.'],
+    ['audio only', {}, { activeEngine: QWEN }, QWEN, 'auto', 'Uses Qwen3-ASR 0.6B.'],
+    // The same rows with a model: somebody chose the language with it.
+    ['finished', { model: 'small' }, { activeEngine: QWEN, parakeet: 'not-installed' }, QWEN, 'en', 'Uses Qwen3-ASR 0.6B, in English.'],
+    ['waiting', { model: MODEL }, { activeEngine: QWEN }, QWEN, 'en', 'Uses Qwen3-ASR 0.6B, in English.'],
+  ]) {
+    const label = JSON.stringify([name, extra, choice]);
+    const h = createHarness({ meeting: { ...SCANNED[name], ...extra } });
+    const retry = askRenderer(h, choice);
+    assert.equal(describeRetryEngine(retry), text, label);
+    const { request, error } = await h.retry(retry.selection);
+    assert.equal(error, undefined, `${label} ${error?.message}`);
+    assert.deepEqual([request.engine, request.language, retry.engine, retry.language], [engine, language, engine, language], label);
+  }
+});
+
+test('the resume and a Retry without a selection do not save the guess as a chosen language', async () => {
+  const resumed = createHarness({ meeting: SCANNED.waiting });
+  await resumed.service.resumePendingTranscriptions({});
+  assert.deepEqual(resumed.staged.map(({ engine, language }) => [engine, language]), [['parakeet', 'auto']]);
+  const { request } = await createHarness({ meeting: SCANNED.waiting }).retry();
+  assert.deepEqual([request.engine, request.language], ['parakeet', 'auto']);
+  // A request that was kept for the row has the language that the user chose.
+  const kept = savedRequest({ engine: 'parakeet', language: 'en' });
+  const chosen = await createHarness({ kept, meeting: SCANNED.waiting }).retry({ engine: QWEN, modelId: MODEL });
+  assert.deepEqual([chosen.request.engine, chosen.request.language], [QWEN, 'en']);
+});
+
+test('a refused Retry after a failed save says which engine and model the recording was made for', async (t) => {
+  onPlatform(t, 'linux', 'x64');
+  const linux = { platform: 'linux', arch: 'x64' };
+  const small = / This recording was made for Qwen3-ASR 0\.6B\. To use it, choose Qwen3-ASR 0\.6B in Settings > Transcription, then retry\.$/;
+  for (const [kept, options, selection, code, text] of [
+    [{ engine: QWEN, language: 'en', device: 'cuda' }, {}, { engine: 'parakeet', device: 'cpu' }, 'TRANSCRIPTION_GPU_REQUIRED', small],
+    [{ engine: QWEN, language: 'fa' }, {}, { engine: 'parakeet' }, 'PARAKEET_UNSUPPORTED_LANGUAGE', small],
+    [{ engine: QWEN, language: 'en' }, {}, { engine: QWEN, modelId: LARGE }, 'TRANSCRIPTION_SETUP_REQUIRED', small],
+    [{ engine: 'parakeet', language: 'bg' }, {}, { engine: QWEN, modelId: MODEL }, 'QWEN3_ASR_UNSUPPORTED_LANGUAGE', / made for Parakeet v3\. To use it, choose Parakeet v3 in /],
+  ]) {
+    const h = createHarness({ kept: savedRequest(kept, linux), meeting: SCANNED.waiting, ...options });
+    const { error } = await h.retry(selection);
+    assert.equal(error?.code, code);
+    assert.match(error.message, text);
+    assert.deepEqual([h.staged, h.jobs()], [[], []]);
+  }
+  // A request that History shows needs no such sentence.
+  const shown = await createHarness({ request: savedRequest({ engine: QWEN, language: 'fa' }, linux) }).retry({ engine: 'parakeet' });
+  assert.doesNotMatch(shown.error.message, /was made for/);
 });
 
 test('what the renderer offers is what main does, and what it refuses main refuses', async (t) => {

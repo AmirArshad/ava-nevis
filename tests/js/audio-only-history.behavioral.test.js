@@ -103,6 +103,9 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     qwenEngineOperation: null,
     qwenEngineOperationModelId: '',
     qwenEngineSettingsBusy: false,
+    refreshQwen3AsrEngineStatus: async () => {
+      context.qwenEngineStatus = { status: 'not-installed', supported: true, models: [] };
+    },
     downloadsIndicatorState: { entries: {} },
     cachedDistributionMode: { isStoreBuild: false },
     audioOnlyTranscriptionsInFlight: new Set(),
@@ -357,6 +360,8 @@ test('audio-only with a language Parakeet cannot transcribe keeps its reason whe
   await h.context.refreshMeetingDetails('m1');
   assert.equal(h.button.style.display, 'none');
   assert.match(h.notice(), /^Transcription unavailable\./);
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.match(h.notice(), /Qwen3-ASR can transcribe this recording after set-up in Settings > Transcription\./);
   h.setStatus({ status: 'ready' });
   assert.equal(h.button.style.display, 'none');
   assert.match(h.notice(), /^Transcription unavailable\./);

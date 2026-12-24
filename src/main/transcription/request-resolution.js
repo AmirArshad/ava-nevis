@@ -22,6 +22,15 @@ const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
 
+/**
+ * The language for a new request of a recording: the one chosen with `request`, otherwise the recording's own.
+ * A scan writes 'en' for a file it knows nothing about, with the model 'unknown'. That is a guess, so it becomes
+ * Auto-detect. src/renderer/transcription-retry-helpers.js reads it the same way.
+ */
+function getChosenLanguage(meeting, request) {
+  return request?.language || (meeting.model === 'unknown' ? 'auto' : meeting.language) || '';
+}
+
 function createRequestResolution(context) {
   const {
     app, fs, os, getCachedCudaStatus, getRecordingsDir, assertSafeExistingRecordingAudioPath,
@@ -543,9 +552,7 @@ function createRequestResolution(context) {
           let needsStage = !storedRequest;
           if (!request) {
             request = {
-              ...resolveReplacementParakeetRequest(
-                (meeting.transcriptionRequest && meeting.transcriptionRequest.language) || meeting.language || '',
-              ),
+              ...resolveReplacementParakeetRequest(getChosenLanguage(meeting, meeting.transcriptionRequest)),
             };
           }
           if (!request.attemptId) {
@@ -675,4 +682,4 @@ function createRequestResolution(context) {
   };
 }
 
-module.exports = { createRequestResolution };
+module.exports = { createRequestResolution, getChosenLanguage };

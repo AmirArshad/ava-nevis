@@ -32,6 +32,7 @@ const {
 } = require('../../ai-addon/manifest-store');
 const { ENGINE_QWEN3_ASR, QWEN3_ASR_SUPPORTED_LANGUAGES } = require('../qwen3-asr-catalog');
 const { getAdapterSpec } = require('../transcription-engine-catalog');
+const { getChosenLanguage } = require('./request-resolution');
 
 /** Whether a request names a GPU. An older Qwen3-ASR request can name no device. */
 function isGpuTranscriptionRequest(request) {
@@ -61,6 +62,21 @@ function getDetectedLanguageForQwen3(savedRequest, meeting) {
     && meeting.languageSource === 'parakeet-v3-auto' && QWEN3_ASR_SUPPORTED_LANGUAGES.includes(detected)
     ? detected
     : '';
+}
+
+const CHOSEN_ENGINE_REFUSALS = new Set([
+  'TRANSCRIPTION_SETUP_REQUIRED', 'TRANSCRIPTION_GPU_REQUIRED', 'PARAKEET_UNSUPPORTED_LANGUAGE', 'QWEN3_ASR_UNSUPPORTED_LANGUAGE',
+]);
+
+/** Only main knows a request that was kept after a failed save, so its refusal names the engine that takes the recording. */
+function nameKeptEngine(error, keptRequest) {
+  if (keptRequest && CHOSEN_ENGINE_REFUSALS.has(error.code)) {
+    const label = keptRequest.engine === ENGINE_QWEN3_ASR
+      ? `Qwen3-ASR ${keptRequest.modelId.replace('qwen3-asr-', '').toUpperCase()}`
+      : 'Parakeet v3';
+    error.message += ` This recording was made for ${label}. To use it, choose ${label} in Settings > Transcription, then retry.`;
+  }
+  throw error;
 }
 
 function registerJobIpc(ipcMain, context) {
@@ -99,7 +115,7 @@ function registerJobIpc(ipcMain, context) {
     const resolved = resolveTranscriptionRequest({
       ...selection,
       language: (isQwen3 && getDetectedLanguageForQwen3(savedRequest, meeting))
-        || selection.language || savedRequest?.language || meeting.language || '',
+        || selection.language || getChosenLanguage(meeting, savedRequest),
     }, targetOpts);
     if (!resolved.ok) {
       throw Object.assign(new Error(resolved.message), { code: resolved.code });
@@ -457,19 +473,21 @@ function registerJobIpc(ipcMain, context) {
       }
 
       // After a failed save, History has no request and the one kept for the recording is used.
-      const savedRequest = meeting.transcriptionRequest || getKeptRequest(meeting);
+      const keptRequest = meeting.transcriptionRequest ? null : getKeptRequest(meeting);
+      const savedRequest = meeting.transcriptionRequest || keptRequest;
       let explicitSelection = choiceSelection(options.transcriptionSelection);
       // The renderer cannot see a kept request, so naming its engine does not replace it. Another Qwen3-ASR
       // model does, with the vocabulary and the device that were chosen for the recording.
-      if (!meeting.transcriptionRequest && savedRequest && explicitSelection?.engine === savedRequest.engine) {
+      if (keptRequest && explicitSelection?.engine === keptRequest.engine) {
         const { modelId } = explicitSelection;
-        explicitSelection = savedRequest.engine === ENGINE_QWEN3_ASR && modelId && modelId !== savedRequest.modelId
-          ? { engine: ENGINE_QWEN3_ASR, modelId, device: savedRequest.device, contextTerms: savedRequest.contextTerms }
+        explicitSelection = keptRequest.engine === ENGINE_QWEN3_ASR && modelId && modelId !== keptRequest.modelId
+          ? { engine: ENGINE_QWEN3_ASR, modelId, device: keptRequest.device, contextTerms: keptRequest.contextTerms }
           : null;
       }
       let nextRequest;
       if (explicitSelection) {
-        nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting);
+        nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting)
+          .catch((error) => nameKeptEngine(error, keptRequest));
       } else {
         // Reuse an exact current Parakeet or Qwen3-ASR request when still valid. If a saved
         // Parakeet revision/lock was superseded (e.g. v2 -> v3 or future CUDA lock
@@ -532,9 +550,7 @@ function registerJobIpc(ipcMain, context) {
           }
         } else {
           nextRequest = {
-            ...resolveReplacementParakeetRequest(
-              (savedRequest && savedRequest.language) || meeting.language || '',
-            ),
+            ...resolveReplacementParakeetRequest(getChosenLanguage(meeting, savedRequest)),
           };
         }
       }
@@ -548,7 +564,8 @@ function registerJobIpc(ipcMain, context) {
       }
       assertSafeExistingRecordingAudioPath(meeting.audioPath);
       assertSafeExistingTranscriptPath(meeting.transcriptPath);
-      await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine: Boolean(explicitSelection) });
+      await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine: Boolean(explicitSelection) })
+        .catch((error) => nameKeptEngine(error, keptRequest));
 
       if (isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
         const error = new Error('Meeting was deleted before transcription finished.');
