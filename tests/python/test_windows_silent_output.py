@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -12,6 +13,7 @@ from windows_sound_system import (
     windows_mod,
 )
 
+from backend.audio import track_spool
 from backend.audio.capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
 from backend.audio.capture_spool_runtime import load_track_pcm_array
 from backend.audio.windows_silent_output import LoopbackPlacement
@@ -30,6 +32,21 @@ class Recording:
         self.recorder = windows_mod.AudioRecorder(
             0, index, str(tmp_path / "meeting.opus"), preroll_seconds=0, capture_mode=mode)
         self.recorder.is_windows = True  # Blocks of 16,384 frames, on every system that runs this test.
+        self._run, system.run = system.run, self.run
+
+    def run(self, until):
+        """A made-up minute takes a moment, so the made-up time waits for the disk after each second.
+
+        Otherwise the queue in front of the disk overflows, as it does when a real disk hangs for long.
+        """
+        system = self.system
+        while system.frames < round(until * system.mix_rate):
+            self._run(min(until, system.frames / system.mix_rate + 1))
+            for spool in (self.recorder._mic_spool, self.recorder._desktop_spool):
+                given_up = time.monotonic() + 60
+                while spool is not None and spool._queued_bytes and spool._worker.is_alive():
+                    assert time.monotonic() < given_up, "the disk takes no audio"
+                    time.sleep(0.001)
 
     def start(self):
         self.recorder.start_recording()
@@ -295,6 +312,17 @@ def test_a_pause_still_takes_up_what_two_clocks_drifted_apart(recording, speed, 
     assert frames == len(starts) * rate
     # Without it the last one is half a second off. Within a pause of 9 seconds it can be 0.1.
     np.testing.assert_allclose(onsets, [start / speed for start in starts], atol=0.11)
+
+
+def test_a_slow_disk_loses_nothing_of_a_made_up_minute(recording, monkeypatch):
+    """The minute is more than five times what the queue in front of the disk holds."""
+    sync = track_spool.sync_handle
+    monkeypatch.setattr(track_spool, "sync_handle", lambda descriptor: (time.sleep(0.3), sync(descriptor)))
+    made = recording(rate=192000).start()
+    made.system.play(1.0, 60.0)
+    made.system.run(62.0)
+    onsets, frames = onsets_of(made.tracks()["desktop"], 192000)
+    assert (len(onsets), frames) == (1, 60 * 192000) and made.warnings() == []
 
 
 @pytest.mark.parametrize("rate", [44100, 48000, 88200, 96000, 160000, 176400, 192000])
