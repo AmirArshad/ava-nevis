@@ -39,8 +39,8 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 | macOS capture | `backend/audio/swift_audio_capture.py`, `macos_stereo_repair.py`, `macos_desktop_diagnostics.py`, `swift_pcm_alignment.py`, `swift_helper_status.py` |
 | Transcription | `backend/transcription/base_transcriber.py`, `formatting.py`, `captions.py`, `cuda_probe.py`, `parakeet_bootstrap.py`, `parakeet_mlx.py`, `parakeet_onnx.py`, `parakeet_segments.py`, `windows_cuda.py`, `qwen3_asr_transcriber.py`, `qwen3_asr_chunking.py` — shared timestamp/caption sidecar/Markdown helpers, CUDA probes, and the Parakeet and Qwen3-ASR runtimes |
 | Diarization | `backend/diarization/audio_prep.py`, `speaker_segments.py` — ffmpeg 16 kHz mono prep and speaker-segment normalization |
-| Summaries | `backend/summaries/sidecar_io.py`, `summary_pipeline.py`, `summary_grounding.py`, `summary_language.py`, `language_labels.py`, `templates.py`, `llama_runtime.py`, `hf_model_downloader.py` |
-| Search & Chat | `backend/search/history_index.py` (schema, connection, public functions) over `index_common.py`, `passages.py`, `index_sync.py`, `index_query.py`, `win_files.py`; `backend/search/cli.py`, `backend/history_qa/query_parsing.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py` |
+| Summaries | `backend/summaries/sidecar_io.py`, `summary_pipeline.py`, `summary_grounding.py`, `summary_language.py`, `language_labels.py`, `language_label_data.py` (labels and weekday names), `templates.py`, `llama_runtime.py`, `hf_model_downloader.py` |
+| Search & Chat | `backend/search/history_index.py` (schema, connection, public functions) over `index_common.py`, `passages.py`, `index_sync.py`, `index_query.py`, `win_files.py`; `backend/search/cli.py`, `backend/history_qa/query_parsing.py`, `backend/history_qa/retrieval.py`, `backend/history_qa/citation_verifier.py`, `backend/history_qa/answer_language.py` (language of an answer), `quote_translations.py`, `search_words.py` (search words in other languages); `backend/common/text_language.py` (language of a text from its words, no model) |
 
 ## Setup
 
