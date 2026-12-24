@@ -320,7 +320,7 @@ function createHistoryQaService(deps) {
 
         // Zero-hit preflight gate: NEVER acquire compute queue or allocate VRAM! The one exception is
         // a question in another language than the recordings: only the model can name their words.
-        if (chatTurn.retrieved.evidence.length === 0 && !needsSearchWords(chatTurn)) {
+        if (chatTurn.retrieved.evidence.length === 0 && !needsSearchWords({ chatTurn })) {
           chatTurn.assertFresh();
           return await answerNoMatch({ chatTurn, options, question });
         }

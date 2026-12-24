@@ -105,7 +105,8 @@ function createAskHistorySteps(context) {
 
   /** Searches again with the words of the model. When that fails, the evidence of the first search stays. */
   async function searchWithWords({ chatTurn, words, signal }) {
-    const { search, retrieved } = chatTurn;
+    const search = chatTurn.search;
+    const retrieved = chatTurn.retrieved;
     if (words.length > 0) {
       try {
         await retrieveEvidence({ chatTurn, ...search, signal, extraSearchWords: words });

@@ -28,7 +28,7 @@ function buildRecordingsLanguageHint(retrieved) {
 }
 
 /** True until the model was asked, once for every question. */
-function needsSearchWords(chatTurn) {
+function needsSearchWords({ chatTurn }) {
   return Boolean(chatTurn.retrieved?.wordRequest && !chatTurn.search?.extraSearchWords);
 }
 

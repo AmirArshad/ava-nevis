@@ -269,7 +269,7 @@ function createQueuedAnswer(context) {
     const hasCurrentEvidence = async () => {
       await refreshEvidence({ chatTurn, signal: combinedController.signal });
       registrar.throwIfCancelled();
-      return chatMode === 'general' || chatTurn.retrieved.evidence.length > 0 || needsSearchWords(chatTurn);
+      return chatMode === 'general' || chatTurn.retrieved.evidence.length > 0 || needsSearchWords({ chatTurn });
     };
 
     try {
@@ -299,7 +299,7 @@ function createQueuedAnswer(context) {
         throw new Error('Local Q&A runtime executable could not be verified.');
       }
       // The one-shot runner would load the model a second time for the search words.
-      if (binaryInfo.mode !== 'server' && needsSearchWords(chatTurn)) {
+      if (binaryInfo.mode !== 'server' && needsSearchWords({ chatTurn })) {
         await searchWithWords({ chatTurn, words: [], signal: combinedController.signal });
         if (chatTurn.retrieved.evidence.length === 0) return null;
       }
@@ -315,7 +315,7 @@ function createQueuedAnswer(context) {
       try {
         // Loading takes long enough for another change.
         if (!await hasCurrentEvidence()) return null;
-        if (needsSearchWords(chatTurn)) {
+        if (needsSearchWords({ chatTurn })) {
           await addSearchWords({
             chatTurn, question, registrar, signal: combinedController.signal, serverUrl, serverToken,
             inferenceDescriptor: admitted.artifact.inference,
