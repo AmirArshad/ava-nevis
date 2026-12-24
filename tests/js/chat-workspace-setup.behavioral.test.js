@@ -77,7 +77,7 @@ test('a new model state refreshes the pill and the library, and says when memory
   for (const from of ['loaded', 'unloading', 'release_error']) assert.deepEqual(told(from, { status: 'unloaded' }), freed, from);
   for (const from of [null, 'loading', 'unloaded']) assert.deepEqual(told(from, { status: 'unloaded' }), ['renderChatModelPill', 'renderSummaryModelLibrary', null], String(from));
   assert.deepEqual(told('loaded', { status: 'unloading', modelName: 'Alpha' }), ['renderChatModelPill', 'renderSummaryModelLibrary', null]);
-  const releasing = (name) => ['renderChatModelPill', 'renderSummaryModelLibrary', 'syncChatProgressBanner', { phase: 'releasing', message: `Releasing ${name}…` }];
+  const releasing = (name) => ['renderChatModelPill', 'renderSummaryModelLibrary', 'syncChatProgressBanner', { phase: 'releasing', message: `Unloading ${name}…` }];
   assert.deepEqual(told('loaded', { status: 'unloading', modelName: 'Alpha' }, true), releasing('Alpha'));
   assert.deepEqual(told('loaded', { status: 'unloading' }, true), releasing('model'));
   assert.deepEqual(told('loaded', { status: 'loaded' }, true), ['renderChatModelPill', 'renderSummaryModelLibrary', null]);

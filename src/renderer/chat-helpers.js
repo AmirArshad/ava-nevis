@@ -297,11 +297,11 @@
     if (status === 'no_matching_excerpts') {
       let title = filtered
         ? 'No matching passages found in the selected recordings.'
-        : 'No matching passages found across your recordings.';
+        : 'No matching passages found in your recordings.';
       if (searchedCount === 0) {
         title = filtered
-          ? 'No indexed recordings match the current filter.'
-          : 'No indexed recordings are available yet.';
+          ? 'No recordings match the current filter.'
+          : 'No transcribed recordings yet.';
       } else if (detectedDateFilter) {
         const period = formatSearchedPeriod(detectedDateFilter) || 'the dates in your question';
         title = filtered
@@ -336,7 +336,7 @@
         variant: 'verification_failed',
         title: 'This answer reached the length limit.',
         explanation: '',
-        detail: 'It was cut off before AvaNevis could use it. Ask for a shorter answer or a narrower question.',
+        detail: 'It was cut off before it finished. Ask for a shorter answer or a narrower question.',
         actions: [{ id: 'retry', label: 'Retry' }],
         showInspectedSources: hasInspectedSources,
       };
@@ -349,9 +349,9 @@
       }
       return {
         variant: 'verification_failed',
-        title: 'Could not verify sources for this answer.',
+        title: 'Couldn’t verify sources for this answer.',
         explanation: '',
-        detail: 'AvaNevis skipped this reply because it could not match it to your transcripts. Try again.',
+        detail: 'AvaNevis skipped this reply because it couldn’t match it to your transcripts. Try again.',
         actions,
         showInspectedSources: hasInspectedSources,
       };
@@ -360,8 +360,8 @@
     // insufficient_evidence
     const messageContent = String(message?.content || '').trim();
     const title = evidenceCount > 0
-      ? `Found ${evidenceCount} matching passage${evidenceCount === 1 ? '' : 's'}, but they don't answer that specific question.`
-      : (messageContent || 'Not enough matching information in the selected transcripts or summaries to answer that.');
+      ? `Found ${evidenceCount} matching passage${evidenceCount === 1 ? '' : 's'}, but they don’t answer that question.`
+      : (messageContent || 'Not enough matching information in your recordings to answer that.');
     const explanation = evidenceCount > 0 ? messageContent : '';
     const actions = [];
     if (filtered) {
@@ -405,7 +405,7 @@
       const searched = Math.floor(searchedNum);
       const evidence = Math.max(0, Math.floor(Number(message.evidenceCount) || 0));
       metaParts.push(`Searched ${searched} recording${searched === 1 ? '' : 's'}`);
-      metaParts.push(`${evidence} matching excerpt${evidence === 1 ? '' : 's'}`);
+      metaParts.push(`${evidence} matching passage${evidence === 1 ? '' : 's'}`);
     }
     metaParts.push(cutPart);
     return metaParts.filter(Boolean).join(' · ');
@@ -551,13 +551,13 @@
     const modelName = message?.modelName || 'This model';
     switch (message?.languageHint) {
       case 'model_best_in_english':
-        return { hint: message.languageHint, text: `${modelName} works best in English. Answers in other languages may be less good.` };
+        return { hint: message.languageHint, text: `${modelName} works best in English. Answers in other languages may be less accurate or mix in English.` };
       case 'model_language_unstated':
-        return { hint: message.languageHint, text: 'Answers of this model in other languages than English may vary.' };
+        return { hint: message.languageHint, text: `${modelName} may give less accurate answers outside English, or mix in English.` };
       case 'recordings_in_other_language': {
         const names = (message.hintLanguages || []).map(resolveLanguageDisplayName).filter(Boolean);
         if (names.length === 0) return null;
-        const asking = names.length === 1 ? names[0] : 'one of these languages';
+        const asking = names.length === 1 ? names[0] : 'those languages';
         return { hint: message.languageHint, text: `These recordings are mostly in ${names.join(' and ')}. Asking in ${asking} may find more.` };
       }
       default:
@@ -588,12 +588,12 @@
     switch (errorCode) {
       case 'SUMMARY_CONTEXT_OVERFLOW':
         return scope?.type === 'none'
-          ? 'This chat no longer fits in the model’s context. Start a new chat, ask a shorter question, or choose a model with a larger context.'
-          : 'This question needs more text than the model’s context can hold. Choose a narrower scope, such as fewer recordings or a shorter date range, or start a new chat.';
+          ? 'This chat is too long for this model. Start a new chat, ask a shorter question, or choose another model.'
+          : 'This question needs more text than this model can hold. Choose fewer recordings or a shorter date range, or start a new chat.';
       case 'SUMMARY_REQUEST_REJECTED':
-        return 'The installed runtime rejected this question. Run Repair for this model in Settings > AI Add-ons.';
+        return 'The chat software couldn’t run this question. Repair this model in Settings > AI Add-ons.';
       case 'SUMMARY_SERVER_ERROR':
-        return 'The local model had an error while answering. Ask again.';
+        return 'The model stopped with an error while answering. Ask again.';
       default:
         return '';
     }

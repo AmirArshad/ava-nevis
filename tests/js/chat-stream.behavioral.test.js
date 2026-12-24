@@ -237,7 +237,7 @@ test('the sources drawer lists each citation with its time, tag, speaker and exc
 test('a notice shows the sources that were inspected, an answer does not', () => {
   const inspectedSources = [{ meetingId: '7', startSec: 1 }];
   const insufficient = { role: 'assistant', status: 'insufficient_evidence', inspectedSources };
-  assert.equal(chat({ messages: [QUESTION, insufficient] }).all('chat-sources-drawer')[0].children[0].textContent, 'Sources inspected (1)');
+  assert.equal(chat({ messages: [QUESTION, insufficient] }).all('chat-sources-drawer')[0].children[0].textContent, 'Sources checked (1)');
   assert.equal(chat({ messages: [QUESTION, { role: 'assistant', content: 'x', inspectedSources }] }).all('chat-sources-drawer').length, 0);
 });
 
@@ -307,4 +307,16 @@ test('text of a person, a recording or the model follows its own direction', () 
   run("chatState.threads = [{ id: 't1', title: 'قیمت' }]");
   page.renderChatThreadSidebar();
   assert.equal(byId('chat-thread-list').querySelectorAll('.chat-thread-item-title')[0].getAttribute('dir'), 'auto');
+});
+
+test('an answer shows its language hint after its sources, as a status that is not an error', () => {
+  const answer = (extra) => ({ role: 'assistant', status: 'complete', content: 'Yes.', modelName: 'Bonsai', ...extra });
+  const shown = (extra) => chat({ messages: [QUESTION, answer(extra)] }).all('language-advice');
+  assert.equal(shown({}).length, 0);
+  assert.equal(shown({ languageHint: 'something_new' }).length, 0);
+  const [hint] = shown({ languageHint: 'recordings_in_other_language', hintLanguages: ['it', 'fa'] });
+  assert.match(hint.textContent, /Italian.*Persian/);
+  assert.equal(hint.getAttribute('role'), 'status');
+  assert.equal(hint.classList.contains('error'), false);
+  assert.match(shown({ languageHint: 'model_best_in_english' })[0].textContent, /works best in English/);
 });

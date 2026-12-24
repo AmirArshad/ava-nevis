@@ -273,8 +273,8 @@ function renderChatOnboardingAndComposer() {
   }
   if (emptyKicker) {
     emptyKicker.textContent = isGeneralMode
-      ? 'Local only · No recordings attached'
-      : 'Local only · Linked to timestamps';
+      ? 'On this device · No recordings attached'
+      : 'On this device · Linked to timestamps';
   }
   if (emptyHeading) {
     emptyHeading.textContent = isGeneralMode
@@ -283,9 +283,9 @@ function renderChatOnboardingAndComposer() {
   }
   if (emptySubtitle) {
     emptySubtitle.textContent = isGeneralMode
-      ? 'Answers come from the model on this device, without your recordings or citations. Change the scope to ask about your transcripts.'
+      ? 'Answers come from the model on this device, without your recordings or links. Change the scope to search your transcripts.'
       : (hasRecordings
-        ? 'Answers use only your saved transcripts and link to timestamps. The model runs on this device, and you can unload it to free memory.'
+        ? 'Chat answers in the language you write in, using your saved transcripts and timestamp links. Everything runs on this device.'
         : 'Record or import audio to ask questions about it.');
   }
 
@@ -310,7 +310,7 @@ function renderChatOnboardingAndComposer() {
     input.disabled = composerDisabled;
     input.placeholder = composerDisabled
       ? (emptyStateView.inputPlaceholder || 'Set up Summaries & Chat first')
-      : (isGeneralMode ? 'Ask anything (no recordings attached)…' : 'Ask a question…');
+      : (isGeneralMode ? 'Ask anything (no recordings)…' : 'Ask a question…');
     input.setAttribute(
       'aria-label',
       composerDisabled
@@ -815,7 +815,7 @@ function appendChatSources(wrap, msg, notice) {
     const summaryLabel = document.createElement('span');
     summaryLabel.textContent = citations.length > 0
       ? `Sources (${citations.length})`
-      : `Sources inspected (${inspectedSources.length})`;
+      : `Sources checked (${inspectedSources.length})`;
     summary.appendChild(summaryLabel);
     details.appendChild(summary);
 
@@ -988,6 +988,14 @@ function renderChatStream() {
 
     appendChatSearchedPeriod(wrap, { threadMessages, msgIdx });
     appendChatSources(wrap, msg, notice);
+    const languageHint = window.chatHelpers.buildChatLanguageHintView(msg);
+    if (languageHint) {
+      const hint = document.createElement('p');
+      hint.className = 'language-advice setting-description';
+      hint.setAttribute('role', 'status');
+      hint.textContent = languageHint.text;
+      wrap.appendChild(hint);
+    }
     appendChatTurnMeta(wrap, msg, { notice, answerProseEl });
 
     messagesEl.appendChild(wrap);

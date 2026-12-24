@@ -290,7 +290,7 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
     { status: 'no_matching_excerpts', searchedMeetingCount: 5 },
     { type: 'all' },
   );
-  assert.equal(unfilteredDefault.title, 'No matching passages found across your recordings.');
+  assert.equal(unfilteredDefault.title, 'No matching passages found in your recordings.');
 
   const unfilteredDate = buildAssistantNoticeView(
     { status: 'no_matching_excerpts', searchedMeetingCount: 5, detectedDateFilter: '2026-09-05' },
@@ -306,7 +306,7 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
     { status: 'no_matching_excerpts', searchedMeetingCount: 0 },
     { type: 'all' },
   );
-  assert.equal(unfilteredEmpty.title, 'No indexed recordings are available yet.');
+  assert.equal(unfilteredEmpty.title, 'No transcribed recordings yet.');
 });
 
 test('shouldShowChatProgressBanner and resolveNoticeActionScope handle post-stream phases and empty selected reset', () => {
@@ -384,7 +384,7 @@ test('general chat mode (scope.type = none) formats scope, starters, notice acti
   const groundedFooter = formatAssistantTurnMeta(
     { chatMode: 'grounded', modelName: 'Qwen3.5 9B', searchedMeetingCount: 2, evidenceCount: 3 },
   );
-  assert.equal(groundedFooter, 'Qwen3.5 9B · Searched 2 recordings · 3 matching excerpts');
+  assert.equal(groundedFooter, 'Qwen3.5 9B · Searched 2 recordings · 3 matching passages');
   assert.equal(
     formatAssistantTurnMeta({ modelName: 'Qwen3.5 9B', searchedMeetingCount: 0 }),
     'Qwen3.5 9B',
@@ -476,7 +476,7 @@ test('the unload message says what happened to the model', () => {
 
 test('a coded Chat failure gets advice written for Chat', () => {
   const overflow = describeChatFailure('SUMMARY_CONTEXT_OVERFLOW', { type: 'all' });
-  assert.match(overflow, /narrower scope/);
+  assert.match(overflow, /shorter date range/);
   assert.match(overflow, /fewer recordings/);
   const general = describeChatFailure('SUMMARY_CONTEXT_OVERFLOW', { type: 'none' });
   assert.match(general, /new chat/);
@@ -492,7 +492,7 @@ test('a coded Chat failure gets advice written for Chat', () => {
 test('an answer cut at the length limit says so', () => {
   const answered = { status: 'answered', failureReason: 'length_limit', modelName: 'Qwen' };
   assert.equal(formatAssistantTurnMeta({ ...answered, chatMode: 'general' }), 'Qwen · General chat (no recordings) · Cut off at the length limit');
-  assert.equal(formatAssistantTurnMeta({ ...answered, searchedMeetingCount: 1, evidenceCount: 2 }), 'Qwen · Searched 1 recording · 2 matching excerpts · Cut off at the length limit');
+  assert.equal(formatAssistantTurnMeta({ ...answered, searchedMeetingCount: 1, evidenceCount: 2 }), 'Qwen · Searched 1 recording · 2 matching passages · Cut off at the length limit');
   const notice = buildAssistantNoticeView({ status: 'verification_failed', failureReason: 'length_limit' });
   assert.equal(notice.title, 'This answer reached the length limit.');
   assert.match(notice.detail, /shorter answer/);
@@ -543,13 +543,13 @@ test('splitQuotedText finds the quotes, and the translation in brackets after on
 test('the hint about the model names it, and only for an answer that carries one', () => {
   const message = { role: 'assistant', modelName: 'Inkling 2 Mini' };
   assert.deepEqual(buildChatLanguageHintView({ ...message, languageHint: 'model_best_in_english' }), {
-    hint: 'model_best_in_english', text: 'Inkling 2 Mini works best in English. Answers in other languages may be less good.',
+    hint: 'model_best_in_english', text: 'Inkling 2 Mini works best in English. Answers in other languages may be less accurate or mix in English.',
   });
   assert.equal(buildChatLanguageHintView({ role: 'assistant', languageHint: 'model_language_unstated' }).text,
-    'Answers of this model in other languages than English may vary.');
+    'This model may give less accurate answers outside English, or mix in English.');
   const recordings = (...hintLanguages) => buildChatLanguageHintView({ role: 'assistant', languageHint: 'recordings_in_other_language', hintLanguages })?.text;
   assert.equal(recordings('it'), 'These recordings are mostly in Italian. Asking in Italian may find more.');
-  assert.equal(recordings('fa', 'de'), 'These recordings are mostly in Persian and German. Asking in one of these languages may find more.');
+  assert.equal(recordings('fa', 'de'), 'These recordings are mostly in Persian and German. Asking in those languages may find more.');
   assert.equal(recordings(), undefined);
   for (const other of [message, { ...message, languageHint: 'x' }, { ...message, languageHint: 'constructor' }, null]) assert.equal(buildChatLanguageHintView(other), null);
 });

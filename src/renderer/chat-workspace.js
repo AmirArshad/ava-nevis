@@ -385,7 +385,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   chatState.optimisticQuestion = question;
   chatState.streamingDraft = '';
   chatState.progress = scope.type === 'none'
-    ? { phase: 'generating', message: 'Thinking locally…' }
+    ? { phase: 'generating', message: 'Thinking on this device…' }
     : { phase: 'retrieving', message: 'Searching your transcripts…' };
   renderChatOnboardingAndComposer();
   renderChatStream();
@@ -593,7 +593,7 @@ function listenForChatModelEvents() {
           renderSummaryModelLibrary(summaryLibrary());
         }
         if (chatState.sending && state.status === 'unloading') {
-          chatState.progress = { phase: 'releasing', message: `Releasing ${state.modelName || 'model'}…` };
+          chatState.progress = { phase: 'releasing', message: `Unloading ${state.modelName || 'model'}…` };
           syncChatProgressBanner();
         }
       }

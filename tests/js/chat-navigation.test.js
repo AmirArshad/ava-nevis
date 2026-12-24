@@ -122,7 +122,7 @@ test('a question that does not fit the model suggests a narrower scope, not a sh
   await f.sendCurrentChatQuestion();
   const [[message, tone]] = f.toasts;
   assert.equal(tone, 'error');
-  assert.match(message, /narrower scope.*\(Details: Prompt tokens: 9000 · Context size: 8192\)/);
+  assert.match(message, /Choose fewer recordings or a shorter date range.*\(Details: Prompt tokens: 9000 · Context size: 8192\)/);
   assert.doesNotMatch(message, /shorter part|splitting/);
   assert.equal(f.input.value, 'question');
 });
