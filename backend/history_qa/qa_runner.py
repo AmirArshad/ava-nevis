@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -46,6 +47,7 @@ from .answer_language import (
     find_language_to_check,
     hide_language_line,
     language_note,
+    languages_to_check_first,
     longest_translation_notes,
     read_language,
     read_language_request,
@@ -881,19 +883,20 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 timeout_seconds=DEFAULT_HTTP_TIMEOUT_SECONDS,
             )
 
-    def find_unreported_request(answer: str) -> Optional[str]:
-        """A request that the model followed without a word about it. The answer is safe whatever happens here."""
+    checked: Dict[str, Optional[str]] = {}
+
+    def check_request(code: str) -> Optional[str]:
+        """Ask once whether the user wants the answers in this language. Whatever goes wrong here, the question goes on."""
         nonlocal reached_limit
-        language = budget.language
-        written = find_language_to_check(answer, language) if answer else None
-        if not written:
-            return None
-        said = [*language.unseen, question]
+        if code in checked:
+            return checked[code]
+        checked[code] = None
+        said = [*budget.language.unseen, question]
         answer_reached_limit = reached_limit
         thinks = isinstance(descriptor, dict) and descriptor.get("disableThinking") is False
         try:
             reply = complete(
-                build_request_check_messages(said, written),
+                build_request_check_messages(said, code),
                 response_format=REQUEST_CHECK_FORMAT,
                 token_limit=MAX_GENERATION_TOKENS if thinks else _REQUEST_CHECK_TOKENS,
             )
@@ -902,14 +905,27 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         finally:
             reached_limit = answer_reached_limit
         words = next((parsed["words"] for parsed in json_objects(reply) if isinstance(parsed.get("words"), str)), "")
-        return read_language_request(f"{written}: {words}", said)
+        checked[code] = read_language_request(f"{code}: {words}", said)
+        return checked[code]
+
+    def follow_new_request() -> None:
+        """A request in this message wins at once over the one that holds."""
+        asked = next(filter(None, map(check_request, languages_to_check_first(question, budget.language))), None)
+        if asked:
+            budget.language = replace(budget.language, requested=asked, answer=asked)
+
+    def find_unreported_request(answer: str) -> Optional[str]:
+        """A request that the model followed without a word about it."""
+        written = find_language_to_check(answer, budget.language) if answer else None
+        return check_request(written) if written else None
 
     def language_fields(answer: str, *requests: Any) -> Dict[str, str]:
         """What the chat has to know. `requests` is what the model said, the first try first."""
         language = budget.language
         # The app's own sentence says nothing about the language of the model.
         answer = "" if answer == INSUFFICIENT_EVIDENCE_MESSAGE else answer
-        asked = next(filter(None, (
+        # What was found before the answer comes first.
+        asked = next(filter(None, checked.values()), None) or next(filter(None, (
             read_language_request(request, [question, *language.unseen]) for request in requests
         )), None) or find_unreported_request(answer)
         expected = language.message if asked == AUTO else (asked or language.answer)
@@ -923,6 +939,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     if chat_mode == "general":
+        follow_new_request()
         messages = budget.general_messages()
         emit_progress("generating", "Writing answer locally…", percent=55)
         raw_output = complete(messages, allow_stream=use_stream, json_mode=False)
@@ -986,6 +1003,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     if evidence:
         budget.retrieval_mode = retrieval_mode
+        follow_new_request()
         fitted_evidence, messages = budget.fit_evidence(evidence)
         if retrieval_mode == "direct_full" and len(fitted_evidence) < len(evidence):
             retrieval_mode = "overview"

@@ -35,6 +35,9 @@ _OWN_SCRIPT = frozenset({"fa", "ar", "el", "hi", "pa", "th", "ko", "ja", "zh", "
 _MAX_CHECKED_WORDS = 60
 _MAX_UNSEEN = 3
 _MAX_UNSEEN_CHARS = 300
+_MAX_CHECKED_FIRST = 2
+# "Switch back, please" names no language. It can only mean the one it is written in.
+_WAY_BACK_RE = re.compile(r"\b(?:switch|back|my language|language I)\b", re.IGNORECASE)
 _MAX_WEEKDAY_LANGUAGES = 2
 # The detector can misread one short passage among many.
 _MIN_PASSAGE_SHARE = 0.1
@@ -190,8 +193,15 @@ def longest_translation_notes(language: ChatLanguage) -> str:
     """What the search has to leave room for, because it does not know the passages yet."""
     if not language.answer:
         return ""
-    rules = sorted((weekday_rule(language.answer, code) for code in LANGUAGE_NAMES), key=lambda rule: len(rule.encode("utf-8")))
-    return "".join([*rules[-_MAX_WEEKDAY_LANGUAGES:], "\n", QUOTE_NOTE])
+
+    def size(text: str) -> int:
+        return len(text.encode("utf-8"))
+
+    # The answer can turn out to be in a language that the message names.
+    return max((
+        "".join([*sorted((weekday_rule(answer, code) for code in LANGUAGE_NAMES), key=size)[-_MAX_WEEKDAY_LANGUAGES:], "\n", QUOTE_NOTE])
+        for answer in (language.answer, *language.named)
+    ), key=size)
 
 
 def _words(text: str) -> str:
@@ -211,6 +221,19 @@ def read_language_request(raw: Any, messages: Sequence[str]) -> Optional[str]:
         if f" {words} " in f" {message} " or (_UNSPACED_RE.search(words) and words in message):
             return AUTO if code == AUTO else match.group(1)
     return None
+
+
+def languages_to_check_first(message: str, language: ChatLanguage) -> List[str]:
+    """What to ask about before the answer: a request holds, and this message may end it.
+
+    The answer would follow the old request, and so say nothing about a new one.
+    """
+    if not language.requested:
+        return []
+    named = [code for code in language.named if code != language.requested]
+    if not named and language.clear and language.message != language.requested and _WAY_BACK_RE.search(message):
+        named = [language.message]
+    return named[:_MAX_CHECKED_FIRST]
 
 
 def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]:
