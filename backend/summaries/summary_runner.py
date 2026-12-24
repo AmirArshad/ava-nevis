@@ -260,6 +260,7 @@ def run_summary_prompt_with_repair(
     repair_name: str,
     chunk_text: str = "",
     language: Optional[str] = None,
+    transcript_language: Optional[str] = None,
     tag: Optional[str] = None,
     count_tokens: Optional[Callable[[List[Dict[str, str]]], int]] = None,
     max_prompt_tokens: Optional[int] = None,
@@ -292,6 +293,7 @@ def run_summary_prompt_with_repair(
                 work_path,
                 repair_name,
                 tag=template_id,
+                transcript_language=transcript_language,
                 count_tokens=count_tokens,
                 max_prompt_tokens=max_prompt_tokens,
             )
@@ -447,6 +449,7 @@ def _merge_chunk_summaries(
     profile: str,
     profile_config: Dict[str, Any],
     language: Optional[str],
+    transcript_language: Optional[str],
     template_id: str,
     timed: bool,
     run_prompt: Callable[[Dict[str, Any], str, int], str],
@@ -484,6 +487,7 @@ def _merge_chunk_summaries(
                 work_path=work_path,
                 repair_name=repair_name,
                 language=language,
+                transcript_language=transcript_language,
                 chunk_text="\n".join(str((item or {}).get("summary") or "") for item in items),
                 tag=template_id,
                 count_tokens=count_tokens,
@@ -669,7 +673,7 @@ def generate_summary_from_segments(
     """Return the summary, written in `language`, and the language check of its final text.
 
     Only the text the user gets counts: a doubtful chunk is merged into a new text, which is
-    checked again. `transcript_language` is a hint for the prompt.
+    checked again. `transcript_language` is a hint for the prompt and for the check.
     """
     run_stats = run_stats or SummaryRunStats()
     run_prompt = run_stats.watch(run_prompt)
@@ -766,6 +770,7 @@ def generate_summary_from_segments(
                     work_path=work_path,
                     repair_name=f"chunk-{active_chunk['index']}",
                     language=language,
+                    transcript_language=transcript_language,
                     chunk_text=str(active_chunk.get("text") or ""),
                     tag=template_id,
                     count_tokens=count_tokens,
@@ -798,6 +803,7 @@ def generate_summary_from_segments(
             profile=profile,
             profile_config=profile_config,
             language=language,
+            transcript_language=transcript_language,
             template_id=template_id,
             timed=timed,
             run_prompt=run_prompt,

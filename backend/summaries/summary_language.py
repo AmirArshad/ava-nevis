@@ -11,6 +11,8 @@ import re
 import unicodedata
 from typing import Any, Dict, Optional
 
+from common.text_language import detect_text_language
+
 from .templates import get_template
 
 LANGUAGE_POLICY_VERSION = "summary-language-v6"
@@ -226,6 +228,10 @@ def names_language(value: Any, language: str) -> bool:
     return text in known or re.split("[-_]", text)[0] in known
 
 
+# A full stop also stands in "3.5", so in a script with spaces the space decides.
+_SENTENCE_END = re.compile(r"(?<=[.!?؟।])\s+|(?<=[。！？])")
+
+
 def _slice_language_sample(prose: str, limit: int) -> str:
     if len(prose) <= limit:
         return prose
@@ -288,6 +294,32 @@ def _ask_language(
     return extract_json_object(run_prompt(runtime, str(path), max_tokens))
 
 
+def _words_are_in(prose: str, language: str, transcript_language: Optional[str]) -> bool:
+    """Do the words themselves show, without a model, that all of `prose` is in `language`?
+
+    `prose` has one value of the summary per line. Every line with enough letters to judge must be
+    recognized as the language, and nothing may be recognized as another one. What stays in a wrong
+    language is most often in that of the recording, so that one counts at any length. Any other
+    needs enough letters: a few English words with "no" or "may" also look Latvian or Filipino.
+    """
+    likely = {language, transcript_language or language}
+    recognized = False
+    for value in prose.split("\n"):
+        for text in (value, *_SENTENCE_END.split(value)):
+            enough = _letter_count(text) >= MIN_EVIDENCE_LETTERS
+            found = detect_text_language(text, hint=language, candidates=likely)
+            if found not in (None, language):
+                return False
+            if enough and detect_text_language(text, hint=language) not in (None, language):
+                return False
+            # Only for the whole value: one sentence of it may well have no telling word.
+            if enough and text is value:
+                if found is None:
+                    return False
+                recognized = True
+    return recognized
+
+
 def check_output_language(
     summary: Dict[str, Any],
     language: str,
@@ -297,12 +329,14 @@ def check_output_language(
     name: str,
     *,
     tag: Optional[str] = None,
+    transcript_language: Optional[str] = None,
     **prompt_fit,
 ) -> str:
     """Is the generated summary in the language it should be in? PASSED, UNSURE or OTHER_LANGUAGE.
 
-    `prompt_fit` is `count_tokens` and `max_prompt_tokens`, as in `_ask_language`. The summary is
-    already written, so nothing that goes wrong here raises: no usable answer is UNSURE.
+    The model is asked first. Names from another language make it doubt a good text, so without a
+    clear answer the words decide. `prompt_fit` is `count_tokens` and `max_prompt_tokens`, as in `_ask_language`. The summary is
+    already written, so nothing that goes wrong here raises: no usable answer is no clear answer.
     """
     prose = summary_prose(summary, tag=tag)
     letters = _letter_count(prose)
@@ -312,15 +346,16 @@ def check_output_language(
     try:
         answer = _ask_language(prose, runtime, run_prompt, work_path, name, **prompt_fit)
     except ValueError:
-        return UNSURE
+        answer = {}
 
     named = answer.get("language")
     certain = answer.get("certain")
     if names_language(named, language):
         # The model is never told which language is expected. When it names that
         # language for a short text, its doubt is about the length.
-        return PASSED if certain is True or (letters < SHORT_PROSE_LETTERS and certain is False) else UNSURE
+        if certain is True or (letters < SHORT_PROSE_LETTERS and certain is False):
+            return PASSED
     # Certain of anything else is another language, in whatever format the model names it.
-    if certain is True and isinstance(named, str) and named.strip().casefold() not in ("", "unknown", "und", "mixed"):
+    elif certain is True and isinstance(named, str) and named.strip().casefold() not in ("", "unknown", "und", "mixed"):
         return OTHER_LANGUAGE
-    return UNSURE
+    return PASSED if _words_are_in(prose, language, transcript_language) else UNSURE

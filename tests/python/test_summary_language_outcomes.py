@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import summaries.summary_language as summary_language
 import summaries.summary_runner as runner
 from summaries.llama_runtime import LlamaServerHttpError, SummaryRuntimeError
 from summaries.summary_language import (
@@ -21,6 +22,8 @@ SURE = {'language': 'en', 'certain': True}
 DOUBT = {'language': 'en', 'certain': False}
 UNKNOWN = {'language': 'unknown', 'certain': False}
 OTHER = {'language': 'bg', 'certain': True}
+# English, with one sentence that stayed in the language of the recording.
+PARTLY = {'summary': 'The speaker makes a short test recording in English. Giulia chiama il fornitore entro venerdì e non cambia nulla.'}
 CHUNK, CHECK = 'chunk-1.prompt.txt', 'chunk-1-language.prompt.txt'
 
 
@@ -122,11 +125,11 @@ SECOND = {'summary': 'The second text says in clear English that the speaker mak
 @pytest.mark.parametrize('answers,replies,kept,check', [
     # The second try passes: no mark.
     ([OTHER, SURE], [SHORT_SUMMARY, SECOND], SECOND, PASSED),
-    ([UNKNOWN, SURE], [SHORT_SUMMARY, SECOND], SECOND, PASSED),
+    ([UNKNOWN, SURE], [PARTLY, SECOND], SECOND, PASSED),
+    ([UNKNOWN, UNKNOWN], [PARTLY, SECOND], SECOND, PASSED),
     # Neither passes: the later one is kept, unless it is certainly in another language.
-    ([OTHER, UNKNOWN], [SHORT_SUMMARY, SECOND], SECOND, UNSURE),
-    ([UNKNOWN, UNKNOWN], [SHORT_SUMMARY, SECOND], SECOND, UNSURE),
-    ([UNKNOWN, OTHER], [SHORT_SUMMARY, SECOND], SHORT_SUMMARY, UNSURE),
+    ([OTHER, UNKNOWN], [SHORT_SUMMARY, PARTLY], PARTLY, UNSURE),
+    ([UNKNOWN, OTHER], [PARTLY, SECOND], PARTLY, UNSURE),
     ([OTHER, OTHER], [SHORT_SUMMARY, SECOND], SHORT_SUMMARY, UNSURE),
     # The second try gives nothing to use: the first text is still there.
     ([OTHER], [SHORT_SUMMARY, 'not JSON'], SHORT_SUMMARY, UNSURE),
@@ -150,8 +153,11 @@ def test_a_repaired_summary_has_used_its_second_try():
     LlamaServerHttpError('too long', code='SUMMARY_CONTEXT_OVERFLOW', details={'promptTokens': 9}),
 ])
 def test_a_check_without_a_usable_answer_marks_the_summary_and_never_loses_it(failure):
-    summary, check, _prompts = summarize(SHORT_ENGLISH, answers=failure)
-    assert (summary['summary'], check) == (SHORT_SUMMARY['summary'], UNSURE)
+    summary, check, _prompts = summarize(SHORT_ENGLISH, answers=failure, replies=PARTLY)
+    assert (summary['summary'], check) == (PARTLY['summary'], UNSURE)
+    # Words that are clearly English need no answer, and no second try.
+    summary, check, prompts = summarize(SHORT_ENGLISH, answers=failure)
+    assert (summary['summary'], check, _names(prompts)) == (SHORT_SUMMARY['summary'], PASSED, [CHUNK, CHECK])
 
 
 def test_a_failure_before_there_is_a_summary_is_still_an_error():
@@ -208,11 +214,16 @@ def _prose(sentence, letters):
     return text
 
 
-def _check(text, answer, tmp_path, language='en'):
-    return check_output_language({'summary': text}, language, {}, lambda *_: json.dumps(answer), tmp_path, 'chunk-1')
+def _check(text, answer, tmp_path, language='en', transcript_language=None):
+    """`text` is the overview, or a list with the overview and one topic for each other text."""
+    overview, *topics = [text] if isinstance(text, str) else text
+    summary = {'summary': overview, 'topics': [{'title': '', 'summary': topic} for topic in topics]}
+    return check_output_language(
+        summary, language, {}, lambda *_: json.dumps(answer), tmp_path, 'chunk-1', transcript_language=transcript_language,
+    )
 
 
-@pytest.mark.parametrize('text', [SHORT_ENGLISH, LONG_SUMMARY['summary']], ids=['short', 'long'])
+@pytest.mark.parametrize('text', [PARTLY['summary'], ' '.join([PARTLY['summary']] * 5)], ids=['short', 'long'])
 @pytest.mark.parametrize('answer,verdict', [
     (SURE, PASSED), (OTHER, OTHER_LANGUAGE), (UNKNOWN, UNSURE),
     ({'language': 'bg', 'certain': False}, UNSURE), ({'language': 'en', 'certain': 'false'}, UNSURE), ({}, UNSURE),
@@ -221,12 +232,76 @@ def _check(text, answer, tmp_path, language='en'):
 ])
 def test_what_each_answer_means(tmp_path, text, answer, verdict):
     assert _check(text, answer, tmp_path) == verdict
+    # The words decide only where the model gives no clear answer.
+    assert _check(LONG_SUMMARY['summary'], answer, tmp_path) == (PASSED if verdict == UNSURE else verdict)
+
+
+# Written like the summaries of real runs (Qwen3.5 9B) that were marked although all of it was English.
+PERSIAN_MEETING = [
+    'Negar, Bahram and Sara reviewed the rental contract with Rostami. The rent rises to 40 million Tomans a month '
+    'from the first of Farvardin, payable in two parts.',
+    'Bahram checks the numbers before the contract goes out, and Negar sends it to Rostami.',
+    'Launch may slip', 'No decision on Farvardin', 'Bahram: contract revision as soon as possible',
+]
+DOUBTS = [UNKNOWN, {'language': 'bg', 'certain': False}, {'language': 'fa', 'certain': False}, {}]
+
+
+@pytest.mark.parametrize('answer', DOUBTS)
+@pytest.mark.parametrize('text,transcript_language', [
+    (NAMES_SUMMARY, 'en'), (NAMES_SUMMARY, 'bg'), (NAMES_SUMMARY, None),
+    ('Ivan Petrov and Maria Dimitrova will call Georgi on Monday.', 'en'), (PERSIAN_MEETING, 'fa'), (PERSIAN_MEETING, None),
+])
+def test_foreign_names_no_longer_mark_a_summary_that_is_all_english(tmp_path, text, transcript_language, answer):
+    assert _check(text, answer, tmp_path, transcript_language=transcript_language) == PASSED
+
+
+@pytest.mark.parametrize('left,transcript_language', [
+    ('Marta manda il preventivo lunedì', 'it'),
+    ('Giulia chiama il fornitore entro venerdì e il prezzo non cambia.', 'it'),
+    # Not the language of the recording, so it needs a real sentence.
+    ('Giulia chiama il fornitore entro venerdì e il prezzo non cambia.', 'en'),
+    ('Giulia chiama il fornitore entro venerdì e il prezzo non cambia.', None),
+    ('نگار قرارداد را برای رستمی می‌فرستد', 'fa'),
+    # Long enough to judge, and no word the detector knows: Swahili, and a script it does not read.
+    ('Timu ilikubali kuanza mradi mpya Jumatatu asubuhi kabla mkutano', 'en'),
+    ('Ժողովի մասնակիցները որոշեցին նախագիծը սկսել երկուշաբթի առավոտյան', 'en'),
+])
+def test_one_value_in_another_language_keeps_the_mark(tmp_path, left, transcript_language):
+    assert _check([*PERSIAN_MEETING, left], UNKNOWN, tmp_path, transcript_language=transcript_language) == UNSURE
+
+
+@pytest.mark.parametrize('parts', [[ITALIAN], [ITALIAN, ITALIAN]], ids=['one chunk', 'merged'])
+@pytest.mark.parametrize('transcript_language,check', [('it', UNSURE), ('en', PASSED)])
+def test_every_stage_knows_the_language_a_short_leftover_is_most_likely_in(monkeypatch, parts, transcript_language, check):
+    monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
+    reply = {**SHORT_SUMMARY, 'key_points': [{'title': 'Budget', 'summary': 'Marta manda il preventivo lunedì', 'timestamps': []}]}
+    _summary, result, prompts = summarize(parts, transcript_language=transcript_language, replies=reply, answers=UNKNOWN)
+    assert result == check
+    assert ('final-merge.prompt.txt' in _names(prompts)) == (len(parts) > 1)
+
+
+def test_a_sentence_in_another_language_inside_a_good_text_keeps_the_mark(tmp_path):
+    text = f"{PERSIAN_MEETING[0]} Giulia chiama il fornitore entro venerdì e il prezzo non cambia. {PERSIAN_MEETING[1]}"
+    assert _check(text, UNKNOWN, tmp_path, transcript_language='it') == UNSURE
+    assert _check(text, UNKNOWN, tmp_path, transcript_language='en') == UNSURE
+
+
+def test_the_words_decide_close_languages_by_the_one_that_was_asked(tmp_path):
+    danish = 'Vi har en plan for mødet, og det er ikke til at ændre den, som var klar fra start.'
+    swedish = 'Vi har en plan för mötet, och det är inte lätt att ändra den som var klar från början.'
+    assert _check([danish, danish], UNKNOWN, tmp_path, language='da', transcript_language='sv') == PASSED
+    assert _check([danish, swedish], UNKNOWN, tmp_path, language='da', transcript_language='sv') == UNSURE
+
+
+def test_too_little_in_every_value_stays_as_the_model_says(tmp_path):
+    assert _check(['The rent is paid', 'Call Sara on Monday', 'Visit the warehouse'], UNKNOWN, tmp_path) == UNSURE
 
 
 @pytest.mark.parametrize('sentence,letters', [
     (SHORT_ENGLISH, 400), (BULGARIAN_TEXT, 400), (PERSIAN, 400), (HINDI, 400), (CHINESE, 200),
 ], ids=['english', 'bulgarian', 'persian', 'hindi', 'chinese'])
-def test_doubt_about_the_right_language_is_forgiven_up_to_the_same_length_in_every_script(tmp_path, sentence, letters):
+def test_doubt_about_the_right_language_is_forgiven_up_to_the_same_length_in_every_script(tmp_path, monkeypatch, sentence, letters):
+    monkeypatch.setattr(summary_language, 'detect_text_language', lambda *_args, **_options: None)
     assert _check(_prose(sentence, letters - 1), DOUBT, tmp_path) == PASSED
     assert _check(_prose(sentence, letters), DOUBT, tmp_path) == UNSURE
 
