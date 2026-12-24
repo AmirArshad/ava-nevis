@@ -274,3 +274,10 @@ test('the button of the Summary tab says Regenerate summary once there is a summ
   page.renderSummaryMarkdown('');
   assert.equal(button.textContent, 'Generate summary');
 });
+
+test('a speaker sample has no quotation marks and follows the direction of its own text', () => {
+  const { page } = loadRendererPage();
+  const { row } = page.buildSpeakerRow('summary-speaker', { speaker: 'Speaker 1', excerpt: 'امروز تصمیم می‌گیریم', startSec: 0 }, {}, null, null);
+  const sample = row.querySelector('.speaker-excerpt');
+  assert.deepEqual([sample.textContent, sample.getAttribute('dir')], ['امروز تصمیم می‌گیریم', 'auto']);
+});

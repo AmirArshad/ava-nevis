@@ -162,7 +162,8 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
     const excerpt = document.createElement('p');
     excerpt.className = 'speaker-excerpt';
     excerpt.id = `${field.id}-excerpt`;
-    excerpt.textContent = `“${sample.excerpt}”`;
+    excerpt.setAttribute('dir', 'auto');
+    excerpt.textContent = sample.excerpt;
     excerpt.title = sample.excerpt;
     field.setAttribute('aria-describedby', excerpt.id);
     if (previewButton && isHistoryCompact) {
