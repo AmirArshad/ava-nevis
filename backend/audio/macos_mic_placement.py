@@ -99,8 +99,9 @@ class MicrophonePlacement(TrackPlacement):
             self._doubtful_blocks -= 1
             early = self._level_at_fill - behind
         else:
-            early = self._level - behind
-            early = early if early > CATCH_UP_SECONDS else 0.0
+            early = self._level_at_fill - behind
+            if early <= CATCH_UP_SECONDS:
+                self._level_at_fill, early = min(self._level_at_fill, behind), 0.0
         if early > 0:
             self._surplus = min(self._surplus + early, self.silence_seconds)
             self._level_at_fill = behind

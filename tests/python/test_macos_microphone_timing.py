@@ -338,12 +338,13 @@ MIC_BLOCK_SECONDS = MIC_BLOCK / MIC_RATE
 class Replay:
     """Blocks with made-up arrival times. It checks every silence in the moment it is added.
 
+    ``margin``: so many frames of silence may be too much.
     ``steady_clock``: the sample clock of the microphone does not drift against that of the recorder.
     """
 
-    def __init__(self, *, steady_clock=True):
+    def __init__(self, *, steady_clock=True, margin=1):
         self.written, self.delivered, self.arrived = [], 0, 0.0
-        self.steady_clock, self.started = steady_clock, float("inf")
+        self.steady_clock, self.margin, self.started = steady_clock, margin, float("inf")
         self.placement = MicrophonePlacement(MIC_RATE, 1, self.write)
 
     def write(self, pcm, at):
@@ -368,7 +369,7 @@ class Replay:
         silence = self.placement.silence_frames
         if silence != silence_before and self.steady_clock:
             passed = round((self.arrived - self.started) * MIC_RATE)
-            assert silence <= passed - self.delivered * MIC_BLOCK + 1
+            assert silence <= passed - self.delivered * MIC_BLOCK + self.margin
 
     def gaps(self):
         """The silence before each block that has any, in seconds."""
@@ -451,6 +452,24 @@ def test_silence_that_was_not_needed_is_left_out_of_the_next_gap():
     assert replay.gaps() == pytest.approx({200: 0.05, 600: 1.95}, abs=0.006)
 
 
+@pytest.mark.parametrize("late, gap", [
+    (lambda chance, second: 0.015 if second % 30 < 15 else 0.0, 1.0),
+    (lambda chance, second: chance.uniform(0.02, 0.08) if second % 40 < 15 else 0.0, 3.0),
+], ids=["a-little-late", "up-to-80-ms-late"])
+def test_a_computer_that_is_busy_on_and_off_does_not_shorten_a_later_gap(late, gap):
+    """Only silence that was filled can prove wrong. Callbacks that were late for a while prove nothing."""
+    replay, chance = Replay(), random.Random(1)
+    for index in range(round(3700 / MIC_BLOCK_SECONDS)):
+        second = index * MIC_BLOCK_SECONDS
+        behind = late(chance, second) if 60 <= second < 3600 else 0.0
+        lost = (gap if second >= 30 else 0.0) + (gap if second >= 3650 else 0.0)
+        replay.arrive((index + 1) * MIC_BLOCK_SECONDS + lost + behind)
+    replay.end()
+    # Each of the two gaps, and nothing that adds up over the hour between them.
+    assert [silence for silence in replay.gaps().values() if silence > 0.1] == pytest.approx([gap, gap], abs=0.05)
+    assert replay.placement.silence_seconds == pytest.approx(2 * gap, abs=0.05)
+
+
 def test_a_late_first_block_does_not_shorten_a_gap():
     replay = Replay()
     for index in range(100):
@@ -502,23 +521,37 @@ def test_a_short_gap_between_late_callbacks_is_filled_with_its_length(seed):
     assert replay.end() == pytest.approx(0.06, abs=0.006)
 
 
-@pytest.mark.parametrize("seed", range(60))
-def test_silence_is_never_longer_than_the_time_without_audio(seed):
-    """Any mix of gaps, hold-ups, rushes and blocks that come too fast or too slowly."""
-    chance, replay, now = random.Random(seed), Replay(), 0.0
+def mix(replay, chance, kinds):
+    """Play a random mix: gaps, hold-ups, rushes and blocks that come too fast or too slowly."""
+    now = 0.0
     for _ in range(300):
-        kind, count = chance.choice(["steady", "late", "fast", "slow", "gap", "rush", "tick"]), chance.randint(1, 40)
+        kind, count, late = chance.choice(kinds), chance.randint(1, 40), 0.0
         if kind == "gap":
             now += chance.choice([0.02, 0.06, 0.3, 5.0, 900.0])
         elif kind == "tick":
             before = replay.placement.silence_frames
             replay.placement.settle(OPENED + now + chance.uniform(0, 3))
             replay.check(before)
-        for _ in range(count if kind in ("steady", "late", "fast", "slow", "rush") else 0):
-            speed = {"fast": 0.7, "slow": 1.3, "rush": 0.0}.get(kind, 1.0)
-            now += MIC_BLOCK_SECONDS * speed
-            replay.arrive(now + (chance.uniform(0, 0.4) if kind == "late" else 0.0))
+        elif kind == "busy":  # Every block of 15 to 60 seconds is late by the same time.
+            count, late = round(chance.uniform(15, 60) / MIC_BLOCK_SECONDS), chance.uniform(0.01, 0.08)
+        for _ in range(0 if kind in ("gap", "tick") else count):
+            now += MIC_BLOCK_SECONDS * {"fast": 0.7, "slow": 1.3, "rush": 0.0}.get(kind, 1.0)
+            replay.arrive(now + (chance.uniform(0, 0.4) if kind == "late" else late))
     replay.end()
+
+
+KINDS = ["steady", "late", "fast", "slow", "gap", "rush", "tick"]
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_silence_is_never_longer_than_the_time_without_audio(seed):
+    mix(Replay(), random.Random(seed), KINDS)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_long_busy_stretches_add_hardly_more_silence_than_the_time_without_audio(seed):
+    """Known limit: a delay that shrinks in small steps is not noticed, so some silence is too much."""
+    mix(Replay(margin=round(0.03 * MIC_RATE)), random.Random(seed), KINDS + ["busy"])
 
 
 def test_two_short_gaps_close_together_are_both_filled():
