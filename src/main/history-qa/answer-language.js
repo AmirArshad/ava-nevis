@@ -54,6 +54,7 @@ function findNamedLanguages(text) {
 /** The `chatLanguage` of a question, or null when there is nothing to say about its language. */
 function buildChatLanguage(thread, question) {
   const messages = Array.isArray(thread?.messages) ? thread.messages : [];
+  const requested = thread?.answerLanguage;
   const samples = [];
   const unseen = [];
   let read = false;
@@ -65,11 +66,11 @@ function buildChatLanguage(thread, question) {
     const answered = answer.status === 'answered';
     samples.push(question.content.slice(0, MAX_SAMPLE_CHARS));
     if (answered) samples.push(answer.content.slice(0, MAX_SAMPLE_CHARS));
-    // Without a match no model ran, and after a failed check its request may be lost.
-    read ||= answered || answer.status === 'insufficient_evidence';
+    // Without a match no model ran. After a refused answer the request may be lost, but not when one holds:
+    // the message was then checked, and it can be the one that asked.
+    read ||= answered || answer.status === 'insufficient_evidence' || (answer.status === 'verification_failed' && Boolean(requested));
     if (!read && unseen.length < MAX_UNSEEN) unseen.unshift(question.content);
   }
-  const requested = thread?.answerLanguage;
   const named = findNamedLanguages(question);
   // One list for each unseen message, because the newest message that asks for a language wins.
   const unseenNamed = unseen.map(findNamedLanguages);

@@ -940,8 +940,8 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
                 return
 
     def find_unreported_request(answer: str) -> Optional[str]:
-        """A request that the model followed without a word about it."""
-        written = find_language_to_check(answer, budget.language) if answer else None
+        """A request that the model followed without a word about it. Without an answer, a language that the message names is enough."""
+        written = find_language_to_check(answer, budget.language)
         left = [message for message in reversed(said) if (message, written) not in checked]
         return check_request(written, left) if written and left else None
 
@@ -950,8 +950,11 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         found = (asked for (message, _), asked in checked.items() if message in messages)
         return next(filter(None, (*found, *(read_language_request(request, messages) for request in reported))), None)
 
-    def language_fields(answer: str, *requests: Any) -> Dict[str, str]:
-        """What the chat has to know. `requests` is what the model said, the first try first."""
+    def language_fields(answer: str, *requests: Any, draft: str = "") -> Dict[str, str]:
+        """What the chat has to know. `requests` is what the model said, the first try first.
+
+        `draft` is what it wrote when the answer is refused. The user does not see it, but their request holds all the same.
+        """
         language = budget.language
         # The app's own sentence says nothing about the language of the model.
         answer = "" if answer == INSUFFICIENT_EVIDENCE_MESSAGE else answer
@@ -960,7 +963,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         older = find_request(said[1:], requests)
         if newest == held and held not in language.messages[0][1]:
             newest, older = older, newest
-        asked = newest or older or find_unreported_request(answer)
+        asked = newest or older or find_unreported_request(answer or draft)
         expected = language.message if asked == AUTO else (asked or language.answer)
         # A finished answer is long enough to tell. It follows a message that is not, unless a request holds.
         written = read_language(answer) or expected
@@ -1116,7 +1119,7 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
             requests.append((parse_qa_json(repaired_output) or {}).get("languageRequest"))
 
     answer = verified["answerMarkdown"]
-    spoken = language_fields(answer, *requests)
+    spoken = language_fields(answer, *requests, draft=extract_partial_answer_markdown(raw_output) or "")
     if verified["status"] == "answered":
         cited_ids = {citation["evidenceId"] for citation in verified["citations"]}
         cited = [item for item in evidence if item.get("evidenceId") in cited_ids]

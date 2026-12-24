@@ -118,6 +118,16 @@ test('messages the model has not read go along with the next question', async (t
   assert.equal('unseen' in h.requestFor('answer').chatLanguage, false, 'they were read with the last question');
 });
 
+test('a request that was found in a refused answer is not looked at again', async (t) => {
+  // The next question would else ask whether "Answer in French" ends the request for French.
+  const h = createChatHarness(t, { on: answers({ ...ANSWERED, status: 'verification_failed', languageRequest: 'fr' }, ANSWERED) });
+  const { result } = await h.ask({ question: 'Answer in French. When?' });
+  assert.deepEqual([result.status, result.thread.answerLanguage], ['verification_failed', 'fr']);
+  await h.ask({ threadId: result.thread.id });
+  const { requested, unseen } = h.requestFor('answer').chatLanguage;
+  assert.deepEqual([requested, unseen], ['fr', undefined]);
+});
+
 test('a question without a match keeps the request and loads no model', async (t) => {
   const h = createChatHarness(t, { retrieval: { evidence: [], searchedMeetingCount: 1 } });
   const threadId = seedThread(h, [], { answerLanguage: 'fr' });

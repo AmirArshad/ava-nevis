@@ -17,7 +17,7 @@ from backend.history_qa.answer_language import (
     split_language_line,
     unquote_translations,
 )
-from backend.history_qa.citation_verifier import verify_grounded_response
+from backend.history_qa.citation_verifier import VERIFICATION_FAILED_MESSAGE, verify_grounded_response
 from backend.history_qa.qa_runner import (
     build_general_chat_messages,
     build_qa_messages,
@@ -407,6 +407,38 @@ def test_only_a_few_calls_look_for_a_request(ask):
     chat = {"requested": "fr", "unseen": [f"{names} {number}" for number in range(3)]}
     ask(names, *[_asks_for("")] * 4, _grounded("Le prix est fixe [E1]."), chatLanguage=chat)
     assert len(ask.prompts) == 5
+
+
+SHOP = "Please answer in French from now on. When does the shop open?"
+# The model leaves out the words of the request, and one line has no source.
+REFUSED = _grounded(
+    "Le magasin est prévu pour s'ouvrir le **samedi 7 juin** [E1].\n\nIl n'est pas spécifié si cette date est l'ouverture officielle.", languageRequest="fr",
+)
+
+
+@pytest.mark.parametrize("replies, words, stored", [
+    ([REFUSED, '{"sources": {"1": []}}'], "answer in French from now on", "fr"),
+    ([REFUSED, '{"sources": {"1": []}}'], "", None),
+    # No JSON in either try: the start of the answer is enough to ask, and so is the name in the message.
+    ([REFUSED[:120], "Oops"], "answer in French from now on", "fr"),
+    (["Oops", "Oops"], "answer in French from now on", "fr"),
+])
+def test_a_request_is_kept_when_the_answer_that_follows_it_is_refused(ask, replies, words, stored):
+    result = ask(SHOP, *replies, _asks_for(words))
+    assert (result["status"], result.get("languageRequest")) == ("verification_failed", stored)
+    assert result["answerMarkdown"] == VERIFICATION_FAILED_MESSAGE
+    assert "answer in French" in ask.prompts[-1][0]["content"]
+
+
+def test_a_request_is_kept_when_the_recordings_do_not_answer_the_question(ask):
+    result = ask(SHOP, _grounded("", insufficientEvidence=True), _asks_for("answer in French from now on"))
+    assert (result["status"], result["languageRequest"], result["answerLanguage"]) == ("insufficient_evidence", "fr", "fr")
+
+
+def test_a_refused_answer_without_a_request_makes_no_other_call(ask):
+    refused = _grounded("The price is fixed.")
+    result = ask(ENGLISH_QUESTION, refused, '{"sources": {"1": []}}')
+    assert (result["status"], len(ask.prompts), "languageRequest" in result) == ("verification_failed", 2, False)
 
 
 def test_the_way_back_does_not_lead_to_the_language_that_was_held(ask):
