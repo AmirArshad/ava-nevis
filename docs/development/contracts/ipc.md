@@ -76,26 +76,60 @@ The native picker returns the basename of one selected MP3, WAV or Opus file. Ma
 
 ### Summary language payload
 
-`generate-summary` requires `{ meetingId, transcriptLanguage,
+`generate-summary` requires `{ meetingId, summaryLanguage, summaryLanguageSource,
 sourceTranscriptHash, profile?, template? }`, with optional `modelId` constrained
-to an installed ready model. Main validates eligibility and the current on-disk
-transcript and reads the recording's authoritative `tag` from `meeting_manager
-get`. It passes `--language`, `--source-transcript-hash`, `--model-id`, and
-optional `--tag` to the local runner. The optional `template` must be a canonical
-slug. Main passes it as `--template`, defaulting to the recording tag or `other`.
-Successful `ai.summary` metadata may add
-`language`, `languageSource` (`userConfirmed`), `modelId`,
-`languagePolicyVersion`, `tag` (canonical slug or `null` for untagged recordings),
-`template` (the format used), and `templateVersion`. Choosing a format leaves the
-recording tag intact. Main passes the recording's speaker-name snapshot to
-the runner for attribution, and completed summary metadata stores
-`speakerNamesHash` alongside the transcript hash.
-Missing fields mean legacy/unconfirmed output. Channel names and preload export
-shape are unchanged. When a Parakeet v3 recording's `detectedLanguage` is outside
-the 11-language Summary catalog (or `'auto'`), `resolveSummaryLanguageHandoff`
-surfaces the detected language name and requires an explicit supported language choice.
-A failed language check rejects `generate-summary` with a plain sentence and no
-`errorCode`.
+to an installed ready model. `summaryLanguage` is the language the summary is written
+in, one of the codes of the summary language policy. `summaryLanguageSource` says where
+it comes from: `recording` (the summary follows the recording) or `chosen` (a person
+picked it). The page builds both with `buildSummaryLanguageRequest` in
+`src/renderer/summary-language-helpers.js`.
+
+Main never trusts a recording language from the page. It reads the recording in Python
+(`meeting_manager get`, which carries `textLanguage`), resolves the language of the
+recording itself with `resolveSummaryChoice`, and refuses a `recording` request whose
+`summaryLanguage` differs from what it found ("The recording’s language changed. Open
+Prepare summary and try again."). It also validates eligibility and the current on-disk
+transcript against `sourceTranscriptHash`, and reads the recording's authoritative `tag`.
+No summary is refused because of the language of its transcript.
+
+Main passes `--language`, `--language-source`, `--source-transcript-hash`,
+`--model-id` and optional `--tag` to the local runner, and `--transcript-language` only
+when the language of the recording is known (from its words or from the saved language).
+The optional `template` must be a canonical slug. Main passes it as `--template`,
+defaulting to the recording tag or `other`.
+
+Successful `ai.summary` metadata holds `language`, `languageSource` (`recording` or
+`chosen`), `transcriptLanguage` (what the recording counted as; `en` when nothing told),
+`languageCheck` (`passed` or `unsure`), `modelId`, `languagePolicyVersion`, `tag`
+(canonical slug or `null` for untagged recordings), `template` (the format used) and
+`templateVersion`. Summaries saved before `v0.5.4` say `languageSource: 'userConfirmed'`
+and have no `transcriptLanguage` or `languageCheck`; they stay readable and exportable,
+and the page treats one whose language equals the recording's as following the
+recording. `languageCheck: 'unsure'` makes the page show the note that parts of the
+summary may not be in the language asked for. Choosing a format leaves the recording
+tag intact. Main passes the recording's speaker-name snapshot to the runner for
+attribution, and completed summary metadata stores `speakerNamesHash` alongside the
+transcript hash. Channel names and preload export shape are unchanged. A request that
+main refuses rejects `generate-summary` with a plain sentence and no `errorCode`.
+
+### Languages on the page
+
+- `get-system-info` returns `app`, `electron`, `python` and `systemLanguages`
+  (`app.getPreferredSystemLanguages()`, the preferred one first). The page uses
+  `systemLanguages` only to suggest "Your languages" and sends it nowhere.
+  `navigator.language` is only the fallback, because installed builds ship few locales.
+- Settings hold `recordingLanguages` (a missing key means never filled, `[]` means
+  emptied by the user) and `summaryLanguage` (`'recording'` or a code). The rules are
+  pure functions in `src/renderer/recording-language-helpers.js` and
+  `src/renderer/summary-language-helpers.js`; screens call them and never repeat them.
+- Every language list on the page uses `LANGUAGE_ORDER` in
+  `src/renderer/transcription-engine-helpers.js`: English, then the other Parakeet v3
+  languages by the FLEURS word error rate on its model card (read `2026-12-24`), then
+  the rest by English name. "Your languages" come first, in that same order. The
+  summary language policy stays sorted by name; it is data, not a display order.
+- `retry-transcription` accepts `transcriptionSelection.allowCpu: true` when the user
+  chose another engine and was told that it runs on the processor; only then may a
+  recording saved for the graphics card be retried on the processor.
 
 ### Parakeet v3 engine options & status
 
@@ -201,7 +235,7 @@ Both kinds of save go through one writer. It refuses a target inside `userData`,
 
 ### Local History search & threaded Chat
 
-`history-search-service.js` owns the disposable SQLite FTS5 cache (`userData/search/history-index.sqlite`) and exposes `search-history` (debounced renderer search supporting optional `tags` filtering and returning BM25-ranked meetings with highlighted `snippetParts` and `[MM:SS]` timestamp jump coordinates). `history-qa-service.js` owns `userData/chat/threads.json` (`chat-thread-store.js`, where `scope` supports `{ type, meetingIds, dateFrom, dateTo, tags }` with canonical `type` values `'all'`, `'selected_meetings'`, and `'none'` for General chat without recordings, while corrupt saved scopes still fail closed to `{ type: 'selected_meetings', meetingIds: [] }`) and exposes `list-chat-threads`, `get-chat-thread`, `create-chat-thread`, `rename-chat-thread`, `delete-chat-thread`, `update-chat-thread-scope`, `get-history-qa-eligibility`, `get-history-qa-model-state`, `unload-history-qa-model`, `ask-history`, `cancel-history-qa`, plus renderer push listeners `onHistoryQaModelState` (`history-qa-model-state`) and `onHistoryQaProgress` (`history-qa-progress`). `ask-history` takes `ignorePeriod: true` to leave out the period that the question names, for that question only. Assistant messages retain `ignorePeriod`, `detectedDateFilter`, `chatMode` (`'general'` / `'grounded'`) and grounded `retrievalMode` (`'direct_full'` / `'overview'` / `'targeted'`). Recording creation/update payloads (`update-meeting`, `finalize-recording-transcription`, `start-import-audio`) accept optional canonical `tag` values validated symmetrically in main and Python (`meeting_manager.py`). The renderer renders Chat responses exclusively via bundled offline `marked` + strict-allowlist `DOMPurify` (`src/renderer/markdown-render-helpers.js`) and never sends bearer tokens, ports, or arbitrary file paths over IPC.
+`history-search-service.js` owns the disposable SQLite FTS5 cache (`userData/search/history-index.sqlite`) and exposes `search-history` (debounced renderer search supporting optional `tags` filtering and returning BM25-ranked meetings with highlighted `snippetParts` and `[MM:SS]` timestamp jump coordinates). `history-qa-service.js` owns `userData/chat/threads.json` (`chat-thread-store.js`, where `scope` supports `{ type, meetingIds, dateFrom, dateTo, tags }` with canonical `type` values `'all'`, `'selected_meetings'`, and `'none'` for General chat without recordings, while corrupt saved scopes still fail closed to `{ type: 'selected_meetings', meetingIds: [] }`) and exposes `list-chat-threads`, `get-chat-thread`, `create-chat-thread`, `rename-chat-thread`, `delete-chat-thread`, `update-chat-thread-scope`, `get-history-qa-eligibility`, `get-history-qa-model-state`, `unload-history-qa-model`, `ask-history`, `cancel-history-qa`, plus renderer push listeners `onHistoryQaModelState` (`history-qa-model-state`) and `onHistoryQaProgress` (`history-qa-progress`). `ask-history` takes `ignorePeriod: true` to leave out the period that the question names, for that question only. It also accepts `searchInOtherLanguages` (default on; no screen sets it). A thread can hold `answerLanguage`, the language the user asked answers to be in. An assistant message may carry `languageHint` (`model_best_in_english`, `model_language_unstated`, or `recordings_in_other_language` with up to two `hintLanguages`), which the page shows through `buildChatLanguageHintView`. Assistant messages retain `ignorePeriod`, `detectedDateFilter`, `chatMode` (`'general'` / `'grounded'`) and grounded `retrievalMode` (`'direct_full'` / `'overview'` / `'targeted'`). Recording creation/update payloads (`update-meeting`, `finalize-recording-transcription`, `start-import-audio`) accept optional canonical `tag` values validated symmetrically in main and Python (`meeting_manager.py`). The renderer renders Chat responses exclusively via bundled offline `marked` + strict-allowlist `DOMPurify` (`src/renderer/markdown-render-helpers.js`) and never sends bearer tokens, ports, or arbitrary file paths over IPC.
 
 `unload-history-qa-model` returns `{ unloaded, modelState, deferred?, busy?, reason? }`.
 While a summary is using the resident model it returns `unloaded: false` with
