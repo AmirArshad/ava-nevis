@@ -158,10 +158,17 @@ test('the summary window offers the language of the open recording and cannot se
   }, policy);
   const select = getElement('summary-transcript-language');
   const submit = getElement('summary-language-confirm');
-  const settle = async () => { for (let turn = 0; turn < 10; turn += 1) await nextTurn(); };
+  // The window opens after the transcript is hashed on another thread, which takes longer on a busy machine.
+  const windowOpened = async () => {
+    const deadline = Date.now() + 5000;
+    while (!context.closeSummaryLanguageConfirmation) {
+      assert.ok(Date.now() < deadline, 'the summary window did not open');
+      await nextTurn();
+    }
+  };
 
   const first = context.generateSummaryForMeeting('first');
-  await settle();
+  await windowOpened();
   assert.equal(select.value, '');
   assert.equal(select.children.some((option) => option.value === 'bg'), false);
   assert.equal(submit.disabled, true);
@@ -171,7 +178,7 @@ test('the summary window offers the language of the open recording and cannot se
   await first;
 
   const second = context.generateSummaryForMeeting('second');
-  await settle();
+  await windowOpened();
   assert.equal(select.value, 'en');
   assert.equal(submit.disabled, false);
   getElement('summary-language-form').dispatch('submit');

@@ -26,8 +26,9 @@ function onPlatform(t, platform, arch) {
   }
 }
 
-function savedRequest(selection, { platform = process.platform, arch = process.arch } = {}) {
-  const resolved = resolveTranscriptionRequest(selection, { platform, arch, osRelease: '24.0.0', cpuSupportsAvx2: true, hasCuda13: true });
+/** Like createHarness, the computer has no CUDA unless the test says so. A request that names its device keeps it. */
+function savedRequest(selection, { platform = process.platform, arch = process.arch, hasCuda13 = false } = {}) {
+  const resolved = resolveTranscriptionRequest(selection, { platform, arch, osRelease: '24.0.0', cpuSupportsAvx2: true, hasCuda13 });
   assert.equal(resolved.ok, true, resolved.message);
   return { ...resolved.request, attemptId: ATTEMPT };
 }
