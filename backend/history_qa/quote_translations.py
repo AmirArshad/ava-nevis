@@ -32,6 +32,20 @@ _NUMBER_RE = re.compile(r"\d+(?:[.,:'’٬٫،]\d+)*")
 # "1 500" is one number, and "on the 14 300 people" is two.
 _SPACED_NUMBER_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)")
 _TWELVE_HOUR_RE = re.compile(r"(?<![\d.:])(1[0-2]|0?[1-9])(?:[.:](\d\d))? ?([ap])\.? ?m\b", re.IGNORECASE)
+# "2 mila" is 2,000, so the digits before a multiplier can change in a translation.
+_MULTIPLIED_RE = re.compile(
+    rf"({_NUMBER_RE.pattern})[ -]?(?:هزار|میلیون|میلیارد|ألف|الف|آلاف|مليون|ملايين|مليار"
+    r"|(?:mil|mila|mille|mii|mie|bin|ezer|juta|ribu|libo|elef|nghìn|ngàn|triệu|tỷ|tỉ|hundred|hundert|honderd|hundra|k|bn|ml[nd]|mrd|mio|tys"
+    r"|(?:thousand|tausend|duizend|tusen|tusind|tuha|tūkst|tysi[ąęa]c|tis[ií]c|tisoč|tisuć|хиляд|илјад|тысяч|тисяч|χιλιάδ|εκατομμύρι|δισεκατομμύρι)\w*"
+    r"|(?:mil|bil|tril)(?:l|lh|h|j|y|ij)?i?[oóõãu]\w*|mil(?:l|j|y|ij)?i?[aá]r\w*|м[иі]л\w{0,2}[ио]н\w*|м[иі]л\w{0,2}[ая]рд\w*)\b)",
+    re.IGNORECASE,
+)
+# These also change next to another multiplier: "3億" is 300 million. "3月" becomes the name of a month, and "halb 3" is 2:30.
+# shortcut: "alle 3 del pomeriggio" is no 15:00 here, add the words for the parts of a day when that matters.
+_OTHER_SCALE_RE = re.compile(unicodedata.normalize("NFKC", (
+    rf"(?:{_NUMBER_RE.pattern} ?[十百千仟万萬億亿兆백천만억조]+ ?)+\d*|\d+[月월]"
+    rf"|{_NUMBER_RE.pattern} ?(?:हज़ार|हजार|लाख|करोड़|सौ|ਹਜ਼ਾਰ|ਲੱਖ|ਕਰੋੜ|ਸੌ|ร้อย|พัน|หมื่น|แสน|ล้าน)|\b(?:hal[bfv]|puoli|půl|fél) \d{{1,2}}\b"
+)), re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -173,6 +187,12 @@ def _has_only_numbers_of(text: str, other: str) -> bool:
 
 def _has_swapped_number(translation: str, quote: str) -> bool:
     """A number of the quote is missing and there is a new one. A new one alone can be in words in the quote."""
+    quote, translation = (unicodedata.normalize("NFKC", text) for text in (quote, translation))
+    quote, other_scales = _OTHER_SCALE_RE.subn("; ", quote)
+    # "3,5 milioni" is no "35 million": with a multiplier on both sides the digits stay the same.
+    multiplied = "; ".join(match[1] for match in _MULTIPLIED_RE.finditer(translation))
+    if other_scales or _has_only_numbers_of(multiplied, quote):
+        quote = _MULTIPLIED_RE.sub("; ", quote)
     return not _has_only_numbers_of(translation, quote) and not _has_only_numbers_of(quote, translation)
 
 
