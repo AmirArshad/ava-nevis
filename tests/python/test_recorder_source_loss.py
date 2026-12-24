@@ -12,6 +12,7 @@ from recorder_process import DESKTOP_HZ, MIC_HZ, PLATFORMS, RATE, RecorderProces
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 LOST = "DESKTOP_ONLY_SOURCE_LOST"
+EXACT = RATE // 40  # Both tones have whole waves in it, so neither is heard in the other.
 
 
 def start(platform, folder, *extra, **options):
@@ -35,16 +36,18 @@ def saved_file(messages):
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_desktop_audio_after_the_end_of_the_microphone_is_saved(tmp_path, platform, ending):
     recorder = start(platform, tmp_path, mic_seconds=1.0)
-    recorder.wait_until(lambda: recorder.committed("desktop") >= 7 * RATE)
+    recorder.wait_committed(1)
+    mic, desktop = recorder.places()[MIC_HZ], recorder.places()[DESKTOP_HZ]
+    recorder.wait_until(lambda: recorder.committed("desktop") >= (7 + mic) * RATE)
     if ending == "crash":
         recorder.kill()
         path = recover_capture(tmp_path, recorder.capture)["audioPath"]
     else:
         recorder.send("stop") if ending == "stop" else recorder.process.stdin.close()
         path = saved_file(recorder.finish())
-    assert heard_between(path, MIC_HZ) == pytest.approx((0.0, 1.0), abs=0.11)
-    begin, end = heard_between(path, DESKTOP_HZ)
-    assert begin == pytest.approx(0.0, abs=0.21) and end >= 6.8
+    assert heard_between(path, MIC_HZ, EXACT) == pytest.approx((mic, mic + 1.0), abs=0.11)
+    begin, end = heard_between(path, DESKTOP_HZ, EXACT)
+    assert begin == pytest.approx(desktop, abs=0.11) and end >= 6.8
     assert not recorder.capture.exists()
 
 
@@ -55,8 +58,8 @@ def test_a_microphone_that_never_delivers_does_not_cost_the_desktop_audio(tmp_pa
     recorder.wait_until(lambda: recorder.committed("desktop") >= 2 * RATE)
     assert recorder.committed("mic") == 0
     recorder.send("stop")
-    begin, end = heard_between(saved_file(recorder.finish()), DESKTOP_HZ)
-    assert begin == pytest.approx(0.0, abs=0.21) and end >= 1.9
+    begin, end = heard_between(saved_file(recorder.finish()), DESKTOP_HZ, EXACT)
+    assert begin == pytest.approx(recorder.places()[DESKTOP_HZ], abs=0.11) and end >= 1.9
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos"])
@@ -102,9 +105,10 @@ def test_a_killed_macos_helper_keeps_the_audio_before_it(tmp_path, ending):
     (warning,) = told(recorder.messages)
     assert (warning["type"], warning["code"]) == ("warning", "DESKTOP_AUDIO_FAILED")
     assert "before this point is kept" in warning["message"] and "only" not in warning["help"]
-    assert heard_between(path, DESKTOP_HZ) == pytest.approx((0.6, 2.1), abs=0.21)
-    begin, end = heard_between(path, MIC_HZ)
-    assert begin == 0.0 and end >= 3.9
+    mic, desktop = recorder.places()[MIC_HZ], recorder.places()[DESKTOP_HZ]
+    assert heard_between(path, DESKTOP_HZ, EXACT) == pytest.approx((desktop, desktop + 1.5), abs=0.11)
+    begin, end = heard_between(path, MIC_HZ, EXACT)
+    assert begin == pytest.approx(mic, abs=0.11) and end >= 3.9
 
 
 @needs_ffmpeg
@@ -121,9 +125,10 @@ def test_a_lost_windows_output_is_told_and_keeps_the_audio_before_it(tmp_path, e
     (warning,) = told(recorder.messages)
     assert (warning["type"], warning["code"]) == ("warning", "DESKTOP_AUDIO_FAILED")
     assert "before this point is kept" in warning["message"] and "only" not in warning["help"]
-    assert heard_between(path, DESKTOP_HZ) == pytest.approx((0.0, 1.5), abs=0.15)
-    begin, end = heard_between(path, MIC_HZ)
-    assert begin == 0.0 and end >= 3.9
+    mic, desktop = recorder.places()[MIC_HZ], recorder.places()[DESKTOP_HZ]
+    assert heard_between(path, DESKTOP_HZ, EXACT) == pytest.approx((desktop, desktop + 1.5), abs=0.11)
+    begin, end = heard_between(path, MIC_HZ, EXACT)
+    assert begin == pytest.approx(mic, abs=0.11) and end >= 3.9
 
 
 @needs_ffmpeg
@@ -157,7 +162,8 @@ def test_a_desktop_only_recording_ends_and_is_saved_when_its_source_is_lost(tmp_
     assert (error["type"], error["code"]) == ("error", LOST) and error["message"] and error["help"]
     assert "microphone" not in (error["message"] + error["help"]).lower()
     assert messages[-1]["endReason"] == LOST and recorder.process.returncode == 0
-    assert heard_between(saved_file(messages), DESKTOP_HZ) == pytest.approx((0.0, 1.5), abs=0.15)
+    desktop = recorder.places()[DESKTOP_HZ]
+    assert heard_between(saved_file(messages), DESKTOP_HZ, EXACT) == pytest.approx((desktop, desktop + 1.5), abs=0.11)
     assert not recorder.capture.exists()
 
 
@@ -168,8 +174,9 @@ def test_a_desktop_only_recording_whose_writer_fails_saves_what_was_written(tmp_
     messages = recorder.finish()
     (error,) = told(messages)
     assert error["code"] == LOST and messages[-1]["endReason"] == LOST
-    begin, end = heard_between(saved_file(messages), DESKTOP_HZ)
-    assert begin == pytest.approx(0.0, abs=0.11) and 0.9 <= end <= 1.3
+    desktop = recorder.places()[DESKTOP_HZ]
+    begin, end = heard_between(saved_file(messages), DESKTOP_HZ, EXACT)
+    assert begin == pytest.approx(desktop, abs=0.11) and 0.9 <= end <= 1.3
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)

@@ -45,7 +45,8 @@ def main():
             continue
         if first is None:
             first = time.time() + float(os.environ.get("FAKE_CLOCK_STEP") or 0)
-            status(type="status", status="first_sample", message="first", timestamp=first)
+            now = time.monotonic()  # The recorder passes the message on, for places() in recorder_process.py.
+            status(type="status", status="first_sample", message=f"FAKE 1000 Hz due {now} came {now}", timestamp=first)
         if paused:
             silent = round(pause_to * RATE) - sent
             sys.stdout.buffer.write(bytes(silent * 8))

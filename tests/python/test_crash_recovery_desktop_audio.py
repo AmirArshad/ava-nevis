@@ -89,8 +89,9 @@ def test_a_killed_recorder_leaves_both_tracks_in_time(tmp_path, platform):
     assert ("alignment" in saved) is (platform != "windows")
 
     recovered = recover_capture(tmp_path, recorder.capture)
-    assert onset_seconds(recovered["audioPath"], MIC_HZ) == pytest.approx(0.0, abs=0.11)
-    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.8, abs=0.21)
+    places = recorder.places()
+    assert onset_seconds(recovered["audioPath"], MIC_HZ) == pytest.approx(places[MIC_HZ], abs=0.11)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(places[DESKTOP_HZ], abs=0.11)
 
 
 # These captures come from Linux and macOS. A test cannot set the creation time of a Windows file.

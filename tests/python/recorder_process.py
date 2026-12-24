@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -56,10 +57,13 @@ def decode(path):
     return np.frombuffer(raw, dtype=np.float32)
 
 
-def heard_between(path, hz):
-    """The first and the last moment of a tone in an audio file, in seconds."""
-    loud = np.flatnonzero(tone_strength(decode(path), hz) > 0.02)
-    return None if loud.size == 0 else (float(loud[0]) / 10, float(loud[-1] + 1) / 10)
+def heard_between(path, hz, window=RATE // 10):
+    """The first and the last moment of a tone in an audio file, in seconds, to one window.
+
+    A tone that starts inside a window counts from the start of that window, and to the end of its last one.
+    """
+    loud = np.flatnonzero(tone_strength(decode(path), hz, window) > 0.02)
+    return None if loud.size == 0 else (float(loud[0]) * window / RATE, float(loud[-1] + 1) * window / RATE)
 
 
 def onset_seconds(path, hz):
@@ -79,6 +83,8 @@ def interpreter(env):
 
 
 class RecorderProcess:
+    """``places()`` says where the sound of each source belongs, however slowly the machine started them."""
+
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=15.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
@@ -96,7 +102,7 @@ class RecorderProcess:
                "FAKE_DESKTOP_PAUSE": desktop_pause}
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
-        self.capture = Path(output).with_suffix(".capture")
+        self.platform, self.capture = platform, Path(output).with_suffix(".capture")
         self.process = subprocess.Popen(
             [interpreter(env), __file__, platform, *DEVICE_ARGS[platform], "--output", str(output), *extra],
             cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -147,6 +153,24 @@ class RecorderProcess:
 
     def wait_committed(self, seconds):
         self.wait_until(lambda: min(self.committed("mic"), self.committed("desktop")) >= seconds * RATE)
+
+    def places(self):
+        """Where the first sound of each source belongs in the saved file, in seconds by its frequency.
+
+        Linux and macOS place a track by the arrival of its first block, and the file starts with the
+        earlier one. Windows counts from the opening. There the blocks that waited behind a late first one
+        show how late it was, as far as they reach.
+        """
+        said = "".join(self.stderr)
+        first = {int(hz): (float(due), float(came)) for hz, due, came in re.findall(
+            r"FAKE (\d+) Hz due ([\d.]+) came ([\d.]+)", said)}
+        if self.platform == "windows":
+            opened = float(re.search(r"FAKE opened ([\d.]+)", said)[1])
+            from backend.audio.track_placement import MAX_WAITING_BLOCKS
+
+            return {hz: due - BLOCK / RATE - opened + max(0.0, came - due - MAX_WAITING_BLOCKS * BLOCK / RATE)
+                    for hz, (due, came) in first.items()}
+        return {hz: came - min(came for _due, came in first.values()) for hz, (_due, came) in first.items()}
 
     def send(self, line):
         self.process.stdin.write(f"{line}\n")
@@ -203,12 +227,19 @@ def _ended(hz, seconds):
     return bool(limit) and seconds >= limit
 
 
+def _say(text):
+    """For ``places()``. One write, so that no other thread gets between."""
+    sys.stderr.write(f"FAKE {text}\n")
+
+
 def _paced_tone(hz, delay, deliver, running):
     time.sleep(delay)
     started, sent = time.monotonic(), 0
     while running() and not _ended(hz, sent / RATE):
         _block_played(hz, sent // BLOCK)
         time.sleep(max(0.0, started + (sent + BLOCK) / RATE - time.monotonic()))
+        if sent == 0:
+            _say(f"{hz} Hz due {started + BLOCK / RATE} came {time.monotonic()}")
         deliver(tone(hz, BLOCK, start=sent))
         sent += BLOCK
 
@@ -244,6 +275,8 @@ def _install_linux(module, delay):
                 threading.Event().wait()
             self.blocks += 1
             time.sleep(max(0.0, self.started + (start + numframes) / RATE - time.monotonic()))
+            if start == 0:
+                _say(f"{self.hz} Hz due {self.started + numframes / RATE} came {time.monotonic()}")
             return tone(self.hz, numframes, start=start, level=0.0 if ended else 0.2)
 
     def device(name, hz):
@@ -328,6 +361,7 @@ def _install_macos(module, delay):
 
 def _install_windows(module, delay):
     """FAKE_DESKTOP_END: "lost" (the stream ends), "silent" (it stays open and calls nobody)."""
+    opened = []
 
     class Stream:
         def __init__(self, index, callback):
@@ -362,6 +396,9 @@ def _install_windows(module, delay):
             return {"name": "fake", "maxInputChannels": 2, "defaultSampleRate": RATE}
 
         def open(self, input_device_index, stream_callback=None, **_kwargs):
+            if stream_callback is not None and not opened:
+                opened.append(True)
+                _say(f"opened {time.monotonic()}")
             return Stream(input_device_index, stream_callback)
 
         def terminate(self):
