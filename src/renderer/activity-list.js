@@ -56,7 +56,7 @@ function updateResumePendingBanner() {
   if (!resumePendingBannerEl || !resumePendingBtn) {
     return;
   }
-  const count = countResumablePendingMeetings(meetings, transcriptionQueueState);
+  const count = countResumablePendingMeetings(meetings, transcriptionQueueState, getTranscriptionRetryContext());
   const view = buildResumePendingBannerView(count);
   resumePendingBannerEl.style.display = view.visible ? 'flex' : 'none';
   if (resumePendingBannerText) {

@@ -196,11 +196,11 @@ test('a waiting recording that only the chosen engine can take is offered with R
   const row = view.activity().textContent;
   assert.match(row, /Not transcribed.*Retry: Uses Qwen3-ASR 0\.6B, in Persian \(Farsi\)\./);
   assert.doesNotMatch(row, /Queued|Cancel/);
-  // Any other waiting recording is still taken by the resume at start-up.
-  const waiting = open({ meeting: { ...meeting, language: 'en' } });
-  await waiting.page.selectMeeting('7');
-  assert.match(waiting.pane(), /Awaiting transcription/);
-  assert.match(waiting.activity().textContent, /Queued/);
+  // A waiting recording that Parakeet v3 can take is still taken by the resume at start-up.
+  const resumed = open({ meeting: { ...meeting, language: 'en' }, parakeet: { status: 'ready' } });
+  await resumed.page.selectMeeting('7');
+  assert.match(resumed.pane(), /Awaiting transcription/);
+  assert.match(resumed.activity().textContent, /Queued/);
 });
 
 test('the export window transcribes again with the saved engine, and names another one when it has to', async () => {
@@ -345,4 +345,68 @@ test('a language that only the other engine can transcribe reads its status and 
   await settle();
   assert.match(view.pane(), /Qwen3-ASR can transcribe this recording after set-up in Settings > Transcription\.$/);
   assert.equal(view.button.style.display, 'none');
+});
+
+// The resume at start-up leaves this recording for the user: nothing usable is saved and only Qwen3-ASR is installed.
+const waiting = (extra = {}) => failed({ transcriptionStatus: 'pending', transcriptionError: undefined, ...extra });
+const { ACTIVITY_CHIP_LABELS } = require('../../src/renderer/transcription-activity-helpers');
+const chip = (view) => view.activity().querySelector('.activity-chip');
+
+test('Activity says that a recording waits for the user, and offers Retry instead of Cancel', () => {
+  for (const meeting of [waiting(), waiting({ transcriptionRequest: { engine: 'whisper', language: 'en' } })]) {
+    const view = open({ meeting });
+    assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.waits_for_user);
+    const buttons = view.activity().querySelectorAll('button').map((button) => button.textContent);
+    assert.ok(buttons.includes('Retry') && !buttons.includes('Cancel'), buttons.join());
+    assert.equal(view.activity().classList.contains('is-failed'), false, 'nothing failed');
+    void view.page.retryActivityTranscription('7');
+    assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
+  }
+  // A recording that the resume does start is still queued.
+  for (const options of [{ parakeet: { status: 'ready' } }, { meeting: waiting({ transcriptionRequest: { engine: 'parakeet', language: 'en' } }) }]) {
+    assert.equal(chip(open({ meeting: waiting(), ...options })).textContent, ACTIVITY_CHIP_LABELS.queued);
+  }
+});
+
+test('Activity says "Can’t transcribe" when the engine that is installed cannot take a waiting recording', () => {
+  const view = open({ meeting: waiting({ language: 'bg' }) });
+  assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.unavailable);
+  assert.equal(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry'), false);
+});
+
+test('the resume banner does not count a recording that waits for the user, also when the status comes late', () => {
+  const banner = (view) => view.byId('resume-pending-banner').style.display;
+  const view = open({ meeting: waiting() });
+  view.page.renderActivityList();
+  assert.equal(banner(view), 'none');
+
+  const late = open({ meeting: waiting(), parakeet: null, qwen: null });
+  late.page.renderActivityList();
+  assert.equal(banner(late), 'flex');
+  late.status({ status: 'not-installed' }, QWEN_READY);
+  assert.equal(banner(late), 'none');
+  // Parakeet was set up meanwhile, so the resume can start it.
+  late.status({ status: 'ready' }, QWEN_READY);
+  assert.equal(banner(late), 'flex');
+});
+
+test('History offers the engine from Settings for a recording that waits for the user, not "Awaiting transcription"', async () => {
+  const view = open({ meeting: waiting() });
+  await view.page.selectMeeting('7');
+  assert.deepEqual([view.button.style.display, view.button.disabled, view.button.textContent], ['inline-flex', false, 'Retry with Qwen3-ASR 0.6B']);
+  assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
+  assert.match(view.pane(), /has not been transcribed yet/);
+  void view.page.retryMeetingTranscription();
+  assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
+});
+
+test('an open recording stops saying "Awaiting transcription" when a late status shows that it waits for the user', async () => {
+  const view = open({ meeting: waiting(), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
+  await view.page.selectMeeting('7');
+  assert.match(view.pane(), /Awaiting transcription/);
+  view.status({ status: 'not-installed' }, QWEN_READY);
+  assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
+  assert.equal(view.pane().match(/has not been transcribed yet/g).length, 1);
+  view.status({ status: 'not-installed' }, QWEN_READY);
+  assert.equal(view.pane().match(/has not been transcribed yet/g).length, 1, 'said once');
 });

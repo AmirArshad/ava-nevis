@@ -68,6 +68,7 @@ const {
   describeRetryRun,
   isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability,
+  waitsForTranscribe,
 } = window.transcriptionRetryHelpers;
 const { needsFirstRecordingLanguages, buildFirstRecordingLanguages } = window.recordingLanguageHelpers;
 const {

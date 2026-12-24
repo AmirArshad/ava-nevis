@@ -239,7 +239,7 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   assert.match(extractBalancedSource(appSource, 'function getRetryNotice('), /Transcription unavailable\. \$\{retry\.reason\}/);
   const detail = extractBalancedSource(appSource, 'async function refreshMeetingDetails(');
   assert.match(detail, /const pendingStatus = fullMeeting\.transcriptionStatus === 'pending';/);
-  assert.match(detail, /const pending = pendingStatus && resolveTranscriptionResumeAvailability\(fullMeeting\)\.available;/);
+  assert.match(detail, /const pending = pendingStatus && resolveTranscriptionResumeAvailability\(fullMeeting\)\.available\s+&& !waitsForTranscribe\(/);
   // The generated "awaiting" placeholder stays hidden for any pending recording,
   // including one Parakeet v3 cannot transcribe.
   assert.match(detail, /if \(hasMeetingTranscript\(fullMeeting\)\)/);

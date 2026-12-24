@@ -17,6 +17,8 @@
     cancelled: 'Cancelled',
     unavailable: 'Can’t transcribe',
     not_transcribed: 'Not transcribed',
+    // The resume at start-up leaves it: only the engine that the user picks in Settings can take it.
+    waits_for_user: 'Waiting for you to transcribe',
     audio_only: 'Audio only',
   });
 
@@ -269,7 +271,7 @@
     };
   }
 
-  function countResumablePendingMeetings(meetings = [], queueState = {}) {
+  function countResumablePendingMeetings(meetings = [], queueState = {}, retryContext = {}) {
     // A session job supersedes a potentially stale History snapshot. Terminal
     // rows remain visible in Activity while History refreshes asynchronously.
     const sessionJobIds = new Set(
@@ -288,6 +290,9 @@
       // Startup resume skips a language that the engine of the recording cannot
       // transcribe, so it is not offered as resumable work.
       if (!getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available) {
+        return false;
+      }
+      if (getRetryHelpers().waitsForTranscribe(meeting, retryContext)) {
         return false;
       }
       return !sessionJobIds.has(String(meeting.id));
@@ -430,9 +435,13 @@
         actions: ['rename', 'delete', 'open'],
       };
     }
-    const { canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability } = getRetryHelpers();
+    const {
+      canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability, waitsForTranscribe,
+    } = getRetryHelpers();
     const retry = resolveTranscriptionRetryAvailability(meeting, retryContext);
-    if (!canStillBeTranscribed(meeting, retry)) {
+    const isResumable = status === 'pending' && getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available;
+    const waitsForUser = isResumable && waitsForTranscribe(meeting, retryContext);
+    if (!canStillBeTranscribed(meeting, retry) || (waitsForUser && !retry.available)) {
       // Never silently "Queued": main refuses this language on every resume.
       return {
         meetingId: String(meeting.id),
@@ -449,10 +458,16 @@
       };
     }
     // Start-up resume skips a waiting recording that only the engine chosen in Settings can transcribe.
-    const isWaiting = status === 'pending' && getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available;
-    const chip = isWaiting
-      ? ACTIVITY_CHIP_LABELS.queued
-      : (status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.not_transcribed);
+    const isWaiting = isResumable && !waitsForUser;
+    let chip = status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.not_transcribed;
+    let rowStatus = 'failed';
+    if (isWaiting) {
+      chip = ACTIVITY_CHIP_LABELS.queued;
+      rowStatus = 'queued';
+    } else if (waitsForUser) {
+      chip = ACTIVITY_CHIP_LABELS.waits_for_user;
+      rowStatus = 'waits_for_user';
+    }
     const actions = !isWaiting
       ? ['rename', 'delete', 'retry', 'open']
       : ['rename', 'delete', 'cancel', 'open'];
@@ -462,8 +477,8 @@
       durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
       chip,
       pacingDetail: isWaiting ? '' : formatRetryDetail(describeRetryEngine(retry)),
-      status: isWaiting ? 'queued' : 'failed',
-      phase: isWaiting ? 'queued' : 'failed',
+      status: rowStatus,
+      phase: rowStatus,
       percent: null,
       source: 'durable',
       actions,

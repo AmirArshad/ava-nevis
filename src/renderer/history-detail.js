@@ -275,7 +275,8 @@ async function refreshMeetingDetails(targetId) {
     // skipped by startup resume, so it is never really "awaiting" anything.
     const pendingStatus = fullMeeting.transcriptionStatus === 'pending';
     const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(fullMeeting);
-    const pending = pendingStatus && resolveTranscriptionResumeAvailability(fullMeeting).available;
+    const pending = pendingStatus && resolveTranscriptionResumeAvailability(fullMeeting).available
+      && !waitsForTranscribe(fullMeeting, getTranscriptionRetryContext());
     const transcript = String(fullMeeting.transcript || '');
     if (hasMeetingTranscript(fullMeeting)) {
       transcriptEl.dataset.markdown = transcript;
@@ -296,9 +297,11 @@ async function refreshMeetingDetails(targetId) {
     if (pending) {
       const waiting = document.createElement('p');
       waiting.className = 'placeholder'; waiting.textContent = 'Awaiting transcription';
+      waiting.dataset.awaitingTranscription = 'true';
       transcriptEl.appendChild(waiting);
       const activity = document.createElement('button');
       activity.type = 'button'; activity.className = 'btn btn-small'; activity.textContent = 'View in Activity';
+      activity.dataset.awaitingTranscription = 'true';
       activity.addEventListener('click', () => {
         activateTab('record');
         const row = activityListEl.querySelector(`.activity-row[data-meeting-id="${CSS.escape(targetId)}"]`);
@@ -444,7 +447,20 @@ function refreshCurrentMeetingAudioOnlyUI() {
   }
   applyHistoryRetryButtonState(retryBtn, meeting);
 
-  const noticeEl = document.getElementById('meeting-transcript')?.querySelector('[data-retry-notice="true"]');
+  const transcriptEl = document.getElementById('meeting-transcript');
+  let noticeEl = transcriptEl?.querySelector('[data-retry-notice="true"]');
+  // Only the status of both engines shows that a recording waits for the user, and it can come after the pane.
+  if (transcriptEl && waitsForTranscribe(meeting, getTranscriptionRetryContext())) {
+    for (const element of [...transcriptEl.children].filter((child) => child.dataset.awaitingTranscription)) {
+      if (noticeEl || element.tagName === 'BUTTON') {
+        element.remove();
+      } else {
+        delete element.dataset.awaitingTranscription;
+        element.dataset.retryNotice = 'true';
+        noticeEl = element;
+      }
+    }
+  }
   if (noticeEl) {
     const message = getRetryNotice(meeting, getMeetingRetry(meeting));
     if (noticeEl.textContent !== message) {
