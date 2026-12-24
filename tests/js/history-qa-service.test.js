@@ -1265,10 +1265,10 @@ test('general chat (scope.type = none) bypasses FTS5/zero-hit gate, enforces CUD
         };
         const verified = JSON.parse(execFileSync(python, ['-c', [
           'import json, sys',
-          'from backend.history_qa.citation_verifier import verify_grounded_response',
+          'from history_qa.citation_verifier import verify_grounded_response',
           'reply, evidence = json.load(sys.stdin)',
           'print(json.dumps(verify_grounded_response(json.dumps(reply), evidence)))',
-        ].join('\n')], { cwd: root, input: JSON.stringify([modelReply, payload.evidence]), encoding: 'utf8' }));
+        ].join('\n')], { cwd: path.join(root, 'backend'), input: JSON.stringify([modelReply, payload.evidence]), encoding: 'utf8' }));
         proc.stdout.emit('data', Buffer.from(JSON.stringify({
           ...verified,
           chatMode: 'grounded',
