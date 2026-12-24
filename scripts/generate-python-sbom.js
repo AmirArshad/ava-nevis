@@ -7,7 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const OUTPUT_PATH = path.join(REPO_ROOT, 'legal', 'PYTHON-BUNDLED-PACKAGES.md');
@@ -91,9 +91,10 @@ function mergePackages(allPackages) {
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function tryPipLicenseTable(packages) {
-  const venvPython = path.join(REPO_ROOT, '.venv', 'Scripts', 'python.exe');
-  const venvPythonUnix = path.join(REPO_ROOT, '.venv', 'bin', 'python');
+/** The table of pip-licenses, or null when this checkout has no .venv or no pip-licenses in it. */
+function pipLicenseTable(repoRoot = REPO_ROOT, run = execFileSync) {
+  const venvPython = path.join(repoRoot, '.venv', 'Scripts', 'python.exe');
+  const venvPythonUnix = path.join(repoRoot, '.venv', 'bin', 'python');
   const python = fs.existsSync(venvPython)
     ? venvPython
     : (fs.existsSync(venvPythonUnix) ? venvPythonUnix : null);
@@ -102,20 +103,28 @@ function tryPipLicenseTable(packages) {
     return null;
   }
 
+  const failed = (error) => new Error(`Could not list the licenses of the Python packages: ${error.message}`, { cause: error });
+
   try {
-    execSync(`"${python}" -m pip show pip-licenses`, { stdio: 'ignore' });
+    run(python, ['-m', 'pip', 'show', 'pip-licenses'], { stdio: 'ignore' });
   } catch (error) {
-    return null;
+    // pip exits with 1 for a package that is not installed.
+    if (error.status === 1) {
+      return null;
+    }
+    throw failed(error);
   }
 
   try {
-    const output = execSync(
-      `"${python}" -m pip_licenses --from=mixed --format=markdown --with-urls --with-license-file`,
+    // The module has another name than the package. Without --with-license-file: in a Markdown table
+    // it adds only the paths of this computer, and the file is published.
+    return run(
+      python,
+      ['-m', 'piplicenses', '--from=mixed', '--format=markdown', '--with-urls'],
       { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 }
-    );
-    return output.trim();
+    ).trim();
   } catch (error) {
-    return null;
+    throw failed(error);
   }
 }
 
@@ -162,7 +171,7 @@ function main() {
     ...BUNDLED_PARAKEET_LOCK_FILES.flatMap(parseBundledParakeetLock),
   ];
   const merged = mergePackages(allPackages);
-  const pipTable = tryPipLicenseTable(merged);
+  const pipTable = pipLicenseTable();
 
   fs.mkdirSync(path.dirname(OUTPUT_PATH), { recursive: true });
   fs.writeFileSync(OUTPUT_PATH, renderMarkdown(merged, pipTable), 'utf8');
@@ -177,5 +186,6 @@ module.exports = {
   mergePackages,
   parseBundledParakeetLock,
   parsePinnedRequirements,
+  pipLicenseTable,
   renderMarkdown,
 };

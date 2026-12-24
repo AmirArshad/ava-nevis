@@ -4,6 +4,7 @@
  * Used by .github/workflows/build-release.yml (no application code changes).
  */
 
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
@@ -37,6 +38,14 @@ async function stageSourceWithRetry(legalDir, { stage = stageFfmpegSourceArchive
   }
 }
 
+function stagePackageList(legalDir, { repoRoot = REPO_ROOT, run = execFileSync } = {}) {
+  run(process.execPath, [path.join(repoRoot, 'scripts', 'generate-python-sbom.js')], { cwd: repoRoot, stdio: 'inherit' });
+  fs.copyFileSync(
+    path.join(repoRoot, 'legal', 'PYTHON-BUNDLED-PACKAGES.md'),
+    path.join(legalDir, 'PYTHON-BUNDLED-PACKAGES.md'),
+  );
+}
+
 async function main() {
   const rawVersion = process.env.RELEASE_VERSION || require(path.join(REPO_ROOT, 'package.json')).version;
   const version = String(rawVersion).replace(/^v/, '');
@@ -48,16 +57,7 @@ async function main() {
 
   stageLegalBundle(legalDir);
 
-  try {
-    const { execSync } = require('child_process');
-    execSync('node scripts/generate-python-sbom.js', { cwd: REPO_ROOT, stdio: 'inherit' });
-    const sbomPath = path.join(REPO_ROOT, 'legal', 'PYTHON-BUNDLED-PACKAGES.md');
-    if (fs.existsSync(sbomPath)) {
-      fs.copyFileSync(sbomPath, path.join(legalDir, 'PYTHON-BUNDLED-PACKAGES.md'));
-    }
-  } catch (error) {
-    console.log(`Warning: could not generate Python SBOM: ${error.message}`);
-  }
+  stagePackageList(legalDir);
 
   const sourceArchive = await stageSourceWithRetry(legalDir);
   const bundleZip = createLegalBundleZip(legalDir, version);
@@ -75,4 +75,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createLegalBundleZip, main, stageSourceWithRetry };
+module.exports = { createLegalBundleZip, main, stagePackageList, stageSourceWithRetry };
