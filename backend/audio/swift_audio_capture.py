@@ -753,8 +753,15 @@ class SwiftAudioCapture:
                 self._notify_status_wakeup()
 
     def _process_status_line(self, line: str) -> None:
-        """Handle one stderr status line from the Swift helper."""
-        process_helper_status_line(self, line)
+        """Handle one stderr status line from the Swift helper.
+
+        A line that makes no sense is skipped. The reader must go on: later lines can hold an error,
+        and a helper whose stderr nobody reads stops when the pipe is full.
+        """
+        try:
+            process_helper_status_line(self, line)
+        except Exception as e:
+            print(f"Swift helper: message not understood ({e}): {line}", file=sys.stderr)
         if getattr(self, "error_event", None) is not None and self.error_event.is_set():
             self._notify_status_wakeup()
         elif getattr(self, "warning_event", None) is not None and self.warning_event.is_set():
@@ -811,7 +818,7 @@ class SwiftAudioCapture:
                         break
 
                     drained_any = True
-                    line_text = line.decode('utf-8').strip()
+                    line_text = line.decode('utf-8', errors='replace').strip()
                     if not line_text:
                         ready_more, _, _ = select.select([process.stderr], [], [], 0)
                         if not ready_more:
