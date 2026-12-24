@@ -70,7 +70,7 @@ def test_localized_denial_failure_keeps_existing_sidecars(tmp_path, monkeypatch,
 
 
 def test_language_policy_parity_and_prompt_stages():
-    # Every language the app can transcribe, and Panjabi from the retired Whisper engine.
+    # Every language the app can transcribe, and Punjabi from the retired Whisper engine.
     from common.text_language import DETECTABLE_LANGUAGES
     from meetings.normalization import PARAKEET_SUPPORTED_LANGUAGES, QWEN3_ASR_SUPPORTED_LANGUAGES
     assert set(LANGUAGE_NAMES) == PARAKEET_SUPPORTED_LANGUAGES | QWEN3_ASR_SUPPORTED_LANGUAGES | {'pa'}

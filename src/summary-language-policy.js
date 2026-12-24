@@ -1,7 +1,7 @@
 'use strict';
 
 // Keep these lists aligned with backend/summaries/summary_language.py (a test compares them).
-// A summary can be written in every language the app can transcribe, and in Panjabi for
+// A summary can be written in every language the app can transcribe, and in Punjabi for
 // recordings of the retired Whisper engine. Sorted by name.
 const SUMMARY_LANGUAGE_POLICY_VERSION = 'summary-language-v6';
 const SUMMARY_LANGUAGE_NAMES = Object.freeze({
@@ -11,8 +11,8 @@ const SUMMARY_LANGUAGE_NAMES = Object.freeze({
   fr: 'French', de: 'German', el: 'Greek', hi: 'Hindi',
   hu: 'Hungarian', id: 'Indonesian', it: 'Italian', ja: 'Japanese',
   ko: 'Korean', lv: 'Latvian', lt: 'Lithuanian', mk: 'Macedonian',
-  ms: 'Malay', mt: 'Maltese', pa: 'Panjabi', fa: 'Persian',
-  pl: 'Polish', pt: 'Portuguese', ro: 'Romanian', ru: 'Russian',
+  ms: 'Malay', mt: 'Maltese', fa: 'Persian', pl: 'Polish',
+  pt: 'Portuguese', pa: 'Punjabi', ro: 'Romanian', ru: 'Russian',
   sk: 'Slovak', sl: 'Slovenian', es: 'Spanish', sv: 'Swedish',
   th: 'Thai', tr: 'Turkish', uk: 'Ukrainian', vi: 'Vietnamese',
 });

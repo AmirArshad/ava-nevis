@@ -1,7 +1,7 @@
 """The fixed words of a summary page in each language. Data only; `language_labels.py` gives them out.
 
 One entry per language of `summary_language.LANGUAGE_NAMES`, sorted by its English name, plus the second
-script of Chinese and Panjabi. The words of a group stand in the order of its key list, with " | " between
+script of Chinese and Punjabi. The words of a group stand in the order of its key list, with " | " between
 them. A test checks that every group is complete. Plain, common words; titles, not sentences.
 """
 from __future__ import annotations

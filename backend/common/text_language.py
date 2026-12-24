@@ -3,7 +3,7 @@
 One detector for every engine and for old recordings. It reads the letters and the
 most common short words of a text and names its main language, even by a little.
 It knows the languages in `DETECTABLE_LANGUAGES`: the ones the app can transcribe,
-and Panjabi for recordings of the retired Whisper engine.
+and Punjabi for recordings of the retired Whisper engine.
 
 Standard library only: the transcription runtimes import this file too.
 """

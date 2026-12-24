@@ -6,7 +6,7 @@
   // Region and script tags are displayed separately and are never rewritten.
   const PRIMARY_LANGUAGE_NAMES = Object.freeze({
     en: 'English', es: 'Spanish', fr: 'French', de: 'German',
-    zh: 'Chinese', ja: 'Japanese', it: 'Italian', pa: 'Panjabi',
+    zh: 'Chinese', ja: 'Japanese', it: 'Italian', pa: 'Punjabi',
     hi: 'Hindi', ko: 'Korean', pt: 'Portuguese',
   });
   const UNIDENTIFIED_LANGUAGE = /^(?:auto|und|undetermined|unknown|zxx|mul|mis|none|null|na|n\/a)$/i;

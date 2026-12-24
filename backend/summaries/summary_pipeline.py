@@ -844,7 +844,7 @@ def transcript_chunk_has_speech(chunk_text: str) -> bool:
         str(chunk_text or ""),
         flags=re.MULTILINE,
     )
-    # Combining vowel signs can separate alphabetic characters in Hindi/Panjabi
+    # Combining vowel signs can separate alphabetic characters in Hindi/Punjabi
     # words. Count letters within a whitespace-delimited word, not consecutive
     # regex letters, so real speech still activates the denial guard.
     return any(sum(character.isalpha() for character in word) >= 3 for word in without_labels.split())

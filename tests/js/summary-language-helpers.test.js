@@ -658,7 +658,7 @@ test('language captions use readable names without an add-on snapshot', () => {
   }
   assert.equal(formatTranscriptLanguageCaption('en').value, 'English');
   assert.equal(formatTranscriptLanguageCaption('ES').value, 'Spanish');
-  assert.equal(formatTranscriptLanguageCaption('pa').value, 'Panjabi');
+  assert.equal(formatTranscriptLanguageCaption('pa').value, 'Punjabi');
 
   const hongKong = formatTranscriptLanguageCaption('zh-HK');
   const simplified = formatTranscriptLanguageCaption('zh-Hans');

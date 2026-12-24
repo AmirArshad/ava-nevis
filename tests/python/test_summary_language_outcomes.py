@@ -263,7 +263,7 @@ def test_every_language_is_known_by_its_code_its_name_and_its_three_letters():
     # ISO 639-1 has `tl` for Tagalog and nothing for Cantonese.
     ('fil', 'tl'), ('fil', 'tgl'), ('fil', 'Tagalog'), ('fil', 'fil-PH'), ('yue', 'zh'), ('yue', 'zh-HK'), ('yue', 'Chinese'),
     ('yue', 'Chinese (Cantonese)'), ('zh', 'cmn'), ('zh', 'Mandarin'), ('zh', 'Traditional Chinese'), ('zh', 'zh-Hant-TW'),
-    ('zh', 'zh_CN'), ('pa', 'Punjabi'), ('pa', 'pa-Arab'), ('fa', 'Farsi'), ('ms', 'Bahasa Melayu'), ('en', 'en-us'),
+    ('zh', 'zh_CN'), ('pa', 'Panjabi'), ('pa', 'pa-Arab'), ('fa', 'Farsi'), ('ms', 'Bahasa Melayu'), ('en', 'en-us'),
 ])
 def test_other_usual_names_of_the_same_language_count(language, named):
     assert names_language(named, language)

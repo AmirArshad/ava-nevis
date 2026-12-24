@@ -21,7 +21,7 @@ MIN_EVIDENCE_LETTERS = 40
 # still say it is not certain, because of the length and not because of the language.
 SHORT_PROSE_LETTERS = 400
 
-# Every language the app can transcribe, and Panjabi for recordings of the retired Whisper
+# Every language the app can transcribe, and Punjabi for recordings of the retired Whisper
 # engine. Sorted by name. Keep aligned with src/summary-language-policy.js (a test compares them).
 LANGUAGE_NAMES = {
     "ar": "Arabic", "bg": "Bulgarian", "yue": "Cantonese", "zh": "Chinese",
@@ -30,8 +30,8 @@ LANGUAGE_NAMES = {
     "fr": "French", "de": "German", "el": "Greek", "hi": "Hindi",
     "hu": "Hungarian", "id": "Indonesian", "it": "Italian", "ja": "Japanese",
     "ko": "Korean", "lv": "Latvian", "lt": "Lithuanian", "mk": "Macedonian",
-    "ms": "Malay", "mt": "Maltese", "pa": "Panjabi", "fa": "Persian",
-    "pl": "Polish", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian",
+    "ms": "Malay", "mt": "Maltese", "fa": "Persian", "pl": "Polish",
+    "pt": "Portuguese", "pa": "Punjabi", "ro": "Romanian", "ru": "Russian",
     "sk": "Slovak", "sl": "Slovenian", "es": "Spanish", "sv": "Swedish",
     "th": "Thai", "tr": "Turkish", "uk": "Ukrainian", "vi": "Vietnamese",
 }
@@ -67,7 +67,7 @@ _OTHER_NAMES = {
     "mk": ("mkd", "mac"),
     "ms": ("msa", "may", "zsm", "bahasa melayu"),
     "mt": ("mlt",),
-    "pa": ("pan", "pnb", "punjabi"),
+    "pa": ("pan", "pnb", "panjabi"),
     "fa": ("fas", "per", "pes", "farsi"),
     "pl": ("pol",),
     "pt": ("por",),

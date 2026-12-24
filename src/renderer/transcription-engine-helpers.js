@@ -109,7 +109,7 @@
     const RETIRED_LANGUAGE_NAMES = Object.freeze({
       zh: 'Chinese',
       ja: 'Japanese',
-      pa: 'Panjabi',
+      pa: 'Punjabi',
       hi: 'Hindi',
       ko: 'Korean',
       fa: 'Persian',
