@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import time
 from typing import Optional
 
@@ -13,7 +12,6 @@ from .capture_desktop_mix import alignment_from_start_times, install_live_mix
 from .capture_manifest import CaptureManifestCoordinator, discard_capture_session
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
 from .constants import MIC_BOOST_LINEAR
-from .macos_mic_placement import MicrophonePlacement
 from .macos_pcm import _compute_subsampled_peak, _float32_to_pcm_bytes
 from .track_spool import TrackSpool
 
@@ -26,38 +24,6 @@ class MacOSCaptureSpools:
 
     Messages to the app are sent by the recorder, never from here.
     """
-
-    # Keeps the microphone at its place after a gap. None while no microphone track is open.
-    _mic_placement: Optional[MicrophonePlacement] = None
-
-    def _write_mic(self, pcm: bytes, frame_position: int) -> bool:
-        """Runs in the audio callback, or in the main loop for a block that waited."""
-        spool = self._mic_spool
-        if spool is None or spool.append(pcm, frame_position=frame_position):
-            return True
-        # Stop closed the track under a callback. Closing it reports a real write failure.
-        if self._get_running():
-            with self._error_lock:
-                self._last_error = (
-                    "Audio capture writer stalled; recording was stopped to preserve committed audio."
-                )
-            self._error_event.set()
-            self._set_running(False)
-        return False
-
-    def _settle_microphone(self, now: Optional[float] = None) -> None:
-        """Write the blocks that wait for the next ones. With ``now``, only if they waited too long."""
-        if self._mic_placement is not None:
-            self._mic_placement.settle(now)
-
-    def _finish_microphone_placement(self) -> None:
-        placement = self._mic_placement
-        if placement is None:
-            return
-        placement.settle()
-        self._mic_placement = None
-        print(f"Microphone gaps filled: {placement.pauses}, {placement.silence_seconds:.3f}s of silence",
-              file=sys.stderr)
 
     def _gate_desktop_chunk(self, chunk: np.ndarray) -> Optional[np.ndarray]:
         """Apply live desktop mute gate at capture time (before Swift read batching).
@@ -162,10 +128,7 @@ class MacOSCaptureSpools:
             self._mic_spool = TrackSpool(
                 self._capture_manifest, self._capture_manifest.session_dir, "mic",
                 sample_rate=self.sample_rate, channels=self._mic_spool_channels, dtype="<f4",
-                max_silence_gap_s=None,  # The capture clock cannot jump, so a gap is as long as it says.
             )
-            self._mic_placement = MicrophonePlacement(
-                self.sample_rate, self._mic_spool_channels, self._write_mic)
         if self.include_desktop and self.desktop_capture is not None:
             self._desktop_spool = TrackSpool(
                 self._capture_manifest,
@@ -191,7 +154,6 @@ class MacOSCaptureSpools:
 
     def _close_capture_spools_for_mix(self) -> None:
         """Close/commit spools and prepare the manifest for bounded finalization."""
-        self._finish_microphone_placement()
         if self._mic_spool is not None:
             mic_result = self._mic_spool.close()
             self._mic_spool = None
@@ -250,7 +212,6 @@ class MacOSCaptureSpools:
                     ) from retry_exc
 
     def _release_capture_spools(self) -> None:
-        self._mic_placement = None
         for spool in (self._mic_spool, self._desktop_spool):
             if spool is None:
                 continue
@@ -279,12 +240,11 @@ class MacOSCaptureSpools:
 
     def _close_spool_handles_for_discard(self) -> None:
         """Close track spool writers without entering the finalize path."""
-        self._mic_placement = None  # A block that still waits is discarded too.
         for spool in (self._mic_spool, self._desktop_spool):
             if spool is None:
                 continue
             try:
-                spool.close(discard=True)
+                spool.close()
             except Exception:
                 pass
         self._mic_spool = None

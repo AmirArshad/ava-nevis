@@ -641,22 +641,38 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
                 # TIME-BASED SYNCHRONIZATION: Use shared reference set at recording start
                 # Both streams use the same recording_start_time (set in start_recording)
                 # This ensures they skip the same wall-clock period and stay in sync.
-                now = self.capture_clock()
+                # Avoid reading the clock per callback once preroll and start time are latched.
                 if not preroll_done:
+                    now = self.capture_clock()
                     reference_start = self.recording_start_time or now
                     if (now - reference_start) < preroll_seconds:
                         frame_count += 1
                         return
                     preroll_done = True
-                if self.mic_capture_start_time is None:
-                    self.mic_capture_start_time = now
+                    if self.mic_capture_start_time is None:
+                        self.mic_capture_start_time = now
+                elif self.mic_capture_start_time is None:
+                    self.mic_capture_start_time = self.capture_clock()
 
                 gated = mic_gate.process_float32(indata)
 
                 # Write durable mic spool
-                placement = self._mic_placement
-                if placement is not None and not placement.add(_float32_to_pcm_bytes(gated), now):
-                    return
+                spool = self._mic_spool
+                if spool is not None:
+                    pcm = _float32_to_pcm_bytes(gated)
+                    if not spool.append(pcm):
+                        # Stop closed the track under this callback. Closing it reports a real write failure.
+                        if not self._get_running():
+                            return
+                        message = (
+                            "Audio capture writer stalled; recording was stopped "
+                            "to preserve committed audio."
+                        )
+                        with self._error_lock:
+                            self._last_error = message
+                        self._error_event.set()
+                        self._set_running(False)
+                        return
 
                 # Calculate audio level (for visualization)
                 # Subsample by 8 for performance
@@ -796,10 +812,6 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
             else:
                 # After a successful start the microphone keeps running.
                 self._note_desktop_runtime_failure(error_message, code="DESKTOP_RECORDING_FAILED")
-
-    def check_microphone_data(self) -> None:
-        super().check_microphone_data()
-        self._settle_microphone(self.capture_clock())
 
     def _warn(self, code: str, message: str, **extra: Any) -> None:
         _send_warning_message(code, message, **extra)

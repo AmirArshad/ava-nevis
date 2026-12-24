@@ -151,9 +151,9 @@ class Session:
         session = self
         close = spool_mod.TrackSpool.close
 
-        def traced_close(spool, final_frame_count=None, *, discard=False):
+        def traced_close(spool, final_frame_count=None):
             session.trace.append(f"close {spool._track_name} pad {final_frame_count}")
-            return close(spool, final_frame_count, discard=discard)
+            return close(spool, final_frame_count)
 
         self.patch.setattr(spool_mod.TrackSpool, "close", traced_close)
         coordinator = manifest_mod.CaptureManifestCoordinator
@@ -383,7 +383,6 @@ def test_stop_saves_how_far_the_tracks_started_apart(session, mic_at, desktop_at
 def test_a_muted_source_is_silent_in_its_track_and_comes_back(session):
     s = session()
     s.start()
-    s.recorder.capture_clock = lambda: 1000.0  # A slow computer must not look like a gap.
     for muted in (True, False):
         for source in ("mic", "desktop"):
             s.recorder.set_source_muted(source, muted)
