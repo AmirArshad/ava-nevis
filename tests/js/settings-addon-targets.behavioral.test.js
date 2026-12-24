@@ -71,7 +71,7 @@ test('every Summaries & Chat button lands on its card, also after Settings has l
       byId('summary-language-modal').classList.add('hidden');
       page.Option = function Option(text, value) { return Object.assign(page.document.createElement('option'), { textContent: text, value }); };
       for (const id of ['summary-model-select', 'summary-recording-tag']) byId(id).add = (option) => byId(id).append(option);
-      void page.confirmSummaryTranscriptLanguage({ id: '7', language: 'en', transcript: '' }, READY.languagePolicy, 'en', 'hash', { defaultModelId: 'a', models: [READY] });
+      void page.prepareRecordingSummary({ id: '7', language: 'en', transcript: '' }, READY.languagePolicy, 'hash', { defaultModelId: 'a', models: [READY] });
       assert.equal(byId('summary-language-modal').classList.contains('hidden'), false);
       byId('summary-manage-models').fire('click');
       assert.equal(byId('summary-language-modal').classList.contains('hidden'), true);

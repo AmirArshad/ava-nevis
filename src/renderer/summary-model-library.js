@@ -76,15 +76,15 @@ async function unloadSummaryModelFromUi() {
 
 function summaryFitLabel(status) {
   return ({
-    fits: 'Verified fit',
-    likely_fits: 'Compatible',
+    fits: 'Fits',
+    likely_fits: 'Likely fits',
     tight: 'Tight fit',
     needs_more_memory: 'Needs more memory',
-    runtime_needed: 'Runtime setup needed',
-    runtime_checking: 'Checking CUDA runtime…',
-    unavailable: 'Unavailable on this device',
+    runtime_needed: 'Setup needed',
+    runtime_checking: 'Checking graphics…',
+    unavailable: 'Unavailable',
     unknown: 'Couldn’t check memory',
-  })[status] || 'Compatibility not checked';
+  })[status] || 'Not checked';
 }
 
 function summaryDownloadConfirmation(model, library) {
@@ -167,23 +167,6 @@ function isSummaryRuntimeOnlyRepair(model, isStoreBuild = isStoreSummaryModel(mo
   return getRemainingSummaryModelDownloadBytes(model, isStoreBuild) === 0;
 }
 
-function formatSummaryModelCapabilities(model) {
-  if (!model || model.fit?.status === 'unavailable') return null;
-  const languages = Array.isArray(model.qualifiedLanguages)
-    ? model.qualifiedLanguages
-    : Array.isArray(model.languagePolicy?.languages)
-      ? model.languagePolicy.languages
-      : null;
-  if (!languages) return null;
-  if (languages.length === 0) return 'Chat only on this device';
-  if (languages.length === 1) {
-    const code = languages[0];
-    const name = model.languagePolicy?.names?.[code] || code;
-    return `${name} summaries & Chat`;
-  }
-  return `Summaries (${languages.length} languages) & Chat`;
-}
-
 function formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed }) {
   if (activeModel) {
     if (progress.cancelling) return { text: 'Cancelling…', tone: 'working' };
@@ -225,7 +208,7 @@ function createSummaryCardCancelButton() {
   cancel.className = 'btn btn-small btn-secondary summary-library-cancel-btn';
   cancel.textContent = 'Cancel setup';
   cancel.addEventListener('click', async () => {
-    setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+    setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
     try {
       await window.electronAPI.cancelSummaryModelSetup();
     } catch (error) {
@@ -238,7 +221,7 @@ function createSummaryCardCancelButton() {
 
 function formatSummaryCardProgressText(progress) {
   if (progress?.cancelling) {
-    return 'Cancelling and cleaning up partial files…';
+    return 'Cancelling and removing partial files…';
   }
   const base = progress?.message || 'Preparing setup…';
   if (!progress?.terminal && Number.isFinite(progress?.percent) && !/\b\d+%/.test(base)) {
@@ -417,13 +400,13 @@ function confirmUnloadSummaryModel({ loadedModelName, targetModelName }) {
     header.className = 'modal-header';
     const heading = document.createElement('h2');
     heading.id = 'summary-unload-confirm-title';
-    heading.textContent = 'Unload loaded model?';
+    heading.textContent = 'Unload model in memory?';
     header.appendChild(heading);
     const body = document.createElement('div');
     body.className = 'modal-body';
     const text = document.createElement('p');
     text.className = 'setting-description';
-    text.textContent = `“${loadedModelName || 'A local model'}” is currently loaded in memory. Unload it to free graphics memory and continue with “${targetModelName || 'this model'}”?`;
+    text.textContent = `${loadedModelName || 'A local model'} is currently in memory. Unload it to free graphics or Mac memory and continue with ${targetModelName || 'this model'}?`;
     body.appendChild(text);
     const actions = document.createElement('div');
     actions.className = 'modal-actions';
@@ -434,7 +417,7 @@ function confirmUnloadSummaryModel({ loadedModelName, targetModelName }) {
     const confirmBtn = document.createElement('button');
     confirmBtn.type = 'button';
     confirmBtn.className = 'btn btn-primary';
-    confirmBtn.textContent = 'Unload & Continue';
+    confirmBtn.textContent = 'Unload and continue';
     actions.appendChild(cancel);
     actions.appendChild(confirmBtn);
     const finish = (value) => {
@@ -507,7 +490,7 @@ function renderSummaryModelLibrary(library) {
   toolbar.className = 'summary-library-toolbar';
   const total = document.createElement('p');
   total.className = 'summary-library-storage-bar';
-  total.textContent = `${formatBytes(library.installedBytes || 0)} used by models · ${formatBytes(library.sharedRuntimeBytes || 0)} shared runtime · ${library.availableBytes == null ? 'Free space unknown' : `${formatBytes(library.availableBytes)} free`}`;
+  total.textContent = `${formatBytes(library.installedBytes || 0)} used by models · ${formatBytes(library.sharedRuntimeBytes || 0)} shared files · ${library.availableBytes == null ? 'Free space unknown' : `${formatBytes(library.availableBytes)} free`}`;
   toolbar.appendChild(total);
   const checkDevice = document.createElement('button');
   checkDevice.type = 'button';
@@ -531,7 +514,7 @@ function renderSummaryModelLibrary(library) {
       updateHomeAiAddonCTA(status);
     } catch (error) {
       if (generation === summaryDeviceCheckGeneration) {
-        showAppToast(error.message || 'Could not check this device. Try again.', 'error');
+        showAppToast(error.message || 'Couldn’t check this device. Try again.', 'error');
       }
     } finally {
       summaryDeviceCheckPending = false;
@@ -607,7 +590,7 @@ function renderSummaryModelLibrary(library) {
     const chevron = createDisclosureChevron();
     if (chevron) restrictedSummary.appendChild(chevron);
     const label = document.createElement('span');
-    label.textContent = `Models requiring more memory (${restrictedModels.length})`;
+    label.textContent = `Needs more memory (${restrictedModels.length})`;
     restrictedSummary.appendChild(label);
     restrictedDetails.appendChild(restrictedSummary);
     const restrictedList = document.createElement('div');
@@ -650,7 +633,7 @@ function createSummaryModelHeader(model, { installed, isRestricted, isDefault, i
   const tierLabels = {
     compact: 'Compact',
     balanced: 'Balanced',
-    'high-capability': 'High-Capability',
+    'high-capability': 'Large',
   };
   const resolveModelTier = (model) => tierOrder.includes(model.tier) ? model.tier : null;
 
@@ -674,7 +657,7 @@ function createSummaryModelHeader(model, { installed, isRestricted, isDefault, i
   if (isDefault) {
     const defaultBadge = document.createElement('span');
     defaultBadge.className = 'summary-library-badge is-default';
-    defaultBadge.textContent = 'Default';
+    defaultBadge.textContent = 'Main';
     badges.appendChild(defaultBadge);
   }
   if (isLoadedInMemory) {
@@ -715,7 +698,7 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
     const reqBytes = model.fit?.workingMemoryBytes ?? model.fit?.minimumRuntimeBytes;
     const memType = model.fit?.memoryType || 'memory';
     const reqText = reqBytes != null
-      ? `Requires ${formatCompactMemoryBytes(reqBytes)} ${memType}`
+      ? `Needs ${formatCompactMemoryBytes(reqBytes)} ${memType}`
       : (model.fit?.reason || 'Requires more memory');
     const hostPrefix = memType === 'unified memory' ? 'This Mac has' : 'This device has';
     const hostText = model.fit?.totalMemoryBytes != null
@@ -728,7 +711,7 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
     ].filter(Boolean).join(' · ');
   } else if (installed) {
     storageP.textContent = [
-      `${formatBytes(removalIncomplete ? (model.residualBytes ?? model.installedBytes ?? 0) : (model.installedBytes || 0))} ${removalIncomplete ? 'remaining after removal' : 'on disk'}`,
+      `${formatBytes(removalIncomplete ? (model.residualBytes ?? model.installedBytes ?? 0) : (model.installedBytes || 0))} ${removalIncomplete ? 'left after removal' : 'on disk'}`,
       !removalIncomplete ? memorySpec : null,
       !removalIncomplete ? capabilitiesText : null,
     ].filter(Boolean).join(' · ');
@@ -1013,7 +996,7 @@ function createSummaryModelActions(model, {
       if (model.modelId !== library.defaultModelId) {
         const canSetAsDefault = usableSummaryModels(library).includes(model)
           || (model.installed && model.setupComplete && model.status === 'ready' && blockedOnlyByLoadedModel);
-        addAction('Set as default', () => runWithUnloadPrompt({
+        addAction('Use as main model', () => runWithUnloadPrompt({
           requireOtherModel: false,
           invoke: (unloadLoadedModel) => window.electronAPI.setDefaultSummaryModel({
             modelId: model.modelId,
@@ -1076,8 +1059,9 @@ function createSummaryModelActions(model, {
         if (!replacementModelId) return false;
       } else {
         replacementModelId = others[0]?.modelId || null;
-        const replacement = model.modelId === library.defaultModelId ? `\n${others.length ? `${others[0].modelName} will become the default.` : 'There will be no default model.'}` : '';
-        if (!window.confirm(`Remove ${model.modelName}? About ${formatBytes(model.reclaimableBytes || 0)} can be freed. Saved summaries and conversations stay available.${replacement}`)) return false;
+        const replacement = model.modelId !== library.defaultModelId ? ''
+          : others.length ? `, and ${others[0].modelName} becomes your main model` : ', and no main model will be set';
+        if (!window.confirm(`Remove ${model.modelName} and free about ${formatBytes(model.reclaimableBytes || 0)}? Saved summaries and chats stay available${replacement}.`)) return false;
       }
       await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
       if (typeof clearResolvedDownloadFailures === 'function') {
@@ -1090,7 +1074,8 @@ function createSummaryModelActions(model, {
 }
 
 function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, disclosureState }) {
-  const descParts = [model.description, capabilitiesText].filter(Boolean);
+  // The line of a model that needs more memory has no room for the language label.
+  const descParts = [model.description, isRestricted && capabilitiesText].filter(Boolean);
   const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl);
   if (hasDetailsContent && (!isRestricted || deviceDetailsEl)) {
     const details = document.createElement('details');
@@ -1115,6 +1100,18 @@ function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText
       descP.className = 'setting-description summary-library-model-desc';
       descP.textContent = descParts.join(' · ');
       detailsBody.appendChild(descP);
+    }
+    if (capabilitiesText && model.makerUrl) {
+      const source = document.createElement('p');
+      source.className = 'setting-description';
+      source.textContent = 'Language info is from the model’s maker. ';
+      const link = document.createElement('a');
+      link.href = model.makerUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Model card';
+      source.appendChild(link);
+      detailsBody.appendChild(source);
     }
     if (deviceDetailsEl) {
       detailsBody.appendChild(deviceDetailsEl);
@@ -1155,9 +1152,7 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
     installed, isRestricted, isDefault, isLoadedInMemory, activeModel, removalIncomplete, stateBadgeInfo, retiredNotice,
   }));
 
-  const capabilitiesText = typeof formatSummaryModelCapabilities === 'function'
-    ? formatSummaryModelCapabilities(model)
-    : null;
+  const capabilitiesText = window.summaryLanguageHelpers.describeSummaryModelLanguages(model)?.text;
   mainWrap.appendChild(createSummaryModelStorageLine(model, { installed, isRestricted, removalIncomplete, capabilitiesText }));
 
   if (isAvailableRow) {
@@ -1181,7 +1176,7 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
   if (!installed && !isRestricted && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
     const warning = document.createElement('p');
     warning.className = 'setting-description summary-library-card-error';
-    warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to free space.`;
+    warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to make room.`;
     card.appendChild(warning);
   }
   if (activeModel) {
@@ -1211,9 +1206,9 @@ function chooseSummaryReplacement(model, choices) {
     header.appendChild(heading);
     const body = document.createElement('div'); body.className = 'modal-body';
     const text = document.createElement('p'); text.className = 'setting-description';
-    text.textContent = `Remove ${model.modelName} and free about ${formatBytes(model.reclaimableBytes || 0)}. Saved summaries and conversations stay available. Choose a new default.`;
+    text.textContent = `Remove ${model.modelName} and free about ${formatBytes(model.reclaimableBytes || 0)}? Saved summaries and chats stay available; choose a new main model.`;
     const field = document.createElement('div'); field.className = 'ai-addon-field';
-    const label = document.createElement('label'); label.htmlFor = 'summary-replacement-select'; label.textContent = 'New default model';
+    const label = document.createElement('label'); label.htmlFor = 'summary-replacement-select'; label.textContent = 'New main model';
     const select = document.createElement('select'); select.id = 'summary-replacement-select'; select.className = 'device-select';
     for (const choice of choices) select.add(new Option(choice.modelName, choice.modelId));
     field.append(label, select);

@@ -45,7 +45,6 @@ test('a card shows the label, or that the model is Chat only here, and never a n
   assert.equal(card({ languageSupport: 'unstated' }).key, 'labelUnstated');
   assert.equal(card({ languageSupport: 'many' }).makerUrl, makerUrl);
   assert.equal(card({ languageSupport: 'many', languagePolicy: { languages: [] } }).key, 'labelChatOnly');
-  assert.equal(card({ languageSupport: 'many', qualifiedLanguages: ['en'] }).key, 'labelMany', 'the old list decides nothing');
   assert.equal(card({ languageSupport: 'many', fit: { status: 'unavailable' } }), null);
   assert.equal(describeSummaryModelLanguages(null), null);
   for (const key of ['labelMany', 'labelEnglish', 'labelUnstated', 'labelChatOnly']) assert.doesNotMatch(SUMMARY_LANGUAGE_TEXTS[key], /\d/);

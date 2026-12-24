@@ -47,44 +47,44 @@ const LOADED = { status: 'loaded', modelId: 'other', modelName: 'Other' };
 test('each model state shows its badges, texts and buttons', () => {
   const policy = { languages: ['en'], names: { en: 'English' } };
   const table = [
-    ['the default model', { ...INSTALLED, tier: 'compact', languagePolicy: policy, fit: { status: 'fits', workingMemoryBytes: 8 * GB, memoryType: 'graphics memory' } }, {},
-      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'],
-        texts: ['storage: 4.0 GB on disk · 8 GB graphics memory recommended · English summaries & Chat', 'desc: English summaries & Chat'],
+    ['the default model', { ...INSTALLED, tier: 'compact', languageSupport: 'english', languagePolicy: policy, fit: { status: 'fits', workingMemoryBytes: 8 * GB, memoryType: 'graphics memory' } }, {},
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'],
+        texts: ['storage: 4.0 GB on disk · 8 GB graphics memory recommended · Best in English'],
         buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['another model, in memory', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'loaded', modelId: 'z' } },
       { card: '', badges: ['In memory|is-ready', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
-        buttons: ['Set as default|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
+        buttons: ['Use as main model|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
     ['another model, not in memory', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'idle', modelId: 'z' } },
       { card: '', badges: ['Ready|is-ready'], texts: ['storage: 4.0 GB on disk'],
-        buttons: ['Set as default|secondary', 'Check setup|secondary', 'Remove model|danger remove-btn'] }],
+        buttons: ['Use as main model|secondary', 'Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['a model that could not be freed', INSTALLED, { chat: { status: 'release_error', modelId: 'a' } },
-      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
         buttons: ['Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
     ['another model that could not be freed', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'release_error', modelId: 'z' } },
       { card: '', badges: ['Ready|is-ready'], texts: ['storage: 4.0 GB on disk'],
-        buttons: ['Set as default|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
-    ['an incomplete removal', { ...INSTALLED, removalPending: true, residualBytes: GB, error: 'Removal is incomplete.', retired: true, languagePolicy: policy }, {},
-      { card: 'is-default', badges: ['Default|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
-        texts: ['storage: 1.0 GB remaining after removal', 'desc: English summaries & Chat'], buttons: ['Retry removal|danger remove-btn'] }],
+        buttons: ['Use as main model|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
+    ['an incomplete removal', { ...INSTALLED, removalPending: true, residualBytes: GB, error: 'Removal is incomplete.', retired: true, languageSupport: 'english', languagePolicy: policy }, {},
+      { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
+        texts: ['storage: 1.0 GB left after removal'], buttons: ['Retry removal|danger remove-btn'] }],
     ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.' }, {},
-      { card: 'is-default', badges: ['Default|is-default', 'Needs attention|is-error'], texts: ['storage: 4.0 GB on disk', 'error: Broken.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.0 GB on disk', 'error: Broken.'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: 'Repair it.', repairBlockedReason: 'Old driver.' }, {},
-      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it. Repair unavailable: Old driver.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it. Repair unavailable: Old driver.'],
         buttons: ['Check setup|secondary', 'Repair|secondary|off', 'Remove model|danger remove-btn'] }],
     ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: 'Repair it.', repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
-      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it.'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
-      { card: 'is-default', badges: ['Default|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
         buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['a retired model with an old runtime', { ...INSTALLED, retired: true, replacedByModelName: 'Beta', modelWeightsValid: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
-      { card: 'is-default', badges: ['Default|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'replacement: Suggested replacement: Beta'],
+      { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'replacement: Suggested replacement: Beta'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['a retired model without files', { ...AVAILABLE, retired: true }, {},
-      { card: 'is-available-row', badges: ['No longer recommended|', 'Verified fit|is-ready'], texts: ['storage: 5.0 GB download'], buttons: ['Remove model|danger remove-btn'] }],
+      { card: 'is-available-row', badges: ['No longer recommended|', 'Fits|is-ready'], texts: ['storage: 5.0 GB download'], buttons: ['Remove model|danger remove-btn'] }],
     ['a download of unknown size', { ...AVAILABLE, downloadBytes: null, estimatedInstalledBytes: 6 * GB }, {},
-      { card: 'is-available-row', badges: ['Verified fit|is-ready'], texts: ['storage: Download size unknown · 6.0 GB installed'], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: Download size unknown · 6.0 GB installed'], buttons: ['Download|primary'] }],
     ['a failed download', { ...AVAILABLE, status: 'error', error: 'No network.', estimatedInstalledBytes: 5 * GB }, {},
       { card: '', badges: ['Download failed|is-error'], texts: ['storage: 5.0 GB download', 'error: No network.'], buttons: ['Retry download|primary'] }],
     ['a fit that is not known', { ...AVAILABLE, fit: { status: 'unknown', reason: 'Not checked.' } }, {},
@@ -92,14 +92,14 @@ test('each model state shows its badges, texts and buttons', () => {
     ['a model blocked only by the loaded one', { ...AVAILABLE, fit: { ...LOADED_ONLY, reason: 'Memory in use.' } }, { chat: LOADED },
       { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: 5.0 GB download', 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).'], buttons: ['Download|primary'] }],
     ['a disk that is too full', { ...AVAILABLE, peakFreeBytes: 9 * GB }, { library: { availableBytes: 6 * GB } },
-      { card: 'is-available-row', badges: ['Verified fit|is-ready'],
-        texts: ['storage: 5.0 GB download', 'error: Free 3.0 GB to download this model. Remove an installed model above to free space.'], buttons: ['Download|secondary|off'] }],
+      { card: 'is-available-row', badges: ['Fits|is-ready'],
+        texts: ['storage: 5.0 GB download', 'error: Free 3.0 GB to download this model. Remove an installed model above to make room.'], buttons: ['Download|secondary|off'] }],
     ['a disk that the main process calls too full', { ...AVAILABLE, storageFit: { blocked: true, reason: 'Disk full.' } }, {},
-      { card: 'is-available-row', badges: ['Verified fit|is-ready'], texts: ['storage: 5.0 GB download', 'error: Disk full.'], buttons: ['Download|secondary|off'] }],
+      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: 5.0 GB download', 'error: Disk full.'], buttons: ['Download|secondary|off'] }],
     ['a model that needs more memory', LARGE, {},
-      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Requires 16 GB memory · This device has 8 GB'], buttons: [] }],
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Needs 16 GB memory · This device has 8 GB'], buttons: [] }],
     ['the same on a Mac, with fewer facts', { ...LARGE, downloadBytes: null, fit: { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 12 * GB, totalMemoryBytes: 8 * GB, memoryType: 'unified memory' } }, {},
-      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: Requires 12 GB unified memory · This Mac has 8 GB'], buttons: [] }],
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: Needs 12 GB unified memory · This Mac has 8 GB'], buttons: [] }],
     ['the same with no numbers', { ...LARGE, fit: { status: 'needs_more_memory', blocked: true, reason: 'Too big.' } }, {},
       { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Too big.'], buttons: [] }],
   ];
@@ -117,7 +117,7 @@ test('a card repeats no reason that it shows already', () => {
   assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: 'Repair it.' }), ['storage: 4.0 GB on disk', `fit: ${reason}`, 'repair: Repair it.']);
   assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.0 GB on disk', `error: ${reason}`]);
   const checked = { b: { fit: { ...blocked }, storageFit: { requiredBytes: 0, reason: 'Disk full.' } } };
-  const last = 'device: Last device check · Unavailable on this device · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
+  const last = 'device: Last device check · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
   assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: 5.0 GB download', `${last} · ${reason} · Disk full.`]);
   assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: 5.0 GB download', `${last} · ${reason} · Disk full.`]);
 });
@@ -143,7 +143,7 @@ test('the details stay open over a render and list what the model is', () => {
   assert.deepEqual(show(card('a')).texts, ['storage: 4.0 GB on disk', 'desc: Quick.']);
   assert.equal(card('c').querySelector('details'), null, 'a restricted model has details only after a device check');
   const restricted = () => root.children.at(-1);
-  assert.equal(restricted().querySelector('summary').textContent, 'Models requiring more memory (1)');
+  assert.equal(restricted().querySelector('summary').textContent, 'Needs more memory (1)');
   assert.equal(restricted().querySelector('summary').querySelectorAll('svg').length, 1);
   for (const open of [true, false]) {
     for (const element of [details(), restricted()]) {
@@ -164,7 +164,7 @@ test('the sections, the storage line and the older controls follow the library',
   const layout = () => root.children.map((section) => `${section.dataset.section || section.className}: ${section.querySelectorAll('[data-model-id]').map((item) => `${item.dataset.modelId}/${item.dataset.librarySection}`)}`);
   assert.deepEqual(layout(), ['summary-library-toolbar: ', 'installed: a/installed,z/installed', 'in-progress: p/in-progress', 'needs-attention: f/needs-attention', 'available: b/available', 'restricted: c/restricted']);
   assert.deepEqual(root.querySelectorAll('h4').map((item) => item.textContent), ['Installed (2)', 'In progress', 'Needs attention', 'Available to download (1)']);
-  assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '8.0 GB used by models · 1.0 GB shared runtime · 20.0 GB free');
+  assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '8.0 GB used by models · 1.0 GB shared files · 20.0 GB free');
   assert.ok(root.querySelectorAll('button').filter((button) => button.id !== 'summary-check-device' && button.textContent !== 'Cancel setup').every((button) => button.disabled));
   assert.deepEqual(open({ models: [INSTALLED] }).root.children.map((section) => section.className), ['summary-library-toolbar', 'summary-library-section'], 'an empty section is left out');
   const older = ['summary-footprint', 'summary-status-text', 'setup-summary-btn', 'validate-summary-btn', 'remove-summary-btn', 'summary-progress', 'cancel-summary-btn'];
@@ -173,7 +173,7 @@ test('the sections, the storage line and the older controls follow the library',
   page.renderSummaryModelLibrary({ defaultModelId: null });
   assert.deepEqual([...older.map((id) => byId(id).hidden), row.hidden], Array(8).fill(true));
   assert.deepEqual(['summary-progress', 'cancel-summary-btn', 'summary-footprint'].map((id) => byId(id).style.display), ['none', 'none', undefined]);
-  assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '0 MB used by models · 0 MB shared runtime · Free space unknown');
+  assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '0 MB used by models · 0 MB shared files · Free space unknown');
   page.renderSummaryModelLibrary(null);
   assert.deepEqual([...older.map((id) => byId(id).hidden), row.hidden, root.children.length], [...Array(8).fill(false), 0]);
   assert.doesNotThrow(() => open({ models: [INSTALLED], missing: ['summary-model-library'] }));
@@ -213,7 +213,7 @@ test('only the latest device check shows its result', async () => {
     [true, ([resolve]) => resolve({ tag: 2 }), []],
     [true, ([, reject]) => reject(new Error('Late.')), []],
     [false, ([, reject]) => reject(new Error('No GPU.')), ['toast error: No GPU.']],
-    [false, ([, reject]) => reject(new Error('')), ['toast error: Could not check this device. Try again.']],
+    [false, ([, reject]) => reject(new Error('')), ['toast error: Couldn’t check this device. Try again.']],
   ]) {
     check.fire('click');
     calls.length = 0;
@@ -315,9 +315,9 @@ test('a new default model is offered only when it can be used, and may need an u
     ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError()] }, [['unload', 'Other', 'Zeta'], send(UNLOAD), 'toast error: Loaded.', REFRESH[0]]],
     ['failed', { ipc: [new Error('')] }, [send(), 'toast error: Could not update the model.', REFRESH[0]]],
   ]) {
-    assert.deepEqual((await click('Set as default', { model, ...options })).calls, expected, name);
+    assert.deepEqual((await click('Use as main model', { model, ...options })).calls, expected, name);
   }
-  const offered = (patch, chat) => !open({ models: [{ ...model, ...patch }], chat }).button('Set as default').disabled;
+  const offered = (patch, chat) => !open({ models: [{ ...model, ...patch }], chat }).button('Use as main model').disabled;
   assert.deepEqual([offered({}), offered({ setupComplete: false }), offered({ status: 'error' }), offered({ runtimeOutdated: true }), offered({ fit: LOADED_ONLY }), offered({ fit: LOADED_ONLY }, LOADED), offered({ runtimeOutdated: true, fit: LOADED_ONLY }, LOADED)],
     [true, false, false, false, false, true, true]);
 });
@@ -346,14 +346,14 @@ test('a removal names what becomes the default and asks for a choice between sev
   const other = (modelId, extra) => ({ ...INSTALLED, modelId, modelName: modelId.toUpperCase(), ...extra });
   const send = (modelId, replacementModelId) => [['removeSummaryModel', { modelId, replacementModelId }], ['failures clear', 'summary', modelId], ...REFRESH];
   for (const [name, options, expected] of [
-    ['the only model', { model: INSTALLED }, ['confirm Remove Alpha? About 0 MB can be freed. Saved summaries and conversations stay available. / There will be no default model.', ...send('a', null)]],
-    ['one other', { model: INSTALLED, models: [INSTALLED, other('x')] }, ['confirm Remove Alpha? About 0 MB can be freed. Saved summaries and conversations stay available. / X will become the default.', ...send('a', 'x')]],
+    ['the only model', { model: INSTALLED }, ['confirm Remove Alpha and free about 0 MB? Saved summaries and chats stay available, and no main model will be set.', ...send('a', null)]],
+    ['one other', { model: INSTALLED, models: [INSTALLED, other('x')] }, ['confirm Remove Alpha and free about 0 MB? Saved summaries and chats stay available, and X becomes your main model.', ...send('a', 'x')]],
     ['not the default', { model: other('x', { reclaimableBytes: GB }), models: [INSTALLED, other('x'), other('y')].map((item) => (item.modelId === 'x' ? { ...item, reclaimableBytes: GB } : item)) },
-      ['confirm Remove X? About 1.0 GB can be freed. Saved summaries and conversations stay available.', ...send('x', 'a')]],
-    ['declined', { model: other('x'), confirm: false }, ['confirm Remove X? About 0 MB can be freed. Saved summaries and conversations stay available.']],
+      ['confirm Remove X and free about 1.0 GB? Saved summaries and chats stay available.', ...send('x', 'a')]],
+    ['declined', { model: other('x'), confirm: false }, ['confirm Remove X and free about 0 MB? Saved summaries and chats stay available.']],
     ['a choice, the suggested one first', { model: INSTALLED, models: [{ ...INSTALLED, replacedByModelId: 'y' }, other('x'), other('y')], replacement: 'x' }, [['choose', 'y,x'], ...send('a', 'x')]],
     ['a choice, closed', { model: INSTALLED, models: [INSTALLED, other('x'), other('y')], replacement: null }, [['choose', 'x,y']]],
-    ['failed', { model: INSTALLED, ipc: [new Error('Locked.')] }, ['confirm Remove Alpha? About 0 MB can be freed. Saved summaries and conversations stay available. / There will be no default model.', ['removeSummaryModel', { modelId: 'a', replacementModelId: null }], 'toast error: Locked.', REFRESH[0]]],
+    ['failed', { model: INSTALLED, ipc: [new Error('Locked.')] }, ['confirm Remove Alpha and free about 0 MB? Saved summaries and chats stay available, and no main model will be set.', ['removeSummaryModel', { modelId: 'a', replacementModelId: null }], 'toast error: Locked.', REFRESH[0]]],
   ]) {
     assert.deepEqual((await click('Remove model', options)).calls, expected, name);
   }

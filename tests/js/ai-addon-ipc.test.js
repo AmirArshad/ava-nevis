@@ -508,6 +508,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     resolveAiAddonSetupOutcome,
     window: {
       confirm: () => true,
+      summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
       electronAPI: {
         setupSummaryModel: async (opts) => {
           calls.push(['setup', opts]);
@@ -589,25 +590,25 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   assert.ok(downloadBtn);
   assert.equal(downloadBtn.disabled, false);
 
-  // Clicking Download opens "Unload loaded model?" modal and passes unloadLoadedModel: true on confirm.
+  // Clicking Download opens "Unload model in memory?" modal and passes unloadLoadedModel: true on confirm.
   const downloadPromise = downloadBtn.click();
   await new Promise((resolve) => setImmediate(resolve));
   const overlay = document.body.children[0];
   assert.ok(overlay);
   const dialog = overlay.children[0];
-  assert.equal(dialog.children[0].children[0].textContent, 'Unload loaded model?');
+  assert.equal(dialog.children[0].children[0].textContent, 'Unload model in memory?');
   assert.equal(
     dialog.children[1].children[0].textContent,
-    '“Qwen3.5 9B” is currently loaded in memory. Unload it to free graphics memory and continue with “Gemma 4 12B”?',
+    'Qwen3.5 9B is currently in memory. Unload it to free graphics or Mac memory and continue with Gemma 4 12B?',
   );
   const [cancelBtn, unloadContinueBtn] = dialog.children[2].children;
   assert.equal(cancelBtn.textContent, 'Cancel');
-  assert.equal(unloadContinueBtn.textContent, 'Unload & Continue');
+  assert.equal(unloadContinueBtn.textContent, 'Unload and continue');
   unloadContinueBtn.onclick();
   await downloadPromise;
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['setup', { modelId: 'gemma-4-12b', unloadLoadedModel: true }]]);
 
-  // Cancel on "Unload loaded model?" aborts without calling setupSummaryModel.
+  // Cancel on "Unload model in memory?" aborts without calling setupSummaryModel.
   calls.length = 0;
   const cancelDownloadPromise = downloadBtn.click();
   await new Promise((resolve) => setImmediate(resolve));
@@ -629,7 +630,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   await new Promise((resolve) => setImmediate(resolve));
   const retryOverlay = document.body.children[0];
   assert.ok(retryOverlay);
-  assert.equal(retryOverlay.children[0].children[0].children[0].textContent, 'Unload loaded model?');
+  assert.equal(retryOverlay.children[0].children[0].children[0].textContent, 'Unload model in memory?');
   retryOverlay.children[0].children[2].children[1].onclick();
   await stalePromise;
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
@@ -638,7 +639,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   ]);
   assert.equal(toasts.length, 0);
 
-  // Set as default and Check setup also prompt to unload when another model is loaded.
+  // Use as main model and Check setup also prompt to unload when another model is loaded.
   calls.length = 0;
   created.length = 0;
   ctx.chatState.modelState = { status: 'loaded', modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B' };
@@ -666,7 +667,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     ],
   };
   ctx.renderSummaryModelLibrary(installedLibrary);
-  const setDefaultBtn = created.find((el) => el.tag === 'button' && el.textContent === 'Set as default');
+  const setDefaultBtn = created.find((el) => el.tag === 'button' && el.textContent === 'Use as main model');
   assert.ok(setDefaultBtn);
   assert.equal(setDefaultBtn.disabled, false);
   const setDefaultPromise = setDefaultBtn.click();

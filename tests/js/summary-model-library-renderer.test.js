@@ -42,7 +42,14 @@ function makeSummaryStatus({ modelId, status = 'ready', error = null, setupOutco
   };
 }
 
-const context = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, aiAddonStatusSnapshot: null });
+function libraryContext(globals) {
+  return vm.createContext({
+    ...globals,
+    window: { ...globals.window, summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers') },
+  });
+}
+
+const context = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, aiAddonStatusSnapshot: null });
 vm.runInContext(helpers, context);
 
 test('model choices include only installed, checked, ready models', () => {
@@ -95,7 +102,7 @@ test('replacement dialog uses modal structure, traps keyboard focus, and restore
   const prior = makeElement('button'); prior.isConnected = true;
   const document = { activeElement: prior, body: makeElement('body'), createElement: makeElement };
   const dialogSource = libraryFile.slice(libraryFile.indexOf('function chooseSummaryReplacement('));
-  const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, formatBytes: () => '1 GB', Option: function Option(name, value) { this.text = name; this.value = value; } });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, formatBytes: () => '1 GB', Option: function Option(name, value) { this.text = name; this.value = value; } });
   // The dialog only needs the native select's add method in addition to ordinary elements.
   document.createElement = (tag) => { const element = makeElement(tag); if (tag === 'select') element.add = (item) => element.children.push(item); return element; };
   vm.runInContext(dialogSource, ctx);
@@ -149,7 +156,7 @@ test('available library cards show plain fit badges and button hierarchy without
     createElement: (tag) => { const e = makeElement(tag); elements.push(e); return e; },
     getElementById: (id) => id === 'summary-model-library' ? container : null,
   };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document,
@@ -168,11 +175,11 @@ test('available library cards show plain fit badges and button hierarchy without
     ],
   });
   const texts = elements.map((el) => el.textContent);
-  assert.ok(texts.includes('Verified fit'));
+  assert.ok(texts.includes('Fits'));
   assert.ok(texts.includes('Unavailable'));
   assert.equal(texts.includes('notConfigured'), false);
   assert.equal(texts.includes('unsupported'), false);
-  assert.deepEqual(elements.filter((el) => String(el.className || '').includes('summary-library-tier-heading')).map((el) => el.textContent), ['Compact', 'High-Capability']);
+  assert.deepEqual(elements.filter((el) => String(el.className || '').includes('summary-library-tier-heading')).map((el) => el.textContent), ['Compact', 'Large']);
   const downloadBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Download');
   const removeBtn = elements.find((el) => el.tag === 'button' && el.textContent === 'Remove model');
   assert.match(downloadBtn.className, /\bbtn-primary\b/);
@@ -183,8 +190,8 @@ test('available library cards show plain fit badges and button hierarchy without
 test('advisory memory fit permits selection and confirmation separates download and storage', () => {
   const advisory = { modelId: 'a', modelName: 'A', installed: true, setupComplete: true, status: 'ready', fit: { status: 'needs_more_memory', blocked: false } };
   assert.equal(context.usableSummaryModels({ models: [advisory] }).length, 1);
-  assert.equal(context.summaryFitLabel('runtime_needed'), 'Runtime setup needed');
-  assert.equal(context.summaryFitLabel('unavailable'), 'Unavailable on this device');
+  assert.equal(context.summaryFitLabel('runtime_needed'), 'Setup needed');
+  assert.equal(context.summaryFitLabel('unavailable'), 'Unavailable');
   context.formatBytes = (value) => `${value} bytes`;
   const text = context.summaryDownloadConfirmation({ modelName: 'A', downloadBytes: 10, runtimeDownloadBytes: 5, additionalDownloadBytes: 15, peakFreeBytes: 30 }, { availableBytes: 20 });
   assert.match(text, /Model download: 10 bytes/);
@@ -200,7 +207,7 @@ test('active setup card shows progress and cancellation only until terminal stat
   const document = { createElement: (tag) => { const e = makeElement(tag); elements.push(e); return e; }, getElementById: (id) => id === 'summary-model-library' ? container : null };
   let cancelled = 0;
   const state = { active: true, terminal: false, cancelling: false, modelId: 'a', percent: 45, message: 'Downloading' };
-  const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: state }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, setAiAddonProgressState: (_feature, patch) => Object.assign(state, patch), window: { electronAPI: { cancelSummaryModelSetup: async () => { cancelled += 1; } } } });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: state }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, setAiAddonProgressState: (_feature, patch) => Object.assign(state, patch), window: { electronAPI: { cancelSummaryModelSetup: async () => { cancelled += 1; } } } });
   vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   const library = { models: [{ modelId: 'a', modelName: 'A', status: 'notConfigured', fit: { status: 'unknown' } }] };
   ctx.renderSummaryModelLibrary(library);
@@ -221,11 +228,11 @@ test('incomplete removal offers retry and reports remaining bytes', () => {
   const makeElement = () => ({ children: [], textContent: '', appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, setAttribute() {}, addEventListener(type, fn) { this[type] = fn; } });
   const container = makeElement();
   const document = { createElement: () => { const e = makeElement(); elements.push(e); return e; }, getElementById: (id) => id === 'summary-model-library' ? container : null };
-  const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, usableSummaryModels: () => [] });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, usableSummaryModels: () => [] });
   vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary({ models: [{ modelId: 'a', modelName: 'A', status: 'error', removalPending: true, residualBytes: 20, fit: { status: 'unknown' } }] });
   assert.ok(elements.some((el) => el.textContent === 'Retry removal'));
-  assert.ok(elements.some((el) => el.textContent === '20 bytes remaining after removal'));
+  assert.ok(elements.some((el) => el.textContent === '20 bytes left after removal'));
 });
 
 test('in-place progress updates preserve Cancel button node, hide legacy summary progress, and display language capabilities', async () => {
@@ -298,7 +305,7 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
         installed: true,
         setupComplete: true,
         status: 'ready',
-        languagePolicy: { languages: ['en'], names: { en: 'English' } },
+        languageSupport: 'english', languagePolicy: { languages: ['en'], names: { en: 'English' } },
         fit: { status: 'fits' },
       },
       {
@@ -308,13 +315,13 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
         installed: false,
         setupComplete: false,
         status: 'notConfigured',
-        languagePolicy: { languages: ['en', 'es'], names: { en: 'English', es: 'Spanish' } },
+        languageSupport: 'many', languagePolicy: { languages: ['en', 'es'], names: { en: 'English', es: 'Spanish' } },
         fit: { status: 'fits' },
       },
     ],
   };
   const state = { active: true, terminal: false, cancelling: false, modelId: 'qwen3.5-9b-q4-k-m', percent: 10, message: 'Downloading' };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: {
@@ -357,8 +364,9 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
   assert.equal(byId['summary-progress'].hidden, true);
   assert.equal(byId['cancel-summary-btn'].hidden, true);
   assert.equal(legacyActions.hidden, true);
-  assert.ok(byId['summary-model-library'].querySelectorAll('.summary-library-model-desc').some((el) => el.textContent.includes('English summaries & Chat')));
-  assert.ok(byId['summary-model-library'].querySelectorAll('.summary-library-model-desc').some((el) => el.textContent.includes('Summaries (2 languages) & Chat')));
+  const facts = byId['summary-model-library'].querySelectorAll('.summary-library-model-storage').map((el) => el.textContent);
+  assert.ok(facts.some((text) => text.includes('Best in English')), facts.join(' | '));
+  assert.ok(facts.some((text) => text.includes('Many languages')), facts.join(' | '));
 
   ctx.setAiAddonProgressState('summary', { percent: 65, message: 'Downloading weights' });
   const cancelBtnAfter = byId['summary-model-library'].querySelector('.summary-library-cancel-btn');
@@ -387,7 +395,7 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
     'chat-manage-models': makeControl('button'),
   };
   let library = { defaultModelId: null, models: [] };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: { getElementById: (id) => els[id] || null },
@@ -398,7 +406,7 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
     renderChatOnboardingAndComposer: () => {},
   });
   vm.runInContext(
-    source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function formatSummaryModelCapabilities('))
+    source.slice(source.indexOf('function summaryLibrary()'), source.indexOf('function formatSummaryModelStateBadge('))
     + '\n'
     + source.slice(source.indexOf('function renderChatModelChoice('), source.indexOf('function updateAiAddonSettings(')),
     ctx,
@@ -433,7 +441,7 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
   assert.equal(els['chat-model-select'].hidden, false);
   assert.equal(els['chat-model-label'].hidden, true);
   assert.deepEqual(els['chat-model-select'].children.map((o) => [o.text, o.value]), [
-    ['Qwen3.5 9B · Default', ''],
+    ['Qwen3.5 9B · Main', ''],
     ['Gemma 4 E4B', 'b'],
   ]);
 });
@@ -447,7 +455,7 @@ test('device check refreshes all model measurements and remains separate from se
   const status = { summaryLibrary: { models: [model] } };
   let options;
   let updated;
-  const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} B`, window: { electronAPI: { getAiAddonStatus: async (value) => { options = value; return status; } } }, updateAiAddonSettings: (value) => { updated = value; }, updateHomeAiAddonCTA() {}, showAppToast() {} });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} B`, window: { electronAPI: { getAiAddonStatus: async (value) => { options = value; return status; } } }, updateAiAddonSettings: (value) => { updated = value; }, updateHomeAiAddonCTA() {}, showAppToast() {} });
   vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary(status.summaryLibrary);
   assert.equal(elements.some((el) => /System RAM —/.test(el.textContent)), false);
@@ -482,7 +490,7 @@ test('device check survives a passive rerender and uses model-specific storage',
   let calls = 0;
   const model = { modelId: 'mac', modelName: 'Mac', peakFreeBytes: 20, fit: { memoryType: 'unified memory', totalMemoryBytes: 32, systemAvailableBytes: 12, reason: 'Device check explanation.' }, storageFit: { availableBytes: 30, requiredBytes: 20, blocked: false } };
   const library = { availableBytes: 1, models: [model] };
-  const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} B`, window: { electronAPI: { getAiAddonStatus: () => { calls++; return new Promise((resolve) => { resolveCheck = resolve; }); } } }, updateAiAddonSettings: (status) => ctx.renderSummaryModelLibrary(status.summaryLibrary), updateHomeAiAddonCTA() {}, showAppToast() {} });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} B`, window: { electronAPI: { getAiAddonStatus: () => { calls++; return new Promise((resolve) => { resolveCheck = resolve; }); } } }, updateAiAddonSettings: (status) => ctx.renderSummaryModelLibrary(status.summaryLibrary), updateHomeAiAddonCTA() {}, showAppToast() {} });
   vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary(library);
   assert.equal(elements.find((el) => el.textContent === 'Download').disabled, false);
@@ -506,7 +514,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
   const document = { createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; }, getElementById: (id) => id === 'summary-model-library' ? container : null };
   const initialModel = { modelId: 'a', modelName: 'A', fit: { memoryType: 'unified memory', totalMemoryBytes: 32, systemAvailableBytes: 16 }, storageFit: { availableBytes: 10, requiredBytes: 20, blocked: true, reason: 'Free 10 B.' } };
   const installedModel = { modelId: 'a', modelName: 'A', installed: true, setupComplete: true, status: 'ready', fit: initialModel.fit, storageFit: { availableBytes: null, requiredBytes: 0, blocked: false, reason: null } };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document,
@@ -531,7 +539,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
 });
 
 test('usableSummaryModels retains ready model blocked only by loaded Chat model while rejecting total VRAM shortfall', () => {
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     aiAddonStatusSnapshot: null,
@@ -594,7 +602,7 @@ test('syncSummaryRuntimeCheckingPoll schedules refresh on runtime_checking and s
   const cleared = [];
   let nextId = 1;
   let refreshes = 0;
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     aiAddonStatusSnapshot: null,
@@ -668,7 +676,7 @@ test('retired library cards show No longer recommended badge, replacement text, 
   const removedPayloads = [];
   const threadUpdates = [];
   const toasts = [];
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: {
@@ -856,7 +864,7 @@ test('canceling unload confirmation skips settings rerender, restores button foc
   let refreshCalls = 0;
   let eligibilityCalls = 0;
   let validateCalls = 0;
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document,
@@ -976,7 +984,7 @@ test('library progress text avoids duplicate percentages, preserves 95% extracti
     ],
   };
   const state = { active: true, terminal: false, cancelling: false, modelId: 'gemma-4-e4b', percent: 0, message: 'Preparing setup…' };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: {
@@ -1141,7 +1149,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
     ],
   };
 
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: {
@@ -1225,7 +1233,7 @@ test('late downloading progress after Cancel setup preserves cancelling state an
   assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
   assert.equal(cancelBtn.disabled, true);
   assert.equal(cancelBtn.textContent, 'Cancelling…');
-  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and cleaning up partial files…');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and removing partial files…');
 
   ctx.handleAiAddonProgress({
     feature: 'summary',
@@ -1240,7 +1248,7 @@ test('late downloading progress after Cancel setup preserves cancelling state an
   assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
   assert.equal(cancelBtn.disabled, true);
   assert.equal(cancelBtn.textContent, 'Cancelling…');
-  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and cleaning up partial files…');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and removing partial files…');
 });
 
 test('Cancel setup followed by AI_ADDON_SETUP_CANCELLED rejection suppresses error toast and re-enables library buttons on timer fire', async () => {
@@ -1366,7 +1374,7 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
     return `${row.children[0].textContent}: ${row.children[1].textContent}`;
   });
   const footprintEl = makeFootprintEl();
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: {
@@ -1381,7 +1389,7 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   });
   vm.runInContext([
     source.slice(source.indexOf('function renderFootprintRows('), source.indexOf('function updateAiAddonFootprintWarning(')),
-    source.slice(source.indexOf('function summaryDownloadConfirmation('), source.indexOf('function formatSummaryModelCapabilities(')),
+    source.slice(source.indexOf('function summaryDownloadConfirmation('), source.indexOf('function formatSummaryModelStateBadge(')),
   ].join('\n'), ctx);
 
   const confirmStore = ctx.summaryDownloadConfirmation(
@@ -1441,7 +1449,7 @@ function createRepairRendererHarness({ distributionMode = { distributionMode: 'd
   const container = makeElement('div');
   const confirms = [];
   const setupCalls = [];
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document: {
@@ -1804,7 +1812,7 @@ test('compact library groups Installed (default first), In progress, Needs atten
     createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
     getElementById: (id) => (id === 'summary-model-library' ? container : null),
   };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document,
@@ -1852,7 +1860,7 @@ test('compact library groups Installed (default first), In progress, Needs atten
   const restrictedCard = restrictedList.children[0];
   assert.equal(restrictedCard.dataset.modelId, 'm-big');
   const restrictedStorage = restrictedCard.children.find((c) => String(c.className || '').includes('summary-library-model-storage'));
-  assert.match(restrictedStorage.textContent, /Requires 24 GB unified memory · This Mac has 16 GB/);
+  assert.match(restrictedStorage.textContent, /Needs 24 GB unified memory · This Mac has 16 GB/);
   const restrictedActions = restrictedCard.children.find((c) => c.className === 'ai-addon-actions');
   assert.equal(restrictedActions, undefined);
 
@@ -1892,7 +1900,7 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
     createElement: (tag) => { const el = makeElement(tag); elements.push(el); return el; },
     getElementById: (id) => (id === 'summary-model-library' ? container : null),
   };
-  const ctx = vm.createContext({
+  const ctx = libraryContext({
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     document,
@@ -1941,7 +1949,7 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
 test('a failed setup shows as failed, whatever words its download error contains', () => {
   const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
   const appSource = readAppSource();
-  const ctx = vm.createContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered });
   vm.runInContext(extractTopLevelFunctionSource(appSource, 'formatSummaryModelStateBadge'), ctx);
   const badge = (progress) => ctx.formatSummaryModelStateBadge({}, { activeModel: true, progress }).text;
   const message = 'Download failed: the connection was interrupted. Check your connection and try again.';

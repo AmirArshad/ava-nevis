@@ -155,7 +155,7 @@ function createPromptRendererHarness({
   const homeSlice = homeSource.slice(homeSource.indexOf('function getRendererPlatform('));
   const librarySlice = APP_SOURCE.slice(
     APP_SOURCE.indexOf('function summaryLibrary()'),
-    APP_SOURCE.indexOf('function formatSummaryModelCapabilities('),
+    APP_SOURCE.indexOf('function formatSummaryModelStateBadge('),
   );
   const chatModelChoiceSlice = APP_SOURCE.slice(
     APP_SOURCE.indexOf('function renderChatModelChoice('),
@@ -559,7 +559,7 @@ test('unsupported / CPU-only hardware hides Home CTA, disables Chat composer, an
       hardwareSupported: false,
       dismissed: false,
     });
-    assert.match(emptyCopy, /require a supported NVIDIA GPU or Apple Silicon/i);
+    assert.match(emptyCopy, /need an Apple Silicon Mac or a compatible NVIDIA graphics card/i);
     assert.doesNotMatch(emptyCopy, /once Summaries & Chat is set up in Settings/i);
   }
 });
@@ -686,7 +686,7 @@ test('cold-start GPU transition and Store recheck update Home, Chat, and History
   assert.equal(elements.get('chat-onboarding-card').hidden, false);
   assert.equal(elements.get('chat-open-ai-settings-btn').hidden, true);
   assert.equal(elements.get('chat-input').disabled, true);
-  assert.match(elements.get('meeting-summary').textContent, /require a supported NVIDIA GPU or Apple Silicon/i);
+  assert.match(elements.get('meeting-summary').textContent, /need an Apple Silicon Mac or a compatible NVIDIA graphics card/i);
 
   // Store recheck discovers a compatible NVIDIA GPU + driver + CUDA 13 Toolkit.
   ctx.homePromptContext = { platform: 'win32', arch: 'x64', hasNvidiaGpu: true, cudaInstalled: false };
@@ -703,7 +703,7 @@ test('cold-start GPU transition and Store recheck update Home, Chat, and History
   assert.equal(elements.get('chat-open-ai-settings-btn').hidden, false);
   assert.equal(elements.get('chat-open-ai-settings-btn').textContent, 'Set up Summaries & Chat');
   assert.equal(elements.get('chat-input').disabled, true);
-  assert.match(elements.get('meeting-summary').textContent, /Set up Summaries & Chat to generate a summary/);
+  assert.match(elements.get('meeting-summary').textContent, /Set up Summaries & Chat to make one/);
 
   // Dismissing updates History empty summary placeholder immediately to concise copy.
   ctx.dismissSummarySetupPrompts();

@@ -39,7 +39,7 @@ function renderAiAddonProgress(feature) {
     el.style.display = state.active ? 'block' : 'none';
     el.setAttribute?.('aria-busy', state.active && !state.cancelling ? 'true' : 'false');
     bar.style.width = `${Math.max(0, Math.min(100, state.percent || 0))}%`;
-    textEl.textContent = state.cancelling ? 'Cancelling and cleaning up partial files…' : (state.message || 'Starting…');
+    textEl.textContent = state.cancelling ? 'Cancelling and removing partial files…' : (state.message || 'Starting…');
     if (cancelEl) {
       cancelEl.style.display = showCancel ? 'inline-flex' : 'none';
       cancelEl.disabled = Boolean(state.cancelling);
@@ -445,7 +445,7 @@ function renderChatModelChoice() {
           showAppToast(
             replacementModel
               ? `Bonsai 2 27B was replaced by ${replacementModel.modelName}.`
-              : `The removed model was replaced by the default, ${summaryModelName(library.defaultModelId, library)}.`,
+              : `The removed model was replaced with your main model, ${summaryModelName(library.defaultModelId, library)}.`,
           );
           renderChatOnboardingAndComposer();
         }
@@ -490,11 +490,11 @@ function renderChatModelChoice() {
   select.hidden = false;
   select.replaceChildren();
   if (!defaultUsable) {
-    select.add(new Option('Choose an available model', ''));
+    select.add(new Option('Choose an installed model', ''));
   }
   for (const model of usable) {
     const isDefault = defaultUsable && model.modelId === library.defaultModelId;
-    select.add(new Option(isDefault ? `${model.modelName} · Default` : model.modelName, isDefault ? '' : model.modelId));
+    select.add(new Option(isDefault ? `${model.modelName} · Main` : model.modelName, isDefault ? '' : model.modelId));
   }
   if (hasUnavailableSaved) {
     select.add(new Option(`${summaryModelName(saved, library)} · unavailable`, saved));
@@ -1013,7 +1013,7 @@ function setupAiAddonSettingsListeners() {
         setAiAddonProgressState('diarization', { cancelling: false, message: previousMessage });
       }
     };
-    setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+    setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and removing partial files…' });
     try {
       const result = await window.electronAPI.cancelDiarizationSetup();
       if (!result || !result.canceled) {
@@ -1086,7 +1086,7 @@ function setupAiAddonSettingsListeners() {
 
   if (cancelSummaryBtn) {
     cancelSummaryBtn.addEventListener('click', async () => {
-      setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+      setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
       try {
         const result = await window.electronAPI.cancelSummaryModelSetup();
         if (!result || !result.canceled) {
