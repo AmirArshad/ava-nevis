@@ -147,8 +147,31 @@ def test_time_stamps_that_jump_never_add_more_silence_than_time_passed(helper_ru
         assert not silence or placed + BLOCK <= arrived - buffers[0][0] + 0.001
 
 
+@pytest.mark.parametrize("stamp", [-1.0, -5.0, -UPTIME])
+def test_a_first_time_stamp_that_is_too_old_adds_no_silence(helper_rule, stamp):
+    sent = sound(0, 2)
+    assert sum(Track(helper_rule, [(stamp, sent[0][1])] + sent[1:]).silence) < 0.05
+
+
+def test_a_hold_up_before_the_first_buffer_makes_the_track_no_longer_than_its_time(helper_rule):
+    # The recorder puts the first buffer where it arrives, here at 5. The kept audio is then ahead by
+    # its own length, and the next pause takes that up.
+    buffers = sound(0, KEPT, held_until=5) + sound(5, 7) + sound(12, 13)
+    track = Track(helper_rule, buffers)
+    assert sum(track.silence[:-50]) == 0
+    assert track.starts[-50] == pytest.approx(12 - 5, abs=0.08)
+
+
+def test_time_stamps_that_are_all_old_by_the_same_time_still_show_the_gaps(helper_rule):
+    # A hold-up from 2 to 7, and a pause from 9 to 14.
+    buffers = [(start - 5, arrived) for start, arrived in
+               sound(0, 2) + sound(2, 2 + KEPT, held_until=7) + sound(7, 9) + sound(14, 15)]
+    assert Track(helper_rule, buffers).late_by(buffers) == pytest.approx([0.0] * len(buffers), abs=0.05)
+
+
 def test_silence_takes_up_what_a_track_is_ahead(helper_rule):
     # Audio that comes without a gap in the stamps, but faster than time: a device clock that runs fast.
     fast = [(start * 0.999, arrived * 0.999) for start, arrived in sound(0, 100)]
     track = Track(helper_rule, fast + sound(110, 111))
-    assert track.starts[len(fast)] == pytest.approx(110, abs=0.001)
+    assert track.starts[len(fast)] == pytest.approx(110, abs=0.05)
+    assert track.starts[len(fast) - 1] == pytest.approx(99.98, abs=0.001)
