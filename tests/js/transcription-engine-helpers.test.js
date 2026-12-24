@@ -497,8 +497,7 @@ test('Start-up resume mirrors main: saved Parakeet requests reuse, other languag
     assert.equal(result.available, available, JSON.stringify(meeting));
     if (!available) {
       assert.equal(result.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
-      assert.match(result.reason, /^Parakeet v3 can’t transcribe (Chinese|Japanese|Hindi)\./);
-      assert.match(result.reason, /existing transcripts stay readable\.$/i);
+      assert.match(result.reason, /^Parakeet v3 only transcribes 25 European languages, not (Chinese|Japanese|Hindi)\.$/);
     }
   }
   assert.equal(resolveTranscriptionResumeAvailability(null).available, false);

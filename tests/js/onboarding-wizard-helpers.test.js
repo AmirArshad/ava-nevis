@@ -1688,6 +1688,10 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
   assert.equal(qwenView.variants[0].fitBadge, 'Recommended');
   assert.equal(qwenView.variants[1].fitBadge, 'Needs more memory');
   assert.equal(qwenView.variants[1].disabled, true);
+  for (const [device, name] of [['metal', 'Apple Silicon'], ['cuda', 'graphics card'], ['cpu', 'processor (CPU)']]) {
+    const { downloadSummary } = buildOnboardingQwenStepView({ qwenStatus: { ...qwenStatus, device }, formatBytes: formatTestBytes });
+    assert.ok(downloadSummary.includes(` · Runs on ${name}`), downloadSummary);
+  }
 
   const parakeetView = buildOnboardingTranscriptionStepView({
     platform: 'win32',

@@ -100,7 +100,9 @@ function renderRecordingPicker(host, initial, onChange, wizard) {
     count.textContent = !codes.length ? 'No languages picked yet.'
       : codes.length === 1 ? `1 language picked: ${label(codes[0])}` : `${codes.length} languages picked`;
     if (wizard) {
-      host.querySelector('.language-start').textContent = `Record will start with ${codes.length === 1 ? label(codes[0]) : 'Auto-detect'}.`;
+      // Without a pick Record keeps its language, which is not always Auto-detect when the set-up runs again.
+      host.querySelector('.language-start').textContent = codes.length
+        ? `Record will start with ${codes.length === 1 ? label(codes[0]) : 'Auto-detect'}.` : '';
     }
     chips.replaceChildren(...codes.map(code => {
       const button = document.createElement('button');

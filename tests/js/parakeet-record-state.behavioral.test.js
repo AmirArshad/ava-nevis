@@ -19,7 +19,7 @@ const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 const appSource = readAppSource();
 
 const SETTING_UP = { title: 'Setting up Parakeet v3…', button: 'View progress' };
-const SET_UP = { title: 'Set up transcription', button: 'Set up transcription' };
+const SET_UP = { title: 'Transcription isn’t set up', button: 'Set up transcription' };
 const REPAIR = { title: 'Parakeet v3 needs repair', button: 'Repair Parakeet v3' };
 
 const flush = () => new Promise(setImmediate);

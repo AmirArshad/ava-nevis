@@ -173,7 +173,7 @@ test('a language that no usable engine can transcribe gives one reason in Histor
   const view = open({ meeting });
   await view.page.selectMeeting('7');
   assert.equal(view.button.style.display, 'none');
-  assert.match(view.pane(), /Can’t transcribe this recording\. Qwen3-ASR can’t transcribe Bulgarian/);
+  assert.match(view.pane(), /Can’t transcribe this recording\. Qwen3-ASR doesn’t transcribe Bulgarian\./);
   assert.match(view.badge(), /Can’t transcribe language/);
   assert.match(view.activity().textContent, /Qwen3-ASR 0\.6B can’t transcribe this language/);
   await view.page.retryMeetingTranscription();
@@ -340,7 +340,7 @@ test('a language that only the other engine can transcribe reads its status and 
   const probes = { 'qwen3-asr': [] };
   const view = open({ meeting: failed({ ...AUDIO_ONLY, language: 'fa' }), activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: null, probes });
   await view.page.selectMeeting('7');
-  assert.match(view.pane(), /Parakeet v3 can’t transcribe Persian/);
+  assert.match(view.pane(), /Can’t transcribe this recording\. Parakeet v3 only transcribes 25 European languages, not Persian\./);
   assert.doesNotMatch(view.pane(), /Qwen3-ASR/);
   probes['qwen3-asr'][0].resolve(QWEN_MISSING);
   await settle();

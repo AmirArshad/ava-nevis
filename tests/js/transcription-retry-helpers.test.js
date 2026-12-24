@@ -112,11 +112,11 @@ test('a language that the ready engine cannot transcribe gives its reason and ne
   for (const [meeting, context, expected] of [
     // Persian: only Qwen3-ASR. Bulgarian: only Parakeet v3.
     [recording(null, { language: 'fa' }), both('qwen3-asr', 'setup', 'ready'), 'qwen3-asr'],
-    [recording(null, { language: 'fa' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 can’t transcribe Persian/],
-    [recording(null, { language: 'bg' }), both('qwen3-asr', 'setup', 'ready'), /^Qwen3-ASR can’t transcribe Bulgarian\./],
+    [recording(null, { language: 'fa' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 only transcribes 25 European languages, not Persian\./],
+    [recording(null, { language: 'bg' }), both('qwen3-asr', 'setup', 'ready'), /^Qwen3-ASR doesn’t transcribe Bulgarian\./],
     [recording(null, { language: 'bg' }), both('qwen3-asr', 'ready', 'ready'), 'parakeet'],
     [recording({ engine: 'whisper', language: 'zh' }), both('qwen3-asr', 'ready', 'ready'), 'qwen3-asr'],
-    [recording({ engine: 'whisper', language: 'zh' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 can’t transcribe Chinese/],
+    [recording({ engine: 'whisper', language: 'zh' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 only transcribes 25 European languages, not Chinese\./],
     [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'ready'), 'qwen3-asr'],
     // The saved engine could take these, so they keep their Retry (see the next test).
     [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'setup'), 'qwen3-asr'],
@@ -145,9 +145,9 @@ test('a ready engine that cannot take the recording leaves Retry with the saved 
     'device-unavailable': ', but its device isn’t available. Check it in Settings > Transcription.',
   };
   let cases = 0;
-  for (const [request, chosen, reason] of [
-    [{ engine: 'qwen3-asr', modelId: SMALL, language: 'ja' }, 'parakeet', "Parakeet v3 can’t transcribe Japanese."],
-    [{ engine: 'parakeet', language: 'bg' }, 'qwen3-asr', "Qwen3-ASR can’t transcribe Bulgarian."],
+  for (const [request, chosen, reason, refusal] of [
+    [{ engine: 'qwen3-asr', modelId: SMALL, language: 'ja' }, 'parakeet', 'Parakeet v3 can’t transcribe Japanese.', 'Parakeet v3 only transcribes 25 European languages, not Japanese.'],
+    [{ engine: 'parakeet', language: 'bg' }, 'qwen3-asr', 'Qwen3-ASR can’t transcribe Bulgarian.', 'Qwen3-ASR doesn’t transcribe Bulgarian.'],
   ]) {
     const engineLabel = request.engine === 'parakeet' ? 'Parakeet v3' : 'Qwen3-ASR 0.6B';
     for (const [state, own] of Object.entries(CONTEXTS[request.engine])) {
@@ -168,7 +168,7 @@ test('a ready engine that cannot take the recording leaves Retry with the saved 
       : { parakeetStatus: { status: 'ready', device: 'cpu' }, qwenStatus: { status: 'unsupported', supported: false, models: [] } };
     const refused = resolveTranscriptionRetryAvailability(recording(request), { ...settings(chosen), ...missing });
     assert.deepEqual([refused.available, describeRetryEngine(refused)], [false, '']);
-    assert.ok(refused.reason.startsWith(reason.slice(0, -1)), refused.reason);
+    assert.ok(refused.reason.startsWith(refusal), refused.reason);
   }
   assert.equal(cases, (7 + 6) * 3);
 });
@@ -312,7 +312,7 @@ test('a refused language names the other engine when that one can transcribe it'
       ...settings('qwen3-asr'), ...CONTEXTS['qwen3-asr'].ready, ...CONTEXTS.parakeet[state],
     });
     assert.equal(retry.available, false, state);
-    assert.ok(retry.reason.startsWith("Qwen3-ASR can’t transcribe Bulgarian") && retry.reason.endsWith(`readable.${text}`), `${state} ${retry.reason}`);
+    assert.equal(retry.reason, `Qwen3-ASR doesn’t transcribe Bulgarian.${text}`, state);
   }
   for (const [language, qwen, text, needsCheck] of [
     ['fa', CONTEXTS['qwen3-asr'].setup, ' Set up Qwen3-ASR in Settings > Transcription to transcribe this recording.', false],
@@ -326,7 +326,7 @@ test('a refused language names the other engine when that one can transcribe it'
   ]) {
     const retry = resolveTranscriptionRetryAvailability(recording(null, { language }), { ...settings('parakeet'), ...CONTEXTS.parakeet.ready, ...qwen });
     const label = JSON.stringify([language, qwen]);
-    assert.ok(retry.reason.endsWith(`readable.${text}`), `${label} ${retry.reason}`);
+    assert.equal(retry.reason.replace(/^Parakeet v3 only transcribes 25 European languages, not [^.]+\./, ''), text, label);
     assert.deepEqual([retry.available, retry.needsCheck, retry.uncheckedEngines], [false, needsCheck, needsCheck ? ['qwen3-asr'] : []], label);
   }
 });

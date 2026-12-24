@@ -38,7 +38,7 @@ test('with no engine installed no text names one, whatever is chosen and whateve
     for (const qwen of [qwenStatus('not-installed'), qwenStatus('unsupported'), ...(activeEngine === 'parakeet' ? [null] : [])]) {
       const view = open({ activeEngine, qwen });
       assert.deepEqual(view.banner(), [
-        'Set up transcription',
+        'Transcription isn’t set up',
         'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
         'Set up transcription',
       ]);

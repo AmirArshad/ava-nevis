@@ -231,7 +231,7 @@
     return {
       ...base,
       engine: '',
-      title: 'Set up transcription',
+      title: 'Transcription isn’t set up',
       message: 'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
       buttonLabel: 'Set up transcription',
     };

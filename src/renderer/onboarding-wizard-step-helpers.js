@@ -777,7 +777,7 @@
       disabled: Boolean(isUnsupported || model.hardBlocked || isBusy || setupBlocked),
     }));
 
-    const deviceLabel = settingsView ? settingsView.deviceLabel : 'CPU';
+    const deviceLabel = settingsView ? settingsView.deviceLabel : 'processor (CPU)';
     const downloadSizeText = chosenModel ? chosenModel.sizeLabel : '~670 MB';
     const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
       ? ` · Needs ${fmt(chosenModel.requiredFreeBytes)} free`

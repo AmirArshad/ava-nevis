@@ -36,6 +36,11 @@ test('the first step suggests a system language, preserves changes during a late
     if (edited) check('en');
     await settle();
     assert.deepEqual(plain(run('setupLanguageDraft.codes')), [edited ? 'en' : 'it']);
+    const start = host.querySelector('.language-start');
+    assert.equal(start.textContent, `Record will start with ${edited ? 'English' : 'Italian'}.`);
+    host.querySelectorAll('button').find((item) => /^Remove /.test(item.getAttribute('aria-label') || '')).onclick();
+    assert.equal(start.textContent, '', 'without a pick Record keeps its own language');
+    check(edited ? 'en' : 'it');
     filter('Farsi');
     assert.equal(list.textContent, 'Persian');
     check('fa');

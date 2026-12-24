@@ -488,9 +488,9 @@
 
     function unsupportedLanguageReason(language, engine = ENGINE_PARAKEET) {
       if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
-        return `Qwen3-ASR can’t transcribe ${getTranscriptionLanguageLabel(language)}. Existing transcripts stay readable.`;
+        return `Qwen3-ASR doesn’t transcribe ${getTranscriptionLanguageLabel(language)}.`;
       }
-      return `Parakeet v3 can’t transcribe ${getTranscriptionLanguageLabel(language)}. It transcribes 25 European languages; existing transcripts stay readable.`;
+      return `Parakeet v3 only transcribes 25 European languages, not ${getTranscriptionLanguageLabel(language)}.`;
     }
 
     // Mirrors main's start-up resume, and a Retry without a selection: a saved Parakeet or Qwen3-ASR request
@@ -528,9 +528,9 @@
 
     function describeQwenDeviceShort(device) {
       const normalized = String(device || '').trim().toLowerCase();
-      if (normalized === 'cuda') return 'NVIDIA GPU';
-      if (normalized === 'metal' || normalized === 'mps') return 'Apple silicon';
-      if (normalized === 'cpu') return 'CPU';
+      if (normalized === 'cuda') return 'graphics card';
+      if (normalized === 'metal' || normalized === 'mps') return 'Apple Silicon';
+      if (normalized === 'cpu') return 'processor (CPU)';
       return 'this device';
     }
 
