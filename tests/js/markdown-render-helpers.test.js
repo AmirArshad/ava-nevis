@@ -62,6 +62,21 @@ function createMockDocument(fillTemplate = null) {
     }
   }
 
+  // A selector here is a tag name or a list of tag names, which is all the renderer asks for.
+  const hasTag = (node, selector) => String(selector || '').split(',')
+    .some((tag) => tag.trim().toUpperCase() === node.tagName);
+  const findByTags = (root, selector) => {
+    const out = [];
+    const visit = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 1 && hasTag(child, selector)) out.push(child);
+        visit(child);
+      }
+    };
+    visit(root);
+    return out;
+  };
+
   class MockText extends MockNode {
     constructor(value) {
       super(3);
@@ -75,16 +90,7 @@ function createMockDocument(fillTemplate = null) {
     }
 
     querySelectorAll(selector) {
-      const tag = String(selector || '').toUpperCase();
-      const out = [];
-      const visit = (node) => {
-        for (const child of node.childNodes) {
-          if (child.nodeType === 1 && child.tagName === tag) out.push(child);
-          visit(child);
-        }
-      };
-      visit(this);
-      return out;
+      return findByTags(this, selector);
     }
   }
 
@@ -103,6 +109,10 @@ function createMockDocument(fillTemplate = null) {
 
     setAttribute(name, value) {
       this.attributes[name] = String(value);
+    }
+
+    matches(selector) {
+      return hasTag(this, selector);
     }
 
     addEventListener(type, fn) {
@@ -134,16 +144,7 @@ function createMockDocument(fillTemplate = null) {
     }
 
     querySelectorAll(selector) {
-      const tag = String(selector || '').toUpperCase();
-      const out = [];
-      const visit = (node) => {
-        for (const child of node.childNodes) {
-          if (child.nodeType === 1 && child.tagName === tag) out.push(child);
-          visit(child);
-        }
-      };
-      visit(this);
-      return out;
+      return findByTags(this, selector);
     }
   }
 
