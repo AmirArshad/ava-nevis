@@ -3,6 +3,8 @@
 The block holds numbers and the fixed names below, never text from the
 transcript, a prompt or a reply. Collecting it must not be able to fail a
 summary: whatever goes wrong here leaves a number out, or the whole block.
+Blocks written before the check of the transcript's language was removed start
+with a prompt of the kind `transcript-check`.
 """
 
 from __future__ import annotations
@@ -49,8 +51,6 @@ def _messages_key(messages: List[Dict[str, str]]) -> str:
 def _prompt_kind(prompt_path: str) -> str:
     """The kind of a prompt, from the file name the runner gives it."""
     name = Path(prompt_path).name.removesuffix(".prompt.txt")
-    if name == "transcript-language":
-        return "transcript-check"
     if name.endswith("-language"):
         return "summary-check"
     match = re.fullmatch(r"(?:(chunk)-\d+|(?:final-merge|merge-\d+))(?:-(retry|repair)-\d+)?", name)

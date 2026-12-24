@@ -97,8 +97,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /**
    * @param {object} options
    * @param {string} options.meetingId
-   * @param {string} options.transcriptLanguage
-   * @param {string} options.sourceTranscriptHash Confirmed transcript snapshot.
+   * @param {string} options.summaryLanguage Language the summary is written in.
+   * @param {'recording'|'chosen'} options.summaryLanguageSource Does it follow the recording, or did a person pick it?
+   * @param {string} options.sourceTranscriptHash The transcript the summary window was opened with.
    * @param {string} [options.modelId]
    * @param {string} [options.profile]
    * @param {string} [options.template] Canonical summary format slug.

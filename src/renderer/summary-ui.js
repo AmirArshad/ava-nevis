@@ -604,7 +604,8 @@ async function generateSummaryForMeeting(meetingId) {
     const summaryProfileSelect = document.getElementById('summary-profile-select');
     const result = await window.electronAPI.generateSummary({
       meetingId: normalizedMeetingId,
-      transcriptLanguage,
+      summaryLanguage: transcriptLanguage,
+      summaryLanguageSource: 'chosen',
       sourceTranscriptHash,
       modelId: selection.modelId || undefined,
       template: selection.template,

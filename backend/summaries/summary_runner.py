@@ -34,7 +34,18 @@ from .llama_runtime import (
     smoke_test_llama_runtime,
     validate_loopback_server_url,
 )
-from .summary_language import (LANGUAGE_POLICY_VERSION, is_model_language_supported, SummaryLanguageError, language_instruction, check_output_language, check_transcript_language)
+from .summary_language import (
+    LANGUAGE_NAMES,
+    LANGUAGE_POLICY_VERSION,
+    OTHER_LANGUAGE,
+    PASSED,
+    UNSURE,
+    SummaryLanguageError,
+    check_output_language,
+    is_model_language_supported,
+    language_instruction,
+    language_reminder,
+)
 from .run_stats import SummaryRunStats
 from .sidecar_io import save_summary_outputs, sidecar_paths
 from .templates import TEMPLATE_VERSION, build_summary_json_schema, get_template, resolve_template_id
@@ -58,6 +69,9 @@ from .summary_pipeline import (
 
 
 DEFAULT_PROFILE = "balanced"
+# Who named the summary language: it follows the recording, or a person picked one.
+LANGUAGE_SOURCES = ("recording", "chosen")
+TRANSCRIPT_CHANGED_MESSAGE = "The transcript has changed. Open the summary window and try again."
 MAX_SUMMARY_REPAIR_ATTEMPTS = 1
 MAX_CHUNK_OVERFLOW_SPLITS = 3
 MAX_CHUNK_CALIBRATION_PASSES = 3
@@ -197,12 +211,13 @@ def build_json_repair_messages(
     ])
     bounded_limit = max(0, int(output_byte_limit))
     user_text = "\n\n".join([
-        "Original grounded instructions and source (retain their language and evidence):",
+        "Original grounded instructions and source (keep to their evidence):",
         grounded_prompt,
         "Invalid model output (quoted data):",
         # Match the byte-based chunk estimate: at most 3,000 estimated tokens
         # of quoted output, leaving reserve for instructions/template overhead.
         sanitize_prompt_control_tokens(raw_output).encode("utf-8")[:bounded_limit].decode("utf-8", errors="ignore"),
+        *([language_reminder(language)] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},
@@ -249,9 +264,15 @@ def run_summary_prompt_with_repair(
     count_tokens: Optional[Callable[[List[Dict[str, str]]], int]] = None,
     max_prompt_tokens: Optional[int] = None,
     context_tokens: Optional[int] = None,
-) -> Dict[str, Any]:
+) -> tuple[Dict[str, Any], Optional[str]]:
+    """Return the summary and what its language check says: PASSED, UNSURE, or None without a language.
+
+    A summary that does not pass gets one more try, within the same budget as a repair. After
+    that the better of the two is kept as UNSURE: a finished summary is never thrown away.
+    """
     current_prompt_path = prompt_path
     last_error: Optional[ValueError] = None
+    doubtful: Optional[Dict[str, Any]] = None
     template_id = resolve_template_id(tag, fallback="meeting") if tag is not None else None
     summary_schema = build_summary_json_schema(template_id or "meeting")
 
@@ -260,22 +281,34 @@ def run_summary_prompt_with_repair(
         try:
             raw_output = run_prompt(runtime, str(current_prompt_path), max_tokens)
             summary = repair_summary_json(raw_output, tag=template_id)
-            summary = assert_summary_grounded_in_transcript(summary, chunk_text, language=language, tag=template_id)
-            if language:
-                check_output_language(
-                    summary,
-                    language,
-                    runtime,
-                    run_prompt,
-                    work_path,
-                    repair_name,
-                    tag=template_id,
-                    count_tokens=count_tokens,
-                    max_prompt_tokens=max_prompt_tokens,
-                    context_tokens=context_tokens,
-                )
-            return summary
-        except (SummaryValidationError, SummaryLanguageError) as exc:
+            summary = assert_summary_grounded_in_transcript(summary, chunk_text, tag=template_id)
+            if not language:
+                return summary, None
+            verdict = check_output_language(
+                summary,
+                language,
+                runtime,
+                run_prompt,
+                work_path,
+                repair_name,
+                tag=template_id,
+                count_tokens=count_tokens,
+                max_prompt_tokens=max_prompt_tokens,
+            )
+            if verdict == PASSED:
+                return summary, PASSED
+            # The later one, unless it is certainly in another language.
+            if doubtful is None or verdict != OTHER_LANGUAGE:
+                doubtful = summary
+            if attempt >= MAX_SUMMARY_REPAIR_ATTEMPTS:
+                break
+            emit_progress(meeting_id, "json-repair", "Regenerating the summary because its language could not be confirmed.")
+            current_prompt_path = prompt_path
+        except SummaryRuntimeError:
+            if doubtful is None:
+                raise
+            break
+        except SummaryValidationError as exc:
             last_error = exc
             if attempt >= MAX_SUMMARY_REPAIR_ATTEMPTS:
                 break
@@ -285,15 +318,13 @@ def run_summary_prompt_with_repair(
             emit_progress(
                 meeting_id,
                 "json-repair",
-                "Regenerating the summary because its language could not be confirmed."
-                if isinstance(exc, SummaryLanguageError)
-                else "Regenerating a more concise summary after reaching the output length limit."
+                "Regenerating a more concise summary after reaching the output length limit."
                 if truncated
                 else "Regenerating summary after ungrounded model output."
                 if denied_transcript
                 else "Repairing malformed summary JSON.",
             )
-            if denied_transcript or isinstance(exc, SummaryLanguageError):
+            if denied_transcript:
                 # Re-run the original grounded prompt; repairing the denial JSON
                 # just teaches the model to polish an empty summary.
                 current_prompt_path = prompt_path
@@ -353,6 +384,8 @@ def run_summary_prompt_with_repair(
             )
             current_prompt_path = repair_prompt_path
 
+    if doubtful is not None:
+        return doubtful, UNSURE
     raise last_error or SummaryValidationError("summary JSON repair failed")
 
 
@@ -422,13 +455,15 @@ def _merge_chunk_summaries(
     max_prompt_tokens: Optional[int],
     context_tokens: Optional[int],
     run_stats: SummaryRunStats,
-) -> Dict[str, Any]:
+) -> tuple[Dict[str, Any], Optional[str]]:
+    """Return the final summary and the language check of the merge that wrote it."""
     summary_schema = build_summary_json_schema(template_id)
     max_output_tokens = int(profile_config["max_output_tokens"])
     merge_counter = 0
+    language_check: Optional[str] = None
 
     def run_one_merge(items: List[Dict[str, Any]], overflow_depth: int = 0) -> Dict[str, Any]:
-        nonlocal merge_counter
+        nonlocal merge_counter, language_check
         merge_counter += 1
         repair_name = "final-merge" if len(items) == len(chunk_summaries) and merge_counter == 1 else f"merge-{merge_counter}"
         merge_messages = build_final_merge_messages(items, profile=profile, language=language, tag=template_id)
@@ -440,7 +475,7 @@ def _merge_chunk_summaries(
             response_format=summary_schema,
         )
         try:
-            merged = run_summary_prompt_with_repair(
+            merged, language_check = run_summary_prompt_with_repair(
                 meeting_id=meeting_id,
                 runtime=runtime,
                 prompt_path=merge_prompt_path,
@@ -484,7 +519,7 @@ def _merge_chunk_summaries(
     while len(current) > 1:
         fits, total_tokens = fits_merge(current)
         if fits:
-            return run_one_merge(current)
+            return run_one_merge(current), language_check
 
         # Partition into maximal fitting batches (k >= 2), carrying lone items forward.
         next_level: List[Dict[str, Any]] = []
@@ -520,7 +555,7 @@ def _merge_chunk_summaries(
             raise _overflow_error(first_fail_tokens, context_tokens)
         current = next_level
 
-    return current[0]
+    return current[0], language_check
 
 
 def resolve_chunk_token_budget(runtime: Dict[str, Any], profile_config: Dict[str, Any]) -> int:
@@ -626,10 +661,16 @@ def generate_summary_from_segments(
     runtime: Dict[str, Any],
     profile: str = DEFAULT_PROFILE,
     language: Optional[str] = None,
+    transcript_language: Optional[str] = None,
     tag: Optional[str] = None,
     run_prompt: Callable[[Dict[str, Any], str, int], str],
     run_stats: Optional[SummaryRunStats] = None,
-) -> Dict[str, Any]:
+) -> tuple[Dict[str, Any], Optional[str]]:
+    """Return the summary, written in `language`, and the language check of its final text.
+
+    Only the text the user gets counts: a doubtful chunk is merged into a new text, which is
+    checked again. `transcript_language` is a hint for the prompt.
+    """
     run_stats = run_stats or SummaryRunStats()
     run_prompt = run_stats.watch(run_prompt)
     segments = list(segments)
@@ -637,14 +678,17 @@ def generate_summary_from_segments(
     profile_config = get_summary_profile(profile)
     max_output_tokens = int(profile_config["max_output_tokens"])
 
+    def chunk_prompt(chunk: Dict[str, Any]) -> List[Dict[str, str]]:
+        return build_chunk_summary_messages(
+            chunk, profile=profile, language=language, transcript_language=transcript_language, tag=template_id,
+        )
+
     count_tokens, effective_context = _build_server_token_counter(runtime, run_stats)
     max_prompt_tokens: Optional[int] = None
     if count_tokens is not None and effective_context is not None:
         safety_margin = _context_safety_margin(effective_context)
         max_prompt_tokens = effective_context - max_output_tokens - safety_margin
-        overhead_tokens = count_tokens(
-            build_chunk_summary_messages({"index": 1, "text": ""}, profile=profile, language=language, tag=template_id)
-        )
+        overhead_tokens = count_tokens(chunk_prompt({"index": 1, "text": ""}))
         if max_prompt_tokens <= 0 or overhead_tokens > max_prompt_tokens:
             raise _overflow_error(overhead_tokens, effective_context)
         initial_chunk_budget = max(1, max_prompt_tokens - overhead_tokens)
@@ -663,9 +707,7 @@ def generate_summary_from_segments(
         chunks = _rechunk_to_measured_budget(
             segments,
             chunks,
-            measure_chunk=lambda chunk: count_tokens(
-                build_chunk_summary_messages(chunk, profile=profile, language=language, tag=template_id)
-            ),
+            measure_chunk=lambda chunk: count_tokens(chunk_prompt(chunk)),
             max_prompt_tokens=max_prompt_tokens,
             overhead_tokens=overhead_tokens,
         )
@@ -674,20 +716,9 @@ def generate_summary_from_segments(
     timed = any(segment.get("start") is not None and segment.get("end") is not None for segment in segments)
 
     chunk_summaries: List[Dict[str, Any]] = []
+    language_check: Optional[str] = None
     with tempfile.TemporaryDirectory(prefix="avanevis-summary-") as work_dir:
         work_path = Path(work_dir)
-        if language:
-            emit_progress(meeting_id, "language-check", "Checking the confirmed transcript language locally.")
-            check_transcript_language(
-                "\n".join(str(segment.get("text") or "") for segment in segments),
-                language,
-                runtime,
-                run_prompt,
-                work_path,
-                count_tokens=count_tokens,
-                max_prompt_tokens=max_prompt_tokens,
-                context_tokens=effective_context,
-            )
         summary_schema = build_summary_json_schema(template_id)
         pending: List[tuple[Dict[str, Any], int]] = [(chunk, 0) for chunk in chunks]
         while pending:
@@ -696,8 +727,7 @@ def generate_summary_from_segments(
             if count_tokens is not None and max_prompt_tokens is not None:
                 candidate = dict(chunk)
                 candidate["index"] = len(chunk_summaries) + 1
-                chunk_messages = build_chunk_summary_messages(candidate, profile=profile, language=language, tag=template_id)
-                actual_tokens = count_tokens(chunk_messages)
+                actual_tokens = count_tokens(chunk_prompt(candidate))
                 if actual_tokens > max_prompt_tokens:
                     halves = _split_chunk_in_half(chunk)
                     if halves is None:
@@ -719,7 +749,7 @@ def generate_summary_from_segments(
                 chunk_total=chunk_total,
             )
             prompt_path = work_path / f"chunk-{active_chunk['index']}.prompt.txt"
-            chunk_messages = build_chunk_summary_messages(active_chunk, profile=profile, language=language, tag=template_id)
+            chunk_messages = chunk_prompt(active_chunk)
             write_prompt(
                 prompt_path,
                 "\n\n".join(msg["content"] for msg in chunk_messages),
@@ -727,7 +757,7 @@ def generate_summary_from_segments(
                 response_format=summary_schema,
             )
             try:
-                chunk_summary = run_summary_prompt_with_repair(
+                chunk_summary, language_check = run_summary_prompt_with_repair(
                     meeting_id=meeting_id,
                     runtime=runtime,
                     prompt_path=prompt_path,
@@ -759,9 +789,9 @@ def generate_summary_from_segments(
             run_stats.add("chunks")
 
         if len(chunk_summaries) == 1:
-            return validate_summary_json(chunk_summaries[0], tag=template_id)
+            return validate_summary_json(chunk_summaries[0], tag=template_id), language_check
 
-        final_summary = _merge_chunk_summaries(
+        final_summary, language_check = _merge_chunk_summaries(
             meeting_id=meeting_id,
             chunk_summaries=chunk_summaries,
             runtime=runtime,
@@ -778,7 +808,7 @@ def generate_summary_from_segments(
             run_stats=run_stats,
         )
 
-    return validate_summary_json(final_summary, tag=template_id)
+    return validate_summary_json(final_summary, tag=template_id), language_check
 
 
 def generate_summary(
@@ -792,6 +822,8 @@ def generate_summary(
     speakers_json_path: Optional[str] = None,
     profile: str = DEFAULT_PROFILE,
     language: Optional[str] = None,
+    language_source: str = "chosen",
+    transcript_language: Optional[str] = None,
     tag: Optional[str] = None,
     template: Optional[str] = None,
     speaker_names: Optional[Dict[str, str]] = None,
@@ -815,7 +847,7 @@ def generate_summary(
     transcript_text = read_transcript_text(transcript_path)
     source_hash = hash_transcript_text(transcript_text)
     if source_transcript_hash is not None and source_hash != source_transcript_hash:
-        raise SummaryLanguageError("Transcript changed. Confirm the transcript language again.")
+        raise SummaryLanguageError(TRANSCRIPT_CHANGED_MESSAGE)
     segments = load_summary_segments(transcript_path, speakers_json_path, speaker_names)
     if not normalize_transcript_segments(segments):
         raise SummaryValidationError("No speech was found in this recording, so there is nothing to summarize.")
@@ -835,12 +867,13 @@ def generate_summary(
         max_tokens=max_tokens,
     ))
 
-    summary = generate_summary_from_segments(
+    summary, language_check = generate_summary_from_segments(
         meeting_id=meeting_id,
         segments=segments,
         runtime=runtime,
         profile=profile,
         language=language,
+        transcript_language=transcript_language,
         tag=template_id,
         run_prompt=prompt_runner,
         run_stats=run_stats,
@@ -858,9 +891,16 @@ def generate_summary(
         "templateVersion": TEMPLATE_VERSION,
     }
     if language:
-        metadata.update(language=language, languageSource="userConfirmed", modelId=model_id, languagePolicyVersion=LANGUAGE_POLICY_VERSION)
+        metadata.update(
+            language=language,
+            languageSource=language_source,
+            **({"transcriptLanguage": transcript_language} if transcript_language else {}),
+            languageCheck=language_check,
+            modelId=model_id,
+            languagePolicyVersion=LANGUAGE_POLICY_VERSION,
+        )
     if source_transcript_hash is not None and hash_transcript_text(read_transcript_text(transcript_path)) != source_transcript_hash:
-        raise SummaryLanguageError("Transcript changed during summary generation. Confirm the transcript language again.")
+        raise SummaryLanguageError(TRANSCRIPT_CHANGED_MESSAGE)
     paths = sidecar_paths(transcript_path)
     emit_progress(meeting_id, "saving", "Saving local summary.")
     saved_paths = save_summary_outputs(
@@ -910,7 +950,9 @@ def main() -> None:
     parser.add_argument("--speakers-json")
     parser.add_argument("--speaker-names-json", default="{}")
     parser.add_argument("--profile", default=DEFAULT_PROFILE)
-    parser.add_argument("--language")
+    parser.add_argument("--language", help="Language of the summary")
+    parser.add_argument("--language-source", choices=LANGUAGE_SOURCES, default="chosen")
+    parser.add_argument("--transcript-language", choices=tuple(LANGUAGE_NAMES), help="What the recording is mainly in")
     parser.add_argument("--tag", default=None)
     parser.add_argument("--template")
     parser.add_argument("--source-transcript-hash")
@@ -938,10 +980,10 @@ def main() -> None:
             raise ValueError("--transcript is required unless --validate-runtime is used.")
 
         if not args.language or not args.source_transcript_hash or not args.model_id:
-            raise SummaryLanguageError("Confirmed transcript language, hash and model ID are required.")
+            raise SummaryLanguageError("Summary language, transcript hash and model ID are required.")
         language_instruction(args.language)
         if not is_model_language_supported(args.model_id, args.language, args.platform, args.arch):
-            raise SummaryLanguageError("Summary language is not qualified for this model.")
+            raise SummaryLanguageError("This model cannot write a summary in that language.")
         normalized_tag = normalize_recording_tag(args.tag, strict=True) if args.tag is not None else None
         normalized_template = normalize_recording_tag(args.template, strict=True) if args.template is not None else None
         if args.template is not None and (normalized_template is None or normalized_template != args.template):
@@ -961,6 +1003,8 @@ def main() -> None:
             profile=args.profile,
             model_label=args.model_label,
             language=args.language,
+            language_source=args.language_source,
+            transcript_language=args.transcript_language,
             tag=normalized_tag,
             template=normalized_template,
             source_transcript_hash=args.source_transcript_hash,

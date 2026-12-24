@@ -10,7 +10,7 @@ const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
-const summaryConfirmation = (transcriptPath) => ({ transcriptLanguage: 'en', sourceTranscriptHash: `sha256:${createHash('sha256').update(fs.readFileSync(transcriptPath, 'utf8')).digest('hex')}` });
+const summaryConfirmation = (transcriptPath) => ({ summaryLanguage: 'en', summaryLanguageSource: 'chosen', sourceTranscriptHash: `sha256:${createHash('sha256').update(fs.readFileSync(transcriptPath, 'utf8')).digest('hex')}` });
 const { EventEmitter } = require('node:events');
 
 const { makeTempDir } = require('./temp-dir');
@@ -684,7 +684,7 @@ test('F2: generate-summary enters metadata before update-ai; quit abort cannot k
       model: 'qwen3.5-9b-q4-k-m',
       generatedAt: new Date().toISOString(),
       ...summaryConfirmation(transcriptPath),
-      language: 'en', languageSource: 'userConfirmed',
+      language: 'en', languageSource: 'chosen', transcriptLanguage: 'en', languageCheck: 'passed',
       modelId: 'qwen3.5-9b-q4-k-m', languagePolicyVersion: 'summary-language-v6',
     },
     summary: { overview: 'ok' },

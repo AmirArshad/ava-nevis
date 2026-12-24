@@ -388,7 +388,7 @@ def test_tag_templates_registry_prompts_validation_and_rendering():
     assert resolve_template_id('voice memo') == 'voice-note'
     assert resolve_template_id(None, fallback='other') == 'other'
 
-    # All 13 language rows cover every tag, section key, and field metadata label.
+    # All language rows cover every tag, section key, and field metadata label.
     assert set(TAG_DISPLAY_LABELS.keys()) == set(LANGUAGE_LABELS.keys())
     assert set(TAG_META_LABELS.keys()) == set(LANGUAGE_LABELS.keys())
     assert set(TEMPLATE_SECTION_LABELS.keys()) == set(LANGUAGE_LABELS.keys())
@@ -598,7 +598,7 @@ def test_summary_runner_uses_format_override_and_preserves_recording_tag(tmp_pat
 
     def summarize(**kwargs):
         assert kwargs['tag'] == 'brainstorm'
-        return {'summary': 'Overview', 'problem_or_goal': [{'goal': 'Ship release'}]}
+        return {'summary': 'Overview', 'problem_or_goal': [{'goal': 'Ship release'}]}, None
 
     monkeypatch.setattr(summary_runner, 'generate_summary_from_segments', summarize)
     result = summary_runner.generate_summary(
@@ -629,7 +629,7 @@ def test_summary_runner_untagged_format_selection_and_strict_validation(tmp_path
 
     def summarize(**kwargs):
         assert kwargs['tag'] == 'interview'
-        return {'summary': 'Overview'}
+        return {'summary': 'Overview'}, None
 
     monkeypatch.setattr(summary_runner, 'generate_summary_from_segments', summarize)
     result = summary_runner.generate_summary(

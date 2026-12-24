@@ -37,8 +37,10 @@ test('real composition-root CLI builder propagates language and hash without cha
   const source = fs.readFileSync(path.join(__dirname, '../../src/main/managed-process-args.js'), 'utf8');
   const context = vm.createContext({ process: { platform: 'win32', arch: 'x64' }, getBackendModuleArgs: (name, args) => ['-m', name, ...args] });
   vm.runInContext(extractTopLevelFunctionSource(source, 'buildSummaryArgs'), context);
-  const args = context.buildSummaryArgs({ meetingId: 'id', transcriptPath: 'meeting.md', runtimeDir: 'runtime', modelPath: 'model.gguf', modelId, transcriptLanguage: 'es', sourceTranscriptHash: 'sha256:fixture', tag: 'meeting', template: 'interview' });
+  const args = context.buildSummaryArgs({ meetingId: 'id', transcriptPath: 'meeting.md', runtimeDir: 'runtime', modelPath: 'model.gguf', modelId, summaryLanguage: 'es', summaryLanguageSource: 'recording', transcriptLanguage: 'it', sourceTranscriptHash: 'sha256:fixture', tag: 'meeting', template: 'interview' });
   assert.equal(args[args.indexOf('--language') + 1], 'es');
+  assert.equal(args[args.indexOf('--language-source') + 1], 'recording');
+  assert.equal(args[args.indexOf('--transcript-language') + 1], 'it');
   assert.equal(args[args.indexOf('--source-transcript-hash') + 1], 'sha256:fixture');
   assert.equal(args[args.indexOf('--model-id') + 1], modelId);
   assert.equal(args[args.indexOf('--tag') + 1], 'meeting');

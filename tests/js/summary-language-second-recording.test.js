@@ -180,5 +180,5 @@ test('the summary window offers the language of the open recording and cannot se
   assert.equal(submit.disabled, false);
   getElement('summary-language-form').dispatch('submit');
   await second;
-  assert.deepEqual(requests.map(({ meetingId, transcriptLanguage }) => [meetingId, transcriptLanguage]), [['second', 'en']]);
+  assert.deepEqual(requests.map(({ meetingId, summaryLanguage, summaryLanguageSource }) => [meetingId, summaryLanguage, summaryLanguageSource]), [['second', 'en', 'chosen']]);
 });

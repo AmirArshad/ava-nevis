@@ -5,9 +5,8 @@ from pathlib import Path
 import pytest
 
 from summaries.summary_language import (
-    LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, MISMATCH, NO_ANSWER, UNCLEAR,
-    OutputLanguageError, SummaryLanguageError, TranscriptLanguageError, build_language_check_prompt,
-    check_output_language, check_transcript_language, detected_language_code, language_instruction, summary_prose,
+    LANGUAGE_NAMES, LANGUAGE_POLICY_VERSION, OTHER_LANGUAGE, PASSED, UNSURE,
+    SummaryLanguageError, build_language_check_prompt, check_output_language, language_instruction, summary_prose,
 )
 from summaries.summary_pipeline import build_chunk_summary_prompt, build_final_merge_prompt, render_summary_markdown
 from summaries.summary_runner import generate_summary_from_segments, build_json_repair_prompt, generate_summary
@@ -23,7 +22,7 @@ def test_combining_vowel_signs_do_not_disable_localized_grounding_guard():
     speech = 'मीरा सूची तैयार करेगी। मीरा सूची की समीक्षा करेगी।'
     assert transcript_chunk_has_speech(speech)
     with pytest.raises(SummaryValidationError, match='denied transcript'):
-        assert_summary_grounded_in_transcript({'summary': REVIEW_FIXTURES['denials']['hi']}, speech, language='hi')
+        assert_summary_grounded_in_transcript({'summary': REVIEW_FIXTURES['denials']['hi']}, speech)
 
 
 @pytest.mark.parametrize('fixture_id,denial', REVIEW_FIXTURES['denials'].items())
@@ -35,7 +34,7 @@ def test_localized_denial_rejects_with_one_grounded_retry_before_language_check(
     def run_prompt(_runtime, path, _tokens):
         calls.append(Path(path).name)
         if 'language.prompt' in path:
-            return json.dumps({'language': language, 'certain': True, 'share': 1})
+            return json.dumps({'language': language, 'certain': True})
         return json.dumps({'summary': denial}, ensure_ascii=False)
     with pytest.raises(SummaryValidationError, match='denied transcript content'):
         run_summary_prompt_with_repair(meeting_id='synthetic', runtime={}, prompt_path=prompt, max_tokens=900,
@@ -45,7 +44,7 @@ def test_localized_denial_rejects_with_one_grounded_retry_before_language_check(
 
 @pytest.mark.parametrize('fixture_id,overview', REVIEW_FIXTURES['affirmative'].items())
 def test_localized_affirmative_transcript_mentions_are_not_denials(fixture_id, overview):
-    assert assert_summary_grounded_in_transcript({'summary': overview}, SPANISH, language=fixture_id.split('-')[0])['summary'] == overview
+    assert assert_summary_grounded_in_transcript({'summary': overview}, SPANISH)['summary'] == overview
 
 
 @pytest.mark.parametrize('fixture_id,denial', REVIEW_FIXTURES['denials'].items())
@@ -60,8 +59,6 @@ def test_localized_denial_failure_keeps_existing_sidecars(tmp_path, monkeypatch,
     monkeypatch.setattr(runner, 'resolve_llama_runtime', lambda **_: {})
     language = fixture_id.split('-')[0]
     def run_prompt(_runtime, path, _tokens):
-        if 'transcript-language' in path:
-            return json.dumps({'language': language, 'certain': True, 'share': 1})
         if 'language.prompt' in path:
             pytest.fail('Localized denial must be rejected before output-language classification')
         return json.dumps({'summary': denial}, ensure_ascii=False)
@@ -108,43 +105,13 @@ def test_classifier_reports_actual_language_without_a_supported_code_menu():
     assert 'actual ISO 639-1 code of any language' in prompt
     assert 'en/es/fr/de/zh/ja/it/pa/hi/ko/pt' not in prompt
     assert 'substantially mixed' in prompt
-    input_prompt = build_language_check_prompt(SPANISH, transcript=True)
-    assert 'share as a number from 0 to 1' in input_prompt
-    assert '70/30' in input_prompt
-
-
-@pytest.mark.parametrize('tag,code', [('zh-HK', 'zh'), ('zh-Hant-TW', 'zh'), ('pt-BR', 'pt'), ('pa-Arab', 'pa'),
-    ('mr', 'mr'), ('ur', 'ur'), ('hi-mr', None), ('Hindi', None), (None, None)])
-def test_detector_region_and_script_tags_preserve_primary_language(tag, code):
-    assert detected_language_code(tag) == code
-
-
-@pytest.mark.parametrize('share', [None, True, '0.7', -1, .5, .59, 1.1, float('nan')])
-def test_input_share_fails_closed_for_missing_invalid_or_balanced_evidence(tmp_path, share):
-    with pytest.raises(TranscriptLanguageError) as refused:
-        check_transcript_language(SPANISH, 'es', {},
-            lambda *_: json.dumps({'language': 'es', 'certain': True, 'share': share}), tmp_path)
-    assert refused.value.reason == UNCLEAR
-
-
-def test_input_predominance_threshold_does_not_relax_output_classifier(tmp_path):
-    def classifier(_, path, _tokens):
-        prompt = Path(path).read_text(encoding='utf-8')
-        if 'share as a number' in prompt:
-            return '{"language":"es","certain":true,"share":0.6}'
-        return '{"language":"unknown","certain":false}'
-    check_transcript_language(SPANISH, 'es', {}, classifier, tmp_path)
-    with pytest.raises(OutputLanguageError):
-        check_output_language({'summary': LONG_SPANISH}, 'es', {}, classifier, tmp_path, 'output')
 
 
 @pytest.mark.parametrize('neighbor', REVIEW_FIXTURES['neighbors'])
-def test_out_of_list_neighbor_code_rejects_even_when_certain(tmp_path, neighbor):
+def test_out_of_list_neighbor_code_never_passes(tmp_path, neighbor):
     closest = {'mr': 'hi', 'ne': 'hi', 'ur': 'pa', 'ca': 'es', 'gl': 'pt'}[neighbor]
-    with pytest.raises(OutputLanguageError) as refused:
-        check_output_language({'summary': REVIEW_FIXTURES['neighbors'][neighbor]}, closest, {},
-            lambda *_: json.dumps({'language': neighbor, 'certain': True}), tmp_path, 'neighbor')
-    assert refused.value.reason == MISMATCH
+    assert check_output_language({'summary': REVIEW_FIXTURES['neighbors'][neighbor]}, closest, {},
+        lambda *_: json.dumps({'language': neighbor, 'certain': True}), tmp_path, 'neighbor') == OTHER_LANGUAGE
 
 
 def test_checker_excludes_keys_names_timestamps_and_fixed_labels():
@@ -155,7 +122,6 @@ def test_checker_excludes_keys_names_timestamps_and_fixed_labels():
     assert '01:02' not in prose
     assert 'action_items' not in prose
     prompt = build_language_check_prompt(prose)
-    assert 'confirmed transcript language' not in prompt
     assert 'requested language' not in prompt
 
 
@@ -163,39 +129,6 @@ def test_detector_bounds_long_meetings_and_samples_across_them():
     prompt = build_language_check_prompt('HEAD ' + 'a' * 10000 + ' MIDDLE ' + 'b' * 10000 + ' TAIL')
     assert len(prompt) < 7200
     assert all(marker in prompt for marker in ('HEAD', 'MIDDLE', 'TAIL'))
-
-
-@pytest.mark.parametrize('result,reason', [
-    ({'language': 'en', 'certain': True}, MISMATCH), ({'language': 'es', 'certain': False}, UNCLEAR),
-    ({'language': 'unknown', 'certain': False}, UNCLEAR), ({'language': 'es', 'certain': 'true'}, UNCLEAR),
-])
-def test_wrong_or_indeterminate_prose_rejects(tmp_path, result, reason):
-    with pytest.raises(OutputLanguageError) as refused:
-        check_output_language({'summary': LONG_SPANISH}, 'es', {}, lambda *_: json.dumps(result), tmp_path, 'test')
-    assert refused.value.reason == reason
-
-
-def test_short_names_and_dates_are_kept_without_inference(tmp_path):
-    check_output_language({'summary': 'Mira Friday', 'topics': []}, 'en', {}, lambda *_: pytest.fail('must not infer'), tmp_path, 'short')
-
-
-def test_names_above_floor_reach_classifier_and_its_doubt_does_not_refuse(tmp_path):
-    prose = REVIEW_FIXTURES['shortAboveFloor']
-    assert sum(c.isalpha() for c in prose) > 40
-    calls = []
-    def run_prompt(*args):
-        calls.append(args)
-        return '{"language":"unknown","certain":false}'
-    check_output_language({'summary': prose}, 'en', {}, run_prompt, tmp_path, 'short')
-    assert len(calls) == 1
-
-
-def test_language_check_malformed_result_fails_closed(tmp_path):
-    with pytest.raises(OutputLanguageError) as refused:
-        check_output_language({'summary': LONG_SPANISH}, 'es', {}, lambda *_: 'not JSON', tmp_path, 'malformed')
-    assert refused.value.reason == NO_ANSWER
-    with pytest.raises(TranscriptLanguageError):
-        check_transcript_language(SPANISH, 'es', {}, lambda *_: 'not JSON', tmp_path)
 
 
 def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkeypatch):
@@ -209,7 +142,7 @@ def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkey
         prompt = Path(path).read_text(encoding='utf-8')
         calls.append((Path(path).name, prompt))
         if 'language.prompt' in path:
-            return '{"language":"es","certain":true,"share":1}'
+            return '{"language":"es","certain":true}'
         assert 'Spanish (es)' in prompt
         if not malformed:
             malformed = True
@@ -219,66 +152,72 @@ def test_chunk_merge_and_json_repair_use_one_language_and_original_source(monkey
             assert SPANISH in prompt
         return json.dumps({'summary': SPANISH, 'topics': []})
 
-    result = generate_summary_from_segments(
+    result, check = generate_summary_from_segments(
         meeting_id='synthetic', segments=[{'text': SPANISH}, {'text': SPANISH}],
         runtime={}, profile='concise', language='es', run_prompt=run_prompt,
     )
     assert result['summary'] == SPANISH
+    assert check == PASSED
     assert any('final-merge.prompt.txt' == name for name, _ in calls)
     assert sum('-repair-' in name for name, _ in calls) == 1
-    assert sum('language.prompt' in name for name, _ in calls) == 4
+    assert sum('language.prompt' in name for name, _ in calls) == 3
 
 
-def test_wrong_language_regenerates_grounded_prompt_once_then_rejects():
-    calls = []
-
-    def run_prompt(_runtime, path, _max_tokens):
-        calls.append(Path(path).name)
-        if 'transcript-language' in path:
-            return '{"language":"es","certain":true,"share":1}'
-        if 'language.prompt' in path:
-            return '{"language":"en","certain":true}'
-        assert 'Spanish (es)' in Path(path).read_text(encoding='utf-8')
-        return json.dumps({'summary': 'The team approved the pilot for Monday and Mira will prepare a checklist by Friday.'})
-
-    with pytest.raises(SummaryLanguageError):
-        generate_summary_from_segments(meeting_id='synthetic', segments=[{'text': SPANISH}], runtime={}, language='es', run_prompt=run_prompt)
-    assert calls.count('chunk-1.prompt.txt') == 2
-    assert not any('-repair-' in name for name in calls)
-
-
-def test_balanced_multilingual_or_incorrect_confirmation_rejects_before_summary():
-    calls = []
-    def run_prompt(_runtime, path, _max_tokens):
-        calls.append(Path(path).name)
-        return '{"language":"unknown","certain":false}'
-    with pytest.raises(SummaryLanguageError):
-        generate_summary_from_segments(meeting_id='synthetic', segments=[{'text': SPANISH}], runtime={}, language='es', run_prompt=run_prompt)
-    assert calls == ['transcript-language.prompt.txt']
-
-
-def test_stale_confirmation_fails_before_runtime_or_output(tmp_path):
+def test_a_changed_transcript_fails_before_runtime_or_output(tmp_path):
     transcript = tmp_path / 'meeting.md'
     transcript.write_text(SPANISH, encoding='utf-8')
-    with pytest.raises(SummaryLanguageError, match='Transcript changed'):
+    with pytest.raises(SummaryLanguageError, match='The transcript has changed'):
         generate_summary(meeting_id='synthetic', transcript_path=str(transcript), runtime_dir='missing', model_path='missing', language='es', source_transcript_hash='sha256:' + '0' * 64)
     assert list(tmp_path.iterdir()) == [transcript]
 
 
+def test_every_summary_language_has_headings_of_its_own():
+    from summaries.language_label_data import FIELD_KEYS, LABELS, PAGE_KEYS, PROFILE_KEYS, SECTION_KEYS, TAG_KEYS
+    from summaries.language_labels import get_localized_labels
+    # The second script of a language is chosen from the text of the summary.
+    assert set(LABELS) == set(LANGUAGE_NAMES) | {'zh-Hant', 'pa-Arab'}
+    keys = {'page': PAGE_KEYS, 'profiles': PROFILE_KEYS, 'fields': FIELD_KEYS, 'tags': TAG_KEYS, 'sections': SECTION_KEYS}
+    for language, groups in LABELS.items():
+        assert set(groups) == set(keys), language
+        for group, words in groups.items():
+            words = words.split(' | ')
+            assert len(words) == len(keys[group]), (language, group)
+            assert all(word and word == word.strip() and '|' not in word for word in words), (language, group)
+        if language != 'en':
+            # Some short words are the same as in English, but never most of a page.
+            same = sum(a == b for a, b in zip(groups['sections'].split(' | '), LABELS['en']['sections'].split(' | ')))
+            assert same <= 2, language
+    # A language that is not on the list, for example one saved by a later version.
+    assert get_localized_labels('xx') == get_localized_labels('en')
+
+
 def test_localized_markdown_preserves_schema_keys_and_legacy_output():
-    from summaries.language_labels import LANGUAGE_LABELS
+    from summaries.language_labels import get_localized_labels
+    summary = {'summary': SPANISH, 'action_items': [{'task': 'Preparar la lista.', 'owner': 'Mira', 'timestamp': '01:02'}]}
     for language in LANGUAGE_NAMES:
-        markdown = render_summary_markdown({'summary': SPANISH, 'action_items': [{'task': 'Preparar la lista.', 'owner': 'Mira', 'timestamp': '01:02'}]}, {'language': language, 'profile': 'balanced'})
+        labels = get_localized_labels(language)
+        markdown = render_summary_markdown(summary, {'language': language, 'profile': 'balanced'})
         assert 'Mira' in markdown and '01:02' in markdown
-        # A language without headings of its own uses the English ones.
-        if language not in LANGUAGE_LABELS:
-            assert '# Summary' in markdown
-        elif language != 'en':
+        assert f"# {labels['title']}\n" in markdown
+        assert f"## {labels['sections']['action_items']}\n" in markdown
+        assert f"**{labels['profile']}:**" in markdown
+        assert f"({labels['fields']['owner']}: Mira" in markdown
+        if language != 'en':
             assert '# Summary' not in markdown
             assert 'None captured.' not in markdown
-            assert '**Profile:**' not in markdown
-            assert '(owner:' not in markdown
+    assert '# Summary' in render_summary_markdown(summary, {'language': 'xx'})
     assert '# Summary' in render_summary_markdown({'summary': 'Legacy overview'})
+
+
+def test_a_missing_transcript_is_recognised_in_every_summary_language_and_nowhere_else():
+    from summaries.summary_grounding import denies_transcript
+    from summaries.summary_pipeline import UNGROUNDED_SUMMARY_RE
+    fixtures = json.loads((Path(__file__).parents[1] / 'manual/summary-language-fixtures.json').read_text(encoding='utf-8'))
+    for group in ('denials', 'affirmative'):
+        assert {key.split('-')[0] for key in REVIEW_FIXTURES[group]} == set(LANGUAGE_NAMES)
+    assert UNGROUNDED_SUMMARY_RE.search(REVIEW_FIXTURES['denials']['en'])
+    assert all(denies_transcript(text) for language, text in REVIEW_FIXTURES['denials'].items() if language != 'en')
+    assert not any(denies_transcript(text) for text in [*REVIEW_FIXTURES['affirmative'].values(), *fixtures.values()])
 
 
 def test_summary_prose_extracts_content_and_excludes_metadata_across_all_tags():
@@ -325,113 +264,66 @@ def test_language_check_adds_bounded_reasoning_budget_headroom(tmp_path):
 
     def run_prompt(_runtime, _path, max_tokens):
         budgets.append(max_tokens)
-        return '{"language":"es","certain":true,"share":1}'
+        return '{"language":"es","certain":true}'
 
-    check_transcript_language(SPANISH, 'es', {}, run_prompt, tmp_path)
-    check_transcript_language(
-        SPANISH, 'es',
+    for runtime in (
+        {},
         {'inference': {'disableThinking': False, 'reasoningBudget': 256}},
-        run_prompt, tmp_path,
-    )
-    check_transcript_language(
-        SPANISH, 'es',
         {'inference': {'disableThinking': False, 'reasoningBudget': 4096}},
-        run_prompt, tmp_path,
-    )
+    ):
+        assert check_output_language({'summary': SPANISH}, 'es', runtime, run_prompt, tmp_path, 'out') == PASSED
     assert budgets == [96, 352, 608]
 
 
-def test_language_check_propagates_runtime_http_error_and_shrinks_oversized_prose(tmp_path):
-    from summaries.llama_runtime import LlamaServerHttpError
+def _characters(messages):
+    return sum(len(message['content']) for message in messages)
 
-    def raise_overflow(_rt, _path, _max_tokens):
-        raise LlamaServerHttpError(
-            'Local summary prompt (9000 tokens) exceeds the model context (8192 tokens).',
-            code='SUMMARY_CONTEXT_OVERFLOW',
-            details={'promptTokens': 9000, 'contextTokens': 8192},
-        )
 
-    with pytest.raises(LlamaServerHttpError) as exc_info:
-        check_transcript_language(SPANISH, 'es', {}, raise_overflow, tmp_path)
-    assert exc_info.value.code == 'SUMMARY_CONTEXT_OVERFLOW'
+def test_language_check_shrinks_a_sample_that_does_not_fit(tmp_path):
+    from summaries.summary_language import build_language_check_messages
+    limit = _characters(build_language_check_messages('')) + 600
+    seen = []
 
-    long_prose = (SPANISH + ' ') * 60
-    measured = []
+    def run_prompt(_rt, path, _max_tokens):
+        seen.append(Path(path).read_text(encoding='utf-8'))
+        return '{"language":"es","certain":true}'
 
-    def count_tokens(messages):
-        total = sum(len(m['content']) for m in messages)
-        measured.append(total)
-        return total
-
-    seen_prompts = []
-
-    def capture_prompt(_rt, path, _max_tokens):
-        seen_prompts.append(Path(path).read_text(encoding='utf-8'))
-        return '{"language":"es","certain":true,"share":1}'
-
-    check_transcript_language(
-        long_prose,
-        'es',
-        {},
-        capture_prompt,
-        tmp_path,
-        count_tokens=count_tokens,
-        max_prompt_tokens=1800,
-    )
-    assert len(measured) >= 2
-    assert len(seen_prompts[0]) <= 1800
+    assert check_output_language({'summary': (SPANISH + ' ') * 60}, 'es', {}, run_prompt, tmp_path, 'out',
+                                 count_tokens=_characters, max_prompt_tokens=limit) == PASSED
+    assert len(seen) == 1 and len(seen[0]) <= limit
 
 
 def test_language_check_does_not_judge_a_sample_shrunk_below_the_evidence_floor(tmp_path):
-    from summaries.llama_runtime import LlamaServerHttpError
-
-    prose = 'palabra ' * 15  # 105 letters: above the floor before any shrinking
-    calls = []
-
-    def count_tokens(messages):
-        # Only a prompt with almost no prose would fit this budget.
-        return sum(len(m['content']) for m in messages)
-
-    def run_prompt(_rt, path, _max_tokens):
-        calls.append(path)
-        return '{"language":"es","certain":true,"share":1}'
-
-    fixed_overhead = count_tokens(
-        __import__('summaries.summary_language', fromlist=['build_language_check_messages'])
-        .build_language_check_messages('', transcript=True)
-    )
-    with pytest.raises(LlamaServerHttpError) as exc_info:
-        check_transcript_language(
-            prose,
-            'es',
-            {},
-            run_prompt,
-            tmp_path,
-            count_tokens=count_tokens,
-            max_prompt_tokens=fixed_overhead + 20,
-        )
-    assert exc_info.value.code == 'SUMMARY_CONTEXT_OVERFLOW'
-    # A confident answer about an empty sample must never be accepted.
-    assert calls == []
+    from summaries.summary_language import build_language_check_messages
+    # 105 letters: above the floor before any shrinking. Only a prompt with almost no prose fits, and
+    # a confident answer about an empty sample must never be accepted.
+    assert check_output_language(
+        {'summary': 'palabra ' * 15}, 'es', {}, lambda *_: pytest.fail('must not ask'), tmp_path, 'out',
+        count_tokens=_characters, max_prompt_tokens=_characters(build_language_check_messages('')) + 20,
+    ) == UNSURE
 
 
 def test_language_check_writes_json_schema_sidecar(tmp_path):
     from summaries.summary_language import build_language_check_json_schema
-
     seen = {}
 
     def capture(_rt, path, _max_tokens):
         p = Path(path)
         seen['schema'] = json.loads(p.with_name(f'{p.name}.schema.json').read_text(encoding='utf-8'))
-        return '{"language":"es","certain":true,"share":1}'
-
-    check_transcript_language(SPANISH, 'es', {}, capture, tmp_path)
-    assert seen['schema'] == build_language_check_json_schema(transcript=True)
-    assert seen['schema']['type'] == 'json_schema'
-    assert set(seen['schema']['json_schema']['schema']['required']) == {'language', 'certain', 'share'}
-    assert seen['schema']['json_schema']['schema']['additionalProperties'] is False
+        return '{"language":"es","certain":true}'
 
     check_output_language({'summary': SPANISH}, 'es', {}, capture, tmp_path, 'out')
-    assert seen['schema'] == build_language_check_json_schema(transcript=False)
-    assert set(seen['schema']['json_schema']['schema']['required']) == {'language', 'certain'}
-    assert 'share' not in seen['schema']['json_schema']['schema']['properties']
+    assert seen['schema'] == build_language_check_json_schema()
+    assert seen['schema']['type'] == 'json_schema'
+    schema = seen['schema']['json_schema']['schema']
+    assert set(schema['required']) == set(schema['properties']) == {'language', 'certain'}
+    assert schema['additionalProperties'] is False
+
+
+def test_the_manual_check_script_can_be_imported():
+    import importlib.util
+    path = Path(__file__).parents[2] / 'scripts/check-summary-languages.py'
+    spec = importlib.util.spec_from_file_location('check_summary_languages', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert callable(module.main)

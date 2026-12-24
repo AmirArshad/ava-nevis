@@ -8,7 +8,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createHash } = require('node:crypto');
 const confirmedHash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
-const confirmedOptions = { meetingId: 'meeting_1', transcriptLanguage: 'en', sourceTranscriptHash: confirmedHash };
+const confirmedOptions = { meetingId: 'meeting_1', summaryLanguage: 'en', summaryLanguageSource: 'chosen', sourceTranscriptHash: confirmedHash };
 
 const { makeTempDir } = require('./temp-dir');
 const { createSummaryService } = require('../../src/main/summary-service');
@@ -29,6 +29,7 @@ function createHarness({
   previousSummary = null,
   meetingTag = null,
   speakerNames = null,
+  meetingFields = {},
   checkAiAddonSetupStatus,
   getAiAddonRuntimeOptions = (options) => options,
   resolveCudaStatusForTranscription,
@@ -57,6 +58,7 @@ function createHarness({
     transcriptPath,
     transcriptionStatus: 'completed',
     ...(meetingTag ? { tag: meetingTag } : {}),
+    ...meetingFields,
     ai: {
       ...(speakerNames ? { diarization: { speakerNames } } : {}),
       summary: previousSummary || {
@@ -72,7 +74,7 @@ function createHarness({
       model: 'qwen3.5-9b-q4-k-m',
       generatedAt: '2026-07-10T00:00:00.000Z',
       sourceTranscriptHash: confirmedHash,
-      language: 'en', languageSource: 'userConfirmed',
+      language: 'en', languageSource: 'chosen', transcriptLanguage: 'en', languageCheck: 'passed',
       modelId: 'qwen3.5-9b-q4-k-m', languagePolicyVersion: 'summary-language-v6',
       ...summaryMetadata,
     },
@@ -134,7 +136,9 @@ function createHarness({
       '-m', 'summaries.summary_runner',
       '--output-json', options.outputJson,
       '--output-markdown', options.outputMarkdown,
-      '--language', options.transcriptLanguage,
+      '--language', options.summaryLanguage,
+      '--language-source', options.summaryLanguageSource,
+      '--transcript-language', options.transcriptLanguage,
       '--source-transcript-hash', options.sourceTranscriptHash,
       '--model-id', options.modelId,
       '--speaker-names-json', JSON.stringify(options.speakerNames),
@@ -455,16 +459,68 @@ for (const language of [undefined, 'xx', 'unknown', 'ES', 'en;--model']) {
   test(`unavailable language ${language} rejects before inference and preserves prior output`, async () => {
     const harness = createHarness();
     fs.writeFileSync(harness.outputMarkdown, 'prior summary');
-    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, transcriptLanguage: language }), /not available/);
+    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguage: language }), /cannot write a summary in this language/);
     assert.equal(harness.getSpawnedArgs().length, 1);
     assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
   });
 }
 
-test('missing or stale transcript confirmation rejects before inference', async () => {
+test('the summary language, its source, the recording language and the check are all saved', async () => {
+  const cases = [
+    // An English summary of an Italian recording that says Bulgarian on Record: the words win.
+    [{ textLanguage: 'it', language: 'bg' }, 'en', 'chosen', 'it', 'unsure'],
+    [{ textLanguage: 'it', language: 'bg' }, 'it', 'recording', 'it', 'passed'],
+    // Too little speech: the choice on Record. With Auto: English.
+    [{ textLanguage: null, language: 'fa' }, 'fa', 'recording', 'fa', 'passed'],
+    [{ textLanguage: null, language: 'auto' }, 'en', 'recording', 'en', 'passed'],
+  ];
+  for (const [meetingFields, language, languageSource, transcriptLanguage, languageCheck] of cases) {
+    const harness = createHarness({ meetingFields, summaryMetadata: { language, languageSource, transcriptLanguage, languageCheck } });
+    const result = await harness.handlers['generate-summary']({}, {
+      // What the page says about the recording is not used.
+      ...confirmedOptions, summaryLanguage: language, summaryLanguageSource: languageSource, transcriptLanguage: 'de',
+    });
+    const args = harness.getSpawnedArgs()[1];
+    assert.deepEqual(
+      ['--language', '--language-source', '--transcript-language'].map((flag) => args[args.indexOf(flag) + 1]),
+      [language, languageSource, transcriptLanguage],
+    );
+    const saved = result.meeting.ai.summary;
+    assert.deepEqual(
+      { language: saved.language, languageSource: saved.languageSource, transcriptLanguage: saved.transcriptLanguage, languageCheck: saved.languageCheck },
+      { language, languageSource, transcriptLanguage, languageCheck },
+    );
+  }
+});
+
+test('"same as the recording" is refused when the recording is in another language than the window said', async () => {
+  const harness = createHarness({ meetingFields: { textLanguage: 'it' } });
+  fs.writeFileSync(harness.outputMarkdown, 'prior summary');
+  await assert.rejects(
+    harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguage: 'en', summaryLanguageSource: 'recording' }),
+    /^Error: The language of this recording has changed\. Open the summary window and try again\.$/,
+  );
+  assert.equal(harness.getSpawnedArgs().length, 1);
+  assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
+  // The refused request leaves nothing locked.
+  await harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguageSource: 'chosen' }).catch((error) => {
+    assert.match(error.message, /does not match the request/);
+  });
+  assert.equal(harness.getSpawnedArgs().length, 3);
+});
+
+test('a request that does not say where the language comes from starts nothing', async () => {
+  for (const summaryLanguageSource of [undefined, null, 'userConfirmed', 'auto']) {
+    const harness = createHarness();
+    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, summaryLanguageSource }), /summaryLanguageSource/);
+    assert.equal(harness.getSpawnedArgs().length, 0);
+  }
+});
+
+test('missing or stale transcript hash rejects before inference', async () => {
   for (const sourceTranscriptHash of [undefined, `sha256:${'0'.repeat(64)}`]) {
     const harness = createHarness();
-    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, sourceTranscriptHash }), /Confirm|changed/);
+    await assert.rejects(harness.handlers['generate-summary']({}, { ...confirmedOptions, sourceTranscriptHash }), /requires the hash|has changed/);
     assert.equal(harness.getSpawnedArgs().length, 1);
   }
 });
@@ -512,7 +568,7 @@ for (const platform of ['win32', 'darwin']) {
     assert.equal(args[args.indexOf('--language') + 1], 'en');
     assert.equal(args[args.indexOf('--source-transcript-hash') + 1], confirmedHash);
     assert.equal(result.meeting.ai.summary.language, 'en');
-    assert.equal(result.meeting.ai.summary.languageSource, 'userConfirmed');
+    assert.equal(result.meeting.ai.summary.languageSource, 'chosen');
     assert.equal(result.meeting.ai.summary.languagePolicyVersion, 'summary-language-v6');
   });
 }
@@ -525,10 +581,14 @@ test('imported CRLF transcripts use the same hash as Python and hydrated rendere
 });
 
 test('incorrect provenance or transcript change before finalization keeps prior summary', async () => {
-  for (const options of [{ summaryMetadata: { language: 'es' } }, { onGenerate: (file) => fs.writeFileSync(file, 'changed') }]) {
+  const wrong = [
+    { language: 'es' }, { languageSource: 'recording' }, { languageSource: 'userConfirmed' }, { transcriptLanguage: 'es' },
+    { languageCheck: undefined }, { languageCheck: 'mismatch' },
+  ].map((summaryMetadata) => ({ summaryMetadata }));
+  for (const options of [...wrong, { onGenerate: (file) => fs.writeFileSync(file, 'changed') }]) {
     const harness = createHarness(options);
     fs.writeFileSync(harness.outputMarkdown, 'prior summary');
-    await assert.rejects(harness.handlers['generate-summary']({}, confirmedOptions), /provenance or transcript changed/);
+    await assert.rejects(harness.handlers['generate-summary']({}, confirmedOptions), /The transcript has changed, or the summary does not match the request/);
     assert.equal(fs.readFileSync(harness.outputMarkdown, 'utf8'), 'prior summary');
     assert.equal(harness.getSpawnedArgs().some((args) => args.includes('update-ai')), false);
     assert.equal(fs.readdirSync(harness.recordingsDir).some((file) => file.endsWith('.tmp')), false);
@@ -681,7 +741,7 @@ test('summary service awaits ensureSummaryProcessExited and passes inferenceDesc
   });
   service.registerIpc({ handle: (ch, fn) => { handlers[ch] = fn; } });
   await assert.rejects(
-    () => handlers['generate-summary']({}, { meetingId: 'm-1', transcriptLanguage: 'en', sourceTranscriptHash: sourceHash }),
+    () => handlers['generate-summary']({}, { meetingId: 'm-1', summaryLanguage: 'en', summaryLanguageSource: 'chosen', sourceTranscriptHash: sourceHash }),
   );
   assert.equal(exitWaitCalls, 1);
   assert.deepEqual(capturedBuildOptions.inferenceDescriptor, { contextTokens: 32768, family: 'qwen' });
@@ -769,7 +829,9 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
       generatedAt: '2026-07-10T00:00:00.000Z',
       sourceTranscriptHash: confirmedHash,
       language: 'en',
-      languageSource: 'userConfirmed',
+      languageSource: 'chosen',
+      transcriptLanguage: 'en',
+      languageCheck: 'passed',
       modelId: 'qwen3.5-9b-q4-k-m',
       languagePolicyVersion: 'summary-language-v6',
     },
@@ -897,7 +959,7 @@ test('generate-summary shares resident loopback llama-server with Chat via summa
       '-m', 'summaries.summary_runner',
       '--output-json', opts.outputJson,
       '--output-markdown', opts.outputMarkdown,
-      '--language', opts.transcriptLanguage,
+      '--language', opts.summaryLanguage,
       '--source-transcript-hash', opts.sourceTranscriptHash,
       '--model-id', opts.modelId,
     ],
@@ -1085,7 +1147,9 @@ test('M1: CLI fallback summary strictly releases resident llama-server before sp
         summary: { summary: 'CLI summary' },
         metadata: {
           language: 'en',
-          languageSource: 'userConfirmed',
+          languageSource: 'chosen',
+          transcriptLanguage: 'en',
+          languageCheck: 'passed',
           modelId: 'qwen3.5-9b-q4-k-m',
           languagePolicyVersion: 'summary-language-v6',
           sourceTranscriptHash: sourceHash,
@@ -1253,7 +1317,8 @@ test('M1: CLI fallback summary strictly releases resident llama-server before sp
 
   const res = await summaryHandlers['generate-summary']({ sender: {} }, {
     meetingId: 'm_cli',
-    transcriptLanguage: 'en',
+    summaryLanguage: 'en',
+    summaryLanguageSource: 'chosen',
     sourceTranscriptHash: sourceHash,
     modelId: 'qwen3.5-9b-q4-k-m',
     profile: 'balanced',
@@ -1439,7 +1504,8 @@ test('cancelling a borrowed summary recycles the resident llama-server so slot 0
 
   const genPromise = summaryHandlers['generate-summary']({ sender: {} }, {
     meetingId: 'm_cancel',
-    transcriptLanguage: 'en',
+    summaryLanguage: 'en',
+    summaryLanguageSource: 'chosen',
     sourceTranscriptHash: sourceHash,
     modelId: 'qwen3.5-9b-q4-k-m',
     profile: 'balanced',
@@ -1646,7 +1712,8 @@ test('generate-summary refuses a runtime that needs Repair before spawning summa
         () => handlers['generate-summary']({}, {
           meetingId: 'meeting_1',
           modelId: 'gemma-4-e4b',
-          transcriptLanguage: 'en',
+          summaryLanguage: 'en',
+          summaryLanguageSource: 'chosen',
           sourceTranscriptHash: hash,
         }),
         (err) => err && err.code !== 'SUMMARY_RUNTIME_REPAIR_REQUIRED'
@@ -1661,7 +1728,8 @@ test('generate-summary refuses a runtime that needs Repair before spawning summa
       () => handlers['generate-summary']({}, {
         meetingId: 'meeting_1',
         modelId: 'gemma-4-e4b',
-        transcriptLanguage: 'en',
+        summaryLanguage: 'en',
+        summaryLanguageSource: 'chosen',
         sourceTranscriptHash: hash,
       }),
       (err) => err
@@ -1834,7 +1902,8 @@ test('generate-summary forwards whitelisted errorCode and enriches errorDetails 
 
   await assert.rejects(() => handlers['generate-summary']({}, {
     meetingId: 'meeting_1',
-    transcriptLanguage: 'en',
+    summaryLanguage: 'en',
+    summaryLanguageSource: 'chosen',
     sourceTranscriptHash: hash,
   }));
 
@@ -1942,7 +2011,8 @@ test('generate-summary does not start the runner when its job temp folder cannot
   await assert.rejects(
     () => handlers['generate-summary']({}, {
       meetingId: 'meeting_1',
-      transcriptLanguage: 'en',
+      summaryLanguage: 'en',
+      summaryLanguageSource: 'chosen',
       sourceTranscriptHash: hash,
     }),
     /Could not create a temporary folder for this summary/,
@@ -2043,7 +2113,8 @@ test('cancelling a summary removes only that job temp folder after the child exi
 
   const genPromise = handlers['generate-summary']({}, {
     meetingId: 'm_tmp_cancel',
-    transcriptLanguage: 'en',
+    summaryLanguage: 'en',
+    summaryLanguageSource: 'chosen',
     sourceTranscriptHash: hash,
   });
   await spawned;

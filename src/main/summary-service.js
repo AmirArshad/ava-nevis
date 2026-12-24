@@ -46,9 +46,12 @@ const {
 const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
+const { resolveRecordingLanguage } = require('../renderer/summary-language-helpers');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const { hashTranscriptTextLF } = require('./transcript-hashes');
 const { isTranscriptWithoutSpeech } = require('../main-process/transcript-speech');
+
+const TRANSCRIPT_CHANGED_MESSAGE = 'The transcript has changed. Open the summary window and try again.';
 
 const SUMMARY_JOB_TEMP_DIR_NAME_RE = /^avanevis-summary-[A-Za-z0-9._-]+$/;
 
@@ -230,7 +233,7 @@ function createSummaryService(deps) {
     ipcMain.handle('generate-summary', async (event, options = {}) => {
       assertTrustedRendererSender(event);
 
-      const { meetingId, profile, modelId, transcriptLanguage, sourceTranscriptHash, template } = options;
+      const { meetingId, profile, modelId, summaryLanguage, summaryLanguageSource, sourceTranscriptHash, template } = options;
       if (!meetingId) {
         throw new Error('generate-summary requires a meetingId');
       }
@@ -241,6 +244,9 @@ function createSummaryService(deps) {
 
       if (isQuitCommitted()) {
         throw new Error('Cannot generate a summary while the app is quitting.');
+      }
+      if (summaryLanguageSource !== 'recording' && summaryLanguageSource !== 'chosen') {
+        throw new Error('generate-summary requires a summaryLanguageSource of recording or chosen');
       }
 
       if (activeSummaryGeneration) {
@@ -435,13 +441,19 @@ function createSummaryService(deps) {
         throw new Error('The selected summary model is unavailable. Choose another installed model.');
       }
       const languagePolicy = getSummaryLanguagePolicy(selectedModelId, platform, arch);
-      if (!languagePolicy.languages.includes(transcriptLanguage)) {
+      if (!languagePolicy.languages.includes(summaryLanguage)) {
         clearActiveSummaryGeneration();
-        throw new Error('Summaries are not available for this transcript language with the installed model. Confirm a supported predominant transcript language.');
+        throw new Error('The installed model cannot write a summary in this language. Choose another language or model.');
       }
       if (!/^sha256:[a-f0-9]{64}$/.test(sourceTranscriptHash || '')) {
         clearActiveSummaryGeneration();
-        throw new Error('Confirm the transcript language before generating a summary.');
+        throw new Error('generate-summary requires the hash of the transcript');
+      }
+      // Main's own answer, from the words it has just read. A language the page sends is not used.
+      const transcriptLanguage = resolveRecordingLanguage(meeting, languagePolicy.languages);
+      if (summaryLanguageSource === 'recording' && summaryLanguage !== transcriptLanguage) {
+        clearActiveSummaryGeneration();
+        throw new Error('The language of this recording has changed. Open the summary window and try again.');
       }
       const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch);
       if (!artifact) {
@@ -458,7 +470,7 @@ function createSummaryService(deps) {
         transcriptPath = assertSafeExistingTranscriptPath(meeting.transcriptPath);
         const transcriptText = await fs.promises.readFile(transcriptPath, 'utf8');
         if (hashTranscriptTextLF(transcriptText) !== sourceTranscriptHash) {
-          throw new Error('Transcript changed. Confirm the transcript language again.');
+          throw new Error(TRANSCRIPT_CHANGED_MESSAGE);
         }
         if (isTranscriptWithoutSpeech(transcriptText)) {
           throw new Error('No speech was found in this recording, so there is nothing to summarize.');
@@ -598,7 +610,7 @@ function createSummaryService(deps) {
           throw repairError;
         }
         if (getSummaryLanguagePolicy(selectedModelId, platform, arch).version !== languagePolicy.version
-          || !getSummaryLanguagePolicy(selectedModelId, platform, arch).languages.includes(transcriptLanguage)
+          || !getSummaryLanguagePolicy(selectedModelId, platform, arch).languages.includes(summaryLanguage)
           || JSON.stringify(admittedStatus.features.summary.runtimeCache?.runtimeArtifact) !== JSON.stringify(aiStatus.features.summary.runtimeCache?.runtimeArtifact)
           || admittedStatus.features.summary.runtimeCache?.runtimeDir !== aiStatus.features.summary.runtimeCache?.runtimeDir
           || admittedStatus.features.summary.modelId !== selectedModelId
@@ -771,6 +783,8 @@ function createSummaryService(deps) {
           profile: profile || 'balanced',
           modelLabel: artifact.modelLabel || artifact.modelId,
           modelId: selectedModelId,
+          summaryLanguage,
+          summaryLanguageSource,
           transcriptLanguage,
           sourceTranscriptHash,
           inferenceDescriptor: withSummaryKvCacheType(
@@ -904,13 +918,15 @@ function createSummaryService(deps) {
               throw new Error('Summary generation returned an invalid result payload.');
             }
 
-            if (result.metadata.language !== transcriptLanguage
-              || result.metadata.languageSource !== 'userConfirmed'
+            if (result.metadata.language !== summaryLanguage
+              || result.metadata.languageSource !== summaryLanguageSource
+              || result.metadata.transcriptLanguage !== transcriptLanguage
+              || !['passed', 'unsure'].includes(result.metadata.languageCheck)
               || result.metadata.modelId !== selectedModelId
               || result.metadata.languagePolicyVersion !== languagePolicy.version
               || result.metadata.sourceTranscriptHash !== sourceTranscriptHash
               || hashTranscriptTextLF(await fs.promises.readFile(transcriptPath, 'utf8')) !== sourceTranscriptHash) {
-              throw new Error('Summary language provenance or transcript changed. Confirm the transcript language and retry.');
+              throw new Error('The transcript has changed, or the summary does not match the request. Open the summary window and try again.');
             }
 
             // Enter metadata phase before renames so quit/cancel cannot abort
@@ -941,8 +957,10 @@ function createSummaryService(deps) {
               : null;
             const summaryMetadata = {
               status: 'completed',
-              language: transcriptLanguage,
-              languageSource: 'userConfirmed',
+              language: summaryLanguage,
+              languageSource: summaryLanguageSource,
+              transcriptLanguage,
+              languageCheck: result.metadata.languageCheck,
               languagePolicyVersion: languagePolicy.version,
               modelId: selectedModelId,
               modelProfile: result.metadata.profile,

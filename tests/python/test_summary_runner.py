@@ -32,7 +32,8 @@ def test_json_repair_bounds_invalid_output_in_utf8_bytes():
 
     for raw in ['x' * 13000, '错' * 12000, '🙂' * 12000]:
         prompt = build_json_repair_prompt(raw, 'zh', 'Complete grounded source 讨论项目')
-        quoted = prompt.split('Invalid model output (quoted data):\n\n', 1)[1]
+        quoted, reminder = prompt.split('Invalid model output (quoted data):\n\n', 1)[1].rsplit('\n\n', 1)
+        assert reminder == 'End of the source. Write the summary in Chinese (zh).'
         assert len(quoted.encode('utf-8')) <= 12000
         assert quoted == raw[:len(quoted)]
         assert '\ufffd' not in quoted
@@ -103,7 +104,7 @@ def test_generate_summary_from_segments_runs_chunk_and_merge_prompts():
             return json.dumps({'summary': 'Final summary', 'topics': [{'title': 'Launch'}]})
         return json.dumps({'summary': 'Chunk summary', 'topics': [{'title': 'Launch'}]})
 
-    summary = generate_summary_from_segments(
+    summary, _check = generate_summary_from_segments(
         meeting_id='20260107_104555',
         segments=[
             {'start': 0, 'end': 60, 'speaker': 'Speaker 1', 'text': 'Launch approved. ' * 2000},
@@ -126,7 +127,7 @@ def test_generate_summary_from_segments_skips_merge_for_single_chunk():
         calls.append((prompt_path, max_tokens))
         return json.dumps({'summary': 'Single chunk summary', 'topics': [{'title': 'Launch'}]})
 
-    summary = generate_summary_from_segments(
+    summary, _check = generate_summary_from_segments(
         meeting_id='20260107_104555',
         segments=[{'start': 0, 'end': 1, 'speaker': 'Speaker 1', 'text': 'Launch approved'}],
         runtime={'runtime': 'llama.cpp'},
@@ -156,7 +157,7 @@ def test_untimed_transcript_never_saves_model_invented_timestamps():
 
     for repeat, calls in ((1, 1), (2000, 3)):
         prompts.clear()
-        summary = generate_summary_from_segments(
+        summary, _check = generate_summary_from_segments(
             meeting_id='20260107_104555',
             segments=[
                 {'speaker': 'Speaker 1', 'text': 'Launch approved. ' * repeat},
@@ -178,7 +179,7 @@ def test_untimed_transcript_never_saves_model_invented_timestamps():
 
 
 def test_timed_transcript_keeps_summary_timestamps():
-    summary = generate_summary_from_segments(
+    summary, _check = generate_summary_from_segments(
         meeting_id='20260107_104555',
         segments=[
             {'start': 0, 'end': 140, 'speaker': 'Speaker 1', 'text': 'Launch approved'},
@@ -211,7 +212,7 @@ def test_generate_summary_from_segments_retries_malformed_json_once():
             return json.dumps({'summary': 'Final summary', 'topics': []})
         return 'not json'
 
-    summary = generate_summary_from_segments(
+    summary, _check = generate_summary_from_segments(
         meeting_id='20260107_104555',
         segments=[
             {'start': 0, 'end': 60, 'text': 'Discussed launch. ' * 2000},
@@ -243,7 +244,7 @@ def test_generate_summary_from_segments_regenerates_ungrounded_denial():
         calls.append(prompt_path)
         return next(responses)
 
-    summary = generate_summary_from_segments(
+    summary, _check = generate_summary_from_segments(
         meeting_id='20260710_165125',
         segments=[{
             'start': 3,
@@ -433,7 +434,7 @@ def test_summary_runner_persists_tag_template_metadata_and_defaults_untagged_to_
             'ideas_explored': [{'idea': 'Guided checklist', 'notes': 'Reduces drop-off', 'timestamp': '00:12'}],
         })
 
-    res_tagged = generate_summary_from_segments(
+    res_tagged, _check = generate_summary_from_segments(
         meeting_id='m_tag_1',
         segments=[{'start': 0, 'end': 10, 'speaker': 'Speaker 1', 'text': 'Let us brainstorm onboarding ideas.'}],
         runtime={'modelName': 'Qwen-Test'},
@@ -452,7 +453,7 @@ def test_summary_runner_persists_tag_template_metadata_and_defaults_untagged_to_
         assert '"outcomes_and_takeaways"' in text
         return json.dumps({'summary': 'General recording overview.', 'key_points': []})
 
-    res_untagged = generate_summary_from_segments(
+    res_untagged, _check = generate_summary_from_segments(
         meeting_id='m_untagged_1',
         segments=[{'start': 0, 'end': 8, 'speaker': 'Speaker 1', 'text': 'General note taking.'}],
         runtime={'modelName': 'Qwen-Test'},
@@ -724,7 +725,7 @@ def test_summary_runner_regenerates_concisely_on_truncation_without_quoting_runa
             "open_questions": [],
         })
 
-    result = generate_summary_from_segments(
+    result, _check = generate_summary_from_segments(
         meeting_id="m-trunc",
         segments=[{"start": 5.0, "end": 12.0, "speaker": "Alex", "text": "We reviewed the rollout plan and next steps."}],
         runtime={"contextTokens": 32768},
@@ -1229,7 +1230,7 @@ def test_final_merge_batches_when_chunk_summaries_exceed_server_context(tmp_path
     ]
 
     try:
-        summary = sr.generate_summary_from_segments(
+        summary, _check = sr.generate_summary_from_segments(
             meeting_id="m-batch-merge",
             segments=segments,
             runtime={
@@ -1275,7 +1276,7 @@ def test_json_repair_shrinks_quoted_output_when_over_budget(tmp_path):
             return "not-json " + ("x" * 10000)
         return json.dumps({"summary": "Repaired cleanly.", "topics": []})
 
-    result = sr.run_summary_prompt_with_repair(
+    result, _check = sr.run_summary_prompt_with_repair(
         meeting_id="m-repair-fit",
         runtime={},
         prompt_path=prompt_path,

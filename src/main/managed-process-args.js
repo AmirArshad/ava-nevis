@@ -65,7 +65,7 @@ function createManagedProcessArgs(context) {
     ];
   }
 
-  function buildSummaryArgs({ meetingId, transcriptPath, runtimeDir, modelPath, outputJson, outputMarkdown, speakersJsonPath, profile, modelLabel, modelId, transcriptLanguage, sourceTranscriptHash, tag = null, template, speakerNames, validateRuntime = false, inferenceDescriptor }) {
+  function buildSummaryArgs({ meetingId, transcriptPath, runtimeDir, modelPath, outputJson, outputMarkdown, speakersJsonPath, profile, modelLabel, modelId, summaryLanguage, summaryLanguageSource, transcriptLanguage, sourceTranscriptHash, tag = null, template, speakerNames, validateRuntime = false, inferenceDescriptor }) {
     const args = [
       '--meeting-id', meetingId,
       '--runtime-dir', runtimeDir,
@@ -85,7 +85,8 @@ function createManagedProcessArgs(context) {
     if (validateRuntime) {
       args.push('--validate-runtime');
     } else {
-      args.push('--transcript', transcriptPath, '--language', transcriptLanguage,
+      args.push('--transcript', transcriptPath, '--language', summaryLanguage,
+        '--language-source', summaryLanguageSource, '--transcript-language', transcriptLanguage,
         '--source-transcript-hash', sourceTranscriptHash);
       if (speakerNames && Object.keys(speakerNames).length) {
         args.push('--speaker-names-json', JSON.stringify(speakerNames));

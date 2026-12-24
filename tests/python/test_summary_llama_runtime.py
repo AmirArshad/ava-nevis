@@ -1002,8 +1002,8 @@ def test_validate_loopback_server_url_and_structured_prompt_messages():
     assert "Bob confirmed Nov 14." in c2[1]["content"]
 
     # Language checks share an identical static system prefix; quoted prose stays in user role.
-    l1 = build_language_check_messages("First sample prose.", transcript=False)
-    l2 = build_language_check_messages("Second sample prose.", transcript=False)
+    l1 = build_language_check_messages("First sample prose.")
+    l2 = build_language_check_messages("Second sample prose.")
     assert l1[0]["role"] == "system" and l1[0]["content"] == l2[0]["content"]
     assert "First sample prose." not in l1[0]["content"] and "First sample prose." in l1[1]["content"]
 

@@ -14,10 +14,10 @@ from test_summary_runner import _make_fake_llama_server
 N_CTX = 6000
 SECRET = "Zanzibar"
 KINDS = {
-    "transcript-check", "chunk", "chunk-retry", "chunk-repair",
+    "chunk", "chunk-retry", "chunk-repair",
     "merge", "merge-retry", "merge-repair", "summary-check", "other",
 }
-LANGUAGE_ANSWER = json.dumps({"language": "en", "certain": True, "share": 1.0})
+LANGUAGE_ANSWER = json.dumps({"language": "en", "certain": True})
 CHUNK_REPLY = json.dumps({"summary": f"The team reviewed the {SECRET} release plan and the next steps for testing.", "topics": []})
 
 
@@ -92,7 +92,7 @@ def test_block_lists_every_sent_prompt_with_the_size_the_server_saw(tmp_path):
     _assert_matches_server(block, completions)
     chunks = block["chunks"]
     assert chunks >= 3
-    assert _kinds(block) == ["transcript-check", *["chunk", "summary-check"] * chunks, "merge", "summary-check"]
+    assert _kinds(block) == [*["chunk", "summary-check"] * chunks, "merge", "summary-check"]
     for prompt, completion in zip(block["prompts"], completions):
         assert prompt["kind"].endswith("-check") == _is_check(completion["req"])
         assert (prompt["kind"] == "merge") == _is_merge(completion["req"])
@@ -146,10 +146,10 @@ def test_a_chunk_over_the_budget_is_split_and_its_unsent_prompt_is_not_listed(tm
 
 
 def test_a_refused_chunk_counts_as_sent_and_as_split(tmp_path):
-    sidecar, completions, _result = _run(tmp_path, on_completion=lambda _req, _t, n: _overflow() if n == 2 else None)
+    sidecar, completions, _result = _run(tmp_path, on_completion=lambda _req, _t, n: _overflow() if n == 1 else None)
     block = sidecar["runStats"]
-    assert _kinds(block) == ["transcript-check", "chunk", "chunk", "summary-check", "chunk", "summary-check", "merge", "summary-check"]
-    assert [index for index, prompt in enumerate(block["prompts"]) if prompt.get("refused") is True] == [1]
+    assert _kinds(block) == ["chunk", "chunk", "summary-check", "chunk", "summary-check", "merge", "summary-check"]
+    assert [index for index, prompt in enumerate(block["prompts"]) if prompt.get("refused") is True] == [0]
     _assert_matches_server(block, completions)
     assert (block["chunks"], block["merges"], block["splits"], block["retries"]) == (2, 1, 1, 0)
 
@@ -178,22 +178,22 @@ def test_a_refused_merge_reports_no_guess_for_prompts_nobody_measured(tmp_path):
 ])
 def test_a_repair_and_a_shorter_retry_are_named(tmp_path, first_reply, kind):
     def on_completion(_req, _tokens, number):
-        if number != 2:
+        if number != 1:
             return None
         return first_reply if isinstance(first_reply, str) else (200, first_reply)
 
     sidecar, completions, _result = _run(tmp_path, on_completion=on_completion)
     block = sidecar["runStats"]
-    assert _kinds(block) == ["transcript-check", "chunk", kind, "summary-check"]
+    assert _kinds(block) == ["chunk", kind, "summary-check"]
     assert (block["chunks"], block["merges"], block["retries"], block["splits"]) == (1, 0, 1, 0)
     _assert_matches_server(block, completions)
 
 
 def test_a_retry_after_a_failed_language_check_is_named(tmp_path):
     spanish = json.dumps({"language": "es", "certain": True})
-    sidecar, completions, _result = _run(tmp_path, on_completion=lambda _req, _t, n: spanish if n == 3 else None)
+    sidecar, completions, _result = _run(tmp_path, on_completion=lambda _req, _t, n: spanish if n == 2 else None)
     block = sidecar["runStats"]
-    assert _kinds(block) == ["transcript-check", "chunk", "summary-check", "chunk-retry", "summary-check"]
+    assert _kinds(block) == ["chunk", "summary-check", "chunk-retry", "summary-check"]
     assert block["retries"] == 1
     _assert_matches_server(block, completions)
 
@@ -218,8 +218,8 @@ def _without_route(path):
 def test_an_estimate_is_never_reported_as_a_size(tmp_path, path):
     sidecar, completions, _result = _run(tmp_path, prepare=_without_route(path))
     block = sidecar["runStats"]
-    assert block["prompts"] == [{"kind": "transcript-check"}, {"kind": "chunk"}, {"kind": "summary-check"}]
-    assert block["promptCount"] == len(completions) == 3
+    assert block["prompts"] == [{"kind": "chunk"}, {"kind": "summary-check"}]
+    assert block["promptCount"] == len(completions) == 2
     assert block["contextTokens"] == N_CTX
 
 
@@ -235,8 +235,8 @@ def test_llama_cli_path_saves_the_block_without_token_fields(tmp_path, monkeypat
     assert completions == []
     assert block.pop("durationMs") >= 0
     assert block == {
-        "version": 1, "runtimeBuild": 13171, "chunks": 1, "merges": 0, "splits": 0, "retries": 0, "promptCount": 3,
-        "prompts": [{"kind": "transcript-check"}, {"kind": "chunk"}, {"kind": "summary-check"}],
+        "version": 1, "runtimeBuild": 13171, "chunks": 1, "merges": 0, "splits": 0, "retries": 0, "promptCount": 2,
+        "prompts": [{"kind": "chunk"}, {"kind": "summary-check"}],
     }
 
 
@@ -272,14 +272,14 @@ def test_a_fault_in_the_numbers_never_costs_the_summary(tmp_path, monkeypatch, b
         raise RuntimeError("stats fault")
 
     monkeypatch.setattr(rs, broken, fail)
-    sidecar, _completions, result = _run(tmp_path, on_completion=lambda _req, _t, n: _overflow() if n == 2 else None)
+    sidecar, _completions, result = _run(tmp_path, on_completion=lambda _req, _t, n: _overflow() if n == 1 else None)
     assert result["status"] == "completed"
     assert SECRET in sidecar["summary"]["summary"]
     assert ("runStats" in sidecar) == (broken != "_bounded_int")
 
 
-@pytest.mark.parametrize("damage", [None, "text", 7, [], {"prompts": "x"}, {"prompts": [None, {"kind": 3, "tokens": "many"}]}])
-def test_history_opens_a_summary_with_a_missing_or_damaged_block(tmp_path, damage):
+@pytest.mark.parametrize("damage", [None, "text", 7, [], {"prompts": "x"}, {"version": 1, "prompts": [{"kind": "transcript-check", "tokens": 300}, {"kind": "chunk"}]}, {"prompts": [None, {"kind": 3, "tokens": "many"}]}])
+def test_history_opens_a_summary_with_a_missing_damaged_or_older_block(tmp_path, damage):
     recordings = tmp_path / "recordings"
     manager = MeetingManager(recordings_dir=str(recordings))
     base = recordings / "meeting_20260107_104555"

@@ -10,9 +10,9 @@ from __future__ import annotations
 import json
 import re
 
-from .summary_language import language_instruction, summary_prose
-from .language_labels import LANGUAGE_LABELS, PROFILE_LABELS, get_localized_labels
-from .summary_grounding import LOCALIZED_DENIAL_RES
+from .summary_language import language_instruction, language_reminder, summary_prose
+from .language_labels import PROFILE_LABELS, get_localized_labels
+from .summary_grounding import denies_transcript
 from .templates import (
     SCHEMA_PLACEHOLDER_SUMMARY,
     get_template,
@@ -605,10 +605,12 @@ def build_chunk_summary_messages(
     *,
     profile: str = "balanced",
     language: Optional[str] = None,
+    transcript_language: Optional[str] = None,
     tag: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """Build structured [system, user] messages for one transcript chunk.
 
+    `language` is the language of the summary, `transcript_language` what the speech is mainly in.
     Keeps the trusted static instructions in ``role: system`` (byte-identical
     across chunks for KV-cache prefix reuse) and untrusted transcript data
     strictly in ``role: user``.
@@ -617,7 +619,7 @@ def build_chunk_summary_messages(
     system_text = "\n\n".join([
         template["persona"],
         no_thinking_instruction(),
-        language_instruction(language) if language else "Write summary prose in the transcript language.",
+        language_instruction(language, transcript_language) if language else "Write summary prose in the transcript language.",
         build_profile_instruction(profile, template["template_id"]),
         summary_json_schema_instruction(template["template_id"]),
         template["chunk_instructions"],
@@ -626,6 +628,7 @@ def build_chunk_summary_messages(
     user_text = "\n\n".join([
         f"Chunk {chunk.get('index', 1)} transcript:",
         sanitize_prompt_control_tokens(chunk.get("text", "")),
+        *([language_reminder(language)] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},
@@ -638,10 +641,13 @@ def build_chunk_summary_prompt(
     *,
     profile: str = "balanced",
     language: Optional[str] = None,
+    transcript_language: Optional[str] = None,
     tag: Optional[str] = None,
 ) -> str:
     """Build the local LLM prompt for one transcript chunk."""
-    messages = build_chunk_summary_messages(chunk, profile=profile, language=language, tag=tag)
+    messages = build_chunk_summary_messages(
+        chunk, profile=profile, language=language, transcript_language=transcript_language, tag=tag,
+    )
     return "\n\n".join(msg["content"] for msg in messages)
 
 
@@ -669,6 +675,7 @@ def build_final_merge_messages(
     user_text = "\n\n".join([
         "Validated chunk summaries JSON:",
         sanitize_prompt_control_tokens(json.dumps(normalized_summaries, ensure_ascii=False, indent=2)),
+        *([language_reminder(language)] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},
@@ -847,17 +854,13 @@ def assert_summary_grounded_in_transcript(
     summary: Dict[str, Any],
     chunk_text: str,
     *,
-    language: Optional[str] = None,
     tag: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Reject summaries that deny transcript content when speech was provided."""
     normalized = validate_summary_json(summary, tag=tag)
     if not transcript_chunk_has_speech(chunk_text):
         return normalized
-    localized_denial = LOCALIZED_DENIAL_RES.get(language)
-    if UNGROUNDED_SUMMARY_RE.search(normalized["summary"]) or (
-        localized_denial and localized_denial.search(normalized["summary"])
-    ):
+    if UNGROUNDED_SUMMARY_RE.search(normalized["summary"]) or denies_transcript(normalized["summary"]):
         raise SummaryValidationError(
             "summary denied transcript content even though speech was provided"
         )
