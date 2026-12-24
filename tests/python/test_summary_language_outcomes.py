@@ -245,14 +245,25 @@ def test_a_certain_other_language_is_a_mismatch_in_any_format(tmp_path, check, t
 
 
 @pytest.mark.parametrize('check', ['transcript', 'summary'])
+@pytest.mark.parametrize('text', [SHORT_ENGLISH, LONG_ENGLISH], ids=['short', 'long'])
 @pytest.mark.parametrize('language,named', [
     ('en', 'en-GB'), ('en', 'English'), ('en', 'ENGLISH'), ('en', ' EN '), ('zh', 'zh-Hant-TW'), ('zh', 'chinese'),
+    ('en', 'EN'), ('en', 'en-us'), ('en', 'en_US'), ('zh', 'zh-cn'), ('zh', 'zh_CN'),
 ])
-def test_the_expected_language_is_accepted_by_code_or_english_name(tmp_path, check, language, named):
-    assert _refusal(check, LONG_ENGLISH, {'language': named, 'certain': True, 'share': 1}, tmp_path, language) == (None, 1)
+def test_the_expected_language_is_accepted_by_code_or_english_name(tmp_path, check, text, language, named):
+    assert _refusal(check, text, {'language': named, 'certain': True, 'share': 1}, tmp_path, language) == (None, 1)
 
 
-@pytest.mark.parametrize('named', ['unknown', 'Unknown', '', ' ', None, 7, ['bg']])
+@pytest.mark.parametrize('check', ['transcript', 'summary'])
+@pytest.mark.parametrize('text', [SHORT_ENGLISH, LONG_ENGLISH], ids=['short', 'long'])
+@pytest.mark.parametrize('language,named', [
+    ('es', 'pt'), ('es', 'pt_BR'), ('es', 'ca-es'), ('en', 'enm'), ('en', 'e'), ('en', 'x-en'), ('en', '_en'), ('en', 'en us'),
+])
+def test_only_a_first_part_that_is_exactly_the_expected_code_counts(tmp_path, check, text, language, named):
+    assert _refusal(check, text, {'language': named, 'certain': True, 'share': 1}, tmp_path, language) == (MISMATCH, 1)
+
+
+@pytest.mark.parametrize('named', ['unknown', 'Unknown', 'und', 'UND', 'mixed', 'Mixed', '', ' ', None, 7, ['bg']])
 def test_an_answer_without_a_language_is_never_a_mismatch(tmp_path, named):
     answer = {'language': named, 'certain': True, 'share': 1}
     assert _refusal('transcript', SHORT_ENGLISH, answer, tmp_path)[0] == TOO_LITTLE

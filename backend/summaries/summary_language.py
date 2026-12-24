@@ -206,10 +206,9 @@ def _letter_count(prose: str) -> int:
 
 
 def _names_language(value: Any, language: str) -> bool:
-    """Does the model's answer name this language, by its code or its English name?"""
-    if detected_language_code(value) == language:
-        return True
-    return str(value).strip().casefold() in (language, LANGUAGE_NAMES.get(language, language).casefold())
+    """Does the model's answer name this language, by its code (en, en-US, en_us) or its English name?"""
+    text = str(value).strip().casefold()
+    return re.split("[-_]", text)[0] == language or text == LANGUAGE_NAMES.get(language, language).casefold()
 
 
 def _slice_language_sample(prose: str, limit: int) -> str:
@@ -320,7 +319,7 @@ def _find_refusal(
             return None
         return UNCLEAR
     # Certain of anything else is another language, in whatever format the model names it.
-    if certain is True and isinstance(named, str) and named.strip().casefold() not in ("", "unknown"):
+    if certain is True and isinstance(named, str) and named.strip().casefold() not in ("", "unknown", "und", "mixed"):
         return MISMATCH
     return TOO_LITTLE if short else UNCLEAR
 
