@@ -9,7 +9,7 @@ and whole-session RAM buffers.
 Key features:
 - Separate mic and desktop audio capture using WASAPI
 - Timestamp-aware desktop spool writes (WASAPI loopback only sends callbacks
-  when audio is playing; silence is materialized on disk)
+  while a stream plays on the device; silence is materialized on disk)
 - Bounded post-processing mix with minimal enhancement for natural sound quality
 - High-quality Opus compression via ffmpeg
 
@@ -18,6 +18,7 @@ Module structure:
 - streaming_post_processor.py: Bounded finalization (resample/enhance/mix/encode)
 - track_spool.py / capture_manifest.py: Durable capture segments
 - track_placement.py: Where each block of audio belongs in its track
+- windows_silent_output.py: Plays silence, so that the end of a short sound arrives
 """
 
 import sys
@@ -88,6 +89,7 @@ from .constants import (
 )
 from .track_placement import TrackPlacement, awake_seconds
 from .windows_callback_health import evaluate_callback_stalls
+from .windows_silent_output import LoopbackPlacement, SilentOutput, is_silence
 from .windows_timing_report import print_timing_report
 from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
@@ -127,6 +129,7 @@ class AudioRecorder:
 
     _hold = NOT_HELD
     end_reason = None
+    _silent_output = SilentOutput()
     # Places audio, times the preroll and watches the callbacks.
     capture_clock = staticmethod(awake_seconds)
 
@@ -297,6 +300,7 @@ class AudioRecorder:
         # Streams
         self.mic_stream = None
         self.desktop_stream = None
+        self._silent_output = SilentOutput()
 
         # Callback watchdog to detect audio stream stalls
         self.last_mic_callback_time = None
@@ -533,7 +537,10 @@ class AudioRecorder:
                         "Capture spool was not ready when desktop audio arrived."
                     )
                     return (in_data, pyaudio.paContinue)
-                self._desktop_placement.add(gated_data, current_time, self._timeline_start())
+                # A muted sound is a sound: ask what the device delivered.
+                silent = self._silent_output.started and is_silence(in_data)
+                place = self._desktop_placement.add_silence if silent else self._desktop_placement.add
+                place(gated_data, current_time, self._timeline_start())
 
         return (in_data, pyaudio.paContinue)
 
@@ -571,7 +578,7 @@ class AudioRecorder:
     def check_desktop_stream(self) -> None:
         """Tell the user when the system closed the desktop stream. Without a microphone, end the recording.
 
-        No callbacks alone mean nothing: none arrive while the computer plays nothing.
+        No callbacks alone mean nothing: without the silent output none arrive while nothing plays.
         """
         if self._desktop_stream_lost or not self.is_recording or self.desktop_stream is None:
             return
@@ -699,7 +706,7 @@ class AudioRecorder:
                 dtype="<i2",
                 max_silence_gap_s=None,
             )
-            self._desktop_placement = TrackPlacement(
+            self._desktop_placement = LoopbackPlacement(
                 self.loopback_sample_rate, self.loopback_channels, self._write_desktop)
         self._capture_manifest.set_primary_track("mic" if self.include_mic else "desktop")
 
@@ -1112,6 +1119,10 @@ class AudioRecorder:
         _send_event_message("recording_started", "Recording started!")
         self._hold.recorder_ready(self, _send_event_message)
         print("Recording started!", file=sys.stderr)
+        # Last, because a sleeping device can take its time and nothing depends on it.
+        if self.include_desktop:
+            self._silent_output.start(
+                self.pa, self.loopback_device_id, self.loopback_sample_rate, self.chunk_size)
 
     def stop_recording(self):
         """Stop recording and mix the audio."""
@@ -1179,6 +1190,8 @@ class AudioRecorder:
         # Safety net when stop_recording did not run (should be rare after CLI fix).
         if self._mic_spool is not None or self._desktop_spool is not None or self._capture_manifest is not None:
             self._release_capture_spools()
+        # Only here, where the recording is saved and reported and a driver that hangs costs nothing.
+        self._silent_output.close()
         if self.pa:
             self.pa.terminate()
             self.pa = None
