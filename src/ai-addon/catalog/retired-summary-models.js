@@ -16,7 +16,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
   {
     id: 'bonsai-2-27b-q2-0',
     label: 'Bonsai 2 27B',
-    description: '27B-class ternary model packed into a 12 GB GPU footprint with a compact 32k context cache.',
+    description: 'Earlier model for longer recordings.',
     languageSupport: 'unstated',
     makerUrl: 'https://huggingface.co/prism-ml/Ternary-Bonsai-2-27B-gguf',
     retired: true,
@@ -49,7 +49,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
   {
     id: 'qwen3.5-4b-q4-k-m',
     label: 'Qwen3.5 4B',
-    description: 'Uses less memory for quick recaps and simple questions.',
+    description: 'Earlier small model for quick summaries and simple questions.',
     languageSupport: 'many',
     makerUrl: 'https://huggingface.co/Qwen/Qwen3.5-4B',
     retired: true,
@@ -83,7 +83,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
   {
     id: 'ministral-3-14b',
     label: 'Ministral 3 14B',
-    description: 'Fast non-reasoning 14B instruction model for crisp answers and recaps.',
+    description: 'Earlier balanced model for crisp answers and summaries.',
     languageSupport: 'many',
     makerUrl: 'https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512',
     retired: true,
@@ -114,7 +114,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
   {
     id: 'qwen3.8-27b',
     label: 'Qwen 3.8 27B',
-    description: 'High-capability 27B hybrid-attention model for demanding analysis on workstation hardware.',
+    description: 'Earlier large model for demanding analysis on devices with more graphics or Mac memory.',
     languageSupport: 'unstated',
     makerUrl: 'https://huggingface.co/Qwen/Qwen3.8-27B',
     retired: true,
@@ -145,7 +145,7 @@ const RETIRED_SUMMARY_MODELS = deepFreeze([
     profiles: SUMMARY_PROFILES.map((profile) => profile.id),
   },
   {
-    ...gemmaSummaryModel('gemma-4-e4b', 'Gemma 4 E4B', 'An option for follow-up questions about details across recordings.', { gpu: 8, unified: 16, minRuntimeBytes: 5331582976 }, { tier: 'balanced', runtimeCatalog: 'gemma', makerUrl: 'https://huggingface.co/google/gemma-4-E4B-it' }),
+    ...gemmaSummaryModel('gemma-4-e4b', 'Gemma 4 E4B', 'Earlier balanced model for follow-up questions across recordings.', { gpu: 8, unified: 16, minRuntimeBytes: 5331582976 }, { tier: 'balanced', runtimeCatalog: 'gemma', makerUrl: 'https://huggingface.co/google/gemma-4-E4B-it' }),
     retired: true,
     replacedByModelId: 'qwen3.5-9b-q4-k-m',
     replacedByLabel: 'Qwen3.5 9B',
