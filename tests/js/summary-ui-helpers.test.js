@@ -210,6 +210,8 @@ test('summary, Chat, copy and export wait for a transcript and say why', () => {
     ['failed', { transcriptionStatus: 'failed', transcriptionError: 'boom' }, {}, 'transcribe'],
     ['failed, unsupported language', { transcriptionStatus: 'failed' }, { retryAvailable: false }, 'none'],
     ['pending placeholder', { transcriptionStatus: 'pending', transcript: placeholder }, {}, 'pending'],
+    ['pending, waits for the user', { transcriptionStatus: 'pending', transcript: placeholder }, { waitsForUser: true }, 'transcribe'],
+    ['pending, waits for the user, unsupported language', { transcriptionStatus: 'pending' }, { waitsForUser: true, retryAvailable: false }, 'none'],
     ['completed', withText, {}, 'available'],
     ['failed retry that kept its transcript', { ...withText, transcriptionStatus: 'failed' }, {}, 'available'],
     ['completed, details not loaded', { transcriptionStatus: 'completed' }, { loaded: false }, 'available'],

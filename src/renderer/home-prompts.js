@@ -92,9 +92,13 @@ let currentMeetingTranscriptGate = { available: true, state: 'available', reason
 
 function updateTranscriptActions(meeting, { loaded = true } = {}) {
   const audioOnly = isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || ''));
+  const waitsForUser = waitsForTranscribe(meeting, getTranscriptionRetryContext());
+  const retry = getMeetingRetry(meeting);
   currentMeetingTranscriptGate = getTranscriptActionGate(meeting, {
     loaded,
-    retryAvailable: !isMeetingTranscriptionRetryable(meeting) || canStillBeTranscribed(meeting, getMeetingRetry(meeting)),
+    waitsForUser,
+    retryAvailable: !isMeetingTranscriptionRetryable(meeting)
+      || (waitsForUser ? retry.available : canStillBeTranscribed(meeting, retry)),
     ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),
   });
   const { available, reason } = currentMeetingTranscriptGate;

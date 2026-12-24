@@ -12,6 +12,14 @@ let prefetchExpiryTimer = null;
 const PREFETCHED_MEETING_TTL_MS = 3000;
 const PREFETCHED_MEETING_MAX_ENTRIES = 12;
 const checkedMeetingIds = new Set();
+/** What a row says about a recording without a finished transcription. */
+const RECORDING_STATUS_LABELS = Object.freeze({
+  audioOnly: 'Audio only',
+  languageUnavailable: 'Language not supported',
+  failed: 'Transcription failed',
+  waitsForUser: 'Not transcribed',
+  pending: 'Awaiting transcription',
+});
 
 function getMeetingDetailGeneration(meetingId) {
   const key = String(meetingId || '');
@@ -300,13 +308,14 @@ function createMeetingListItem(meeting) {
       ? 'meeting-item-duration meeting-item-audio-only-badge'
       : 'meeting-item-duration';
     const retry = getMeetingRetry(meeting);
+    const waitsForUser = waitsForTranscribe(meeting, getTranscriptionRetryContext());
     const languageUnavailable = (meeting.transcriptionStatus === 'failed' || meeting.transcriptionStatus === 'pending')
-      && isUnsupportedLanguageCode(retry.code) && !canStillBeTranscribed(meeting, retry);
-    statusTag.textContent = audioOnly
-      ? 'Audio only'
-      : (languageUnavailable
-        ? 'Language not supported'
-        : (meeting.transcriptionStatus === 'failed' ? 'Transcription failed' : 'Awaiting transcription'));
+      && isUnsupportedLanguageCode(retry.code) && (waitsForUser || !canStillBeTranscribed(meeting, retry));
+    let status = meeting.transcriptionStatus === 'failed' ? 'failed' : 'pending';
+    if (audioOnly) status = 'audioOnly';
+    else if (languageUnavailable) status = 'languageUnavailable';
+    else if (waitsForUser) status = 'waitsForUser';
+    statusTag.textContent = RECORDING_STATUS_LABELS[status];
     metaRow.append(date, duration, statusTag);
     if (tagPill) metaRow.appendChild(tagPill);
   } else {

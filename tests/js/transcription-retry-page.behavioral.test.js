@@ -350,6 +350,7 @@ test('a language that only the other engine can transcribe reads its status and 
 // The resume at start-up leaves this recording for the user: nothing usable is saved and only Qwen3-ASR is installed.
 const waiting = (extra = {}) => failed({ transcriptionStatus: 'pending', transcriptionError: undefined, ...extra });
 const { ACTIVITY_CHIP_LABELS } = require('../../src/renderer/transcription-activity-helpers');
+const { TRANSCRIPT_GATES } = require('../../src/renderer/summary-ui-helpers');
 const chip = (view) => view.activity().querySelector('.activity-chip');
 
 test('Activity says that a recording waits for the user, and offers Retry instead of Cancel', () => {
@@ -409,4 +410,39 @@ test('an open recording stops saying "Awaiting transcription" when a late status
   assert.equal(view.pane().match(/has not been transcribed yet/g).length, 1);
   view.status({ status: 'not-installed' }, QWEN_READY);
   assert.equal(view.pane().match(/has not been transcribed yet/g).length, 1, 'said once');
+});
+
+test('the recordings list does not say "Awaiting transcription" for a recording that waits for the user', () => {
+  const badge = (options) => {
+    const view = open(options);
+    view.page.renderMeetingList();
+    return view.byId('meeting-list').querySelectorAll('.meeting-item').find((row) => row.textContent.includes('Standup')).textContent;
+  };
+  const labels = loadRendererPage().run('RECORDING_STATUS_LABELS');
+  assert.ok(badge({ meeting: waiting() }).includes(labels.waitsForUser));
+  assert.ok(badge({ meeting: waiting({ language: 'bg' }) }).includes(labels.languageUnavailable), 'the installed engine cannot take it');
+  assert.ok(badge({ meeting: waiting(), parakeet: { status: 'ready' } }).includes(labels.pending));
+  assert.ok(badge({ meeting: failed() }).includes(labels.failed));
+});
+
+test('Summary, Chat, Copy and Export ask to transcribe a recording that waits for the user, also after a late status', async () => {
+  const reasons = (view) => ['ask-meeting-in-chat-btn', 'copy-transcript-btn', 'save-meeting-transcript-btn']
+    .map((id) => { const button = view.byId(id); return [button.disabled, button.title]; });
+  const all = (state) => Array(3).fill([true, TRANSCRIPT_GATES[state].reason]);
+  const gate = (view) => view.run('currentMeetingTranscriptGate');
+
+  const view = open({ meeting: waiting() });
+  await view.page.selectMeeting('7');
+  assert.deepEqual([reasons(view), gate(view).summaryMessage], [all('transcribe'), TRANSCRIPT_GATES.transcribe.summaryMessage]);
+
+  const late = open({ meeting: waiting(), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
+  await late.page.selectMeeting('7');
+  assert.deepEqual(reasons(late), all('pending'));
+  late.status({ status: 'not-installed' }, QWEN_READY);
+  assert.deepEqual(reasons(late), all('transcribe'));
+
+  // Without a button that transcribes it, the user is not told to do so.
+  const refused = open({ meeting: waiting({ language: 'bg' }) });
+  await refused.page.selectMeeting('7');
+  assert.deepEqual([refused.button.style.display, reasons(refused)], ['none', all('none')]);
 });
