@@ -48,10 +48,10 @@ from .answer_language import (
     find_language_to_check,
     hide_language_line,
     language_note,
-    languages_to_check_first,
     longest_translation_notes,
     read_language,
     read_language_request,
+    requests_to_check_first,
     resolve_chat_language,
     split_language_line,
     translation_notes,
@@ -918,40 +918,49 @@ def execute_qa_request(payload: Dict[str, Any]) -> Dict[str, Any]:
         finally:
             reached_limit = answer_reached_limit
 
-    checked: Dict[str, Optional[str]] = {}
+    held = budget.language.requested
+    # The user's messages that can ask for a language, the newest first.
+    said = [text for text, _ in budget.language.messages]
+    # What was found for a message and a language.
+    checked: Dict[Tuple[str, str], Optional[str]] = {}
 
-    def check_request(code: str) -> Optional[str]:
+    def check_request(code: str, messages: Sequence[str]) -> Optional[str]:
         """Ask once whether the user wants the answers in this language. Whatever goes wrong here, the question goes on."""
-        if code in checked:
-            return checked[code]
-        said = [*budget.language.unseen, question]
-        reply = complete_aside(build_request_check_messages(said, code, budget.language.requested), REQUEST_CHECK_FORMAT, _REQUEST_CHECK_TOKENS)
+        reply = complete_aside(build_request_check_messages(messages, code, budget.language.requested), REQUEST_CHECK_FORMAT, _REQUEST_CHECK_TOKENS)
         words = next((parsed["words"] for parsed in json_objects(reply) if isinstance(parsed.get("words"), str)), "")
-        checked[code] = read_language_request(f"{code}: {words}", said)
-        return checked[code]
+        return read_language_request(f"{code}: {words}", messages)
 
     def follow_new_request() -> None:
-        """A request in this message wins at once over the one that holds."""
-        asked = next(filter(None, map(check_request, languages_to_check_first(question, budget.language))), None)
-        if asked == AUTO:
-            budget.language = replace(budget.language, requested="", answer=budget.language.message)
-        elif asked:
-            budget.language = replace(budget.language, requested=asked, answer=asked)
+        """A request that the model has not read yet wins at once over the one that holds."""
+        for message, code in requests_to_check_first(budget.language):
+            asked = checked[message, code] = check_request(code, [message])
+            if asked:
+                language = budget.language.message if asked == AUTO else asked
+                budget.language = replace(budget.language, requested="" if asked == AUTO else asked, answer=language, unseen=())
+                return
 
     def find_unreported_request(answer: str) -> Optional[str]:
         """A request that the model followed without a word about it."""
         written = find_language_to_check(answer, budget.language) if answer else None
-        return check_request(written) if written else None
+        left = [message for message in reversed(said) if (message, written) not in checked]
+        return check_request(written, left) if written and left else None
+
+    def find_request(messages: Sequence[str], reported: Sequence[Any]) -> Optional[str]:
+        """What was found in these messages before the answer, or else what the model said about them."""
+        found = (asked for (message, _), asked in checked.items() if message in messages)
+        return next(filter(None, (*found, *(read_language_request(request, messages) for request in reported))), None)
 
     def language_fields(answer: str, *requests: Any) -> Dict[str, str]:
         """What the chat has to know. `requests` is what the model said, the first try first."""
         language = budget.language
         # The app's own sentence says nothing about the language of the model.
         answer = "" if answer == INSUFFICIENT_EVIDENCE_MESSAGE else answer
-        # What was found before the answer comes first.
-        asked = next(filter(None, checked.values()), None) or next(filter(None, (
-            read_language_request(request, [question, *language.unseen]) for request in requests
-        )), None) or find_unreported_request(answer)
+        # The newest message wins. A model can also report the request that holds, with any words of a message that does not name it.
+        newest = find_request(said[:1], requests)
+        older = find_request(said[1:], requests)
+        if newest == held and held not in language.messages[0][1]:
+            newest, older = older, newest
+        asked = newest or older or find_unreported_request(answer)
         expected = language.message if asked == AUTO else (asked or language.answer)
         # A finished answer is long enough to tell. It follows a message that is not, unless a request holds.
         written = read_language(answer) or expected

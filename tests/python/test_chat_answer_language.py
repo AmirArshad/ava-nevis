@@ -334,6 +334,47 @@ def test_a_one_shot_run_answers_without_asking_about_the_language(monkeypatch, s
         assert (result["status"], result["answerLanguage"], len(calls)) == ("answered", "fr", 1)
 
 
+ENGLISH_PLEASE = "Answer in English from now on. Who is Zyx?"
+NOW_ITALIAN = "And now in Italian: what was the price?"
+IN_ITALIAN = "Il prezzo è fisso per tutto l'anno, e il contratto è già pronto [E1]."
+
+
+@pytest.mark.parametrize("unseen, question, replies, reported, asked, note", [
+    # The newest message wins, and nothing is asked about the older one.
+    ([ENGLISH_PLEASE], NOW_ITALIAN, ["And now in Italian"], "", "it", "Answer in Italian (it)"),
+    ([ENGLISH_PLEASE], "Rispondi in italiano, quanto costa?", ["Rispondi in italiano"], "", "it", "Answer in Italian (it)"),
+    # It asks for nothing, so the newest of the older ones that does counts.
+    ([ENGLISH_PLEASE], "Did they speak Italian?", ["", "Answer in English from now on"], "", "en", "Answer in English (en)"),
+    ([ENGLISH_PLEASE, "Answer in Italian. Who is Zyx?"], "What was the price?", ["Answer in Italian"], "", "it", "Answer in Italian (it)"),
+    # The small question found nothing in the newest message, but the model did.
+    ([ENGLISH_PLEASE], NOW_ITALIAN, ["", "Answer in English from now on"], "it: now in Italian", "it", "Answer in English (en)"),
+    ([ENGLISH_PLEASE], "In French, what was the price?", ["", "Answer in English from now on"], "fr: In French", "fr", "Answer in English (en)"),
+])
+def test_the_newest_message_that_asks_for_a_language_wins(ask, unseen, question, replies, reported, asked, note):
+    chat = {"requested": "fr", "unseen": unseen}
+    if "italiano" in question:
+        chat["named"] = ["it"]
+    result = ask(question, *map(_asks_for, replies), _grounded(IN_ITALIAN, languageRequest=reported), chatLanguage=chat)
+    assert result["languageRequest"] == asked
+    assert ask.prompts[0][-1]["content"] == (question if "What was the price?" != question else unseen[-1])
+    last = ask.prompts[-1][-1]["content"].rsplit("\n\n", 1)[-1]
+    # What the older messages asked for is settled.
+    assert note in last and "You have not read" not in last
+
+
+def test_the_languages_that_older_messages_name_come_from_main(ask):
+    chat = {"requested": "fr", "unseen": ["Chi è Zyx?", "Rispondi in inglese. Chi è Zyx?"], "unseenNamed": [[], ["en"]]}
+    result = ask("What was the price?", _asks_for("Rispondi in inglese"), _grounded("The price is fixed [E1]."), chatLanguage=chat)
+    assert result["languageRequest"] == "en"
+
+
+def test_only_a_few_calls_look_for_a_request(ask):
+    names = "Did they speak English, Italian, German or Spanish?"
+    chat = {"requested": "fr", "unseen": [f"{names} {number}" for number in range(3)]}
+    ask(names, *[_asks_for("")] * 4, _grounded("Le prix est fixe [E1]."), chatLanguage=chat)
+    assert len(ask.prompts) == 5
+
+
 def test_the_way_back_does_not_lead_to_the_language_that_was_held(ask):
     # The answers so far are in French because the user asked for it. They say nothing about the user.
     french = "Le prix est fixe pour toute l'année, et le contrat sera signé par la directrice."

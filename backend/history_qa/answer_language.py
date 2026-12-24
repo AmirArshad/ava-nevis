@@ -35,7 +35,8 @@ _OWN_SCRIPT = frozenset({"fa", "ar", "el", "hi", "pa", "th", "ko", "ja", "zh", "
 _MAX_CHECKED_WORDS = 60
 _MAX_UNSEEN = 3
 _MAX_UNSEEN_CHARS = 300
-_MAX_CHECKED_FIRST = 2
+_MAX_CHECKED_FIRST = 4
+_MAX_CHECKED_IN_A_MESSAGE = 2
 # "Switch back, please" names no language. "Normal" is the same word in many of them.
 _WAY_BACK_RE = re.compile(r"\b(?:switch|back|my language|language I|normal\w*)\b", re.IGNORECASE)
 _MAX_WEEKDAY_LANGUAGES = 2
@@ -106,8 +107,12 @@ class ChatLanguage:
     unseen: Tuple[str, ...]
     # The message alone shows its language.
     clear: bool
-    # Languages that the message or an unseen one names.
-    named: Tuple[str, ...] = ()
+    # The message and then the unseen ones, the newest first, each with the languages that it names.
+    messages: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
+
+    @property
+    def named(self) -> Tuple[str, ...]:
+        return tuple(dict.fromkeys(code for _, codes in self.messages for code in codes))
 
 
 def _texts(value: Any) -> List[str]:
@@ -146,12 +151,19 @@ def resolve_chat_language(message: str, chat: Any = None) -> ChatLanguage:
     detected = read_language(message, hint=earlier)
     known = detected or earlier or ""
     unseen = tuple(text[:_MAX_UNSEEN_CHARS] for text in _texts(chat.get("unseen"))[-_MAX_UNSEEN:])
-    # Main finds the names in every language, and here the English ones are enough.
-    words = f" {_words(' '.join((*unseen, message)))} "
-    named = tuple(
-        code for code, name in LANGUAGE_NAMES.items() if code in _texts(chat.get("named")) or f" {name.casefold()} " in words
+    unseen_named = chat.get("unseenNamed")
+    unseen_named = unseen_named[-len(unseen):] if unseen and isinstance(unseen_named, list) else []
+    unseen_named = [[]] * (len(unseen) - len(unseen_named)) + unseen_named
+
+    def find_named(text: str, given: Any) -> Tuple[str, ...]:
+        # Main finds the names in every language, and here the English ones are enough.
+        words = f" {_words(text)} "
+        return tuple(code for code, name in LANGUAGE_NAMES.items() if code in _texts(given) or f" {name.casefold()} " in words)
+
+    messages = [*zip(unseen, unseen_named), (message, chat.get("named"))]
+    return ChatLanguage(
+        known, requested or known, requested, unseen, bool(detected), tuple((text, find_named(text, given)) for text, given in reversed(messages)),
     )
-    return ChatLanguage(known, requested or known, requested, unseen, bool(detected), named)
 
 
 def language_name(code: str) -> str:
@@ -231,18 +243,22 @@ def read_language_request(raw: Any, messages: Sequence[str]) -> Optional[str]:
     return None
 
 
-def languages_to_check_first(message: str, language: ChatLanguage) -> List[str]:
-    """What to ask about before the answer: a request holds, and this message may end it.
+def requests_to_check_first(language: ChatLanguage) -> List[Tuple[str, str]]:
+    """What to ask about before the answer: a request holds, and one of these messages may end it.
 
-    The answer would follow the old request, and so say nothing about a new one.
+    The answer would follow the old request, and so say nothing about a new one. Each item is a
+    message and a language, the newest message first: an older one counts only when it asks for nothing.
     """
     if not language.requested:
         return []
-    codes = [code for code in language.named if code != language.requested]
-    # "Stop answering in French" and "switch back" end the request without a new one.
-    if language.requested in language.named or _WAY_BACK_RE.search(message):
-        codes.append(AUTO)
-    return codes[:_MAX_CHECKED_FIRST]
+    found: List[Tuple[str, str]] = []
+    for message, named in language.messages:
+        codes = [code for code in named if code != language.requested]
+        # "Stop answering in French" and "switch back" end the request without a new one.
+        if language.requested in named or _WAY_BACK_RE.search(message):
+            codes.append(AUTO)
+        found.extend((message, code) for code in codes[:_MAX_CHECKED_IN_A_MESSAGE])
+    return list(dict.fromkeys(found))[:_MAX_CHECKED_FIRST]
 
 
 def find_language_to_check(answer: str, language: ChatLanguage) -> Optional[str]:

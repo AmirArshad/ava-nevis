@@ -45,9 +45,9 @@ function getLanguageNames() {
   return languageNames;
 }
 
-/** The languages that these messages name. Whether one is asked for is for the model to say. */
-function findNamedLanguages(texts) {
-  const words = texts.map(toWords).join('');
+/** The languages that a message names. Whether one is asked for is for the model to say. */
+function findNamedLanguages(text) {
+  const words = toWords(text);
   return getLanguageNames().filter(([, names]) => names.some((name) => words.includes(name))).map(([code]) => code).slice(0, MAX_NAMED);
 }
 
@@ -70,13 +70,16 @@ function buildChatLanguage(thread, question) {
     if (!read && unseen.length < MAX_UNSEEN) unseen.unshift(question.content);
   }
   const requested = thread?.answerLanguage;
-  const named = findNamedLanguages([...unseen, question]);
+  const named = findNamedLanguages(question);
+  // One list for each unseen message, because the newest message that asks for a language wins.
+  const unseenNamed = unseen.map(findNamedLanguages);
   if (!requested && samples.length === 0 && named.length === 0) return null;
   return {
     ...(requested ? { requested } : {}),
     samples,
     ...(unseen.length > 0 ? { unseen } : {}),
     ...(named.length > 0 ? { named } : {}),
+    ...(unseenNamed.some((codes) => codes.length > 0) ? { unseenNamed } : {}),
   };
 }
 

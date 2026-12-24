@@ -76,7 +76,8 @@ test('a question says which languages it names, in any language', async (t) => {
   // A message that no model has read is read with the next question.
   const threadId = seedThread(h, [user('Answer in French'), assistant('No match.', { status: 'no_matching_excerpts' })]);
   await h.ask({ threadId });
-  assert.deepEqual(h.requestFor('answer').chatLanguage.named, ['fr']);
+  assert.equal('named' in h.requestFor('answer').chatLanguage, false);
+  assert.deepEqual(h.requestFor('answer').chatLanguage.unseenNamed, [['fr']]);
 });
 
 test('the search and the answer get the same languages, also in one-shot runs', async (t) => {
@@ -112,6 +113,7 @@ test('messages the model has not read go along with the next question', async (t
   ]);
   await h.ask({ threadId });
   assert.deepEqual(h.requestFor('answer').chatLanguage.unseen, ['Answer in French', 'Hm?']);
+  assert.deepEqual(h.requestFor('answer').chatLanguage.unseenNamed, [['fr'], []], 'one list for each of them');
   await h.ask({ threadId });
   assert.equal('unseen' in h.requestFor('answer').chatLanguage, false, 'they were read with the last question');
 });
