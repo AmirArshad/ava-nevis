@@ -9,7 +9,7 @@ import pytest
 import summaries.summary_runner as runner
 from summaries.summary_language import (
     MISMATCH, NO_ANSWER, TOO_LITTLE, UNCLEAR, OutputLanguageError, SummaryLanguageError, TranscriptLanguageError,
-    build_language_check_prompt,
+    build_language_check_prompt, check_output_language, check_transcript_language,
 )
 
 ROOT = Path(__file__).parents[2]
@@ -201,3 +201,86 @@ def test_each_message_reaches_the_window_unchanged_and_without_text_from_the_rec
     assert SHORT_ENGLISH not in stderr and summary['summary'] not in stderr
     window = subprocess.run(['node', '-e', SHOW_FAILURE], cwd=ROOT, input=stderr, check=True, capture_output=True, text=True)
     assert window.stdout == shown
+
+
+CHINESE = '我们决定周一开始试点，预算不变，供应商是否按时交货仍待确认。'
+HINDI = 'हम सोमवार को परीक्षण शुरू करेंगे और बजट नहीं बदलेगा। '
+BULGARIAN_TEXT = 'Екипът реши да започне в понеделник и бюджетът не се променя. '
+PERSIAN = 'تیم تصمیم گرفت پروژه را روز دوشنبه آغاز کند و بودجه تغییری نمی‌کند. '
+
+
+def _prose(sentence, letters):
+    """Repeat a sentence until it holds exactly this many letters."""
+    text, count = '', 0
+    while count < letters:
+        character = sentence[len(text) % len(sentence)]
+        text += character
+        count += character.isalpha()
+    return text
+
+
+def _refusal(check, text, answer, tmp_path, language='en'):
+    """The reason one check gives, or None when it accepts, and how often the model was asked."""
+    asked = []
+
+    def run_prompt(_runtime, path, _max_tokens):
+        asked.append(path)
+        return json.dumps(answer)
+
+    try:
+        if check == 'transcript':
+            check_transcript_language(text, language, {}, run_prompt, tmp_path)
+        else:
+            check_output_language({'summary': text}, language, {}, run_prompt, tmp_path, 'chunk-1')
+    except (TranscriptLanguageError, OutputLanguageError) as error:
+        return error.reason, len(asked)
+    return None, len(asked)
+
+
+@pytest.mark.parametrize('check', ['transcript', 'summary'])
+@pytest.mark.parametrize('text', [SHORT_ENGLISH, LONG_ENGLISH], ids=['short', 'long'])
+@pytest.mark.parametrize('named', ['Bulgarian', 'bul', 'bg-bg', 'hi-mr', 'Bulgarian (bg)'])
+def test_a_certain_other_language_is_a_mismatch_in_any_format(tmp_path, check, text, named):
+    assert _refusal(check, text, {'language': named, 'certain': True, 'share': 1}, tmp_path) == (MISMATCH, 1)
+
+
+@pytest.mark.parametrize('check', ['transcript', 'summary'])
+@pytest.mark.parametrize('language,named', [
+    ('en', 'en-GB'), ('en', 'English'), ('en', 'ENGLISH'), ('en', ' EN '), ('zh', 'zh-Hant-TW'), ('zh', 'chinese'),
+])
+def test_the_expected_language_is_accepted_by_code_or_english_name(tmp_path, check, language, named):
+    assert _refusal(check, LONG_ENGLISH, {'language': named, 'certain': True, 'share': 1}, tmp_path, language) == (None, 1)
+
+
+@pytest.mark.parametrize('named', ['unknown', 'Unknown', '', ' ', None, 7, ['bg']])
+def test_an_answer_without_a_language_is_never_a_mismatch(tmp_path, named):
+    answer = {'language': named, 'certain': True, 'share': 1}
+    assert _refusal('transcript', SHORT_ENGLISH, answer, tmp_path)[0] == TOO_LITTLE
+    assert _refusal('transcript', LONG_ENGLISH, answer, tmp_path)[0] == UNCLEAR
+    assert _refusal('summary', SHORT_ENGLISH, answer, tmp_path)[0] is None
+    assert _refusal('summary', LONG_ENGLISH, answer, tmp_path)[0] == UNCLEAR
+
+
+@pytest.mark.parametrize('sentence,letters', [
+    (SHORT_ENGLISH, 400), (BULGARIAN_TEXT, 400), (PERSIAN, 400), (HINDI, 400), (CHINESE, 200),
+], ids=['english', 'bulgarian', 'persian', 'hindi', 'chinese'])
+def test_a_text_is_short_up_to_about_the_same_amount_in_every_script(tmp_path, sentence, letters):
+    below, at = _prose(sentence, letters - 1), _prose(sentence, letters)
+    assert _refusal('summary', below, UNKNOWN, tmp_path)[0] is None
+    assert _refusal('summary', at, UNKNOWN, tmp_path)[0] == UNCLEAR
+    assert _refusal('transcript', below, UNKNOWN, tmp_path)[0] == TOO_LITTLE
+    assert _refusal('transcript', at, UNKNOWN, tmp_path)[0] == UNCLEAR
+    assert _refusal('transcript', below, UNSURE, tmp_path)[0] is None
+    assert _refusal('transcript', at, UNSURE, tmp_path)[0] == UNCLEAR
+
+
+def test_a_long_chinese_summary_of_an_english_recording_is_refused_when_the_model_is_unsure():
+    error, calls = summarize(SHORT_ENGLISH, summary={'summary': _prose(CHINESE, 330)}, summary_answer=UNKNOWN)
+    assert isinstance(error, OutputLanguageError) and error.reason == UNCLEAR
+    assert calls.count('chunk-1.prompt.txt') == 2
+
+
+@pytest.mark.parametrize('sentence,letters', [(SHORT_ENGLISH, 40), (CHINESE, 20)], ids=['english', 'chinese'])
+def test_the_evidence_floor_lets_one_real_sentence_through_in_every_script(tmp_path, sentence, letters):
+    assert _refusal('transcript', _prose(sentence, letters - 1), SURE, tmp_path) == (TOO_LITTLE, 0)
+    assert _refusal('transcript', _prose(sentence, letters), SURE, tmp_path) == (None, 1)

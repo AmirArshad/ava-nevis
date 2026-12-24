@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Any, Callable, Dict, Optional
 
 from .templates import get_template
@@ -16,7 +17,7 @@ LANGUAGE_POLICY_VERSION = "summary-language-v5"
 # treating language identity confidence as evidence that mixed input is dominant.
 INPUT_MIN_LANGUAGE_SHARE = 0.6
 # Fewer letters than this are never judged. An evidence floor, not a script-based
-# language detector.
+# language detector. `_letter_count` counts both this and the size below.
 MIN_EVIDENCE_LETTERS = 40
 # About half a minute of speech. Below it a model that names the right language may
 # still say it is not certain, because of the length and not because of the language.
@@ -197,7 +198,18 @@ def build_language_check_json_schema(*, transcript: bool = False) -> Dict[str, A
 
 
 def _letter_count(prose: str) -> int:
-    return sum(character.isalpha() for character in prose)
+    """Letters, with a wide one (Chinese, Japanese, Korean) counted twice.
+
+    So the same meeting has about the same size in every language of summary-language-fixtures.json.
+    """
+    return sum(1 + (unicodedata.east_asian_width(character) in "WF") for character in prose if character.isalpha())
+
+
+def _names_language(value: Any, language: str) -> bool:
+    """Does the model's answer name this language, by its code or its English name?"""
+    if detected_language_code(value) == language:
+        return True
+    return str(value).strip().casefold() in (language, LANGUAGE_NAMES.get(language, language).casefold())
 
 
 def _slice_language_sample(prose: str, limit: int) -> str:
@@ -296,10 +308,10 @@ def _find_refusal(
     except ValueError:
         return NO_ANSWER
 
-    named = detected_language_code(answer.get("language"))
+    named = answer.get("language")
     certain = answer.get("certain")
     short = letters < SHORT_PROSE_LETTERS
-    if named == language:
+    if _names_language(named, language):
         share = answer.get("share")
         predominant = not transcript or (type(share) in (int, float) and INPUT_MIN_LANGUAGE_SHARE <= share <= 1)
         # The model is never told which language is expected. When it names that
@@ -307,7 +319,8 @@ def _find_refusal(
         if predominant and (certain is True or (short and certain is False)):
             return None
         return UNCLEAR
-    if named is not None and certain is True:
+    # Certain of anything else is another language, in whatever format the model names it.
+    if certain is True and isinstance(named, str) and named.strip().casefold() not in ("", "unknown"):
         return MISMATCH
     return TOO_LITTLE if short else UNCLEAR
 
