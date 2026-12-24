@@ -267,9 +267,13 @@
 
   // --- The first fill -------------------------------------------------------------------------------------
 
-  /** The language of a system locale such as `it-IT`, or null when the app cannot transcribe it. */
-  function getComputerRecordingLanguage(locale) {
-    const primary = lower(locale).split(/[-_]/)[0];
+  /**
+   * The language of the computer, or null when the app cannot transcribe it. `systemLanguages` is the list of
+   * `getSystemInfo()`, the preferred one first. The locale of the page is only used when that list is missing.
+   */
+  function getComputerRecordingLanguage({ systemLanguages, pageLocale } = {}) {
+    const locale = (Array.isArray(systemLanguages) && systemLanguages[0]) || pageLocale;
+    const primary = lower(locale).split(/[-_.]/)[0];
     const code = primary === 'tl' ? 'fil' : primary;
     return RECORDING_LANGUAGES.includes(code) ? code : null;
   }
@@ -290,7 +294,7 @@
    * recordings, most used first, and the default language. When both say nothing, the language of the computer.
    * Null when there is nothing to fill in: the list exists, or the set-up will ask a new user.
    */
-  function buildFirstRecordingLanguages({ settings, recordings, computerLanguage } = {}) {
+  function buildFirstRecordingLanguages({ settings, recordings, systemLanguages, pageLocale } = {}) {
     if (!needsFirstRecordingLanguages(settings)) return null;
     const list = Array.isArray(recordings) ? recordings : [];
     if (!settings?.onboardingCompleted && !settings?.hasRecordedBefore && list.length === 0) return null;
@@ -304,7 +308,9 @@
       .sort((left, right) => right[1] - left[1])
       .map(([code]) => code);
     const languages = cleanRecordingLanguages([...used, settings?.transcriptionLanguage]);
-    return languages.length > 0 ? languages : cleanRecordingLanguages([getComputerRecordingLanguage(computerLanguage)]);
+    return languages.length > 0
+      ? languages
+      : cleanRecordingLanguages([getComputerRecordingLanguage({ systemLanguages, pageLocale })]);
   }
 
   return {

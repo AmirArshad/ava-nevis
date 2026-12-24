@@ -511,7 +511,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
   const handlers = {};
   const ctx = vm.createContext({
     appState: createAppState(),
-    app: { isPackaged: false, getVersion: () => '0.5.1' },
+    app: { isPackaged: false, getVersion: () => '0.5.1', getPreferredSystemLanguages: () => ['it-IT', 'en-US'] },
     process: { versions: { electron: '40.0.0' } },
     fs: { existsSync: () => true },
     pythonConfig: { pythonExe: 'python3' },
@@ -548,11 +548,12 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
   assert.equal(verified.success, true);
   assert.equal(verified.version, '3.14.5');
   assert.equal(active.output, 'Python 3.14.5');
-  assert.deepEqual({ ...sysInfo }, { app: '0.5.1', electron: '40.0.0', python: '3.14.5' });
+  const answer = { app: '0.5.1', electron: '40.0.0', python: '3.14.5', systemLanguages: ['it-IT', 'en-US'] };
+  assert.deepEqual({ ...sysInfo }, answer);
 
   // Subsequent calls hit the cache with zero additional spawns.
   const cachedSysInfo = await handlers['get-system-info']();
-  assert.equal(cachedSysInfo.python, '3.14.5');
+  assert.deepEqual({ ...cachedSysInfo }, answer, 'the cached answer has the same fields');
   assert.equal(runCalls, 1);
   assert.equal(spawnCalls, 0);
 });

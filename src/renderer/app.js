@@ -473,10 +473,13 @@ function runCleanup() {
 async function fillRecordingLanguagesOnce() {
   if (!needsFirstRecordingLanguages(loadSettings())) return;
   try {
-    const recordings = await window.electronAPI.listMeetings();
+    const [recordings, systemInfo] = await Promise.all([
+      window.electronAPI.listMeetings(),
+      window.electronAPI.getSystemInfo(),
+    ]);
     // The settings are read again, because the user may have picked languages meanwhile.
     const recordingLanguages = buildFirstRecordingLanguages({
-      settings: loadSettings(), recordings, computerLanguage: navigator.language,
+      settings: loadSettings(), recordings, systemLanguages: systemInfo?.systemLanguages, pageLocale: navigator.language,
     });
     if (recordingLanguages) saveSettings({ recordingLanguages });
   } catch (error) {

@@ -1287,25 +1287,23 @@ ipcMain.handle('open-system-settings', async (event, type) => {
 });
 
 /**
- * Get system info (versions)
+ * Get system info: versions, and the languages of the operating system, the preferred one first. The page
+ * cannot read those: its own locale is limited to the few languages the installers ship.
  */
 ipcMain.handle('get-system-info', async () => {
+  const describe = (version) => ({
+    app: app.getVersion(),
+    electron: process.versions.electron,
+    python: version,
+    systemLanguages: app.getPreferredSystemLanguages(),
+  });
   if (appState.cachedPythonVersionOutput) {
-    const version = appState.cachedPythonVersionOutput.replace('Python ', '').trim() || 'unavailable';
-    return {
-      app: app.getVersion(),
-      electron: process.versions.electron,
-      python: version,
-    };
+    return describe(appState.cachedPythonVersionOutput.replace('Python ', '').trim() || 'unavailable');
   }
   if (appState.inFlightPythonVersionCheck) {
     const check = await appState.inFlightPythonVersionCheck;
     if (check && check.success && check.version) {
-      return {
-        app: app.getVersion(),
-        electron: process.versions.electron,
-        python: check.version,
-      };
+      return describe(check.version);
     }
   }
 
@@ -1319,11 +1317,7 @@ ipcMain.handle('get-system-info', async () => {
         return;
       }
       settled = true;
-      resolve({
-        app: app.getVersion(),
-        electron: process.versions.electron,
-        python: version,
-      });
+      resolve(describe(version));
     };
 
     python.stdout.on('data', (data) => {

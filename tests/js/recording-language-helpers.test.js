@@ -220,7 +220,7 @@ const used = { onboardingCompleted: true, transcriptionLanguage: 'auto' };
 const recordings = (...languages) => languages.map((language) => ({ language, model: 'parakeet' }));
 
 test('the first fill takes the languages of two recordings and the default language', () => {
-  const fill = (settings, list, computerLanguage = 'de-DE') => buildFirstRecordingLanguages({ settings, recordings: list, computerLanguage });
+  const fill = (settings, list, computer = 'de-DE') => buildFirstRecordingLanguages({ settings, recordings: list, systemLanguages: [computer], pageLocale: 'en-US' });
   assert.deepEqual(fill(used, recordings('en', 'it', 'it', 'it', 'en', 'fr')), ['it', 'en']);
   assert.deepEqual(fill({ ...used, transcriptionLanguage: 'fr' }, recordings('it', 'it')), ['it', 'fr']);
   assert.deepEqual(fill({ ...used, transcriptionLanguage: 'it' }, recordings('it', 'it')), ['it']);
@@ -231,9 +231,9 @@ test('the first fill takes the languages of two recordings and the default langu
 test('the detected language counts before the one on Record, and a guess of the scan does not count', () => {
   const settings = used;
   const detected = [{ language: 'en', detectedLanguage: 'it' }, { language: 'auto', detectedLanguage: 'it' }];
-  assert.deepEqual(buildFirstRecordingLanguages({ settings, recordings: detected, computerLanguage: 'fr' }), ['it']);
+  assert.deepEqual(buildFirstRecordingLanguages({ settings, recordings: detected, systemLanguages: ['fr'] }), ['it']);
   const guessed = [{ language: 'en', model: 'unknown' }, { language: 'en', model: 'unknown' }];
-  assert.deepEqual(buildFirstRecordingLanguages({ settings, recordings: guessed, computerLanguage: 'fr' }), ['fr']);
+  assert.deepEqual(buildFirstRecordingLanguages({ settings, recordings: guessed, systemLanguages: ['fr'] }), ['fr']);
 });
 
 test('the first fill leaves an existing list alone, also an empty one, and leaves a new user to the set-up', () => {
@@ -241,25 +241,29 @@ test('the first fill leaves an existing list alone, also an empty one, and leave
     assert.equal(needsFirstRecordingLanguages({ recordingLanguages }), false);
     assert.equal(buildFirstRecordingLanguages({ settings: { ...used, recordingLanguages }, recordings: recordings('it', 'it') }), null);
   }
-  assert.equal(buildFirstRecordingLanguages({ settings: {}, recordings: [], computerLanguage: 'it' }), null);
+  assert.equal(buildFirstRecordingLanguages({ settings: {}, recordings: [], systemLanguages: ['it'] }), null);
   assert.deepEqual(buildFirstRecordingLanguages({ settings: {}, recordings: recordings('it', 'it') }), ['it'], 'recordings make an old user');
-  assert.deepEqual(buildFirstRecordingLanguages({ settings: { hasRecordedBefore: true }, recordings: [], computerLanguage: 'it' }), ['it']);
+  assert.deepEqual(buildFirstRecordingLanguages({ settings: { hasRecordedBefore: true }, recordings: [], systemLanguages: ['it'] }), ['it']);
 });
 
-test('the language of the computer is read from its locale', () => {
-  for (const [locale, code] of [['it-IT', 'it'], ['pt_BR', 'pt'], ['tl-PH', 'fil'], ['fil', 'fil'], ['he', null], ['', null], [undefined, null]]) {
-    assert.equal(getComputerRecordingLanguage(locale), code);
+test('the language of the computer is the preferred one of the system, and the page locale only without that list', () => {
+  for (const [locale, code] of [['it-IT', 'it'], ['pt_BR', 'pt'], ['tl-PH', 'fil'], ['fil', 'fil'], ['it.UTF-8', 'it'], ['zh-Hans-CN', 'zh'], ['he', null], ['', null], [undefined, null]]) {
+    assert.equal(getComputerRecordingLanguage({ systemLanguages: [locale, 'en-US'].slice(0, locale ? 2 : 0), pageLocale: '' }), code);
+    assert.equal(getComputerRecordingLanguage({ pageLocale: locale }), code);
   }
+  assert.equal(getComputerRecordingLanguage({ systemLanguages: ['it-IT', 'en-US'], pageLocale: 'en-US' }), 'it');
+  assert.equal(getComputerRecordingLanguage({ systemLanguages: ['he-IL'], pageLocale: 'en-US' }), null, 'a known language is not replaced by the locale');
+  assert.equal(getComputerRecordingLanguage(), null);
 });
 
-function createFirstFill({ settings, listMeetings }) {
+function createFirstFill({ settings, listMeetings, getSystemInfo = async () => ({ systemLanguages: ['it-IT', 'en-US'] }) }) {
   const store = { settings, saves: [], lists: 0, warnings: [] };
   const context = vm.createContext({
     needsFirstRecordingLanguages, buildFirstRecordingLanguages,
     loadSettings: () => store.settings,
     saveSettings: (patch) => { store.saves.push(patch); store.settings = { ...store.settings, ...patch }; },
-    navigator: { language: 'it-IT' },
-    window: { electronAPI: { listMeetings: () => { store.lists += 1; return listMeetings(store); } } },
+    navigator: { language: 'en-US' },
+    window: { electronAPI: { listMeetings: () => { store.lists += 1; return listMeetings(store); }, getSystemInfo } },
     console: { warn: (...args) => store.warnings.push(args) },
   });
   vm.runInContext(`async ${extractTopLevelFunctionSource(readAppSource(), 'fillRecordingLanguagesOnce').replace(/^async /, '')}`, context);
@@ -276,6 +280,16 @@ test('at start-up the list is filled in once and only the list is saved', async 
   store.settings = { ...store.settings, recordingLanguages: [] };
   await run();
   assert.equal(store.saves.length, 1, 'an emptied list stays empty');
+});
+
+test('at start-up the language of the system is used, and the page locale when main does not send it', async () => {
+  const fill = async (getSystemInfo) => {
+    const { store, run } = createFirstFill({ settings: used, listMeetings: async () => [], ...(getSystemInfo ? { getSystemInfo } : {}) });
+    await run();
+    return JSON.stringify(store.saves);
+  };
+  assert.equal(await fill(), '[{"recordingLanguages":["it"]}]', 'and nothing else is saved');
+  assert.equal(await fill(async () => ({ app: '0.5.4' })), '[{"recordingLanguages":["en"]}]');
 });
 
 test('at start-up a failed list saves nothing, and languages picked meanwhile win', async () => {
