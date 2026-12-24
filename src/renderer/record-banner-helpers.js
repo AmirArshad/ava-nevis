@@ -163,81 +163,77 @@
     return !guidance.missingComponent;
   }
 
+  /** The names in the texts about the engine chosen in Settings. A plain Parakeet status has none of its own. */
+  function getEngineNames(engineStatus) {
+    const label = (engineStatus && engineStatus.engineLabel) || 'Parakeet v3';
+    return {
+      label,
+      name: label.split(' ')[0],
+      engine: (engineStatus && engineStatus.engine) || 'parakeet',
+      readyLabel: (engineStatus && engineStatus.readyEngineLabel) || '',
+    };
+  }
+
+  /** `engine` is the Settings tab that the button opens. It is empty when the user still has to choose. */
   function buildParakeetSetupBanner(parakeetStatus) {
+    const { label, name, engine, readyLabel } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim();
+    const statusMessage = typeof parakeetStatus?.message === 'string' ? parakeetStatus.message.trim() : '';
+    const base = {
+      banner: 'parakeet', feature: 'parakeet', priority: 1, dismissible: false, isError: false, action: 'setup', focusRepair: false, engine,
+    };
     if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
-        banner: 'parakeet',
-        feature: 'parakeet',
-        priority: 1,
-        dismissible: false,
-        isError: false,
-        action: 'setup',
-        focusRepair: false,
-        title: 'Setting up Parakeet v3…',
+        ...base,
+        title: `Setting up ${label}…`,
         message: 'You can record audio now and transcribe it after setup finishes.',
         buttonLabel: 'View progress',
       };
     }
     if (status === 'repair-required' || status === 'corrupt') {
       return {
-        banner: 'parakeet',
-        feature: 'parakeet',
-        priority: 1,
-        dismissible: false,
+        ...base,
         isError: true,
         action: 'repair',
         focusRepair: true,
-        title: 'Parakeet v3 needs repair',
-        message: 'Repair Parakeet v3 in Settings > Transcription. You can record audio without transcription.',
-        buttonLabel: 'Repair Parakeet',
+        title: `${label} needs repair`,
+        message: `Repair ${label} in Settings > Transcription. You can record audio without transcription.`,
+        buttonLabel: `Repair ${name}`,
       };
     }
     if (status === 'device-unavailable') {
-      const detail = typeof parakeetStatus.message === 'string' && parakeetStatus.message.trim()
-        ? parakeetStatus.message.trim()
-        : 'The device selected for Parakeet v3 is unavailable. Check it or switch to CPU in Settings > Transcription.';
       return {
-        banner: 'parakeet',
-        feature: 'parakeet',
-        priority: 1,
-        dismissible: false,
+        ...base,
         isError: true,
-        action: 'setup',
-        focusRepair: false,
-        title: 'Parakeet v3 device is unavailable',
-        message: detail,
+        title: `${label} device is unavailable`,
+        message: statusMessage || `The device selected for ${label} is unavailable. Check it or switch to CPU in Settings > Transcription.`,
         buttonLabel: 'Open Transcription settings',
       };
     }
     if (status === 'error') {
-      const detail = typeof parakeetStatus.message === 'string' && parakeetStatus.message.trim()
-        ? parakeetStatus.message.trim()
-        : 'Check or repeat Parakeet v3 setup in Settings > Transcription.';
       return {
-        banner: 'parakeet',
-        feature: 'parakeet',
-        priority: 1,
-        dismissible: false,
+        ...base,
         isError: true,
-        action: 'setup',
-        focusRepair: false,
-        title: 'Parakeet v3 setup needs attention',
-        message: detail,
+        title: `${label} setup needs attention`,
+        message: statusMessage || `Check or repeat ${label} setup in Settings > Transcription.`,
+        buttonLabel: 'Open Transcription settings',
+      };
+    }
+    if (readyLabel) {
+      return {
+        ...base,
+        engine: '',
+        title: `${label} isn’t set up`,
+        message: `Set it up or choose ${readyLabel} in Settings > Transcription. You can record audio without transcription.`,
         buttonLabel: 'Open Transcription settings',
       };
     }
     return {
-      banner: 'parakeet',
-      feature: 'parakeet',
-      priority: 1,
-      dismissible: false,
-      isError: false,
-      action: 'setup',
-      focusRepair: false,
-      title: 'Set up Parakeet v3 to transcribe recordings',
-      message: 'Download Parakeet v3 in Settings > Transcription. You can record audio without transcription.',
-      buttonLabel: 'Set up Parakeet',
+      ...base,
+      engine: '',
+      title: 'Set up a transcription model',
+      message: 'Set up a model in Settings > Transcription to transcribe recordings. You can record audio without transcription.',
+      buttonLabel: 'Set up transcription',
     };
   }
 
@@ -326,13 +322,13 @@
     diarizationDismissed = false,
     summaryDismissed = false,
   } = {}) {
-    // Wait until Parakeet status is known before showing any setup banner so
+    // Wait until the status of the chosen engine is known before showing any setup banner so
     // Speaker ID / Summaries never flash ahead of Priority 1 on cold start.
     if (!isParakeetStatusKnown(parakeetStatus)) {
       return null;
     }
 
-    // Priority 1: Parakeet setup (non-dismissible until installed).
+    // Priority 1: setup of the engine chosen in Settings (non-dismissible until it is ready).
     if (!isParakeetReady(parakeetStatus)) {
       if (!isParakeetHardwareEligible({ parakeetStatus, platform, arch })) {
         return null;
@@ -344,7 +340,7 @@
     const summary = aiStatus && aiStatus.features ? aiStatus.features.summary : null;
     const summaryLibrary = aiStatus && aiStatus.summaryLibrary ? aiStatus.summaryLibrary : null;
 
-    // Priority 2: Speaker ID (Speakrs) — only once Parakeet is ready & hardware-eligible; dismissible.
+    // Priority 2: Speaker ID (Speakrs) — only once that engine is ready & hardware-eligible; dismissible.
     if (
       diarization
       && isSpeakerIdHardwareEligible({
@@ -371,7 +367,7 @@
       }
     }
 
-    // Priority 3: Summaries & Chat — only once Parakeet is ready & hardware-eligible; dismissible.
+    // Priority 3: Summaries & Chat — only once that engine is ready & hardware-eligible; dismissible.
     if (
       summary
       && historyDetailHelpers
@@ -433,66 +429,67 @@
     }
   }
 
-  function buildPreRecordParakeetPrompt(parakeetStatus, { isStoreBuild = false } = {}) {
-    void isStoreBuild;
+  function buildPreRecordParakeetPrompt(parakeetStatus) {
+    const { label, name, engine, readyLabel } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || 'not-installed').trim();
+    const base = { recordAudioOnlyLabel: 'Record audio only', showSetupAction: true, focusRepair: false, engine };
     if (status === 'unsupported') {
       return {
+        ...base,
         title: 'Transcription is unavailable on this device',
-        description: 'Parakeet v3 does not support this hardware. You can record audio without transcription. It is saved in History on this device.',
+        description: `${label} does not support this hardware. You can record audio without transcription. It is saved in History on this device.`,
         setupLabel: '',
-        recordAudioOnlyLabel: 'Record audio only',
         showSetupAction: false,
-        focusRepair: false,
       };
     }
     if (status === 'repair-required' || status === 'corrupt') {
       return {
-        title: 'Parakeet v3 needs repair',
-        description: 'Record audio now and transcribe it later from History after repairing Parakeet v3. Nothing downloads automatically.',
-        setupLabel: 'Repair Parakeet',
-        recordAudioOnlyLabel: 'Record audio only',
-        showSetupAction: true,
+        ...base,
+        title: `${label} needs repair`,
+        description: `Record audio now and transcribe it later from History after repairing ${label}. Nothing downloads automatically.`,
+        setupLabel: `Repair ${name}`,
         focusRepair: true,
       };
     }
     if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
-        title: 'Parakeet v3 is still being set up',
+        ...base,
+        title: `${label} is still being set up`,
         description: 'Record audio now and transcribe it later from History after setup finishes.',
         setupLabel: 'View progress',
-        recordAudioOnlyLabel: 'Record audio only',
-        showSetupAction: true,
-        focusRepair: false,
       };
     }
     if (status === 'device-unavailable') {
       return {
-        title: 'Parakeet v3 device is unavailable',
+        ...base,
+        title: `${label} device is unavailable`,
         description: 'Record audio now and transcribe it later from History after checking the device. Nothing downloads automatically.',
         setupLabel: 'Open Transcription settings',
-        recordAudioOnlyLabel: 'Record audio only',
-        showSetupAction: true,
-        focusRepair: false,
       };
     }
     if (status === 'error') {
       return {
-        title: 'Parakeet v3 setup needs attention',
-        description: 'Record audio now and transcribe it later from History after finishing Parakeet v3 setup. Nothing downloads automatically.',
+        ...base,
+        title: `${label} setup needs attention`,
+        description: `Record audio now and transcribe it later from History after finishing ${label} setup. Nothing downloads automatically.`,
         setupLabel: 'Open Transcription settings',
-        recordAudioOnlyLabel: 'Record audio only',
-        showSetupAction: true,
-        focusRepair: false,
+      };
+    }
+    if (readyLabel) {
+      return {
+        ...base,
+        engine: '',
+        title: `${label} isn’t set up`,
+        description: `Set it up or choose ${readyLabel} in Settings > Transcription. You can also record audio now and transcribe it later from History. Nothing downloads automatically.`,
+        setupLabel: 'Open Transcription settings',
       };
     }
     return {
-      title: 'Parakeet v3 isn’t set up',
-      description: 'Record audio now and transcribe it later from History after setting up Parakeet v3. Nothing downloads automatically.',
-      setupLabel: 'Set up Parakeet',
-      recordAudioOnlyLabel: 'Record audio only',
-      showSetupAction: true,
-      focusRepair: false,
+      ...base,
+      engine: '',
+      title: 'No transcription model is set up',
+      description: 'Record audio now and transcribe it later from History after setting up a transcription model. Nothing downloads automatically.',
+      setupLabel: 'Set up transcription',
     };
   }
 

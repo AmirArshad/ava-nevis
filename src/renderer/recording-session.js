@@ -51,27 +51,13 @@ function promptParakeetBeforeRecording(status) {
     return Promise.resolve({ decision: 'record-audio-only', focusRepair: false });
   }
 
-  const isStoreBuild = Boolean(
-    typeof cachedDistributionMode !== 'undefined'
-    && cachedDistributionMode
-    && cachedDistributionMode.isStoreBuild,
-  );
-  const promptView = typeof buildPreRecordParakeetPrompt === 'function'
-    ? buildPreRecordParakeetPrompt(status, { isStoreBuild })
-    : {
-      title: 'Parakeet v3 isn’t set up',
-      description: 'Record audio now and transcribe it later from History after setting up Parakeet v3. Nothing downloads automatically.',
-      setupLabel: 'Set up Parakeet',
-      recordAudioOnlyLabel: 'Record audio only',
-      showSetupAction: true,
-      focusRepair: Boolean(status && status.status === 'repair-required'),
-    };
+  const promptView = buildPreRecordParakeetPrompt(status);
 
   if (titleEl) titleEl.textContent = promptView.title;
   if (descEl) descEl.textContent = promptView.description;
-  audioOnlyBtn.textContent = promptView.recordAudioOnlyLabel || 'Record audio only';
+  audioOnlyBtn.textContent = promptView.recordAudioOnlyLabel;
   if (setupBtn) {
-    setupBtn.textContent = promptView.setupLabel || 'Set up Parakeet';
+    setupBtn.textContent = promptView.setupLabel;
     setupBtn.hidden = promptView.showSetupAction === false;
   }
 
@@ -105,7 +91,7 @@ function promptParakeetBeforeRecording(status) {
       if (restoreFocus && triggerEl && triggerEl.isConnected && typeof triggerEl.focus === 'function' && !triggerEl.disabled) {
         triggerEl.focus();
       }
-      resolve({ decision, focusRepair: Boolean(promptView.focusRepair) });
+      resolve({ decision, focusRepair: promptView.focusRepair, engine: promptView.engine });
     };
 
     const onCancel = () => finish('cancel', { restoreFocus: true });
@@ -162,7 +148,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 
   if (!validateStartSources({ includeMic, includeDesktop, micId, desktopId })) return;
 
-  // Check Parakeet readiness before leaving idle. If Parakeet is not ready,
+  // Check the chosen engine before leaving idle. If it is not ready,
   // offer Settings setup or recording audio only without auto-downloading.
   let currentParakeetStatus = getParakeetRecordStatus();
   if (
@@ -172,11 +158,13 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     parakeetPreRecordCheckInFlight = true;
     try {
       // A failed or slow check leaves the status unknown and never blocks recording.
-      const fetched = await readPreRecordParakeetStatus(() => (
-        window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
+      const isQwen = normalizeActiveEngine(transcriptionEnginePreferences.activeEngine) === ENGINE_QWEN3_ASR;
+      const fetched = await readPreRecordParakeetStatus(() => (isQwen
+        ? refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null })
+        : window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
       ));
       if (fetched) {
-        parakeetEngineStatus = fetched;
+        if (!isQwen) parakeetEngineStatus = fetched;
         if (typeof updateHomeAiAddonCTA === 'function') {
           updateHomeAiAddonCTA(aiAddonStatusSnapshot);
         }
@@ -198,9 +186,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     typeof shouldShowPreRecordParakeetPrompt === 'function'
     && shouldShowPreRecordParakeetPrompt(currentParakeetStatus)
   ) {
-    const { decision, focusRepair } = await promptParakeetBeforeRecording(currentParakeetStatus);
+    const { decision, focusRepair, engine } = await promptParakeetBeforeRecording(currentParakeetStatus);
     if (decision === 'setup') {
-      openSettingsAtTranscription({ focusRepair });
+      openSettingsAtTranscription({ focusRepair, engine });
       return;
     }
     if (decision !== 'record-audio-only' || recordingState !== 'idle') {

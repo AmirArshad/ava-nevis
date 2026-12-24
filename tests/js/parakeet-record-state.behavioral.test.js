@@ -13,12 +13,13 @@ const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
 const recordBannerHelpers = require('../../src/renderer/record-banner-helpers');
+const retryHelpers = require('../../src/renderer/transcription-retry-helpers');
 const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 
 const appSource = readAppSource();
 
 const SETTING_UP = { title: 'Setting up Parakeet v3…', button: 'View progress' };
-const SET_UP = { title: 'Set up Parakeet v3 to transcribe recordings', button: 'Set up Parakeet' };
+const SET_UP = { title: 'Set up a transcription model', button: 'Set up transcription' };
 const REPAIR = { title: 'Parakeet v3 needs repair', button: 'Repair Parakeet' };
 
 const flush = () => new Promise(setImmediate);
@@ -61,6 +62,12 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
   const context = vm.createContext({
     ...historyDetailHelpers,
     ...recordBannerHelpers,
+    ...retryHelpers,
+    normalizeActiveEngine: engineHelpers.normalizeActiveEngine,
+    ENGINE_QWEN3_ASR: 'qwen3-asr',
+    qwenEngineStatus: null,
+    qwenEngineOperation: null,
+    qwenEngineOperationModelId: '',
     ...aiAddonUiHelpers,
     ...downloadsHelpers,
     applyDownloadsIndicatorParakeetProgress: downloadsHelpers.applyParakeetSetupProgress,
@@ -140,6 +147,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
   const homeSource = readRendererFile('home-prompts.js');
   vm.runInContext(homeSource.slice(homeSource.indexOf('function getRendererPlatform(')), context);
   for (const name of [
+    'getTranscriptionRetryContext',
     'promptParakeetBeforeRecording', 'startRecording', 'validateStartSources', 'createStartAttempt', 'snapshotStartSelection',
     'finishDiscardedStart', 'showRecordingStarted', 'reportStartFailure', 'renderTranscriptionEngineSettings', 'getParakeetSetupActivity',
     'buildParakeetIpcOptions', 'refreshTranscriptionEngineStatus', 'sendParakeetSetupCancellation',
@@ -233,7 +241,7 @@ test('a failed or cancelled setup goes back to offering setup, on every Start', 
     await run;
     assert.deepEqual(app.banner(), SET_UP, phase);
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      assert.equal((await app.start()).prompt.title, 'Parakeet v3 isn’t set up', phase);
+      assert.equal((await app.start()).prompt.title, 'No transcription model is set up', phase);
     }
   }
 });

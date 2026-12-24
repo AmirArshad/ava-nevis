@@ -4,6 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
+const SMALL = 'qwen3-asr-0.6b';
+const LARGE = 'qwen3-asr-1.7b';
+const MISSING = 'Set up a transcription model in Settings > Transcription first. Cancel to set it up, then import again.';
+
 /** The import dialog after a file was chosen. `start` answers each import in order. */
 async function open({ engine = 'parakeet', status = { status: 'ready' }, start = [], language = 'auto', values = {}, electronAPI = {} } = {}) {
   const calls = [];
@@ -21,7 +25,7 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
   const { page, set, byId } = loaded;
   page.loadMeetingHistory = async () => {};
   page.renderMeetingList = () => { calls.push('render list'); };
-  set({ transcriptionEnginePreferences: { activeEngine: engine, transcriptionLanguage: language, qwen3Asr: { modelId: 'q2' } }, [engine === 'qwen3-asr' ? 'qwenEngineStatus' : 'parakeetEngineStatus']: status, ...values });
+  set({ transcriptionEnginePreferences: { activeEngine: engine, transcriptionLanguage: language, qwen3Asr: { modelId: SMALL } }, [engine === 'qwen3-asr' ? 'qwenEngineStatus' : 'parakeetEngineStatus']: status, ...values });
   page.setupAudioImport();
   const part = (id) => byId(`import-audio-${id}`);
   part('button').fire('click');
@@ -30,16 +34,25 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
 }
 
 test('the import dialog says what is missing before an import can start', async () => {
-  const setup = (name) => `${name} needs setup in Settings > Transcription. Cancel to set it up, then import again.`;
-  const models = [{ id: 'q1', ready: true }, null, { id: 'q2', ready: true }];
+  const models = [{ id: LARGE, ready: true }, null, { id: SMALL, ready: true }];
+  const choose = (name, other) => `${name} isn’t set up. Cancel to set it up or choose ${other} in Settings > Transcription, then import again.`;
+  const repair = (name) => `${name} needs repair in Settings > Transcription. Cancel to repair it, then import again.`;
   for (const [name, options, text, disabled] of [
-    ['Parakeet is checked', { status: null }, 'Checking Parakeet setup…', true],
-    ['Parakeet is not set up', { status: { status: 'notConfigured' } }, setup('Parakeet'), true],
+    ['Parakeet is checked', { status: null }, 'Checking transcription setup…', true],
+    ['Parakeet is not set up', { status: { status: 'notConfigured' } }, MISSING, true],
+    ['Parakeet is not set up, Qwen is ready', { status: { status: 'not-installed' }, values: { qwenEngineStatus: { models } } }, choose('Parakeet v3', 'Qwen3-ASR 1.7B'), true],
+    ['Parakeet needs repair', { status: { status: 'corrupt' } }, repair('Parakeet v3'), true],
+    ['Parakeet is being set up', { status: { status: 'not-installed' }, values: { parakeetEngineOperation: 'install' } }, 'Parakeet v3 is still being set up. Cancel, then import again after setup finishes.', true],
+    ['the Parakeet device is gone', { status: { status: 'device-unavailable' } }, 'The Parakeet v3 device is unavailable. Cancel to check it in Settings > Transcription, then import again.', true],
+    ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'The Parakeet v3 status is unknown. Cancel to check it in Settings > Transcription, then import again.', true],
+    ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription is unavailable on this device.', true],
     ['Parakeet is ready', {}, '', false],
     ['Parakeet does not know the language', { language: 'zh' }, 'Choose Auto-detect or one of the 25 supported languages.', true],
-    ['Qwen is checked', { engine: 'qwen3-asr', status: null }, 'Checking Qwen3-ASR setup…', true],
-    ['Qwen has no models', { engine: 'qwen3-asr', status: {} }, setup('Qwen3-ASR'), true],
-    ['another Qwen model is ready', { engine: 'qwen3-asr', status: { models: models.slice(0, 2) } }, setup('Qwen3-ASR'), true],
+    ['Qwen is checked', { engine: 'qwen3-asr', status: null }, 'Checking transcription setup…', true],
+    ['Qwen has no models', { engine: 'qwen3-asr', status: {} }, MISSING, true],
+    ['Qwen needs repair', { engine: 'qwen3-asr', status: { models: [{ id: SMALL, needsRepair: true }] } }, repair('Qwen3-ASR 0.6B'), true],
+    ['this build has no Qwen', { engine: 'qwen3-asr', status: { supported: false, status: 'unsupported' }, values: { parakeetEngineStatus: { status: 'ready' } } }, choose('Qwen3-ASR 0.6B', 'Parakeet v3'), true],
+    ['another Qwen model is ready', { engine: 'qwen3-asr', status: { models: models.slice(0, 2) } }, choose('Qwen3-ASR 0.6B', 'Qwen3-ASR 1.7B'), true],
     ['Qwen is ready', { engine: 'qwen3-asr', status: { models }, language: 'zh' }, '', false],
   ]) {
     const { part } = await open(options);
@@ -65,13 +78,13 @@ test('the import dialog asks for the state of the active engine, also straight a
     await submit();
     return { asked, shown, started: calls.filter(([name]) => name === 'start').length };
   };
-  const ready = { engine: 'qwen3-asr', status: 'ready', models: [{ id: 'q2', ready: true }] };
+  const ready = { engine: 'qwen3-asr', status: 'ready', models: [{ id: SMALL, ready: true }] };
   const passive = [{ engine: 'qwen3-asr', includeStorage: false }];
-  const missing = 'Qwen3-ASR needs setup in Settings > Transcription. Cancel to set it up, then import again.';
+  const unknown = 'The Qwen3-ASR 0.6B status is unknown. Cancel to check it in Settings > Transcription, then import again.';
   assert.deepEqual(await asks('qwen3-asr', ready), { asked: passive, shown: ['', false], started: 1 });
   assert.deepEqual(await asks('qwen3-asr', ready, { qwenEngineSettingsBusy: true }), { asked: passive, shown: ['', false], started: 1 }, 'also while another model is set up');
-  assert.deepEqual(await asks('qwen3-asr', { ...ready, models: [{ id: 'q2', ready: false }] }), { asked: passive, shown: [missing, true], started: 0 });
-  assert.deepEqual(await asks('qwen3-asr', new Error('gone')), { asked: passive, shown: [missing, true], started: 0 });
+  assert.deepEqual(await asks('qwen3-asr', { ...ready, models: [{ id: SMALL, ready: false }] }), { asked: passive, shown: [MISSING, true], started: 0 });
+  assert.deepEqual(await asks('qwen3-asr', new Error('gone')), { asked: passive, shown: [unknown, true], started: 0 });
   const parakeet = await asks('parakeet', { engine: 'parakeet', status: 'ready' });
   assert.deepEqual([parakeet.asked.map(({ engine }) => engine), parakeet.shown, parakeet.started], [['parakeet'], ['', false], 1]);
 });

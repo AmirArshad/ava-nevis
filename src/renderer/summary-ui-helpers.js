@@ -17,7 +17,8 @@
   }
 
   // One History button covers every audio-only state. `action` is what a click
-  // does; null means the button is disabled. `label` names the engine that would run, `name` its family.
+  // does; null means the button is disabled. `label` names the engine that would run, `name` its family,
+  // and `readyEngineLabel` another engine that is ready.
   const AUDIO_ONLY_COPY = Object.freeze({
     transcribing: () => ({
       label: 'Transcribing…',
@@ -31,10 +32,10 @@
       message: `Audio saved without a transcript. Select Transcribe to create one with ${label}.`,
       action: 'transcribe',
     }),
-    checking: ({ label }) => ({
+    checking: () => ({
       label: 'Transcribe',
-      title: `Checking whether ${label} is ready`,
-      message: `Audio saved without a transcript. Checking whether ${label} is ready…`,
+      title: 'Checking whether transcription is ready',
+      message: 'Audio saved without a transcript. Checking whether transcription is ready…',
       action: null,
     }),
     unsupported: ({ label }) => ({
@@ -43,10 +44,14 @@
       message: `Audio saved without a transcript. ${label} is not supported on this device.`,
       action: null,
     }),
-    setup: ({ label }) => ({
+    setup: ({ label, readyEngineLabel }) => ({
       label: 'Set up transcription',
-      title: `Set up ${label} in Settings > Transcription`,
-      message: `Audio saved without a transcript. Set up ${label} to transcribe this recording.`,
+      title: readyEngineLabel
+        ? `Set up ${label} or choose ${readyEngineLabel} in Settings > Transcription`
+        : 'Set up a transcription model in Settings > Transcription',
+      message: readyEngineLabel
+        ? `Audio saved without a transcript. ${label} is not set up. Set it up or choose ${readyEngineLabel} in Settings > Transcription.`
+        : 'Audio saved without a transcript. Set up a transcription model to transcribe this recording.',
       action: 'setup',
     }),
     'setting-up': ({ label }) => ({
@@ -75,11 +80,11 @@
     }),
   });
 
-  function getAudioOnlyCopy(state, engineLabel = 'Parakeet v3') {
+  function getAudioOnlyCopy(state, engineLabel = 'Parakeet v3', readyEngineLabel = '') {
     const describe = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state)
       ? AUDIO_ONLY_COPY[state]
       : AUDIO_ONLY_COPY.setup;
-    return describe({ label: engineLabel, name: engineLabel.split(' ')[0] });
+    return describe({ label: engineLabel, name: engineLabel.split(' ')[0], readyEngineLabel });
   }
 
   function isMeetingTranscriptionRetryable(meeting) {
@@ -145,12 +150,12 @@
     WHISPER_RETIRED: 'Whisper has been replaced, so this recording can\'t be transcribed with Whisper again. Use Retry to transcribe it with a current transcription model. Existing transcripts stay readable.',
   });
 
-  function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking', engineLabel } = {}) {
+  function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking', engineLabel, readyEngineLabel } = {}) {
     if (!meeting) {
       return '';
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return getAudioOnlyCopy(audioOnlyState, engineLabel).message;
+      return getAudioOnlyCopy(audioOnlyState, engineLabel, readyEngineLabel).message;
     }
     if (meeting.transcriptionStatus === 'failed') {
       const guidance = Object.prototype.hasOwnProperty.call(PARAKEET_FAILURE_GUIDANCE, meeting.transcriptionError)
@@ -171,7 +176,7 @@
 
   /** `engineChange` describes the engine when Retry does not use the one saved with the recording. */
   function getHistoryRetryButtonView(meeting, {
-    retryAvailable = true, audioOnlyState = 'checking', engineLabel, engineChange = '',
+    retryAvailable = true, audioOnlyState = 'checking', engineLabel, readyEngineLabel, engineChange = '',
   } = {}) {
     const ordinaryView = {
       visible: true,
@@ -188,7 +193,7 @@
     // Once main stages the job the recording reads as pending, so an audio-only
     // job in flight keeps its own view until it settles.
     if (isAudioOnlyMeeting(meeting) || audioOnlyState === 'transcribing') {
-      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, engineLabel);
+      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, engineLabel, readyEngineLabel);
       return {
         visible: true,
         disabled: !action,

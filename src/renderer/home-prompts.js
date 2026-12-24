@@ -188,25 +188,22 @@ function getParakeetOperation() {
   return parakeetEngineOperation || getUntrackedParakeetSetup()?.operation || null;
 }
 
-/** The one active-engine state behind the Record banner and the Start prompt. */
-function getParakeetRecordStatus() {
-  const activeEngine = typeof transcriptionEnginePreferences !== 'undefined'
-    && transcriptionEnginePreferences
-    && transcriptionEnginePreferences.activeEngine === 'qwen3-asr'
-    ? 'qwen3-asr'
-    : 'parakeet';
-  if (activeEngine === 'qwen3-asr') {
-    const modelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
-    const models = Array.isArray(qwenEngineStatus?.models) ? qwenEngineStatus.models : [];
-    const activeModel = models.find((entry) => entry && entry.id === modelId) || null;
-    if (activeModel && activeModel.ready) {
-      return { status: 'ready', installed: true, engine: 'qwen3-asr', modelId };
-    }
-    if (qwenEngineOperation === 'install' || qwenEngineOperation === 'repair') {
-      return { status: 'downloading', installed: Boolean(activeModel?.installed), engine: 'qwen3-asr', modelId };
-    }
+/**
+ * At start-up: Record, History and the import window name what is missing, so they need the status of
+ * Qwen3-ASR when it is chosen, and when Parakeet is not ready. This only reads.
+ */
+function readQwenStatusForPrompts() {
+  if (normalizeActiveEngine(transcriptionEnginePreferences.activeEngine) === ENGINE_QWEN3_ASR || parakeetEngineStatus?.status !== 'ready') {
+    void refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null });
   }
-  return resolveParakeetRecordStatus(parakeetEngineStatus, getParakeetOperation());
+}
+
+/** The one state of the engine chosen in Settings, behind the Record banner, the Start prompt and the import window. */
+function getParakeetRecordStatus() {
+  return describeChosenEngineStatus(
+    getTranscriptionRetryContext(),
+    resolveParakeetRecordStatus(parakeetEngineStatus, getParakeetOperation()),
+  );
 }
 
 function updateHomeAiAddonCTA(aiStatus) {
@@ -293,9 +290,10 @@ function updateHomeAiAddonCTA(aiStatus) {
     if (title) title.textContent = prompt.title;
     if (message) message.textContent = prompt.message;
     if (actionBtn) {
-      actionBtn.textContent = prompt.buttonLabel || 'Set up Parakeet';
+      actionBtn.textContent = prompt.buttonLabel;
     }
     parakeetBanner.dataset.focusRepair = prompt.focusRepair ? 'true' : 'false';
+    parakeetBanner.dataset.engine = prompt.engine;
     parakeetBanner.classList?.toggle('is-error', Boolean(prompt.isError));
     parakeetBanner.style.display = 'flex';
     return;
@@ -389,7 +387,7 @@ function setupHomeAiAddonCTA() {
     parakeetBannerBtn.addEventListener('click', () => {
       const banner = document.getElementById('parakeet-setup-banner');
       if (typeof openSettingsAtTranscription === 'function') {
-        openSettingsAtTranscription({ focusRepair: banner?.dataset?.focusRepair === 'true' });
+        openSettingsAtTranscription({ focusRepair: banner?.dataset?.focusRepair === 'true', engine: banner?.dataset?.engine });
       }
     });
   }

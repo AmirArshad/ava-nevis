@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 
 const {
@@ -502,7 +503,7 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
   }
 
   const notInstalledPrompt = buildPreRecordParakeetPrompt({ status: 'not-installed' });
-  assert.equal(notInstalledPrompt.setupLabel, 'Set up Parakeet');
+  assert.equal(notInstalledPrompt.setupLabel, 'Set up transcription');
   assert.equal(notInstalledPrompt.focusRepair, false);
   assert.equal(notInstalledPrompt.showSetupAction, true);
 
@@ -606,7 +607,8 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
     const elements = new Map(ids.map((id) => [id, makeEl(id)]));
     const openedTranscription = [];
     const homeSource = readRendererFile('home-prompts.js');
-    const homeSlice = homeSource.slice(homeSource.indexOf('function getRendererPlatform('));
+    const homeSlice = homeSource.slice(homeSource.indexOf('function getRendererPlatform('))
+      + extractTopLevelFunctionSource(appSource, 'getTranscriptionRetryContext');
     const ctx = vm.createContext({
       document: { getElementById: (id) => elements.get(id) || null },
       navigator: { platform: 'Win32' },
@@ -628,6 +630,11 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
       window: { historyDetailHelpers, recordBannerHelpers },
       ...historyDetailHelpers,
       ...recordBannerHelpers,
+      describeChosenEngineStatus: require('../../src/renderer/transcription-retry-helpers').describeChosenEngineStatus,
+      transcriptionEnginePreferences: { activeEngine: 'parakeet' },
+      qwenEngineStatus: null,
+      qwenEngineOperation: null,
+      qwenEngineOperationModelId: '',
       ...aiAddonUiHelpers,
       applyAiAddonButtonState: () => {},
       renderAiAddonProgress: () => {},

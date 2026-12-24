@@ -63,6 +63,7 @@ const {
 } = window.transcriptionEngineHelpers;
 const {
   canStillBeTranscribed,
+  describeChosenEngineStatus,
   describeRetryEngine,
   isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability,
@@ -547,6 +548,7 @@ async function init() {
       await refreshHomePrompts();
     }
     await refreshHomeAiAddonPrompt();
+    readQwenStatusForPrompts();
     if (typeof openOnboardingWizardAfterDeviceCheck === 'function') {
       void openOnboardingWizardAfterDeviceCheck();
     }

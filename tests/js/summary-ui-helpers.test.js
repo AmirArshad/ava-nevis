@@ -140,7 +140,7 @@ test('audio-only recordings get one button whose label, title and message agree'
 
   const cases = [
     ['ready', 'Transcribe', 'transcribe', /Select Transcribe /],
-    ['setup', 'Set up transcription', 'setup', /Set up Parakeet v3 to transcribe this recording/],
+    ['setup', 'Set up transcription', 'setup', /Set up a transcription model to transcribe this recording/],
     ['setting-up', 'View progress', 'setup', /after Parakeet v3 setup finishes/],
     ['repair', 'Repair Parakeet', 'setup', /Repair Parakeet v3 in Settings > Transcription/],
     ['device-unavailable', 'Open Transcription settings', 'setup', /device is unavailable\. Check it in Settings > Transcription/],
@@ -170,7 +170,7 @@ test('audio-only recordings get one button whose label, title and message agree'
   const qwen = { audioOnlyState: 'repair', engineLabel: 'Qwen3-ASR 0.6B' };
   assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, qwen).label, 'Repair Qwen3-ASR');
   assert.match(getMeetingTranscriptionStatusMessage(audioOnlyMeeting, qwen), /Repair Qwen3-ASR 0\.6B in Settings > Transcription/);
-  for (const audioOnlyState of ['ready', 'checking', 'unsupported', 'setup', 'setting-up', 'device-unavailable', 'unknown']) {
+  for (const audioOnlyState of ['ready', 'unsupported', 'setting-up', 'device-unavailable', 'unknown']) {
     const options = { audioOnlyState, engineLabel: 'Qwen3-ASR 0.6B' };
     const texts = [getHistoryRetryButtonView(audioOnlyMeeting, options).title, getMeetingTranscriptionStatusMessage(audioOnlyMeeting, options)];
     for (const text of texts) {
@@ -178,6 +178,19 @@ test('audio-only recordings get one button whose label, title and message agree'
       assert.doesNotMatch(text, /Parakeet/, audioOnlyState);
     }
   }
+
+  // Nothing is set up, or not known yet: no engine is named. With another engine ready, both are.
+  for (const audioOnlyState of ['setup', 'checking']) {
+    for (const engineLabel of ['Parakeet v3', 'Qwen3-ASR 0.6B']) {
+      const options = { audioOnlyState, engineLabel };
+      const texts = `${getHistoryRetryButtonView(audioOnlyMeeting, options).title} ${getMeetingTranscriptionStatusMessage(audioOnlyMeeting, options)}`;
+      assert.doesNotMatch(texts, /Parakeet|Qwen/, audioOnlyState);
+    }
+  }
+  assert.equal(
+    getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { audioOnlyState: 'setup', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }),
+    'Audio saved without a transcript. Parakeet v3 is not set up. Set it up or choose Qwen3-ASR 0.6B in Settings > Transcription.',
+  );
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.
   const staged = { id: 'meeting_audio_only', transcriptionStatus: 'pending' };

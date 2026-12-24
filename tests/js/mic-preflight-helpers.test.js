@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
 
 const {
@@ -675,13 +676,23 @@ test('mic preflight detects unplugged microphone via ended event and readyState 
   assert.equal(timers2.size, 0, 'synchronous stop() inside onStateChange must prevent scheduling a stray poll timer');
 });
 
-// The functions startRecording reads the Parakeet state through.
+// The functions startRecording reads the state of the chosen engine through.
 function parakeetStateSource(appSource) {
   return appSource.slice(
     appSource.indexOf('function getUntrackedParakeetSetup('),
     appSource.indexOf('function updateHomeAiAddonCTA('),
-  );
+  ) + extractTopLevelFunctionSource(appSource, 'getTranscriptionRetryContext');
 }
+
+const CHOSEN_PARAKEET = {
+  ENGINE_QWEN3_ASR: 'qwen3-asr',
+  normalizeActiveEngine: require('../../src/renderer/transcription-engine-helpers').normalizeActiveEngine,
+  describeChosenEngineStatus: require('../../src/renderer/transcription-retry-helpers').describeChosenEngineStatus,
+  transcriptionEnginePreferences: { activeEngine: 'parakeet' },
+  qwenEngineStatus: null,
+  qwenEngineOperation: null,
+  qwenEngineOperationModelId: '',
+};
 
 test('startRecording transitions synchronously to starting before awaiting stopMicPreflight', async () => {
   const appSource = readAppSource();
@@ -713,6 +724,7 @@ test('startRecording transitions synchronously to starting before awaiting stopM
     parakeetEngineOperation: null,
     downloadsIndicatorState: { entries: {} },
     resolveParakeetRecordStatus,
+    ...CHOSEN_PARAKEET,
     shouldShowPreRecordParakeetPrompt: (status) => status.status !== 'ready',
     promptParakeetBeforeRecording: () => assert.fail('Ready Parakeet must not prompt before recording'),
     startRecordingEpoch: 0,
@@ -776,6 +788,7 @@ test('a Parakeet status check that hangs or fails never blocks Start', async () 
       parakeetEngineOperation: null,
       downloadsIndicatorState: { entries: {} },
       resolveParakeetRecordStatus,
+      ...CHOSEN_PARAKEET,
       buildParakeetIpcOptions: (options) => options,
       readPreRecordParakeetStatus: (readStatus) => readPreRecordParakeetStatus(readStatus, 10),
       shouldShowPreRecordParakeetPrompt: (status) => Boolean(status) && status.status !== 'ready',

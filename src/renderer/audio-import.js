@@ -3,36 +3,37 @@
 // Import runs in main; the renderer only keeps the display name and per-file draft.
 let triggerAudioImportFromUi = null;
 
+const IMPORT_SETUP_GUIDANCE = Object.freeze({
+  downloading: ({ engineLabel }) => `${engineLabel} is still being set up. Cancel, then import again after setup finishes.`,
+  'repair-required': ({ engineLabel }) => `${engineLabel} needs repair in Settings > Transcription. Cancel to repair it, then import again.`,
+  'device-unavailable': ({ engineLabel }) => `The ${engineLabel} device is unavailable. Cancel to check it in Settings > Transcription, then import again.`,
+  unsupported: () => 'Transcription is unavailable on this device.',
+  unknown: ({ engineLabel }) => `The ${engineLabel} status is unknown. Cancel to check it in Settings > Transcription, then import again.`,
+});
+
+/** Why an import has to wait for the engine chosen in Settings. Only a model that nobody set up has no name. */
+function getImportSetupGuidance(engineStatus) {
+  const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
+  if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
+  return engineStatus.readyEngineLabel
+    ? `${engineStatus.engineLabel} isn’t set up. Cancel to set it up or choose ${engineStatus.readyEngineLabel} in Settings > Transcription, then import again.`
+    : 'Set up a transcription model in Settings > Transcription first. Cancel to set it up, then import again.';
+}
+
 /** What the dialog says about the chosen engine and language, and whether an import has to wait. */
 function getImportGuidance(languageValue) {
-  const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
-  const isQwen = activeEngine === 'qwen3-asr';
-  let checking = false;
-  let ready = false;
-  if (isQwen) {
-    checking = qwenEngineStatus == null;
-    const modelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b';
-    const activeModel = Array.isArray(qwenEngineStatus?.models)
-      ? qwenEngineStatus.models.find((entry) => entry && entry.id === modelId)
-      : null;
-    ready = Boolean(activeModel && activeModel.ready);
-  } else {
-    checking = parakeetEngineStatus == null;
-    ready = parakeetEngineStatus?.status === 'ready';
+  const activeEngine = normalizeActiveEngine(transcriptionEnginePreferences?.activeEngine);
+  const isQwen = activeEngine === ENGINE_QWEN3_ASR;
+  if ((isQwen ? qwenEngineStatus : parakeetEngineStatus) == null) {
+    return { text: 'Checking transcription setup…', blocked: true };
   }
-  const languageOk = isSupportedTranscriptionLanguage(languageValue, activeEngine);
-  const text = checking
-    ? (isQwen ? 'Checking Qwen3-ASR setup…' : 'Checking Parakeet setup…')
-    : (!ready
-      ? (isQwen
-        ? 'Qwen3-ASR needs setup in Settings > Transcription. Cancel to set it up, then import again.'
-        : 'Parakeet needs setup in Settings > Transcription. Cancel to set it up, then import again.')
-      : (!languageOk
-        ? (isQwen
-          ? 'Choose Auto-detect or a language supported by Qwen3-ASR.'
-          : 'Choose Auto-detect or one of the 25 supported languages.')
-        : ''));
-  return { text, blocked: checking || !ready || !languageOk };
+  const engineStatus = getParakeetRecordStatus();
+  if (engineStatus.status !== 'ready') return { text: getImportSetupGuidance(engineStatus), blocked: true };
+  if (isSupportedTranscriptionLanguage(languageValue, activeEngine)) return { text: '', blocked: false };
+  return {
+    text: isQwen ? 'Choose Auto-detect or a language supported by Qwen3-ASR.' : 'Choose Auto-detect or one of the 25 supported languages.',
+    blocked: true,
+  };
 }
 
 function createImportTagOptions() {

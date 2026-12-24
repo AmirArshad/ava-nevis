@@ -313,7 +313,7 @@ async function refreshMeetingDetails(targetId) {
       ? `Transcription unavailable. ${retry.reason}`
       : getMeetingTranscriptionStatusMessage(
         fullMeeting,
-        audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(fullMeeting), engineLabel: retry.engineLabel } : undefined,
+        audioOnly ? getAudioOnlyTexts(fullMeeting, retry) : undefined,
       );
     if (transcriptionStatusMessage && (!pending || retryRefused)) {
       const statusMessage = document.createElement('p');
@@ -417,6 +417,15 @@ function getAudioOnlyTranscriptionState(meeting) {
   return inFlight ? 'transcribing' : getMeetingRetry(meeting).state;
 }
 
+/** What the button and the sentence of an audio-only recording depend on. */
+function getAudioOnlyTexts(meeting, retry) {
+  return {
+    audioOnlyState: getAudioOnlyTranscriptionState(meeting),
+    engineLabel: retry.engineLabel,
+    readyEngineLabel: getParakeetRecordStatus()?.readyEngineLabel,
+  };
+}
+
 // Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.
 function refreshCurrentMeetingAudioOnlyUI() {
   const meeting = findMeetingById(currentMeetingId);
@@ -435,9 +444,7 @@ function refreshCurrentMeetingAudioOnlyUI() {
   if (noticeEl) {
     const retry = getMeetingRetry(meeting);
     const message = retry.available
-      ? getMeetingTranscriptionStatusMessage(meeting, {
-        audioOnlyState: getAudioOnlyTranscriptionState(meeting), engineLabel: retry.engineLabel,
-      })
+      ? getMeetingTranscriptionStatusMessage(meeting, getAudioOnlyTexts(meeting, retry))
       : `Transcription unavailable. ${retry.reason}`;
     if (noticeEl.textContent !== message) {
       noticeEl.textContent = message;
@@ -730,7 +737,7 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
       retryAvailable: retry.available,
       engineLabel: retry.engineLabel,
       engineChange: describeRetryEngine(retry),
-      ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),
+      ...(audioOnly ? getAudioOnlyTexts(meeting, retry) : {}),
     })
     : {
       visible: Boolean(retryable && retry.available),
@@ -783,7 +790,8 @@ async function retryMeetingTranscription() {
     const audioOnlyState = getAudioOnlyTranscriptionState(meeting);
     const { action } = getHistoryRetryButtonView(meeting, { audioOnlyState });
     if (action === 'setup') {
-      openSettingsAtTranscription({ focusRepair: audioOnlyState === 'repair' });
+      // Without a model that is set up, the user chooses one in Settings.
+      openSettingsAtTranscription({ focusRepair: audioOnlyState === 'repair', engine: audioOnlyState === 'setup' ? '' : retry.engine });
       return;
     }
     if (action !== 'transcribe') {

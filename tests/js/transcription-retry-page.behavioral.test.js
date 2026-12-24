@@ -155,13 +155,13 @@ test('an audio-only recording names the chosen engine in every state and opens S
   const view = open({ meeting: failed(AUDIO_ONLY), qwen: null, probes: { 'qwen3-asr': [] } });
   await view.page.selectMeeting('7');
   assert.deepEqual([view.button.textContent, view.button.disabled], ['Transcribe', true]);
-  assert.match(view.pane(), /Checking whether Qwen3-ASR 0\.6B is ready/);
+  assert.match(view.pane(), /Checking whether transcription is ready/);
   const opened = [];
   view.page.openSettingsAtTranscription = (options) => { opened.push(plain(options)); };
   view.status({ status: 'not-installed' }, { ...QWEN_MISSING, models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] });
   assert.equal(view.button.textContent, 'Repair Qwen3-ASR');
   await view.page.retryMeetingTranscription();
-  assert.equal(opened.length, 1);
+  assert.deepEqual(opened, [{ focusRepair: true, engine: 'qwen3-asr' }]);
   assert.deepEqual(view.retryOptions(), []);
   view.status({ status: 'ready' }, QWEN_MISSING);
   assert.equal(view.button.textContent, 'Transcribe');

@@ -8,6 +8,7 @@ const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const retryHelpers = require('../../src/renderer/transcription-retry-helpers');
+const { resolveParakeetRecordStatus } = require('../../src/renderer/record-banner-helpers');
 
 const appSource = readAppSource();
 
@@ -68,6 +69,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   const context = vm.createContext({
     ...summaryUiHelpers,
     ...retryHelpers,
+    resolveParakeetRecordStatus,
     ENGINE_PARAKEET: 'parakeet',
     ENGINE_QWEN3_ASR: 'qwen3-asr',
     resolveTranscriptionResumeAvailability: engineHelpers.resolveTranscriptionResumeAvailability,
@@ -140,6 +142,8 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     'refreshMeetingDetails',
     'getUntrackedParakeetSetup',
     'getParakeetOperation',
+    'getParakeetRecordStatus',
+    'getAudioOnlyTexts',
     'getTranscriptionRetryContext',
     'getMeetingRetry',
     'checkRetryEngines',
@@ -178,11 +182,11 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   assert.equal(h.button.textContent, 'Set up transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.style.display, 'inline-flex');
-  assert.match(h.notice(), /Set up Parakeet v3 to transcribe/);
+  assert.match(h.notice(), /Set up a transcription model to transcribe/);
   assert.deepEqual(h.paneButtons(), []);
 
   await h.context.retryMeetingTranscription();
-  assert.deepEqual(h.settingsOpens, [{ focusRepair: false }]);
+  assert.deepEqual(h.settingsOpens, [{ focusRepair: false, engine: '' }]);
   assert.equal(h.retries.length, 0);
 
   // Installing flips the open pane in place and never queues the recording by itself.
@@ -197,7 +201,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   // Removing it flips back.
   h.setStatus({ status: 'not-installed' });
   assert.equal(h.button.textContent, 'Set up transcription');
-  assert.match(h.notice(), /Set up Parakeet v3 to transcribe/);
+  assert.match(h.notice(), /Set up a transcription model to transcribe/);
 
   h.setStatus({ status: 'ready' });
   const run = h.context.retryMeetingTranscription();
@@ -235,7 +239,7 @@ test('a click uses the current Parakeet state, not the label drawn earlier', asy
 
   h.context.parakeetEngineStatus = { status: 'repair-required', installed: true };
   await h.context.retryMeetingTranscription();
-  assert.deepEqual(h.settingsOpens, [{ focusRepair: true }]);
+  assert.deepEqual(h.settingsOpens, [{ focusRepair: true, engine: 'parakeet' }]);
   assert.equal(h.retries.length, 0);
 
   h.context.parakeetEngineStatus = { status: 'ready' };

@@ -132,26 +132,48 @@ function openSettingsAtSummaryAddon() {
   }, () => {});
 }
 
-function openSettingsAtTranscription({ focusRepair = false } = {}) {
+/** The button that repairs the engine, when it can be used. */
+function getTranscriptionRepairButton(engine) {
+  const buttons = engine === ENGINE_QWEN3_ASR
+    ? [...(document.getElementById('qwen-model-list')?.querySelectorAll('button') || [])].filter((button) => (
+      button.dataset.qwenAction === 'repair'
+      && button.dataset.modelId === normalizeQwenModelId(transcriptionEnginePreferences.qwen3Asr?.modelId)
+    ))
+    : [document.getElementById('parakeet-repair-btn')];
+  return buttons.find((button) => button && !button.hidden && !button.disabled) || null;
+}
+
+/**
+ * Settings > Transcription. `engine` shows the tab of an engine that a message named; without it the user
+ * chooses, so neither a tab nor a button of one engine is picked.
+ */
+function openSettingsAtTranscription({ focusRepair = false, engine = '' } = {}) {
+  const firstOpening = !initSettingsTab.promise;
   activateTab('settings');
   const section = document.getElementById('transcription-settings');
-  if (section && typeof section.scrollIntoView === 'function') {
-    section.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
+  if (!section) {
+    return;
   }
+  // The first opening jumps, as in openSettingsAtSummaryAddon.
+  section.scrollIntoView({ block: 'start', behavior: firstOpening ? 'auto' : getPreferredScrollBehavior() });
   const focusTarget = () => {
-    const repairBtn = document.getElementById('parakeet-repair-btn');
-    const setupBtn = document.getElementById('parakeet-setup-btn');
-    const target = (focusRepair && repairBtn && !repairBtn.hidden && !repairBtn.disabled)
-      ? repairBtn
-      : (setupBtn && !setupBtn.hidden && !setupBtn.disabled ? setupBtn : section);
-    if (target && typeof target.focus === 'function') {
-      target.focus({ preventScroll: true });
-    }
+    if (engine) setSettingsTranscriptionTab(engine);
+    const target = (focusRepair && getTranscriptionRepairButton(engine)) || section;
+    target.focus({ preventScroll: true });
+    return target;
   };
-  focusTarget();
-  if (typeof initSettingsTab === 'function' && initSettingsTab.promise && typeof initSettingsTab.promise.then === 'function') {
-    initSettingsTab.promise.then(focusTarget, () => {});
+  const firstTarget = focusTarget();
+  if (!initSettingsTab.promise) {
+    return;
   }
+  // The first opening reads the engine status late, and only then draws the Repair button.
+  initSettingsTab.promise.then(() => {
+    const active = document.activeElement;
+    const focusIsFree = !active || active === document.body || active === firstTarget;
+    if (focusIsFree && document.getElementById('settings-tab').classList.contains('active')) {
+      focusTarget();
+    }
+  }, () => {});
 }
 
 function focusTabHeading(targetTab) {

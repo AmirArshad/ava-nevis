@@ -47,7 +47,7 @@
     return engine === ENGINE_PARAKEET && /cuda|metal/.test(lower(request.adapterId));
   }
 
-  /** A build without Qwen3-ASR works as if Parakeet were chosen. */
+  /** A Retry in a build without Qwen3-ASR works as if Parakeet were chosen. */
   function getChosenEngine({ preferences, qwenStatus } = {}) {
     const isQwenLeftOut = qwenStatus && (qwenStatus.supported === false || lower(qwenStatus.status) === 'unsupported');
     return isQwenLeftOut ? ENGINE_PARAKEET : normalizeActiveEngine(preferences && preferences.activeEngine);
@@ -80,6 +80,38 @@
 
   function getEngineLabel(engine, modelId) {
     return engine === ENGINE_QWEN3_ASR ? `Qwen3-ASR ${describeQwen3AsrModel(modelId).shortLabel}` : 'Parakeet v3';
+  }
+
+  // New recordings and imports use the chosen engine as it is saved, so one that this build leaves out is missing.
+  const RECORD_STATUS = Object.freeze({
+    ready: 'ready', 'setting-up': 'downloading', repair: 'repair-required', setup: 'not-installed', unsupported: 'not-installed',
+  });
+
+  /**
+   * The status of the engine chosen in Settings, with its name, for Record, History and the import window.
+   * `parakeetStatus` is the Parakeet status as Record reads it. `readyEngineLabel` names another engine
+   * that is ready: without one, nothing is installed and the texts name no engine.
+   */
+  function describeChosenEngineStatus(context, parakeetStatus) {
+    const { qwenStatus, qwenOperation } = context;
+    const engine = normalizeActiveEngine(context.preferences?.activeEngine);
+    const modelId = engine === ENGINE_QWEN3_ASR ? normalizeQwenModelId(context.preferences?.qwen3Asr?.modelId) : '';
+    const readyModel = (Array.isArray(qwenStatus?.models) ? qwenStatus.models : []).find((entry) => entry?.ready && entry.id !== modelId);
+    const readyModelLabel = readyModel ? getEngineLabel(ENGINE_QWEN3_ASR, readyModel.id) : '';
+    if (engine === ENGINE_PARAKEET) {
+      return parakeetStatus && { ...parakeetStatus, engine, engineLabel: getEngineLabel(engine), readyEngineLabel: readyModelLabel };
+    }
+    // As for Parakeet: a model that works keeps transcribing while it is repaired.
+    const withoutOperation = getQwenEngineState({ qwenStatus }, modelId);
+    const state = withoutOperation === 'ready' || (qwenOperation === 'repair' && isUnchecked(qwenStatus))
+      ? withoutOperation
+      : getQwenEngineState(context, modelId);
+    return {
+      status: RECORD_STATUS[state] || 'unknown',
+      engine,
+      engineLabel: getEngineLabel(engine, modelId),
+      readyEngineLabel: lower(context.parakeetStatus?.status) === 'ready' ? getEngineLabel(ENGINE_PARAKEET) : readyModelLabel,
+    };
   }
 
   /** What Retry does without a selection: the engine saved with the recording, otherwise Parakeet v3. */
@@ -223,8 +255,8 @@
 
   return {
     canStillBeTranscribed,
+    describeChosenEngineStatus,
     describeRetryEngine,
-    getChosenEngine,
     getParakeetEngineState,
     getQwenEngineState,
     isUnsupportedLanguageCode,

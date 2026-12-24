@@ -55,6 +55,7 @@ for (const mode of [
       ensureRecordingHydration: async () => calls.push('hydration'),
       loadMeetingHistory: async () => {}, renderActivityList: () => {},
       refreshHomeAiAddonPrompt: async () => {}, refreshIdleStatusPill: () => {},
+      readQwenStatusForPrompts: () => calls.push('qwen-status'),
       console: { log: () => {}, warn: () => {}, error: (error) => { throw error; } },
       setTimeout: () => {},
     };
@@ -64,6 +65,7 @@ for (const mode of [
     assert.deepEqual(calls.filter((call) => Array.isArray(call) || /download|check-model|setup/.test(call)), []);
     assert.ok(calls.indexOf('preferences') < calls.indexOf('audio'), 'preferences load before devices');
     assert.ok(calls.includes('hydration'));
+    assert.ok(calls.includes('qwen-status'));
     assert.equal(context.recordingState, 'idle');
   });
 }

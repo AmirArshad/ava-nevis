@@ -262,21 +262,21 @@
       </div>
     </div>
 
-    <!-- Pre-recording prompt when Parakeet v3 is not ready -->
+    <!-- Pre-recording prompt when the chosen transcription model is not ready -->
     <div id="parakeet-pre-record-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="parakeet-pre-record-title" aria-describedby="parakeet-pre-record-description">
       <div class="modal-content parakeet-pre-record-modal-content">
         <div class="modal-header">
-          <h2 id="parakeet-pre-record-title" tabindex="-1">Parakeet v3 isn’t set up</h2>
+          <h2 id="parakeet-pre-record-title" tabindex="-1">No transcription model is set up</h2>
         </div>
         <div class="modal-body">
           <p id="parakeet-pre-record-description" class="setting-description">
-            Record audio now and transcribe it later from History after setting up Parakeet v3. Nothing downloads automatically.
+            Record audio now and transcribe it later from History after setting up a transcription model. Nothing downloads automatically.
           </p>
         </div>
         <div class="modal-actions">
           <button type="button" id="parakeet-pre-record-cancel-btn" class="btn btn-secondary">Cancel</button>
           <button type="button" id="parakeet-pre-record-audio-only-btn" class="btn btn-secondary">Record audio only</button>
-          <button type="button" id="parakeet-pre-record-setup-btn" class="btn btn-primary">Set up Parakeet</button>
+          <button type="button" id="parakeet-pre-record-setup-btn" class="btn btn-primary">Set up transcription</button>
         </div>
       </div>
     </div>
@@ -1030,12 +1030,12 @@
               aria-labelledby="parakeet-setup-banner-title"
             >
               <div class="diarization-setup-prompt-copy">
-                <h3 id="parakeet-setup-banner-title">Set up Parakeet v3 to transcribe recordings</h3>
-                <p id="parakeet-setup-banner-message">Download Parakeet v3 in Settings &gt; Transcription. You can record audio without transcription.</p>
+                <h3 id="parakeet-setup-banner-title">Set up a transcription model</h3>
+                <p id="parakeet-setup-banner-message">Set up a model in Settings &gt; Transcription to transcribe recordings. You can record audio without transcription.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
                 <div class="ai-addon-actions">
-                  <button type="button" id="parakeet-setup-banner-btn" class="btn btn-primary btn-small">Set up Parakeet</button>
+                  <button type="button" id="parakeet-setup-banner-btn" class="btn btn-primary btn-small">Set up transcription</button>
                 </div>
               </div>
             </section>
