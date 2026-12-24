@@ -289,6 +289,18 @@ def test_the_call_is_short_and_shows_the_model_no_recording(model):
     assert "Italian (it)" in asked
 
 
+@pytest.mark.parametrize("inference, limit, thinks", [
+    ({"disableThinking": False, "reasoningBudget": 256}, 291, True),
+    ({"disableThinking": False}, 35, True),
+    ({"disableThinking": True, "reasoningBudget": 256}, 35, False),
+])
+def test_a_model_that_thinks_first_has_room_for_the_words_after_it(model, inference, limit, thinks):
+    # Its thinking counts as part of the reply.
+    search_words.ask_for_search_words({**REQUEST, **model.address, "inferenceDescriptor": inference})
+    (sent,) = model.requests
+    assert (sent["max_tokens"], "chat_template_kwargs" not in sent) == (limit, thinks)
+
+
 def test_a_long_question_keeps_the_call_short(model):
     words = [f"word{chr(97 + index)}" for index in range(20)]
     search_words.ask_for_search_words({

@@ -38,6 +38,7 @@ MAX_ASKED_WORDS = 8
 MAX_NEW_WORDS = 36
 MAX_WORD_CHARS = 40
 MAX_REPLY_TOKENS = 320
+MAX_THINKING_TOKENS = 1024
 TIMEOUT_SECONDS = 8
 
 _WORD_RE = re.compile(r"[^\W\d_]+")
@@ -140,6 +141,11 @@ def ask_for_search_words(request: Dict[str, Any], *, timeout_seconds: float = TI
     if not languages or not words:
         return []
     descriptor = request.get("inferenceDescriptor")
+    descriptor = descriptor if isinstance(descriptor, dict) else {}
+    thinks = descriptor.get("disableThinking") is False
+    # The thinking is a part of the reply, so it must not take the room of the words.
+    budget = descriptor.get("reasoningBudget") if thinks else 0
+    budget = budget if isinstance(budget, int) and 0 < budget <= MAX_THINKING_TOKENS else 0
     cut = False
 
     def note_cut() -> None:
@@ -150,10 +156,10 @@ def ask_for_search_words(request: Dict[str, Any], *, timeout_seconds: float = TI
         server_url=str(request.get("serverUrl") or ""),
         server_token=str(request.get("serverToken") or ""),
         messages=build_search_word_messages(str(request.get("question") or ""), words, languages),
-        max_tokens=min(MAX_REPLY_TOKENS, 20 + 15 * len(words) * len(languages)),
+        max_tokens=min(MAX_REPLY_TOKENS, 20 + 15 * len(words) * len(languages)) + budget,
         timeout_seconds=timeout_seconds,
         json_mode=False,
-        disable_thinking=not (isinstance(descriptor, dict) and descriptor.get("disableThinking") is False),
+        disable_thinking=not thinks,
         on_length_limit=note_cut,
         **_resolve_qa_sampling(descriptor, chat_mode="grounded"),
     )
