@@ -1222,17 +1222,6 @@ def main():
 
     recorder = None
 
-    # Handle interrupt signals for manual stop
-    def signal_handler(sig, frame):
-        print("\nStopping recording...", file=sys.stderr)
-        if recorder is not None:
-            recorder.stop_recording()
-            recorder.cleanup()
-        sys.exit(0)
-
-    signal.signal(signal.SIGINT, signal_handler)
-    # signal.signal(signal.SIGTERM, signal_handler) # SIGTERM not supported gracefully on Windows
-
     # Start a thread to listen for stop/cancel/mute commands from stdin (for Electron)
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
@@ -1244,6 +1233,18 @@ def main():
     stop_event = threading.Event()
     stdin_command = {"cmd": "stop"}
     recording_cancelled = False
+
+    def signal_handler(sig, frame):
+        """Ctrl+C asks for a stop. It runs in the middle of the main thread, maybe of a stop or a discard."""
+        if stop_event.is_set():
+            return  # The first command wins.
+        # Not hold.end_command(): the main thread can have its lock.
+        if hold.held:
+            stdin_command["cmd"] = RECORDER_STDIN_CANCEL
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, signal_handler)
+    # signal.signal(signal.SIGTERM, signal_handler) # SIGTERM not supported gracefully on Windows
 
     def input_listener():
         try:
