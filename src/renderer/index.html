@@ -86,6 +86,7 @@
     <script src="storage-settings.js" defer></script>
     <script src="onboarding-wizard-view.js" defer></script>
     <script src="onboarding-wizard.js" defer></script>
+    <script src="language-controls.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -108,7 +109,7 @@
             </svg>
             <h2 id="import-audio-title" tabindex="-1">Import audio</h2>
           </div>
-          <button type="button" id="import-audio-close" class="btn-icon-only import-audio-close-btn" aria-label="Close import dialog" title="Close">
+          <button type="button" id="import-audio-close" class="btn-icon-only import-audio-close-btn" aria-label="Close import window" title="Close">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"/>
               <line x1="6" y1="6" x2="18" y2="18"/>
@@ -118,7 +119,7 @@
         <form id="import-audio-form" class="modal-form">
           <div class="modal-body">
             <p id="import-audio-name" class="import-audio-name"></p>
-            <p id="import-audio-description" class="setting-description">AvaNevis saves a copy in History and transcribes it on this device. Your original file stays unchanged.</p>
+            <p id="import-audio-description" class="setting-description">AvaNevis saves a copy in History and transcribes it on this device. Your original file stays untouched.</p>
             <div id="import-audio-fields">
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
@@ -131,14 +132,14 @@
                   <svg class="import-audio-disclosure-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M6 4l4 4-4 4"/>
                   </svg>
-                  <span>Language label (optional)</span>
+                  <span>Language (optional)</span>
                 </summary>
                 <div class="import-audio-language-body">
                   <div class="ai-addon-field">
-                    <label for="import-audio-language" class="sr-only">Language label (optional)</label>
+                    <label for="import-audio-language" class="sr-only">Language (optional)</label>
                     <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
                   </div>
-                  <p id="import-audio-engine-note" class="setting-description">Speech is detected automatically. This label only changes how the recording appears in History.</p>
+                  <p id="import-audio-engine-note" class="setting-description">Auto-detect finds the spoken language on its own. Pick the spoken language if you know it.</p>
                 </div>
               </details>
               <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
@@ -164,7 +165,7 @@
         <div class="modal-header"><h2 id="summary-language-title">Prepare summary</h2></div>
         <form id="summary-language-form" class="modal-form">
           <div class="modal-body">
-            <p id="summary-language-description" class="setting-description">Choose a model, the main language spoken in this recording, and a summary format.</p>
+            <p id="summary-language-description" class="setting-description">Check the model, summary language and format for this recording.</p>
             <div class="ai-addon-field" id="summary-model-field">
               <div class="summary-model-field-header">
                 <label for="summary-model-select">Model</label>
@@ -172,15 +173,17 @@
               </div>
               <select id="summary-model-select" class="device-select"></select>
               <span id="summary-model-static-label" class="summary-model-static-label" hidden></span>
+              <p id="summary-model-note" class="setting-description" role="status" hidden></p>
             </div>
             <div class="ai-addon-field">
-              <label for="summary-transcript-language">Transcript language</label>
-              <select id="summary-transcript-language" class="device-select"></select>
+              <label for="summary-transcript-language">Summary language</label>
+              <select id="summary-transcript-language" aria-describedby="summary-language-message summary-model-advice-text" class="device-select"></select>
             </div>
             <p id="summary-language-message" class="setting-description" aria-live="polite"></p>
+            <div class="language-advice" id="summary-language-advice" hidden><span id="summary-model-advice-text" role="status" class="setting-description"></span><button id="summary-model-advice-action" type="button" class="btn btn-secondary btn-small"></button></div>
             <fieldset id="summary-speaker-fieldset" class="prepare-summary-section" hidden>
               <legend>Speaker names <span>(optional)</span></legend>
-              <p class="setting-description">Optional names appear in the summary, transcript, and exports.</p>
+              <p class="setting-description">Names appear in the summary, transcript and exports.</p>
               <div id="summary-speaker-rows" class="speaker-rows"></div>
             </fieldset>
             <div id="summary-recording-type" class="prepare-summary-section ai-addon-field">
@@ -267,11 +270,11 @@
     <div id="parakeet-pre-record-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="parakeet-pre-record-title" aria-describedby="parakeet-pre-record-description">
       <div class="modal-content parakeet-pre-record-modal-content">
         <div class="modal-header">
-          <h2 id="parakeet-pre-record-title" tabindex="-1">No transcription model is set up</h2>
+          <h2 id="parakeet-pre-record-title" tabindex="-1">Transcription isn’t set up</h2>
         </div>
         <div class="modal-body">
           <p id="parakeet-pre-record-description" class="setting-description">
-            Record audio now and transcribe it later from History after setting up a transcription model. Nothing downloads automatically.
+            Record audio now and transcribe it later in History after setting up transcription. Nothing downloads automatically.
           </p>
         </div>
         <div class="modal-actions">
@@ -318,11 +321,20 @@
               </svg>
             </button>
           </div>
-          <h2 id="onboarding-wizard-step-title" tabindex="-1">Choose a transcription engine</h2>
+          <h2 id="onboarding-wizard-step-title" tabindex="-1">Which languages do you record in?</h2>
           <p id="onboarding-wizard-step-desc" class="setting-description onboarding-step-desc"></p>
         </div>
 
         <div class="modal-body onboarding-wizard-body">
+          <section id="onboarding-step-languages" class="onboarding-step-panel" data-onboarding-step="languages" hidden>
+            <div id="onboarding-language-picker" class="language-picker">
+              <div class="language-chips"></div>
+              <div class="language-search"><input type="search" aria-label="Search languages" placeholder="Search languages…" /><button type="button" class="btn btn-small language-clear" hidden>Clear search</button></div>
+              <div class="language-list" role="group" aria-label="Languages you record in"></div>
+              <p class="setting-description language-empty" role="status"></p>
+              <div class="language-status setting-description" role="status"><span class="language-count"></span><span class="language-start"></span></div>
+            </div>
+          </section>
           <!-- Step: CUDA / GPU Check (conditional) -->
           <section id="onboarding-step-cuda" class="onboarding-step-panel" data-onboarding-step="cuda" hidden>
             <div class="onboarding-card">
@@ -340,40 +352,34 @@
               <p id="onboarding-cuda-legacy-note" class="setting-description onboarding-sub-note" hidden></p>
               <div class="onboarding-card-actions">
                 <button type="button" id="onboarding-cuda-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check system CUDA</button>
-                <button type="button" id="onboarding-cuda-open-settings-btn" class="btn btn-secondary btn-small" hidden>Open AI Add-ons in Settings</button>
+                <button type="button" id="onboarding-cuda-open-settings-btn" class="btn btn-secondary btn-small" hidden>Open AI Add-ons</button>
               </div>
             </div>
           </section>
 
           <!-- Step: Transcription (Parakeet v3 or Qwen3-ASR) -->
           <section id="onboarding-step-transcription" class="onboarding-step-panel" data-onboarding-step="transcription" hidden>
-            <div class="onboarding-engine-list" role="group" aria-label="Transcription engine">
+            <div class="onboarding-engine-list" role="group" aria-label="Transcription options">
               <div class="onboarding-card onboarding-engine-card" data-engine="parakeet-v3">
                 <h3 class="onboarding-engine-heading">
-                  <button type="button"
-                          id="onboarding-parakeet-trigger"
-                          class="onboarding-engine-trigger"
-                          aria-expanded="false"
-                          aria-controls="onboarding-parakeet-drawer"
-                          aria-pressed="false">
+                  <button type="button" id="onboarding-parakeet-trigger" class="onboarding-engine-trigger"
+                          aria-expanded="false" aria-controls="onboarding-parakeet-drawer" aria-pressed="false">
                     <span class="onboarding-engine-indicator" aria-hidden="true"></span>
                     <span class="onboarding-engine-copy">
                       <span class="onboarding-engine-title">Parakeet v3</span>
-                      <span class="onboarding-engine-subtitle">25 European languages · Fast everyday use</span>
+                      <span class="onboarding-engine-subtitle">25 European languages · Finds the spoken language itself</span>
+                      <span><span class="language-coverage"></span> <span class="language-recommendation onboarding-pill is-accent" hidden>Recommended</span></span>
                     </span>
                     <span id="onboarding-parakeet-badge" class="setting-badge enabled" hidden>Ready</span>
                   </button>
                 </h3>
-                <div id="onboarding-parakeet-drawer"
-                     class="onboarding-engine-drawer"
-                     role="region"
-                     aria-labelledby="onboarding-parakeet-trigger"
-                     inert>
+                <div id="onboarding-parakeet-drawer" class="onboarding-engine-drawer"
+                     role="region" aria-labelledby="onboarding-parakeet-trigger" inert>
                   <div class="onboarding-engine-clip">
                     <div class="onboarding-engine-details">
                       <p id="onboarding-parakeet-variant-title" class="onboarding-card-subtitle"></p>
                       <p id="onboarding-parakeet-variant-detail" class="setting-description"></p>
-                      <div id="onboarding-parakeet-variants" class="onboarding-radio-list" role="radiogroup" aria-label="Parakeet v3 hardware variant" hidden></div>
+                      <div id="onboarding-parakeet-variants" class="onboarding-radio-list" role="radiogroup" aria-label="Where Parakeet v3 runs" hidden></div>
                       <p id="onboarding-parakeet-ready-note" class="setting-description" hidden>Ready to transcribe on this device.</p>
                       <p id="onboarding-parakeet-unsupported" class="setting-description onboarding-readonly-note" hidden></p>
                       <p id="onboarding-parakeet-download-summary" class="onboarding-size-line" hidden></p>
@@ -387,7 +393,7 @@
                         <p id="onboarding-parakeet-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Parakeet v3…</p>
                       </div>
                       <div class="onboarding-card-actions">
-                        <button type="button" id="onboarding-parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet</button>
+                        <button type="button" id="onboarding-parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet v3</button>
                         <button type="button" id="onboarding-parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
                       </div>
                     </div>
@@ -397,29 +403,23 @@
 
               <div class="onboarding-card onboarding-engine-card" data-engine="qwen3-asr">
                 <h3 class="onboarding-engine-heading">
-                  <button type="button"
-                          id="onboarding-qwen-trigger"
-                          class="onboarding-engine-trigger"
-                          aria-expanded="false"
-                          aria-controls="onboarding-qwen-drawer"
-                          aria-pressed="false">
+                  <button type="button" id="onboarding-qwen-trigger" class="onboarding-engine-trigger"
+                          aria-expanded="false" aria-controls="onboarding-qwen-drawer" aria-pressed="false">
                     <span class="onboarding-engine-indicator" aria-hidden="true"></span>
                     <span class="onboarding-engine-copy">
                       <span class="onboarding-engine-title">Qwen3-ASR</span>
-                      <span class="onboarding-engine-subtitle">52 languages · Persian (Farsi) and more</span>
+                      <span class="onboarding-engine-subtitle">30 languages · Persian, Arabic, Chinese, Japanese and more</span>
+                      <span><span class="language-coverage"></span> <span class="language-recommendation onboarding-pill is-accent" hidden>Recommended</span></span>
                     </span>
                     <span id="onboarding-qwen-badge" class="setting-badge enabled" hidden>Ready</span>
                   </button>
                 </h3>
-                <div id="onboarding-qwen-drawer"
-                     class="onboarding-engine-drawer"
-                     role="region"
-                     aria-labelledby="onboarding-qwen-trigger"
-                     inert>
+                <div id="onboarding-qwen-drawer" class="onboarding-engine-drawer"
+                     role="region" aria-labelledby="onboarding-qwen-trigger" inert>
                   <div class="onboarding-engine-clip">
                     <div class="onboarding-engine-details">
                       <fieldset class="onboarding-model-fieldset">
-                        <legend>Choose a model</legend>
+                        <legend>Choose a size</legend>
                         <div id="onboarding-qwen-variants" class="onboarding-radio-list"></div>
                       </fieldset>
                       <p id="onboarding-qwen-fit-note" class="setting-description onboarding-sub-note" hidden></p>
@@ -466,24 +466,14 @@
 
               <div class="onboarding-settings-grid">
                 <div class="ai-addon-field">
-                  <label for="onboarding-capture-mode">Default capture mode</label>
+                  <label for="onboarding-capture-mode">What to record</label>
                   <select id="onboarding-capture-mode" class="device-select">
-                    <option value="mic-and-desktop">Mic + Desktop audio</option>
+                    <option value="mic-and-desktop">Mic and desktop audio</option>
                     <option value="mic-only">Microphone only</option>
                     <option value="desktop-only">Desktop audio only</option>
                   </select>
                 </div>
-
-                <div class="ai-addon-field">
-                  <label for="onboarding-language-select">Default language label</label>
-                  <select id="onboarding-language-select" class="device-select" aria-describedby="onboarding-language-note">
-                    <option value="auto">Auto-detect</option>
-                  </select>
-                </div>
               </div>
-              <p id="onboarding-language-note" class="setting-description onboarding-sub-note">
-                Parakeet detects the language automatically. This setting only labels new recordings.
-              </p>
             </div>
           </section>
 
@@ -517,18 +507,23 @@
                 <div class="onboarding-card-header">
                   <div>
                     <h3>Summaries &amp; Chat</h3>
-                    <p class="onboarding-card-subtitle">Summarizes recordings and answers questions about them on this device.</p>
+                    <p class="onboarding-card-subtitle">Writes summaries of recordings and answers questions about them on this device.</p>
                   </div>
                   <span id="onboarding-summary-badge" class="setting-badge">Optional</span>
                 </div>
                 <p id="onboarding-summary-installed-note" class="setting-description" hidden></p>
                 <p id="onboarding-summary-requirement" class="setting-description onboarding-readonly-note" hidden></p>
+                <div class="language-model-pair">
+                  <div class="ai-addon-field"><label for="onboarding-summary-model-picker">Model</label><select id="onboarding-summary-model-picker" class="device-select"></select></div>
+                  <div class="ai-addon-field"><label for="onboarding-summary-language">Summary language</label><select id="onboarding-summary-language" class="device-select"></select></div>
+                </div>
+                <p class="setting-description">Write each summary in the recording’s language, or pick one language for all summaries.</p>
+                <p class="setting-description" role="status"><span id="onboarding-summary-recommended" class="onboarding-pill is-accent" hidden>Recommended</span> <span id="onboarding-summary-model-facts"></span></p>
+                <p id="onboarding-model-language-note" class="setting-description" role="status"></p>
                 <div id="onboarding-summary-action-row" class="onboarding-model-action">
-                  <p id="onboarding-summary-selected-model" class="onboarding-radio-title" hidden></p>
-                  <p id="onboarding-summary-download-note" class="setting-description onboarding-sub-note" hidden></p>
                   <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
                   <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
-                    <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries and Chat setup progress" aria-valuemin="0" aria-valuemax="100">
+                    <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries & Chat setup progress" aria-valuemin="0" aria-valuemax="100">
                       <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
                     </div>
                     <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
@@ -538,7 +533,6 @@
                     <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
                   </div>
                 </div>
-                <div id="onboarding-summary-model-picker" class="onboarding-model-picker" role="radiogroup" aria-label="Choose a Summaries &amp; Chat model" hidden></div>
               </div>
             </div>
           </section>
@@ -963,7 +957,7 @@
 
             <div class="setup-item small-select" id="transcription-language-setup">
               <label for="language-select">Language</label>
-              <select id="language-select" class="device-select" title="The spoken language is detected automatically. Your selection only labels the recording.">
+              <select id="language-select" class="device-select" title="Parakeet v3 finds the spoken language by itself.">
                 <option value="auto">Auto-detect</option>
               </select>
             </div>
@@ -1031,7 +1025,7 @@
               aria-labelledby="parakeet-setup-banner-title"
             >
               <div class="diarization-setup-prompt-copy">
-                <h3 id="parakeet-setup-banner-title">Set up a transcription model</h3>
+                <h3 id="parakeet-setup-banner-title">Set up transcription</h3>
                 <p id="parakeet-setup-banner-message">Set up a model in Settings &gt; Transcription to transcribe recordings. You can record audio without transcription.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
@@ -1601,7 +1595,7 @@
                         </p>
                         <div class="transcript-section-actions history-toolbar-actions">
                           <div class="history-toolbar-group history-toolbar-processing">
-                            <button id="retry-transcription-btn" class="btn btn-small btn-secondary" type="button" style="display: none;">Retry transcription</button>
+                            <button id="retry-transcription-btn" aria-describedby="retry-engine-note" class="btn btn-small btn-secondary" type="button" style="display: none;">Retry transcription</button>
                             <button id="generate-summary-btn" class="btn btn-small btn-primary" type="button" disabled>Generate summary</button>
                           </div>
                           <div class="history-toolbar-group history-toolbar-export">
@@ -1609,6 +1603,7 @@
                             <button id="save-meeting-transcript-btn" class="btn btn-small" type="button" title="Export transcript as TXT, MD, SRT, or VTT">Export (TXT, MD, SRT, VTT)</button>
                           </div>
                         </div>
+                        <p id="retry-engine-note" role="status" class="setting-description" hidden></p>
                       </div>
                       <section id="history-speaker-bar" class="history-speaker-bar" aria-labelledby="history-speaker-heading" hidden>
                         <div class="history-speaker-header">
@@ -1762,7 +1757,7 @@
                       id="chat-unload-model-btn"
                       class="chat-unload-model-btn"
                       hidden
-                      title="Free memory by unloading the local model"
+                      title="Unload the model to free memory"
                     >
                       Unload
                     </button>
@@ -1802,10 +1797,10 @@
                   </section>
 
                   <div class="chat-empty-state" id="chat-empty-state">
-                    <p class="chat-empty-kicker" id="chat-empty-kicker">Local only · Linked to timestamps</p>
+                    <p class="chat-empty-kicker" id="chat-empty-kicker">On this device · Linked to timestamps</p>
                     <h3 id="chat-empty-heading">Ask about your recordings</h3>
                     <p class="chat-empty-subtitle" id="chat-empty-subtitle">
-                      Answers use only your saved transcripts and link to timestamps. The model runs on this device, and you can unload it to free memory.
+                      Chat answers in the language you write in, using your saved transcripts and timestamp links. Everything runs on this device.
                     </p>
                     <div class="chat-starter-grid" id="chat-starter-prompts"></div>
                   </div>
@@ -1828,7 +1823,7 @@
                       <button type="button" id="chat-scope-none-btn" class="btn btn-small">No recordings (General chat)</button>
                     </div>
                     <p id="chat-scope-none-note" class="chat-scope-none-note" hidden>
-                      No recordings will be searched. Answers use your local model’s general knowledge with no recording citations.
+                      No recordings will be searched. Answers won’t link to your transcripts.
                     </p>
                     <div id="chat-scope-selected-panel" class="chat-scope-selected-panel" hidden>
                       <input
@@ -1938,36 +1933,26 @@
                     <span class="setting-badge enabled" id="transcription-active-engine-badge">Using Parakeet v3</span>
                   </div>
                   <p class="setting-description" id="transcription-section-description">
-                    Choose which engine transcribes new recordings and imports.
+                    Choose how new recordings and imported audio are turned into text.
                   </p>
 
                   <div class="transcription-engine-switcher" role="tablist" aria-label="Transcription engines">
-                    <button type="button"
-                            role="tab"
-                            id="settings-parakeet-tab"
-                            aria-controls="parakeet-engine-card"
-                            aria-selected="true"
-                            tabindex="0">
+                    <button type="button" role="tab" id="settings-parakeet-tab"
+                            aria-controls="parakeet-engine-card" aria-selected="true" tabindex="0">
                       Parakeet v3
                     </button>
-                    <button type="button"
-                            role="tab"
-                            id="settings-qwen-tab"
-                            aria-controls="qwen-engine-card"
-                            aria-selected="false"
-                            tabindex="-1">
+                    <button type="button" role="tab" id="settings-qwen-tab"
+                            aria-controls="qwen-engine-card" aria-selected="false" tabindex="-1">
                       Qwen3-ASR
                     </button>
                   </div>
 
                   <div class="transcription-engine-settings">
-                    <div class="transcription-engine-card is-active"
-                         id="parakeet-engine-card"
-                         role="tabpanel"
-                         aria-labelledby="settings-parakeet-tab">
+                    <div class="transcription-engine-card is-active" id="parakeet-engine-card"
+                         role="tabpanel" aria-labelledby="settings-parakeet-tab">
                       <div class="transcription-panel-head">
                         <p class="setting-description" id="parakeet-engine-description">
-                          Parakeet v3 transcribes audio on this device and automatically detects 25 European languages.
+                          Parakeet v3 transcribes audio on this device. It knows 25 European languages and finds the spoken one by itself.
                         </p>
                         <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
                       </div>
@@ -1986,17 +1971,17 @@
                         </div>
                       </dl>
                       <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
-                        <label for="parakeet-adapter-select">Run Parakeet on</label>
-                        <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet runtime mode" aria-describedby="parakeet-adapter-hint"></select>
+                        <label for="parakeet-adapter-select">Run Parakeet v3 on</label>
+                        <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet v3 runtime mode" aria-describedby="parakeet-adapter-hint"></select>
                         <p class="setting-description" id="parakeet-adapter-hint" hidden></p>
                       </div>
-                      <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet…</p>
+                      <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet v3…</p>
                       <p class="transcription-engine-active-warning" id="parakeet-active-warning" role="status" hidden>
-                        New recordings can't be transcribed until Parakeet is ready. Saved recordings stay in History.
+                        New recordings can't be transcribed until Parakeet v3 is ready. Saved recordings stay in History.
                       </p>
                       <p class="transcription-engine-operation-error" id="parakeet-operation-error" role="alert" hidden></p>
                       <div class="transcription-engine-progress" id="parakeet-progress" hidden>
-                        <div class="progress-bar-container" id="parakeet-progress-track" role="progressbar" aria-label="Parakeet setup progress" aria-valuemin="0" aria-valuemax="100">
+                        <div class="progress-bar-container" id="parakeet-progress-track" role="progressbar" aria-label="Parakeet v3 setup progress" aria-valuemin="0" aria-valuemax="100">
                           <div class="progress-bar" id="parakeet-progress-bar"></div>
                         </div>
                         <p class="progress-text" id="parakeet-progress-text">Starting…</p>
@@ -2016,17 +2001,14 @@
                       </div>
                       <details class="transcription-engine-evidence">
                         <summary>About Parakeet v3</summary>
-                        <p>Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Languages: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Existing transcripts in other languages stay readable, searchable and exportable.</p>
+                        <p>Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Languages: <span id="parakeet-language-names"></span>. Existing transcripts in other languages stay readable, searchable and exportable.</p>
                       </details>
                     </div>
 
-                    <div class="transcription-engine-card"
-                         id="qwen-engine-card"
-                         role="tabpanel"
-                         aria-labelledby="settings-qwen-tab"
-                         hidden>
+                    <div class="transcription-engine-card" id="qwen-engine-card"
+                         role="tabpanel" aria-labelledby="settings-qwen-tab" hidden>
                       <p class="setting-description" id="qwen-engine-description">
-                        52 languages, including Persian (Farsi). Transcription runs on this device.
+                        30 languages, including Persian, Arabic, Chinese and Japanese. Runs on this device.
                       </p>
                       <p class="transcription-engine-operation-error" id="qwen-engine-unsupported" role="status" hidden></p>
                       <div id="qwen-model-list" class="transcription-model-list"></div>
@@ -2034,12 +2016,22 @@
                   </div>
 
                   <div class="transcription-shared-defaults">
+                    <h4>Your languages</h4>
+                    <p class="setting-description">Picked languages appear first in every language list. Pick one to start Record with it, or several to start with Auto-detect.</p>
+                    <div class="language-status" id="settings-languages-closed"><span class="setting-description" id="settings-picked-languages"></span><button type="button" class="btn btn-secondary btn-small" id="settings-languages-toggle" aria-expanded="false" aria-controls="settings-language-picker">Choose languages</button></div>
+                    <div id="settings-language-picker" class="language-picker" hidden>
+                      <div class="language-chips"></div>
+                      <div class="language-search"><input type="search" aria-label="Search your languages" placeholder="Search languages…" /><button type="button" class="btn btn-small language-clear" hidden>Clear search</button></div>
+                      <div class="language-list" role="group" aria-label="Languages you record in"></div>
+                      <p class="setting-description language-empty" role="status"></p>
+                      <div class="language-status setting-description"><span class="language-count" role="status"></span><button type="button" class="btn btn-secondary btn-small" id="settings-languages-done">Done</button></div>
+                    </div>
                     <div class="ai-addon-field">
-                      <label for="settings-default-language">Default language</label>
+                      <label for="settings-default-language">Recording language</label>
                       <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
                         <option value="auto">Auto-detect</option>
                       </select>
-                      <p class="setting-description" id="settings-default-language-hint">Parakeet detects the language automatically. Saved as a label on new recordings and imports. Synced with Record.</p>
+                      <p class="setting-description" id="settings-default-language-hint">Parakeet v3 finds the spoken language by itself. Record uses the same choice.</p>
                     </div>
 
                     <details id="qwen-vocabulary-field" hidden>
@@ -2316,11 +2308,11 @@
                       <div class="ai-addon-card-header">
                         <div>
                           <h4>Summaries &amp; Chat</h4>
-                          <p>Generate summaries from transcripts on demand and ask questions in Chat.</p>
+                          <p>Write summaries of recordings and ask questions about them on this device.</p>
                         </div>
                         <span class="setting-badge" id="summary-status-badge">Checking&hellip;</span>
                       </div>
-                      <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can cancel or retry a download without affecting existing recordings or installed models.</p>
+                      <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can cancel or retry a download without affecting saved recordings or installed models.</p>
 
                       <div class="ai-addon-field compact">
                         <label for="summary-profile-select">Summary style</label>
@@ -2332,6 +2324,11 @@
                         </select>
                       </div>
 
+                      <div class="ai-addon-field">
+                        <label for="settings-summary-language">Summary language</label>
+                        <select id="settings-summary-language" class="device-select"></select>
+                        <p class="setting-description">Summaries use the recording’s language unless you pick one here. You can still change it before each summary.</p>
+                      </div>
                       <div id="summary-model-library" aria-live="polite"></div>
                       <div class="ai-addon-footprint" id="summary-footprint" aria-live="polite"></div>
                       <p class="ai-addon-status-text" id="summary-status-text">Checking setup&hellip;</p>

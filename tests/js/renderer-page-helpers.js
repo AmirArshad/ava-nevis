@@ -111,6 +111,7 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
         }
       },
       appendChild(node) { element.append(node); return node; },
+      prepend(...nodes) { const rest = element.childNodes.splice(0); element.append(...nodes); element.childNodes.push(...rest); },
       insertBefore(node, before) {
         element.append(node);
         element.childNodes.pop();

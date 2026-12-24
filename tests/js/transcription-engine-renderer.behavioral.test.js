@@ -81,7 +81,7 @@ function createSelect() {
   const node = createNode();
   node.options = [];
   node.dataset = {};
-  node.replaceChildren = (...children) => { node.options = children; };
+  node.replaceChildren = (...children) => { node.options = children.flatMap(c => c.children.length ? c.children : [c]); };
   Object.defineProperty(node, 'value', {
     get() { return node._value ?? ''; },
     set(next) { node._value = String(next); },
@@ -96,6 +96,7 @@ test('startup loads the language preference once, migrating an unsupported langu
   const recordSelect = createSelect();
   const settingsSelect = createSelect();
   const context = {
+    window: { recordingLanguageHelpers: require('../../src/renderer/recording-language-helpers') },
     loadSettings: () => saved,
     saveTranscriptionEnginePreferences: (next) => { writes.push(next); saved = { ...saved, ...next }; },
     normalizeTranscriptionEnginePreferences: engineHelpers.normalizeTranscriptionEnginePreferences,
@@ -109,11 +110,12 @@ test('startup loads the language preference once, migrating an unsupported langu
     addLog: (message, level) => logs.push({ message, level }),
     document: {
       getElementById: (id) => (id === 'settings-default-language' ? settingsSelect : null),
-      createElement: () => ({ value: '', textContent: '' }),
+      createElement: () => ({ value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); } }),
     },
   };
   vm.createContext(context);
   vm.runInContext([
+    extractBalancedSource(appSource, 'function fillLanguageGroups('),
     extractBalancedSource(appSource, 'function populateTranscriptionLanguageSelect('),
     extractBalancedSource(appSource, 'function syncTranscriptionLanguageControls() {'),
     extractBalancedSource(appSource, 'function persistTranscriptionEnginePreferences('),
@@ -129,7 +131,7 @@ test('startup loads the language preference once, migrating an unsupported langu
   assert.equal(recordSelect.options.length, 26);
   assert.equal(settingsSelect.options.length, 26);
   assert.equal(logs.length, 1);
-  assert.match(logs[0].message, /^Chinese is not supported by Parakeet v3\. The default transcription language is now Auto-detect\.$/);
+  assert.match(logs[0].message, /^Parakeet v3 can’t transcribe Chinese\. Recording language was set to Auto-detect\.$/);
 
   // Restart: nothing to migrate, nothing written, no notice.
   context.loadTranscriptionPreferences();
@@ -236,7 +238,7 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
     assert.equal(button.textContent, 'Retry transcription');
   }
 
-  assert.match(extractBalancedSource(appSource, 'function getRetryNotice('), /Transcription unavailable\. \$\{retry\.reason\}/);
+  assert.match(extractBalancedSource(appSource, 'function getRetryNotice('), /Can’t transcribe this recording\. \$\{retry\.reason\}/);
   const detail = extractBalancedSource(appSource, 'async function refreshMeetingDetails(');
   assert.match(detail, /const pendingStatus = fullMeeting\.transcriptionStatus === 'pending';/);
   assert.match(detail, /const pending = pendingStatus && resolveTranscriptionResumeAvailability\(fullMeeting\)\.available\s+&& !waitsForTranscribe\(/);
@@ -287,7 +289,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model to use it on this device.');
 
   await storeCtx.removeParakeetEngine();
-  assert.equal(storePrompts[0], "Remove the downloaded Parakeet model from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
+  assert.equal(storePrompts[0], "Remove the downloaded Parakeet v3 model from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
 
   // Direct mode preserves original wording
   const directNodes = makeNodes();
@@ -320,7 +322,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   assert.equal(directNodes.get('parakeet-download-size').textContent, 'Model and runtime download: 789000 B total.');
   assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model and runtime to use it on this device.');
   await directCtx.removeParakeetEngine();
-  assert.equal(directPrompts[0], "Remove Parakeet and its GPU runtime from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
+  assert.equal(directPrompts[0], "Remove Parakeet v3 and its GPU runtime from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
   assert.doesNotMatch(directPrompts[0], /Whisper/);
 });
 
@@ -374,9 +376,9 @@ test('getCachedDistributionMode does not cache direct fallback on IPC rejection 
 test('Decision T2 UI copy makes clear Parakeet v3 auto-detects spoken language and choosing a language only labels the recording', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   assert.doesNotMatch(html, /can detect the language automatically/i);
-  assert.match(html, /Parakeet v3 transcribes audio on this device and automatically detects 25 European languages\./);
-  assert.match(html, /Speech is detected automatically\. This label only changes how the recording appears in History\./);
-  assert.match(html, /Saved as a label on new recordings and imports\. Synced with Record\./);
+  assert.match(html, /Parakeet v3 transcribes audio on this device\. It knows 25 European languages and finds the spoken one by itself\./);
+  assert.match(html, /Parakeet v3 finds the spoken language by itself\./);
+  assert.match(html, /Parakeet v3 finds the spoken language by itself\. Record uses the same choice\./);
   assert.match(html, /<dt>Model<\/dt>\s*<dd>Parakeet v3<\/dd>/);
 });
 

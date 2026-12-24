@@ -1,0 +1,268 @@
+// Shared native lists. Keep their options stable while a menu has keyboard focus.
+function fillLanguageGroups(select, groups, value) {
+  const key = JSON.stringify(groups);
+  if (select.dataset.languageOptions === key) {
+    select.value = value;
+    return;
+  }
+  select.dataset.languageOptions = key;
+  const children = [];
+  for (const group of groups) {
+    const parent = group.label ? document.createElement('optgroup') : null;
+    if (parent) {
+      parent.label = group.label;
+      children.push(parent);
+    }
+    for (const entry of group.options) {
+      const option = document.createElement('option');
+      option.value = entry.value;
+      option.textContent = entry.label;
+      if (parent) parent.appendChild(option);
+      else children.push(option);
+    }
+  }
+  select.replaceChildren(...children);
+  select.value = value;
+}
+
+function fillSummaryLanguages(select, settings, policy, recordingLanguage, value) {
+  const { LANGUAGE_ORDER, getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
+  const catalog = policy || {
+    languages: LANGUAGE_ORDER,
+    names: Object.fromEntries(LANGUAGE_ORDER.map(code => [code, label(code)])),
+  };
+  const groups = window.recordingLanguageHelpers.buildSummaryLanguageGroups(catalog, settings.recordingLanguages, recordingLanguage);
+  fillLanguageGroups(select, groups, value || 'recording');
+  if (!select.value) select.value = 'recording';
+  if (!select.dataset.aliasSearch) {
+    select.dataset.aliasSearch = 'true';
+    let prefix = '';
+    let lastKey = 0;
+    select.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.key.length !== 1) return;
+      prefix = (event.timeStamp - lastKey < 1000 ? prefix : '') + event.key.toLowerCase();
+      lastKey = event.timeStamp;
+      if (prefix.length >= 2 && 'farsi'.startsWith(prefix) && select.querySelector('option[value="fa"]')) {
+        event.preventDefault();
+        if (select.value === 'fa') return;
+        select.value = 'fa';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  }
+}
+
+function saveRecordingLanguages(next) {
+  const change = window.recordingLanguageHelpers.buildRecordingLanguagesChange(loadSettings(), next);
+  saveSettings(change.settings);
+  if (change.preferences) persistTranscriptionEnginePreferences(change.preferences);
+  else syncTranscriptionLanguageControls();
+  syncLanguageSettings();
+}
+
+function syncLanguageSettings() {
+  const settings = normalizeSettingsPreferences(loadSettings());
+  const output = document.getElementById('settings-summary-language');
+  if (output) fillSummaryLanguages(output, settings, null, null, settings.summaryLanguage);
+  const summary = document.getElementById('settings-picked-languages');
+  if (summary) {
+    const { sortLanguages, getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
+    summary.textContent = sortLanguages(settings.recordingLanguages || []).map(label).join(', ') || 'No languages picked.';
+  }
+}
+
+function renderRecordingPicker(host, initial, onChange, wizard) {
+  const { buildRecordingLanguageGroups } = window.recordingLanguageHelpers;
+  const { getTranscriptionLanguageLabel: label, sortLanguages } = window.transcriptionEngineHelpers;
+  const selected = new Set(initial);
+  const search = host.querySelector('input[type="search"]');
+  const list = host.querySelector('.language-list');
+  const clear = host.querySelector('.language-clear');
+  const count = host.querySelector('.language-count');
+  const chips = host.querySelector('.language-chips');
+  const options = buildRecordingLanguageGroups(initial).flatMap(group => group.options);
+  const rows = options.map(({ value, label: name }) => {
+    const row = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = value;
+    box.checked = selected.has(value);
+    box.addEventListener('change', () => {
+      if (box.checked) selected.add(value);
+      else selected.delete(value);
+      refresh(true);
+    });
+    row.append(box, name);
+    return row;
+  });
+  function refresh(changed) {
+    const codes = sortLanguages([...selected]);
+    count.textContent = !codes.length ? 'No languages picked yet.'
+      : codes.length === 1 ? `1 language picked: ${label(codes[0])}` : `${codes.length} languages picked`;
+    if (wizard) {
+      host.querySelector('.language-start').textContent = `Record will start with ${codes.length === 1 ? label(codes[0]) : 'Auto-detect'}.`;
+    }
+    chips.replaceChildren(...codes.map(code => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-small btn-secondary';
+      button.textContent = label(code) + ' ×';
+      button.setAttribute('aria-label', 'Remove ' + label(code));
+      button.onclick = () => {
+        selected.delete(code);
+        rows[options.findIndex(o => o.value === code)].firstChild.checked = false;
+        refresh(true);
+        search.focus();
+      };
+      return button;
+    }));
+    if (changed) onChange(codes);
+  }
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    const matches = rows.filter((_, i) => {
+      const { value, label: name } = options[i];
+      return [name, label(value), value === 'fa' ? 'Farsi' : ''].some(text => text.toLowerCase().includes(query));
+    });
+    clear.hidden = !search.value;
+    list.replaceChildren(...matches);
+    host.querySelector('.language-empty').textContent = matches.length ? '' : `No language matches “${search.value}”. Check the spelling or clear the search.`;
+    list.hidden = !matches.length;
+  }
+  search.oninput = filter;
+  clear.onclick = () => { search.value = ''; filter(); search.focus(); };
+  search.value = '';
+  filter();
+  refresh(false);
+}
+
+function setupLanguageSettings() {
+  const toggle = document.getElementById('settings-languages-toggle');
+  const host = document.getElementById('settings-language-picker');
+  if (!toggle || !host) return;
+  const { PARAKEET_SUPPORTED_LANGUAGES, sortLanguages, getTranscriptionLanguageLabel } = window.transcriptionEngineHelpers;
+  const names = sortLanguages(PARAKEET_SUPPORTED_LANGUAGES).map(getTranscriptionLanguageLabel);
+  document.getElementById('parakeet-language-names').textContent = new Intl.ListFormat('en').format(names);
+  syncLanguageSettings();
+  const setOpen = open => {
+    host.hidden = !open;
+    document.getElementById('settings-languages-closed').hidden = open;
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      renderRecordingPicker(host, normalizeSettingsPreferences(loadSettings()).recordingLanguages || [], saveRecordingLanguages, false);
+      host.querySelector('input').focus();
+    } else toggle.focus();
+  };
+  toggle.onclick = () => setOpen(true);
+  document.getElementById('settings-languages-done').onclick = () => setOpen(false);
+  host.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); }
+  });
+  document.getElementById('settings-summary-language').onchange = event => {
+    saveSettings({ summaryLanguage: event.target.value });
+  };
+}
+
+let setupLanguageDraft = null;
+
+function beginSetupLanguages() {
+  const host = document.getElementById('onboarding-language-picker');
+  if (!host) return;
+  const settings = normalizeSettingsPreferences(loadSettings());
+  const draft = { codes: settings.recordingLanguages || [], edited: false };
+  setupLanguageDraft = draft;
+  const draw = () => renderRecordingPicker(host, draft.codes, codes => {
+    draft.codes = codes;
+    draft.edited = true;
+  }, true);
+  draw();
+  if (settings.recordingLanguages) return;
+  window.electronAPI.getSystemInfo().catch(() => null).then(info => {
+    if (draft !== setupLanguageDraft || draft.edited || !onboardingWizardOpen
+      || onboardingWizardStepIndex !== 0 || host.querySelector('input').value || host.querySelector('.language-list').contains(document.activeElement)) return;
+    const code = window.recordingLanguageHelpers.getComputerRecordingLanguage({
+      systemLanguages: info?.systemLanguages, pageLocale: navigator.language,
+    });
+    if (!code) return;
+    draft.codes = [code];
+    onboardingWizardSteps[0].description = `Pick every language you expect to record. We started with ${getTranscriptionLanguageLabel(code)} from your computer, and you can change this anytime.`;
+    draw();
+    renderOnboardingWizard();
+  });
+}
+
+function renderSetupCoverage(ctx, parakeetView, qwenView) {
+  const { recordingLanguages } = normalizeSettingsPreferences(loadSettings());
+  const view = window.recordingLanguageHelpers.suggestTranscriptionEngine({ ...ctx, recordingLanguages });
+  const description = document.getElementById('onboarding-wizard-step-desc');
+  if (view.messages.length) description.textContent = view.messages.map(item => item.text).join(' ');
+  else if (view.engines.every(item => item.availability.startsWith('not-'))) {
+    description.textContent = 'Transcription can’t run on this device. You can still record audio and save it in History.';
+  }
+  for (const item of view.engines) {
+    const [id, engineView] = item.engine === 'parakeet' ? ['parakeet', parakeetView] : ['qwen', qwenView];
+    const trigger = document.getElementById(`onboarding-${id}-trigger`);
+    trigger.closest('.onboarding-engine-card').hidden = item.availability.startsWith('not-');
+    trigger.querySelector('.language-coverage').textContent = item.message?.text || '';
+    const state = window.onboardingWizardHelpers.buildOnboardingEngineBadge(engineView, {
+      isRecommended: Boolean(item.message && item.coversAll && view.suggestedEngine === item.engine),
+      needsBoth: view.messages.some(message => message.key === 'setUpBoth'),
+    });
+    trigger.querySelector('.language-recommendation').hidden = !state.showsRecommendationInCard;
+    const badge = document.getElementById(`onboarding-${id}-badge`);
+    badge.hidden = !state.text;
+    badge.className = state.isPill ? 'onboarding-pill' : 'setting-badge';
+    badge.classList.toggle('is-accent', state.tone === 'accent');
+    setOnboardingBadge(badge, state.text, state.tone);
+  }
+}
+
+function renderSetupModelChoice(s) {
+  const select = document.getElementById('onboarding-summary-model-picker');
+  if (!select) return;
+  const output = document.getElementById('onboarding-summary-language');
+  const settings = normalizeSettingsPreferences(loadSettings());
+  const library = summaryLibrary();
+  const suggestion = window.recordingLanguageHelpers.suggestSummaryModel(library, settings);
+  const key = JSON.stringify(s.modelOptions);
+  if (select.dataset.models !== key) {
+    select.dataset.models = key;
+    select.replaceChildren(...s.modelOptions.map(item => {
+      const blocked = item.disabled && (item.memoryBlocked ? ' · Needs more memory' : ' · Not enough free disk space');
+      const option = new Option(`${item.modelName}${blocked || ''}`, item.modelId);
+      option.disabled = item.disabled;
+      option.title = item.disabledReason;
+      return option;
+    }));
+  }
+  select.value = s.selectedModelId || '';
+  select.disabled = !s.showModelPicker || s.isBusy;
+  select.parentElement.hidden = !s.modelOptions.length;
+  select.onchange = () => {
+    onboardingSelectedSummaryModelId = select.value;
+    renderOnboardingWizard();
+  };
+  fillSummaryLanguages(output, settings, null, null, settings.summaryLanguage);
+  output.onchange = () => {
+    saveSettings({ summaryLanguage: output.value });
+    onboardingSelectedSummaryModelId = '';
+    syncLanguageSettings();
+    renderOnboardingWizard();
+  };
+  const item = s.modelOptions.find(option => option.modelId === s.selectedModelId);
+  const model = library?.models?.find(entry => entry.modelId === s.selectedModelId);
+  const { describeSummaryModelLanguages, getWeakLanguageNote } = window.summaryLanguageHelpers;
+  const language = output.value === 'recording' ? settings.recordingLanguages?.find(code => code !== 'en') : output.value;
+  const note = suggestion.modelId === model?.modelId ? suggestion.note : getWeakLanguageNote({ model, language });
+  const facts = [
+    item?.tierLabel,
+    describeSummaryModelLanguages(model)?.text,
+    // Only a fit that needs attention is worth the space here.
+    item && !item.ready && !['fits', 'likely_fits'].includes(item.fitStatus) && item.fitLabel,
+    item?.ready ? 'Ready for Summaries & Chat' : s.showSetupButton && s.downloadNote,
+  ].filter(Boolean).join(' · ');
+  const isRecommended = suggestion.modelId ? suggestion.modelId === item?.modelId : item?.recommended;
+  document.getElementById('onboarding-summary-recommended').hidden = !isRecommended;
+  document.getElementById('onboarding-summary-model-facts').textContent = facts;
+  document.getElementById('onboarding-model-language-note').textContent = note?.text || '';
+}

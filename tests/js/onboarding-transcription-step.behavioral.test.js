@@ -7,12 +7,12 @@ const { loadRendererPage } = require('./renderer-page-helpers');
 const IDLE = { visible: false, percent: null, indeterminate: false, text: '' };
 const RUNNING = { visible: true, percent: 40, indeterminate: false, text: 'Downloading…' };
 const VARIANTS = [
-  { adapterId: 'cpu-1', label: 'CPU', sizeLabel: '600 MB', detail: 'Model only.', selected: true },
-  { adapterId: 'cuda-1', label: 'GPU', sizeLabel: '2 GB', detail: 'With runtime.', selected: false },
+  { adapterId: 'cpu-1', device: 'cpu', label: 'CPU', badge: 'Recommended', detail: 'Model only.', selected: true },
+  { adapterId: 'cuda-1', device: 'cuda', label: 'GPU', badge: 'Optional', detail: 'With runtime.', selected: false },
 ];
 const PARAKEET = {
   isReady: false, isBusy: false, isUnsupported: false, canSetup: true, canCancel: false, showVariantPicker: false, variants: [],
-  variantTitle: 'CPU (int8)', variantDetail: 'Model only.', downloadSummary: '600 MB', consentNote: 'Runs here.', gpuNote: '',
+  variantTitle: 'Processor (CPU)', variantDetail: 'Model only.', downloadSummary: '600 MB', consentNote: 'Runs here.', gpuNote: '',
   unsupportedMessage: '', errorText: '', progress: IDLE, selectedAdapterId: 'cpu-1', selectedDevice: 'cpu',
 };
 const QWEN = {
@@ -39,7 +39,7 @@ function step(parakeet = {}, qwen = {}, { missing, ...variables } = {}) {
 /** The parts of one engine that are visible. */
 const visible = (part, engine, names) => names.filter((name) => !part(`${engine}-${name}`).hidden);
 
-const PARAKEET_PARTS = ['badge', 'ready-note', 'variant-title', 'variant-detail', 'variants', 'unsupported', 'download-summary', 'gpu-note',
+const PARAKEET_PARTS = ['ready-note', 'variant-title', 'variant-detail', 'variants', 'unsupported', 'download-summary', 'gpu-note',
   'consent-note', 'error', 'progress', 'setup-btn', 'cancel-btn'];
 
 test('each Parakeet state shows its own parts', () => {
@@ -47,7 +47,7 @@ test('each Parakeet state shows its own parts', () => {
     ['new', {}, ['variant-title', 'variant-detail', 'download-summary', 'consent-note', 'setup-btn']],
     ['choice', { showVariantPicker: true, variants: VARIANTS }, ['variant-title', 'variants', 'download-summary', 'consent-note', 'setup-btn']],
     ['choice without variants', { showVariantPicker: true }, ['variant-title', 'download-summary', 'consent-note', 'setup-btn']],
-    ['ready', { isReady: true, canSetup: false }, ['badge', 'ready-note', 'variant-detail']],
+    ['ready', { isReady: true, canSetup: false }, ['ready-note']],
     ['busy', { isBusy: true, canSetup: false, canCancel: true, progress: RUNNING },
       ['variant-title', 'variant-detail', 'download-summary', 'consent-note', 'progress', 'cancel-btn']],
     ['unsupported', { isUnsupported: true, canSetup: false, unsupportedMessage: 'No.', variantDetail: '' }, ['variant-title', 'unsupported']],
@@ -60,16 +60,16 @@ test('each Parakeet state shows its own parts', () => {
     assert.deepEqual(visible(part, 'parakeet', PARAKEET_PARTS), parts, name);
   }
   const { part } = step({ isReady: true, gpuNote: 'Update.', errorText: 'Failed.', unsupportedMessage: 'No.' });
-  assert.deepEqual([part('parakeet-badge').textContent, part('parakeet-badge').className], ['Ready', 'enabled']);
   assert.deepEqual(['variant-title', 'variant-detail', 'download-summary', 'consent-note', 'gpu-note', 'error', 'unsupported']
-    .map((name) => part(`parakeet-${name}`).textContent), ['CPU (int8)', 'Model only.', '600 MB', 'Runs here.', 'Update.', 'Failed.', 'No.']);
+    .map((name) => part(`parakeet-${name}`).textContent), ['Processor (CPU)', 'Model only.', '600 MB', 'Runs here.', 'Update.', 'Failed.', 'No.']);
 });
 
 test('the Parakeet choice shows both variants and picking one renders the wizard again', () => {
   const { part, render, renders, run } = step({ showVariantPicker: true, variants: VARIANTS });
   const options = () => part('parakeet-variants').children;
   assert.deepEqual(options().map((label) => label.className), ['onboarding-radio-option is-selected', 'onboarding-radio-option']);
-  assert.equal(options()[1].textContent, 'GPU2 GBWith runtime.');
+  assert.equal(options()[1].textContent, 'GPUOptionalWith runtime.');
+  assert.deepEqual(options().map((label) => label.querySelector('.onboarding-pill').className), ['onboarding-pill is-accent', 'onboarding-pill']);
   const [cpu, gpu] = options().map((label) => label.children[0]);
   assert.deepEqual([[cpu.value, cpu.checked, cpu.disabled], [gpu.value, gpu.checked, gpu.disabled]], [['cpu-1', true, false], ['cuda-1', false, false]]);
   assert.equal(cpu.name, gpu.name);
@@ -91,7 +91,7 @@ test('the setup buttons carry exactly what they will set up', () => {
   const plain = step();
   const setup = plain.part('parakeet-setup-btn');
   assert.deepEqual([setup.textContent, { ...setup.dataset }, setup.disabled],
-    ['Set up Parakeet', { operation: 'install', adapterId: 'cpu-1', device: 'cpu' }, false]);
+    ['Set up Parakeet v3', { operation: 'install', adapterId: 'cpu-1', device: 'cpu' }, false]);
   const qwenSetup = plain.part('qwen-setup-btn');
   assert.deepEqual([qwenSetup.textContent, { ...qwenSetup.dataset }, qwenSetup.disabled],
     ['Set up Qwen3-ASR', { operation: 'install', modelId: 'q2' }, false]);
@@ -134,12 +134,11 @@ test('the Qwen drawer shows its models, notes and errors', () => {
     ['onboarding-radio-option is-disabled', 'q3', false, true, 'HugeToo bigBest.'],
   ]);
   assert.deepEqual(part('qwen-variants').querySelectorAll('.onboarding-pill').map((pill) => pill.className), ['onboarding-pill is-accent', 'onboarding-pill is-warn']);
-  const parts = ['badge', 'fit-note', 'download-summary', 'error', 'progress', 'setup-btn', 'cancel-btn'];
+  const parts = ['fit-note', 'download-summary', 'error', 'progress', 'setup-btn', 'cancel-btn'];
   assert.deepEqual(visible(part, 'qwen', parts), ['fit-note', 'download-summary', 'error', 'setup-btn']);
   assert.deepEqual(['fit-note', 'download-summary', 'error'].map((name) => part(`qwen-${name}`).textContent), ['Needs 4 GB.', '1 GB', 'Failed.']);
   const ready = step({}, { anyReady: true, canSetup: false, downloadSummary: '' });
-  assert.deepEqual(visible(ready.part, 'qwen', parts), ['badge']);
-  assert.deepEqual([ready.part('qwen-badge').textContent, ready.part('qwen-badge').className], ['Ready', 'enabled']);
+  assert.deepEqual(visible(ready.part, 'qwen', parts), []);
   assert.equal(run('onboardingSelectedQwenModelId'), 'q2');
   const small = options[0].children[0];
   small.fire('change');
@@ -184,10 +183,8 @@ test('without a Qwen view the step reads one itself, and without any it leaves t
   assert.equal(part('qwen-fit-note').textContent, 'hardware');
   assert.equal(run('onboardingSelectedQwenModelId'), 'q2', 'the last model stays selected');
   page.getOnboardingQwenView = () => null;
-  part('qwen-badge').hidden = false;
   page.renderOnboardingTranscriptionStep(PARAKEET);
   assert.equal(part('qwen-fit-note').textContent, 'hardware');
-  assert.equal(part('qwen-badge').hidden, true);
   part('parakeet-variant-title').textContent = 'kept';
   page.renderOnboardingTranscriptionStep(null);
   assert.equal(part('parakeet-variant-title').textContent, 'kept');

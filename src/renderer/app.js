@@ -50,8 +50,6 @@ const {
   snapshotTranscriptionSelection: snapshotEngineSelection,
   buildOrdinaryRetryOptions,
   buildSetupCancellationOptions,
-  buildTranscriptionLanguageOptions,
-  sortLanguages,
   isSupportedTranscriptionLanguage,
   getTranscriptionLanguageLabel,
   resolveTranscriptionResumeAvailability,
@@ -188,6 +186,7 @@ const {
 const {
   isAudioOnlyMeeting,
   getHistoryRetryButtonView,
+  isFirstTranscription,
   getMeetingTranscriptionStatusMessage,
   getSummarySetupClarityText,
   isMeetingTranscriptionRetryable,
@@ -483,7 +482,11 @@ async function fillRecordingLanguagesOnce() {
     const recordingLanguages = buildFirstRecordingLanguages({
       settings: loadSettings(), recordings, systemLanguages: systemInfo?.systemLanguages, pageLocale: navigator.language,
     });
-    if (recordingLanguages) saveSettings({ recordingLanguages });
+    if (recordingLanguages) {
+      saveSettings({ recordingLanguages });
+      syncTranscriptionLanguageControls();
+      syncLanguageSettings();
+    }
   } catch (error) {
     console.warn('Could not fill in the recording languages:', error);
   }
@@ -725,6 +728,7 @@ function setupEventListeners() {
   if (typeof setupStorageAndZipExportSettings === 'function') {
     setupStorageAndZipExportSettings();
   }
+  if (typeof setupLanguageSettings === 'function') setupLanguageSettings();
   if (typeof setupOnboardingWizardControls === 'function') {
     setupOnboardingWizardControls();
   }

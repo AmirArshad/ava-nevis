@@ -255,7 +255,7 @@
       {
         id: 'aiModels',
         label: 'AI models & runtimes',
-        description: 'Downloaded Parakeet, Speaker Identification, and Summaries & Chat models',
+        description: 'Downloaded Parakeet v3, Speaker Identification, and Summaries & Chat models',
       },
       {
         id: 'transientCaches',

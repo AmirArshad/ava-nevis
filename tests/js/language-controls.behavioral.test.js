@@ -1,0 +1,252 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
+
+function picker({ page, byId }, id) {
+  const host = byId(id);
+  const search = page.document.createElement('input');
+  search.type = 'search';
+  host.append(search);
+  for (const part of ['chips', 'list', 'clear', 'empty', 'count', 'start']) {
+    const child = page.document.createElement('div');
+    child.className = 'language-' + part;
+    host.append(child);
+  }
+  const list = host.querySelector('.language-list');
+  const filter = value => { search.value = value; search.oninput(); };
+  const check = code => {
+    const box = list.querySelectorAll('input').find(item => item.value === code);
+    box.checked = true;
+    box.fire('change');
+  };
+  return { host, search, list, filter, check };
+}
+
+test('the first step suggests a system language, preserves changes during a late check and removes a filtered choice', async () => {
+  for (const edited of [true, false]) {
+    const loaded = loadRendererPage({ electronAPI: { getSystemInfo: async () => ({ systemLanguages: ['it-IT'] }) } });
+    const { page, set, run } = loaded;
+    const { host, search, list, filter, check } = picker(loaded, 'onboarding-language-picker');
+    set({ onboardingWizardOpen: true, onboardingWizardSteps: [{}], onboardingWizardStepIndex: 0 });
+    page.renderOnboardingWizard = () => {};
+    page.beginSetupLanguages();
+    if (edited) check('en');
+    await settle();
+    assert.deepEqual(plain(run('setupLanguageDraft.codes')), [edited ? 'en' : 'it']);
+    filter('Farsi');
+    assert.equal(list.textContent, 'Persian');
+    check('fa');
+    assert.equal(host.querySelector('.language-start').textContent, 'Record will start with Auto-detect.');
+    filter('zzzzz');
+    assert.equal(list.hidden, true);
+    assert.match(host.querySelector('.language-empty').textContent, /zzzzz/);
+    const remove = host.querySelectorAll('button').find(item => item.getAttribute('aria-label') === 'Remove Persian');
+    remove.onclick();
+    assert.equal(page.document.activeElement, search);
+    host.querySelector('.language-clear').onclick();
+    assert.equal(list.hidden, false);
+    assert.equal(list.querySelectorAll('input').find(box => box.value === 'fa').checked, false);
+  }
+});
+
+test('Settings saves picks, keeps each engine’s language and puts available picks before other options', () => {
+  const loaded = loadRendererPage();
+  const { page, set, byId } = loaded;
+  const { check, host } = picker(loaded, 'settings-language-picker');
+  host.hidden = true;
+  set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
+  page.renderTranscriptionEngineSettings = () => {};
+  page.setupLanguageSettings();
+  const toggle = byId('settings-languages-toggle');
+  toggle.onclick();
+  check('fa');
+  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'fa');
+  assert.equal(page.loadSettings().transcriptionLanguage, 'auto');
+  check('it');
+  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'auto');
+  assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['it', 'fa']);
+  const groups = byId('settings-summary-language').children;
+  assert.equal(groups[0].value, 'recording');
+  assert.equal(groups[1].label, 'Your languages');
+  assert.deepEqual(groups[1].children.map(item => item.value), ['it', 'fa']);
+  assert.equal(byId('settings-default-language').children[1].textContent, 'Italian');
+  byId('settings-languages-done').onclick();
+  assert.equal(byId('settings-picked-languages').textContent, 'Italian, Persian');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+});
+
+test('Prepare summary offers a different model for one summary, leaving settings alone', async () => {
+  const { page, byId } = loadRendererPage();
+  page.Option = function Option(text, value) {
+    return Object.assign(page.document.createElement('option'), { textContent: text, value });
+  };
+  byId('summary-model-select').add = option => byId('summary-model-select').append(option);
+  const policy = getSummaryLanguagePolicy('gemma-4-12b', 'win32', 'x64');
+  const model = (modelId, languageSupport) => ({
+    modelId, modelName: modelId, languageSupport, languagePolicy: policy, installed: true, setupComplete: true, status: 'ready',
+  });
+  const library = { defaultModelId: 'Small', models: [model('Small', 'english'), model('Large', 'many')] };
+  const meeting = { id: '7', textLanguage: 'it', transcript: 'Buon giorno.' };
+  const pending = page.prepareRecordingSummary(meeting, policy, 'hash', library);
+  const button = byId('summary-model-advice-action');
+  assert.equal(button.textContent, 'Use Large');
+  button.onclick();
+  assert.equal(byId('summary-model-select').value, 'Large');
+  assert.match(byId('summary-model-note').textContent, /Uses Large for this summary only/);
+  assert.equal(byId('summary-language-advice').hidden, true);
+  byId('summary-language-form').fire('submit');
+  assert.deepEqual(plain(await pending), { summaryLanguage: 'it', summaryLanguageSource: 'recording', modelId: 'Large', template: 'other' });
+  assert.equal(library.defaultModelId, 'Small');
+  assert.deepEqual(plain(page.loadSettings()), {});
+  library.models.pop();
+  const next = page.prepareRecordingSummary(meeting, policy, 'hash', library);
+  assert.equal(button.textContent, 'Browse models');
+  assert.equal(byId('summary-language-confirm').disabled, false);
+  byId('summary-language-cancel').fire('click');
+  assert.equal(await next, null);
+});
+
+test('typing Farsi selects Persian without changing the visible names or order', () => {
+  const { page, byId } = loadRendererPage({ globals: { Event: class {} } });
+  const select = byId('settings-summary-language');
+  let changes = 0;
+  select.dispatchEvent = () => { changes++; };
+  page.fillSummaryLanguages(select, {}, null, null, 'recording');
+  for (const [i, key] of [...'Farsi'].entries()) select.fire('keydown', { key, timeStamp: 100 + i * 100 });
+  assert.equal(select.value, 'fa');
+  assert.ok(changes);
+  assert.equal(select.querySelector('option[value="fa"]').textContent, 'Persian');
+});
+
+test('setup pairs the coverage labels with the right engines and hides an unsupported option', () => {
+  const { page, byId } = loadRendererPage();
+  const engines = ['parakeet', 'qwen'].map(id => {
+    const card = page.document.createElement('div');
+    card.className = 'onboarding-engine-card';
+    const trigger = byId('onboarding-' + id + '-trigger');
+    card.append(trigger);
+    for (const part of ['coverage', 'recommendation']) {
+      const text = page.document.createElement('span');
+      text.className = 'language-' + part;
+      trigger.append(text);
+    }
+    const badge = byId('onboarding-' + id + '-badge');
+    badge.hidden = true;
+    return { card, badge, trigger };
+  });
+  const untouched = { statusBadge: 'Not set up', statusTone: 'muted' };
+  const show = (recordingLanguages, status = 'not-installed', parakeetView = untouched) => {
+    page.saveSettings({ recordingLanguages });
+    page.renderSetupCoverage({ parakeetStatus: { status: 'not-installed' }, qwenStatus: { status } }, parakeetView, untouched);
+  };
+  const [parakeet, qwen] = engines;
+  show([]);
+  assert.equal(parakeet.badge.hidden, true);
+  show(['en', 'it']);
+  assert.equal(parakeet.badge.textContent, 'Recommended');
+  assert.equal(parakeet.badge.className, 'onboarding-pill is-accent');
+  assert.equal(qwen.badge.hidden, true);
+  const inCard = parakeet.trigger.querySelector('.language-recommendation');
+  assert.equal(inCard.hidden, true);
+  show(['en', 'it'], 'not-installed', { statusBadge: 'Ready', statusTone: 'ready' });
+  assert.equal(parakeet.badge.textContent, 'Ready');
+  assert.match(parakeet.badge.className, /setting-badge/);
+  assert.equal(inCard.hidden, false, 'a state takes the badge, so the recommendation moves into the card');
+  show(['fa']);
+  assert.equal(qwen.badge.textContent, 'Recommended');
+  assert.match(parakeet.trigger.textContent, /Can’t transcribe Persian/);
+  show(['bg', 'fa']);
+  assert.equal(qwen.badge.textContent, 'Not set up');
+  assert.match(byId('onboarding-wizard-step-desc').textContent, /You can set up both and switch in Settings/);
+  show(['bg', 'fa'], 'unsupported');
+  assert.equal(qwen.card.hidden, true);
+  assert.match(byId('onboarding-wizard-step-desc').textContent, /Persian needs Qwen3-ASR, which can’t run on this device/);
+});
+
+test('leaving the set-up on its first step saves the languages only after a change', async () => {
+  for (const edited of [true, false]) {
+    const loaded = loadRendererPage({ electronAPI: { getSystemInfo: async () => ({ systemLanguages: ['it-IT'] }) } });
+    const { page, set } = loaded;
+    const { check } = picker(loaded, 'onboarding-language-picker');
+    set({ onboardingWizardOpen: true, onboardingWizardSteps: [{ id: 'languages' }], onboardingWizardStepIndex: 0 });
+    page.renderOnboardingWizard = () => {};
+    page.beginSetupLanguages();
+    await settle();
+    if (edited) check('fa');
+    page.closeOnboardingWizard();
+    const saved = page.loadSettings();
+    assert.equal(saved.onboardingCompleted, true);
+    assert.deepEqual(plain(saved.recordingLanguages), edited ? ['it', 'fa'] : undefined);
+  }
+});
+
+test('removing the last picked language in Settings starts Record with Auto-detect, and Escape closes the picker', () => {
+  const loaded = loadRendererPage();
+  const { page, set, byId } = loaded;
+  const { host, check } = picker(loaded, 'settings-language-picker');
+  set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
+  page.renderTranscriptionEngineSettings = () => {};
+  page.setupLanguageSettings();
+  const toggle = byId('settings-languages-toggle');
+  toggle.onclick();
+  assert.equal(byId('settings-languages-closed').hidden, true);
+  check('it');
+  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'it');
+  host.querySelectorAll('button').find((item) => item.getAttribute('aria-label') === 'Remove Italian').onclick();
+  assert.deepEqual(plain(page.loadSettings().recordingLanguages), []);
+  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'auto');
+  assert.equal(host.fire('keydown', { key: 'Escape' }).stopped, true);
+  assert.deepEqual([host.hidden, byId('settings-languages-closed').hidden, toggle.getAttribute('aria-expanded')], [true, false, 'false']);
+  assert.equal(page.document.activeElement, toggle);
+  assert.equal(byId('settings-picked-languages').textContent, 'No languages picked.');
+});
+
+test('the set-up shows the facts of the chosen summary model, its fit and its language note', () => {
+  const { page, byId } = loadRendererPage();
+  page.Option = function Option(text, value) {
+    return Object.assign(page.document.createElement('option'), { textContent: text, value });
+  };
+  const model = (modelId, languageSupport) => ({ modelId, modelName: modelId, languageSupport, languagePolicy: { languages: ['en', 'it'] }, fit: { status: 'fits' }, storageFit: {} });
+  page.saveSettings({ recordingLanguages: ['it'] });
+  const library = { defaultModelId: null, models: [model('Small', 'english'), model('Large', 'many')] };
+  page.summaryLibrary = () => library;
+  const options = [
+    { modelId: 'Small', modelName: 'Small', tierLabel: 'Compact', fitStatus: 'fits', fitLabel: 'Fits', disabled: false },
+    { modelId: 'Large', modelName: 'Large', tierLabel: 'Balanced', fitStatus: 'tight', fitLabel: 'Tight fit', disabled: false },
+    { modelId: 'Huge', modelName: 'Huge', disabled: true, memoryBlocked: true, disabledReason: 'Too big.' },
+    { modelId: 'Wide', modelName: 'Wide', disabled: true, storageBlocked: true, disabledReason: 'Disk full.' },
+  ];
+  const field = page.document.createElement('div');
+  field.append(byId('onboarding-summary-model-picker'));
+  const show = (selectedModelId) => page.renderSetupModelChoice({
+    modelOptions: options, selectedModelId, showModelPicker: true, showSetupButton: true, downloadNote: '5 GB download', isBusy: false,
+  });
+  const facts = () => byId('onboarding-summary-model-facts').textContent;
+  show('Small');
+  assert.equal(facts(), 'Compact · Best in English · 5 GB download');
+  assert.notEqual(byId('onboarding-model-language-note').textContent, '');
+  assert.deepEqual(byId('onboarding-summary-model-picker').children.map((item) => [item.textContent, item.disabled]), [
+    ['Small', false], ['Large', false], ['Huge · Needs more memory', true], ['Wide · Not enough free disk space', true],
+  ]);
+  show('Large');
+  assert.equal(facts(), 'Balanced · Many languages · Tight fit · 5 GB download');
+  assert.equal(byId('onboarding-model-language-note').textContent, '');
+});
+
+test('a finished summary whose language is not sure says so above the text, and other summaries do not', () => {
+  const { page, byId } = loadRendererPage();
+  page.renderMarkdownInto = (element, markdown) => { element.textContent = markdown; };
+  const notes = (summary) => {
+    page.renderSummaryMarkdown('The plan.', { meeting: { id: '7', summary: 'The plan.', ai: { summary } } });
+    return byId('meeting-summary').querySelectorAll('.language-advice');
+  };
+  const [note, ...others] = notes({ language: 'en', languageCheck: 'unsure' });
+  assert.equal(others.length, 0);
+  assert.equal(note.textContent, 'Parts of this summary may not be in English. Try again or use another model.');
+  assert.equal(note.getAttribute('role'), 'status');
+  assert.equal(byId('meeting-summary').children[0], note);
+  assert.equal(notes({ language: 'en', languageCheck: 'passed' }).length, 0);
+});

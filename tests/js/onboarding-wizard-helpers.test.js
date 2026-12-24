@@ -219,7 +219,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
     parakeetStatus: { status: 'not-installed' },
     gpuInfo: { hasGPU: false },
   });
-  assert.deepEqual(macSteps.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(macSteps.map((s) => s.id), ['languages', 'transcription', 'settings', 'addons', 'finish']);
 
   // CPU-only Windows without NVIDIA GPU -> skips CUDA step
   const cpuWinSteps = computeOnboardingSteps({
@@ -228,7 +228,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
     parakeetStatus: { status: 'not-installed' },
     gpuInfo: { hasGPU: false },
   });
-  assert.deepEqual(cpuWinSteps.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(cpuWinSteps.map((s) => s.id), ['languages', 'transcription', 'settings', 'addons', 'finish']);
 
   // Windows Direct NVIDIA GPU already CUDA 13 ready -> skips CUDA step
   const readyNvidiaSteps = computeOnboardingSteps({
@@ -246,7 +246,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
       },
     },
   });
-  assert.deepEqual(readyNvidiaSteps.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(readyNvidiaSteps.map((s) => s.id), ['languages', 'transcription', 'settings', 'addons', 'finish']);
 
   // Windows Store NVIDIA GPU missing CUDA 13 Toolkit/cuDNN -> includes CUDA step FIRST
   const storeMissingCudaSteps = computeOnboardingSteps({
@@ -265,7 +265,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
       },
     },
   });
-  assert.deepEqual(storeMissingCudaSteps.map((s) => s.id), ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(storeMissingCudaSteps.map((s) => s.id), ['languages', 'cuda', 'transcription', 'settings', 'addons', 'finish']);
 
   // Linux Direct NVIDIA with old driver (550 < 580.65.06) -> includes CUDA step FIRST
   const linuxOldDriverSteps = computeOnboardingSteps({
@@ -274,7 +274,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
     parakeetStatus: { status: 'not-installed' },
     gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '550.54.14', gpuName: 'RTX 3060' },
   });
-  assert.deepEqual(linuxOldDriverSteps.map((s) => s.id), ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(linuxOldDriverSteps.map((s) => s.id), ['languages', 'cuda', 'transcription', 'settings', 'addons', 'finish']);
 
   // Linux Direct with legacy managed CUDA 12 tree -> includes CUDA step FIRST
   const linuxLegacySteps = computeOnboardingSteps({
@@ -284,7 +284,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
     gpuInfo: { hasGPU: true, computeCapability: '8.6', driverVersion: '580.88.01' },
     cudaInfo: { managedRuntimePresent: true, managedRuntimeBytes: 1_500_000_000 },
   });
-  assert.deepEqual(linuxLegacySteps.map((s) => s.id), ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(linuxLegacySteps.map((s) => s.id), ['languages', 'cuda', 'transcription', 'settings', 'addons', 'finish']);
 
   // First-launch skips Parakeet step when Parakeet is already ready; rerun keeps it visible for review
   const firstLaunchReadyParakeet = computeOnboardingSteps({
@@ -293,7 +293,7 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
     arch: 'arm64',
     parakeetStatus: { status: 'ready', installed: true },
   });
-  assert.deepEqual(firstLaunchReadyParakeet.map((s) => s.id), ['settings', 'addons', 'finish']);
+  assert.deepEqual(firstLaunchReadyParakeet.map((s) => s.id), ['languages', 'settings', 'addons', 'finish']);
 
   const rerunReadyParakeet = computeOnboardingSteps({
     mode: 'rerun',
@@ -301,10 +301,10 @@ test('computeOnboardingSteps auto-skips CUDA step on Apple Silicon, CPU-only, an
     arch: 'arm64',
     parakeetStatus: { status: 'ready', installed: true },
   });
-  assert.deepEqual(rerunReadyParakeet.map((s) => s.id), ['transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(rerunReadyParakeet.map((s) => s.id), ['languages', 'transcription', 'settings', 'addons', 'finish']);
 
   assert.equal(shouldShowOnboardingCudaStep({ platform: 'darwin', arch: 'arm64', gpuInfo: { hasGPU: true } }), false);
-  assert.deepEqual(ONBOARDING_STEP_IDS, ['cuda', 'transcription', 'settings', 'addons', 'finish']);
+  assert.deepEqual(ONBOARDING_STEP_IDS, ['languages', 'cuda', 'transcription', 'settings', 'addons', 'finish']);
 });
 
 test('buildOnboardingCudaStepView produces Store-safe guidance and legacy CUDA 12 note', () => {
@@ -370,8 +370,7 @@ test('buildOnboardingTranscriptionStepView covers Windows Direct, Linux Direct, 
   assert.equal(winDirectGpu.variants.length, 2);
   assert.equal(winDirectGpu.variants[0].device, 'cpu');
   assert.equal(winDirectGpu.variants[1].device, 'cuda');
-  assert.match(winDirectGpu.variants[0].sizeLabel, /640 MB|670/);
-  assert.match(winDirectGpu.variants[1].sizeLabel, /2\.7 GB|2\.8 GB/);
+  assert.deepEqual(winDirectGpu.variants.map((item) => item.badge), ['Recommended', 'Optional']);
   assert.equal(winDirectGpu.canSetup, true);
 
   // Explicit opt-in to CUDA selects CUDA adapter
@@ -751,9 +750,9 @@ test('buildOnboardingSettingsStepView preserves opaque Linux device IDs without 
   assert.equal(view.micOptions[0].id, opaqueId);
   assert.equal(view.micOptions[1].id, '0');
   assert.equal(view.defaultCaptureMode, 'mic-only');
-  assert.equal(view.language, 'fr');
+  assert.equal('language' in view, false);
   assert.equal(view.canTestMic, true);
-  assert.match(view.languageNote, /detects the language automatically/i);
+  assert.equal('languageNote' in view, false);
 
   const desktopOnly = buildOnboardingSettingsStepView({
     devices: [{ id: opaqueId, name: 'USB Mic' }],
@@ -803,7 +802,7 @@ test('Finish repeats the states of the earlier steps', () => {
   const repair = transcription({ status: 'repair-required', installed: true });
   assert.equal(repair.item.status, repair.transcriptionView.statusBadge);
   assert.equal(repair.item.tone, 'warning');
-  assert.match(repair.item.detail, /Repair Parakeet in Settings > Transcription/);
+  assert.match(repair.item.detail, /Repair Parakeet v3 in Settings > Transcription/);
 
   const failed = transcription({ status: 'not-installed' }, { error: 'The download failed.' });
   assert.equal(failed.item.status, 'Setup failed');
@@ -812,6 +811,21 @@ test('Finish repeats the states of the earlier steps', () => {
   const fresh = transcription({ status: 'not-installed' });
   assert.equal(fresh.item.status, fresh.transcriptionView.statusBadge);
   assert.equal(fresh.item.tone, 'muted');
+  assert.deepEqual([fresh.item.label, fresh.item.detail],
+    ['Transcription', 'You can record now and set up transcription later in Settings > Transcription.']);
+  const finish = (options) => buildOnboardingFinishStepView({ transcriptionView: fresh.transcriptionView, ...options }).items;
+  const labelOf = (options) => finish(options).find(({ id }) => id === 'transcription').label;
+  assert.equal(labelOf({ selectedEngine: 'parakeet' }), 'Transcription (Parakeet v3)');
+  const qwenView = { statusBadge: 'Not set up', selectedShortLabel: '1.7B' };
+  assert.equal(labelOf({ qwenView }), 'Transcription');
+  assert.equal(labelOf({ qwenView, selectedEngine: 'qwen3-asr' }), 'Transcription (Qwen3-ASR 1.7B)');
+  assert.equal(labelOf({ qwenView: { ...qwenView, statusBadge: 'Repair needed' } }), 'Transcription (Qwen3-ASR 1.7B)');
+  assert.equal(labelOf({
+    transcriptionView: transcription({ status: 'ready' }).transcriptionView, qwenView: { ...qwenView, statusBadge: 'Ready', anyReady: true },
+  }), 'Transcription (Parakeet v3 & Qwen3-ASR)');
+  const languages = finish({ recordingLanguages: ['fa', 'en'] })[0];
+  assert.deepEqual([languages.id, languages.status, languages.detail], ['languages', '', 'English, Persian']);
+  assert.equal(finish({})[0].detail, 'None picked');
   assert.equal(transcription({ status: 'ready' }).item.tone, 'ready');
 
   const addonsView = buildOnboardingAddonsStepView({
@@ -834,9 +848,9 @@ test('Finish repeats the states of the earlier steps', () => {
 test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {
   const steps = computeOnboardingSteps({ platform: 'darwin', arch: 'arm64', parakeetStatus: { status: 'not-installed' } });
   const view = buildOnboardingStepperView(steps, 2);
-  assert.equal(view.countText, 'Step 3 of 4');
+  assert.equal(view.countText, 'Step 3 of 5');
   assert.deepEqual(view.items.map(({ isDone, isCurrent }) => [isDone, isCurrent]), [
-    [true, false], [true, false], [false, true], [false, false],
+    [true, false], [true, false], [false, true], [false, false], [false, false],
   ]);
 
   const createElement = (tagName) => ({
@@ -855,9 +869,9 @@ test('the stepper shows the count, finished and current segments, and step names
   });
   vm.runInContext(extractTopLevelFunctionSource(readAppSource(), 'renderOnboardingStepper'), context);
   context.renderOnboardingStepper(view);
-  assert.equal(count.textContent, 'Step 3 of 4');
+  assert.equal(count.textContent, 'Step 3 of 5');
   assert.deepEqual(stepper.children.map((li) => [li.className, li.attributes['aria-current'] || '']), [
-    ['is-done', ''], ['is-done', ''], ['', 'step'], ['', ''],
+    ['is-done', ''], ['is-done', ''], ['', 'step'], ['', ''], ['', ''],
   ]);
   for (const [index, li] of stepper.children.entries()) {
     assert.equal(li.children[0].className, 'sr-only');
@@ -879,8 +893,8 @@ test('each wizard step has one primary button', () => {
   for (const id of ['onboarding-diarization-setup-btn', 'onboarding-summary-setup-btn']) {
     assert.match(html, new RegExp(`<button(?=[^>]*id="${id}")(?=[^>]*btn-secondary)(?![^>]*btn-primary)[^>]*>`));
   }
-  // The download action sits above the model list it applies to.
-  assert.ok(html.indexOf('id="onboarding-summary-action-row"') < html.indexOf('id="onboarding-summary-model-picker"'));
+  // The download action sits below the model list it applies to.
+  assert.ok(html.indexOf('id="onboarding-summary-action-row"') > html.indexOf('id="onboarding-summary-model-picker"'));
 });
 
 // ============================================================================
@@ -914,8 +928,8 @@ test('resolveOnboardingFocusTrapAction wraps Tab / Shift+Tab and maps Escape to 
   );
 
   const steps = computeOnboardingSteps({ platform: 'darwin', arch: 'arm64', parakeetStatus: { status: 'not-installed' } });
-  assert.match(buildOnboardingStepAnnouncement(steps, 0), /^Step 1 of 4:/);
-  assert.match(buildOnboardingStepAnnouncement(steps, 2), /^Step 3 of 4:/);
+  assert.match(buildOnboardingStepAnnouncement(steps, 0), /^Step 1 of 5:/);
+  assert.match(buildOnboardingStepAnnouncement(steps, 2), /^Step 3 of 5:/);
 });
 
 // ============================================================================
@@ -1425,8 +1439,8 @@ const adapterOf = (status, adapterId) => status.availableAdapters.find((item) =>
 test('a wizard re-run keeps an existing GPU install on its own adapter in every state', () => {
   for (const [status, badge] of [
     ['ready', 'Ready'],
-    ['repair-required', 'Repair required'],
-    ['corrupt', 'Repair required'],
+    ['repair-required', 'Repair needed'],
+    ['corrupt', 'Repair needed'],
   ]) {
     const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status, installed: true });
     assert.equal(parakeetStatus.adapterId, LINUX_CUDA_ID);
@@ -1438,7 +1452,7 @@ test('a wizard re-run keeps an existing GPU install on its own adapter in every 
       });
       assert.equal(view.selectedAdapterId, LINUX_CUDA_ID, status);
       assert.equal(view.selectedDevice, 'cuda', status);
-      assert.match(view.variantTitle, /NVIDIA GPU/, status);
+      assert.match(view.variantTitle, /Graphics card \(NVIDIA CUDA 13\)/, status);
       assert.equal(view.statusBadge, badge, status);
       assert.equal(view.showVariantPicker, false, status);
       assert.equal(view.canSetup, status !== 'ready', status);
@@ -1477,7 +1491,7 @@ test('a new install defaults to CPU, honours a saved or picked GPU, and shows do
     assert.equal(view.setupOperation, 'install');
     assert.ok(view.downloadSummary.includes(formatTestBytes(adapter.downloadBytes)), view.downloadSummary);
     assert.ok(
-      view.downloadSummary.includes(`Requires about ${formatTestBytes(adapter.requiredFreeBytes)} free disk space.`),
+      view.downloadSummary.includes(`Needs about ${formatTestBytes(adapter.requiredFreeBytes)} of free disk space.`),
       view.downloadSummary,
     );
   };
@@ -1491,13 +1505,13 @@ test('a new install defaults to CPU, honours a saved or picked GPU, and shows do
 
   const blocked = build({ setupBlocked: true });
   assert.equal(blocked.setupDisabled, true);
-  assert.match(blocked.consentNote, /Wait for the CUDA 13 upgrade to finish/);
+  assert.match(blocked.consentNote, /Wait for the NVIDIA graphics \(CUDA 13\) upgrade to finish/);
 
   const macStatus = getRealParakeetStatus({
     userDataDir: path.join(ROOT, 'node_modules', '.no-such-avanevis-profile'), platform: 'darwin', arch: 'arm64', osRelease: '24.0.0',
   });
   const mac = buildOnboardingTranscriptionStepView({ platform: 'darwin', arch: 'arm64', parakeetStatus: macStatus, formatBytes: formatTestBytes });
-  assert.ok(mac.downloadSummary.includes(`Requires about ${formatTestBytes(macStatus.availableAdapters[0].requiredFreeBytes)} free disk space.`), mac.downloadSummary);
+  assert.ok(mac.downloadSummary.includes(`Needs about ${formatTestBytes(macStatus.availableAdapters[0].requiredFreeBytes)} of free disk space.`), mac.downloadSummary);
 });
 
 test('the wizard shows the free space a Summaries model needs before its setup button', () => {
@@ -1520,7 +1534,7 @@ test('the wizard shows the free space a Summaries model needs before its setup b
     formatBytes: formatTestBytes,
   });
   assert.equal(view.summary.showSetupButton, true);
-  assert.ok(view.summary.downloadNote.includes(`Requires about ${formatTestBytes(11_560_000_000)} free disk space.`), view.summary.downloadNote);
+  assert.ok(view.summary.downloadNote.includes(`needing about ${formatTestBytes(11_560_000_000)} of free disk space.`), view.summary.downloadNote);
 });
 
 test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows, never CPU', async () => {
@@ -1570,7 +1584,7 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
     context.getOnboardingTranscriptionView({ ...LINUX_GPU, parakeetStatus }),
   );
   renderStep();
-  assert.equal(getElementById('onboarding-parakeet-setup-btn').textContent, 'Repair Parakeet');
+  assert.equal(getElementById('onboarding-parakeet-setup-btn').textContent, 'Repair Parakeet v3');
   await context.startOnboardingParakeetSetup();
   assert.deepEqual(setups, [['repair', LINUX_CUDA_ID, 'cuda', true]]);
 
@@ -1688,13 +1702,13 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
   // Expanded Parakeet drawer with canSetup -> Set up Parakeet is primary
   assert.equal(isOnboardingSetupPrimary('transcription', parakeetView, { expandedEngineId: 'parakeet', qwenView }), true);
 
-  // Settings step reflects Qwen language note and accepts fa
+  // The audio step no longer asks for a language
   const settingsView = buildOnboardingSettingsStepView({
     activeEngine: 'qwen3-asr',
     language: 'fa',
   });
-  assert.equal(settingsView.language, 'fa');
-  assert.match(settingsView.languageNote, /mixed-language audio/i);
+  assert.equal('language' in settingsView, false);
+  assert.equal('languageNote' in settingsView, false);
 
   // Finish step names Qwen3-ASR and variant
   const finish = buildOnboardingFinishStepView({

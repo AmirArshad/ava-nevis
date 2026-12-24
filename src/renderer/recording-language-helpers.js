@@ -33,21 +33,21 @@
     yourLanguages: 'Your languages',
     otherLanguages: 'Other languages',
     allLanguages: 'All languages',
-    coversAll: 'Covers all your languages',
-    coversSome: 'Covers {covered}. Does not cover {missing}.',
-    coversNone: 'Does not cover {missing}.',
+    coversAll: 'Transcribes every language you picked.',
+    coversSome: 'Transcribes {covered}. Can’t transcribe {missing}.',
+    coversNone: 'Can’t transcribe {missing}.',
     needsEngineOne: '{languages} needs {engine}.',
     needsEngineSeveral: '{languages} need {engine}.',
-    setUpBoth: 'You can set up both.',
-    notInThisBuildOne: '{languages} needs {engine}, which this version of AvaNevis does not include.',
-    notInThisBuildSeveral: '{languages} need {engine}, which this version of AvaNevis does not include.',
-    notOnThisComputerOne: '{languages} needs {engine}, which does not run on this computer.',
-    notOnThisComputerSeveral: '{languages} need {engine}, which does not run on this computer.',
+    setUpBoth: 'You can set up both and switch in Settings.',
+    notInThisBuildOne: '{languages} needs {engine}, which isn’t in this version of AvaNevis.',
+    notInThisBuildSeveral: '{languages} need {engine}, which isn’t in this version of AvaNevis.',
+    notOnThisComputerOne: '{languages} needs {engine}, which can’t run on this device.',
+    notOnThisComputerSeveral: '{languages} need {engine}, which can’t run on this device.',
   });
 
   // Parakeet comes first: it is suggested when both engines cover the same languages.
   const ENGINES = Object.freeze([
-    { engine: ENGINE_PARAKEET, name: 'Parakeet', languages: PARAKEET_SUPPORTED_LANGUAGES },
+    { engine: ENGINE_PARAKEET, name: 'Parakeet v3', languages: PARAKEET_SUPPORTED_LANGUAGES },
     { engine: ENGINE_QWEN3_ASR, name: 'Qwen3-ASR', languages: QWEN3_ASR_SUPPORTED_LANGUAGES },
   ]);
   // In the one order of every language list (LANGUAGE_ORDER), which the functions below keep.
@@ -133,9 +133,10 @@
     // What only one engine covers is what the other one misses.
     const needs = engines.map((entry, index) => ({ ...entry, only: engines[1 - index].missing }))
       .filter(({ only }) => only.length > 0);
-    const canSetUpBoth = needs.length === 2 && needs.every(({ availability }) => availability === 'available');
-    const messages = needs
-      .filter(({ availability }) => canSetUpBoth || availability !== 'available')
+    const isAvailable = ({ availability }) => availability === 'available';
+    const canSetUpBoth = needs.length === 2 && needs.every(isAvailable);
+    // What cannot be transcribed here comes first, then what the other engine is for.
+    const messages = [...needs.filter((entry) => !isAvailable(entry)), ...needs.filter(isAvailable)]
       .map(({ name, only, availability }) => {
         const key = { available: 'needsEngine', 'not-in-build': 'notInThisBuild', 'not-on-computer': 'notOnThisComputer' }[availability];
         return message(`${key}${only.length === 1 ? 'One' : 'Several'}`, { languages: nameLanguages(only), engine: name });
@@ -148,8 +149,8 @@
   /**
    * What to save when the set-up finishes or the list in Settings changes: `settings` for `saveSettings` and
    * `preferences` for `persistTranscriptionEnginePreferences`. One language makes Record start with it,
-   * several make it start with Auto-detect. `preferences` is null when the list has the same languages as
-   * before, so a language chosen on Record later stays. Waiting recordings keep their own saved language.
+   * several or none make it start with Auto-detect. `preferences` is null when the list has the same languages
+   * as before, so a language chosen on Record later stays. Waiting recordings keep their own saved language.
    */
   function buildRecordingLanguagesChange(settings, nextLanguages) {
     const next = cleanRecordingLanguages(nextLanguages);
@@ -162,7 +163,7 @@
     )));
     return {
       settings: { recordingLanguages: next },
-      preferences: isSame || next.length === 0 ? null : { transcriptionLanguage: language, engineLanguages },
+      preferences: isSame ? null : { transcriptionLanguage: language, engineLanguages },
     };
   }
 

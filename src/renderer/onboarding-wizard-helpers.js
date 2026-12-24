@@ -30,6 +30,7 @@
     buildOnboardingCudaStepView,
     buildOnboardingTranscriptionStepView,
     buildOnboardingQwenStepView,
+    buildOnboardingEngineBadge,
     buildOnboardingSettingsStepView,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,
@@ -39,6 +40,7 @@
   const ONBOARDING_VERSION = (settingsPreferencesHelpers && settingsPreferencesHelpers.ONBOARDING_VERSION) || 1;
 
   const ONBOARDING_STEP_IDS = Object.freeze([
+    'languages',
     'cuda',
     'transcription',
     'settings',
@@ -47,6 +49,12 @@
   ]);
 
   const STEP_CATALOG = Object.freeze({
+    languages: Object.freeze({
+      id: 'languages',
+      shortLabel: 'Languages',
+      title: 'Which languages do you record in?',
+      description: 'Pick every language you expect to record. You can skip this or change it anytime in Settings.',
+    }),
     cuda: Object.freeze({
       id: 'cuda',
       shortLabel: 'GPU & CUDA',
@@ -56,26 +64,26 @@
     transcription: Object.freeze({
       id: 'transcription',
       shortLabel: 'Transcription',
-      title: 'Choose a transcription engine',
-      description: 'Transcribe audio on this device. Choose an engine to see download options.',
+      title: 'Set up transcription',
+      description: 'Audio is turned into text on this device. Nothing downloads until you select Set up.',
     }),
     settings: Object.freeze({
       id: 'settings',
-      shortLabel: 'Audio & defaults',
-      title: 'Audio & capture defaults',
-      description: 'Choose a microphone, test its signal and set recording defaults.',
+      shortLabel: 'Audio',
+      title: 'Check your audio',
+      description: 'Pick your microphone, test it, and choose what to record.',
     }),
     addons: Object.freeze({
       id: 'addons',
-      shortLabel: 'AI add-ons',
-      title: 'Optional local AI add-ons',
-      description: 'Add speaker labels or Summaries & Chat on this device. Each download is optional and starts only when you select it.',
+      shortLabel: 'Add-ons',
+      title: 'Optional add-ons',
+      description: 'Set up Speaker Identification (to tell speakers apart in transcripts) or Summaries & Chat on this device. Nothing downloads unless you start it.',
     }),
     finish: Object.freeze({
       id: 'finish',
       shortLabel: 'Finish',
       title: 'You’re ready to record',
-      description: 'Recordings are processed on this device. You can change these choices or run setup again in Settings.',
+      description: 'Recordings stay on this device. You can change these choices or run setup again in Settings.',
     }),
   });
 
@@ -323,7 +331,7 @@
     qwenStatus = null,
     aiStatus = null,
   } = {}) {
-    const ids = [];
+    const ids = ['languages'];
 
     if (shouldShowOnboardingCudaStep({
       platform,
@@ -439,6 +447,7 @@
     buildOnboardingCudaStepView,
     buildOnboardingTranscriptionStepView,
     buildOnboardingQwenStepView,
+    buildOnboardingEngineBadge,
     buildOnboardingSettingsStepView,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,

@@ -851,12 +851,12 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowW
   let nextError = '';
   try {
     if (typeof window.electronAPI.getTranscriptionEngineStatus !== 'function') {
-      throw new Error('Parakeet status is unavailable in this version.');
+      throw new Error('Parakeet v3 status is unavailable in this version.');
     }
     nextStatus = await window.electronAPI.getTranscriptionEngineStatus(queryOptions);
   } catch (error) {
     nextStatus = { status: 'unknown' };
-    nextError = error.message || 'Could not check Parakeet status.';
+    nextError = error.message || 'Could not check Parakeet v3 status.';
   }
   if (epoch !== refreshTranscriptionEngineStatus._epoch || (parakeetEngineSettingsBusy && !allowWhileBusy)) {
     return parakeetEngineStatus;
@@ -887,7 +887,7 @@ async function sendParakeetSetupCancellation() {
       buildSetupCancellationOptions(parakeetSetupOperationId),
     );
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Could not cancel Parakeet setup.';
+    parakeetEngineOperationError = error.message || 'Could not cancel Parakeet v3 setup.';
     renderTranscriptionEngineSettings();
   }
 }
@@ -978,12 +978,12 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false 
     if (setupResult && setupResult.ok === false
         && setupResult.code !== 'PARAKEET_SETUP_CANCELLED'
         && setupResult.code !== 'AI_ADDON_SETUP_CANCELLED') {
-      parakeetEngineOperationError = setupResult.message || 'Parakeet setup did not finish.';
+      parakeetEngineOperationError = setupResult.message || 'Parakeet v3 setup did not finish.';
     } else if (setupResult && setupResult.status === 'ready' && !parakeetSetupCancelRequested) {
       addLog('Parakeet v3 is ready. New recordings and imports will be transcribed on this device.');
     }
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Parakeet setup failed.';
+    parakeetEngineOperationError = error.message || 'Parakeet v3 setup failed.';
     if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
       handleDownloadsIndicatorParakeetProgress({
         operationId: parakeetSetupOperationId,
@@ -1041,10 +1041,10 @@ async function validateParakeetEngine() {
     if (result && result.ok === false
         && result.code !== 'AI_ADDON_SETUP_CANCELLED'
         && result.code !== 'PARAKEET_SETUP_CANCELLED') {
-      parakeetEngineOperationError = result.message || 'Parakeet validation failed.';
+      parakeetEngineOperationError = result.message || 'Parakeet v3 validation failed.';
     }
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Parakeet validation failed.';
+    parakeetEngineOperationError = error.message || 'Parakeet v3 validation failed.';
     if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
       handleDownloadsIndicatorParakeetProgress({
         operationId: parakeetSetupOperationId,
@@ -1085,10 +1085,10 @@ async function removeParakeetEngine() {
   const keepNote = 'Your recordings and transcripts will be kept. New recordings can\'t be transcribed until you download the model again.';
   const confirmed = confirm(
     isStoreBuild
-      ? `Remove the downloaded Parakeet model from this device? ${keepNote}`
+      ? `Remove the downloaded Parakeet v3 model from this device? ${keepNote}`
       : (isCpuParakeet
-        ? `Remove the Parakeet model and its CPU runtime files from this device? ${keepNote}`
-        : `Remove Parakeet and its GPU runtime from this device? ${keepNote}`),
+        ? `Remove the Parakeet v3 model and its CPU runtime files from this device? ${keepNote}`
+        : `Remove Parakeet v3 and its GPU runtime from this device? ${keepNote}`),
   );
   if (!confirmed) return;
 
@@ -1103,15 +1103,15 @@ async function removeParakeetEngine() {
     const result = await window.electronAPI.removeTranscriptionEngine(buildParakeetIpcOptions());
     if (result && result.status) parakeetEngineStatus = result;
     if (result && result.ok === false) {
-      parakeetEngineOperationError = result.message || 'Parakeet could not be removed.';
+      parakeetEngineOperationError = result.message || 'Parakeet v3 could not be removed.';
     } else {
       if (typeof clearResolvedDownloadFailures === 'function') {
         clearResolvedDownloadFailures('parakeet');
       }
-      addLog('Parakeet was removed. Download the model again in Settings > Transcription to transcribe new recordings.');
+      addLog('Parakeet v3 was removed. Download the model again in Settings > Transcription to transcribe new recordings.');
     }
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Parakeet could not be removed.';
+    parakeetEngineOperationError = error.message || 'Parakeet v3 could not be removed.';
   } finally {
     parakeetEngineOperation = null;
     const operationError = parakeetEngineOperationError;

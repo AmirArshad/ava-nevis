@@ -105,6 +105,11 @@
   margin-inline-start: auto;
 }
 
+.transcription-panel-head > .setting-badge {
+  flex: none;
+  white-space: nowrap;
+}
+
 .setting-badge {
   font-size: 11px;
   padding: 3px 10px;

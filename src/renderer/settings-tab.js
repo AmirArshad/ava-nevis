@@ -34,9 +34,13 @@ function snapshotTranscriptionSelection() {
   return snapshotEngineSelection(transcriptionEnginePreferences);
 }
 
+function getLanguageSelectionHint(engine) {
+  return `Choose Auto-detect or a language ${engine === 'qwen3-asr' ? 'Qwen3-ASR' : 'Parakeet v3'} can transcribe.`;
+}
+
 function reportUnsupportedTranscriptionSelection(validation) {
   const message = (validation && validation.message)
-    || 'Choose Auto-detect or one of the 25 languages Parakeet v3 supports.';
+    || getLanguageSelectionHint(transcriptionEnginePreferences?.activeEngine);
   addLog(`Error: ${message}`, 'error');
   setTranscriptMessage(message, true);
 }
@@ -53,23 +57,14 @@ function persistTranscriptionEnginePreferences(updates = {}) {
 }
 
 // Fill a <select> with Auto-detect + the active engine's supported languages
-// (one list for Record, import, onboarding, and Settings) and select the value.
+// (one list for Record, import and Settings) and select the value.
 function populateTranscriptionLanguageSelect(select, value, engine = null) {
   if (!select) return;
   const activeEngine = engine
     || (typeof transcriptionEnginePreferences !== 'undefined' && transcriptionEnginePreferences?.activeEngine)
     || 'parakeet';
-  if (select.dataset?.languageOptions !== activeEngine) {
-    const options = buildTranscriptionLanguageOptions(activeEngine).map((entry) => {
-      const option = document.createElement('option');
-      option.value = entry.value;
-      option.textContent = entry.label;
-      return option;
-    });
-    select.replaceChildren(...options);
-    if (select.dataset) select.dataset.languageOptions = activeEngine;
-  }
-  select.value = isSupportedTranscriptionLanguage(value, activeEngine) && value ? value : 'auto';
+  const groups = window.recordingLanguageHelpers.buildTranscriptionLanguageGroups(activeEngine, loadSettings().recordingLanguages);
+  fillLanguageGroups(select, groups, isSupportedTranscriptionLanguage(value, activeEngine) && value ? value : 'auto');
 }
 
 function syncTranscriptionLanguageControls() {
@@ -78,8 +73,8 @@ function syncTranscriptionLanguageControls() {
   populateTranscriptionLanguageSelect(languageSelect, language, activeEngine);
   if (languageSelect) {
     languageSelect.title = activeEngine === 'qwen3-asr'
-      ? 'Choose the main spoken language or use Auto-detect for mixed-language audio.'
-      : 'The spoken language is detected automatically. Your selection only labels the recording.';
+      ? 'Choose the spoken language, or use Auto-detect.'
+      : 'Parakeet v3 finds the spoken language by itself.';
   }
   const hasDoc = typeof document !== 'undefined' && typeof document.getElementById === 'function';
   const settingsLangSelect = hasDoc ? document.getElementById('settings-default-language') : null;
@@ -87,16 +82,12 @@ function syncTranscriptionLanguageControls() {
   const settingsLangHint = hasDoc ? document.getElementById('settings-default-language-hint') : null;
   if (settingsLangHint) {
     settingsLangHint.textContent = activeEngine === 'qwen3-asr'
-      ? 'Choose the main spoken language or use Auto-detect for mixed-language audio.'
-      : 'Parakeet detects the language automatically. Saved as a label on new recordings and imports. Synced with Record.';
+      ? 'Qwen3-ASR transcribes in the language you pick here, or uses Auto-detect. Record uses the same choice.'
+      : 'Parakeet v3 finds the spoken language by itself. Record uses the same choice.';
   }
   const importLangSelect = hasDoc ? document.getElementById('import-audio-language') : null;
   if (importLangSelect) {
     populateTranscriptionLanguageSelect(importLangSelect, importLangSelect.value || language, activeEngine);
-  }
-  const onboardingLangSelect = hasDoc ? document.getElementById('onboarding-language-select') : null;
-  if (onboardingLangSelect && !(typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen)) {
-    populateTranscriptionLanguageSelect(onboardingLangSelect, language, activeEngine);
   }
   const vocabField = hasDoc ? document.getElementById('qwen-vocabulary-field') : null;
   if (vocabField) {
@@ -128,7 +119,7 @@ function loadTranscriptionPreferences() {
     // Decision T2: a saved language Parakeet v3 cannot transcribe becomes
     // Auto-detect once; the legacy Whisper fields are left as they are.
     addLog(
-      `${getTranscriptionLanguageLabel(enginePreferences.previousLanguage)} is not supported by Parakeet v3. The default transcription language is now Auto-detect.`,
+      `Parakeet v3 can’t transcribe ${getTranscriptionLanguageLabel(enginePreferences.previousLanguage)}. Recording language was set to Auto-detect.`,
       'warning',
     );
   }

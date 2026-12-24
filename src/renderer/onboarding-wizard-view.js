@@ -270,7 +270,7 @@ function toggleOnboardingEngineCard(engineId) {
   renderOnboardingWizard();
 }
 
-/** Which engine card is selected and open, and the Ready badges. A running setup selects its own engine. */
+/** Which engine card is selected and open. `renderSetupCoverage` draws the badges. A running setup selects its own engine. */
 function renderOnboardingEngineCards(view, effectiveQwen) {
   const anyEngineBusy = Boolean(view.isBusy || (effectiveQwen && effectiveQwen.isBusy));
   if (typeof onboardingSelectedEngineId !== 'undefined' && typeof onboardingExpandedEngineId !== 'undefined') {
@@ -305,18 +305,6 @@ function renderOnboardingEngineCards(view, effectiveQwen) {
       disabled: anyEngineBusy,
     });
   }
-
-  const parakeetBadge = document.getElementById('onboarding-parakeet-badge');
-  if (parakeetBadge) {
-    parakeetBadge.hidden = !view.isReady;
-    if (view.isReady) setOnboardingBadge(parakeetBadge, 'Ready', 'ready');
-  }
-  const qwenBadge = document.getElementById('onboarding-qwen-badge');
-  if (qwenBadge) {
-    const qwenReady = Boolean(effectiveQwen && effectiveQwen.anyReady);
-    qwenBadge.hidden = !qwenReady;
-    if (qwenReady) setOnboardingBadge(qwenBadge, 'Ready', 'ready');
-  }
 }
 
 /** The CPU and GPU choice of Parakeet. */
@@ -347,10 +335,10 @@ function renderOnboardingParakeetVariants(variantsEl, view) {
       title.textContent = variant.label;
       const meta = document.createElement('span');
       meta.className = 'onboarding-radio-meta';
-      const sizeSpan = document.createElement('span');
-      sizeSpan.className = 'onboarding-pill';
-      sizeSpan.textContent = variant.sizeLabel;
-      meta.appendChild(sizeSpan);
+      const badge = document.createElement('span');
+      badge.className = `onboarding-pill${variant.device === 'cpu' ? ' is-accent' : ''}`;
+      badge.textContent = variant.badge;
+      meta.appendChild(badge);
       head.appendChild(title);
       head.appendChild(meta);
 
@@ -387,7 +375,7 @@ function renderOnboardingParakeetDrawer(view) {
   const variantDetailEl = document.getElementById('onboarding-parakeet-variant-detail');
   if (variantDetailEl) {
     variantDetailEl.textContent = view.variantDetail || '';
-    variantDetailEl.hidden = !view.variantDetail || view.showVariantPicker;
+    variantDetailEl.hidden = view.isReady || !view.variantDetail || view.showVariantPicker;
   }
 
   const variantsEl = document.getElementById('onboarding-parakeet-variants');
@@ -444,7 +432,7 @@ function renderOnboardingParakeetDrawer(view) {
   if (setupBtn) {
     setupBtn.hidden = !view.canSetup;
     setupBtn.disabled = Boolean(view.isBusy || view.setupDisabled);
-    setupBtn.textContent = view.setupButtonLabel || 'Set up Parakeet';
+    setupBtn.textContent = view.setupButtonLabel || 'Set up Parakeet v3';
     setupBtn.dataset.operation = view.setupOperation || 'install';
     // Setup runs on exactly the adapter whose size and device are shown next to this button.
     setupBtn.dataset.adapterId = view.selectedAdapterId || '';
@@ -587,23 +575,6 @@ function renderOnboardingSettingsStep() {
   if (captureEl) {
     captureEl.value = prefs.defaultCaptureMode || 'mic-and-desktop';
   }
-  const chosenEngine = onboardingSelectedEngineId || transcriptionEnginePreferences?.activeEngine || 'parakeet';
-  const langEl = document.getElementById('onboarding-language-select');
-  if (langEl && typeof populateTranscriptionLanguageSelect === 'function') {
-    populateTranscriptionLanguageSelect(langEl, transcriptionEnginePreferences?.transcriptionLanguage || 'auto', chosenEngine);
-  }
-  const view = typeof buildOnboardingSettingsStepView === 'function'
-    ? buildOnboardingSettingsStepView({
-      selectedMicId: document.getElementById('onboarding-mic-select')?.value || '',
-      defaultCaptureMode: prefs.defaultCaptureMode,
-      language: transcriptionEnginePreferences?.transcriptionLanguage || 'auto',
-      activeEngine: chosenEngine,
-    })
-    : null;
-  const noteEl = document.getElementById('onboarding-language-note');
-  if (noteEl && view && view.languageNote) {
-    noteEl.textContent = view.languageNote;
-  }
   syncOnboardingMicPreflightState(typeof micPreflightSnapshot !== 'undefined' ? micPreflightSnapshot : null);
 }
 
@@ -613,7 +584,8 @@ function getOnboardingAddonsView(ctx) {
     ...ctx,
     diarizationProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.diarization : null,
     summaryProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.summary : null,
-    selectedSummaryModelId: onboardingSelectedSummaryModelId,
+    selectedSummaryModelId: onboardingSelectedSummaryModelId
+      || window.recordingLanguageHelpers.suggestSummaryModel(ctx.aiStatus?.summaryLibrary, loadSettings()).modelId,
     formatBytes,
   });
 }
@@ -674,7 +646,7 @@ function renderOnboardingAddonsStep(view) {
   const sInstalled = document.getElementById('onboarding-summary-installed-note');
   if (sInstalled) {
     sInstalled.textContent = s.isReady && s.installedModelName
-      ? `Installed model: ${s.installedModelName}. Manage models in Settings > AI Add-ons.`
+      ? `Installed: ${s.installedModelName}. Manage models in Settings > AI Add-ons.`
       : '';
     sInstalled.hidden = !(s.isReady && s.installedModelName);
   }
@@ -685,89 +657,7 @@ function renderOnboardingAddonsStep(view) {
     sReq.hidden = (s.isEligible && !s.memoryInsufficient && !s.storageInsufficient) || !s.requirementText;
   }
 
-  const pickerEl = document.getElementById('onboarding-summary-model-picker');
-  if (pickerEl) {
-    if (s.showModelPicker && s.modelOptions.length > 0) {
-      const frag = document.createDocumentFragment();
-      for (const opt of s.modelOptions) {
-        const isSelected = opt.modelId === s.selectedModelId;
-        const label = document.createElement('label');
-        label.className = `onboarding-radio-option${isSelected ? ' is-selected' : ''}${opt.disabled || s.isBusy ? ' is-disabled' : ''}`;
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = 'onboarding-summary-model';
-        radio.value = opt.modelId;
-        radio.checked = isSelected;
-        radio.disabled = Boolean(opt.disabled || s.isBusy);
-        radio.addEventListener('change', () => {
-          if (!radio.checked) return;
-          onboardingSelectedSummaryModelId = opt.modelId;
-          renderOnboardingWizard();
-        });
-
-        const copy = document.createElement('div');
-        copy.className = 'onboarding-radio-copy';
-        const head = document.createElement('div');
-        head.className = 'onboarding-radio-head';
-
-        const title = document.createElement('span');
-        title.className = 'onboarding-radio-title';
-        title.textContent = opt.modelName;
-
-        const meta = document.createElement('span');
-        meta.className = 'onboarding-radio-meta';
-        if (opt.tierLabel) {
-          const tierPill = document.createElement('span');
-          tierPill.className = 'onboarding-pill';
-          tierPill.textContent = opt.tierLabel;
-          meta.appendChild(tierPill);
-        }
-        if (opt.recommended && !opt.disabled && !opt.ready) {
-          const recPill = document.createElement('span');
-          recPill.className = 'onboarding-pill is-accent';
-          recPill.textContent = 'Recommended';
-          meta.appendChild(recPill);
-        }
-        if (opt.sizeLabel) {
-          const sizePill = document.createElement('span');
-          sizePill.className = `onboarding-pill${opt.ready ? ' is-ready' : ''}`;
-          sizePill.textContent = opt.sizeLabel;
-          meta.appendChild(sizePill);
-        }
-        head.appendChild(title);
-        head.appendChild(meta);
-
-        const detail = document.createElement('span');
-        detail.className = 'onboarding-radio-detail';
-        detail.textContent = opt.disabled
-          ? opt.disabledReason
-          : (opt.ready ? 'Ready to use in Summaries & Chat' : (opt.fitLabel || 'Available to download'));
-
-        copy.appendChild(head);
-        copy.appendChild(detail);
-        label.appendChild(radio);
-        label.appendChild(copy);
-        frag.appendChild(label);
-      }
-      pickerEl.replaceChildren(frag);
-      pickerEl.hidden = false;
-    } else {
-      pickerEl.replaceChildren();
-      pickerEl.hidden = true;
-    }
-  }
-
-  const sSelected = document.getElementById('onboarding-summary-selected-model');
-  if (sSelected) {
-    sSelected.textContent = s.selectedModelName || '';
-    sSelected.hidden = !(s.showSetupButton || s.isBusy) || !s.selectedModelName;
-  }
-  const sNote = document.getElementById('onboarding-summary-download-note');
-  if (sNote) {
-    sNote.textContent = s.downloadNote || '';
-    sNote.hidden = !s.showSetupButton || !s.downloadNote;
-  }
-
+  renderSetupModelChoice(s);
   const sActionRow = document.getElementById('onboarding-summary-action-row');
   if (sActionRow) sActionRow.hidden = !s.showSetupButton && !s.isBusy && !s.errorText;
 
@@ -815,15 +705,14 @@ function renderOnboardingFinishStep(ctx) {
     ? normalizeSettingsPreferences(loadSettings())
     : { defaultCaptureMode: 'mic-and-desktop' };
 
-  const chosenEngine = onboardingSelectedEngineId || transcriptionEnginePreferences?.activeEngine || 'parakeet';
   const view = buildOnboardingFinishStepView({
     transcriptionView: getOnboardingTranscriptionView(ctx),
     qwenView: getOnboardingQwenView(ctx),
-    selectedEngine: chosenEngine,
+    selectedEngine: onboardingSelectedEngineId,
     addonsView: getOnboardingAddonsView(ctx),
     selectedMicName,
     defaultCaptureMode: prefs.defaultCaptureMode,
-    language: transcriptionEnginePreferences?.transcriptionLanguage || 'auto',
+    recordingLanguages: loadSettings().recordingLanguages,
   });
 
   const bgNote = document.getElementById('onboarding-finish-downloads-note');
@@ -850,12 +739,13 @@ function renderOnboardingFinishStep(ctx) {
       copy.appendChild(label);
       copy.appendChild(detail);
 
-      const badge = document.createElement('span');
-      badge.className = 'setting-badge';
-      setOnboardingBadge(badge, item.status, item.tone);
-
       row.appendChild(copy);
-      row.appendChild(badge);
+      if (item.status) {
+        const badge = document.createElement('span');
+        badge.className = 'setting-badge';
+        setOnboardingBadge(badge, item.status, item.tone);
+        row.appendChild(badge);
+      }
       frag.appendChild(row);
     }
     listEl.replaceChildren(frag);
@@ -912,8 +802,10 @@ function renderOnboardingWizard() {
   const transcriptionView = activeStep.id === 'transcription' ? getOnboardingTranscriptionView(ctx) : null;
   const qwenView = activeStep.id === 'transcription' ? getOnboardingQwenView(ctx) : null;
   if (activeStep.id === 'cuda') renderOnboardingCudaStep(ctx);
-  else if (activeStep.id === 'transcription') renderOnboardingTranscriptionStep(transcriptionView, qwenView);
-  else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
+  else if (activeStep.id === 'transcription') {
+    renderOnboardingTranscriptionStep(transcriptionView, qwenView);
+    renderSetupCoverage(ctx, transcriptionView, qwenView);
+  } else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
   else if (activeStep.id === 'addons') renderOnboardingAddonsStep(getOnboardingAddonsView(ctx));
   else if (activeStep.id === 'finish') renderOnboardingFinishStep(ctx);
 

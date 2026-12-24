@@ -131,7 +131,7 @@ function createAnswers(scenario) {
     'get-distribution-mode': () => ({
       distributionMode: store ? 'store' : 'direct', isStoreBuild: store, storeChannel: store ? 'microsoft-store' : 'direct', allowsRuntimeCodeDownload: !store, allowsSelfUpdate: !store,
     }),
-    'get-system-info': () => ({ app: '0.0.0', electron: '0.0.0', python: '3.14.0' }),
+    'get-system-info': () => ({ app: '0.0.0', electron: '0.0.0', python: '3.14.0', systemLanguages: ['en-US'] }),
     'warm-up-audio-system': () => ({ success: true }),
     'get-audio-devices': () => ({
       inputs: [{ id: 'mic-1', name: 'Test Microphone', channels: 1, sample_rate: 48000 }],

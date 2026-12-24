@@ -54,8 +54,8 @@ test('when no engine covers all languages, the step says which language needs wh
   const result = suggest(['fa', 'bg', 'it']);
   assert.equal(result.suggestedEngine, 'parakeet');
   assert.deepEqual(summarize(result.messages), [
-    ['needsEngineOne', { languages: 'Bulgarian', engine: 'Parakeet' }],
-    ['needsEngineOne', { languages: 'Persian (Farsi)', engine: 'Qwen3-ASR' }],
+    ['needsEngineOne', { languages: 'Bulgarian', engine: 'Parakeet v3' }],
+    ['needsEngineOne', { languages: 'Persian', engine: 'Qwen3-ASR' }],
     ['setUpBoth', {}],
   ]);
   const more = suggest(['fa', 'th', 'bg']);
@@ -72,14 +72,14 @@ test('an engine that cannot run here is never suggested or offered', () => {
     [blocked, 'notOnThisComputerOne'],
   ]) {
     const persian = suggest(['fa'], { qwenStatus: status });
-    assert.deepEqual([persian.suggestedEngine, summarize(persian.messages)], [null, [[key, { languages: 'Persian (Farsi)', engine: 'Qwen3-ASR' }]]]);
+    assert.deepEqual([persian.suggestedEngine, summarize(persian.messages)], [null, [[key, { languages: 'Persian', engine: 'Qwen3-ASR' }]]]);
     const mixed = suggest(['fa', 'bg'], { qwenStatus: status });
     assert.equal(mixed.suggestedEngine, 'parakeet');
-    assert.deepEqual(mixed.messages.map((message) => message.key), [key], 'and "set up both" is not said');
+    assert.deepEqual(mixed.messages.map((message) => message.key), [key, 'needsEngineOne'], 'and "set up both" is not said');
   }
   const noParakeet = suggest(['it', 'bg'], { parakeetStatus: { status: 'unsupported' } });
   assert.equal(noParakeet.suggestedEngine, 'qwen3-asr');
-  assert.deepEqual(summarize(noParakeet.messages), [['notOnThisComputerOne', { languages: 'Bulgarian', engine: 'Parakeet' }]]);
+  assert.deepEqual(summarize(noParakeet.messages), [['notOnThisComputerOne', { languages: 'Bulgarian', engine: 'Parakeet v3' }]]);
   // One model that fits is enough.
   assert.equal(suggest(['fa'], { qwenStatus: { ...blocked, models: [{ id: 'qwen3-asr-0.6b', fit: { status: 'fits' } }, blocked.models[1]] } }).suggestedEngine, 'qwen3-asr');
 });
@@ -96,14 +96,14 @@ test('nothing is suggested while the status that decides is still read', () => {
 
 const change = (previous, next) => buildRecordingLanguagesChange({ recordingLanguages: previous }, next);
 
-test('one picked language makes Record start with it, several with Auto-detect, none changes nothing', () => {
+test('one picked language makes Record start with it, several or none with Auto-detect', () => {
   assert.deepEqual(change(undefined, ['it']), {
     settings: { recordingLanguages: ['it'] },
     preferences: { transcriptionLanguage: 'it', engineLanguages: { parakeet: 'it', 'qwen3-asr': 'it' } },
   });
   assert.equal(change(['it'], ['it', 'en']).preferences.transcriptionLanguage, 'auto');
-  assert.deepEqual(change(['it'], []), { settings: { recordingLanguages: [] }, preferences: null });
-  assert.deepEqual(change(undefined, []), { settings: { recordingLanguages: [] }, preferences: null });
+  assert.equal(change(['it'], []).preferences.transcriptionLanguage, 'auto', 'an emptied list');
+  assert.deepEqual(change(undefined, []), { settings: { recordingLanguages: [] }, preferences: null }, 'still nothing picked');
 });
 
 test('the same languages again never change a language chosen on Record afterwards', () => {
@@ -151,9 +151,9 @@ test('"Your languages" are picked from everything that an engine can transcribe'
   assert.deepEqual([all.key, all.options.length], ['allLanguages', 39]);
   const [yours, others] = buildRecordingLanguageGroups(['fa', 'bg']);
   assert.deepEqual([yours.options.map(({ value }) => value), others.options.length], [['bg', 'fa'], 37]);
-  // Typing in the list keeps its order, and finds Persian by its other name.
+  // Typing in the list keeps its order, and finds Persian by name.
   const search = (text) => all.options.filter(({ label }) => label.toLowerCase().includes(text)).map(({ value }) => value);
-  assert.deepEqual([search('farsi'), search('ian').slice(0, 3)], [['fa'], ['it', 'ru', 'uk']]);
+  assert.deepEqual([search('persian'), search('ian').slice(0, 3)], [['fa'], ['it', 'ru', 'uk']]);
 });
 
 test('the summary list starts with "Same as the recording", with its language in the window', () => {

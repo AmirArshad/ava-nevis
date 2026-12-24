@@ -112,6 +112,7 @@ const APP_SCRIPTS = [
   'storage-settings.js',
   'onboarding-wizard-view.js',
   'onboarding-wizard.js',
+  'language-controls.js',
   'app.js',
 ];
 
@@ -196,7 +197,7 @@ test('extracted pure helpers characterize summary/AI gating without DOM access',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
-    'This recording has not been transcribed yet.',
+    'This recording hasn’t been transcribed yet.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 

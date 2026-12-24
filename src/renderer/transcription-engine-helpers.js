@@ -61,7 +61,7 @@
       el: 'Greek',
       en: 'English',
       es: 'Spanish',
-      fa: 'Persian (Farsi)',
+      fa: 'Persian',
       fi: 'Finnish',
       fil: 'Filipino',
       fr: 'French',
@@ -95,22 +95,21 @@
       'hr', 'bg', 'fi', 'sv', 'hu', 'et', 'da', 'lt', 'mt', 'el', 'lv', 'sl',
       'ar', 'yue', 'zh', 'fil', 'hi', 'id', 'ja', 'ko', 'mk', 'ms', 'fa', 'pa', 'th', 'tr', 'vi',
     ]);
-    const QWEN3_ASR_PERSIAN_OPTION_LABEL = 'Persian (Farsi) — فارسی';
     const QWEN3_ASR_MODEL_METADATA = Object.freeze({
       'qwen3-asr-0.6b': Object.freeze({
         id: 'qwen3-asr-0.6b',
         variant: '0.6b',
         shortLabel: '0.6B',
-        title: '0.6B — Fast & Lightweight',
-        description: 'Good for CPUs and 8 GB RAM',
+        title: '0.6B — Smaller and faster',
+        description: 'For computers with 8 GB memory or more',
         fallbackSizeLabel: '~670 MB',
       }),
       'qwen3-asr-1.7b': Object.freeze({
         id: 'qwen3-asr-1.7b',
         variant: '1.7b',
         shortLabel: '1.7B',
-        title: '1.7B — High Accuracy',
-        description: 'Best with a GPU or 16 GB+ RAM',
+        title: '1.7B — More accurate',
+        description: 'Best with a graphics card or 16 GB+ memory',
         fallbackSizeLabel: '~1.6 GB',
       }),
     });
@@ -449,7 +448,7 @@
         { value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' },
         ...languages.map((code) => ({
           value: code,
-          label: code === 'fa' ? QWEN3_ASR_PERSIAN_OPTION_LABEL : getTranscriptionLanguageLabel(code),
+          label: getTranscriptionLanguageLabel(code),
         })),
       ];
     }
@@ -489,9 +488,9 @@
 
     function unsupportedLanguageReason(language, engine = ENGINE_PARAKEET) {
       if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
-        return `Qwen3-ASR can't transcribe ${getTranscriptionLanguageLabel(language)}, the language saved with this recording. Existing transcripts stay readable, searchable and exportable.`;
+        return `Qwen3-ASR can’t transcribe ${getTranscriptionLanguageLabel(language)}. Existing transcripts stay readable.`;
       }
-      return `Parakeet v3 can't transcribe ${getTranscriptionLanguageLabel(language)}, the language saved with this recording. It supports 25 European languages. Existing transcripts stay readable, searchable and exportable.`;
+      return `Parakeet v3 can’t transcribe ${getTranscriptionLanguageLabel(language)}. It transcribes 25 European languages; existing transcripts stay readable.`;
     }
 
     // Mirrors main's start-up resume, and a Retry without a selection: a saved Parakeet or Qwen3-ASR request
@@ -570,7 +569,7 @@
       const isChecking = !sourceStatus || String(sourceStatus.status || '').toLowerCase() === 'checking';
       const supported = sourceStatus ? sourceStatus.supported !== false && String(sourceStatus.status || '').toLowerCase() !== 'unsupported' : true;
       const unsupportedMessage = !supported
-        ? String(sourceStatus.message || 'Qwen3-ASR is not supported on this device.')
+        ? String(sourceStatus.message || 'Qwen3-ASR can’t run on this device.')
         : '';
       const device = (sourceStatus && sourceStatus.device) || 'cpu';
       const deviceLabel = describeQwenDeviceShort(device);
@@ -607,11 +606,11 @@
         } else if (hardBlocked) {
           fitBadge = 'Needs more memory';
           fitBadgeTone = 'warn';
-          fitNote = (fit && fit.reason) || `This device needs more available memory to run ${meta.shortLabel}. Choose 0.6B instead.`;
+          fitNote = (fit && fit.reason) || `This device doesn’t have enough free memory for Qwen3-ASR ${meta.shortLabel}. Choose 0.6B instead.`;
         } else if (fitStatus === 'tight') {
-          fitBadge = 'Tight on RAM';
+          fitBadge = 'Low memory';
           fitBadgeTone = 'warn';
-          fitNote = (fit && fit.reason) || 'This model may slow down other apps. Choose 0.6B for lower memory use.';
+          fitNote = (fit && fit.reason) || 'Qwen3-ASR 1.7B may slow down other apps. Choose 0.6B to use less memory.';
         } else if (isRecommended) {
           fitBadge = 'Recommended';
           fitBadgeTone = 'accent';
@@ -926,11 +925,11 @@
         removing: 'Removing',
       };
       const statusTexts = {
-        checking: 'Checking Parakeet…',
-        unsupported: sourceStatus.message || 'Parakeet is not supported on this system.',
+        checking: 'Checking Parakeet v3…',
+        unsupported: sourceStatus.message || 'Parakeet v3 is not supported on this system.',
         'device-unavailable': isCpuMode
-          ? 'CPU runtime unavailable. Recheck or repair Parakeet.'
-          : 'Compatible GPU not found. Recheck or repair Parakeet.',
+          ? 'CPU runtime unavailable. Recheck or repair Parakeet v3.'
+          : 'Compatible GPU not found. Recheck or repair Parakeet v3.',
         'not-installed': runtimeBundled
           ? 'Download the Parakeet v3 model to use it on this device.'
           : (isCpuMode
@@ -947,9 +946,9 @@
           : 'Testing Parakeet v3 on your GPU…',
         ready: 'Ready',
         'repair-required': sourceStatus.message || (runtimeBundled
-          ? 'Parakeet model files are missing or damaged. Run Repair to download the model again.'
-          : 'Parakeet files are missing or damaged. Run Repair to reinstall them.'),
-        removing: 'Removing Parakeet…',
+          ? 'Parakeet v3 model files are missing or damaged. Run Repair to download the model again.'
+          : 'Parakeet v3 files are missing or damaged. Run Repair to reinstall them.'),
+        removing: 'Removing Parakeet v3…',
       };
       if (!Object.hasOwn(statusTexts, state)) {
         state = 'unknown';
@@ -993,7 +992,7 @@
         && Number.isFinite(speedBytesPerSec) && speedBytesPerSec > 0;
       const hasEta = progress && progress.etaSeconds != null && progress.etaSeconds !== ''
         && Number.isFinite(etaSeconds) && etaSeconds >= 0;
-      let progressText = statusTexts[state] || 'Could not check Parakeet. Recheck its status.';
+      let progressText = statusTexts[state] || 'Could not check Parakeet v3. Recheck its status.';
       if (state === 'downloading' && (hasSpeed || hasEta || (hasDownloaded && !hasTotal))) {
         const stats = formatParakeetTransferStats({
           downloadedBytes: hasDownloaded ? downloadedBytes : null,
@@ -1032,7 +1031,7 @@
         ? Math.max(0, Number(sourceStatus.legacyV2Bytes))
         : 0;
       const legacyV2Notice = legacyV2Installed
-        ? `Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on this device. They are removed after you set up Parakeet v3 or remove Parakeet.`
+        ? `Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on this device. They are removed after you set up Parakeet v3 or remove Parakeet v3.`
         : '';
 
       const gpuGuidance = (platform && (state === 'device-unavailable' || state === 'unsupported'))
@@ -1051,7 +1050,7 @@
         statusLabel: labels[state] || 'Unavailable',
         statusText: error && state === 'unknown'
           ? String(error.message || error)
-          : (statusTexts[state] || 'Could not check Parakeet. Recheck its status.'),
+          : (statusTexts[state] || 'Could not check Parakeet v3. Recheck its status.'),
         progressText,
         progressPercent,
         downloadBytes: Number.isFinite(Number(sourceStatus.downloadBytes))
@@ -1136,14 +1135,14 @@
         : '';
 
       if (ACTIVE_SETUP_STATES.has(state)) {
-        return 'Transcription runs on this device. Cancelling removes partial files and keeps saved recordings and any working Parakeet setup.';
+        return 'Transcription runs on this device. Cancelling removes partial files and keeps saved recordings and any working Parakeet v3 setup.';
       }
       if (state === 'not-installed' || state === 'repair-required') {
         const isCpuMode = sourceStatus.device === 'cpu';
         const scope = runtimeBundled
           ? 'model files'
           : (isCpuMode ? 'CPU (int8) model and runtime files' : 'model and runtime files');
-        return `${diskNote}Downloads ${scope}. Transcription runs on this device. No audio is uploaded. Cancelling keeps saved recordings and any working Parakeet setup.`;
+        return `${diskNote}Downloads ${scope}. Audio stays on this device. Cancelling keeps saved recordings and any working Parakeet v3 setup.`;
       }
       if (state === 'ready') {
         return '';
@@ -1183,8 +1182,8 @@
       if (sourceStatus.legacyV2Installed) {
         lines.push('Parakeet v2 files are removed after Parakeet v3 is ready.');
       }
-      lines.push('Transcription runs on this device. No audio is uploaded.');
-      lines.push('You can cancel at any time. Saved recordings and any working Parakeet setup are kept.');
+      lines.push('Audio stays on this device.');
+      lines.push('You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.');
       return lines.join('\n');
     }
 

@@ -44,11 +44,11 @@
   const TIER_LABELS = Object.freeze({
     compact: 'Compact',
     balanced: 'Balanced',
-    'high-capability': 'High-Capability',
+    'high-capability': 'Large',
   });
 
   const CAPTURE_MODE_OPTIONS = Object.freeze([
-    { value: 'mic-and-desktop', label: 'Mic + Desktop audio' },
+    { value: 'mic-and-desktop', label: 'Mic and desktop audio' },
     { value: 'mic-only', label: 'Microphone only' },
     { value: 'desktop-only', label: 'Desktop audio only' },
   ]);
@@ -386,8 +386,8 @@
   /** The step on a device that has no transcription engine. */
   function buildUnsupportedTranscriptionStepView({ sourceStatus, normalizedPlatform, error }) {
     const msg = normalizedPlatform === 'darwin'
-      ? 'Parakeet v3 requires Apple Silicon (arm64). This Mac can record audio but cannot transcribe it.'
-      : (sourceStatus.message || 'Parakeet v3 transcription is not supported on this device.');
+      ? 'Parakeet v3 needs an Apple Silicon Mac. This Mac can record audio, but can’t transcribe it.'
+      : (sourceStatus.message || 'Parakeet v3 can’t run on this device. You can still record audio.');
     return {
       state: 'unsupported',
       isUnsupported: true,
@@ -399,14 +399,14 @@
       variants: [],
       selectedAdapterId: '',
       selectedDevice: '',
-      variantTitle: 'Unavailable on this hardware',
+      variantTitle: '',
       variantDetail: '',
       downloadBytes: null,
       downloadSummary: '',
       consentNote: '',
       gpuNote: '',
       unsupportedMessage: msg,
-      statusBadge: 'Unsupported',
+      statusBadge: 'Unavailable',
       statusTone: 'muted',
       setupButtonLabel: '',
       setupOperation: 'install',
@@ -424,20 +424,18 @@
       {
         adapterId: cpuAdapter.adapterId,
         device: 'cpu',
-        label: 'CPU (int8), default',
-        badge: 'Default',
+        label: 'Processor (CPU)',
+        badge: 'Recommended',
         downloadBytes: cpuBytes,
-        sizeLabel: cpuBytes ? fmt(cpuBytes) : 'Model weights',
         detail: describeVariant('cpu'),
         selected: !chosenCuda,
       },
       {
         adapterId: cudaAdapter.adapterId,
         device: 'cuda',
-        label: 'NVIDIA GPU (CUDA 13)',
-        badge: 'Optional GPU',
+        label: 'Graphics card (NVIDIA CUDA 13)',
+        badge: 'Optional',
         downloadBytes: cudaBytes,
-        sizeLabel: cudaBytes ? fmt(cudaBytes) : 'GPU download',
         detail: describeVariant('cuda'),
         selected: chosenCuda,
       },
@@ -450,17 +448,16 @@
   }) {
     let gpuNote = '';
     const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
-    const cpuAvailability = hasInstall ? '' : ' CPU transcription is available after downloading the Parakeet model.';
     if (hasGpu && !cudaEligible) {
       if (store) {
-        gpuNote = `GPU transcription requires the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this PC.${cpuAvailability}`;
+        gpuNote = `Graphics-card transcription needs NVIDIA graphics software (CUDA 13 and cuDNN 9) on this PC. You can still transcribe on your processor.`;
       } else {
         const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
         if (computeCap !== null && computeCap < 7.5) {
-          gpuNote = `GPU transcription requires a Turing or newer NVIDIA GPU.${cpuAvailability}`;
+          gpuNote = `Graphics-card transcription needs a newer NVIDIA graphics card (Turing or newer). You can still transcribe on your processor.`;
         } else {
           const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
-          gpuNote = `GPU transcription requires NVIDIA driver ${minDriver} or newer for CUDA 13.${cpuAvailability}`;
+          gpuNote = `Graphics-card transcription needs NVIDIA driver ${minDriver} or newer. You can still transcribe on your processor.`;
         }
       }
     }
@@ -534,7 +531,7 @@
     const withFreeSpace = (summary, adapter) => {
       const requiredBytes = positiveBytes(adapter && adapter.requiredFreeBytes)
         ?? (adapter && adapter.adapterId === sourceStatus.adapterId ? positiveBytes(sourceStatus.requiredFreeBytes) : null);
-      return requiredBytes ? `${summary}. Requires about ${fmt(requiredBytes)} free disk space.` : summary;
+      return requiredBytes ? `${summary}. Needs about ${fmt(requiredBytes)} of free disk space.` : `${summary}.`;
     };
     const statusBadge = isReady
       ? 'Ready'
@@ -542,26 +539,25 @@
         ? (settingsView ? settingsView.statusLabel : 'Setting up')
         : (rawStatus === 'device-unavailable' && settingsView
           ? settingsView.statusLabel
-          : (isRepair ? 'Repair required' : 'Not set up')));
+          : (isRepair ? 'Repair needed' : 'Not set up')));
     const setupFields = {
       canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
       setupDisabled: Boolean(setupBlocked),
       statusBadge,
     };
-    const blockedNote = setupBlocked && !isBusy && !isReady ? 'Wait for the CUDA 13 upgrade to finish.' : '';
+    const blockedNote = setupBlocked && !isBusy && !isReady ? 'Wait for the NVIDIA graphics (CUDA 13) upgrade to finish first.' : '';
 
     // The download starts only from this button, so the note names it.
-    const localNote = 'Transcription runs on this device. No audio is uploaded.';
-    const buildConsentNote = (download) => (isBusy ? localNote : `Select ${isRepair ? 'Repair' : 'Set up'} Parakeet to download ${download}. ${localNote}`);
+    const localNote = 'Audio stays on this device.';
+    const consentNote = blockedNote || (isBusy ? localNote
+      : isRepair ? 'Select Repair Parakeet v3 to download fresh files. Audio stays on this device.' : 'Select Set up Parakeet v3 to start the download. Audio stays on this device.');
     const describeVariant = (device) => {
       if (device === 'cuda') {
         return store
-          ? 'Model weights only. Uses the CUDA 13 Toolkit and cuDNN 9 installed on this PC.'
-          : 'Includes the Parakeet model and a separate CUDA 13 runtime.';
+          ? 'Downloads only Parakeet v3. Uses the NVIDIA graphics software (CUDA 13) already on this PC.'
+          : 'Downloads Parakeet v3 and NVIDIA graphics software (CUDA 13) to run transcription on your graphics card.';
       }
-      return store
-        ? 'Model weights only. The CPU runtime is included with AvaNevis.'
-        : 'Model download only. The CPU runtime is included with AvaNevis.';
+      return 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.';
     };
 
     const availableAdapters = Array.isArray(sourceStatus.availableAdapters) ? sourceStatus.availableAdapters : [];
@@ -584,18 +580,18 @@
         variants: [],
         selectedAdapterId: (metalAdapter && metalAdapter.adapterId) || sourceStatus.adapterId || '',
         selectedDevice: 'metal',
-        variantTitle: 'Apple Silicon (MLX Metal)',
-        variantDetail: 'Model download only. The Apple Silicon runtime is included with AvaNevis.',
+        variantTitle: 'Apple Silicon Mac',
+        variantDetail: 'Downloads only Parakeet v3. Built to run on Apple Silicon.',
         downloadBytes: dlBytes,
         downloadSummary: withFreeSpace(
-          sizeText ? `Download size: ${sizeText}` : 'Model download',
+          sizeText ? `Download: ${sizeText}` : 'Model download',
           metalAdapter || sourceStatus,
         ),
-        consentNote: blockedNote || buildConsentNote('the model'),
+        consentNote,
         gpuNote: '',
         unsupportedMessage: '',
         statusTone: isReady ? 'ready' : (isBusy ? 'active' : (isRepair ? 'warning' : 'muted')),
-        setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
+        setupButtonLabel: isRepair ? 'Repair Parakeet v3' : 'Set up Parakeet v3',
         setupOperation: isRepair ? 'repair' : 'install',
         cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
         errorText: String(error || '').trim(),
@@ -649,20 +645,16 @@
       gpuInfo, systemCuda, cudaEligible, store, normalizedPlatform, hasInstall,
     });
 
-    const variantTitle = effectiveDevice === 'cuda'
-      ? 'NVIDIA GPU (CUDA 13)'
-      : 'CPU (int8)';
+    const showVariantPicker = canOfferCudaOptIn && !hasInstall;
+    let variantTitle = effectiveDevice === 'cuda' ? 'Graphics card (NVIDIA CUDA 13)' : 'Processor (CPU)';
+    if (showVariantPicker) variantTitle = 'Where Parakeet v3 runs';
     const variantDetail = describeVariant(effectiveDevice);
 
     const sizeText = effectiveBytes ? fmt(effectiveBytes) : '';
     const downloadSummary = withFreeSpace(store
-      ? (sizeText ? `Model weights only: ${sizeText}` : 'Model weights only')
-      : (sizeText ? `Download size: ${sizeText}` : (effectiveDevice === 'cuda' ? 'Model and CUDA 13 runtime' : 'Model download')),
+      ? (sizeText ? `Download: ${sizeText}` : 'Model weights only')
+      : (sizeText ? `Download: ${sizeText}` : (effectiveDevice === 'cuda' ? 'Model and CUDA 13 runtime' : 'Model download')),
     effectiveAdapter);
-
-    const consentNote = blockedNote || buildConsentNote(store
-      ? 'the model weights'
-      : (effectiveDevice === 'cuda' ? 'the model and CUDA 13 runtime' : 'the model'));
 
     return {
       state: isBusy ? (phase || 'downloading') : rawStatus,
@@ -671,7 +663,7 @@
       isBusy,
       ...setupFields,
       canCancel: isBusy && !cancelRequested,
-      showVariantPicker: canOfferCudaOptIn && !hasInstall,
+      showVariantPicker,
       variants,
       selectedAdapterId: effectiveAdapterId,
       selectedDevice: effectiveDevice,
@@ -683,7 +675,7 @@
       gpuNote,
       unsupportedMessage: '',
       statusTone: isReady ? 'ready' : (isBusy ? 'active' : (isRepair ? 'warning' : 'muted')),
-      setupButtonLabel: isRepair ? 'Repair Parakeet' : 'Set up Parakeet',
+      setupButtonLabel: isRepair ? 'Repair Parakeet v3' : 'Set up Parakeet v3',
       setupOperation: isRepair ? 'repair' : 'install',
       cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
       errorText: String(error || '').trim(),
@@ -788,16 +780,16 @@
     const deviceLabel = settingsView ? settingsView.deviceLabel : 'CPU';
     const downloadSizeText = chosenModel ? chosenModel.sizeLabel : '~670 MB';
     const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
-      ? ` · ${fmt(chosenModel.requiredFreeBytes)} free required`
+      ? ` · Needs ${fmt(chosenModel.requiredFreeBytes)} free`
       : '';
     const downloadSummary = isUnsupported
       ? ''
       : (selectedReady
         ? 'Ready to transcribe on this device.'
-        : `Download ${downloadSizeText} · Runs on ${deviceLabel}${requiredFreeNote}`);
+        : `Download: ${downloadSizeText} · Runs on ${deviceLabel}${requiredFreeNote}`);
 
     const fitNote = isUnsupported
-      ? (settingsView.unsupportedMessage || 'Qwen3-ASR is not supported on this device.')
+      ? (settingsView.unsupportedMessage || 'Qwen3-ASR can’t run on this device.')
       : (chosenModel && chosenModel.fitNote ? chosenModel.fitNote : '');
 
     const canSetup = Boolean(!isUnsupported && !isChecking && !selectedReady && !isBusy && !selectedBlocked);
@@ -812,12 +804,12 @@
 
     const statusBadge = anyReady && !isBusy
       ? 'Ready'
-      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (selectedRepair ? 'Repair required' : 'Not set up')));
+      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (selectedRepair ? 'Repair needed' : 'Not set up')));
 
     return {
       engine: 'qwen3-asr',
       isUnsupported,
-      unsupportedMessage: isUnsupported ? (settingsView.unsupportedMessage || 'Qwen3-ASR is not supported on this device.') : '',
+      unsupportedMessage: isUnsupported ? (settingsView.unsupportedMessage || 'Qwen3-ASR can’t run on this device.') : '',
       isChecking,
       isReady: selectedReady,
       anyReady,
@@ -840,6 +832,21 @@
     };
   }
 
+  /**
+   * The badge of an engine card. A state such as Ready or Setting up comes first, and then "Recommended"
+   * moves into the card. "Not set up" is only said when the picked languages need both engines.
+   */
+  function buildOnboardingEngineBadge(view, { isRecommended = false, needsBoth = false } = {}) {
+    const hasState = view.statusBadge !== 'Not set up';
+    const text = hasState ? view.statusBadge : (isRecommended ? 'Recommended' : (needsBoth ? view.statusBadge : ''));
+    return {
+      text,
+      tone: hasState ? view.statusTone : (isRecommended ? 'accent' : 'muted'),
+      isPill: !hasState,
+      showsRecommendationInCard: hasState && isRecommended,
+    };
+  }
+
   // ==========================================================================
   // Step 3: Preferred Settings (Audio & Capture) View
   // ==========================================================================
@@ -848,8 +855,6 @@
     devices = [],
     selectedMicId = '',
     defaultCaptureMode = 'mic-and-desktop',
-    language = 'auto',
-    activeEngine = 'parakeet',
   } = {}) {
     // Preserve opaque string device IDs (e.g. Linux pulse-source:...) — NEVER parseInt.
     const micOptions = Array.isArray(devices)
@@ -867,27 +872,11 @@
       ? settingsPreferencesHelpers.normalizeSettingsPreferences({ defaultCaptureMode }).defaultCaptureMode
       : (CAPTURE_MODE_OPTIONS.some((opt) => opt.value === defaultCaptureMode) ? defaultCaptureMode : 'mic-and-desktop');
 
-    const normalizedEngine = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.normalizeActiveEngine === 'function'
-      ? transcriptionEngineHelpers.normalizeActiveEngine(activeEngine)
-      : (activeEngine === 'qwen3-asr' ? 'qwen3-asr' : 'parakeet');
-
-    const normalizedLanguage = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.isSupportedTranscriptionLanguage === 'function'
-      ? (transcriptionEngineHelpers.isSupportedTranscriptionLanguage(language, normalizedEngine) && String(language || '').trim()
-        ? String(language).trim().toLowerCase()
-        : 'auto')
-      : (String(language || '').trim().toLowerCase() || 'auto');
-
-    const languageNote = normalizedEngine === 'qwen3-asr'
-      ? 'Choose the main spoken language or use Auto-detect for mixed-language audio.'
-      : 'Parakeet detects the language automatically. This setting only labels new recordings.';
-
     return {
       micOptions,
       selectedMicId: normalizedMicId,
       captureModes: CAPTURE_MODE_OPTIONS,
       defaultCaptureMode: normalizedMode,
-      language: normalizedLanguage,
-      languageNote,
       canTestMic: normalizedMode !== 'desktop-only' && Boolean(normalizedMicId),
     };
   }
@@ -957,15 +946,15 @@
         let fitLabel = (fit && fit.label) || '';
         if (!fitLabel && fit && fit.status) {
           if (fit.status === 'fits') fitLabel = 'Fits on this device';
-          else if (fit.status === 'likely_fits') fitLabel = 'Likely fits';
-          else if (fit.status === 'tight') fitLabel = 'Tight memory';
+          else if (fit.status === 'likely_fits') fitLabel = 'Should fit';
+          else if (fit.status === 'tight') fitLabel = 'Tight on memory';
           else if (fit.status === 'needs_more_memory') fitLabel = 'Needs more memory';
         }
 
         let disabledReason = '';
         if (disabled) {
           if (memoryBlocked) {
-            disabledReason = (fit && fit.reason) || 'This model needs more GPU or unified memory than this device has.';
+            disabledReason = (fit && fit.reason) || 'This model needs more graphics memory (or shared memory on Mac) than this device has.';
           } else if (storageBlocked) {
             disabledReason = (model.storageFit && model.storageFit.reason) || 'Not enough free disk space for this model.';
           }
@@ -981,7 +970,6 @@
           ready,
           downloadBytes,
           requiredFreeBytes: Number((model.storageFit && model.storageFit.requiredBytes) ?? model.peakFreeBytes) || null,
-          sizeLabel: ready ? 'Installed' : (downloadBytes ? formatBytes(downloadBytes) : ''),
           fitStatus: (fit && fit.status) || 'unknown',
           fitLabel,
           fitReason: (fit && fit.reason) || '',
@@ -1141,7 +1129,7 @@
       if (summary && summary.availability && summary.availability.supported === false && summary.availability.reason) {
         summaryRequirement = String(summary.availability.reason).trim();
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
-        summaryRequirement = `Summaries & Chat on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer for CUDA 13.`;
+        summaryRequirement = `On Linux, Summaries & Chat needs an NVIDIA graphics card (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
         const g = gpuStatusHelpers.buildBackendGpuGuidance({
           backend: 'summary',
@@ -1153,16 +1141,16 @@
           systemCuda: effectiveSystemCuda,
           availability: summary && summary.availability ? summary.availability : null,
         });
-        summaryRequirement = (g && g.message) || 'Requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+        summaryRequirement = (g && g.message) || 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card with CUDA 13 graphics software.';
       } else {
-        summaryRequirement = 'Requires Apple Silicon or a supported NVIDIA GPU with CUDA 13.';
+        summaryRequirement = 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card with CUDA 13 graphics software.';
       }
     } else if (memoryInsufficient) {
       const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';
-      summaryRequirement = firstReason || 'This device does not have enough GPU or unified memory for local Summaries & Chat models.';
+      summaryRequirement = firstReason || 'This device doesn’t have enough graphics memory (or shared memory on Mac) for Summaries & Chat models.';
     } else if (storageInsufficient) {
       const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';
-      summaryRequirement = firstReason || 'Not enough free disk space for local Summaries & Chat models.';
+      summaryRequirement = firstReason || 'Not enough free disk space for a Summaries & Chat model. Free up space and try again.';
     }
 
     const showModelPicker = Boolean(summaryEligible && !memoryInsufficient && !storageInsufficient && modelOptions.length > 0);
@@ -1181,10 +1169,11 @@
         ? fmt(summary.storage.estimatedDownloadBytes)
         : '');
 
-    const summaryFreeSpaceNote = selectedModel && selectedModel.requiredFreeBytes
-      ? ` Requires about ${fmt(selectedModel.requiredFreeBytes)} free disk space.`
-      : '';
-    const summaryDownloadNote = `${store ? 'Model weights only' : 'Download size'}${summarySizeLabel ? `: ${summarySizeLabel}` : (store ? '' : ' is not known yet')}.${summaryFreeSpaceNote} Runs on this device.`;
+    const summaryFreeSpaceNote = selectedModel?.requiredFreeBytes
+      ? `, needing about ${fmt(selectedModel.requiredFreeBytes)} of free disk space` : '';
+    const summaryDownloadNote = summarySizeLabel
+      ? `Download: ${summarySizeLabel}${summaryFreeSpaceNote}. Runs on this device.`
+      : 'Runs on this device.';
 
     return {
       isEligible: summaryEligible,
@@ -1277,11 +1266,11 @@
 
   const FINISH_ACTIVE_STATUS = Object.freeze({
     status: 'Setting up',
-    detail: 'Available after setup finishes.',
+    detail: 'Ready after setup finishes.',
     tone: 'active',
   });
 
-  function buildFinishTranscriptionStatus(view, engineName = 'Parakeet') {
+  function buildFinishTranscriptionStatus(view, engineName = 'Parakeet v3') {
     if (view.isBusy) return FINISH_ACTIVE_STATUS;
     if (view.isReady) {
       return { status: view.statusBadge, detail: 'New recordings are transcribed on this device.', tone: 'ready' };
@@ -1293,18 +1282,39 @@
       return {
         status: view.statusBadge,
         detail: view.state === 'device-unavailable'
-          ? `Open Settings > Transcription to check the device or repair ${engineName}. You can still record audio.`
+          ? `Check the device or repair ${engineName} in Settings > Transcription. You can still record audio.`
           : `Repair ${engineName} in Settings > Transcription. You can still record audio.`,
         tone: 'warning',
       };
     }
     if (view.errorText) {
-      return { status: 'Setup failed', detail: `Set up ${engineName} again in Settings > Transcription. You can still record audio.`, tone: 'warning' };
+      return { status: 'Setup failed', detail: `Try setting up ${engineName} again in Settings > Transcription. You can still record audio.`, tone: 'warning' };
     }
     if (!view.canSetup) {
       return { status: 'Not checked', detail: `Check ${engineName} in Settings > Transcription. You can still record audio.`, tone: 'muted' };
     }
     return { status: view.statusBadge, detail: `You can record now and set up ${engineName} later in Settings > Transcription.`, tone: 'muted' };
+  }
+
+  /** The transcription row of the last step. Without a choice it names an engine only once one was set up. */
+  function buildFinishTranscriptionItem(parakeet, qwen, selectedEngine) {
+    // Set up, being set up, or broken: anything but untouched.
+    const isStarted = (view) => Boolean(view && !view.isUnsupported && (view.statusBadge !== 'Not set up' || view.errorText));
+    if (parakeet.isReady && qwen?.anyReady) {
+      return { label: 'Transcription (Parakeet v3 & Qwen3-ASR)', ...buildFinishTranscriptionStatus(parakeet) };
+    }
+    const engine = selectedEngine || (isStarted(parakeet) ? 'parakeet' : (isStarted(qwen) ? 'qwen3-asr' : ''));
+    if (engine === 'qwen3-asr' && qwen) {
+      return { label: `Transcription (Qwen3-ASR ${qwen.selectedShortLabel || '0.6B'})`, ...buildFinishTranscriptionStatus(qwen, 'Qwen3-ASR') };
+    }
+    const status = buildFinishTranscriptionStatus(parakeet);
+    if (engine) return { label: 'Transcription (Parakeet v3)', ...status };
+    return {
+      label: 'Transcription',
+      ...(parakeet.isUnsupported && (!qwen || qwen.isUnsupported)
+        ? status
+        : { status: 'Not set up', detail: 'You can record now and set up transcription later in Settings > Transcription.', tone: 'muted' }),
+    };
   }
 
   function buildFinishAddonStatus(view, readyDetail) {
@@ -1319,26 +1329,15 @@
   function buildOnboardingFinishStepView({
     transcriptionView = null,
     qwenView = null,
-    selectedEngine = 'parakeet',
+    selectedEngine = '',
     addonsView = null,
     selectedMicName = '',
     defaultCaptureMode = 'mic-and-desktop',
-    language = 'auto',
+    recordingLanguages = [],
   } = {}) {
     const transcription = transcriptionView || buildOnboardingTranscriptionStepView();
     const addons = addonsView || buildOnboardingAddonsStepView();
-    const isQwenSelected = selectedEngine === 'qwen3-asr' && Boolean(qwenView);
-    const transcriptionItem = isQwenSelected
-      ? {
-        id: 'transcription',
-        label: `Transcription (Qwen3-ASR ${qwenView.selectedShortLabel || '0.6B'})`,
-        ...buildFinishTranscriptionStatus(qwenView, 'Qwen3-ASR'),
-      }
-      : {
-        id: 'transcription',
-        label: 'Transcription (Parakeet v3)',
-        ...buildFinishTranscriptionStatus(transcription, 'Parakeet'),
-      };
+    const transcriptionItem = { id: 'transcription', ...buildFinishTranscriptionItem(transcription, qwenView, selectedEngine) };
     const diarizationItem = {
       id: 'diarization',
       label: 'Speaker Identification',
@@ -1348,30 +1347,34 @@
       id: 'summary',
       label: 'Summaries & Chat',
       ...buildFinishAddonStatus(addons.summary, addons.summary.installedModelName
-        ? `Uses ${addons.summary.installedModelName} on this device.`
+        ? `Installed: ${addons.summary.installedModelName}. Manage models in Settings > AI Add-ons.`
         : 'Summaries and Chat run on this device.'),
     };
 
     const modeOption = CAPTURE_MODE_OPTIONS.find((opt) => opt.value === defaultCaptureMode) || CAPTURE_MODE_OPTIONS[0];
-    const langLabel = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.getTranscriptionLanguageLabel === 'function'
-      ? transcriptionEngineHelpers.getTranscriptionLanguageLabel(language)
-      : (language === 'auto' || !language ? 'Auto-detect' : String(language));
-    const micText = String(selectedMicName || '').trim() || 'System default microphone';
+    const languages = transcriptionEngineHelpers.sortLanguages(recordingLanguages);
+    const languageItem = {
+      id: 'languages',
+      label: 'Your languages',
+      status: '',
+      detail: languages.map(transcriptionEngineHelpers.getTranscriptionLanguageLabel).join(', ') || 'None picked',
+    };
+    const micText = String(selectedMicName || '').trim() || 'System microphone';
 
     const audioItem = {
       id: 'audio',
-      label: 'Audio & capture',
-      status: 'Configured',
-      detail: `${micText} · ${modeOption.label} · ${langLabel}`,
+      label: 'Audio',
+      status: 'Ready',
+      detail: `${micText} · ${modeOption.label}`,
       tone: 'ready',
     };
 
     const hasBackgroundDownloads = Boolean(transcription.isBusy || (qwenView && qwenView.isBusy) || addons.anyAddonBusy);
     return {
-      items: [transcriptionItem, diarizationItem, summaryItem, audioItem],
+      items: [languageItem, transcriptionItem, audioItem, diarizationItem, summaryItem],
       hasBackgroundDownloads,
       backgroundDownloadsNote: hasBackgroundDownloads
-        ? 'Downloads continue in the background. View progress in Downloads.'
+        ? 'Downloads continue in the background. Check progress in Downloads.'
         : '',
       finishButtonLabel: 'Start using AvaNevis',
     };
@@ -1390,6 +1393,7 @@
     buildOnboardingCudaStepView,
     buildOnboardingTranscriptionStepView,
     buildOnboardingQwenStepView,
+    buildOnboardingEngineBadge,
     buildOnboardingSettingsStepView,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,

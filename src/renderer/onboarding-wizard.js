@@ -60,6 +60,10 @@ function goToOnboardingStep(nextIndex) {
   if (prevStep && prevStep.id === 'settings' && typeof stopMicPreflight === 'function') {
     void stopMicPreflight({ retainResult: false });
   }
+  if (prevStep?.id === 'languages' && setupLanguageDraft) {
+    saveRecordingLanguages(setupLanguageDraft.codes);
+    onboardingSelectedSummaryModelId = '';
+  }
   onboardingWizardStepIndex = clamped;
   renderOnboardingWizard();
   announceOnboardingStep(onboardingWizardSteps, onboardingWizardStepIndex);
@@ -78,6 +82,7 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null } =
   onboardingWizardMode = mode === 'rerun' ? 'rerun' : 'first-launch';
   onboardingWizardSteps = computeOnboardingSteps({ ...ctx, mode: onboardingWizardMode });
   onboardingWizardStepIndex = 0;
+  beginSetupLanguages();
   onboardingSelectedParakeetAdapterId = '';
   onboardingSelectedEngineId = onboardingWizardMode === 'rerun'
     ? (transcriptionEnginePreferences?.activeEngine || 'parakeet')
@@ -115,6 +120,10 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
   const modal = document.getElementById('onboarding-wizard-modal');
   if (!onboardingWizardOpen) return;
 
+  // Without a change on the first step the list stays as it was: for a new user that is "never filled",
+  // so the next start fills in the language of the computer.
+  if (markComplete && onboardingWizardStepIndex === 0 && setupLanguageDraft?.edited) saveRecordingLanguages(setupLanguageDraft.codes);
+  setupLanguageDraft = null;
   onboardingWizardOpen = false;
   document.removeEventListener('keydown', handleOnboardingWizardKeydown);
   if (modal) {
@@ -296,7 +305,7 @@ async function startOnboardingDiarizationSetup() {
 
 async function cancelOnboardingDiarizationSetup() {
   const prevMsg = aiAddonDownloadState.diarization?.message || '';
-  setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+  setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and removing partial files…' });
   try {
     const result = await window.electronAPI.cancelDiarizationSetup();
     if (!result || !result.canceled) {
@@ -337,7 +346,7 @@ async function startOnboardingSummarySetup() {
     if (typeof refreshChatEligibility === 'function') await refreshChatEligibility();
   } catch (error) {
     const wasCancelled = isSetupCancelError(error);
-    const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Summaries & Chat setup failed.');
+    const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Summaries & Chat setup failed. Try again here or in Settings > AI Add-ons.');
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') clearDownloadsIndicatorEntry('summary');
     } else if (typeof ensureDownloadsIndicatorError === 'function') {
@@ -358,7 +367,7 @@ async function startOnboardingSummarySetup() {
 }
 
 async function cancelOnboardingSummarySetup() {
-  setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and cleaning up partial files…' });
+  setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
   try {
     const result = await window.electronAPI.cancelSummaryModelSetup();
     if (!result || !result.canceled) {
@@ -555,13 +564,6 @@ function setupOnboardingWizardControls() {
       syncRecordingAndExportSettingsControls();
     }
     syncOnboardingMicPreflightState(micPreflightSnapshot);
-  });
-
-  document.getElementById('onboarding-language-select')?.addEventListener('change', (event) => {
-    const nextLang = String(event.target?.value || 'auto');
-    if (typeof persistTranscriptionEnginePreferences === 'function') {
-      persistTranscriptionEnginePreferences({ transcriptionLanguage: nextLang });
-    }
   });
 
   document.getElementById('settings-rerun-onboarding-btn')?.addEventListener('click', (event) => {

@@ -254,7 +254,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
 
   const directRepair = buildParakeetSettingsView({ status: { status: 'repair-required' } });
   assert.equal(directRepair.runtimeBundled, false);
-  assert.equal(directRepair.statusText, 'Parakeet files are missing or damaged. Run Repair to reinstall them.');
+  assert.equal(directRepair.statusText, 'Parakeet v3 files are missing or damaged. Run Repair to reinstall them.');
 
   for (const storeOpts of [
     { isStoreBuild: true },
@@ -282,7 +282,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
       status: { ...(storeOpts.status || {}), status: 'repair-required' },
     });
     assert.equal(repair.runtimeBundled, true);
-    assert.equal(repair.statusText, 'Parakeet model files are missing or damaged. Run Repair to download the model again.');
+    assert.equal(repair.statusText, 'Parakeet v3 model files are missing or damaged. Run Repair to download the model again.');
   }
 });
 
@@ -307,7 +307,7 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   assert.equal(downloading.progressPercent, 30);
   assert.equal(downloading.progressText, '142 MB / 480 MB · 12.4 MB/s · 27s left (30%)');
   assert.match(downloading.setupClarityText, /runs on this device/i);
-  assert.match(downloading.setupClarityText, /any working Parakeet setup/i);
+  assert.match(downloading.setupClarityText, /any working Parakeet v3 setup/i);
 
   const notInstalled = buildParakeetSettingsView({
     status: { status: 'not-installed', downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
@@ -321,9 +321,9 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   });
   assert.match(consentDirect, /Model and runtime download:/);
   assert.match(consentDirect, /Free disk space needed:/);
-  assert.match(consentDirect, /Transcription runs on this device\. No audio is uploaded\./);
+  assert.match(consentDirect, /Audio stays on this device\./);
   assert.doesNotMatch(consentDirect, /no account/i);
-  assert.match(consentDirect, /any working Parakeet setup are kept/i);
+  assert.match(consentDirect, /any working Parakeet v3 setup are kept/i);
 
   const consentStore = getParakeetDownloadConsentMessage({
     status: { downloadBytes: 480 * MB },
@@ -497,8 +497,8 @@ test('Start-up resume mirrors main: saved Parakeet requests reuse, other languag
     assert.equal(result.available, available, JSON.stringify(meeting));
     if (!available) {
       assert.equal(result.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
-      assert.match(result.reason, /^Parakeet v3 can't transcribe (Chinese|Japanese|Hindi), the language saved with this recording\./);
-      assert.match(result.reason, /Existing transcripts stay readable, searchable and exportable\.$/);
+      assert.match(result.reason, /^Parakeet v3 can’t transcribe (Chinese|Japanese|Hindi)\./);
+      assert.match(result.reason, /existing transcripts stay readable\.$/i);
     }
   }
   assert.equal(resolveTranscriptionResumeAvailability(null).available, false);
@@ -539,7 +539,7 @@ test('Qwen3-ASR language catalog matches main, keeps the one order of the app, a
     LANGUAGE_ORDER.filter((code) => QWEN3_ASR_SUPPORTED_LANGUAGES.includes(code)),
   );
   // Typing in the list finds it by either name.
-  assert.equal(qwenOptions.find((option) => option.value === 'fa').label, 'Persian (Farsi) — فارسی');
+  assert.equal(qwenOptions.find((option) => option.value === 'fa').label, 'Persian');
 
   assert.equal(isSupportedTranscriptionLanguage('fa', 'qwen3-asr'), true);
   assert.equal(isSupportedTranscriptionLanguage('fa', 'parakeet'), false);
@@ -632,7 +632,7 @@ test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, progres
   assert.equal(view.models[0].fitBadge, 'Recommended');
   assert.equal(view.models[0].statusBadge, 'In use');
   assert.deepEqual(view.models[0].actions.map((a) => a.id), ['repair', 'remove']);
-  assert.equal(view.models[1].fitBadge, 'Tight on RAM');
+  assert.equal(view.models[1].fitBadge, 'Low memory');
   assert.deepEqual(view.models[1].actions.map((a) => a.id), ['download']);
 
   const blockedView = buildQwen3AsrSettingsView({
