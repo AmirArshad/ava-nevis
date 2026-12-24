@@ -247,9 +247,9 @@ def test_the_first_block_after_the_opening_is_kept_whole_and_sets_the_start(reco
     session.deliver_desktop(0.0, np.ones(100, dtype=np.float32))
     track = session.track()
     np.testing.assert_array_equal(track[:1100], played(-0.05, 1.05))
-    # By the clock of the recorder the track starts 0.02 seconds late, and stays at that place.
-    assert not track[1100:6080].any()
-    np.testing.assert_array_equal(track[6080:], played(6.05, 7.05))
+    # The first block came 0.02 seconds late, so the whole track is that late. The gap gets its length.
+    assert not track[1100:6100].any()
+    np.testing.assert_array_equal(track[6100:], played(6.05, 7.05))
     assert session.recorder.mic_capture_start_time == started
     assert session.manifest["alignment"] == {
         "desktopTrimFrames": 0, "desktopLeadingPadFrames": 30, "micLeadingPadFrames": 0}
@@ -336,11 +336,22 @@ MIC_BLOCK_SECONDS = MIC_BLOCK / MIC_RATE
 
 
 class Replay:
-    """Blocks with made-up arrival times. It checks every silence in the moment it is added."""
+    """Blocks with made-up arrival times. It checks every silence in the moment it is added.
 
-    def __init__(self):
+    ``steady_clock``: the sample clock of the microphone does not drift against that of the recorder.
+    """
+
+    def __init__(self, *, steady_clock=True):
         self.written, self.delivered, self.arrived = [], 0, 0.0
-        self.placement = MicrophonePlacement(MIC_RATE, 1, lambda pcm, at: self.written.append((at, pcm)) or True)
+        self.steady_clock, self.started = steady_clock, float("inf")
+        self.placement = MicrophonePlacement(MIC_RATE, 1, self.write)
+
+    def write(self, pcm, at):
+        """Keep the number of the block and its place. The audio of two hours would fill the memory."""
+        number = int(np.frombuffer(pcm, dtype="<f4", count=1)[0])
+        assert len(pcm) == MIC_BLOCK * 4
+        self.written.append((at, number))
+        return True
 
     def arrive(self, at):
         """The next block arrives, but never before an earlier one."""
@@ -348,27 +359,31 @@ class Replay:
         before = self.placement.silence_frames
         pcm = np.full(MIC_BLOCK, self.delivered, dtype="<f4").tobytes()
         self.delivered += 1
+        # A late first block hides when the recording began. A later one that is on time shows it.
+        self.started = min(self.started, self.arrived - self.delivered * MIC_BLOCK_SECONDS)
         assert self.placement.add(pcm, OPENED + self.arrived)
         self.check(before)
 
     def check(self, silence_before):
         silence = self.placement.silence_frames
-        if silence != silence_before:
+        if silence != silence_before and self.steady_clock:
             passed = round((self.arrived - self.started) * MIC_RATE)
-            assert silence <= passed - self.delivered * MIC_BLOCK + 1  # One frame of rounding.
+            assert silence <= passed - self.delivered * MIC_BLOCK + 1
 
-    @property
-    def started(self):
-        return self.placement._opened - OPENED
+    def gaps(self):
+        """The silence before each block that has any, in seconds."""
+        ends = [0] + [at + MIC_BLOCK for at, _number in self.written]
+        return {index: (at - end) / MIC_RATE
+                for index, ((at, _number), end) in enumerate(zip(self.written, ends)) if at != end}
 
     def end(self):
         """The silence of the whole recording. Every block was written once, whole and in order."""
         before = self.placement.silence_frames
         self.placement.settle()
         self.check(before)
-        assert [np.frombuffer(pcm, dtype="<f4")[0] for _at, pcm in self.written] == list(range(self.delivered))
-        ends = [0] + [at + MIC_BLOCK for at, _pcm in self.written]
-        gaps = [at - end for (at, _pcm), end in zip(self.written, ends)]
+        assert [number for _at, number in self.written] == list(range(self.delivered))
+        ends = [0] + [at + MIC_BLOCK for at, _number in self.written]
+        gaps = [at - end for (at, _number), end in zip(self.written, ends)]
         assert min(gaps) >= 0 and sum(gaps) == self.placement.silence_frames
         return self.placement.silence_seconds
 
@@ -394,6 +409,55 @@ def test_half_an_hour_of_late_callbacks_adds_no_silence(seed, worst):
     assert replay.end() == 0.0
 
 
+def drifting(seed, drift, gaps):
+    """Two hours of a microphone whose clock is off by ``drift``. ``gaps``: block to lost seconds."""
+    replay, chance, lost = Replay(steady_clock=False), random.Random(seed), 0.0
+    late = lateness(chance)
+    for index in range(round(7200 / MIC_BLOCK_SECONDS)):
+        lost += gaps.get(index, 0.0)
+        behind = next(late)
+        if index % 47 == 46:  # Every four seconds.
+            behind = chance.uniform(0.04, 0.08)
+        replay.arrive((index + 1) * MIC_BLOCK_SECONDS * (1 + drift) + lost + behind)
+    replay.end()
+    return replay.gaps()
+
+
+@pytest.mark.parametrize("drift", [100e-6, -100e-6, 20e-6], ids=["slow", "fast", "a-little-slow"])
+@pytest.mark.parametrize("seed", range(3))
+def test_the_drift_of_the_sample_clock_is_no_gap(seed, drift):
+    """Desktop audio is not corrected for drift either, and both can come from the same clock."""
+    assert drifting(seed, drift, {}) == {}
+
+
+@pytest.mark.parametrize("drift", [100e-6, -100e-6], ids=["slow", "fast"])
+@pytest.mark.parametrize("seed", range(3))
+def test_a_gap_gets_its_own_length_whatever_the_clock_drifted_before_it(seed, drift):
+    gaps = drifting(seed, drift, {40000: 0.07, 60000: 3.0})
+    # A late block just before the gap looks like its beginning, so a part may come up to a second early.
+    near = {start: [silence for index, silence in gaps.items() if start - 12 <= index <= start]
+            for start in (40000, 60000)}
+    assert sum(map(len, near.values())) == len(gaps)
+    assert [sum(silences) for silences in near.values()] == pytest.approx([0.07, 3.0], abs=0.006)
+
+
+def test_silence_that_was_not_needed_is_left_out_of_the_next_gap():
+    """Every block comes late for ten seconds. That looks like a gap, until they are on time again."""
+    replay = Replay()
+    for index in range(1000):
+        late = 0.05 if 200 <= index < 320 else 0.0
+        replay.arrive((index + 1) * MIC_BLOCK_SECONDS + late + (2.0 if index >= 600 else 0.0))
+    assert replay.end() == pytest.approx(2.0, abs=0.006)
+    assert replay.gaps() == pytest.approx({200: 0.05, 600: 1.95}, abs=0.006)
+
+
+def test_a_late_first_block_does_not_shorten_a_gap():
+    replay = Replay()
+    for index in range(100):
+        replay.arrive((index + 1) * MIC_BLOCK_SECONDS + (0.07 if index == 0 else 0.0) + (0.06 if index >= 50 else 0.0))
+    assert replay.end() == pytest.approx(0.06, abs=0.003)
+
+
 @pytest.mark.parametrize("ends_after", range(1, 13))
 @pytest.mark.parametrize("then", ["stop", "nothing-more"])
 def test_an_end_in_the_middle_of_a_burst_adds_no_silence(ends_after, then):
@@ -408,11 +472,13 @@ def test_an_end_in_the_middle_of_a_burst_adds_no_silence(ends_after, then):
     assert replay.end() == 0.0
 
 
-def test_a_long_gap_just_before_the_end_is_filled_without_confirmation():
+@pytest.mark.parametrize("gap", [3.0, 10.0])
+@pytest.mark.parametrize("before", [1, 5000])
+def test_a_long_gap_just_before_the_end_is_filled_without_confirmation(gap, before):
     replay = Replay()
-    replay.arrive(MIC_BLOCK_SECONDS)
-    replay.arrive(2 * MIC_BLOCK_SECONDS + 3.0)
-    assert replay.end() == pytest.approx(3.0, abs=1e-3)
+    for index in range(before + 1):
+        replay.arrive((index + 1) * MIC_BLOCK_SECONDS + (gap if index == before else 0.0))
+    assert replay.end() == pytest.approx(gap, abs=1e-3)
 
 
 def test_a_short_gap_that_the_end_left_open_is_filled_with_the_next_one():
@@ -461,7 +527,7 @@ def test_two_short_gaps_close_together_are_both_filled():
         gap = 0.06 * ((index >= 10) + (index >= 13))
         replay.arrive((index + 1) * MIC_BLOCK_SECONDS + gap)
     assert replay.end() == pytest.approx(0.12, abs=1e-3)
-    positions = [at for at, _pcm in replay.written]
+    positions = [at for at, _number in replay.written]
     steps = np.diff(positions) - MIC_BLOCK
     assert np.flatnonzero(steps).tolist() == [9, 12]
 
