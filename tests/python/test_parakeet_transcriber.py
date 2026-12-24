@@ -702,7 +702,6 @@ def test_onnx_loaders_apply_tuned_session_options_and_cuda_provider_options(monk
         onnxruntime.__file__ = str(tmp_path / 'runtime' / 'onnxruntime' / '__init__.py')
         onnxruntime.get_available_providers = lambda: [provider]
         onnxruntime.SessionOptions = FakeSessionOptions
-        onnxruntime.InferenceSession = lambda *_args, **_kwargs: Session()
         onnxruntime.GraphOptimizationLevel = SimpleNamespace(ORT_ENABLE_ALL='ALL')
         onnxruntime.ExecutionMode = SimpleNamespace(ORT_SEQUENTIAL='SEQ')
         monkeypatch.setitem(sys.modules, 'onnx_asr', onnx_asr)

@@ -110,15 +110,17 @@ CUDA = [('win32', 'parakeet-onnx-win-cuda-v1'), ('linux', 'parakeet-onnx-linux-c
 
 
 @pytest.mark.parametrize(('platform', 'adapter_id'), CPU)
-def test_only_the_processor_encoder_gets_exact_int8_maths(monkeypatch, tmp_path, platform, adapter_id):
-    model, _opened = load(monkeypatch, tmp_path, platform, adapter_id, 'CPUExecutionProvider')
+def test_the_processor_encoder_and_decoder_get_exact_int8_maths(monkeypatch, tmp_path, platform, adapter_id):
+    model, opened = load(monkeypatch, tmp_path, platform, adapter_id, 'CPUExecutionProvider')
 
     assert model.asr._encoder.name == 'encoder-model.int8.onnx'
-    assert model.asr._encoder.entries == {EXACT_INT8: '1'}
     assert model.asr._decoder_joint.name == 'decoder_joint-model.int8.onnx'
-    for other in (model.asr._decoder_joint, model.resampler, model.vad._model):
+    for session in (model.asr._encoder, model.asr._decoder_joint):
+        assert session.entries == {EXACT_INT8: '1'}
+    for other in (model.resampler, model.vad._model):
         assert EXACT_INT8 not in other.entries
-        assert other.get_providers() == ['CPUExecutionProvider']
+    assert all(session.get_providers() == ['CPUExecutionProvider'] for session in opened)
+    assert [session.name for session in opened].count('decoder_joint-model.int8.onnx') == 1
 
 
 @pytest.mark.parametrize(('platform', 'adapter_id'), CPU)
@@ -159,6 +161,5 @@ def test_a_runtime_without_the_option_still_loads(monkeypatch, tmp_path, platfor
     model, opened = load(monkeypatch, tmp_path, platform, adapter_id, 'CPUExecutionProvider', options_type)
 
     assert model.asr._encoder.name == 'encoder-model.int8.onnx'
+    assert model.asr._decoder_joint.name == 'decoder_joint-model.int8.onnx'
     assert all(EXACT_INT8 not in session.entries for session in opened)
-    # Nothing to undo, so the decoder is opened once.
-    assert [session.name for session in opened].count('decoder_joint-model.int8.onnx') == 1
