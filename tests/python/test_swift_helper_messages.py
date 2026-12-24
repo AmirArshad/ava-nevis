@@ -43,3 +43,12 @@ def test_a_malformed_line_does_not_hide_the_messages_after_it(started, line):
     while not capture.warning_event.is_set() and capture._stderr_thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.01)
     assert [warning["code"] for warning in capture.drain_warnings()] == ["later"]
+
+
+def test_a_recording_without_desktop_audio_is_not_promised_a_microphone_track(started):
+    # The helper's owner does not know whether a microphone is recorded: "Desktop only" has none.
+    capture = started()
+    capture.stop_recording()
+    (warning,) = capture.drain_warnings()
+    assert warning["code"] == "NO_DESKTOP_AUDIO_CAPTURED"
+    assert "microphone" not in warning["message"].lower()

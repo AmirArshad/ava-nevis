@@ -950,7 +950,7 @@ class SwiftAudioCapture:
 
             if audio_sink is not None:
                 if self._sink_sample_count <= 0:
-                    message = "Desktop audio stream produced no samples; saved recording will contain microphone audio only."
+                    message = "Desktop audio stream produced no samples."
                     print("No desktop audio captured", file=sys.stderr)
                     self._queue_warning(
                         'NO_DESKTOP_AUDIO_CAPTURED',
@@ -959,7 +959,7 @@ class SwiftAudioCapture:
                     )
                 desktop_audio = None
             elif not self.audio_buffer:
-                message = "Desktop audio stream produced no samples; saved recording will contain microphone audio only."
+                message = "Desktop audio stream produced no samples."
                 print("No desktop audio captured", file=sys.stderr)
                 self._queue_warning(
                     'NO_DESKTOP_AUDIO_CAPTURED',
