@@ -812,6 +812,75 @@ def test_a_killed_download_starts_again_and_its_partial_file_is_removed(tmp_path
     assert sorted(path.name for path in destination.parent.iterdir()) == ['model.gguf']
 
 
+def test_the_clean_up_finds_the_partial_files_of_a_file_in_a_repo_subfolder(tmp_path):
+    folder = tmp_path / '.cache' / 'huggingface' / 'download' / 'quant'
+    folder.mkdir(parents=True)
+    (folder / 'killed.incomplete').write_bytes(b'partial')
+    (folder / 'model.gguf.metadata').write_bytes(b'kept')
+
+    hf_model_downloader._remove_unfinished_downloads(tmp_path, Path('quant/model.gguf'))
+
+    assert [path.name for path in folder.iterdir()] == ['model.gguf.metadata']
+
+
+def _link_folder(link, target, kind, monkeypatch):
+    import os
+
+    link.parent.mkdir(parents=True)
+    if kind == 'symlink':
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError:
+            pytest.skip('this Windows account may not create symbolic links')
+    elif os.name == 'nt':
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        # Only Windows has junctions. They are not symbolic links, so a link stands in for one here.
+        link.symlink_to(target, target_is_directory=True)
+        monkeypatch.setattr(os.path, 'islink', lambda _path: False)
+        monkeypatch.setattr(os.path, 'isjunction', lambda path: Path(path).name == link.name)
+
+
+@pytest.mark.parametrize('kind', ['symlink', 'junction'])
+@pytest.mark.parametrize('linked', [
+    '.cache', '.cache/huggingface', '.cache/huggingface/download', '.cache/huggingface/download/quant',
+])
+def test_the_clean_up_of_partial_files_never_leaves_the_download_folder(tmp_path, monkeypatch, linked, kind):
+    import sys
+    import types
+
+    content = b'model bytes'
+    destination = tmp_path / 'cache' / 'model.gguf'
+    download_dir = tmp_path / 'cache' / 'model.gguf.hf-download'
+    partial_files = '.cache/huggingface/download/quant'
+    elsewhere = tmp_path / 'elsewhere'
+    foreign = elsewhere / partial_files[len(linked):].lstrip('/') / 'foreign.incomplete'
+    foreign.parent.mkdir(parents=True)
+    foreign.write_bytes(b'not ours')
+
+    def fake_download(**_kwargs):
+        source = download_dir / 'quant' / 'model.gguf'
+        source.parent.mkdir()
+        source.write_bytes(content)
+        return str(source)
+
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(hf_hub_download=fake_download))
+    _link_folder(download_dir / linked, elsewhere, kind, monkeypatch)
+    assert (download_dir / partial_files / 'foreign.incomplete').is_file()
+
+    result = hf_model_downloader.download_hugging_face_file(
+        repo='owner/model', revision='abc123', filename='quant/model.gguf',
+        destination=str(destination), destination_root=str(destination.parent),
+        expected_sha256=hashlib.sha256(content).hexdigest(),
+    )
+
+    assert result['status'] == 'ok'
+    assert destination.read_bytes() == content
+    assert foreign.read_bytes() == b'not ours'
+
+
 @pytest.mark.parametrize('reset', [False, True])
 @pytest.mark.parametrize('later, ranges, outcome', [
     ('same file', True, 'ok'),

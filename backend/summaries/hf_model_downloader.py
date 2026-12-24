@@ -375,17 +375,24 @@ def _parse_safe_hf_repo_path(filename: str) -> Path:
     return Path(*parts)
 
 
-def _remove_unfinished_downloads(download_dir: Path) -> None:
+def _remove_unfinished_downloads(download_dir: Path, relative_path: Path) -> None:
     """Delete the partial files of earlier attempts that were killed.
 
     huggingface_hub gives every attempt its own ``*.incomplete`` name and never reads
     an older one, so each leftover only takes up disk space, up to the model's size.
+    They sit in one folder. Nothing is deleted when a link or a junction leads to it,
+    because the files could then be someone else's.
     """
-    folder = str(download_dir / ".cache" / "huggingface" / "download")
-    if os.name == "nt" and not folder.startswith("\\\\"):
+    root = str(download_dir)
+    if os.name == "nt" and not root.startswith("\\\\"):
         # The names are long enough to pass MAX_PATH.
-        folder = f"\\\\?\\{folder}"
-    for leftover in Path(folder).rglob("*.incomplete"):
+        root = f"\\\\?\\{root}"
+    folder = Path(root)
+    for part in (".cache", "huggingface", "download", *relative_path.parent.parts):
+        folder = folder / part
+        if os.path.islink(folder) or os.path.isjunction(folder):
+            return
+    for leftover in folder.glob("*.incomplete"):
         try:
             leftover.unlink()
         except OSError:
@@ -424,7 +431,7 @@ def download_hugging_face_file(
     # the process ended. Explicit cancellation cleans up download_dir from the main
     # process, and integrity failures wipe it below.
     download_dir.mkdir(parents=True, exist_ok=True)
-    _remove_unfinished_downloads(download_dir)
+    _remove_unfinished_downloads(download_dir, expected_relative_path)
 
     _emit({
         "type": "progress",
