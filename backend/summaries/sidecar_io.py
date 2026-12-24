@@ -6,7 +6,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from .summary_pipeline import render_summary_markdown, validate_summary_json
 
@@ -26,6 +26,7 @@ def save_summary_outputs(
     metadata: Dict[str, Any],
     json_path: str,
     markdown_path: str,
+    run_stats: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, str]:
     json_target = Path(json_path)
     markdown_target = Path(markdown_path)
@@ -38,6 +39,8 @@ def save_summary_outputs(
     )
     validated_summary = validate_summary_json(summary, tag=template_tag)
     json_payload = {"summary": validated_summary, "metadata": metadata_copy}
+    if run_stats:
+        json_payload["runStats"] = run_stats
     temp_suffix = f".{os.getpid()}.{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}.tmp"
     temp_json = json_target.with_name(f".{json_target.name}{temp_suffix}")
     temp_markdown = markdown_target.with_name(f".{markdown_target.name}{temp_suffix}")

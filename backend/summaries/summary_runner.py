@@ -26,7 +26,8 @@ from .llama_runtime import (
     apply_inference_descriptor,
     build_summary_progress_event,
     count_llama_server_messages_tokens,
-    fetch_llama_server_context_tokens,
+    fetch_llama_server_facts,
+    llama_build_from_folder,
     load_summary_prompt_messages,
     resolve_llama_runtime,
     run_llama_prompt,
@@ -34,6 +35,7 @@ from .llama_runtime import (
     validate_loopback_server_url,
 )
 from .summary_language import (LANGUAGE_POLICY_VERSION, is_model_language_supported, SummaryLanguageError, language_instruction, check_output_language, check_transcript_language)
+from .run_stats import SummaryRunStats
 from .sidecar_io import save_summary_outputs, sidecar_paths
 from .templates import TEMPLATE_VERSION, build_summary_json_schema, get_template, resolve_template_id
 from .summary_pipeline import (
@@ -419,6 +421,7 @@ def _merge_chunk_summaries(
     count_tokens: Optional[Callable[[List[Dict[str, str]]], int]],
     max_prompt_tokens: Optional[int],
     context_tokens: Optional[int],
+    run_stats: SummaryRunStats,
 ) -> Dict[str, Any]:
     summary_schema = build_summary_json_schema(template_id)
     max_output_tokens = int(profile_config["max_output_tokens"])
@@ -459,10 +462,12 @@ def _merge_chunk_summaries(
                 or len(items) < 3
             ):
                 raise
+            run_stats.add("splits")
             mid = len(items) // 2
             left = run_one_merge(items[:mid], overflow_depth + 1) if mid >= 2 else items[0]
             right = run_one_merge(items[mid:], overflow_depth + 1) if len(items) - mid >= 2 else items[-1]
             return run_one_merge([left, right], overflow_depth + 1)
+        run_stats.add("merges")
         if not timed:
             merged = clear_summary_timestamps(merged, tag=template_id)
         return merged
@@ -531,12 +536,16 @@ def resolve_chunk_token_budget(runtime: Dict[str, Any], profile_config: Dict[str
     return max(profile_budget, context_budget)
 
 
-def _build_server_token_counter(runtime: Dict[str, Any]) -> tuple[Optional[Callable[[List[Dict[str, str]]], int]], Optional[int]]:
+def _build_server_token_counter(
+    runtime: Dict[str, Any],
+    run_stats: SummaryRunStats,
+) -> tuple[Optional[Callable[[List[Dict[str, str]]], int]], Optional[int]]:
     server_url = str(runtime.get("serverUrl") or "").strip()
     if not server_url:
         return None, None
     server_token = str(runtime.get("serverToken") or "")
-    effective_context = fetch_llama_server_context_tokens(server_url, server_token)
+    effective_context, build = fetch_llama_server_facts(server_url, server_token)
+    run_stats.set_runtime(build=build, context_tokens=effective_context)
     if effective_context is None:
         raw_ctx = runtime.get("contextTokens")
         effective_context = int(raw_ctx) if isinstance(raw_ctx, int) and not isinstance(raw_ctx, bool) and raw_ctx > 0 else LLAMA_CONTEXT_TOKENS
@@ -558,6 +567,8 @@ def _build_server_token_counter(runtime: Dict[str, Any]) -> tuple[Optional[Calla
                     template_state=template_state,
                 )
                 state["failures"] = 0
+                if template_state.get("exact"):
+                    run_stats.remember_tokens(messages, tokens)
                 return tokens
             except SummaryRuntimeError:
                 state["failures"] += 1
@@ -617,13 +628,16 @@ def generate_summary_from_segments(
     language: Optional[str] = None,
     tag: Optional[str] = None,
     run_prompt: Callable[[Dict[str, Any], str, int], str],
+    run_stats: Optional[SummaryRunStats] = None,
 ) -> Dict[str, Any]:
+    run_stats = run_stats or SummaryRunStats()
+    run_prompt = run_stats.watch(run_prompt)
     segments = list(segments)
     template_id = resolve_template_id(tag, fallback="other")
     profile_config = get_summary_profile(profile)
     max_output_tokens = int(profile_config["max_output_tokens"])
 
-    count_tokens, effective_context = _build_server_token_counter(runtime)
+    count_tokens, effective_context = _build_server_token_counter(runtime, run_stats)
     max_prompt_tokens: Optional[int] = None
     if count_tokens is not None and effective_context is not None:
         safety_margin = _context_safety_margin(effective_context)
@@ -688,6 +702,7 @@ def generate_summary_from_segments(
                     halves = _split_chunk_in_half(chunk)
                     if halves is None:
                         raise _overflow_error(actual_tokens, effective_context)
+                    run_stats.add("splits")
                     pending.insert(0, (halves[1], overflow_depth))
                     pending.insert(0, (halves[0], overflow_depth))
                     continue
@@ -733,6 +748,7 @@ def generate_summary_from_segments(
                 halves = _split_chunk_in_half(active_chunk)
                 if halves is None:
                     raise
+                run_stats.add("splits")
                 emit_progress(meeting_id, "chunk-summary", "Splitting transcript chunk to fit model context.")
                 pending.insert(0, (halves[1], overflow_depth + 1))
                 pending.insert(0, (halves[0], overflow_depth + 1))
@@ -740,6 +756,7 @@ def generate_summary_from_segments(
             if not timed:
                 chunk_summary = clear_summary_timestamps(chunk_summary, tag=template_id)
             chunk_summaries.append(chunk_summary)
+            run_stats.add("chunks")
 
         if len(chunk_summaries) == 1:
             return validate_summary_json(chunk_summaries[0], tag=template_id)
@@ -758,6 +775,7 @@ def generate_summary_from_segments(
             count_tokens=count_tokens,
             max_prompt_tokens=max_prompt_tokens,
             context_tokens=effective_context,
+            run_stats=run_stats,
         )
 
     return validate_summary_json(final_summary, tag=template_id)
@@ -787,6 +805,7 @@ def generate_summary(
     server_url: Optional[str] = None,
     server_token: Optional[str] = None,
 ) -> Dict[str, Any]:
+    run_stats = SummaryRunStats()
     emit_progress(meeting_id, "loading-transcript", "Loading transcript for local summary.")
     normalized_tag = normalize_recording_tag(tag, strict=False)
     normalized_template = normalize_recording_tag(template, strict=True) if template is not None else None
@@ -808,6 +827,7 @@ def generate_summary(
             "serverUrl": validated_url,
             "serverToken": str(server_token or ""),
         }
+    run_stats.set_runtime(build=llama_build_from_folder(runtime))
 
     prompt_runner = run_prompt or (lambda resolved_runtime, prompt_path, max_tokens: run_llama_prompt(
         resolved_runtime,
@@ -823,6 +843,7 @@ def generate_summary(
         language=language,
         tag=template_id,
         run_prompt=prompt_runner,
+        run_stats=run_stats,
     )
 
     generated_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -847,6 +868,7 @@ def generate_summary(
         metadata=metadata,
         json_path=output_json or paths["jsonPath"],
         markdown_path=output_markdown or paths["markdownPath"],
+        run_stats=run_stats.to_block(),
     )
     emit_progress(meeting_id, "completed", "Local summary completed.")
 

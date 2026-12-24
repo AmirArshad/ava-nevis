@@ -1551,7 +1551,7 @@ def test_fetch_context_tokens_and_count_messages_tokens_use_b13171_endpoints(mon
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from backend.summaries.llama_runtime import (
         count_llama_server_messages_tokens,
-        fetch_llama_server_context_tokens,
+        fetch_llama_server_facts,
     )
 
     state = {"n_ctx": 16384, "apply_template_status": 200}
@@ -1620,11 +1620,11 @@ def test_fetch_context_tokens_and_count_messages_tokens_use_b13171_endpoints(mon
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     try:
         base_url = f"http://127.0.0.1:{port}"
-        assert fetch_llama_server_context_tokens(base_url, "tok-meta") == 16384
+        assert fetch_llama_server_facts(base_url, "tok-meta") == (16384, 13171)
         assert seen[-1][:3] == ("GET", "/props", "Bearer tok-meta")
 
         state["n_ctx"] = 0
-        assert fetch_llama_server_context_tokens(base_url, "tok-meta") is None
+        assert fetch_llama_server_facts(base_url, "tok-meta") == (None, 13171)
 
         msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}]
         count = count_llama_server_messages_tokens(

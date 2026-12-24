@@ -772,16 +772,17 @@ def _llama_server_request_json(
     return parsed
 
 
-def fetch_llama_server_context_tokens(
+def fetch_llama_server_facts(
     server_url: str,
     server_token: str,
     *,
     timeout_seconds: int = LLAMA_SERVER_META_TIMEOUT_SECONDS,
-) -> Optional[int]:
-    """Read the server's active slot context size (``n_ctx``) from ``GET /props``.
+) -> Tuple[Optional[int], Optional[int]]:
+    """Read the active slot context size and the build number from ``GET /props``.
 
     Verified against llama.cpp b13171: ``default_generation_settings.n_ctx``
-    reports the effective context after rounding or auto-fit.
+    reports the effective context after rounding or auto-fit, and ``build_info``
+    is ``b<build>-<commit>``. Whatever the server does not report is None.
     """
     try:
         props = _llama_server_request_json(
@@ -792,12 +793,14 @@ def fetch_llama_server_context_tokens(
             timeout_seconds=timeout_seconds,
         )
     except (SummaryRuntimeError, OSError, ValueError):
-        return None
+        return None, None
     defaults = props.get("default_generation_settings")
     n_ctx = defaults.get("n_ctx") if isinstance(defaults, dict) else None
-    if _is_non_bool_int(n_ctx) and n_ctx > 0:
-        return n_ctx
-    return None
+    build = re.match(r"b([0-9]{1,9})(?:-|$)", str(props.get("build_info") or ""))
+    return (
+        n_ctx if _is_non_bool_int(n_ctx) and n_ctx > 0 else None,
+        int(build.group(1)) if build else None,
+    )
 
 
 def count_llama_server_messages_tokens(
@@ -819,7 +822,8 @@ def count_llama_server_messages_tokens(
     with matching ``chat_template_kwargs`` and tokenizing with
     ``add_special=True, parse_special=True`` matches ``n_prompt_tokens`` exactly.
     Falls back to concatenating message contents with a small per-message margin
-    when ``/apply-template`` is unavailable.
+    when ``/apply-template`` is unavailable; ``template_state["exact"]`` says
+    whether the last count was the exact one.
     """
     inference = runtime.get("inference") if isinstance(runtime, dict) else None
     inference = inference if isinstance(inference, dict) else {}
@@ -854,6 +858,8 @@ def count_llama_server_messages_tokens(
     if rendered is None:
         rendered = "\n\n".join(str(msg.get("content") or "") for msg in messages)
         fallback_overhead = 16 * len(messages)
+    if template_state is not None:
+        template_state["exact"] = fallback_overhead == 0
 
     tok_resp = _llama_server_request_json(
         server_url,
@@ -1016,12 +1022,18 @@ def run_llama_server_prompt(
     return str(message.get("content") or "")
 
 
+def llama_build_from_folder(runtime: Dict[str, Any]) -> Optional[int]:
+    """The build number in the runtime's folder name. Store and legacy folders carry none."""
+    build = re.search(r"llama-cpp-b(\d+)-", str(runtime.get("executable") or ""))
+    return int(build.group(1)) if build else None
+
+
 def _llama_cli_accepts_prompt_schema(runtime: Dict[str, Any]) -> bool:
     """Older llama-cli builds (seen on b12631) fail every prompt given a schema."""
-    # shortcut: Store and legacy folders carry no build id and stay unconstrained;
+    # shortcut: folders without a build id stay unconstrained;
     # pass the build from main if their llama-cli fallback needs the schema.
-    build = re.search(r"llama-cpp-b(\d+)-", str(runtime["executable"]))
-    return build is not None and int(build.group(1)) >= LLAMA_CLI_SCHEMA_MIN_BUILD
+    build = llama_build_from_folder(runtime)
+    return build is not None and build >= LLAMA_CLI_SCHEMA_MIN_BUILD
 
 
 def run_llama_prompt(
