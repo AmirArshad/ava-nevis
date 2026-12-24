@@ -217,11 +217,17 @@ heavy noise. Adopting either would change the Parakeet locks, sending every GPU 
 Repair again, for no clear gain. CUDA and real noisy meetings were not tested. Reconsider with a
 larger set of real recordings.
 
-## `@electron/asar` 4.3.4 — held
+Checked again on `2026-12-24`: 0.13.0 (`2026-12-11`) is still the newest release, and there are no
+new accuracy results. A fix for a speech-splitting fault in 0.13.0
+([PR 182](https://github.com/istupakov/onnx-asr/pull/182)) is merged but not released. Still held;
+look again at the next release.
 
-Stable `electron-builder` 26.18.1 pins `@electron/asar` 3.4.1 exactly. Only the 27.0.0 alpha accepts
-4.x. Reconsider when electron-builder 27 is stable. The `glob` advisory it would clear affects
-build tools only.
+## `@electron/asar` 4.3.4 — landed in v0.5.2
+
+Held in this pass, because stable `electron-builder` pins `@electron/asar` 3.4.1 exactly. Landed on
+`2026-12-18` (`4401b51e`) through an override in `package.json`, which also cleared the `glob`
+advisory in the build tools. `v0.5.2` and `v0.5.3` were built with it. Remove the override when
+`electron-builder` 27 is stable; on `2026-12-24` it was `27.0.0-alpha.18`.
 
 ## FFmpeg — still open
 
@@ -242,7 +248,7 @@ Not part of this work. Version, hashes and notices are unchanged.
 ### Already absorbed or held
 
 - **`protobuf` `7.37.0` (Dependabot PR #14):** already at `7.37.0` in `requirements-{linux,windows}-build.txt` since `43c689d8` (transitive dep of `onnxruntime`); `build/parakeet/*-cuda.lock.json` stays held at `7.36.2` with the Parakeet locks.
-- **`@electron/asar` `3.4.1` → `4.3.4` (Dependabot PR #19):** held (see above).
+- **`@electron/asar` `3.4.1` → `4.3.4` (Dependabot PR #19):** held in this pass, landed on `2026-12-18` for `v0.5.2` (see above).
 - **`electron-builder` `26.18.0` → `26.18.1`:** held; only fixes `fpm`/`rpmbuild 4.20+` for RPMs, which AvaNevis does not ship.
 - **`huggingface-hub` `2.7.0` → `2.8.0`:** held; minor release changing download resume, offline cache fallback, and Xet token refresh — would require live model-download re-testing across OSs.
 - **`filelock` `4.5.3` → `4.6.1`:** held; minor release directly used in capture manifest/recovery locking with no security fix for supported platforms.
@@ -251,6 +257,52 @@ Not part of this work. Version, hashes and notices are unchanged.
 - **`gaurav-nelson/github-action-markdown-link-check` `1.0.17`:** held; deprecated upstream but already `continue-on-error: true` in `ci.yml`.
 - **Rust / Cargo (`native/speakrs-cli`, `native/speakrs-cpu-smoke`) and Swift (`swift/AudioCaptureHelper`):** all direct crates and Rust `1.100.1` are current with `0` `cargo audit --deny warnings` findings; Swift helper has no external packages.
 - **Pre-decided holds unchanged:** `onnx-asr 0.12.0` + Silero VAD, FFmpeg `8.1.2`, Python `3.15`, Parakeet locks, `onnxruntime 1.32.0`, `llama.cpp b13171`, `parakeet-mlx 0.8.1`, Speakrs `0.8.1`, and `vcRuntimeWin 14.44.17.14`.
+
+## Looked at again for v0.5.4 (2026-12-24)
+
+### Upgraded
+
+| Dependency | Change | Notes |
+|---|---|---|
+| `huggingface-hub` | `2.7.0` → `2.8.0` | The hold of `2026-12-17` ends. A connection that is reset during a model download now continues with a range request, where 2.7.0 failed at once. A download whose process ends still starts again from the beginning, in both versions: each attempt writes its own partial file. The next attempt now deletes those files first. No new package comes with it, our calls pass `token=False` and keep Xet off, and the offline settings make no request. Checked on macOS with a real 2.56 GB model: a full download, one ended at 47% (no installed file, no partial file left) and the retry, which ended with the pinned hash. |
+| `filelock` | `4.6.2` → `4.7.0` | 4.7.0 limits who may open the marker files of soft locks on Windows. The app uses only `FileLock` with no file mode, so the library, capture, scan and index locks get the same input as before. |
+| `protobuf` | `7.37.0` → `7.37.1` | Windows and Linux build files only. The Linux binary is the same as 7.37.0, the Windows one was rebuilt. The wheels were not run on those systems here. |
+| `softprops/action-gh-release` | `3.0.6` → `3.1.0` (`b8fc24e1…`) | It fails when two files of a release would get the same name, and checks each upload's size and hash. The release uploads 15 files with 15 names. Proven only by the next release build. |
+
+The Parakeet locks in `build/parakeet/` are unchanged, so no GPU install needs Repair. FFmpeg stays at `8.1.2`.
+
+### Still held
+
+- **Half-size (`fp16`) Parakeet for GPU:** measured on CUDA when Windows and Linux are tested, and not landed in `v0.5.4`. It is a 1.47 GB download instead of 2.55 GB. Landing it needs a new precision path and sends every GPU install to Repair. `onnx-asr` 0.12.0 can stop with an error on `fp16` with CUDA, so the measurement counts that too.
+- **Python `3.15`:** `onnxruntime` 1.32.0 and `onnxruntime-gpu` 1.32.0, both the newest, have no `cp315` wheel ([PR 33359](https://github.com/microsoft/onnxruntime/pull/33359) is open). Every other pinned package has a wheel that fits, and python-build-standalone offers 3.15.3. Landing it sends every GPU install through Repair.
+- **`backend/` bytecode (`H-10` Stage 2):** held. Measured on a packaged macOS build with `backend/` compiled in a copy (112 files, 1.9 → 4.3 MB), warm, 15 repeats, twice:
+
+| Call | Without | With | Saved |
+|---|---:|---:|---:|
+| Recordings list (empty library) | 73 / 68 ms | 56 / 53 ms | 17 / 16 ms |
+| Search (empty library) | 59 / 56 ms | 45 / 43 ms | 14 / 13 ms |
+| Start of a recording (import) | 177 / 174 ms | 137 / 136 ms | 40 / 38 ms |
+| Chat question (import) | 142 / 165 ms | 88 / 103 ms | 54 / 62 ms |
+| Summary (import) | 104 / 122 ms | 76 / 88 ms | 29 / 34 ms |
+| Parakeet on macOS (import) | 464 / 462 ms | 452 / 452 ms | 12 / 9 ms |
+
+  The most a call gains is about 60 ms, before a Chat answer that then takes seconds, and the list and the search gain about 15 ms. That does not pay for a new way to ship code that no longer matches its source. The single-model rule would not be touched either way. Not measured: a cold start after a restart, and Windows.
+
+### Found: the processor model can give garbled text on x64 processors without VNNI
+
+On `2026-12-21` a user of `onnx-asr` reported that the `int8` Parakeet v3 model gives garbled or empty text on x64 processors without VNNI, such as an Intel i7-6770HQ and a Ryzen 7 5800X ([issue 193](https://github.com/istupakov/onnx-asr/issues/193)). The maintainer confirmed it and published a corrected model (`14bad59`) on `2026-12-23`. The revision reported as broken is `2b137cc`. AvaNevis has shipped `12905fe` for processor transcription on Windows and Linux since `v0.5.1`; its encoder file is the same as in `2b137cc`.
+
+Tried on `2026-12-24` on a Mac in x86_64 emulation, which offers AVX2 and no VNNI, with `onnxruntime` 1.23.2 and a public 22-second clip of 44 known words:
+
+| Model | Through | Result |
+|---|---|---|
+| `2b137cc` (reported broken) | `onnx-asr` | garbled, six words |
+| `12905fe` (shipped) | `onnx-asr` | garbled, six words |
+| `12905fe` (shipped) | the app's processor adapter | garbled, six words |
+| `12905fe` with the session setting `session.x64quantprecision` = `1` | both | all words |
+| `14bad59` (corrected) | both | all words |
+
+No error is raised, so the bad text would be saved as a finished transcript. The audio is not touched. This is emulation with another `onnxruntime` version, not a real processor: a processor transcription with the packaged app on an x64 computer without VNNI decides it. Apple Silicon and GPU transcription do not use this model. Not fixed in this pass; see `todo.md`.
 
 ## Hardware checks still open
 
