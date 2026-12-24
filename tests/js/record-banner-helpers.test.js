@@ -508,7 +508,7 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
   assert.equal(notInstalledPrompt.showSetupAction, true);
 
   const repairPrompt = buildPreRecordParakeetPrompt({ status: 'repair-required' });
-  assert.equal(repairPrompt.setupLabel, 'Repair Parakeet');
+  assert.equal(repairPrompt.setupLabel, 'Repair Parakeet v3');
   assert.equal(repairPrompt.focusRepair, true);
   assert.equal(repairPrompt.showSetupAction, true);
 

@@ -4,11 +4,11 @@
 let triggerAudioImportFromUi = null;
 
 const IMPORT_SETUP_GUIDANCE = Object.freeze({
-  downloading: ({ engineLabel }) => `${engineLabel} is still being set up. Cancel, then import again after setup finishes.`,
-  'repair-required': ({ engineLabel }) => `${engineLabel} needs repair in Settings > Transcription. Cancel to repair it, then import again.`,
-  'device-unavailable': ({ engineLabel }) => `The ${engineLabel} device is unavailable. Cancel to check it in Settings > Transcription, then import again.`,
-  unsupported: () => 'Transcription is unavailable on this device.',
-  unknown: ({ engineLabel }) => `The ${engineLabel} status is unknown. Cancel to check it in Settings > Transcription, then import again.`,
+  downloading: ({ engineLabel }) => `${engineLabel} is still setting up. Close this window and import again once setup finishes.`,
+  'repair-required': ({ engineLabel }) => `${engineLabel} needs repair. Close this window, repair it in Settings > Transcription, then import again.`,
+  'device-unavailable': ({ engineLabel }) => `The device for ${engineLabel} isn’t available. Close this window, check Settings > Transcription, then import again.`,
+  unsupported: () => 'Transcription isn’t available on this device.',
+  unknown: ({ engineLabel }) => `Couldn’t check ${engineLabel}. Close this window, check Settings > Transcription, then import again.`,
 });
 
 /** Why an import has to wait for the engine chosen in Settings. Only a model that nobody set up has no name. */
@@ -16,8 +16,8 @@ function getImportSetupGuidance(engineStatus) {
   const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
   if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
   return engineStatus.readyEngineLabel
-    ? `${engineStatus.engineLabel} isn’t set up. Cancel to set it up or choose ${engineStatus.readyEngineLabel} in Settings > Transcription, then import again.`
-    : 'Set up a transcription model in Settings > Transcription first. Cancel to set it up, then import again.';
+    ? `${engineStatus.engineLabel} isn’t set up. Close this window to set it up or switch to ${engineStatus.readyEngineLabel} in Settings > Transcription, then import again.`
+    : 'Set up transcription in Settings > Transcription first. Close this window to set it up, then import again.';
 }
 
 /** What the dialog says about the chosen engine and language, and whether an import has to wait. */
@@ -31,7 +31,7 @@ function getImportGuidance(languageValue) {
   if (engineStatus.status !== 'ready') return { text: getImportSetupGuidance(engineStatus), blocked: true };
   if (isSupportedTranscriptionLanguage(languageValue, activeEngine)) return { text: '', blocked: false };
   return {
-    text: isQwen ? 'Choose Auto-detect or a language supported by Qwen3-ASR.' : 'Choose Auto-detect or one of the 25 supported languages.',
+    text: getLanguageSelectionHint(activeEngine),
     blocked: true,
   };
 }
@@ -50,11 +50,11 @@ function createImportTagOptions() {
 }
 
 function getImportFailureText(result, { invalidAudio, setupRequired }) {
-  return result?.code === 'ENOSPC' ? 'There isn’t enough space to save this recording. Free up space, then try again.'
+  return result?.code === 'ENOSPC' ? 'Not enough free disk space to save this recording. Free up space, then try again.'
     : invalidAudio ? 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.'
-      : setupRequired ? (result.error || 'Check transcription setup in Settings before importing.')
-        : result?.code === 'IMPORT_DECODER_UNAVAILABLE' ? 'The audio decoder could not start. Check your installation, then try again.'
-          : (result?.error || 'Could not import this audio. Try again.');
+      : setupRequired ? (result.error || 'Check transcription setup in Settings > Transcription, then import again.')
+        : result?.code === 'IMPORT_DECODER_UNAVAILABLE' ? 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.'
+          : (result?.error || 'Couldn’t import this audio. Try again.');
 }
 
 async function openImportedMeeting(id) {
@@ -152,11 +152,11 @@ function setupAudioImport() {
     try {
       selected = await window.electronAPI.selectImportAudio();
     } catch (error) {
-      selected = { success: false, error: 'Could not choose a file. Try again.' };
+      selected = { success: false };
     }
     if (!selected || selected.canceled) { if (phase === 'closed') invoker?.focus(); return; }
     if (!selected.success) {
-      const errorMessage = selected.error || 'Could not choose a file.';
+      const errorMessage = selected.error || 'Couldn’t choose a file. Try again.';
       if (phase === 'closed') {
         invoker?.focus();
         showAppToast(errorMessage, 'error');
@@ -339,7 +339,7 @@ function setupAudioImport() {
     if (!job) return;
     const label = getActivityChipLabel(job);
     if (label === 'Ready') status.textContent = 'Transcript ready. You can play the audio now.';
-    else if (label === 'Failed' || label === 'Cancelled') status.textContent = 'Saved in History. Transcription has not completed.';
+    else if (label === 'Failed' || label === 'Cancelled') status.textContent = 'Saved in History. Transcription didn’t finish.';
     else if (label === 'Queued') status.textContent = 'Transcription queued. You can play the audio now.';
     else if (label && label !== 'Unknown') status.textContent = `${label}. You can play the audio now.`;
   }

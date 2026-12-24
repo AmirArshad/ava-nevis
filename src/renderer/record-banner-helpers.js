@@ -168,7 +168,7 @@
     const label = (engineStatus && engineStatus.engineLabel) || 'Parakeet v3';
     return {
       label,
-      name: label.split(' ')[0],
+      name: label.startsWith('Parakeet') ? 'Parakeet v3' : label.split(' ')[0],
       engine: (engineStatus && engineStatus.engine) || 'parakeet',
       readyLabel: (engineStatus && engineStatus.readyEngineLabel) || '',
     };
@@ -197,7 +197,7 @@
         action: 'repair',
         focusRepair: true,
         title: `${label} needs repair`,
-        message: `Repair ${label} in Settings > Transcription. You can record audio without transcription.`,
+        message: `Repair ${label} in Settings > Transcription. You can still record audio now.`,
         buttonLabel: `Repair ${name}`,
       };
     }
@@ -205,8 +205,8 @@
       return {
         ...base,
         isError: true,
-        title: `${label} device is unavailable`,
-        message: statusMessage || `The device selected for ${label} is unavailable. Check it or switch to CPU in Settings > Transcription.`,
+        title: `${label} device isn’t available`,
+        message: statusMessage || `The device chosen for ${label} isn’t available. Check it or switch to your processor (CPU) in Settings > Transcription.`,
         buttonLabel: 'Open Transcription settings',
       };
     }
@@ -215,7 +215,7 @@
         ...base,
         isError: true,
         title: `${label} setup needs attention`,
-        message: statusMessage || `Check or repeat ${label} setup in Settings > Transcription.`,
+        message: statusMessage || `Check ${label} or set it up again in Settings > Transcription.`,
         buttonLabel: 'Open Transcription settings',
       };
     }
@@ -224,15 +224,15 @@
         ...base,
         engine: '',
         title: `${label} isn’t set up`,
-        message: `Set it up or choose ${readyLabel} in Settings > Transcription. You can record audio without transcription.`,
+        message: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can still record audio now.`,
         buttonLabel: 'Open Transcription settings',
       };
     }
     return {
       ...base,
       engine: '',
-      title: 'Set up a transcription model',
-      message: 'Set up a model in Settings > Transcription to transcribe recordings. You can record audio without transcription.',
+      title: 'Set up transcription',
+      message: 'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
       buttonLabel: 'Set up transcription',
     };
   }
@@ -437,7 +437,7 @@
       return {
         ...base,
         title: 'Transcription is unavailable on this device',
-        description: `${label} does not support this hardware. You can record audio without transcription. It is saved in History on this device.`,
+        description: `${label} can’t run on this device. You can still record audio, and it will be saved in History.`,
         setupLabel: '',
         showSetupAction: false,
       };
@@ -446,7 +446,7 @@
       return {
         ...base,
         title: `${label} needs repair`,
-        description: `Record audio now and transcribe it later from History after repairing ${label}. Nothing downloads automatically.`,
+        description: `Record audio now and transcribe it later in History after repairing ${label}. Nothing downloads automatically.`,
         setupLabel: `Repair ${name}`,
         focusRepair: true,
       };
@@ -454,16 +454,16 @@
     if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
         ...base,
-        title: `${label} is still being set up`,
-        description: 'Record audio now and transcribe it later from History after setup finishes.',
+        title: `${label} is still setting up`,
+        description: `Record audio now and transcribe it later in History after finishing ${label} setup. Nothing downloads automatically.`,
         setupLabel: 'View progress',
       };
     }
     if (status === 'device-unavailable') {
       return {
         ...base,
-        title: `${label} device is unavailable`,
-        description: 'Record audio now and transcribe it later from History after checking the device. Nothing downloads automatically.',
+        title: `${label} device isn’t available`,
+        description: 'Record audio now and transcribe it later in History after checking the device. Nothing downloads automatically.',
         setupLabel: 'Open Transcription settings',
       };
     }
@@ -471,7 +471,7 @@
       return {
         ...base,
         title: `${label} setup needs attention`,
-        description: `Record audio now and transcribe it later from History after finishing ${label} setup. Nothing downloads automatically.`,
+        description: `Record audio now and transcribe it later in History after finishing ${label} setup. Nothing downloads automatically.`,
         setupLabel: 'Open Transcription settings',
       };
     }
@@ -480,15 +480,15 @@
         ...base,
         engine: '',
         title: `${label} isn’t set up`,
-        description: `Set it up or choose ${readyLabel} in Settings > Transcription. You can also record audio now and transcribe it later from History. Nothing downloads automatically.`,
+        description: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can also record audio now and transcribe it later in History. Nothing downloads automatically.`,
         setupLabel: 'Open Transcription settings',
       };
     }
     return {
       ...base,
       engine: '',
-      title: 'No transcription model is set up',
-      description: 'Record audio now and transcribe it later from History after setting up a transcription model. Nothing downloads automatically.',
+      title: 'Transcription isn’t set up',
+      description: 'Record audio now and transcribe it later in History after setting up transcription. Nothing downloads automatically.',
       setupLabel: 'Set up transcription',
     };
   }

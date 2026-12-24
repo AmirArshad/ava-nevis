@@ -6,7 +6,7 @@ const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 const SMALL = 'qwen3-asr-0.6b';
 const LARGE = 'qwen3-asr-1.7b';
-const MISSING = 'Set up a transcription model in Settings > Transcription first. Cancel to set it up, then import again.';
+const MISSING = 'Set up transcription in Settings > Transcription first. Close this window to set it up, then import again.';
 
 /** The import dialog after a file was chosen. `start` answers each import in order. */
 async function open({ engine = 'parakeet', status = { status: 'ready' }, start = [], language = 'auto', values = {}, electronAPI = {} } = {}) {
@@ -35,19 +35,19 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
 
 test('the import dialog says what is missing before an import can start', async () => {
   const models = [{ id: LARGE, ready: true }, null, { id: SMALL, ready: true }];
-  const choose = (name, other) => `${name} isn’t set up. Cancel to set it up or choose ${other} in Settings > Transcription, then import again.`;
-  const repair = (name) => `${name} needs repair in Settings > Transcription. Cancel to repair it, then import again.`;
+  const choose = (name, other) => `${name} isn’t set up. Close this window to set it up or switch to ${other} in Settings > Transcription, then import again.`;
+  const repair = (name) => `${name} needs repair. Close this window, repair it in Settings > Transcription, then import again.`;
   for (const [name, options, text, disabled] of [
     ['Parakeet is checked', { status: null }, 'Checking transcription setup…', true],
     ['Parakeet is not set up', { status: { status: 'notConfigured' } }, MISSING, true],
     ['Parakeet is not set up, Qwen is ready', { status: { status: 'not-installed' }, values: { qwenEngineStatus: { models } } }, choose('Parakeet v3', 'Qwen3-ASR 1.7B'), true],
     ['Parakeet needs repair', { status: { status: 'corrupt' } }, repair('Parakeet v3'), true],
-    ['Parakeet is being set up', { status: { status: 'not-installed' }, values: { parakeetEngineOperation: 'install' } }, 'Parakeet v3 is still being set up. Cancel, then import again after setup finishes.', true],
-    ['the Parakeet device is gone', { status: { status: 'device-unavailable' } }, 'The Parakeet v3 device is unavailable. Cancel to check it in Settings > Transcription, then import again.', true],
-    ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'The Parakeet v3 status is unknown. Cancel to check it in Settings > Transcription, then import again.', true],
-    ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription is unavailable on this device.', true],
+    ['Parakeet is being set up', { status: { status: 'not-installed' }, values: { parakeetEngineOperation: 'install' } }, 'Parakeet v3 is still setting up. Close this window and import again once setup finishes.', true],
+    ['the Parakeet device is gone', { status: { status: 'device-unavailable' } }, 'The device for Parakeet v3 isn’t available. Close this window, check Settings > Transcription, then import again.', true],
+    ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'Couldn’t check Parakeet v3. Close this window, check Settings > Transcription, then import again.', true],
+    ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription isn’t available on this device.', true],
     ['Parakeet is ready', {}, '', false],
-    ['Parakeet does not know the language', { language: 'zh' }, 'Choose Auto-detect or one of the 25 supported languages.', true],
+    ['Parakeet does not know the language', { language: 'zh' }, 'Choose Auto-detect or a language Parakeet v3 can transcribe.', true],
     ['Qwen is checked', { engine: 'qwen3-asr', status: null }, 'Checking transcription setup…', true],
     ['Qwen has no models', { engine: 'qwen3-asr', status: {} }, MISSING, true],
     ['Qwen needs repair', { engine: 'qwen3-asr', status: { models: [{ id: SMALL, needsRepair: true }] } }, repair('Qwen3-ASR 0.6B'), true],
@@ -63,7 +63,7 @@ test('the import dialog says what is missing before an import can start', async 
   const { part } = await open({ engine: 'qwen3-asr', status: { models } });
   part('language').value = 'xx';
   part('language').fire('change');
-  assert.deepEqual([part('guidance').textContent, part('submit').disabled], ['Choose Auto-detect or a language supported by Qwen3-ASR.', true]);
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled], ['Choose Auto-detect or a language Qwen3-ASR can transcribe.', true]);
   const fallback = await open({ engine: 'qwen3-asr', status: { models: [{ id: 'qwen3-asr-0.6b', ready: true }] }, values: { transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', transcriptionLanguage: 'auto' } } });
   assert.equal(fallback.part('submit').disabled, false, 'without a chosen model the smaller one counts');
 });
@@ -80,7 +80,7 @@ test('the import dialog asks for the state of the active engine, also straight a
   };
   const ready = { engine: 'qwen3-asr', status: 'ready', models: [{ id: SMALL, ready: true }] };
   const passive = [{ engine: 'qwen3-asr', includeStorage: false }];
-  const unknown = 'The Qwen3-ASR 0.6B status is unknown. Cancel to check it in Settings > Transcription, then import again.';
+  const unknown = 'Couldn’t check Qwen3-ASR 0.6B. Close this window, check Settings > Transcription, then import again.';
   assert.deepEqual(await asks('qwen3-asr', ready), { asked: passive, shown: ['', false], started: 1 });
   assert.deepEqual(await asks('qwen3-asr', ready, { qwenEngineSettingsBusy: true }), { asked: passive, shown: ['', false], started: 1 }, 'also while another model is set up');
   assert.deepEqual(await asks('qwen3-asr', { ...ready, models: [{ id: SMALL, ready: false }] }), { asked: passive, shown: [MISSING, true], started: 0 });
@@ -99,14 +99,14 @@ test('the import dialog lists every tag and starts without one', async () => {
 
 test('a failed import says why and offers the step that can help', async () => {
   for (const [result, text, retry, chooses, hidden] of [
-    [{ code: 'ENOSPC', error: 'x' }, 'There isn’t enough space to save this recording. Free up space, then try again.', 'Try again', 'false', false],
+    [{ code: 'ENOSPC', error: 'x' }, 'Not enough free disk space to save this recording. Free up space, then try again.', 'Try again', 'false', false],
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.', 'Choose another file', 'true', false],
     [{ code: 'IMPORT_SETUP_REQUIRED', error: 'Set up first.' }, 'Set up first.', 'Try again', 'false', true],
-    [{ code: 'IMPORT_SETUP_REQUIRED' }, 'Check transcription setup in Settings before importing.', 'Try again', 'false', true],
-    [{ code: 'IMPORT_DECODER_UNAVAILABLE', error: 'x' }, 'The audio decoder could not start. Check your installation, then try again.', 'Try again', 'false', false],
+    [{ code: 'IMPORT_SETUP_REQUIRED' }, 'Check transcription setup in Settings > Transcription, then import again.', 'Try again', 'false', true],
+    [{ code: 'IMPORT_DECODER_UNAVAILABLE', error: 'x' }, 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.', 'Try again', 'false', false],
     [{ error: 'Odd.' }, 'Odd.', 'Try again', 'false', false],
     [new Error('Gone.'), 'Gone.', 'Try again', 'false', false],
-    [undefined, 'Could not import this audio. Try again.', 'Try again', 'false', false],
+    [undefined, 'Couldn’t import this audio. Try again.', 'Try again', 'false', false],
   ]) {
     const { part, submit, document } = await open({ start: [result] });
     await submit();

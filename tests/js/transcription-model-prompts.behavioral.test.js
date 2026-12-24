@@ -38,8 +38,8 @@ test('with no engine installed no text names one, whatever is chosen and whateve
     for (const qwen of [qwenStatus('not-installed'), qwenStatus('unsupported'), ...(activeEngine === 'parakeet' ? [null] : [])]) {
       const view = open({ activeEngine, qwen });
       assert.deepEqual(view.banner(), [
-        'Set up a transcription model',
-        'Set up a model in Settings > Transcription to transcribe recordings. You can record audio without transcription.',
+        'Set up transcription',
+        'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
         'Set up transcription',
       ]);
       const opened = [];
@@ -49,8 +49,8 @@ test('with no engine installed no text names one, whatever is chosen and whateve
       const asked = view.page.promptParakeetBeforeRecording(view.page.getParakeetRecordStatus());
       const texts = ['title', 'description', 'setup-btn'].map((part) => view.byId(`parakeet-pre-record-${part}`).textContent);
       assert.deepEqual(texts, [
-        'No transcription model is set up',
-        'Record audio now and transcribe it later from History after setting up a transcription model. Nothing downloads automatically.',
+        'Transcription isn’t set up',
+        'Record audio now and transcribe it later in History after setting up transcription. Nothing downloads automatically.',
         'Set up transcription',
       ]);
       view.byId('parakeet-pre-record-setup-btn').fire('click');
@@ -71,11 +71,11 @@ test('with no engine installed no text names one, whatever is chosen and whateve
 test('a chosen engine that needs repair, is being set up or is not the ready one is named', () => {
   const setup = { qwenEngineOperation: 'install', qwenEngineOperationModelId: SMALL };
   for (const [name, options, title, button, engine] of [
-    ['Parakeet repair', { parakeet: { status: 'repair-required' } }, 'Parakeet v3 needs repair', 'Repair Parakeet', 'parakeet'],
+    ['Parakeet repair', { parakeet: { status: 'repair-required' } }, 'Parakeet v3 needs repair', 'Repair Parakeet v3', 'parakeet'],
     ['Qwen repair', { activeEngine: 'qwen3-asr', qwen: qwenStatus('repair-required') }, 'Qwen3-ASR 0.6B needs repair', 'Repair Qwen3-ASR', 'qwen3-asr'],
     ['Qwen repair, Parakeet ready', { activeEngine: 'qwen3-asr', parakeet: READY, qwen: qwenStatus('repair-required') }, 'Qwen3-ASR 0.6B needs repair', 'Repair Qwen3-ASR', 'qwen3-asr'],
     ['Qwen set-up', { activeEngine: 'qwen3-asr', qwen: qwenStatus('not-installed'), values: setup }, 'Setting up Qwen3-ASR 0.6B…', 'View progress', 'qwen3-asr'],
-    ['device', { parakeet: { status: 'device-unavailable' } }, 'Parakeet v3 device is unavailable', 'Open Transcription settings', 'parakeet'],
+    ['device', { parakeet: { status: 'device-unavailable' } }, 'Parakeet v3 device isn’t available', 'Open Transcription settings', 'parakeet'],
     ['only Parakeet ready', { activeEngine: 'qwen3-asr', parakeet: READY, qwen: qwenStatus('not-installed') }, 'Qwen3-ASR 0.6B isn’t set up', 'Open Transcription settings', ''],
     ['only Qwen ready', { qwen: qwenStatus('ready') }, 'Parakeet v3 isn’t set up', 'Open Transcription settings', ''],
     ['another model ready', { activeEngine: 'qwen3-asr', qwen: qwenStatus('ready', LARGE) }, 'Qwen3-ASR 0.6B isn’t set up', 'Open Transcription settings', ''],
@@ -87,7 +87,7 @@ test('a chosen engine that needs repair, is being set up or is not the ready one
     assert.match(view.byId('parakeet-pre-record-title').textContent, new RegExp(`^${title.replace('Setting up ', '').replace('…', '').split(' ')[0]}`), name);
     assert.equal(view.byId('parakeet-pre-record-setup-btn').textContent, button, name);
   }
-  assert.match(open({ qwen: qwenStatus('ready') }).banner()[1], /^Set it up or choose Qwen3-ASR 0\.6B in Settings > Transcription\./);
+  assert.match(open({ qwen: qwenStatus('ready') }).banner()[1], /^Set it up or switch to Qwen3-ASR 0\.6B in Settings > Transcription\./);
 });
 
 test('with only Qwen3-ASR ready the set-up banner is gone and the banners behind it can show', () => {
@@ -119,9 +119,9 @@ test('a running repair of a working model changes nothing, and an unknown status
 
 test('Start asks for the status of the chosen engine only', async () => {
   for (const [activeEngine, answer, prompt] of [
-    ['qwen3-asr', qwenStatus('not-installed'), 'No transcription model is set up'],
+    ['qwen3-asr', qwenStatus('not-installed'), 'Transcription isn’t set up'],
     ['qwen3-asr', qwenStatus('ready'), null],
-    ['parakeet', NONE, 'No transcription model is set up'],
+    ['parakeet', NONE, 'Transcription isn’t set up'],
   ]) {
     const asked = [];
     const view = open({ activeEngine, parakeet: activeEngine === 'parakeet' ? null : NONE, electronAPI: {

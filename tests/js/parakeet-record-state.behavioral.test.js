@@ -19,8 +19,8 @@ const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 const appSource = readAppSource();
 
 const SETTING_UP = { title: 'Setting up Parakeet v3…', button: 'View progress' };
-const SET_UP = { title: 'Set up a transcription model', button: 'Set up transcription' };
-const REPAIR = { title: 'Parakeet v3 needs repair', button: 'Repair Parakeet' };
+const SET_UP = { title: 'Set up transcription', button: 'Set up transcription' };
+const REPAIR = { title: 'Parakeet v3 needs repair', button: 'Repair Parakeet v3' };
 
 const flush = () => new Promise(setImmediate);
 
@@ -194,7 +194,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
 }
 
 const NOT_INSTALLED = { status: 'not-installed', device: 'cpu' };
-const STILL_SETTING_UP = { title: 'Parakeet v3 is still being set up', button: 'View progress' };
+const STILL_SETTING_UP = { title: 'Parakeet v3 is still setting up', button: 'View progress' };
 
 const SETUP_ENTRY_POINTS = [
   ['Settings', 'install', NOT_INSTALLED, SET_UP, (app) => app.context.setupParakeetEngine('install')],
@@ -241,7 +241,7 @@ test('a failed or cancelled setup goes back to offering setup, on every Start', 
     await run;
     assert.deepEqual(app.banner(), SET_UP, phase);
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      assert.equal((await app.start()).prompt.title, 'No transcription model is set up', phase);
+      assert.equal((await app.start()).prompt.title, 'Transcription isn’t set up', phase);
     }
   }
 });
