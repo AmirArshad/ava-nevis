@@ -334,6 +334,28 @@ def test_a_late_callback_before_a_pause_moves_no_sound(rate, sound_blocks, late)
     np.testing.assert_allclose(list(placed.values()), [index * BLOCK for index in placed], atol=2)
 
 
+@pytest.mark.parametrize("rate", [48000, 192000])
+@pytest.mark.parametrize("ppm", [-100, 100], ids=["fast", "slow"])
+def test_the_sound_after_an_hour_of_silence_is_at_its_place(rate, ppm):
+    """Two clocks drift apart by 0.36 seconds in that hour. A track that runs ahead is never cut."""
+    written = []
+    placement = LoopbackPlacement(rate, 1, lambda pcm, position: written.append((position, pcm)) or True)
+    second = rate / BLOCK
+    sounds = [*range(1, round(10 * second)), *range(round(3610 * second), round(3620 * second))]
+    is_sound = set(sounds)
+    sound, silence = np.full(BLOCK, 7, dtype=np.int16).tobytes(), bytes(2 * BLOCK)
+    block = BLOCK / rate * (1 + ppm / 1e6)
+    for index in range(1, sounds[-1] + 1):
+        if index in is_sound:
+            assert placement.add(sound, (index + 1) * block, 0.0)
+        else:
+            assert placement.add_silence(silence, (index + 1) * block, 0.0)
+    assert placement.settle()
+    placed = [position / rate for position, pcm in written if pcm == sound]
+    np.testing.assert_allclose(placed, [index * block for index in sounds], atol=0.06)
+    assert all(after - before >= BLOCK for (before, _), (after, _) in zip(written, written[1:]))
+
+
 def test_silence_from_the_countdown_is_not_recorded(recording):
     made = recording()
     made.recorder._hold = hold = SimpleNamespace(held=True, recorder_ready=lambda *_args: None)
