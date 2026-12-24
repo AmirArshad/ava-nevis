@@ -727,7 +727,7 @@ async function retryActivityTranscription(meetingId) {
     addLog(retry.reason, 'warning');
     return;
   }
-  addLog(`Retrying transcription for ${meeting?.title || id}${retry ? ` with ${retry.engineLabel}` : ''}…${retry?.note ? ` ${retry.note}` : ''}`);
+  addLog(`Retrying transcription for ${meeting?.title || id}${describeRetryRun(retry)}`);
   try {
     // This answers when the transcription ends. The queue state drives the row until then,
     // so a retry never holds the lock that the short row actions share.

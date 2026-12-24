@@ -385,7 +385,7 @@
       };
     }
 
-    // The selection is there only when Retry uses another engine or model than the one saved with the recording.
+    // Without a selection main uses the request saved with the recording.
     function buildOrdinaryRetryOptions(meetingId, retry = null) {
       return {
         meetingId: String(meetingId || '').trim(),

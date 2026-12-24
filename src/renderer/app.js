@@ -65,6 +65,7 @@ const {
   canStillBeTranscribed,
   describeChosenEngineStatus,
   describeRetryEngine,
+  describeRetryRun,
   isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability,
 } = window.transcriptionRetryHelpers;

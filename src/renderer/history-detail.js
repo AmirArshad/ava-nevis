@@ -309,13 +309,8 @@ async function refreshMeetingDetails(targetId) {
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
     const retryRefused = isMeetingTranscriptionRetryable(fullMeeting) && !retry.available;
-    const transcriptionStatusMessage = retryRefused
-      ? `Transcription unavailable. ${retry.reason}`
-      : getMeetingTranscriptionStatusMessage(
-        fullMeeting,
-        audioOnly ? getAudioOnlyTexts(fullMeeting, retry) : undefined,
-      );
-    if (transcriptionStatusMessage && (!pending || retryRefused)) {
+    const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) ? getRetryNotice(fullMeeting, retry) : '';
+    if (transcriptionStatusMessage && (!pending || retryRefused || retry.setupNote)) {
       const statusMessage = document.createElement('p');
       statusMessage.className = (!audioOnly && fullMeeting.transcriptionStatus === 'failed')
         ? 'placeholder error'
@@ -422,8 +417,17 @@ function getAudioOnlyTexts(meeting, retry) {
   return {
     audioOnlyState: getAudioOnlyTranscriptionState(meeting),
     engineLabel: retry.engineLabel,
-    readyEngineLabel: getParakeetRecordStatus()?.readyEngineLabel,
+    runLabel: retry.runLabel,
+    // A ready engine that cannot take this recording is no advice.
+    readyEngineLabel: retry.setupNote ? '' : getParakeetRecordStatus()?.readyEngineLabel,
   };
+}
+
+/** The sentence under a recording without a transcript: why there is none, and what a Retry needs first. */
+function getRetryNotice(meeting, retry) {
+  if (!retry.available) return `Transcription unavailable. ${retry.reason}`;
+  const message = getMeetingTranscriptionStatusMessage(meeting, getAudioOnlyTexts(meeting, retry));
+  return retry.setupNote && !isAudioOnlyMeeting(meeting) ? `${message}${/[.!?]$/.test(message) ? '' : '.'} ${describeRetryEngine(retry)}` : message;
 }
 
 // Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.
@@ -442,10 +446,7 @@ function refreshCurrentMeetingAudioOnlyUI() {
 
   const noticeEl = document.getElementById('meeting-transcript')?.querySelector('[data-retry-notice="true"]');
   if (noticeEl) {
-    const retry = getMeetingRetry(meeting);
-    const message = retry.available
-      ? getMeetingTranscriptionStatusMessage(meeting, getAudioOnlyTexts(meeting, retry))
-      : `Transcription unavailable. ${retry.reason}`;
+    const message = getRetryNotice(meeting, getMeetingRetry(meeting));
     if (noticeEl.textContent !== message) {
       noticeEl.textContent = message;
     }
@@ -804,7 +805,7 @@ async function retryMeetingTranscription() {
     retryBtn.disabled = true;
     retryBtn.textContent = 'Retrying…';
   }
-  addLog(`${audioOnly ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title} with ${retry.engineLabel}…${retry.note ? ` ${retry.note}` : ''}`);
+  addLog(`${audioOnly ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title}${describeRetryRun(retry)}`);
 
   try {
     const result = await window.electronAPI.retryTranscription(

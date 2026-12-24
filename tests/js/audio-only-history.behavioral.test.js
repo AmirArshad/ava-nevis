@@ -138,6 +138,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   });
   for (const name of [
     'findMeetingById',
+    'getRetryNotice',
     'applyTranscriptionQueueState',
     'refreshMeetingDetails',
     'getUntrackedParakeetSetup',
@@ -205,7 +206,8 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
 
   h.setStatus({ status: 'ready' });
   const run = h.context.retryMeetingTranscription();
-  assert.deepEqual(h.retries.map((entry) => entry.options), [{ meetingId: 'm1' }]);
+  // The recording has no saved request, so main hears which engine the page named.
+  assert.equal(JSON.stringify(h.retries.map((entry) => entry.options)), '[{"meetingId":"m1","transcriptionSelection":{"engine":"parakeet"}}]');
   assert.equal(h.settingsOpens.length, 1);
   h.stored.set('m1', { ...audioOnly('m1'), transcriptionStatus: 'completed', transcriptionError: undefined });
   h.retries[0].resolve({});

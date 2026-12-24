@@ -30,7 +30,7 @@ const {
   canStartGuidedDiarization,
   resolveSpawnDiarizationEngine,
 } = require('../../ai-addon/manifest-store');
-const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { ENGINE_QWEN3_ASR, QWEN3_ASR_SUPPORTED_LANGUAGES } = require('../qwen3-asr-catalog');
 const { getAdapterSpec } = require('../transcription-engine-catalog');
 
 /** Whether a request names a GPU. An older Qwen3-ASR request can name no device. */
@@ -48,6 +48,19 @@ function savedRequestRunsOnGpu(request) {
     // The adapter of another version is not in the catalog any more.
     return /cuda|metal/.test(String(request.adapterId || ''));
   }
+}
+
+/**
+ * Parakeet v3 only keeps the chosen language as a label and detects the spoken one, but Qwen3-ASR transcribes in
+ * the language it is told. So a Retry that moves to Qwen3-ASR uses the language Parakeet v3 detected before.
+ * Empty when there is none that Qwen3-ASR supports. src/renderer/transcription-retry-helpers.js names the same one.
+ */
+function getDetectedLanguageForQwen3(savedRequest, meeting) {
+  const detected = String(meeting.detectedLanguage || '').trim().toLowerCase();
+  return String(savedRequest?.engine || '').trim().toLowerCase() !== ENGINE_QWEN3_ASR
+    && meeting.languageSource === 'parakeet-v3-auto' && QWEN3_ASR_SUPPORTED_LANGUAGES.includes(detected)
+    ? detected
+    : '';
 }
 
 function registerJobIpc(ipcMain, context) {
@@ -85,7 +98,8 @@ function registerJobIpc(ipcMain, context) {
     const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
     const resolved = resolveTranscriptionRequest({
       ...selection,
-      language: selection.language || savedRequest?.language || meeting.language || '',
+      language: (isQwen3 && getDetectedLanguageForQwen3(savedRequest, meeting))
+        || selection.language || savedRequest?.language || meeting.language || '',
     }, targetOpts);
     if (!resolved.ok) {
       throw Object.assign(new Error(resolved.message), { code: resolved.code });
@@ -445,9 +459,13 @@ function registerJobIpc(ipcMain, context) {
       // After a failed save, History has no request and the one kept for the recording is used.
       const savedRequest = meeting.transcriptionRequest || getKeptRequest(meeting);
       let explicitSelection = choiceSelection(options.transcriptionSelection);
-      // The renderer cannot see a kept request, so naming the same engine does not replace it.
+      // The renderer cannot see a kept request, so naming its engine does not replace it. Another Qwen3-ASR
+      // model does, with the vocabulary and the device that were chosen for the recording.
       if (!meeting.transcriptionRequest && savedRequest && explicitSelection?.engine === savedRequest.engine) {
-        explicitSelection = null;
+        const { modelId } = explicitSelection;
+        explicitSelection = savedRequest.engine === ENGINE_QWEN3_ASR && modelId && modelId !== savedRequest.modelId
+          ? { engine: ENGINE_QWEN3_ASR, modelId, device: savedRequest.device, contextTerms: savedRequest.contextTerms }
+          : null;
       }
       let nextRequest;
       if (explicitSelection) {

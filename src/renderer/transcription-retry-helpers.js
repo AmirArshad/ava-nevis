@@ -14,6 +14,7 @@
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
     describeQwen3AsrModel,
+    getTranscriptionLanguageLabel,
     isSupportedTranscriptionLanguage,
     normalizeActiveEngine,
     normalizeQwenModelId,
@@ -114,90 +115,129 @@
     };
   }
 
-  /** What Retry does without a selection: the engine saved with the recording, otherwise Parakeet v3. */
+  /**
+   * Parakeet v3 only keeps the saved language as a label and detects the spoken one, but Qwen3-ASR transcribes
+   * in the language it is told. So Qwen3-ASR gets the detected one when it takes over. Main decides the same way.
+   */
+  function getRetryLanguage(meeting, engine) {
+    const request = getSavedRequest(meeting);
+    const detected = normalizeTranscriptionLanguage(meeting.detectedLanguage);
+    if (engine === ENGINE_QWEN3_ASR && lower(request && request.engine) !== ENGINE_QWEN3_ASR
+      && meeting.languageSource === 'parakeet-v3-auto'
+      && detected && detected !== 'auto' && isSupportedTranscriptionLanguage(detected, engine)) {
+      return detected;
+    }
+    return normalizeTranscriptionLanguage((request && request.language) || meeting.language);
+  }
+
+  /** The engine saved with the recording, which Retry uses without a selection. Null when none is usable. */
   function describeSavedCandidate(meeting, context) {
     const request = getSavedRequest(meeting);
-    const savedEngine = lower(request && request.engine);
-    const isSaved = savedEngine === ENGINE_PARAKEET || savedEngine === ENGINE_QWEN3_ASR;
-    const engine = savedEngine === ENGINE_QWEN3_ASR ? ENGINE_QWEN3_ASR : ENGINE_PARAKEET;
+    const engine = lower(request && request.engine);
+    if (engine !== ENGINE_PARAKEET && engine !== ENGINE_QWEN3_ASR) return null;
     const modelId = engine === ENGINE_QWEN3_ASR ? normalizeQwenModelId(request.modelId) : '';
     return {
       engine,
       modelId,
-      language: normalizeTranscriptionLanguage(isSaved ? request.language : ((request && request.language) || (meeting && meeting.language))),
+      language: getRetryLanguage(meeting, engine),
       state: engine === ENGINE_QWEN3_ASR
         ? getQwenEngineState(context, modelId, request.device)
-        : getParakeetEngineState(context, isSaved ? String(request.adapterId || '') : ''),
+        : getParakeetEngineState(context, String(request.adapterId || '')),
+      isSaved: true,
       selection: null,
       note: '',
       leavesGpu: false,
     };
   }
 
-  /** The engine chosen in Settings, or null when Retry uses exactly that one without a selection. */
-  function describeChosenCandidate(meeting, context, saved) {
+  /** Another model of the saved engine keeps the device and the vocabulary saved with the recording. */
+  function describeOtherQwenModel(meeting, context, saved, modelId) {
+    const { contextTerms, device } = getSavedRequest(meeting);
+    return {
+      ...saved,
+      modelId,
+      state: getQwenEngineState(context, modelId, device),
+      isSaved: false,
+      selection: { engine: saved.engine, modelId, ...(contextTerms ? { contextTerms } : {}), ...(device ? { device } : {}) },
+    };
+  }
+
+  /** An engine as it is set up in Settings. */
+  function describeSettingsCandidate(meeting, context, engine) {
     const request = getSavedRequest(meeting);
-    const preferences = context.preferences || {};
-    const engine = getChosenEngine(context);
-    // Main adds the language saved with the recording, so the one in Settings is left out.
-    const { language: _settingsLanguage, ...selection } = snapshotTranscriptionSelection({ ...preferences, activeEngine: engine });
-    if (engine === saved.engine) {
-      if (engine === ENGINE_PARAKEET || selection.modelId === saved.modelId) return null;
-      // Another model of the same engine keeps the device and the vocabulary saved with the recording.
-      return {
-        ...saved,
-        modelId: selection.modelId,
-        state: getQwenEngineState(context, selection.modelId, request.device),
-        selection: {
-          engine,
-          modelId: selection.modelId,
-          ...(request.contextTerms ? { contextTerms: request.contextTerms } : {}),
-          ...(request.device ? { device: request.device } : {}),
-        },
-      };
-    }
-    const status = engine === ENGINE_QWEN3_ASR ? context.qwenStatus : context.parakeetStatus;
+    // Main adds the language of the recording, so the one in Settings is left out.
+    const { language: _settingsLanguage, ...selection } = snapshotTranscriptionSelection({ ...context.preferences, activeEngine: engine });
+    const isQwen = engine === ENGINE_QWEN3_ASR;
+    const status = isQwen ? context.qwenStatus : context.parakeetStatus;
     const [adapterDevice = ''] = lower(selection.adapterId).match(/cpu|cuda|metal/) || [];
     const device = selection.device || adapterDevice || (status && status.device);
+    const language = getRetryLanguage(meeting, engine);
+    // Main can keep a request that never reached History. A scan can then add the recording with another language.
+    const isLanguageSure = Boolean(request)
+      || (meeting.transcriptionStatus !== 'pending' && meeting.transcriptionResult?.engine !== 'unknown');
     return {
       engine,
       modelId: selection.modelId || '',
-      language: normalizeTranscriptionLanguage((request && request.language) || (meeting && meeting.language)),
-      state: engine === ENGINE_QWEN3_ASR
+      language,
+      languageText: isQwen && isLanguageSure && language && language !== 'auto' ? `, in ${getTranscriptionLanguageLabel(language)}` : '',
+      state: isQwen
         ? getQwenEngineState(context, selection.modelId, selection.device)
         : getParakeetEngineState(context, selection.adapterId),
+      isSaved: false,
       selection,
-      note: request && request.contextTerms && engine === ENGINE_PARAKEET
-        ? 'The custom vocabulary saved with this recording is not used.'
-        : '',
+      note: request && request.contextTerms && !isQwen ? 'The custom vocabulary saved with this recording is not used.' : '',
       leavesGpu: savedRequestRunsOnGpu(request) && lower(device) === 'cpu',
     };
   }
 
+  /** The engines that a Retry can use, the preferred one first. */
   function listCandidates(meeting, context) {
+    const chosenEngine = getChosenEngine(context);
     const saved = describeSavedCandidate(meeting, context);
-    const chosen = describeChosenCandidate(meeting, context, saved);
+    if (!saved) {
+      // Without a selection main uses the request it kept after a failed save, otherwise Parakeet v3. History does
+      // not show a kept request, so an engine that is ready is always named to main.
+      const parakeet = describeSettingsCandidate(meeting, context, ENGINE_PARAKEET);
+      if (parakeet.state !== 'ready') parakeet.selection = null;
+      return chosenEngine === ENGINE_PARAKEET ? [parakeet] : [describeSettingsCandidate(meeting, context, chosenEngine), parakeet];
+    }
+    let chosen = null;
+    if (chosenEngine !== saved.engine) {
+      chosen = describeSettingsCandidate(meeting, context, chosenEngine);
+    } else if (chosenEngine === ENGINE_QWEN3_ASR) {
+      const modelId = normalizeQwenModelId(context.preferences?.qwen3Asr?.modelId);
+      if (modelId !== saved.modelId) chosen = describeOtherQwenModel(meeting, context, saved, modelId);
+    }
     if (!chosen) return [saved];
-    // Two cases keep the saved request first: another model of the same engine, and a recording that has
-    // its transcript and only needs new subtitle timings.
-    const savedFirst = chosen.engine === saved.engine || (meeting && meeting.transcriptionStatus === 'completed');
-    return savedFirst ? [saved, chosen] : [chosen, saved];
+    // A recording that has its transcript only needs new subtitle timings, so the saved engine and model come first.
+    return meeting.transcriptionStatus === 'completed' ? [saved, chosen] : [chosen, saved];
   }
 
-  function describeRefusal(candidate) {
-    if (!isSupportedTranscriptionLanguage(candidate.language, candidate.engine)) {
-      return { code: LANGUAGE_CODES[candidate.engine], reason: unsupportedLanguageReason(candidate.language, candidate.engine) };
+  function describeRefusal({ engine, modelId, language }) {
+    if (!isSupportedTranscriptionLanguage(language, engine)) {
+      return {
+        code: LANGUAGE_CODES[engine],
+        reason: unsupportedLanguageReason(language, engine),
+        shortReason: `${engine === ENGINE_QWEN3_ASR ? 'Qwen3-ASR' : 'Parakeet v3'} can't transcribe ${getTranscriptionLanguageLabel(language)}.`,
+      };
     }
-    return {
-      code: 'TRANSCRIPTION_GPU_REQUIRED',
-      reason: `This recording was saved to run on the GPU, and ${getEngineLabel(candidate.engine, candidate.modelId)} would run on the CPU.`,
-    };
+    const reason = `This recording was saved to run on the GPU, and ${getEngineLabel(engine, modelId)} would run on the CPU.`;
+    return { code: 'TRANSCRIPTION_GPU_REQUIRED', reason, shortReason: reason };
   }
+
+  // What an engine needs when another one is ready but cannot take the recording.
+  const ENGINE_NEEDS = Object.freeze({
+    repair: ', which needs Repair in Settings > Transcription first.',
+    setup: ', which must be set up in Settings > Transcription first.',
+    'setting-up': ', which is still being set up.',
+    'device-unavailable': ', but its device is unavailable. Check it in Settings > Transcription.',
+  });
 
   /**
    * The engine of a Retry: the one chosen in Settings when it is ready, otherwise the one saved with the
    * recording. A recording that no ready engine can take keeps the Retry it had, and main says what is missing.
    * `needsCheck` asks the caller to read the status of `uncheckedEngines` before a click starts anything.
+   * `runLabel` names what will run, and is empty while only main knows it.
    */
   function resolveTranscriptionRetryAvailability(meeting, context = {}) {
     if (!meeting || typeof meeting !== 'object') {
@@ -210,16 +250,24 @@
     const [first] = candidates;
     const ready = usable.find((entry) => entry.state === 'ready');
     const undetermined = usable.filter(isUndetermined);
-    const isFirstReadyButRefused = first.state === 'ready' && !isUsable(first);
+    const readyButRefused = candidates.find((entry) => entry.state === 'ready' && !isUsable(entry));
+    // When the chosen engine is ready but refuses, only a saved engine that can be set up here is worth a Retry.
+    const isWorthRetry = (entry) => readyButRefused !== first || (entry.isSaved && entry.state !== 'unsupported');
     const picked = ready
       || undetermined.find((entry) => !entry.selection)
       || undetermined[0]
-      || (isFirstReadyButRefused ? null : usable[0]);
+      || usable.find(isWorthRetry)
+      || null;
     const refusal = picked ? null : describeRefusal(first);
     const shown = picked || first;
     const before = ready ? usable.slice(0, usable.indexOf(ready)) : usable;
     const uncheckedEngines = [...new Set(before.filter(isUndetermined).map((entry) => entry.engine))]
       .filter((engine) => isUnchecked(engine === ENGINE_QWEN3_ASR ? context.qwenStatus : context.parakeetStatus));
+    // Parakeet v3 is no surprise when it is the chosen engine and nothing usable is saved.
+    const isExpected = !candidates.some((entry) => entry.isSaved) && shown.engine === ENGINE_PARAKEET
+      && normalizeActiveEngine(context.preferences?.activeEngine) === ENGINE_PARAKEET;
+    const isStillChecking = shown !== first && first.state === 'checking';
+    const engineLabel = getEngineLabel(shown.engine, shown.modelId);
     return {
       available: Boolean(picked),
       code: refusal ? refusal.code : null,
@@ -227,9 +275,13 @@
       language: shown.language,
       state: isUsable(first) && first.state === 'checking' ? 'checking' : shown.state,
       engine: shown.engine,
-      engineLabel: getEngineLabel(shown.engine, shown.modelId),
-      engineChanged: Boolean(picked && picked.selection),
+      engineLabel,
+      runLabel: shown.selection || getSavedRequest(meeting) ? `${engineLabel}${shown.languageText || ''}` : '',
+      engineChanged: Boolean(picked && picked.selection) && !isExpected && !isStillChecking,
       note: picked ? picked.note : '',
+      setupNote: picked && readyButRefused && ENGINE_NEEDS[picked.state]
+        ? `${ENGINE_NEEDS[picked.state]} ${describeRefusal(readyButRefused).shortReason}`
+        : '',
       selection: picked ? picked.selection : null,
       needsCheck: candidates.length > 1 && uncheckedEngines.length > 0,
       uncheckedEngines,
@@ -246,17 +298,23 @@
     return Object.values(LANGUAGE_CODES).includes(code);
   }
 
-  /** Names the engine of a Retry that does not use the saved one. Empty when nothing changes. */
+  /** Names the engine of a Retry that is not the expected one, or that needs something first. Empty otherwise. */
   function describeRetryEngine(retry) {
-    return retry && retry.available && retry.engineChanged
-      ? [`Uses ${retry.engineLabel}.`, retry.note].filter(Boolean).join(' ')
-      : '';
+    if (!retry || !retry.available) return '';
+    if (retry.setupNote) return `Uses ${retry.engineLabel}${retry.setupNote}`;
+    return retry.engineChanged ? [`Uses ${retry.runLabel}.`, retry.note].filter(Boolean).join(' ') : '';
+  }
+
+  /** The end of a log line that says what runs. */
+  function describeRetryRun(retry) {
+    return `${retry && retry.runLabel ? ` with ${retry.runLabel}` : ''}…${retry && retry.note ? ` ${retry.note}` : ''}`;
   }
 
   return {
     canStillBeTranscribed,
     describeChosenEngineStatus,
     describeRetryEngine,
+    describeRetryRun,
     getParakeetEngineState,
     getQwenEngineState,
     isUnsupportedLanguageCode,

@@ -14,6 +14,7 @@ const { resolveTranscriptionRetryAvailability, savedRequestRunsOnGpu } = require
 
 const QWEN = 'qwen3-asr';
 const MODEL = 'qwen3-asr-0.6b';
+const LARGE = 'qwen3-asr-1.7b';
 const ATTEMPT = '00000000-0000-4000-8000-000000000001';
 
 /** Runs the test as another system, because the choice of CPU or GPU depends on it. */
@@ -32,7 +33,7 @@ function savedRequest(selection, { platform = process.platform, arch = process.a
 }
 
 function createHarness({
-  request = null, meeting = {}, kept = null, parakeet = 'ready', qwen = 'ready', cuda = false, onStatus = () => {},
+  request = null, meeting = {}, kept = null, parakeet = 'ready', qwen = 'ready', models = [MODEL], cuda = false, onStatus = () => {},
 } = {}) {
   const row = {
     id: 'm1', title: 'Weekly', audioPath: '/rec/a.opus', transcriptPath: '/rec/a.md',
@@ -81,7 +82,7 @@ function createHarness({
       onStatus();
       return {
         supported: true, status: qwen, runtime: { installed: true, device: options.device },
-        models: [{ id: MODEL, status: qwen, ready: qwen === 'ready', installed: true }],
+        models: models.map((id) => ({ id, status: qwen, ready: qwen === 'ready', installed: true })),
       };
     },
     setupQwen3AsrImplementation: async () => { throw new Error('Retry must not start a download'); },
@@ -188,16 +189,74 @@ test('a request saved for the GPU never moves to an engine that runs on the CPU'
   }
 });
 
-test('a request kept after a failed save is used when the renderer names its engine, because History does not show it', async () => {
-  const kept = savedRequest({ engine: QWEN, modelId: 'qwen3-asr-1.7b', language: 'fa', contextTerms: 'Tehran' });
-  const h = createHarness({ kept, meeting: { transcriptionStatus: 'pending', language: 'en' } });
-  const { request, error } = await h.retry({ engine: QWEN, modelId: MODEL });
-  assert.equal(error, undefined, error?.message);
-  assert.deepEqual({ ...request, attemptId: ATTEMPT }, kept);
+/** What the renderer sends for the row it sees, with both engines ready unless the test says otherwise. */
+function askRenderer(harness, { activeEngine, modelId = MODEL, parakeet = 'ready', models = [MODEL, LARGE], contextTerms = '' }) {
+  return resolveTranscriptionRetryAvailability(harness.row, {
+    preferences: { activeEngine, transcriptionLanguage: 'fr', qwen3Asr: { modelId, contextTerms } },
+    parakeetStatus: { status: parakeet },
+    qwenStatus: { status: 'ready', supported: true, models: models.map((id) => ({ id, status: 'ready', ready: true })) },
+  });
+}
 
-  const other = createHarness({ kept: savedRequest({ engine: QWEN, language: 'de' }), meeting: { transcriptionStatus: 'pending', language: 'en' } });
-  const chosen = await other.retry({ engine: 'parakeet' });
-  assert.deepEqual([chosen.request?.engine, chosen.request?.language], ['parakeet', 'de']);
+test('after a failed save Retry runs the engine and the model that the renderer names', async () => {
+  const keptQwen = savedRequest({ engine: QWEN, modelId: LARGE, language: 'de', contextTerms: 'Tehran' });
+  const keptParakeet = savedRequest({ engine: 'parakeet', language: 'de' });
+  for (const [kept, choice, expected] of [
+    // Another engine than the kept one.
+    [keptQwen, { activeEngine: 'parakeet' }, { engine: 'parakeet', language: 'de' }],
+    [keptParakeet, { activeEngine: QWEN }, { engine: QWEN, modelId: MODEL, language: 'de' }],
+    // The chosen engine is not ready, and the other one takes over by name.
+    [keptQwen, { activeEngine: QWEN, models: [] }, { engine: 'parakeet', language: 'de' }],
+    // Another model of the kept engine: the language and the vocabulary of the recording stay.
+    [keptQwen, { activeEngine: QWEN, contextTerms: 'other' }, { engine: QWEN, modelId: MODEL, language: 'de', contextTerms: 'Tehran' }],
+    // The same engine and model: exactly the kept request.
+    [keptQwen, { activeEngine: QWEN, modelId: LARGE, contextTerms: 'other' }, keptQwen],
+    [keptParakeet, { activeEngine: 'parakeet' }, keptParakeet],
+  ]) {
+    const label = JSON.stringify([kept.engine, choice]);
+    const h = createHarness({ kept, models: [MODEL, LARGE], meeting: { transcriptionStatus: 'pending', language: 'en' } });
+    const retry = askRenderer(h, choice);
+    const { request, error } = await h.retry(retry.selection);
+    assert.equal(error, undefined, `${label} ${error?.message}`);
+    for (const key of Object.keys(expected).filter((name) => name !== 'attemptId')) assert.equal(request[key], expected[key], `${label} ${key}`);
+    assert.equal(request.engine, retry.engine, label);
+    assert.match(retry.runLabel, request.engine === 'parakeet' ? /^Parakeet v3$/ : (request.modelId === LARGE ? /^Qwen3-ASR 1\.7B$/ : /^Qwen3-ASR 0\.6B$/), label);
+  }
+  // No engine is ready: main uses the kept request, which the renderer cannot see, so it names none.
+  const h = createHarness({ kept: keptQwen, meeting: { transcriptionStatus: 'pending' } });
+  const retry = askRenderer(h, { activeEngine: 'parakeet', parakeet: 'not-installed' });
+  assert.deepEqual([retry.selection, retry.runLabel], [null, '']);
+  assert.equal((await h.retry(retry.selection)).request.engine, QWEN);
+});
+
+test('from Parakeet to Qwen3-ASR, the detected language wins over the label and over the caller', async () => {
+  const label = (language) => savedRequest({ engine: 'parakeet', language });
+  const heard = (detectedLanguage, languageSource = 'parakeet-v3-auto') => ({ detectedLanguage, languageSource });
+  const toQwen = { engine: QWEN, modelId: MODEL };
+  for (const [options, selection, language] of [
+    [{ request: label('en'), meeting: heard('de') }, toQwen, 'de'],
+    [{ request: label('auto'), meeting: heard('de') }, toQwen, 'de'],
+    [{ request: label('en'), meeting: heard('de') }, { ...toQwen, language: 'fr' }, 'de'],
+    [{ meeting: { language: 'en', ...heard('de') } }, toQwen, 'de'],
+    // Qwen3-ASR cannot take the detected one, nothing was detected, or something else than Parakeet v3 wrote it.
+    [{ request: label('en'), meeting: heard('bg') }, toQwen, 'en'],
+    [{ request: label('en'), meeting: heard('auto') }, toQwen, 'en'],
+    [{ request: label('en') }, toQwen, 'en'],
+    [{ request: label('en'), meeting: heard('de', 'qwen3-asr-detected') }, toQwen, 'en'],
+    [{ request: label('en'), meeting: heard('en', 'parakeet-v2-en') }, toQwen, 'en'],
+    // The language of a Qwen3-ASR request was chosen for Qwen3-ASR, and Parakeet detects it by itself.
+    [{ request: savedRequest({ engine: QWEN, language: 'en' }), meeting: heard('de'), models: [LARGE] }, { engine: QWEN, modelId: LARGE }, 'en'],
+    [{ request: savedRequest({ engine: QWEN, language: 'en' }), meeting: heard('de') }, { engine: 'parakeet' }, 'en'],
+  ]) {
+    const h = createHarness(options);
+    const { request, error } = await h.retry(selection);
+    const text = JSON.stringify([options.request?.engine, options.meeting, selection]);
+    assert.equal(error, undefined, `${text} ${error?.message}`);
+    assert.equal(request.language, language, text);
+    // The renderer checks and names the same language.
+    const activeEngine = selection.engine;
+    assert.equal(askRenderer(h, { activeEngine, modelId: selection.modelId }).language, language, text);
+  }
 });
 
 test('what the renderer offers is what main does, and what it refuses main refuses', async (t) => {

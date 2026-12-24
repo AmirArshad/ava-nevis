@@ -61,20 +61,29 @@ test('Retry uses the chosen engine when it is ready, otherwise the saved one, an
             const label = JSON.stringify({ saved: name, chosenEngine, parakeetState, qwenState, ...extra });
             const states = { parakeet: parakeetState, 'qwen3-asr': qwenState };
             const retry = resolveTranscriptionRetryAvailability(recording(request, extra), { ...settings(chosenEngine), ...parakeet, ...qwen });
+            const isSaved = request?.engine === savedEngine;
             const [expected, check] = savedEngine === chosenEngine
               ? ['saved']
               : TWO_ENGINES[GROUPS[states[chosenEngine]]][GROUPS[states[savedEngine]]];
             const engine = expected === 'chosen' ? chosenEngine : savedEngine;
+            // The language in Settings (fr) never goes along: main adds the one of the recording. Without a usable
+            // saved request main hears which engine runs, except a Parakeet that is not ready.
+            let selection = engine === 'parakeet' ? { engine } : { engine, modelId: SMALL };
+            if (isSaved ? expected === 'saved' : (engine === 'parakeet' && parakeetState !== 'ready')) selection = null;
+            // Named when it is not the saved engine, or not the chosen one when nothing usable is saved.
+            const isNamed = Boolean(selection) && (isSaved || chosenEngine === 'qwen3-asr')
+              && !(expected === 'saved' && states[chosenEngine] === 'checking');
+            const engineLabel = engine === 'parakeet' ? 'Parakeet v3' : 'Qwen3-ASR 0.6B';
+            const isLanguageNamed = engine === 'qwen3-asr' && !(isSaved && expected === 'saved') && (request || extra.transcriptionStatus !== 'pending');
             assert.equal(retry.available, true, label);
             assert.equal(retry.engine, engine, label);
-            assert.equal(retry.engineChanged, expected === 'chosen', label);
+            assert.equal(retry.engineChanged, isNamed, label);
             assert.equal(retry.needsCheck, check === 'check', label);
             assert.equal(retry.state, states[chosenEngine] === 'checking' ? 'checking' : states[engine], label);
-            assert.equal(retry.engineLabel, engine === 'parakeet' ? 'Parakeet v3' : 'Qwen3-ASR 0.6B', label);
-            // The language in Settings (fr) never goes along: main adds the one of the recording.
-            const selection = chosenEngine === 'parakeet' ? { engine: 'parakeet' } : { engine: 'qwen3-asr', modelId: SMALL };
-            assert.deepEqual(retry.selection, expected === 'chosen' ? selection : null, label);
-            assert.equal(describeRetryEngine(retry), expected === 'chosen' ? `Uses ${retry.engineLabel}.` : '', label);
+            assert.equal(retry.engineLabel, engineLabel, label);
+            assert.equal(retry.runLabel, selection || request ? `${engineLabel}${isLanguageNamed ? ', in English' : ''}` : '', label);
+            assert.deepEqual(retry.selection, selection, label);
+            assert.equal(describeRetryEngine(retry), isNamed ? `Uses ${retry.runLabel}.` : '', label);
             cases += 1;
           }
         }
@@ -109,8 +118,9 @@ test('a language that the ready engine cannot transcribe gives its reason and ne
     [recording({ engine: 'whisper', language: 'zh' }), both('qwen3-asr', 'ready', 'ready'), 'qwen3-asr'],
     [recording({ engine: 'whisper', language: 'zh' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 can't transcribe Chinese/],
     [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'ready'), 'qwen3-asr'],
-    [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'setup'), /^Parakeet v3 can't transcribe Persian/],
-    [recording({ engine: 'parakeet', language: 'bg' }), both('qwen3-asr', 'setup', 'ready'), /^Qwen3-ASR can't transcribe Bulgarian/],
+    // The saved engine could take these, so they keep their Retry (see the next test).
+    [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'setup'), 'qwen3-asr'],
+    [recording({ engine: 'parakeet', language: 'bg' }), both('qwen3-asr', 'setup', 'ready'), 'parakeet'],
     [recording({ engine: 'parakeet', language: 'auto' }), both('qwen3-asr', 'setup', 'ready'), 'qwen3-asr'],
   ]) {
     const retry = resolveTranscriptionRetryAvailability(meeting, context);
@@ -127,6 +137,44 @@ test('a language that the ready engine cannot transcribe gives its reason and ne
   }
 });
 
+test('a ready engine that cannot take the recording leaves Retry with the saved engine, and says what that one needs', () => {
+  const NEEDS = {
+    repair: ', which needs Repair in Settings > Transcription first.',
+    'setting-up': ', which is still being set up.',
+    setup: ', which must be set up in Settings > Transcription first.',
+    'device-unavailable': ', but its device is unavailable. Check it in Settings > Transcription.',
+  };
+  let cases = 0;
+  for (const [request, chosen, reason] of [
+    [{ engine: 'qwen3-asr', modelId: SMALL, language: 'ja' }, 'parakeet', "Parakeet v3 can't transcribe Japanese."],
+    [{ engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' }, 'parakeet', 'This recording was saved to run on the GPU, and Parakeet v3 would run on the CPU.'],
+    [{ engine: 'parakeet', language: 'bg' }, 'qwen3-asr', "Qwen3-ASR can't transcribe Bulgarian."],
+    [{ engine: 'parakeet', language: 'en', adapterId: 'parakeet-onnx-linux-cuda-v1' }, 'qwen3-asr', 'This recording was saved to run on the GPU, and Qwen3-ASR 0.6B would run on the CPU.'],
+  ]) {
+    const engineLabel = request.engine === 'parakeet' ? 'Parakeet v3' : 'Qwen3-ASR 0.6B';
+    for (const [state, own] of Object.entries(CONTEXTS[request.engine])) {
+      for (const transcriptionStatus of ['failed', 'pending', 'completed']) {
+        const ready = chosen === 'parakeet'
+          ? { parakeetStatus: { status: 'ready', device: 'cpu' } }
+          : { qwenStatus: { ...CONTEXTS['qwen3-asr'].ready.qwenStatus, device: 'cpu' } };
+        const retry = resolveTranscriptionRetryAvailability(recording(request, { transcriptionStatus }), { ...settings(chosen), ...own, ...ready });
+        const label = JSON.stringify([request, state, transcriptionStatus]);
+        assert.deepEqual([retry.available, retry.engine, retry.selection, retry.runLabel], [true, request.engine, null, engineLabel], label);
+        assert.equal(describeRetryEngine(retry), NEEDS[state] ? `Uses ${engineLabel}${NEEDS[state]} ${reason}` : '', label);
+        cases += 1;
+      }
+    }
+    // A saved engine that this build or device does not have gives no Retry, only the reason.
+    const missing = request.engine === 'parakeet'
+      ? { parakeetStatus: { status: 'unsupported' }, qwenStatus: { ...CONTEXTS['qwen3-asr'].ready.qwenStatus, device: 'cpu' } }
+      : { parakeetStatus: { status: 'ready', device: 'cpu' }, qwenStatus: { status: 'unsupported', supported: false, models: [] } };
+    const refused = resolveTranscriptionRetryAvailability(recording(request), { ...settings(chosen), ...missing });
+    assert.deepEqual([refused.available, describeRetryEngine(refused)], [false, '']);
+    assert.ok(refused.reason.startsWith(reason.slice(0, -1)), refused.reason);
+  }
+  assert.equal(cases, 2 * (7 + 6) * 3);
+});
+
 test('a request saved for the GPU never goes to a chosen engine that runs on the CPU', () => {
   const qwenOn = (device) => ({ qwenStatus: { ...CONTEXTS['qwen3-asr'].ready.qwenStatus, device } });
   const gpu = recording({ engine: 'parakeet', language: 'en', adapterId: 'parakeet-onnx-linux-cuda-v1' });
@@ -135,7 +183,10 @@ test('a request saved for the GPU never goes to a chosen engine that runs on the
   const resolve = (meeting, context) => resolveTranscriptionRetryAvailability(meeting, { ...settings('qwen3-asr'), ...none, ...context });
   assert.equal(resolve(gpu, qwenOn('cuda')).engine, 'qwen3-asr');
   assert.equal(resolve(cpu, qwenOn('cpu')).engine, 'qwen3-asr');
-  const refused = resolve(gpu, qwenOn('cpu'));
+  // Retry stays with the saved engine. Only where that one cannot be set up at all does it end with the reason.
+  const waits = resolve(gpu, qwenOn('cpu'));
+  assert.deepEqual([waits.available, waits.engine, waits.selection], [true, 'parakeet', null]);
+  const refused = resolve(gpu, { ...qwenOn('cpu'), parakeetStatus: { status: 'unsupported' } });
   assert.deepEqual([refused.available, refused.code, refused.selection], [false, 'TRANSCRIPTION_GPU_REQUIRED', null]);
   assert.match(refused.reason, /saved to run on the GPU, and Qwen3-ASR 0\.6B would run on the CPU/);
   assert.equal(isUnsupportedLanguageCode(refused.code), false);
@@ -151,7 +202,7 @@ test('a request saved for the GPU never goes to a chosen engine that runs on the
     [undefined, { status: 'ready', device: 'cuda' }, true],
   ]) {
     const retry = resolveTranscriptionRetryAvailability(qwenGpu, { ...settings('parakeet', { parakeet }), parakeetStatus, ...CONTEXTS['qwen3-asr'].setup });
-    assert.equal(retry.available, available, JSON.stringify([parakeet, parakeetStatus]));
+    assert.deepEqual([retry.available, retry.engine], [true, available ? 'parakeet' : 'qwen3-asr'], JSON.stringify([parakeet, parakeetStatus]));
   }
 });
 
@@ -166,8 +217,29 @@ test('saved Qwen3-ASR terms stay with Qwen3-ASR, and leaving them out for Parake
   const otherModel = resolveTranscriptionRetryAvailability(saved, { ...settings('qwen3-asr', { qwen3Asr: { modelId: SMALL, contextTerms: 'other' } }), ...models(SMALL) });
   assert.deepEqual(otherModel.selection, { engine: 'qwen3-asr', modelId: SMALL, contextTerms: 'metformin', device: 'cpu' });
   assert.equal(describeRetryEngine(otherModel), 'Uses Qwen3-ASR 0.6B.');
-  const sameModel = resolveTranscriptionRetryAvailability(saved, { ...settings('qwen3-asr'), ...models(SMALL, LARGE) });
-  assert.deepEqual([sameModel.selection, sameModel.engineLabel], [null, 'Qwen3-ASR 1.7B']);
+});
+
+test('the Qwen3-ASR model chosen in Settings comes first when it is ready, except for a finished recording', () => {
+  const STATES = { ready: { status: 'ready', ready: true }, repair: { status: 'repair-required', needsRepair: true }, setup: { status: 'not-installed' } };
+  const request = { engine: 'qwen3-asr', modelId: SMALL, language: 'fa', contextTerms: 'metformin', device: 'cpu' };
+  for (const [savedState, savedModel] of Object.entries(STATES)) {
+    for (const [chosenState, chosenModel] of Object.entries(STATES)) {
+      for (const transcriptionStatus of ['failed', 'pending', 'completed']) {
+        const label = JSON.stringify({ savedState, chosenState, transcriptionStatus });
+        const retry = resolveTranscriptionRetryAvailability(recording(request, { transcriptionStatus }), {
+          ...settings('qwen3-asr', { qwen3Asr: { modelId: LARGE, contextTerms: 'other', device: 'cuda' } }),
+          qwenStatus: { status: 'ready', supported: true, device: 'cpu', models: [{ id: SMALL, ...savedModel }, { id: LARGE, ...chosenModel }] },
+        });
+        const isChosenFirst = transcriptionStatus !== 'completed';
+        const usesChosen = isChosenFirst
+          ? chosenState === 'ready' || savedState !== 'ready'
+          : savedState !== 'ready' && chosenState === 'ready';
+        assert.equal(retry.available, true, label);
+        assert.deepEqual(retry.selection, usesChosen ? { engine: 'qwen3-asr', modelId: LARGE, contextTerms: 'metformin', device: 'cpu' } : null, label);
+        assert.equal(describeRetryEngine(retry), usesChosen ? 'Uses Qwen3-ASR 1.7B.' : '', label);
+      }
+    }
+  }
 });
 
 test('a finished recording is transcribed again with the engine of its transcript while that one is ready', () => {
@@ -176,6 +248,10 @@ test('a finished recording is transcribed again with the engine of its transcrip
   assert.equal(resolve('ready', 'ready').selection, null);
   assert.equal(resolve('setup', 'ready').engine, 'qwen3-asr');
   assert.equal(resolve('checking', 'ready').needsCheck, true);
+  // Nothing usable is saved, so the chosen engine comes first here too.
+  const old = recording({ engine: 'whisper', language: 'en' }, { transcriptionStatus: 'completed' });
+  const both = { ...settings('qwen3-asr'), ...CONTEXTS.parakeet.ready, ...CONTEXTS['qwen3-asr'].ready };
+  assert.equal(describeRetryEngine(resolveTranscriptionRetryAvailability(old, both)), 'Uses Qwen3-ASR 0.6B, in English.');
 });
 
 test('a build without Qwen3-ASR, and a call without any status, keep the rule from before', () => {

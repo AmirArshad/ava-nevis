@@ -71,7 +71,7 @@ test('with only Qwen3-ASR set up, failed, waiting and audio-only recordings all 
     assert.match(view.button.title, /Qwen3-ASR 0\.6B/);
     void view.page.retryMeetingTranscription();
     assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
-    assert.match(view.logs.at(-1), /Standup with Qwen3-ASR 0\.6B…$/);
+    assert.match(view.logs.at(-1), /Standup with Qwen3-ASR 0\.6B(, in [^…]+)?…$/);
   }
 });
 
@@ -90,7 +90,7 @@ test('with only Parakeet ready, a recording saved for Qwen3-ASR goes to Parakeet
 test('a click waits for a status that nobody has asked for, and then uses the answer', async () => {
   for (const [qwen, expected] of [
     [QWEN_READY, { meetingId: '7', transcriptionSelection: SELECTION }],
-    [QWEN_MISSING, { meetingId: '7' }],
+    [QWEN_MISSING, { meetingId: '7', transcriptionSelection: { engine: 'parakeet' } }],
   ]) {
     for (const press of [
       (view) => view.page.retryActivityTranscription('7'),
@@ -144,7 +144,7 @@ test('opening a recording asks for the status that decides its Retry, and the bu
   assert.equal(view.button.textContent, 'Retry with Qwen3-ASR 0.6B');
   // Removed again, and another choice in Settings: the button follows, a running Retry keeps its own text.
   view.status({ status: 'ready' }, QWEN_MISSING);
-  assert.equal(view.button.textContent, 'Retry transcription');
+  assert.equal(view.button.textContent, 'Retry with Parakeet v3');
   void view.page.retryMeetingTranscription();
   assert.equal(view.button.textContent, 'Retrying…');
   view.status({ status: 'ready' }, QWEN_READY);
@@ -204,7 +204,7 @@ test('a waiting recording that only the chosen engine can take is offered with R
 });
 
 test('the export window transcribes again with the saved engine, and names another one when it has to', async () => {
-  const meeting = failed({ transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing' });
+  const meeting = failed({ transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing', transcriptionRequest: { engine: 'parakeet', language: 'en' } });
   const start = (options) => {
     const view = open({ meeting, ...options });
     view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting });
@@ -219,7 +219,109 @@ test('the export window transcribes again with the saved engine, and names anoth
   probes.parakeet[0].resolve({ status: 'not-installed' });
   await settle();
   assert.deepEqual(other.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
-  assert.match(other.byId('transcript-export-notice-text').textContent, /Re-transcribe: Uses Qwen3-ASR 0\.6B\./);
+  assert.match(other.byId('transcript-export-notice-text').textContent, /Re-transcribe: Uses Qwen3-ASR 0\.6B, in English\./);
   const refused = start({ meeting: { ...meeting, language: 'xx' } });
   assert.equal(refused.retries.length, 1);
+});
+
+test('a recording that only its saved engine can take keeps its Retry, and the page says what that engine needs', async () => {
+  const request = (extra) => ({ engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cpu', ...extra });
+  const broken = { ...QWEN_MISSING, status: 'repair-required', models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] };
+  const japanese = "Parakeet v3 can't transcribe Japanese.";
+  const gpu = 'This recording was saved to run on the GPU, and Parakeet v3 would run on the CPU.';
+  for (const [saved, qwen, text] of [
+    [request({ language: 'ja' }), broken, `Uses Qwen3-ASR 0.6B, which needs Repair in Settings > Transcription first. ${japanese}`],
+    [request({ language: 'ja' }), QWEN_MISSING, `Uses Qwen3-ASR 0.6B, which must be set up in Settings > Transcription first. ${japanese}`],
+    [request({ device: 'cuda' }), { ...broken, device: 'cuda' }, `Uses Qwen3-ASR 0.6B, which needs Repair in Settings > Transcription first. ${gpu}`],
+    [request({ device: 'cuda' }), { ...QWEN_MISSING, device: 'cuda' }, `Uses Qwen3-ASR 0.6B, which must be set up in Settings > Transcription first. ${gpu}`],
+  ]) {
+    const view = open({ meeting: failed({ transcriptionRequest: saved }), activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen });
+    await view.page.selectMeeting('7');
+    assert.deepEqual([view.button.style.display, view.button.textContent, view.button.title], ['inline-flex', 'Retry with Qwen3-ASR 0.6B', text]);
+    assert.ok(view.pane().endsWith(`Transcription failed: boom. ${text}`), view.pane());
+    assert.ok(view.activity().textContent.includes(`Retry: ${text}`), view.activity().textContent);
+    assert.doesNotMatch(view.badge(), /Language not supported/);
+    void view.page.retryMeetingTranscription();
+    assert.deepEqual(view.retryOptions(), [{ meetingId: '7' }]);
+  }
+});
+
+test('a chosen engine that is not set up is asked for when the ready one cannot take the recording', async () => {
+  const text = "Uses Qwen3-ASR 0.6B, which must be set up in Settings > Transcription first. Parakeet v3 can't transcribe Persian (Farsi).";
+  const view = open({ meeting: failed({ language: 'fa' }), parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
+  await view.page.selectMeeting('7');
+  assert.equal(view.button.title, text);
+  assert.ok(view.pane().endsWith(text), view.pane());
+  const audioOnly = open({ meeting: failed({ ...AUDIO_ONLY, language: 'fa' }), parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
+  await audioOnly.page.selectMeeting('7');
+  assert.equal(audioOnly.button.textContent, 'Set up transcription');
+  assert.doesNotMatch(audioOnly.pane(), /Parakeet|Uses/);
+});
+
+test('the language that Qwen3-ASR will be told is named when it takes over from Parakeet', async () => {
+  const parakeet = (language) => ({ engine: 'parakeet', language, adapterId: 'parakeet-onnx-linux-cpu-v1' });
+  for (const [extra, text] of [
+    [{ transcriptionRequest: parakeet('en') }, 'Uses Qwen3-ASR 0.6B, in English.'],
+    [{ transcriptionRequest: parakeet('en'), detectedLanguage: 'de', languageSource: 'parakeet-v3-auto' }, 'Uses Qwen3-ASR 0.6B, in German.'],
+    [{ transcriptionRequest: parakeet('auto') }, 'Uses Qwen3-ASR 0.6B.'],
+    [{ language: 'fr' }, 'Uses Qwen3-ASR 0.6B, in French.'],
+    // A scan can add a waiting recording with another language than the one main keeps for it.
+    [{ language: 'en', transcriptionStatus: 'pending' }, 'Uses Qwen3-ASR 0.6B.'],
+  ]) {
+    const view = open({ meeting: failed(extra) });
+    await view.page.selectMeeting('7');
+    assert.equal(view.button.title, text);
+    void view.page.retryMeetingTranscription();
+    assert.ok(view.logs.at(-1).endsWith(` with ${text.slice('Uses '.length, -1)}…`), view.logs.at(-1));
+  }
+  const audioOnly = open({ meeting: failed({ ...AUDIO_ONLY, language: 'fr' }) });
+  await audioOnly.page.selectMeeting('7');
+  assert.equal(audioOnly.button.title, 'Transcribe this recording with Qwen3-ASR 0.6B, in French');
+  assert.match(audioOnly.pane(), /create one with Qwen3-ASR 0\.6B, in French\./);
+});
+
+test('Parakeet is named when it runs although Qwen3-ASR is chosen and nothing usable is saved', async () => {
+  const broken = { ...QWEN_MISSING, models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] };
+  const whisper = { transcriptionRequest: { engine: 'whisper', language: 'en' }, transcriptionError: 'WHISPER_RETIRED' };
+  for (const extra of [{}, whisper]) {
+    const view = open({ meeting: failed(extra), parakeet: { status: 'ready' }, qwen: broken });
+    await view.page.selectMeeting('7');
+    assert.deepEqual([view.button.textContent, view.button.title], ['Retry with Parakeet v3', 'Uses Parakeet v3.']);
+    assert.match(view.activity().textContent, /Retry: Uses Parakeet v3\./);
+    // Parakeet is what Settings says, so it is no surprise.
+    const expected = open({ meeting: failed(extra), activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: broken });
+    await expected.page.selectMeeting('7');
+    assert.equal(expected.button.textContent, 'Retry transcription');
+  }
+  for (const [options, engine] of [
+    [{ parakeet: { status: 'ready' }, qwen: broken }, /with Parakeet v3\./],
+    [{}, /with Qwen3-ASR 0\.6B, in English\./],
+  ]) {
+    const view = open({ meeting: failed(whisper), ...options });
+    await view.page.selectMeeting('7');
+    assert.match(view.pane(), engine);
+    assert.doesNotMatch(view.pane(), /current transcription model/);
+  }
+});
+
+test('another Qwen3-ASR model chosen in Settings is used and named, except for new subtitle timings', async () => {
+  const LARGE = 'qwen3-asr-1.7b';
+  const both = { ...QWEN_READY, models: [...QWEN_READY.models, { id: LARGE, status: 'ready', ready: true, installed: true }] };
+  const transcriptionRequest = { engine: 'qwen3-asr', modelId: SMALL, language: 'fa', device: 'cpu', contextTerms: 'metformin' };
+  const selection = { engine: 'qwen3-asr', modelId: LARGE, contextTerms: 'metformin', device: 'cpu' };
+  const choose = (view) => view.set({ transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: LARGE, contextTerms: 'other' } } });
+  for (const transcriptionStatus of ['failed', 'pending']) {
+    const view = open({ meeting: failed({ transcriptionRequest, transcriptionStatus }), qwen: both });
+    choose(view);
+    await view.page.selectMeeting('7');
+    assert.deepEqual([view.button.textContent, view.button.title], ['Retry with Qwen3-ASR 1.7B', 'Uses Qwen3-ASR 1.7B.']);
+    void view.page.retryMeetingTranscription();
+    assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: selection }]);
+  }
+  const done = failed({ transcriptionRequest, transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing' });
+  const view = open({ meeting: done, qwen: both });
+  choose(view);
+  view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: done });
+  void view.page.retranscribeMeetingForCaptions('7');
+  assert.deepEqual(view.retryOptions(), [{ meetingId: '7' }]);
 });

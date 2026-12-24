@@ -98,6 +98,7 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
     renderActivityList() {},
     syncMeetingInList() {},
     buildOrdinaryRetryOptions: (id) => ({ meetingId: id }),
+    describeRetryRun: () => '…',
     fetchMeetingDetailsCoalesced: async () => null,
     clearInFlightQueueHistoryRefresh() {
       clearedCount += 1;

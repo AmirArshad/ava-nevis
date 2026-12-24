@@ -145,7 +145,7 @@ function getTranscriptExportConfig(meeting) {
   if (config.canRetranscribe && !retry.available) {
     config.canRetranscribe = false;
     config.captionsUnavailableNotice = `Subtitle timings can't be regenerated from audio. ${retry.reason}`;
-  } else if (config.canRetranscribe && retry.engineChanged) {
+  } else if (config.canRetranscribe && describeRetryEngine(retry)) {
     config.captionsUnavailableNotice += ` Re-transcribe: ${describeRetryEngine(retry)}`;
   }
   return config;
@@ -247,7 +247,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     return;
   }
   if (isShown()) showTranscriptExportError('');
-  addLog(`Re-transcribing recording ${id}${retry ? ` with ${retry.engineLabel}` : ''} to generate subtitle timings…${retry?.note ? ` ${retry.note}` : ''}`);
+  addLog(`Re-transcribing recording ${id} to generate subtitle timings${describeRetryRun(retry)}`);
   try {
     const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id, retry));
     if (typeof clearInFlightQueueHistoryRefresh === 'function') {
