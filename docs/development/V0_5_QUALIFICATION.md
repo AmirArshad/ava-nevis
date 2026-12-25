@@ -25,7 +25,7 @@ A short check on purpose: each check ran once, by script, on the packaged app. I
 | 6 | Desktop audio alone while nothing plays | **Failed first**, passed after the fix below. The message appears and the next recording works |
 | 7 | The recorded output is switched off during a recording with the microphone | Passed. One warning, the audio from before is whole, and the stop works. Switched off by script; a pulled headset was not tried |
 | 8 | 15 minutes with microphone and desktop audio, half of the processor cores busy in between | Passed. The file is 900.20 s long. The tones, at 65 and 890 s, are 824.93 s apart, played 824.94 s apart. Four stretches of quiet speech in between kept their place within 0.6 ms, so no silence was added while something played |
-| 9 | Two minutes of sleep during a recording | Open when this record was written. It runs last, because the PC sleeps |
+| 9 | Two minutes of sleep during a recording | Passed. The PC slept for 113 s and a wake-up timer woke it. The stop worked, and the tones from before and after the sleep are whole. The file is 45.8 s long for 152 s by the clock: the time asleep is left out on both tracks. Recorded from the Realtek output, because a monitor that switches off takes its audio output with it |
 
 **Store version**, with the test identity and unsigned:
 
