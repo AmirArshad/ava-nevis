@@ -23,11 +23,19 @@ downloaded automatically. Previously saved transcript metadata stays intact.
 
 ### Summary language policy
 
+From `v0.5.4` the policy is `summary-language-v6`, and the
+[local AI contract](contracts/local-ai.md) holds its rules: a summary is written in
+the language its request names, in one of the 40 languages of
+`src/summary-language-policy.js`, and no summary is refused because of its language.
+A model's language label (`many`, `english`, `unstated`) is advice on the model card
+and blocks nothing. The paragraphs below describe the policy up to `v0.5.3`
+(`summary-language-v5`) and are kept as its record.
+
 The installed `qwen3.5-9b-q4-k-m` model has bounded local synthetic evidence for
 `en/es/fr/de/zh/ja/it/pa/hi/ko/pt`, including Chinese and Panjabi script cases.
 See [the recorded checks and limits](V2_10_SUMMARY_QUALIFICATION.md).
-`src/summary-language-policy.js` owns eligibility and policy revision
-(`summary-language-v5`); add-on status exposes it without inference or downloads.
+`src/summary-language-policy.js` owns eligibility and policy revision;
+add-on status exposes it without inference or downloads.
 All 7 active models plus the 5 retired models (`qwen3.5-9b-q4-k-m`, `qwen3.5-4b-q4-k-m`, `gemma-4-e4b`,
 `gemma-4-12b`, `bonsai-2-9b-q2-0`, `bonsai-2-27b-q2-0`, `bonsai-2.5-27b-q2-0`,
 `ministral-3-14b`, `gemma-4-26b-a4b`, `qwen3.8-27b`, `qwen4-35b-a3b`, and

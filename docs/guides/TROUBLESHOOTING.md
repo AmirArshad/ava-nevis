@@ -164,6 +164,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 - Click **Ask without recordings** (or choose **No recordings (General chat)** / **Clear recording context** in the scope menu) if you want a general local AI answer without searching recordings or adding citations.
 - Confirm the recording has finished transcribing in **History** (untranscribed audio is not indexed).
 - Click **Retry** if citation verification failed, or try naming a specific topic, speaker, or date from the recording.
+- From v0.5.4, when only the last part of an answer has no source, Chat shows the rest with the note "Part of this answer was left out because it was not found in your recordings." An answer with such a part in the middle is still refused.
 
 ---
 
@@ -283,6 +284,20 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 - Restart the app
 - If the desktop meter moves but the transcript misses desktop speech, update to the latest build. AvaNevis now normalizes CoreAudio multi-buffer channels and repairs one-sided stereo before MLX transcription.
 - If desktop audio is still missing on Bluetooth, USB, or headphones, reproduce it on the current macOS version and hardware before assuming the output device is unsupported.
+
+---
+
+### Transcript is garbled or empty (Parakeet v3 on the processor)
+
+**Symptom:** A transcript made with `v0.5.1` to `v0.5.3` on Windows or Linux holds a few wrong words, or nothing, although the audio is fine.
+
+**Cause:** On x64 processors without the VNNI instruction set, Parakeet v3 on the processor could calculate wrongly without an error. Macs and transcription on an NVIDIA graphics card are not affected. `v0.5.4` tests the processor before each transcription and calculates exactly where that is needed.
+
+**What to do:** Update to `v0.5.4` or later. The old transcript stays as it is, because a finished recording cannot be transcribed a second time. Import its audio as a new recording:
+
+1. Open **Settings → Storage & Data → Open data folder**, then the `recordings` folder. Each recording is a file named `meeting_<date>_<time>.opus`.
+2. Open **History** and select **Import audio**. Choose that file, then select **Import and transcribe**.
+3. The new recording appears in History beside the old one, named after the file. Tags, speaker names and the summary of the old recording are not copied. Delete the old recording when you no longer need it.
 
 ---
 

@@ -6,17 +6,21 @@ AvaNevis records microphone audio, desktop audio or both. When using both source
 
 > First-launch setup and **Record audio only** require v0.5.1 or later. In v0.5.0, set up Parakeet in **Settings → Transcription**.
 
-1. Select **Set up Parakeet** in first-launch setup, or open **Settings → Transcription → Download model** and review the download before confirming. Windows and Linux Direct packages include the CPU `int8` runtime. Apple Silicon Direct packages include the MLX/Metal runtime.
+1. Select **Set up Parakeet v3** in first-launch setup, or open **Settings → Transcription → Download model** and review the download before confirming. Windows and Linux Direct packages include the CPU `int8` runtime. Apple Silicon Direct packages include the MLX/Metal runtime.
 2. On Windows and Linux you can also set up the NVIDIA GPU adapter under **Run Parakeet on**. See [GPU setup](SETUP_GPU.md) for requirements and repair.
 3. Record or import audio. Open History to play the audio, search the transcript or export text and subtitles.
 
-You can record before a transcription model is ready by choosing **Record audio only**. The recording is saved without a transcript. Open it in History and select **Transcribe** after setup finishes.
+From v0.5.4, first-launch setup first asks which languages you record in and recommends Parakeet v3, Qwen3-ASR or both. You can change them later under **Your languages** in Settings.
+
+You can record before a transcription model is ready by choosing **Record audio only**. The recording is saved without a transcript. Open it in History and select **Transcribe** after setup finishes. From v0.5.4, **Transcribe** and **Retry** use the engine chosen in **Settings → Transcription** when it is ready and can take the recording's language, and say which engine will run.
 
 ## Spoken language
 
 Parakeet v3 automatically detects spoken language across Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. The picker defaults to **Auto-detect**. A manually selected language labels the recording. It does not steer recognition.
 
 Changing Settings does not rewrite a saved recording request. Existing transcripts in languages outside this list remain readable, searchable and exportable. Retry is unavailable when a recording's saved language is unsupported.
+
+A finished recording cannot be transcribed a second time. To get a new transcript, import its audio file as a new recording; see [Troubleshooting](TROUBLESHOOTING.md#transcript-is-garbled-or-empty-parakeet-v3-on-the-processor).
 
 ## Improve the recording
 

@@ -22,7 +22,7 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 - **Transcribe on your device** — Choose between **Parakeet v3** (automatic detection across 25 European languages) and optional **Qwen3-ASR** (`0.6B` fast/lightweight or `1.7B` high-accuracy, 52 languages and dialects including Persian/Farsi, with optional local custom vocabulary and bidirectional RTL/LTR transcript display).
 - **Find the moment you need** — Tag recordings, search transcripts without an AI add-on, and click a timestamp to jump to the audio.
 - **Export in open formats** — Save transcripts as Markdown, plain text, or JSON, or export SRT and VTT subtitles.
-- **Add local AI when you want it** — Identify and rename speakers, generate summaries, and ask Chat questions about recordings with verified citations that link back to the transcript.
+- **Add local AI when you want it** — Identify and rename speakers, generate summaries in the language of the recording or one you choose, and ask Chat questions about recordings with verified citations that link back to the transcript.
 
 ## Install
 
@@ -38,7 +38,7 @@ The installers bundle the required runtime. A system Python installation is not 
 
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
-1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup lets you choose **Parakeet v3** or **Qwen3-ASR** (`0.6B` or `1.7B`), check your microphone, and add optional features. You can skip it and run it again from **Settings → About**.
+1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup asks which languages you record in and suggests **Parakeet v3**, **Qwen3-ASR** (`0.6B` or `1.7B`) or both. Then you check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
 3. Transcribe locally. Manage engines and models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup and Metal on Apple Silicon; Qwen3-ASR runs GGML/GGUF models via CrispASR on CPU (including legacy non-AVX2 CPUs), NVIDIA CUDA 13, or Apple Silicon Metal. Search, review, and export the resulting transcript from History.
 

@@ -4,13 +4,14 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
+- [v0.5.4 release notes](releases/v0.5.4.md) — next release, not published yet ([status](../todo.md#v054--runtime-upgrades-and-recorder-timing), [qualification](development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25))
 - [v0.5.3 release notes](releases/v0.5.3.md) — latest release ([status](../todo.md#released-v053--summary-fixes-code-health--bug-fixes), [qualification](development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), [code audit](development/V0_5_3_AUDIT.md), [code map](development/V0_5_3_CODE_HEALTH.md))
 - [v0.5.2 release notes](releases/v0.5.2.md) ([status](../todo.md#released-v052--multilingual-asr-farsi-focus), [Persian accuracy record](development/qwen3-asr-accuracy.md)).
 - [v0.5.1 release notes](releases/v0.5.1.md) ([runtime upgrades](development/V0_5_1_RUNTIME_UPGRADES.md))
 - [v0.5.0 release notes](releases/v0.5.0.md)
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
-- [v0.5.0–v0.5.3 qualification record and open gates](development/V0_5_QUALIFICATION.md)
+- [v0.5.0–v0.5.4 qualification record and open gates](development/V0_5_QUALIFICATION.md)
 - [H-11 tracked documentation inventory](development/H11_TRACKED_DOC_INVENTORY.md)
 - [v0.4.0 qualification record](development/V0_4_QUALIFICATION.md)
 - [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.
