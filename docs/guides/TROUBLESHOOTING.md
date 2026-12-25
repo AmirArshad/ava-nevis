@@ -144,7 +144,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 **Symptom:** A model card shows **Needs more memory**, **Tight fit**, **Unload loaded model?**, **Chat only on this device**, or switching models pauses briefly before answering.
 
-**Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading, validating, or downloading another model that needs graphics memory, it can prompt **Unload & Continue** and waits for the previous model process to exit and release memory. Some models may also be Chat-only for certain languages or platforms until summary language checks pass.
+**Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading, validating, or downloading another model that needs graphics memory, it can prompt **Unload & Continue** and waits for the previous model process to exit and release memory. Some models may also be Chat-only on some platforms.
 
 **What to do:**
 - Click **Unload & Continue** when prompted, or click **Unload** in the Chat header (or **Free memory** on the model card in Settings) to release memory right away.
@@ -291,13 +291,13 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 
 **Symptom:** A transcript made with `v0.5.1` to `v0.5.3` on Windows or Linux holds a few wrong words, or nothing, although the audio is fine.
 
-**Cause:** On x64 processors without the VNNI instruction set, Parakeet v3 on the processor could calculate wrongly without an error. Macs and transcription on an NVIDIA graphics card are not affected. `v0.5.4` tests the processor before each transcription and calculates exactly where that is needed.
+**Cause:** On x64 processors without the VNNI instruction set, Parakeet v3 on the processor could calculate wrongly without an error. Macs and transcription on an NVIDIA graphics card are not affected. `v0.5.4` tests the processor before each transcription and calculates exactly where that is needed, which is slower there. This was checked in an emulation, not yet on such a computer.
 
 **What to do:** Update to `v0.5.4` or later. The old transcript stays as it is, because a finished recording cannot be transcribed a second time. Import its audio as a new recording:
 
-1. Open **Settings → Storage & Data → Open data folder**, then the `recordings` folder. Each recording is a file named `meeting_<date>_<time>.opus`.
-2. Open **History** and select **Import audio**. Choose that file, then select **Import and transcribe**.
-3. The new recording appears in History beside the old one, named after the file. Tags, speaker names and the summary of the old recording are not copied. Delete the old recording when you no longer need it.
+1. Open **Settings → Storage & Data → Open data folder**, then the `recordings` folder. A recording is usually a file named `meeting_<date>_<time>.opus`. Copy the file to a folder you can find again, such as Downloads.
+2. Open **History** and select **Import audio**. Choose the copy, then select **Import and transcribe**.
+3. The new recording appears at the top of History with today's date, named after the file. The date, title, tags, speaker names and summary of the old recording are not copied. Keep the old recording if you need its date or its original audio.
 
 ---
 

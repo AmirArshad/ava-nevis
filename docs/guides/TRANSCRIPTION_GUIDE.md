@@ -18,7 +18,7 @@ You can record before a transcription model is ready by choosing **Record audio 
 
 Parakeet v3 automatically detects spoken language across Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. The picker defaults to **Auto-detect**. A manually selected language labels the recording. It does not steer recognition.
 
-Changing Settings does not rewrite a saved recording request. Existing transcripts in languages outside this list remain readable, searchable and exportable. Retry is unavailable when a recording's saved language is unsupported.
+Changing Settings does not rewrite a saved recording request. Existing transcripts in languages outside this list remain readable, searchable and exportable. Retry is unavailable when no engine that is set up can transcribe the recording's language.
 
 A finished recording cannot be transcribed a second time. To get a new transcript, import its audio file as a new recording; see [Troubleshooting](TROUBLESHOOTING.md#transcript-is-garbled-or-empty-parakeet-v3-on-the-processor).
 
