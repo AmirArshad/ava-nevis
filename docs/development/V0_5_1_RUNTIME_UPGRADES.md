@@ -195,6 +195,8 @@ build also transcribed a 5-minute file on CUDA and CPU and answered in Chat.
 
 Not run: Linux CUDA, macOS Metal.
 
+*Measured on macOS Metal on `2026-12-25`, for `v0.5.4`:* Qwen3.5 9B, three runs per cell. It stays off on macOS: the long prompt was as good and used 477 MiB less, but the summaries of the same text missed two of the limits set before the run ([numbers](V0_5_QUALIFICATION.md#quantized-cache-for-summaries--chat-on-metal-slice-52)). Linux CUDA is still not run.
+
 ## onnx-asr 0.13.0 and Silero VAD v6.3 — held
 
 `onnx-asr 0.12.0` and the pinned VAD (`b3e3ee3c`) stay. 0.13.0 rewrites the VAD and moves

@@ -4,6 +4,65 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
+
+A short check on purpose: each check ran once, by script, on the packaged app, with test profiles and made-up recordings spoken by the system voices. Only the cache measurement at the end ran three times per cell.
+
+**Code under test.** The build is from `f9c2773c`. The commits that came after it on the branch, up to `eca0e493`, change one recorder file that only Windows uses and the package list of the Linux `.deb` with its verify script. macOS uses neither, so the app was not built again. The package version was still `0.5.3`. The full suite is on record for this code from Phases 4 and 4b and was not repeated, because this phase changed no code.
+
+**System.** Apple M4 Pro, 48 GB, macOS `26.7.4`. The output volume was at zero during every recording: desktop audio is captured before the volume control, so the recordings were silent in the room.
+
+**Outcome:** the finished app works on the Mac, and nothing needed a fix. The quantized cache for Summaries & Chat stays off on macOS. Open: notarization, which belongs to the release.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `npm run build:mac` with an empty `build/resources`, then both verify scripts | Passed. The build, `verify:mac:packaged`, `verify:mac:installer` and `codesign --verify --deep --strict` all exit 0. Signed with the Developer ID certificate and a secure timestamp, and not notarized, so Gatekeeper refuses it as expected ("Unnotarized Developer ID"). DMG `1,007,225,359` bytes, SHA-256 `2bf24f267f346f5fb4865b9fd859208a3329568abbae53f9b7604e0dd94e5c09`. ZIP `952,991,887` bytes, SHA-256 `a4e4a3cf76606fa0623f9e6ab8dcc47ab6ce6ddc323453bcaafdec77a6a30c25`. The build took 23 minutes, 19 of them for signing |
+| 2 | First start with an empty profile | Passed. The language step is the first of five. With Persian alone Qwen3-ASR is recommended, Parakeet v3 says "Can’t transcribe Persian", and Record will start with Persian. With Persian and Bulgarian each engine names the language it can take, and Record starts with Auto-detect |
+| 3 | No transcription model installed | Passed. Record and the prompt before a recording say "Transcription isn’t set up" and name no engine. A 9 s recording of desktop audio is saved as audio only |
+| 4 | The set-up button in Chat, as the first opening of Settings | Passed. It lands on the Summaries & Chat card, with the focus on the card and the card in view |
+| 5 | Qwen3-ASR 0.6B set up with its Download button in Settings and chosen there, then **Transcribe** on the audio-only recording | Passed. Set up in 22 s. The recording was transcribed with Qwen3-ASR in 4 s, word for word |
+| 6 | A profile with the models of an older install: Repair of the summary runtime | Passed in 6 s, to `llama.cpp` `b13171` |
+| 7 | Import of a WAV, an MP3 and an Opus file | Passed. English, Italian and German speech, each transcribed correctly with Parakeet v3 in 3 to 6 s, with the right language found |
+| 8 | Summaries with Qwen3.5 9B | Passed. The Italian recording got an Italian summary with one click (25 s) and an English one after English was chosen; the English recording got an English one. Each saved summary has its run stats (runtime build, context size, one chunk, two prompts, no second try) |
+| 9 | Chat | Passed. An English question was answered in 10 s with three sources. "Please answer in French from now on. When does the shop open?" was asked ten times, each in a new chat: ten answers in French, each with a source. None of them left out a paragraph, so the note for a left-out paragraph, and its copy and export, were not seen in the app; they stay covered by tests. The ZIP export held all eleven chats and no local path |
+| 10 | A download that breaks and goes on: the smallest summary model (`2,556,640,128` bytes) through a local proxy that cut the connection once, after 900 MB | Passed. The download went on by itself from the partial file. The second connection carried 1,668 MB, and 2,568 MB passed the proxy in all, so nothing was fetched twice. The model was verified and ended Ready |
+| 11 | Recorder timing after a held helper: ScreenCaptureKit forced, the helper held for 5 s during a 51 s recording of desktop audio with a beep every half second | Passed. The beeps after the hold are 0.1 ms from the place of those before it, and the file is as long as the recording within 0.01 s. The three beeps the system kept during the hold are in their place; the seven that played during the rest of the hold are missing, as expected. A run without a hold found all 98 beeps, also within 0.1 ms. ScreenCaptureKit was forced in a copy of the built app; the build in `dist` was not changed |
+| 12 | A library made with the published `v0.5.3` (three recordings), opened with the new build | Passed. The set-up did not come back, all three recordings are listed, a search finds each of them (English and Italian words), a transcript opens, Parakeet v3 is ready without Repair, and "your languages" is filled in with English. A new import works beside the old recordings. All 13 old recording files have the same hashes as before; only the library file changed, for the new recording |
+
+### Quantized cache for Summaries & Chat on Metal (slice `5.2`)
+
+The pass limits were written down before the first run. `q8_0` counts as clearly good only when every run finishes; when it finds at most one planted fact fewer in the long prompt and at most two fewer in the summaries; when it reads and writes at 95% or more of the default speed, a summary takes at most 10% longer and needs at most one second try more; when it saves at least 300 MiB; and when the prompt cache costs under 1% of a summary. Otherwise it stays off.
+
+Qwen3.5 9B was measured, the only model of the list in `src/ai-addon/summary-kv-cache.js` that is installed on this Mac. `llama.cpp` `b13171` on Metal, a context of 32,768, the server flags the app itself uses, a fresh server for every run, and the two cache types took turns. The text is a made-up meeting of 76 minutes with 12 planted facts.
+
+**Test A, one long prompt** (29,992 tokens, 12 questions), the method of the Windows measurement:
+
+| Three runs each | Default cache (`f16`) | `q8_0` |
+|---|---|---|
+| Facts recalled, of 12 | 12, 12, 12 | 12, 12, 12 |
+| Reading the prompt, tokens/s | 361, 353, 352 | 356, 355, 352 |
+| Writing the answer, tokens/s | 31.1, 31.0, 30.9 | 34.3, 34.1, 34.0 |
+| Memory of the server after loading, and at its highest, MiB | 1,278 and 1,514 | 801 and 1,037 |
+
+**Test B, the app's own summary** of the same text, with the `detailed` profile and the run stats:
+
+| Three runs each | Default cache (`f16`) | `q8_0` |
+|---|---|---|
+| Facts in the summary, of 12 | 12, 6, 11 | 7, 7, 12 |
+| Time, s | 365, 388, 337 | 388, 373, 451 |
+| Second tries | 2, 2, 1 | 2, 2, 3 |
+| Splits | 0 | 0 |
+| Highest memory of the server, MiB | 2,481 | 2,012 |
+| Time between two requests, as a share of the summary | 0.1% | 0.1% |
+
+**Decision: the cache stays off on macOS,** as it ships today, and no code changed. Test A passed every limit: the same facts, the same reading speed, 10% faster writing and 477 MiB less memory. Test B missed two limits: the three `q8_0` summaries found 26 facts against 29 (the limit was two fewer), and they needed 7 second tries against 5 (the limit was one more). Its other limits held: every summary finished, and the middle one took 6% longer. The memory is the process's own (`phys_footprint`); the model file is mapped from disk and is not in it. The time between two requests is an upper limit for the prompt cache, which removed and stored entries of 210 to 766 MiB in every run with both cache types.
+
+What stands behind the miss is not the cache alone. In every one of the six summaries the first try of the first chunk ran into the output limit of 2,600 tokens and was written again more concisely, and the shorter second version keeps fewer facts: three of the four runs in which both chunks were written again found 6 or 7 facts (the fourth found 12), and the two runs that kept one chunk as first written found 11 and 12. With `q8_0` the second chunk was written again in 3 of 3 runs, with the default cache in 1 of 3. Three runs cannot tell whether that is the cache or chance, so the result is "not clearly good". Between 34% and 66% of the time of each summary went into first tries that were thrown away; that is the open item about long recordings in `todo.md`, and the measurement is worth repeating once it is solved.
+
+**Not tested on the Mac in this phase:** notarization and the first opening of a downloaded DMG; a recording with the microphone, which would have recorded the room at night (desktop audio only); an unplugged microphone or output, sleep and a headset; Speaker Identification; a Retry from Qwen3-ASR back to Parakeet v3; a summary with a second model, although one was downloaded; the other three models of the cache list, which are not installed here; and the Chat note for a left-out paragraph, which did not come up in ten tries.
+
+**For a person at the Mac, optional, nothing waits for it:** open the DMG from `dist` once and drag the app out, to see the window and the Gatekeeper message of a build that is not notarized; make one recording with the microphone and desktop audio and unplug or switch the microphone in the middle; close the lid for a minute during a recording; and ask Chat a question whose answer ends in a remark about something the recordings do not say, to see the note below a shortened answer and its copy button.
+
 ## v0.5.4 Phase 6: short check on Windows (`2026-12-25`)
 
 A short check on purpose: each check ran once, by script, on the packaged app. It is not a qualification round like the one for `v0.5.3`. All runs used test profiles and synthetic speech.
