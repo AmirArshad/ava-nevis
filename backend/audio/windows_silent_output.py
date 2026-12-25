@@ -21,8 +21,8 @@ from .track_placement import PAUSE_SECONDS, TrackPlacement
 LOOPBACK_SUFFIX = " [Loopback]"
 # A pause in which the track and the clock are this far apart is measured again.
 REMEASURE_SECONDS = 0.05
-# Windows mixes in float, and PortAudio adds noise when it makes 16 bits of it. Silence then holds
-# values up to 2 (-84 dB), measured on all eight outputs of one computer.
+# Silence arrives with noise of up to 2 steps (-84 dB) when Windows mixes in float and the recorder
+# asks for 16 bits. Measured on eight outputs of one computer; which step adds the noise is not known.
 SILENCE_PEAK = 2
 
 

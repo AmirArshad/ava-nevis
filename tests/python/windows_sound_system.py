@@ -115,7 +115,7 @@ class Stream:
 
 class SoundSystem:
     def __init__(self, devices, rate=RATE, dither=False):
-        # Real devices play float samples. PortAudio adds up to two steps of noise when it makes 16 bits of them.
+        # On real devices silence arrives with up to two steps of noise, because the mix of Windows is float.
         self.noise = np.random.default_rng(1) if dither else None
         self.devices = [dict(item, defaultSampleRate=float(rate)) for item in devices]
         self.mix_rate = rate
