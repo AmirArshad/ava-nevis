@@ -2,7 +2,7 @@
 
 ## Current release: v0.5.4
 
-[v0.5.4](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.4) was published on `2026-12-25` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.4.md), [status](#v054--runtime-upgrades-and-recorder-timing)). Next planned release: `v0.6.0`, private sync (see the milestones below), then [v0.6.1](#v061--storage-location-and-importrestore).
+[v0.5.4](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.4) was published on `2026-12-25` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.4.md), [status](#v054--runtime-upgrades-and-recorder-timing)). Next planned release: [`v0.5.5`](#v055--parity-with-the-iphone-and-ipad-app), parity with the iPhone and iPad app, then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
 
 ### v0.5.2 transcription
 
@@ -571,6 +571,46 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 - [ ] **The text limits proposed for 6 and 17:** reading only a part of a transcript can change the language that is found.
 - [ ] **The low findings of the audit** (a passive Qwen3-ASR status that measures storage, waits in the recorder watchdogs, small repeated reads and allocations).
 
+### v0.5.5 — Parity with the iPhone and iPad app
+
+Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. Not started. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
+
+**Nothing is lost silently**
+
+- [ ] **Ask before a new transcript removes speaker names or edited text.** Today **Re-transcribe from audio** in the export window replaces both without a question.
+- [ ] **Discard asks clearly and works on a full disk.** Today both the button and the way out of the question can read "Cancel".
+- [ ] **Audio is never deleted only because its capture index is missing,** and macOS forces the saved file fully to disk before the raw audio goes.
+- [ ] **A delete takes the whole recording.** A file of the same name in another format can bring a deleted recording back at the next scan *(from reading)*. Say when a file is still in use, and that Chat answers keep what they quoted.
+- [ ] **Limits on imported audio:** sample rate, length, output size and free space. A small file that claims a false sample rate can grow a thousandfold.
+- [ ] **Subtitle export is valid for any text.** One pass turns `--->` into `-->`, which breaks WebVTT and SRT, and WebVTT needs `&` and `<` escaped (`src/renderer/subtitle-export-helpers.js`). Moved here from `v0.6.0`.
+
+**Recently Deleted and Needs attention**
+
+- [ ] **Recently Deleted.** A deleted recording can be restored for 30 days, with its transcript, names and summary. `meetings.json` keeps its format, and `v0.5.4` can still open the library. Needs proof on Windows, macOS and Linux: interrupted deletes and restores, files in use, a wrong clock, going back to `v0.5.4`.
+- [ ] **Needs attention.** A block at the top of History lists what the app could not use, with the reason: captures, a damaged recording list, missing audio, files kept in doubt. Shown only when there is something.
+
+**Recording**
+
+- [ ] **Recording time left,** counting the space that Stop needs, and a visible warning.
+- [ ] **Say what happened after Stop or Discard,** also for audio only. Today that goes to a closed log.
+
+**Interface.** The desktop keeps its own identity: the rail, coal and slate surfaces, hairlines, lilac accent, monospaced times and the capsule-bar visualizer stay. Each item needs a short design check against the brand before code. The first ones moved here from `v0.6.0`.
+
+- [ ] **Recording facts in one compact row.** Today the detail view splits them, and the header of the transcript file is drawn as if "File", "Date" and "Duration" were speakers (`src/renderer/history-detail-helpers.js`). Group date, duration, language and tag near the title in one wrapping secondary row; keep warnings visible; put the engine and other provenance behind a labelled disclosure; collapse secondary commands into an overflow menu at narrow widths.
+- [ ] **The transcript follows playback.** Today time ranges are seekable (`src/renderer/history-speakers.js`) and a citation is centred and highlighted for a few seconds (`src/renderer/history-detail.js`), but nothing follows the audio. Mark each segment as upcoming, current or played while audio plays, keep the current one in view until the person scrolls, then offer "Follow playback". Update only the segments whose state changed. Respect reduced motion and text selection, keep search and citation highlights independent, and never guess a time for a segment that has none.
+- [ ] **Tell speakers apart by colour.** Today every speaker name uses the one sky pill (`src/renderer/styles/05-transcript.css`). Cycle sky, emerald and the strong accent by speaker in order of first speech, keep the names and the rename control, and use a coloured edge or dot with primary text wherever tinted text would lose contrast.
+- [ ] **Stop button contrast.** White on `#b84c4c` measures 5.03 to 1 (`src/renderer/styles/10-visual-foundation.css`). Dark `--surface-0` text on `--crimson` measures 5.77 to 1. Both pass; the change is a small improvement. Keep the split shape, the square, the label and the lilac idle state; check every interaction state.
+- [ ] **The visualizer never moves without audio behind it.** Today the bars advance on the last level for up to five seconds after levels stop (`src/renderer/audio-visualizer.js`), and the recorders send levels on a timer, so a microphone that stopped can look alive *(from reading)*. The recorders also have to say when audio last arrived. Advance the history only through levels that arrived, freeze when they run out, show a still amber warning and "No microphone audio is arriving" until it returns. Mute stays a separate state. Check this against the recording contract before changing it.
+- [ ] **One monospaced face on every platform: bundle Cascadia Mono.** Decided by the owner on `2026-12-25`. Today `--font-mono` (`src/renderer/styles/01-foundation.css`) asks the system for Cascadia Mono, so Windows shows it and macOS and Linux fall back to another face; the app ships no font file. Bundle the Cascadia Mono variable font from the official `microsoft/cascadia-code` release (SIL Open Font License 1.1, about 0.7 MB), load it with `@font-face` from the app's own files, keep the system faces as fallbacks, and add the licence to `THIRD_PARTY_NOTICES.md` and the release legal files. The iPhone and iPad app bundles the same file for the timer, timestamps and small labels. Check the packaged app on macOS, Windows and Linux, and that nothing is fetched from the network.
+- [ ] **A clearer player:** hours in long recordings, a sentence when the audio cannot be played, and names that a screen reader can use.
+- [ ] **Plain error messages** with the technical detail behind Details, and list rows and delete buttons that name the recording.
+
+**Downloads**
+
+- [ ] **Use the original when our model copy cannot be reached.** Today that stops the download; only a refusal or a server error moves on. A wrong size or checksum is refused from either source.
+- [ ] **The weekly download check and the [hosting page](docs/development/MODEL_HOSTING.md) cover the Core ML copy** that the iPhone and iPad app uses.
+- [ ] **Exact size, source and licence before every download.**
+
 ### v0.6.1 — Storage location and Import/Restore
 
 Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after private sync (`v0.6.0`) and is designed to work with it. The storage location is for the local library; the sync folder is separate.
@@ -590,17 +630,10 @@ Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after
 
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
+- [ ] **v0.5.5** — [parity with the iPhone and iPad app](#v055--parity-with-the-iphone-and-ipad-app).
 - [ ] **v0.6.0** — private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
-  - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with a 30-day Recently Deleted. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
+  - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released together with it. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
   - [ ] Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
-  - [ ] Subtitle export removes every `-->` from a cue. Today one pass turns `--->` into `-->`, which WebVTT forbids inside a cue and which breaks SRT readers (`src/renderer/subtitle-export-helpers.js`).
-  - [ ] **Interface: take what the iPhone and iPad app does better.** Decided by the owner on `2026-12-25`: where the two apps differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. The desktop keeps its own identity: the rail, coal and slate surfaces, hairlines, lilac accent, monospaced times and the capsule-bar visualizer stay. Each item needs a short design check against the brand before code.
-    - [ ] **Recording facts in one compact row.** Today the detail view splits date, duration and tag from language and the processing actions (`src/renderer/index.html`, the history detail header and toolbar). Group date, duration, language and input near the title in one wrapping secondary row; keep warnings visible; put the engine and other provenance behind a labelled disclosure; collapse secondary commands into an overflow menu at narrow widths.
-    - [ ] **The transcript follows playback.** Today time ranges are seekable (`src/renderer/history-speakers.js`) and a citation is centred and highlighted for a few seconds (`src/renderer/history-detail.js`), but nothing follows the audio. Mark each segment as upcoming, current or played while audio plays, keep the current one in view until the person scrolls, then offer "Follow playback". Update only the segments whose state changed. Respect reduced motion and text selection, keep search and citation highlights independent, and never guess a time for a segment that has none.
-    - [ ] **Tell speakers apart by colour.** Today every speaker name uses the one sky pill (`src/renderer/styles/05-transcript.css`). Cycle sky, emerald and the strong accent by speaker in order of first speech, keep the names and the rename control, and use a coloured edge or dot with primary text wherever tinted text would lose contrast.
-    - [ ] **Stop button contrast.** White on `#b84c4c` measures 5.03 to 1 (`src/renderer/styles/10-visual-foundation.css`). Dark `--surface-0` text on `--crimson` measures 5.77 to 1. Keep the split shape, the square, the label and the lilac idle state; check every interaction state.
-    - [ ] **The visualizer never moves without audio behind it.** Today the bars keep advancing on the last level for up to five seconds after levels stop arriving (`src/renderer/audio-visualizer.js`). Advance the history only through levels that arrived, freeze when they run out, show a still amber warning on a confirmed loss and restart cleanly. Mute stays a separate state. Check this against the recording contract before changing it.
-    - [ ] **One monospaced face on every platform: bundle Cascadia Mono.** Decided by the owner on `2026-12-25`. Today `--font-mono` (`src/renderer/styles/01-foundation.css`) asks the system for Cascadia Mono, so Windows shows it and macOS and Linux fall back to another face; the app ships no font file. Bundle the Cascadia Mono variable font from the official `microsoft/cascadia-code` release (SIL Open Font License 1.1, about 0.7 MB), load it with `@font-face` from the app's own files, keep the system faces as fallbacks, and add the licence to `THIRD_PARTY_NOTICES.md` and the release legal files. The iPhone and iPad app bundles the same file for the timer, timestamps and small labels. Check the packaged app on macOS, Windows and Linux, and that nothing is fetched from the network.
 - [ ] **v0.6.5** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
   - [ ] **Upgrade all components after an app update** — on the first launch after an update, one window offers **Upgrade All Components** instead of a separate Repair for each add-on.
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
