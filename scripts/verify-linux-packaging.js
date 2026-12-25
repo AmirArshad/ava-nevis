@@ -704,10 +704,11 @@ function parseDebControl(controlText) {
   return fields;
 }
 
-function parseDebDependencyNames(value) {
+// Whole entries, with alternatives and versions: which sound library apt picks depends on them.
+function parseDebDependencies(value) {
   return String(value || '')
     .split(',')
-    .map((entry) => entry.trim().split(/\s+\(/, 1)[0])
+    .map((entry) => entry.trim().replace(/\s+/g, ' '))
     .filter(Boolean);
 }
 
@@ -724,7 +725,7 @@ function assertDebControl(controlText, pkg = require('../package.json')) {
       fail(`deb control ${key} must be ${expectedValue}, got ${fields[key] || '(missing)'}`);
     }
   }
-  const depends = parseDebDependencyNames(fields.depends);
+  const depends = parseDebDependencies(fields.depends);
   if (depends.length === 0) {
     fail('deb control has no Depends entries');
   }

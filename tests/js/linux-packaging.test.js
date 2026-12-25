@@ -204,7 +204,10 @@ test('Linux package targets are x86_64 AppImage, pacman, and one experimental de
 test('deb depends are explicit and omit appindicator, ffmpeg, and deferred AI runtimes', () => {
   const depends = getJustifiedDebDepends(packageJson);
   assert.deepEqual(depends, [
-    'libasound2',
+    // Ubuntu 24.04 and newer have no package called libasound2, and apt then takes
+    // liboss4-salsa-asound2, which lacks functions the app needs to start. The version
+    // keeps that stand-in out, because it provides the name without a version.
+    'libasound2t64 | libasound2 (>= 1.0.17)',
     'libatspi2.0-0',
     'libgtk-3-0',
     'libnotify4',
@@ -717,6 +720,10 @@ test('assertDebControl pins package identity, architecture, version, and justifi
   assert.throws(
     () => assertDebControl(control.replace('libpulse0', 'libappindicator3-1'), packageJson),
     /unjustified|missing justified/i,
+  );
+  assert.throws(
+    () => assertDebControl(control.replace('libasound2t64 | libasound2 (>= 1.0.17)', 'libasound2'), packageJson),
+    /unjustified depends/
   );
   assert.throws(
     () => assertDebControl(control.replace('Architecture: amd64', 'Architecture: arm64'), packageJson),

@@ -115,6 +115,7 @@ SteamOS and other immutable images: use the AppImage from home storage. Do not d
 
 - Missing `pipewire-pulse` / Pulse session (vanilla Arch, incomplete installs).
 - No `/dev/fuse` or `fuse3` for the AppImage (containers, some locked-down images).
+- `.deb` up to v0.5.3 on Ubuntu 24.04 or newer without the desktop packages (server, minimal, WSL): the app stops at once with `undefined symbol: snd_device_name_get_hint`, because apt chose an incomplete sound library. `sudo apt install libasound2t64` repairs it. Newer packages ask for the right one.
 - Ubuntu AppArmor user-namespace restriction → AppImage `--no-sandbox` fallback.
 - Stock GNOME with no AppIndicator extension → no tray, minimize instead.
 - COSMIC tray/keyring bugs upstream.
