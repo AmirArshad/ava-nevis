@@ -105,9 +105,9 @@ test('native binaries are finished without a shell, so any path stays one argume
 });
 
 test('on macOS a real binary in such a folder is stripped and signed, and still starts', {
-  // cc and strip come with the same developer tools.
+  // cc and strip come with the same developer tools. A hosted run never skips: without them it fails.
   skip: (process.platform !== 'darwin' && 'only macOS signs')
-    || (spawnSync('xcode-select', ['-p']).status !== 0 && 'needs the developer tools of Apple'),
+    || (!process.env.CI && spawnSync('xcode-select', ['-p']).status !== 0 && 'needs the developer tools of Apple'),
 }, (t) => {
   const dir = tempDir(t, 'avanevis $(touch pwned) "q" & \'b\' ');
   const binary = path.join(dir, 'tool');
@@ -115,7 +115,8 @@ test('on macOS a real binary in such a folder is stripped and signed, and still 
   // run a copy of one that is signed again. Everything the app ships is plain arm64, like this.
   const source = path.join(dir, 'tool.c');
   fs.writeFileSync(source, '#include <stdio.h>\nint main(void) { puts("started"); return 0; }\n');
-  execFileSync('cc', ['-o', binary, source]);
+  execFileSync('cc', ['-arch', 'arm64', '-o', binary, source]);
+  assert.equal(execFileSync('lipo', ['-archs', binary], { encoding: 'utf8' }).trim(), 'arm64');
   finishStagedBinary(binary);
   assert.match(execFileSync('codesign', ['-d', '--entitlements', ':-', binary], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), /com\.apple\.security\.inherit/);
   assert.equal(execFileSync(binary, { encoding: 'utf8' }), 'started\n');
