@@ -343,11 +343,12 @@ function createQwen3AsrJob(context) {
       fsModule: fs,
       cancelSignal: signal,
       rootDir: userDataDir,
+      reuseVerifiedHashes: true,
     });
     const runtimeVerified = await verifyQwen3AsrRuntimeFilesImplementation(
       runtimeDir,
       runtimeAdmission.runtime,
-      { fsModule: fs, cancelSignal: signal, rootDir: userDataDir },
+      { fsModule: fs, cancelSignal: signal, rootDir: userDataDir, reuseVerifiedHashes: true },
     );
     throwIfInterrupted();
     const modelPath = resolveQwen3AsrModelFilePath(modelDir, modelSpec);

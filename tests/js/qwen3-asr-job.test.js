@@ -112,7 +112,8 @@ test('a job runs its steps in order and returns the committed meeting', async (t
   assert.deepEqual([checkedModel, spec.id, checkedRuntime, runtimeSpec.id],
     [modelDir, MODEL.id, getQwen3AsrRuntimeDir(harness.userDataDir, runtime.id), runtime.id]);
   for (const options of [modelOptions, runtimeOptions]) {
-    assert.deepEqual([options.rootDir, options.fsModule, options.cancelSignal.aborted], [harness.userDataDir, harness.context.fs, false]);
+    assert.deepEqual([options.rootDir, options.fsModule, options.cancelSignal.aborted, options.reuseVerifiedHashes],
+      [harness.userDataDir, harness.context.fs, false, true]);
   }
   assert.deepEqual([harness.calls['GPU check'][0].allowLiveProbe, harness.calls['GPU check'][0].cancelSignal], [true, modelOptions.cancelSignal]);
 });

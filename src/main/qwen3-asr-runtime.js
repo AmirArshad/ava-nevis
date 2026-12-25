@@ -27,6 +27,9 @@ const WINDOWS_AVX2_CHECK_SCRIPT = 'Add-Type -TypeDefinition \'using System.Runti
 let cachedSystemAvx2 = null;
 let cachedSystemAvx2Promise = null;
 
+// Hashes that transcription jobs matched in this process, by checked folder and file. Never written to disk.
+const jobHashEvidence = new Map();
+
 function fail(code, message) {
   const error = new Error(message);
   error.code = code;
@@ -691,9 +694,73 @@ function scanExtractTreeAndListFiles(rootDir, fsModule, code, label) {
 }
 
 /**
- * Full SHA-256 verification of all pinned model files for a Qwen3-ASR model.
+ * Gives a check the hashes remembered for its folder, or null when the caller did not ask for reuse.
+ * A failed check, with or without reuse, forgets the whole folder, so the next job hashes all of it again.
  */
-async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, cancelSignal = null, rootDir = null } = {}) {
+async function withJobHashEvidence(checkedDir, reuseVerifiedHashes, check) {
+  const key = path.resolve(String(checkedDir || ''));
+  let evidence = null;
+  if (reuseVerifiedHashes === true) {
+    evidence = jobHashEvidence.get(key) || new Map();
+    jobHashEvidence.set(key, evidence);
+  }
+  try {
+    return await check(evidence);
+  } catch (error) {
+    if (!error || error.code !== 'AI_ADDON_SETUP_CANCELLED') {
+      jobHashEvidence.delete(key);
+    }
+    throw error;
+  }
+}
+
+function hashFingerprint(stat, sha256) {
+  const values = [stat.size, stat.mtimeMs, stat.ctimeMs];
+  return values.every(Number.isFinite) ? [...values, sha256].join(':') : null;
+}
+
+/**
+ * True when the file has the pinned SHA-256. With `evidence`, a file that matched before is not read again
+ * while its size and times are the same. `stat` must be taken before this call.
+ */
+async function fileMatchesSha256(filePath, stat, sha256, { fsModule, cancelSignal, evidence }) {
+  if (!evidence) {
+    return await hashFileSha256(filePath, fsModule, cancelSignal) === sha256;
+  }
+  if (cancelSignal && cancelSignal.aborted) {
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+  }
+  const fingerprint = hashFingerprint(stat, sha256);
+  if (fingerprint && evidence.get(filePath) === fingerprint) {
+    return true;
+  }
+  evidence.delete(filePath);
+  if (await hashFileSha256(filePath, fsModule, cancelSignal) !== sha256) {
+    return false;
+  }
+  let after = null;
+  try {
+    after = (fsModule.lstatSync || fsModule.statSync)(filePath);
+  } catch (_error) {
+    // The bytes matched. A file that is gone now is only not remembered.
+  }
+  if (fingerprint && after && hashFingerprint(after, sha256) === fingerprint) {
+    evidence.set(filePath, fingerprint);
+  }
+  return true;
+}
+
+/**
+ * SHA-256 verification of all pinned model files for a Qwen3-ASR model. Every file is hashed, unless a
+ * transcription job sets `reuseVerifiedHashes`.
+ */
+async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { reuseVerifiedHashes = false, ...options } = {}) {
+  return withJobHashEvidence(modelDir, reuseVerifiedHashes, (evidence) => (
+    checkQwen3AsrModelFiles(modelDir, modelSpec, { ...options, evidence })
+  ));
+}
+
+async function checkQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, cancelSignal = null, rootDir = null, evidence }) {
   if (!modelDir || !modelSpec || !Array.isArray(modelSpec.files) || modelSpec.files.length === 0) {
     throw fail('QWEN3_ASR_ARTIFACT_INVALID', 'Qwen3-ASR model specification is incomplete.');
   }
@@ -742,22 +809,28 @@ async function verifyQwen3AsrModelFiles(modelDir, modelSpec, { fsModule = fs, ca
         `Qwen3-ASR model file ${file.path} size mismatch (${stat.size} vs ${file.sizeBytes}).`,
       );
     }
-    const digest = await hashFileSha256(filePath, fsModule, cancelSignal);
-    if (digest !== file.sha256) {
+    if (!await fileMatchesSha256(filePath, stat, file.sha256, { fsModule, cancelSignal, evidence })) {
       throw fail(
         'QWEN3_ASR_ARTIFACT_INVALID',
         `Qwen3-ASR model file ${file.path} failed SHA-256 verification.`,
       );
     }
-    verified.push({ path: file.path, sizeBytes: stat.size, sha256: digest });
+    verified.push({ path: file.path, sizeBytes: stat.size, sha256: file.sha256 });
   }
   return { ok: true, modelId: modelSpec.id, files: verified };
 }
 
 /**
- * Full SHA-256 and tree verification of an installed Qwen3-ASR runtime.
+ * SHA-256 and tree verification of an installed Qwen3-ASR runtime. Every file is hashed, unless a
+ * transcription job sets `reuseVerifiedHashes`.
  */
-async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = fs, cancelSignal = null, rootDir = null } = {}) {
+async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { reuseVerifiedHashes = false, ...options } = {}) {
+  return withJobHashEvidence(runtimeDir, reuseVerifiedHashes, (evidence) => (
+    checkQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { ...options, evidence })
+  ));
+}
+
+async function checkQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = fs, cancelSignal = null, rootDir = null, evidence }) {
   if (!runtimeDir || !runtimeSpec || !runtimeSpec.id || !runtimeSpec.executableRelativePath) {
     throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime specification is incomplete.');
   }
@@ -827,8 +900,7 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
     if (archiveStat.size !== runtimeSpec.sizeBytes) {
       throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime archive size mismatch.');
     }
-    const archiveDigest = await hashFileSha256(archivePath, fsModule, cancelSignal);
-    if (archiveDigest !== runtimeSpec.sha256) {
+    if (!await fileMatchesSha256(archivePath, archiveStat, runtimeSpec.sha256, { fsModule, cancelSignal, evidence })) {
       throw fail('QWEN3_ASR_RUNTIME_INVALID', 'Qwen3-ASR runtime archive failed SHA-256 verification.');
     }
   }
@@ -902,8 +974,7 @@ async function verifyQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = 
     if (stat.size !== entry.sizeBytes) {
       throw fail('QWEN3_ASR_RUNTIME_INVALID', `Qwen3-ASR runtime file ${entry.path} size mismatch.`);
     }
-    const digest = await hashFileSha256(filePath, fsModule, cancelSignal);
-    if (digest !== entry.sha256) {
+    if (!await fileMatchesSha256(filePath, stat, entry.sha256, { fsModule, cancelSignal, evidence })) {
       throw fail('QWEN3_ASR_RUNTIME_INVALID', `Qwen3-ASR runtime file ${entry.path} failed SHA-256 verification.`);
     }
     if (normalizedRel === expectedRelExe) {
