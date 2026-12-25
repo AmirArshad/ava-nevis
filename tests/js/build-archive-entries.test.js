@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -104,13 +104,21 @@ test('native binaries are finished without a shell, so any path stays one argume
   }
 });
 
-test('on macOS a real binary in such a folder is stripped and signed', { skip: process.platform !== 'darwin' }, (t) => {
+test('on macOS a real binary in such a folder is stripped and signed, and still starts', {
+  // cc and strip come with the same developer tools.
+  skip: (process.platform !== 'darwin' && 'only macOS signs')
+    || (spawnSync('xcode-select', ['-p']).status !== 0 && 'needs the developer tools of Apple'),
+}, (t) => {
   const dir = tempDir(t, 'avanevis $(touch pwned) "q" & \'b\' ');
   const binary = path.join(dir, 'tool');
-  fs.copyFileSync('/usr/bin/true', binary);
+  // Built here and not copied from the system: the programs of Apple are arm64e, and macOS 15 does not
+  // run a copy of one that is signed again. Everything the app ships is plain arm64, like this.
+  const source = path.join(dir, 'tool.c');
+  fs.writeFileSync(source, '#include <stdio.h>\nint main(void) { puts("started"); return 0; }\n');
+  execFileSync('cc', ['-o', binary, source]);
   finishStagedBinary(binary);
   assert.match(execFileSync('codesign', ['-d', '--entitlements', ':-', binary], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), /com\.apple\.security\.inherit/);
-  execFileSync(binary);
+  assert.equal(execFileSync(binary, { encoding: 'utf8' }), 'started\n');
 });
 
 test('no build script starts a shell', () => {

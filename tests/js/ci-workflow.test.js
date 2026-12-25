@@ -317,10 +317,12 @@ test('the macOS Python test step fails instead of skipping when it would not use
     const staged = path.join(root, 'build', 'resources', 'ffmpeg', 'ffmpeg');
     // Stands in for Python: answers the ffmpeg lookup from the PATH, and says when the tests start.
     script(path.join(tools, 'python'), 'if [ "$1" = -c ]; then command -v ffmpeg || echo None; else echo "tests started: $*"; fi');
-    // GitHub runs a step without a named shell as "bash -e".
-    const run = () => spawnSync('bash', ['-e', '-c', step.run], {
+    // GitHub runs a step without a named shell as "bash -e". With -c, bash takes the stdin that Node
+    // gives it for a remote login and reads ~/.bashrc, which can change the PATH. --norc stops that.
+    fs.writeFileSync(path.join(root, '.bashrc'), 'echo "read .bashrc"; exit 9\n');
+    const run = () => spawnSync('bash', ['--norc', '-e', '-c', step.run], {
       cwd: root,
-      env: { PATH: `${tools}:/usr/bin:/bin` },
+      env: { HOME: root, PATH: `${tools}:/usr/bin:/bin` },
       encoding: 'utf8',
     });
 
@@ -565,7 +567,7 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       }
       const outFile = path.join(tempRoot, `out-${Math.random()}.txt`);
       fs.writeFileSync(outFile, '');
-      execFileSync('bash', ['-c', filterStep.run], {
+      execFileSync('bash', ['--norc', '-c', filterStep.run], {
         cwd: repo,
         env: {
           ...process.env,
