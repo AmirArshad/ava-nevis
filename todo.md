@@ -2,7 +2,7 @@
 
 ## Current release: v0.5.4
 
-[v0.5.4](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.4) was published on `2026-12-25` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.4.md), [status](#v054--runtime-upgrades-and-recorder-timing)). Next planned release: [v0.5.5](#v055--storage-location-and-importrestore).
+[v0.5.4](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.4) was published on `2026-12-25` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.4.md), [status](#v054--runtime-upgrades-and-recorder-timing)). Next planned release: `v0.6.0`, private sync (see the milestones below), then [v0.6.1](#v061--storage-location-and-importrestore).
 
 ### v0.5.2 transcription
 
@@ -67,7 +67,7 @@ Full architectural audit, upgrade matrix, and store submission design live in th
 - [x] **Workstream D — Tune the CPU-first experience** — *Complete (`2026-12-14`):* CPU pacing/status messaging landed (`c276bff`) and Parakeet v3 CPU (`int8`) default verified on clean Windows Sandbox CPU-only guests (Direct NSIS & Store MSIX, plus 6/6 passing CPU benchmark) alongside Linux Omarchy CPU-only (`H-9`).
 - [x] **Workstream E — Bundle audit & safe build-time trims** — *Linux, macOS, and Windows Direct NSIS & Store MSIX (`L-3`, `2026-12-13`, `b83d04a`) byte audits and verifications complete ([V0_5_BUNDLE_AUDIT.md](docs/development/V0_5_BUNDLE_AUDIT.md)).* Linux post-`L-2`/`L-2b`/`H-3`/`H-14` installers: AppImage `268.05 MB`, `pacman` `247.57 MB`, `deb` `203.06 MB`, `linux-unpacked` `715.10 MB` (`1,640` `.pyc`). macOS post-`H-3`/`H-14`/`H-15` notarized DMG: `1,029.12 MB` (`1,684` `.pyc`, `0` stale). Windows `L-3` Stage 1 removed `67` paths / `120,422,475` B (`114.84 MiB`), repeat `prepare-build` removed `0` bytes, Direct NSIS dropped to **`203,681,045` B** (`-25.17%` vs `272,188,943` B), Store `parakeetTrim` removed `301` paths / `20,332,461` B, Store MSIX dropped to **`690,537,855` B** (`-22.52%` vs `891,271,536` B), and `verify-windows-python-trim.js`, `verify-parakeet-base-runtime.js`, `verify-speakrs-packaging.js`, and `verify:msix` all passed. Decision **E1** is closed for `v0.5.0` by `H-13`; Decision **S1** is locked to `S1-A`.
 - [x] **Workstream F — Quality-of-life polish** — landed per-backend GPU setup wording + links in-app, pre-meeting `"Test mic"` live signal/silence preflight check, and obvious History export & search affordances (`47cc0d5`).
-- [x] **Workstream G — Portable ZIP64 Export & Broader Settings (`v0.5.0` slice)** — shipped human-readable streaming ZIP64 Export (recordings, transcripts, sidecars, chat histories, portable settings; no AI models; privacy warning + `manifest.json` SHA-256s; verified on macOS packaged app in `ba9483a`) plus low-risk Settings additions (disk usage + Open data folder, default capture mode, editable default language, default export format, clear transient caches) (`47cc0d5`, updated in `H-2`). Changeable user-data storage location (`recordings/` + `chat/`) and matching ZIP64 Import/Restore (Merge default + confirmed Replace-all) remain design-locked for [`v0.5.5`](#v055--storage-location-and-importrestore).
+- [x] **Workstream G — Portable ZIP64 Export & Broader Settings (`v0.5.0` slice)** — shipped human-readable streaming ZIP64 Export (recordings, transcripts, sidecars, chat histories, portable settings; no AI models; privacy warning + `manifest.json` SHA-256s; verified on macOS packaged app in `ba9483a`) plus low-risk Settings additions (disk usage + Open data folder, default capture mode, editable default language, default export format, clear transient caches) (`47cc0d5`, updated in `H-2`). Changeable user-data storage location (`recordings/` + `chat/`) and matching ZIP64 Import/Restore (Merge default + confirmed Replace-all) remain design-locked for [`v0.6.1`](#v061--storage-location-and-importrestore).
 
 ### Wave 2 — Store distribution architecture & Microsoft Store (`MSIX`, post-`v0.5.1` submission)
 
@@ -196,7 +196,7 @@ Fast-follow Direct release after `v0.5.1`, merged to `master` and tagged `v0.5.2
 
 ## Released: v0.5.3 — Summary fixes, code health & bug fixes
 
-Holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore, which were Phase 4, moved out on `2026-12-22` because the release had become too big; they are now [`v0.5.5`](#v055--storage-location-and-importrestore). The runtime upgrades, which were Phase 5, moved to [`v0.5.4`](#v054--runtime-upgrades-and-recorder-timing) the same day, so the summary fixes reach users sooner.
+Holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore, which were Phase 4, moved out on `2026-12-22` because the release had become too big; they are now [`v0.6.1`](#v061--storage-location-and-importrestore). The runtime upgrades, which were Phase 5, moved to [`v0.5.4`](#v054--runtime-upgrades-and-recorder-timing) the same day, so the summary fixes reach users sooner.
 
 Work ran on `release/0.5.3` in six phases: Phases 0, 1, 2, 3 and 6, and Phase R (code health) between Phase 2 and Phase 3. Phase 3 has a last, short part, 3C. Each phase is cut into slices, and the slice numbers below match the release plan, which holds the files, acceptance checks, lanes, open decisions and the orchestrator prompt. A phase is pushed only after `npm run test:all` passes and an adversarial review of the whole phase diff is done. `v0.5.3` ships as one release with all phases, and the lead stops for a go after each phase. Machines: Windows PC with RTX 4070, CachyOS on the same PC, M4 Pro MacBook Pro, and Omarchy on a 2013 MacBook Pro.
 
@@ -571,7 +571,9 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 - [ ] **The text limits proposed for 6 and 17:** reading only a part of a transcript can change the language that is found.
 - [ ] **The low findings of the audit** (a passive Qwen3-ASR status that measures storage, waits in the recorder watchdogs, small repeated reads and allocations).
 
-### v0.5.5 — Storage location and Import/Restore
+### v0.6.1 — Storage location and Import/Restore
+
+Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after private sync (`v0.6.0`) and is designed to work with it. The storage location is for the local library; the sync folder is separate.
 
 **Workstream G follow-up: changeable storage location & ZIP64 Import/Restore** — allow moving `recordings/` + `chat/` user-data storage location and add matching portable ZIP64 Import/Restore (Merge default + confirmed Replace-all). Not started; the locked design is unchanged. Moved out of `v0.5.3` on `2026-12-22`, first to `v0.6.0` and then to a release of its own, because it carries the highest risk of data loss. The slice numbers are the old ones. Slices `3.3`, `3.38` and `4.9` of `v0.5.3` come first.
 
@@ -589,7 +591,7 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
 - [ ] **v0.6.0** — private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
-  - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with a 30-day Recently Deleted. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code.
+  - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with a 30-day Recently Deleted. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
   - [ ] Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
   - [ ] Subtitle export removes every `-->` from a cue. Today one pass turns `--->` into `-->`, which WebVTT forbids inside a cue and which breaks SRT readers (`src/renderer/subtitle-export-helpers.js`).
 - [ ] **v0.6.5** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
