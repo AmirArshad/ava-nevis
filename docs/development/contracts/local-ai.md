@@ -16,7 +16,7 @@ Speakrs/Parakeet runtime pins retain their separate qualification requirements.
 
 No cloud transcription, diarization, summaries, telemetry, or background downloads. Speaker identification is Speakrs-only across Windows, macOS, and Linux, and is token-free (no Hugging Face token is required or used); Linux permits CUDA-only Speakrs with no CPU fallback.
 
-Catalogs own model refs, URLs, names, checksums, and runtime pins. Downloads are HTTPS and explicitly host-allowlisted; archives are hash-checked and traversal-guarded. Setup/validate full-hash catalog pins, compute rehashes changed fingerprints, and neither trusts user-writable `install.json`. Parakeet compute checks model, VAD and runtime catalog hashes before its live runtime probe (and before the guided speaker pass), reusing only process-local evidence for unchanged absolute path, size, mtime and ctime. Runtime tree checks remain live on every admission. A successful device probe is reused within the process (see [Parakeet device probe reuse](#parakeet-device-probe-reuse)). Summary sidecars are never removed after metadata commit.
+Catalogs own model refs, URLs, names, checksums, and runtime pins. Downloads are HTTPS and explicitly host-allowlisted; archives are hash-checked and traversal-guarded. Setup/validate full-hash catalog pins, compute rehashes changed fingerprints, and neither trusts user-writable `install.json`. Parakeet compute checks model, VAD and runtime catalog hashes before its live runtime probe (and before the guided speaker pass), reusing only process-local evidence for unchanged absolute path, size, mtime and ctime. Runtime tree checks remain live on every admission. Qwen3-ASR jobs reuse process-local hash evidence under the same rule (see [Qwen3-ASR local runtime and temp cleanup](#transcription-model-cache-and-offline-runtime)). A successful device probe is reused within the process (see [Parakeet device probe reuse](#parakeet-device-probe-reuse)). Summary sidecars are never removed after metadata commit.
 
 Summary models download through `huggingface_hub` (2.8.0) with `token=False` and Xet off, so no token is read, sent or written. A connection that breaks during a download continues with a range request. A download whose process ends starts again from the beginning: the library gives every attempt its own partial file and never reads an older one, and the next attempt first deletes the `*.incomplete` files left in its own download folder. Every file must match the pinned SHA-256 before it is moved into place.
 
@@ -479,7 +479,23 @@ probe cache without initiating a new hardware scan.
 For each verified archive, pin `extractedSha256` as the SHA-256 of compact UTF-8
 JSON containing one `[relativePosixPath, lowercaseSha256]` pair per regular file,
 sorted by path in ordinal order. Verify this pin before trusting the installed
-inventory, then hash each file again before execution. Main
+inventory, then check each file's SHA-256 before execution. A transcription job
+(`reuseVerifiedHashes: true`, off by default) may skip the hash of a model file,
+extracted program file or kept archive that an earlier job in this process matched
+against the same pinned SHA-256, while its absolute path, size, `mtimeMs` and `ctimeMs`
+are unchanged. A result is remembered only when the file's size and times are the same
+before and after hashing; a file without finite size and times is hashed every time.
+The results live in process memory only, never in `install.json`. The jail, link, size,
+`extract/` scan, install record and inventory checks run on every job. Set-up, Repair
+and Check setup always hash in full and never reuse a result. Any check that fails,
+theirs included, forgets the results of that model or runtime folder, so the next job
+hashes it again; a cancel keeps them. The Windows limit of the
+[summary checksum skip](#local-ai-add-ons-catalog-driven-and-explicit) applies here
+too: there a same-size rewrite with every time restored can skip the hash until a full
+check or a restart. Measured on `2026-12-25` with made-up files of the pinned sizes on
+an Apple Silicon Mac: the hashes of one job took 0.37 s with the 0.6B model and 0.57 s
+with the 1.7B model, and 1.25 s for the sizes of the Windows CUDA program; the model
+check of a second job fell from 337 ms to 0.2 ms. Main
 owns per-job temp directories under `<userData>/temp/qwen3-asr/`, cleans them
 after process settlement, and sweeps abandoned directories at startup via
 `cleanupQwen3AsrTempDirs`.
