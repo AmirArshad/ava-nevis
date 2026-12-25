@@ -114,7 +114,9 @@ class Stream:
 
 
 class SoundSystem:
-    def __init__(self, devices, rate=RATE):
+    def __init__(self, devices, rate=RATE, dither=False):
+        # Real devices play float samples. PortAudio adds up to two steps of noise when it makes 16 bits of them.
+        self.noise = np.random.default_rng(1) if dither else None
         self.devices = [dict(item, defaultSampleRate=float(rate)) for item in devices]
         self.mix_rate = rate
         self.packet = rate // 100
@@ -167,6 +169,8 @@ class SoundSystem:
                 packet = (np.full((self.packet, CHANNELS), 7, dtype=np.int16) if name == MIC
                           else heard[name.removesuffix(" [Loopback]")])
                 if packet is not None:
+                    if self.noise is not None and name != MIC:
+                        packet = packet + self.noise.integers(-2, 3, packet.shape, dtype=np.int16)
                     stream.deliver(packet)
 
 

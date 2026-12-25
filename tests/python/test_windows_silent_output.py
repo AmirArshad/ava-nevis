@@ -16,15 +16,16 @@ from windows_sound_system import (
 from backend.audio import track_spool
 from backend.audio.capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
 from backend.audio.capture_spool_runtime import load_track_pcm_array
-from backend.audio.windows_silent_output import LoopbackPlacement
+from backend.audio.track_placement import PAUSE_SECONDS
+from backend.audio.windows_silent_output import LoopbackPlacement, is_silence
 
 
 class Recording:
     """The real recorder on a made-up sound system. ``loopback`` is the index of the recorded device."""
 
     def __init__(self, tmp_path, monkeypatch, *, mode="desktop-only", outputs=(SPEAKERS,), loopback=None,
-                 failures=None, rate=RATE):
-        self.system = system = SoundSystem(device_list(*outputs), rate)
+                 failures=None, rate=RATE, dither=False):
+        self.system = system = SoundSystem(device_list(*outputs), rate, dither)
         system.failures = failures or {}
         self.messages = []
         install(monkeypatch, system, self.messages.append)
@@ -255,11 +256,31 @@ def test_a_stream_that_cannot_be_closed_does_not_stop_the_clean_up(recording):
 # --- what its silence means for the track ---------------------------------------------------------
 
 
-def test_a_recording_in_which_nothing_played_is_not_saved_as_silence(recording):
-    made = recording().start()
+@pytest.mark.parametrize("samples, silent", [
+    ([0, 0], True), ([0, 2, -2, 1], True), ([0, 3], False), ([0, -3], False), ([0, -32768], False), ([], True),
+])
+def test_the_noise_of_a_converted_format_is_silence(samples, silent):
+    assert is_silence(np.array(samples, dtype="<i2").tobytes()) is silent
+
+
+@pytest.mark.parametrize("dither", [False, True], ids=["exact-zeros", "dither"])
+def test_a_recording_in_which_nothing_played_is_not_saved_as_silence(recording, dither):
+    made = recording(dither=dither).start()
     made.system.run(5.0)
     with pytest.raises(RuntimeError, match=DESKTOP_ONLY_NO_AUDIO_MESSAGE[:20]):
         made.tracks()
+
+
+def test_a_pause_on_a_real_device_is_measured_by_the_clock(recording):
+    made = recording(dither=True).start()
+    made.system.play(1.0, 0.5)
+    made.system.play(9.0, 0.5)
+    made.system.run(12.0)
+    track = made.tracks()["desktop"]
+    hole = np.diff(np.flatnonzero(track[at(1.0):at(9.5)])).max()
+    assert hole > at(PAUSE_SECONDS), "the clock measured no pause"
+    sound = np.flatnonzero(np.abs(track) > 2)
+    assert abs(sound[0] - at(1.0)) <= PACKET and abs(sound[-1] - at(9.5)) <= PACKET
 
 
 def test_a_meeting_without_desktop_audio_writes_no_desktop_track(recording):

@@ -12,6 +12,7 @@ from __future__ import annotations
 import sys
 from typing import Any, List, Optional, Tuple
 
+import numpy as np
 import pyaudiowpatch as pyaudio
 
 from .track_placement import PAUSE_SECONDS, TrackPlacement
@@ -20,10 +21,15 @@ from .track_placement import PAUSE_SECONDS, TrackPlacement
 LOOPBACK_SUFFIX = " [Loopback]"
 # A pause in which the track and the clock are this far apart is measured again.
 REMEASURE_SECONDS = 0.05
+# Windows mixes in float, and PortAudio adds noise when it makes 16 bits of it. Silence then holds
+# values up to 2 (-84 dB), measured on all eight outputs of one computer.
+SILENCE_PEAK = 2
 
 
 def is_silence(pcm: bytes) -> bool:
-    return pcm.count(0) == len(pcm)
+    samples = np.frombuffer(pcm, dtype=np.int16)
+    # Not abs(): -32768 has no positive counterpart in 16 bits.
+    return not len(samples) or bool(samples.max() <= SILENCE_PEAK and samples.min() >= -SILENCE_PEAK)
 
 
 def _output_of(pa: Any, loopback_index: int) -> Optional[dict]:
