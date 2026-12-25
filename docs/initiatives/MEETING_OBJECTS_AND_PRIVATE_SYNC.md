@@ -1,6 +1,6 @@
 # Meeting objects and private sync — future initiative
 
-**Status:** Exploration only. Not scheduled for v2.10.
+**Status:** Planned for v0.6.0 (owner, 2026-12-25). No design or contract yet; the text below is the earlier exploration.
 
 ## Intent
 
