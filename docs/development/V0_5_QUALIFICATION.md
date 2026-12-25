@@ -102,6 +102,25 @@ A desktop-only recording in which nothing played was saved as a silent file, wit
 
 **Not tested on Windows:** signing, a PC with only CUDA 12 or without VNNI, Bluetooth headsets, a headset pulled out by hand, outputs at 96 and 192 kHz, exclusive-mode players, a library file held by another program, long paths, a build from a path with spaces, recording in the Store version, and the Windows App Certification Kit.
 
+## v0.5.4: short check on CachyOS (`2026-12-25`)
+
+A very short check on a real CachyOS desktop, by script, each check once: only what WSL could not show, which is the desktop, real sound devices and the graphics card. It is not a qualification round. All runs used a test profile.
+
+**Code under test:** `d9d819e5`, package version `0.5.4`. **System:** CachyOS with kernel `7.4.0-4-cachyos`, Hyprland `0.57.2` on Wayland, PipeWire `1.6.12`, WirePlumber `0.5.21`, NVIDIA GeForce RTX 4070 `12 GB` with driver `620.85.02`.
+
+**Outcome:** the app works on this desktop, and nothing needed a fix.
+
+| # | Check | Result |
+|---|---|---|
+| K1 | `npm ci`, `npm run build:linux`, the packaging check for all four forms, then start `dist/linux-unpacked` | Passed. AppImage, `.deb` and pacman package have version `0.5.4`. The window is a native Wayland window, the tray icon is active, and the start-up checks pass. The app logged no error of its own; Chromium wrote one line, that Wayland "is not compatible with Vulkan" |
+| K2 | Record 20 s with the default microphone (a USB webcam) and the default output (HDMI), with a quiet 1,000 Hz tone of 6 s on the output | Passed. The file is 20.2 s long, with 0 gaps filled for both sources. The tone is there while it played, and the sound of the microphone at about -40 dB before and after it. Only length and level were looked at, and the recording was deleted right after |
+| K3 | The synthetic English speech file of the tests, transcribed with Parakeet v3 on the graphics card, then search | Passed. Every sentence is there; one name is spelled "Zyra" instead of "Zira". Search finds a word of it. The saved result names `cuda`, and the driver listed the app's speech process with up to 3.0 GB. The app's log does not name the device |
+| K4 | One summary and one Chat question with Qwen3.5 9B on the graphics card | Passed. The summary took 4.8 s, the Chat answer 7.1 s with the model load, and it is right and has its source. `llama-server` used 6.3 GB on the card. The summary gave two tasks to a speaker by name, although the transcript has no speaker names |
+
+The models and the graphics card runtimes were copied from an existing installation, so no download or set-up was tried.
+
+**Not tested:** installing the packages, other microphones and outputs, Bluetooth, a microphone gap, a long recording, sleep, an old library, the import window, other languages, Qwen3-ASR, speaker identification and Omarchy.
+
 ## v0.5.4 Phase 6: Linux recorder and package in WSL (`2026-12-25`)
 
 **This ran in Arch Linux in WSL with made-up sound devices, not on a CachyOS or Omarchy desktop.** So no sound hardware, no Hyprland and no installed graphics driver were tested, and this is no claim that `v0.5.4` was tested on those systems. It was done because the new timing code of the Linux recorder had never run on a real sound server.
