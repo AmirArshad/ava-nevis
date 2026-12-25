@@ -117,6 +117,24 @@ A desktop-only recording in which nothing played was saved as a silent file, wit
 
 `npm run build:linux` made the AppImage, the `.deb` and the pacman package. On Arch the build needs `rustup` and `libxcrypt-compat`. Not tested here: the graphics card, summaries and Chat, a gap on the desktop side, a discard or mute during a gap, sleep, and real devices.
 
+## v0.5.4 `.deb` package on Ubuntu 24.04 in WSL (`2026-12-25`)
+
+**This ran in WSL, not on an Ubuntu desktop,** so `.deb` stays experimental. It was the first time the package was installed with `apt` instead of only being unpacked and inspected. **Packages under test:** the published `v0.5.3`, and a `v0.5.4` build of `0ef9f7cf`. **System:** a new Ubuntu 24.04 with a normal user, its own PipeWire with made-up devices, and a hidden screen.
+
+| # | Check | Result |
+|---|---|---|
+| U1 | `v0.5.3` on a system without a desktop, `sudo apt install ./AvaNevis-Setup-0.5.3.deb` | **Failed.** It installs without an error, but the app stops at once with `undefined symbol: snd_device_name_get_hint`. No package is called `libasound2` any more, and `apt` chose the incomplete `liboss4-salsa-asound2`. With `libasound2t64` there, as on the standard 24.04 desktop, the app starts as a normal user with the page sandbox on |
+| U2 | `v0.5.4` over the broken `v0.5.3`, plain `apt install` | Passed. `apt` puts `libasound2t64` in place of the stand-in, the app starts, and the language setting is kept |
+| U3 | Record 20 s, set up Parakeet v3, transcribe on the processor, search | Passed. The file is 20.08 s long and has both sources; the English text is right, and search finds a word of it |
+| U4 | `sudo apt remove avanevis` | Passed. Program, command, menu entry, icons and AppArmor profile are gone; all files of the recordings folder are unchanged |
+| U5 | `v0.5.4` with neither sound library installed | Passed. `apt` chooses `libasound2t64`, and the app starts |
+
+By `apt`'s own dependency check on package lists, without an installation, the new entry also chooses the right library on Ubuntu 22.04 and 26.04 and on Debian 13. `v0.5.3` makes the same wrong choice on an empty 26.04; the 26.04 desktop was not looked at.
+
+**One case is left:** if `libasound2-data` is installed beside the stand-in, `apt` refuses the upgrade, and the app stays broken. `sudo apt install ./AvaNevis-Setup-<version>.deb libasound2t64` should solve it, by the same dependency check. An installation broken by `v0.5.3` alone does not have that package.
+
+**Not tested:** a real desktop session, tray, password store, sound hardware and NVIDIA. AppArmor is off in WSL: the profile is in the package, its path is right and the parser accepts it, but nobody has seen it loaded on a real Ubuntu, where Chromium's sandbox probably needs it.
+
 ## v0.5.3 Phase 6 qualification
 
 Every line names the commit and the build it ran on. A fix to product code after a run is listed here together with the checks that were repeated. What was not run is written down as open, with its reason.
