@@ -588,7 +588,10 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
-- [ ] **v0.6** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
+- [ ] **v0.6.0** — read what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room.
+  - [ ] Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
+  - [ ] Subtitle export removes every `-->` from a cue. Today one pass turns `--->` into `-->`, which WebVTT forbids inside a cue and which breaks SRT readers (`src/renderer/subtitle-export-helpers.js`).
+- [ ] **v0.6.5** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
   - [ ] **Upgrade all components after an app update** — on the first launch after an update, one window offers **Upgrade All Components** instead of a separate Repair for each add-on.
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
 - [ ] **v0.8** — transcript corrections, saved Chat scopes and source-linked documents.
