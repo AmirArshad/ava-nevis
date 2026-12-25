@@ -318,6 +318,36 @@
   }
 }
 
+/* A question built by question-dialog.js. The whole card scrolls, so every answer stays in reach. */
+.question-dialog .modal-content {
+  max-width: 480px;
+  overflow-y: auto;
+}
+
+.question-dialog .modal-body {
+  flex: none;
+}
+
+.question-dialog .setting-description {
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.question-dialog p + .setting-description {
+  margin-top: 8px;
+}
+
+/* Over another window, which stays recognisable underneath. */
+.question-dialog.over-modal {
+  background: rgba(8, 10, 11, 0.56);
+}
+
+@media (max-width: 480px) {
+  .question-dialog .btn {
+    width: 100%;
+  }
+}
+
 /* ============================================================================
    Scrollbars
    ============================================================================ */
