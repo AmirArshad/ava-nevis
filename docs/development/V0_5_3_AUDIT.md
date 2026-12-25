@@ -66,7 +66,7 @@ Thirteen new slices join Phase 3, one each joins Phases 2, 4 and 5, and four exi
 | **3.16** | Rendered Markdown keeps underscores in names, and right-to-left summaries and answers lay out correctly. | A6#8, A6#9 |
 | **3.17** | A transcript's header lines and the "no speech" notice are not fed to the summary as speech. | A3#1, A3#14 |
 | **3.18** | Search and Chat follow a renamed speaker for untimed labels too. | A2#6 |
-| **3.38** | Quitting waits for a running export and for cache clean-up. A storage move or restore does the same in slice 4.3, which moved to `v0.5.5`. | A4#2 |
+| **3.38** | Quitting waits for a running export and for cache clean-up. A storage move or restore does the same in slice 4.3, which moved to `v0.6.1`. | A4#2 |
 | **3.39**, **3.43** to **3.48** | Added on `2026-12-22` for the last part of Phase 3: the findings with the largest effect from the list "Confirmed, not in v0.5.3". | A1#4, A2#5, A3#8, A6#1, A6#2, A6#13, A6#17 and five added cases |
 | **4.9** | Two recordings that get the same fallback ID in one second are both imported. Do this before 4.5. | A2#3 |
 | **5.4** | Build script hardening in the file 5.1 changes: no shell for build paths, strict redirect handling, archive entry checks, a fresh extraction folder. | A5#11, A5#12, A5#14, A5+ |

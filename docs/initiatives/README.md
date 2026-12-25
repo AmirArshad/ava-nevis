@@ -12,7 +12,7 @@ Planned or active future work lives here. Completed designs should move to `../c
 - [Acoustic echo cancellation](FEATURE_ECHO_CANCELLATION.md)
 - [Audio setup wizard](FEATURE_SETUP_WIZARD.md)
 - [macOS audio architecture improvements](MACOS_AUDIO_ARCHITECTURE.md)
-- [Meeting objects and private sync — future exploration](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) — future exploration, not yet scheduled
+- [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) — planned for `v0.6.0`; no design or contract yet
 - [Local inference performance — historical proposal](LOCAL_INFERENCE_PERFORMANCE.md) · [Current benchmark harness](../development/V0_5_PERFORMANCE_BASELINE.md)
 
 ## Complete (reference)
