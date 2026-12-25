@@ -4,6 +4,45 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## v0.5.4 Phase 6: short check on Windows (`2026-12-25`)
+
+A short check on purpose: each check ran once, by script, on the packaged app. It is not a qualification round like the one for `v0.5.3`. All runs used test profiles and synthetic speech.
+
+**Code under test.** Checks 1 to 4 ran on the build of `0b96d947`. The app was then built again from the fix `e4df6375`, pushed as `2ed5abcc`, and checks 1 and 5 to 9 and the Store checks ran on that build. The two builds differ in one file of the recorder, `backend/audio/windows_silent_output.py`. `a0df5b38` changed only comments and documents after that.
+
+**System.** Windows 11 x64 (build 26300), NVIDIA GeForce RTX 4070 `12 GB`, driver `621.47`, CUDA 13.5. The package version was still `0.5.3`.
+
+**Outcome:** the app works on Windows, and so does the Store version. One fault in the new code for desktop audio was found and fixed.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Installer from an empty `build/resources`, then start the app | Passed on both builds. Final installer `204,836,697` bytes, unsigned |
+| 2 | First start with Persian and Bulgarian picked | Passed. The language step comes first and names an engine for each language: Parakeet v3 for Bulgarian, Qwen3-ASR for Persian. The graphics card step did not appear, because CUDA 13 is already installed here |
+| 3 | Quit during the download of the smallest summary model (`2.38 GB`), start again, download again | Passed. No partial file was left, the model was not shown as installed, and the second download ended ready |
+| 4 | A library made with `v0.5.3`, opened with the new build | Passed. The old recording is listed, search finds it, and the set-up did not come back. Parakeet on the processor gave readable Italian with one word missing, as `v0.5.3` does. Retry with Qwen3-ASR 1.7B on the graphics card gave complete Italian in 7.6 s. The summary was in English, and the Chat answer had a source |
+| 4 | The check of `5.16` with the app's own Python | Passed. No overflow, so the exact setting stays off and speed is as before |
+| 5 | 20 s with microphone and desktop audio, tones at 5 and 18 s, transcribed on the graphics card | Passed. The file is 20.20 s long and both tones are whole. They are 13.000 s apart, played 12.997 s apart. Speech played at a low level kept its place within 1.2 ms |
+| 6 | Desktop audio alone while nothing plays | **Failed first**, passed after the fix below. The message appears and the next recording works |
+| 7 | The recorded output is switched off during a recording with the microphone | Passed. One warning, the audio from before is whole, and the stop works. Switched off by script; a pulled headset was not tried |
+| 8 | 15 minutes with microphone and desktop audio, half of the processor cores busy in between | Passed. The file is 900.20 s long. The tones, at 65 and 890 s, are 824.93 s apart, played 824.94 s apart. Four stretches of quiet speech in between kept their place within 0.6 ms, so no silence was added while something played |
+| 9 | Two minutes of sleep during a recording | Open when this record was written. It runs last, because the PC sleeps |
+
+**Store version**, with the test identity and unsigned:
+
+| # | Check | Result |
+|---|---|---|
+| S1 | `npm run build:msix` and `npm run verify:msix` | Passed for the package and the unpacked app. `695,784,053` bytes, SHA-256 `56a96544d3962accc6cf937182b07e0f8e041caf3b0d933bdb65d405081fa0f2` |
+| S2 | Unpacked Store app in a new test profile | Passed. With Persian picked the set-up says that Persian needs Qwen3-ASR, which is not in this version, offers Parakeet v3 with "Can’t transcribe Persian", and can be finished. The Italian import gave readable Italian on the processor, an English summary, and an English Chat answer with a source. Summary and Chat used `llama-server`; the one-shot `llama-cli` path did not run |
+| S3 | The package in Windows Sandbox (Windows 11 build 26100, no graphics card) | Passed. Installed, started from the Start menu entry, Parakeet v3 set up in the app, and one import transcribed on the processor in readable Italian. Data only in the package's own folder. The package was signed for the guest with a throwaway certificate that only the guest trusted |
+
+### Fault found and fixed: silence on the desktop was not recognised
+
+A desktop-only recording in which nothing played was saved as a silent file, without the "no desktop audio" message that `v0.5.3` shows. The silent output stream that is new in `v0.5.4` keeps audio blocks coming, and the recorder took only exact zeros for silence. On this PC silence arrives with noise of 1 step of 32,768 on seven of the eight outputs and of 2 steps on one. So silence was never recognised, and the clock never measured a pause. A block with no sample above 2 now counts as silence. New tests cover silence with this noise. The full Python suite passed on the fix: `3,958` passed and `79` skipped. Limit: the value was measured on one PC. On a device with louder noise a silent file would still be saved.
+
+**Hosted runs:** the tests on Windows and Linux passed at `2ed5abcc` (run `51697942946`).
+
+**Not tested on Windows:** signing, a PC with only CUDA 12 or without VNNI, Bluetooth headsets, a headset pulled out by hand, outputs at 96 and 192 kHz, exclusive-mode players, a library file held by another program, long paths, a build from a path with spaces, recording in the Store version, and the Windows App Certification Kit.
+
 ## v0.5.3 Phase 6 qualification
 
 Every line names the commit and the build it ran on. A fix to product code after a run is listed here together with the checks that were repeated. What was not run is written down as open, with its reason.
