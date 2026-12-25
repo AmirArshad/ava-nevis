@@ -4,13 +4,13 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ## Path to v1.0
 
-**v0.5.3 is the current release.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the delivery plan.
+**v0.5.4 is the current release.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the delivery plan.
 
 The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.3 is released. Continue store work in its own waves, then ship v0.5.4 (runtime upgrades, recorder timing, and language and set-up fixes) and v0.5.5 (storage location and restore). |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.4 is released. Continue store work in its own waves, then ship v0.5.5 (storage location and restore). |
 | v0.6 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. After an app update, bring every installed AI component up to date with one **Upgrade All Components** button. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -95,8 +95,9 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 
 ---
 
-## Current release: v0.5.3 (next target: v0.5.4)
+## Current release: v0.5.4 (next target: v0.5.5)
 
+- **v0.5.4 (December 25, 2026)** — The set-up asks which languages you record in, a summary follows the language of the recording or one of 40 you choose, and Chat answers in the language of your message and finds recordings in other languages. The recorder keeps microphone and desktop audio in step in more cases on Windows, Linux and macOS, Parakeet v3 no longer writes garbled text on x64 processors without VNNI, and the `.deb` package asks for the full sound library. See the [v0.5.4 release notes](../releases/v0.5.4.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25).
 - **v0.5.3 (December 23, 2026)** — Long summaries no longer fail with an HTTP 400 error, crash recovery keeps the desktop audio, audio recorded after one source is lost is kept, and a muted microphone no longer covers a recording with hiss. Many smaller fixes in recording, transcription, search, Chat and export from a full code audit, a trimmed summary model list, `Electron 46.0.0-beta.7`, and the largest source files split up. See the [v0.5.3 release notes](../releases/v0.5.3.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v053-phase-6-qualification).
 - **v0.5.2 (December 18, 2026)** — Optional **Qwen3-ASR** (`0.6B` `Q8_0` and `1.7B` `Q4_K`) local multilingual transcription via CrispASR `v0.8.60` (52 languages and dialects including Persian/Farsi, legacy non-AVX2 CPU safety, self-hosted `avanevis` mirrors, optional local custom vocabulary, and bidirectional RTL/LTR transcripts), collapsible onboarding engine cards, unified **Settings → Transcription** switcher, and Windows/Linux CUDA 13 status detection fixes. See the [v0.5.2 release notes](../releases/v0.5.2.md) and [Persian accuracy record](../development/qwen3-asr-accuracy.md).
 - **v0.5.1 (December 17, 2026)** — Guided first-launch setup, **Record audio only** before Parakeet is installed, global top-bar **Downloads** indicator, clear Chat empty state, unified **Upgrade from CUDA 12 to CUDA 13** card, cross-platform performance optimizations, self-hosted speech models under `avanevis` with a refreshed Windows/Linux Parakeet v3 model (`12905fe`), long-summary JSON truncation fix, and runtime upgrades (`Python 3.14.11`, `Electron 46.0.0-beta.5`, `llama.cpp b13171`, `q8_0` KV cache for four models on Windows CUDA). See the [v0.5.1 release notes](../releases/v0.5.1.md) and [runtime upgrades record](../development/V0_5_1_RUNTIME_UPGRADES.md).
@@ -194,7 +195,7 @@ The work ran in six phases, including a code-health phase that splits the larges
 
 ### v0.5.4 — Runtime upgrades & recorder timing
 
-Built on `release/0.5.4` since `2026-12-24` and not published yet; the release is in preparation since `2026-12-25` ([release notes](../releases/v0.5.4.md), [qualification record](../development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25)). It was built on macOS, then checked in the packaged app on macOS and Windows, on Linux in WSL with made-up sound devices, and briefly on a CachyOS desktop. Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. The runtime and recorder work needs checks on real hardware. The language and set-up fixes were added on `2026-12-23`. The set-up, Retry and summary fixes and the language work (one language from recording to summary and Chat, 40 summary languages, your languages in the set-up) are built and checked on macOS since `2026-12-24`.
+Shipped on `2026-12-25` ([release notes](../releases/v0.5.4.md), [qualification record](../development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25)). It was built on macOS, then checked in the packaged app on macOS and Windows, on Linux in WSL with made-up sound devices, and briefly on a CachyOS desktop. Moved out of `v0.5.3` on `2026-12-22`, so the summary fixes reach users sooner. The runtime and recorder work needs checks on real hardware. The language and set-up fixes were added on `2026-12-23`. The set-up, Retry and summary fixes and the language work (one language from recording to summary and Chat, 40 summary languages, your languages in the set-up) are built and checked on macOS since `2026-12-24`.
 
 - **Bundled FFmpeg stays at `8.1.2`** (decided `2026-12-24`). No source offers `8.1.4` for all three systems, and all three move together or not at all. The pinned macOS file is now tested on macOS 15 in a hosted job, which a new FFmpeg must pass. The upgrade moves to a later release.
 - **`q8_0` KV cache beyond Windows CUDA.** Measured on Metal on `2026-12-25`: it stays off on macOS, because the app's own summaries missed two of the limits written down before the run. The measurement on Linux CUDA moves to a later release.
@@ -268,7 +269,7 @@ Revisit after the core workflow is dependable:
 - **Minor (1.X.0)** — New features, backwards compatible.
 - **Patch (1.2.X)** — Bug fixes and minor improvements.
 
-**Current release version:** v0.5.3 (next planned target: v0.5.4). Hardware acceptance and its limits are recorded separately from CI.
+**Current release version:** v0.5.4 (next planned target: v0.5.5). Hardware acceptance and its limits are recorded separately from CI.
 
 The v2.0 rebrand introduced a new Electron `productName`, which changes the user-data folder. Existing Meeting Transcriber installs won't see their old recordings until the user manually moves the data folder, so that release used a major version bump.
 
