@@ -269,11 +269,11 @@ Not part of this work. Version, hashes and notices are unchanged.
 | `protobuf` | `7.37.0` → `7.37.1` | Windows and Linux build files only. The Linux binary is the same as 7.37.0, the Windows one was rebuilt. The wheels were not run on those systems here. |
 | `softprops/action-gh-release` | `3.0.6` → `3.1.0` (`b8fc24e1…`) | It fails when two files of a release would get the same name, and checks each upload's size and hash. The release uploads 15 files with 15 names. Proven only by the next release build. |
 
-The Parakeet locks in `build/parakeet/` are unchanged, so no GPU install needs Repair. FFmpeg stays at `8.1.2`.
+The Parakeet locks in `build/parakeet/` are unchanged, so no GPU install needs Repair. FFmpeg stays at `8.1.2`; the dated reason is in [packaging.md](contracts/packaging.md).
 
 ### Still held
 
-- **Half-size (`fp16`) Parakeet for GPU:** measured on CUDA when Windows and Linux are tested, and not landed in `v0.5.4`. It is a 1.47 GB download instead of 2.55 GB. Landing it needs a new precision path and sends every GPU install to Repair. `onnx-asr` 0.12.0 can stop with an error on `fp16` with CUDA, so the measurement counts that too.
+- **Half-size (`fp16`) Parakeet for GPU:** not landed in `v0.5.4`, and its measurement on CUDA moves to a later release. It is a 1.47 GB download instead of 2.55 GB. Landing it needs a new precision path and sends every GPU install to Repair. `onnx-asr` 0.12.0 can stop with an error on `fp16` with CUDA, so the measurement counts that too.
 - **Python `3.15`:** `onnxruntime` 1.32.0 and `onnxruntime-gpu` 1.32.0, both the newest, have no `cp315` wheel ([PR 33359](https://github.com/microsoft/onnxruntime/pull/33359) is open). Every other pinned package has a wheel that fits, and python-build-standalone offers 3.15.3. Landing it sends every GPU install through Repair.
 - **`backend/` bytecode (`H-10` Stage 2):** held. Measured on a packaged macOS build with `backend/` compiled in a copy (112 files, 1.9 → 4.3 MB), warm, 15 repeats, twice:
 
@@ -302,7 +302,9 @@ Tried on `2026-12-24` on a Mac in x86_64 emulation, which offers AVX2 and no VNN
 | `12905fe` with the session setting `session.x64quantprecision` = `1` | both | all words |
 | `14bad59` (corrected) | both | all words |
 
-No error is raised, so the bad text would be saved as a finished transcript. The audio is not touched. This is emulation with another `onnxruntime` version, not a real processor: a processor transcription with the packaged app on an x64 computer without VNNI decides it. Apple Silicon and GPU transcription do not use this model. Not fixed in this pass; see `todo.md`.
+No error is raised, so the bad text would be saved as a finished transcript. The audio is not touched. This is emulation with another `onnxruntime` version, not a real processor: a processor transcription with the packaged app on an x64 computer without VNNI decides it. Apple Silicon and GPU transcription do not use this model.
+
+Fixed in `v0.5.4` with the session setting, not with a new model. By the source of `onnxruntime` 1.32.0 the setting `session.x64quantprecision` = `1` turns signed 8-bit weights into unsigned ones when the model loads, so the exact arithmetic is used; a runtime that does not know the key ignores it. It also acts on processors with VNNI, where the text stays the same and the model is expected to be slower, so the app sets it only where it is needed: before the processor adapter loads the model it runs one small built-in matrix product with known numbers, and sets the setting on the encoder and the decoder only when the result is wrong or the check cannot run. No model, lock file or download changes, and no install needs Repair. In the same emulation the check reports the overflow (4,080 where 516,128 is exact) and the shipped `12905fe` gives all words of the clip, where the code before gave "And so my fellow. Stolf. Well,". Not shown on a real processor: that the check finds the overflow on one without VNNI, and that it finds none on one with VNNI, where speed must then be as in `v0.5.3`.
 
 ## Hardware checks still open
 
