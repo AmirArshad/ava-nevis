@@ -220,6 +220,8 @@ Planned on 2026-12-25, before private sync. Where the two apps differ, the bette
 - **An honest recording screen.** It says when no audio is arriving, how much recording time is left and what happened after Stop.
 - **Easier to read.** Compact recording facts, a transcript that follows playback, speakers told apart by colour, plain error messages.
 - **Downloads.** The original source is used when our copy cannot be reached, and exact size and licence are shown first.
+- **Choice and care.** A switch for the automatic update check (on by default), and a one-time note that other people may need to agree to being recorded.
+- **Files from the mobile app.** Subtitles export for recordings transcribed with Apple's on-device engine.
 
 ### v0.6.1 — Storage location & backup restore
 
