@@ -43,6 +43,21 @@ A desktop-only recording in which nothing played was saved as a silent file, wit
 
 **Not tested on Windows:** signing, a PC with only CUDA 12 or without VNNI, Bluetooth headsets, a headset pulled out by hand, outputs at 96 and 192 kHz, exclusive-mode players, a library file held by another program, long paths, a build from a path with spaces, recording in the Store version, and the Windows App Certification Kit.
 
+## v0.5.4 Phase 6: Linux recorder and package in WSL (`2026-12-25`)
+
+**This ran in Arch Linux in WSL with made-up sound devices, not on a CachyOS or Omarchy desktop.** So no sound hardware, no Hyprland and no installed graphics driver were tested, and this is no claim that `v0.5.4` was tested on those systems. It was done because the new timing code of the Linux recorder had never run on a real sound server.
+
+**Code under test:** `2de987bc`, which has the app code of `2ed5abcc`. **System:** Arch Linux in WSL 2 on the PC of the Windows check, with its own PipeWire `1.6.12` and WirePlumber `0.5.21`, not the sound server that WSL brings. The microphone and the desktop output are null devices of that server. Beeps of 0.5 s play every 5 s, at 440 Hz into the microphone and at 1,000 Hz on the desktop.
+
+| # | Check | Result |
+|---|---|---|
+| L1 | 15 minutes without a gap, half of the processor cores busy for 8 minutes of it | Passed. 0 gaps filled for both sources. The file is 900.18 s long, and all 180 pairs of beeps are 2.506 s apart, from the first minute to the last |
+| L2 | A microphone gap of 15 s | Passed. The microphone delivered nothing for 14.95 s. The recorder gave the "no microphone audio" warning and filled one gap with 14.924 s of silence. The file is 80.16 s long. The distance between the two kinds of beeps is 2.503 s before the gap and 2.512 s after it. It ran beside L1 and a build, so not on a quiet computer |
+| L3 | The recorder held up for 3 s | Passed. 0 gaps filled for both sources, and every distance is 2.513 s |
+| L4 | `npm run build:linux`, then the pacman package: install, start on a hidden screen, set up Parakeet v3, record 20 s, transcribe on the processor, search | Passed. The file is 20.3 s long, the English text has every sentence, and search finds a word of it |
+
+`npm run build:linux` made the AppImage, the `.deb` and the pacman package. On Arch the build needs `rustup` and `libxcrypt-compat`. Not tested here: the graphics card, summaries and Chat, a gap on the desktop side, a discard or mute during a gap, sleep, and real devices.
+
 ## v0.5.3 Phase 6 qualification
 
 Every line names the commit and the build it ran on. A fix to product code after a run is listed here together with the checks that were repeated. What was not run is written down as open, with its reason.
