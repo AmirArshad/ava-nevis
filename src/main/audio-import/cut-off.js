@@ -3,15 +3,48 @@
 const fs = require('fs');
 const { IMPORT_TYPES } = require('./formats');
 
+// The longest list of pieces takes 0.8 MB.
+const MAX_PART_BYTES = 1e6;
+
 /** The next part at the top of an MP4 or MOV file, or null when its length is unknown. */
 function nextBox(head) {
   let length = head.readUInt32BE(0);
+  const headBytes = length === 1 ? 16 : 8;
   // The long form of the length. When the file ends within it, the part goes on beyond the end.
   if (length === 1) length = head.length === 16 ? Number(head.readBigUInt64BE(8)) : Infinity;
   const type = head.toString('latin1', 4, 8);
   // The sound itself, the index of the file and that of one piece. Anything else at the end can be missing.
-  // The index of a piece is never the last part: its sound follows.
-  return length < 8 ? null : { length, needed: ['mdat', 'moov', 'moof'].includes(type), slack: 0, goesOn: type === 'moof' };
+  return length < 8 ? null : { length, type, empty: length <= headBytes, needed: ['mdat', 'moov', 'moof'].includes(type), slack: 0 };
+}
+
+/** Reads one part of a file, or null when it is larger than such a part ever is. */
+async function readPart(file, at, length) {
+  if (length > MAX_PART_BYTES) return null;
+  const bytes = Buffer.alloc(length);
+  const { bytesRead } = await file.read(bytes, 0, length, at);
+  return bytes.subarray(0, bytesRead);
+}
+
+/** Where the last piece ends that a list of pieces (`sidx`) names, or 0 when the list cannot be read. */
+function endOfPieces(part, end) {
+  const long = part?.length > 8 && part[8] === 1;
+  const counted = long ? 38 : 30;
+  if (!part || part.length < counted + 2) return 0;
+  const count = part.readUInt16BE(counted);
+  if (part.length < counted + 2 + count * 12) return 0;
+  let last = end + (long ? Number(part.readBigUInt64BE(28)) : part.readUInt32BE(24));
+  // The first bit says what kind of piece it is.
+  for (let index = 0; index < count; index += 1) last += part.readUInt32BE(counted + 2 + index * 12) & 0x7fffffff;
+  return last;
+}
+
+/** Whether the index of a piece (`moof`) names any samples. The last piece of a whole file can be without. */
+function namesSamples(part) {
+  if (!part) return true;
+  for (let at = part.indexOf('trun'); at >= 0 && at + 12 <= part.length; at = part.indexOf('trun', at + 4)) {
+    if (part.readUInt32BE(at + 8)) return true;
+  }
+  return false;
 }
 
 /** The same for an AVI file. A recorder that stopped without closing its file leaves a length of 0. */
@@ -41,16 +74,20 @@ async function isCutOff(source, ext, sourceBytes, operation) {
   }
   try {
     const head = Buffer.alloc(16);
-    let goesOn = false;
+    // The index of a piece that has no sound yet.
+    let waiting = null;
     for (let at = 0; at + 8 <= sourceBytes && !operation.cancelled;) {
       const { bytesRead } = await file.read(head, 0, 16, at);
       const part = bytesRead < 8 ? null : nextPart(head.subarray(0, bytesRead));
       if (!part) return false;
+      const start = at;
       at += part.length;
-      goesOn = Boolean(part.goesOn);
       if (at > sourceBytes + part.slack) return part.needed;
+      if (part.type === 'sidx' && endOfPieces(await readPart(file, start, part.length), at) > sourceBytes) return true;
+      if (part.type === 'moof') waiting = { start, length: part.length };
+      else if (part.type !== 'mdat' || !part.empty) waiting = null;
     }
-    return goesOn;
+    return Boolean(waiting) && namesSamples(await readPart(file, waiting.start, waiting.length));
   } finally {
     await file.close();
   }

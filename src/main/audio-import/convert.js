@@ -19,17 +19,18 @@ const PROGRESS_MS = 1000;
  * Sound that starts late or has a hole keeps its place in time, as silence. Without this the stored
  * audio is shorter than it says. FFmpeg makes all of the silence of one hole in memory, at the rate it
  * has there, so the rate comes down to one of Opus first.
- * `aresample` fills a hole of more than 0.1 seconds, and would throw away sound whose time stamps go back
- * by as much. So everything after a step back is moved on, to where the sound before it ends.
+ * `aresample` also throws sound away, at the start for a millisecond already, when a time stamp is before the
+ * end of the sound so far. So it only ever sees two kinds: exactly that end, or a hole of more than 0.1 seconds.
+ * After a step back the rest is moved on, to where the sound before it ends.
  * shortcut: a hole of more than 10 minutes becomes one of 10 minutes; fill it in pieces when somebody misses the rest.
  */
 const FILL_HOLES = ['-af', ['aformat=sample_rates=48000|24000|16000|12000|8000',
-  // 0: how far the time stamps are moved. 1: where the sound so far ends. 2: the hole before this frame. 3: its new time stamp.
+  // 0: how far the time stamps are moved. 1: where the sound so far ends. 2: the hole before this frame. 3: where it goes.
   `asetpts='${[
     'st(2,if(isnan(PTS),0,PTS+ld(0)-ld(1)))',
     'st(0,ld(0)+if(gt(ld(2),600/TB),600/TB-ld(2),if(lt(ld(2),-0.05/TB),-ld(2),0)))',
-    'st(3,if(isnan(PTS),ld(1),PTS+ld(0)))',
-    'st(1,if(gt(ld(3)-ld(1),0.1/TB),ld(3),ld(1))+NB_SAMPLES/SR/TB)',
+    'st(3,if(gt(ld(2),0.1/TB),PTS+ld(0),ld(1)))',
+    'st(1,ld(3)+NB_SAMPLES/SR/TB)',
     'ld(3)',
   ].join(';')}'`,
   'aresample=async=1:min_hard_comp=0.1:first_pts=0'].join(',')];

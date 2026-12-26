@@ -2,7 +2,7 @@
 
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -118,6 +118,28 @@ function assertSound(saved, { seconds = 1, pitch = 440 }, name) {
   assert.ok(saved, `${name}: it was saved`);
   for (const length of [saved.duration, saved.seconds]) assert.ok(Math.abs(length - seconds) < 0.15, `${name}: ${length} seconds instead of ${seconds}`);
   assert.ok(Math.abs(saved.pitch - pitch) < pitch * 0.12, `${name}: ${saved.pitch} Hz instead of ${pitch}`);
+}
+
+/**
+ * The samples that the converter hands to the encoder, with its own arguments. `stamps` gives the frames of 20 ms
+ * other time stamps before the filters of the converter see them.
+ */
+async function storedSamples(source, stamps) {
+  const output = `${source}.samples`;
+  const converter = createAudioConverter({
+    ffmpegPath,
+    spawn: (command, args, options) => {
+      const changed = [...args];
+      const codec = changed.indexOf('libopus');
+      if (codec > 0) changed.splice(codec, 3, 'pcm_s16le', '-f', 's16le');
+      const filters = changed.indexOf('-af') + 1;
+      if (codec > 0 && stamps) changed[filters] = `asetnsamples=960,asetpts='${stamps}',${changed[filters]}`;
+      return spawn(command, changed, options);
+    },
+  });
+  const seconds = await converter.convert(source, output, {});
+  const bytes = await fs.readFile(output);
+  return { seconds, samples: Array.from({ length: bytes.length / 2 }, (_, index) => bytes.readInt16LE(index * 2)) };
 }
 
 // Each test starts FFmpeg several times and waits for it, so some of them run side by side.
@@ -349,6 +371,55 @@ describe('importing a video', { concurrency: 4 }, () => {
     assert.ok(Math.abs(saved.seconds - seconds) < 0.13, `${saved.seconds} seconds stored instead of ${seconds}`);
   });
 
+  test('no sample of the sound is lost, whatever its time stamps say, and each stays near its place', needsFfmpeg, async (t) => {
+    const { put, copy, file } = await setUp(t);
+    const bytes = wavBytes({ rate: 48000, seconds: 2 });
+    // Noise without a zero, so that every sample can be told from silence.
+    const sound = Array.from({ length: 96000 }, (_, index) => ((Math.imul(index + 1, 0x9e3779b1) >>> 17) % 16000) + 1);
+    sound.forEach((value, index) => bytes.writeInt16LE(value, 44 + index * 2));
+    await put('noise.wav', bytes);
+    const seconds = (part) => part * 48000;
+    // The new time stamps, and where the first sample and the one after a second should be.
+    const cases = {
+      asTheyAre: ['PTS', 0, 1],
+      sameAtFirst: ['if(lt(N,7680),0.08/TB,PTS)', 0.08, 1.08],
+      beforeZero: ['PTS-0.045/TB', 0, 1],
+      farBeforeZero: ['PTS-3/TB', 0, 1],
+      littleLate: ['PTS+0.03/TB', 0.03, 1.03],
+      late: ['PTS+1.5/TB', 1.5, 2.5],
+      hole: ['PTS+if(gte(N,48000),1/TB,0)', 0, 2],
+      back: ['PTS-if(gte(N,48000),0.7/TB,0)', 0, 1],
+      backAtFirst: ['PTS-if(gte(N,960),0.5/TB,0)', 0, 1],
+      jitter: ['PTS+(random(1)-0.5)*0.03/TB', 0, 1],
+      // Each time stamp is 1 ms less than the sound before it is long.
+      overlaps: ['PTS-N/960*0.001/TB', 0, 1],
+    };
+    await each(Object.entries(cases), async ([name, [stamps, first, second]]) => {
+      await copy(file('noise.wav'), `${name}.mkv`);
+      const { seconds: stated, samples } = await storedSamples(file(`${name}.mkv`), stamps);
+      const kept = samples.filter((value) => value !== 0);
+      assert.equal(kept.length, sound.length, `${name}: samples kept`);
+      assert.ok(kept.every((value, index) => value === sound[index]), `${name}: the same sound in the same order`);
+      let left = 48001;
+      const at = [samples.findIndex((value) => value !== 0), samples.findIndex((value) => value !== 0 && (left -= 1) === 0)];
+      [first, second].forEach((place, index) => assert.ok(Math.abs(at[index] - seconds(place)) <= seconds(0.1), `${name}: sample at ${at[index] / 48000} instead of ${place}`));
+      assert.ok(Math.abs(stated - samples.length / 48000) < 0.01, `${name}: ${stated} stated, ${samples.length / 48000} stored`);
+    });
+  });
+
+  test('AAC with the delay of its encoder is stored exactly as FFmpeg reads it', needsFfmpeg, async (t) => {
+    const { copy, file } = await setUp(t);
+    await each(['mp4', 'mov', 'm4v', 'm4a'], async (ext) => {
+      const source = file(`phone.${ext}`);
+      await copy(fixturePath({ file: `tone-aac.${ext}` }), `phone.${ext}`);
+      const { stdout } = await run(ffmpegPath, [...FACTS, '-v', 'error', '-i', source, '-map', '0:a:0', '-f', 's16le', 'pipe:1'], { encoding: 'buffer' });
+      const { samples } = await storedSamples(source);
+      const plain = Array.from({ length: stdout.length / 2 }, (_, index) => stdout.readInt16LE(index * 2));
+      assert.ok(plain.length > 15000, ext);
+      assert.deepEqual(samples, plain, ext);
+    });
+  });
+
   test('tags that pose as tracks are not counted, and no tag, chapter or picture of a new type is stored', needsFfmpeg, async (t) => {
     const { put, start, file } = await setUp(t);
     await each(SPECIAL_FIXTURES.filter(({ tags }) => tags), async (fixture) => {
@@ -429,6 +500,18 @@ describe('importing a video', { concurrency: 4 }, () => {
       }
     });
     assert.ok(whole <= 1, `${whole} of ${cuts.length} were imported`);
+  });
+
+  test('a file in pieces whose list names more of them than there are is refused, and a whole one is not', needsFfmpeg, async (t) => {
+    const { put, copy, file, start, startBytes } = await setUp(t);
+    await put('long.wav', wavBytes({ rate: 4000, seconds: 3 }));
+    await copy(file('long.wav'), 'listed.mov', '-frag_duration', '700000', '-movflags', '+empty_moov+default_base_moof+dash+global_sidx');
+    const bytes = await fs.readFile(file('listed.mov'));
+    assert.ok(bytes.indexOf('sidx') > 0);
+    assertSound((await start('listed.mov')).saved, { seconds: 3 }, 'listed.mov');
+    const pieces = positions(bytes, 'moof').map((at) => at - 4);
+    assert.ok(pieces.length > 2, `${pieces.length} pieces`);
+    for (const at of pieces.slice(1)) assert.deepEqual((await startBytes('cut.mov', bytes.subarray(0, at))).reply, { ...INVALID, audioTracks: 1 }, `cut at ${at}`);
   });
 
   // --- a file that says something wrong about itself ----------------------------------------------------
@@ -742,13 +825,54 @@ describe('importing a video', { concurrency: 4 }, () => {
     // A length of 16 bytes, of which the last ones are missing.
     const longHead = box('mdat');
     longHead.writeUInt32BE(1, 0);
-    const whole = [box('moov'), box('moof'), box('mdat')];
-    const cases = [[whole, false], [[...whole, box('moof')], true], [[...whole, box('moof'), Buffer.alloc(7)], true],
-      [[...whole, box('moof'), openEnd], false], [[...whole, box('mfra')], false], [[...whole, box('moof'), longHead.subarray(0, 12)], true], [[...whole, Buffer.alloc(7)], false]];
+    const piece = box('moof', 32);
+    piece.write('trun', 12, 'latin1');
+    piece.writeUInt32BE(1, 20);
+    const whole = [box('moov'), piece, box('mdat')];
+    const cases = [[whole, false], [[...whole, piece], true], [[...whole, piece, Buffer.alloc(7)], true],
+      [[...whole, piece, openEnd], false], [[...whole, box('mfra')], false], [[...whole, piece, longHead.subarray(0, 12)], true], [[...whole, Buffer.alloc(7)], false]];
     for (const [index, [parts, cut]] of cases.entries()) {
       const bytes = Buffer.concat(parts);
       await put('pieces.mp4', bytes);
       assert.equal(await isCutOff(file('pieces.mp4'), '.mp4', bytes.length, { cancelled: false }), cut, `case ${index}`);
+    }
+  });
+
+  test('isCutOff reads the list of pieces within its bounds, and asks the last piece whether it has sound', async (t) => {
+    const { put, file } = await setUp(t);
+    const box = (type, ...parts) => {
+      const body = Buffer.concat(parts);
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(8 + body.length, 0);
+      head.write(type, 4, 'latin1');
+      return Buffer.concat([head, body]);
+    };
+    const words = (...values) => { const bytes = Buffer.alloc(values.length * 4); values.forEach((value, index) => bytes.writeUInt32BE(value, index * 4)); return bytes; };
+    const list = (sizes, { offset = 0, count = sizes.length } = {}) => box('sidx', words(0, 1, 1000, 0, offset, count, ...sizes.flatMap((size) => [size, 1000, 0])));
+    const longList = (high, sizes) => box('sidx', words(0x01000000, 1, 1000, 0, 0, high, 0, sizes.length, ...sizes.flatMap((size) => [size, 1000, 0])));
+    const piece = (samples) => box('moof', box('traf', box('trun', words(0, samples))));
+    const sound = box('mdat', Buffer.alloc(8));
+    const one = piece(1).length + sound.length;
+    const cases = {
+      'all there': [[list([one, one]), piece(1), sound, piece(1), sound], false],
+      'the last piece is missing': [[list([one, one]), piece(1), sound], true],
+      'a list with an offset': [[list([one], { offset: 8 }), box('free'), piece(1), sound], false],
+      'an offset beyond the end': [[list([one], { offset: 9 }), box('free'), piece(1), sound], true],
+      'a long offset': [[longList(0, [one]), piece(1), sound], false],
+      'a long offset beyond the end': [[longList(1, [one]), piece(1), sound], true],
+      'a list of lists': [[list([0x80000000 + one]), piece(1), sound], false],
+      'a list that is shorter than it says': [[list([one], { count: 65535 }), piece(1), sound], false],
+      'a list with nothing in it': [[box('sidx'), piece(1), sound], false],
+      'a last piece without samples': [[piece(1), sound, piece(0)], false],
+      'a last piece without a run': [[piece(1), sound, box('moof', box('traf'))], false],
+      'a last piece with samples': [[piece(1), sound, piece(1)], true],
+      'a last piece with samples and nothing in its sound': [[piece(1), sound, piece(1), box('mdat')], true],
+      'a last piece without samples and nothing in its sound': [[piece(1), sound, piece(0), box('mdat')], false],
+    };
+    for (const [name, [parts, cut]] of Object.entries(cases)) {
+      const bytes = Buffer.concat([box('moov'), ...parts]);
+      await put('list.mp4', bytes);
+      assert.equal(await isCutOff(file('list.mp4'), '.mp4', bytes.length, { cancelled: false }), cut, name);
     }
   });
 
