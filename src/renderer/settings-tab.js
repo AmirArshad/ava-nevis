@@ -153,6 +153,7 @@ function applySavedSettings(devices = {}, hostFamily = 'unknown') {
     hostFamily,
   });
   syncDeviceSelectTitle(desktopSelect);
+  if (typeof refreshTimeLeftForChoice === 'function') refreshTimeLeftForChoice();
 
   syncTranscriptionLanguageControls();
   renderTranscriptionEngineSettings();

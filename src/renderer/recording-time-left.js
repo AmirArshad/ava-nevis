@@ -127,11 +127,14 @@ document.addEventListener('visibilitychange', () => {
   askRecordingTimeLeft();
 });
 
-// Settings and first-run setup each have controls for the capture mode and the microphone. Both have taken over the
-// choice when the change arrives here.
-document.addEventListener('change', () => {
+/** Asks again at once when a start would now record something else than what was asked about. */
+function refreshTimeLeftForChoice() {
   if (recordingState !== 'idle' || !timeLeftQuestion) return;
   if (JSON.stringify(readTimeLeftQuestion()) === JSON.stringify(timeLeftQuestion)) return;
   showRecordingTimeLeft(null);
   askRecordingTimeLeft();
-});
+}
+
+// Settings and first-run setup each have controls for the capture mode and the microphone. Both have taken over the
+// choice when the change arrives here. Device lists that are filled by code send no change: applySavedSettings calls.
+document.addEventListener('change', refreshTimeLeftForChoice);

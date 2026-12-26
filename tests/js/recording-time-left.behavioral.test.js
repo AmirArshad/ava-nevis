@@ -127,6 +127,33 @@ test('another device empties the place and asks for that device', async () => {
   assert.equal(page.requests.length, 5);
 });
 
+test('device lists that are filled by code ask again when another device is chosen by that', async () => {
+  const page = await showing('idle', before(14253));
+  const list = (inputs, loopbacks) => { page.page.electronAPI.getAudioDevices = async () => ({ inputs, loopbacks, defaults: {} }); };
+  const device = (id) => ({ id, name: `Device ${id}` });
+  const load = async () => { await page.page.loadAudioDevices({ refresh: true }); await settle(); };
+  page.page.saveSettings({ micId: '3', desktopId: '8' });
+  // The lists are ready after the page has asked for the first time.
+  list([device('3')], [device('8')]);
+  await load();
+  assert.deepEqual([page.head(), page.requests.length, page.requests[1].options], ['', 2, { captureMode: 'mic-and-desktop', micId: '3', loopbackId: '8' }]);
+  await page.answer(before(7200));
+  await page.answer(before(14253), 0);
+  assert.deepEqual([page.head(), page.delays()], ['About 2 hours left', [60000]]);
+  // Refresh Devices with the same result asks nothing and keeps the time.
+  await load();
+  assert.deepEqual([page.head(), page.requests.length], ['About 2 hours left', 2]);
+  // The microphone is gone, and nobody touched the list.
+  list([], [device('8')]);
+  await load();
+  assert.deepEqual([page.head(), page.requests.length, page.requests[2].options.micId === '3'], ['', 3, false]);
+  // A running recording keeps its devices.
+  await page.state('recording');
+  list([device('3')], [device('8')]);
+  await load();
+  assert.equal(page.requests.length, 4);
+});
+
 test('another capture mode empties the place and asks for that mode, and other changes do not', async () => {
   const page = await showing('idle', before(7200));
   page.document.fire('change');
