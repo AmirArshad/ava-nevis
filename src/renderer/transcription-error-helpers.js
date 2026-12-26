@@ -79,9 +79,9 @@
   const TRANSCRIPTION_ERROR_SENTENCES = Object.freeze({ ...SETUP_SENTENCES, ...JOB_SENTENCES, ...WHOLE_SENTENCES });
 
   /**
-   * Texts that main stores or throws without a code. `[pattern, sentence]`; without a sentence the text of
-   * main is already plain and names the next step, so it stays. Main also
-   * matches or stores some of these texts, so a new sentence here never means a new text there.
+   * Texts that main stores without a code, or throws: a code does not pass from main to the page.
+   * `[pattern, sentence]`; without a sentence the text of main is already plain and names the next step, so it
+   * stays. Main also matches or stores some of these texts, so a new sentence here never means a new text there.
    */
   const KNOWN_TEXTS = [
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
@@ -91,11 +91,39 @@
     [/\bThis recording was made for /],
     [/^Audio file was not found\.$/, 'The audio file for this recording was not found. If you moved it, put it back in the recordings folder, then transcribe this recording again.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
-    [/transcription[\w -]* timed out after [^.]+\.$/i, 'Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.'],
-    [/ was terminated because the app is quitting\.$/, 'AvaNevis was closed before the transcription finished. Transcribe this recording again.'],
+    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.'],
+    [/ was (?:terminated|skipped) because the app is quitting\.$/, 'AvaNevis was closed before the transcription finished. Transcribe this recording again.'],
+    [/^Audio file must be in the recordings directory\.$/, 'The audio file for this recording is not in the recordings folder. Put it back there, then transcribe this recording again.'],
+    [/^Meeting transcript file was not found\.$/, 'The transcript file for this recording was not found. If you moved it, put it back in the recordings folder, then transcribe this recording again.'],
+    [/^Meeting transcript must be a Markdown file in the recordings directory\.$/, 'The transcript file for this recording is not in the recordings folder. Put it back there, then transcribe this recording again.'],
+    [/^Meeting is missing audio or transcript path\.$/, 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
+    [/^Meeting not found(?:\.|: \S+)$/, 'This recording is no longer in History.'],
+
+    // The first pattern that fits counts, so a mismatch stands before the damaged files of the same engine.
+    [/^(?:Whisper has been replaced by |Saved Whisper selection )/, JOB_SENTENCES.WHISPER_RETIRED],
+    [/^(?:Parakeet|Qwen3-ASR) (?:setup|verification|validation) was cancelled\.$/, JOB_SENTENCES.AI_ADDON_SETUP_CANCELLED],
+    [/^Parakeet (?:requires (?:Apple Silicon|macOS|Windows|Linux) |is not available on )/, JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET],
+    [/^Parakeet v3 transcribes 25 European languages /, JOB_SENTENCES.PARAKEET_UNSUPPORTED_LANGUAGE],
+    [/^Set up Parakeet before transcribing\.$/, JOB_SENTENCES.PARAKEET_NOT_INSTALLED],
+    [/^(?:The Parakeet GPU is unavailable |Parakeet requires its GPU runtime\.|NVIDIA CUDA 13 Toolkit .* required for Parakeet )/, JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE],
+    [/^(?:(?:The exact saved|Exact saved|Saved|Requested|Unsupported) Parakeet |.* does not match the (?:installed Parakeet revision|requested device)\.$)/, JOB_SENTENCES.PARAKEET_SELECTION_UNAVAILABLE],
+    [/^Parakeet (?:install is missing |model files |pinned file |file content )/, JOB_SENTENCES.PARAKEET_ARTIFACT_INVALID],
+    [/^(?:(?:The |Bundled )?Parakeet (?:CPU )?runtime |Parakeet could not |(?:Store )?Parakeet requires an isolated |A timed-out Parakeet child )/, JOB_SENTENCES.PARAKEET_RUNTIME_INVALID],
+    [/^Parakeet (?:returned invalid |candidate transcript |temporary directory path )/, JOB_SENTENCES.PARAKEET_INVALID_OUTPUT],
+    [/^Speaker Identification produced no usable transcription windows\.$/, JOB_SENTENCES.PARAKEET_GUIDED_NO_WINDOWS],
+    [/^Could not create speaker-guided turns directory\.$/, JOB_SENTENCES.PARAKEET_GUIDED_TEMP_FAILED],
+    [/^Qwen3-ASR (?:requires (?:Apple Silicon|macOS|Windows|Linux) |is not available on )/, JOB_SENTENCES.QWEN3_ASR_UNSUPPORTED_TARGET],
+    [/^Qwen3-ASR runtime downloads are not available in Microsoft Store builds\.$/, JOB_SENTENCES.STORE_RUNTIME_DOWNLOAD_DISABLED],
+    [/^Qwen3-ASR does not support the requested language\.$/, JOB_SENTENCES.QWEN3_ASR_UNSUPPORTED_LANGUAGE],
+    [/^Qwen3-ASR (?:CUDA|Metal) acceleration /, JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE],
+    [/^(?:(?:The exact saved|Exact saved|Saved|Unknown|Unsupported) Qwen3-ASR |Qwen3-ASR (?:artifact revision|boundary policy|runtime) does not match )/, JOB_SENTENCES.QWEN3_ASR_SELECTION_UNAVAILABLE],
+    [/^Qwen3-ASR model /, JOB_SENTENCES.QWEN3_ASR_ARTIFACT_INVALID],
+    [/^Qwen3-ASR (?:runtime |validation returned )/, JOB_SENTENCES.QWEN3_ASR_RUNTIME_INVALID],
+    [/^Qwen3-ASR (?:job )?temp directory /, JOB_SENTENCES.QWEN3_ASR_PATH_UNSAFE],
+    [/^(?:Qwen3-ASR (?:returned invalid |candidate transcript )|Invalid candidate captions path\.$)/, JOB_SENTENCES.QWEN3_ASR_INVALID_OUTPUT],
   ];
   const KNOWN_WHOLE_TEXTS = [
-    [/^Cancelled by user\.?$/, CANCELLED],
+    [/^(?:Cancelled by user\.?|Parakeet transcription was cancelled\.)$/, CANCELLED],
     [/^A transcription job is already in progress for this meeting\.$/, WHOLE_SENTENCES.TRANSCRIPTION_ALREADY_IN_FLIGHT],
     [/^Meeting was deleted before transcription finished\.$/, WHOLE_SENTENCES.TRANSCRIPTION_DELETED],
     [/^This transcript is already saved\.$/],

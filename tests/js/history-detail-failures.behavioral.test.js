@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { readThrownTranscriptionErrors } = require('./source-scan-helpers');
 
 const MEETING = { id: '7', title: 'Budget review', transcriptionStatus: 'completed', audioPath: 'a.opus' };
 const LOCKED_LIBRARY = "Error invoking remote method 'update-meeting': Error: Traceback (most recent call last):\nPermissionError: [WinError 32] in use: 'C:\\\\Users\\\\mina\\\\meetings.a.tmp' -> 'C:\\\\Users\\\\mina\\\\meetings.json'";
@@ -149,36 +150,94 @@ test('a failed copy of the transcript is an error of the page and not a system d
   assert.equal(view.raw(), 'Document is not focused.');
 });
 
-test('a transcription that could not run says why and what to do', async () => {
+/** A Transcribe again in History that main ends with `text`. With `code`, main had saved the attempt and why it failed. */
+async function retrying(meeting) {
   let fail;
+  let attempts = 0;
   const view = await open({
-    meeting: { ...MEETING, transcriptionStatus: 'failed', transcriptionError: 'boom', transcriptionRequest: { engine: 'parakeet', language: 'en' } },
+    meeting: { ...MEETING, transcriptionStatus: 'failed', transcriptionError: 'boom', transcriptionRequest: { engine: 'parakeet', language: 'en', attemptId: 'before' }, ...meeting },
     retryTranscription: () => new Promise((_, reject) => { fail = reject; }),
   });
-  const run = async (text) => {
+  const end = (text, code) => {
+    if (code) {
+      attempts += 1;
+      const stored = view.stored.get('7');
+      view.stored.set('7', {
+        ...stored, transcriptionStatus: 'failed', transcriptionError: code, transcriptionRequest: { ...stored.transcriptionRequest, attemptId: `attempt-${attempts}` },
+      });
+    }
+    fail(new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`));
+  };
+  const run = async (text, code) => {
     const ended = view.page.retryMeetingTranscription();
     await settle();
-    fail(new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`));
+    end(text, code);
     await ended;
   };
-  await run('PARAKEET_NOT_INSTALLED');
-  assert.match(view.error(), /^Transcription failed\. Parakeet v3 is not set up on this device\./);
-  await run('spawn C:\\Users\\mina\\ffmpeg.exe ENOENT');
+  return { ...view, run, end };
+}
+
+/** A text as main writes it, so that this file cannot test a text that main does not have. */
+const thrownText = (code, part) => readThrownTranscriptionErrors().find((entry) => entry.code === code && entry.text.includes(part)).text;
+
+test('a transcription that could not run says why and what to do', async () => {
+  const view = await retrying();
+  const gpu = thrownText('PARAKEET_GPU_UNAVAILABLE', 'for this attempt');
+  await view.run(gpu, 'PARAKEET_GPU_UNAVAILABLE');
+  assert.match(view.error(), /^Transcription failed\. Parakeet v3 could not use the NVIDIA GPU, /);
+  assert.equal(view.raw(), gpu, 'Details and the log keep the words of main');
+  assert.equal(view.logs.at(-1), `Transcription failed: ${gpu}`);
+  await view.page.selectMeeting('7');
+  assert.equal(view.error(), view.pane.querySelector('[data-retry-notice="true"]').textContent, 'the error and the pane say the same');
+
+  // A refusal comes before anything is saved, and its text is all there is.
+  await view.run('Set up Parakeet v3 in Settings > Transcription first.');
+  assert.equal(view.error(), 'Transcription failed. Set up Parakeet v3 in Settings > Transcription first.');
+  await view.run('spawn C:\\Users\\mina\\ffmpeg.exe ENOENT');
   assert.match(view.error(), /^Transcription failed\. /);
   assert.equal(view.raw(), 'spawn ~\\ffmpeg.exe ENOENT');
   assert.equal(view.logs.at(-1), 'Transcription failed: spawn ~\\ffmpeg.exe ENOENT');
 
   // The person asked for the end of it, so it is no error to them.
   view.toast.querySelectorAll('button').at(-1).click();
-  await run('Cancelled by user');
+  await view.run('Cancelled by user', 'Cancelled by user');
   assert.equal(view.error(), '');
 
   const ended = view.page.retryMeetingTranscription();
   await settle();
   await view.page.selectMeeting('8');
-  fail(new Error('boom'));
+  view.end('boom');
   await ended;
   assert.match(view.error(), /^Transcription of "Budget review" failed\. /, 'another recording is open by now');
+});
+
+test('what the engine printed gives way to the code that main saved with the recording', async () => {
+  const view = await retrying();
+  await view.run('ggml_abort: not enough space in the buffer', 'QWEN3_ASR_PROCESS_FAILED');
+  assert.match(view.error(), /^Transcription failed\. Qwen3-ASR stopped before it finished\. Close other programs to free memory, /);
+  assert.equal(view.raw(), 'ggml_abort: not enough space in the buffer');
+  // The same text can stand for more than one code.
+  await view.run(thrownText('PARAKEET_SELECTION_UNAVAILABLE', 'runtime or model'), 'PARAKEET_ARTIFACT_INVALID');
+  assert.match(view.error(), /^Transcription failed\. Parakeet v3 files are missing or damaged\. .*run Repair, /);
+});
+
+test('the reason of an earlier attempt is never given for a refusal that saved nothing', async () => {
+  const view = await retrying({ transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
+  await view.run('Audio file was not found.');
+  assert.match(view.error(), /^Transcription failed\. The audio file for this recording was not found\./);
+  await view.run('a text nobody knows');
+  assert.doesNotMatch(view.error(), /GPU/);
+  // After a failure that was saved, that one is the earlier attempt.
+  await view.run('boom', 'QWEN3_ASR_PROCESS_FAILED');
+  await view.run('a text nobody knows');
+  assert.doesNotMatch(view.error(), /Qwen3-ASR|GPU/);
+});
+
+test('when the recording cannot be read again, the text of main still finds its sentence', async () => {
+  const view = await retrying();
+  view.page.window.electronAPI.getMeeting = async () => { throw new Error('no answer'); };
+  await view.run(thrownText('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Saved'));
+  assert.match(view.error(), /^Transcription failed\. The Qwen3-ASR setup used for this recording is no longer available\. Set up Qwen3-ASR /);
 });
 
 test('the raw text of an unknown failure can be opened where the recording says that it failed', async () => {

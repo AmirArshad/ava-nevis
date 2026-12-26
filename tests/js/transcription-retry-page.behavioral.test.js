@@ -729,6 +729,19 @@ test('the replacement question shows the recording as what it is about', async (
   assert.deepEqual([untitled.subject, untitled.message], ['', 'Your text edits will be lost.']);
 });
 
+test('the export window gives the reason that main saved with the recording, because the error itself comes without a code', async () => {
+  const request = { engine: 'parakeet', language: 'en', attemptId: 'before' };
+  const meeting = failed({ transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing', transcriptionRequest: request });
+  const view = open({ meeting, parakeet: { status: 'ready' } });
+  view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting });
+  void view.page.retranscribeMeetingForCaptions('7');
+  view.stored.set('7', { ...meeting, transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_OUT_OF_MEMORY', transcriptionRequest: { ...request, attemptId: 'now' } });
+  view.retries[0].reject(new Error("Error invoking remote method 'retry-transcription': Error: std::bad_alloc"));
+  await settle();
+  await settle();
+  assert.match(view.byId('transcript-export-error').textContent, /^Transcription failed\. Parakeet v3 ran out of memory\. /);
+});
+
 test('an error in the export window is brought into view, because the window scrolls under its buttons', () => {
   const { page, byId } = loadRendererPage();
   const seen = [];

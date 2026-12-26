@@ -5,9 +5,15 @@ const assert = require('node:assert/strict');
 
 const { createTranscriptionQueueState } = require('../../src/main-process-helpers');
 const { registerJobIpc } = require('../../src/main/transcription/job-ipc');
+const parakeetCatalog = require('../../src/main/transcription-engine-catalog');
+const qwenCatalog = require('../../src/main/qwen3-asr-catalog');
+const { ROOT, readThrownTranscriptionErrors, readUtf8 } = require('./source-scan-helpers');
 const { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
 
 const GENERAL = 'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
+
+/** The page gets the text of an error only, with the words that Electron puts before it. */
+const received = (text) => new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`);
 
 /** Every engine code that main or Python gives to a job, a set-up or a removal. */
 const ENGINE_CODES = {
@@ -23,6 +29,56 @@ const ENGINE_CODES = {
     'SETUP_CANCELLED', 'SETUP_INVALID', 'UNSUPPORTED_LANGUAGE', 'UNSUPPORTED_TARGET', 'URL_DISALLOWED',
   ],
 };
+
+test('every text that main throws gets the sentence of its code, because the code is lost on the way to the page', () => {
+  const thrown = readThrownTranscriptionErrors();
+  assert.ok(thrown.length > 100, `only ${thrown.length} texts were found in main`);
+  for (const text of ['The Parakeet GPU is unavailable for this attempt.', 'Saved Qwen3-ASR selection is unavailable.',
+    'The exact saved Parakeet runtime or model is unavailable.', 'Parakeet runtime file hash does not match the pinned lock.']) {
+    assert.ok(thrown.some((entry) => entry.text === text), text);
+  }
+  const elsewhere = {
+    NO_SUCH_JOB: 'the answer to a cancel', LINUX_CUDA_RESOLVER_UNAVAILABLE: 'Speaker Identification on its own',
+    UNKNOWN_ENGINE: 'the page only sends engines that main knows',
+  };
+  // Both engines throw this text, so only the stored code tells which one it was.
+  const shared = 'Invalid candidate transcript path.';
+  for (const { code, text } of thrown.filter((entry) => !elsewhere[entry.code] && entry.text !== shared)) {
+    const view = describeTranscriptionError(received(text), { runLabel: 'Parakeet v3' });
+    const sameAs = { UNSUPPORTED_MODEL: 'WHISPER_RETIRED', TRANSCRIPTION_QUIT_SKIPPED: 'Python was terminated because the app is quitting.' }[code] || code;
+    assert.deepEqual([view.known, view.message], [true, describeTranscriptionError(sameAs, { runLabel: 'Parakeet v3' }).message], `${code}: ${text}`);
+  }
+  assert.equal(describeTranscriptionError(received(shared)).message, GENERAL);
+  const [, storeRefusal] = /QWEN3_ASR_STORE_DISABLED_REASON = '([^']+)'/.exec(readUtf8(`${ROOT}/src/main/transcription-service.js`));
+  assert.equal(describeTranscriptionError(received(storeRefusal)).message, describeTranscriptionError('STORE_RUNTIME_DOWNLOAD_DISABLED').message);
+});
+
+test('a computer that an engine does not support is told so', () => {
+  for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'arm64'], ['darwin', 'x64'], ['freebsd', 'x64']]) {
+    for (const refusal of [parakeetCatalog.resolveAdapterForTarget({ platform, arch }), qwenCatalog.resolveQwen3AsrRuntimeSpec({ platform, arch })]) {
+      assert.match(refusal.code, /_UNSUPPORTED_TARGET$/);
+      assert.equal(describeTranscriptionError(received(refusal.message)).message, describeTranscriptionError(refusal.code).message, refusal.message);
+    }
+  }
+});
+
+test('files of a recording that main cannot use are named, instead of another engine', () => {
+  const guards = readUtf8(`${ROOT}/src/main/recording-path-guards.js`) + readUtf8(`${ROOT}/src/main/transcription/job-ipc.js`);
+  for (const [text, expected] of [
+    ['Audio file was not found.', /^Transcription failed\. The audio file for this recording was not found\. If you moved it, put it back in the recordings folder, /],
+    ['Audio file must be in the recordings directory.', /^Transcription failed\. The audio file for this recording is not in the recordings folder\. Put it back there, /],
+    ['Meeting transcript file was not found.', /^Transcription failed\. The transcript file for this recording was not found\. If you moved it, /],
+    ['Meeting transcript must be a Markdown file in the recordings directory.', /^Transcription failed\. The transcript file for this recording is not in the recordings folder\. Put it back there, /],
+    ['Meeting is missing audio or transcript path.', /^Transcription failed\. AvaNevis does not know where the audio file or the transcript file of this recording is, /],
+  ]) {
+    assert.ok(guards.includes(`Error('${text}')`), text);
+    const view = describeTranscriptionError(received(text));
+    assert.match(view.message, expected);
+    assert.doesNotMatch(view.message, /engine/);
+    assert.equal(view.details, text);
+  }
+  assert.equal(describeTranscriptionError(received('Meeting not found: 7')).message, 'Transcription failed. This recording is no longer in History.');
+});
 
 test('every engine code has a sentence without a code in it, and stays readable in the details', () => {
   for (const [engine, parts] of Object.entries(ENGINE_CODES)) {
@@ -80,6 +136,9 @@ test('a cancel, a second start and a recording that is gone are not called faile
 test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
   assert.equal(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message,
     'Transcription failed. Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.');
+  for (const label of ['Parakeet', 'Qwen3-ASR']) {
+    assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription took longer than the time limit /);
+  }
   assert.equal(describeTranscriptionError('Meeting lookup timed out after 1 minute.').message, GENERAL);
 });
 

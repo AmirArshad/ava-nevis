@@ -381,6 +381,42 @@ function loadExtractedFunctions(appSource, functionNames) {
   return factory();
 }
 
+/** The files of main that can refuse or run the transcription of a recording. Set-up and removal belong to Settings. */
+const TRANSCRIPTION_SOURCES_RE = /^src\/main\/(?:transcription\/(?!engine-setup)|parakeet\/|parakeet-runtime|qwen3-asr-(?:runtime|catalog)|transcription-engine-)/;
+
+/**
+ * Every `{ code, text }` that main can throw when it transcribes a recording, as written in its source. A code that
+ * the source only passes on is not in it, and a changing part of a text is the word "sample".
+ */
+function readThrownTranscriptionErrors() {
+  const text = (name) => String.raw`(?<${name}>['"\x60])(?<text>(?:\\.|(?!\k<${name}>)[^\\])*)\k<${name}>`;
+  const code = String.raw`[^;'\n]*'(?<code>[A-Z][A-Z0-9_]+)'`;
+  const patterns = [
+    String.raw`create(?:Parakeet|Qwen3Asr)Error\(\s*${text('q')}\s*,\s*${code}`,
+    String.raw`\b(?:fail|failure)\(\s*${code}\s*,\s*${text('q')}`,
+    String.raw`\bcode: ${code},\s*message: ${text('q')}`,
+    String.raw`new Error\(\s*${text('q')},?\s*\);\s*\w+\.code = ${code}`,
+  ];
+  const found = new Map();
+  for (const { relativePath, source } of readMainProcessSources()) {
+    if (!TRANSCRIPTION_SOURCES_RE.test(relativePath)) continue;
+    for (const pattern of patterns) {
+      for (const { groups } of source.matchAll(new RegExp(pattern, 'g'))) {
+        const thrown = { code: groups.code, text: groups.text.replace(/\$\{(?:[^{}]|\{[^}]*\})*\}/g, 'sample') };
+        found.set(`${thrown.code} ${thrown.text}`, thrown);
+      }
+    }
+    // One place picks both the text and the code by the device.
+    for (const [, first, second, firstCode, secondCode] of source.matchAll(
+      /\?\s*'([^'\n]+)'\s*:\s*'([^'\n]+)',\s*[^?;]*\?\s*'([A-Z][A-Z0-9_]+)'\s*:\s*'([A-Z][A-Z0-9_]+)'/g,
+    )) {
+      found.set(`${firstCode} ${first}`, { code: firstCode, text: first });
+      found.set(`${secondCode} ${second}`, { code: secondCode, text: second });
+    }
+  }
+  return [...found.values()];
+}
+
 module.exports = {
   ROOT,
   SRC_ROOT,
@@ -389,6 +425,7 @@ module.exports = {
   readUtf8,
   getMainProcessScanFiles,
   readMainProcessSources,
+  readThrownTranscriptionErrors,
   readCombinedMainProcessSource,
   extractIpcMainHandleChannels,
   extractIpcMainHandleChannelOccurrences,

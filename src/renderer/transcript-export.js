@@ -249,13 +249,35 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
 }
 
 /**
+ * Only the text of an error passes from main to the page, but the recording keeps its code. Returns the error with the
+ * code of the attempt that just failed. When main refused before it saved that attempt, the recording still has the
+ * reason of an earlier one, and the error stays as it is. `before` is the recording as it was before the Retry.
+ */
+async function withStoredFailureCode(error, before) {
+  if (!before || window.transcriptionErrorHelpers.describeTranscriptionError(error).endedByPerson) return error;
+  const stored = await window.electronAPI.getMeeting(String(before.id)).catch(() => null);
+  const attemptId = stored?.transcriptionRequest?.attemptId;
+  if (stored?.transcriptionStatus !== 'failed' || !attemptId || attemptId === before.transcriptionRequest?.attemptId) return error;
+  syncMeetingInList(stored);
+  const { errorCodeOf, rawErrorText } = window.errorMessageHelpers;
+  const code = errorCodeOf(stored.transcriptionError);
+  return code ? Object.assign(new Error(rawErrorText(error)), { code }) : error;
+}
+
+/**
  * Every Retry of the page. When main answers that speaker names or edited text would be lost, the user is asked, and
  * the answer counts only for what main described. Returns null when nothing was started.
  */
 async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy }) {
+  const before = findMeetingById(meetingId);
   let replacementStamp = '';
   for (;;) {
-    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(meetingId, retry, replacementStamp));
+    let result;
+    try {
+      result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(meetingId, retry, replacementStamp));
+    } catch (error) {
+      throw await withStoredFailureCode(error, before);
+    }
     if (result?.code === 'TRANSCRIPT_NOT_READABLE') {
       showAppToast(result.error, 'error');
       addLog(result.error, 'error');
