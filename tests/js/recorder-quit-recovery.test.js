@@ -92,6 +92,9 @@ test('a recorder that fails while the app quits leaves no recording on the scree
       await done;
       assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), [code]);
       assert.equal(h.state().published, 'idle');
+      // The words of an exception are for the log of the page, which gets them with the failure.
+      const shown = [...h.payloads('recording-progress').map((payload) => payload.message), h.notifications.at(-1).body].join(' ');
+      assert.doesNotMatch(shown, /exit|No desktop audio\.|Error|code \d/);
     });
   }
 });

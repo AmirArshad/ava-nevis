@@ -160,6 +160,12 @@
     return END_REASONS.get(endReason) || describeRecordingReason(failure).reason;
   }
 
+  /** The system notification of a failed recording. A recording that History refused is told in words written for a person. */
+  function describeFailureNotice(failure = {}) {
+    if (failure.code === 'RECORDING_HISTORY_SAVE_FAILED') return failure.message;
+    return [describeFailureReason(failure, failure.code), 'Open AvaNevis to see the result.'].filter(Boolean).join(' ');
+  }
+
   function getStartSentence(cause, hostFamily) {
     if (cause === 'MIC_START_FAILED') {
       return `The microphone could not be opened. Check that it is connected, ${MICROPHONE_CHECKS[hostFamily] || MICROPHONE_CHECKS.linux}, then try again.`;
@@ -216,7 +222,7 @@
   }
 
   return {
-    END_REASONS, describeFailureReason, describeNextStop, describeRecordingReason, describeRecordingWarning,
+    END_REASONS, describeFailureNotice, describeFailureReason, describeNextStop, describeRecordingReason, describeRecordingWarning,
     describeSavedRecording, describeStartFailure, resolveTranscriptOutcome,
   };
 }));

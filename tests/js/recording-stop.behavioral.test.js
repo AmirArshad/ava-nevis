@@ -229,3 +229,20 @@ test('a recording that was not added to History is shown again once main has sto
   await settle();
   assert.deepEqual(order, ['scan', 'resume', 'load']);
 });
+
+test('lost desktop audio and an error during the countdown show no text of an exception', () => {
+  const help = 'Desktop audio capture failed. The saved file will contain microphone audio only.';
+  const message = 'Desktop audio recording failed: [Errno -9999] Unanticipated host error. Continuing with microphone audio only.';
+  const page = watch();
+  page.send.onRecordingWarning({ sessionId: 4, code: 'DESKTOP_RECORDING_FAILED', level: 'warning', message, help, alert: true });
+  assert.deepEqual(page.toasts, [['warning', help]]);
+  assert.ok(page.byId('progress-log').textContent.includes(message));
+
+  const starting = watch();
+  starting.set({ recordingState: 'countdown' });
+  starting.byId('status-text').textContent = 'Preparing…';
+  starting.send.onRecordingWarning({ sessionId: 4, code: 'MIC_START_FAILED', level: 'error', message: 'Failed to open microphone stream (device 3): [Errno -9996]' });
+  assert.equal(starting.byId('status-text').textContent, 'Preparing…');
+  starting.send.onRecordingWarning({ sessionId: 4, code: 'MIC_WARMING', level: 'warning', message: 'The microphone is still starting.' });
+  assert.equal(starting.byId('status-text').textContent, 'The microphone is still starting.');
+});

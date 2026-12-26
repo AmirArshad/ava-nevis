@@ -9,7 +9,7 @@
 const { coerceIntegerDeviceId } = require('../../main-process/device-id-helpers');
 const { buildRecordingPreflightReport } = require('../../main-process-helpers');
 const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
-const { describeStartFailure } = require('../../renderer/recording-outcome-helpers');
+const { describeRecordingReason, describeStartFailure } = require('../../renderer/recording-outcome-helpers');
 const { createStartRecording } = require('./start-recording');
 
 function createRecorderIpc(context) {
@@ -58,7 +58,7 @@ function createRecorderIpc(context) {
       if (result?.success === false && !hadEnded) {
         report(result.audioPath ? {
           title: 'The recording was saved with errors',
-          body: result.message,
+          body: [describeRecordingReason(result).reason, 'Open AvaNevis to see the result.'].filter(Boolean).join(' '),
         } : {
           title: 'AvaNevis could not save the recording',
           body: shortageText || 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.',

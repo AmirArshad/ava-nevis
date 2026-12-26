@@ -671,7 +671,11 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
     audioVisualizer: { stop() {} },
     loadMeetingHistory: async () => {},
     transcribeAudio: async (options) => { transcribed.push(options.skipTranscription); },
-    window: { electronAPI: { stopRecording: () => stops.shift()() } },
+    UNSAVED_RECORDING: ['The recording could not be saved.'],
+    window: {
+      recordingOutcomeHelpers: require('../../src/renderer/recording-outcome-helpers'),
+      electronAPI: { stopRecording: () => stops.shift()() },
+    },
   });
   require('node:vm').runInContext(stopSource, context);
 

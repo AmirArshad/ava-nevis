@@ -144,9 +144,7 @@ test('a volume that fills while recording says the same with the failure, and th
   assert.deepEqual(h.payloads('recording-warning'), [{
     type: 'recorder_exited', code: 'RECORDER_EXITED', message: FAILED.message, help, level: 'error', sessionId: 1,
   }]);
-  assert.deepEqual(h.log.slice(-4), [
-    'send recording-warning', 'send recording-failed', 'send recording-progress', 'send recording-progress',
-  ]);
+  assert.deepEqual(h.log.slice(-2), ['send recording-warning', 'send recording-failed']);
   assert.deepEqual(h.pendingTimeouts(), []);
 });
 
@@ -355,9 +353,9 @@ test('a Stop that comes just after the recorder has ended gets that failure, and
     await h.record();
     assert.equal(h.rawState.endedRecordingSave, null);
   });
-  // Without a shortage the recorder's own reason is all there is to say.
+  // Without a shortage the notification gives the plain reason of the code. The stop keeps the recorder's text for the log.
   const unplugged = { success: false, code: 'RECORDER_EXITED', message: 'Microphone was unplugged.' };
-  const toldOnce = [{ title: 'AvaNevis stopped recording', body: unplugged.message }];
+  const toldOnce = [{ title: 'AvaNevis stopped recording', body: 'The recorder stopped unexpectedly. Open AvaNevis to see the result.' }];
   await t.test('without a shortage, while its end is looked at', async (t2) => {
     const h = createHarness(t2, { availableBytes: 1e12 });
     await h.record();
@@ -410,7 +408,7 @@ test('the system notification has the words of the notice for a shortage, and ot
   const help = 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.';
   for (const [name, run, title, usual] of [
     ['a Stop that fails', 'failStop', 'AvaNevis could not save the recording', help],
-    ['a recorder that ends alone', 'endAlone', 'AvaNevis stopped recording', 'Broken pipe'],
+    ['a recorder that ends alone', 'endAlone', 'AvaNevis stopped recording', 'The recorder stopped unexpectedly. Open AvaNevis to see the result.'],
   ]) {
     for (const [state, availableBytes, capture, body] of [
       ['full', 0, {}, WORDS],

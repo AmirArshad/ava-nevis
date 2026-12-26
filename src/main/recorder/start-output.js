@@ -12,6 +12,7 @@ const {
 } = require('../../main-process-helpers');
 const { readTrackRates } = require('../../main-process/recording-space-helpers');
 const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
+const { describeFailureNotice, describeRecordingWarning } = require('../../renderer/recording-outcome-helpers');
 
 /**
  * Audio that the user expects is no longer recorded. The recorder reports each loss once.
@@ -64,11 +65,8 @@ function createStartOutput(context) {
       sendToRenderer('recording-warning', payload);
       const failure = { sessionId, message: payload.message, code: payload.code, help: payload.help, ...shortage };
       sendToRenderer('recording-failed', failure);
-      notifyWhenAway({ title: 'AvaNevis stopped recording', body: describeStorageFailure(failure) || payload.message });
-      sendToRenderer('recording-progress', payload.message);
-      if (payload.help) {
-        sendToRenderer('recording-progress', payload.help);
-      }
+      // The recorder's own text is for the page's log, which has it from the two events above.
+      notifyWhenAway({ title: 'AvaNevis stopped recording', body: describeStorageFailure(failure) || describeFailureNotice(failure) });
     };
 
     const sendStructuredWarning = (warning, level = 'warning') => {
@@ -118,12 +116,19 @@ function createStartOutput(context) {
 
       if (lostSourceTitle) {
         payload.alert = true;
-        notifyWhenAway({ title: lostSourceTitle, body: message });
+        notifyWhenAway({
+          title: lostSourceTitle,
+          body: LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
+            ? describeRecordingWarning(payload, LATE_DESKTOP_FAILURE_WARNING_CODES) : message,
+        });
       }
       sendToRenderer('recording-warning', payload);
-      sendToRenderer('recording-progress', message);
-      if (payload.help) {
-        sendToRenderer('recording-progress', payload.help);
+      // Progress is shown as the status. The text of an error, or of lost desktop audio, can be an exception's.
+      if (level !== 'error' && !LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)) {
+        sendToRenderer('recording-progress', message);
+        if (payload.help) {
+          sendToRenderer('recording-progress', payload.help);
+        }
       }
 
       return payload;

@@ -106,13 +106,13 @@ test('an exit after ready clears the state, looks for the capture and reports th
       await flush();
       assert.deepEqual(h.log.filter((line) => line !== 'send recording-recovery-state-changed'), [
         ...CLEARED,
-        'send recording-warning', 'send recording-failed', 'send recording-progress', 'send recording-progress',
+        'send recording-warning', 'send recording-failed',
       ]);
       assert.deepEqual(h.payloads('recording-warning'), [{
         type: 'recorder_exited', code: 'RECORDER_EXITED', message, help: EXIT_HELP, level: 'error', sessionId: 1,
       }]);
       assert.deepEqual(h.payloads('recording-failed'), [{ sessionId: 1, message, code: 'RECORDER_EXITED', help: EXIT_HELP }]);
-      assert.deepEqual(h.payloads('recording-progress'), [message, EXIT_HELP]);
+      assert.deepEqual(h.payloads('recording-progress'), []);
       assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
       assert.deepEqual(h.pendingTimeouts(), []);
       // The same close again finds the start settled.
@@ -191,7 +191,7 @@ test('an exit after ready whose recording History refuses says so, and keeps the
         type: 'recorder_exited', code, message, help, level: 'error', sessionId: 1,
       }]);
       assert.deepEqual(h.payloads('recording-failed'), [{ sessionId: 1, message, code, help }]);
-      assert.deepEqual(h.payloads('recording-progress'), [message, help]);
+      assert.deepEqual(h.payloads('recording-progress'), []);
       assert.ok(h.warnings.includes('Failed to persist recovered recording after unexpected exit: locked'));
     });
   }
@@ -327,8 +327,6 @@ test('events, warnings and errors reach the renderer in their own form', async (
   ]);
   assert.deepEqual(await sent({ type: 'error', code: 'MIC_LOST', error: 'gone', help: 'Reconnect' }), [
     ['recording-warning', { type: 'error', code: 'MIC_LOST', message: 'gone', help: 'Reconnect', level: 'error', sessionId: 1 }],
-    ['recording-progress', 'gone'],
-    ['recording-progress', 'Reconnect'],
   ]);
   assert.equal(h.state().published, 'recording');
 });
@@ -422,14 +420,14 @@ test('the loss of the desktop audio is applied once, and not published before re
   const answer = h.start();
   h.restart();
   await h.write(lost);
-  assert.deepEqual(h.log, ['send recording-mute-state-changed', 'send recording-warning', 'send recording-progress']);
+  assert.deepEqual(h.log, ['send recording-mute-state-changed', 'send recording-warning']);
   assert.equal(h.state().degraded, true);
   assert.equal(h.payloads('recording-warning')[0].type, 'warning');
   await h.write(READY);
   assert.equal(answer.value.desktopDegraded, true);
   h.restart();
   await h.write(lost);
-  assert.deepEqual(h.log, ['send recording-warning', 'send recording-progress']);
+  assert.deepEqual(h.log, ['send recording-warning']);
 });
 
 test('the loss of the desktop audio while recording unmutes and publishes it', async (t) => {
@@ -439,7 +437,7 @@ test('the loss of the desktop audio while recording unmutes and publishes it', a
   h.restart();
   await h.write({ type: 'warning', code: 'DESKTOP_SPOOL_FAILED', message: 'Desktop audio lost.' });
   assert.deepEqual(h.log, [
-    'state recording 1', 'send recording-mute-state-changed', 'send recording-warning', 'send recording-progress',
+    'state recording 1', 'send recording-mute-state-changed', 'send recording-warning',
   ]);
   assert.deepEqual(h.payloads('recording-mute-state-changed'), [{
     sessionId: 1, mutedSources: { mic: true, desktop: false }, source: 'desktop', muted: false, desktopDegraded: true,
@@ -855,4 +853,46 @@ test('the notification of a failed start gives the plain reason, never the recor
     title: 'AvaNevis could not start recording',
     body: 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.',
   }]);
+});
+
+test('a failed recording puts none of the recorder\u2019s own words on the status line or in a notification', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  const raw = "Recorder failed: [Errno 28] No space left on device: '/home/jane/a.pcm'";
+  await h.write({ type: 'error', code: 'RECORDER_FAILED', message: raw });
+  await h.close(1);
+  assert.deepEqual(h.payloads('recording-progress'), []);
+  assert.equal(h.notifications.length, 1);
+  assert.doesNotMatch(h.notifications[0].body, /Errno|jane|exit|Recorder failed/);
+  assert.match(h.notifications[0].body, /Open AvaNevis to see the result\.$/);
+  // The page still gets the raw text, for its log.
+  assert.ok(h.payloads('recording-warning').some((warning) => warning.message === raw));
+});
+
+test('the notification of lost desktop audio says what to know, never the text of the exception', async (t) => {
+  const help = 'Desktop audio capture failed. The saved file will contain microphone audio only.';
+  const message = 'Desktop audio recording failed: [Errno -9999] Unanticipated host error. Continuing with microphone audio only.';
+  const h = createStartHarness(t);
+  await h.record();
+  await h.write({ type: 'warning', code: 'DESKTOP_RECORDING_FAILED', message, help });
+  assert.deepEqual(h.notifications, [{ title: 'AvaNevis lost desktop audio', body: help }]);
+  assert.deepEqual(h.payloads('recording-progress'), []);
+});
+
+test('the notification of a recording that was saved with errors gives a plain reason or none', async (t) => {
+  for (const [message, body] of [
+    ["Recorder failed: [Errno 28] No space left on device: '/home/jane/a.opus'", 'Storage is full. Open AvaNevis to see the result.'],
+    ['Recorder failed: KeyError 7', 'Open AvaNevis to see the result.'],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(body, async (t2) => {
+      const h = createStartHarness(t2);
+      await h.record();
+      h.stop();
+      await h.write({ success: false, code: 'RECORDER_FAILED', message, outputPath: h.audioFile('a.opus'), duration: 3 });
+      await h.close(1);
+      await flush();
+      assert.deepEqual(h.notifications, [{ title: 'The recording was saved with errors', body }]);
+    });
+  }
 });

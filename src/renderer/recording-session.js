@@ -1195,7 +1195,7 @@ function setupCaptureEvents() {
     }
     // Main marks the few warnings that the user has to see at once, and each only once.
     if (warning.alert) {
-      showRecordingAlert([warning.message, warning.help].filter(Boolean).join(' '), 'warning');
+      showRecordingAlert(window.recordingOutcomeHelpers.describeRecordingWarning(warning, LATE_DESKTOP_FAILURE_WARNING_CODES), 'warning');
     }
 
     if (
@@ -1218,7 +1218,8 @@ function setupCaptureEvents() {
       recordingEndReason = { epoch: startRecordingEpoch, code: warning.code };
       statusText.textContent = 'Desktop audio was lost. Saving the recording…';
       closeDiscardQuestion();
-    } else if (recordingState === 'initializing' || recordingState === 'countdown') {
+    } else if (warning.level !== 'error' && (recordingState === 'initializing' || recordingState === 'countdown')) {
+      // An error is told by the failed start itself, in plain words.
       statusText.textContent = warning.message;
     }
   }));

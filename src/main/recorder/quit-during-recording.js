@@ -5,6 +5,7 @@
  */
 
 const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
+const { describeFailureNotice } = require('../../renderer/recording-outcome-helpers');
 const { getStorageShortage } = require('./storage-shortage');
 
 function createQuitDuringRecording(context) {
@@ -63,13 +64,13 @@ function createQuitDuringRecording(context) {
   }
 
   /** Tells the renderer that a recording it still shows has ended. A start or stop call that waits has its own answer. */
-  function reportEndedRecording({ sessionId, code, message, shortage = {} }) {
+  function reportEndedRecording({ sessionId, code, message, help, shortage = {} }) {
     if (sessionId === null || recorderState.pythonProcess) {
       return;
     }
-    const failure = { sessionId, code, message, ...shortage };
+    const failure = { sessionId, code, message, ...(help && { help }), ...shortage };
     sendToRenderer('recording-failed', failure);
-    notifyWhenAway({ title: 'AvaNevis stopped recording', body: describeStorageFailure(failure) || message });
+    notifyWhenAway({ title: 'AvaNevis stopped recording', body: describeStorageFailure(failure) || describeFailureNotice(failure) });
   }
 
   function reportFailedQuitRecovery(error, stopped, sessionId) {
@@ -77,15 +78,13 @@ function createQuitDuringRecording(context) {
     if (stopped.result?.audioPath) {
       const message = 'The recording has stopped and its audio is kept, but it could not be added to History. '
         + 'AvaNevis looks for it again when History loads.';
-      sendToRenderer('recording-progress', {
-        message: `${message} ${error.message}`,
-        code: 'RECORDING_HISTORY_SAVE_FAILED',
-      });
-      reportEndedRecording({ sessionId, code: 'RECORDING_HISTORY_SAVE_FAILED', message });
+      sendToRenderer('recording-progress', { message, code: 'RECORDING_HISTORY_SAVE_FAILED' });
+      // The page logs `help`, so the reason is not lost.
+      reportEndedRecording({ sessionId, code: 'RECORDING_HISTORY_SAVE_FAILED', message, help: error.message });
       return;
     }
     sendToRenderer('recording-progress', {
-      message: `Recording stop did not finish cleanly: ${error.message}`,
+      message: 'Recording stop did not finish cleanly.',
       code: 'RECORDING_STOP_RECOVERY_FAILED',
     });
     sendToRenderer('recording-warning', {

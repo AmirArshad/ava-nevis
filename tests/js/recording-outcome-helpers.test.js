@@ -174,3 +174,16 @@ test('a warning about lost desktop audio never shows the text of the exception',
   const mic = { code: 'MIC_NO_DATA', message: 'No microphone audio has arrived for 10 seconds. The recording is still running.', help: 'Check that the microphone is connected and switched on.' };
   assert.equal(describeRecordingWarning(mic, LOST_DESKTOP), `${mic.message} ${mic.help}`);
 });
+
+test('the notification of a failed recording gives a plain reason by its code, and what History refused in its own words', () => {
+  const { describeFailureNotice } = require('../../src/renderer/recording-outcome-helpers');
+  const open = 'Open AvaNevis to see the result.';
+  const refused = 'The recording has ended. Its audio is kept, but it could not be added to History.';
+  for (const [failure, body] of [
+    [{ code: 'RECORDING_HISTORY_SAVE_FAILED', message: refused }, refused],
+    [{ code: 'DESKTOP_ONLY_SOURCE_LOST', message: 'Lost.' }, `Desktop audio was lost. ${open}`],
+    [{ code: 'RECORDER_EXITED', message: 'Recorder exited unexpectedly with code 3.' }, `The recorder stopped unexpectedly. ${open}`],
+    [{ code: 'QUIT_CANCEL_STOP_FAILED', message: 'Python process exited with code 1' }, `The recorder did not finish saving. ${open}`],
+    [{ code: 'NEW_CODE', message: 'Broken pipe' }, open],
+  ]) assert.equal(describeFailureNotice(failure), body, failure.code);
+});
