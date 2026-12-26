@@ -92,11 +92,18 @@ function createStopCancel(context) {
         const liveResult = recorderState.pythonProcess === currentProcess ? recorderState.lastLiveRecorderResult : null;
         finalizeState();
 
+        /** A recorder that ended without a word. The error stays one, so that a quit still asks before it closes. */
+        const withShortage = async (error) => {
+          const result = await addStorageShortage({ success: false, code: 'RECORDER_EXITED', message: error.message }, captureDir);
+          return result.storageFull ? Object.assign(error, { result }) : error;
+        };
+
         const failStop = async (error) => {
           // The recorder may have ended by itself and sent its failure before this stop.
           const failure = liveResult?.success === false ? await addStorageShortage(liveResult, captureDir) : null;
           if (failure?.storageFull) resolve(failure);
-          else reject(failure?.message ? Object.assign(new Error(failure.message), { result: failure }) : error);
+          else if (failure?.message) reject(Object.assign(new Error(failure.message), { result: failure }));
+          else reject(liveResult ? error : await withShortage(error));
         };
 
         // Prefer a structured stdout result when present, including non-zero

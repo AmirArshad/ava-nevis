@@ -93,7 +93,7 @@ function createQuitDuringRecording(context) {
       message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check History after relaunch, or try Stop again if the recorder is still running.',
       level: 'warning',
     });
-    reportEndedRecording({ sessionId, code: 'QUIT_CANCEL_STOP_FAILED', message: error.message });
+    reportEndedRecording({ sessionId, code: 'QUIT_CANCEL_STOP_FAILED', message: error.message, shortage: getStorageShortage(error.result) });
   }
 
   async function recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId }) {

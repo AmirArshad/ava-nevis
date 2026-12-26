@@ -194,10 +194,21 @@ test('while recording the answer has the session, the formats of the recorder an
   assert.deepEqual(await h.ask(), { success: true, secondsLeft: 300, level: 'critical', sessionId: 1 });
 });
 
+/** A Stop that fails looks at the disk and at the capture first, and files are read outside the made-up clock. */
+async function answered(h, stop) {
+  const isLooking = () => !stop.settled || h.pendingTimeouts().includes(2000);
+  for (const limit = performance.now() + 20_000; isLooking() && performance.now() < limit;) await flush();
+  return stop;
+}
+
 test('the session is there when the start answers, and gone when stop, cancel or the recorder ended it', async (t) => {
   const ends = {
     stop: async (h) => { const stop = h.stop(); await h.write({ success: true, audioPath: h.audioFile('a.opus') }, h.procs.length); await h.close(0, h.procs.length); return stop; },
-    'a stop that failed': async (h) => { const stop = h.stop(); await h.close(1, h.procs.length); return stop; },
+    'a stop that failed': async (h) => {
+      const stop = h.stop();
+      await h.close(1, h.procs.length);
+      return answered(h, stop);
+    },
     cancel: async (h) => { const cancel = h.cancel(); await h.write({ success: true, cancelled: true }, h.procs.length); await h.close(0, h.procs.length); return cancel; },
     'the recorder alone': async (h) => { await h.close(1, h.procs.length); return { settled: true }; },
   };
@@ -413,11 +424,12 @@ test('no storage message comes once Stop has begun', async (t) => {
   const h = createHarness(t);
   await record(h);
   h.space.availableBytes = 0;
-  h.stop();
+  const stop = h.stop();
   await tick(h);
   assert.deepEqual(h.diskWarnings(), []);
   assert.ok(h.notifications.every(({ title }) => !/storage/i.test(title)));
   await h.close(1);
+  await answered(h, stop);
 });
 
 test('a volume that does not answer holds back neither the checks before a start nor the time left', async (t) => {

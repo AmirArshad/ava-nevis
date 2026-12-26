@@ -52,6 +52,10 @@ function createRecorderIpc(context) {
       const result = await waitForRecordingStop({
         forceKillOnTimeout: true,
         timeoutMessage: 'Recording stop timeout - process took too long to finish',
+      }).catch((error) => {
+        // The page gets the shortage as an answer, because an error reaches it as text only.
+        if (error.result?.storageFull) return error.result;
+        throw error;
       });
       const shortageText = describeStorageFailure(result);
       // A recorder that ended by itself was already told of, with what became of its audio.

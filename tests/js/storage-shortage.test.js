@@ -404,6 +404,75 @@ test('a Stop between the last word of a recorder and its end gets the shortage, 
   }
 });
 
+test('a Stop whose recorder ends without a word gets the shortage, and otherwise fails as before', async (t) => {
+  const NO_FILE = 'Recording completed but output file not found.';
+  const CRASHED = 'Recording stopped with exit code 1: MemoryError\n';
+  for (const [name, { code = 1, disk = {}, capture = {}, printed = '', expected }] of Object.entries({
+    'full': { expected: { storageFull: true, audioSafe: true } },
+    'full, exit code 0': { code: 0, expected: { storageFull: true, audioSafe: true } },
+    'full, half a result': { printed: '{"success": fal', expected: { storageFull: true, audioSafe: true } },
+    'full, and the audio is not whole': { capture: { missingBytes: 1 }, expected: { storageFull: true, audioSafe: false } },
+    'enough space': { disk: { availableBytes: 1e12 }, expected: null },
+    'a disk that does not say': { disk: { fails: true }, expected: null },
+    'a late answer of the disk': { disk: { isLate: true }, expected: null },
+    'no capture': { capture: null, expected: null },
+    'a manifest that cannot be read': { capture: { manifest: '{' }, expected: null },
+    'a capture that is already saved': { capture: { manifest: { state: 'complete' } }, expected: null },
+    'a discarded capture': { capture: { manifest: { state: 'discarded' } }, expected: null },
+  })) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const h = createHarness(t2);
+      Object.assign(h.disk, disk);
+      await h.record();
+      if (capture) h.capture(capture);
+      const stop = h.stop();
+      h.procs[0].stderr.write('MemoryError\n');
+      if (printed) await h.write(printed);
+      await flush();
+      await h.close(code);
+      await until(() => stop.settled);
+      const message = code === 0 ? NO_FILE : CRASHED;
+      if (expected) {
+        assert.deepEqual([stop.value.success, stop.value.code, stop.value.message], [false, 'RECORDER_EXITED', message], 'the reason stays beside it');
+        const { bytesToFree, ...flags } = fieldsOf(stop.value);
+        assert.deepEqual(flags, expected);
+        assert.ok(bytesToFree > 0);
+      } else {
+        assert.equal(stop.value, undefined);
+        assert.equal(stop.error.message, message);
+      }
+      assert.equal(h.notifications.length, 1);
+    });
+  }
+  await t.test('a disk that hangs holds the failure back for 2 seconds at most', async (t2) => {
+    const h = createHarness(t2);
+    await h.record();
+    h.capture();
+    const stop = h.stop();
+    h.disk.hangs = true;
+    await h.close(1);
+    await h.tick(1999);
+    assert.equal(stop.settled, false);
+    await h.tick(1);
+    assert.match(stop.error.message, /^Recording stopped with exit code 1/);
+    assert.deepEqual(h.pendingTimeouts(), []);
+  });
+  await t.test('a Stop that saves its audio asks no disk', async (t2) => {
+    const h = createHarness(t2);
+    await h.record();
+    const { checks } = h.disk;
+    const stop = h.stop();
+    const audioPath = h.folder().replace(/\.capture$/, '.opus');
+    fs.mkdirSync(path.dirname(audioPath), { recursive: true });
+    fs.writeFileSync(audioPath, 'sound');
+    await h.write({ success: true, audioPath, duration: 1 });
+    await h.close(1);
+    assert.equal(stop.value.audioPath, audioPath);
+    assert.equal(h.disk.checks, checks);
+  });
+});
+
 test('the system notification has the words of the notice for a shortage, and otherwise what it had', async (t) => {
   const help = 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.';
   for (const [name, run, title, usual] of [
@@ -442,4 +511,26 @@ test('a quit that is called off passes on what its Stop found', async (t) => {
     storageFull: true, audioSafe: true, bytesToFree: 2 * NORMALIZED + SAVED,
   }]);
   assert.deepEqual(h.notifications, [{ title: 'AvaNevis stopped recording', body: WORDS }]);
+});
+
+test('a quit whose recorder ends without a word still asks, and then passes on the shortage', async (t) => {
+  for (const [name, waitsFirst] of [['before the question', false], ['after the question', true]]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const questions = [];
+      const h = createHarness(t2, { overrides: { dialog: { showMessageBox: async (options) => { questions.push(options); return { response: 0 }; } } } });
+      await h.record();
+      h.capture();
+      const done = h.service.handleQuitDuringRecording(getQuitInterceptState(h.service.getQuitInterceptInputs()));
+      if (waitsFirst) await h.tick(60_000);
+      else await flush();
+      await h.close(1);
+      await done;
+      assert.equal(questions.length, 1);
+      const told = h.payloads('recording-failed');
+      assert.equal(told.length, 1);
+      assert.match(told[0].message, /^Recording stopped with exit code 1/);
+      assert.deepEqual(fieldsOf(told[0]), fieldsOf(LATE));
+    });
+  }
 });
