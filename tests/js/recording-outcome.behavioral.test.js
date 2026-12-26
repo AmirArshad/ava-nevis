@@ -521,6 +521,37 @@ test('a look that fails does not take the place of the news that main has saved 
   assert.deepEqual([page.text(), page.toasts], [saved, []]);
 });
 
+test('a save of the recording before does not silence the failed look for this one', async () => {
+  const page = openWithScans({ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } });
+  page.send.onRecordingSavedDuringQuit({ sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });
+  await page.scans[0].find();
+  assert.equal(page.text(), `Recording saved · 18:02 · ${WAITING}`);
+  page.page.createStartAttempt();
+  page.set({ activeRecordingSessionId: 5, activeRecordingTranscriptionSelection: PARAKEET });
+  page.page.setRecordingState('recording');
+  await page.stop();
+  await page.scans[1].fail();
+  assert.equal(page.text(), `${KEPT} Open History and select Refresh to look for it.`);
+});
+
+test('a recording that ends without a stop of this window is told, also while an older stop has no answer', async () => {
+  const page = open({ stop: () => new Promise(() => {}), cancel: new Error('Stopping. (RECORDING_STOP_IN_PROGRESS)'), library: [SAVED] });
+  void page.page.stopRecording();
+  await settle();
+  page.send.onRecordingSavedDuringQuit({ sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });
+  await settle();
+  // The next recording is already stopping in main when the user discards it.
+  page.page.createStartAttempt();
+  page.set({ activeRecordingSessionId: 5 });
+  page.page.setRecordingState('recording');
+  page.answers.main = { state: 'recording', sessionId: 5 };
+  await page.discard();
+  assert.deepEqual([page.state(), page.text()], ['stopping', '']);
+  page.answers.main = { state: 'idle' };
+  await page.tick();
+  assert.deepEqual([page.state(), page.text()], ['idle', ENDED_UNSEEN]);
+});
+
 test('a stop tells its own outcome, also when the answer to an older stop comes while it runs', async () => {
   const older = { success: true, alreadyPersistedForQuit: true, audioPath: '/r/old.opus' };
   for (const [name, withOlderStop] of [['one stop', false], ['an older stop is answered late', true]]) {
