@@ -377,6 +377,8 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
     meetings: [{ id: 'm1', title: 'Standup' }],
     chatState: { popoverOpen: true, navigation: 0, threads: [], activeThread: null },
     closeActiveTagPopover: () => {},
+    noteReading: () => {},
+    placeRecordingView: () => {},
     getCurrentChatScope: () => ({ type: 'all' }),
     renderScopePopover: () => {},
     initChatTab: async () => {},
