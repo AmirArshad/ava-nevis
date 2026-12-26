@@ -50,9 +50,13 @@
     return ['day', 'month', 'year'].map((type) => parts.find((part) => part.type === type).value).join(' ');
   }
 
-  /** A stored length is minutes and seconds, and its minutes grow past 59: "62:03" becomes "1:02:03". */
+  /**
+   * A stored length is minutes and seconds, and its minutes grow past 59: "62:03" becomes "1:02:03". The library
+   * stores 0:00 for a length it could not find out. No recording is that short, so this gives nothing for it.
+   */
   function formatRecordingLength(duration) {
     const text = String(duration == null ? '' : duration).trim();
+    if (!/[^0:]/.test(text)) return '';
     const [, minutes, seconds] = /^(\d+):(\d{2})$/.exec(text) || [];
     if (Number(minutes) < 60 || minutes === undefined) return text;
     return formatElapsedDuration(Number(minutes) * 60 + Number(seconds));

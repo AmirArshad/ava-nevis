@@ -40,6 +40,11 @@ test('formatRecordingLength shows hours from one hour on and leaves other texts 
   ]) assert.equal(formatRecordingLength(stored), shown);
 });
 
+test('formatRecordingLength says nothing for a length that is not known', () => {
+  for (const stored of ['0:00', '00:00', '0:00:00', '0', 0, null, ' 0:00 ']) assert.equal(formatRecordingLength(stored), '', String(stored));
+  for (const stored of ['0:01', '10:00', '1:00:00']) assert.equal(formatRecordingLength(stored), stored);
+});
+
 test('list dates read as the platform writes them, in the time zone of the moment', async (t) => {
   const zone = process.env.TZ;
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });

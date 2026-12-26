@@ -146,7 +146,10 @@ function setupCustomAudioPlayer() {
     updateDuration();
     updateProgress();
   });
-  audio.addEventListener('durationchange', updateDuration);
+  audio.addEventListener('durationchange', () => {
+    updateDuration();
+    showAudioLengthInFacts();
+  });
   audio.addEventListener('play', () => {
     showPlaying(true);
     window.__transcriptFollow.played();

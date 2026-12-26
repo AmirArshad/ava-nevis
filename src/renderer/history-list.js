@@ -285,9 +285,15 @@ function createMeetingListItem(meeting) {
   date.textContent = formatRelativeDate(meeting.date);
   date.title = formatDate(meeting.date);
 
-  const duration = document.createElement('span');
-  duration.className = 'meeting-item-duration';
-  duration.textContent = window.formatters.formatRecordingLength(meeting.duration);
+  metaRow.appendChild(date);
+
+  const length = window.formatters.formatRecordingLength(meeting.duration);
+  if (length) {
+    const duration = document.createElement('span');
+    duration.className = 'meeting-item-duration';
+    duration.textContent = length;
+    metaRow.appendChild(duration);
+  }
 
   const tagMeta = getTagMeta(meeting && meeting.tag);
   const tagPill = tagMeta ? document.createElement('span') : null;
@@ -319,15 +325,12 @@ function createMeetingListItem(meeting) {
     else if (waitsForUser) status = isFirstTranscription(meeting) ? 'waitsForUser' : 'waitsForAnswer';
     statusLabel = RECORDING_STATUS_LABELS[status];
     statusTag.textContent = statusLabel;
-    metaRow.append(date, duration, statusTag);
-    if (tagPill) metaRow.appendChild(tagPill);
-  } else {
-    metaRow.append(date, duration);
-    if (tagPill) metaRow.appendChild(tagPill);
+    metaRow.appendChild(statusTag);
   }
+  if (tagPill) metaRow.appendChild(tagPill);
   // Everything the row shows, in its order and with pauses between the parts.
   info.setAttribute('aria-label', [
-    meeting.title, date.textContent, duration.textContent, statusLabel, tagMeta?.shortLabel,
+    meeting.title, date.textContent, length, statusLabel, tagMeta?.shortLabel,
   ].filter(Boolean).join(', '));
   info.append(title, metaRow);
   body.appendChild(info);

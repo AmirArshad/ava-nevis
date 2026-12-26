@@ -172,6 +172,14 @@ test('a row says its title, date, length and state, and its delete button names 
   assert.equal(row('a').querySelector('.meeting-item-duration').textContent, '1:02:03');
 });
 
+test('a row leaves out a length that is not known', () => {
+  for (const duration of ['0:00', '', undefined]) {
+    const row = historyRows([recording('a', { duration, transcriptionStatus: 'failed' })]).row('a');
+    assert.equal(row.querySelector('.meeting-info').getAttribute('aria-label'), 'Recording a, just now, Transcription failed');
+    assert.deepEqual(row.querySelector('.meeting-meta-row').children.map((part) => part.textContent), ['just now', 'Transcription failed']);
+  }
+});
+
 test('only the row of the open recording is marked as the current one', () => {
   const { row, page } = historyRows(ABC, { currentMeetingId: 'b' });
   const current = () => ['a', 'b', 'c'].filter((id) => row(id).querySelector('.meeting-info').getAttribute('aria-current') === 'true');

@@ -54,7 +54,7 @@ function getRecordingFactsView() {
 
   row.prepend(text);
   row.append(button, panel);
-  recordingFactsView = { text, button, name, panel, list, setOpen, meetingId: null };
+  recordingFactsView = { text, button, name, panel, list, setOpen, meeting: null };
   return recordingFactsView;
 }
 
@@ -62,7 +62,10 @@ function getRecordingFactsView() {
 function renderRecordingFacts(meeting) {
   const view = getRecordingFactsView();
   if (!view || !meeting) return;
-  const facts = window.recordingFactsHelpers.buildRecordingFacts(meeting, { hasTranscript: hasMeetingTranscript(meeting) });
+  const isSame = view.meeting !== null && String(view.meeting.id) === String(meeting.id);
+  // For another recording the player still holds the file of the one before.
+  const audioLength = isSame ? window.audioPlayerHelpers.formatClock(document.getElementById('audio-player').duration) : '';
+  const facts = window.recordingFactsHelpers.buildRecordingFacts(meeting, { hasTranscript: hasMeetingTranscript(meeting), audioLength });
 
   view.text.replaceChildren();
   facts.items.forEach((item, index) => {
@@ -80,9 +83,8 @@ function renderRecordingFacts(meeting) {
     view.text.appendChild(fact);
   });
 
-  const meetingId = String(meeting.id);
-  if (!facts.engine || view.meetingId !== meetingId) view.setOpen(false);
-  view.meetingId = meetingId;
+  if (!facts.engine || !isSame) view.setOpen(false);
+  view.meeting = meeting;
   view.button.hidden = !facts.engine;
   if (!facts.engine) return;
   view.name.textContent = facts.engine.text;
@@ -97,4 +99,10 @@ function renderRecordingFacts(meeting) {
     pair.append(term, description);
     return pair;
   }));
+}
+
+/** The player now knows how long the audio is. That fills in a length the recording does not have. */
+function showAudioLengthInFacts() {
+  const meeting = recordingFactsView?.meeting;
+  if (meeting && !window.formatters.formatRecordingLength(meeting.duration)) renderRecordingFacts(meeting);
 }

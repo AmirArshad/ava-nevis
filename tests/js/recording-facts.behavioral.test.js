@@ -107,6 +107,36 @@ test('the row reads the recording, and the engine opens in place', async () => {
   assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden], ['false', true]);
 });
 
+test('a length that is not known stays away until the player knows how long the audio is', async () => {
+  const view = open([{ transcript: 'Hi.', duration: '0:00', audioPath: 'a.opus' }, { transcript: 'Ho.', duration: '', audioPath: 'b.opus' }, { transcript: 'Hu.', audioPath: 'c.opus' }]);
+  const audio = view.byId('audio-player');
+  audio.load = () => { audio.duration = NaN; };
+  const loaded = (seconds) => { audio.duration = seconds; audio.fire('durationchange'); };
+  view.page.setupCustomAudioPlayer();
+  await view.select('m1');
+  assert.equal(view.text(), '14 Dec 2026·English');
+  view.button().click();
+  loaded(95.4);
+  assert.equal(view.text(), '14 Dec 2026·1:35·English');
+  assert.equal(view.panel().hidden, false);
+  await view.page.refreshMeetingDetails('m1');
+  assert.equal(view.text(), '14 Dec 2026·1:35·English', 'it stays when the recording is read again');
+
+  const texts = [];
+  const { renderRecordingFacts } = view.page;
+  view.page.renderRecordingFacts = (meeting) => { renderRecordingFacts(meeting); texts.push(view.text()); };
+  await view.select('m2');
+  assert.deepEqual([...new Set(texts)], ['14 Dec 2026·English'], 'the length of the recording before is never shown');
+  loaded(Infinity);
+  assert.equal(view.text(), '14 Dec 2026·English');
+  loaded(3723);
+  assert.equal(view.text(), '14 Dec 2026·1:02:03·English');
+
+  await view.select('m3');
+  loaded(9);
+  assert.equal(view.text(), '14 Dec 2026·1:02:03·English', 'a stored length is kept');
+});
+
 test('Escape closes the engine facts and gives the focus back, and does nothing while they are closed', async () => {
   const view = open([{ transcript: 'Hi.' }]);
   await view.select('m1');

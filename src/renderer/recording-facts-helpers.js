@@ -50,9 +50,9 @@
 
   /**
    * The facts under the title of a recording. `items` are the texts of the row. `engine` is null for a
-   * recording that was never transcribed.
+   * recording that was never transcribed. `audioLength` stands in for a length that was not stored.
    */
-  function buildRecordingFacts(meeting, { hasTranscript = false } = {}) {
+  function buildRecordingFacts(meeting, { hasTranscript = false, audioLength = '' } = {}) {
     const recording = meeting || {};
     const day = formatDayMonthYear(recording.date);
     const storedEngine = clean(recording.transcriptionResult && recording.transcriptionResult.engine);
@@ -61,7 +61,7 @@
     return {
       items: [
         { kind: 'date', text: day, title: day && formatDate(recording.date) },
-        { kind: 'length', text: formatRecordingLength(recording.duration) },
+        { kind: 'length', text: formatRecordingLength(recording.duration) || formatRecordingLength(audioLength) },
         { kind: 'language', text: resolveLanguageDisplayName(recording.language) || 'Language not recorded' },
       ].filter((item) => item.text),
       engine: wasTranscribed ? buildEngineFacts(recording) : null,
