@@ -81,3 +81,11 @@ test('when no source can be reached, the last failure is the only one reported',
   );
   assert.equal(calls, 2);
 });
+
+test('the memory of a set-up stays with it and is not passed on to the downloader', async () => {
+  const unreachableSources = new Set();
+  await downloadFromSources(async (options) => { assert.deepEqual(Object.keys(options).sort(), ['expectedSha256', 'url']); }, {
+    urls: ['https://huggingface.co/avanevis/model/x', 'https://huggingface.co/author/model/x'], expectedSha256: 'pin', unreachableSources,
+  });
+  assert.equal(unreachableSources.size, 0);
+});

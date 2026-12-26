@@ -1102,6 +1102,38 @@ test('model downloads try the AvaNevis copy first and the pinned upstream commit
   }
 });
 
+test('one set-up asks our copy once when it cannot be reached, and the next set-up asks it again', async () => {
+  const { MODEL_MIRRORS } = require('../../src/ai-addon/model-mirrors');
+  const { SOURCE_UNREACHABLE } = require('../../src/ai-addon/download-request-failure');
+  const root = userData();
+  const lock = fixtureLock();
+  const [file] = lock.model.files;
+  const [model, vad] = MODEL_MIRRORS.map((mirror) => ({
+    repository: mirror.upstreamRepository, revision: mirror.upstreamRevision,
+  }));
+  Object.assign(lock.model, { ...model, files: [file, { ...file, path: 'vocab.txt' }] });
+  lock.vad = { ...vad, files: [{ ...file, path: 'silero_vad.onnx' }] };
+  const asked = [];
+  const downloader = async (options) => {
+    const isOurs = options.url.startsWith('https://huggingface.co/avanevis/');
+    asked.push(`${isOurs ? 'ours' : 'other'} ${path.basename(new URL(options.url).pathname)}`);
+    if (isOurs) throw Object.assign(new Error('could not connect'), { failureCode: SOURCE_UNREACHABLE });
+    return downloaderFor(lock)(options);
+  };
+  try {
+    for (const operationId of ['first', 'second']) {
+      asked.length = 0;
+      // The probe refuses, so nothing is installed and the next set-up downloads everything again.
+      await assert.rejects(setupParakeet(setupOptions(root, lock, {
+        operationId, downloader, probeDevice: async () => ({ deviceAvailable: false, device: 'cuda' }),
+      })));
+      assert.deepEqual(asked, ['ours config.json', 'other config.json', 'other vocab.txt', 'other silero_vad.onnx', 'other demo.whl']);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('updating from the v0.5.0 CPU model asks for Repair and removes only that precision afterwards', async () => {
   const catalog = require('../../src/main/transcription-engine-catalog');
   const root = userData();

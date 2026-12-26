@@ -3,7 +3,7 @@
 // Which failures of the first source reach the second one, and what is on disk afterwards.
 //
 // downloadFile keeps its real HTTPS addresses, so its scheme and host checks run as they do in the
-// app. Only `https.get`, which it calls after both checks, is replaced: each host name is served
+// app. Only `https.get`, which it calls after both checks, is replaced: each owner on a host is served
 // by a real HTTP server on 127.0.0.1, over real sockets. Nothing asks a name resolver.
 
 const assert = require('node:assert/strict');
@@ -19,9 +19,9 @@ const { downloadFile, getDownloadMetaPath } = require('../../src/ai-addon/downlo
 const { downloadFromSources } = require('../../src/ai-addon/model-mirrors');
 const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
 
-// Two allowlisted hosts stand for our copy and the original, a third for the storage behind a redirect.
+// Our copy and the original are on one host, as they are today; the storage behind a redirect is not.
 const FIRST = 'https://huggingface.co/avanevis/model/resolve/pin/model.bin';
-const SECOND = 'https://github.com/author/model/releases/download/pin/model.bin';
+const SECOND = 'https://huggingface.co/author/model/resolve/pin/model.bin';
 const STORAGE = 'https://cas-bridge.xethub.hf.co/bucket/model.bin';
 
 const GOOD = Buffer.from('the pinned bytes of the model file, forty-eight!');
@@ -30,6 +30,9 @@ const PIN = crypto.createHash('sha256').update(GOOD).digest('hex');
 
 const UNREACHABLE = 'Download failed: could not connect to the download server. Check your connection and try again.';
 const INTERRUPTED = 'Download failed: the connection was interrupted. Check your connection and try again.';
+
+/** The host and the owner on it, which one server of the test stands for. */
+const ownerOf = (url) => `${new URL(url).host}/${new URL(url).pathname.split('/')[1]}`;
 
 const realHttpGet = http.get;
 const realHttpsGet = https.get;
@@ -93,20 +96,19 @@ async function setUp(t, sources) {
     } else {
       route.port = await closedPort();
     }
-    routes.set(new URL(url).hostname, route);
-    return route;
+    routes.set(ownerOf(url), route);
   };
   context.replace = addRoute;
   for (const [url, source] of [[FIRST, sources.first], [SECOND, sources.second], [STORAGE, sources.storage]]) {
     if (source) await addRoute(url, source);
   }
-  context.breakConnection = (url) => routes.get(new URL(url).hostname).sockets.at(-1).destroy();
+  context.breakConnection = (url) => routes.get(ownerOf(url)).sockets.at(-1).destroy();
 
   t.mock.method(https, 'get', (url, options, callback) => {
     const headers = typeof options === 'function' ? {} : options.headers;
     const onResponse = typeof options === 'function' ? options : callback;
     asked.push({ url: url.href, headers });
-    const route = routes.get(url.hostname);
+    const route = routes.get(ownerOf(url));
     assert.ok(route, `A request left for ${url.hostname}`);
     const get = route.source === 'not-tls' ? realHttpsGet : realHttpGet;
     const request = get({
@@ -168,16 +170,20 @@ test('a first source that refuses, has no address or answers that it cannot serv
 });
 
 test('a first source that accepts and never answers leads to the second', async (t) => {
-  // The first server gets the request and stays silent; only its request has a short timeout.
   const context = await setUp(t, { first: () => {}, second: sendWhole(GOOD) });
-  context.onClientRequest = (request, url) => {
-    const setRequestTimeout = request.setTimeout.bind(request);
-    request.setTimeout = (ms, onTimeout) => setRequestTimeout(url === FIRST ? 150 : ms, onTimeout);
-  };
+  giveUpOnOurCopySoon(context);
   await context.run();
   assert.deepEqual(context.askedUrls(), [FIRST, SECOND]);
   assertOnlyTheGoodFile(context);
 });
+
+/** Gives only our copy a short no-data timeout, so that a silent one is given up quickly. */
+function giveUpOnOurCopySoon(context) {
+  context.onClientRequest = (request, url) => {
+    const setRequestTimeout = request.setTimeout.bind(request);
+    request.setTimeout = (ms, onTimeout) => setRequestTimeout(ownerOf(url) === ownerOf(FIRST) ? 150 : ms, onTimeout);
+  };
+}
 
 test('a first source that goes silent after its response started stops the download', async (t) => {
   const context = await setUp(t, { first: sendHalf(GOOD), second: sendWhole(GOOD) });
@@ -378,4 +384,141 @@ test('a cancel around the switch ends as a cancel and leaves no file', async (t)
     );
     assert.deepEqual(fs.readdirSync(context.dir), []);
   });
+});
+
+// ---------------------------------------------------------------------------
+// One set-up with several files: a source that could not be reached is not asked first again
+// ---------------------------------------------------------------------------
+
+/** The addresses of one file. Every file has its own repository, as models and the VAD do. */
+const ours = (name) => `https://huggingface.co/avanevis/${name}/resolve/pin/${name}.bin`;
+const original = (name) => `https://huggingface.co/author/${name}/resolve/pin/${name}.bin`;
+
+/** Downloads the files one after the other, as a set-up does, with one memory unless `options` has another. */
+async function runSetup(context, names, options = {}) {
+  const unreachableSources = new Set();
+  for (const name of names) {
+    await context.run({
+      urls: [ours(name), original(name)],
+      destinationPath: path.join(context.dir, `${name}.bin`),
+      unreachableSources,
+      ...options,
+    });
+  }
+}
+
+function assertGoodFiles(context, names) {
+  assert.deepEqual(fs.readdirSync(context.dir).sort(), names.map((name) => `${name}.bin`).sort());
+  for (const name of names) assert.deepEqual(fs.readFileSync(path.join(context.dir, `${name}.bin`)), GOOD);
+}
+
+test('within one set-up, a source that could not be reached is asked first only once', async (t) => {
+  for (const [label, first] of [['never answers', () => {}], ['refuses', 'refused']]) {
+    await t.test(label, async (t2) => {
+      const context = await setUp(t2, { first, second: sendWhole(GOOD) });
+      giveUpOnOurCopySoon(context);
+      await runSetup(context, ['a', 'b', 'c']);
+      assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), original('b'), original('c')]);
+      assertGoodFiles(context, ['a', 'b', 'c']);
+    });
+  }
+});
+
+test('an answer that a source cannot serve one file is not remembered', async (t) => {
+  for (const status of [404, 503]) {
+    await t.test(`HTTP ${status}`, async (t2) => {
+      const first = (request, response) => (
+        request.url.startsWith('/avanevis/a/') ? sendStatus(status) : sendWhole(GOOD))(request, response);
+      const context = await setUp(t2, { first, second: sendWhole(GOOD) });
+      await runSetup(context, ['a', 'b']);
+      assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), ours('b')]);
+      assertGoodFiles(context, ['a', 'b']);
+    });
+  }
+});
+
+test('a remembered source is still asked when the other cannot serve a file', async (t) => {
+  const missingB = (request, response) => (
+    request.url.startsWith('/author/b/') ? sendStatus(404) : sendWhole(GOOD))(request, response);
+
+  await t.test('it is back', async (t2) => {
+    const context = await setUp(t2, { first: 'refused', second: missingB });
+    const unreachableSources = new Set();
+    await runSetup(context, ['a'], { unreachableSources });
+    await context.replace(FIRST, sendWhole(GOOD));
+    await runSetup(context, ['b', 'c'], { unreachableSources });
+    assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), original('b'), ours('b'), original('c')]);
+    assertGoodFiles(context, ['a', 'b', 'c']);
+  });
+
+  await t.test('it is still unreachable: its error, and no third try', async (t2) => {
+    const context = await setUp(t2, { first: 'refused', second: missingB });
+    await assert.rejects(runSetup(context, ['a', 'b', 'c']), failsWith(UNREACHABLE));
+    assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), original('b'), ours('b')]);
+    assertGoodFiles(context, ['a']);
+  });
+});
+
+test('a stop is a stop at whichever source it happens, also in the turned order', async (t) => {
+  for (const [label, second, message] of [
+    ['wrong bytes', sendWhole(WRONG), /checksum does not match/],
+    ['reset before the headers', (request) => request.socket.resetAndDestroy(), failsWith(UNREACHABLE)],
+    ['redirect to a host that is not on the list', redirectTo('https://example.com/model.bin'), /not an approved download source/],
+  ]) {
+    await t.test(label, async (t2) => {
+      const context = await setUp(t2, { first: 'refused', second: sendWhole(GOOD) });
+      const unreachableSources = new Set();
+      await runSetup(context, ['a'], { unreachableSources });
+      await context.replace(FIRST, sendWhole(GOOD));
+      await context.replace(SECOND, second);
+      await assert.rejects(runSetup(context, ['b'], { unreachableSources }), message);
+      assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), original('b')]);
+      assertGoodFiles(context, ['a']);
+    });
+  }
+});
+
+test('a new set-up asks our copy first again, and so does a download without a memory', async (t) => {
+  const context = await setUp(t, { first: 'refused', second: sendWhole(GOOD) });
+  await runSetup(context, ['a']);
+  await runSetup(context, ['b']);
+  await runSetup(context, ['c', 'd'], { unreachableSources: undefined });
+  assert.deepEqual(context.askedUrls(), ['a', 'b', 'c', 'd'].flatMap((name) => [ours(name), original(name)]));
+});
+
+test('a file with one address is asked there, remembered or not', async (t) => {
+  const context = await setUp(t, { first: 'refused', second: sendWhole(GOOD) });
+  const unreachableSources = new Set();
+  await runSetup(context, ['a'], { unreachableSources });
+  await context.replace(FIRST, sendWhole(GOOD));
+  await runSetup(context, ['b'], { unreachableSources, urls: [ours('b')] });
+  assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), ours('b')]);
+});
+
+test('a cancel in the turned order ends as a cancel and leaves no file', async (t) => {
+  const controller = new AbortController();
+  const second = (request, response) => {
+    if (request.url.startsWith('/author/b/')) controller.abort();
+    else sendWhole(GOOD)(request, response);
+  };
+  const context = await setUp(t, { first: 'refused', second });
+  await assert.rejects(runSetup(context, ['a', 'b'], { cancelSignal: controller.signal }), isCancel);
+  assert.deepEqual(context.askedUrls(), [ours('a'), original('a'), original('b')]);
+  assertGoodFiles(context, ['a']);
+});
+
+test('the turned order never continues a part of the other source', async (t) => {
+  const etag = { etag: '"same-tag"' };
+  const context = await setUp(t, { first: sendHalf(WRONG, etag), second: sendWhole(GOOD, etag) });
+  await leavePartialOfFirstSource(context);
+  // Another file finds our copy unreachable; then the file with the part is asked at the original first.
+  await context.replace(FIRST, 'refused');
+  const unreachableSources = new Set();
+  await runSetup(context, ['a'], { unreachableSources });
+  context.asked.length = 0;
+  await context.run({ unreachableSources });
+  assert.deepEqual(context.askedUrls(), [SECOND]);
+  assert.equal(context.asked[0].headers.Range, undefined);
+  assert.deepEqual(fs.readFileSync(context.destinationPath), GOOD);
+  assert.equal(fs.existsSync(getDownloadMetaPath(context.destinationPath)), false);
 });

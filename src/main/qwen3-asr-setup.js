@@ -740,6 +740,7 @@ async function stageQwen3AsrModel({
 }) {
   fsModule.mkdirSync(stageModelDir, { recursive: true });
   const stagedModelFiles = [];
+  const unreachableSources = new Set();
 
   for (const file of modelSpec.files) {
     throwIfQuitCommitted(isQuitCommitted, 'setup');
@@ -765,6 +766,7 @@ async function stageQwen3AsrModel({
 
     const result = await downloadFromSources(downloader, {
       urls,
+      unreachableSources,
       destinationPath: destPath,
       expectedSizeBytes: file.sizeBytes,
       expectedSha256: file.sha256,

@@ -163,6 +163,7 @@ function removeSupersededOnnxModel(userDataDir, target, fsModule = fs) {
 async function receiveDownload({
   file,
   stagingRoot,
+  unreachableSources,
   downloader,
   cancelSignal,
   fsModule,
@@ -176,6 +177,7 @@ async function receiveDownload({
   const partial = `${destination}.partial`;
   const result = await downloadFromSources(downloader, {
     urls: file.urls,
+    unreachableSources,
     destinationPath: partial,
     expectedSizeBytes: file.sizeBytes,
     expectedSha256: file.sha256,
@@ -501,6 +503,7 @@ async function stageParakeetDownloads({
       ...(etaSeconds != null ? { etaSeconds } : {}),
     };
   };
+  const unreachableSources = new Set();
   for (const file of plan) {
     assertSetupMayProceed();
     emitProgress({
@@ -513,6 +516,7 @@ async function stageParakeetDownloads({
     await receiveDownload({
       file,
       stagingRoot: stage,
+      unreachableSources,
       downloader,
       cancelSignal,
       fsModule,

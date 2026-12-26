@@ -416,6 +416,7 @@ async function setupNativeSpeakrs({
           etaSeconds,
         });
       };
+      const unreachableSources = new Set();
       for (const file of artifact.modelPack.files) {
         throwIfAiAddonCanceled(cancelSignal, cancelMessage);
         const filePath = resolveContainedSpeakrsPath(staging, file.path);
@@ -423,6 +424,7 @@ async function setupNativeSpeakrs({
         emitDownload(completedBytes);
         const downloadResult = await downloadFromSources(downloader, {
           urls: file.downloadUrls || [file.downloadUrl],
+          unreachableSources,
           destinationPath: filePath,
           expectedSizeBytes: file.sizeBytes,
           expectedSha256: file.sha256,

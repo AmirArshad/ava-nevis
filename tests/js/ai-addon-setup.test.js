@@ -2190,6 +2190,35 @@ test('token-free speakrs setup reaches ready and setupComplete without touching 
   assert.equal(fs.existsSync(getLegacyTokenPath(userDataDir)), false);
 });
 
+test('one speakrs setup asks our copy once when it cannot be reached, and the next setup asks it again', async (t) => {
+  const { SOURCE_UNREACHABLE } = require('../../src/ai-addon/download-request-failure');
+  const catalog = createSpeakrsTestCatalog();
+  const [artifact] = catalog.diarization.models[0].packArtifacts['win32-x64'];
+  const [file] = artifact.files;
+  const address = (owner, name) => `https://huggingface.co/${owner}/speakrs-models/resolve/pin/${name}`;
+  artifact.files = ['one.bin', 'two.bin'].map((name) => ({
+    ...file, path: name, downloadUrl: address('author', name), downloadUrls: [address('avanevis', name), address('author', name)],
+  }));
+  artifact.requiredFiles = artifact.files;
+  artifact.sizeBytes = file.sizeBytes * 2;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const userDataDir = createSpeakrsUserData(t);
+    const asked = [];
+    const status = await setupDiarizationAddon({
+      userDataDir, platform: 'win32', arch: 'x64', engine: 'speakrs', catalog,
+      env: { SPEAKRS_CLI_PATH: writeSpeakrsCli(fs, userDataDir) },
+      downloader: async ({ destinationPath, url }) => {
+        asked.push(url);
+        if (url.includes('/avanevis/')) throw Object.assign(new Error('could not connect'), { failureCode: SOURCE_UNREACHABLE });
+        fs.writeFileSync(destinationPath, SPEAKRS_TEST_BYTES);
+      },
+      runtimeValidator: validateSpeakrsTestRuntime,
+    });
+    assert.equal(status.features.diarization.status, 'ready', JSON.stringify(status.features.diarization));
+    assert.deepEqual(asked, [address('avanevis', 'one.bin'), address('author', 'one.bin'), address('author', 'two.bin')]);
+  }
+});
+
 test('speakrs status refresh never exposes token metadata', async () => {
   const fsModule = createMemoryFs();
   const status = await checkAiAddonSetupStatus({

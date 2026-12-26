@@ -212,6 +212,24 @@ test('a set-up installs what is missing or damaged, in order, and leaves only th
   }
 });
 
+test('one set-up asks our copy once when it cannot be reached, and the next set-up asks it again', async (t) => {
+  const { SOURCE_UNREACHABLE } = require('../../src/ai-addon/download-request-failure');
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const asked = [];
+    const setup = createSetup(t, LINUX);
+    await setup.run({ downloader: async ({ url, destinationPath }) => {
+      const name = path.basename(destinationPath);
+      const isOurs = url.startsWith('https://huggingface.co/avanevis/');
+      asked.push(`${isOurs ? 'ours' : 'other'} ${name}`);
+      if (isOurs) throw Object.assign(new Error('could not connect'), { failureCode: SOURCE_UNREACHABLE });
+      fs.writeFileSync(destinationPath, { 'weights.gguf': WEIGHTS, 'tokens.txt': TOKENS }[name] || ARCHIVE);
+      return {};
+    } });
+    assert.deepEqual(asked, ['ours weights.gguf', 'other weights.gguf', 'other tokens.txt', `other ${setup.spec.fileName}`]);
+    assert.deepEqual(setup.tree(), left(setup.installed()));
+  }
+});
+
 test('progress carries the names, the bytes over all files and the speed that a download reports', async (t) => {
   const setup = createSetup(t, LINUX);
   const reports = [

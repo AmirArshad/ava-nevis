@@ -56,8 +56,21 @@ function cancelAfterFailure(error, { destinationPath, fsModule = fs }) {
   return createAiAddonCancelError('Download was cancelled.');
 }
 
-/** Run `downloader` against each URL in turn until one source serves the file. */
-async function downloadFromSources(downloader, { urls, ...options }) {
+// Who serves a file: the host and the owner on it. All our copies are under one owner and are gone
+// together, while an original on the same host is another source and is judged for itself.
+function sourceOf(url) {
+  const { origin, pathname } = new URL(url);
+  return `${origin}/${pathname.split('/')[1]}`;
+}
+
+/**
+ * Run `downloader` against each URL in turn until one source serves the file. `unreachableSources` is
+ * an empty Set that the caller makes for one set-up attempt and passes with every file: a source that
+ * could not be reached is asked last for the remaining files. A new attempt needs a new Set.
+ */
+async function downloadFromSources(downloader, { urls: listed, unreachableSources = null, ...options }) {
+  const isNoted = (url) => Boolean(unreachableSources) && unreachableSources.has(sourceOf(url));
+  const urls = [...listed.filter((url) => !isNoted(url)), ...listed.filter(isNoted)];
   for (let index = 0; ; index += 1) {
     try {
       return await downloader({ ...options, url: urls[index] });
@@ -67,6 +80,9 @@ async function downloadFromSources(downloader, { urls, ...options }) {
       }
       if (index + 1 >= urls.length || !isSourceUnavailable(error)) {
         throw error;
+      }
+      if (unreachableSources && error.failureCode === SOURCE_UNREACHABLE) {
+        unreachableSources.add(sourceOf(urls[index]));
       }
     }
   }
