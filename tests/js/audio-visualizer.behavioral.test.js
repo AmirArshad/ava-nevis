@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const { readRendererFile } = require('./renderer-source-helpers');
 const canvasHelpers = require('../../src/renderer/canvas-helpers');
+const visualizerTraceHelpers = require('../../src/renderer/visualizer-trace-helpers');
 const { getCaptureModeSources } = require('../../src/renderer/recording-state-helpers');
 
 function extractAudioVisualizerSource(source) {
@@ -159,6 +160,7 @@ function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, 
 
   const context = {
     ...canvasHelpers,
+    visualizerTraceHelpers,
     getCaptureModeSources,
     document: documentObj,
     window: windowObj,
@@ -248,46 +250,206 @@ function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, 
   };
 }
 
-function extractBarXsFromCtx(ctx) {
-  // Each roundedBar begins with moveTo(x + rr, y); collect distinct x centers of drawn bars
-  const xs = [];
-  for (const op of ctx.ops) {
-    if (op[0] === 'moveTo' && op[1] > 0) {
-      xs.push(op[1]);
-    }
-  }
-  return xs;
+const HEAD_X = 529 - 7;
+const FRAME_MS = 1000 / 60;
+
+/** What the last draw of a canvas shows: the committed bars, oldest first, and the live bar at the right edge. */
+function readPicture(canvas, headX = HEAD_X) {
+  const { ops } = canvas._ctx;
+  const lastDraw = ops.slice(ops.map((op) => op[0]).lastIndexOf('clearRect'));
+  // Every bar begins with moveTo at its middle; the centerline and the meter begin further left.
+  const xs = lastDraw.filter((op) => op[0] === 'moveTo' && op[1] > 0).map((op) => op[1]);
+  return {
+    bars: xs.filter((x) => x < headX - 0.001),
+    head: xs.some((x) => Math.abs(x - headX) <= 0.001),
+    ops: JSON.stringify(lastDraw),
+  };
 }
 
-test('AudioVisualizer keeps scrolling continuously for 12 frames after a single packet with exactly one RAF and 3 samples per 200ms', () => {
+/** Steps frames for `ms`, with a levels message every `packetMs` when `levels` is given. */
+function play(h, ms, levels = null, packetMs = 200) {
+  const end = h.getNow() + ms;
+  let nextPacket = h.getNow();
+  while (h.getNow() < end - 0.001) {
+    if (levels && h.getNow() >= nextPacket - 0.001) {
+      h.visualizer.updateLevels(levels);
+      nextPacket += packetMs;
+    }
+    h.stepFrame(Math.min(FRAME_MS, end - h.getNow()));
+  }
+}
+
+test('one level moves the trace for 400 ms, then it stands still and nothing is redrawn', () => {
   const h = createVisualizerHarness();
   h.visualizer.start('mic-and-desktop');
   assert.equal(h.rafQueue.size, 1, 'start schedules exactly one RAF');
-
-  // Deliver one speech packet
   h.visualizer.updateLevels({ mic: 0.22, desktop: 0.12 });
   assert.equal(h.rafQueue.size, 1, 'updateLevels must not schedule duplicate RAFs or invoke synchronously');
 
-  // Step 12 frames at 60Hz (200ms total) with no further IPC packets
-  const frameBarSnapshots = [];
-  for (let frame = 0; frame < 12; frame += 1) {
-    h.micCanvas._ctx.ops.length = 0;
-    h.stepFrame(1000 / 60);
+  const newest = [];
+  for (let frame = 0; frame < 23; frame += 1) {
+    h.stepFrame(FRAME_MS);
     assert.equal(h.rafQueue.size, 1, `frame ${frame} keeps exactly one outstanding RAF`);
-    frameBarSnapshots.push(extractBarXsFromCtx(h.micCanvas._ctx));
+    newest.push(readPicture(h.micCanvas).bars.at(-1));
+  }
+  for (let i = 9; i < newest.length; i += 1) {
+    assert.notEqual(newest[i], newest[i - 1], `expected horizontal movement between frames ${i - 1} and ${i}`);
   }
 
-  // Exactly 3 history samples committed over 200ms (15 bars/sec)
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 3);
-  assert.equal(h.visualizer._tracks.desktop.sampleCount, 3);
+  play(h, 100);
+  const still = readPicture(h.micCanvas);
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 6, '400 ms are 6 bars');
+  assert.equal(h.visualizer._tracks.desktop.sampleCount, 6);
+  assert.ok(still.bars.length >= 5);
+  assert.equal(h.rafQueue.size, 0, 'a trace that stands still needs no frames');
 
-  // Horizontal positions of historical bars advance left continuously across frames
-  // After frame 4 (>= 66.7ms), a historical bar exists and moves left on subsequent frames
-  const laterXs = frameBarSnapshots.slice(5).map((xs) => xs[0]);
-  assert.ok(laterXs.length >= 5);
-  for (let i = 1; i < laterXs.length; i += 1) {
-    assert.ok(laterXs[i] !== laterXs[i - 1], `expected horizontal movement between frames ${i - 1} and ${i}`);
+  play(h, 20000);
+  h.windowObj.dispatchResize(); // forces a redraw
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 6, 'no bar for time without a level');
+  assert.equal(readPicture(h.micCanvas).ops, still.ops, 'the last real bars keep their place, colour and opacity');
+  assert.equal(h.warns.length, 0);
+  assert.equal(h.logs.length, 0);
+});
+
+test('a frame that comes late draws only the time that a level covers', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-only');
+  h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
+  h.stepFrame(7000);
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 6, 'seven seconds, 400 ms of them covered');
+
+  // Inside the covered time a slow frame loses nothing, so the trace keeps its speed.
+  const slow = createVisualizerHarness();
+  slow.visualizer.start('mic-only');
+  slow.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
+  slow.stepFrame(340);
+  assert.equal(slow.visualizer._tracks.mic.sampleCount, 5);
+
+  // Frames that stop while levels keep arriving (a covered window) lose nothing either.
+  const covered = createVisualizerHarness();
+  covered.visualizer.start('mic-only');
+  for (let i = 0; i < 10; i += 1) {
+    covered.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
+    covered.setNow(covered.getNow() + 200);
   }
+  covered.stepFrame(1);
+  assert.equal(covered.visualizer._tracks.mic.sampleCount, 30, '2 s are 30 bars');
+});
+
+test('a level after a gap starts a clean trace at the right edge and never fills the gap', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-and-desktop');
+  play(h, 2000, { mic: 0.3, desktop: 0.2 });
+  play(h, 3000);
+  assert.ok(readPicture(h.micCanvas).bars.length > 25, 'the old bars stand still until a level comes');
+
+  // Messages that waited arrive together: they stand for no time of their own.
+  for (let i = 0; i < 15; i += 1) h.visualizer.updateLevels({ mic: 0.3, desktop: 0.2 });
+  h.stepFrame(FRAME_MS);
+  const back = readPicture(h.micCanvas);
+  assert.deepEqual([back.bars.length, back.head], [0, true], 'old bars are gone, only the live bar is there');
+  play(h, 400 - FRAME_MS, { mic: 0.3, desktop: 0.2 });
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 6);
+  assert.equal(h.visualizer._tracks.desktop.sampleCount, 6);
+});
+
+test('a source that comes back quiet also loses its old bars', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-and-desktop');
+  play(h, 1000, { mic: 0.3, desktop: 0.2 });
+  play(h, 1000);
+  assert.ok(readPicture(h.micCanvas).bars.length > 10);
+  play(h, 1000, { mic: 0, desktop: 0 });
+  assert.deepEqual([readPicture(h.micCanvas).bars, readPicture(h.desktopCanvas).bars], [[], []]);
+  assert.equal(h.rafQueue.size, 0);
+});
+
+/** A small repeatable random number generator, so a failing replay can be run again. */
+function createRandom(seed) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+/** Plays level messages with the given gaps and measures the drawn trace: how far it moved, stops and restarts. */
+function replay(gaps) {
+  const width = 60;
+  const h = createVisualizerHarness({ width });
+  h.visualizer.start('mic-only');
+  const result = { movedMs: 0, stops: 0, restarts: 0, elapsedMs: 0 };
+  let previous = null;
+  let wasStill = false;
+  let previousDraw = '';
+  const startedAt = h.getNow();
+  let packetAt = startedAt;
+  for (const gap of [0, ...gaps]) {
+    packetAt += gap;
+    while (h.getNow() + FRAME_MS < packetAt) {
+      h.stepFrame(FRAME_MS);
+      const picture = readPicture(h.micCanvas, width - 7);
+      h.micCanvas._ctx.ops.splice(0, h.micCanvas._ctx.ops.length - 400);
+      const phase = picture.bars.length > 0 ? picture.bars.at(-1) : null;
+      const still = picture.bars.length > 0 && picture.ops === previousDraw;
+      if (still && !wasStill) result.stops += 1;
+      if (previous !== null && phase === null) result.restarts += 1;
+      // Bars are 5 px apart and move 75 px a second, so a frame moves them by less than one place.
+      if (previous !== null && phase !== null) result.movedMs += ((((previous - phase) % 5) + 5) % 5) / 0.075;
+      previous = phase;
+      wasStill = still;
+      previousDraw = picture.ops;
+    }
+    h.setNow(Math.max(h.getNow(), packetAt));
+    h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
+  }
+  result.elapsedMs = h.getNow() - startedAt;
+  return result;
+}
+
+test('15 minutes of unevenly spaced levels never stop the trace or change its speed', () => {
+  const random = createRandom(55);
+  const gaps = [];
+  for (let sum = 0; sum < 15 * 60 * 1000; sum += gaps.at(-1)) gaps.push(150 + random() * 200);
+  const seen = replay(gaps);
+  assert.deepEqual([seen.stops, seen.restarts], [0, 0]);
+  assert.ok(Math.abs(seen.elapsedMs - seen.movedMs) < 200, `moved ${seen.movedMs} of ${seen.elapsedMs} ms`);
+});
+
+test('in 15 minutes with nine gaps of 500 to 600 ms the trace stops and restarts nine times', () => {
+  const random = createRandom(56);
+  const gaps = [];
+  let missing = 0;
+  for (let sum = 0; sum < 15 * 60 * 1000; sum += gaps.at(-1)) {
+    const long = gaps.length % 380 === 379;
+    gaps.push(long ? 500 + random() * 100 : 150 + random() * 200);
+    if (long) missing += gaps.at(-1) - 400;
+  }
+  assert.equal(gaps.filter((gap) => gap >= 500).length, 9);
+  const seen = replay(gaps);
+  assert.deepEqual([seen.stops, seen.restarts], [9, 9]);
+  // A new trace shows its first bar after up to 110 ms, which this measurement cannot see.
+  const unseen = seen.elapsedMs - seen.movedMs - missing;
+  assert.ok(unseen > -50 && unseen < 200 + 9 * 130, `${unseen} ms are not explained by the gaps`);
+});
+
+test('a source without a level stands still by itself and comes back with a clean trace of its own', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-and-desktop');
+  play(h, 1000, { mic: 0.3, desktop: 0.2 });
+
+  play(h, 2000, { mic: null, desktop: 0.2 });
+  const micStill = readPicture(h.micCanvas).ops;
+  const desktopBefore = readPicture(h.desktopCanvas);
+  play(h, 1000, { desktop: 0.2 });
+  assert.equal(readPicture(h.micCanvas).ops, micStill, 'the microphone stands still');
+  assert.ok(readPicture(h.micCanvas).bars.length > 10);
+  assert.ok(readPicture(h.desktopCanvas).bars.length > desktopBefore.bars.length, 'desktop goes on');
+
+  h.visualizer.updateLevels({ mic: 0.3, desktop: 0.2 });
+  h.stepFrame(FRAME_MS);
+  assert.deepEqual(readPicture(h.micCanvas).bars, []);
+  assert.ok(readPicture(h.desktopCanvas).bars.length > 50, 'the other trace is left alone');
 });
 
 test('AudioVisualizer preserves newest history in chronological order across ring wraparound and canvas resize', () => {
@@ -327,76 +489,43 @@ test('AudioVisualizer preserves newest history in chronological order across rin
   assert.deepEqual(readChronological(track), beforeResize.slice(-8));
 });
 
-test('AudioVisualizer heartbeat handles silent packets, 5s timeout with single warning, fade/clear, and recovery', () => {
+test('quiet levels are levels: a silent recording is drawn as silence and speech follows its old bars', () => {
   const h = createVisualizerHarness();
   h.visualizer.start('mic-and-desktop');
-
-  // Silent-but-valid packets keep heartbeat alive beyond 5s with zero warnings
-  for (let i = 0; i < 30; i += 1) {
-    h.stepFrame(200);
-    h.visualizer.updateLevels({ mic: 0, desktop: 0 });
-  }
-  assert.equal(h.warns.length, 0);
-  assert.equal(h.logs.length, 0);
-
-  // Build real speech history
-  for (let i = 0; i < 6; i += 1) {
-    h.visualizer.updateLevels({ mic: 0.35, desktop: 0.25 });
-    h.stepFrame(100);
-  }
-  assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
-
-  // Go 5.1s without a packet (255 frames * 20ms) -> triggers warning ONCE
-  for (let i = 0; i < 255; i += 1) {
-    h.stepFrame(20);
-  }
-  assert.equal(h.visualizer.heartbeatExpired, true);
-  assert.equal(h.warns.length, 1);
-  assert.equal(h.logs.length, 1);
-
-  // Continue fading another 1.6s -> still only 1 warning, history cleared after 1.5s of fade
-  for (let i = 0; i < 80; i += 1) {
-    h.stepFrame(20);
-  }
-  assert.equal(h.warns.length, 1);
-  assert.equal(h.visualizer.heartbeatHistoryCleared, true);
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 0);
-
-  // Recovery packet resets latch and resumes cleanly
-  h.visualizer.updateLevels({ mic: 0.25, desktop: 0.15 });
-  assert.equal(h.visualizer.heartbeatExpired, false);
-  assert.equal(h.visualizer.warningShown, false);
-  h.stepFrame(100);
-  assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
+  play(h, 1000, { mic: 0.35, desktop: 0.25 });
+  const spoken = readPicture(h.micCanvas).bars.length;
+  play(h, 1000, { mic: 0, desktop: 0 });
+  const quiet = readPicture(h.micCanvas);
+  assert.equal(quiet.head, false);
+  assert.ok(quiet.bars.length >= spoken, 'the spoken part is still there');
+  assert.ok(quiet.bars.at(-1) < HEAD_X - 30, 'and has moved on');
+  play(h, 200, { mic: 0.35, desktop: 0.25 });
+  assert.ok(readPicture(h.micCanvas).bars.length > spoken, 'speech goes on in the same trace');
 });
 
-test('AudioVisualizer suspends on document.hidden, grants fresh 5s heartbeat on return, and updates DPR without compounding scale', () => {
+test('a window that was hidden starts again with a clean trace, and DPR changes do not compound the scale', () => {
   const h = createVisualizerHarness({ dpr: 1 });
   h.visualizer.start('mic-and-desktop');
   assert.equal(h.micCanvas.width, 529);
   assert.deepEqual(h.micCanvas._ctx.transforms.at(-1), [1, 0, 0, 1, 0, 0]);
 
-  // Populate history
-  for (let i = 0; i < 5; i += 1) {
-    h.visualizer.updateLevels({ mic: 0.25, desktop: 0.2 });
-    h.stepFrame(80);
+  // A hidden window gets no levels, whether it is away for one second or for eight.
+  for (const away of [1000, 8000]) {
+    play(h, 400, { mic: 0.25, desktop: 0.2 });
+    assert.ok(readPicture(h.micCanvas).bars.length > 0);
+    h.documentObj.dispatchVisibility(true);
+    assert.equal(h.rafQueue.size, 0);
+    h.setNow(h.getNow() + away);
+    h.documentObj.dispatchVisibility(false);
+    assert.equal(h.rafQueue.size, 1);
+    play(h, 1000);
+    const waiting = readPicture(h.micCanvas);
+    assert.deepEqual([waiting.bars.length, waiting.head], [0, false], 'nothing is drawn until a level comes');
   }
-  assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
-
-  // Hide window -> RAF canceled
-  h.documentObj.dispatchVisibility(true);
-  assert.equal(h.rafQueue.size, 0);
-
-  // Stay hidden for 8 seconds (longer than 5s heartbeat AND long hidden threshold)
-  h.setNow(h.getNow() + 8000);
-  h.documentObj.dispatchVisibility(false);
-  assert.equal(h.warns.length, 0, 'hidden window must not trigger outage warning on return');
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 0, 'long hidden interval clears stale history');
-  assert.equal(h.rafQueue.size, 1);
-
-  // Fresh 5s heartbeat window: 2s without packets after return still produces no warning
-  for (let i = 0; i < 20; i += 1) h.stepFrame(100);
+  play(h, 200, { mic: 0.25, desktop: 0.2 });
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 3, 'only the time since the return is drawn');
   assert.equal(h.warns.length, 0);
+  assert.equal(h.logs.length, 0);
 
   // DPR change 1 -> 3 (clamped to 2): backing canvas resizes and setTransform resets without compounding
   h.windowObj.devicePixelRatio = 3;
@@ -408,22 +537,37 @@ test('AudioVisualizer suspends on document.hidden, grants fresh 5s heartbeat on 
 
 test('AudioVisualizer supports prefers-reduced-motion live meter, runtime preference toggle, muted hook, and clean start/stop teardown', () => {
   const h = createVisualizerHarness({ reducedMotion: true });
+  // The meter draws its rail and, when there is a level, the fill on it.
+  const fills = (canvas) => {
+    const { ops } = canvas._ctx;
+    return ops.slice(ops.map((op) => op[0]).lastIndexOf('clearRect')).filter((op) => op[0] === 'fill').length;
+  };
   h.visualizer.start('mic-and-desktop');
   assert.equal(h.rafQueue.size, 0, 'reduced-motion uses no continuous RAF');
-  assert.equal(h.timers.size, 1, 'reduced-motion schedules single heartbeat timeout');
+  assert.equal(h.timers.size, 0, 'nothing to clear before the first level');
+  assert.equal(fills(h.micCanvas), 1);
 
-  // Packet repaints immediately without RAF
-  h.micCanvas._ctx.ops.length = 0;
-  h.visualizer.updateLevels({ mic: 0.35, desktop: 0.1 });
+  // Levels repaint at once, and unevenly spaced ones never blink.
+  for (const gap of [200, 350, 390, 150]) {
+    h.visualizer.updateLevels({ mic: 0.35, desktop: 0.1 });
+    assert.equal(fills(h.micCanvas), 2, 'rail + level fill drawn in reduced motion');
+    h.advanceTimers(gap);
+    assert.equal(fills(h.micCanvas), 2);
+  }
   assert.equal(h.rafQueue.size, 0);
-  const fills = h.micCanvas._ctx.ops.filter((op) => op[0] === 'fill');
-  assert.equal(fills.length, 2, 'rail + level fill drawn in reduced motion');
 
-  // Heartbeat expiry clears fill and warns once
-  h.micCanvas._ctx.ops.length = 0;
-  h.advanceTimers(5100);
-  assert.equal(h.warns.length, 1);
-  assert.equal(h.micCanvas._ctx.ops.filter((op) => op[0] === 'fill').length, 1, 'only rail drawn when expired');
+  // The meter shows the level of now: without one it is empty, for each source by itself.
+  h.visualizer.updateLevels({ mic: 0.35, desktop: 0.1 });
+  h.advanceTimers(250);
+  h.visualizer.updateLevels({ desktop: 0.1 });
+  h.advanceTimers(160);
+  assert.deepEqual([fills(h.micCanvas), fills(h.desktopCanvas)], [1, 2]);
+  h.advanceTimers(250);
+  assert.deepEqual([fills(h.micCanvas), fills(h.desktopCanvas)], [1, 1]);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.warns.length, 0);
+  h.visualizer.updateLevels({ mic: 0.35, desktop: 0.1 });
+  assert.equal(fills(h.micCanvas), 2, 'a real level fills it again');
 
   // Runtime toggle from reduced motion -> scrolling motion starts RAF without restarting recording
   h.setReducedMotion(false);
@@ -475,33 +619,69 @@ test('AudioVisualizer caps redraw cadence to ~60fps on 120Hz displays without dr
   assert.ok(h.visualizer._tracks.mic.sampleCount >= 1);
 });
 
-test('AudioVisualizer sleeps RAF during steady silence while preserving 5s heartbeat warning and waking immediately on speech', () => {
+test('AudioVisualizer sleeps RAF during steady silence and wakes immediately on speech', () => {
   const h = createVisualizerHarness();
   h.visualizer.start('mic-and-desktop');
   assert.equal(h.rafQueue.size, 1);
 
-  // Initial quiet frame draws centerline once, then sleeps RAF and arms single heartbeat timer
+  // Initial quiet frame draws centerline once, then sleeps RAF
   h.stepFrame(1000 / 60);
   assert.equal(h.rafQueue.size, 0, 'RAF sleeps when all tracks are quiet');
-  assert.equal(h.timers.size, 1, 'idle heartbeat timer armed while sleeping');
+  assert.equal(h.timers.size, 0);
 
-  // Silent packets keep timer refreshed with zero RAF wakeups
-  h.advanceTimers(3000);
-  h.visualizer.updateLevels({ mic: 0.005, desktop: 0.002 });
-  assert.equal(h.rafQueue.size, 0);
-  assert.equal(h.warns.length, 0);
+  // Silent packets cause zero RAF wakeups
+  for (let i = 0; i < 20; i += 1) {
+    h.advanceTimers(200);
+    h.visualizer.updateLevels({ mic: 0.005, desktop: 0.002 });
+    assert.equal(h.rafQueue.size, 0);
+  }
 
-  // Genuine 5s silence outage still warns once
-  h.advanceTimers(5100);
-  assert.equal(h.warns.length, 1);
-  assert.equal(h.visualizer.heartbeatExpired, true);
-
-  // Speech packet wakes RAF immediately and clears outage state
+  // Speech packet wakes RAF immediately
+  h.advanceTimers(200);
   h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
-  assert.equal(h.visualizer.heartbeatExpired, false);
   assert.equal(h.rafQueue.size, 1);
   h.stepFrame(1000 / 60);
   assert.equal(h.rafQueue.size, 1, 'stays running while speech bars are visible');
+});
+
+test('a muted source keeps its own look, and unmuting it is no return from a loss', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-and-desktop');
+  play(h, 1000, { mic: 0.3, desktop: 0.2 });
+  h.visualizer.setSourceMuted('mic', true);
+  const mutedLook = readPicture(h.micCanvas).ops;
+  play(h, 3000, { mic: 0, desktop: 0.2 });
+  assert.equal(readPicture(h.micCanvas).ops, mutedLook, 'muted is a flat line, not a trace that stands still');
+
+  const desktopBars = readPicture(h.desktopCanvas).bars.length;
+  h.visualizer.setSourceMuted('mic', false);
+  play(h, 100);
+  assert.deepEqual([readPicture(h.micCanvas).bars.length, readPicture(h.micCanvas).head], [0, false]);
+  play(h, 400, { mic: 0.3, desktop: 0.2 });
+  assert.equal(readPicture(h.micCanvas).head, true);
+  assert.ok(readPicture(h.micCanvas).bars.length >= 4);
+  assert.ok(readPicture(h.desktopCanvas).bars.length >= desktopBars, 'the other source never restarted');
+});
+
+test('a second recording in the same page begins with a clean trace and waits for its own levels', () => {
+  for (const reducedMotion of [false, true]) {
+    const h = createVisualizerHarness({ reducedMotion });
+    const fresh = () => {
+      h.visualizer.start('mic-and-desktop');
+      h.stepFrame(FRAME_MS);
+      return readPicture(h.micCanvas).ops;
+    };
+    const first = fresh();
+    play(h, 1000, { mic: 0.5, desktop: 0.5 });
+    h.visualizer.stop();
+    h.visualizer.updateLevels({ mic: 0.5, desktop: 0.5 }); // a late message of the old recording
+    assert.equal(h.timers.size, 0);
+    assert.equal(fresh(), first, 'right after a stop');
+    play(h, 1000, { mic: 0.5, desktop: 0.5 });
+    assert.equal(fresh(), first, 'started again without a stop');
+    play(h, 1000);
+    assert.equal(readPicture(h.micCanvas).ops, first);
+  }
 });
 
 test('AudioVisualizer.setSourceMuted flattens only the muted track while keeping the other track live', () => {
@@ -573,6 +753,18 @@ test('AudioVisualizer suspends RAF when Record tab is inactive and resumes clean
   inactive.visualizer.setTabVisible(true);
   assert.equal(inactive.visualizer._tracks.mic.sampleCount, 0, 'stale history cleared after long tab switch');
   assert.equal(inactive.rafQueue.size, 1);
+
+  // Another tab does not stop the levels, so the time away is real and is there on return.
+  play(inactive, 400, { mic: 0.4, desktop: 0.2 });
+  inactive.visualizer.setTabVisible(false);
+  for (let i = 0; i < 5; i += 1) {
+    inactive.visualizer.updateLevels({ mic: 0.4, desktop: 0.2 });
+    inactive.advanceTimers(200);
+  }
+  assert.equal(inactive.rafQueue.size, 0);
+  inactive.visualizer.setTabVisible(true);
+  inactive.stepFrame(FRAME_MS);
+  assert.equal(inactive.visualizer._tracks.mic.sampleCount, 21, '1.4 s are 21 bars');
 
   // 3. Sub-pixel canvas dimensions (< 0.5px) are rejected cleanly without creating a 0x0 backing store.
   const subpixel = createVisualizerHarness({ width: 0.3, height: 0.3 });

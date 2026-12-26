@@ -1,19 +1,15 @@
 // The live audio level visualizer.
 
 // ============================================================================
-// Audio Visualizer Class — continuously scrolling centered capsule-bar monitor
+// Audio Visualizer Class — scrolling centered capsule-bar monitor
+//
+// Each source has its own trace (visualizer-trace-helpers.js), which moves only
+// through time that a received level covers. Without levels it stands still.
 // ============================================================================
 
 const VISUALIZER_BAR_WIDTH = 3;
 const VISUALIZER_BAR_PITCH = 5;
-const VISUALIZER_SCROLL_SPEED = 75;
-const VISUALIZER_SAMPLE_MS = (1000 * VISUALIZER_BAR_PITCH) / VISUALIZER_SCROLL_SPEED;
 const VISUALIZER_MIN_FRAME_INTERVAL_MS = 15; // cap redraws at ~60fps on 120Hz ProMotion displays
-const VISUALIZER_MAX_CATCHUP_MS = 250;
-const VISUALIZER_HEARTBEAT_TIMEOUT_MS = 5000;
-const VISUALIZER_HEARTBEAT_FADE_TAU_MS = 300;
-const VISUALIZER_HEARTBEAT_CLEAR_MS = 1500;
-const VISUALIZER_LONG_HIDDEN_CLEAR_MS = 3000;
 const VISUALIZER_MIN_BAR_HEIGHT = 1.5;
 
 class AudioVisualizer {
@@ -51,15 +47,8 @@ class AudioVisualizer {
     this.isRunning = false;
     this.reducedMotion = false;
 
-    this.lastFrameTime = 0;
     this.lastDrawTime = -Infinity;
-    this.accumulatorMs = 0;
-    this.lastPacketTime = 0;
-    this.heartbeatExpired = false;
-    this.heartbeatHistoryCleared = false;
-    this.warningShown = false;
-    this.heartbeatTimerId = null;
-    this.hiddenSince = null;
+    this.meterTimerId = null;
     this.tabVisible = this._isRecordTabActive();
 
     this._visibilityHandler = null;
@@ -75,6 +64,7 @@ class AudioVisualizer {
 
   _createTrackState(id, canvas, ctx, trackEl, radius, color, historySize) {
     return {
+      ...visualizerTraceHelpers.createTrace(historySize),
       id,
       canvas,
       ctx,
@@ -84,11 +74,6 @@ class AudioVisualizer {
       width: 0,
       height: 0,
       dpr: 1,
-      history: new Float32Array(historySize),
-      writeIndex: 0,
-      sampleCount: 0,
-      envelope: 0,
-      target: 0,
       muted: false,
       gradient: null,
       gradientHeadX: 0,
@@ -129,35 +114,9 @@ class AudioVisualizer {
     return tracks;
   }
 
-  _clearTrackHistory(track) {
-    track.history.fill(0);
-    track.writeIndex = 0;
-    track.sampleCount = 0;
-    track.envelope = 0;
-  }
-
-  _clearAllHistory() {
-    this._clearTrackHistory(this._tracks.mic);
-    this._clearTrackHistory(this._tracks.desktop);
-    this.accumulatorMs = 0;
-  }
-
-  _resizeTrackHistory(track, newSize) {
-    const targetSize = Math.max(3, newSize);
-    const oldBuf = track.history;
-    const oldLen = oldBuf.length;
-    if (oldLen === targetSize) return;
-
-    const newBuf = new Float32Array(targetSize);
-    const kept = Math.min(track.sampleCount, targetSize);
-    for (let k = 0; k < kept; k += 1) {
-      const age = kept - 1 - k;
-      const srcIdx = (((track.writeIndex - 1 - age) % oldLen) + oldLen) % oldLen;
-      newBuf[k] = oldBuf[srcIdx];
-    }
-    track.history = newBuf;
-    track.writeIndex = kept % targetSize;
-    track.sampleCount = kept;
+  _resetTraces() {
+    visualizerTraceHelpers.resetTrace(this._tracks.mic);
+    visualizerTraceHelpers.resetTrace(this._tracks.desktop);
   }
 
   _setupTrackCanvas(track) {
@@ -185,7 +144,7 @@ class AudioVisualizer {
       track.canvas.width = backingWidth;
       track.canvas.height = backingHeight;
       track.gradient = null;
-      this._resizeTrackHistory(track, visualizerHistorySize(cssWidth));
+      visualizerTraceHelpers.resizeTrace(track, visualizerHistorySize(cssWidth));
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return true;
@@ -224,10 +183,10 @@ class AudioVisualizer {
     }
   }
 
-  _clearHeartbeatTimer() {
-    if (this.heartbeatTimerId !== null) {
-      clearTimeout(this.heartbeatTimerId);
-      this.heartbeatTimerId = null;
+  _clearMeterTimer() {
+    if (this.meterTimerId !== null) {
+      clearTimeout(this.meterTimerId);
+      this.meterTimerId = null;
     }
   }
 
@@ -253,29 +212,20 @@ class AudioVisualizer {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
-      this._clearHeartbeatTimer();
-      if (this.hiddenSince === null) {
-        this.hiddenSince = now;
-      }
+      this._clearMeterTimer();
       return;
     }
 
-    if (this.hiddenSince !== null && (now - this.hiddenSince) >= VISUALIZER_LONG_HIDDEN_CLEAR_MS) {
-      this._clearAllHistory();
+    // A hidden window gets no levels. What was drawn before must not stand beside what comes now.
+    for (const track of this._getIncludedTracks()) {
+      if (!visualizerTraceHelpers.isTraceCovered(track, now)) {
+        visualizerTraceHelpers.resetTrace(track);
+      }
     }
-    this.hiddenSince = null;
     this._measureIncludedTracks();
-    this.lastFrameTime = now;
     this.lastDrawTime = -Infinity;
-    this.accumulatorMs = 0;
-    this.lastPacketTime = now;
-    this.heartbeatExpired = false;
-    this.heartbeatHistoryCleared = false;
-    this.warningShown = false;
-
     if (this.reducedMotion) {
-      this._drawIncludedTracks(now);
-      this._scheduleIdleHeartbeat();
+      this._drawMeters(now);
     } else {
       this._scheduleFrame();
     }
@@ -288,51 +238,32 @@ class AudioVisualizer {
     this._syncSuspendedState(performance.now());
   }
 
-  _scheduleIdleHeartbeat() {
-    this._clearHeartbeatTimer();
-    if (!this.isRunning || this._isSuspended() || this.rafId !== null || this.heartbeatExpired) return;
-    const now = performance.now();
-    const remaining = Math.max(0, VISUALIZER_HEARTBEAT_TIMEOUT_MS - (now - this.lastPacketTime));
-    this.heartbeatTimerId = setTimeout(() => {
-      this.heartbeatTimerId = null;
-      if (!this.isRunning || this._isSuspended()) return;
-      if (!this.reducedMotion && this.rafId !== null) return;
-      this._handleHeartbeatExpiry();
-      if (!this.reducedMotion) {
-        this.heartbeatHistoryCleared = true;
-      }
-      this._drawIncludedTracks(performance.now());
-    }, remaining);
+  /** Draws the reduced-motion meters, and again when a level shown now stops being the current one. */
+  _drawMeters(now) {
+    this._clearMeterTimer();
+    this._drawIncludedTracks(now);
+    const lit = this._getIncludedTracks().filter((track) => visualizerTraceHelpers.isTraceCovered(track, now));
+    if (lit.length === 0) return;
+    const nextEnd = Math.min(...lit.map((track) => track.coveredUntil));
+    this.meterTimerId = setTimeout(() => {
+      this.meterTimerId = null;
+      if (!this.isRunning || this._isSuspended() || !this.reducedMotion) return;
+      this._drawMeters(performance.now());
+    }, nextEnd - now + 1);
   }
 
-  _areAllIncludedTracksQuiet() {
-    for (const track of this._getIncludedTracks()) {
-      if (track.muted) continue;
-      if (track.target > 0 || track.envelope > 0) return false;
-      const buf = track.history;
-      const bufLen = buf.length;
-      const height = track.height > 0 ? track.height : 28;
-      for (let age = 0; age < track.sampleCount; age += 1) {
-        const idx = (((track.writeIndex - 1 - age) % bufLen) + bufLen) % bufLen;
-        if (visualizerBarHeight(buf[idx], height) >= VISUALIZER_MIN_BAR_HEIGHT) {
-          return false;
-        }
-      }
-    }
-    return true;
+  /** Whether the next frame can look different: a level covers the time and there is something to move. */
+  _isMoving(track, now) {
+    if (track.muted || !visualizerTraceHelpers.isTraceCovered(track, now)) return false;
+    if (track.target > 0 || track.envelope > 0) return true;
+    const height = track.height > 0 ? track.height : 28;
+    // Slots that were never written hold 0, which has no height.
+    return track.history.some((level) => visualizerBarHeight(level, height) >= VISUALIZER_MIN_BAR_HEIGHT);
   }
 
-  _handleHeartbeatExpiry() {
-    if (!this.heartbeatExpired) {
-      this.heartbeatExpired = true;
-      this.heartbeatHistoryCleared = false;
-      this._tracks.mic.target = 0;
-      this._tracks.desktop.target = 0;
-      if (!this.warningShown && recordingState === 'recording') {
-        console.warn('Visualizer: No audio levels for 5s - recording may be paused');
-        addLog('⚠️ Warning: Audio visualization paused (no data from recorder)', 'warning');
-        this.warningShown = true;
-      }
+  _scheduleFrameIfMoving(now) {
+    if (this._getIncludedTracks().some((track) => this._isMoving(track, now))) {
+      this._scheduleFrame();
     }
   }
 
@@ -380,7 +311,7 @@ class AudioVisualizer {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this._clearHeartbeatTimer();
+    this._clearMeterTimer();
     if (this._visibilityHandler) {
       document.removeEventListener('visibilitychange', this._visibilityHandler);
       this._visibilityHandler = null;
@@ -409,7 +340,6 @@ class AudioVisualizer {
     if (!this.isRunning || this._isSuspended() || this.reducedMotion || this.rafId !== null) {
       return;
     }
-    this._clearHeartbeatTimer();
     this.rafId = requestAnimationFrame(this._frame);
   }
 
@@ -423,80 +353,12 @@ class AudioVisualizer {
       this._scheduleFrame();
       return;
     }
-    this._advanceTo(ts);
+    for (const track of this._getIncludedTracks()) {
+      visualizerTraceHelpers.advanceTrace(track, ts);
+    }
     this._drawIncludedTracks(ts);
     this.lastDrawTime = ts;
-
-    if (this.heartbeatHistoryCleared) {
-      return;
-    }
-    if (!this.heartbeatExpired && this._areAllIncludedTracksQuiet()) {
-      this._scheduleIdleHeartbeat();
-      return;
-    }
-    this._scheduleFrame();
-  }
-
-  _stepEnvelopes(dtMs) {
-    for (const track of this._getIncludedTracks()) {
-      if (track.muted) {
-        track.envelope = 0;
-        continue;
-      }
-      track.envelope = advanceVisualizerEnvelope(track.envelope, track.target, dtMs);
-    }
-  }
-
-  _commitHistorySamples() {
-    for (const track of this._getIncludedTracks()) {
-      const value = track.muted ? 0 : track.envelope;
-      track.history[track.writeIndex] = value;
-      track.writeIndex = (track.writeIndex + 1) % track.history.length;
-      if (track.sampleCount < track.history.length) {
-        track.sampleCount += 1;
-      }
-    }
-  }
-
-  _advanceTo(now) {
-    const packetAgeMs = now - this.lastPacketTime;
-    if (packetAgeMs >= VISUALIZER_HEARTBEAT_TIMEOUT_MS) {
-      this._handleHeartbeatExpiry();
-      if (packetAgeMs >= VISUALIZER_HEARTBEAT_TIMEOUT_MS + VISUALIZER_HEARTBEAT_CLEAR_MS) {
-        if (!this.heartbeatHistoryCleared) {
-          this._clearAllHistory();
-          this.heartbeatHistoryCleared = true;
-        }
-        this.lastFrameTime = now;
-        this.accumulatorMs = 0;
-        return;
-      }
-    }
-
-    let dt = now - this.lastFrameTime;
-    if (!Number.isFinite(dt) || dt < 0) {
-      dt = 0;
-    } else if (dt > VISUALIZER_MAX_CATCHUP_MS) {
-      dt = VISUALIZER_MAX_CATCHUP_MS;
-    }
-    this.lastFrameTime = now;
-
-    if (dt === 0) return;
-
-    let remaining = dt;
-    while (remaining > 1e-9) {
-      const toBoundary = VISUALIZER_SAMPLE_MS - this.accumulatorMs;
-      if (remaining + 1e-9 >= toBoundary) {
-        this._stepEnvelopes(toBoundary);
-        this._commitHistorySamples();
-        remaining = Math.max(0, remaining - toBoundary);
-        this.accumulatorMs = 0;
-      } else {
-        this._stepEnvelopes(remaining);
-        this.accumulatorMs += remaining;
-        remaining = 0;
-      }
-    }
+    this._scheduleFrameIfMoving(ts);
   }
 
   // Future mute hook: clears the muted source's history and renders a quiet
@@ -509,7 +371,7 @@ class AudioVisualizer {
     track.muted = nextMuted;
     if (track.muted) {
       track.target = 0;
-      this._clearTrackHistory(track);
+      visualizerTraceHelpers.clearTrace(track);
     }
     if (this.isRunning && !this._isSuspended()) {
       this._drawIncludedTracks(performance.now());
@@ -547,21 +409,13 @@ class AudioVisualizer {
     this._tracks.desktop.color = this.desktopColor;
     this._tracks.mic.gradient = null;
     this._tracks.desktop.gradient = null;
-    this._tracks.mic.target = 0;
-    this._tracks.desktop.target = 0;
     this._tracks.mic.muted = false;
     this._tracks.desktop.muted = false;
-    this._clearAllHistory();
+    this._resetTraces();
 
     const now = performance.now();
-    this.lastFrameTime = now;
     this.lastDrawTime = -Infinity;
-    this.lastPacketTime = now;
-    this.heartbeatExpired = false;
-    this.heartbeatHistoryCleared = false;
-    this.warningShown = false;
     this.tabVisible = this._isRecordTabActive();
-    this.hiddenSince = this._isSuspended() ? now : null;
     this.reducedMotion = this._readReducedMotionPreference();
 
     if (!this._isSuspended()) {
@@ -610,16 +464,11 @@ class AudioVisualizer {
                 cancelAnimationFrame(this.rafId);
                 this.rafId = null;
               }
-              this._tracks.mic.envelope = this._tracks.mic.target;
-              this._tracks.desktop.envelope = this._tracks.desktop.target;
               if (!this._isSuspended()) {
-                this._drawIncludedTracks(ts);
-                this._scheduleIdleHeartbeat();
+                this._drawMeters(ts);
               }
             } else {
-              this._clearHeartbeatTimer();
-              this._clearAllHistory();
-              this.lastFrameTime = ts;
+              this._clearMeterTimer();
               this.lastDrawTime = -Infinity;
               if (!this._isSuspended()) {
                 this._scheduleFrame();
@@ -642,8 +491,7 @@ class AudioVisualizer {
 
     if (this.reducedMotion) {
       if (!this._isSuspended()) {
-        this._drawIncludedTracks(now);
-        this._scheduleIdleHeartbeat();
+        this._drawMeters(now);
       }
     } else if (!this._isSuspended()) {
       this._scheduleFrame();
@@ -653,15 +501,9 @@ class AudioVisualizer {
   stop() {
     this.isRunning = false;
     this._teardownListeners();
-    this._tracks.mic.target = 0;
-    this._tracks.desktop.target = 0;
     this._tracks.mic.muted = false;
     this._tracks.desktop.muted = false;
-    this._clearAllHistory();
-    this.heartbeatExpired = false;
-    this.heartbeatHistoryCleared = false;
-    this.warningShown = false;
-    this.hiddenSince = null;
+    this._resetTraces();
     this.lastDrawTime = -Infinity;
     this._releaseTrackBackingStore(this._tracks.mic);
     this._releaseTrackBackingStore(this._tracks.desktop);
@@ -670,62 +512,29 @@ class AudioVisualizer {
     }
   }
 
+  /**
+   * Levels keep counting while the Record tab is not shown, so its traces are true on return.
+   * A source without a number in `levels` got no level: its trace stands still by itself.
+   */
   updateLevels(levels) {
-    if (!levels || typeof levels !== 'object') return;
+    if (!this.isRunning || !levels || typeof levels !== 'object') return;
     const now = performance.now();
-
-    if (this.isRunning && this.heartbeatExpired) {
-      // Recovery: discard stale pre-outage history and resume cleanly.
-      this._clearAllHistory();
-      this.heartbeatExpired = false;
-      this.heartbeatHistoryCleared = false;
-      this.warningShown = false;
-      this.lastFrameTime = now;
-      this.lastDrawTime = -Infinity;
-    } else if (this.isRunning && !this.reducedMotion && !this._isSuspended() && this.rafId !== null) {
-      // Advance using the previous targets up to this packet's timestamp so
-      // incoming peaks never bleed retroactively into earlier history.
-      this._advanceTo(now);
-    }
-
-    this.lastPacketTime = now;
-    this.warningShown = false;
-
-    const nextMicTarget = (this.includeMic && !this._tracks.mic.muted)
-      ? mapVisualizerLevel(levels.mic)
-      : 0;
-    const nextDesktopTarget = (this.includeDesktop && !this._tracks.desktop.muted)
-      ? mapVisualizerLevel(levels.desktop)
-      : 0;
-
-    this._tracks.mic.target = nextMicTarget;
-    this._tracks.desktop.target = nextDesktopTarget;
-
-    if (!this.isRunning) return;
-
-    if (this.reducedMotion) {
-      this._tracks.mic.envelope = nextMicTarget;
-      this._tracks.desktop.envelope = nextDesktopTarget;
-      this._scheduleIdleHeartbeat();
-      if (!this._isSuspended()) {
-        this._drawIncludedTracks(now);
-      }
-      return;
+    let oldBarsWent = false;
+    for (const track of this._getIncludedTracks()) {
+      const level = levels[track.id];
+      if (!Number.isFinite(level)) continue;
+      const drawnLevel = track.muted ? 0 : mapVisualizerLevel(level);
+      oldBarsWent = visualizerTraceHelpers.receiveTraceLevel(track, drawnLevel, now) || oldBarsWent;
     }
 
     if (this._isSuspended()) return;
-
-    if (this.rafId === null) {
-      if (this._areAllIncludedTracksQuiet()) {
-        this._scheduleIdleHeartbeat();
-        return;
-      }
-      this.lastFrameTime = now;
-      this.lastDrawTime = -Infinity;
-      this.accumulatorMs = 0;
+    if (this.reducedMotion) {
+      this._drawMeters(now);
+    } else if (oldBarsWent) {
+      this._scheduleFrame();
+    } else {
+      this._scheduleFrameIfMoving(now);
     }
-
-    this._scheduleFrame();
   }
 
   _drawIncludedTracks(now = performance.now()) {
@@ -769,7 +578,7 @@ class AudioVisualizer {
         roundedBar(ctx, railX, railY, railWidth, railHeight, 2);
         ctx.fill();
 
-        const meterLevel = this.heartbeatExpired ? 0 : track.target;
+        const meterLevel = visualizerTraceHelpers.isTraceCovered(track, now) ? track.target : 0;
         const fillWidth = railWidth * Math.max(0, Math.min(1, meterLevel));
         if (fillWidth >= VISUALIZER_MIN_BAR_HEIGHT) {
           ctx.fillStyle = `rgba(${color}, 0.85)`;
@@ -789,16 +598,8 @@ class AudioVisualizer {
     ctx.lineTo(width, midY);
     ctx.stroke();
 
-    let fadeFactor = 1;
-    if (this.heartbeatExpired) {
-      const outageMs = Math.max(0, now - this.lastPacketTime - VISUALIZER_HEARTBEAT_TIMEOUT_MS);
-      fadeFactor = outageMs >= VISUALIZER_HEARTBEAT_CLEAR_MS
-        ? 0
-        : Math.exp(-outageMs / VISUALIZER_HEARTBEAT_FADE_TAU_MS);
-    }
-
     const headX = width - 7;
-    const phasePx = (this.accumulatorMs / VISUALIZER_SAMPLE_MS) * VISUALIZER_BAR_PITCH;
+    const phasePx = (track.phaseMs / visualizerTraceHelpers.BAR_MS) * VISUALIZER_BAR_PITCH;
     const gradient = this._ensureTrackGradient(track, headX);
     const buf = track.history;
     const bufLen = buf.length;
@@ -816,8 +617,7 @@ class AudioVisualizer {
       if (distance < 3) continue;
 
       const idx = (((track.writeIndex - 1 - age) % bufLen) + bufLen) % bufLen;
-      const level = buf[idx] * fadeFactor;
-      const h = visualizerBarHeight(level, height);
+      const h = visualizerBarHeight(buf[idx], height);
       if (h < VISUALIZER_MIN_BAR_HEIGHT) continue;
 
       if (distance < 5) {
@@ -850,8 +650,7 @@ class AudioVisualizer {
     }
 
     // 3. Active live-head capsule at 0.98 opacity.
-    const headLevel = track.envelope * fadeFactor;
-    const headH = visualizerBarHeight(headLevel, height);
+    const headH = visualizerBarHeight(track.envelope, height);
     if (headH >= VISUALIZER_MIN_BAR_HEIGHT) {
       ctx.fillStyle = `rgba(${color}, 0.98)`;
       ctx.beginPath();

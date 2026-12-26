@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 const canvasHelpers = require('../../src/renderer/canvas-helpers');
+const visualizerTraceHelpers = require('../../src/renderer/visualizer-trace-helpers');
 const { getCaptureModeSources } = require('../../src/renderer/recording-state-helpers');
 
 const cssSource = readStyles();
@@ -178,6 +179,7 @@ test('AudioVisualizer defers 2D context allocation until visible start and relea
 
   const context = {
     ...canvasHelpers,
+    visualizerTraceHelpers,
     getCaptureModeSources,
     document: {
       hidden: false,
