@@ -1,4 +1,4 @@
-// The dialog that imports an audio file.
+// The dialog that imports an audio or video file.
 
 // Import runs in main; the renderer only keeps the display name and per-file draft.
 let triggerAudioImportFromUi = null;
@@ -49,15 +49,125 @@ function createImportTagOptions() {
   return [noneOption, ...tagOptions];
 }
 
-// The same file will not get through these a second time.
-const IMPORT_FILE_LIMIT_CODES = Object.freeze(['IMPORT_SAMPLE_RATE', 'IMPORT_TOO_LONG', 'IMPORT_TOO_LARGE']);
+function createImportPart(tag, className, attributes = {}, text = '') {
+  const element = document.createElement(tag);
+  element.className = className;
+  Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+  element.textContent = text;
+  return element;
+}
 
-function getImportFailureText(result, { invalidAudio, setupRequired }) {
-  return result?.code === 'ENOSPC' ? 'Not enough free disk space to save this recording. Free up space, then try again.'
-    : invalidAudio ? 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.'
-      : setupRequired ? (result.error || 'Check transcription setup in Settings > Transcription, then import again.')
-        : result?.code === 'IMPORT_DECODER_UNAVAILABLE' ? 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.'
-          : (result?.error || 'Couldn’t import this audio. Try again.');
+/** The whole name for the title and a screen reader, and a long one in two parts so that its end stays in sight. */
+function showImportFileName(element, name) {
+  const { head, tail } = window.audioImportHelpers.splitImportFileName(name);
+  element.title = name;
+  element.classList.toggle('is-split', Boolean(tail));
+  if (!tail) {
+    element.textContent = name;
+    return;
+  }
+  element.replaceChildren(
+    createImportPart('span', 'import-audio-name-head', { 'aria-hidden': 'true', dir: 'auto' }, head),
+    createImportPart('span', 'import-audio-name-tail', { 'aria-hidden': 'true' }, tail),
+    createImportPart('span', 'sr-only', {}, name),
+  );
+}
+
+/** The percentage and the bar that take the spinner's place while the audio is prepared, and what is read out. */
+function createImportAmountView(spinner, row, modal) {
+  const { getImportAnnouncement, getImportPercent } = window.audioImportHelpers;
+  const number = createImportPart('span', 'import-audio-percent', { 'aria-hidden': 'true' });
+  const bar = createImportPart('div', 'import-audio-bar', {
+    role: 'progressbar', 'aria-label': 'Preparing audio', 'aria-valuemin': '0', 'aria-valuemax': '100',
+  });
+  const fill = createImportPart('div', 'import-audio-bar-fill');
+  // Not in the status row, which is not drawn while it has no sentence.
+  const announcer = createImportPart('div', 'sr-only', { 'aria-live': 'polite' });
+  let shown = null;
+  bar.append(fill);
+  row.append(number, bar);
+  modal.append(announcer);
+  const clear = () => {
+    shown = null;
+    number.hidden = true;
+    bar.hidden = true;
+    announcer.textContent = '';
+  };
+  clear();
+  return {
+    clear,
+    announce(text) { announcer.textContent = text; },
+    show(progress) {
+      const percent = getImportPercent(progress, shown);
+      if (percent === null) return;
+      const phrase = getImportAnnouncement(shown, percent);
+      shown = percent;
+      spinner.hidden = true;
+      number.hidden = false;
+      bar.hidden = false;
+      number.textContent = `${percent}%`;
+      fill.style.width = `${percent}%`;
+      bar.setAttribute('aria-valuenow', String(percent));
+      if (phrase) announcer.textContent = phrase;
+    },
+  };
+}
+
+/** What changes in the window with the kind of file and with what main sends. */
+function createImportView(byId) {
+  const { describeImportFailure, getImportDescription, getImportKind, getImportTracksNotice } = window.audioImportHelpers;
+  const description = byId('description');
+  const row = byId('status-row');
+  const status = byId('status');
+  const amount = createImportAmountView(byId('spinner'), row, byId('modal'));
+  let kind = 'audio';
+
+  function showDetails(details) {
+    row.querySelector('.error-details')?.remove();
+    const view = createErrorDetails(details);
+    if (view) row.append(view);
+  }
+  /** For a new file and for each try: no amount, no Details and the usual line under the name. */
+  function reset() {
+    amount.clear();
+    showDetails('');
+    description.classList.remove('import-audio-tracks');
+    description.hidden = false;
+    description.textContent = getImportDescription(kind);
+  }
+  return {
+    reset,
+    clearAmount: amount.clear,
+    describeFailure: (failure) => describeImportFailure(failure, kind),
+    showFile(selected) {
+      kind = getImportKind(selected.kind);
+      showImportFileName(byId('name'), selected.name);
+      byId('title').textContent = 'Import audio or video';
+      byId('modal').setAttribute('aria-describedby', 'import-audio-name import-audio-description');
+      reset();
+    },
+    showProgress(progress) {
+      description.textContent = getImportDescription(kind, progress.audioTracks);
+      amount.show(progress);
+    },
+    showResult(audioTracks) {
+      amount.clear();
+      const notice = getImportTracksNotice(kind, audioTracks);
+      description.hidden = !notice;
+      if (!notice) return;
+      description.classList.add('import-audio-tracks');
+      description.replaceChildren(`${notice[0]} `, createImportPart('span', 'import-audio-tracks-first', {}, notice[1]));
+      amount.announce(notice.join(' '));
+    },
+    /** Says what failed in the status line, and returns the button that can help. */
+    showFailure(failure) {
+      const { sentence, button, details } = describeImportFailure(failure, kind);
+      status.classList.add('is-error');
+      status.textContent = sentence;
+      showDetails(details);
+      return button;
+    },
+  };
 }
 
 async function openImportedMeeting(id) {
@@ -89,7 +199,7 @@ function setupAudioImport() {
   const spinner = byId('spinner');
   const successIcon = byId('success-icon');
   const status = byId('status');
-  const nameEl = byId('name');
+  const view = createImportView(byId);
   let phase = 'closed';
   let resultId = null;
   let invoker = null;
@@ -125,6 +235,7 @@ function setupAudioImport() {
     if (phase === 'saving' || phase === 'cancelling') return;
     if (phase === 'preparing') {
       phase = 'cancelling';
+      view.clearAmount();
       setSpinnerVisible(true);
       setDismissDisabled(true);
       status.classList.remove('is-error');
@@ -155,30 +266,26 @@ function setupAudioImport() {
     try {
       selected = await window.electronAPI.selectImportAudio();
     } catch (error) {
-      selected = { success: false };
+      selected = error;
     }
     if (!selected || selected.canceled) { if (phase === 'closed') invoker?.focus(); return; }
     if (!selected.success) {
-      const errorMessage = selected.error || 'Couldn’t choose a file. Try again.';
       if (phase === 'closed') {
+        const { sentence, details } = view.describeFailure(selected);
         invoker?.focus();
-        showAppToast(errorMessage, 'error');
+        showAppToast(sentence, 'error', undefined, { details });
       } else {
         setSpinnerVisible(false);
-        status.classList.add('is-error');
-        status.textContent = errorMessage;
+        view.showFailure(selected);
+        const offered = [retry, another].find((button) => button && !button.hidden);
+        (offered || cancel).focus();
       }
       return;
     }
-    if (nameEl) {
-      nameEl.textContent = selected.name;
-      nameEl.title = selected.name;
-    }
-    byId('title').textContent = 'Import audio';
+    view.showFile(selected);
     setSuccessIconHidden(true);
     setSpinnerVisible(false);
     setDismissDisabled(false);
-    byId('description').hidden = false;
     byId('fields').hidden = false;
     const initialLanguage = previousDraft?.language ?? transcriptionEnginePreferences.transcriptionLanguage;
     populateTranscriptionLanguageSelect(language, initialLanguage);
@@ -221,6 +328,7 @@ function setupAudioImport() {
       transcriptionLanguage: language.value,
     });
     phase = 'preparing';
+    view.reset();
     byId('fields').hidden = true;
     submit.hidden = true;
     retry.hidden = true;
@@ -240,7 +348,7 @@ function setupAudioImport() {
         transcriptionSelection: selection,
       });
     }
-    catch (error) { result = { success: false, error: error.message }; }
+    catch (error) { result = error; }
     if (result?.code === 'IMPORT_CANCELLED') { phase = 'confirm'; close(); return; }
     if (!result?.success && !result?.meeting && !result?.pendingMeeting) {
       phase = 'error';
@@ -248,13 +356,10 @@ function setupAudioImport() {
       setSuccessIconHidden(true);
       setDismissDisabled(false);
       cancel.disabled = false; cancel.textContent = 'Cancel';
-      const invalidAudio = result?.code === 'IMPORT_INVALID_AUDIO';
-      const setupRequired = result?.code === 'IMPORT_SETUP_REQUIRED';
-      status.classList.add('is-error');
-      status.textContent = getImportFailureText(result, { invalidAudio, setupRequired });
-      const chooseAnother = invalidAudio || IMPORT_FILE_LIMIT_CODES.includes(result?.code);
-      retry.textContent = chooseAnother ? 'Choose another file' : 'Try again';
-      retry.dataset.choose = String(chooseAnother); retry.hidden = setupRequired;
+      view.reset();
+      const button = view.showFailure(result);
+      retry.textContent = button === 'choose' ? 'Choose another file' : 'Try again';
+      retry.dataset.choose = String(button === 'choose'); retry.hidden = button === 'none';
       if (another) another.hidden = true;
       (retry.hidden ? cancel : retry).focus(); return;
     }
@@ -276,7 +381,7 @@ function setupAudioImport() {
     setSuccessIconHidden(false);
     setDismissDisabled(false);
     byId('title').textContent = 'Imported into History';
-    byId('description').hidden = true;
+    view.showResult(result.audioTracks);
     status.classList.remove('is-error');
     status.textContent = result.success ? 'Transcription queued. You can play the audio now.' : 'Saved in History. Transcription hasn’t started.';
     cancel.textContent = 'Done'; cancel.disabled = false; open.hidden = !resultId;
@@ -327,7 +432,7 @@ function setupAudioImport() {
   modal.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key !== 'Tab') return;
-    const controls = [...modal.querySelectorAll('button, select, summary')].filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
+    const controls = [...modal.querySelectorAll('button, select, summary, .error-details-text')].filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
     if (!controls.length) { event.preventDefault(); byId('title').focus(); return; }
     const index = controls.indexOf(document.activeElement);
     if (event.shiftKey && index <= 0) { event.preventDefault(); controls[controls.length - 1].focus(); }
@@ -335,7 +440,8 @@ function setupAudioImport() {
   });
   let resultQueueSeq = 0;
   function updateResultStatus(queue = transcriptionQueueState) {
-    if (phase !== 'result' || !resultId) return;
+    // Why "Import another" could not take a file stays until another file is chosen.
+    if (phase !== 'result' || !resultId || status.classList.contains('is-error')) return;
     const seq = Number(queue?.seq) || 0;
     if (seq && seq < resultQueueSeq) return;
     resultQueueSeq = Math.max(resultQueueSeq, seq);
@@ -353,8 +459,11 @@ function setupAudioImport() {
   if (typeof window.electronAPI.onImportAudioProgress === 'function') {
     registerCleanup(window.electronAPI.onImportAudioProgress((progress) => {
       if (phase !== 'preparing' && phase !== 'saving' && phase !== 'cancelling') return;
-      if (progress.phase === 'saving') {
+      if (progress.phase === 'preparing' && phase === 'preparing') {
+        view.showProgress(progress);
+      } else if (progress.phase === 'saving') {
         phase = 'saving';
+        view.clearAmount();
         setSpinnerVisible(true);
         setDismissDisabled(true);
         status.classList.remove('is-error');

@@ -8,11 +8,23 @@ const SMALL = 'qwen3-asr-0.6b';
 const LARGE = 'qwen3-asr-1.7b';
 const MISSING = 'Set up transcription in Settings > Transcription first. Close this window to set it up, then import again.';
 
-/** The import dialog after a file was chosen. `start` answers each import in order. */
-async function open({ engine = 'parakeet', status = { status: 'ready' }, start = [], language = 'auto', values = {}, electronAPI = {} } = {}) {
+/**
+ * The import dialog after a file was chosen. `start` answers each import in order, `files` each choice of a
+ * file, the last one again. `push` holds what main sends by itself, and `toasts` what the window said outside.
+ */
+async function open({ engine = 'parakeet', status = { status: 'ready' }, start = [], language = 'auto', values = {}, electronAPI = {}, files = [{ success: true, name: 'talk.mp3' }] } = {}) {
   const calls = [];
+  const push = {};
+  const toasts = [];
+  const choices = [...files];
   const loaded = loadRendererPage({ electronAPI: {
-    selectImportAudio: async () => ({ success: true, name: 'talk.mp3' }),
+    selectImportAudio: async () => {
+      const answer = choices.length > 1 ? choices.shift() : choices[0];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    onImportAudioProgress: (callback) => { push.progress = callback; return () => {}; },
+    onTranscriptionQueueState: (callback) => { push.queue = callback; return () => {}; },
     startImportAudio: async (request) => {
       calls.push(['start', plain(request)]);
       const answer = start.shift();
@@ -25,12 +37,42 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
   const { page, set, byId } = loaded;
   page.loadMeetingHistory = async () => {};
   page.renderMeetingList = () => { calls.push('render list'); };
+  page.showAppToast = (message, variant, _duration, options) => { toasts.push([message, variant, plain(options)]); };
   set({ transcriptionEnginePreferences: { activeEngine: engine, transcriptionLanguage: language, qwen3Asr: { modelId: SMALL } }, [engine === 'qwen3-asr' ? 'qwenEngineStatus' : 'parakeetEngineStatus']: status, ...values });
   page.setupAudioImport();
   const part = (id) => byId(`import-audio-${id}`);
   part('button').fire('click');
   await settle();
-  return { ...loaded, calls, part, submit: async () => { part('form').fire('submit'); await settle(); } };
+  const press = async (id) => { part(id).fire('click'); await settle(); };
+  const amount = () => {
+    const row = part('status-row');
+    const bar = row.querySelector('[role="progressbar"]');
+    const percent = row.querySelector('.import-audio-percent');
+    return bar.hidden ? null : [percent.textContent, bar.getAttribute('aria-valuenow'), bar.querySelector('.import-audio-bar-fill').style.width];
+  };
+  return {
+    ...loaded, calls, part, push, toasts, press, amount,
+    announced: () => part('modal').querySelector('[aria-live="polite"]').textContent,
+    details: () => part('status-row').querySelectorAll('.error-details'),
+    line: () => (part('description').hidden ? null : part('description').textContent),
+    shown: () => [part('status').textContent, part('status').className],
+    submit: async () => { part('form').fire('submit'); await settle(); },
+  };
+}
+
+const AUDIO_LINE = 'AvaNevis saves a copy in History and transcribes it on this device. Your original file stays untouched.';
+const VIDEO_LINE = 'Only the audio is saved in History and transcribed on this device. Your video stays where it is, unchanged.';
+const GENERAL = 'Couldn’t import this file. Try again.';
+const UNSUPPORTED = 'AvaNevis can’t read this file type. Choose an audio or video file.';
+const VIDEO = { success: true, name: 'holiday.mp4', kind: 'video' };
+const AUDIO = { success: true, name: 'talk.mp3', kind: 'audio' };
+const PREPARING = 'Preparing audio…';
+
+/** A reply of main that comes when the test says so. */
+function later() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, answer: async (value) => { resolve(value); await settle(); } };
 }
 
 test('the import dialog says what is missing before an import can start', async () => {
@@ -100,7 +142,9 @@ test('the import dialog lists every tag and starts without one', async () => {
 test('a failed import says why and offers the step that can help', async () => {
   for (const [result, text, retry, chooses, hidden] of [
     [{ code: 'ENOSPC', error: 'x' }, 'Not enough free disk space to save this recording. Free up space, then try again.', 'Try again', 'false', false],
-    [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.', 'Choose another file', 'true', false],
+    [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'AvaNevis couldn’t read audio from this file. Choose another file.', 'Choose another file', 'true', false],
+    [{ code: 'IMPORT_NO_AUDIO_TRACK', error: 'x' }, 'This file has no audio track. Choose another file.', 'Choose another file', 'true', false],
+    [{ code: 'IMPORT_SOURCE_CHANGED', error: 'x' }, 'The file changed during import. Wait for recording or downloading to finish, then try again.', 'Try again', 'false', false],
     [{ code: 'IMPORT_SETUP_REQUIRED', error: 'Set up first.' }, 'Set up first.', 'Try again', 'false', true],
     [{ code: 'IMPORT_SETUP_REQUIRED' }, 'Check transcription setup in Settings > Transcription, then import again.', 'Try again', 'false', true],
     [{ code: 'IMPORT_DECODER_UNAVAILABLE', error: 'x' }, 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.', 'Try again', 'false', false],
@@ -109,9 +153,10 @@ test('a failed import says why and offers the step that can help', async () => {
     [{ code: 'IMPORT_TOO_LARGE', error: 'Large.' }, 'Large.', 'Choose another file', 'true', false],
     [{ code: 'IMPORT_NO_SPACE', error: 'Needs 2 GB.' }, 'Needs 2 GB.', 'Try again', 'false', false],
     [{ code: 'IMPORT_STALLED', error: 'Stopped.' }, 'Stopped.', 'Try again', 'false', false],
-    [{ error: 'Odd.' }, 'Odd.', 'Try again', 'false', false],
-    [new Error('Gone.'), 'Gone.', 'Try again', 'false', false],
-    [undefined, 'Couldn’t import this audio. Try again.', 'Try again', 'false', false],
+    [{ error: 'Odd.' }, GENERAL, 'Try again', 'false', false],
+    [{ code: 'IMPORT_SOMETHING_NEW', error: 'Odd.' }, GENERAL, 'Try again', 'false', false],
+    [new Error('Gone.'), GENERAL, 'Try again', 'false', false],
+    [undefined, GENERAL, 'Try again', 'false', false],
   ]) {
     const { part, submit, document } = await open({ start: [result] });
     await submit();
@@ -144,4 +189,193 @@ test('an imported meeting opens at its transcript, also when a search hides it',
   const opened = [['tab', 'transcript'], ['select', '5'], ['scroll', { block: 'nearest' }]];
   assert.deepEqual(await run(), { calls: opened, left: ['', '', null, 9], epochs: 0, box: '', focus: 'cap-play-btn' });
   assert.deepEqual(await run('plan'), { calls: [['clear', 9], 'render list', ...opened], left: ['', '', null, null], epochs: 1, box: '', focus: 'cap-play-btn' });
+});
+
+test('the window is named for audio and video, and says what happens to the file that was chosen', async () => {
+  for (const [file, sentence] of [[VIDEO, VIDEO_LINE], [AUDIO, AUDIO_LINE], [{ success: true, name: 'talk.mp3' }, AUDIO_LINE]]) {
+    const { part, line } = await open({ files: [file] });
+    assert.deepEqual([part('title').textContent, line()], ['Import audio or video', sentence], file.kind);
+    assert.equal(part('modal').getAttribute('aria-describedby'), 'import-audio-name import-audio-description');
+  }
+});
+
+test('a long file name keeps its end in sight, and is read whole', async () => {
+  const long = 'ScreenRecording_2026-12-26_140312.MOV';
+  const { part, press, submit } = await open({ files: [{ success: true, name: long, kind: 'video' }, AUDIO], start: [{ success: true, meeting: { id: 5 } }] });
+  const name = part('name');
+  assert.equal(name.title, long);
+  assert.deepEqual(name.children.map((child) => [child.className, child.textContent, child.getAttribute('aria-hidden')]), [
+    ['import-audio-name-head', 'ScreenRecording_2026-12-2', 'true'],
+    ['import-audio-name-tail', '6_140312.MOV', 'true'],
+    ['sr-only', long, null],
+  ]);
+  assert.ok(name.classList.contains('is-split'));
+  await submit();
+  await press('another');
+  assert.deepEqual([name.textContent, name.title, name.children.length, name.classList.contains('is-split')], ['talk.mp3', 'talk.mp3', 0, false]);
+});
+
+test('the amount done replaces the spinner, never goes back and stays under 100 until saving', async () => {
+  const reply = later();
+  const { part, push, submit, amount, announced, shown } = await open({ files: [VIDEO], start: [reply.promise] });
+  await submit();
+  const spinner = () => !part('spinner').hidden;
+  const at = (doneSeconds, totalSeconds) => push.progress({ phase: 'preparing', audioTracks: 1, doneSeconds, totalSeconds });
+  push.progress({ phase: 'preparing' });
+  assert.deepEqual([amount(), spinner(), announced()], [null, true, '']);
+  at(12);
+  assert.deepEqual([amount(), spinner()], [null, true], 'without a length nobody guesses');
+  at(40, 200);
+  const bar = part('status-row').querySelector('[role="progressbar"]');
+  assert.deepEqual([bar.getAttribute('aria-label'), bar.getAttribute('aria-valuemin'), bar.getAttribute('aria-valuemax')], ['Preparing audio', '0', '100']);
+  assert.equal(part('status').contains(bar), false, 'the bar is not inside the live sentence');
+  assert.equal(part('status-row').querySelector('.import-audio-percent').getAttribute('aria-hidden'), 'true');
+  assert.deepEqual([amount(), spinner(), announced(), shown()[0]], [['20%', '20', '20%'], false, '', PREPARING]);
+  at(60, 200);
+  assert.equal(announced(), '25 percent');
+  at(30, 200);
+  assert.deepEqual(amount(), ['30%', '30', '30%']);
+  at(5000, 200);
+  assert.deepEqual([amount(), announced()], [['99%', '99', '99%'], '75 percent']);
+  push.progress({ phase: 'saving' });
+  assert.deepEqual([amount(), spinner(), shown()[0], announced()], [null, true, 'Saving to History…', '']);
+  at(100, 200);
+  assert.deepEqual([amount(), shown()[0]], [null, 'Saving to History…']);
+});
+
+test('a cancel takes the amount done away, and nothing brings it back', async () => {
+  const reply = later();
+  const { part, push, submit, press, amount, shown } = await open({ files: [VIDEO], start: [reply.promise] });
+  await submit();
+  push.progress({ phase: 'preparing', doneSeconds: 50, totalSeconds: 100 });
+  await press('cancel');
+  push.progress({ phase: 'preparing', doneSeconds: 90, totalSeconds: 100 });
+  assert.deepEqual([amount(), part('spinner').hidden, shown()[0]], [null, false, 'Cancelling import…']);
+  await reply.answer({ success: false, code: 'IMPORT_CANCELLED' });
+  push.progress({ phase: 'preparing', doneSeconds: 90, totalSeconds: 100 });
+  assert.equal(amount(), null);
+});
+
+test('several audio tracks are counted while preparing, and on the result until the window is closed', async () => {
+  const reply = later();
+  const { part, push, submit, press, line, announced } = await open({ files: [VIDEO, AUDIO], start: [reply.promise] });
+  const result = 'This video has 3 audio tracks. Only the first was imported.';
+  await submit();
+  push.progress({ phase: 'preparing' });
+  assert.equal(line(), VIDEO_LINE);
+  push.progress({ phase: 'preparing', audioTracks: 3, doneSeconds: 1 });
+  assert.equal(line(), 'This video has 3 audio tracks. Only the first will be imported.');
+  assert.equal(announced(), '');
+  push.progress({ phase: 'saving' });
+  await reply.answer({ success: true, meeting: { id: 5 }, audioTracks: 3 });
+  assert.deepEqual([line(), announced()], [result, result]);
+  const description = part('description');
+  assert.ok(description.classList.contains('import-audio-tracks'));
+  assert.equal(description.querySelector('.import-audio-tracks-first').textContent, 'Only the first was imported.');
+  const [said] = part('modal').querySelector('[aria-live="polite"]').childNodes;
+  push.queue({ seq: 2, jobs: [{ meetingId: 5, status: 'active', phase: 'transcribing' }] });
+  push.queue({ seq: 3, jobs: [{ meetingId: 5, status: 'active', phase: 'completed' }] });
+  assert.equal(line(), result);
+  assert.equal(part('modal').querySelector('[aria-live="polite"]').childNodes[0], said, 'it is not said a second time');
+  await press('another');
+  assert.deepEqual([line(), announced(), description.classList.contains('import-audio-tracks')], [AUDIO_LINE, '', false]);
+});
+
+test('one track says nothing, and a recording that was saved without a transcript counts its tracks too', async () => {
+  for (const audioTracks of [1, undefined, '3']) {
+    const one = await open({ files: [VIDEO], start: [{ success: true, meeting: { id: 5 }, audioTracks }] });
+    await one.submit();
+    assert.deepEqual([one.line(), one.announced()], [null, ''], String(audioTracks));
+  }
+  const unqueued = await open({ files: [AUDIO], start: [{ success: false, meeting: { id: 6 }, audioTracks: 2 }] });
+  await unqueued.submit();
+  assert.deepEqual([unqueued.line(), unqueued.shown()[0]], ['This file has 2 audio tracks. Only the first was imported.', 'Saved in History. Transcription hasn’t started.']);
+});
+
+test('a video that fails says video, and the line under its name is the usual one again', async () => {
+  for (const [code, audioTracks, sentence] of [
+    ['IMPORT_NO_AUDIO_TRACK', undefined, 'This video has no audio track. Choose a video with audio.'],
+    ['IMPORT_INVALID_AUDIO', 3, 'Only the first of 3 audio tracks was tried. AvaNevis couldn’t read the audio in this video. Choose another file, or export a new copy of the video.'],
+  ]) {
+    const reply = later();
+    const loaded = await open({ files: [VIDEO], start: [reply.promise] });
+    await loaded.submit();
+    loaded.push.progress({ phase: 'preparing', audioTracks, doneSeconds: 10, totalSeconds: 20 });
+    await reply.answer({ success: false, code, audioTracks, error: 'x' });
+    assert.deepEqual([loaded.shown(), loaded.line(), loaded.amount()], [[sentence, 'is-error'], VIDEO_LINE, null], code);
+    assert.equal(loaded.details().length, 0, code);
+    assert.equal(loaded.document.activeElement, loaded.part('retry'), code);
+  }
+});
+
+test('an unknown failure keeps its raw text behind Details, and a retry starts clean', async () => {
+  const raw = 'Error invoking remote method \'start-import-audio\': Error: ENOENT: no such file, open \'C:\\Users\\Sample Person\\holiday.mp4\'';
+  const first = later();
+  const second = later();
+  const { push, submit, press, amount, details, shown } = await open({ files: [VIDEO], start: [first.promise, second.promise, { success: false, code: 'IMPORT_STALLED', error: 'Stopped.' }] });
+  await submit();
+  push.progress({ phase: 'preparing', doneSeconds: 80, totalSeconds: 100 });
+  await first.answer({ success: false, error: raw });
+  assert.deepEqual([shown()[0], amount(), details().length], [GENERAL, null, 1]);
+  const text = details()[0].querySelector('.error-details-text');
+  assert.deepEqual([text.textContent, text.hidden], ['ENOENT: no such file, open \'~\\holiday.mp4\'', true]);
+  await press('retry');
+  assert.deepEqual([shown()[0], details().length, amount()], [PREPARING, 0, null]);
+  push.progress({ phase: 'preparing', doneSeconds: 10, totalSeconds: 100 });
+  assert.deepEqual(amount(), ['10%', '10', '10%'], 'the second try counts from the start');
+  await second.answer(undefined);
+  await press('retry');
+  assert.deepEqual([shown()[0], details().length], ['Stopped.', 0]);
+});
+
+test('a failed file choice before the window opens is said in a toast', async () => {
+  for (const [name, answer, toast] of [
+    ['another type', { success: false, code: 'IMPORT_UNSUPPORTED_TYPE', error: 'x' }, [UNSUPPORTED, 'error', { details: '' }]],
+    ['an unknown refusal', { success: false, error: 'Choose an MP3, WAV or Opus file.' }, [GENERAL, 'error', { details: 'Choose an MP3, WAV or Opus file.' }]],
+    ['a thrown error', new Error('Error invoking remote method \'select-import-audio\': Error: boom'), [GENERAL, 'error', { details: 'boom' }]],
+    ['a cancelled dialog', { success: false, canceled: true }, null],
+  ]) {
+    const { part, toasts } = await open({ files: [answer] });
+    assert.deepEqual(toasts, toast ? [toast] : [], name);
+    assert.equal(part('title').textContent, '', 'the window stays closed');
+  }
+});
+
+test('a failed file choice in the open window is said in the window, with the focus on its button', async () => {
+  const wrong = { success: false, code: 'IMPORT_UNSUPPORTED_TYPE', error: 'x' };
+  const failed = await open({ files: [VIDEO, new Error('boom'), wrong], start: [{ success: false, code: 'IMPORT_NO_AUDIO_TRACK' }] });
+  await failed.submit();
+  failed.document.activeElement = failed.document.body;
+  await failed.press('retry');
+  assert.deepEqual([failed.shown(), failed.details().length, failed.toasts], [[GENERAL, 'is-error'], 1, []]);
+  assert.equal(failed.document.activeElement, failed.part('retry'));
+  await failed.press('retry');
+  assert.deepEqual([failed.shown(), failed.details().length], [[UNSUPPORTED, 'is-error'], 0]);
+
+  const done = await open({ files: [VIDEO, wrong, AUDIO], start: [{ success: true, meeting: { id: 5 }, audioTracks: 2 }] });
+  await done.submit();
+  await done.press('another');
+  done.push.queue({ seq: 2, jobs: [{ meetingId: 5, status: 'active', phase: 'transcribing' }] });
+  assert.deepEqual([done.shown(), done.line()], [[UNSUPPORTED, 'is-error'], 'This video has 2 audio tracks. Only the first was imported.']);
+  assert.equal(done.document.activeElement, done.part('another'));
+  await done.press('another');
+  assert.deepEqual([done.shown(), done.line()], [['', ''], AUDIO_LINE]);
+});
+
+test('the Tab key stays in the window and reaches the open details', async () => {
+  const { part, submit, details } = await open({ start: [{ success: false, error: 'Odd.' }] });
+  await submit();
+  const modal = part('modal');
+  modal.append(part('status-row'), part('retry'));
+  part('retry').tagName = 'BUTTON';
+  const [toggle, copy] = details()[0].querySelectorAll('button');
+  const raw = details()[0].querySelector('.error-details-text');
+  for (const element of [toggle, copy, raw, part('retry')]) element.getClientRects = () => [1];
+  toggle.fire('click');
+  const tab = (from, shiftKey = false) => {
+    from.focus();
+    return modal.fire('keydown', { key: 'Tab', shiftKey }).defaultPrevented;
+  };
+  assert.deepEqual([tab(copy), tab(raw), tab(raw, true)], [false, false, false], 'the browser moves on by itself');
+  assert.equal(tab(part('retry')), true, 'from the last control');
 });

@@ -55,7 +55,7 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.match(result.readyText, /Finished transcript/); assert.equal(result.readyRetryHidden, true);
   assert.equal(result.focusAfterDismiss, 'import-audio-button');
   assert.equal(result.alertCalled, false);
-  assert.match(result.pickerMessage, /Couldn’t choose a file/);
+  assert.match(result.pickerMessage, /^Couldn’t import this file\. Try again\./);
   assert.equal(result.immediateOpenId, 'fresh'); assert.equal(result.immediateOpenFocus, 'cap-play-btn');
   assert.deepEqual(result.shortWindowLayout, {
     dialogFits: true,
