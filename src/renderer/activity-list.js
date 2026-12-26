@@ -36,11 +36,13 @@ function showRecordingAlert(message, variant = 'error') {
   missedRecordingAlerts.push({ message: stripIpcErrorPrefix(message), variant });
 }
 
-/** The result of a recording. The log is in the closed Developer Console, so an error is also shown. */
+/** The result of a recording. The log is in the closed Developer Console, so an error is a message too, and the rest is the result line. */
 function setTranscriptMessage(message, isError = false) {
   addLog(message, isError ? 'error' : 'info');
   if (isError) {
     showRecordingAlert(message);
+  } else {
+    showRecordingOutcome({ title: message });
   }
 }
 

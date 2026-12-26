@@ -505,8 +505,62 @@
 
 /* The result of the last recording. */
 .record-result:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
+}
+
+/* A long reason wraps. The two actions stay together, below the words when there is no room beside them. */
+.record-result-text {
+  flex: 1 1 400px;
+  min-width: 0;
+}
+
+.record-result-text time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.record-result-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+}
+
+.record-result-open,
+.record-result-dismiss {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
+}
+
+.record-result-open {
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.record-result-dismiss {
+  min-width: 30px;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.record-result-open:hover,
+.record-result-dismiss:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
 }
 
 /* What the next Stop leads to. */

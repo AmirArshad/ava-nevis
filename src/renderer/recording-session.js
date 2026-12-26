@@ -12,7 +12,11 @@ let discardRequestedForStart = false;
 /** From a click on Discard until its answer is known, so that a second click does nothing. */
 let discardDecisionPending = false;
 let discardQuestionOpen = false;
+/** While stopRecording runs. It tells the outcome itself. */
+let stopRecordingRunning = false;
 const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
+const NOTHING_RECORDED = 'The recording stopped before it began. Nothing was saved.';
+const DISCARDED = 'Recording discarded. Nothing was saved.';
 const COUNTDOWN_SECONDS = 3;
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
@@ -473,6 +477,8 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
   currentAudioFile = null;
   currentRecordingDurationSeconds = 0;
   setIdleIfCurrentStart();
+  // Without a request to discard, main ended the start by itself, for example for a quit.
+  showRecordingOutcome({ title: discardRequestedForStart ? DISCARDED : NOTHING_RECORDED });
 }
 
 function showRecordingStarted(recordingResult, captureMode) {
@@ -558,6 +564,8 @@ function startCountdown() {
 
 // Stop recording and auto-transcribe
 async function stopRecording() {
+  const epoch = startRecordingEpoch;
+  stopRecordingRunning = true;
   try {
     addLog('Stopping recording…');
 
@@ -570,6 +578,10 @@ async function stopRecording() {
     audioVisualizer.stop();
 
     const result = await window.electronAPI.stopRecording();
+    if (result?.alreadyPersistedForQuit && epoch !== startRecordingEpoch) {
+      // The page heard of the save before this answer came, and the next recording has begun.
+      return;
+    }
     // Only a stop that returned has used up the choice. One that threw can be retried and still needs it.
     const recordAudioOnly = Boolean(activeRecordingAudioOnly || result?.audioOnly);
     activeRecordingAudioOnly = false;
@@ -581,17 +593,17 @@ async function stopRecording() {
     // Do not run the normal transcribe-and-save path on the same stop result.
     if (result?.alreadyPersistedForQuit) {
       addLog('Recording was already saved during quit cancel. Open History to continue.', 'warning');
-      setTranscriptMessage('Recording finished and saved. Open History to continue.', false);
       setRecordingState('idle');
-      loadMeetingHistory({ scan: true }).catch((error) => {
-        console.warn('Could not refresh history after quit-persisted stop:', error);
-      });
+      if (savedByMainEpoch !== epoch) {
+        void showRecordingSavedByMain({ ...result, endedEarly: Boolean(result.endReason) });
+      }
       return;
     }
 
     if (result?.cancelled) {
-      addLog('Recording stopped before anything was recorded.', 'warning');
+      addLog(NOTHING_RECORDED, 'warning');
       setRecordingState('idle');
+      showRecordingOutcome({ title: NOTHING_RECORDED });
       return;
     }
 
@@ -600,8 +612,7 @@ async function stopRecording() {
       if (result.audioPath) {
         currentAudioFile = result.audioPath;
         currentRecordingDurationSeconds = Number(result.duration || 0);
-        addLog(`Recording saved with errors: ${currentAudioFile}`, 'warning');
-        setTranscriptMessage(`The recording was saved, but with errors: ${result.message || result.code}`, true);
+        addLog(`Recording stopped with errors: ${currentAudioFile}`, 'warning');
         addLog(recordAudioOnly
           ? 'Saving recovered recording (audio only)…'
           : 'Starting transcription for recovered recording…');
@@ -630,10 +641,7 @@ async function stopRecording() {
     if (result.audioPath) {
       currentAudioFile = result.audioPath;
       currentRecordingDurationSeconds = Number(result.duration || 0);
-      addLog(`Recording saved: ${currentAudioFile}`);
-      if (result.endReason) {
-        setTranscriptMessage('Desktop audio was lost, so the recording ended early. It was saved.', true);
-      }
+      addLog(`Recording stopped: ${currentAudioFile}`);
       if (result.desktopDiagnostics) {
         const diag = result.desktopDiagnostics;
         addLog(
@@ -651,6 +659,7 @@ async function stopRecording() {
       await transcribeAudio({
         transcriptionSelection: activeRecordingTranscriptionSelection,
         skipTranscription: recordAudioOnly,
+        endReason: result.endReason,
       });
     } else {
       addLog('Warning: Recording stopped but no audio file path returned', 'warning');
@@ -668,12 +677,14 @@ async function stopRecording() {
     } else {
       reportUnsavedRecording(error.message);
     }
+  } finally {
+    stopRecordingRunning = false;
   }
 }
 
-/** The first line of an error, short enough for a message: the recorder may add its whole log to it. */
+/** The first line of an error without its code, short enough for a message: the recorder may add its whole log to it. */
 function getShortReason(reason) {
-  const line = stripIpcErrorPrefix(reason).split('\n')[0].slice(0, 200).replace(/[\s:.]+$/, '');
+  const line = stripIpcErrorPrefix(reason).split('\n')[0].replace(/\s*\([A-Z][A-Z_]+\)\s*$/, '').slice(0, 200).replace(/[\s:.]+$/, '');
   return line ? `${line}.` : '';
 }
 
@@ -747,8 +758,20 @@ async function confirmDiscardRecording(isSameRecording) {
     // A start that is tried again: main has no recorder yet, or one that keeps no audio.
     : recordingState !== 'recording' && ['idle', 'starting'].includes(mainState?.state);
   if (runsInMain && isSameRecording()) return true;
-  addLog('The recording ended first, so it was kept.', 'warning');
+  addLog('The recording ended before it could be discarded.', 'warning');
+  // Its own outcome follows and takes the place of this line.
+  if (isSameRecording()) showRecordingOutcome({ title: 'The recording ended before it could be discarded.' });
   return false;
+}
+
+/** The recorder did not confirm the discard. `recordingState` is already what main says about it. */
+function reportUnconfirmedDiscard(reason) {
+  const parts = recordingState === 'recording'
+    ? ['The recording could not be discarded and is still running. Try again.', getShortReason(reason)]
+    : ['Couldn’t confirm that the recording was discarded.', getShortReason(reason),
+      // While main is still busy, the poll says this when it is over.
+      recordingState === 'idle' ? 'If its audio was not discarded, AvaNevis offers to recover it.' : ''];
+  setTranscriptMessage(parts.filter(Boolean).join(' '), true);
 }
 
 async function discardRecording() {
@@ -790,20 +813,19 @@ async function discardRecording() {
       sessionId: activeRecordingSessionId,
     });
     if (result?.cancelled === true && result?.success !== false) {
-      addLog('Recording discarded. Nothing was saved.', 'warning');
-      setTranscriptMessage('Recording discarded. Nothing was saved.', false);
       currentAudioFile = null;
       currentRecordingDurationSeconds = 0;
       activeRecordingTranscriptionSelection = null;
       activeRecordingTag = null;
       activeRecordingAudioOnly = false;
       setRecordingState('idle');
+      setTranscriptMessage(DISCARDED, false);
       return;
     }
 
-    addLog('Couldn’t confirm that the recording was discarded.', 'warning');
     activeRecordingAudioOnly = false;
     await showStateAfterFailedCommand('cancelling');
+    reportUnconfirmedDiscard(result?.message || result?.error || '');
   } catch (error) {
     console.error('Failed to discard recording:', error);
     addLog(`Discard failed: ${error.message}`, 'error');
@@ -822,7 +844,7 @@ async function discardRecording() {
       const result = error && error.result;
       const audioPath = result && (result.audioPath || result.outputPath);
       setTranscriptMessage(
-        'This recording was already saved and couldn’t be discarded. Check History.',
+        'The recording had already finished, so it couldn’t be discarded. AvaNevis adds it to History.',
         true,
       );
       if (audioPath) {
@@ -842,6 +864,8 @@ async function discardRecording() {
     await showStateAfterFailedCommand('cancelling');
     if (isRecordingDiscardIncompleteError(error)) {
       setTranscriptMessage(stripIpcErrorPrefix(error.message), true);
+    } else {
+      reportUnconfirmedDiscard(error.message);
     }
   }
 }
@@ -859,6 +883,7 @@ async function transcribeAudio(options = {}) {
     ? (capturedSelection?.modelId === 'qwen3-asr-1.7b' ? 'Qwen3-ASR 1.7B' : 'Qwen3-ASR 0.6B')
     : 'Parakeet v3';
   const stopErrorNote = typeof options.stopErrorNote === 'string' ? options.stopErrorNote : '';
+  const { endReason } = options;
 
   const selection = isSupportedTranscriptionLanguage(language, capturedEngine) ? { ok: true } : { ok: false };
   if (!selection.ok) {
@@ -916,7 +941,6 @@ async function transcribeAudio(options = {}) {
       currentRecordingMeeting = meeting;
       if (savedAudioOnly) {
         addLog('Audio saved to History without a transcript.');
-        setTranscriptMessage('Audio saved to History without a transcript.', false);
       } else {
         addLog(`Queued transcription for ${meeting.title || meeting.id}`);
       }
@@ -931,13 +955,24 @@ async function transcribeAudio(options = {}) {
       renderMeetingList();
       renderActivityList();
     } else {
-      addLog(savedAudioOnly
-        ? 'Audio saved to History without a transcript.'
-        : 'Recording saved; transcription queued.');
+      // Without the recording it is not known whether it is in History, so nothing says "saved".
+      setTranscriptMessage('AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.', true);
+      setRecordingState('idle');
+      lookForUnsavedRecording().catch((scanError) => {
+        console.warn('Could not look for a recording that was not confirmed:', scanError);
+      });
+      return;
     }
 
     // Unlock Start immediately after pending persist; refresh History in the background.
     setRecordingState('idle');
+    showStoppedRecording(meeting, {
+      endReason,
+      stopErrorNote,
+      transcript: window.recordingOutcomeHelpers.resolveTranscriptOutcome({
+        meeting, enqueued: result.enqueued === true, audioOnly: savedAudioOnly, request: capturedSelection,
+      }),
+    });
     void loadMeetingHistory().catch((historyError) => {
       console.warn('Background history refresh after enqueue failed:', historyError);
     });
@@ -986,8 +1021,29 @@ async function transcribeAudio(options = {}) {
       console.warn('Could not refresh history after enqueue failure:', historyError);
     }
     setRecordingState('idle');
+    if (error?.meeting?.id && error.code !== 'TRANSCRIPTION_DELETED') {
+      showStoppedRecording(error.meeting, {
+        endReason,
+        transcript: error.code === 'TRANSCRIPTION_ALREADY_IN_FLIGHT' ? null : { state: 'not-queued' },
+      });
+    }
   } finally {
     activeRecordingTranscriptionSelection = null;
+  }
+}
+
+/** The outcome of a stop, once the recording is in History. */
+function showStoppedRecording(meeting, { endReason = '', stopErrorNote = '', transcript = null }) {
+  showSavedRecording(meeting, {
+    endedEarly: Boolean(endReason), endReason, hasErrors: Boolean(stopErrorNote), durationSeconds: currentRecordingDurationSeconds, transcript,
+  });
+  if (stopErrorNote) {
+    setTranscriptMessage(`Something went wrong while the recording was being saved: ${getShortReason(stopErrorNote)}`, true);
+  } else if (endReason) {
+    const reasonShown = window.recordingOutcomeHelpers.END_REASONS.has(endReason);
+    alertRecordingEndedEarly(reasonShown
+      ? 'Desktop audio was lost, so the recording ended early. It was saved.'
+      : 'The recording ended early. It was saved.', { reasonShown: true });
   }
 }
 
@@ -1050,18 +1106,22 @@ function setupRecordingProgressEvents() {
         ? payload.message
         : 'Recording saved during quit attempt. Open History to continue.';
       addLog(message, 'warning');
+      if (recordingState === 'starting' || recordingState === 'countdown') {
+        // An older recording: the one on the screen has not begun yet.
+        if (payload?.alert) showRecordingAlert(message, 'warning');
+        void loadMeetingHistory({ scan: true });
+        return;
+      }
       stopTimer();
       if (audioVisualizer) {
         audioVisualizer.stop();
       }
-      setTranscriptMessage(message, false);
-      if (payload?.alert) {
-        showRecordingAlert(message, 'warning');
-      }
+      // Main marks the recordings that ended by themselves.
+      const endedEarly = payload?.alert === true;
+      const endReason = getRecordingEndReason();
+      if (endedEarly) alertRecordingEndedEarly(message, { reasonShown: window.recordingOutcomeHelpers.END_REASONS.has(endReason) });
+      void showRecordingSavedByMain({ audioPath: payload?.audioPath, duration: payload?.duration, endedEarly, endReason });
       setRecordingState('idle');
-      loadMeetingHistory({ scan: true }).catch((error) => {
-        console.warn('Could not refresh history after quit-saved recording:', error);
-      });
     }));
   }
 
@@ -1137,6 +1197,7 @@ function setupCaptureEvents() {
         setPausedWarning(true);
       }
     } else if (warning.code === 'DESKTOP_ONLY_SOURCE_LOST' && recordingState === 'recording') {
+      recordingEndReason = { epoch: startRecordingEpoch, code: warning.code };
       statusText.textContent = 'Desktop audio was lost. Saving the recording…';
       closeDiscardQuestion();
     } else if (recordingState === 'initializing' || recordingState === 'countdown') {

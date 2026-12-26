@@ -658,6 +658,7 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
     activeRecordingTranscriptionSelection: FRENCH,
     recordingStartTime: null,
     recordingState: 'recording',
+    startRecordingEpoch: 1,
     stripIpcErrorPrefix: String,
     currentAudioFile: null,
     currentRecordingDurationSeconds: 0,

@@ -1,0 +1,360 @@
+'use strict';
+
+/**
+ * The result line of the Record card: what it says after every outcome of Stop and Discard, that it
+ * never says "saved" before the recording is in History, and how long it stays.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
+
+const PARAKEET = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3', language: 'en' };
+const RUNNING = { state: 'recording', sessionId: 4, startedAt: 5000 };
+const SAVED = { id: '7', title: 'Standup', audioPath: '/r/a.opus', transcriptionStatus: 'pending', transcriptionRequest: PARAKEET };
+const STOPPED = { success: true, audioPath: '/r/a.opus', duration: 2530 };
+const QUEUED = { success: true, enqueued: true, meeting: SAVED };
+const WAITING = 'Waiting to be transcribed with Parakeet v3.';
+
+/** The Record screen while it records session 4. `finalize` is the reply of the library. */
+function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, cancelled: true }, main = RUNNING, library = [], state = 'recording', recordShown = true } = {}) {
+  const answers = { stop, finalize, cancel, main, library };
+  const send = {};
+  const toasts = [];
+  const opened = [];
+  const timers = [];
+  let poll = null;
+  const reply = (name) => async () => {
+    const answer = typeof answers[name] === 'function' ? await answers[name]() : answers[name];
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  const electronAPI = {
+    stopRecording: reply('stop'), finalizeRecordingTranscription: reply('finalize'), cancelRecording: reply('cancel'), getRecordingState: reply('main'),
+    listMeetings: reply('library'), scanRecordings: async () => ({ added: 0 }), resumePendingTranscriptions: async () => ({}),
+    getRecordingRecoveryState: async () => ({ status: 'idle' }),
+  };
+  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingProgress', 'onRecordingSavedDuringQuit', 'onRecordingInitProgress']) {
+    electronAPI[name] = (handler) => { send[name] = handler; };
+  }
+  const loaded = loadRendererPage({ electronAPI, globals: {
+    setInterval: (tick, delay) => { if (delay === 1000) poll = tick; return 1; },
+    setTimeout: (done, delay) => { timers.push([delay, done]); return timers.length; },
+  } });
+  const { page, run, set, document, byId } = loaded;
+  for (const name of ['button-icon', 'button-text']) {
+    const part = document.createElement('span');
+    part.className = name;
+    byId('record-btn').append(part);
+  }
+  if (recordShown) byId('record-tab').classList.add('active');
+  page.registerCleanup = () => {};
+  page.showQuestionDialog = async () => 'discard';
+  page.openMeetingInHistory = (id) => { opened.push(id); };
+  page.renderMeetingList = () => {};
+  page.showAppToast = (message, variant) => { toasts.push([variant, message]); };
+  page.setupCaptureEvents();
+  page.setupRecordingProgressEvents();
+  set({
+    recordingHydrated: true, isInitializing: false, recordingState: state, activeRecordingSessionId: 4, recordingStartTime: 5000,
+    activeRecordingTranscriptionSelection: PARAKEET, parakeetEngineStatus: { status: 'ready' },
+    audioVisualizer: { start() {}, stop() {}, setSourceMuted() {}, updateLevels() {} },
+  });
+  const line = () => page.ensureRecordCardLines().result;
+  return {
+    ...loaded, answers, send, toasts, opened, timers, line,
+    /** The words of the line, without its buttons. */
+    text: () => line().querySelector('.record-result-text')?.textContent || '',
+    buttons: () => line().querySelectorAll('button').map((button) => button.getAttribute('aria-label') || button.textContent),
+    button: (name) => line().querySelectorAll('button').find((item) => [item.textContent, item.getAttribute('aria-label')].includes(name)),
+    state: () => run('recordingState'),
+    stop: async () => { await page.stopRecording(); await settle(); },
+    discard: async () => { await page.discardRecording(); await settle(); },
+    tick: async () => { await poll(); await settle(); },
+  };
+}
+
+const BOTH = ['Open in History', 'Dismiss'];
+
+test('"saved" is not shown before the library has answered', async () => {
+  for (const [name, stop, text, toasts] of [
+    ['a normal stop', STOPPED, `Recording saved · 42:10 · ${WAITING}`, []],
+    ['ended early', { ...STOPPED, endReason: 'DESKTOP_ONLY_SOURCE_LOST' }, `Recording ended early and was saved · 42:10 · Desktop audio was lost. · ${WAITING}`, []],
+    ['with errors', { ...STOPPED, success: false, message: 'Mixing failed.' }, `Recording saved with errors · 42:10 · ${WAITING}`,
+      [['error', 'Something went wrong while the recording was being saved: Mixing failed.']]],
+  ]) {
+    let answer;
+    const page = open({ stop, finalize: () => new Promise((resolve) => { answer = resolve; }) });
+    const stopped = page.stop();
+    await settle();
+    assert.deepEqual([page.state(), page.line().childNodes.length, page.toasts], ['stopping', 0, []], name);
+    answer(QUEUED);
+    await stopped;
+    assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', text, BOTH, toasts], name);
+  }
+});
+
+test('each saved recording says what happens to its transcript', async () => {
+  for (const [stop, finalize, expected] of [
+    [{ ...STOPPED, audioOnly: true }, { success: true, enqueued: false, audioOnly: true, meeting: { ...SAVED, transcriptionRequest: undefined } }, 'Recording saved · 42:10 · Audio only. It is not transcribed.'],
+    [STOPPED, { ...QUEUED, meeting: { ...SAVED, transcriptionRequest: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to be transcribed with Qwen3-ASR 1.7B.'],
+    [{ ...STOPPED, duration: undefined }, QUEUED, `Recording saved · ${WAITING}`],
+    [{ ...STOPPED, duration: 3723 }, QUEUED, `Recording saved · 1:02:03 · ${WAITING}`],
+    [{ ...STOPPED, endReason: 'NEW_CODE' }, QUEUED, `Recording ended early and was saved · 42:10 · ${WAITING}`],
+    // The reply does not say that it is in the queue.
+    [STOPPED, { success: true, meeting: { id: '7', audioPath: '/r/a.opus' } }, 'Recording saved · 42:10'],
+  ]) {
+    const page = open({ stop, finalize });
+    await page.stop();
+    assert.equal(page.text(), expected);
+    assert.deepEqual([page.buttons(), page.toasts], [BOTH, []]);
+  }
+});
+
+test('the length stands in its own element, so that it gets the face of the timer', async () => {
+  const page = open();
+  await page.stop();
+  assert.equal(page.line().querySelector('time').textContent, '42:10');
+});
+
+test('a recording that is not in History is never called saved, and its error stays an error', async () => {
+  for (const [stop, finalize, toast] of [
+    [STOPPED, { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' }, 'Recording was saved on disk, but could not be added to History yet. Scanning for it now.'],
+    [STOPPED, { success: false, code: 'TRANSCRIPTION_DELETED', error: 'Deleted.', meeting: SAVED }, 'The recording could not be queued for transcription. Deleted.'],
+    [STOPPED, new Error('Bad path.'), 'The recording could not be queued for transcription. Bad path.'],
+    [STOPPED, { success: true }, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
+    [STOPPED, undefined, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
+    [{ success: false, message: 'Disk full.' }, QUEUED, 'The recording could not be saved. Disk full. AvaNevis checks whether its audio can be recovered and offers that here.'],
+  ]) {
+    const page = open({ stop, finalize });
+    if (finalize === undefined) page.answers.finalize = undefined;
+    await page.stop();
+    assert.deepEqual([page.state(), page.line().childNodes.length, page.toasts], ['idle', 0, [['error', toast]]]);
+  }
+});
+
+test('a recording that is in History but was not queued says both', async () => {
+  for (const [code, text] of [
+    ['TRANSCRIPTION_ADMISSION_FAILED', 'Recording saved · 42:10 · Not transcribed yet.'],
+    ['TRANSCRIPTION_CANCELLED', 'Recording saved · 42:10 · Not transcribed yet.'],
+    // Something else transcribes it already.
+    ['TRANSCRIPTION_ALREADY_IN_FLIGHT', 'Recording saved · 42:10'],
+  ]) {
+    const page = open({ finalize: { success: false, code, error: 'The queue is closed.', meeting: SAVED } });
+    await page.stop();
+    assert.deepEqual([page.text(), page.buttons(), page.toasts], [text, BOTH, [['error', 'The recording could not be queued for transcription. The queue is closed.']]]);
+  }
+});
+
+test('a stop before anything was recorded says that nothing was saved', async () => {
+  const page = open({ stop: { success: true, cancelled: true } });
+  await page.stop();
+  assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'The recording stopped before it began. Nothing was saved.', ['Dismiss'], []]);
+});
+
+test('a discard says that nothing was saved, and only when it is confirmed', async () => {
+  const page = open();
+  await page.discard();
+  assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'Recording discarded. Nothing was saved.', ['Dismiss'], []]);
+
+  const idle = { state: 'idle' };
+  const recover = ' If its audio was not discarded, AvaNevis offers to recover it.';
+  for (const [cancel, main, state, toast] of [
+    [{ success: true }, RUNNING, 'recording', 'The recording could not be discarded and is still running. Try again.'],
+    [{ success: true }, idle, 'idle', `Couldn’t confirm that the recording was discarded.${recover}`],
+    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'The recording could not be discarded and is still running. Try again. Recording cancel timeout.'],
+    [new Error('Recording cancel timeout'), idle, 'idle', `Couldn’t confirm that the recording was discarded. Recording cancel timeout.${recover}`],
+    [new Error('Session changed. (RECORDING_SESSION_MISMATCH)'), idle, 'idle', `Couldn’t confirm that the recording was discarded. Session changed.${recover}`],
+    [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. Recording cancel timeout.'],
+  ]) {
+    const failed = open({ cancel: () => { failed.answers.main = main; return cancel; } });
+    await failed.discard();
+    assert.deepEqual([failed.state(), failed.line().childNodes.length, failed.toasts], [state, 0, [['error', toast]]]);
+  }
+});
+
+test('a discard that main could never confirm is told when main is idle again', async () => {
+  const page = open({ cancel: () => { page.answers.main = { state: 'cancelling' }; throw new Error('Recording cancel timeout'); } });
+  await page.discard();
+  page.answers.main = { state: 'idle' };
+  await page.tick();
+  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'The recording has ended. If its audio was not discarded, AvaNevis offers to recover it.', ['Dismiss']]);
+});
+
+test('a discard that came too late says so, and the outcome of the recording takes its place', async () => {
+  const page = open({ library: [SAVED] });
+  page.page.showQuestionDialog = async () => { page.answers.main = { state: 'idle' }; return 'discard'; };
+  await page.discard();
+  assert.deepEqual([page.state(), page.text(), page.buttons()], ['recording', 'The recording ended before it could be discarded.', ['Dismiss']]);
+  page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', duration: 9, message: 'Saved.', alert: true });
+  await settle();
+  assert.equal(page.text(), `Recording ended early and was saved · 00:09 · ${WAITING}`);
+});
+
+test('a recording that main saved is shown once History is read again', async () => {
+  const LOST = { sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' };
+  for (const [name, warning, payload, library, expected, buttons] of [
+    ['quit was cancelled', null, {}, [SAVED], `Recording saved · 18:02 · ${WAITING}`, BOTH],
+    ['the source was lost', LOST, { alert: true }, [SAVED], `Recording ended early and was saved · 18:02 · Desktop audio was lost. · ${WAITING}`, BOTH],
+    ['audio only', null, {}, [{ ...SAVED, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }], 'Recording saved · 18:02 · Audio only. It is not transcribed.', BOTH],
+    // The library names its folder by another path.
+    ['a linked folder', null, {}, [{ ...SAVED, audioPath: 'D:\\real\\a.opus' }], `Recording saved · 18:02 · ${WAITING}`, BOTH],
+    ['History does not list it', null, {}, [{ ...SAVED, audioPath: '/r/other.opus' }], 'Recording saved · 18:02', ['Dismiss']],
+    ['History cannot be read', null, {}, new Error('locked'), 'Recording saved · 18:02', ['Dismiss']],
+  ]) {
+    const page = open({ library });
+    if (warning) page.send.onRecordingWarning(warning);
+    page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', duration: 1082, message: 'Main said it.', ...payload });
+    assert.equal(page.state(), 'idle', name);
+    await settle();
+    assert.deepEqual([page.text(), page.buttons(), page.toasts], [expected, buttons, []], name);
+  }
+});
+
+test('a History that does not answer does not keep the outcome back', async () => {
+  const page = open({ library: () => new Promise(() => {}) });
+  page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });
+  await settle();
+  assert.equal(page.text(), '');
+  page.timers.find(([delay]) => delay === 5000)[1]();
+  await settle();
+  assert.deepEqual([page.text(), page.buttons()], ['Recording saved · 18:02', ['Dismiss']]);
+});
+
+test('a recording that ended by itself is also a message when the line is not in sight or lacks the reason', async () => {
+  const lost = { sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' };
+  const saved = { audioPath: '/r/a.opus', duration: 5, message: 'Main said why.', alert: true };
+  for (const [name, recordShown, warning, toasts] of [
+    ['the line says it all', true, lost, []],
+    ['another screen is open', false, lost, [['warning', 'Main said why.']]],
+    ['the reason is not known here', true, null, [['warning', 'Main said why.']]],
+  ]) {
+    const page = open({ recordShown });
+    if (warning) page.send.onRecordingWarning(warning);
+    page.send.onRecordingSavedDuringQuit(saved);
+    await settle();
+    assert.deepEqual(page.toasts, toasts, name);
+  }
+  const stopped = open({ recordShown: false, stop: { ...STOPPED, endReason: 'DESKTOP_ONLY_SOURCE_LOST' } });
+  await stopped.stop();
+  assert.deepEqual(stopped.toasts, [['warning', 'Desktop audio was lost, so the recording ended early. It was saved.']]);
+});
+
+test('a stop that hears that main has saved the recording does not tell it twice', async () => {
+  let answer;
+  const page = open({ library: [SAVED], stop: () => new Promise((resolve) => { answer = resolve; }) });
+  const stopped = page.stop();
+  await settle();
+  page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });
+  await settle();
+  const first = page.line().children[0];
+  assert.equal(page.text(), `Recording saved · 18:02 · ${WAITING}`);
+  answer({ ...STOPPED, duration: 1082, alreadyPersistedForQuit: true });
+  await stopped;
+  assert.equal(page.line().children[0], first);
+
+  // The event did not come, and the answer alone says it.
+  const alone = open({ library: [SAVED], stop: { ...STOPPED, alreadyPersistedForQuit: true } });
+  await alone.stop();
+  assert.deepEqual([alone.state(), alone.text()], ['idle', `Recording saved · 42:10 · ${WAITING}`]);
+});
+
+test('an older recording does not touch the line or the state of a newer one', async () => {
+  let answer;
+  let library;
+  const page = open({ stop: () => new Promise((resolve) => { answer = resolve; }), library: () => new Promise((resolve) => { library = resolve; }) });
+  const stopped = page.stop();
+  await settle();
+  page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });
+  await settle();
+  // The next start begins while the older one is still being told.
+  page.page.createStartAttempt();
+  page.set({ activeRecordingAudioOnly: true, activeRecordingTranscriptionSelection: { engine: 'qwen3-asr' } });
+  page.page.setRecordingState('starting');
+  library([SAVED]);
+  answer({ ...STOPPED, alreadyPersistedForQuit: true });
+  await stopped;
+  assert.deepEqual([page.state(), page.text(), page.run('activeRecordingAudioOnly'), page.run('activeRecordingTranscriptionSelection.engine')], ['starting', '', true, 'qwen3-asr']);
+  page.send.onRecordingSavedDuringQuit({ audioPath: '/r/old.opus', duration: 3, message: 'Older.', alert: true });
+  await settle();
+  assert.deepEqual([page.state(), page.text(), page.toasts], ['starting', '', [['warning', 'Older.']]]);
+});
+
+test('a recording whose stop this window did not see through is not left without a word', async () => {
+  const ENDED = 'The recording has ended. If its audio was saved, it appears in History.';
+  const reloaded = open({ state: 'idle', main: { state: 'stopping', sessionId: 4 } });
+  await reloaded.page.hydrateRecordingStateFromMain();
+  assert.equal(reloaded.state(), 'stopping');
+  reloaded.answers.main = { state: 'idle' };
+  await reloaded.tick();
+  assert.deepEqual([reloaded.state(), reloaded.text(), reloaded.buttons()], ['idle', ENDED, ['Dismiss']]);
+
+  // The stop took too long here, and main ended it later.
+  const late = open({ stop: () => { late.answers.main = { state: 'stopping' }; throw new Error('Recording stop timeout'); } });
+  late.page.setRecordingState('recording');
+  await late.stop();
+  assert.deepEqual([late.state(), late.text(), late.toasts.length], ['stopping', '', 1]);
+  late.answers.main = { state: 'idle' };
+  await late.tick();
+  assert.deepEqual([late.state(), late.text()], ['idle', ENDED]);
+});
+
+test('the line stays through queue events, a finished transcript and a new History, until it is dismissed', async () => {
+  const page = open();
+  await page.stop();
+  const first = page.line().children[0];
+  page.set({ transcriptionQueueState: { seq: 9, jobs: [{ meetingId: '7', title: 'Standup', status: 'ready' }], waitingForUser: [] } });
+  page.page.renderActivityList();
+  await page.page.loadMeetingHistory();
+  page.page.setRecordingState('idle');
+  assert.equal(page.line().children[0], first);
+
+  page.document.activeElement = page.button('Dismiss');
+  page.button('Dismiss').click();
+  assert.equal(page.line().childNodes.length, 0);
+  assert.equal(page.document.activeElement, page.byId('record-btn'));
+});
+
+test('the next start takes the line away at once, and nothing takes the focus when a line appears', async () => {
+  const page = open();
+  const elsewhere = page.byId('elsewhere');
+  elsewhere.focus();
+  await page.stop();
+  assert.equal(page.document.activeElement, elsewhere);
+  assert.ok(page.text());
+  page.page.setRecordingState('starting');
+  assert.deepEqual([page.line().childNodes.length, page.document.activeElement], [0, elsewhere]);
+});
+
+test('Open in History opens the recording that the line names, also after the list changed', async () => {
+  const page = open();
+  await page.stop();
+  page.set({ currentRecordingMeeting: { id: '9' }, meetings: [{ id: '9' }, SAVED] });
+  page.button('Open in History').click();
+  await settle();
+  assert.deepEqual([page.opened, page.text() !== ''], [['7'], true]);
+
+  // It is gone from History meanwhile.
+  page.set({ meetings: [] });
+  page.button('Open in History').click();
+  await settle();
+  assert.deepEqual([page.opened, page.toasts], [['7'], [['warning', 'This recording is no longer in History.']]]);
+});
+
+test('the buttons are real buttons with names', async () => {
+  const page = open();
+  await page.stop();
+  assert.deepEqual(page.line().querySelectorAll('button').map((button) => [button.type, button.textContent, button.getAttribute('aria-label')]), [
+    ['button', 'Open in History', null], ['button', '×', 'Dismiss'],
+  ]);
+});
+
+test('a start that main cancelled by itself says that nothing was saved', async () => {
+  const page = open({ state: 'idle' });
+  page.page.runRecordingPreflightChecks = async () => true;
+  page.page.electronAPI.startRecording = async () => ({ success: false, code: 'RECORDING_STOPPED', cancelled: true });
+  page.run('micSelect').value = 'mic';
+  await page.page.startRecording('mic-only');
+  await settle();
+  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'The recording stopped before it began. Nothing was saved.', ['Dismiss']]);
+});

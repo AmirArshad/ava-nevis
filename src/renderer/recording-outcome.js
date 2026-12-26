@@ -1,0 +1,119 @@
+// The result line of the Record card: what became of the last recording, until the next start.
+
+/** How long History may take to answer before the line appears without a link to the recording. */
+const SAVED_RECORDING_LOOKUP_MS = 5000;
+/** The start, by startRecordingEpoch, whose recording main has saved by itself. The answer to a stop can say it again. */
+let savedByMainEpoch = null;
+/** Whether the recording that runs or ends now has had its line. */
+let recordingOutcomeTold = true;
+/** Why main said that a recording ends by itself, with its start: the event of the save does not say it. */
+let recordingEndReason = { epoch: null, code: '' };
+
+/**
+ * Shows the outcome of a recording: `title`, `duration` and `details` as describeSavedRecording gives
+ * them, and `meetingId` for the link. `epoch` is the start it belongs to: one of an older recording is not shown.
+ */
+function showRecordingOutcome({ title, duration = '', details = [], meetingId = null }, epoch = startRecordingEpoch) {
+  if (epoch !== startRecordingEpoch) return;
+  recordingOutcomeTold = true;
+
+  const text = document.createElement('span');
+  text.className = 'record-result-text';
+  text.append(title);
+  if (duration) {
+    const time = document.createElement('time');
+    time.textContent = duration;
+    text.append(' · ', time);
+  }
+  for (const detail of details) text.append(` · ${detail}`);
+
+  const actions = document.createElement('span');
+  actions.className = 'record-result-actions';
+  if (meetingId != null) actions.append(createOutcomeButton('record-result-open', 'Open in History', () => { void openRecordingOutcome(meetingId); }));
+  const dismiss = createOutcomeButton('record-result-dismiss', '×', clearRecordingOutcome);
+  dismiss.setAttribute('aria-label', 'Dismiss');
+  actions.append(dismiss);
+  setRecordCardLine('result', [text, actions]);
+}
+
+function createOutcomeButton(className, label, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function clearRecordingOutcome() {
+  const hadFocus = ensureRecordCardLines().result.contains(document.activeElement);
+  setRecordCardLine('result', null);
+  if (hadFocus) recordBtn.focus();
+}
+
+async function openRecordingOutcome(meetingId) {
+  if (!findMeetingById(meetingId)) await loadMeetingHistory();
+  if (findMeetingById(meetingId)) openMeetingInHistory(meetingId);
+  else showAppToast('This recording is no longer in History.', 'warning');
+}
+
+/** Shows a recording that the library returned. `outcome` is what describeSavedRecording takes. */
+function showSavedRecording(meeting, outcome, epoch) {
+  showRecordingOutcome({
+    ...window.recordingOutcomeHelpers.describeSavedRecording(outcome), meetingId: meeting?.id ?? null,
+  }, epoch);
+}
+
+/** The recording in History by the name of its audio file, because the library may know its folder by another path. */
+function findMeetingByAudioFile(audioPath) {
+  const nameOf = (value) => String(value || '').split(/[\\/]/).pop();
+  const name = nameOf(audioPath);
+  return name ? meetings.find((meeting) => nameOf(meeting.audioPath) === name) || null : null;
+}
+
+/** Main has saved the recording without this page. History is read first, so that the line can open it. */
+async function showRecordingSavedByMain({ audioPath, duration, endedEarly = false, endReason = '' }) {
+  const epoch = startRecordingEpoch;
+  savedByMainEpoch = epoch;
+  recordingOutcomeTold = true;
+  const readHistory = async () => {
+    await loadMeetingHistory({ scan: true });
+    // A newer request can have taken the place of that one.
+    if (audioPath && !findMeetingByAudioFile(audioPath)) await loadMeetingHistory();
+  };
+  try {
+    await Promise.race([readHistory(), new Promise((resolve) => { setTimeout(resolve, SAVED_RECORDING_LOOKUP_MS); })]);
+  } catch (error) {
+    console.warn('Could not refresh history after a recording that main saved:', error);
+  }
+  const meeting = findMeetingByAudioFile(audioPath);
+  showSavedRecording(meeting, {
+    endedEarly, endReason, durationSeconds: duration, transcript: window.recordingOutcomeHelpers.resolveTranscriptOutcome({ meeting }),
+  }, epoch);
+}
+
+/**
+ * A recording ended by itself and is saved. The line says so, but not on another screen, and it may
+ * not know the reason: then the user also gets the message.
+ */
+function alertRecordingEndedEarly(message, { reasonShown }) {
+  const isRecordShown = Boolean(document.getElementById('record-tab')?.classList.contains('active'));
+  if (!isRecordShown || !reasonShown) showRecordingAlert(message, 'warning');
+}
+
+/** The reason that main gave for the recording of the current start, or ''. */
+function getRecordingEndReason() {
+  return recordingEndReason.epoch === startRecordingEpoch ? recordingEndReason.code : '';
+}
+
+onRecordingStateChange((state, previousState) => {
+  if (['starting', 'countdown', 'recording'].includes(state)) {
+    if (state !== previousState) clearRecordingOutcome();
+    recordingOutcomeTold = false;
+  } else if (state !== 'idle') {
+    if (previousState === 'idle') recordingOutcomeTold = false;
+  } else if (previousState === 'stopping' && !stopRecordingRunning && !recordingOutcomeTold) {
+    // A stop that this window did not see through: it was loaded again meanwhile, or the stop took too long.
+    showRecordingOutcome({ title: 'The recording has ended. If its audio was saved, it appears in History.' });
+  }
+});
