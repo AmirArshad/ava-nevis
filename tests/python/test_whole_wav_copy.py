@@ -17,6 +17,7 @@ import pytest
 from backend.audio import compressor, whole_copy
 from backend.audio.capture_recovery import list_interrupted_captures, recover_capture
 from backend.audio.streaming_post_processor import FinalizationError, _copy_recoverable_wav
+from backend.meetings.capture_folders import CAPTURE_CREATION_LOCK
 from backend.meetings.scan_import import select_scannable_audio_files
 from recorder_process import DESKTOP_HZ, MIC_HZ, PLATFORMS, RecorderProcess, decode, tone_strength, write_half
 
@@ -27,7 +28,17 @@ OLD = b"a file that was here before"
 
 
 def names(folder):
-    return sorted(path.name for path in folder.iterdir())
+    """The files and folders of a recordings folder, without the lock that guards the making of a capture.
+
+    macOS and Linux keep that lock file after a recording. Windows removes it.
+    """
+    return sorted(path.name for path in folder.iterdir() if path.name != CAPTURE_CREATION_LOCK)
+
+
+def test_the_lock_that_guards_the_making_of_a_capture_is_no_recording_file(tmp_path):
+    (tmp_path / CAPTURE_CREATION_LOCK).write_bytes(b"")
+    (tmp_path / f"{STEM}.wav").write_bytes(AUDIO)
+    assert names(tmp_path) == [f"{STEM}.wav"]
 
 
 def stop(platform, tmp_path, encoder):
