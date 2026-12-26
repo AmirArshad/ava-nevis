@@ -15,6 +15,17 @@ const MAX_LINE = 65536;
 const INVALID_AUDIO_TEXT = 'Couldn’t read the audio in this file. It may be damaged or incomplete. Choose another file.';
 const PROGRESS_MS = 1000;
 
+/**
+ * Sound that starts late or has a hole keeps its place in time, as silence. Without this the stored
+ * audio is shorter than it says. FFmpeg makes all of the silence of one hole in memory, at the rate it
+ * has there, so the rate comes down to one of Opus first.
+ * shortcut: a hole of more than 10 minutes becomes one of 10 minutes; fill it in pieces when somebody misses the rest.
+ */
+const MOST_SILENCE = '600/TB';
+const FILL_HOLES = ['-af', ['aformat=sample_rates=48000|24000|16000|12000|8000',
+  `asetpts='if(isnan(PREV_INPTS),min(PTS,${MOST_SILENCE}),PREV_OUTPTS+min(PTS-PREV_INPTS,${MOST_SILENCE}))'`,
+  'aresample=async=1:first_pts=0'].join(',')];
+
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const invalidAudio = () => failure('IMPORT_INVALID_AUDIO', INVALID_AUDIO_TEXT);
 const cancelled = () => failure('IMPORT_CANCELLED', 'Import cancelled.');
@@ -118,7 +129,7 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
       // The last packet of such a file is a short one, which -xerror takes for damage.
       ...(facts.openEnded ? ['-fflags', '+discardcorrupt', '-max_size', '1024'] : []),
       ...inputArgs(source, ext),
-      '-map', '0:a:0', '-vn', ...(IMPORT_TYPES[ext].keepsTags ? [] : ['-map_metadata', '-1', '-map_chapters', '-1']),
+      '-map', '0:a:0', '-vn', ...(IMPORT_TYPES[ext].keepsTags ? [] : ['-map_metadata', '-1', '-map_chapters', '-1', ...FILL_HOLES]),
       '-c:a', 'libopus', '-f', 'opus',
       // FFmpeg ends without an error at both limits, so they are looked at again below.
       '-t', String(limits.maxSeconds + 1), '-fs', String(maxBytes),
@@ -159,6 +170,8 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
     const ext = path.extname(source).toLowerCase();
     const stat = await fs.promises.stat(source);
     if (!stat.isFile() || !stat.size) throw invalidAudio();
+    // FFmpeg does not say why it cannot open a file. One that another program holds is not damaged.
+    await (await fs.promises.open(source, 'r')).close();
     const facts = await readFacts(source, ext, stat.size, operation);
     if (facts.audioTracks) operation.audioTracks = facts.audioTracks;
     if (await hasChanged(source, stat)) throw refusals.sourceChanged();
@@ -166,6 +179,7 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
       throw await hasChanged(source, stat) ? refusals.sourceChanged() : invalidAudio();
     }
     if (facts.noAudio) throw refusals.noAudioTrack();
+    if (facts.unlisted) throw invalidAudio();
     const free = await readFreeBytes(path.dirname(output));
     checkFacts(facts, free);
     const room = free === null ? Infinity : free - limits.keepFreeBytes;

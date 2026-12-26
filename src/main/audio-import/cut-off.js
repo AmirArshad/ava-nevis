@@ -7,8 +7,10 @@ const { IMPORT_TYPES } = require('./formats');
 function nextBox(head) {
   let length = head.readUInt32BE(0);
   if (length === 1 && head.length === 16) length = Number(head.readBigUInt64BE(8));
+  const type = head.toString('latin1', 4, 8);
   // The sound itself, the index of the file and that of one piece. Anything else at the end can be missing.
-  return length < 8 ? null : { length, needed: ['mdat', 'moov', 'moof'].includes(head.toString('latin1', 4, 8)), slack: 0 };
+  // The index of a piece is never the last part: its sound follows.
+  return length < 8 ? null : { length, needed: ['mdat', 'moov', 'moof'].includes(type), slack: 0, goesOn: type === 'moof' };
 }
 
 /** The same for an AVI file. A recorder that stopped without closing its file leaves a length of 0. */
@@ -38,14 +40,16 @@ async function isCutOff(source, ext, sourceBytes, operation) {
   }
   try {
     const head = Buffer.alloc(16);
+    let goesOn = false;
     for (let at = 0; at + 8 <= sourceBytes && !operation.cancelled;) {
       const { bytesRead } = await file.read(head, 0, 16, at);
       const part = bytesRead < 8 ? null : nextPart(head.subarray(0, bytesRead));
       if (!part) return false;
       at += part.length;
+      goesOn = Boolean(part.goesOn);
       if (at > sourceBytes + part.slack) return part.needed;
     }
-    return false;
+    return goesOn;
   } finally {
     await file.close();
   }

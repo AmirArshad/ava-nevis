@@ -5,10 +5,11 @@ const { IMPORT_TYPES, inputArgs } = require('./formats');
 /**
  * Asks FFmpeg what is in a file. It prints the length as text for people, where tags of the file can
  * pose as lines of FFmpeg. The tracks come from the head of a list of packet hashes, which has no tags.
- * The list stops at the first packet, and nothing is decoded.
+ * The list stops at the first packet, and nothing is decoded. It has only the sound: one picture that
+ * FFmpeg cannot describe would leave it empty.
  */
 const factsArgs = (source, ext) => [...inputArgs(source, ext),
-  '-map', '0:a?', '-map', '0:v?', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
+  '-map', '0:a?', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
   '-c', 'copy', '-fs', '1', '-f', 'framehash', 'pipe:1'];
 
 /** What the encoder writes for a second of ordinary sound, by its own default bit rate. */
@@ -51,7 +52,7 @@ function createFactsReader(ext) {
         if (length) seen.seconds = Number(length[1]) * 3600 + Number(length[2]) * 60 + Number(length[3]);
       }
     },
-    /** The audio tracks are listed before the pictures, so number 0 is the one that is imported. */
+    /** Number 0 is the track that is imported. */
     list(line) {
       const [, key, track, value] = /^#(\w+) (\d+): (.*)$/.exec(line) || [];
       if (key === 'media_type') {
@@ -69,8 +70,10 @@ function createFactsReader(ext) {
       const possible = seen.seconds > 0 && seen.seconds * IMPORT_TYPES[ext].leastBytesPerSecond <= sourceBytes;
       return {
         audioTracks: seen.tracks || null,
-        // With neither sound nor picture (only subtitles, for one) FFmpeg makes no list, and the text has to do.
+        // Without sound FFmpeg makes no list, and the text has to do.
         noAudio: seen.opened && !seen.tracks && (seen.listed || !seen.audioLine),
+        // One track that FFmpeg cannot describe leaves the list empty. Then nobody knows the number or the sample rate.
+        unlisted: !IMPORT_TYPES[ext].keepsTags && seen.audioLine && !seen.tracks,
         cutOff: seen.cutOff,
         sampleRate: seen.listedSampleRate !== null ? seen.listedSampleRate : seen.stderrSampleRate,
         seconds: possible && !guessed ? seen.seconds : null,

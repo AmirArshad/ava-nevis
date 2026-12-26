@@ -4,11 +4,13 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { createHash } = require('node:crypto');
+const { constants } = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { createAudioImportService } = require('../../src/main/audio-import-service');
+const { createAudioConverter } = require('../../src/main/audio-import/convert');
 const { isCutOff } = require('../../src/main/audio-import/cut-off');
 const { createFactsReader } = require('../../src/main/audio-import/facts');
 const { FIXTURES, SPECIAL_FIXTURES, fixturePath, findBundledFfmpeg } = require('../fixtures/audio-import/fixtures');
@@ -270,6 +272,56 @@ describe('importing a video', { concurrency: 4 }, () => {
     const first = await bytesOf('three-tracks.mkv');
     first.write('A_XYZ', first.indexOf('A_AAC'));
     assert.deepEqual((await startBytes('first.mkv', first)).reply, { ...INVALID, audioTracks: 3 });
+  });
+
+  test('a picture that FFmpeg cannot describe hides neither the number of tracks nor a refused sample rate', needsFfmpeg, async (t) => {
+    const { copy, put, file, startBytes } = await setUp(t);
+    /** The same Matroska file with a picture of an unknown format and no size. */
+    const spoil = (bytes) => {
+      const changed = Buffer.from(bytes);
+      const codec = bytes.indexOf('V_');
+      changed.write('V_X', codec);
+      const at = [...bytes.keys()].find((index) => bytes[index] === 0xb0 && (bytes[index + 1] & 0xf0) === 0x80 && bytes[index + 2 + (bytes[index + 1] & 15)] === 0xba);
+      const width = bytes[at + 1] & 15;
+      changed.fill(0, at + 2, at + 2 + width);
+      const height = at + 2 + width;
+      changed.fill(0, height + 2, height + 2 + (bytes[height + 1] & 15));
+      return changed;
+    };
+    const { reply, saved } = await startBytes('three.mkv', spoil(await bytesOf('three-tracks.mkv')));
+    assert.equal(reply.audioTracks, 3);
+    assertSound(saved, {}, 'three.mkv');
+    await put('low.wav', wavBytes({ rate: 999, seconds: 1, pitch: 100 }));
+    await run(ffmpegPath, [...FACTS, '-v', 'error', '-i', fixturePath({ file: 'tone-aac.mkv' }), '-i', file('low.wav'), '-map', '0:v', '-map', '1:a', '-c', 'copy', file('low.mkv')]);
+    assert.equal((await startBytes('low-spoiled.mkv', spoil(await fs.readFile(file('low.mkv'))))).reply.code, 'IMPORT_SAMPLE_RATE');
+  });
+
+  test('a file whose audio tracks cannot be listed is refused, never imported without their number', async (t) => {
+    const { put, begin } = await setUp(t);
+    await put('odd.mkv', Buffer.alloc(4000, 1));
+    const decoder = fakeDecoder();
+    const { result } = await begin('odd.mkv', decoder.options);
+    const facts = await decoder.child(1);
+    await facts.says('stderr', "Input #0, matroska,webm, from 'x':\n  Duration: 00:00:01.00, start: 0.000000, bitrate: 30 kb/s\n  Stream #0:0: Audio: aac, 16000 Hz, mono\n  Stream #0:1: Audio: none\n");
+    await facts.end(1);
+    assert.deepEqual((await result).reply, INVALID);
+    assert.equal(decoder.children.length, 1, 'nothing was converted');
+  });
+
+  test('sound that starts late or has a hole keeps its place in time, and the stated length is that of the stored audio', needsFfmpeg, async (t) => {
+    const { copy, start } = await setUp(t);
+    const holes = { late: ['TS+30/TB', 31], hole: ['TS+if(gt(TS*TB,0.5),30/TB,0)', 31] };
+    const files = Object.entries(holes).flatMap(([name, [ts, seconds]]) => [['tone-aac.mp4', '.mp4'], ['tone-aac.mov', '.mov'], ['tone-opus.webm', '.webm'], ['tone-opus.webm', '.mkv']]
+      .map(([from, ext]) => ({ from, name: `${name}${ext}`, ts, seconds })));
+    // Silence is made in memory, so one hole is never filled with more than ten minutes of it.
+    files.push({ from: 'tone-opus.webm', name: 'endless.mkv', ts: 'TS+if(gt(TS*TB,0.5),7200/TB,0)', seconds: 601 });
+    await each(files, async ({ from, name, ts, seconds }) => {
+      await copy(fixturePath({ file: from }), name, '-bsf:a', `setts=ts='${ts}'`);
+      const { reply, saved } = await start(name);
+      assert.equal(reply.success, true, name);
+      assert.ok(Math.abs(saved.seconds - seconds) < 0.3, `${name}: ${saved.seconds} seconds stored instead of ${seconds}`);
+      assert.ok(Math.abs(saved.duration - saved.seconds) < 0.1, `${name}: ${saved.duration} seconds stated, ${saved.seconds} stored`);
+    });
   });
 
   test('tags that pose as tracks are not counted, and no tag, chapter or picture of a new type is stored', needsFfmpeg, async (t) => {
@@ -655,6 +707,38 @@ describe('importing a video', { concurrency: 4 }, () => {
     await put('short64.mp4', make64(128, 64));
     assert.equal(await isCutOff(file('whole64.mp4'), '.mp4', 64, { cancelled: false }), false);
     assert.equal(await isCutOff(file('short64.mp4'), '.mp4', 64, { cancelled: false }), true);
+  });
+
+  test('isCutOff knows a piece whose sound is missing', async (t) => {
+    const { put, file } = await setUp(t);
+    const box = (type, length = 16) => { const bytes = Buffer.alloc(length); bytes.writeUInt32BE(length, 0); bytes.write(type, 4, 'latin1'); return bytes; };
+    const openEnd = box('mdat');
+    openEnd.writeUInt32BE(0, 0);
+    const whole = [box('moov'), box('moof'), box('mdat')];
+    const cases = [[whole, false], [[...whole, box('moof')], true], [[...whole, box('moof'), Buffer.alloc(7)], true],
+      [[...whole, box('moof'), openEnd], false], [[...whole, box('mfra')], false], [[...whole, Buffer.alloc(7)], false]];
+    for (const [index, [parts, cut]] of cases.entries()) {
+      const bytes = Buffer.concat(parts);
+      await put('pieces.mp4', bytes);
+      assert.equal(await isCutOff(file('pieces.mp4'), '.mp4', bytes.length, { cancelled: false }), cut, `case ${index}`);
+    }
+  });
+
+  test('a file that another program keeps to itself is not called damaged', { skip: process.platform !== 'win32' && process.getuid() === 0 ? 'root may read every file' : false }, async (t) => {
+    const { put, file } = await setUp(t);
+    const source = file('locked.mkv');
+    await put('locked.mkv', await bytesOf('tone-aac.mkv'));
+    // UV_FS_O_EXLOCK of libuv, which Node does not name: nobody else may open the file.
+    const ALONE = 0x10000000;
+    const held = process.platform === 'win32' ? await fs.open(source, constants.O_RDONLY | ALONE) : null;
+    if (!held) await fs.chmod(source, 0);
+    try {
+      const converter = createAudioConverter({ ffmpegPath: 'no converter', spawn: () => assert.fail('FFmpeg was asked') });
+      await assert.rejects(converter.convert(source, file('audio.opus'), {}), (error) => ['EBUSY', 'EACCES', 'EPERM'].includes(error.code));
+    } finally {
+      if (held) await held.close();
+      else await fs.chmod(source, 0o600);
+    }
   });
 
   test('a file that was only read is not a changed one', async (t) => {
