@@ -756,6 +756,7 @@ downloadFacts: null | {
     fileCount,  // integer, 1 or more
     sources: [{ role, host, repository, revision, version }],
     licenses,   // strings exactly as the lock or catalog file has them; may be empty
+    licensesConfirmed, // boolean
   }],
 }
 ```
@@ -778,6 +779,13 @@ downloadFacts: null | {
   `owner/name` or `null` (Python packages), `revision` the full pinned commit or `null`, `version`
   the pinned release tag or version or `null` (also `null` for a part that groups several
   packages). Our copy is named only when an address really leads to it.
+- `licensesConfirmed: true` means every string in `licenses` comes from a record of that very item
+  in its lock or catalog file. It is `false` for the model part of every Summaries & Chat model: they
+  all get one string from `buildHuggingFaceModelSource`, and the owner has not confirmed it model by
+  model. The page names the licences of a part only when the flag is exactly `true` and the list is
+  not empty; otherwise it points to the third-party notices. The one switch is
+  `SUMMARY_MODEL_LICENSES_CONFIRMED` in `src/ai-addon/download-facts.js`; turning it takes that line
+  and the one line of its test that states today's value. The strings stay in `licenses` either way.
 - Parakeet and Qwen3-ASR facts come from the set-up's own `downloadPlan`, Speaker Identification
   and Summaries & Chat facts from the catalog entries their set-ups download from
   (`src/ai-addon/download-facts.js`). The facts describe the download and never steer it.
