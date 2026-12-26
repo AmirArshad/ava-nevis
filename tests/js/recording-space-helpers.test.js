@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   NORMALIZED_BYTES_PER_SECOND,
   SAVED_BYTES_PER_SECOND,
+  computeBytesToFree,
   computeSecondsLeft,
   largestBytesPerSecond,
   levelOfSecondsLeft,
@@ -146,5 +147,28 @@ test('the formats of a recorder are taken as a whole or not at all', () => {
   assert.deepEqual(readTrackRates({ desktop: 192000 }), { desktop: 192000 });
   for (const value of [undefined, null, {}, [], 'mic', 5, { mic: 0 }, { mic: '96000' }, { mic: 96000, desktop: null }, { camera: 5 }]) {
     assert.equal(readTrackRates(value), null, JSON.stringify(value));
+  }
+});
+
+test('the space to free is what the next save needs beyond the free space and the files it overwrites', () => {
+  const free = (known) => computeBytesToFree({ availableBytes: 0, sourceSeconds: [10, 10], reusedBytes: 0, ...known });
+  assert.equal(free(), 10 * (2 * 384000 + 208000));
+  assert.equal(free({ sourceSeconds: [10] }), 10 * (384000 + 208000));
+  // A source that was lost early only needs its own length.
+  assert.equal(free({ sourceSeconds: [10, 4] }), 14 * 384000 + 10 * 208000);
+  assert.equal(free({ availableBytes: 1000, reusedBytes: 500 }), 9760000 - 1500);
+  assert.equal(free({ sourceSeconds: [1 / 3], availableBytes: 197000 }), 334, 'whole bytes, rounded up');
+});
+
+test('there is no space to free when there is enough, and none is named when any part is not known', () => {
+  const free = (known) => computeBytesToFree({ availableBytes: 0, sourceSeconds: [10, 10], reusedBytes: 0, ...known });
+  for (const known of [
+    { availableBytes: 9760000 }, { availableBytes: 9759000, reusedBytes: 1000 }, { availableBytes: 1e15 },
+    { sourceSeconds: [0, 0] }, { sourceSeconds: [] },
+    { availableBytes: -1 }, { availableBytes: NaN }, { availableBytes: Infinity }, { availableBytes: undefined }, { availableBytes: null }, { availableBytes: '0' },
+    { sourceSeconds: undefined }, { sourceSeconds: [10, NaN] }, { sourceSeconds: [10, null] }, { sourceSeconds: [10, -1] },
+    { reusedBytes: null }, { reusedBytes: undefined }, { reusedBytes: NaN }, { reusedBytes: -1 },
+  ]) {
+    assert.equal(free(known), null, JSON.stringify(known));
   }
 });

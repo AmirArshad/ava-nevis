@@ -211,7 +211,7 @@ function createRecorderService(deps) {
     // In-flight quit-cancel persist; stop IPC awaits this before returning so the
     // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
     quitStopRecoveryPromise: null,
-    endedRecordingSave: null, // The save to History of a recording that ended without a stop.
+    endedRecordingSave: null, // Of a recording that ended without a stop: its save to History, or its failure.
     /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
     activeCaptureDir: null,
     activeTrackRates: null,
@@ -253,7 +253,7 @@ function createRecorderService(deps) {
   }
 
   const {
-    getRecordingTimeLeft, judgeStart, rememberChosenDevices, startDiskSpaceMonitor, stopDiskSpaceMonitor,
+    getRecordingTimeLeft, judgeStart, rememberChosenDevices, startDiskSpaceMonitor, stopDiskSpaceMonitor, addStorageShortage, findStorageShortage,
   } = createRecordingSpace({
     fs, path, recorderState, checkDiskSpace, getKnownDevices, sendToRenderer, notifyRecordingSafety,
     normalizeCaptureMode, diskSpaceCheckIntervalMs, setIntervalFn, clearIntervalFn,
@@ -609,7 +609,7 @@ function createRecorderService(deps) {
   } = createStopCancel({
     getRecordingStopTimeoutMs, recordingCancelSettleGraceMs, terminateProcessBestEffort, recorderState,
     publishCaptureState, getCaptureState, clearRecordingRuntimeState, resetStopWorkflowState,
-    settleActiveStartupAsCancelled, parseRecordingStopResultFromStdout, rememberCapturedChoice,
+    settleActiveStartupAsCancelled, parseRecordingStopResultFromStdout, rememberCapturedChoice, addStorageShortage,
   });
 
   const { handleQuitDuringRecording } = createQuitDuringRecording({
@@ -630,7 +630,7 @@ function createRecorderService(deps) {
     getTranscriptionTargetOptions, recorderState, startDiskSpaceMonitor, publishCaptureState,
     getCaptureState, discoverInterruptedCaptures, getRecordingRecoveryState, deferRecordingRecovery,
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,
-    rememberCapturedChoice, attachCapturedTranscriptionSelection,
+    rememberCapturedChoice, attachCapturedTranscriptionSelection, findStorageShortage,
     cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel,
     persistRecoveredRecordingAfterUnexpectedExit,
   });

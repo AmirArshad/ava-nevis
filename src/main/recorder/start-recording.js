@@ -224,7 +224,8 @@ function createStartRecording(context) {
       fs.mkdirSync(recordingsDir, { recursive: true });
     }
     const outputPath = path.join(recordingsDir, filename);
-    recorderState.activeCaptureDir = path.join(recordingsDir, filename.replace(/\.wav$/, '.capture'));
+    startAttempt.captureDir = path.join(recordingsDir, filename.replace(/\.wav$/, '.capture'));
+    recorderState.activeCaptureDir = startAttempt.captureDir;
 
     // FIX 1: Enable power save blocker to keep recording running
     // Platform-specific approach:
@@ -508,6 +509,7 @@ function createStartRecording(context) {
     return new Promise((resolve) => {
       const startAttempt = {
         proc: null,
+        captureDir: null,
         recordingStarted: false,
         progressStage: 'initializing',
         stdoutRemainder: '',

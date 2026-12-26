@@ -11,6 +11,7 @@ const {
   parseRecorderStdoutChunk,
 } = require('../../main-process-helpers');
 const { readTrackRates } = require('../../main-process/recording-space-helpers');
+const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
 
 /**
  * Audio that the user expects is no longer recorded. The recorder reports each loss once.
@@ -43,7 +44,7 @@ function createStartOutput(context) {
       sendToRenderer('recording-init-progress', { stage, message });
     };
 
-    const failActiveRecording = (warning) => {
+    const failActiveRecording = (warning, shortage = {}) => {
       const payload = {
         type: warning.type || 'recorder_exited',
         code: warning.code || 'RECORDER_EXITED',
@@ -61,13 +62,9 @@ function createStartOutput(context) {
       }
 
       sendToRenderer('recording-warning', payload);
-      sendToRenderer('recording-failed', {
-        sessionId,
-        message: payload.message,
-        code: payload.code,
-        help: payload.help,
-      });
-      notifyWhenAway({ title: 'AvaNevis stopped recording', body: payload.message });
+      const failure = { sessionId, message: payload.message, code: payload.code, help: payload.help, ...shortage };
+      sendToRenderer('recording-failed', failure);
+      notifyWhenAway({ title: 'AvaNevis stopped recording', body: describeStorageFailure(failure) || payload.message });
       sendToRenderer('recording-progress', payload.message);
       if (payload.help) {
         sendToRenderer('recording-progress', payload.help);

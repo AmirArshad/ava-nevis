@@ -52,6 +52,22 @@ function computeSecondsLeft({ availableBytes, tracks }) {
   return Math.max(0, Math.floor((availableBytes - owed) / perSecond));
 }
 
+/**
+ * How much must be freed until a recording that could not be saved can be, or null when that is
+ * nothing or not known.
+ * @param {number} availableBytes
+ * @param {number[]} sourceSeconds the length of each source that goes into the file
+ * @param {number} reusedBytes the half-finished files that the next try overwrites
+ */
+function computeBytesToFree({ availableBytes, sourceSeconds, reusedBytes }) {
+  if (!isAmount(availableBytes) || !isAmount(reusedBytes)) return null;
+  if (!Array.isArray(sourceSeconds) || !sourceSeconds.every(isAmount)) return null;
+  const needed = sourceSeconds.reduce((sum, seconds) => sum + seconds * NORMALIZED_BYTES_PER_SECOND, 0)
+    + Math.max(0, ...sourceSeconds) * SAVED_BYTES_PER_SECOND;
+  const missing = Math.ceil(needed - availableBytes - reusedBytes);
+  return missing > 0 ? missing : null;
+}
+
 function levelOfSecondsLeft(secondsLeft) {
   if (!isAmount(secondsLeft)) return null;
   if (secondsLeft < CRITICAL_SECONDS) return 'critical';
@@ -90,6 +106,7 @@ module.exports = {
   NORMALIZED_BYTES_PER_SECOND,
   SAVED_BYTES_PER_SECOND,
   WARNING_SECONDS,
+  computeBytesToFree,
   computeSecondsLeft,
   largestBytesPerSecond,
   levelOfSecondsLeft,

@@ -15,6 +15,7 @@ function createStartExit(context) {
     clearRecordingRuntimeState,
     persistRecoveredRecordingAfterUnexpectedExit,
     notifyWhenAway,
+    findStorageShortage,
   } = context;
 
   /** The recorder has closed and freed its session lock, so audio that it did not save can be offered now. */
@@ -154,7 +155,13 @@ function createStartExit(context) {
       }
 
       if (closeAction.warning) {
-        failActiveRecording(closeAction.warning);
+        const { code: failureCode, message } = closeAction.warning;
+        // The page ignores a failure that arrives after Stop was pressed. That stop gets the shortage
+        // from here instead, until the next recording starts.
+        recorderState.endedRecordingSave = findStorageShortage(startAttempt.captureDir).then((shortage) => {
+          failActiveRecording(closeAction.warning, shortage);
+          return shortage.storageFull ? { success: false, code: failureCode, message, ...shortage } : { success: true };
+        });
         startAttempt.startupSettled = true;
         return;
       }

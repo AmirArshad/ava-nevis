@@ -25,6 +25,7 @@ function createStopCancel(context) {
     settleActiveStartupAsCancelled,
     parseRecordingStopResultFromStdout,
     rememberCapturedChoice,
+    addStorageShortage,
   } = context;
 
   function stopRecordingProcess() {
@@ -43,6 +44,7 @@ function createStopCancel(context) {
     const currentProcess = recorderState.pythonProcess;
     let selectionSnapshot = recorderState.activeCaptureTranscriptionRequest;
     const audioOnlySnapshot = recorderState.activeCaptureAudioOnly;
+    const captureDir = recorderState.activeCaptureDir;
     // Before the recording has started nothing was kept, so nothing can fail to save.
     const nothingRecorded = !recorderState.recordingStartTime;
 
@@ -90,12 +92,19 @@ function createStopCancel(context) {
         const liveResult = recorderState.pythonProcess === currentProcess ? recorderState.lastLiveRecorderResult : null;
         finalizeState();
 
+        const failStop = async (error) => {
+          // The recorder may have ended by itself and sent its failure before this stop.
+          const failure = liveResult?.success === false ? await addStorageShortage(liveResult, captureDir) : null;
+          if (failure?.storageFull) resolve(failure);
+          else reject(error);
+        };
+
         // Prefer a structured stdout result when present, including non-zero
         // exits where Windows may still emit audioPath from finally.
         try {
           const parsed = parseRecordingStopResultFromStdout(stdoutData, selectionSnapshot, audioOnlySnapshot);
           if (parsed && (parsed.audioPath || !nothingRecorded)) {
-            resolve(parsed);
+            resolve(addStorageShortage(parsed, captureDir));
             return;
           }
         } catch (error) {
@@ -109,7 +118,7 @@ function createStopCancel(context) {
             return;
           }
           if (code === 0) {
-            reject(error);
+            failStop(error);
             return;
           }
           // Fall through to exit-code rejection when stdout is unusable.
@@ -121,11 +130,11 @@ function createStopCancel(context) {
         }
 
         if (code === 0) {
-          reject(new Error('Recording completed but output file not found.'));
+          failStop(new Error('Recording completed but output file not found.'));
           return;
         }
 
-        reject(new Error(`Recording stopped with exit code ${code}: ${stderrData}`));
+        failStop(new Error(`Recording stopped with exit code ${code}: ${stderrData}`));
       };
 
       currentProcess.stdout.on('data', stdoutHandler);

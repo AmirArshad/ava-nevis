@@ -101,11 +101,13 @@ test('an exit after ready clears the state, looks for the capture and reports th
       await h.record();
       h.restart();
       h.procs[0].emit('close', code);
-      assert.deepEqual(h.log, [
-        ...CLEARED, 'send recording-recovery-state-changed',
+      // Cleared at once; the failure follows when the disk has answered.
+      assert.deepEqual(h.log, [...CLEARED, 'send recording-recovery-state-changed']);
+      await flush();
+      assert.deepEqual(h.log.filter((line) => line !== 'send recording-recovery-state-changed'), [
+        ...CLEARED,
         'send recording-warning', 'send recording-failed', 'send recording-progress', 'send recording-progress',
       ]);
-      await flush();
       assert.deepEqual(h.payloads('recording-warning'), [{
         type: 'recorder_exited', code: 'RECORDER_EXITED', message, help: EXIT_HELP, level: 'error', sessionId: 1,
       }]);

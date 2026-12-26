@@ -11,6 +11,7 @@ const {
   largestBytesPerSecond,
   levelOfSecondsLeft,
 } = require('../../main-process/recording-space-helpers');
+const { createStorageShortage } = require('./storage-shortage');
 const { describeStorageAlert, formatTimeLeft } = require('../../renderer/recording-time-left-helpers');
 
 const SEVERITY = { warning: 1, critical: 2 };
@@ -182,6 +183,7 @@ function createRecordingSpace(context) {
 
   return {
     getRecordingTimeLeft, judgeStart, rememberChosenDevices, startDiskSpaceMonitor, stopDiskSpaceMonitor,
+    ...createStorageShortage({ fs, path, readDisk }),
   };
 }
 

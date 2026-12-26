@@ -4,6 +4,9 @@
  * Quit while a recording runs: stop and save first, or carry on when the user cancels.
  */
 
+const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
+const { getStorageShortage } = require('./storage-shortage');
+
 function createQuitDuringRecording(context) {
   const {
     app,
@@ -59,12 +62,13 @@ function createQuitDuringRecording(context) {
   }
 
   /** Tells the renderer that a recording it still shows has ended. A start or stop call that waits has its own answer. */
-  function reportEndedRecording({ sessionId, code, message }) {
+  function reportEndedRecording({ sessionId, code, message, shortage = {} }) {
     if (sessionId === null || recorderState.pythonProcess) {
       return;
     }
-    sendToRenderer('recording-failed', { sessionId, code, message });
-    notifyWhenAway({ title: 'AvaNevis stopped recording', body: message });
+    const failure = { sessionId, code, message, ...shortage };
+    sendToRenderer('recording-failed', failure);
+    notifyWhenAway({ title: 'AvaNevis stopped recording', body: describeStorageFailure(failure) || message });
   }
 
   function reportFailedQuitRecovery(error, stopped, sessionId) {
@@ -155,7 +159,12 @@ function createQuitDuringRecording(context) {
 
       const message = 'Recording stop finished but no audio file was found.';
       sendToRenderer('recording-progress', { message, code: 'RECORDING_STOP_NO_AUDIO' });
-      reportEndedRecording({ sessionId, code: 'RECORDING_STOP_NO_AUDIO', message: stopped.result?.message || message });
+      reportEndedRecording({
+        sessionId,
+        code: 'RECORDING_STOP_NO_AUDIO',
+        message: stopped.result?.message || message,
+        shortage: getStorageShortage(stopped.result),
+      });
     })();
 
     recorderState.quitStopRecoveryPromise = recoveryWork;

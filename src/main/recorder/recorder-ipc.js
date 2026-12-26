@@ -8,6 +8,7 @@
 
 const { coerceIntegerDeviceId } = require('../../main-process/device-id-helpers');
 const { buildRecordingPreflightReport } = require('../../main-process-helpers');
+const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
 const { createStartRecording } = require('./start-recording');
 
 function createRecorderIpc(context) {
@@ -45,18 +46,21 @@ function createRecorderIpc(context) {
         notifyWhenAway(copy);
       }
     };
+    const hadEnded = !recorderState.pythonProcess;
     try {
       const result = await waitForRecordingStop({
         forceKillOnTimeout: true,
         timeoutMessage: 'Recording stop timeout - process took too long to finish',
       });
-      if (result?.success === false) {
+      const shortageText = describeStorageFailure(result);
+      // A recorder that ended by itself for lack of space was already told of.
+      if (result?.success === false && !(hadEnded && shortageText)) {
         report(result.audioPath ? {
           title: 'The recording was saved with errors',
           body: result.message,
         } : {
           title: 'AvaNevis could not save the recording',
-          body: 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.',
+          body: shortageText || 'AvaNevis checks whether its audio can be recovered. Open AvaNevis to see the result.',
         });
       }
       return result;
