@@ -798,12 +798,11 @@ async function withAiAddonAction(button, label, action) {
   setButtonBusy(button, true, label);
   let latestStatus = null;
   try {
-    const status = await action();
-    if (status) {
-      latestStatus = status;
-    } else {
-      latestStatus = await refreshAiAddonSettings();
-    }
+    const answer = await action();
+    // The answer of a set-up, check or removal does not say what a download would fetch now; a status
+    // read does. One already under way may report the state from before the action.
+    aiAddonStatusRefreshPromise = null;
+    latestStatus = (await refreshAiAddonSettings()) || answer;
   } catch (error) {
     console.error('AI add-on action failed:', error);
     addLog(`AI add-on action failed: ${error.message}`, 'error');
@@ -842,12 +841,11 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
   setButtonBusy(button, true, label);
   let latestStatus = null;
   try {
-    const status = await action();
-    if (status) {
-      latestStatus = status;
-    } else {
-      latestStatus = await refreshAiAddonSettings();
-    }
+    const answer = await action();
+    // The answer of a set-up, check or removal does not say what a download would fetch now; a status
+    // read does. One already under way may report the state from before the action.
+    aiAddonStatusRefreshPromise = null;
+    latestStatus = (await refreshAiAddonSettings()) || answer;
   } catch (error) {
     const wasCancelled = isSetupCancelError(error)
       || Boolean(feature === 'summary' && aiAddonDownloadState.summary?.cancelling);

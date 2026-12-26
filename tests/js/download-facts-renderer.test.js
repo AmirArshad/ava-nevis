@@ -286,3 +286,26 @@ test('the wizard keeps one block under each add-on, outside the line that a scre
   assert.deepEqual(totalOf('onboarding-diarization'), []);
   assert.deepEqual(totalOf('onboarding-summary'), ['Download 5 GB (5,000,000,000 bytes)']);
 });
+
+// Only a status read says what a download would fetch: the answer of a removal or a check does not.
+for (const [wrapper, act] of [
+  ['withAiAddonAction', (page, button, action) => page.withAiAddonAction(button, 'Removing…', action)],
+  ['withAiAddonSetupAction', (page, button, action) => page.withAiAddonSetupAction('diarization', button, 'Setting up…', 'Set-up', action)],
+]) {
+  test(`${wrapper} reads the status again instead of keeping the answer of the action`, async () => {
+    const statusWith = (downloadFacts) => ({ features: { diarization: { status: 'notConfigured', storage: { downloadFacts } } } });
+    const loaded = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => statusWith(factsOf(5000000)) } });
+    const { document, page, run } = loaded;
+    // A read that was already under way reports the state from before the action.
+    loaded.set({ aiAddonStatusRefreshPromise: Promise.resolve(statusWith(null)) });
+    await act(page, document.createElement('button'), async () => statusWith(null));
+    assert.equal(run('aiAddonStatusSnapshot.features.diarization.storage.downloadFacts.totalBytes'), 5000000);
+  });
+}
+
+test('the answer of an action stands where the status cannot be read', async () => {
+  const loaded = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => { throw new Error('no answer'); } } });
+  const { document, page, run } = loaded;
+  await page.withAiAddonAction(document.createElement('button'), 'Removing…', async () => ({ features: {}, marker: 'answer' }));
+  assert.equal(run('aiAddonStatusSnapshot.marker'), 'answer');
+});
