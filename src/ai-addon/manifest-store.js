@@ -25,7 +25,7 @@ const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
   inspectPackagedSpeakrsLayout,
 } = require('./speakrs-cli-integrity');
-const { describeSpeakerDownload } = require('./download-facts');
+const { describeSpeakerDownload, describeSummaryDownload } = require('./download-facts');
 const { isAllowedDownloadUrl } = require('./download-helpers');
 const { hideLocalPaths } = require('./progress-events');
 const { normalizeDistributionCapabilities } = require('../main/distribution-mode');
@@ -179,32 +179,33 @@ function getReclaimableAllocatedBytes(target, device, fsModule = fs) {
   }
 }
 
-function getCommittedMultiShardBytes(artifactFiles, device, fsModule = fs) {
+function getCommittedShards(artifactFiles, device, fsModule = fs) {
   if (!Array.isArray(artifactFiles) || artifactFiles.length <= 1) {
-    return 0;
+    return [];
   }
-  let committed = 0;
-  for (const file of artifactFiles) {
+  return artifactFiles.filter((file) => {
     const expectedSize = Number(file?.sizeBytes) || 0;
     if (!file?.filePath || expectedSize <= 0) {
-      continue;
+      return false;
     }
     try {
       const stats = fsModule.lstatSync(file.filePath);
-      if (stats.isSymbolicLink() || !stats.isFile()) {
-        continue;
-      }
-      if (device != null && stats.dev !== device) {
-        continue;
-      }
-      if (Number(stats.size) === expectedSize) {
-        committed += expectedSize;
-      }
+      return !stats.isSymbolicLink() && stats.isFile()
+        && (device == null || stats.dev === device)
+        && Number(stats.size) === expectedSize;
     } catch (_) {
       // Shard is not yet committed on disk.
+      return false;
     }
-  }
-  return committed;
+  });
+}
+
+function sumFileBytes(files) {
+  return files.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
+}
+
+function getCommittedMultiShardBytes(artifactFiles, device, fsModule = fs) {
+  return sumFileBytes(getCommittedShards(artifactFiles, device, fsModule));
 }
 
 // Setup removes runtime staging before creating it again. Direct downloads
@@ -1037,12 +1038,25 @@ async function buildSummaryLibraryRow({
   const artifactFiles = !cache.valid && cache.checksumStatus !== 'mismatch' && Array.isArray(artifact?.files) && artifact.files.length > 1
     ? getSummaryArtifactFilePaths(userDataDir, artifact)
     : [];
-  const committedModelBytes = artifactFiles.length > 1
-    ? getCommittedMultiShardBytes(artifactFiles, null, fsModule)
-    : 0;
+  const committedShards = getCommittedShards(artifactFiles, null, fsModule);
+  const committedModelBytes = sumFileBytes(committedShards);
   const remainingModelDownloadBytes = cache.valid
     ? 0
     : Math.max(0, (estimatedInstalledBytes || 0) - committedModelBytes);
+  const runtimeCurrent = Boolean(runtime.valid && !runtime.runtimeOutdated);
+  const setupComplete = derived.status === 'ready' && cache.valid && runtime.valid;
+  // A set-up refuses these before it downloads anything.
+  const setupRefused = !artifact || !replacementAvailability.supported || (model.retired && !cache.valid)
+    || (!runtimeCurrent && (isStore || !storageRuntimeArtifact));
+  const pinnedFiles = getSummaryArtifactFiles(artifact);
+  const committedNames = new Set(committedShards.map((file) => file.fileName));
+  const downloadFacts = setupRefused || (setupComplete && runtimeCurrent) ? null : describeSummaryDownload({
+    source: artifact.source,
+    modelFiles: cache.valid ? [] : pinnedFiles.filter((file) => !committedNames.has(file.fileName)),
+    runtimeArtifact: runtimeCurrent ? null : storageRuntimeArtifact,
+    // The status knows that a file of several is damaged, not which one. A repair keeps the others.
+    mayKeepFiles: cache.checksumStatus === 'mismatch' && pinnedFiles.length > 1,
+  });
   return {
     modelId: model.id,
     modelName: model.label,
@@ -1054,7 +1068,7 @@ async function buildSummaryLibraryRow({
     installed: Boolean(cache.installed || bytes || entry.removalPending),
     removalPending: Boolean(entry.removalPending),
     residualBytes: entry.removalPending ? reclaimableBytes : 0,
-    setupComplete: derived.status === 'ready' && cache.valid && runtime.valid,
+    setupComplete,
     status: derived.status,
     error: derived.error || null,
     fit,
@@ -1064,7 +1078,8 @@ async function buildSummaryLibraryRow({
     remainingModelDownloadBytes,
     runtimeDownloadBytes,
     runtimeBundled: Boolean(isStore || runtime?.bundledRuntime),
-    additionalDownloadBytes: remainingModelDownloadBytes + (runtime.valid && !runtime.runtimeOutdated ? 0 : runtimeDownloadBytes),
+    additionalDownloadBytes: remainingModelDownloadBytes + (runtimeCurrent ? 0 : runtimeDownloadBytes),
+    downloadFacts,
     runtimeOutdated: runtime.runtimeOutdated === true,
     ...(runtime.runtimeOutdated ? {
       ...(runtime.legacyCudaMajor ? { legacyCudaMajor: runtime.legacyCudaMajor } : {}),

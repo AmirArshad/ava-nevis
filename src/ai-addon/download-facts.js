@@ -86,4 +86,26 @@ function describeSpeakerDownload({ model, packCache }) {
   })), { upperBound: packCache.valid });
 }
 
-module.exports = { describeDownload, describeSpeakerDownload };
+/** The model files that are still missing, and the runtime archives when `runtimeArtifact` is given. */
+function describeSummaryDownload({ source, modelFiles, runtimeArtifact = null, mayKeepFiles }) {
+  return describeDownload(() => [
+    ...modelFiles.map((file) => ({
+      kind: 'model',
+      sizeBytes: file.sizeBytes,
+      urls: [file.downloadUrl],
+      repository: source.repo,
+      revision: source.revision,
+      license: source.license,
+    })),
+    ...(runtimeArtifact ? runtimeArtifact.artifacts : []).map((archive) => ({
+      kind: 'runtime',
+      sizeBytes: archive.sizeBytes,
+      urls: [archive.downloadUrl],
+      repository: runtimeArtifact.repository,
+      version: runtimeArtifact.version,
+      license: archive.license,
+    })),
+  ], { upperBound: mayKeepFiles });
+}
+
+module.exports = { describeDownload, describeSpeakerDownload, describeSummaryDownload };

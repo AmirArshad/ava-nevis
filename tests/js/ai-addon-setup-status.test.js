@@ -101,7 +101,8 @@ test('the row of a half-downloaded model has every field', async (t) => {
   assert.equal(row.storageFit.requiredBytes, storageFit.requiredBytes);
   assert.equal(row.fit.status, 'likely_fits');
   assert.equal(row.fit.totalMemoryBytes, MEMORY.totalBytes);
-  const { fit, storageFit: _storageFit, ...rest } = row;
+  const { fit, storageFit: _storageFit, downloadFacts, ...rest } = row;
+  assert.equal(downloadFacts.totalBytes, row.additionalDownloadBytes);
   assert.deepEqual(rest, {
     modelId: f.modelId, modelName: f.model.label, tier: f.model.tier, description: f.model.description,
     languagePolicy: getSummaryLanguagePolicy(f.modelId, f.platform, f.arch),

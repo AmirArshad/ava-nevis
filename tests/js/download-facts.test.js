@@ -10,12 +10,13 @@ const path = require('node:path');
 const { describeDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
-const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
-const { checkAiAddonSetupStatus, getNativeSpeakrsModelDir, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
+const { AI_MODEL_CATALOG, getSummaryArtifactForPlatform } = require('../../src/ai-addon-state');
+const { checkAiAddonSetupStatus, getNativeSpeakrsModelDir, getSummaryArtifactFiles, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
 const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
 const qwen = require('../../src/main/qwen3-asr-setup');
 const { getQwen3AsrModelDir, getQwen3AsrRuntimeDir, getQwen3AsrRuntimeExecutablePath } = require('../../src/main/qwen3-asr-runtime');
 const { DIRECT, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
+const { createSummaryFixture } = require('./summary-setup-fixture');
 
 const [MIRROR] = MODEL_MIRRORS;
 const PIN = { repository: MIRROR.upstreamRepository, revision: MIRROR.upstreamRevision };
@@ -365,6 +366,87 @@ test('Speaker identification says nothing when it is ready or cannot be set up',
   assert.deepEqual(await read(), ['error', all, false], 'one file is missing: the whole pack is downloaded again');
 });
 
+const licencesOf = (items) => unique(items.map((item) => item.license).filter(Boolean));
+
+test('Summaries & Chat states the model files and the runtime of every model it offers', async (t) => {
+  for (const [platform, arch] of SPEAKER_TARGETS) {
+    const { userDataDir } = tempRoot(t);
+    const runtime = AI_MODEL_CATALOG.summary.currentRuntimeArtifacts[`${platform}-${arch}`];
+    const { summaryLibrary } = await checkAiAddonSetupStatus({ userDataDir, platform, arch, env: {}, ...GPU_READY });
+    assert.equal(summaryLibrary.models.length, AI_MODEL_CATALOG.summary.models.length);
+    for (const { modelId, downloadFacts, additionalDownloadBytes } of summaryLibrary.models) {
+      const label = `${platform} ${modelId}`;
+      const artifact = getSummaryArtifactForPlatform(modelId, platform, arch);
+      const files = getSummaryArtifactFiles(artifact);
+      assertFacts(downloadFacts, label);
+      assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf([...files, ...runtime.artifacts]), false], label);
+      assert.equal(additionalDownloadBytes, downloadFacts.totalBytes, label);
+      const [model, engine, ...rest] = downloadFacts.parts;
+      assert.deepEqual([model.kind, engine.kind, rest.length], ['model', 'runtime', 0], label);
+      assertAsked(model, files.map((file) => ({ urls: [file.downloadUrl] })), label);
+      assert.deepEqual([model.licenses, engine.licenses], [[artifact.source.license], licencesOf(runtime.artifacts)], label);
+      assert.deepEqual(engine.sources, [{
+        role: 'original', host: new URL(runtime.artifacts[0].downloadUrl).hostname, repository: runtime.repository, revision: null, version: runtime.version,
+      }], label);
+    }
+  }
+  const noCard = await checkAiAddonSetupStatus({
+    ...tempRoot(t), platform: 'linux', arch: 'x64', env: {}, summaryCudaStatus: { statusCode: 'noDevice' },
+  });
+  assert.deepEqual(unique(noCard.summaryLibrary.models.map((row) => row.downloadFacts)), [null], 'no graphics card that can run it');
+  assert.equal(noCard.features.diarization.storage.downloadFacts, null);
+});
+
+test('Summaries & Chat leaves out what is already there, and says nothing when no set-up can start', async (t) => {
+  const read = async (f, options = {}) => {
+    const { summaryLibrary } = await checkAiAddonSetupStatus({
+      userDataDir: f.userDataDir, platform: f.platform, arch: f.arch, catalog: f.catalog, env: {}, ...GPU_READY, ...options,
+    });
+    const { downloadFacts, additionalDownloadBytes } = summaryLibrary.models.find((row) => row.modelId === f.modelId);
+    if (!downloadFacts) return null;
+    assertFacts(downloadFacts, f.modelId);
+    assert.equal(downloadFacts.totalBytes, additionalDownloadBytes);
+    return [downloadFacts.upperBound, ...downloadFacts.parts.map((part) => [part.kind, part.fileCount, part.bytes])];
+  };
+  const f = createSummaryFixture(t, { kind: 'sharded' });
+  const [first, second] = f.weights.map((text) => text.length);
+  const runtime = ['runtime', f.runtime.artifacts.length, sumOf(f.runtime.artifacts)];
+  assert.deepEqual(await read(f), [false, ['model', 2, first + second], runtime]);
+  f.putWeights(0);
+  assert.deepEqual(await read(f), [false, ['model', 1, second], runtime], 'a finished file is kept');
+  f.putWeights(1);
+  assert.deepEqual(await read(f), [false, runtime]);
+  f.installRuntime();
+  assert.deepEqual(await read(f), [false], 'only the check is left: zero bytes');
+  f.saveRecord('ready');
+  assert.equal(await read(f), null);
+  f.putWeights(1, 'x'.repeat(second));
+  assert.deepEqual(await read(f, { verifyChecksums: true }), [true, ['model', 2, first + second]], 'a repair keeps the file that matches');
+  assert.equal(await read(f, { platform: 'win32', arch: 'arm64' }), null);
+
+  const outdated = createSummaryFixture(t);
+  outdated.putWeights(0);
+  outdated.put(path.join(outdated.oldRuntimeDir, 'extract', outdated.oldRuntime.executableName), 'old');
+  outdated.saveRecord('ready');
+  assert.deepEqual(await read(outdated), [false, ['runtime', outdated.runtime.artifacts.length, sumOf(outdated.runtime.artifacts)]]);
+
+  const store = createSummaryFixture(t);
+  const resourcesPath = path.join(path.dirname(store.userDataDir), 'resources');
+  const inStore = (ready) => read(store, {
+    distributionMode: STORE, resourcesPath, cudaStatus: { systemCuda: { backends: { llamaCpp: { ready } } } },
+  });
+  assert.equal(await inStore(true), null, 'the shipped runtime is missing');
+  store.put(path.join(resourcesPath, 'runtimes', 'llama-cpp', store.runtime.executableName), 'bundled');
+  assert.deepEqual(await inStore(true), [false, ['model', 1, store.weights[0].length]]);
+  assert.equal(await inStore(false), null, 'the graphics card cannot run it');
+
+  const retired = createSummaryFixture(t, { kind: 'retired' });
+  retired.saveRecord('ready');
+  assert.equal(await read(retired), null, 'a retired model is never downloaded again');
+  retired.putWeights(0);
+  assert.deepEqual(await read(retired), [false, ['runtime', retired.runtime.artifacts.length, sumOf(retired.runtime.artifacts)]]);
+});
+
 test('the facts of the add-ons reach the page as the status states them', async (t) => {
   const { userDataDir } = tempRoot(t);
   const { platform, arch } = process;
@@ -380,4 +462,7 @@ test('the facts of the add-ons reach the page as the status states them', async 
   const stated = await checkAiAddonSetupStatus({ userDataDir });
   assertFacts(shown.features.diarization.storage.downloadFacts);
   assert.deepEqual(shown.features.diarization.storage.downloadFacts, stated.features.diarization.storage.downloadFacts);
+  const factsOf = (status) => status.summaryLibrary.models.map((row) => row.downloadFacts);
+  factsOf(shown).forEach((downloadFacts) => assertFacts(downloadFacts));
+  assert.deepEqual(factsOf(shown), factsOf(stated));
 });
