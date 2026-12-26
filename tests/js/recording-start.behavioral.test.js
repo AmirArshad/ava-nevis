@@ -351,7 +351,7 @@ test('a recorder that is busy or fails ends the start or gets one more attempt',
   }
   let session;
   await run({ answers: { start: [{ success: false, sessionId: 's0' }] }, at: 'wait', action: (page) => () => { session = page().run('activeRecordingSessionId'); } });
-  assert.equal(session, 's0', 'a failed start still names its session');
+  assert.equal(session, null, 'a failed start that is tried again no longer names its session');
 });
 
 test('after two failed attempts the reason decides what the user is told', async () => {
@@ -392,4 +392,26 @@ test('Discard during a second attempt reaches the recorder, whatever session the
 
   reply.resolve({ success: false, cancelled: true });
   await started;
+});
+
+test('Discard during the wait before a second attempt is not lost when that attempt begins first', async () => {
+  const reply = Promise.withResolvers();
+  const main = Promise.withResolvers();
+  let page;
+  const during = { wait: () => { void page.page.discardRecording(); } };
+  page = open({ during, answers: { start: [{ success: false, sessionId: 's3' }, reply.promise] } });
+  // Main answers the question about its state only after the second attempt has begun.
+  page.page.electronAPI.getRecordingState = () => main.promise;
+  const started = page.page.startRecording('mic-and-desktop');
+  const starts = () => page.trace.filter((entry) => entry[0] === 'start').length;
+  for (let turn = 0; turn < 50 && starts() < 2; turn += 1) await settle();
+  assert.equal(starts(), 2);
+
+  main.resolve({ state: 'starting' });
+  await settle();
+  assert.deepEqual(page.trace.filter((entry) => entry[0] === 'cancel'), [['cancel', { sessionId: null }]]);
+  reply.resolve({ success: false, cancelled: true });
+  await started;
+  await settle();
+  assert.equal(page.state()[0], 'idle');
 });

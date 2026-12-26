@@ -348,7 +348,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         setIdleIfCurrentStart();
         return; // Give up
       } else {
-        // Try again
+        // Try again. The failed attempt named its session, and the next one gets another in main:
+        // a Discard from here on must not be held to the old one.
+        activeRecordingSessionId = null;
         addLog(`Attempt ${attempt} failed. Retrying…`, 'warning');
       }
     }
