@@ -18,10 +18,10 @@ const run = promisify(execFile);
 const ffmpegPath = findBundledFfmpeg();
 const needsFfmpeg = { skip: ffmpegPath ? false : 'no bundled converter was found in build/resources/ffmpeg, and AVANEVIS_TEST_FFMPEG is not set' };
 
-const INVALID = { success: false, code: 'IMPORT_INVALID_AUDIO', error: 'Could not read the audio in this file. It may be damaged or incomplete.' };
-const NO_AUDIO = { success: false, code: 'IMPORT_NO_AUDIO_TRACK', error: 'This file has no audio track.' };
+const INVALID = { success: false, code: 'IMPORT_INVALID_AUDIO', error: 'Couldn’t read the audio in this file. It may be damaged or incomplete. Choose another file.' };
+const NO_AUDIO = { success: false, code: 'IMPORT_NO_AUDIO_TRACK', error: 'This file has no audio track. Choose another file.' };
 const CHANGED = { success: false, code: 'IMPORT_SOURCE_CHANGED', error: 'The file changed during the import. Wait until it is complete, then try again.' };
-const TOO_LONG = { success: false, code: 'IMPORT_TOO_LONG', error: 'This file is longer than 7 days and cannot be imported.' };
+const TOO_LONG = { success: false, code: 'IMPORT_TOO_LONG', error: 'This file is longer than 7 days and can’t be imported. Choose a shorter file.' };
 const FACTS = ['-nostdin', '-hide_banner'];
 
 const special = (file) => SPECIAL_FIXTURES.find((fixture) => fixture.file === file) || assert.fail(file);
@@ -404,7 +404,7 @@ describe('importing a video', { concurrency: 4 }, () => {
     await put('slow.wav', wavBytes({ rate: 999, seconds: 2, pitch: 100 }));
     await put('fast.wav', wavBytes({ rate: 384001, seconds: 0.1 }));
     await put('long.wav', wavBytes({ rate: 8000, seconds: 20 }));
-    const rate = { success: false, code: 'IMPORT_SAMPLE_RATE', error: 'Can’t import this file. Sample rate must be 1,000 to 384,000 Hz.', audioTracks: 1 };
+    const rate = { success: false, code: 'IMPORT_SAMPLE_RATE', error: 'This file’s sample rate must be 1,000 to 384,000 Hz. Choose another file.', audioTracks: 1 };
     const disk = (free) => ({ statfs: async () => ({ bsize: 1, blocks: 1e12, bavail: free }) });
     await each(['slow', 'fast', 'long'].flatMap((name) => ['mov', 'mkv', 'avi'].map((ending) => [name, ending])),
       ([name, ending]) => copy(file(`${name}.wav`), `${name}.${ending}`));
@@ -417,7 +417,7 @@ describe('importing a video', { concurrency: 4 }, () => {
         success: false, code: 'IMPORT_NO_SPACE', error: 'This import needs about 2 MB free. Free up disk space, then try again.', audioTracks: 1,
       }, ending);
       assert.deepEqual((await start(`long.${ending}`, { limits: { maxOutputBytes: 20000 } })).reply, {
-        success: false, code: 'IMPORT_TOO_LARGE', error: 'Can’t import this file. It would take more than 50 GB when converted.', audioTracks: 1,
+        success: false, code: 'IMPORT_TOO_LARGE', error: 'Can’t import this file. It would take more than 50 GB when converted. Choose another file.', audioTracks: 1,
       }, ending);
     });
     // Without a length in its header the limit shows only while the file is converted.

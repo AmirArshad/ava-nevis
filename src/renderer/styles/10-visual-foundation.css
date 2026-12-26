@@ -818,7 +818,7 @@ select.device-select,
   min-height: 32px;
   white-space: nowrap;
 }
-#import-audio-button .import-audio-btn-icon { flex: none; }
+#import-audio-button .import-audio-btn-icon { display: none; }
 .history-empty-state {
   display: flex;
   flex-direction: column;

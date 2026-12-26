@@ -91,7 +91,7 @@ function assertSeconds(result, seconds, name) {
 
 test('a sample rate outside 1,000 to 384,000 Hz is refused', async (t) => {
   const { write, start } = await setUp(t);
-  const text = 'Can’t import this file. Sample rate must be 1,000 to 384,000 Hz.';
+  const text = 'This file’s sample rate must be 1,000 to 384,000 Hz. Choose another file.';
   const rates = [1, 999, 384001, 4000000000, 1000, 384000];
   const results = await Promise.all(rates.map(async (rate) => {
     await write(`${rate}.wav`, wavBytes({ rate, data: noise(4000) }));
@@ -162,7 +162,7 @@ test('a file over 7 days is refused, also when its length shows only while conve
   ]);
   const names = ['long.wav', 'hidden.mp3', 'exact.wav', 'short.mp3'];
   const [long, hidden, exact, short] = await Promise.all(names.map((name) => start(name)));
-  const text = refused('IMPORT_TOO_LONG', 'This file is longer than 7 days and cannot be imported.', 1);
+  const text = refused('IMPORT_TOO_LONG', 'This file is longer than 7 days and can’t be imported. Choose a shorter file.', 1);
   assert.deepEqual([long, hidden], [text, text]);
   assertSeconds(exact, 3, 'exact');
   assertSeconds(short, 2.9, 'short');
@@ -199,7 +199,7 @@ test('a conversion stops at the size limit', async (t) => {
   const { write, start } = await setUp(t, { limits: { maxOutputBytes: 100000 } });
   await write('large.wav', noiseWav(60));
   assert.deepEqual(await start('large.wav'),
-    refused('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.', 1));
+    refused('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted. Choose another file.', 1));
 });
 
 // --- a conversion that does not move --------------------------------------------------------------

@@ -24,12 +24,12 @@ function refusal(code, message) {
 }
 
 const refusals = {
-  sampleRate: () => refusal('IMPORT_SAMPLE_RATE', 'Can’t import this file. Sample rate must be 1,000 to 384,000 Hz.'),
-  tooLong: () => refusal('IMPORT_TOO_LONG', 'This file is longer than 7 days and cannot be imported.'),
-  tooLarge: () => refusal('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.'),
+  sampleRate: () => refusal('IMPORT_SAMPLE_RATE', 'This file’s sample rate must be 1,000 to 384,000 Hz. Choose another file.'),
+  tooLong: () => refusal('IMPORT_TOO_LONG', 'This file is longer than 7 days and can’t be imported. Choose a shorter file.'),
+  tooLarge: () => refusal('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted. Choose another file.'),
   noSpace: ({ needed, free }) => refusal('IMPORT_NO_SPACE',
     `This import needs ${needed > free ? `about ${formatSpace(needed)}` : `more than ${formatSpace(free)}`} free. Free up disk space, then try again.`),
-  noAudioTrack: () => refusal('IMPORT_NO_AUDIO_TRACK', 'This file has no audio track.'),
+  noAudioTrack: () => refusal('IMPORT_NO_AUDIO_TRACK', 'This file has no audio track. Choose another file.'),
   sourceChanged: () => refusal('IMPORT_SOURCE_CHANGED', 'The file changed during the import. Wait until it is complete, then try again.'),
   stalled: () => refusal('IMPORT_STALLED', 'Import stopped after 5 minutes with no progress. Try again.'),
 };

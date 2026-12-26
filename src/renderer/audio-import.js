@@ -138,7 +138,7 @@ function createImportView(byId) {
   return {
     reset,
     clearAmount: amount.clear,
-    describeFailure: (failure) => describeImportFailure(failure, kind),
+    describeFailure: (failure, options) => describeImportFailure(failure, kind, options),
     showFile(selected) {
       kind = getImportKind(selected.kind);
       showImportFileName(byId('name'), selected.name);
@@ -160,8 +160,8 @@ function createImportView(byId) {
       amount.announce(notice.join(' '));
     },
     /** Says what failed in the status line, and returns the button that can help. */
-    showFailure(failure) {
-      const { sentence, button, details } = describeImportFailure(failure, kind);
+    showFailure(failure, options) {
+      const { sentence, button, details } = describeImportFailure(failure, kind, options);
       status.classList.add('is-error');
       status.textContent = sentence;
       showDetails(details);
@@ -270,13 +270,14 @@ function setupAudioImport() {
     }
     if (!selected || selected.canceled) { if (phase === 'closed') invoker?.focus(); return; }
     if (!selected.success) {
+      const pickerFallback = { fallback: 'Couldn’t choose a file. Try again.' };
       if (phase === 'closed') {
-        const { sentence, details } = view.describeFailure(selected);
+        const { sentence, details } = view.describeFailure(selected, pickerFallback);
         invoker?.focus();
         showAppToast(sentence, 'error', undefined, { details });
       } else {
         setSpinnerVisible(false);
-        view.showFailure(selected);
+        view.showFailure(selected, pickerFallback);
         const offered = [retry, another].find((button) => button && !button.hidden);
         (offered || cancel).focus();
       }

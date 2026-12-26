@@ -137,7 +137,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
           IMPORT_INVALID_AUDIO: INVALID_AUDIO_TEXT,
         };
         const code = Object.hasOwn(messages, error.code) ? error.code : 'IMPORT_FAILED';
-        return { success: false, code, error: messages[code] || 'Could not import this file.' };
+        return { success: false, code, error: messages[code] || 'Couldn’t import this file. Try again.' };
       } finally {
         try {
           if (staging) await fs.promises.rm(staging, { recursive: true, force: true });

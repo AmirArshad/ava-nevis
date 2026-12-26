@@ -12,7 +12,7 @@ const { IMPORT_LIMITS, refusals } = require('./limits');
 // The encoder writes about 230 bytes for a second of silence, and never less.
 const LEAST_OUTPUT_BYTES_PER_SECOND = 200;
 const MAX_LINE = 65536;
-const INVALID_AUDIO_TEXT = 'Could not read the audio in this file. It may be damaged or incomplete.';
+const INVALID_AUDIO_TEXT = 'Couldn’t read the audio in this file. It may be damaged or incomplete. Choose another file.';
 const PROGRESS_MS = 1000;
 
 const failure = (code, message) => Object.assign(new Error(message), { code });

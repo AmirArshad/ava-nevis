@@ -39,7 +39,7 @@ test('the result counts the tracks in two sentences, and says nothing about one 
 
 test('a failure becomes the sentence of the window and the button that can help', () => {
   const invalidVideo = 'AvaNevis couldn’t read the audio in this video. Choose another file, or export a new copy of the video.';
-  const invalidAudio = 'AvaNevis couldn’t read audio from this file. Choose another file.';
+  const invalidAudio = 'AvaNevis couldn’t read the audio in this file. Choose another file.';
   const disk = 'Not enough free disk space to save this recording. Free up space, then try again.';
   const decoder = 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.';
   const setup = 'Check transcription setup in Settings > Transcription, then import again.';
@@ -53,8 +53,10 @@ test('a failure becomes the sentence of the window and the button that can help'
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'video', invalidVideo, 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'audio', invalidAudio, 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 1 }, 'audio', invalidAudio, 'choose'],
-    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 3 }, 'video', `Only the first of 3 audio tracks was tried. ${invalidVideo}`, 'choose'],
-    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 2 }, 'audio', `Only the first of 2 audio tracks was tried. ${invalidAudio}`, 'choose'],
+    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 3 }, 'video', 'AvaNevis couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Choose another file, or export a new copy of the video.', 'choose'],
+    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 2 }, 'audio', 'AvaNevis couldn’t read the audio in this file. Only the first of 2 audio tracks was tried. Choose another file.', 'choose'],
+    [{ code: 'IMPORT_INVALID_TAG', error: 'bad tag' }, 'video', 'That recording tag isn’t valid. Choose another tag, then try again.', 'retry'],
+    [{ code: 'IMPORT_FAILED', error: 'Could not import this file.' }, 'video', GENERAL, 'retry'],
     [{ code: 'ENOSPC', error: 'x' }, 'video', disk, 'retry'],
     [new Error('ENOSPC: no space left on device'), 'audio', disk, 'retry'],
     [{ code: 'IMPORT_DECODER_UNAVAILABLE', error: 'x' }, 'video', decoder, 'retry'],
@@ -78,7 +80,6 @@ test('an unknown failure gets the general sentence, and its raw text only as det
   for (const [failure, details] of [
     [{ success: false, error: 'Odd.' }, 'Odd.'],
     [{ success: false, code: 'IMPORT_SOMETHING_NEW', error: 'Odd.' }, 'Odd.'],
-    [{ success: false, code: 'IMPORT_FAILED', error: 'Could not import the selected audio.' }, 'Could not import the selected audio.'],
     [new Error(`Error invoking remote method 'start-import-audio': Error: ${raw}`), clean],
     [{ success: false, error: raw }, clean],
     [{ success: false }, ''],

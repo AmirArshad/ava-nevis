@@ -46,15 +46,18 @@
   function getImportSentences(failure, kind) {
     const isVideo = getImportKind(kind) === 'video';
     const tracks = countTracks(failure?.audioTracks);
+    const trackNote = tracks ? ` Only the first of ${tracks} audio tracks was tried.` : '';
     const unreadable = isVideo
-      ? 'AvaNevis couldn’t read the audio in this video. Choose another file, or export a new copy of the video.'
-      : 'AvaNevis couldn’t read audio from this file. Choose another file.';
+      ? `AvaNevis couldn’t read the audio in this video.${trackNote} Choose another file, or export a new copy of the video.`
+      : `AvaNevis couldn’t read the audio in this file.${trackNote} Choose another file.`;
     const sentences = {
       ENOSPC: 'Not enough free disk space to save this recording. Free up space, then try again.',
       IMPORT_BUSY: 'An import is already in progress. Wait for it to finish, then try again.',
       IMPORT_CANCELLED: 'Import cancelled.',
       IMPORT_DECODER_UNAVAILABLE: 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.',
-      IMPORT_INVALID_AUDIO: tracks ? `Only the first of ${tracks} audio tracks was tried. ${unreadable}` : unreadable,
+      IMPORT_FAILED: IMPORT_GENERAL_FAILURE,
+      IMPORT_INVALID_AUDIO: unreadable,
+      IMPORT_INVALID_TAG: 'That recording tag isn’t valid. Choose another tag, then try again.',
       IMPORT_NO_AUDIO_TRACK: isVideo
         ? 'This video has no audio track. Choose a video with audio.'
         : 'This file has no audio track. Choose another file.',
@@ -72,10 +75,10 @@
    * What the window shows for a reply or a thrown error: the sentence, the button that can help
    * (`choose`, `retry` or `none`) and, only under the general sentence, the raw text for Details.
    */
-  function describeImportFailure(failure, kind) {
+  function describeImportFailure(failure, kind, { fallback = IMPORT_GENERAL_FAILURE } = {}) {
     const { code, known, message, details } = describeError(failure, {
       sentences: getImportSentences(failure, kind),
-      fallback: IMPORT_GENERAL_FAILURE,
+      fallback,
     });
     let button = 'retry';
     if (code === 'IMPORT_SETUP_REQUIRED') button = 'none';

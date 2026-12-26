@@ -143,7 +143,7 @@ test('the import dialog lists every tag and starts without one', async () => {
 test('a failed import says why and offers the step that can help', async () => {
   for (const [result, text, retry, chooses, hidden] of [
     [{ code: 'ENOSPC', error: 'x' }, 'Not enough free disk space to save this recording. Free up space, then try again.', 'Try again', 'false', false],
-    [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'AvaNevis couldn’t read audio from this file. Choose another file.', 'Choose another file', 'true', false],
+    [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'AvaNevis couldn’t read the audio in this file. Choose another file.', 'Choose another file', 'true', false],
     [{ code: 'IMPORT_NO_AUDIO_TRACK', error: 'x' }, 'This file has no audio track. Choose another file.', 'Choose another file', 'true', false],
     [{ code: 'IMPORT_SOURCE_CHANGED', error: 'x' }, 'The file changed during import. Wait for recording or downloading to finish, then try again.', 'Try again', 'false', false],
     [{ code: 'IMPORT_SETUP_REQUIRED', error: 'Set up first.' }, 'Set up first.', 'Try again', 'false', true],
@@ -308,7 +308,7 @@ test('one track says nothing, and a recording that was saved without a transcrip
 test('a video that fails says video, and the line under its name is the usual one again', async () => {
   for (const [code, audioTracks, sentence] of [
     ['IMPORT_NO_AUDIO_TRACK', undefined, 'This video has no audio track. Choose a video with audio.'],
-    ['IMPORT_INVALID_AUDIO', 3, 'Only the first of 3 audio tracks was tried. AvaNevis couldn’t read the audio in this video. Choose another file, or export a new copy of the video.'],
+    ['IMPORT_INVALID_AUDIO', 3, 'AvaNevis couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Choose another file, or export a new copy of the video.'],
   ]) {
     const reply = later();
     const loaded = await open({ files: [VIDEO], start: [reply.promise] });
@@ -342,10 +342,11 @@ test('an unknown failure keeps its raw text behind Details, and a retry starts c
 });
 
 test('a failed file choice before the window opens is said in a toast', async () => {
+  const PICKER_FAILED = 'Couldn’t choose a file. Try again.';
   for (const [name, answer, toast] of [
     ['another type', { success: false, code: 'IMPORT_UNSUPPORTED_TYPE', error: 'x' }, [UNSUPPORTED, 'error', { details: '' }]],
-    ['an unknown refusal', { success: false, error: 'Choose an MP3, WAV or Opus file.' }, [GENERAL, 'error', { details: 'Choose an MP3, WAV or Opus file.' }]],
-    ['a thrown error', new Error('Error invoking remote method \'select-import-audio\': Error: boom'), [GENERAL, 'error', { details: 'boom' }]],
+    ['an unknown refusal', { success: false, error: 'Choose an MP3, WAV or Opus file.' }, [PICKER_FAILED, 'error', { details: 'Choose an MP3, WAV or Opus file.' }]],
+    ['a thrown error', new Error('Error invoking remote method \'select-import-audio\': Error: boom'), [PICKER_FAILED, 'error', { details: 'boom' }]],
     ['a cancelled dialog', { success: false, canceled: true }, null],
   ]) {
     const { part, toasts } = await open({ files: [answer] });
@@ -355,12 +356,13 @@ test('a failed file choice before the window opens is said in a toast', async ()
 });
 
 test('a failed file choice in the open window is said in the window, with the focus on its button', async () => {
+  const PICKER_FAILED = 'Couldn’t choose a file. Try again.';
   const wrong = { success: false, code: 'IMPORT_UNSUPPORTED_TYPE', error: 'x' };
   const failed = await open({ files: [VIDEO, new Error('boom'), wrong], start: [{ success: false, code: 'IMPORT_NO_AUDIO_TRACK' }] });
   await failed.submit();
   failed.document.activeElement = failed.document.body;
   await failed.press('retry');
-  assert.deepEqual([failed.shown(), failed.details().length, failed.toasts], [[GENERAL, 'is-error'], 1, []]);
+  assert.deepEqual([failed.shown(), failed.details().length, failed.toasts], [[PICKER_FAILED, 'is-error'], 1, []]);
   assert.equal(failed.document.activeElement, failed.part('retry'));
   await failed.press('retry');
   assert.deepEqual([failed.shown(), failed.details().length], [[UNSUPPORTED, 'is-error'], 0]);
