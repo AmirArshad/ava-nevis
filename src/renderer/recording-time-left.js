@@ -20,8 +20,10 @@ let storageAlert = null;
 /** Shows what main said, or nothing for null. */
 function showRecordingTimeLeft(source) {
   const { secondsLeft, isCritical } = window.recordingTimeLeftHelpers.readTimeLeft(source);
-  setRecordCardLine('timeLeft', window.recordingTimeLeftHelpers.formatTimeLeft(secondsLeft));
-  showStorageAlert(isCritical && recordingState === 'recording' ? secondsLeft : null);
+  // At critical storage the alert has the time, and the head of the card does not repeat it.
+  const hasAlert = isCritical && recordingState === 'recording';
+  setRecordCardLine('timeLeft', hasAlert ? '' : window.recordingTimeLeftHelpers.formatTimeLeft(secondsLeft));
+  showStorageAlert(hasAlert ? secondsLeft : null);
 }
 
 /**

@@ -180,10 +180,11 @@ test('while recording it shows the running recording, and the alert comes and go
   assert.deepEqual([page.head(), page.alert()], ['About 10 minutes left', '']);
   await page.tick();
   await page.answer(during(299, 'critical'));
-  assert.deepEqual([page.head(), page.alert()], ['About 4 minutes left', ALERT('About 4 minutes left')]);
+  // The alert has the time, so the head of the card does not say it a second time.
+  assert.deepEqual([page.head(), page.alert()], ['', ALERT('About 4 minutes left')]);
   await page.tick();
   await page.answer(during(0, 'critical'));
-  assert.deepEqual([page.head(), page.alert()], ['Less than a minute left', ALERT('Less than a minute left')]);
+  assert.deepEqual([page.head(), page.alert()], ['', ALERT('Less than a minute left')]);
   assert.equal(page.stored(), 'recording', 'nothing is stopped');
   // Space was freed.
   await page.tick();
@@ -229,15 +230,15 @@ test('a message of main counts at once, and the newer of message and reply wins'
   const page = open();
   await page.state('recording');
   await page.warn({ secondsLeft: 250, level: 'critical' });
-  assert.deepEqual([page.head(), page.alert()], ['About 4 minutes left', ALERT('About 4 minutes left')]);
+  assert.deepEqual([page.head(), page.alert()], ['', ALERT('About 4 minutes left')]);
   await page.answer(during(180, 'critical'));
-  assert.equal(page.head(), 'About 3 minutes left');
+  assert.equal(page.alert(), ALERT('About 3 minutes left'));
   await page.warn({ secondsLeft: 100, level: 'critical' });
   assert.equal(page.alert(), ALERT('About 1 minute left'));
   await page.warn({ secondsLeft: 5, level: 'critical', sessionId: 3 });
-  assert.equal(page.head(), 'About 1 minute left', 'of another recording');
+  assert.equal(page.alert(), ALERT('About 1 minute left'), 'of another recording');
   await page.warn({ secondsLeft: 5, level: 'critical', sessionId: undefined });
-  assert.equal(page.head(), 'About 1 minute left', 'without its recording');
+  assert.equal(page.alert(), ALERT('About 1 minute left'), 'without its recording');
   // The message of a main that does not send the time.
   await page.warn({ level: 'critical' });
   assert.deepEqual([page.head(), page.alert()], ['', '']);
@@ -267,10 +268,11 @@ test('a call that fails or never answers leaves no old number, and the next tick
     assert.deepEqual([page.head(), page.alert(), page.delays().length], ['', '', 1], state);
     await page.tick();
     await page.answer(reply);
-    const words = page.head();
-    assert.ok(words);
+    // Before a recording the head has the time, and at critical storage while recording the alert has it.
+    const words = [page.head(), page.alert()];
+    assert.ok(words.some(Boolean));
     await page.tick();
-    assert.equal(page.head(), words);
+    assert.deepEqual([page.head(), page.alert()], words);
     await page.tick();
     assert.deepEqual([page.head(), page.alert(), page.requests.length], ['', '', 5], `${state}: the call before did not answer`);
   }
@@ -288,7 +290,7 @@ test('without the call nothing is shown and nothing breaks', async () => {
   assert.deepEqual([page.head(), page.alert(), page.delays()], ['', '', []]);
   await page.state('recording');
   await page.warn({ secondsLeft: 100, level: 'critical' });
-  assert.equal(page.head(), 'About 1 minute left', 'the message works by itself');
+  assert.deepEqual([page.head(), page.alert()], ['', ALERT('About 1 minute left')], 'the message works by itself');
 });
 
 test('a late reply is not shown for another moment', async () => {
@@ -385,7 +387,7 @@ test('a hidden window asks nothing and concludes nothing, and the first answer a
   await page.hide(false);
   assert.deepEqual([page.head(), page.requests.length, page.delays()], ['', 3, [30000]]);
   await page.answer(during(290, 'critical'));
-  assert.deepEqual([page.head(), page.lines().storage.childNodes[1]], ['About 4 minutes left', alert], 'the alert is not announced again');
+  assert.deepEqual([page.head(), page.alert(), page.lines().storage.childNodes[1]], ['', ALERT('About 4 minutes left'), alert], 'the alert is not announced again');
   // A message of main still counts, for the window that shows it later.
   await page.hide(true);
   await page.warn({ secondsLeft: 100, level: 'critical' });
