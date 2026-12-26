@@ -423,7 +423,7 @@ function waitsForSecondPress(meetingId, shown, retry, buttonName) {
   if (!addsProcessorNote(shown, retry)) return false;
   askedProcessorMoves.set(String(meetingId), getProcessorMoveKey(retry));
   renderActivityList();
-  addLog(`Not started yet. ${retry.note} Select ${buttonName} again to start.`, 'warning');
+  addLog(`Not started yet. ${retry.note} To start, select ${buttonName}.`, 'warning');
   return true;
 }
 
@@ -820,7 +820,7 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
     : {
       visible: Boolean(retryable && retry.available),
       disabled: false,
-      label: 'Retry transcription',
+      label: 'Transcribe again',
       title: '',
       isAudioOnly: false,
     };
@@ -869,7 +869,7 @@ async function retryMeetingTranscription() {
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
-    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : 'Retry');
+    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : 'Transcribe again');
     applyHistoryRetryButtonState(retryBtn, meeting);
     if (waits) return;
   }
@@ -893,9 +893,9 @@ async function retryMeetingTranscription() {
     refreshCurrentMeetingAudioOnlyUI();
   } else if (retryBtn) {
     retryBtn.disabled = true;
-    retryBtn.textContent = first ? 'Transcribing…' : 'Retrying…';
+    retryBtn.textContent = 'Transcribing…';
   }
-  addLog(`${first ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title}${describeRetryRun(retry)}`);
+  addLog(`Transcribing ${meeting.title}${first ? '' : ' again'}${describeRetryRun(retry)}`);
 
   try {
     const result = await retryTranscriptionAskingFirst(meetingId, retry, {
@@ -903,7 +903,7 @@ async function retryMeetingTranscription() {
     });
     audioOnlyTranscriptionsInFlight.delete(meetingId);
     if (!result) return;
-    addLog(first ? 'Transcription completed.' : 'Transcription retry completed.');
+    addLog('Transcription completed.');
     if (result && result.diarization) {
       addLog('Speaker-guided transcript saved!');
     } else if (result && result.diarizationError) {

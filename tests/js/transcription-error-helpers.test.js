@@ -54,7 +54,6 @@ test('a missing part of the Store app never says to uninstall, because that take
 test('a plain text of main that names the next step stays as it is', () => {
   for (const text of [
     'Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.',
-    'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry to try again.',
     'Set up Parakeet v3 in Settings > Transcription first.',
     'Qwen3-ASR does not support the requested language. This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription, then retry.',
   ]) {
@@ -83,8 +82,8 @@ test('a time-out of the transcription is explained, one of another step is not t
 });
 
 test('an unknown text gets the general next step, and its details name no user', () => {
-  const view = describeTranscriptionError('ffmpeg failed for C:\\Users\\mina\\recordings\\a.wav', { lead: 'Re-transcription failed.' });
-  assert.equal(view.message, GENERAL.replace('Transcription failed.', 'Re-transcription failed.'));
+  const view = describeTranscriptionError('ffmpeg failed for C:\\Users\\mina\\recordings\\a.wav', { lead: 'Transcription of "Standup" failed.' });
+  assert.equal(view.message, GENERAL.replace('Transcription failed.', 'Transcription of "Standup" failed.'));
   assert.equal(view.details, 'ffmpeg failed for ~\\recordings\\a.wav');
   assert.equal(describeTranscriptionError('NEW_CODE_OF_TOMORROW').details, 'NEW_CODE_OF_TOMORROW');
 });
@@ -92,4 +91,14 @@ test('an unknown text gets the general next step, and its details name no user',
 test('the engine that would run is named where a sentence has a place for it', () => {
   assert.match(describeTranscriptionError('WHISPER_RETIRED', { runLabel: 'Parakeet v3' }).message, /with Parakeet v3 instead/);
   assert.match(describeTranscriptionError('WHISPER_RETIRED').message, /with a current transcription model instead/);
+});
+
+test('the stored text about names that changed during the run is shown with the name of the button', () => {
+  // This text is in the library, so it stays as main writes it.
+  const { TRANSCRIPT_CHANGED, createTranscriptChangedError } = require('../../src/main/transcription/transcript-replacement');
+  assert.equal(TRANSCRIPT_CHANGED, 'TRANSCRIPT_CHANGED_DURING_ATTEMPT');
+  const view = describeTranscriptionError(createTranscriptChangedError().message);
+  assert.deepEqual([view.message, view.details], [
+    'Transcription failed. Speaker names or the transcript changed during transcription, so nothing was replaced. Select Transcribe again.', '',
+  ]);
 });

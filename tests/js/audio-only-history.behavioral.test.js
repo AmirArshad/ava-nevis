@@ -324,7 +324,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
   await h.context.retryMeetingTranscription();
   assert.equal(h.retries.length, 1);
 
-  for (const [id, label] of [['m2', 'Transcribe'], ['m3', 'Retry transcription']]) {
+  for (const [id, label] of [['m2', 'Transcribe'], ['m3', 'Transcribe again']]) {
     await h.context.selectMeeting(id);
     assert.equal(h.button.textContent, label);
     assert.equal(h.button.disabled, false);
@@ -339,7 +339,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
   h.stored.set('m1', { ...audioOnly('m1'), transcriptionError: 'PARAKEET_RUNTIME_INVALID' });
   h.retries[0].reject(new Error('runtime failed'));
   await run;
-  assert.equal(h.button.textContent, 'Retry transcription');
+  assert.equal(h.button.textContent, 'Transcribe again');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.getAttribute('aria-busy'), null);
   assert.match(h.notice(), /^Transcription failed\. The Parakeet v3 runtime is damaged/);
@@ -386,19 +386,19 @@ test('other failed recordings, including saved Whisper requests, retry whatever 
   ]) {
     const h = createHarness({ meetings: [meeting], parakeetStatus: { status: 'not-installed' } });
     await h.context.refreshMeetingDetails('m1');
-    assert.equal(h.button.textContent, 'Retry transcription');
+    assert.equal(h.button.textContent, 'Transcribe again');
     assert.equal(h.button.title, '');
     assert.equal(h.button.disabled, false);
     // Without a transcript, transcription is the one primary action.
     assert.equal(h.button.classList.contains('btn-primary'), true);
 
     const run = h.context.retryMeetingTranscription();
-    assert.equal(h.button.textContent, 'Retrying…');
+    assert.equal(h.button.textContent, 'Transcribing…');
     assert.equal(h.button.disabled, true);
     assert.deepEqual(h.retries.map((entry) => entry.options), [{ meetingId: 'm1' }]);
     h.retries[0].reject(new Error('still failing'));
     await run;
-    assert.equal(h.button.textContent, 'Retry transcription');
+    assert.equal(h.button.textContent, 'Transcribe again');
     assert.equal(h.button.disabled, false);
     assert.equal(h.settingsOpens.length, 0);
   }

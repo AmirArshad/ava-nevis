@@ -113,7 +113,7 @@ function renderTranscriptExportRetranscribeState() {
   if (!button) return;
   const busy = captionRetranscriptionIds.has(activeTranscriptExportContext?.meetingId);
   button.disabled = busy;
-  button.textContent = busy ? 'Re-transcribing…' : 'Re-transcribe from audio';
+  button.textContent = busy ? 'Transcribing…' : 'Transcribe again';
 }
 
 /** The Details view under the error of the window, or null. */
@@ -168,7 +168,7 @@ function getTranscriptExportConfig(meeting) {
     config.canRetranscribe = false;
     config.captionsUnavailableNotice = `Couldn’t rebuild subtitle timings from audio. ${retry.reason}`;
   } else if (config.canRetranscribe && describeRetryEngine(retry)) {
-    config.captionsUnavailableNotice += ` Re-transcribe: ${describeRetryEngine(retry)}`;
+    config.captionsUnavailableNotice += ` Transcribe again: ${describeRetryEngine(retry)}`;
   }
   return config;
 }
@@ -287,7 +287,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(contextMeeting);
-    const waits = waitsForSecondPress(id, shown, retry, 'Re-transcribe');
+    const waits = waitsForSecondPress(id, shown, retry, 'Transcribe again');
     if (isShown()) refreshTranscriptExportNotice();
     if (waits) {
       captionRetranscriptionIds.delete(id);
@@ -302,7 +302,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     return;
   }
   if (isShown()) showTranscriptExportError('');
-  addLog(`Re-transcribing recording ${id} to generate subtitle timings${describeRetryRun(retry)}`);
+  addLog(`Transcribing recording ${id} again to make subtitle timings${describeRetryRun(retry)}`);
   try {
     const result = await retryTranscriptionAskingFirst(id, retry, {
       title: (contextMeeting || findMeetingById(id))?.title,
@@ -328,17 +328,15 @@ async function retranscribeMeetingForCaptions(meetingId) {
       refreshTranscriptExportContext(refreshed);
       if (!activeTranscriptExportContext.content) showTranscriptExportError(activeTranscriptExportContext.emptyReason);
     }
-    addLog('Re-transcription completed.');
+    addLog('Transcription completed.');
   } catch (error) {
     // The new transcript can be saved already, for example when a cancel came too late.
     if (typeof invalidateMeetingDetailCache === 'function') invalidateMeetingDetailCache(id);
     const refreshed = isShown() ? await fetchMeetingDetailsCoalesced(id).catch(() => null) : null;
     if (isShown()) refreshTranscriptExportContext(refreshed);
-    const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, {
-      lead: 'Re-transcription failed.', runLabel: retry?.runLabel,
-    });
+    const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, { runLabel: retry?.runLabel });
     if (isShown()) showTranscriptExportError(message, details);
-    addLog(joinErrorDetails(message, details), 'error');
+    logFailedTranscription(error);
   } finally {
     captionRetranscriptionIds.delete(id);
     renderTranscriptExportRetranscribeState();

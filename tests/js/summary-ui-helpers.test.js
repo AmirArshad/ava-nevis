@@ -44,6 +44,10 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
     'This recording hasn’t been transcribed yet.',
   );
+  assert.equal(
+    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending', transcript: '# Standup\n\nHello.' }),
+    'The new transcription didn’t finish, so the earlier transcript was kept. Select Transcribe again.',
+  );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 });
 
@@ -262,14 +266,14 @@ test('summary, Chat, copy and export wait for a transcript and say why', () => {
   }
 });
 
-test('recordings that are not audio-only keep the ordinary Retry button', () => {
+test('recordings that are not audio-only keep the ordinary Transcribe again button', () => {
   const ordinaryFailedView = getHistoryRetryButtonView(
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },
     { retryAvailable: true },
   );
   assert.equal(ordinaryFailedView.visible, true);
   assert.equal(ordinaryFailedView.disabled, false);
-  assert.equal(ordinaryFailedView.label, 'Retry transcription');
+  assert.equal(ordinaryFailedView.label, 'Transcribe again');
   assert.equal(ordinaryFailedView.title, '');
   assert.equal(ordinaryFailedView.isAudioOnly, false);
 
@@ -277,7 +281,7 @@ test('recordings that are not audio-only keep the ordinary Retry button', () => 
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },
     { engineLabel: 'Qwen3-ASR 0.6B', engineChange: 'Uses Qwen3-ASR 0.6B.' },
   );
-  assert.deepEqual([changed.label, changed.title, changed.action], ['Retry with Qwen3-ASR 0.6B', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
+  assert.deepEqual([changed.label, changed.title, changed.action], ['Transcribe again with Qwen3-ASR 0.6B', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
 
   const hiddenView = getHistoryRetryButtonView(
     { transcriptionStatus: 'completed' },

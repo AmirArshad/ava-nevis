@@ -49,7 +49,7 @@ replaces an interaction pass.
 
 - [ ] At 1440x900, 1024x768, 800x700, and 560x700, visit Record, History, and Settings; confirm no clipped controls or horizontal page overflow.
 - [ ] Start recording, confirm the rail and top-bar recording presence remain visible, then select **Stop** and repeat with **Cancel**.
-- [ ] In History, select a meeting and exercise audio play/seek/volume, Transcript/Summary tabs, inline rename (Enter/Escape), Copy, Save, Retry, **Generate summary**, and Delete.
+- [ ] In History, select a meeting and exercise audio play/seek/volume, Transcript/Summary tabs, inline rename (Enter/Escape), Copy, Save, **Transcribe again**, **Generate summary**, and Delete.
 - [ ] Navigate the rail, setup controls, recording controls, History, and Settings using the keyboard only; every interactive element has a visible focus indicator.
 - [ ] Enable reduced motion in the OS and confirm pulsing, spinning, modal entrance, hover translation, and smooth scrolling no longer create sustained movement. Resize the window and expand or collapse panels: sizes change at once, with no animation.
 - [ ] Windows 10/11 smoke: system text is legible, native selects open, scrollbar/focus treatment remains visible, and no title-bar or DPI scaling collision appears at 100%, 150%, or 200%.

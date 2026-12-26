@@ -264,8 +264,8 @@ function createActivityRowActions(row, { busy, isRenaming, rowMeeting }) {
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn btn-small btn-primary';
-    retryBtn.textContent = row.status === 'waits_for_user' && !row.hasTranscript
-      ? 'Transcribe' : (busy ? 'Retrying…' : 'Retry');
+    // A row is busy with a rename or a delete here. A transcription that runs has Cancel in place of this button.
+    retryBtn.textContent = row.status === 'waits_for_user' && !row.hasTranscript ? 'Transcribe' : 'Transcribe again';
     retryBtn.disabled = busy || isRenaming;
     retryBtn.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -778,13 +778,13 @@ async function retryActivityTranscription(meetingId) {
     const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(findMeetingById(id) || meeting);
-    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Retry')) return;
+    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Transcribe again')) return;
   }
   if (retry && !retry.available) {
     addLog(retry.reason, 'warning');
     return;
   }
-  addLog(`${first ? 'Transcribing' : 'Retrying transcription for'} ${meeting?.title || id}${describeRetryRun(retry)}`);
+  addLog(`Transcribing ${meeting?.title || id}${first ? '' : ' again'}${describeRetryRun(retry)}`);
   try {
     // This answers when the transcription ends. The queue state drives the row until then,
     // so a retry never holds the lock that the short row actions share.
@@ -796,9 +796,9 @@ async function retryActivityTranscription(meetingId) {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
-    addLog(first ? 'Transcription completed.' : 'Transcription retry completed.');
+    addLog('Transcription completed.');
   } catch (error) {
-    addLog(`${first ? 'Transcription' : 'Retry'} failed: ${error.message}`, 'error');
+    logFailedTranscription(error);
     await loadMeetingHistory().catch(() => {});
   } finally {
     renderActivityList();

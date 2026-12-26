@@ -83,7 +83,8 @@
    */
   const KNOWN_TEXTS = [
     [/^Parakeet ran out of memory\. /],
-    [/^Speaker names or the transcript changed during transcription/],
+    // It is stored with the old name of the button, so only what is shown has the new one.
+    [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Transcribe again.'],
     [/^Set up (?:Parakeet v3|Qwen3-ASR) in Settings > Transcription first\./],
     [/^This recording was saved to use a graphics card \(GPU\), /],
     [/This recording was made for .+\. To use it, choose .+ in Settings > Transcription, then retry\.$/],

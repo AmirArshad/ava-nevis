@@ -235,7 +235,7 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
     const button = createNode();
     context.applyHistoryRetryButtonState(button, meeting);
     assert.equal(button.style.display, display, JSON.stringify(meeting));
-    assert.equal(button.textContent, 'Retry transcription');
+    assert.equal(button.textContent, 'Transcribe again');
   }
 
   assert.match(extractBalancedSource(appSource, 'function getRetryNotice('), /Can’t transcribe this recording\. \$\{retry\.reason\}/);
