@@ -108,13 +108,11 @@ def describe(manager, meeting: Dict) -> Dict:
 def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> None:
     """Refuse to replace a transcript in another state than the accepted one.
 
-    Without a stamp nobody was asked, so there must be nothing to lose.
+    Without a stamp nobody was asked, so there must be nothing to lose. A state with nothing to lose
+    is accepted with a stamp too: the names or the file can be gone since the answer.
     """
     current = describe(manager, meeting)
-    if stamp:
-        accepted = current['stamp'] == stamp
-    else:
-        accepted = not current['speakerNameCount'] and not current['textEdited'] and (
-            current['textReadable'] or not _stored_hashes(manager, meeting))
-    if not accepted:
+    loses_nothing = not current['speakerNameCount'] and not current['textEdited'] and (
+        current['textReadable'] or not _stored_hashes(manager, meeting))
+    if not loses_nothing and not (stamp and current['stamp'] == stamp):
         raise meeting_norm.TranscriptionMetadataError('TRANSCRIPT_CHANGED_DURING_ATTEMPT')

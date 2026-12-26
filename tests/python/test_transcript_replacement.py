@@ -192,7 +192,6 @@ CHANGES = {
     'no answer': lambda manager, transcript: None,
     'added': lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 2': 'Omid'}),
     'changed': lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 1': 'Sarah'}),
-    'cleared': lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 1': ''}),
     'text': lambda manager, transcript: transcript.write_text('# Mine\n', encoding='utf-8'),
 }
 
@@ -212,6 +211,24 @@ def test_a_change_after_the_answer_fails_the_commit_and_stays(tmp_path, change):
     assert kept['transcriptionStatus'] == 'failed'
     assert kept['ai']['diarization']['speakerNames'] == names
     assert transcript.read_bytes() == text
+
+
+LOSES_NOTHING = {
+    'names cleared': ({'Speaker 1': 'Sara'}, lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 1': ''})),
+    'transcript deleted': (None, lambda manager, transcript: transcript.unlink()),
+}
+
+
+@pytest.mark.parametrize('change', LOSES_NOTHING)
+def test_a_change_after_the_answer_that_leaves_nothing_to_lose_is_accepted(tmp_path, change):
+    """An attempt that asked nothing is accepted in this state, so one that asked is too."""
+    names, act = LOSES_NOTHING[change]
+    manager, transcript = _library(tmp_path, names=names, **_result(TEXT))
+    stamp = _describe(manager)['stamp']
+    act(manager, transcript)
+    assert _describe(manager)['stamp'] != stamp
+    assert _commit(manager, replacement_stamp=stamp)['transcriptionStatus'] == 'completed'
+    assert not transcript.exists()
 
 
 @pytest.mark.parametrize('change', ['added', 'text'])
