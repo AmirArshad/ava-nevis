@@ -787,7 +787,8 @@ test('cancel-recording rejects structured failure payloads instead of claiming d
   proc.emit('close', 1);
   await assert.rejects(
     () => cancelPromise,
-    (error) => error && error.code === 'RECORDING_CANCEL_FAILED',
+    // The page shows this message as it is.
+    (error) => error && error.code === 'RECORDING_CANCEL_FAILED' && error.message === 'Cancel failed',
   );
 });
 

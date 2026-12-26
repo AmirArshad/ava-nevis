@@ -274,7 +274,8 @@ Not part of these runs, because they need a person at the PC: a real microphone 
 - [x] Verify meeting history save/delete/scan still behaves correctly.
 - [x] Verify the app can be launched, record, stop, transcribe, and save a meeting end to end.
 - [x] **Background transcription queue (PR2):** Stop Meeting 1 → Start unlocks as soon as the file is saved (status pill `Ready · 1 transcribing`); start Meeting 2 while Meeting 1 is still transcribing. Activity shows Meeting 1 Transcribing / Meeting 2 Queued with correct titles. Include a **CPU transcription** run (no CUDA / force CPU) and confirm Meeting 2 capture is not obviously glitched.
-- [x] **Cancel recording / Discard (PR3):** While recording (and during countdown), **Cancel** (discard) is visible and spaced away from Stop. The dialog says “Cancel this recording? The audio will not be saved.” After confirm: capture stops, no meeting in History/Activity, status returns to Ready. Discard is hidden once Stop is pressed. Cancel mid-recording on Windows and macOS; relaunch after discard shows no recovered meeting for that session.
+- [x] **Cancel recording / Discard (PR3):** While recording (and during countdown), **Discard** is visible and spaced away from Stop. After confirm: capture stops, no meeting in History/Activity, status returns to Ready. Discard is hidden once Stop is pressed. Discard mid-recording on Windows and macOS; relaunch after discard shows no recovered meeting for that session.
+- [ ] **Discard question:** While recording, select **Discard**. The page asks “Discard this recording?” with “The audio will be deleted. It cannot be recovered.” and the buttons **Keep recording** (has the focus) and **Discard recording**. The timer runs on. Escape and **Keep recording** keep the recording. Press the stop shortcut while the question is open: it closes and the recording is saved. During the countdown **Discard** ends the start at once, without a question.
 - [ ] **Live source mute (H-17):** During a dual-source recording, toggle `#mic-mute-btn` and `#desktop-mute-btn` independently (and both together) inside `#audio-visualizer`. Confirm: (1) only the muted track flattens to a quiet centerline while the other track stays live, (2) Record status pill, top-bar `#recording-presence` pill (visible across History/Chat/Settings tabs), and tray tooltip reflect the active mute state (with amber warning state when all active sources are muted), (3) saved `.opus` has zeroed audio during muted spans with intact A/V sync before and after, (4) transcript omits speech spoken while Mic was muted and includes speech spoken after unmuting, and (5) reloading the window mid-recording restores the muted button/visualizer/pill state.
 - [ ] **Adversarial recorder races:** hold Start A's response, discard A, start B, then release A; B must remain recording. Suppress `recording_started` and confirm startup fails after 10s/15s. Make cancel ignore stdin/termination and confirm the timeout does not permanently latch cancel or block forced quit.
 - [ ] **Windows orphan sweep:** create an unlocked manifest-less `*.capture` directory and confirm scan/discovery removes it; hold `session.lock` from another process and confirm it is preserved until unlocked.
@@ -352,7 +353,7 @@ the same document (2026-09-04); Linux renderer smoke was recorded 2026-09-05
 
 - [x] Reload the renderer mid-recording: the hydrated window restores the **correct** status copy and visualizer tracks for the active mode (not the two-source default).
 - [ ] Quit mid-recording and accept the drain: the meeting is persisted once and transcription enqueues.
-- [x] Cancel during startup (before `recording_started`): no meeting, no orphan capture directory.
+- [x] Discard during startup (before `recording_started`): no meeting, no orphan capture directory.
 - [x] Fixture transcription of each mode's output produces a sensible transcript.
 
 ## v0.5.1 Audio-only Recordings And Record Banner
@@ -366,7 +367,7 @@ Start each row without a transcription model installed unless it says otherwise.
 - [ ] **Start during setup:** While Parakeet downloads, Start says it is still being set up and offers **View progress** and **Record audio only**. The download continues while you record.
 - [ ] **Damaged Parakeet:** With model files missing, the prompt and banner offer **Repair Parakeet**. After a failed setup, or when the chosen device is unavailable, the prompt offers **Open Transcription settings**.
 - [ ] **Quit and crash:** Quit during an audio-only recording. On a second run, force-kill the app and recover at the next launch. Both recordings are saved as **Audio only** with no transcription queued.
-- [ ] **Discard:** Select **Cancel** during an audio-only recording and confirm. Nothing appears in History.
+- [ ] **Discard:** Select **Discard** during an audio-only recording and confirm. Nothing appears in History.
 - [ ] **Banner order:** The Record tab shows one banner at a time: Parakeet (no dismiss button), then **Label speakers automatically** once Parakeet is ready, then **Set up Summaries & Chat**. Dismissed banners stay dismissed after a relaunch. If an installed summary model is damaged, **Repair Summaries & Chat** replaces the setup banner and has no dismiss button. Add-ons the hardware cannot run are skipped.
 - [ ] **Parakeet ready:** Start records at once with no prompt, and the recording is transcribed as usual.
 

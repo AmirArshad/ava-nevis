@@ -223,7 +223,7 @@ test('a start that is discarded stops at the wait it is in, and a newer start is
   const retry = { start: [new Error('Device busy.')] };
   const upTo = (name) => CHECKS.slice(0, CHECKS.findIndex((entry) => (Array.isArray(entry) ? entry[0] : entry) === name) + 1);
   const CHECKED = 'warning: Recording discarded during startup checks.';
-  const DISCARDED = 'warning: Recording cancelled during startup.';
+  const DISCARDED = 'warning: Recording discarded during startup.';
   for (const [at, options, ownTrace, ownEnd, newerTrace] of [
     ['stop mic test', {}, [...upTo('stop mic test'), CHECKED, 'state idle'], IDLE, [...upTo('stop mic test'), CHECKED]],
     ['preflight', {}, [...CHECKS, CHECKED, 'state idle'], IDLE, [...CHECKS, CHECKED]],
@@ -281,18 +281,18 @@ test('the button counts down and then says that the recorder is still starting',
   assert.deepEqual(texts, [['Starting in 3...', 'Preparing…'], ['Starting in 1...', 'Preparing…'], ['Still starting…', 'The recorder is still starting…']]);
 });
 
-const NOT_CONFIRMED = (text) => `error: Could not confirm cancel after a discarded start: ${text}`;
-const NO_ANSWER = 'Cancel did not confirm that the recording was discarded.';
+const NOT_CONFIRMED = (text) => `error: Could not confirm the discard of a start: ${text}`;
+const NO_ANSWER = 'The recorder did not confirm that the recording was discarded.';
 const stopping = Object.assign(new Error('Stopping.'), { code: 'RECORDING_STOP_IN_PROGRESS' });
 
 test('a recorder that started after the discard is cancelled, and kept in view until that is confirmed', async () => {
   const before = [...FIRST, 'countdown cancelled', CANCEL];
   const kept = (text, state = 'cancelling', message = text) => [[NOT_CONFIRMED(text), `message true: ${message}`, `state ${state}`, 'startRecordingPresencePoll'], [state, 'lecture', false, null, null, 0]];
-  const done = [['warning: Recording cancelled during startup.', 'state idle'], IDLE_CLEARED];
+  const done = [['warning: Recording discarded during startup.', 'state idle'], IDLE_CLEARED];
   for (const [answer, [after, end]] of [
     [{ cancelled: true }, done], [{ cancelled: true, success: true }, done],
     [{ cancelled: true, success: false, message: 'Still on.' }, kept('Still on.')], [{ success: true }, kept(NO_ANSWER)], [{ error: 'Gone.' }, kept('Gone.')], [null, kept(NO_ANSWER)],
-    [new Error('Lost.'), kept('Lost.')], [new Error(''), kept('', 'cancelling', 'Could not confirm that the recording was cancelled.')], [stopping, kept('Stopping.', 'stopping')],
+    [new Error('Lost.'), kept('Lost.')], [new Error(''), kept('', 'cancelling', 'Could not confirm that the recording was discarded.')], [stopping, kept('Stopping.', 'stopping')],
   ]) {
     const name = answer instanceof Error ? `rejects: ${answer.message}` : JSON.stringify(answer);
     const own = await run({ at: 'start', action: discard, answers: { cancel: [answer] } });
@@ -311,7 +311,7 @@ test('a recorder that started after the discard is cancelled, and kept in view u
 test('a start that main cancelled itself is not cancelled again', async () => {
   for (const answer of [{ cancelled: true }, { success: true, cancelled: true, sessionId: 's1' }, { success: false, code: 'RECORDING_CANCELLED' }]) {
     const { trace, end } = await run({ answers: { start: [answer] } });
-    assert.deepEqual([trace, end], [[...FIRST, 'countdown cancelled', 'warning: Recording cancelled during startup.', 'state idle'], IDLE_CLEARED], JSON.stringify(answer));
+    assert.deepEqual([trace, end], [[...FIRST, 'countdown cancelled', 'warning: Recording discarded during startup.', 'state idle'], IDLE_CLEARED], JSON.stringify(answer));
   }
 });
 
@@ -325,14 +325,14 @@ test('an error while a discarded start is cleaned up ends it, without a second a
   for (const [name, answer, prepare, after] of [
     ['cancel not confirmed', null, breakOn('setTranscriptMessage', ''), [NOT_CONFIRMED(NO_ANSWER), `message true: ${NO_ANSWER}`, NOT_CONFIRMED('Broken view.'), 'message true: Broken view.', ...last]],
     ['cancel rejected', new Error('Lost.'), breakOn('setTranscriptMessage', ''), [NOT_CONFIRMED('Lost.'), 'message true: Lost.', ...last]],
-    ['cancel confirmed', { cancelled: true }, breakOn('addLog', 'Recording cancelled during startup.'), ['warning: Recording cancelled during startup.', ...last]],
+    ['cancel confirmed', { cancelled: true }, breakOn('addLog', 'Recording discarded during startup.'), ['warning: Recording discarded during startup.', ...last]],
   ]) {
     const result = await run({ at: 'start', action: discard, answers: { cancel: [answer] }, prepare });
     assert.deepEqual([result.trace, result.end.slice(0, 4)], [[...FIRST, 'countdown cancelled', CANCEL, ...after], end], name);
   }
   // Without a discard request the same error counts as a failed attempt.
-  const retried = await run({ answers: { start: [{ cancelled: true }] }, prepare: breakOn('addLog', 'Recording cancelled during startup.') });
-  assert.deepEqual(retried.trace, [...FIRST, 'countdown cancelled', 'warning: Recording cancelled during startup.', ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), ...RUNNING]);
+  const retried = await run({ answers: { start: [{ cancelled: true }] }, prepare: breakOn('addLog', 'Recording discarded during startup.') });
+  assert.deepEqual(retried.trace, [...FIRST, 'countdown cancelled', 'warning: Recording discarded during startup.', ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), ...RUNNING]);
 });
 
 test('a recorder that is busy or fails ends the start or gets one more attempt', async () => {

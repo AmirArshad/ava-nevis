@@ -15,15 +15,17 @@ const RUNNING = { state: 'recording', sessionId: 4, startedAt: 5000, captureMode
 function open({ states = [], stop, cancel } = {}) {
   const asked = [];
   let poll = null;
+  let discarding = false;
   const loaded = loadRendererPage({
     globals: {
-      confirm: () => true,
       setInterval: (tick, delay) => { if (delay === 1000) poll = tick; return 1; },
     },
     electronAPI: {
       stopRecording: async () => { if (stop instanceof Error) throw stop; return stop; },
       cancelRecording: async () => { if (cancel instanceof Error) throw cancel; return cancel; },
       getRecordingState: async () => {
+        // Before it discards, the page checks that the recording still runs.
+        if (discarding) { discarding = false; return RUNNING; }
         asked.push('state');
         const state = states.length > 1 ? states.shift() : states[0];
         if (state instanceof Error) throw state;
@@ -33,6 +35,7 @@ function open({ states = [], stop, cancel } = {}) {
     },
   });
   const { page, run, set } = loaded;
+  page.showQuestionDialog = async () => { discarding = true; return 'discard'; };
   for (const name of ['button-icon', 'button-text']) {
     const part = page.document.createElement('span');
     part.className = name;

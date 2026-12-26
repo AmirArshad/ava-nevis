@@ -21,6 +21,7 @@ const {
   resolveCompensatingCancelOutcome,
   isRecordingStopInProgressError,
   isRecordingCancelFinalizedError,
+  isRecordingDiscardIncompleteError,
   canHydratedRendererStopRecording,
 } = window.recordingStateHelpers;
 const {

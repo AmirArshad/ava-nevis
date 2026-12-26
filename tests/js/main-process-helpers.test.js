@@ -1950,7 +1950,7 @@ test('getQuitInterceptState prioritizes cancel-in-progress over recording state'
   }), {
     interceptQuit: true,
     state: 'cancelling',
-    progressMessage: 'Cancelling the current recording before quitting…',
+    progressMessage: 'Discarding the current recording before quitting…',
   });
 });
 

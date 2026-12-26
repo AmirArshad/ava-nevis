@@ -536,7 +536,7 @@ function getQuitInterceptState({
     return {
       interceptQuit: true,
       state: 'cancelling',
-      progressMessage: 'Cancelling the current recording before quitting…',
+      progressMessage: 'Discarding the current recording before quitting…',
     };
   }
 

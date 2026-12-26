@@ -70,7 +70,7 @@
       confirmed: false,
       message: cancelResult?.message
         || cancelResult?.error
-        || 'Cancel did not confirm that the recording was discarded.',
+        || 'The recorder did not confirm that the recording was discarded.',
       code: cancelResult?.code || null,
     };
   }
@@ -93,6 +93,11 @@
     return code === 'RECORDING_CANCEL_FINALIZED'
       || message.includes('RECORDING_CANCEL_FINALIZED')
       || message.includes('PRODUCED A SAVED AUDIO FILE INSTEAD OF DISCARDING');
+  }
+
+  /** Part of the audio is still on the disk. The message names the folder. */
+  function isRecordingDiscardIncompleteError(error) {
+    return String(error?.message || '').includes('The recording could not be deleted completely');
   }
 
   /**
@@ -138,7 +143,7 @@
     if (recordingState === 'cancelling') {
       return {
         visible: true,
-        label: 'Cancelling recording…',
+        label: 'Discarding recording…',
         timeText: elapsedText || null,
         modifier: 'cancelling',
       };
@@ -369,6 +374,7 @@
     resolveCompensatingCancelOutcome,
     isRecordingStopInProgressError,
     isRecordingCancelFinalizedError,
+    isRecordingDiscardIncompleteError,
     canHydratedRendererStopRecording,
   };
 

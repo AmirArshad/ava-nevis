@@ -303,6 +303,9 @@ function setRecordingState(state) {
   updateButtonUI();
   updateControlsState();
   syncSourceMuteControlsUI();
+  if (!shouldShowDiscardRecordingControl(state)) {
+    closeDiscardQuestion();
+  }
   if (typeof renderUpdateUi === 'function') {
     renderUpdateUi();
   }
@@ -457,10 +460,10 @@ function updateButtonUI() {
       button.classList.add('processing');
       button.disabled = true;
       icon.textContent = '⏳';
-      text.textContent = 'Cancelling…';
+      text.textContent = 'Discarding…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = 'Cancelling recording…';
+      statusText.textContent = 'Discarding recording…';
       break;
 
     case 'countdown':

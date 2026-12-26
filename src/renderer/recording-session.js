@@ -9,6 +9,9 @@ let parakeetPreRecordCheckInFlight = false;
 let startRecordingEpoch = 0;
 /** Set when the user confirms Discard during starting/countdown/preflight. */
 let discardRequestedForStart = false;
+/** From a click on Discard until its answer is known, so that a second click does nothing. */
+let discardDecisionPending = false;
+let discardQuestionOpen = false;
 const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
 const COUNTDOWN_SECONDS = 3;
 let currentAudioFile = null;
@@ -425,7 +428,7 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
           return;
         }
         addLog(
-          `Could not confirm cancel after a discarded start: ${cancelOutcome.message}`,
+          `Could not confirm the discard of a start: ${cancelOutcome.message}`,
           'error',
         );
         setTranscriptMessage(cancelOutcome.message, true);
@@ -440,11 +443,11 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
         return;
       }
       addLog(
-        `Could not confirm cancel after a discarded start: ${error.message}`,
+        `Could not confirm the discard of a start: ${error.message}`,
         'error',
       );
       setTranscriptMessage(
-        error.message || 'Could not confirm that the recording was cancelled.',
+        error.message || 'Could not confirm that the recording was discarded.',
         true,
       );
       currentAudioFile = null;
@@ -462,7 +465,7 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
   if (!isCurrentStartAttempt()) {
     return;
   }
-  addLog('Recording cancelled during startup.', 'warning');
+  addLog('Recording discarded during startup.', 'warning');
   currentAudioFile = null;
   currentRecordingDurationSeconds = 0;
   setIdleIfCurrentStart();
@@ -684,20 +687,89 @@ async function lookForUnsavedRecording() {
   await loadMeetingHistory();
 }
 
+/** What main says about the recorder now, or null when it does not answer. */
+async function readMainRecordingState() {
+  try {
+    return (await window.electronAPI.getRecordingState()) || null;
+  } catch (error) {
+    console.warn('Could not read the recording state for a discard:', error);
+    return null;
+  }
+}
+
+/** Closes the discard question with "Keep recording", and no question of another feature. */
+function closeDiscardQuestion() {
+  if (discardQuestionOpen) closeQuestionDialog();
+}
+
+async function askToDiscardRecording() {
+  discardQuestionOpen = true;
+  try {
+    return await showQuestionDialog({
+      title: 'Discard this recording?',
+      message: 'The audio will be deleted. It cannot be recovered.',
+      actions: [
+        { id: 'keep', label: 'Keep recording', kind: 'secondary' },
+        { id: 'discard', label: 'Discard recording', kind: 'danger' },
+      ],
+      cancelId: 'keep',
+      focusId: 'keep',
+    }) === 'discard';
+  } finally {
+    discardQuestionOpen = false;
+  }
+}
+
+/**
+ * True when the recording may be thrown away now. The page runs on while the question is open, so
+ * the recording can end meanwhile. Then it is saved as usual, whatever the answer was.
+ */
+async function confirmDiscardRecording(isSameRecording) {
+  if (recordingState !== 'recording') {
+    // The countdown on the screen can lag behind the recorder, so main says whether audio is kept.
+    const mainState = await readMainRecordingState();
+    if (mainState?.state === 'idle' || mainState?.state === 'starting') return isSameRecording();
+    if (!isSameRecording()) return false;
+  }
+  if (!await askToDiscardRecording()) return false;
+
+  const mainState = await readMainRecordingState();
+  if (!mainState && isSameRecording()) {
+    setTranscriptMessage('The recording was not discarded, because AvaNevis could not check its state. Try again.', true);
+    return false;
+  }
+  const runsInMain = mainState?.state === 'recording'
+    ? activeRecordingSessionId == null || mainState.sessionId === activeRecordingSessionId
+    // A start that is tried again: main has no recorder yet, or one that keeps no audio.
+    : recordingState !== 'recording' && ['idle', 'starting'].includes(mainState?.state);
+  if (runsInMain && isSameRecording()) return true;
+  addLog('The recording ended before it was discarded, so it is kept.', 'warning');
+  return false;
+}
+
 async function discardRecording() {
-  if (!shouldShowDiscardRecordingControl(recordingState)) {
+  if (discardDecisionPending || !shouldShowDiscardRecordingControl(recordingState)) {
     return;
   }
 
-  const confirmed = window.confirm(
-    'Cancel this recording? The audio will not be saved.',
+  const epoch = startRecordingEpoch;
+  const sessionId = activeRecordingSessionId;
+  const isSameRecording = () => (
+    epoch === startRecordingEpoch
+    && (sessionId == null || sessionId === activeRecordingSessionId)
+    && shouldShowDiscardRecordingControl(recordingState)
   );
-  if (!confirmed) {
-    return;
+  discardDecisionPending = true;
+  try {
+    if (!await confirmDiscardRecording(isSameRecording) || !isSameRecording()) {
+      return;
+    }
+  } finally {
+    discardDecisionPending = false;
   }
 
   try {
-    addLog('Cancelling recording…');
+    addLog('Discarding recording…');
     discardRequestedForStart = true;
     startRecordingEpoch += 1;
     cancelActiveCountdown();
@@ -714,8 +786,8 @@ async function discardRecording() {
       sessionId: activeRecordingSessionId,
     });
     if (result?.cancelled === true && result?.success !== false) {
-      addLog('Recording cancelled. Nothing was saved.', 'warning');
-      setTranscriptMessage('Recording cancelled. Nothing was saved.', false);
+      addLog('Recording discarded. Nothing was saved.', 'warning');
+      setTranscriptMessage('Recording discarded. Nothing was saved.', false);
       currentAudioFile = null;
       currentRecordingDurationSeconds = 0;
       activeRecordingTranscriptionSelection = null;
@@ -725,14 +797,14 @@ async function discardRecording() {
       return;
     }
 
-    addLog('Cancel finished without a confirmation from the recorder.', 'warning');
+    addLog('Discard finished without a confirmation from the recorder.', 'warning');
     activeRecordingAudioOnly = false;
     await showStateAfterFailedCommand('cancelling');
   } catch (error) {
     console.error('Failed to discard recording:', error);
-    addLog(`Cancel failed: ${error.message}`, 'error');
+    addLog(`Discard failed: ${error.message}`, 'error');
     if (isRecordingStopInProgressError(error)) {
-      setTranscriptMessage('Recording is already stopping and cannot be cancelled.', true);
+      setTranscriptMessage('The recording is already stopping and cannot be discarded.', true);
       // First-wins: stop owns the UI — move to stopping and poll until idle.
       if (Number.isFinite(recordingStartTime)) {
         frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
@@ -746,7 +818,7 @@ async function discardRecording() {
       const result = error && error.result;
       const audioPath = result && (result.audioPath || result.outputPath);
       setTranscriptMessage(
-        'Cancel could not discard the recording because a file was already saved. Check History.',
+        'The recording could not be discarded because a file was already saved. Check History.',
         true,
       );
       if (audioPath) {
@@ -764,6 +836,9 @@ async function discardRecording() {
       audioVisualizer.stop();
     }
     await showStateAfterFailedCommand('cancelling');
+    if (isRecordingDiscardIncompleteError(error)) {
+      setTranscriptMessage(stripIpcErrorPrefix(error.message), true);
+    }
   }
 }
 
@@ -947,6 +1022,7 @@ function setupRecordingProgressEvents() {
       return;
     }
     rendererQuitCommitted = true;
+    closeDiscardQuestion();
     if (closeSummaryLanguageConfirmation) closeSummaryLanguageConfirmation(null);
       updateButtonUI();
       updateControlsState();
@@ -1058,6 +1134,7 @@ function setupCaptureEvents() {
       }
     } else if (warning.code === 'DESKTOP_ONLY_SOURCE_LOST' && recordingState === 'recording') {
       statusText.textContent = 'Desktop audio was lost. Saving the recording…';
+      closeDiscardQuestion();
     } else if (recordingState === 'initializing' || recordingState === 'countdown') {
       statusText.textContent = warning.message;
     }

@@ -221,8 +221,8 @@ test('buildTrayView returns idle, starting, recording, and stopping labels', () 
 
   assert.deepEqual(buildTrayView({ state: 'cancelling', startedAt: 1_000 }, 3_724_000), {
     title: '',
-    tooltip: 'AvaNevis - Cancelling recording',
-    statusLabel: 'Cancelling recording…',
+    tooltip: 'AvaNevis - Discarding recording',
+    statusLabel: 'Discarding recording…',
     trayImage: 'idle',
   });
 });

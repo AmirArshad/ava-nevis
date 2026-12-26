@@ -96,8 +96,8 @@ function buildTrayView(captureState, now = Date.now()) {
   if (state === 'cancelling') {
     return {
       title: '',
-      tooltip: 'AvaNevis - Cancelling recording',
-      statusLabel: 'Cancelling recording…',
+      tooltip: 'AvaNevis - Discarding recording',
+      statusLabel: 'Discarding recording…',
       trayImage: 'idle',
     };
   }

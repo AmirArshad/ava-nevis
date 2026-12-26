@@ -735,6 +735,7 @@ function createHydrationCompositionContext({ mainProbe, recoveryProbe } = {}) {
     recordingHydrationFailed: false,
     rendererQuitCommitted: false,
     closeSummaryLanguageConfirmation: null,
+    closeDiscardQuestion() {},
     isInitializing: false,
     recoveryPromptOpen: false,
     recordingState: 'idle',
