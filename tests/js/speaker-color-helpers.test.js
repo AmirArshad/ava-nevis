@@ -137,18 +137,21 @@ const values = (selector, property) => new Set([...SHEETS.matchAll(/([^{};]+)\{(
   .filter(([, selectors]) => selector.test(selectors))
   .flatMap(([, , body]) => [...body.matchAll(new RegExp(`(?:^|;)\\s*(?:${property}):\\s*([^;]+)`, 'g'))].map((match) => match[1].trim())));
 
-test('every colour of a name is readable on its fill, and no state changes the fill or makes it paler', () => {
+test('every colour of a name is readable where it stands, also in a cited part, and no state makes it paler', () => {
   const NAME = /\.(?:history-transcript-speaker|history-speaker-chip|linked-speaker|speaker-tone-\d)(?![\w-])(?!::)/;
-  assert.deepEqual([...values(NAME, 'background|background-color')], ['var(--surface-2)']);
+  assert.deepEqual([...values(NAME, 'background|background-color')], ['transparent']);
   assert.deepEqual([...values(NAME, 'opacity|filter')], []);
   const colors = values(NAME, 'color');
   assert.deepEqual([...colors].sort(), ['var(--accent-strong)', 'var(--emerald)', 'var(--sky)', 'var(--text-secondary)']);
-  const ratios = Object.fromEntries([...colors].map((color) => [color.slice(6, -1), contrast(token(color), token('var(--surface-2)')).toFixed(2)]));
-  assert.deepEqual(ratios, { 'text-secondary': '8.34', sky: '7.22', emerald: '5.87', 'accent-strong': '9.26' });
-  // The names beside the fields stand on the bar itself.
-  assert.deepEqual([...values(/^\s*#history-speaker-bar\s*$/, 'background')], ['var(--surface-1)']);
+  // A name has no fill of its own: it stands on the pane, or on the tint that a cited part lays over it.
+  const [cited] = values(/\.history-transcript-segment\.is-citation-highlight\s*$/, 'background');
+  const share = Number(/^rgba\(var\(--accent-rgb\), ([\d.]+)\)$/.exec(cited)[1]);
+  const parts = (hex) => hex.match(/^#(..)(..)(..)$/).slice(1).map((part) => parseInt(part, 16));
+  const pane = token('var(--surface-1)');
+  const accent = parts(token('var(--accent)'));
+  const tinted = `#${parts(pane).map((part, at) => Math.round(part + (accent[at] - part) * share).toString(16).padStart(2, '0')).join('')}`;
   for (const color of colors) {
-    for (const fill of ['var(--surface-1)', 'var(--surface-2)']) assert.ok(contrast(token(color), token(fill)) >= 4.5, `${color} on ${fill}`);
+    for (const fill of [pane, tinted]) assert.ok(contrast(token(color), fill) >= 4.5, `${color} on ${fill}`);
   }
 });
 

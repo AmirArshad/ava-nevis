@@ -1152,8 +1152,37 @@
             </div>
 
             <section class="card recording-section">
-              <div class="recording-header">
-                <h2>Record Audio</h2>
+              <h2 class="sr-only">Record Audio</h2>
+              <div class="recording-controls-row">
+                <div class="controls-group">
+                  <div class="record-split-control">
+                    <button id="record-btn" class="record-button idle">
+                      <span class="button-icon">▶</span>
+                      <span class="button-text">Start Recording</span>
+                    </button>
+                    <button id="record-mode-toggle" class="record-mode-toggle" type="button"
+                      aria-label="Choose recording source" aria-haspopup="menu"
+                      aria-controls="record-mode-menu" aria-expanded="false">
+                      ▾
+                    </button>
+                    <div id="record-mode-menu" class="record-mode-menu" role="menu"
+                      aria-labelledby="record-mode-toggle" hidden>
+                      <button type="button" role="menuitem" data-capture-mode="mic-only">Record mic only</button>
+                      <button type="button" role="menuitem" data-capture-mode="desktop-only">Record desktop only</button>
+                    </div>
+                  </div>
+                  <div class="timer" id="timer">00:00</div>
+                  <button
+                    type="button"
+                    id="discard-recording-btn"
+                    class="record-button discard-recording-btn"
+                    hidden
+                  >
+                    <span class="button-icon">✕</span>
+                    <span class="button-text">Discard</span>
+                  </button>
+                </div>
+
                 <div class="recording-header-right">
                   <div class="recording-tag-anchor">
                     <button
@@ -1181,37 +1210,6 @@
                     <div class="status-indicator" id="status-indicator"></div>
                     <span id="status-text">Ready</span>
                   </div>
-                </div>
-              </div>
-
-              <div class="recording-controls-row">
-                <div class="controls-group">
-                  <div class="record-split-control">
-                    <button id="record-btn" class="record-button idle">
-                      <span class="button-icon">▶</span>
-                      <span class="button-text">Start Recording</span>
-                    </button>
-                    <button id="record-mode-toggle" class="record-mode-toggle" type="button"
-                      aria-label="Choose recording source" aria-haspopup="menu"
-                      aria-controls="record-mode-menu" aria-expanded="false">
-                      ▾
-                    </button>
-                    <div id="record-mode-menu" class="record-mode-menu" role="menu"
-                      aria-labelledby="record-mode-toggle" hidden>
-                      <button type="button" role="menuitem" data-capture-mode="mic-only">Record mic only</button>
-                      <button type="button" role="menuitem" data-capture-mode="desktop-only">Record desktop only</button>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    id="discard-recording-btn"
-                    class="record-button discard-recording-btn"
-                    hidden
-                  >
-                    <span class="button-icon">✕</span>
-                    <span class="button-text">Discard</span>
-                  </button>
-                  <div class="timer" id="timer">00:00</div>
                 </div>
 
                 <!-- Audio Visualizer -->
@@ -1287,77 +1285,77 @@
                   </div>
                 </div>
               </div>
-
-              <!-- Recent recordings and transcription work -->
-              <div class="home-activity" id="home-activity">
-                <div
-                  id="resume-pending-banner"
-                  class="resume-pending-banner"
-                  style="display: none"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <span id="resume-pending-banner-text" class="resume-pending-banner-text"></span>
-                  <button type="button" id="resume-pending-btn" class="btn btn-small btn-primary">
-                    Resume pending transcriptions
-                  </button>
-                </div>
-                <div class="activity-header">
-                  <h3>Recent recordings</h3>
-                </div>
-                <div
-                  id="background-transcription-tip"
-                  class="background-transcription-tip"
-                  style="display: none"
-                  hidden
-                  role="status"
-                >
-                  <span id="background-transcription-tip-text"></span>
-                  <button type="button" id="background-transcription-tip-dismiss" class="btn btn-small">
-                    Got it
-                  </button>
-                </div>
-                <div
-                  id="soft-queue-depth-warning"
-                  class="soft-queue-depth-warning"
-                  style="display: none"
-                  hidden
-                  role="status"
-                ></div>
-                <div class="activity-list" id="activity-list" role="list">
-                  <p class="placeholder" id="activity-empty">
-                    Start a recording above or import a file to see it here.
-                  </p>
-                </div>
-                <div
-                  id="activity-completion-toast"
-                  class="activity-completion-toast"
-                  hidden
-                >
-                  <span id="activity-completion-message"></span>
-                  <button type="button" id="activity-completion-name-speakers" class="btn btn-small" hidden>Name speakers</button>
-                </div>
-              </div>
-
-              <!-- Developer Console (collapsible drawer) -->
-              <div class="dev-console" id="dev-console">
-                <button
-                  type="button"
-                  class="dev-console-toggle"
-                  id="dev-console-toggle"
-                  aria-expanded="false"
-                  aria-controls="dev-console-body"
-                >
-                  <span class="dev-console-label">Developer Console</span>
-                  <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="6 9 12 15 18 9"/>
-                  </svg>
-                </button>
-                <div class="dev-console-body" id="dev-console-body">
-                  <div class="progress-log" id="progress-log"></div>
-                </div>
-              </div>
             </section>
+
+            <!-- Recent recordings and transcription work -->
+            <div class="card home-activity" id="home-activity">
+              <div
+                id="resume-pending-banner"
+                class="resume-pending-banner"
+                style="display: none"
+                role="status"
+                aria-live="polite"
+              >
+                <span id="resume-pending-banner-text" class="resume-pending-banner-text"></span>
+                <button type="button" id="resume-pending-btn" class="btn btn-small btn-primary">
+                  Resume pending transcriptions
+                </button>
+              </div>
+              <div class="activity-header">
+                <h3>Recent recordings</h3>
+              </div>
+              <div
+                id="background-transcription-tip"
+                class="background-transcription-tip"
+                style="display: none"
+                hidden
+                role="status"
+              >
+                <span id="background-transcription-tip-text"></span>
+                <button type="button" id="background-transcription-tip-dismiss" class="btn btn-small">
+                  Got it
+                </button>
+              </div>
+              <div
+                id="soft-queue-depth-warning"
+                class="soft-queue-depth-warning"
+                style="display: none"
+                hidden
+                role="status"
+              ></div>
+              <div class="activity-list" id="activity-list" role="list">
+                <p class="placeholder" id="activity-empty">
+                  Start a recording above or import a file to see it here.
+                </p>
+              </div>
+              <div
+                id="activity-completion-toast"
+                class="activity-completion-toast"
+                hidden
+              >
+                <span id="activity-completion-message"></span>
+                <button type="button" id="activity-completion-name-speakers" class="btn btn-small" hidden>Name speakers</button>
+              </div>
+            </div>
+
+            <!-- Developer Console (collapsible drawer) -->
+            <div class="card dev-console" id="dev-console">
+              <button
+                type="button"
+                class="dev-console-toggle"
+                id="dev-console-toggle"
+                aria-expanded="false"
+                aria-controls="dev-console-body"
+              >
+                <span class="dev-console-label">Developer Console</span>
+                <svg class="chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </button>
+              <div class="dev-console-body" id="dev-console-body">
+                <div class="progress-log" id="progress-log"></div>
+              </div>
+            </div>
           </div>
 
           <!-- History Tab -->

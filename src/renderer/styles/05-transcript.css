@@ -62,13 +62,14 @@
 .meeting-transcript {
   flex: 1;
   overflow-y: auto;
-  padding: 28px 32px 40px;
+  /* The text begins at the edge of the title and the player above it. */
+  padding: var(--space-3) var(--space-5) var(--space-6);
   color: var(--text-primary);
   line-height: 1.72;
   font-size: 15px;
   letter-spacing: -0.005em;
-  max-width: 760px;
-  margin: 0 auto;
+  max-width: 808px;
+  margin: 0 auto 0 0;
   width: 100%;
 }
 
@@ -129,10 +130,8 @@
 }
 
 .history-transcript-segment {
-  /* 22px from the text of one segment to the time of the next, the line between them included. */
-  padding: 0 0 8px;
-  margin-bottom: 13px;
-  border-bottom: 1px solid var(--hairline-soft);
+  /* The room between two segments parts them. No line does. */
+  margin-bottom: 20px;
   /* Three hours are thousands of segments. Only the ones in sight are laid out, or each change of the spoken one
      would lay out all of them. The clip margin leaves room for the focus ring. */
   content-visibility: auto;
@@ -141,7 +140,6 @@
 }
 
 .history-transcript-segment:last-child {
-  border-bottom: none;
   margin-bottom: 0;
 }
 
@@ -185,42 +183,35 @@
 #meeting-transcript.markdown-body > p:not(.placeholder),
 #meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li) {
   font-size: 13.8px;
+  font-weight: 350;
 }
 
 .history-transcript-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
 }
 
 .history-transcript-timestamp,
 .history-transcript-speaker {
   display: inline-flex;
   align-items: center;
-  border-radius: var(--r-pill);
-  font-size: 11.5px;
-  font-weight: 600;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.3;
+  padding: 2px 0;
 }
 
 .history-transcript-timestamp {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border: 1px solid rgba(var(--accent-rgb), 0.18);
-  padding: 2px 8px;
 }
 
-.history-transcript-speaker {
-  color: var(--text-secondary);
-  background: var(--surface-2);
-  border: 1px solid var(--hairline-strong);
-  padding: 2px 9px;
-}
-
-/* Opaque fill and no colour change in any state: the name stays readable, also in a cited part. */
 .linked-speaker.speaker-tone-1 {
   color: var(--sky);
 }
@@ -246,11 +237,10 @@
   vertical-align: 1px;
 }
 
-/* The spoken segment has a filled time with a triangle. The left edge belongs to citations, the marked words to search. */
+/* The spoken segment has its time in the accent with a triangle. The left edge belongs to citations, the marked words to search. */
 .history-transcript-segment[aria-current="true"] button.history-transcript-timestamp {
-  color: var(--surface-0);
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+  font-weight: 700;
 }
 
 .history-transcript-segment[aria-current="true"] .history-transcript-timestamp::before {
@@ -273,7 +263,8 @@ button.history-transcript-speaker {
 }
 
 button.history-transcript-speaker:hover {
-  border-color: currentColor;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 #history-speaker-bar {
@@ -282,9 +273,7 @@ button.history-transcript-speaker:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  padding: 4px var(--space-5);
-  background: var(--surface-1);
-  border-bottom: 1px solid var(--hairline-soft);
+  padding: var(--space-2) var(--space-5) 0;
 }
 
 #history-speaker-bar[hidden],
@@ -319,8 +308,8 @@ button.history-transcript-speaker:hover {
 #history-speaker-bar .history-speaker-header h4 {
   flex: none;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 500;
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
@@ -351,19 +340,10 @@ button.history-transcript-speaker:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   height: 24px;
-  padding: 0 8px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--hairline-soft);
+  padding: 0 4px;
   font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 22px;
+  line-height: 24px;
   cursor: pointer;
-  transition: border-color 120ms ease;
-}
-
-#history-speaker-chips .history-speaker-chip:hover {
-  border-color: currentColor;
 }
 
 #history-speaker-chips .history-speaker-chip:focus-visible,
@@ -376,7 +356,7 @@ button.history-transcript-speaker:hover {
   flex: none;
   font-size: 11px;
   font-weight: 500;
-  color: var(--accent);
+  color: var(--text-secondary);
   white-space: nowrap;
 }
 
@@ -400,7 +380,7 @@ button.history-transcript-speaker:hover {
 }
 
 #history-speaker-toggle {
-  margin-inline-start: auto;
+  margin-inline: auto -8px;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -408,8 +388,16 @@ button.history-transcript-speaker:hover {
   height: 26px;
   min-height: 26px;
   padding: 0 8px;
-  font-size: 11px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
   white-space: nowrap;
+}
+
+#history-speaker-toggle:hover {
+  background: var(--surface-3);
+  color: var(--text-primary);
 }
 
 .history-speaker-toggle-chevron {

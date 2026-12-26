@@ -495,7 +495,7 @@ function renderHistoryTranscriptMarkdown(
       timestamp.setAttribute('dir', 'ltr');
       timestamp.addEventListener('click', () => seekMeetingAudio(startSec));
       timestamp.className = 'history-transcript-timestamp';
-      timestamp.textContent = `[${segment.start} - ${segment.end}]`;
+      timestamp.textContent = `${segment.start} – ${segment.end}`;
       meta.appendChild(timestamp);
     }
 

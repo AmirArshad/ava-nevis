@@ -420,13 +420,9 @@ test('renderer visual foundation includes responsive History and reduced-motion 
   );
 });
 
-test('responsive recording controls stay grouped when the visualizer stacks', () => {
+test('responsive recording controls stay grouped in a narrow window', () => {
   const css = readStyles();
 
-  assert.match(
-    css,
-    /@media\s*\(max-width:\s*880px\)[\s\S]*?\.controls-group\s*\{\s*justify-content:\s*flex-start;\s*width:\s*100%;\s*\}/,
-  );
   assert.match(
     css,
     /@media\s*\(max-width:\s*640px\)[\s\S]*?\.controls-group\s*\{[\s\S]*?justify-content:\s*flex-start;/,
@@ -539,7 +535,6 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
   assert.match(css, /#audio-visualizer\s+\.track-mute-btn\.is-muted/);
   assert.match(css, /#recording-presence\.is-all-muted/);
   assert.match(css, /\.status-indicator\.muted/);
-  assert.match(css, /@media\s*\(max-width:\s*880px\)[\s\S]*?flex-flow:\s*column nowrap;[\s\S]*?#audio-visualizer\s*\{[\s\S]*?flex:\s*0 0 auto;/);
 
   // Mobile chat drawer scrim/sidebar outrank .chat-scope-popover (z-index: 30), and new controls meet 24px target height.
   assert.match(css, /\.chat-sidebar-scrim:not\(\[hidden\]\)[\s\S]*?z-index:\s*35;/);

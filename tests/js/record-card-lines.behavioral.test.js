@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage } = require('./renderer-page-helpers');
 
-/** A page with a Record card as index.html has it: head, controls, Activity. */
+/** A page with a Record card as index.html has it: head and controls. */
 function open() {
   const loaded = loadRendererPage();
   const { document, page } = loaded;
@@ -26,16 +26,16 @@ function open() {
   const tag = document.createElement('div');
   tag.className = 'recording-tag-anchor';
   headRight.append(tag);
-  card.append(headRight, controls, document.getElementById('home-activity'));
+  card.append(headRight, controls);
   return { ...loaded, card, controls, headRight, lines: () => page.ensureRecordCardLines() };
 }
 
-test('the lines stand between the controls and Activity, in one order, and the time left leads the head', () => {
+test('the lines stand under the controls, in one order, and the time left leads the head', () => {
   const { card, headRight, lines } = open();
   const built = lines();
   const container = card.children[2];
   assert.deepEqual(card.children.map((child) => child.className || child.id), [
-    'recording-header-right', 'recording-controls-row', 'record-card-lines', 'home-activity',
+    'recording-header-right', 'recording-controls-row', 'record-card-lines',
   ]);
   assert.deepEqual(container.children, [built.sourceLoss, built.storage, built.result, built.nextStop]);
   assert.deepEqual(container.children.map((line) => [line.className, line.getAttribute('role')]), [
@@ -49,7 +49,7 @@ test('the lines stand between the controls and Activity, in one order, and the t
   // Every line starts empty, and a second call builds nothing new.
   assert.deepEqual(Object.values(built).map((line) => line.childNodes.length), [0, 0, 0, 0, 0]);
   assert.equal(lines(), built);
-  assert.equal(card.children.length, 4);
+  assert.equal(card.children.length, 3);
 });
 
 test('a line takes words or nodes, and nothing empties it', () => {

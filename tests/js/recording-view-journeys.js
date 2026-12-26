@@ -827,27 +827,55 @@ async function lowAndNarrow() {
   await pause(60);
   const wide = (element) => element.scrollWidth - element.clientWidth;
   return {
-    controlsStay: controls() === before, high: box().height >= 440,
+    controlsStay: controls() === before, high: document.getElementById('meeting-transcript').getBoundingClientRect().height >= 100,
     header: document.querySelector('.activity-header').checkVisibility(), back: document.querySelector('.home-recording-back').checkVisibility(),
-    overflow: [wide(document.querySelector('.home-recording')), wide(document.querySelector('.recording-section'))],
+    overflow: [wide(document.querySelector('.home-recording')), wide(document.querySelector('.app-content'))],
   };
 }
 lowAndNarrow.size = [900, 700];
 
-/** Without a recording the box is as tall as with some, so that the Developer Console stands at the bottom. */
-async function emptyHome() {
+/**
+ * Recorder, list and Developer Console are three cards, one under the other to the bottom of the page. Only the list
+ * and the text of a recording scroll, in the window the app opens with and with every line of the recorder filled.
+ */
+async function threeCards() {
   const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
   const look = () => {
-    const [section, box, drawer] = ['.recording-section', '#home-activity', '.dev-console'].map(rect);
-    return { between: Math.round(drawer.top - box.bottom), below: Math.round(section.bottom - drawer.bottom) };
+    const [recorder, box, drawer, page] = ['.recording-section', '#home-activity', '.dev-console', '#record-tab'].map(rect);
+    return [box.top - recorder.bottom, drawer.top - box.bottom, page.bottom - drawer.bottom].map(Math.round);
   };
+  const scrolls = () => ['.app-content', '#record-tab', '.recording-section', '#home-activity', '.home-recording'].filter((selector) => {
+    const element = document.querySelector(selector);
+    return /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight;
+  });
   const full = look();
+  await openOnHome('r2');
+  const open = { gaps: look(), scrolls: scrolls(), text: rect('#meeting-transcript').height >= 140 };
+  setRecordCardLine('storage', 'The disk is almost full.');
+  setRecordCardLine('result', 'The last recording was saved.');
+  const withLines = { gaps: look(), scrolls: scrolls() };
+  document.getElementById('record-mode-toggle').click();
+  const last = document.querySelector('#record-mode-menu button:last-child');
+  const { left, bottom } = last.getBoundingClientRect();
+  const menuOnTop = document.elementFromPoint(left + 5, bottom - 5) === last;
+  document.getElementById('record-mode-toggle').click();
+  // What a person aims at stays where it is when a recording starts and ends.
+  const controls = () => ['#record-btn', '#timer', '#recording-tag-btn'].map(rect).map(({ left, top }, index) => [index < 2 && Math.round(left), Math.round(top)].join());
+  const idle = controls();
+  const moved = [];
+  for (const state of ['starting', 'recording', 'stopping', 'recording', 'cancelling', 'idle']) {
+    setRecordingState(state);
+    await pause(20);
+    if (controls().join(' ') !== idle.join(' ')) moved.push([state, ...controls()]);
+  }
+  await closeRecording();
   window.__recordingView.library.clear();
   await loadMeetingHistory();
   await until(() => document.getElementById('activity-empty'), 'the sentence of an empty list');
   const [says, action, box] = ['#activity-empty', '#activity-empty + .btn', '#activity-list'].map(rect);
-  return { full, empty: look(), inside: says.top >= box.top && action.bottom <= box.bottom };
+  return { full, open, withLines, menuOnTop, moved, empty: look(), inside: says.top >= box.top && action.bottom <= box.bottom };
 }
+threeCards.size = [1180, 738];
 
 /** While a recording runs its row stands first, and the record button says "Stop": the focus must not land there. */
 async function focusDuringACapture() {
@@ -1014,6 +1042,6 @@ module.exports = {
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
   openingOnHome, leavingBeforeThePlaceStands, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
-  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, emptyHome,
+  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, threeCards,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

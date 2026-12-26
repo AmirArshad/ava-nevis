@@ -3,28 +3,11 @@
    ============================================================================ */
 
 .recording-section {
+  /* Its menus open over the card below. */
+  z-index: 1;
   display: flex;
+  flex: none;
   flex-direction: column;
-  flex: 1;
-  padding: 18px;
-  gap: 16px;
-  min-height: 0;
-}
-
-.recording-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-
-.recording-header h2 {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 
 .recording-status {
@@ -35,10 +18,6 @@
   font-size: 12px;
   line-height: 1.25;
   color: var(--text-secondary);
-  background: var(--surface-2);
-  padding: 4px 10px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--hairline);
   overflow-wrap: anywhere;
 }
 
@@ -95,11 +74,12 @@
   }
 }
 
+/* One line: the buttons and the timer, and at the end the time left, the tag and the status. The sound stands below. */
 .recording-controls-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
 }
 
 .controls-group {
@@ -166,7 +146,9 @@
 }
 
 /* ---- Record button (premium) ---- */
-.record-split-control { display: inline-flex; position: relative; align-items: stretch; }
+/* As wide with Stop as with Start and its arrow, so that the timer beside it stays in its place. */
+.record-split-control { display: inline-flex; position: relative; align-items: stretch; min-width: 206px; }
+.record-split-control #record-btn { flex: 1 0 auto; }
 .record-split-control .record-button {
   min-width: 172px;
   border-radius: var(--r-xs) 0 0 var(--r-xs);
@@ -287,18 +269,15 @@
 #audio-visualizer {
   --track-label-width: 144px;
   display: flex;
-  flex-direction: column;
-  flex: 1 1 300px;
-  min-width: 280px;
-  margin-left: auto;
-  padding-left: var(--space-4);
-  border-left: 1px solid var(--hairline);
-  gap: var(--space-2);
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
 }
 
 #audio-visualizer .visualizer-track:not([hidden]) {
   --trace-rgb: var(--accent-rgb);
   display: grid;
+  flex: 1 1 340px;
   grid-template-columns: var(--track-label-width) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
@@ -467,7 +446,7 @@
 .record-card-lines {
   display: flex;
   flex-direction: column;
-  margin-top: calc(-1 * var(--space-4));
+  margin-top: calc(-1 * var(--recorder-gap));
 }
 
 .record-card-line {
@@ -477,7 +456,7 @@
 }
 
 .record-card-line:not(:empty) {
-  margin-top: var(--space-4);
+  margin-top: var(--recorder-gap);
 }
 
 /* Recording time left, in the head of the card. */
@@ -525,7 +504,7 @@
 /* Storage: almost full, or a save that failed for space. A recording that failed looks the same. */
 .record-storage-notice:not(:empty),
 .record-result.is-failed:not(:empty) {
-  padding: 12px;
+  padding: 8px 12px;
   border-radius: var(--r-sm);
   background: var(--amber-soft);
   color: var(--amber);
@@ -642,7 +621,7 @@
 }
 
 /* ============================================================================
-   Home: Recent recordings
+   Home: Recent recordings, the card between the recorder and the Developer Console. It takes the height they leave.
    ============================================================================ */
 
 .home-activity {
@@ -650,9 +629,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  margin-block: var(--space-3);
   background: var(--surface-2);
-  border-radius: var(--r-md);
-  border: 1px solid var(--hairline);
   overflow: hidden;
   position: relative;
 }
@@ -678,7 +656,7 @@
 }
 
 .activity-header {
-  padding: 9px 14px;
+  padding: 9px var(--space-4);
   background: var(--surface-1);
   border-bottom: 1px solid var(--hairline);
   display: flex;
@@ -689,19 +667,18 @@
 .activity-header h3 {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+  letter-spacing: normal;
   margin: 0;
 }
 
 .activity-list {
-  padding: 12px 14px 18px;
+  padding: var(--space-2);
   overflow-y: auto;
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 2px;
 }
 
 #home-activity #activity-empty {
@@ -722,14 +699,12 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  background: var(--surface-1);
-  border: 1px solid var(--hairline);
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
 }
 
-.activity-row.is-failed {
-  border-color: color-mix(in srgb, var(--crimson) 35%, var(--hairline));
-  background: color-mix(in srgb, var(--crimson) 6%, var(--surface-1));
+.activity-row:hover {
+  background: var(--surface-3);
 }
 
 /* The open recording looks as it does in History. */
@@ -802,11 +777,9 @@ button.activity-row-open:focus-visible::after {
   display: inline-flex;
   align-items: center;
   min-height: 20px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
   line-height: 1.2;
-  text-transform: uppercase;
   padding: 2px 7px;
   border-radius: 999px;
   background: #3a4f66;
@@ -858,8 +831,20 @@ button.activity-row-open:focus-visible::after {
   flex-shrink: 0;
 }
 
+/* Help for one row, never louder than the button that records. */
+.activity-row-action.btn-primary {
+  border-color: var(--hairline-strong);
+  background: transparent;
+  color: var(--accent-strong);
+}
+
+.activity-row-action.btn-primary:hover:not(:disabled) {
+  background: var(--surface-4);
+}
+
 .activity-show-all {
   align-self: center;
+  margin-block: var(--space-2);
 }
 
 .background-transcription-tip,
@@ -882,13 +867,16 @@ button.activity-row-open:focus-visible::after {
 
 .activity-completion-toast {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  max-width: calc(100% - 2 * var(--space-3));
+  box-sizing: border-box;
   padding: 10px 12px;
   border-radius: var(--r-sm);
-  background: #1f6b52;
-  color: #fff;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-4);
+  box-shadow: var(--shadow-3);
+  color: var(--text-primary);
   font-size: 13px;
   opacity: 0;
   visibility: hidden;

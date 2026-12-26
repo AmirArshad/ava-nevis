@@ -33,13 +33,7 @@ function ensureRecordCardLines() {
     container.append(line);
     nodes[name] = line;
   }
-  const card = document.querySelector('.recording-section');
-  const activity = document.getElementById('home-activity');
-  if (card && activity && activity.parentElement === card) {
-    card.insertBefore(container, activity);
-  } else if (card) {
-    card.append(container);
-  }
+  document.querySelector('.recording-section')?.append(container);
 
   // The time left changes by itself, so it is not announced.
   nodes.timeLeft = document.createElement('span');

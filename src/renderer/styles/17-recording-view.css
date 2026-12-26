@@ -13,7 +13,7 @@
 }
 
 .home-recent.has-open-recording {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
 }
 
 /* The same container as the pane of History, so that the view answers its width in the same way. */
@@ -108,16 +108,37 @@
   }
 }
 
-/* In a low or narrow window the open recording gets a height it can be read in, and the page scrolls. The room for its
-   bar is kept, so that opening a recording moves nothing of the recorder. */
-@media (max-width: 900px), (max-height: 760px) {
-  .recording-section {
+/* Only the list and the text scroll, never the recorder. In a low window, as the app opens, the text gets the line of
+   the heading. */
+@media (max-height: 760px) {
+  .home-activity:has(.has-open-recording) .activity-header {
+    display: none;
+  }
+}
+
+/* Too low for the three cards: the page scrolls as a whole, and each card keeps a height it can be used in. The room
+   for its bar is kept, so that opening a recording moves nothing of the recorder. */
+@media (max-height: 640px) {
+  .app-content:has(#record-tab.active) {
     overflow-y: auto;
     scrollbar-gutter: stable;
   }
 
-  .recording-section > .home-activity:has(.has-open-recording) {
-    flex: 1 0 460px;
+  .app-content:has(#record-tab.active) > .tab-content {
+    flex: 1 0 auto;
+  }
+
+  #record-tab.active {
+    flex: 1;
+    height: auto;
+  }
+
+  .home-activity {
+    flex: 1 0 200px;
+  }
+
+  .home-activity:has(.has-open-recording) {
+    flex-basis: 440px;
   }
 }
 
@@ -137,9 +158,18 @@
   padding-top: var(--space-1);
 }
 
+/* The first tab and the menu stand at the edges that the title and the text have. */
+.history-detail-bar > .history-detail-tabs {
+  gap: 20px;
+}
+
 .history-detail-bar .history-detail-tab-btn {
   height: 32px;
-  padding-block: 0;
+  padding: 0;
+}
+
+.history-detail-bar .history-detail-tab-btn:hover {
+  background: transparent;
 }
 
 .meeting-detail-actions {
@@ -148,14 +178,22 @@
   align-items: center;
   align-self: flex-end;
   gap: 6px;
-  margin: 0 0 2px auto;
+  margin: 0 -6px 2px auto;
 }
 
 .meeting-detail-actions > .btn {
   min-height: 28px;
   padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.meeting-detail-actions > .btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text-primary);
 }
 
 .meeting-detail-actions > [hidden] {
@@ -219,8 +257,12 @@
   outline-offset: -2px !important;
 }
 
+/* One thin ring, so that the title does not look like a field. */
 #meeting-title:focus-visible {
+  outline-width: 1px !important;
+  outline-offset: 4px !important;
   border-radius: var(--r-xs);
+  box-shadow: none !important;
 }
 
 #recording-menu > #delete-meeting {
@@ -435,11 +477,10 @@
   }
 
   .history-detail-bar > .history-detail-tabs {
-    gap: 2px;
+    gap: 12px;
   }
 
   .history-detail-bar .history-detail-tab-btn {
-    padding-inline: 6px;
     font-size: 11px;
   }
 

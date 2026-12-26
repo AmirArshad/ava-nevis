@@ -4,11 +4,7 @@
 
 .dev-console {
   flex-shrink: 0;
-  background: var(--surface-1);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
   overflow: hidden;
-  transition: all 0.25s var(--ease-out);
 }
 
 .dev-console-toggle {
@@ -16,15 +12,13 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 8px 14px;
+  padding: 8px var(--space-4);
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
 }
 
@@ -37,15 +31,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.dev-console-toggle .dev-console-label::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--emerald);
-  box-shadow: 0 0 6px var(--emerald-glow);
 }
 
 .dev-console-toggle .chevron {
@@ -496,11 +481,9 @@
 }
 
 .sidebar-header h3 {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  color: var(--text-secondary);
 }
 
 .sidebar-search {
@@ -851,7 +834,6 @@
 }
 
 .meeting-header {
-  border-bottom: 1px solid var(--hairline);
   flex-shrink: 0;
 }
 
@@ -957,7 +939,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -977,12 +959,12 @@
   gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding: 3px 9px;
-  border: 1px solid var(--hairline-strong);
+  padding: 3px 8px;
+  border: 0;
   border-radius: var(--r-xs);
-  background: var(--surface-3);
-  color: var(--accent-strong);
-  font: 600 11.5px/1.25 var(--font-sans);
+  background: transparent;
+  color: var(--text-secondary);
+  font: 500 12px/1.25 var(--font-sans);
   text-align: start;
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -993,7 +975,8 @@
 }
 
 .recording-engine-btn:hover {
-  background: var(--surface-4);
+  background: var(--surface-3);
+  color: var(--text-primary);
 }
 
 .recording-engine-btn:focus-visible {
@@ -1112,7 +1095,6 @@
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--space-2);
-  border-bottom: 1px solid var(--hairline);
   flex-shrink: 0;
 }
 
