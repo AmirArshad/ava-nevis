@@ -281,6 +281,12 @@ test('M2: saved v0.5.0 macOS MLX lockDigest resolves and resumes onto active bfl
   assert.equal(resolved.ok, true);
   assert.equal(resolved.request.runtimeLockId, activeSpec.runtimeLockId);
 
+  // So does a request saved with the lock of v0.5.1 to v0.5.4.
+  const v051LockId = '5e9c1506d671a51c33efffbd1876065bbc58c3b0b349c6653e6ed93a01838c95';
+  assert.notEqual(v051LockId, activeSpec.runtimeLockId);
+  const resumedV051 = resolver.validateStoredRequest({ ...savedV050Request, runtimeLockId: v051LockId }, MAC);
+  assert.equal(resumedV051.request?.runtimeLockId, activeSpec.runtimeLockId);
+
   // Unknown or foreign digests still fail closed on macOS and on Linux/Windows.
   const foreignMac = resolver.validateStoredRequest({ ...savedV050Request, runtimeLockId: 'a'.repeat(64) }, MAC);
   assert.equal(foreignMac.ok, false);

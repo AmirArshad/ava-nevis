@@ -13,6 +13,13 @@ What moved after v0.5.4, what stayed and why. A line says "proved" only when a r
 | softprops/action-gh-release | 3.1.0 → 3.1.1 | A repeated run no longer fails a complete release. Only a release build proves it. |
 | CrispASR (Qwen3-ASR) | 0.8.60 → 0.8.61 | First upgrade of this runtime. Old installs show Repair, which downloads the runtime only. |
 | llama.cpp (Summaries & Chat) | b13171 → b13368 | Old installs show Repair, which downloads the runtime only: about 656 MB on Windows, 672 MB on Linux, 18 MB on macOS. |
+| Parakeet on the Mac: huggingface-hub | 2.6.0 → 2.8.0 | A download goes on after a dropped connection, and a stalled token request no longer hangs. The three build pins had it already; the lower bound of the four plain requirement files is 2.8.0 too. |
+| Parakeet on the Mac: urllib3 | 2.8.0 → 2.8.1 | Security: CVE-2026-141412 to CVE-2026-141415. |
+| Parakeet on the Mac: parakeet-mlx | 0.8.1 → 0.8.2 | A last window with nothing but overlap is no longer decoded. |
+| Parakeet on the Mac: httpx2, httpcore2, idna, PyYAML, tqdm, Pygments | 2.18.2, 2.18.2, 3.22, 6.0.5, 4.70.2, 2.21.1 | The same versions as the app itself has; Pygments is a patch. |
+
+The Mac lock has a new digest. An older installed Parakeet runtime shows Repair, and a
+recording that waits with a request from an earlier version continues.
 
 ## llama.cpp b13368
 

@@ -119,7 +119,7 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
   }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({
-    'parakeet-mlx': 'cd3cfcd4bfb3cd2ecf6918dc44dbb2ae81a624c020b3afe811544a0cf6e7e889',
+    'parakeet-mlx': '11625f3a01dc7255619355bbb8492c1f02b3cb13206ee8d059f8f621dab8d6ef',
     mlx: '4fbef7eda29f5688e7df12378ebf5c1428d40289d8348f93abf49bbeeadfcbd9',
     'mlx-metal': 'c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787',
   }),
@@ -163,6 +163,7 @@ const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
   [ADAPTERS.MACOS_METAL]: Object.freeze([
     'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7',
     '603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b',
+    '5e9c1506d671a51c33efffbd1876065bbc58c3b0b349c6653e6ed93a01838c95',
   ]),
 });
 
@@ -469,8 +470,8 @@ function assertParakeetLockIntegrity(lock) {
       throw lockFailure('LOCK_PRECISION', 'macOS Parakeet execution precision must be bfloat16.');
     }
     const parakeetWheel = lock.wheels.find((item) => item.packageName === 'parakeet-mlx');
-    if (!parakeetWheel || parakeetWheel.version !== '0.8.1') {
-      throw lockFailure('LOCK_TARGET', 'parakeet-mlx must stay pinned to 0.8.1.');
+    if (!parakeetWheel || parakeetWheel.version !== '0.8.2') {
+      throw lockFailure('LOCK_TARGET', 'parakeet-mlx must stay pinned to 0.8.2.');
     }
   } else if (lock.adapterId === ADAPTERS.WINDOWS_CPU || lock.adapterId === ADAPTERS.LINUX_CPU) {
     const expectedPlatform = lock.adapterId === ADAPTERS.WINDOWS_CPU ? 'win32' : 'linux';

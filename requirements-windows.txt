@@ -5,7 +5,7 @@ soxr>=1.1.0              # Resampling in backend/audio/processor.py (Windows rec
 
 # Transcription: Parakeet v3 CPU int8 imports onnxruntime from this environment
 onnxruntime>=1.32.0
-huggingface-hub>=2.6.0   # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
+huggingface-hub>=2.8.0   # Summaries & Chat model downloads (backend/summaries/hf_model_downloader.py)
 filelock>=4.3.0         # Prevent race conditions during model downloads
 
 # Optional local speaker identification add-on

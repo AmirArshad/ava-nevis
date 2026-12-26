@@ -39,7 +39,7 @@ These components are included when you build installers via
 |---------|-------------------|
 | onnxruntime (`1.32.0`, Windows/Linux base Python & VAD) | MIT |
 | onnx-asr (`0.12.0`, Windows/Linux bundled Parakeet CPU base runtime) | MIT |
-| parakeet-mlx (`0.8.1`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
+| parakeet-mlx (`0.8.2`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
 | numpy, scipy (macOS Parakeet runtime), scikit-learn / numba / llvmlite (macOS Parakeet runtime) | BSD |
 | [soxr](https://github.com/dofuuz/python-soxr) (`1.2.0`, all platforms; its extension module statically contains the SoX Resampler library libsoxr `0.1.3` and PFFFT) | **LGPL-2.1-or-later** (PFFFT: FFTPACK BSD-style licence). Source offer: [legal/soxr-SOURCE-OFFER.txt](legal/soxr-SOURCE-OFFER.txt). The licence texts ship in the bundled `soxr-1.2.0.dist-info/licenses/`. |
 | pulsectl, SoundCard | MIT / BSD-3-Clause |
