@@ -400,7 +400,7 @@ function updateButtonUI() {
     case 'initializing':
       button.classList.add('processing');
       button.disabled = true;
-      icon.textContent = '⏳';
+      icon.textContent = '';
       text.textContent = getRecordButtonLabel('initializing') || 'Initializing…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
@@ -410,7 +410,7 @@ function updateButtonUI() {
     case 'starting':
       button.classList.add('processing');
       button.disabled = true;
-      icon.textContent = '⏳';
+      icon.textContent = '';
       text.textContent = getRecordButtonLabel('starting') || 'Starting…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
@@ -457,7 +457,7 @@ function updateButtonUI() {
     case 'stopping':
       button.classList.add('processing');
       button.disabled = true;
-      icon.textContent = '⏳';
+      icon.textContent = '';
       text.textContent = getRecordButtonLabel('stopping', lastStopProgressMessage);
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
@@ -467,7 +467,7 @@ function updateButtonUI() {
     case 'cancelling':
       button.classList.add('processing');
       button.disabled = true;
-      icon.textContent = '⏳';
+      icon.textContent = '';
       text.textContent = 'Discarding…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
@@ -477,7 +477,7 @@ function updateButtonUI() {
     case 'countdown':
       button.classList.add('processing'); // Use processing style (grey)
       button.disabled = true;
-      icon.textContent = '⏳';
+      icon.textContent = '';
       // The recorder can be slower than the countdown. Nothing is recorded until it has begun.
       text.textContent = countdownValue > 0 ? `Starting in ${countdownValue}...` : 'Still starting…';
       statusIndicator.classList.remove('recording');

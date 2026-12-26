@@ -568,6 +568,26 @@
   color: var(--text-secondary);
 }
 
+/* The Record button while the app is busy: an open ring in the color of the label, in an icon
+   that holds nothing. The gap is cut out and not transparent, because forced colors paint every
+   border. Standing still, it still shows an open ring. */
+.record-button.processing .button-icon::before {
+  content: '';
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  clip-path: polygon(0 0, 50% 0, 50% 50%, 100% 50%, 100% 100%, 0 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .record-button.processing .button-icon {
+    animation: none;
+  }
+}
+
 /* ============================================================================
    Home Activity (transcription queue)
    ============================================================================ */
