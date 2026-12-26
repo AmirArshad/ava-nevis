@@ -46,11 +46,14 @@ function buildDownloadFacts(files, { upperBound = false } = {}) {
       part.fileCount += 1;
       part.sources = shared;
     } else {
-      part = { kind, bytes, fileCount: 1, sources, licenses: [] };
+      part = { kind, bytes, fileCount: 1, sources, licenses: [], licensesConfirmed: true };
       parts.set(key, part);
     }
     if (typeof file.license === 'string' && file.license.trim() && !part.licenses.includes(file.license)) {
       part.licenses.push(file.license);
+    }
+    if (file.licenseConfirmed === false) {
+      part.licensesConfirmed = false;
     }
   }
   const ordered = [...parts.values()].sort((a, b) => PART_ORDER.indexOf(a.kind) - PART_ORDER.indexOf(b.kind));
@@ -63,7 +66,8 @@ function buildDownloadFacts(files, { upperBound = false } = {}) {
 /**
  * The facts of the files that `listFiles` returns: { kind, sizeBytes, urls, license, repository, revision,
  * version }, with the addresses in the order the set-up asks them. `upperBound` says that files on the
- * device may be kept. A fault gives null: a status never fails because of its facts.
+ * device may be kept. A file with `licenseConfirmed: false` has a licence text that is not from a record
+ * of its own. A fault gives null: a status never fails because of its facts.
  */
 function describeDownload(listFiles, options) {
   try {
@@ -86,8 +90,15 @@ function describeSpeakerDownload({ model, packCache }) {
   })), { upperBound: packCache.valid });
 }
 
+// Whether the page may name the licences of the Summaries & Chat models. All of them get one text from
+// `buildHuggingFaceModelSource`, not from a record of their own. Set this to true once the owner has
+// confirmed the licence of each model.
+const SUMMARY_MODEL_LICENSES_CONFIRMED = false;
+
 /** The model files that are still missing, and the runtime archives when `runtimeArtifact` is given. */
-function describeSummaryDownload({ source, modelFiles, runtimeArtifact = null, mayKeepFiles }) {
+function describeSummaryDownload({
+  source, modelFiles, runtimeArtifact = null, mayKeepFiles, modelLicensesConfirmed = SUMMARY_MODEL_LICENSES_CONFIRMED,
+}) {
   return describeDownload(() => [
     ...modelFiles.map((file) => ({
       kind: 'model',
@@ -96,6 +107,7 @@ function describeSummaryDownload({ source, modelFiles, runtimeArtifact = null, m
       repository: source.repo,
       revision: source.revision,
       license: source.license,
+      licenseConfirmed: modelLicensesConfirmed,
     })),
     ...(runtimeArtifact ? runtimeArtifact.artifacts : []).map((archive) => ({
       kind: 'runtime',

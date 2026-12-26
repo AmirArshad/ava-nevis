@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { describeDownload } = require('../../src/ai-addon/download-facts');
+const { describeDownload, describeSummaryDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
 const { AI_MODEL_CATALOG, getSummaryArtifactForPlatform } = require('../../src/ai-addon-state');
@@ -34,7 +34,7 @@ test('files of one kind from the same sources are one part, with both sources in
   assert.deepEqual(facts([model('a.onnx', 100), model('sub/b.onnx', 23)]), {
     totalBytes: 123,
     upperBound: false,
-    parts: [{ kind: 'model', bytes: 123, fileCount: 2, sources: [COPY, ORIGINAL], licenses: ['CC-BY-4.0'] }],
+    parts: [{ kind: 'model', bytes: 123, fileCount: 2, sources: [COPY, ORIGINAL], licenses: ['CC-BY-4.0'], licensesConfirmed: true }],
   });
 });
 
@@ -51,7 +51,7 @@ test('parts come in the order model, vad, runtime, and packages from one host ar
   assert.deepEqual(result.parts.map((part) => part.kind), ['model', 'vad', 'runtime']);
   assert.equal(result.totalBytes, 127);
   assert.deepEqual(result.parts[2], {
-    kind: 'runtime', bytes: 18, fileCount: 3, licenses: ['MIT', 'BSD'],
+    kind: 'runtime', bytes: 18, fileCount: 3, licenses: ['MIT', 'BSD'], licensesConfirmed: true,
     sources: [{ role: 'original', host: 'files.pythonhosted.org', repository: null, revision: null, version: null }],
   });
   assert.equal(facts([wheel('one', '1.0', 5)]).parts[0].sources[0].version, '1.0', 'a single package keeps its version');
@@ -65,9 +65,9 @@ test('an archive from a release and a package from elsewhere are two runtime par
     { ...release, sizeBytes: 30, urls: ['https://github.com/owner/tool/releases/download/v1/extra.zip'] },
   ]);
   assert.deepEqual(result.parts, [
-    { kind: 'runtime', bytes: 40, fileCount: 2, licenses: ['MIT'],
+    { kind: 'runtime', bytes: 40, fileCount: 2, licenses: ['MIT'], licensesConfirmed: true,
       sources: [{ role: 'original', host: 'github.com', repository: 'owner/tool', revision: null, version: 'v1' }] },
-    { kind: 'runtime', bytes: 20, fileCount: 1, licenses: ['NVIDIA proprietary'],
+    { kind: 'runtime', bytes: 20, fileCount: 1, licenses: ['NVIDIA proprietary'], licensesConfirmed: true,
       sources: [{ role: 'original', host: 'files.pythonhosted.org', repository: null, revision: null, version: null }] },
   ], 'a repository is named only for an address that leads to it');
 });
@@ -88,6 +88,31 @@ test('a licence that is not recorded leaves the list empty', () => {
   for (const license of [undefined, null, '', ' ']) assert.deepEqual(facts([model('a.onnx', 1, { license })]).parts[0].licenses, []);
 });
 
+test('the licences of a part are confirmed only when those of every file in it are', () => {
+  const open = { licenseConfirmed: false };
+  for (const files of [[model('a.onnx', 1), model('b.onnx', 1, open)], [model('a.onnx', 1, open), model('b.onnx', 1)]]) {
+    const [part, other] = facts([...files, wheel('one', '1.0', 5)]).parts;
+    assert.deepEqual([part.licenses, part.licensesConfirmed, other.licensesConfirmed], [['CC-BY-4.0'], false, true], 'the text stays');
+  }
+});
+
+test('one switch says whether the licences of the Summaries & Chat models are confirmed, and changes nothing else', () => {
+  const read = (options) => describeSummaryDownload({
+    source: { repo: 'owner/model', revision: 'pin', license: 'apache-2.0' },
+    modelFiles: [{ sizeBytes: 5, downloadUrl: 'https://huggingface.co/owner/model/resolve/pin/m.gguf' }],
+    runtimeArtifact: { repository: 'owner/tool', version: 'v1', artifacts: [
+      { sizeBytes: 7, downloadUrl: 'https://github.com/owner/tool/releases/download/v1/tool.zip', license: 'MIT' }] },
+    mayKeepFiles: true, ...options,
+  });
+  const confirmedOf = ({ parts }) => parts.map((part) => [part.kind, part.licenses, part.licensesConfirmed]);
+  const off = read({ modelLicensesConfirmed: false });
+  const on = read({ modelLicensesConfirmed: true });
+  assert.deepEqual(confirmedOf(off), [['model', ['apache-2.0'], false], ['runtime', ['MIT'], true]]);
+  assert.deepEqual(confirmedOf(on), [['model', ['apache-2.0'], true], ['runtime', ['MIT'], true]]);
+  off.parts[0].licensesConfirmed = true;
+  assert.deepEqual(on, off);
+});
+
 test('a fault gives no facts instead of breaking the status', () => {
   assert.equal(describeDownload(() => { throw new Error('damaged lock'); }), null);
   assert.equal(facts([model('a.onnx', 1, { urls: ['not an address'] })]), null);
@@ -101,14 +126,18 @@ const readLock = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..',
 const sumOf = (files) => files.reduce((sum, file) => sum + file.sizeBytes, 0);
 const unique = (values) => [...new Set(values)];
 
+// Every Summaries & Chat model gets one shared licence text, which the owner has not confirmed for each model yet.
+const SUMMARIES = { modelLicensesConfirmed: false };
+
 /** What the page relies on for every download: all keys, whole numbers, and parts that add up. */
-function assertFacts(value, label) {
+function assertFacts(value, label, { modelLicensesConfirmed = true } = {}) {
   assert.ok(value, label);
   assert.deepEqual(Object.keys(value), ['totalBytes', 'upperBound', 'parts'], label);
   assert.equal(typeof value.upperBound, 'boolean', label);
   assert.equal(value.totalBytes, value.parts.reduce((sum, part) => sum + part.bytes, 0), label);
   for (const part of value.parts) {
-    assert.deepEqual(Object.keys(part).sort(), ['bytes', 'fileCount', 'kind', 'licenses', 'sources'], label);
+    assert.deepEqual(Object.keys(part).sort(), ['bytes', 'fileCount', 'kind', 'licenses', 'licensesConfirmed', 'sources'], label);
+    assert.equal(part.licensesConfirmed, part.kind === 'model' ? modelLicensesConfirmed : true, label);
     assert.ok(Number.isSafeInteger(part.bytes) && part.bytes > 0 && part.fileCount >= 1, label);
     assert.ok(part.sources.length >= 1 && part.sources.at(-1).role === 'original', label);
     for (const source of part.sources) {
@@ -378,7 +407,7 @@ test('Summaries & Chat states the model files and the runtime of every model it 
       const label = `${platform} ${modelId}`;
       const artifact = getSummaryArtifactForPlatform(modelId, platform, arch);
       const files = getSummaryArtifactFiles(artifact);
-      assertFacts(downloadFacts, label);
+      assertFacts(downloadFacts, label, SUMMARIES);
       assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf([...files, ...runtime.artifacts]), false], label);
       assert.equal(additionalDownloadBytes, downloadFacts.totalBytes, label);
       const [model, engine, ...rest] = downloadFacts.parts;
@@ -404,7 +433,7 @@ test('Summaries & Chat leaves out what is already there, and says nothing when n
     });
     const { downloadFacts, additionalDownloadBytes } = summaryLibrary.models.find((row) => row.modelId === f.modelId);
     if (!downloadFacts) return null;
-    assertFacts(downloadFacts, f.modelId);
+    assertFacts(downloadFacts, f.modelId, SUMMARIES);
     assert.equal(downloadFacts.totalBytes, additionalDownloadBytes);
     return [downloadFacts.upperBound, ...downloadFacts.parts.map((part) => [part.kind, part.fileCount, part.bytes])];
   };
@@ -463,6 +492,6 @@ test('the facts of the add-ons reach the page as the status states them', async 
   assertFacts(shown.features.diarization.storage.downloadFacts);
   assert.deepEqual(shown.features.diarization.storage.downloadFacts, stated.features.diarization.storage.downloadFacts);
   const factsOf = (status) => status.summaryLibrary.models.map((row) => row.downloadFacts);
-  factsOf(shown).forEach((downloadFacts) => assertFacts(downloadFacts));
+  factsOf(shown).forEach((downloadFacts) => assertFacts(downloadFacts, 'summaries', SUMMARIES));
   assert.deepEqual(factsOf(shown), factsOf(stated));
 });
