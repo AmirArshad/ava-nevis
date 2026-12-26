@@ -324,6 +324,31 @@ describe('importing a video', { concurrency: 4 }, () => {
     });
   });
 
+  test('sound whose time stamps go back is kept whole, and many small holes do not add up', needsFfmpeg, async (t) => {
+    const { copy, put, file, start, startBytes } = await setUp(t);
+    await put('long.wav', wavBytes({ rate: 4000, seconds: 4 }));
+    await copy(file('long.wav'), 'back.mkv', '-cluster_time_limit', '500', '-write_crc32', '0');
+    const bytes = await fs.readFile(file('back.mkv'));
+    let moved = 0;
+    for (const at of positions(bytes, Buffer.from('1f43b675', 'hex'))) {
+      const time = bytes.indexOf(0xe7, at + 4);
+      if (bytes[time + 1] !== 0x82 || bytes.readUInt16BE(time + 2) < 2000) continue;
+      bytes.writeUInt16BE(bytes.readUInt16BE(time + 2) - 1000, time + 2);
+      moved += 1;
+    }
+    assert.ok(moved > 1, `${moved} pieces were moved`);
+    const back = await startBytes('jump.mkv', bytes);
+    assertSound(back.saved, { seconds: 4 }, 'jump.mkv');
+    // 80 ms after every fourth packet, each less than what is filled at once.
+    await copy(file('long.wav'), 'holes.mkv', '-bsf:a', "setts=ts='TS+floor(N/4)*0.08/TB'");
+    const { stdout } = await run(ffmpegPath, [...FACTS, '-v', 'error', '-i', file('holes.mkv'), '-map', '0:a', '-c', 'copy', '-f', 'framecrc', '-']);
+    const packets = stdout.trim().split(/\r?\n/).filter((line) => !line.startsWith('#')).length;
+    const { saved } = await start('holes.mkv');
+    const seconds = 4 + Math.floor((packets - 1) / 4) * 0.08;
+    assert.ok(seconds > 4.4, `${packets} packets`);
+    assert.ok(Math.abs(saved.seconds - seconds) < 0.13, `${saved.seconds} seconds stored instead of ${seconds}`);
+  });
+
   test('tags that pose as tracks are not counted, and no tag, chapter or picture of a new type is stored', needsFfmpeg, async (t) => {
     const { put, start, file } = await setUp(t);
     await each(SPECIAL_FIXTURES.filter(({ tags }) => tags), async (fixture) => {
@@ -714,9 +739,12 @@ describe('importing a video', { concurrency: 4 }, () => {
     const box = (type, length = 16) => { const bytes = Buffer.alloc(length); bytes.writeUInt32BE(length, 0); bytes.write(type, 4, 'latin1'); return bytes; };
     const openEnd = box('mdat');
     openEnd.writeUInt32BE(0, 0);
+    // A length of 16 bytes, of which the last ones are missing.
+    const longHead = box('mdat');
+    longHead.writeUInt32BE(1, 0);
     const whole = [box('moov'), box('moof'), box('mdat')];
     const cases = [[whole, false], [[...whole, box('moof')], true], [[...whole, box('moof'), Buffer.alloc(7)], true],
-      [[...whole, box('moof'), openEnd], false], [[...whole, box('mfra')], false], [[...whole, Buffer.alloc(7)], false]];
+      [[...whole, box('moof'), openEnd], false], [[...whole, box('mfra')], false], [[...whole, box('moof'), longHead.subarray(0, 12)], true], [[...whole, Buffer.alloc(7)], false]];
     for (const [index, [parts, cut]] of cases.entries()) {
       const bytes = Buffer.concat(parts);
       await put('pieces.mp4', bytes);

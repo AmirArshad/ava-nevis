@@ -6,7 +6,8 @@ const { IMPORT_TYPES } = require('./formats');
 /** The next part at the top of an MP4 or MOV file, or null when its length is unknown. */
 function nextBox(head) {
   let length = head.readUInt32BE(0);
-  if (length === 1 && head.length === 16) length = Number(head.readBigUInt64BE(8));
+  // The long form of the length. When the file ends within it, the part goes on beyond the end.
+  if (length === 1) length = head.length === 16 ? Number(head.readBigUInt64BE(8)) : Infinity;
   const type = head.toString('latin1', 4, 8);
   // The sound itself, the index of the file and that of one piece. Anything else at the end can be missing.
   // The index of a piece is never the last part: its sound follows.
