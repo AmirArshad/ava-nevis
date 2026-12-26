@@ -935,3 +935,15 @@ test('the header is left out of the segments only on request, and only when it i
   assert.deepEqual(extractSpeakerSamples(parseTranscriptMarkdownSegments(header + spoken)),
     extractSpeakerSamples(parseTranscriptMarkdownSegments(header + spoken, {}, withoutHeader)));
 });
+
+test('the lines of the transcript header do not pass for speakers when the speaker setup is offered', () => {
+  const header = '# Audio Transcript\n\n**File:** a_b.wav\n**Date:** 2026-12-14 15:15:02\n**Duration:** 0:01:02\n**Language:** English\n\n---\n\n## Transcript\n\n';
+  const guidance = (transcript, diarization) => buildRecordingSpeakerSetupGuidance({
+    meeting: { transcriptionStatus: 'completed', transcript, ai: { diarization } },
+    diarization: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
+    platform: 'win32', hasNvidiaGpu: true,
+  });
+  assert.equal(guidance(`${header}**[00:00 - 00:04]**\nHello.\n`)?.kind, 'setup-hint');
+  assert.equal(guidance(`${header}**[00:00 - 00:04]**\nHello.\n`, { status: 'error', error: 'Out of memory.' })?.kind, 'error');
+  assert.equal(guidance(`${header}**[00:00 - 00:04]** **Speaker 1:**\nHello.\n`), null);
+});

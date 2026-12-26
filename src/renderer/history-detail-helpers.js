@@ -1071,7 +1071,7 @@
     const transcript = String(meeting.transcript || '');
     const hasSpeakerSegments = Boolean(
       transcript.trim()
-      && parseTranscriptMarkdownSegments(transcript, speakerNames || {}).some((segment) => Boolean(segment && segment.speaker)),
+      && parseTranscriptMarkdownSegments(transcript, speakerNames || {}, { withoutHeader: true }).some((segment) => Boolean(segment && segment.speaker)),
     );
     if (hasSpeakerNames || hasSpeakerSegments) {
       return null;
