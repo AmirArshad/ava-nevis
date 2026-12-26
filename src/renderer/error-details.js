@@ -26,10 +26,10 @@ function createErrorDetails(details) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'btn btn-small btn-secondary error-details-toggle';
-  toggle.textContent = 'Details';
   toggle.setAttribute('aria-controls', raw.id);
   const setOpen = (open) => {
     raw.hidden = !open;
+    toggle.textContent = open ? 'Hide details' : 'Details';
     toggle.setAttribute('aria-expanded', String(open));
   };
   setOpen(false);

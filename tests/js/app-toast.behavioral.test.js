@@ -124,9 +124,10 @@ test('Details opens the raw text in place, and a message without details has no 
   const raw = root.querySelector('pre');
   assert.deepEqual([toggle.getAttribute('aria-expanded'), raw.hidden, toggle.getAttribute('aria-controls')], ['false', true, raw.id]);
   toggle.click();
-  assert.deepEqual([toggle.getAttribute('aria-expanded'), raw.hidden, raw.textContent], ['true', false, "EBUSY: '~\\a.wav'"]);
+  assert.deepEqual([toggle.textContent, toggle.getAttribute('aria-expanded'), raw.hidden, raw.textContent],
+    ['Hide details', 'true', false, "EBUSY: '~\\a.wav'"]);
   toggle.click();
-  assert.deepEqual([toggle.getAttribute('aria-expanded'), raw.hidden], ['false', true]);
+  assert.deepEqual([toggle.textContent, toggle.getAttribute('aria-expanded'), raw.hidden], ['Details', 'false', true]);
 });
 
 test('Copy takes the text without the home folder, says so and keeps the focus', async () => {
@@ -146,5 +147,5 @@ test('a copy that fails opens the text, so that it can be copied by hand', async
   show('It broke.', 'error', 4000, { details: 'raw' });
   button('Copy').click();
   await settle();
-  assert.deepEqual([root.querySelector('pre').hidden, button('Could not copy') !== undefined], [false, true]);
+  assert.deepEqual([root.querySelector('pre').hidden, button('Could not copy') !== undefined, button('Hide details') !== undefined], [false, true, true]);
 });
