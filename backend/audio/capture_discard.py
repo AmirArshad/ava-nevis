@@ -81,10 +81,20 @@ def _is_this_capture(coordinator: CaptureManifestCoordinator) -> bool:
         manifest = session_dir / MANIFEST_FILENAME
         if manifest.is_symlink():
             return False
-        saved = json.loads(manifest.read_text(encoding="utf-8"))
+        saved = json.loads(_read_held_file(manifest))
         return all(saved[key] == data[key] for key in _SAME_CAPTURE)
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def _read_held_file(path: Path) -> str:
+    """The text of a file that another program may hold for a moment."""
+    for delay in _LOCKED_BACKOFF_S:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(delay)
+    return path.read_text(encoding="utf-8")
 
 
 def _delete_audio(coordinator: CaptureManifestCoordinator) -> bool:

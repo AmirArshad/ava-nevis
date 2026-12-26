@@ -222,6 +222,24 @@ def test_a_folder_that_is_not_this_capture_is_left_alone(capture, monkeypatch, t
     assert {path: path.stat().st_size for path in (tmp_path / "recordings").rglob("*.part")} == files
 
 
+def test_a_manifest_that_another_program_holds_for_a_moment_is_read_again(capture, monkeypatch):
+    fill_disk(monkeypatch)
+    monkeypatch.setattr(capture_discard, "_LOCKED_BACKOFF_S", (0, 0, 0))
+    real = Path.read_text
+    refusals = []
+
+    def read_text(path, *args, **kwargs):
+        if path.name == "manifest.json" and len(refusals) < 3:
+            refusals.append(path)
+            raise PermissionError(errno.EACCES, "in use", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert mark_capture_discarded_and_cleanup(capture) == capture.session_dir
+    assert len(refusals) == 3
+    assert not capture.session_dir.exists()
+
+
 def test_a_capture_that_is_gone_already_is_discarded(capture, tmp_path):
     capture._file_lock.release()  # Windows does not move the folder of an open file.
     os.rename(capture.session_dir, tmp_path / "moved")
