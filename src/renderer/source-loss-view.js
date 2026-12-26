@@ -5,8 +5,13 @@
  */
 
 let micAudioState = 'arriving'; // of the last levels message
+let microphoneShownLost = false; // the line names it now
 let desktopProblemSessionId = null; // the last recording whose desktop audio had a problem
 let listensForDesktopProblems = false;
+
+function isMicrophoneShownLost() {
+  return microphoneShownLost;
+}
 
 /** Shows what is known now. Runs after every message, mute and change of the recording state. */
 function refreshSourceLoss() {
@@ -20,6 +25,17 @@ function refreshSourceLoss() {
     })
     : { mic: false, desktop: false, text: '' };
   setRecordCardLine('sourceLoss', lost.text);
+  if (lost.mic !== microphoneShownLost) {
+    microphoneShownLost = lost.mic;
+    // Only at a change: the levels come several times a second, and other words may stand there.
+    if (recordingState === 'recording') {
+      statusText.textContent = getRecordingSourceStatusText(
+        activeCaptureMode,
+        activeRecordingMutedSources,
+        { desktopDegraded: activeDesktopDegraded, micLost: lost.mic },
+      );
+    }
+  }
   if (audioVisualizer && typeof audioVisualizer.setSourceLost === 'function') {
     audioVisualizer.setSourceLost('mic', lost.mic);
     audioVisualizer.setSourceLost('desktop', lost.desktop);

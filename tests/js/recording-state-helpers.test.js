@@ -147,6 +147,22 @@ test('getRecordingSourceStatusText names only the captured sources', () => {
   );
 });
 
+test('a lost microphone leaves a recording text without a source, and a mute keeps its own text', () => {
+  const lost = { micLost: true };
+  for (const [mode, muted, options] of [
+    ['mic-and-desktop', {}, lost],
+    ['mic-and-desktop', { desktop: true }, lost],
+    ['mic-and-desktop', {}, { ...lost, desktopDegraded: true }],
+    ['mic-only', {}, lost],
+  ]) {
+    assert.equal(getRecordingSourceStatusText(mode, muted, options), 'Recording\u2026', `${mode} ${JSON.stringify(muted)}`);
+  }
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop', { mic: true }, lost), 'Recording desktop audio (mic muted)\u2026');
+  assert.equal(getRecordingSourceStatusText('mic-only', { mic: true }, lost), 'Recording muted (silence)\u2026');
+  assert.equal(getRecordingSourceStatusText('desktop-only', {}, lost), 'Recording desktop audio only\u2026', 'it has no microphone');
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop', {}, { desktopDegraded: true }), 'Recording mic only\u2026');
+});
+
 test('normalizeMutedSources, isAllActiveRecordingSourcesMuted, and getSourceMuteButtonView cover mute states', () => {
   assert.deepEqual(normalizeMutedSources(null), { mic: false, desktop: false });
   assert.deepEqual(normalizeMutedSources({ mic: 1, desktop: 0 }), { mic: true, desktop: false });

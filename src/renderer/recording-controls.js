@@ -169,12 +169,14 @@ function syncSourceMuteControlsUI() {
     audioVisualizer.setSourceMuted('desktop', desktopView.pressed);
   }
 
+  // First, because the status text names no source while the microphone is shown as lost.
+  refreshSourceLoss();
   if (recordingState === 'recording') {
     if (statusText) {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
         activeRecordingMutedSources,
-        { desktopDegraded: activeDesktopDegraded },
+        { desktopDegraded: activeDesktopDegraded, micLost: typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost() },
       );
     }
     if (statusIndicator && statusIndicator.classList) {
@@ -191,7 +193,6 @@ function syncSourceMuteControlsUI() {
     }
   }
 
-  refreshSourceLoss();
   updateRecordingPresenceUI();
 }
 
@@ -444,7 +445,7 @@ function updateButtonUI() {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
         mutedSources,
-        { desktopDegraded },
+        { desktopDegraded, micLost: typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost() },
       );
       lastStopProgressMessage = '';
       break;

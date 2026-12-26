@@ -234,6 +234,7 @@
   /**
    * Recording status pill copy that names the sources actually being captured
    * and surfaces active mute states so silent recordings are unmistakable.
+   * With `micLost` the Record card says what is recorded, and this text names no source.
    */
   function getRecordingSourceStatusText(captureMode, mutedSources, options = {}) {
     const {
@@ -246,6 +247,9 @@
 
     if (allMuted) {
       return 'Recording muted (silence)…';
+    }
+    if (options.micLost && activeMic && !micMuted) {
+      return 'Recording…';
     }
     if (activeMic && activeDesktop) {
       if (micMuted) {
