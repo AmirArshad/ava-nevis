@@ -11,8 +11,8 @@
 
   const BAR_MS = 1000 / 15; // 5 px at 75 px a second
 
-  // How long one level stands. Recorders send one about every 200 ms; the rest is for late ones.
-  const LEVEL_COVER_MS = 400;
+  // How long one level stands: 200 ms, the time to the next one, and 400 ms for one that is late.
+  const LEVEL_COVER_MS = 200 + 400;
 
   function createTrace(historySize) {
     return {

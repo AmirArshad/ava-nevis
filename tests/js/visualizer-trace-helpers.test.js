@@ -51,9 +51,9 @@ test('the time before a level is drawn with the level before it, and a level jus
   const trace = createTrace(40);
   receiveTraceLevel(trace, 0, 0);
   assert.equal(receiveTraceLevel(trace, 1, LEVEL_COVER_MS), false);
-  assert.deepEqual(newestFirst(trace), [0, 0, 0, 0, 0, 0], 'the loud level does not reach back');
+  assert.deepEqual(newestFirst(trace), Array(9).fill(0), 'the loud level does not reach back');
   advanceTrace(trace, LEVEL_COVER_MS + 200);
-  assert.equal(trace.sampleCount, 9);
+  assert.equal(trace.sampleCount, 12);
   assert.ok(newestFirst(trace)[0] > 0.9);
 
   assert.equal(receiveTraceLevel(trace, 1, 2 * LEVEL_COVER_MS + 1), true, 'one millisecond more is a gap');

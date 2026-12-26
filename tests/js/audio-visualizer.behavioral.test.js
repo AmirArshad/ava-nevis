@@ -279,7 +279,7 @@ function play(h, ms, levels = null, packetMs = 200) {
   }
 }
 
-test('one level moves the trace for 400 ms, then it stands still and nothing is redrawn', () => {
+test('one level moves the trace for 600 ms, then it stands still and nothing is redrawn', () => {
   const h = createVisualizerHarness();
   h.visualizer.start('mic-and-desktop');
   assert.equal(h.rafQueue.size, 1, 'start schedules exactly one RAF');
@@ -287,7 +287,7 @@ test('one level moves the trace for 400 ms, then it stands still and nothing is 
   assert.equal(h.rafQueue.size, 1, 'updateLevels must not schedule duplicate RAFs or invoke synchronously');
 
   const newest = [];
-  for (let frame = 0; frame < 23; frame += 1) {
+  for (let frame = 0; frame < 35; frame += 1) {
     h.stepFrame(FRAME_MS);
     assert.equal(h.rafQueue.size, 1, `frame ${frame} keeps exactly one outstanding RAF`);
     newest.push(readPicture(h.micCanvas).bars.at(-1));
@@ -298,14 +298,14 @@ test('one level moves the trace for 400 ms, then it stands still and nothing is 
 
   play(h, 100);
   const still = readPicture(h.micCanvas);
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 6, '400 ms are 6 bars');
-  assert.equal(h.visualizer._tracks.desktop.sampleCount, 6);
-  assert.ok(still.bars.length >= 5);
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 9, '600 ms are 9 bars');
+  assert.equal(h.visualizer._tracks.desktop.sampleCount, 9);
+  assert.ok(still.bars.length >= 8);
   assert.equal(h.rafQueue.size, 0, 'a trace that stands still needs no frames');
 
   play(h, 20000);
   h.windowObj.dispatchResize(); // forces a redraw
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 6, 'no bar for time without a level');
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 9, 'no bar for time without a level');
   assert.equal(readPicture(h.micCanvas).ops, still.ops, 'the last real bars keep their place, colour and opacity');
   assert.equal(h.warns.length, 0);
   assert.equal(h.logs.length, 0);
@@ -316,7 +316,7 @@ test('a frame that comes late draws only the time that a level covers', () => {
   h.visualizer.start('mic-only');
   h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
   h.stepFrame(7000);
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 6, 'seven seconds, 400 ms of them covered');
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 9, 'seven seconds, 600 ms of them covered');
 
   // Inside the covered time a slow frame loses nothing, so the trace keeps its speed.
   const slow = createVisualizerHarness();
@@ -416,16 +416,22 @@ test('15 minutes of unevenly spaced levels never stop the trace or change its sp
   assert.ok(Math.abs(seen.elapsedMs - seen.movedMs) < 200, `moved ${seen.movedMs} of ${seen.elapsedMs} ms`);
 });
 
-test('in 15 minutes with nine gaps of 500 to 600 ms the trace stops and restarts nine times', () => {
-  const random = createRandom(56);
-  const gaps = [];
-  let missing = 0;
-  for (let sum = 0; sum < 15 * 60 * 1000; sum += gaps.at(-1)) {
-    const long = gaps.length % 380 === 379;
-    gaps.push(long ? 500 + random() * 100 : 150 + random() * 200);
-    if (long) missing += gaps.at(-1) - 400;
-  }
-  assert.equal(gaps.filter((gap) => gap >= 500).length, 9);
+test('one late or missing level does not stop the trace, and nine gaps of 700 to 900 ms stop it nine times', () => {
+  const withLongGaps = (from, to) => {
+    const random = createRandom(56);
+    const gaps = [];
+    for (let sum = 0; sum < 15 * 60 * 1000; sum += gaps.at(-1)) {
+      gaps.push(gaps.length % 380 === 379 ? from + random() * (to - from) : 150 + random() * 200);
+    }
+    assert.equal(gaps.filter((gap) => gap >= from).length, 9);
+    return gaps;
+  };
+  const late = replay(withLongGaps(500, 600));
+  assert.deepEqual([late.stops, late.restarts], [0, 0]);
+  assert.ok(Math.abs(late.elapsedMs - late.movedMs) < 200, `moved ${late.movedMs} of ${late.elapsedMs} ms`);
+
+  const gaps = withLongGaps(700, 900);
+  const missing = gaps.filter((gap) => gap >= 700).reduce((sum, gap) => sum + gap - 600, 0);
   const seen = replay(gaps);
   assert.deepEqual([seen.stops, seen.restarts], [9, 9]);
   // A new trace shows its first bar after up to 110 ms, which this measurement cannot see.
@@ -548,7 +554,7 @@ test('AudioVisualizer supports prefers-reduced-motion live meter, runtime prefer
   assert.equal(fills(h.micCanvas), 1);
 
   // Levels repaint at once, and unevenly spaced ones never blink.
-  for (const gap of [200, 350, 390, 150]) {
+  for (const gap of [200, 350, 590, 150]) {
     h.visualizer.updateLevels({ mic: 0.35, desktop: 0.1 });
     assert.equal(fills(h.micCanvas), 2, 'rail + level fill drawn in reduced motion');
     h.advanceTimers(gap);
@@ -558,11 +564,11 @@ test('AudioVisualizer supports prefers-reduced-motion live meter, runtime prefer
 
   // The meter shows the level of now: without one it is empty, for each source by itself.
   h.visualizer.updateLevels({ mic: 0.35, desktop: 0.1 });
-  h.advanceTimers(250);
+  h.advanceTimers(400);
   h.visualizer.updateLevels({ desktop: 0.1 });
-  h.advanceTimers(160);
+  h.advanceTimers(210);
   assert.deepEqual([fills(h.micCanvas), fills(h.desktopCanvas)], [1, 2]);
-  h.advanceTimers(250);
+  h.advanceTimers(400);
   assert.deepEqual([fills(h.micCanvas), fills(h.desktopCanvas)], [1, 1]);
   assert.equal(h.timers.size, 0);
   assert.equal(h.warns.length, 0);
