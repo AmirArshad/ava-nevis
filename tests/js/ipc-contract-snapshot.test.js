@@ -86,6 +86,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'scan-recordings',
   'search-history',
   'select-import-audio',
+  'set-auto-check-updates',
   'set-auto-download-updates',
   'set-default-summary-model',
   'set-recording-source-mute',

@@ -1268,6 +1268,11 @@ function createUpdaterService(deps = {}) {
       return setAutoDownloadUpdates(enabled);
     });
 
+    ipcMain.handle('set-auto-check-updates', async (event, enabled) => {
+      assertTrustedRendererSender(event);
+      return setAutoCheckUpdates(enabled);
+    });
+
     ipcMain.handle('open-update-release-page', async (event) => {
       assertTrustedRendererSender(event);
       return openUpdateReleasePage();

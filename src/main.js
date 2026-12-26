@@ -953,6 +953,7 @@ const UPDATER_IPC_CHANNELS = [
   'cancel-update-download',
   'install-update-now',
   'set-auto-download-updates',
+  'set-auto-check-updates',
   'open-update-release-page',
 ];
 

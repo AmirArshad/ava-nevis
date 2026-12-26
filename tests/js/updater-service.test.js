@@ -560,7 +560,7 @@ test('installUpdateNow aborts restart if recording starts while draining AI work
   service.dispose();
 });
 
-test('registerIpcHandlers registers all 7 channels and enforces assertTrustedRendererSender', async () => {
+test('registerIpcHandlers registers all 8 channels and enforces assertTrustedRendererSender', async () => {
   const userDataPath = makeTempUserData();
   const openedUrls = [];
   const service = createUpdaterService({
@@ -592,6 +592,7 @@ test('registerIpcHandlers registers all 7 channels and enforces assertTrustedRen
     'get-update-state',
     'install-update-now',
     'open-update-release-page',
+    'set-auto-check-updates',
     'set-auto-download-updates',
   ]);
 
@@ -1362,4 +1363,20 @@ test('a preference that cannot be saved changes nothing', async (t) => {
   assert.equal(run.service.getState().autoCheck, false);
   await run.pass(DAY);
   assert.equal(run.checks(), 1);
+});
+
+test('the switch channel takes a boolean from the app window only', async (t) => {
+  const run = startSwitchService(t);
+  const handlers = {};
+  run.service.registerIpcHandlers({ handle: (channel, handler) => { handlers[channel] = handler; } }, (event) => {
+    if (!event.trusted) throw new Error('Untrusted IPC sender.');
+  });
+  const set = handlers['set-auto-check-updates'];
+  await assert.rejects(() => set({ trusted: false }, false), /Untrusted IPC sender/);
+  for (const value of [undefined, 'false', 0, null, { enabled: false }]) {
+    await assert.rejects(() => set({ trusted: true }, value), /must be a boolean/i);
+  }
+  assert.equal(run.service.getState().autoCheck, true);
+  assert.equal((await set({ trusted: true }, false)).autoCheck, false);
+  assert.equal(run.service.getState().autoCheck, false);
 });

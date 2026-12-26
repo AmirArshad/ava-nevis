@@ -183,6 +183,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   cancelUpdateDownload: () => ipcRenderer.invoke('cancel-update-download'),
   installUpdateNow: (options = {}) => ipcRenderer.invoke('install-update-now', options),
   setAutoDownloadUpdates: (enabled) => ipcRenderer.invoke('set-auto-download-updates', enabled),
+  setAutoCheckUpdates: (enabled) => ipcRenderer.invoke('set-auto-check-updates', enabled),
   openUpdateReleasePage: () => ipcRenderer.invoke('open-update-release-page'),
 
   // Local AI add-ons
