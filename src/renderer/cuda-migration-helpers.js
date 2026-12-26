@@ -1,14 +1,15 @@
 (function initCudaMigrationHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./ai-addon-ui-helpers'));
+    module.exports = factory(require('./ai-addon-ui-helpers'), require('./download-facts-helpers'));
     return;
   }
 
-  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(aiAddonUiHelpers) {
+  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers, root.downloadFactsHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(aiAddonUiHelpers, downloadFactsHelpers) {
   'use strict';
 
   const { getIpcErrorMessage, isSetupCancelError } = aiAddonUiHelpers;
+  const { formatDownloadTotal } = downloadFactsHelpers;
 
   const CUDA_MIGRATION_DOWNLOAD_ID = 'cuda-migration';
 
@@ -104,7 +105,7 @@
         results.push({
           modelId: String(model.modelId || '').trim(),
           modelName: String(model.modelName || model.modelId || 'Summaries & Chat model').trim(),
-          runtimeDownloadBytes: normalizePositiveBytes(model.runtimeDownloadBytes),
+          downloadFacts: model.downloadFacts || null,
           requiredFreeBytes: normalizePositiveBytes((model.storageFit && model.storageFit.requiredBytes) ?? model.peakFreeBytes),
           blocked,
           blockedReason,
@@ -145,7 +146,7 @@
     results.push({
       modelId,
       modelName: String(summary.modelName || modelId || 'Summaries & Chat model').trim(),
-      runtimeDownloadBytes: normalizePositiveBytes(summary.runtimeDownloadBytes),
+      downloadFacts: summary.downloadFacts || null,
       blocked,
       blockedReason,
     });
@@ -218,7 +219,7 @@
       ? String(candidate.repairBlockedReason || gpuBlocker || candidate.message || 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet v3 GPU.').trim()
       : null;
 
-    // A repair-required status carries the download size only in its adapter list.
+    // A repair-required status can carry the download only in its adapter list.
     const adapter = Array.isArray(candidate.availableAdapters)
       ? candidate.availableAdapters.find((item) => item && item.adapterId === adapterId)
       : null;
@@ -226,7 +227,7 @@
     return {
       adapterId,
       device: 'cuda',
-      downloadBytes: normalizePositiveBytes(candidate.downloadBytes ?? (adapter && adapter.downloadBytes)),
+      downloadFacts: candidate.downloadFacts || (adapter && adapter.downloadFacts) || null,
       requiredFreeBytes: normalizePositiveBytes(candidate.requiredFreeBytes ?? (adapter && adapter.requiredFreeBytes)),
       blocked,
       blockedReason,
@@ -424,6 +425,31 @@
     return { bytes, hasUnknown, label };
   }
 
+  // A size stands only where main's facts state one; other byte fields are not a second source.
+  function describePlannedDownload(downloadFacts) {
+    const size = formatDownloadTotal(downloadFacts);
+    return {
+      facts: downloadFacts,
+      bytes: size === null ? null : downloadFacts.totalBytes,
+      sizeLabel: size === null ? DOWNLOAD_SIZE_UNKNOWN_LABEL : size,
+    };
+  }
+
+  // One unknown size leaves the total unknown: a sum of the others would read as the whole download.
+  function summarizeDownloads(downloads) {
+    const bytes = downloads.reduce((sum, item) => sum + (item.bytes ?? 0), 0);
+    const hasUnknown = downloads.some((item) => item.bytes === null);
+    const upperBound = downloads.some((item) => item.facts?.upperBound === true);
+    const total = formatDownloadTotal({ totalBytes: hasUnknown ? null : bytes, upperBound });
+    return { bytes, hasUnknown, label: downloads.length === 0 ? '' : total || 'unknown' };
+  }
+
+  // The runtime is one download for every model, so the largest one stated stands for all of them.
+  function pickSharedRuntimeFacts(models) {
+    const stated = models.map((model) => model.downloadFacts).filter((value) => formatDownloadTotal(value) !== null);
+    return stated.sort((a, b) => b.totalBytes - a.totalBytes)[0] || null;
+  }
+
   function buildCudaMigrationPlan(detectionInput, options = {}) {
     const detection = (detectionInput && typeof detectionInput === 'object' && Object.prototype.hasOwnProperty.call(detectionInput, 'mode'))
       ? detectionInput
@@ -509,8 +535,7 @@
         id: 'parakeet-cuda-runtime',
         kind: 'parakeet-cuda',
         label: 'Parakeet v3 (GPU) model and CUDA 13 runtime',
-        bytes: parakeetItem.downloadBytes,
-        sizeLabel: parakeetItem.downloadBytes != null ? fmtBytes(parakeetItem.downloadBytes) : DOWNLOAD_SIZE_UNKNOWN_LABEL,
+        ...describePlannedDownload(parakeetItem.downloadFacts),
         requiredFreeBytes: parakeetItem.requiredFreeBytes ?? null,
       });
       steps.push({
@@ -520,7 +545,6 @@
         detail: 'Installs and verifies the pinned Parakeet v3 CUDA 13 runtime.',
         adapterId: parakeetItem.adapterId,
         device: 'cuda',
-        downloadBytes: parakeetItem.downloadBytes,
       });
     }
 
@@ -535,10 +559,6 @@
         sizeLabel: REMOVAL_SIZE_UNKNOWN_LABEL,
       });
 
-      const knownRuntimeSizes = repairableSummaries
-        .map((m) => m.runtimeDownloadBytes)
-        .filter((value) => value != null);
-      const sharedRuntimeBytes = knownRuntimeSizes.length > 0 ? Math.max(...knownRuntimeSizes) : null;
       const modelNames = repairableSummaries.map((m) => m.modelName);
       downloads.push({
         id: 'summary-cuda13-runtime',
@@ -546,8 +566,7 @@
         label: modelNames.length > 1
           ? `Summaries & Chat CUDA 13 runtime, shared by ${modelNames.join(', ')}`
           : `Summaries & Chat CUDA 13 runtime for ${modelNames[0]}`,
-        bytes: sharedRuntimeBytes,
-        sizeLabel: sharedRuntimeBytes != null ? fmtBytes(sharedRuntimeBytes) : DOWNLOAD_SIZE_UNKNOWN_LABEL,
+        ...describePlannedDownload(pickSharedRuntimeFacts(repairableSummaries)),
         requiredFreeBytes: Math.max(0, ...repairableSummaries.map((m) => m.requiredFreeBytes || 0)) || null,
         sharedByModels: modelNames,
       });
@@ -560,7 +579,6 @@
           detail: 'Switches installed weights to the pinned CUDA 13 runtime and runs a local check.',
           modelId: model.modelId,
           modelName: model.modelName,
-          runtimeDownloadBytes: model.runtimeDownloadBytes,
         });
       }
     }
@@ -578,7 +596,7 @@
     }
 
     const removalSize = summarizeSizes(removals, fmtBytes, 'unknown');
-    const downloadSize = summarizeSizes(downloads, fmtBytes, 'unknown');
+    const downloadSize = summarizeDownloads(downloads);
     // Old runtimes stay until their replacement works, so the steps' needs add up.
     const freeSpace = summarizeSizes(downloads.map((item) => ({ bytes: item.requiredFreeBytes })), fmtBytes, '');
 
@@ -622,7 +640,7 @@
     return JSON.stringify([
       plan.steps.map((step) => [step.id, step.kind, step.adapterId || '', step.modelId || '']),
       plan.removals.map((item) => [item.id, item.label, item.sizeLabel]),
-      plan.downloads.map((item) => [item.id, item.label, item.sizeLabel, item.bytes, item.requiredFreeBytes ?? null]),
+      plan.downloads.map((item) => [item.id, item.label, item.sizeLabel, item.facts, item.requiredFreeBytes ?? null]),
       plan.notes,
     ]);
   }

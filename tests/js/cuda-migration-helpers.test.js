@@ -7,6 +7,8 @@ const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
 const { readAppSource, readStyles } = require('./renderer-source-helpers');
+const { loadRendererPage } = require('./renderer-page-helpers');
+const { facts, factsOf, runtimePart, source } = require('./download-facts-fixtures');
 const migrationHelpers = require('../../src/renderer/cuda-migration-helpers');
 const {
   CUDA_MIGRATION_DOWNLOAD_ID,
@@ -45,6 +47,11 @@ const indexHtml = readUtf8(path.join(ROOT, 'src/renderer/index.html')).replace(/
 const stylesCss = readStyles();
 const appSource = readAppSource();
 
+// What main says a Repair would download: the runtime alone for a model whose files are kept, and for
+// Parakeet the most it can be, since files that still match are kept.
+const runtimeFacts = (bytes) => facts({ totalBytes: bytes, parts: [runtimePart({ bytes })] });
+const repairFacts = (bytes) => factsOf(bytes, { upperBound: true });
+
 function makeLegacySummaryModel(overrides = {}) {
   return {
     modelId: 'qwen35-9b-q4km',
@@ -55,7 +62,8 @@ function makeLegacySummaryModel(overrides = {}) {
     status: 'ready',
     runtimeOutdated: true,
     legacyCudaMajor: 12,
-    runtimeDownloadBytes: 620 * 1024 * 1024,
+    runtimeDownloadBytes: 620_000_000,
+    downloadFacts: runtimeFacts(620_000_000),
     remainingModelDownloadBytes: 0,
     modelWeightsValid: true,
     repairAvailable: true,
@@ -71,7 +79,7 @@ function makeLegacyParakeetCuda(overrides = {}) {
     status: 'repair-required',
     runtimeOutdated: true,
     legacyCudaMajor: 12,
-    downloadBytes: 950 * 1024 * 1024,
+    downloadFacts: repairFacts(950_000_000),
     storageBytes: 880 * 1024 * 1024,
     ...overrides,
   };
@@ -139,8 +147,8 @@ test('clean CUDA 13 / no-legacy installs on Windows and Linux stay hidden', () =
 });
 
 test('Windows Direct detects legacy CUDA 12 Parakeet + multiple summary models and deduplicates shared llama.cpp runtime bytes', () => {
-  const sharedRuntimeBytes = 600 * 1024 * 1024;
-  const parakeetBytes = 900 * 1024 * 1024;
+  const sharedRuntimeBytes = 600_000_000;
+  const parakeetBytes = 900_000_000;
   const detection = detectCudaMigrationState({
     platform: 'win32',
     distributionMode: { isStoreBuild: false, allowsRuntimeCodeDownload: true },
@@ -151,19 +159,19 @@ test('Windows Direct detects legacy CUDA 12 Parakeet + multiple summary models a
           makeLegacySummaryModel({
             modelId: 'qwen35-9b-q4km',
             modelName: 'Qwen3.5 9B',
-            runtimeDownloadBytes: sharedRuntimeBytes,
+            downloadFacts: runtimeFacts(sharedRuntimeBytes),
           }),
           makeLegacySummaryModel({
             modelId: 'bonsai2-9b-q2',
             modelName: 'Bonsai 2 9B',
-            runtimeDownloadBytes: sharedRuntimeBytes,
+            downloadFacts: runtimeFacts(sharedRuntimeBytes),
           }),
         ],
       },
     },
     parakeetCudaStatus: makeLegacyParakeetCuda({
       adapterId: 'parakeet-onnx-win-cuda-v1',
-      downloadBytes: parakeetBytes,
+      downloadFacts: repairFacts(parakeetBytes),
     }),
   });
 
@@ -423,26 +431,27 @@ function makeDirectInput(overrides = {}) {
 test('download rows are deduplicated and totalled, and name what Parakeet Repair really fetches', () => {
   const plan = buildCudaMigrationPlan(makeDirectInput(), { formatBytes: (n) => `${n / MB} MB` });
   assert.deepEqual(plan.downloads.map((item) => [item.id, item.sizeLabel]), [
-    ['parakeet-cuda-runtime', '950 MB'],
-    ['summary-cuda13-runtime', '620 MB'],
+    ['parakeet-cuda-runtime', 'up to 950 MB (950,000,000 bytes)'],
+    ['summary-cuda13-runtime', '620 MB (620,000,000 bytes)'],
   ]);
+  assert.deepEqual(plan.downloads.map((item) => item.facts), [repairFacts(950_000_000), runtimeFacts(620_000_000)]);
   assert.match(plan.downloads[0].label, /model and CUDA 13 runtime/);
   assert.match(plan.downloads[1].label, /shared by Model One, Model Two/);
-  assert.equal(plan.totalDownloadBytes, 1570 * MB);
-  assert.equal(plan.totalDownloadLabel, '1570 MB');
+  assert.equal(plan.totalDownloadBytes, 1_570_000_000);
+  assert.equal(plan.totalDownloadLabel, 'up to 1.57 GB (1,570,000,000 bytes)');
   assert.deepEqual(plan.removals.map((item) => item.id), [
     'linux-managed-cuda12', 'parakeet-cuda12-runtime', 'summary-cuda12-runtime',
   ]);
 });
 
-test('Parakeet download size falls back to the adapter list that a repair-required status carries', () => {
+test('Parakeet download facts fall back to the adapter list that a repair-required status carries', () => {
   const plan = buildCudaMigrationPlan(makeDirectInput({
     aiStatus: { summaryLibrary: { models: [] } },
     parakeetCudaStatus: makeLegacyParakeetCuda({
-      downloadBytes: undefined,
+      downloadFacts: undefined,
       availableAdapters: [
-        { adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu', downloadBytes: 1 },
-        { adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', downloadBytes: 3 * GB },
+        { adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu', downloadFacts: factsOf(1) },
+        { adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', downloadFacts: repairFacts(3 * GB) },
       ],
     }),
   }));
@@ -466,22 +475,44 @@ test('the preview states the free disk space the upgrade needs before it can sta
   const input = withSpace(2000 * MB);
   const plan = buildCudaMigrationPlan(input, format);
   const view = buildCudaMigrationCardView({ detection: detectCudaMigrationState(input), plan });
-  assert.equal(view.preview.downloadTotal, 'Total download: 1570 MB. Requires about 3200 MB free disk space.');
+  assert.equal(view.preview.downloadTotal, 'Total download: up to 1.57 GB (1,570,000,000 bytes). Requires about 3200 MB free disk space.');
   assert.notEqual(getCudaMigrationPlanSignature(plan), getCudaMigrationPlanSignature(buildCudaMigrationPlan(withSpace(2100 * MB), format)));
   // Unknown needs are left out rather than shown as zero.
   assert.equal(buildCudaMigrationPlan(makeDirectInput(), format).requiredFreeLabel, '');
 });
 
-test('unknown download sizes are stated, never shown as zero', () => {
-  const unknownSummary = { summaryLibrary: { models: [makeLegacySummaryModel({ runtimeDownloadBytes: 0 })] } };
-  const partly = buildCudaMigrationPlan(makeDirectInput({ aiStatus: unknownSummary }));
-  assert.equal(partly.hasUnknownDownloadSize, true);
-  assert.match(partly.totalDownloadLabel, /^at least /);
-  assert.equal(partly.downloads[1].sizeLabel, 'Size unknown');
-
-  const none = buildCudaMigrationPlan(makeDirectInput({ aiStatus: unknownSummary, parakeetCudaStatus: null }));
+test('a download whose size main does not know has none, and the total is then no partial sum', () => {
+  const summaryWith = (downloadFacts) => ({ summaryLibrary: { models: [makeLegacySummaryModel({ downloadFacts })] } });
+  // A byte count beside missing facts is not a second source for the size.
+  for (const unknown of [null, undefined, runtimeFacts(null)]) {
+    const partly = buildCudaMigrationPlan(makeDirectInput({ aiStatus: summaryWith(unknown) }));
+    assert.equal(partly.downloads[1].sizeLabel, 'Size unknown');
+    assert.equal(partly.downloads[1].bytes, null);
+    assert.equal(partly.hasUnknownDownloadSize, true);
+    assert.equal(partly.totalDownloadLabel, 'unknown');
+  }
+  const none = buildCudaMigrationPlan(makeDirectInput({ aiStatus: summaryWith(null), parakeetCudaStatus: null }));
   assert.equal(none.totalDownloadLabel, 'unknown');
-  assert.doesNotMatch(JSON.stringify([partly, none].map((plan) => plan.downloads.map((item) => item.sizeLabel))), /\b0 (?:B|MB)\b/);
+  assert.deepEqual(none.downloads.map((item) => [item.sizeLabel, item.facts]), [['Size unknown', null]]);
+});
+
+test('the card shows each download with its facts, in place of a second size beside the label', () => {
+  const plan = buildCudaMigrationPlan(makeDirectInput());
+  const { page, document } = loadRendererPage({ electronAPI: {} });
+  const list = document.createElement('ul');
+  page.renderCudaMigrationList(list, plan.downloads);
+  const texts = (selector) => list.querySelectorAll(selector).map((node) => node.textContent);
+  assert.deepEqual(texts('.download-facts-total'), [
+    'Download up to 950 MB (950,000,000 bytes)', 'Download 620 MB (620,000,000 bytes)',
+  ]);
+  assert.deepEqual(texts('.download-facts-source'), ['huggingface.co · Apache 2.0', 'github.com · MIT']);
+  assert.equal(list.querySelectorAll('.cuda-migration-list-size').length, 0);
+  assert.equal(list.querySelectorAll('details').length, 2);
+  // Without facts the row says that the size is unknown and has no block.
+  page.renderCudaMigrationList(list, [{ id: 'x', label: 'Runtime', sizeLabel: 'Size unknown', facts: null }]);
+  assert.deepEqual(texts('.cuda-migration-list-size'), ['Size unknown']);
+  assert.equal(list.querySelectorAll('.download-facts').length, 0);
+  assert.match(stylesCss, /\.cuda-migration-list \.download-facts\s*\{[^}]*flex-basis:\s*100%/);
 });
 
 test('models that Repair always refuses are blockers, and keep the Linux CUDA 12 runtime they still use', () => {
@@ -591,7 +622,11 @@ test('plan signature changes with steps, sizes or models and is empty without a 
   assert.ok(base);
   assert.equal(sign(), base);
   assert.notEqual(sign({ cudaInfo: { managedRuntimePresent: false } }), base);
-  assert.notEqual(sign({ parakeetCudaStatus: makeLegacyParakeetCuda({ downloadBytes: 951 * MB }) }), base);
+  assert.notEqual(sign({ parakeetCudaStatus: makeLegacyParakeetCuda({ downloadFacts: repairFacts(951_000_000) }) }), base);
+  // The same size from somewhere else is a different download, so it has to be read again.
+  const moved = repairFacts(950_000_000);
+  moved.parts[0].sources = [source({ host: 'example.org' })];
+  assert.notEqual(sign({ parakeetCudaStatus: makeLegacyParakeetCuda({ downloadFacts: moved }) }), base);
   assert.notEqual(sign({ aiStatus: { summaryLibrary: { models: [makeLegacySummaryModel({ modelId: 'm1', modelName: 'Model One' })] } } }), base);
   assert.equal(sign({ distributionMode: { isStoreBuild: true, allowsRuntimeCodeDownload: false } }), '');
 });
@@ -1257,6 +1292,12 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     ...migrationHelpers,
     resolveAiAddonSetupOutcome: require('../../src/renderer/ai-addon-ui-helpers').resolveAiAddonSetupOutcome,
     formatBytes: (n) => `${Math.round(n / (1024 * 1024))} MB`,
+    // The block itself has its own test; here a row only has to show that it got one.
+    syncDownloadFacts: (row, { key, facts: rowFacts }) => {
+      const block = makeFakeElement('div');
+      block.textContent = `${key} ${rowFacts.totalBytes}`;
+      row.appendChild(block);
+    },
     getPreferredScrollBehavior: () => 'auto',
     homePromptContext: { platform: overrides.platform || 'linux' },
     cachedDistributionMode: overrides.distributionMode || { isStoreBuild: false, allowsRuntimeCodeDownload: true },
@@ -1398,10 +1439,10 @@ test('renderer behavioral: the preview is visible before any click and one click
   ]);
   assert.equal(harness.part('remove-total').textContent, 'Space to be freed: unknown');
   assert.deepEqual(harness.rows('download-list'), [
-    ['Parakeet v3 (GPU) model and CUDA 13 runtime', '950 MB'],
-    ['Summaries & Chat CUDA 13 runtime, shared by Model One, Model Two', '620 MB'],
+    ['Parakeet v3 (GPU) model and CUDA 13 runtime', 'cuda-parakeet-cuda-runtime 950000000'],
+    ['Summaries & Chat CUDA 13 runtime, shared by Model One, Model Two', 'cuda-summary-cuda13-runtime 620000000'],
   ]);
-  assert.equal(harness.part('download-total').textContent, 'Total download: 1570 MB');
+  assert.equal(harness.part('download-total').textContent, 'Total download: up to 1.57 GB (1,570,000,000 bytes)');
   assert.equal(harness.ipcCalls.length, 0, 'showing the preview must not call main');
 
   harness.part('start-btn').click();
@@ -1515,7 +1556,7 @@ test('renderer behavioral: a plan that changed since it was shown re-renders ins
   const harness = makeFullLinuxHarness();
   // Main reported something new without a render in between.
   harness.context.aiAddonStatusSnapshot = {
-    summaryLibrary: { models: [makeLegacySummaryModel({ modelId: 'm3', modelName: 'Model Three', runtimeDownloadBytes: 700 * 1024 * 1024 })] },
+    summaryLibrary: { models: [makeLegacySummaryModel({ modelId: 'm3', modelName: 'Model Three', downloadFacts: runtimeFacts(700_000_000) })] },
   };
 
   harness.part('start-btn').click();

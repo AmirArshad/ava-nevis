@@ -139,7 +139,7 @@ function setCudaMigrationText(element, text) {
 
 function renderCudaMigrationList(listEl, items) {
   if (!listEl) return;
-  const signature = JSON.stringify(items.map((item) => [item.label, item.sizeLabel || '']));
+  const signature = JSON.stringify(items.map((item) => [item.label, item.sizeLabel || '', item.facts || null]));
   if (listEl.dataset.signature === signature) return;
   listEl.dataset.signature = signature;
   listEl.replaceChildren();
@@ -148,7 +148,10 @@ function renderCudaMigrationList(listEl, items) {
     const labelSpan = document.createElement('span');
     labelSpan.textContent = item.label;
     li.appendChild(labelSpan);
-    if (item.sizeLabel) {
+    // The block of a download states its size itself.
+    if (item.facts) {
+      syncDownloadFacts(li, { key: `cuda-${item.id}`, name: item.label, facts: item.facts });
+    } else if (item.sizeLabel) {
       const sizeSpan = document.createElement('span');
       sizeSpan.className = 'cuda-migration-list-size';
       sizeSpan.textContent = item.sizeLabel;
