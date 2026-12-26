@@ -264,6 +264,10 @@ From v0.5.1, the **Downloads** indicator shows setup progress on every tab. Sele
 
 This is expected on Windows and Linux, on CPU or GPU, because v0.5.1 uses a newer Parakeet model. Select **Repair** in **Settings → Transcription**. If you use both CPU and GPU, repair each one separately. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters) for download sizes. Existing transcripts are kept. Until then you can choose **Record audio only** and transcribe later.
 
+### Local AI features need repair after updating to v0.5.5
+
+This is expected for Parakeet on an NVIDIA card or on Apple Silicon, for Qwen3-ASR, and for Summaries & Chat. Select **Repair** once for each one you use, in **Settings**. Models, recordings and existing results are kept. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters).
+
 ### Model download fails
 
 Open **Settings → Transcription** and check the error. Confirm you have the available disk space shown in setup and a working connection, then retry the download or use **Repair**. Previously saved recordings remain in History. See [GPU setup](SETUP_GPU.md) for accelerator errors.

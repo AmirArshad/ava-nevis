@@ -38,4 +38,28 @@ Reports open upstream on `2026-12-26` that were checked against how the app star
 | Part | Why |
 |---|---|
 | mpmath 1.3.0, pyreadline3 3.5.4 | sympy asks for mpmath below 1.4; pyreadline3 5 is a new major version a few days old. |
+| Electron 46.0.0-beta.7 | 46.0.0-beta.8 is on GitHub since `2026-12-24` but was not on npm on `2026-12-26`. Its one fix is for `protocol.registerSource()`, which the app does not use. |
 | onnx-asr 0.12.0 | 0.13.0 changes the speech detection interface that Parakeet uses on Windows and Linux. |
+
+## Checked so far
+
+On Windows, `2026-12-26`:
+
+- Hashes and sizes of the CrispASR and llama.cpp archives for all three systems, from the real downloads, equal to the digests GitHub states.
+- The Parakeet locks were made from the real wheels; every dependency still resolves. The library file names for NVIDIA cards are the same as before, on both systems.
+- `huggingface-hub` 2.8.0 with `httpx2` 2.18.2 against a local server: a connection cut or reset in the middle goes on where it stopped, also from a server without range requests; a file that changed meanwhile is refused; a killed download starts again and its partial file is removed.
+- The focused JavaScript and Python tests of every part.
+
+Not yet: the full suite, a packaged build, and a real run of any engine with its new version.
+
+## Still to prove on real computers
+
+**Every system:** an install from `v0.5.4` shows Repair for Summaries & Chat and for Qwen3-ASR, runs neither before Repair, downloads the runtime only, keeps the models, and removes the older runtime afterwards. A recording that waited with a request from `v0.5.4` is transcribed once its runtime is repaired; with Parakeet on the processor, at once. One summary and one Chat answer with citations; one Qwen3-ASR transcript with the language found by itself. Compare text and time with the older version. An in-app update to the new build finds its feed.
+
+| Part | Windows | macOS | Linux |
+|---|---|---|---|
+| CrispASR | Processor (AVX2 and the older kind), CUDA 13 | Metal | Processor, CUDA 13 |
+| llama.cpp | CUDA 13.5, server and `llama-cli`; the `q8_0` cache; speed against b13171 | Metal; Gatekeeper lets the new files start | CUDA 13.5; only `.so.13` libraries are loaded |
+| Parakeet | Repair of the card's runtime, one transcript on the card; the path of the cuDNN files stays under the limit | Repair of the runtime, and a fresh setup; a transcript with the new `mlx`, also a long one that ends just after a window; same text and word times as before | Repair of the card's runtime, one transcript on the card |
+| electron-builder | Installer, signature, update | Signed and notarized DMG, update | AppImage, pacman and deb |
+| Release action 3.1.1 | The release build publishes one complete draft | the same | the same |
