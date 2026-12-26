@@ -24,14 +24,16 @@
     'BSD-3-Clause': 'BSD 3-Clause',
     'BSD 3-Clause License': 'BSD 3-Clause',
     '3-Clause BSD License': 'BSD 3-Clause',
+    'BSD-2-Clause': 'BSD 2-Clause',
     'ISC License': 'ISC',
     'LicenseRef-NVIDIA-Proprietary': 'NVIDIA proprietary',
     'NVIDIA Software License Agreement (wheel LICENSE.txt)': 'NVIDIA Software License Agreement',
-    'MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)': 'MIT, CC BY 4.0, Apache 2.0',
+    'MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)': 'MIT, CC BY 4.0 and Apache 2.0',
     'llama.cpp MIT; ai-dock build scripts MIT': 'MIT',
   });
-  // One wheel records the whole licence text where the others record a name.
-  const SCIPY_LICENSE_START = 'Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.';
+  // Some packages record a whole licence text where the others record a name.
+  const LONGEST_LICENSE_NAME = 60;
+  const LISTED_LICENSES = 8;
 
   const isByteCount = (value) => Number.isSafeInteger(value) && value >= 0;
   const groupDigits = (value) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -63,8 +65,8 @@
 
   function licenseName(license) {
     const text = String(license);
-    if (text.startsWith(SCIPY_LICENSE_START)) return 'BSD 3-Clause';
-    return Object.hasOwn(LICENSE_NAMES, text) ? LICENSE_NAMES[text] : text;
+    if (Object.hasOwn(LICENSE_NAMES, text)) return LICENSE_NAMES[text];
+    return text.length > LONGEST_LICENSE_NAME || /[\r\n]/.test(text) ? 'other terms' : text;
   }
 
   const licensesOf = (part) => [...new Set((part.licenses || []).map(licenseName))];
@@ -117,6 +119,13 @@
     return pin ? { text: `${lead}${where} · ${pin[0]} `, code: pin[1] } : { text: `${lead}${where}`, code: '' };
   }
 
+  function describeLicenses(licenses) {
+    if (!licenses.length) return 'License: see third-party notices';
+    const more = licenses.length - LISTED_LICENSES;
+    const listed = licenses.slice(0, LISTED_LICENSES).join(', ');
+    return `License: ${listed}${more > 0 ? `, and ${more} more` : ''}`;
+  }
+
   /** `code` is the pinned identifier that ends a line, shown in the fixed-width type. */
   function describePart(part) {
     const size = isByteCount(part.bytes) ? exactBytes(part.bytes) : 'size unavailable';
@@ -125,10 +134,7 @@
     const licenses = licensesOf(part);
     return {
       heading: `${PART_LABELS[part.kind] || part.kind}: ${size}, ${part.fileCount} ${noun}`,
-      lines: [
-        ...(part.sources || []).map(describeSource),
-        ...(licenses.length ? [{ text: `License: ${licenses.join(', ')}`, code: '' }] : []),
-      ],
+      lines: [...(part.sources || []).map(describeSource), { text: describeLicenses(licenses), code: '' }],
     };
   }
 

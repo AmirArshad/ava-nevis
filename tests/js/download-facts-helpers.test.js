@@ -46,9 +46,14 @@ test('licence strings get their display names, and an unknown one is shown as it
     ['3-Clause BSD License', 'BSD 3-Clause'], ['ISC License', 'ISC'],
     ['LicenseRef-NVIDIA-Proprietary', 'NVIDIA proprietary'],
     ['NVIDIA Software License Agreement (wheel LICENSE.txt)', 'NVIDIA Software License Agreement'],
-    ['MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)', 'MIT, CC BY 4.0, Apache 2.0'],
+    ['MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)', 'MIT, CC BY 4.0 and Apache 2.0'],
     ['llama.cpp MIT; ai-dock build scripts MIT', 'MIT'],
-    ['Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.\n         All rights reserved.', 'BSD 3-Clause'],
+    ['BSD', 'BSD'], ['BSD-2-Clause', 'BSD 2-Clause'],
+    ['Apache-2.0 OR BSD-2-Clause', 'Apache-2.0 OR BSD-2-Clause'],
+    ['BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0', 'BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0'],
+    // A whole licence text never reaches the screen.
+    [`Made-up terms.\n${'All rights reserved by nobody. '.repeat(12)}`, 'other terms'],
+    ['Two lines\nof it', 'other terms'], ['x'.repeat(61), 'other terms'], ['x'.repeat(60), 'x'.repeat(60)],
     ['Some Future Licence 9', 'Some Future Licence 9'],
     ['NVIDIA proprietary', 'NVIDIA proprietary'],
   ];
@@ -119,10 +124,19 @@ test('a runtime of packages is counted, and many licences are summed up', () => 
   assert.equal(five.parts[0].lines.at(-1).text, 'License: MIT, Apache 2.0, BSD, ISC, PSF-2.0');
 });
 
-test('a part without a recorded licence shows the host alone and no licence line', () => {
+test('a part without a recorded licence shows the host alone, and its details point to the notices', () => {
   const view = describeDownloadFacts(facts({ parts: [part({ licenses: [] })] }));
   assert.deepEqual(view.sources, ['huggingface.co']);
-  assert.equal(view.parts[0].lines.some((line) => line.text.startsWith('License')), false);
+  assert.deepEqual(view.parts[0].lines.at(-1), { text: 'License: see third-party notices', code: '' });
+});
+
+test('the details list each licence once, eight at most, and a long one only as other terms', () => {
+  const long = `Made-up terms.\n${'All rights reserved by nobody. '.repeat(12)}`;
+  const names = ['MIT', 'MIT License', long, `${long} again`, 'BSD', 'ISC License', 'PSF-2.0', 'Zlib', 'CC0-1.0', '0BSD', 'MPL-2.0', 'Unlicense'];
+  const view = describeDownloadFacts(facts({ parts: [part({ kind: 'runtime', fileCount: 18, licenses: names })] }));
+  assert.equal(view.parts[0].lines.at(-1).text, 'License: MIT, other terms, BSD, ISC, PSF-2.0, Zlib, CC0-1.0, 0BSD, and 2 more');
+  assert.deepEqual(view.sources, ['huggingface.co · 18 packages · several licenses']);
+  assert.equal(JSON.stringify(view).includes('reserved'), false);
 });
 
 test('an unknown size is said, never a zero or a partial sum, and the sources still show', () => {
