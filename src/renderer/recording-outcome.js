@@ -4,6 +4,8 @@
 const SAVED_RECORDING_LOOKUP_MS = 5000;
 /** The start, by startRecordingEpoch, whose recording main has saved by itself. The answer to a stop can say it again. */
 let savedByMainEpoch = null;
+/** The newest recording that main has named, with its start. At idle the page no longer holds its session. */
+let newestRecording = { epoch: null, sessionId: null };
 /** Whether the recording that runs or ends now has had its line. */
 let recordingOutcomeTold = true;
 /** Why main said that a recording ends by itself, with its start: the event of the save does not say it. */
@@ -71,6 +73,15 @@ function findMeetingByAudioFile(audioPath) {
   const nameOf = (value) => String(value || '').split(/[\\/]/).pop();
   const name = nameOf(audioPath);
   return name ? meetings.find((meeting) => nameOf(meeting.audioPath) === name) || null : null;
+}
+
+/**
+ * Whether main speaks of an older recording than the one of the newest start. It is not known, and so not
+ * said, without a session, and when the newest start has none and the session is a new one too.
+ */
+function isOlderRecording(sessionId) {
+  if (sessionId == null) return false;
+  return (newestRecording.epoch === startRecordingEpoch) !== (newestRecording.sessionId === sessionId);
 }
 
 /** Main has saved the recording without this page. History is read first, so that the line can open it. */
@@ -156,6 +167,7 @@ function renderNextStopHint() {
 }
 
 onRecordingStateChange((state, previousState) => {
+  if (activeRecordingSessionId != null) newestRecording = { epoch: startRecordingEpoch, sessionId: activeRecordingSessionId };
   if (['starting', 'countdown', 'recording'].includes(state)) {
     if (state !== previousState) clearRecordingOutcome();
     recordingOutcomeTold = false;

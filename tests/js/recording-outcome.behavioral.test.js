@@ -339,6 +339,7 @@ test('an older recording that main saves late does not hide the one that runs', 
   const older = { sessionId: 3, audioPath: '/r/old.opus', duration: 3, message: 'Older.', alert: true };
   for (const state of ['recording', 'stopping', 'cancelling', 'starting', 'countdown']) {
     const page = open({ state });
+    page.page.setRecordingState(state);
     let scans = 0;
     page.page.electronAPI.scanRecordings = async () => { scans += 1; return { added: 0 }; };
     page.send.onRecordingSavedDuringQuit(older);
@@ -363,6 +364,69 @@ test('an older recording that main saves late does not hide the one that runs', 
   idle.send.onRecordingSavedDuringQuit(older);
   await settle();
   assert.deepEqual([idle.state(), idle.text()], ['idle', 'Recording ended early and was saved · 00:03']);
+});
+
+test('a save belongs to the recording that it names, also when nothing is recorded any more', async () => {
+  const older = { sessionId: 3, audioPath: '/r/old.opus', duration: 3, message: 'Older.', alert: true };
+  const record = (page, sessionId) => {
+    page.page.createStartAttempt();
+    page.page.setRecordingState('countdown');
+    page.set({ activeRecordingSessionId: sessionId });
+    page.page.setRecordingState('recording');
+  };
+  /** Session 3 has ended without its save, and session 4 was recorded after it. */
+  const both = (options) => {
+    const page = openWithScans({ state: 'idle', ...options });
+    record(page, 3);
+    page.page.setRecordingState('idle');
+    record(page, 4);
+    return page;
+  };
+
+  // The newer one has its line. The save of the older one is a message, and a look brings it to History.
+  const saved = both();
+  await saved.stop();
+  const line = `Recording saved · 42:10 · ${WAITING}`;
+  assert.equal(saved.text(), line);
+  const looks = saved.scans.length;
+  saved.send.onRecordingSavedDuringQuit(older);
+  await saved.scans[looks].find();
+  assert.deepEqual([saved.state(), saved.text(), saved.toasts, saved.scans.length], ['idle', line, [['warning', 'Older.']], looks + 1]);
+
+  // The look for the newer one is still open when the older one is saved. Its failure is still told.
+  const missing = both({ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } });
+  await missing.stop();
+  const look = missing.scans.at(-1);
+  missing.send.onRecordingSavedDuringQuit(older);
+  await settle();
+  await look.fail();
+  assert.equal(missing.text(), `${KEPT} Open History and select Refresh to look for it.`);
+
+  // The one it names, a main that does not name it, and a start that never got a recording.
+  for (const sessionId of [4, undefined, null]) {
+    const page = both();
+    page.page.setRecordingState('idle');
+    page.send.onRecordingSavedDuringQuit({ ...older, sessionId });
+    await page.scans[0].find();
+    assert.deepEqual([page.state(), page.text()], ['idle', 'Recording ended early and was saved · 00:03'], String(sessionId));
+  }
+  const failedStart = both();
+  failedStart.page.setRecordingState('idle');
+  failedStart.page.createStartAttempt();
+  failedStart.page.setRecordingState('countdown');
+  failedStart.page.setRecordingState('idle');
+  failedStart.send.onRecordingSavedDuringQuit({ ...older, sessionId: 4 });
+  await failedStart.scans[0].find();
+  assert.deepEqual([failedStart.text(), failedStart.toasts], ['', [['warning', 'Older.']]]);
+
+  // A discard that came too late: main saves the same recording.
+  const discarded = both({ cancel: () => new Promise(() => {}) });
+  void discarded.page.discardRecording();
+  await settle();
+  assert.equal(discarded.state(), 'cancelling');
+  discarded.send.onRecordingSavedDuringQuit({ ...older, sessionId: 4 });
+  await discarded.scans[0].find();
+  assert.deepEqual([discarded.state(), discarded.text()], ['idle', 'Recording ended early and was saved · 00:03']);
 });
 
 test('a recording whose stop this window did not see through is not left without a word', async () => {
