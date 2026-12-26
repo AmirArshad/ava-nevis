@@ -21,7 +21,7 @@ What moved after v0.5.4, what stayed and why. A line says "proved" only when a r
 | Parakeet on the Mac: httpx2, httpcore2, idna, PyYAML, tqdm, Pygments | 2.18.2, 2.18.2, 3.22, 6.0.5, 4.70.2, 2.21.1 | The same versions as the app itself has; Pygments is a patch. |
 
 The Mac lock has a new digest. An older installed Parakeet runtime shows Repair, and a
-recording that waits with a request from an earlier version continues.
+recording that waits with a request from an earlier version can be retried after it.
 
 ## llama.cpp b13368
 
@@ -50,11 +50,23 @@ On Windows, `2026-12-26`:
 - `huggingface-hub` 2.8.0 with `httpx2` 2.18.2 against a local server: a connection cut or reset in the middle goes on where it stopped, also from a server without range requests; a file that changed meanwhile is refused; a killed download starts again and its partial file is removed.
 - The focused JavaScript and Python tests of every part.
 
-Not yet: the full suite, a packaged build, and a real run of any engine with its new version.
+Old against new on an RTX 4070, with 127 seconds of made-up speech. Each engine was installed with the older code and then repaired with the new code, in a test profile:
+
+| Engine | Older version | New version | Result |
+|---|---|---|---|
+| Qwen3-ASR 0.6B, processor | 19.8 and 20.2 s | 20.1 and 20.0 s | Same text and times |
+| Qwen3-ASR 0.6B, CUDA 13 | 9.5 and 9.4 s | 9.7 and 9.7 s | Same text and times |
+| Parakeet, CUDA 13 | 9.9 and 6.9 s | 8.6 and 7.3 s | Same text; the new cuDNN files were loaded |
+| Parakeet, processor (nothing changed) | 5.1 and 4.7 s | 5.3 and 4.8 s | Same text |
+| Summary, Bonsai 2 9B | 10.5 and 4.5 s | 10.5 and 4.7 s | Same facts; the wording differs from run to run |
+| Two Chat answers | 1.3 and 1.1 s | 1.3 and 1.1 s | Same answers and citations |
+
+- Before Repair, a summary and a Chat question are refused with the request to repair. Repair keeps the models and removes the older runtime.
+- A Parakeet recording that waits for the graphics card during the update is tried at the next start and then shows as failed, with the advice to repair and retry. Its audio is kept, and Retry works after Repair.
 
 ## Still to prove on real computers
 
-**Every system:** an install from `v0.5.4` shows Repair for Summaries & Chat and for Qwen3-ASR, runs neither before Repair, downloads the runtime only, keeps the models, and removes the older runtime afterwards. A recording that waited with a request from `v0.5.4` is transcribed once its runtime is repaired; with Parakeet on the processor, at once. One summary and one Chat answer with citations; one Qwen3-ASR transcript with the language found by itself. Compare text and time with the older version. An in-app update to the new build finds its feed.
+**Every system:** an install from `v0.5.4` shows Repair for Summaries & Chat and for Qwen3-ASR, runs neither before Repair, downloads the runtime only, keeps the models, and removes the older runtime afterwards. A recording that waited with a request from `v0.5.4` can be retried after Repair; with Parakeet on the processor on Windows and Linux it is transcribed at the next start. One summary and one Chat answer with citations; one Qwen3-ASR transcript with the language found by itself. Compare text and time with the older version. An in-app update to the new build finds its feed.
 
 | Part | Windows | macOS | Linux |
 |---|---|---|---|
