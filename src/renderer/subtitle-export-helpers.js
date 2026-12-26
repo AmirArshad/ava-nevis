@@ -9,7 +9,12 @@
   const CAPTIONS_SCHEMA_VERSION = 1;
   const TRANSCRIPT_EXPORT_JSON_SCHEMA_VERSION = 1;
   const VALID_EXPORT_FORMATS = Object.freeze(['md', 'txt', 'json', 'srt', 'vtt']);
+  // The engines that this app writes. Another device can have used one that does not run here, and its timings
+  // are just as good, so reading takes any well-formed name (also normalize-records.js and captions.py).
   const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr']);
+  const CAPTION_ENGINE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+  // Text with this arrow would read as the timing line of a cue.
+  const ARROW_RE = /--+>/g;
   const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
   const MIN_CUE_DURATION_MS = 100;
   // Follows every reason why a recording has no usable timings. New ones only come with a new transcript.
@@ -43,18 +48,14 @@
     return String(text || '')
       .replace(/\r\n/g, '\n')
       .replace(/\r/g, '\n')
-      .replace(/-->/g, '->')
+      .replace(ARROW_RE, '->')
       .replace(/\s+/g, ' ')
       .trim();
   }
 
-  function sanitizeVttVoiceName(speaker) {
-    let clean = String(speaker || '');
-    while (clean.includes('-->')) clean = clean.replace(/-->/g, '');
-    return clean
-      .replace(/[<>&\r\n]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+  /** WebVTT reads these as markup. SRT knows no escapes, so its text stays as it is. */
+  function escapeVttText(text) {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
   function parseCueBoundMs(cue, msKey, secKey, fallbackMs = 0) {
@@ -128,16 +129,13 @@
     return normalized;
   }
 
-  function formatCueBodyText(cue, { includeSpeakers = true, useVoiceTags = false } = {}) {
-    if (!includeSpeakers || !cue.speaker) {
-      return cue.text;
+  function formatCueBodyText(cue, { includeSpeakers = true, useVoiceTags = false, escape = (text) => text } = {}) {
+    const text = escape(cue.text);
+    const speaker = includeSpeakers && cue.speaker ? escape(cue.speaker.replace(ARROW_RE, '->')) : '';
+    if (!speaker) {
+      return text;
     }
-    if (useVoiceTags) {
-      const voice = sanitizeVttVoiceName(cue.speaker);
-      return voice ? `<v ${voice}>${cue.text}` : cue.text;
-    }
-    const speaker = cue.speaker.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return `${speaker}: ${cue.text}`;
+    return useVoiceTags ? `<v ${speaker}>${text}` : `${speaker}: ${text}`;
   }
 
   function normalizeExportSpeakerName(value) {
@@ -194,7 +192,7 @@
     const blocks = normalized.map((cue, index) => {
       const start = formatSrtTimestamp(cue.startMs);
       const end = formatSrtTimestamp(cue.endMs);
-      const body = formatCueBodyText(cue, { includeSpeakers, useVoiceTags: false });
+      const body = formatCueBodyText(cue, { includeSpeakers });
       return `${index + 1}\n${start} --> ${end}\n${body}`;
     });
     return `${blocks.join('\n\n')}\n`;
@@ -209,7 +207,7 @@
     const blocks = normalized.map((cue) => {
       const start = formatVttTimestamp(cue.startMs);
       const end = formatVttTimestamp(cue.endMs);
-      const body = formatCueBodyText(cue, { includeSpeakers, useVoiceTags });
+      const body = formatCueBodyText(cue, { includeSpeakers, useVoiceTags, escape: escapeVttText });
       return `${start} --> ${end}\n${body}`;
     });
     return `WEBVTT\n\n${blocks.join('\n\n')}\n`;
@@ -326,7 +324,7 @@
       };
     }
 
-    if (!VALID_CAPTION_ENGINES.has(payload.engine) || !VALID_TIMING_PRECISIONS.has(payload.timingPrecision)) {
+    if (typeof payload.engine !== 'string' || !CAPTION_ENGINE_NAME_RE.test(payload.engine) || !VALID_TIMING_PRECISIONS.has(payload.timingPrecision)) {
       return {
         valid: false,
         code: 'CAPTIONS_INVALID',

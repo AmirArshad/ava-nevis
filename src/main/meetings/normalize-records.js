@@ -29,7 +29,8 @@ const PARAKEET_MODEL_IDS = new Set([PARAKEET_MODEL_ID, LEGACY_PARAKEET_MODEL_ID]
 const PARAKEET_SUPPORTED_LANGUAGES_SET = new Set(PARAKEET_SUPPORTED_LANGUAGES);
 const VALID_TRANSCRIPTION_DEVICES = new Set(['cpu', 'cuda', 'mps']);
 const TRANSCRIPTION_DEVICE_ALIASES = Object.freeze({ metal: 'mps' });
-const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr']);
+// Reading takes any well-formed name, as in subtitle-export-helpers.js and captions.py.
+const CAPTION_ENGINE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
 const PARAKEET_ADAPTER_REVISIONS = Object.freeze({
   [PARAKEET_MODEL_ID]: Object.freeze({
@@ -353,7 +354,7 @@ function validateCaptionsPayloadStructure(payload) {
   if (typeof payload.sourceTranscriptHash !== 'string' || !SHA256_RE.test(payload.sourceTranscriptHash)) {
     return false;
   }
-  if (typeof payload.engine !== 'string' || !VALID_CAPTION_ENGINES.has(payload.engine)) {
+  if (typeof payload.engine !== 'string' || !CAPTION_ENGINE_NAME_RE.test(payload.engine)) {
     return false;
   }
   if (typeof payload.timingPrecision !== 'string' || !VALID_TIMING_PRECISIONS.has(payload.timingPrecision)) {

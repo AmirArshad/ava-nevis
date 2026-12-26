@@ -269,7 +269,7 @@ test('save-transcript-as exports legacy and attempt-scoped captions with CRLF ma
     [
       '1',
       '00:00:00,000 --> 00:00:01,200',
-      'Speaker &lt;1&gt;: Hello team',
+      'Speaker <1>: Hello team',
       '',
       '2',
       '00:00:01,400 --> 00:00:02,500',
@@ -300,7 +300,7 @@ test('save-transcript-as exports legacy and attempt-scoped captions with CRLF ma
       'WEBVTT',
       '',
       '00:00:00.000 --> 00:00:01.200',
-      '<v Speaker 1>Hello team',
+      '<v Speaker &lt;1&gt;>Hello team',
       '',
       '00:00:01.400 --> 00:00:02.500',
       '<v Alice>Let us begin.',

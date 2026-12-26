@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -172,7 +173,7 @@ def test_validate_captions_payload_enforces_schema_and_invariants():
         ({**valid_payload, "sourceTranscriptHash": "sha256:not-hex"}, {}),
         ({**valid_payload, "sourceTranscriptHash": valid_hash.upper()}, {}),
         (valid_payload, {"expected_transcript_hash": hash_transcript_text("different")}),
-        ({**valid_payload, "engine": "unknown"}, {}),
+        ({**valid_payload, "engine": "not a name"}, {}),
         ({**valid_payload, "timingPrecision": "char"}, {}),
         ({**valid_payload, "cues": "not-a-list"}, {}),
         ({**valid_payload, "cues": []}, {"require_non_empty": True}),
@@ -268,3 +269,17 @@ def test_write_text_atomic_waits_for_a_file_that_is_locked_for_a_moment(tmp_path
     write_text_atomic(tmp_path / "weekly.md", "new")
     assert refusals == []
     assert [path.name for path in tmp_path.iterdir()] == ["weekly.md"]
+
+
+def test_timings_of_any_well_formed_engine_name_are_read_but_only_our_own_are_written():
+    fixture = Path(__file__).parents[1] / "fixtures" / "caption-engine-names.json"
+    names = json.loads(fixture.read_text(encoding="utf-8"))
+    payload = {
+        "schemaVersion": 1, "sourceTranscriptHash": hash_transcript_text("text"), "timingPrecision": "segment",
+        "cues": [{"startMs": 0, "endMs": 1000, "text": "Hello"}],
+    }
+    for expected, engines in ((True, names["readable"]), (False, names["refused"])):
+        for engine in engines:
+            assert validate_captions_payload({**payload, "engine": engine})[0] is expected, repr(engine)
+    with pytest.raises(ValueError, match="Unsupported caption engine"):
+        normalize_caption_engine("apple-speech")

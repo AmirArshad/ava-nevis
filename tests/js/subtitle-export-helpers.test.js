@@ -163,10 +163,10 @@ test('serializeCuesToVtt formats WEBVTT header, plain speaker prefixes, and sani
       'WEBVTT',
       '',
       '00:00:00.000 --> 00:00:01.200',
-      '<v Speaker 1 "Host">Welcome everyone.',
+      '<v Speaker &lt;1&gt; &amp; "Host">Welcome everyone.',
       '',
       '00:00:01.500 --> 00:00:02.600',
-      'Ready to begin.',
+      '<v &lt;&gt;&amp;>Ready to begin.',
       '',
     ].join('\n'),
   );
@@ -263,7 +263,7 @@ test('validateCaptionsSidecar validates schema-v1 payloads and reports exact fai
     'CAPTIONS_INVALID',
   );
   assert.equal(
-    validateCaptionsSidecar({ ...validPayload, engine: 'unknown-engine' }, expectedHash).code,
+    validateCaptionsSidecar({ ...validPayload, engine: 'not a name' }, expectedHash).code,
     'CAPTIONS_INVALID',
   );
   assert.equal(
@@ -398,7 +398,7 @@ test('speaker replacement only touches label positions and escapes output markup
   assert.match(result, /A\\_\\\[x\\\]\\<tag\\>&/);
   assert.match(helpers.convertTranscriptMarkdownToPlainText(result), /A_\[x\]<tag>&: Mention/);
   const cues = [{ startMs: 0, endMs: 1000, speaker: 'Speaker 1', text: 'Hi' }];
-  assert.match(helpers.serializeCuesToSrt(cues, { speakerNames: names }), /A_\[x\]&lt;tag&gt;&amp;: Hi/);
+  assert.match(helpers.serializeCuesToSrt(cues, { speakerNames: names }), /A_\[x\]<tag>&: Hi/);
   assert.doesNotMatch(helpers.serializeCuesToVtt(cues, { speakerNames: names, useVoiceTags: true }), /<tag>/);
 });
 
@@ -413,7 +413,7 @@ test('speaker exports handle unbolded timestamps, nested arrows and inherited na
   const cues = [{ start: 0, end: 1, text: 'Hi', speaker: 'Speaker 1' }];
   assert.match(serializeCuesToVtt(cues, { useVoiceTags: true, speakerNames: { 'Speaker 1': 'A--->->B' } }), /<v AB>Hi/);
   assert.match(serializeCuesToSrt(cues, { speakerNames: Object.create({ 'Speaker 1': 'Inherited' }) }), /Speaker 1: Hi/);
-  assert.match(serializeCuesToVtt([{ ...cues[0], speaker: 'A--->->B' }], { useVoiceTags: true }), /<v AB>Hi/);
+  assert.match(serializeCuesToVtt([{ ...cues[0], speaker: 'A--->->B' }], { useVoiceTags: true }), /<v A-&gt;-&gt;B>Hi/);
 });
 
 test('stripSpeakerPrefixesFromMarkdown removes speaker labels without touching header metadata or speech', () => {
@@ -818,4 +818,54 @@ test('serializeTranscriptToJson exports an unidentified ("auto") recording langu
   }));
   assert.equal(build('auto').recording.language, null);
   assert.equal(build('de').recording.language, 'de');
+});
+
+/** The cues of a subtitle file as a player reads them: WebVTT text knows markup and escapes, SRT text does not. */
+function readSubtitles(file) {
+  const isVtt = file.startsWith('WEBVTT');
+  const decode = (text) => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return file.trim().split('\n\n').slice(isVtt ? 1 : 0).map((block) => {
+    const lines = block.split('\n').slice(isVtt ? 0 : 1);
+    assert.match(lines[0], /^\d\d:\d\d:\d\d[.,]\d{3} --> \d\d:\d\d:\d\d[.,]\d{3}$/);
+    const body = lines.slice(1).join('\n');
+    assert.doesNotMatch(body, /-->/, 'an arrow in the text would start a new cue');
+    if (!isVtt) return { text: body };
+    const [, voice, text] = /^(?:<v ([^>]*)>)?([^]*)$/.exec(body);
+    assert.doesNotMatch(text, /[<>]|&(?!lt;|gt;|amp;)/, 'WebVTT would read this as markup');
+    return { text: decode(text), ...(voice === undefined ? {} : { voice: decode(voice) }) };
+  });
+}
+
+test('any text reads back as the same words in SRT and WebVTT', () => {
+  const said = ['one ---> two', 'a < b and b > a', 'R&D', 'x --> y ----> z', '<i>not markup</i>', '&lt; as spoken', '-- > and ->'];
+  const read = ['one -> two', 'a < b and b > a', 'R&D', 'x -> y -> z', '<i>not markup</i>', '&lt; as spoken', '-- > and ->'];
+  const cues = said.map((text, index) => ({ startMs: index * 1000, endMs: index * 1000 + 900, text, speaker: 'Speaker 1' }));
+  const speakerNames = { 'Speaker 1': 'R&D <lab>' };
+  const texts = (file) => readSubtitles(file).map((cue) => cue.text);
+  const named = read.map((text) => `R&D <lab>: ${text}`);
+  assert.deepEqual(texts(serializeCuesToSrt(cues, { includeSpeakers: false })), read);
+  assert.deepEqual(texts(serializeCuesToVtt(cues, { includeSpeakers: false })), read);
+  assert.deepEqual(texts(serializeCuesToSrt(cues, { speakerNames })), named);
+  assert.deepEqual(texts(serializeCuesToVtt(cues, { speakerNames })), named);
+  assert.deepEqual(readSubtitles(serializeCuesToVtt(cues, { speakerNames, useVoiceTags: true })),
+    read.map((text) => ({ text, voice: 'R&D <lab>' })));
+  // A label that comes from the file itself, not from a name the user entered.
+  const odd = [{ startMs: 0, endMs: 900, text: 'Hi', speaker: 'A ---> B' }];
+  assert.deepEqual(texts(serializeCuesToSrt(odd)), ['A -> B: Hi']);
+});
+
+test('timings of any well-formed engine name are read, and other names are refused', () => {
+  const { readable, refused } = require('../fixtures/caption-engine-names.json');
+  const { validateCaptionsPayloadStructure } = require('../../src/main/meetings/normalize-records');
+  const payload = (engine) => ({
+    schemaVersion: CAPTIONS_SCHEMA_VERSION, sourceTranscriptHash: sha256Hash('text'), engine, timingPrecision: 'segment',
+    cues: [{ startMs: 0, endMs: 1000, text: 'Hello' }],
+  });
+  for (const [names, expected] of [[readable, true], [refused, false]]) {
+    for (const name of names) {
+      const label = JSON.stringify(name);
+      assert.equal(validateCaptionsSidecar(payload(name)).valid, expected, `export: ${label}`);
+      assert.equal(validateCaptionsPayloadStructure(payload(name)), expected, `library: ${label}`);
+    }
+  }
 });

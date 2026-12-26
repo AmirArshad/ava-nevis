@@ -138,6 +138,23 @@ def test_indexes_captions_passages_groups_cues_and_splits_on_speaker_change(tmp_
     assert any(p["match"] and "CachyOS" in p["text"] for p in hit["snippetParts"])
 
 
+def test_search_uses_the_timings_of_an_engine_that_only_another_device_has(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    meeting = _seed_meeting(
+        rec_dir, meeting_id="from_phone", title="Phone", date_iso="2026-11-10T09:00:00",
+        transcript_md="# Transcript\n\nWe talked about the harbour.",
+        cues=[{"startMs": 20_000, "endMs": 24_000, "text": "We talked about the harbour."}],
+    )
+    captions_file = Path(meeting["captionsPath"])
+    payload = json.loads(captions_file.read_text(encoding="utf-8"))
+    captions_file.write_text(json.dumps({**payload, "engine": "apple-speech"}), encoding="utf-8")
+
+    sync_history_index(rec_dir, index_path)
+    hit = search_history_index(rec_dir, index_path, query="harbour")["meetings"][0]["bestPassage"]
+    assert hit["startSec"] == 20.0
+
+
 def test_v2_markdown_and_untimed_markdown_and_placeholder_exclusion(tmp_path):
     rec_dir = tmp_path / "recordings"
     index_path = tmp_path / "search" / "history-index.sqlite"

@@ -1,0 +1,4 @@
+{
+  "readable": ["parakeet", "qwen3-asr", "faster-whisper", "mlx-whisper", "apple-speech", "Engine_2.1", "9", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+  "refused": ["", " ", "-engine", ".engine", "_engine", "apple speech", " parakeet", "parakeet ", "parakeet\n", "parakeet\nx", "a/b", "a\\b", "<b>", "شنود", "é", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", null, 5, true, ["parakeet"], {"name": "parakeet"}]
+}
