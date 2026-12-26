@@ -90,8 +90,9 @@ def mark_capture_discarded_and_cleanup(
     manifest replace), closes the coordinator, then removes the session dir.
     If deletion partially fails, the marker still prevents resurrection.
 
-    If the marker cannot be written, raises and does **not** delete — leaving
-    the session recoverable (safe default).
+    If the marker cannot be written, as on a full disk, the audio is deleted first
+    and the manifest last. Raises ``CaptureDiscardError`` only when audio is left. A
+    coordinator that is closed no longer owns the capture: raises and deletes nothing.
 
     Returns the session directory path when a coordinator was provided, else None.
     """
@@ -100,13 +101,15 @@ def mark_capture_discarded_and_cleanup(
     session_dir = Path(coordinator.session_dir)
     try:
         coordinator.set_state("discarded")
-    except Exception:
-        # Marker write failed — never delete without a persisted discarded marker.
-        try:
-            coordinator.close()
-        except Exception:
-            pass
-        raise
+    except Exception as exc:
+        if coordinator.closed:
+            raise
+        # Lazy import avoids a circular import at module load time.
+        from .capture_discard import discard_unmarked_capture
+
+        print(f"Warning: Could not mark the capture as discarded: {exc}", file=sys.stderr)
+        discard_unmarked_capture(coordinator)
+        return session_dir
     try:
         coordinator.close()
     except Exception:
@@ -382,6 +385,10 @@ class CaptureManifestCoordinator:
     @property
     def started_at_monotonic_ns(self) -> int:
         return int(self._data["startedAtMonotonicNs"])
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
 
     @property
     def state(self) -> str:

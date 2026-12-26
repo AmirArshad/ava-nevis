@@ -1223,6 +1223,7 @@ def main():
     recorder = None
 
     # Start a thread to listen for stop/cancel/mute commands from stdin (for Electron)
+    from .capture_discard import cancel_failure_message
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
         parse_recorder_stdin_command,
@@ -1343,7 +1344,7 @@ def main():
                     recording_cancelled = True
                 except Exception as cancel_err:
                     print(f"Cancel after failure also failed: {cancel_err}", file=sys.stderr)
-                    cancel_message = f"{message}; cancel also failed: {cancel_err}"
+                    cancel_message = cancel_failure_message(e, cancel_err)
                     _send_error_message("RECORDING_CANCEL_FAILED", cancel_message)
                     _send_json_message({
                         "success": False,

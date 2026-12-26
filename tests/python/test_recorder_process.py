@@ -1,8 +1,34 @@
-"""The stand-in recorder of the tests depends on nothing but the interpreter that runs them."""
+"""What a recorder answers from its own process, and that its stand-in needs only the interpreter."""
 
 import os
 
-from recorder_process import RecorderProcess
+import pytest
+from recorder_process import PLATFORMS, RecorderProcess
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_discard_on_a_full_disk_leaves_nothing(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / "meeting.opus", discard="no room for the mark")
+    recorder.wait_committed(0.5)
+    recorder.send("cancel")
+    answer = recorder.finish()[-1]
+    assert (answer["success"], answer["cancelled"]) == (True, True)
+    assert [path.name for path in tmp_path.iterdir() if path.name.startswith("meeting")] == []
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_discard_that_leaves_audio_answers_with_one_sentence_and_saves_nothing(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / "meeting.opus", discard="file in use")
+    recorder.wait_committed(0.5)
+    recorder.send("cancel")
+    answer = recorder.finish()[-1]
+    assert (answer["success"], answer["code"], answer["message"]) == (
+        False, "RECORDING_CANCEL_FAILED",
+        'The recording could not be deleted completely: the rest is in the folder "meeting.capture" '
+        "in your recordings folder.")
+    assert not {"audioPath", "outputPath"} & set(answer)
+    assert [path.name for path in tmp_path.iterdir() if path.name.startswith("meeting")] == ["meeting.capture"]
+    assert [path.name for path in recorder.capture.glob("*.part")] == ["mic_0000.pcm.part"]
 
 
 def test_the_stand_in_macos_helper_does_not_need_the_python3_on_the_path(tmp_path, monkeypatch):

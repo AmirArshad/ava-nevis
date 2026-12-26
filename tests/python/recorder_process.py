@@ -12,6 +12,7 @@ whoever is late. A test that says when something happens therefore says it in th
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import queue  # noqa: F401  It keeps the real clock only when it is loaded before the clock is replaced.
@@ -97,7 +98,8 @@ class RecorderProcess:
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=600.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
-                 mic_no_data_seconds=10.0, desktop_pause="0,0", open_after=1.52):
+                 mic_no_data_seconds=10.0, desktop_pause="0,0", open_after=1.52,
+                 discard="works"):
         # The fake macOS helper is a script that asks the PATH for python3. It gets this interpreter:
         # the one of the system can be missing for a moment while an installer replaces it.
         env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(sys.executable), os.environ["PATH"]]),
@@ -108,7 +110,8 @@ class RecorderProcess:
                "FAKE_HELPER_READY_DELAY": str(helper_ready_delay),
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
                "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
-               "FAKE_DESKTOP_PAUSE": desktop_pause, "FAKE_OPEN_AFTER": str(open_after)}
+               "FAKE_DESKTOP_PAUSE": desktop_pause, "FAKE_OPEN_AFTER": str(open_after),
+               "FAKE_DISCARD": discard}
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
@@ -617,6 +620,29 @@ def _fail_writer(track):
     TrackSpool._apply_chunk = broken
 
 
+def _hinder_discard(how):
+    """The disk has no room for the "discarded" mark. With ``file in use`` one audio file also stays."""
+    from backend.audio import capture_discard, capture_manifest
+
+    coordinator = capture_manifest.CaptureManifestCoordinator
+    set_state, unlink = coordinator.set_state, os.unlink
+
+    def full(self, state):
+        if state == "discarded":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        set_state(self, state)
+
+    def in_use(path, *args, **kwargs):
+        if Path(path).name == "mic_0000.pcm.part":
+            raise PermissionError(errno.EACCES, "in use")
+        unlink(path, *args, **kwargs)
+
+    coordinator.set_state = full
+    capture_discard._LOCKED_BACKOFF_S = ()
+    if how == "file in use":
+        os.unlink = in_use
+
+
 def _set_clock(platform):
     """Before any part of the recorder is loaded, because some keep the clock they find then.
 
@@ -637,6 +663,8 @@ def _main():
     _set_clock(platform)
     if os.environ["FAKE_FAILING_WRITER"]:
         _fail_writer(os.environ["FAKE_FAILING_WRITER"])
+    if os.environ["FAKE_DISCARD"] != "works":
+        _hinder_discard(os.environ["FAKE_DISCARD"])
     if platform == "windows":
         sys.modules["pyaudiowpatch"] = types.SimpleNamespace(paInt16=8, paContinue=0, paComplete=1)
     import importlib

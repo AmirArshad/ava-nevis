@@ -283,7 +283,7 @@ class CaptureManifestTests(unittest.TestCase):
             mark_capture_discarded_and_cleanup(coordinator)
             self.assertFalse(session_dir.exists())
 
-    def test_mark_capture_discarded_does_not_delete_when_marker_write_fails(self):
+    def test_mark_capture_discarded_does_not_delete_a_capture_whose_lock_is_released(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)
             output_path = recordings_dir / "recording_marker_fail.opus"

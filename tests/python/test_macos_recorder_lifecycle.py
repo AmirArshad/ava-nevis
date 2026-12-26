@@ -720,14 +720,13 @@ def test_cancel_marks_the_capture_discarded_before_it_is_deleted(session):
     assert s.desktop.stopped_with_sink and s.desktop.audio_sink is None
 
 
-def test_a_cancel_that_cannot_be_marked_keeps_the_capture(session):
+def test_a_cancel_that_cannot_be_marked_still_deletes_the_capture(session):
     s = session()
     s.start()
     s.record()
-    s.manifest_errors["set_state"] = [OSError("read-only")]
-    with pytest.raises(OSError):
-        s.recorder.cancel_recording()
-    assert s.captures == ["recording.capture"] and s.finalized == []
+    s.manifest_errors["set_state"] = [OSError("no space left")]
+    s.recorder.cancel_recording()
+    assert s.captures == [] and s.finalized == [] and released(s)
 
 
 # --- running state, levels and mute --------------------------------------------------------

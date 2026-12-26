@@ -1171,6 +1171,7 @@ def main() -> None:
     _send_configuring_devices_event()
 
     recorder = None
+    from .capture_discard import cancel_failure_message
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
         parse_recorder_stdin_command,
@@ -1345,7 +1346,7 @@ def main() -> None:
                     if not getattr(recorder, "recording_failure", None):
                         recorder.recording_failure = {
                             "code": "RECORDING_CANCEL_FAILED",
-                            "message": f"{message}; cancel also failed: {cancel_err}",
+                            "message": cancel_failure_message(exc, cancel_err),
                         }
                     _send_error_message("RECORDING_CANCEL_FAILED", recorder.recording_failure["message"])
             elif action == "stop":
