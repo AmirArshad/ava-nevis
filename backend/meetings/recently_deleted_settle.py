@@ -2,7 +2,8 @@
 
 The list of recordings decides. See "Point of no return" in ``recently_deleted.py``. What a listed recording
 refers to is never moved or removed here, whoever put it there: an earlier version may have listed the files
-of a cut-off restore, and another restored recording may use the same transcript.
+of a cut-off restore, and another restored recording may use the same transcript. And an entry goes only
+when all it holds lies in the recordings folder, byte for byte.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from audio.disk_sync import sync_folder
 from . import recording_file_names as file_names
 from . import store as meeting_store
-from .leftovers import is_referenced, references_by_name
+from .leftovers import is_used, references_by_name
 from .recently_deleted_io import (
     ENTRY_SCHEMA_VERSION,
     RESTORE_FILENAME,
@@ -64,10 +65,10 @@ class Listed:
             if isinstance(row.get("id"), str):
                 self.by_id.setdefault(row["id"], row)
 
-    def refers_to(self, path: Path) -> bool:
+    def refers_to(self, rec_root: Path, path: Path) -> bool:
         if self._references is None:
             self._references = references_by_name(self.rows)
-        return is_referenced(self._references, path)
+        return is_used(self._references, rec_root, path)
 
     def holds(self, entry: Dict[str, Any], rec_root: Path, entry_dir: Path) -> bool:
         """Whether the entry's own recording is listed, and not a new one that was given its ID."""
@@ -134,13 +135,16 @@ def _is_same_recording_for_delete(
 # --- ``restore.json`` -------------------------------------------------------------------------------
 
 
-def _is_marker_item(item: Any, stored_names: Optional[Set[str]]) -> bool:
+def _stored_names(items: List[Dict[str, Any]]) -> List[str]:
+    return sorted(item["storedName"] for item in items)
+
+
+def _is_marker_item(item: Any) -> bool:
     if not isinstance(item, dict):
         return False
     stored, target = item.get("storedName"), item.get("targetRelativePath")
     return (
         isinstance(stored, str)
-        and (stored_names is None or stored in stored_names)
         and isinstance(target, str) and target.casefold() != "meetings.json"
         and isinstance(item.get("shared"), bool)
         and isinstance(item.get("reusedExisting", False), bool)
@@ -152,8 +156,8 @@ def read_restore_marker(
 ) -> Tuple[Optional[Dict[str, Any]], bool]:
     """Return ``(marker, exists)``. ``(None, True)`` means damaged or unreadable. Then nothing is done with it.
 
-    With ``entry``, each file in it must be one of the entry's own, whose names were checked with it. Needed
-    before any file of the entry is touched.
+    With ``entry``, it must name each of the entry's own files once and no other, for their names were
+    checked with it. Needed before any file of the entry is touched.
     """
     marker_path = entry_dir / RESTORE_FILENAME
     if not os.path.lexists(marker_path):
@@ -164,14 +168,14 @@ def read_restore_marker(
         parsed = json.loads(marker_path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return None, True
-    stored_names = {item["storedName"] for item in entry["files"]} if entry else None
     if (
         not isinstance(parsed, dict)
         or parsed.get("schemaVersion") != ENTRY_SCHEMA_VERSION
         or not isinstance(parsed.get("restoredRow"), dict)
         or not isinstance(parsed["restoredRow"].get("id"), str)
         or not isinstance(parsed.get("fileMap"), list)
-        or not all(_is_marker_item(item, stored_names) for item in parsed["fileMap"])
+        or not all(_is_marker_item(item) for item in parsed["fileMap"])
+        or entry is not None and _stored_names(parsed["fileMap"]) != _stored_names(entry["files"])
     ):
         return None, True
     return parsed, True
@@ -187,23 +191,52 @@ def _remove_entry(entry_dir: Path, on_step: Step) -> None:
     emit(on_step, "entry_removed")
 
 
-def _finish_restore(entry_dir: Path, rec_root: Path, marker: Dict[str, Any], on_step: Step) -> str:
-    for item in marker["fileMap"]:
-        if item.get("reusedExisting"):
+Places = List[Tuple[Path, Optional[Path]]]  # (in the entry, in the recordings folder)
+
+
+def _places(entry_dir: Path, rec_root: Path, items: List[Dict[str, Any]]) -> Places:
+    """Where the files of an entry (``files``) or of a restore (``fileMap``) are and where they belong."""
+    return [
+        (entry_dir / item["storedName"], safe_child_path(rec_root, item.get("targetRelativePath") or item["relativePath"]))
+        for item in items
+    ]
+
+
+def _is_blocked(places: Places) -> bool:
+    """Whether another file is in the place of one that the entry holds."""
+    return any(
+        os.path.lexists(stored) and (target is None or os.path.lexists(target) and not same_bytes(stored, target))
+        for stored, target in places
+    )
+
+
+def _put_in_place(places: Places, on_step: Step, *, copy: bool = False) -> None:
+    for stored, target in places:
+        if target is None or not os.path.lexists(stored) or os.path.lexists(target):
             continue
-        stored = entry_dir / item["storedName"]
-        target = safe_child_path(rec_root, item["targetRelativePath"])
-        if not os.path.lexists(stored):
-            continue
-        if target is None or os.path.lexists(target):
-            if item["shared"] or (target is not None and same_bytes(stored, target)):
-                continue
-            return "kept_restore"  # Another file is in the way. This one is not removed for it.
         target.parent.mkdir(parents=True, exist_ok=True)
-        if item["shared"]:
+        if copy:
             copy_file_durable(stored, target)
         else:
             rename_with_retry(stored, target, allow_overwrite=False)
+        emit(on_step, "put_back_file")
+
+
+def _can_finish_restore(entry_dir: Path, rec_root: Path, marker: Dict[str, Any], listed: Listed) -> bool:
+    """History has the recording, and no other file is in the way of one of its own.
+
+    An earlier version lists the audio of a cut-off restore as the same recording, and writes a transcript of
+    its own that says "pending".
+    """
+    row = listed.by_id.get(marker["restoredRow"]["id"])
+    return (
+        row is not None and same_recording(row, marker["restoredRow"])
+        and not _is_blocked(_places(entry_dir, rec_root, marker["fileMap"]))
+    )
+
+
+def _finish_restore(entry_dir: Path, rec_root: Path, marker: Dict[str, Any], on_step: Step) -> str:
+    _put_in_place(_places(entry_dir, rec_root, marker["fileMap"]), on_step)
     sync_folder(rec_root)
     _remove_entry(entry_dir, on_step)
     return "finished_restore"
@@ -225,11 +258,11 @@ def _undo_restore(
         if not os.path.lexists(stored):
             if item["shared"]:
                 continue
-            if listed.refers_to(target):
+            if listed.refers_to(rec_root, target):
                 copy_file_durable(target, stored)
             else:
                 rename_with_retry(target, stored, allow_overwrite=False)
-        elif same_bytes(stored, target) and not listed.refers_to(target):
+        elif same_bytes(stored, target) and not listed.refers_to(rec_root, target):
             unlink_with_retry(target)  # A copy that the restore made.
         else:
             continue
@@ -248,33 +281,19 @@ def _undo_restore(
 
 
 def _undo_delete(entry_dir: Path, rec_root: Path, entry: Dict[str, Any], on_step: Step) -> str:
-    """Put back every non-shared file that is missing from the recordings folder, never overwriting."""
-    all_own_back = True
-    for item in entry["files"]:
-        if item["shared"]:
-            continue
-        stored = entry_dir / item["storedName"]
-        if not os.path.lexists(stored):
-            continue
-        target = safe_child_path(rec_root, item["relativePath"])
-        if target is None:
-            all_own_back = False
-            continue
-        if os.path.lexists(target):
-            # Between two disks both are there when a move is cut off. Any other file in the way stays,
-            # and this one is kept in the entry.
-            if not same_bytes(stored, target):
-                all_own_back = False
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        rename_with_retry(stored, target, allow_overwrite=False)
-        emit(on_step, "put_back_file")
+    """Put back every file that is missing from the recordings folder, never overwriting.
 
+    Between two disks both are there when a move is cut off. When any other file is in the way, the entry
+    stays, and stays whole: then what is missing is copied.
+    """
+    places = _places(entry_dir, rec_root, entry["files"])
+    blocked = _is_blocked(places)
+    _put_in_place(places, on_step, copy=blocked)
     sync_folder(rec_root)
-    if all_own_back:
-        _remove_entry(entry_dir, on_step)
-        return "undone_delete"
-    return "partial_put_back"
+    if blocked:
+        return "partial_put_back"
+    _remove_entry(entry_dir, on_step)
+    return "undone_delete"
 
 
 def _holds_only_an_unfinished_entry(entry_dir: Path) -> bool:
@@ -282,21 +301,27 @@ def _holds_only_an_unfinished_entry(entry_dir: Path) -> bool:
 
 
 def settle_entry(entry_dir: Path, rec_root: Path, listed: Listed, *, on_step: Step = None) -> Optional[str]:
-    """Finish or undo what was cut off in one entry. None when nothing was, or when it cannot be judged."""
+    """Finish or undo what was cut off in one entry. None when nothing was, or when it is damaged.
+
+    Raises when it cannot be read now.
+    """
     if not is_valid_token(entry_dir.name) or is_link(entry_dir) or not entry_dir.is_dir():
         return None
     if _holds_only_an_unfinished_entry(entry_dir):
         remove_marked_dir(entry_dir)  # Cut off before any file moved.
         return None
     entry, reason = read_entry_file(entry_dir, entry_dir.name)
+    if reason == "no-access":
+        raise PermissionError(f"The entry {entry_dir.name} is in use")
     if entry is None or reason is not None:
         return None
     marker, marker_exists = read_restore_marker(entry_dir, entry)
     if marker_exists:
         if marker is None:
+            if not is_link(entry_dir / RESTORE_FILENAME):
+                (entry_dir / RESTORE_FILENAME).read_bytes()  # Raises when it is only in use.
             return None  # Damaged restore marker: leave untouched.
-        row = listed.by_id.get(marker["restoredRow"]["id"])
-        if row is not None and same_recording(row, marker["restoredRow"]):
+        if _can_finish_restore(entry_dir, rec_root, marker, listed):
             return _finish_restore(entry_dir, rec_root, marker, on_step)
         return _undo_restore(entry_dir, rec_root, entry, marker, listed, on_step)
     if listed.holds(entry, rec_root, entry_dir):
@@ -331,38 +356,13 @@ def kept_files(entry_dir: Path, entry: Dict[str, Any], rec_root: Optional[Path])
 def goes_back_to_history(entry_dir: Path, entry: Dict[str, Any], rec_root: Path, listed: Listed) -> bool:
     """Whether the next settling ends this entry, because History has the recording. Changes nothing."""
     marker, marker_exists = read_restore_marker(entry_dir, entry)
-    if marker_exists:
-        return marker is not None and any(same_recording(row, marker["restoredRow"]) for row in listed.rows)
-    if not listed.holds(entry, rec_root, entry_dir):
+    try:
+        if marker_exists:
+            return marker is not None and _can_finish_restore(entry_dir, rec_root, marker, listed)
+        return listed.holds(entry, rec_root, entry_dir) and not _is_blocked(
+            _places(entry_dir, rec_root, entry["files"]))
+    except OSError:
         return False
-    for item in entry["files"]:
-        stored = entry_dir / item["storedName"]
-        if item["shared"] or not os.path.lexists(stored):
-            continue
-        target = safe_child_path(rec_root, item["relativePath"])
-        try:
-            if target is None or (os.path.lexists(target) and not same_bytes(stored, target)):
-                return False  # Another file is in its place.
-        except OSError:
-            return False
-    return True
-
-
-def _splits_a_recording(entry_dir: Path, rec_root: Path) -> bool:
-    """Whether the entry holds a file that is missing where it belongs in the recordings folder."""
-    entry, _reason = read_entry_file(entry_dir, entry_dir.name)
-    if entry is None:
-        return False
-    marker, _exists = read_restore_marker(entry_dir, entry)
-    places = (
-        [(item["storedName"], item["targetRelativePath"]) for item in marker["fileMap"]] if marker
-        else [(item["storedName"], item["relativePath"]) for item in entry["files"]]
-    )
-    for stored_name, relative_path in places:
-        target = safe_child_path(rec_root, relative_path)
-        if os.path.lexists(entry_dir / stored_name) and (target is None or not os.path.lexists(target)):
-            return True
-    return False
 
 
 # --- All entries ------------------------------------------------------------------------------------
@@ -396,19 +396,32 @@ def settle_entries(
     return failed
 
 
-def settle_before_delete(rd_dir: Path, rec_root: Path, listed: Optional[Listed], meeting_id: str) -> None:
+def _lacks_a_file(row: Dict[str, Any]) -> bool:
+    return any(
+        isinstance(row.get(key), str) and row[key] and not os.path.lexists(row[key])
+        for key in ("audioPath", "transcriptPath")
+    )
+
+
+def settle_before_delete(rd_dir: Path, rec_root: Path, listed: Listed, meeting_id: str) -> None:
     """Joins a recording that an earlier delete or restore left in two places, before it is deleted.
 
     Raises what stands in the way when a part of it cannot come back yet.
     """
-    if listed is None or not os.path.lexists(rd_dir):
+    if not os.path.lexists(rd_dir):
         return
     rd_root = check_root_dir(rd_dir, must_exist=True)
     for token, error in settle_entries(rd_root, rec_root, listed).items():
-        entry, _reason = read_entry_file(rd_root / token, token)
-        marker, _exists = read_restore_marker(rd_root / token, entry) if entry else (None, False)
-        ids = {entry["recordingId"] if entry else None, marker["restoredRow"]["id"] if marker else None}
-        if meeting_id in ids and _splits_a_recording(rd_root / token, rec_root):
+        entry_dir = rd_root / token
+        entry, _reason = read_entry_file(entry_dir, token)
+        if entry is None:
+            # Whose entry it is cannot be told now. It is of this recording at most when a file is missing.
+            if _lacks_a_file(listed.by_id.get(meeting_id, {})):
+                raise error
+            continue
+        marker, _exists = read_restore_marker(entry_dir, entry)
+        ids = {entry["recordingId"], marker["restoredRow"]["id"] if marker else None}
+        if meeting_id in ids and any(os.path.lexists(entry_dir / item["storedName"]) for item in entry["files"]):
             raise error
 
 

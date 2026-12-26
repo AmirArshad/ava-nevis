@@ -11,6 +11,8 @@ Rules:
 - A clock that went backwards (``now < latestSeenAt``) removes nothing. When it stays earlier and advances
   for 24 hours, ``latestSeenAt`` was wrong and is lowered, and no start stays in the future.
 - An entry that is not past its time loses its ``dueFirstSeen``, also while the clock is behind.
+- An entry that a look could not judge, because its file was in use or its restore was cut off, has no start
+  then. A look that finds none counts at most 7 days since the delete, whichever way the clock went.
 - A missing or damaged ``clock.json`` starts the 24 hours again and counts at most 7 days since the delete.
 - If ``clock.json`` cannot be written, nothing is removed.
 """
@@ -186,7 +188,11 @@ def _look(state: ClockState, entries: Dict[str, datetime], now: datetime) -> Tup
     known = state.valid and state.latest_seen_at is not None
     if not known:
         state = ClockState(latest_seen_at=now, valid=True)
-    starts = {token: state.clock_start.get(token, min(deleted_at, now)) for token, deleted_at in entries.items()}
+    # What has no start of its own was not seen by the last look: one step, from the delete.
+    starts = {
+        token: state.clock_start.get(token, max(min(deleted_at, now), now - LONGEST_STEP))
+        for token, deleted_at in entries.items()
+    }
 
     if now < state.latest_seen_at:
         # The clock went backwards. Nothing goes, whatever is decided about the later time.
@@ -204,9 +210,9 @@ def _look(state: ClockState, entries: Dict[str, datetime], now: datetime) -> Tup
         return state, []
 
     for token, start in starts.items():
-        # Without a start of its own, an entry was not seen by any look since its delete.
-        last_look = max(start, state.latest_seen_at) if token in state.clock_start else start
-        starts[token] = min(now, start + max(now - last_look - LONGEST_STEP, timedelta(0)))
+        if token in state.clock_start:
+            last_look = max(start, state.latest_seen_at)
+            starts[token] = min(now, start + max(now - last_look - LONGEST_STEP, timedelta(0)))
     state.latest_seen_at = now
     state.earlier_since = None
     state.clock_start = starts

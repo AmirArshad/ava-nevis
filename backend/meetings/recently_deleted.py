@@ -65,6 +65,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from audio.disk_sync import sync_folder
 from . import recording_file_names as file_names
 from . import store as meeting_store
+from .leftovers import is_in, references_by_name
 from .owned_files import owned_files
 from .recently_deleted_clock import (
     RETENTION_DAYS,
@@ -341,10 +342,10 @@ def move_recording_to_recently_deleted(
         if library.problem:
             # A damaged list could not settle a delete that is cut off. This keeps a copy of it first.
             manager._save_meetings_unlocked(meetings)
-        else:
-            settle_before_delete(
-                Path(recently_deleted_dir), recordings_root(manager.recordings_dir), Listed(library.rows), meeting_id,
-            )
+        settle_before_delete(
+            Path(recently_deleted_dir), recordings_root(manager.recordings_dir),
+            Listed(meetings if library.problem else library.rows), meeting_id,
+        )
 
         others = [item for item in meetings if item.get("id") != meeting_id]
         own, shared = owned_files(manager, meeting, others)
@@ -457,6 +458,7 @@ def _rewrite_row_paths(
     """Rewrite every path string in ``row`` (including nested dicts/lists) while preserving all keys."""
     updated = copy.deepcopy(row)
     new_by_old = {old.casefold(): new for old, new in name_map.items()}
+    taken = {new.casefold() for new in name_map.values()}
 
     def new_place(raw: str) -> Optional[str]:
         """Where the file of this path goes. Two files may have the same name in different folders."""
@@ -480,7 +482,12 @@ def _rewrite_row_paths(
         if place is not None:
             return str(recordings_dir / place)
         if old_stem and new_stem and base.casefold().startswith(old_stem.casefold()):
-            renamed = f"{new_stem}{base[len(old_stem):]}"
+            # No file came with it. So its new name is none that a file of the restore gets.
+            rest, counter = base[len(old_stem):], 1
+            renamed = f"{new_stem}{rest}"
+            while renamed.casefold() in taken:
+                renamed = f"{new_stem}_{counter}{rest}"
+                counter += 1
             return str(recordings_dir / renamed)
         return raw
 
@@ -500,6 +507,27 @@ def _rewrite_row_paths(
     return walk(updated)
 
 
+def _is_missing_with_another_in_its_place(entry: Dict[str, Any], recordings_dir: Path) -> bool:
+    """Whether the row names a file that the entry never had, and one of that name has come since.
+
+    The recording would play the audio of another one.
+    """
+    own = {item["relativePath"].casefold() for item in entry["files"]}
+    for raw_paths in references_by_name([entry["row"]]).values():
+        for raw in raw_paths:
+            if not file_names.file_name_of(raw):
+                continue
+            if is_in(recordings_dir, raw):
+                place = Path(raw).resolve(strict=False)
+            elif os.path.lexists(raw):
+                continue
+            else:  # Of a library that was somewhere else.
+                place = recordings_dir / file_names.file_name_of(raw)
+            if place.relative_to(recordings_dir).as_posix().casefold() not in own and os.path.lexists(place):
+                return True
+    return False
+
+
 def _plan_restore(
     entry: Dict[str, Any],
     entry_dir: Path,
@@ -517,7 +545,7 @@ def _plan_restore(
     # so a recording's own identical shared file does not falsely mark its ID as taken.
     reusable_stored: Set[str] = set()
     reusable_names_cf: Set[str] = set()
-    any_file_collision = False
+    any_file_collision = _is_missing_with_another_in_its_place(entry, recordings_dir)
     for item in entry["files"]:
         target = safe_child_path(recordings_dir, item["relativePath"])
         if target is None:

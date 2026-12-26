@@ -311,7 +311,11 @@ def test_a_restore_does_not_point_at_a_file_of_that_name_in_another_folder(folde
 
 
 def bad_marker(folder, token, items, restored=None):
-    data = {"schemaVersion": 1, "restoredRow": restored or {"id": "x"}, "fileMap": items}
+    """``items``, and a sound one for each file of the entry that they do not name."""
+    named = {item.get("storedName") for item in items if isinstance(item, dict)}
+    sound = [{"storedName": name, "targetRelativePath": f"back-{name}", "shared": False}
+             for name in ("1.opus", "2.md") if name not in named]
+    data = {"schemaVersion": 1, "restoredRow": restored or {"id": "x"}, "fileMap": [*items, *sound]}
     (trash_of(folder) / token / "restore.json").write_text(json.dumps(data), encoding="utf-8")
 
 

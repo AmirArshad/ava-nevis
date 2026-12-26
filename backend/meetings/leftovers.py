@@ -102,8 +102,12 @@ def references_by_name(rows: List[Dict]) -> Dict[str, List[str]]:
     references: Dict[str, List[str]] = {}
 
     def add(raw_path: str) -> None:
-        name = re.split(r'[\\/]', raw_path)[-1].casefold()
-        references.setdefault(name, []).append(raw_path)
+        names = {re.split(r'[\\/]', raw_path)[-1].casefold()}
+        if any('~' in name for name in names):
+            # It can be the short name that Windows gives a file beside its own (``ORIGIN~1.WAV``).
+            names.update(Path(key).name for key in [_path_key(raw_path)] if key)
+        for name in names:
+            references.setdefault(name, []).append(raw_path)
 
     for row in rows:
         audio_path = row.get('audioPath')
@@ -132,6 +136,22 @@ def _path_key(path) -> Optional[str]:
 def is_referenced(references: Dict[str, List[str]], path: Path) -> bool:
     key = _path_key(path)
     return key is not None and any(_path_key(raw) == key for raw in references.get(path.name.casefold(), ()))
+
+
+def is_in(root: Path, raw_path: str) -> bool:
+    try:
+        return Path(raw_path).resolve(strict=False).is_relative_to(root)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def is_used(references: Dict[str, List[str]], root: Path, path: Path) -> bool:
+    """Whether the rows name the file, also under another folder.
+
+    A recording from a folder that was moved is played from this one after a repair.
+    """
+    return is_referenced(references, path) or any(
+        not is_in(root, raw) for raw in references.get(path.name.casefold(), ()))
 
 
 def _judge(recordings_dir: Path, leftovers: List[Path], library: meeting_store.LibraryContents,

@@ -68,18 +68,11 @@ def _files_of_a_moved_library(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
         ("summary JSON", summary.get("jsonPath"), ".json"),
         ("summary Markdown", summary.get("markdownPath"), ".md"),
     ):
-        if not isinstance(raw_path, str) or not raw_path.lower().endswith(suffix) or _is_in(root, raw_path):
+        if not isinstance(raw_path, str) or not raw_path.lower().endswith(suffix) or meeting_leftovers.is_in(root, raw_path):
             continue
         here = root / file_names.file_name_of(raw_path)
         if here.is_file() and not here.is_symlink():
             yield kind, here
-
-
-def _is_in(root: Path, raw_path: str) -> bool:
-    try:
-        return Path(raw_path).resolve(strict=False).is_relative_to(root)
-    except (OSError, ValueError, RuntimeError):
-        return False
 
 
 class _OtherRecordings:
@@ -96,9 +89,7 @@ class _OtherRecordings:
                     self._stems.setdefault(stem.casefold(), set()).add(stem)
 
     def list_file(self, path: Path) -> bool:
-        """Also under another folder: a recording from a moved folder is played from this one after a repair."""
-        return meeting_leftovers.is_referenced(self._references, path) or any(
-            not _is_in(self._root, raw) for raw in self._references.get(path.name.casefold(), ()))
+        return meeting_leftovers.is_used(self._references, self._root, path)
 
     def have_name(self, path: Path, stem: str) -> bool:
         """Whether another recording has the stem too, or the file's whole name without its extension."""

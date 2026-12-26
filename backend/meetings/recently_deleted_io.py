@@ -316,6 +316,27 @@ def mark_dir_removing(entry_dir: Path) -> Path:
     return candidate
 
 
+def _remove_contents(folder: Path, on_file_removed: Optional[Callable[[], None]]) -> int:
+    """``os.walk`` goes into a junction, and what is behind one is not ours. Only the link itself goes."""
+    files_left = 0
+    try:
+        children = list(folder.iterdir())
+    except OSError:
+        return 1
+    for path in children:
+        try:
+            if not is_link(path) and path.is_dir():
+                files_left += _remove_contents(path, on_file_removed)
+                path.rmdir()
+                continue
+            unlink_with_retry(path)
+            if on_file_removed is not None:
+                on_file_removed()
+        except OSError:
+            files_left += 1
+    return files_left
+
+
 def remove_marked_dir(
     removing_dir: Path,
     *,
@@ -329,26 +350,7 @@ def remove_marked_dir(
         return 0
     if is_link(removing_dir):
         return 0
-    files_left = 0
-    for top, dirs, files in os.walk(removing_dir, topdown=False, followlinks=False):
-        top_path = Path(top)
-        for name in files:
-            file_path = top_path / name
-            try:
-                unlink_with_retry(file_path)
-                if on_file_removed is not None:
-                    on_file_removed()
-            except OSError:
-                files_left += 1
-        for name in dirs:
-            sub_path = top_path / name
-            try:
-                if is_link(sub_path):
-                    unlink_with_retry(sub_path)
-                else:
-                    sub_path.rmdir()
-            except OSError:
-                files_left += 1
+    files_left = _remove_contents(removing_dir, on_file_removed)
     try:
         removing_dir.rmdir()
         sync_folder(removing_dir.parent)
