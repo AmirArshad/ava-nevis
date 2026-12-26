@@ -77,6 +77,7 @@ function checkQuit({ quit, askedForStorageWork }) {
     steps: [
       { name: 'audioImport', waitedFor: true, quitBefore: false },
       { name: 'storageWork', waitedFor: true, quitBefore: false },
+      { name: 'libraryAction', waitedFor: true, quitBefore: false },
     ],
     quitCalls: 1,
     secondPrevented: false,
@@ -95,6 +96,7 @@ const BROKEN = [
   ['a wrong folder for the window', checkStartup, 'dirname: __dirname', "dirname: path.join(__dirname, 'main')", '= createAppWindow({'],
   ['a copy of the app state in the quit code', checkQuit, '  appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,', '  appState: { ...appState }, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,'],
   ['a forwarded call that drops its promise', checkQuit, 'stopForQuit: () => storageExportService.stopForQuit(),', 'stopForQuit: () => { storageExportService.stopForQuit(); },'],
+  ['a quit that does not wait for a delete', checkQuit, 'whenSettled: () => libraryActions.whenSettled(),', 'whenSettled: () => { libraryActions.whenSettled(); },'],
   ...['drainAiWorkBeforeQuit', 'hasInFlightAiWork', 'signalProcessTree', 'recordingsMaintenanceGate'].map((name) => [
     `a recorder without ${name}`, checkStartup, name, '', 'appState.recorderService = createRecorderService({',
   ]),

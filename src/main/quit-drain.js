@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * What local AI work, export or cache clean-up is still running, the quit flags, and the drain before quit.
+ * What local AI work, export, cache clean-up or change of the recordings is still running, the quit flags, and the drain before quit.
  */
 
 const {
@@ -19,10 +19,11 @@ function createQuitDrain(context) {
     sendToRenderer,
     audioImportService,
     storageExportService,
+    libraryActions,
   } = context;
 
   function hasInFlightAiWork() {
-    return (storageExportService && storageExportService.hasActiveWork()) || (audioImportService && audioImportService.hasActive()) || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
+    return (libraryActions && libraryActions.hasActive()) || (storageExportService && storageExportService.hasActiveWork()) || (audioImportService && audioImportService.hasActive()) || (appState.aiAddonIpc ? appState.aiAddonIpc.hasInFlightAiAddonSetup() : false)
       || (appState.summaryService ? appState.summaryService.hasActiveSummaryGeneration() : false)
       || (appState.historyQaService ? appState.historyQaService.hasLoadedOrActiveWork() : false)
       || summaryProcessSlot.hasOutstandingProcess()
@@ -143,6 +144,10 @@ function createQuitDrain(context) {
       }
       if (storageStopped) {
         drains.push(storageStopped);
+      }
+      if (libraryActions) {
+        // A delete or a restore is not stopped half way. One that takes too long is settled by the next scan.
+        drains.push(libraryActions.whenSettled());
       }
       drains.push(gpuResourceActionQueue.drain());
       if (drains.length === 0) {

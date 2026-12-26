@@ -3,6 +3,7 @@
 /**
  * The four channels of Recently Deleted. Each answers a refusal with `{ success: false, code, message }` and
  * does not throw for it. A changing call whose outcome is not known rejects.
+ * The three that change something are library actions, see library-actions.js.
  */
 
 const TOKEN_RE = /^[a-z0-9]{8,12}$/;
@@ -60,16 +61,34 @@ const isWholeDelete = (tokens) => ({ deleted, missing, failed, filesLeft }) => {
 };
 
 function registerRecentlyDeletedIpc(ipcMain, context) {
-  const { app, path, fs, assertTrustedRendererSender, runLibraryCommand } = context;
+  const {
+    app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
+    whenLibraryIsIdle, trackMutation, notifyMeetingsMutated, onRecordingRestored,
+  } = context;
+
+  /** One change of the library in its turn. The answer of a change that may not begin is its refusal. */
+  async function change(action) {
+    try {
+      return await libraryActions.run(() => trackMutation(action));
+    } catch (error) {
+      if (error.isLibraryRefusal) return refuse(error.code, error.reason);
+      throw error;
+    }
+  }
 
   async function askPython(command, tokens, isWhole) {
     return readAnswer(await runLibraryCommand([command, ...tokens]), isWhole);
   }
 
-  const deleteBatch = (tokens) => askPython('delete-recently-deleted', tokens, isWholeDelete(tokens));
+  async function deleteBatch(tokens) {
+    const answer = await askPython('delete-recently-deleted', tokens, isWholeDelete(tokens));
+    if (answer.success && answer.deleted.length > 0) notifyMeetingsMutated({ action: 'delete-permanently' });
+    return answer;
+  }
 
   async function list() {
     try {
+      await whenLibraryIsIdle();
       return await askPython('list-recently-deleted', [], isWholeList);
     } catch (error) {
       // Nothing was to be changed, so there is no outcome to doubt: the list could not be read.
@@ -81,6 +100,7 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
     const answer = await askPython('restore-recently-deleted', [token], isWholeRestore(token));
     if (!answer.success) return answer;
     const { meetingId, idChanged, filesRenamed, title } = answer;
+    notifyMeetingsMutated({ action: 'restore', meetingId });
     return { success: true, token, meetingId, idChanged, filesRenamed, title: typeof title === 'string' ? title : null };
   }
 
@@ -93,7 +113,7 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
   }
 
   /**
-   * After a batch that broke off. A delete that has begun gave the folder of its entry another name, so an
+   * After a batch that broke off or did not begin. A delete that has begun gave the folder of its entry another name, so an
    * entry that still has its folder is kept, and one without is gone.
    */
   async function addTheRest(total, tokens, message) {
@@ -113,7 +133,7 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
       const batch = tokens.slice(start, start + TOKENS_PER_RUN);
       let answer;
       try {
-        answer = await deleteBatch(batch);
+        answer = start > 0 && libraryActions.isQuitting() ? refuse('QUIT_IN_PROGRESS', 'AvaNevis is closing.') : await deleteBatch(batch);
       } catch (error) {
         if (start === 0) throw error;
         answer = refuse('DELETE_FAILED', error.message);
@@ -137,20 +157,23 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
   ipcMain.handle('restore-recently-deleted', async (event, request) => {
     assertTrustedRendererSender(event);
     const token = onlyValue(request, 'token');
-    return isToken(token) ? restore(token) : refuse('INVALID_REQUEST', 'restore-recently-deleted needs one token');
+    if (!isToken(token)) return refuse('INVALID_REQUEST', 'restore-recently-deleted needs one token');
+    const answer = await change(() => restore(token));
+    if (answer.success) onRecordingRestored(answer.meetingId);
+    return answer;
   });
 
   ipcMain.handle('delete-recently-deleted', async (event, request) => {
     assertTrustedRendererSender(event);
     const token = onlyValue(request, 'token');
-    return isToken(token) ? deleteOne(token) : refuse('INVALID_REQUEST', 'delete-recently-deleted needs one token');
+    return isToken(token) ? change(() => deleteOne(token)) : refuse('INVALID_REQUEST', 'delete-recently-deleted needs one token');
   });
 
   ipcMain.handle('delete-all-recently-deleted', async (event, request) => {
     assertTrustedRendererSender(event);
     const tokens = onlyValue(request, 'tokens');
     return isTokenList(tokens)
-      ? deleteMany(tokens)
+      ? change(() => deleteMany(tokens))
       : refuse('INVALID_REQUEST', `delete-all-recently-deleted needs 1 to ${MAX_TOKENS} different tokens`);
   });
 }

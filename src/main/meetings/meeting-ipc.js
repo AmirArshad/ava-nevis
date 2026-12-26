@@ -30,7 +30,7 @@ function registerMeetingIpc(ipcMain, context) {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand,
+    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, libraryActions,
   } = context;
 
   ipcMain.handle('list-meetings', async () => listMeetings());
@@ -42,7 +42,7 @@ function registerMeetingIpc(ipcMain, context) {
 
   /**
    * Delete a meeting. The reply counts the files that a later scan removes, that stay, and that another
-   * recording uses.
+   * recording uses. Rejects before anything is touched while the recordings folder is busy or the app closes.
    */
   ipcMain.handle('delete-meeting', async (event, meetingId) => {
     assertTrustedRendererSender(event);
@@ -51,7 +51,10 @@ function registerMeetingIpc(ipcMain, context) {
     if (!id) {
       throw new Error('delete-meeting requires a meetingId');
     }
+    return libraryActions.run(() => deleteMeeting(id));
+  });
 
+  async function deleteMeeting(id) {
     // Terminate+cancel any in-memory transcription job first so the compute
     // queue cannot write artifacts after the tombstone (PR2 delete-while-queued).
     // Failures must surface — swallowing would let delete proceed while a job
@@ -79,7 +82,7 @@ function registerMeetingIpc(ipcMain, context) {
         );
       }
     }
-  });
+  }
 
   /**
    * Scan recordings directory and sync with database

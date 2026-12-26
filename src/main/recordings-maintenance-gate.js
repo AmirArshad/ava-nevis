@@ -3,12 +3,21 @@
 /**
  * Shared gate that serializes recordings-directory mutations.
  *
- * Owners: idle | scan | recovery | start
- * - start-recording waits briefly when the gate is held as scan, then reserves `start`
+ * Owners: idle | scan | recovery | start | library
+ * - `library` is a delete, a restore, a permanent delete or the clock check of Recently Deleted
+ * - start-recording waits briefly when the gate is held as scan or library, then reserves `start`
  * - start-recording rejects immediately while recovery holds the gate
- * - recovery waits briefly for an in-flight scan/start, then re-checks capture state
+ * - recovery waits briefly for an in-flight scan/start/library, then re-checks capture state
+ * - a scan waits only for library, never for another scan or a start
  * - transfer() moves ownership without releasing to idle (recovery → scan for import)
  */
+
+const LIBRARY_BUSY = Object.freeze({
+  ok: false,
+  code: 'RECORDINGS_MAINTENANCE_IN_PROGRESS',
+  owner: 'library',
+  message: 'Recordings are being moved or deleted. Wait a moment, then try again.',
+});
 
 function createRecordingsMaintenanceGate(options = {}) {
   const {
@@ -18,7 +27,7 @@ function createRecordingsMaintenanceGate(options = {}) {
     nowFn = () => Date.now(),
   } = options;
 
-  const VALID_OWNERS = new Set(['scan', 'recovery', 'start']);
+  const VALID_OWNERS = new Set(['scan', 'recovery', 'start', 'library']);
   let owner = 'idle';
   /** @type {Set<() => void>} */
   const idleWaiters = new Set();
@@ -122,6 +131,9 @@ function createRecordingsMaintenanceGate(options = {}) {
         message: 'A recording is starting.',
       };
     }
+    if (currentOwner === 'library') {
+      return LIBRARY_BUSY;
+    }
     return {
       ok: false,
       code: 'RECORDING_SCAN_IN_PROGRESS',
@@ -130,37 +142,19 @@ function createRecordingsMaintenanceGate(options = {}) {
     };
   }
 
-  async function acquire(kind, { waitForScanMs = 0 } = {}) {
-    if (tryAcquire(kind)) {
-      return { ok: true, owner: kind };
-    }
-
-    if (owner === 'recovery') {
-      return busyResult('recovery');
-    }
-
-    // Wait behind scan or a brief start reservation.
-    if ((owner === 'scan' || owner === 'start') && waitForScanMs > 0) {
-      const deadline = nowFn() + waitForScanMs;
-      while (nowFn() < deadline) {
-        const remaining = deadline - nowFn();
-        // eslint-disable-next-line no-await-in-loop
-        await waitForIdle(remaining);
-        if (tryAcquire(kind)) {
-          return { ok: true, owner: kind };
-        }
-        if (owner === 'recovery') {
-          return busyResult('recovery');
-        }
+  /** `waitForScanMs` is the wait behind a scan, a start or library, `waitForLibraryMs` the one behind library only. */
+  async function acquire(kind, { waitForScanMs = 0, waitForLibraryMs = waitForScanMs } = {}) {
+    const startedAt = nowFn();
+    while (!tryAcquire(kind)) {
+      const waitMs = { scan: waitForScanMs, start: waitForScanMs, library: waitForLibraryMs }[owner] || 0;
+      const remaining = startedAt + waitMs - nowFn();
+      if (remaining <= 0) {
+        return busyResult(owner);
       }
-      // One last attempt before attributing the blocker — owner may have flipped
-      // in the final milliseconds after waitForIdle returned.
-      if (tryAcquire(kind)) {
-        return { ok: true, owner: kind };
-      }
+      // eslint-disable-next-line no-await-in-loop
+      await waitForIdle(remaining);
     }
-
-    return busyResult(owner === 'idle' ? 'scan' : owner);
+    return { ok: true, owner: kind };
   }
 
   /**
@@ -203,6 +197,9 @@ function createRecordingsMaintenanceGate(options = {}) {
             owner: 'start',
             message: 'A recording is starting.',
           };
+        }
+        if (owner === 'library') {
+          return LIBRARY_BUSY;
         }
         return {
           ok: false,

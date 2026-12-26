@@ -11,6 +11,7 @@ const {
 } = require('./meetings/normalize-records');
 const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
+const { createLibraryActions } = require('./meetings/library-actions');
 const { createLibraryCommand } = require('./meetings/library-command');
 const { registerRecentlyDeletedIpc } = require('./meetings/recently-deleted-ipc');
 const { createLibraryAttention } = require('./meetings/library-attention');
@@ -18,6 +19,8 @@ const { createTranscriptChangedError, isTranscriptChangedRefusal } = require('./
 
 const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;
 const RACY_MTIME_WINDOW_MS = 25;
+// How long a scan waits for a delete, a restore or a permanent delete.
+const LIBRARY_WAIT_MS = 15_000;
 
 /**
  * Meeting-manager IPC client for the AvaNevis main process.
@@ -49,6 +52,8 @@ const RACY_MTIME_WINDOW_MS = 25;
  * @param {Function} [deps.afterUpdateMeeting] - sync queue job title after rename
  * @param {Function} [deps.getRecoveryFailures] - why recoveries of this session failed, by capture folder name
  * @param {Function} [deps.onMeetingsMutated] - notify derived caches (e.g. search index) on successful mutations
+ * @param {object} [deps.libraryActions] - the turns of delete, restore and permanent delete, which a quit waits for
+ * @param {Function} [deps.onRecordingRestored] - after a recording came back from Recently Deleted
  * @param {number} [deps.recordingsScanTimeoutMs]
  * @param {object} [deps.recordingsMaintenanceGate]
  */
@@ -84,6 +89,8 @@ function createMeetingManagerClient(deps) {
     recordingsScanTimeoutMs = 60 * 1000,
     unrefRecordingsScanTimeout = true,
     recordingsMaintenanceGate = null,
+    libraryActions = createLibraryActions({ recordingsMaintenanceGate }),
+    onRecordingRestored = () => {},
     onScanSucceeded = () => {},
     onMeetingsMutated = () => {},
     getRecoveryFailures = () => ({}),
@@ -253,6 +260,11 @@ function createMeetingManagerClient(deps) {
     return run;
   }
 
+  const createRecorderBusyError = () => Object.assign(
+    new Error('Recording recovery scan is unavailable while a recording is active or being saved.'),
+    { code: 'RECORDING_IN_PROGRESS' },
+  );
+
   /**
    * Scan recordings directory and sync with database.
    * Acquires the shared recordings-maintenance gate as `scan` when provided.
@@ -260,9 +272,7 @@ function createMeetingManagerClient(deps) {
   async function scanRecordings(options = {}) {
     const alreadyHoldingScan = Boolean(options && options.alreadyHoldingScan);
     if (isRecorderBusy()) {
-      const error = new Error('Recording recovery scan is unavailable while a recording is active or being saved.');
-      error.code = 'RECORDING_IN_PROGRESS';
-      throw error;
+      throw createRecorderBusyError();
     }
     if (recordingsScanInProgress) {
       const error = new Error('Recording recovery scan is already running.');
@@ -271,11 +281,16 @@ function createMeetingManagerClient(deps) {
     }
 
     if (recordingsMaintenanceGate && !alreadyHoldingScan) {
-      const admission = await recordingsMaintenanceGate.acquire('scan');
+      const admission = await recordingsMaintenanceGate.acquire('scan', { waitForScanMs: 0, waitForLibraryMs: LIBRARY_WAIT_MS });
       if (!admission.ok) {
         const error = new Error(admission.message || 'Recordings maintenance is in progress.');
         error.code = admission.code || 'RECORDINGS_MAINTENANCE_IN_PROGRESS';
         throw error;
+      }
+      // A recording may have started while the scan waited.
+      if (isRecorderBusy()) {
+        recordingsMaintenanceGate.release('scan');
+        throw createRecorderBusyError();
       }
     } else if (
       alreadyHoldingScan
@@ -853,9 +868,12 @@ function createMeetingManagerClient(deps) {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand,
+      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, libraryActions,
     });
-    registerRecentlyDeletedIpc(ipcMain, { app, path, fs, assertTrustedRendererSender, runLibraryCommand });
+    registerRecentlyDeletedIpc(ipcMain, {
+      app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
+      whenLibraryIsIdle, trackMutation, notifyMeetingsMutated, onRecordingRestored,
+    });
   }
 
   function updateMeetingAiMetadata(meetingId, rawUpdates = {}, registerProcess = null) {

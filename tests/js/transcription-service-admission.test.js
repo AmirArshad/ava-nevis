@@ -771,7 +771,7 @@ test('delete-meeting clears tombstone in finally after beforeDeleteMeeting', asy
   client.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
 
   const deletePromise = handlers['delete-meeting']({}, 'meeting_z');
-  await Promise.resolve();
+  await new Promise((resolve) => { setImmediate(resolve); });
   assert.equal(beforeCalls, 1);
   assert.equal(afterCalls, 0);
   proc.emit('close', 0);
@@ -813,7 +813,7 @@ test('delete-meeting still clears tombstone when meeting_manager delete fails', 
   client.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
 
   const deletePromise = handlers['delete-meeting']({}, 'meeting_fail');
-  await Promise.resolve();
+  await new Promise((resolve) => { setImmediate(resolve); });
   proc.stderr.emit('data', Buffer.from('boom'));
   proc.emit('close', 1);
   await assert.rejects(deletePromise, /Failed to delete meeting/);

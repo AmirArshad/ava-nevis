@@ -78,6 +78,7 @@ const { createSummaryProcessSlot } = require('./main/summary-process-slot');
 const { createSummaryDeviceMemory } = require('./main/summary-device-memory');
 const { createStartupCleanup } = require('./main/startup-cleanup');
 const { createStartupDiagnostics } = require('./main/startup-diagnostics');
+const { createLibraryActions } = require('./main/meetings/library-actions');
 const { registerMeetingManagerClient } = require('./main/meeting-manager-client');
 const { registerDeviceIpc } = require('./main/device-ipc');
 const { registerFileExportIpc } = require('./main/file-export-ipc');
@@ -446,7 +447,7 @@ const {
   app, getBackendModuleArgs, resolvePackagedSpeakrsCliPath,
 });
 
-// The import and export services are created further down, so their calls are forwarded.
+// The import and export services and the library actions are created further down, so their calls are forwarded.
 const {
   hasInFlightAiWork,
   consumeAllowImmediateQuit,
@@ -466,6 +467,10 @@ const {
     hasActiveWork: () => storageExportService.hasActiveWork(),
     stopForQuit: () => storageExportService.stopForQuit(),
   },
+  libraryActions: {
+    hasActive: () => libraryActions.hasActive(),
+    whenSettled: () => libraryActions.whenSettled(),
+  },
 });
 
 const { getSummaryDeviceMemory } = createSummaryDeviceMemory({
@@ -482,6 +487,7 @@ const {
 });
 
 const recordingsMaintenanceGate = createRecordingsMaintenanceGate();
+const libraryActions = createLibraryActions({ recordingsMaintenanceGate, isQuitCommitted });
 const distributionMode = resolveDistributionMode({
   isPackaged: app.isPackaged,
   platform: process.platform,
@@ -539,6 +545,7 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   validateAiMetadataPaths,
   terminateProcessBestEffort,
   recordingsMaintenanceGate,
+  libraryActions,
   getRecoveryFailures: () => appState.recorderService?.getRecoveryFailures() ?? {},
   beforeDeleteMeeting: async (meetingId) => {
     if (appState.transcriptionService && typeof appState.transcriptionService.cancelJobForDelete === 'function') {
@@ -578,15 +585,10 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
     }
     // Phase 2: auto-resume durable pending after scan/import, never a recording that History holds as failed.
     // After a lost library the scan only knows the note beside the audio, so one that had failed waits again.
-    if (appState.transcriptionService && typeof appState.transcriptionService.resumePendingTranscriptions === 'function') {
-      void appState.transcriptionService.resumePendingTranscriptions({ reason: 'post-scan' }).catch((error) => {
-        console.warn(
-          'Auto-resume after scan failed:',
-          (error && error.message) || error,
-        );
-      });
-    }
+    resumeWaitingTranscriptions('post-scan');
   },
+  // One that waited for its transcription when it was deleted waits again, like one that a scan found.
+  onRecordingRestored: () => resumeWaitingTranscriptions('post-restore'),
   onMeetingsMutated: () => {
     historySearchService.triggerBackgroundSync();
   },
@@ -1240,6 +1242,14 @@ app.on('will-quit', () => {
 // Updater IPC handlers (get-update-state, check-for-updates, download-update,
 // cancel-update-download, install-update-now, set-auto-download-updates,
 // open-update-release-page) are registered by createUpdaterService above.
+
+function resumeWaitingTranscriptions(reason) {
+  if (appState.transcriptionService && typeof appState.transcriptionService.resumePendingTranscriptions === 'function') {
+    void appState.transcriptionService.resumePendingTranscriptions({ reason }).catch((error) => {
+      console.warn(`Auto-resume (${reason}) failed:`, (error && error.message) || error);
+    });
+  }
+}
 
 function getRecordingsDir() {
   return path.join(app.getPath('userData'), 'recordings');

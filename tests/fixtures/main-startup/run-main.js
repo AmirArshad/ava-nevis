@@ -130,13 +130,15 @@ for (const name of ['execSync', 'execFileSync']) {
 // Quit has to wait for each of these. The test lets them finish one at a time.
 const waits = {};
 function heldWait(name) {
-  waits[name] = { called: false };
+  waits[name] = { waitedFor: false };
   const promise = new Promise((resolve) => { waits[name].finish = resolve; });
-  return () => { waits[name].called = true; return promise; };
+  // Several are held at the same time, so a call alone proves nothing: somebody has to wait for the result.
+  return () => ({ then: (...handlers) => { waits[name].waitedFor = true; return promise.then(...handlers); } });
 }
 const serviceOverrides = {
   createAiAddonIpc: { hasInFlightAiAddonSetup: () => true },
   createAudioImportService: { drain: heldWait('audioImport') },
+  createLibraryActions: { whenSettled: heldWait('libraryAction') },
   createStorageExportService: {
     hasActiveWork: () => { report.askedForStorageWork = true; return false; },
     stopForQuit: heldWait('storageWork'),
@@ -195,8 +197,8 @@ async function run() {
     return prevented;
   };
   report.quit = { firstPrevented: await requestQuit(), steps: [] };
-  for (const name of ['audioImport', 'storageWork']) {
-    report.quit.steps.push({ name, waitedFor: waits[name].called, quitBefore: quitCalls > 0 });
+  for (const name of ['audioImport', 'storageWork', 'libraryAction']) {
+    report.quit.steps.push({ name, waitedFor: waits[name].waitedFor, quitBefore: quitCalls > 0 });
     waits[name].finish();
     await settle();
   }
