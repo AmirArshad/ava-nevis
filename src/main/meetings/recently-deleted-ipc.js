@@ -6,6 +6,8 @@
  * The three that change something are library actions, see library-actions.js.
  */
 
+const { readSettledLibrary } = require('./library-attention');
+
 const TOKEN_RE = /^[a-z0-9]{8,12}$/;
 const CODE_RE = /^[A-Z][A-Z0-9_]+$/;
 // A command line on Windows holds about 32,000 characters.
@@ -63,7 +65,7 @@ const isWholeDelete = (tokens) => ({ deleted, missing, failed, filesLeft }) => {
 function registerRecentlyDeletedIpc(ipcMain, context) {
   const {
     app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
-    whenLibraryIsIdle, trackMutation, notifyMeetingsMutated, onRecordingRestored,
+    whenLibraryIsIdle, getMutationEpoch, trackMutation, notifyMeetingsMutated, onRecordingRestored,
   } = context;
 
   /** One change of the library in its turn. The answer of a change that may not begin is its refusal. */
@@ -88,8 +90,10 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
 
   async function list() {
     try {
-      await whenLibraryIsIdle();
-      return await askPython('list-recently-deleted', [], isWholeList);
+      // Python lists the folder without a lock: an entry that is made or removed meanwhile looks damaged.
+      return await readSettledLibrary({
+        whenLibraryIsIdle, getMutationEpoch, read: () => askPython('list-recently-deleted', [], isWholeList),
+      });
     } catch (error) {
       // Nothing was to be changed, so there is no outcome to doubt: the list could not be read.
       return refuse('RECENTLY_DELETED_UNAVAILABLE', error.message);

@@ -8,22 +8,26 @@
 
 const MAX_TRIES = 3;
 
+/**
+ * What `read` answers while no change of the library runs. When one came in between, it reads again. After the
+ * last try the last answer stands: whoever changes something asks again after it.
+ */
+async function readSettledLibrary({ whenLibraryIsIdle, getMutationEpoch, read }) {
+  let answer = null;
+  for (let attempt = 0; attempt < MAX_TRIES; attempt += 1) {
+    await whenLibraryIsIdle();
+    const epoch = getMutationEpoch();
+    answer = await read();
+    if (epoch === getMutationEpoch()) break;
+  }
+  return answer;
+}
+
 function createLibraryAttention({ runAttention, whenLibraryIsIdle, getMutationEpoch, getScanFailure, getRecoveryFailures }) {
   let inFlight = null;
 
-  async function readSettledFolder() {
-    let reply = null;
-    for (let attempt = 0; attempt < MAX_TRIES; attempt += 1) {
-      await whenLibraryIsIdle();
-      const epoch = getMutationEpoch();
-      reply = await runAttention();
-      if (epoch === getMutationEpoch()) break;
-    }
-    return reply;
-  }
-
   async function ask() {
-    const reply = await readSettledFolder();
+    const reply = await readSettledLibrary({ whenLibraryIsIdle, getMutationEpoch, read: runAttention });
     const failures = getRecoveryFailures();
     return {
       ...reply,
@@ -42,4 +46,4 @@ function createLibraryAttention({ runAttention, whenLibraryIsIdle, getMutationEp
   };
 }
 
-module.exports = { createLibraryAttention };
+module.exports = { createLibraryAttention, readSettledLibrary };

@@ -878,7 +878,7 @@ function createMeetingManagerClient(deps) {
     });
     registerRecentlyDeletedIpc(ipcMain, {
       app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
-      whenLibraryIsIdle, trackMutation, notifyMeetingsMutated, onRecordingRestored,
+      whenLibraryIsIdle, getMutationEpoch: () => mutationEpoch, trackMutation, notifyMeetingsMutated, onRecordingRestored,
     });
   }
 

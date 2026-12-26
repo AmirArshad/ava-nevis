@@ -274,6 +274,40 @@ test('the list of Recently Deleted waits until a change has ended', async (t) =>
   assert.deepEqual(commands(), ['restore-recently-deleted', 'list-recently-deleted']);
 });
 
+test('the list of Recently Deleted is read again when a change came in between, three times at most', async (t) => {
+  const { ask, commands, runs } = open(t);
+  const list = (unreadable) => ({ success: true, retentionDays: 30, totalBytes: 0, entries: [], unreadable });
+  const torn = list([{ token: TOKEN, reason: 'damaged', sizeBytes: 1 }]);
+  const lists = () => runs.filter((run) => run.command === 'list-recently-deleted');
+  const change = async () => {
+    const restore = ask('restore-recently-deleted', { token: TOKEN });
+    await settle();
+    return async () => { await runs.filter((run) => run.command === 'restore-recently-deleted').at(-1).end(RESTORED); await restore.done; await settle(); };
+  };
+  // The change begins while the list is read, and the list ends first.
+  const answer = ask('list-recently-deleted');
+  await settle();
+  const endChange = await change();
+  await lists()[0].end(torn);
+  assert.equal(answer.value, undefined);
+  assert.deepEqual(commands(), ['list-recently-deleted', 'restore-recently-deleted'], 'it waits for the change');
+  await endChange();
+  await lists()[1].end(list([]));
+  await answer.done;
+  assert.deepEqual(answer.value, list([]));
+
+  // It never comes to rest: the last answer stands, and the page asks again after its own changes.
+  const restless = ask('list-recently-deleted');
+  await settle();
+  for (let time = 1; time <= 3; time += 1) {
+    const end = await change();
+    await lists().at(-1).end(list([time]));
+    await end();
+  }
+  await restless.done;
+  assert.deepEqual([restless.value.unreadable, lists().length], [[3], 5]);
+});
+
 test('a restored recording is told of once History has it and the gate is free, and only then', async (t) => {
   const told = [];
   const library = open(t, { onRecordingRestored: (id) => { told.push([id, library.gate.getOwner()]); } });
