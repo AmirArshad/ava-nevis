@@ -72,7 +72,8 @@ function createRecordingSpace(context) {
    * the hours in which the computer slept.
    */
   async function readRunningTracks() {
-    const { activeCaptureDir: captureDir, activeDesktopDegraded } = recorderState;
+    const captureDir = recorderState.activeCaptureDir;
+    const isDesktopLost = recorderState.activeDesktopDegraded;
     const rates = recorderState.activeTrackRates || planRates({
       captureMode: recorderState.activeCaptureMode,
       micId: recorderState.chosenDevices.mic,
@@ -91,7 +92,7 @@ function createRecordingSpace(context) {
       return null; // Not known.
     }
     return Object.entries(rates).map(([source, bytesPerSecond]) => ({
-      bytesPerSecond, writtenBytes: written[source], ended: source === 'desktop' && activeDesktopDegraded,
+      bytesPerSecond, writtenBytes: written[source], ended: source === 'desktop' && isDesktopLost,
     }));
   }
 
