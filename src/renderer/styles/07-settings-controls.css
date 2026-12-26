@@ -150,6 +150,7 @@
   margin: 10px 0 0;
   color: var(--crimson);
   font-size: 12px;
+  scroll-margin-block: 12px;
 }
 
 .sr-only {

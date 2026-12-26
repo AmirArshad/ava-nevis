@@ -385,7 +385,8 @@
     const lost = [names, textEdited ? 'your text edits' : ''].filter(Boolean).join(' and ');
     return {
       title: 'Replace this transcript?',
-      message: [title, `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.`].filter(Boolean),
+      subject: title,
+      message: `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.`,
       actions: [
         { id: 'cancel', label: 'Cancel', kind: 'secondary' },
         { id: 'save-copy', label: 'Save a copy first', kind: 'secondary' },

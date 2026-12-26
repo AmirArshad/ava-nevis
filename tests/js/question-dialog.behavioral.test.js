@@ -112,6 +112,15 @@ test('Tab stays inside the question, in both directions', () => {
   assert.equal(document.activeElement, buttons[0]);
 });
 
+test('what the question is about stands out above the text', () => {
+  const { ask } = open();
+  const { dialog } = ask({ ...DISCARD, subject: 'Standup', message: 'Your text edits will be lost.' });
+  assert.deepEqual(dialog.querySelectorAll('p').map((line) => [line.textContent, line.className]), [
+    ['Standup', 'question-subject'], ['Your text edits will be lost.', 'setting-description'],
+  ]);
+  assert.deepEqual(ask(DISCARD).dialog.querySelectorAll('p').map((line) => line.className), ['setting-description']);
+});
+
 test('several paragraphs are shown one by one, and the focus can start on another button', () => {
   const { document, ask } = open();
   const { dialog, buttons } = ask({ ...DISCARD, message: ['First.', '', 'Second.'], focusId: 'discard' });

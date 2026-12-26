@@ -121,6 +121,8 @@ function showTranscriptExportError(message) {
   if (!errorEl) return;
   errorEl.textContent = message;
   errorEl.hidden = !message;
+  // The window scrolls under its buttons, and the error is its last line.
+  if (message) errorEl.scrollIntoView?.({ block: 'nearest' });
 }
 
 function closeTranscriptExportDialog({ restoreFocus = true } = {}) {

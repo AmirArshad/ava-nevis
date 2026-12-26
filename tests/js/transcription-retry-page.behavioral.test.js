@@ -719,3 +719,20 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   push([], 3);
   assert.match(view.byId('meeting-list').textContent, /Awaiting transcription/);
 });
+
+test('the replacement question shows the recording as what it is about', async () => {
+  const { page } = loadRendererPage();
+  const asked = page.transcriptionRetryHelpers.describeReplacementQuestion({ speakerNameCount: 2, textEdited: true }, 'Standup');
+  assert.deepEqual([asked.subject, asked.message], ['Standup', '2 speaker names and your text edits will be lost.']);
+  const untitled = page.transcriptionRetryHelpers.describeReplacementQuestion({ textEdited: true });
+  assert.deepEqual([untitled.subject, untitled.message], ['', 'Your text edits will be lost.']);
+});
+
+test('an error in the export window is brought into view, because the window scrolls under its buttons', () => {
+  const { page, byId } = loadRendererPage();
+  const seen = [];
+  byId('transcript-export-error').scrollIntoView = (options) => { seen.push(options.block); };
+  page.showTranscriptExportError('Re-transcription failed.');
+  page.showTranscriptExportError('');
+  assert.deepEqual([seen, byId('transcript-export-error').hidden], [['nearest'], true]);
+});

@@ -16,7 +16,7 @@ function closeQuestionDialog() {
   if (openQuestionDialog) openQuestionDialog.finish(openQuestionDialog.cancelId);
 }
 
-function buildQuestionDialog({ title, message, actions }) {
+function buildQuestionDialog({ title, subject, message, actions }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay question-dialog';
   overlay.setAttribute('role', 'dialog');
@@ -36,9 +36,10 @@ function buildQuestionDialog({ title, message, actions }) {
   const body = document.createElement('div');
   body.className = 'modal-body';
   body.id = 'question-dialog-text';
-  for (const text of [message].flat().filter(Boolean)) {
+  const lines = [message].flat().filter(Boolean).map((text) => ['setting-description', text]);
+  for (const [className, text] of [...(subject ? [['question-subject', subject]] : []), ...lines]) {
     const paragraph = document.createElement('p');
-    paragraph.className = 'setting-description';
+    paragraph.className = className;
     paragraph.textContent = text;
     body.append(paragraph);
   }
@@ -64,11 +65,12 @@ function buildQuestionDialog({ title, message, actions }) {
  * Asks and resolves with the id of the chosen action. Escape, a click beside the dialog and
  * closeQuestionDialog() answer with `cancelId`, which must be the answer that loses nothing.
  * `actions` is `[{ id, label, kind }]` in the order shown; `kind` is 'secondary', 'primary' or
- * 'danger'. `message` is one text or a list of paragraphs. The focus starts on `focusId`.
+ * 'danger'. `message` is one text or a list of paragraphs. `subject` names what the question is
+ * about, such as a recording, and stands above the message. The focus starts on `focusId`.
  */
-function showQuestionDialog({ title, message, actions, cancelId, focusId = cancelId }) {
+function showQuestionDialog({ title, subject, message, actions, cancelId, focusId = cancelId }) {
   closeQuestionDialog();
-  const { overlay, buttons } = buildQuestionDialog({ title, message, actions });
+  const { overlay, buttons } = buildQuestionDialog({ title, subject, message, actions });
   const trigger = document.activeElement;
   const siblings = [...document.body.children];
   if (siblings.some((el) => el.classList.contains('modal-overlay') && !el.classList.contains('hidden'))) {
