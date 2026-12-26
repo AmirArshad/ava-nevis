@@ -88,7 +88,7 @@
     [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Transcribe again.'],
     [/^Set up (?:Parakeet v3|Qwen3-ASR) in Settings > Transcription first\./],
     [/^This recording was saved to use a graphics card \(GPU\), /],
-    [/This recording was made for .+\. To use it, choose .+ in Settings > Transcription, then retry\.$/],
+    [/\bThis recording was made for /],
     [/^Audio file was not found\.$/, 'The audio file for this recording was not found. If you moved it, put it back in the recordings folder, then transcribe this recording again.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
     [/transcription[\w -]* timed out after [^.]+\.$/i, 'Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.'],
@@ -100,6 +100,9 @@
     [/^Meeting was deleted before transcription finished\.$/, WHOLE_SENTENCES.TRANSCRIPTION_DELETED],
     [/^This transcript is already saved\.$/],
   ];
+
+  // Main adds this to a refusal whose own words vary, so only the ending is shown in other words.
+  const MADE_FOR_ENGINE_RE = /(\bThis recording was made for .+\. To use it, choose .+ in Settings > Transcription), then retry\.$/;
 
   const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2)];
 
@@ -114,13 +117,15 @@
     });
     const whole = Object.prototype.hasOwnProperty.call(WHOLE_SENTENCES, view.code)
       || KNOWN_WHOLE_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
-    const sentence = view.message.replace('{engine}', runLabel || 'a current transcription model');
+    const shown = view.message.replace(MADE_FOR_ENGINE_RE, '$1, then transcribe this recording again.');
+    const sentence = shown.replace('{engine}', runLabel || 'a current transcription model');
+    const isOwnText = OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     return {
       code: view.code,
       known: view.known,
       message: whole ? sentence : `${lead} ${sentence}`,
       // A text of the app that has its own sentence tells nothing more.
-      details: OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error))) ? '' : view.details,
+      details: isOwnText ? '' : (view.details || (shown === view.message ? '' : view.message)),
       endedByPerson: [CANCELLED, WHOLE_SENTENCES.TRANSCRIPTION_DELETED].includes(view.message),
     };
   }

@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { createTranscriptionQueueState } = require('../../src/main-process-helpers');
+const { registerJobIpc } = require('../../src/main/transcription/job-ipc');
 const { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
 
 const GENERAL = 'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
@@ -54,7 +56,6 @@ test('a missing part of the Store app never says to uninstall, because that take
 test('a plain text of main that names the next step stays as it is', () => {
   for (const text of [
     'Set up Parakeet v3 in Settings > Transcription first.',
-    'Qwen3-ASR does not support the requested language. This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription, then retry.',
   ]) {
     const view = describeTranscriptionError(new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`));
     assert.deepEqual([view.message, view.details], [`Transcription failed. ${text}`, '']);
@@ -92,6 +93,42 @@ test('an unknown text gets the general next step, and its details name no user',
 test('the engine that would run is named where a sentence has a place for it', () => {
   assert.match(describeTranscriptionError('WHISPER_RETIRED', { runLabel: 'Parakeet v3' }).message, /with Parakeet v3 instead/);
   assert.match(describeTranscriptionError('WHISPER_RETIRED').message, /with a current transcription model instead/);
+});
+
+/** What main answers when the chosen engine cannot take a recording whose request was kept after a failed save. */
+async function refusalForKeptRequest(keptRequest, transcriptionSelection) {
+  const handlers = {};
+  registerJobIpc({ handle: (channel, handler) => { handlers[channel] = handler; } }, {
+    assertTrustedRendererSender() {},
+    enqueueMeetingControl: (_id, action) => action(),
+    transcriptionQueueState: createTranscriptionQueueState(),
+    inFlightJobsByMeetingId: new Map(),
+    lookupMeetingById: async () => ({ id: '7', audioPath: '/rec/a.opus', transcriptPath: '/rec/a.md' }),
+    getKeptRequest: () => keptRequest,
+    choiceSelection: (selection) => selection,
+    newWorkTargetOptions: () => ({ platform: 'linux', arch: 'x64', cpuSupportsAvx2: true, hasCuda13: false }),
+  });
+  const error = await handlers['retry-transcription']({}, { meetingId: '7', transcriptionSelection }).then(() => null, (reason) => reason);
+  // The page gets the text only, with the words that Electron puts before it.
+  return { text: error.message, received: new Error(`Error invoking remote method 'retry-transcription': Error: ${error.message}`) };
+}
+
+test('a recording made for another engine says to transcribe it again, and the details keep the words of main', async () => {
+  const { text, received } = await refusalForKeptRequest(
+    { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'fa' }, { engine: 'parakeet' },
+  );
+  const ending = ', then retry.';
+  assert.ok(text.endsWith(` This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription${ending}`), text);
+  const view = describeTranscriptionError(received);
+  assert.deepEqual([view.known, view.message, view.details], [
+    true, `Transcription failed. ${text.slice(0, -ending.length)}, then transcribe this recording again.`, text,
+  ]);
+});
+
+test('if main ends that text in other words one day, the page shows them as they are', () => {
+  const text = 'Parakeet v3 does not support the requested language. This recording was made for Qwen3-ASR 0.6B. Choose it in Settings and start again.';
+  const view = describeTranscriptionError(text);
+  assert.deepEqual([view.known, view.message, view.details], [true, `Transcription failed. ${text}`, '']);
 });
 
 test('the stored text about too little memory is shown in the words of its code', () => {
