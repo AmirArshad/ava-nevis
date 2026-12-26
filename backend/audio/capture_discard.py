@@ -32,12 +32,16 @@ _SAME_CAPTURE = ("outputStem", "startedAtMonotonicNs", "startedAtIso")
 
 
 class CaptureDiscardError(RuntimeError):
-    """Audio of a discarded recording is left. The message is shown to the user as it is."""
+    """Audio of a discarded recording is left. The message is shown to the user as it is.
 
-    def __init__(self, folder_name: str) -> None:
+    ``untouched``: the folder was not shown to be this capture, so nobody is told to delete it.
+    """
+
+    def __init__(self, folder_name: str, *, untouched: bool = False) -> None:
         super().__init__(
-            f'The recording could not be fully deleted. Delete "{folder_name}" '
-            "from your recordings folder."
+            f'The recording could not be fully deleted. "{folder_name}" in your recordings folder was left as it is.'
+            if untouched else
+            f'The recording could not be fully deleted. Delete "{folder_name}" from your recordings folder.'
         )
 
 
@@ -58,7 +62,9 @@ def discard_unmarked_capture(coordinator: CaptureManifestCoordinator) -> None:
     try:
         if not os.path.lexists(session_dir) and session_dir.parent.is_dir():
             return
-        if not _is_this_capture(coordinator) or not _delete_audio(coordinator):
+        if not _is_this_capture(coordinator):
+            raise CaptureDiscardError(session_dir.name, untouched=True)
+        if not _delete_audio(coordinator):
             raise CaptureDiscardError(session_dir.name)
         if not _remove(session_dir / MANIFEST_FILENAME):
             _mark(coordinator)

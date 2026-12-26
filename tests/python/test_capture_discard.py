@@ -241,9 +241,13 @@ def test_a_folder_that_is_not_this_capture_is_left_alone(capture, monkeypatch, t
         manifest.write_text(json.dumps({**data, "startedAtMonotonicNs": 8}) if wrong == "recording" else "{")
     files = {path: path.stat().st_size for path in (tmp_path / "recordings").rglob("*.part")}
     fill_disk(monkeypatch)
-    with pytest.raises(CaptureDiscardError):
+    with pytest.raises(CaptureDiscardError) as failure:
         mark_capture_discarded_and_cleanup(capture)
     assert {path: path.stat().st_size for path in (tmp_path / "recordings").rglob("*.part")} == files
+    # Nobody is told to delete a folder that may be something else.
+    assert str(failure.value) == (
+        f'The recording could not be fully deleted. "{capture.session_dir.name}" '
+        "in your recordings folder was left as it is.")
 
 
 def test_a_manifest_that_another_program_holds_for_a_moment_is_read_again(capture, monkeypatch):
