@@ -10,8 +10,18 @@ AvaNevis keeps its own unmodified copies of the speech models it downloads, unde
 | [`avanevis/speakrs-models`](https://huggingface.co/avanevis/speakrs-models) | `avencera/speakrs-models` | Speaker Identification |
 | [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) | `cstr/qwen3-asr-0.6b-GGUF` | Qwen3-ASR 0.6B (`Q8_0` GGUF, `avanevis-r2`) on Windows, macOS, and Linux |
 | [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) | `cstr/qwen3-asr-1.7b-GGUF` | Qwen3-ASR 1.7B (`Q4_K` GGUF) on Windows, macOS, and Linux |
+| [`avanevis/parakeet-tdt-0.6b-v3-coreml`](https://huggingface.co/avanevis/parakeet-tdt-0.6b-v3-coreml) | `FluidInference/parakeet-tdt-0.6b-v3-coreml` | Parakeet, used by the iPhone and iPad app (Core ML, `int8-v2`, `avanevis-r1`). The desktop app does not download it |
 
 Summaries & Chat models, `llama.cpp` builds and Python wheels are not copied. The weekly check below still covers them.
+
+## The copy for the iPhone and iPad app
+
+The Core ML copy belongs to the mobile app, whose lock file holds its pins. It is listed here because the weekly check runs in this repository.
+
+- It holds the 20 files the mobile app installs (632,169,729 bytes, CC BY 4.0), unmodified and under the same paths as the original. The older `int8` encoder is not on it.
+- It is not in `model-mirrors.json`, which ships in the desktop app, and `publish-model-mirror.py` does not publish it. It was published by hand: the 12 large files were copied on Hugging Face from the original repository to ours, the 8 small ones were uploaded, and every size and SHA-256 was then compared with the mobile lock file. If this copy fails, publish the same bytes again the same way.
+- The weekly check reads its files from `scripts/model-mirrors/parakeet-tdt-0.6b-v3-coreml.files.json`: both repositories, both commits, and each path with its size and SHA-256.
+- A new version of that copy changes this list too. Publish it by the rules below, update the mobile lock file, then the list and what `tests/js/check-pinned-downloads.test.js` pins about it (the total, the number of files, the encoder's folder). Nothing notices a list that is left behind: the check would keep asking for the old commit.
 
 ## How the app uses them
 
@@ -29,7 +39,9 @@ Summaries & Chat models, `llama.cpp` builds and Python wheels are not copied. Th
 
 ## Weekly check
 
-`node scripts/check-pinned-downloads.js` asks for the headers of every pinned download: both copies of the speech models, Summaries & Chat models, `llama.cpp` and Python wheels. It fails and names the address if a file is missing or its size or SHA-256 changed. CI runs it every Monday from `master` and on manual runs. Run it before each release too.
+`node scripts/check-pinned-downloads.js` asks for the headers of every pinned download: both copies of the speech models, the mobile app's Core ML copy and its original, Summaries & Chat models, `llama.cpp` and Python wheels. It fails and names the address if a file is missing or its size or SHA-256 changed. CI runs it every Monday from `master` and on manual runs. Run it before each release too.
+
+Hugging Face reports a SHA-256 only for large files. For a small file the check sees a missing or resized file and nothing else; both commits are pinned, so its content cannot change. A fault in the Core ML list (a missing commit, a path listed twice, a total that is not the sum) stops the check before any address is asked.
 
 If our copy fails, publish the same bytes again. If an original fails, our copy still serves users; choose a new second source in the next release.
 
