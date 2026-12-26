@@ -282,6 +282,24 @@ test('Stop, Discard, an end by itself and a failed start leave no number behind'
   assert.deepEqual([failed.head(), failed.requests.length, failed.delays()], ['', 2, [60000]]);
 });
 
+test('every state before a recording keeps the time from before it, and a discard there ends it', async () => {
+  const BEFORE_RECORDING = ['starting', 'countdown', 'initializing'];
+  const page = await showing('idle', before(7200));
+  for (const state of BEFORE_RECORDING) {
+    await page.state(state);
+    assert.deepEqual([page.head(), page.delays(), page.requests.length], ['About 2 hours left', [], 1], state);
+  }
+  await page.state('recording');
+  assert.equal(page.head(), '', 'the running recording gets its own number');
+
+  for (const last of BEFORE_RECORDING) {
+    const discarded = await showing('idle', before(7200));
+    for (const state of BEFORE_RECORDING.slice(0, BEFORE_RECORDING.indexOf(last) + 1)) await discarded.state(state);
+    await discarded.state('cancelling');
+    assert.deepEqual([discarded.head(), discarded.delays(), discarded.requests.length], ['', [], 1], last);
+  }
+});
+
 test('a hidden window asks nothing and concludes nothing, and the first answer after the return decides', async () => {
   const page = await showing('recording', during(299, 'critical'));
   await page.tick();

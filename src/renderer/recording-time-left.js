@@ -99,7 +99,7 @@ function takeDiskSpaceWarning(warning) {
 
 onRecordingStateChange((state, previousState) => {
   if (state === previousState) return;
-  if (state === 'starting' || state === 'countdown') {
+  if (state === 'starting' || state === 'countdown' || state === 'initializing') {
     // The time from before the start stays until the recording has its own.
     stopAskingTimeLeft();
     return;
