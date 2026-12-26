@@ -51,12 +51,21 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 });
 
+test('stored Parakeet GPU failures give the next step for each platform', (t) => {
+  const failed = { transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' };
+  let platform = 'Win32';
+  t.mock.getter(globalThis, 'navigator', () => ({ platform }));
+  const gpu = getMeetingTranscriptionStatusMessage(failed);
+  assert.match(gpu, /NVIDIA GPU, and it does not switch to CPU on its own/);
+  platform = 'MacIntel';
+  assert.equal(getMeetingTranscriptionStatusMessage(failed),
+    'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription.');
+});
+
 test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes into next steps', () => {
   const repair = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_ARTIFACT_INVALID' });
   assert.match(repair, /^Transcription failed\. .*run Repair, then retry the transcription\.$/);
   assert.doesNotMatch(repair, /PARAKEET_/);
-  const gpu = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
-  assert.match(gpu, /does not switch to CPU on its own/);
   for (const code of [
     'PARAKEET_RUNTIME_INVALID', 'PARAKEET_SELECTION_UNAVAILABLE', 'PARAKEET_NOT_INSTALLED',
     'PARAKEET_UNSUPPORTED_LANGUAGE', 'WHISPER_RETIRED',
