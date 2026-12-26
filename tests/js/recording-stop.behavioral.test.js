@@ -169,7 +169,8 @@ test('what happens while the user is elsewhere is shown when they come back', ()
   page.toasts.length = 0;
   page.page.document.hasFocus = () => true;
   page.page.fire('focus');
-  assert.deepEqual(page.toasts.splice(0), [['error', 'No microphone audio. Recording failed.']]);
+  // The error stayed open. The warning had made room for it, and is shown under it.
+  assert.deepEqual(page.toasts.splice(0), [['warning', 'Recording failed.No microphone audio.']]);
   page.page.listeners = page.page.listeners.filter((entry) => !entry.options?.once);
   page.send.onRecordingFailed({ message: 'Again.' });
   assert.equal(page.toasts.length, 1);

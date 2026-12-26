@@ -13,8 +13,8 @@ function createToastCard(role) {
   const extras = document.createElement('div');
   extras.className = 'app-toast-extras';
   card.append(text, extras);
-  // `cameFrom` is the control that had the focus before the message took it.
-  return { card, text, extras, timer: null, shown: 0, cameFrom: null };
+  // `cameFrom` is the control that had the focus before the message took it. `onReplaced` belongs to the message shown.
+  return { card, text, extras, timer: null, shown: 0, cameFrom: null, onReplaced: null };
 }
 
 function createAppToastView() {
@@ -47,6 +47,7 @@ function closeToastCard(slot) {
   if (slot === error) document.removeEventListener('keydown', dismissErrorToastOnEscape);
   if (hadFocus && slot.cameFrom?.isConnected) slot.cameFrom.focus({ preventScroll: true });
   slot.cameFrom = null;
+  slot.onReplaced = null;
 }
 
 /** Escape closes an open error from everywhere, except where the key already means something else. */
@@ -73,9 +74,10 @@ function createToastDismissButton(slot) {
 
 /**
  * Shows a message. `durationMs` counts for everything but an error, which stays. `details` is the raw text of an
- * error, for the Details view. Returns a function that closes this message if it is still the one shown.
+ * error, for the Details view. `onReplaced` is called when another error takes the place of this one, so nobody
+ * closed it. Returns a function that closes this message if it is still the one shown.
  */
-function showAppToast(message, variant = 'info', durationMs = 4000, { details = '' } = {}) {
+function showAppToast(message, variant = 'info', durationMs = 4000, { details = '', onReplaced = null } = {}) {
   const text = stripIpcErrorPrefix(message);
   if (!text || !appToastView) {
     return () => {};
@@ -88,6 +90,8 @@ function showAppToast(message, variant = 'info', durationMs = 4000, { details = 
   clearTimeout(slot.timer);
   slot.shown += 1;
   const { shown } = slot;
+  const replaced = slot.onReplaced;
+  slot.onReplaced = isError ? onReplaced : null;
   slot.card.className = `app-toast-card is-shown${['warning', 'error', 'success'].includes(variant) ? ` is-${variant}` : ''}`;
   root.classList.add('is-visible');
   clearElement(slot.extras);
@@ -109,5 +113,11 @@ function showAppToast(message, variant = 'info', durationMs = 4000, { details = 
   if (hadFocus) dismiss.focus({ preventScroll: true });
   // The same listener is never added twice.
   document.addEventListener('keydown', dismissErrorToastOnEscape);
+  replaced?.();
   return close;
+}
+
+/** The text of the error that is open now, or ''. */
+function getOpenErrorText() {
+  return appToastView?.error.text.textContent || '';
 }

@@ -4,36 +4,46 @@ const resumePendingBannerEl = document.getElementById('resume-pending-banner');
 const resumePendingBannerText = document.getElementById('resume-pending-banner-text');
 /** Last applied queue-state seq; ignore stale init snapshots / out-of-order pushes. */
 let lastAppliedTranscriptionQueueSeq = 0;
-const RECORDING_ALERT_MS = 10000;
+/** How long a warning about a recording stays. An error stays until it is dismissed. */
+const RECORDING_WARNING_MS = 10000;
 let activityActionBusyMeetingId = null;
 let activityRenameDraft = '';
 let activityRenameOriginal = '';
 const activityJobStartedAt = new Map();
 let activityPacingRefreshTimer = null;
 
-/** Recording messages that appeared while the user was in another window. */
+/** Recording messages that came and went while the user was in another window. */
 let missedRecordingAlerts = [];
 
 function showMissedRecordingAlerts() {
-  const missed = missedRecordingAlerts;
+  const openError = getOpenErrorText();
+  const missed = missedRecordingAlerts.filter((alert) => alert.message !== openError);
   missedRecordingAlerts = [];
-  showAppToast(
-    missed.map((alert) => alert.message).join(' '),
-    missed.some((alert) => alert.variant === 'error') ? 'error' : 'warning',
-    RECORDING_ALERT_MS,
-  );
+  if (missed.length === 0) return;
+  // An open error keeps its place, and what was missed stands under it.
+  const isError = !openError && missed.some((alert) => alert.variant === 'error');
+  showAppToast(missed.map((alert) => alert.message).join(' '), isError ? 'error' : 'warning', RECORDING_WARNING_MS);
 }
 
-/** Something happened to a recording that the user has to know. Shown again when they come back to the window. */
-function showRecordingAlert(message, variant = 'error') {
-  showAppToast(message, variant, RECORDING_ALERT_MS);
-  if (document.hasFocus()) {
-    return;
-  }
+function rememberMissedRecordingAlert(message, variant) {
+  if (document.hasFocus()) return;
   if (missedRecordingAlerts.length === 0) {
     window.addEventListener('focus', showMissedRecordingAlerts, { once: true });
   }
   missedRecordingAlerts.push({ message: stripIpcErrorPrefix(message), variant });
+}
+
+/**
+ * Something happened to a recording that the user has to know. A warning goes by itself, so it is shown again when
+ * they come back to the window. An error stays, so only one whose place another error took is.
+ */
+function showRecordingAlert(message, variant = 'error') {
+  if (variant === 'error') {
+    showAppToast(message, variant, undefined, { onReplaced: () => rememberMissedRecordingAlert(message, variant) });
+    return;
+  }
+  showAppToast(message, variant, RECORDING_WARNING_MS);
+  rememberMissedRecordingAlert(message, variant);
 }
 
 /** The result of a recording. The log is in the closed Developer Console, so an error is a message too, and the rest is the result line. */

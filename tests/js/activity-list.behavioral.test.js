@@ -210,3 +210,82 @@ test('the tag picker that opens again saves to the same recording', () => {
   options.onSelect('podcast');
   assert.deepEqual(calls, [['commitMeetingTagChange', '7', 'podcast']]);
 });
+
+/** The page while the person is in another window. `comeBack` is their return, and says what is on the screen then. */
+function away() {
+  const loaded = loadRendererPage();
+  const { page, document, byId } = loaded;
+  const toast = byId('app-toast');
+  const shown = [];
+  const { showAppToast } = page;
+  page.showAppToast = (message, variant, ...rest) => { shown.push([variant, message]); return showAppToast(message, variant, ...rest); };
+  document.hasFocus = () => false;
+  return {
+    ...loaded, shown,
+    alert: page.showRecordingAlert,
+    toast: (...args) => page.showAppToast(...args),
+    leave: () => { document.hasFocus = () => false; },
+    said: () => ['alert', 'status'].map((role) => toast.querySelector(`[role="${role}"]`).textContent),
+    dismiss: () => toast.querySelectorAll('button').find((item) => item.getAttribute('aria-label') === 'Dismiss message').click(),
+    comeBack: () => {
+      shown.length = 0;
+      document.hasFocus = () => true;
+      page.fire('focus');
+      page.listeners = page.listeners.filter((entry) => !entry.options?.once);
+      return shown.slice();
+    },
+  };
+}
+
+test('an error that is still open is not shown a second time when the person comes back', () => {
+  const view = away();
+  view.alert('It ended.');
+  assert.deepEqual(view.comeBack(), []);
+  assert.deepEqual(view.said(), ['It ended.', '']);
+});
+
+test('an error that was dismissed does not come back', () => {
+  const view = away();
+  view.alert('It ended.');
+  view.dismiss();
+  assert.deepEqual([view.comeBack(), view.said()], [[], ['', '']]);
+  view.leave();
+  view.alert('No sound.', 'warning');
+  assert.deepEqual(view.comeBack(), [['warning', 'No sound.']], 'and it does not come with a later one');
+});
+
+test('a warning is shown again, because it goes by itself, and it leaves an open error alone', () => {
+  const view = away();
+  view.alert('No sound.', 'warning');
+  view.alert('It ended.');
+  assert.deepEqual(view.comeBack(), [['warning', 'No sound.']]);
+  assert.deepEqual(view.said(), ['It ended.', 'No sound.']);
+  assert.deepEqual(view.comeBack(), [], 'only once');
+});
+
+test('an error whose place another error took while the person was away is shown under the newer one', () => {
+  const view = away();
+  view.alert('First.');
+  view.toast('Second.', 'error');
+  assert.deepEqual(view.comeBack(), [['warning', 'First.']]);
+  assert.deepEqual(view.said(), ['Second.', 'First.']);
+
+  // Nothing is open any more, so it is an error again, and that one stays.
+  const closed = away();
+  closed.alert('First.');
+  closed.toast('Second.', 'error');
+  closed.dismiss();
+  assert.deepEqual(closed.comeBack(), [['error', 'First.']]);
+
+  const same = away();
+  same.alert('It ended.');
+  same.alert('It ended.');
+  assert.deepEqual(same.comeBack(), [], 'the same words are still on the screen');
+
+  // The person had it in front of them.
+  const seen = away();
+  seen.document.hasFocus = () => true;
+  seen.alert('First.');
+  seen.toast('Second.', 'error');
+  assert.deepEqual(seen.comeBack(), []);
+});
