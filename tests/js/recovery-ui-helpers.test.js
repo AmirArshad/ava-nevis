@@ -183,7 +183,7 @@ test('error banner partial-failure copy distinguishes finished vs remaining', ()
   }, 'idle', formatBytes);
   assert.match(view.text, /1 of 2 recordings recovered/);
   assert.match(view.text, /1 still needs another try/);
-  assert.match(view.text, /kept safe/);
+  assert.match(view.text, /audio files were kept\./);
 });
 
 test('available banner with scanImportPending stays visible without candidates', () => {
@@ -196,7 +196,7 @@ test('available banner with scanImportPending stays visible without candidates',
     scanImportPending: true,
   }, 'idle', formatBytes);
   assert.equal(view.visible, true);
-  assert.match(view.text, /still need to be added to History/);
+  assert.match(view.text, /still needs? to be added to History/);
   assert.equal(view.primaryAction, 'Recover');
 });
 

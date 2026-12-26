@@ -2,7 +2,10 @@
 
 let summaryGenerationCancelling = false;
 
-const SUMMARY_UNCHANGED = 'Couldn’t create the summary. Your transcript is unchanged.';
+const SUMMARY_FAILED = 'Couldn’t create the summary.';
+const SUMMARY_UNCHANGED = `${SUMMARY_FAILED} Your transcript is unchanged.`;
+/** Then there is no transcript that could have changed. */
+const NO_TRANSCRIPT_RE = /^Meeting transcript is not available/;
 const SUMMARY_FILE_FAULTS = {
   full: 'The disk is full. Free some space, then try again.',
   denied: 'A file could not be opened. Close other programs that may use it, then try again.',
@@ -21,7 +24,7 @@ const SUMMARY_REFUSALS = [
   [/^The transcription of this recording has not finished/],
   [/^This model can’t write a summary in that language/],
   [/^Cannot generate a summary while the app is quitting/],
-  [/^Meeting transcript is not available/, 'This recording has no transcript to summarize.'],
+  [NO_TRANSCRIPT_RE, 'This recording has no transcript to summarize.'],
   [/^Summaries & Chat on Linux need an NVIDIA GPU/, 'Summaries & Chat on Linux need an NVIDIA GPU with a driver that supports CUDA 13.'],
   [/^Choose an installed model/, 'Choose an installed model in Settings > AI Add-ons.'],
 ];
@@ -32,7 +35,8 @@ function describeSummaryFailure(error) {
     fallback: 'Try again.',
   });
   // A refusal that stays in its own words is all there is to know.
-  return { message: `${SUMMARY_UNCHANGED} ${message}`, details: known && message === details ? '' : details };
+  const start = NO_TRANSCRIPT_RE.test(window.errorMessageHelpers.rawErrorText(error)) ? SUMMARY_FAILED : SUMMARY_UNCHANGED;
+  return { message: `${start} ${message}`, details: known && message === details ? '' : details };
 }
 
 function showSummaryMessage(message, isError = false) {

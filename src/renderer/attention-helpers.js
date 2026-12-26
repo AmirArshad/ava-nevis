@@ -19,7 +19,7 @@
     INVALID_CAPTURE: 'The files of this recording could not be read. They are kept. Try again.',
     CAPTURE_NOT_FOUND: 'This recording is no longer waiting to be recovered. Refresh History to see where it is.',
     RECORDING_IN_PROGRESS: 'It can be recovered when the current recording has ended. Its files are kept.',
-    RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is checking the recordings folder. Wait a moment, then try again.',
+    RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
     RECOVERY_IN_PROGRESS: 'Another recording is being recovered. Wait until that is done, then try again.',
     RECOVERY_UNAVAILABLE: 'Recovering does not work right now. The audio is kept. Restart AvaNevis, then try again.',
     QUIT_IN_PROGRESS: 'AvaNevis is closing. The audio is kept and can be recovered after the next start.',
@@ -32,13 +32,13 @@
 
   const UNREADABLE_TEXTS = {
     'newer-version': 'It was made with a newer version of AvaNevis. Update AvaNevis to recover it. Its files are kept.',
-    'no-access': 'AvaNevis may not open its files, or another program is using them. Its files are kept. Refresh History to check again.',
+    'no-access': 'AvaNevis may lack permission to open its files, or another program may be using them. Its files are kept. Refresh History to check again.',
   };
 
   const GROUP_TITLES = {
     recoverable: (count) => `${count} recordings were cut off before they were saved`,
     unreadable: (count) => `${count} recordings cannot be read right now`,
-    'no-manifest': (count) => `Audio of ${count} recordings was found without its recording index`,
+    'no-manifest': (count) => `${count} folders contain audio without a recording index`,
     'desktop-kept': (count) => `${count} recordings were saved without their desktop audio`,
     'damaged-list': (count) => `The list of recordings was damaged ${count} times`,
     'missing-audio': (count) => `${count} recordings have no audio file`,
@@ -103,7 +103,7 @@
         UNREADABLE_TEXTS[capture.reason] || 'AvaNevis cannot tell whether its audio can be recovered. Its files are kept.', more);
     }
     if (kind === 'no-manifest') {
-      return row(kind, folderName, 'Audio was found without its recording index',
+      return row(kind, folderName, 'A folder contains audio without a recording index',
         'It may be part of a discarded recording. AvaNevis keeps the audio and does not recover it automatically.', more);
     }
     const title = state.titles?.get(String(capture.meetingId)) || capture.title;
@@ -195,7 +195,7 @@
       ...describeEarlierCopies(reply.damagedList, formatBytes),
       ...listed.map(({ id, title, hasTranscript }) => row('missing-audio', `missing-audio-${id}`,
         `${nameOf(titles?.get(String(id)) || title)} has no audio file`,
-        `${hasTranscript ? 'Its transcript is still in History.' : 'It is in History with no transcript.'} The audio file is missing.`)),
+        hasTranscript ? 'Its transcript is still in History.' : 'It is in History with no transcript.')),
       ...(reply.keptInDoubt ? [row('in-doubt', 'in-doubt',
         reply.keptInDoubt.count === 1 ? 'A file that matches no recording' : 'Files that match no recording',
         `AvaNevis could not tell whether ${reply.keptInDoubt.count === 1

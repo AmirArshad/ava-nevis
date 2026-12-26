@@ -98,7 +98,7 @@ test('a question that fails does not show the raw text, and keeps what main refu
   const view = open({ askHistory: async () => { throw fromMain('ask-history', text); } });
   await view.page.sendChatQuestionText('What was decided?');
   await settle();
-  assert.deepEqual(only(view), ['error', 'No answer could be made. Ask again.', SHOWN]);
+  assert.deepEqual(only(view), ['error', 'Chat could not answer. Ask again.', SHOWN]);
 
   text = 'A recording used for this answer changed. Please ask again.';
   await view.page.sendChatQuestionText('What was decided?');

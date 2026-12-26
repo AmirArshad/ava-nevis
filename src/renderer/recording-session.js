@@ -14,7 +14,7 @@ let discardDecisionPending = false;
 let discardQuestionOpen = false;
 /** The start, by startRecordingEpoch, whose stop runs in stopRecording and tells the outcome itself. */
 let runningStopEpoch = null;
-const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
+const UNSAVED_RECORDING_HINT = 'AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.';
 const UNSAVED_RECORDING = ['The recording could not be saved.', UNSAVED_RECORDING_HINT];
 const NOTHING_RECORDED = 'Recording stopped before it started. Nothing was saved.';
 const DISCARDED = 'Recording discarded. Nothing was saved.';

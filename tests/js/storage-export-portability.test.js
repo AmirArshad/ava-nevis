@@ -189,7 +189,7 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   const lost = warning(result, 'AUDIO_WITHOUT_INDEX');
   assert.deepEqual(lost.names.length, 3);
   assert.deepEqual(lost.names.filter((name) => !name.startsWith('Recording 2026-01-07')), ['orphan', 'orphan-in-folder']);
-  assert.match(lost.message, /^Audio of 3 recordings was found without its recording index/);
+  assert.match(lost.message, /^3 folders contain audio without a recording index/);
   assert.deepEqual(json('manifest.json').warnings, result.warnings);
 });
 

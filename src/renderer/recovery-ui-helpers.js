@@ -173,7 +173,7 @@
         const noun = count === 1 ? 'recovered recording' : 'recovered recordings';
         return {
           visible: true,
-          text: `${count} ${noun} still need to be added to History`,
+          text: `${count} ${noun} still ${count === 1 ? 'needs' : 'need'} to be added to History`,
           showSpinner: false,
           primaryAction: 'Recover',
           secondaryAction: null,
@@ -239,7 +239,7 @@
       if (discoveryFailed && failedCount === 0) {
         return {
           visible: true,
-          text: "Couldn't check for interrupted recordings. Your audio files were kept safe.",
+          text: "Couldn't check for interrupted recordings. Your audio files were kept.",
           showSpinner: false,
           primaryAction: 'Retry',
           secondaryAction: 'Dismiss',
@@ -254,7 +254,7 @@
         : Math.max(0, batchSize - failedCount);
       const reason = sharedFailureSentence(ofRecordings, describeFailure);
       // A reason says itself that the audio is kept, and what to do.
-      const rest = reason || 'Your audio files were kept safe.';
+      const rest = reason || 'Your audio files were kept.';
       let text;
       if (failedCount > 0 && finished > 0) {
         text = `${finished} of ${batchSize} recordings recovered. ${failedCount} still need${failedCount === 1 ? 's' : ''} another try. ${rest}`;
@@ -262,7 +262,7 @@
         const retries = failedCount || count;
         text = `${retries} recording${retries === 1 ? '' : 's'} still need${retries === 1 ? 's' : ''} another try. ${rest}`;
       } else {
-        text = reason || "Couldn't finish recovering — your audio files were kept safe.";
+        text = reason || "Couldn't finish recovering — your audio files were kept.";
       }
       return {
         visible: true,

@@ -80,7 +80,7 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
 }
 
 const BOTH = ['Open in History', 'Dismiss'];
-const HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
+const HINT = 'AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.';
 
 test('"saved" is not shown before the library has answered', async () => {
   for (const [name, stop, text, toasts] of [
@@ -130,7 +130,7 @@ test('a recording that is not in History is never called saved, and its error st
     [STOPPED, new Error('Bad path.'), null, 'The recording could not be queued for transcription.'],
     [STOPPED, { success: true }, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
     [STOPPED, undefined, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
-    [{ success: false, message: 'Disk full.' }, QUEUED, null, 'The recording could not be saved. AvaNevis checks whether its audio can be recovered and offers that here.'],
+    [{ success: false, message: 'Disk full.' }, QUEUED, null, 'The recording could not be saved. AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.'],
   ]) {
     const page = open({ stop, finalize });
     if (finalize === undefined) page.answers.finalize = undefined;

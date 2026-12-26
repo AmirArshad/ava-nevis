@@ -139,7 +139,7 @@ test('a failed recording and a lost source are shown once, and small warnings on
 
 test('a failed stop says whether the recording still runs or its audio may be recovered', async () => {
   const lost = 'The recording could not be saved.';
-  const hint = 'AvaNevis checks whether its audio can be recovered and offers that here.';
+  const hint = 'AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.';
   for (const [options, expected, logged = expected] of [
     [{ stop: new Error("Error invoking remote method 'stop-recording': Error: Could not send stop command to recorder: EPIPE"), states: [RUNNING] },
       'The recording could not be stopped and is still running. Try again.', 'The recording could not be stopped and is still running. Try again. Could not send stop command to recorder: EPIPE'],

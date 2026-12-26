@@ -470,7 +470,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
         const message = describeChatFailure(failureView.code, scope) || failureView.message;
         showAppToast(failureView.detailsLine ? `${message} (Details: ${failureView.detailsLine})` : message, 'error');
       } else {
-        showChatFailure(error, 'No answer could be made. Ask again.');
+        showChatFailure(error, 'Chat could not answer. Ask again.');
       }
       if (failureView.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED') {
         void refreshChatEligibility();

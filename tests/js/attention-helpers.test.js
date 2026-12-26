@@ -76,13 +76,13 @@ test('a recording that cannot be read says why where a person can do something a
     assert.deepEqual(said(text(reason)), ['A recording cannot be read right now', 'AvaNevis cannot tell whether its audio can be recovered. Its files are kept.']);
   }
   assert.equal(text('newer-version').text, 'It was made with a newer version of AvaNevis. Update AvaNevis to recover it. Its files are kept.');
-  assert.equal(text('no-access').text, 'AvaNevis may not open its files, or another program is using them. Its files are kept. Refresh History to check again.');
+  assert.equal(text('no-access').text, 'AvaNevis may lack permission to open its files, or another program may be using them. Its files are kept. Refresh History to check again.');
   assert.equal(text('damaged').recover, null);
 });
 
 test('audio without its index and audio kept beside a saved recording have no Recover', () => {
   const lost = one({ captures: [capture('no-manifest')] });
-  assert.deepEqual([...said(lost), lost.recover], ['Audio was found without its recording index',
+  assert.deepEqual([...said(lost), lost.recover], ['A folder contains audio without a recording index',
     'It may be part of a discarded recording. AvaNevis keeps the audio and does not recover it automatically.', null]);
   const kept = one({ captures: [capture('desktop-kept', 'a', { meetingId: '1', title: 'Budget review' })] });
   assert.deepEqual([...said(kept), kept.recover], ['"Budget review" was saved without its desktop audio',
@@ -119,9 +119,9 @@ test('earlier copies are one quiet line, and never the reason to show the block'
 
 test('missing audio says whether the transcript is still there', () => {
   assert.deepEqual(said(one({ missingAudio: [missing('1', true, 'Budget review')] })),
-    ['"Budget review" has no audio file', 'Its transcript is still in History. The audio file is missing.']);
+    ['"Budget review" has no audio file', 'Its transcript is still in History.']);
   assert.deepEqual(said(one({ missingAudio: [missing('1', false, null)] })),
-    ['"Recording without a title" has no audio file', 'It is in History with no transcript. The audio file is missing.']);
+    ['"Recording without a title" has no audio file', 'It is in History with no transcript.']);
 });
 
 test('a recording that History no longer has is not named, and a new title is used', () => {
@@ -163,11 +163,11 @@ test('from three on a kind is one row with its count, that holds the others', ()
   assert.deepEqual(build({ missingAudio: list(2) }).rows.map((row) => row.kind), ['missing-audio', 'missing-audio']);
   const { rows, count } = build({ missingAudio: list(14) });
   assert.deepEqual([count, rows.length, rows[0].title, rows[0].items.length, rows[0].items[0].text],
-    [14, 1, '14 recordings have no audio file', 14, 'Its transcript is still in History. The audio file is missing.']);
+    [14, 1, '14 recordings have no audio file', 14, 'Its transcript is still in History.']);
   const title = (kind) => build({ captures: ['a', 'b', 'c'].map((name) => capture(kind, name)) }).rows[0].title;
   assert.equal(title('recoverable'), '3 recordings were cut off before they were saved');
   assert.equal(title('unreadable'), '3 recordings cannot be read right now');
-  assert.equal(title('no-manifest'), 'Audio of 3 recordings was found without its recording index');
+  assert.equal(title('no-manifest'), '3 folders contain audio without a recording index');
   assert.equal(title('desktop-kept'), '3 recordings were saved without their desktop audio');
   assert.equal(build({ damagedList: { current: null, copies: ['a', 'b', 'c'].map((name) => copy(name)) } }).rows[0].title, 'The list of recordings was damaged 3 times');
 });

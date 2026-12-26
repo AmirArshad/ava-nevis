@@ -161,8 +161,8 @@ function buildExportWarnings({
   );
   add(
     'AUDIO_WITHOUT_INDEX', withoutIndex,
-    'Audio was found without its recording index. It may be part of a discarded recording. It is kept on this computer and is not in the ZIP:',
-    `Audio of ${withoutIndex.length} recordings was found without its recording index. It may be part of discarded recordings. It is kept on this computer and is not in the ZIP:`,
+    'A folder contains audio without a recording index. It may be part of a discarded recording. It is kept on this computer and is not in the ZIP:',
+    `${withoutIndex.length} folders contain audio without a recording index. It may be part of discarded recordings. It is kept on this computer and is not in the ZIP:`,
   );
   add(
     'DAMAGED_FILE_INCLUDED', damaged,

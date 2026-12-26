@@ -42,7 +42,7 @@ test('a refused "Recover" says why', async () => {
   });
   await page.recoverAll();
   assert.deepEqual(page.said.toasts, [[
-    'error', 'AvaNevis is checking the recordings folder. Wait a moment, then try again.', 'Recordings maintenance is in progress.',
+    'error', 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.', 'Recordings maintenance is in progress.',
   ]]);
   assert.ok(page.said.log.includes('Recordings maintenance is in progress.'));
 });
@@ -76,7 +76,7 @@ test('a batch that failed in part says how far it got and the reason that the fa
 test('failures with different or unknown reasons keep the general banner', async () => {
   const two = failedState([failure('Capture recovery timed out.', 0, 'RECOVERY_TIMEOUT'), failure('[Errno 28] No space left', 1)]);
   assert.equal((await open({ names: ['a', 'b'], recovery: two })).banner(),
-    '2 recordings still need another try. Your audio files were kept safe.');
+    '2 recordings still need another try. Your audio files were kept.');
   assert.equal((await open({ recovery: failedState([failure('list index out of range')]) })).banner(),
-    "Couldn't finish recovering — your audio files were kept safe.");
+    "Couldn't finish recovering — your audio files were kept.");
 });
