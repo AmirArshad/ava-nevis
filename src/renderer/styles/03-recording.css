@@ -826,7 +826,7 @@ button.activity-row-open:focus-visible::after {
 .activity-row-date,
 .activity-row-duration {
   font-size: 11px;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 /* "·" between the parts, as in the rows of History. */

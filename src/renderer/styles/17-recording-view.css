@@ -212,6 +212,17 @@
   outline: none;
 }
 
+/* Inside the item, so that the ring does not touch the border of the menu. */
+#recording-menu > [role="menuitem"]:focus-visible {
+  box-shadow: none !important;
+  outline: 2px solid var(--accent-strong) !important;
+  outline-offset: -2px !important;
+}
+
+#meeting-title:focus-visible {
+  border-radius: var(--r-xs);
+}
+
 #recording-menu > #delete-meeting {
   color: var(--crimson);
 }
@@ -237,6 +248,12 @@
   flex: none;
   padding: var(--space-2) var(--space-5);
   text-align: center;
+}
+
+/* Over an old summary one line is enough. */
+.summary-make:has(~ .meeting-summary:not(.is-empty)) {
+  flex-direction: row;
+  justify-content: center;
 }
 
 .summary-make:has(> .btn[hidden]) {

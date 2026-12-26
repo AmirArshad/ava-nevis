@@ -577,10 +577,6 @@ button.history-transcript-speaker:hover {
 }
 
 @media (max-width: 900px) {
-  #history-speaker-bar {
-    padding-inline: 16px;
-  }
-
   #history-speaker-rows {
     grid-template-columns: minmax(0, 1fr);
     max-height: 72px;
