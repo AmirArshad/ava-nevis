@@ -26,8 +26,8 @@ function handleMacOSPermissionFailure(permissionStatus) {
 
   if (missingDesktopAudio && !missingMicrophone && !missingScreenRecording) {
     alert(
-      'Recording cannot start because macOS desktop audio capture is unavailable.\n\n' +
-      'Please reinstall AvaNevis or rebuild the app so the bundled audiocapture-helper is present and signed.'
+      'Recording did not start. The part of AvaNevis that records desktop audio is missing or does not work on this Mac.\n\n' +
+      'Reinstall AvaNevis, or record the microphone only.'
     );
     return true;
   }

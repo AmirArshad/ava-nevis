@@ -426,3 +426,9 @@ test('Discard during the wait before a second attempt is not lost when that atte
   await settle();
   assert.equal(page.state()[0], 'idle');
 });
+
+test('a Mac without the part that records desktop audio is told in words about recording', () => {
+  const page = open({ platform: 'MacIntel' });
+  assert.equal(page.page.handleMacOSPermissionFailure({ missingDesktopAudio: true }), true);
+  assert.deepEqual(page.trace, ['alert Recording did not start. The part of AvaNevis that records desktop audio is missing or does not work on this Mac.']);
+});
