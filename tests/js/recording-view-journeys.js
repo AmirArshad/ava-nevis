@@ -100,7 +100,7 @@ async function readingWithoutAnEdit() {
   back.summaryOpen = seen('history-summary-panel');
   await openRecording('r2');
   await goTo('record');
-  const reads = ['getMeeting', 'listMeetings', 'scanRecordings', 'getPlatform', 'warmUpAudioSystem', 'getAiAddonStatus'];
+  const reads = ['getMeeting', 'listMeetings', 'scanRecordings', 'getPlatform', 'getRecordingState', 'warmUpAudioSystem', 'getAiAddonStatus'];
   return {
     ...back, same: stored() === before,
     otherCalls: window.__recordingView.calls.map(([name]) => name).filter((name) => !reads.includes(name)),

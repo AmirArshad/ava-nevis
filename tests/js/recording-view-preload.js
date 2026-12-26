@@ -9,7 +9,8 @@ function clock(seconds) {
 }
 
 const TRANSCRIPT = [
-  '# Transcription\n', '**File:** garden.wav  ', '**Date:** 2026-12-20 10:15:00  ', '**Duration:** 01:00\n', '---\n',
+  '# Audio Transcript\n', '**File:** garden.wav  ', '**Date:** 2026-12-20 10:15:00  ', '**Duration:** 01:00  ', '**Language:** English\n',
+  '---\n', '## Transcript\n',
   ...Array.from({ length: SEGMENTS }, (_, index) => (
     `[${clock(index)} - ${clock(index + 1)}] **Speaker ${(index % 2) + 1}:** Line ${index + 1} about the garden and what it needs before spring.\n`
   )),
@@ -48,6 +49,7 @@ const answers = {
   checkCUDA: async () => ({ installed: false }),
   getAudioDevices: async () => ({ inputs: [{ id: '1', name: 'Test microphone' }], outputs: [], loopbacks: [{ id: '2', name: 'Test speakers' }], defaults: {} }),
   getSystemInfo: async () => ({}),
+  getRecordingState: async () => ({ state: 'idle' }),
   scanRecordings: async () => ({ added: 0 }),
   listMeetings: async () => [...library.values()].map(({ transcript, summary, ...meeting }) => copy({ ...meeting, hasSummary: Boolean(summary) })),
   getMeeting: async (id) => copy(library.get(String(id)) || null),
