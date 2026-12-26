@@ -9,6 +9,7 @@ const {
   computeBytesToFree,
   computeSecondsLeft,
   largestBytesPerSecond,
+  heldLevel,
   levelOfSecondsLeft,
   readTrackRates,
 } = require('../../src/main-process/recording-space-helpers');
@@ -110,6 +111,17 @@ test('the levels are time: critical below ten minutes, warning below an hour', (
     [0, 599, 600, 3599, 3600, 1e9].map(levelOfSecondsLeft),
     ['critical', 'critical', 'warning', 'warning', null, null],
   );
+});
+
+test('a told level holds until the time left is clearly above its limit', () => {
+  assert.deepEqual([601, 900].map((seconds) => heldLevel('critical', seconds)), ['critical', 'critical']);
+  assert.deepEqual([901, 3601, 4500].map((seconds) => heldLevel('critical', seconds)), ['warning', 'warning', 'warning']);
+  assert.deepEqual([0, 3601, 4500].map((seconds) => heldLevel('warning', seconds)), ['warning', 'warning', 'warning']);
+  for (const level of ['critical', 'warning']) {
+    assert.equal(heldLevel(level, 4501), null);
+    assert.equal(heldLevel(level, null), level, 'a time that is not known lowers nothing');
+  }
+  for (const seconds of [0, 5000, null]) assert.equal(heldLevel(null, seconds), null);
 });
 
 test('each platform is counted with what its recorder writes', () => {

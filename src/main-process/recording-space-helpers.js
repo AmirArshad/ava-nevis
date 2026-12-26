@@ -19,6 +19,9 @@ const SAVED_BYTES_PER_SECOND = OUTPUT_RATE * 2 * INT16_BYTES + OPUS_BYTES_PER_SE
 
 const CRITICAL_SECONDS = 10 * 60;
 const WARNING_SECONDS = 60 * 60;
+/** A told level holds up to here, so that space that wavers around a limit is not told again and again. */
+const CRITICAL_HELD_SECONDS = 15 * 60;
+const WARNING_HELD_SECONDS = 75 * 60;
 /** Linux records no more. Windows has no limit, so this holds there only for a device that nothing is known of. */
 const MOST_CHANNELS = 8;
 
@@ -74,6 +77,13 @@ function levelOfSecondsLeft(secondsLeft) {
   return secondsLeft < WARNING_SECONDS ? 'warning' : null;
 }
 
+/** What is left of a level that was told, now that this much time is left. A time that is not known lowers nothing. */
+function heldLevel(level, secondsLeft) {
+  if (!level || !isAmount(secondsLeft)) return level;
+  if (level === 'critical' && secondsLeft <= CRITICAL_HELD_SECONDS) return level;
+  return secondsLeft <= WARNING_HELD_SECONDS ? 'warning' : null;
+}
+
 /** What this platform's recorder writes each second for a device, or for one that nothing is known of. */
 function sourceBytesPerSecond(platform, source, device) {
   const channels = device?.channels > 0 ? device.channels : MOST_CHANNELS;
@@ -108,6 +118,7 @@ module.exports = {
   WARNING_SECONDS,
   computeBytesToFree,
   computeSecondsLeft,
+  heldLevel,
   largestBytesPerSecond,
   levelOfSecondsLeft,
   readTrackRates,

@@ -8,6 +8,7 @@
 const { findDeviceById, isDesktopCaptureOffId } = require('../../main-process/device-id-helpers');
 const {
   computeSecondsLeft,
+  heldLevel,
   largestBytesPerSecond,
   levelOfSecondsLeft,
 } = require('../../main-process/recording-space-helpers');
@@ -147,8 +148,9 @@ function createRecordingSpace(context) {
     if (!isTimed && !(disk?.availableBytes >= 0)) return;
 
     const level = isTimed ? timeLevel : disk.level;
-    const isWorse = severityOf(level) > severityOf(recorderState.lastEmittedDiskSpaceLevel);
-    recorderState.lastEmittedDiskSpaceLevel = level;
+    const told = heldLevel(recorderState.lastEmittedDiskSpaceLevel, secondsLeft);
+    const isWorse = severityOf(level) > severityOf(told);
+    recorderState.lastEmittedDiskSpaceLevel = isWorse ? level : told;
     if (!isWorse) return;
 
     const isCritical = level === 'critical';

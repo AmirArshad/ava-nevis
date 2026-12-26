@@ -323,6 +323,45 @@ test('the check while recording runs every 30 seconds and tells each worse level
   assert.equal(h.state().published, 'recording', 'and the recording goes on');
 });
 
+test('time left that wavers around a limit is told once', async (t) => {
+  for (const [name, below, above, level] of [
+    ['the limit of the warning', 59.5, 60.5, 'warning'],
+    ['the limit of the warning, just inside the margin', 59.5, 75, 'warning'],
+    ['the critical limit', 9.5, 10.5, 'critical'],
+    ['the critical limit, just inside the margin', 9.5, 15, 'critical'],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const h = createHarness(t2);
+      await record(h);
+      for (let check = 0; check < 10; check += 1) {
+        h.space.availableBytes = PER_SECOND.both * 60 * (check % 2 ? above : below);
+        await tick(h); // eslint-disable-line no-await-in-loop
+      }
+      assert.deepEqual(h.diskWarnings().map((warning) => warning.level), [level]);
+      assert.equal(h.notifications.length, 1);
+    });
+  }
+});
+
+test('a check that cannot tell the time left does not forget what was told', async (t) => {
+  const h = createHarness(t);
+  await record(h);
+  h.space.availableBytes = PER_SECOND.both * 300;
+  await tick(h);
+  // For one check the capture folder cannot be read, and the fixed limits see plenty of space.
+  const folder = h.recorded(0);
+  fs.renameSync(folder, `${folder}.away`);
+  Object.assign(h.space, { availableBytes: 20 * GB, level: null });
+  assert.equal((await h.ask()).secondsLeft, null);
+  await tick(h);
+  fs.renameSync(`${folder}.away`, folder);
+  h.space.availableBytes = PER_SECOND.both * 300;
+  await tick(h);
+  assert.deepEqual(h.diskWarnings().map(({ level }) => level), ['critical']);
+  assert.equal(h.notifications.length, 1);
+});
+
 test('no storage message comes once Stop has begun', async (t) => {
   const h = createHarness(t);
   await record(h);
