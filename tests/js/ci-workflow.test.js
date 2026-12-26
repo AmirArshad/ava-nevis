@@ -138,6 +138,7 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.match(filterStep.run, /src\/main\/transcription-engine-catalog\\\.js/);
   assert.match(filterStep.run, /src\/ai-addon-archive-helpers\\\.js/);
   assert.match(filterStep.run, /src\/ai-addon\/download-helpers\\\.js/);
+  assert.match(filterStep.run, /src\/ai-addon\/download-request-failure\\\.js/);
   assert.match(filterStep.run, /swift\/\|requirements-macos/);
   assert.match(filterStep.run, /requirements-windows/);
   assert.match(filterStep.run, /requirements-linux/);
