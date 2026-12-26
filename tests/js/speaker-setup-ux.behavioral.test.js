@@ -12,6 +12,7 @@ const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 const speakerLabelHelpers = require('../../src/renderer/speaker-label-helpers');
 const meetingHelpers = require('../../src/renderer/meeting-helpers');
 const { formatJumpTimestamp } = require('../../src/renderer/history-search-helpers');
+const { factsOf } = require('./download-facts-fixtures');
 
 
 function extractBalancedSource(source, startMarker) {
@@ -241,7 +242,7 @@ function createSpeakerSetupContext({
             acceleration: platform === 'darwin' ? 'mps' : 'cuda',
           },
           storage: {
-            estimatedDownloadBytes: platform === 'darwin' ? 260 * 1024 * 1024 : 31 * 1024 * 1024,
+            downloadFacts: factsOf(platform === 'darwin' ? 260000000 : 31000000),
           },
         },
         summary: { status: 'ready', setupComplete: true },
@@ -303,6 +304,7 @@ function createSpeakerSetupContext({
     updateSummaryGenerationButtons: () => {},
     updateSummaryLanguageCaptions: () => {},
     updateSummaryFootprint: () => {},
+    renderDiarizationDownloadFacts: () => {},
     updateAiAddonFootprintWarning: () => {},
     historyLanguageCaptionMeeting: null,
     setStatusBadge: (badge, status) => { if (badge) badge.textContent = formatStatusLabel(status); },

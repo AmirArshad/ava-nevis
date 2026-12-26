@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { factsOf } = require('./download-facts-fixtures');
 const {
   buildOnboardingAddonsStepView,
   buildOnboardingTranscriptionStepView,
@@ -225,9 +226,9 @@ test('the add-ons step names the model, its size and what the setup button does'
   const ready = addonsView({ models: [installed, second] }).summary;
   assert.deepEqual([ready.isReady, ready.installedModelName, ready.selectedModelReady, ready.showSetupButton], [true, 'Model One', true, false]);
   assert.equal(addonsView({ models: [], summary: { status: 'ready', setupComplete: true, modelName: 'Old' } }).summary.installedModelName, 'Old');
-  const sized = { diarization: { downloadSizeLabel: '1.6 GB', storage: { estimatedDownloadBytes: 1_600_000_000 } } };
+  const sized = { diarization: { downloadSizeLabel: '1.6 GB', storage: { downloadFacts: factsOf(1_600_000_000) } } };
   const size = addonsView(sized).diarization.downloadSizeLabel;
-  assert.ok(size);
+  assert.equal(size, '1.6 GB (1,600,000,000 bytes)');
   assert.equal(addonsView(sized).diarization.downloadNote, `Download size: ${size}. Runs on this device. No account or token is required.`);
   assert.equal(addonsView({ ...sized, isStoreBuild: true }).diarization.downloadNote,
     `Model weights only: ${size}. Runs on this device. No account or token is required.`);

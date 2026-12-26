@@ -213,6 +213,7 @@ function renderFootprintRows(container, rows) {
 }
 
 function updateDiarizationFootprint(diarization) {
+  renderDiarizationDownloadFacts(document.getElementById('diarization-footprint'), diarization, aiAddonDownloadState.diarization);
   const unsupportedRows = getUnsupportedAiAddonFootprintRows(diarization);
   if (unsupportedRows) {
     renderFootprintRows(document.getElementById('diarization-footprint'), unsupportedRows);
@@ -228,27 +229,14 @@ function updateDiarizationFootprint(diarization) {
   }
 
   const storage = diarization && diarization.storage;
-  const estimatedDownload = storage && storage.estimatedDownloadBytes;
   const installed = storage && storage.installedBytes;
   const estimatedInstalled = storage && storage.estimatedInstalledBytes;
   const platform = typeof getRendererPlatform === 'function' ? getRendererPlatform() : undefined;
   const acceleration = diarization && diarization.availability && diarization.availability.acceleration;
   const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
   const runtimeLabel = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
-  const downloadFallback = typeof getDiarizationDownloadSizeLabel === 'function'
-    ? getDiarizationDownloadSizeLabel(
-      { ...(diarization || {}), storage: { ...(storage || {}), estimatedDownloadBytes: null } },
-      { platform },
-    )
-    : ((platform === 'darwin' || acceleration === 'mps' || acceleration === 'coreml')
-      ? 'about 260 MB'
-      : ((platform === 'win32' || platform === 'linux' || acceleration === 'cuda') ? 'about 31 MB' : ''));
   const downloadState = aiAddonDownloadState.diarization;
-  const formattedFallbackDownload = downloadFallback
-    ? `${downloadFallback[0].toUpperCase()}${downloadFallback.slice(1)}`
-    : '';
   renderFootprintRows(document.getElementById('diarization-footprint'), [
-    { label: 'Download', value: estimatedDownload ? `Up to ${formatBytes(estimatedDownload)}` : formattedFallbackDownload },
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
     { label: 'Installed', value: installed ? formatBytes(installed) : (estimatedInstalled ? `about ${formatBytes(estimatedInstalled)}` : 'Not installed') },
     { label: 'Hardware', value: runtimeLabel },

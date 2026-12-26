@@ -154,3 +154,18 @@ function renderParakeetDownloadFacts(sentence, view) {
     key: 'parakeet', name: 'Parakeet v3', facts: view.downloadFacts, offered: view.downloadOffered, button, before: sentence,
   });
 }
+
+/** Speaker Identification's block in Settings, above the footprint rows: those are a live region. */
+function renderDiarizationDownloadFacts(footprint, feature, { active = false } = {}) {
+  const facts = feature?.storage?.downloadFacts || null;
+  const busy = active || ['downloading', 'validating'].includes(feature?.status);
+  const canSetUp = ['notConfigured', 'error'].includes(feature?.status) && feature.cliPresent !== false;
+  syncDownloadFacts(footprint?.parentElement, {
+    key: 'diarization',
+    name: 'Speaker Identification',
+    facts,
+    offered: !busy && Boolean(facts || canSetUp),
+    button: document.getElementById('setup-diarization-btn'),
+    before: footprint,
+  });
+}

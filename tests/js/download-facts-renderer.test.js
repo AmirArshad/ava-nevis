@@ -184,3 +184,49 @@ test('a Parakeet model that can be set up without facts says the size is unavail
   const { card } = drawParakeet({ status: 'not-installed', downloadBytes: 671000000 });
   assert.equal(blocks(card)[0].querySelector('.download-facts-total').textContent, 'Download size unavailable');
 });
+
+/** The Speaker Identification card of Settings drawn for `feature`. */
+function drawDiarization(feature) {
+  const loaded = loadRendererPage();
+  const { document, page, run } = loaded;
+  const card = document.createElement('div');
+  const footprint = document.getElementById('diarization-footprint');
+  const button = document.getElementById('setup-diarization-btn');
+  card.append(footprint, button);
+  const draw = (next, { active = false } = {}) => {
+    run(`aiAddonDownloadState.diarization.active = ${active}`);
+    page.updateDiarizationFootprint(next);
+  };
+  draw(feature);
+  const blocksOf = () => card.children.filter((child) => child.dataset.downloadFacts === 'diarization');
+  const rows = () => footprint.querySelectorAll('.footprint-label').map((node) => node.textContent);
+  return { card, footprint, button, draw, blocksOf, rows };
+}
+
+test('Speaker Identification has one block in place of the Download row, outside the live footprint', () => {
+  const offering = { status: 'notConfigured', storage: { estimatedDownloadBytes: 31855000, downloadFacts: factsOf(31855000) } };
+  const { card, footprint, button, draw, blocksOf, rows } = drawDiarization(offering);
+  draw(offering);
+  assert.equal(blocksOf().length, 1);
+  assert.equal(card.children[0], blocksOf()[0]);
+  assert.equal(footprint.querySelector('.download-facts'), null);
+  assert.equal(blocksOf()[0].querySelector('.download-facts-total').textContent, 'Download 31.9 MB (31,855,000 bytes)');
+  assert.match(button.getAttribute('aria-describedby'), /^download-facts-diarization-total /);
+  assert.deepEqual(rows(), ['Installed', 'Hardware', 'Saved data']);
+
+  draw(offering, { active: true });
+  assert.equal(blocksOf().length, 0);
+  assert.equal(button.getAttribute('aria-describedby'), null);
+});
+
+test('Speaker Identification offers no block once nothing can be downloaded, and says when a size is unknown', () => {
+  const none = [
+    { status: 'ready', storage: { downloadFacts: null } },
+    { status: 'unsupported', availability: { supported: false } },
+    { status: 'notConfigured', cliPresent: false, storage: {} },
+    { status: 'downloading', storage: { downloadFacts: factsOf(31855000) } },
+  ];
+  for (const feature of none) assert.equal(drawDiarization(feature).blocksOf().length, 0, feature.status);
+  const unknown = drawDiarization({ status: 'error', storage: { estimatedDownloadBytes: 31855000 } });
+  assert.equal(unknown.blocksOf()[0].querySelector('.download-facts-total').textContent, 'Download size unavailable');
+});

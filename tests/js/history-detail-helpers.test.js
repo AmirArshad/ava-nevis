@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readAppSource } = require('./renderer-source-helpers');
+const { factsOf } = require('./download-facts-fixtures');
 
 const {
   buildAiAddonControlState,
@@ -696,12 +697,12 @@ test('getDiarizationHardwareRequirement returns platform-accurate Speakrs prereq
 
 test('getDiarizationSetupMessage includes platform-aware notConfigured and error recovery copy', () => {
   const winNotConfigured = getDiarizationSetupMessage(
-    { status: 'notConfigured', storage: { estimatedDownloadBytes: 31 * 1024 * 1024 } },
+    { status: 'notConfigured', storage: { downloadFacts: factsOf(31855000) } },
     { platform: 'win32', isStoreBuild: false },
   );
   assert.match(winNotConfigured, /^Set up Speaker Identification to label speakers in new transcripts\./);
   assert.doesNotMatch(winNotConfigured, /token-free/i);
-  assert.match(winNotConfigured, /31 MB/);
+  assert.match(winNotConfigured, / 31\.9 MB \(31,855,000 bytes\) · NVIDIA GPU/);
   assert.match(winNotConfigured, /no CUDA Toolkit required/);
 
   const storeDriverError = getDiarizationSetupMessage(
@@ -735,7 +736,7 @@ test('buildHomeAiAddonPrompt includes prerequisite and download size for Speakrs
           status: 'notConfigured',
           setupComplete: false,
           availability: { supported: true, acceleration: 'cuda' },
-          storage: { estimatedDownloadBytes: 31 * 1024 * 1024 },
+          storage: { downloadFacts: factsOf(31855000) },
         },
       },
     },
@@ -744,7 +745,7 @@ test('buildHomeAiAddonPrompt includes prerequisite and download size for Speakrs
   assert.equal(prompt.engine, 'speakrs');
   assert.equal(prompt.title, 'Label speakers automatically');
   assert.match(prompt.message, /^Set up Speaker Identification to label speakers in new transcripts\./);
-  assert.match(prompt.message, /31 MB/);
+  assert.match(prompt.message, / 31\.9 MB \(31,855,000 bytes\) · NVIDIA GPU/);
   assert.doesNotMatch(prompt.message, /no account needed/i);
   assert.match(prompt.message, /NVIDIA GPU and driver/i);
 });
@@ -946,4 +947,13 @@ test('the lines of the transcript header do not pass for speakers when the speak
   assert.equal(guidance(`${header}**[00:00 - 00:04]**\nHello.\n`)?.kind, 'setup-hint');
   assert.equal(guidance(`${header}**[00:00 - 00:04]**\nHello.\n`, { status: 'error', error: 'Out of memory.' })?.kind, 'error');
   assert.equal(guidance(`${header}**[00:00 - 00:04]** **Speaker 1:**\nHello.\n`), null);
+});
+
+test('the Speaker Identification size comes from the download facts and is never a typed estimate', () => {
+  const { getDiarizationDownloadSizeLabel } = require('../../src/renderer/history-detail-helpers');
+  const label = (storage, options) => getDiarizationDownloadSizeLabel({ storage }, { platform: 'darwin', ...options });
+  assert.equal(label({ downloadFacts: factsOf(31855000) }), '31.9 MB (31,855,000 bytes)');
+  assert.equal(label({ downloadFacts: factsOf(31855000, { upperBound: true }) }), 'up to 31.9 MB (31,855,000 bytes)');
+  assert.equal(label({ estimatedDownloadBytes: 31855000 }), '');
+  assert.equal(label({ downloadFacts: factsOf(null) }, { fallbackDefault: true }), 'download size unavailable');
 });

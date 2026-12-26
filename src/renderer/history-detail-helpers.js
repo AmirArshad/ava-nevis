@@ -2,20 +2,20 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(
       require('./speaker-label-helpers'),
-      require('./formatters'),
       () => require('./gpu-status-helpers'),
       () => require('./transcript-header-helpers'),
+      () => require('./download-facts-helpers'),
     );
     return;
   }
 
   root.historyDetailHelpers = factory(
     root.speakerLabelHelpers,
-    () => root.formatters,
     () => root.gpuStatusHelpers,
     () => root.transcriptHeaderHelpers,
+    () => root.downloadFactsHelpers,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter, gpuStatusHelpersOrGetter, getTranscriptHeaderHelpers) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, gpuStatusHelpersOrGetter, getTranscriptHeaderHelpers, getDownloadFactsHelpers) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
   const SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY = 'avanevis-summary-setup-prompts-dismissed';
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
@@ -190,19 +190,6 @@
     return /incomplete|components are missing/i.test(text) && /Reinstall AvaNevis/.test(text);
   }
 
-  function formatDownloadSize(bytes) {
-    const value = Number(bytes) || 0;
-    if (value <= 0) {
-      return '';
-    }
-    const fmt = typeof formattersOrGetter === 'function' ? formattersOrGetter() : formattersOrGetter;
-    if (fmt && typeof fmt.formatBytes === 'function') {
-      return fmt.formatBytes(value);
-    }
-    const mb = Math.round(value / (1024 * 1024));
-    return mb >= 1024 ? `${(value / (1024 ** 3)).toFixed(1)} GB` : `${Math.max(1, mb)} MB`;
-  }
-
   function getDiarizationHardwareRequirement({ platform, acceleration, arch, isStoreBuild = false } = {}) {
     void isStoreBuild;
     if (platform === 'win32') {
@@ -221,19 +208,11 @@
     return 'Supported GPU required';
   }
 
-  function getDiarizationDownloadSizeLabel(feature, { platform, fallbackDefault = false } = {}) {
-    const estimatedBytes = Number(feature && feature.storage && feature.storage.estimatedDownloadBytes) || 0;
-    if (estimatedBytes > 0) {
-      return `about ${formatDownloadSize(estimatedBytes)}`;
-    }
-    const acceleration = feature && feature.availability && feature.availability.acceleration;
-    if (platform === 'darwin' || acceleration === 'mps' || acceleration === 'coreml') {
-      return 'about 260 MB';
-    }
-    if (platform === 'win32' || platform === 'linux' || acceleration === 'cuda' || fallbackDefault) {
-      return 'about 31 MB';
-    }
-    return '';
+  /** The exact size of the download from its facts. `fallbackDefault` is for a place that must name one. */
+  function getDiarizationDownloadSizeLabel(feature, { fallbackDefault = false } = {}) {
+    const total = getDownloadFactsHelpers().formatDownloadTotal(feature?.storage?.downloadFacts);
+    if (total) return total;
+    return fallbackDefault ? 'download size unavailable' : '';
   }
 
   function getDiarizationErrorRecoveryHint(reason, { platform, isStoreBuild = false } = {}) {

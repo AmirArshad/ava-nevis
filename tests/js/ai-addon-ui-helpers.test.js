@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readAppSource } = require('./renderer-source-helpers');
+const { factsOf } = require('./download-facts-fixtures');
 
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
@@ -170,11 +171,10 @@ test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardwa
   const winConsent = getDiarizationDownloadConsentMessage({
     platform: 'win32',
     isStoreBuild: true,
-    feature: { storage: { estimatedDownloadBytes: 31 * 1024 * 1024 } },
+    feature: { storage: { downloadFacts: factsOf(31855000) } },
   });
-  assert.match(winConsent, /^Download Speaker Identification \(/);
+  assert.match(winConsent, /^Download Speaker Identification \(31\.9 MB \(31,855,000 bytes\)\)\?/);
   assert.doesNotMatch(winConsent, /token-free|No account or token/i);
-  assert.match(winConsent, /31 MB/);
   assert.match(winConsent, /Requires NVIDIA GPU and driver \(no CUDA Toolkit required\)\./);
   assert.match(winConsent, /speaker names remain untouched/i);
 
@@ -182,13 +182,13 @@ test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardwa
     platform: 'darwin',
     feature: { availability: { acceleration: 'mps' } },
   });
-  assert.match(macFallback, /about 260 MB/);
+  assert.match(macFallback, /\(download size unavailable\)/);
   assert.match(macFallback, /Apple Silicon \(CoreML\)/);
 
   const linuxFallback = getDiarizationDownloadConsentMessage({
     platform: 'linux',
   });
-  assert.match(linuxFallback, /about 31 MB/);
+  assert.match(linuxFallback, /\(download size unavailable\)/);
   assert.match(linuxFallback, /NVIDIA GPU and driver \(no CUDA Toolkit required\)/);
   assert.doesNotMatch(linuxFallback, /CUDA 12/);
   assert.equal(getDiarizationHardwareRequirement({ platform: 'linux' }), 'NVIDIA GPU and driver (no CUDA Toolkit required)');
