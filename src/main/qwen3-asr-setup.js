@@ -47,6 +47,7 @@ const {
   huggingFaceFileUrl,
   modelFileUrls,
 } = require('../ai-addon/model-mirrors');
+const { describeDownload } = require('../ai-addon/download-facts');
 const { extractRuntimeArchive } = require('../ai-addon/archive-install');
 const {
   isPathInsideDirectory,
@@ -135,7 +136,9 @@ function downloadPlan({
       entries.push({
         kind: 'model',
         modelId: model.id,
+        repository: model.repository,
         revision: model.revision,
+        license: model.license,
         relativePath: file.path,
         urls: resolveModelFileUrls(model.repository, model.revision, file.path),
         sha256: file.sha256,
@@ -163,6 +166,9 @@ function downloadPlan({
         runtimeId: runtime.id,
         fileName: runtime.fileName,
         archiveType: runtime.archiveType,
+        repository: lock.runtimeProject,
+        version: lock.runtimeVersion,
+        license: runtime.license,
         relativePath: `archive/${runtime.fileName}`,
         urls: [runtime.url],
         sha256: runtime.sha256,
@@ -172,6 +178,12 @@ function downloadPlan({
   }
 
   return entries;
+}
+
+/** What the page says about this download before it starts. A model or an engine that is valid is not downloaded again. */
+function describeQwen3AsrDownload({ modelId, runtimeSpec, modelValid, runtimeValid }) {
+  return describeDownload(() => downloadPlan({ modelId, runtimeSpec, includeRuntime: !runtimeValid })
+    .filter((file) => file.kind !== 'model' || !modelValid));
 }
 
 function sumBytes(entries) {
@@ -603,6 +615,9 @@ async function getStatus({
       modelBytes: modelPayloadBytes,
       modelDownloadBytes,
       downloadBytes: totalDownloadBytes,
+      downloadFacts: supported && modelStatus !== 'ready'
+        ? describeQwen3AsrDownload({ modelId: modelSpec.id, runtimeSpec, modelValid, runtimeValid })
+        : null,
       requiredFreeBytes,
       fit,
     });
@@ -679,6 +694,7 @@ async function getStatus({
       }
       : null,
     downloadBytes: defaultModelEntry ? defaultModelEntry.downloadBytes : 0,
+    downloadFacts: defaultModelEntry ? defaultModelEntry.downloadFacts : null,
     requiredFreeBytes: defaultModelEntry ? defaultModelEntry.requiredFreeBytes : 0,
     ...(includeStorage !== false
       ? { storageBytes: measureQwen3AsrStorageBytes(userDataDir, fsModule) }

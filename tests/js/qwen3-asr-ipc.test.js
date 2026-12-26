@@ -352,6 +352,28 @@ test('get-transcription-engine-status returns populated Qwen3-ASR fields and pre
   assert.equal(omitted.code, 'UNKNOWN_ENGINE');
 });
 
+test('the facts of a Qwen3-ASR download reach the page unchanged, and a Store build gets none', async (t) => {
+  const { getStatus } = require('../../src/main/qwen3-asr-setup');
+  const h = createHarness();
+  t.after(() => h.cleanup());
+  const factsOf = (status) => [status.downloadFacts, ...status.models.map((model) => model.downloadFacts)];
+  const shown = await h.handlers['get-transcription-engine-status']({}, { engine: 'qwen3-asr' });
+  const read = await getStatus({ userDataDir: h.root, device: shown.device, cpuSupportsAvx2: false });
+  assert.deepEqual(factsOf(shown), factsOf(read));
+  if (shown.supported) assert.equal(shown.downloadFacts.totalBytes, shown.downloadBytes);
+
+  const downloadFacts = { totalBytes: 0, upperBound: false, parts: [] };
+  const stale = { status: 'not-installed', supported: true, downloadFacts, models: [{ id: 'qwen3-asr-0.6b', downloadFacts }] };
+  const without = { status: 'not-installed', models: [{ id: 'qwen3-asr-0.6b' }] };
+  for (const [raw, distributionMode, expected] of [
+    [stale, null, downloadFacts], [stale, { distributionMode: 'store', allowsRuntimeCodeDownload: false }, null], [without, null, null],
+  ]) {
+    const other = createHarness({ distributionMode, getQwen3AsrStatusImplementation: async () => raw });
+    t.after(() => other.cleanup());
+    assert.deepEqual(factsOf(await other.handlers['get-transcription-engine-status']({}, { engine: 'qwen3-asr' })), [expected, expected]);
+  }
+});
+
 test('setup-transcription-engine for qwen3-asr emits progress, exposes active download snapshot, guards concurrent setup, and ends with one terminal event', async (t) => {
   let releaseDownload;
   const downloadGate = new Promise((resolve) => { releaseDownload = resolve; });

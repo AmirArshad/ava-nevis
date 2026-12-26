@@ -303,6 +303,7 @@ function createQwen3AsrDevice(context) {
           needsRepair,
           status: modelStatus,
           downloadBytes: Number(entry.downloadBytes) || 0,
+          downloadFacts: storeDisabled ? null : (entry.downloadFacts || null),
           modelBytes: Number(entry.modelBytes ?? entry.modelDownloadBytes) || 0,
           requiredFreeBytes: Number(entry.requiredFreeBytes) || 0,
           fit,
@@ -365,6 +366,7 @@ function createQwen3AsrDevice(context) {
       ...(Object.prototype.hasOwnProperty.call(raw, 'storageBytes')
         ? { storageBytes: Number(raw.storageBytes) || 0 }
         : {}),
+      downloadFacts: storeDisabled ? null : (raw.downloadFacts || null),
       models: modelsArray,
     };
   }

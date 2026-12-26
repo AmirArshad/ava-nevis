@@ -10,6 +10,8 @@ const path = require('node:path');
 const { describeDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
+const qwen = require('../../src/main/qwen3-asr-setup');
+const { getQwen3AsrModelDir, getQwen3AsrRuntimeDir, getQwen3AsrRuntimeExecutablePath } = require('../../src/main/qwen3-asr-runtime');
 const { DIRECT, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
 
 const [MIRROR] = MODEL_MIRRORS;
@@ -207,4 +209,90 @@ test('a Parakeet lock that cannot be described leaves the status as it was', (t)
   const lock = makeLock('cpu', { wheels: [{ fileName: 'demo.whl', url: '', sizeBytes: 5 }] });
   const { status, downloadBytes, downloadFacts } = getStatus({ ...tempRoot(t), ...target, lock, adapterId: target.base, distributionMode: DIRECT });
   assert.deepEqual([status, downloadBytes, downloadFacts], ['not-installed', sumOf([...lock.model.files, ...lock.vad.files, ...lock.wheels]), null]);
+});
+
+/** Folders for a Qwen3-ASR install. A model file counts as large as it is pinned, unless it holds 'short'. */
+function qwenInstall(t, runtimeId) {
+  const { userDataDir } = tempRoot(t);
+  const lock = readLock('qwen3-asr/qwen3-asr-models.lock.json');
+  const runtime = lock.runtimes[runtimeId];
+  const sizes = new Map(Object.values(lock.models).flatMap((model) => model.files).map((file) => [file.path, file.sizeBytes]));
+  const pinned = (file, stat) => {
+    const size = sizes.get(path.basename(file));
+    if (size && stat.size !== 'short'.length) stat.size = size;
+    return stat;
+  };
+  const fsModule = { ...fs, lstatSync: (file, options) => pinned(file, fs.lstatSync(file, options)) };
+  const status = (options = {}) => qwen.getStatus({
+    userDataDir, platform: runtime.platform, arch: runtime.arch, device: runtime.device, cpuSupportsAvx2: true, hasCuda13: true,
+    totalRamBytes: 2 ** 35, freeRamBytes: 2 ** 34, fsModule, ...options,
+  });
+  const seedModel = (id, content = 'as large as pinned') => write(
+    path.join(getQwen3AsrModelDir(userDataDir, id, lock.models[id].revision), lock.models[id].files[0].path), content);
+  const seedRuntime = () => {
+    write(getQwen3AsrRuntimeExecutablePath(userDataDir, runtime), 'program');
+    write(path.join(getQwen3AsrRuntimeDir(userDataDir, runtimeId), 'install.json'),
+      { schemaVersion: 1, runtimeId, archiveSha256: runtime.sha256, extractedFiles: [{ path: 'program' }] });
+  };
+  return { userDataDir, lock, runtime, status, seedModel, seedRuntime };
+}
+const FAST = 'qwen3-asr-0.6b';
+const BEST = 'qwen3-asr-1.7b';
+
+test('Qwen3-ASR states the model and the engine of this computer, with both model sources', async (t) => {
+  const { runtimes } = readLock('qwen3-asr/qwen3-asr-models.lock.json');
+  for (const runtimeId of Object.keys(runtimes)) {
+    const { lock, runtime, status } = qwenInstall(t, runtimeId);
+    const answer = await status({ cpuSupportsAvx2: runtime.cpuIsa !== 'legacy' });
+    assert.equal(answer.runtimeId, runtimeId);
+    for (const entry of answer.models) {
+      const label = `${runtimeId} ${entry.id}`;
+      const { downloadFacts } = entry;
+      const pin = lock.models[entry.id];
+      assertFacts(downloadFacts, label);
+      assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf(pin.files) + runtime.sizeBytes, false], label);
+      assert.equal(entry.downloadBytes, downloadFacts.totalBytes, label);
+      const [model, engine, ...rest] = downloadFacts.parts;
+      assert.deepEqual([model.kind, engine.kind, rest.length], ['model', 'runtime', 0], label);
+      const plan = qwen.downloadPlan({ modelId: entry.id, runtimeSpec: runtime });
+      assertAsked(model, plan.filter((file) => file.kind === 'model'), label);
+      assert.deepEqual(model.sources.map((source) => source.role), ['copy', 'original'], label);
+      assert.deepEqual([model.licenses, engine.licenses], [[pin.license], [runtime.license]], label);
+      assert.deepEqual(engine.sources, [{
+        role: 'original', host: new URL(runtime.url).hostname, repository: lock.runtimeProject, revision: null, version: lock.runtimeVersion,
+      }], label);
+    }
+    const fast = answer.models.find((entry) => entry.id === FAST);
+    assert.equal(fast.downloadFacts.parts[0].bytes, 1_006_809_760);
+    assert.deepEqual([answer.downloadFacts, answer.downloadBytes], [fast.downloadFacts, fast.downloadBytes], 'the default model');
+  }
+});
+
+test('Qwen3-ASR leaves out a model or an engine that is already there', async (t) => {
+  const { lock, runtime, status, seedModel, seedRuntime } = qwenInstall(t, 'crispasr-win-x64-cuda13-v0.8.60');
+  const modelBytes = sumOf(lock.models[FAST].files);
+  const read = async (id = FAST) => {
+    const entry = (await status()).models.find((model) => model.id === id);
+    if (entry.downloadFacts) {
+      assertFacts(entry.downloadFacts, entry.status);
+      assert.deepEqual([entry.downloadFacts.totalBytes, entry.downloadFacts.upperBound], [entry.downloadBytes, false]);
+    }
+    return [entry.status, entry.downloadFacts && entry.downloadFacts.parts.map((part) => [part.kind, part.bytes])];
+  };
+  const engine = ['runtime', runtime.sizeBytes];
+  assert.deepEqual(await read(), ['not-installed', [['model', modelBytes], engine]]);
+  seedModel(FAST, 'short');
+  assert.deepEqual(await read(), ['repair-required', [['model', modelBytes], engine]]);
+  seedModel(FAST);
+  assert.deepEqual(await read(), ['repair-required', [engine]]);
+  seedRuntime();
+  assert.deepEqual(await read(), ['ready', null]);
+  assert.deepEqual(await read(BEST), ['not-installed', [['model', sumOf(lock.models[BEST].files)]]]);
+  seedModel(FAST, 'short');
+  assert.deepEqual(await read(), ['repair-required', [['model', modelBytes]]]);
+  for (const refused of [{ distributionMode: STORE }, { hasCuda13: false }, { platform: 'sunos' }]) {
+    const answer = await status(refused);
+    assert.equal(answer.status, 'unsupported');
+    assert.deepEqual([answer.downloadFacts, ...answer.models.map((model) => model.downloadFacts)], [null, null, null]);
+  }
 });
