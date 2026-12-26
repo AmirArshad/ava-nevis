@@ -2,9 +2,21 @@
 
 const AI_ADDON_PROGRESS_LOG_INTERVAL_MS = 1000;
 const aiAddonProgressLogState = {
-  diarization: { lastKey: '', lastPercent: -1, lastAt: 0 },
-  summary: { lastKey: '', lastPercent: -1, lastAt: 0 },
+  diarization: { lastKey: '', lastPercent: -1, lastAt: 0, errorLogged: false },
+  summary: { lastKey: '', lastPercent: -1, lastAt: 0, errorLogged: false },
 };
+
+function logAiAddonErrorOnce(feature, message) {
+  const state = aiAddonProgressLogState[feature];
+  const text = String(message || '').trim();
+  if (!state || !text || state.errorLogged) {
+    return false;
+  }
+  state.errorLogged = true;
+  addLog(text, 'error');
+  appendAiAddonLog(`ERROR: ${text}`);
+  return true;
+}
 
 function renderAiAddonProgress(feature) {
   const state = aiAddonDownloadState[feature];
@@ -164,8 +176,14 @@ function handleAiAddonProgress(progress) {
     if (isError) {
       clearAiAddonProgressHideTimer(progress.feature);
     } else if (holdProgress || isCancelled) {
+      if (aiAddonProgressLogState[progress.feature]) {
+        aiAddonProgressLogState[progress.feature].errorLogged = false;
+      }
       hideAiAddonProgressSoon(progress.feature, progress.status === 'ready' ? 2500 : 5000);
     } else {
+      if (aiAddonProgressLogState[progress.feature]) {
+        aiAddonProgressLogState[progress.feature].errorLogged = false;
+      }
       clearAiAddonProgressHideTimer(progress.feature);
     }
     if (progress.status !== 'ready') {
@@ -179,6 +197,9 @@ function handleAiAddonProgress(progress) {
       return;
     }
     clearAiAddonProgressHideTimer(progress.feature);
+    if (aiAddonProgressLogState[progress.feature]) {
+      aiAddonProgressLogState[progress.feature].errorLogged = false;
+    }
     setAiAddonProgressState(progress.feature, {
       active: true,
       terminal: false,
@@ -869,6 +890,9 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
     beginDownloadsIndicatorAttempt(feature);
   }
   clearAiAddonProgressHideTimer(feature);
+  if (aiAddonProgressLogState[feature]) {
+    aiAddonProgressLogState[feature].errorLogged = false;
+  }
   if (aiAddonDownloadState[feature]?.error) {
     setAiAddonProgressState(feature, { active: false, terminal: false, error: false, cancelling: false, message: '' });
   }
@@ -887,8 +911,12 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
     const message = getIpcErrorMessage(error, wasCancelled ? 'Cancelled.' : `${startMessage} failed.`);
     if (feature !== 'diarization' || !wasCancelled) {
       console.error('AI add-on setup failed:', error);
-      addLog(`AI add-on setup failed: ${message}`, 'error');
-      appendAiAddonLog(`ERROR: ${message}`);
+      if (wasCancelled) {
+        addLog(`AI add-on setup failed: ${message}`, 'error');
+        appendAiAddonLog(`ERROR: ${message}`);
+      } else {
+        logAiAddonErrorOnce(feature, message);
+      }
     }
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') {
@@ -1161,7 +1189,9 @@ function setupAiAddonSettingsListeners() {
   if (window.electronAPI.onAiAddonProgress) {
     registerCleanup(window.electronAPI.onAiAddonProgress((progress) => {
       handleAiAddonProgress(progress);
-      if (shouldLogAiAddonProgress(progress)) {
+      if (progress && (progress.status === 'error' || progress.phase === 'error')) {
+        logAiAddonErrorOnce(progress.feature, progress.message);
+      } else if (shouldLogAiAddonProgress(progress)) {
         appendAiAddonLog(progress.message);
         addLog(progress.message);
       }

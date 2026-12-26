@@ -363,6 +363,8 @@ function createSpeakerSetupContext({
     'const aiAddonProgressHideTimers = { diarization: null, summary: null };',
     extractBalancedSource(appSource, 'function clearAiAddonProgressHideTimer(feature) {'),
     extractBalancedSource(appSource, 'function hideAiAddonProgressSoon(feature, delayMs = 2500) {'),
+    'const aiAddonProgressLogState = { diarization: { lastKey: "", lastPercent: -1, lastAt: 0, errorLogged: false }, summary: { lastKey: "", lastPercent: -1, lastAt: 0, errorLogged: false } };',
+    extractBalancedSource(appSource, 'function logAiAddonErrorOnce(feature, message) {'),
     extractBalancedSource(appSource, 'function handleAiAddonProgress(progress) {'),
     extractBalancedSource(appSource, 'function renderFootprintRows(container, rows) {'),
     extractBalancedSource(appSource, 'function updateDiarizationFootprint(diarization) {'),
@@ -1139,4 +1141,75 @@ test('Summaries & Chat setup failure stays visible past 5s and clears on ready s
   clock.advance(60000);
   assert.equal(ctx.aiAddonDownloadState.summary.error, false);
   assert.equal(ctx.aiAddonDownloadState.summary.active, false);
+});
+
+test('one failed setup logs one error entry in each log whether sent by progress, catch, or both', async () => {
+  const { loadRendererPage } = require('./renderer-page-helpers');
+  let onProgress = null;
+  const activityLog = [];
+  const addonLog = [];
+  const { page, byId } = loadRendererPage({
+    electronAPI: {
+      getAiAddonStatus: async () => ({
+        features: {
+          diarization: {
+            engine: 'speakrs',
+            status: 'notConfigured',
+            setupComplete: false,
+            availability: { supported: true, acceleration: 'cuda' },
+          },
+          summary: { status: 'ready', setupComplete: true },
+        },
+      }),
+      onAiAddonProgress: (listener) => {
+        onProgress = listener;
+        return () => { onProgress = null; };
+      },
+    },
+  });
+  page.addLog = (msg, level = 'info') => activityLog.push({ msg, level });
+  page.appendAiAddonLog = (text) => addonLog.push(text);
+  page.setupAiAddonSettingsListeners();
+
+  // Case 1: same failure arrives via progress event AND catch
+  const bothMessage = 'Download failed: could not connect to the download server.';
+  await page.withAiAddonSetupAction(
+    'diarization',
+    byId('setup-diarization-btn'),
+    'Setting up…',
+    'Speaker Identification setup',
+    async () => {
+      onProgress({ feature: 'diarization', phase: 'error', status: 'error', message: bothMessage });
+      throw new Error(bothMessage);
+    },
+  );
+  assert.deepEqual(activityLog, [{ msg: bothMessage, level: 'error' }]);
+  assert.deepEqual(addonLog, [`ERROR: ${bothMessage}`]);
+
+  // Case 2: failure arrives only via catch (retry resets the flag)
+  activityLog.length = 0;
+  addonLog.length = 0;
+  const catchOnlyMessage = 'Connection reset by peer.';
+  await page.withAiAddonSetupAction(
+    'diarization',
+    byId('setup-diarization-btn'),
+    'Setting up…',
+    'Speaker Identification setup',
+    async () => {
+      throw new Error(catchOnlyMessage);
+    },
+  );
+  assert.deepEqual(activityLog, [{ msg: catchOnlyMessage, level: 'error' }]);
+  assert.deepEqual(addonLog, [`ERROR: ${catchOnlyMessage}`]);
+
+  // Case 3: failure arrives only via progress event
+  activityLog.length = 0;
+  addonLog.length = 0;
+  const progressOnlyMessage = 'Checksum verification failed.';
+  onProgress({ feature: 'diarization', phase: 'downloading', percent: 40, message: 'Downloading…' });
+  activityLog.length = 0;
+  addonLog.length = 0;
+  onProgress({ feature: 'diarization', phase: 'error', status: 'error', message: progressOnlyMessage });
+  assert.deepEqual(activityLog, [{ msg: progressOnlyMessage, level: 'error' }]);
+  assert.deepEqual(addonLog, [`ERROR: ${progressOnlyMessage}`]);
 });
