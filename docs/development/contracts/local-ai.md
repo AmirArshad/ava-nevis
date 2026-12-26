@@ -669,7 +669,7 @@ a variable or a function, an error without a code, or what Python prints.
 
 A GPU that could not be used is explained for the computer at hand (`platform`, from
 `inferRendererHostFamily`): on Windows and Linux the sentence names the NVIDIA driver and
-CUDA 13, for Qwen3-ASR with Settings > GPU Acceleration; on a Mac it names neither NVIDIA,
+CUDA 13 in Settings > GPU Acceleration, which is always shown there; on a Mac it names neither NVIDIA,
 a driver nor a CPU option. A sentence names a control only if that control is there in every
 state in which the sentence can appear: the Parakeet card can stand as "Ready" after such a
 failure, and its "Check setup" is hidden once a check failed.
