@@ -34,7 +34,9 @@ function updateRecordingRecoveryBanner() {
   if (!recoveryBannerEl) {
     return;
   }
-  const view = getRecoveryBannerView(recoveryState, recordingState, formatBytes);
+  const view = getRecoveryBannerView(
+    recoveryState, recordingState, formatBytes, window.attentionHelpers.describeRecoveryFailure,
+  );
   recoveryBannerEl.hidden = !view.visible || doesHistoryAttentionShowRecovery();
   recoveryBannerEl.classList.remove('available', 'recovering', 'error');
   if (view.modifier) {
@@ -220,6 +222,12 @@ function invalidateRecordingRecoveryState() {
   void queryRecordingRecoveryState();
 }
 
+/** A refusal of all recordings has no row that could say it. A batch that ran says its failures in the banner. */
+function tellRefusedRecovery(result) {
+  const { message, details } = window.attentionHelpers.describeRecoveryFailure(result);
+  showAppToast(message, 'error', undefined, { details });
+}
+
 /** Recovers the recording of one capture folder, or without a name all of them. Returns what main says, or null. */
 async function handleRecoverRecordingAction(captureName = null) {
   if (recoveryActionBusy || recordingState !== 'idle') {
@@ -250,8 +258,12 @@ async function handleRecoverRecordingAction(captureName = null) {
     }
   } finally {
     if (captureName !== null) noteAttentionRecovery(captureName, result);
+    else if (result?.success === false && (result.code || result.message)) tellRefusedRecovery(result);
     recoveryActionBusy = false;
     await queryRecordingRecoveryState();
+    if (result?.success === false && typeof addLog === 'function') {
+      for (const failure of recoveryState.failed || []) addLog(`Recovery failed: ${failure.message}`, 'warning');
+    }
     try {
       await loadMeetingHistory();
     } catch (_) {

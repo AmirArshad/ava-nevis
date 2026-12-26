@@ -123,11 +123,22 @@
     };
   }
 
+  /** The sentence that all these failures share, or '' when one is unknown or they differ. */
+  function sharedFailureSentence(entries, describeFailure) {
+    if (!describeFailure) return '';
+    const sentences = new Set(entries.map((entry) => {
+      const { known, message } = describeFailure(entry);
+      return known ? message : '';
+    }));
+    return sentences.size === 1 ? [...sentences][0] : '';
+  }
+
   /**
    * Pure view model for the persistent recovery banner (never the live-capture pill).
+   * `describeFailure` turns one failure into `{ known, message }`.
    * @returns {{ visible: boolean, text: string|null, showSpinner: boolean, primaryAction: string|null, secondaryAction: string|null, modifier: string|null }}
    */
-  function getRecoveryBannerView(recoveryState, captureState, formatBytes) {
+  function getRecoveryBannerView(recoveryState, captureState, formatBytes, describeFailure = null) {
     const hidden = {
       visible: false,
       text: null,
@@ -209,7 +220,8 @@
 
     if (status === 'error') {
       const failedEntries = Array.isArray(recoveryState.failed) ? recoveryState.failed : [];
-      const failedCount = failedEntries.filter((entry) => Number.isInteger(entry?.candidateIndex)).length;
+      const ofRecordings = failedEntries.filter((entry) => Number.isInteger(entry?.candidateIndex));
+      const failedCount = ofRecordings.length;
       const scanImportOnly = recoveryState.scanImportPending
         && failedCount === 0
         && failedEntries.some((entry) => entry?.code === 'SCAN_IMPORT_FAILED');
@@ -240,14 +252,17 @@
       const finished = Number.isFinite(recoveryState.lastSuccessCount)
         ? Math.max(0, Number(recoveryState.lastSuccessCount))
         : Math.max(0, batchSize - failedCount);
+      const reason = sharedFailureSentence(ofRecordings, describeFailure);
+      // A reason says itself that the audio is kept, and what to do.
+      const rest = reason || 'Your audio files were kept safe.';
       let text;
       if (failedCount > 0 && finished > 0) {
-        text = `${finished} of ${batchSize} recordings recovered. ${failedCount} still need${failedCount === 1 ? 's' : ''} another try. Your audio files were kept safe.`;
+        text = `${finished} of ${batchSize} recordings recovered. ${failedCount} still need${failedCount === 1 ? 's' : ''} another try. ${rest}`;
       } else if (failedCount > 1 || count > 1) {
         const retries = failedCount || count;
-        text = `${retries} recording${retries === 1 ? '' : 's'} still need${retries === 1 ? 's' : ''} another try. Your audio files were kept safe.`;
+        text = `${retries} recording${retries === 1 ? '' : 's'} still need${retries === 1 ? 's' : ''} another try. ${rest}`;
       } else {
-        text = "Couldn't finish recovering — your audio files were kept safe.";
+        text = reason || "Couldn't finish recovering — your audio files were kept safe.";
       }
       return {
         visible: true,
