@@ -744,6 +744,28 @@ test('a recorder log, a Python exception, an Errno, a prefix and a home path rea
   }
 });
 
+test('a failed discard, a failed recording and a failed start show none of them either', async () => {
+  const raw = 'Stopping recording...\nTraceback (most recent call last):\n  File "C:\\Users\\Jane Doe\\app\\r.py", line 3\nOSError: [Errno 28] No space left on device: \'/home/jane/a.pcm\'';
+  const prefixed = new Error(`Error invoking remote method 'cancel-recording': Error: ${raw}`);
+  for (const [name, act] of [
+    ['discard not confirmed', async (page) => { page.answers.cancel = () => { page.answers.main = { state: 'idle' }; return prefixed; }; await page.discard(); }],
+    ['failed while recording', async (page) => { page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_FAILED', message: raw }); await settle(); }],
+    ['failed to start', async (page) => {
+      page.page.reportStartFailure(Object.assign(new Error(raw), { startFailure: { success: false, code: 'STARTUP_FAILED', reason: 'RECORDER_FAILED', message: raw } }), 2);
+    }],
+  ]) {
+    const page = open();
+    page.alerts = [];
+    page.page.alert = (text) => { page.alerts.push(text); };
+    await act(page);
+    const said = [page.text(), ...page.toasts.map(([, message]) => message), ...page.alerts].join(' ');
+    assert.match(said, /Storage is full\./, name);
+    assert.doesNotMatch(`${said} ${page.byId('status-text').textContent}`, /Traceback|Errno|Stopping recording|invoking|Jane|jane/, name);
+    assert.doesNotMatch(page.details.join(), /invoking remote|Jane|jane/, name);
+    assert.match(page.byId('progress-log').textContent, /\[Errno 28\] No space left on device/, name);
+  }
+});
+
 test('a recording that was saved while something went wrong is told once: in the line, or in a message on another screen', async () => {
   const stop = { ...STOPPED, success: false, code: 'RECORDER_FAILED', message: "Recorder failed: [Errno 28] No space left on device: '/home/jane/a.opus'" };
   const line = `Recording saved with errors · 42:10 · Storage is full. · ${WAITING}`;
