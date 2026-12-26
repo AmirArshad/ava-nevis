@@ -3,6 +3,7 @@
 // List, get, delete, scan and update handlers of the recording library.
 
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
+const { isToken } = require('./recently-deleted-ipc');
 const { isCanonicalSpeakerKey, normalizeSpeakerName } = require('../../renderer/speaker-label-helpers');
 
 /**
@@ -18,7 +19,10 @@ function readDeleteOutcome(processOutput) {
     console.warn('Could not read what a delete left:', error.message);
   }
   const count = (key) => (Number.isInteger(answer?.[key]) ? answer[key] : null);
-  return { success: true, filesLeft: count('filesLeft'), filesKept: count('filesKept'), filesShared: count('filesShared') };
+  return {
+    success: true, filesLeft: count('filesLeft'), filesKept: count('filesKept'), filesShared: count('filesShared'),
+    ...(answer?.movedToRecentlyDeleted === true && isToken(answer.token) && { movedToRecentlyDeleted: true, token: answer.token }),
+  };
 }
 
 function registerMeetingIpc(ipcMain, context) {
@@ -26,7 +30,7 @@ function registerMeetingIpc(ipcMain, context) {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-    scanRecordings, listMeetings, getMeeting, getLibraryAttention,
+    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand,
   } = context;
 
   ipcMain.handle('list-meetings', async () => listMeetings());
@@ -56,32 +60,15 @@ function registerMeetingIpc(ipcMain, context) {
     // may defer clear until in-flight settlement so delete IPC does not hang).
     const deletePrep = await beforeDeleteMeeting(id);
 
-    const recordingsDir = path.join(app.getPath('userData'), 'recordings');
-
     try {
-      return await trackMutation(() => new Promise((resolve, reject) => {
-        const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
-          '--recordings-dir', recordingsDir,
-          'delete',
-          id
-        ]), { cwd: pythonConfig.backendPath });
-
-        const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
-
-        python.on('close', (code) => {
-          if (code === 0) {
-            notifyMeetingsMutated({ action: 'delete', meetingId: id });
-            resolve(readDeleteOutcome(processOutput));
-          } else {
-            const errorMsg = processOutput.getStderr().trim() || 'Unknown error';
-            reject(new Error(`Failed to delete meeting: ${errorMsg}`));
-          }
-        });
-
-        python.on('error', (err) => {
-          reject(err);
-        });
-      }));
+      return await trackMutation(async () => {
+        const { code, output } = await runLibraryCommand(['delete', id]);
+        if (code !== 0) {
+          throw new Error(`Failed to delete meeting: ${output.getStderr().trim() || 'Unknown error'}`);
+        }
+        notifyMeetingsMutated({ action: 'delete', meetingId: id });
+        return readDeleteOutcome(output);
+      });
     } finally {
       try {
         await afterDeleteMeeting(id, deletePrep);

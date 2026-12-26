@@ -121,6 +121,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listMeetings: () => ipcRenderer.invoke('list-meetings'),
   getMeeting: (meetingId, options) => ipcRenderer.invoke('get-meeting', meetingId, options),
   deleteMeeting: (meetingId) => ipcRenderer.invoke('delete-meeting', meetingId),
+  // Recently Deleted. A refusal is a reply with `success: false` and a `code`.
+  listRecentlyDeleted: () => ipcRenderer.invoke('list-recently-deleted'),
+  /** @param {{ token: string }} request */
+  restoreRecentlyDeleted: (request) => ipcRenderer.invoke('restore-recently-deleted', request),
+  /** @param {{ token: string }} request */
+  deleteRecentlyDeleted: (request) => ipcRenderer.invoke('delete-recently-deleted', request),
+  /** @param {{ tokens: string[] }} request The tokens that the question named. */
+  deleteAllRecentlyDeleted: (request) => ipcRenderer.invoke('delete-all-recently-deleted', request),
   // Speaker-name patches carry the transcript hash and, when available, the attempt ID.
   updateMeeting: (meetingId, updates) => ipcRenderer.invoke('update-meeting', { meetingId, updates }),
   /**

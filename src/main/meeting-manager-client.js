@@ -11,6 +11,8 @@ const {
 } = require('./meetings/normalize-records');
 const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
+const { createLibraryCommand } = require('./meetings/library-command');
+const { registerRecentlyDeletedIpc } = require('./meetings/recently-deleted-ipc');
 const { createLibraryAttention } = require('./meetings/library-attention');
 const { createTranscriptChangedError, isTranscriptChangedRefusal } = require('./transcription/transcript-replacement');
 
@@ -844,12 +846,16 @@ function createMeetingManagerClient(deps) {
   }
 
   function registerIpc(ipcMain) {
+    const runLibraryCommand = createLibraryCommand({
+      app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, terminateProcessBestEffort,
+    });
     registerMeetingIpc(ipcMain, {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-      scanRecordings, listMeetings, getMeeting, getLibraryAttention,
+      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand,
     });
+    registerRecentlyDeletedIpc(ipcMain, { app, path, fs, assertTrustedRendererSender, runLibraryCommand });
   }
 
   function updateMeetingAiMetadata(meetingId, rawUpdates = {}, registerProcess = null) {

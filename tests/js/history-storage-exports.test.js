@@ -70,6 +70,10 @@ const SERVICES = [
       'scan-recordings',
       'get-library-attention',
       'update-meeting',
+      'list-recently-deleted',
+      'restore-recently-deleted',
+      'delete-recently-deleted',
+      'delete-all-recently-deleted',
     ],
   },
   {
