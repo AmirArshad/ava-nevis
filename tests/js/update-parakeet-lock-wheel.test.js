@@ -119,6 +119,16 @@ test('explicit file names still have to match the lock interpreter and platform'
   assert.throws(() => selectReleaseFile(files, current, '1.2.3', files[1].filename), /lock target/);
 });
 
+test('of builds for several macOS versions the one for the oldest is taken', () => {
+  const wheels = (...tags) => tags.map((tag) => ({ packagetype: 'bdist_wheel', filename: `mlx-0.33.0-${tag}.whl` }));
+  const target = { python: '3.14', platform: 'darwin', arch: 'arm64' };
+  const files = wheels('cp314-cp314-macosx_26_0_arm64', 'cp314-cp314-macosx_15_0_arm64', 'cp313-cp313-macosx_14_0_arm64');
+  assert.equal(selectTargetReleaseFile(files, '0.33.0', target).filename, files[1].filename);
+  const twice = wheels('cp314-cp314-macosx_15_0_arm64', 'py3-none-macosx_15_0_arm64');
+  assert.throws(() => selectTargetReleaseFile(twice, '0.33.0', target), /exactly one wheel/);
+  assert.throws(() => selectTargetReleaseFile([], '0.33.0', target), /\(none\)/);
+});
+
 test('dependency closure rejects unsatisfied and reverse requirements', () => {
   const environment = environmentForLock({ python: '3.11', platform: 'darwin', arch: 'arm64' });
   const broken = [

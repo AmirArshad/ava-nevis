@@ -120,8 +120,8 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
   }),
   [ADAPTERS.MACOS_METAL]: Object.freeze({
     'parakeet-mlx': '11625f3a01dc7255619355bbb8492c1f02b3cb13206ee8d059f8f621dab8d6ef',
-    mlx: '4fbef7eda29f5688e7df12378ebf5c1428d40289d8348f93abf49bbeeadfcbd9',
-    'mlx-metal': 'c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787',
+    mlx: '0c5750e11d220126ee12feb91d592326c3b37675966df9b006da7e4ed9d038f4',
+    'mlx-metal': 'fa23fed91f314ab5582aafc3aef731d16b4f0ac311322363fa604817cdbaa193',
   }),
 });
 
@@ -462,8 +462,8 @@ function assertParakeetLockIntegrity(lock) {
     }
     for (const packageName of ['mlx', 'mlx-metal']) {
       const wheel = lock.wheels.find((item) => item.packageName === packageName);
-      if (!wheel || !wheel.fileName.includes('macosx_14_0_arm64')) {
-        throw lockFailure('LOCK_TARGET', `${packageName} must use a macOS 14 arm64 wheel.`);
+      if (!wheel || !wheel.fileName.includes('macosx_15_0_arm64')) {
+        throw lockFailure('LOCK_TARGET', `${packageName} must use a macOS 15 arm64 wheel.`);
       }
     }
     if (lock.executionPrecision !== EXECUTION_PRECISION_BFLOAT16) {

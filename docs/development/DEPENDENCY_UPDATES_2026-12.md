@@ -16,6 +16,7 @@ What moved after v0.5.4, what stayed and why. A line says "proved" only when a r
 | Parakeet on the Mac: huggingface-hub | 2.6.0 → 2.8.0 | A download goes on after a dropped connection, and a stalled token request no longer hangs. The three build pins had it already; the lower bound of the four plain requirement files is 2.8.0 too. |
 | Parakeet on the Mac: urllib3 | 2.8.0 → 2.8.1 | Security: CVE-2026-141412 to CVE-2026-141415. |
 | Parakeet on the Mac: parakeet-mlx | 0.8.1 → 0.8.2 | A last window with nothing but overlap is no longer decoded. |
+| Parakeet on the Mac: mlx, mlx-metal | 0.32.5 → 0.33.0 | Needs macOS 15, as the app does. Assigning to an array with indexes that a slice separates changed; neither the app nor parakeet-mlx does that. It cannot run on Windows, so only a Mac proves it. |
 | Parakeet on the Mac: httpx2, httpcore2, idna, PyYAML, tqdm, Pygments | 2.18.2, 2.18.2, 3.22, 6.0.5, 4.70.2, 2.21.1 | The same versions as the app itself has; Pygments is a patch. |
 
 The Mac lock has a new digest. An older installed Parakeet runtime shows Repair, and a

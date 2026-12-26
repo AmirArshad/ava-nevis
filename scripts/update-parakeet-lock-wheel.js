@@ -607,8 +607,15 @@ function parsePinList(text) {
   });
 }
 
+/** The wheels that name the oldest macOS version. They run on every newer one too. */
+function forOldestMacos(files) {
+  const macosOf = (file) => Number(/-macosx_(\d+)_0_arm64\.whl$/.exec(file.filename)?.[1]);
+  const versions = files.map(macosOf);
+  return versions.every(Number.isInteger) ? files.filter((file) => macosOf(file) === Math.min(...versions)) : files;
+}
+
 function selectTargetReleaseFile(releaseFiles, version, target) {
-  const compatible = releaseFiles.filter((file) => {
+  const matching = releaseFiles.filter((file) => {
     if (file.packagetype !== 'bdist_wheel' || file.yanked) return false;
     const parsed = parseCatalogWheelFileName(file.filename);
     if (!parsed || parsed.version !== version) return false;
@@ -619,6 +626,7 @@ function selectTargetReleaseFile(releaseFiles, version, target) {
       return false;
     }
   });
+  const compatible = target.platform === 'darwin' ? forOldestMacos(matching) : matching;
   if (compatible.length !== 1) {
     const names = compatible.map((file) => file.filename).join('\n  ') || '(none)';
     throw new Error(`Expected exactly one wheel for CPython ${target.python} on ${target.platform} ${target.arch}; found:\n  ${names}`);

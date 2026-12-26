@@ -5036,40 +5036,40 @@
     },
     {
       "packageName": "mlx",
-      "version": "0.32.5",
-      "fileName": "mlx-0.32.5-cp314-cp314-macosx_14_0_arm64.whl",
-      "url": "https://files.pythonhosted.org/packages/66/ec/6cedcbb4d73cf883318d19f364d77e01895b0c13f58fc6b039d77307fbb4/mlx-0.32.5-cp314-cp314-macosx_14_0_arm64.whl",
-      "sizeBytes": 672884,
-      "sha256": "4fbef7eda29f5688e7df12378ebf5c1428d40289d8348f93abf49bbeeadfcbd9",
+      "version": "0.33.0",
+      "fileName": "mlx-0.33.0-cp314-cp314-macosx_15_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/09/bc/d3c2dfbbc0aecd65d5b2229006794fe2f6d0b0c501729483cccc1ba1b951/mlx-0.33.0-cp314-cp314-macosx_15_0_arm64.whl",
+      "sizeBytes": 685138,
+      "sha256": "0c5750e11d220126ee12feb91d592326c3b37675966df9b006da7e4ed9d038f4",
       "license": "MIT",
       "extractedFiles": [
         {
-          "path": "mlx-0.32.5.dist-info/METADATA",
+          "path": "mlx-0.33.0.dist-info/METADATA",
           "sizeBytes": 6225,
-          "sha256": "70794d35dc31dfd052f50c94b3f940c7bc152bab9fc193c9edd5a070aa7e9db8"
+          "sha256": "fd5c6140725c0b36549073aa155be7d74843741b50c69de4e8841d5e99c067fa"
         },
         {
-          "path": "mlx-0.32.5.dist-info/RECORD",
+          "path": "mlx-0.33.0.dist-info/RECORD",
           "sizeBytes": 3941,
-          "sha256": "772a81eb7469774af058fbbcf03a78f3d54cd0ab108a565030479afd3124f889"
+          "sha256": "3047d831207b841dd6bd978d44e7779a52913d32d9ddc9e8b16494ce30bec860"
         },
         {
-          "path": "mlx-0.32.5.dist-info/WHEEL",
+          "path": "mlx-0.33.0.dist-info/WHEEL",
           "sizeBytes": 109,
-          "sha256": "d267821860e3781afa4c42321b27e0a3132be7c19a1abd6bbd337a7cc21d9ef4"
+          "sha256": "56d3139a0ea5ef5391b8fbdd6854d9200bc872ab081ece5b8716b40778a6f6be"
         },
         {
-          "path": "mlx-0.32.5.dist-info/entry_points.txt",
+          "path": "mlx-0.33.0.dist-info/entry_points.txt",
           "sizeBytes": 126,
           "sha256": "f8b58871dec54866b2eaae9af0ab1cb60d70bf78689a98368f2d39ee9f61f3e2"
         },
         {
-          "path": "mlx-0.32.5.dist-info/licenses/LICENSE",
+          "path": "mlx-0.33.0.dist-info/licenses/LICENSE",
           "sizeBytes": 1066,
           "sha256": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01"
         },
         {
-          "path": "mlx-0.32.5.dist-info/top_level.txt",
+          "path": "mlx-0.33.0.dist-info/top_level.txt",
           "sizeBytes": 10,
           "sha256": "bf646b6db060264b0055ccd9c7902efb280630a0f451381822e295d9b10f4121"
         },
@@ -5105,18 +5105,18 @@
         },
         {
           "path": "mlx/core.cpython-314-darwin.so",
-          "sizeBytes": 1679768,
-          "sha256": "b836b2fee37a7b2ca836ca001b28567288ac3eb502d6d54d1a09d6fe5d617978"
+          "sizeBytes": 1715304,
+          "sha256": "7bb94ae0edac52d8a80d2557ebded3656315770cb5c310debe430c6332929320"
         },
         {
           "path": "mlx/core/__init__.pyi",
-          "sizeBytes": 179875,
-          "sha256": "f063640ebeca397955a9a240e95f6252e06a9ce1d437303a95bcb830b038706f"
+          "sizeBytes": 183353,
+          "sha256": "f9d34f3ab5630a43f125de66c100c073e721615c9b1b66054052c5c622fb6011"
         },
         {
           "path": "mlx/core/config.pyi",
-          "sizeBytes": 1239,
-          "sha256": "57d52ec70dcebd2223417f3ec377672dfd48be7f95983d3a024241444df5a694"
+          "sizeBytes": 1430,
+          "sha256": "e8332942cd498b8bdd91c70b2a39a51989e0ba03b02fd5900db51cadfc4bab8e"
         },
         {
           "path": "mlx/core/cuda.pyi",
@@ -5130,18 +5130,18 @@
         },
         {
           "path": "mlx/core/fast.pyi",
-          "sizeBytes": 15141,
-          "sha256": "96a4c0f8e4992102752cf3370cfe2430b84d874c7566ae05811420f2248f0688"
+          "sizeBytes": 16031,
+          "sha256": "23904292277b5192a4729f40f8d09b21e30f5ce91c981e4b259e3065db55ec53"
         },
         {
           "path": "mlx/core/fft.pyi",
-          "sizeBytes": 18429,
-          "sha256": "8b17da68805ad71f5d379531ef9dcace6161c458deccbaa6aa1fac41ae191b5e"
+          "sizeBytes": 20486,
+          "sha256": "b6fdc2e29e084957a8a80300b33feaa84a9feed84df878dee199e28bf152e07d"
         },
         {
           "path": "mlx/core/linalg.pyi",
-          "sizeBytes": 21435,
-          "sha256": "7d06d9eede4a0f30ac9af5f36009ce60ddb7feb8a58d5c8066f3e57c8814e7f0"
+          "sizeBytes": 24563,
+          "sha256": "263de171689a3e4c6902d3b67142a5951166433b8f8ceb2db98a37d1371ce564"
         },
         {
           "path": "mlx/core/metal.pyi",
@@ -5155,8 +5155,8 @@
         },
         {
           "path": "mlx/extension.py",
-          "sizeBytes": 25265,
-          "sha256": "e5db8a77ecfab314a31cde50d7934af9a6037fb0186785b80f2ece331fd50bd6"
+          "sizeBytes": 25030,
+          "sha256": "2b6acd06dedf84eb871f0371081cfb38ee4cc8607b1307b63066453dd474d562"
         },
         {
           "path": "mlx/nn/__init__.py",
@@ -5175,8 +5175,8 @@
         },
         {
           "path": "mlx/nn/layers/activations.py",
-          "sizeBytes": 17029,
-          "sha256": "4b75cd12736458b07bbb73f45359d75e720e7cbf15e82453aada5e2db317c855"
+          "sizeBytes": 17133,
+          "sha256": "99f0f17da733ebfd89cd2304faccd8164ce22baee77ad48d51bebd750d649c6b"
         },
         {
           "path": "mlx/nn/layers/base.py",
@@ -5220,8 +5220,8 @@
         },
         {
           "path": "mlx/nn/layers/normalization.py",
-          "sizeBytes": 13953,
-          "sha256": "d038fced58d7bf972e80e5ea508c9285e81bd9d523773deb50c5a935b25af9af"
+          "sizeBytes": 13993,
+          "sha256": "20b963cca89f5c0248524a302dff910c9a9dd4bec1127538c0a6cee5cf35db29"
         },
         {
           "path": "mlx/nn/layers/pooling.py",
@@ -5255,13 +5255,13 @@
         },
         {
           "path": "mlx/nn/losses.py",
-          "sizeBytes": 21733,
-          "sha256": "221ce6a2395cddb065049bf66212620945e50a8f592bb131fa1c21b8341d8f31"
+          "sizeBytes": 22683,
+          "sha256": "3e59e5f4137be997920321c8e7a09dbf1b818a8b4a96ce934fa6d72edeb54bed"
         },
         {
           "path": "mlx/nn/utils.py",
-          "sizeBytes": 7930,
-          "sha256": "801ecae7c27089671669fe1fb174c2e6c6e73edbe590a6c71b4bf50576163814"
+          "sizeBytes": 7621,
+          "sha256": "aacc205f82e7079d0ef42dc50963ef3954a0c083942500639e8d8d93a7742bb5"
         },
         {
           "path": "mlx/optimizers/__init__.py",
@@ -5270,13 +5270,13 @@
         },
         {
           "path": "mlx/optimizers/optimizers.py",
-          "sizeBytes": 36429,
-          "sha256": "a649eeb65133d1a21eec61ab83529badd0ec50938ee6476b1e59f7ee36def1f2"
+          "sizeBytes": 36111,
+          "sha256": "9610f189406f4b87bb44e7ed3e4c76b7fbad7ee43552670c60d23f9f3ad7ee63"
         },
         {
           "path": "mlx/optimizers/schedulers.py",
-          "sizeBytes": 5083,
-          "sha256": "327c7e9df5253b234c464a833070c87a3bfcd7c3fccb1980ca453c2f5ccb1510"
+          "sizeBytes": 5133,
+          "sha256": "597259559298d4a74d0c6ffd102e64ede119cf085c2b2c5233d2698fab133351"
         },
         {
           "path": "mlx/py.typed",
@@ -5292,11 +5292,11 @@
     },
     {
       "packageName": "mlx-metal",
-      "version": "0.32.5",
-      "fileName": "mlx_metal-0.32.5-py3-none-macosx_14_0_arm64.whl",
-      "url": "https://files.pythonhosted.org/packages/82/9f/de0f97f5f59cef6335c5a22ce9f262da0f1743f70e7ab080286f5fb3bdee/mlx_metal-0.32.5-py3-none-macosx_14_0_arm64.whl",
-      "sizeBytes": 45802982,
-      "sha256": "c662c3543b9c5da2cbe121269cdf099d14447a48dac2d4d3e96965df3629c787",
+      "version": "0.33.0",
+      "fileName": "mlx_metal-0.33.0-py3-none-macosx_15_0_arm64.whl",
+      "url": "https://files.pythonhosted.org/packages/40/38/cf323af2368b4475c7d61fec941e39c7d70f5c0f1d2908abbb3ee32209a7/mlx_metal-0.33.0-py3-none-macosx_15_0_arm64.whl",
+      "sizeBytes": 46719870,
+      "sha256": "fa23fed91f314ab5582aafc3aef731d16b4f0ac311322363fa604817cdbaa193",
       "license": "MIT",
       "extractedFiles": [
         {
@@ -5306,28 +5306,28 @@
         },
         {
           "path": "mlx/include/jaccl/jaccl.h",
-          "sizeBytes": 2882,
-          "sha256": "6d37bb30ed633b4724bbf26b073d2e8ef75b8f11dfc8f9a2b56ed4a133505876"
+          "sizeBytes": 2889,
+          "sha256": "7c358cb86652e7f54033c69d2df4edefe83a21b76a3ffe7d87b5852064a31ee2"
         },
         {
           "path": "mlx/include/jaccl/mesh.h",
-          "sizeBytes": 2466,
-          "sha256": "43d53e2642fb0cae15c56a10b1aad5291c8419d0966d37b3b03bdd4eb4d396e5"
+          "sizeBytes": 2482,
+          "sha256": "0333cb73ce7ddc7a7e2a7ae014f2a7aa7404bb3ea387835ccc9feb301f1d932d"
         },
         {
           "path": "mlx/include/jaccl/mesh_impl.h",
-          "sizeBytes": 20870,
-          "sha256": "acac6b7a1347ed4c6353d176f6a1c17ee11dc1c04349c1a229433a8376d4115d"
+          "sizeBytes": 20878,
+          "sha256": "f64f270d2e138bfa1cdf79e201a0e91ebd1d8b13ec2406606128c15f9b2d6a5a"
         },
         {
           "path": "mlx/include/jaccl/rdma.h",
-          "sizeBytes": 11878,
-          "sha256": "25a4c91a98de5fc8414f2d4c9b9aa54a34097690f562531be2365385dcbc1dd7"
+          "sizeBytes": 11903,
+          "sha256": "183c216f07b8a7ccc87d3cb9750d4ac0db569dcb7bea12109cdcc031fa42a5c5"
         },
         {
           "path": "mlx/include/jaccl/reduction_ops.h",
-          "sizeBytes": 6039,
-          "sha256": "2cc0bfe9f15ef380ebbc195809b639e0d5aee300f8d372bfd702d81b85ee6752"
+          "sizeBytes": 6927,
+          "sha256": "b33ccd568266483b774c71094d678d6231f2107d729a6e2578db0b7e73861006"
         },
         {
           "path": "mlx/include/jaccl/ring.h",
@@ -6056,8 +6056,8 @@
         },
         {
           "path": "mlx/include/mlx/allocator.h",
-          "sizeBytes": 3693,
-          "sha256": "2fabd3fac93f74e20b7ae3ff66abc96fe00b30da58f260d78d66162ac873fcaa"
+          "sizeBytes": 3891,
+          "sha256": "9a1b92406360871ccb51b94331242451aa1a7e972e01513c03df7838a4f51f62"
         },
         {
           "path": "mlx/include/mlx/api.h",
@@ -6066,8 +6066,8 @@
         },
         {
           "path": "mlx/include/mlx/array.h",
-          "sizeBytes": 17695,
-          "sha256": "317eb6a44c327f2e023ee633a59c968d07bc56b429127efaf2476e9e3333d711"
+          "sizeBytes": 18137,
+          "sha256": "9271967982db0ed5559c8213e7173e24b8dc207bb54ab122d76bc8b79ecce8f6"
         },
         {
           "path": "mlx/include/mlx/backend/common/binary.h",
@@ -6081,8 +6081,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/common/buffer_cache.h",
-          "sizeBytes": 3738,
-          "sha256": "a4b4ea74476ad681a9a5db2063ae3939108a60b0df2014b590338bd1cccf0205"
+          "sizeBytes": 3899,
+          "sha256": "3eab356cf81c4e91c784d9fe1b1493cf84e559e4996bf6e19c7d669a6b84b7e3"
         },
         {
           "path": "mlx/include/mlx/backend/common/compiled.h",
@@ -6176,8 +6176,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/cpu/encoder.h",
-          "sizeBytes": 1962,
-          "sha256": "d1a822b4293fbfe884cdd71df0dbdecf3501636b9e24b02e6d2810d53cd4e0ef"
+          "sizeBytes": 2047,
+          "sha256": "101fb2da9c15830dc3ac672046fe43464e437eeff09a52048d42380e081ed605"
         },
         {
           "path": "mlx/include/mlx/backend/cpu/eval.h",
@@ -6216,13 +6216,13 @@
         },
         {
           "path": "mlx/include/mlx/backend/cpu/simd/base_simd.h",
-          "sizeBytes": 9342,
-          "sha256": "0744e49251854bd06125e50c7d2da92ab12c54470dc7926b41f48f655277e82c"
+          "sizeBytes": 10078,
+          "sha256": "b21a2d0824ed26925b852148ec9f854d800315eeed80864777de41c0a158f592"
         },
         {
           "path": "mlx/include/mlx/backend/cpu/simd/math.h",
-          "sizeBytes": 8262,
-          "sha256": "cf2046db2dad1a4215a39f46162c6f14f40ab9210b131ff606542ea1a2462e7e"
+          "sizeBytes": 8515,
+          "sha256": "1d353c970b0d6788095d09c1ea2d41d9e010fae053f99a7a5821358aa7b4804d"
         },
         {
           "path": "mlx/include/mlx/backend/cpu/simd/neon_fp16_simd.h",
@@ -6256,18 +6256,18 @@
         },
         {
           "path": "mlx/include/mlx/backend/cpu/unary.h",
-          "sizeBytes": 6588,
-          "sha256": "a2d759d85fda2e9a0d9707fb6f6c13b5a8934b640f17d1940f0fbb26d4740b6a"
+          "sizeBytes": 7160,
+          "sha256": "b71550ad682cb51073097b4c590a53d4e14a324a49f44f50636663f9fb2d0307"
         },
         {
           "path": "mlx/include/mlx/backend/cpu/unary_ops.h",
-          "sizeBytes": 5654,
-          "sha256": "760020b7e134727a3d4132ce693bd5ea41e2ac5654c249959cc7297feaeac0b8"
+          "sizeBytes": 5883,
+          "sha256": "0ff7325a57ffa21ab22e4ec310ab38d3736ac3a1cd8d6fa8b37e8e27c56f9863"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/allocator.h",
-          "sizeBytes": 2317,
-          "sha256": "df448e73e6696fd4fa457fab32f1b80f0beebb4cbb75d83003d21e722f710c93"
+          "sizeBytes": 2582,
+          "sha256": "1b2615b5f8e4380938e4c117bf9cdd68a0f2d10c76df657c5b3af46288be988d"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/conv/conv.h",
@@ -6286,8 +6286,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/cuda/cuda_utils.h",
-          "sizeBytes": 2007,
-          "sha256": "46e67dd486ccc6f2ff352950eb6a964a0ebb4546ae91760ba50086e65fae3c2a"
+          "sizeBytes": 2009,
+          "sha256": "5686b5692dcd855cc8698b5fa86b9a4b4bafd102098687b7aceea0b976434bc6"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/cudnn_utils.h",
@@ -6301,8 +6301,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/cuda/device.h",
-          "sizeBytes": 5764,
-          "sha256": "e7f82bb992089ef984d4db63d0f62dd24ef5642c41d01b76e99b36bc425d1d85"
+          "sizeBytes": 5976,
+          "sha256": "e22f4d7ba998534057d2c0d5f5eb8f292663f063d487963c176848d5ed3ed0be"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/device/config.h",
@@ -6326,8 +6326,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/cuda/gemms/gather_gemm.h",
-          "sizeBytes": 362,
-          "sha256": "65cd8ff5c836944cdfad742c337ce4d3f767db7de43514c1832d9cd31bb6cd61"
+          "sizeBytes": 438,
+          "sha256": "f6aa54afefd4247993c0225032c096dc7d00c8872df09ad0b1fadcdfc9f9cf35"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/gemms/gemv.h",
@@ -6336,13 +6336,13 @@
         },
         {
           "path": "mlx/include/mlx/backend/cuda/gemms/grouped_gemm.h",
-          "sizeBytes": 657,
-          "sha256": "aad27ad3bdfb771bdfd2b9cac8529b4cc42dba4964eeaf19cce61481d5ba9c69"
+          "sizeBytes": 985,
+          "sha256": "4716cdd39871e1cc234ca92af34dc997d7915c8998c12f15fac30ee613e9d099"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/jit_module.h",
-          "sizeBytes": 2876,
-          "sha256": "73832e1cf5af1f03905c23a130132fcc18aa0e86388ff2afe4d95667b20e7ff4"
+          "sizeBytes": 3155,
+          "sha256": "dca48c883d9c4244c332369e18fa61d49e531e78b840ce1e09d75e827d78f16e"
         },
         {
           "path": "mlx/include/mlx/backend/cuda/lru_cache.h",
@@ -6411,8 +6411,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/gpu/eval.h",
-          "sizeBytes": 375,
-          "sha256": "8c18ac14ca85348cda4ccf6fb87badf30fbc5723b2f35254145871c2444bdbe3"
+          "sizeBytes": 393,
+          "sha256": "18b94e7d75bd897a243a195cacf3719029bc66fc614dbf7a57527610ad3c233f"
         },
         {
           "path": "mlx/include/mlx/backend/gpu/scan.h",
@@ -6426,8 +6426,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/allocator.h",
-          "sizeBytes": 2176,
-          "sha256": "65b3621e6fa7c14f4652c46f23287955f17097a00c39c4713c97aa4bac1539ef"
+          "sizeBytes": 2367,
+          "sha256": "64adb5b5049249f6186fe19ddeac5659834fa68c2ec69048b9ce9865eb527236"
         },
         {
           "path": "mlx/include/mlx/backend/metal/binary.h",
@@ -6436,8 +6436,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/device.h",
-          "sizeBytes": 8449,
-          "sha256": "d8850e405bd019e9d2812728e532f9d0a674eb5bc54a3421b134c1c040619a48"
+          "sizeBytes": 8485,
+          "sha256": "1a0988134bdc3a37278d6b5b6ea561d3d8c439627b30fe5e55af2b48c9ab2b18"
         },
         {
           "path": "mlx/include/mlx/backend/metal/event.h",
@@ -6531,8 +6531,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/fft.h",
-          "sizeBytes": 19416,
-          "sha256": "fba2fbfd998e437cbe6db4842fcd75ae995ca1eda891057db76caba376367cda"
+          "sizeBytes": 20319,
+          "sha256": "ffc4a3c29260e995c8146ce36d58fedced5107bcdd34ff531cc7ae2ac66136f7"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/fft/radix.h",
@@ -6541,8 +6541,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/fft/readwrite.h",
-          "sizeBytes": 23299,
-          "sha256": "834cc324908bf6ee2b0112aee1d3df1158487a1a875d51ede4924b8b896c8aa1"
+          "sizeBytes": 26420,
+          "sha256": "8c87833e82d4a699277d0fa5b69b4050d8551fca92845f143d2f2e6b9c7eeef8"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/fp4.h",
@@ -6556,13 +6556,13 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/fp_quantized.h",
-          "sizeBytes": 79962,
-          "sha256": "553777467b49cb1f1b498cf24a5870ea57b65cf8b68536d17dd64fe56583de45"
+          "sizeBytes": 81218,
+          "sha256": "16642787cc56ab70c603159f1844f477f8926beb95cecf00228413c5ccbfe32a"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/fp_quantized_nax.h",
-          "sizeBytes": 45519,
-          "sha256": "86167636680b8afd859f8d64a4bad8256896238c9d8e50f1c67e5bceca5db85c"
+          "sizeBytes": 46878,
+          "sha256": "c97debfa030f48f4b781baf0eb854ade80d1ccae0dd22039d0952417027e32c9"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gated_delta_nax_ops.h",
@@ -6571,18 +6571,18 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gated_delta_update.h",
-          "sizeBytes": 17454,
-          "sha256": "6936b7cf7e705ac066edf8e942658ab8e8e4f1fb3fe12740e21276b60b9be0b9"
+          "sizeBytes": 18590,
+          "sha256": "fc6fb63ad81549756dee88082fbd8dd65ccdfa73242e30cbca17611134fd2a05"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gated_delta_update_nax.h",
-          "sizeBytes": 8409,
-          "sha256": "092b802d1627261af05b91031c3084a009519592b6d7d49acffacd1d19d6dc49"
+          "sizeBytes": 9213,
+          "sha256": "9b837398ff54546fb25aaf35dd15be13034f03cea9daf8395890c11d2c82ca48"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gated_delta_update_nax_vjp.h",
-          "sizeBytes": 59050,
-          "sha256": "ac2bdf7d1f1fe7663cd71f5b2413d44d8f3938054f4e69c31b4b2180a94e7604"
+          "sizeBytes": 59030,
+          "sha256": "1ad814c1cc9512f0bb3191a4a0372937e4ce041b5a0c8ffc6041ef90eefaf082"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gated_delta_update_vjp.h",
@@ -6591,18 +6591,18 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gemv.h",
-          "sizeBytes": 35962,
-          "sha256": "4d72d35da3662554fe46c869691d188c407c56ffd62d3876a6df046ad014a551"
+          "sizeBytes": 36184,
+          "sha256": "a5ad17270da72cbac75c643bd828f4a013551b95bdf3919d4fe5d57bfb0ae696"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/gemv_masked.h",
-          "sizeBytes": 27041,
-          "sha256": "ba6f011977248caaceaec4b46135605f8da429852a279def4372e4b602d9fa20"
+          "sizeBytes": 27133,
+          "sha256": "c0d26d0fd89fd909fdcb8f082e23c532fcf01b85b2662398d603ff6933abc166"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/hadamard.h",
-          "sizeBytes": 4959,
-          "sha256": "9c4b749b4d2985203416c2da42dbdf7d59070c6c49c81f6112907b6ce407edc5"
+          "sizeBytes": 4262,
+          "sha256": "179fd16bcb3d12a20ca49513a4b3bf6f69b7ed748a85299bfff836ecacd508e8"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/indexing/gather.h",
@@ -6611,8 +6611,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/indexing/gather_axis.h",
-          "sizeBytes": 1502,
-          "sha256": "e1a745391ff4990f3f1ad75c5687c3b102dcdc4833d8fbbac38e10f54af29af4"
+          "sizeBytes": 1495,
+          "sha256": "b165df5244ed216e068bebd02551f98abe27db6ec0ffbce87bce26ac9055ade4"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/indexing/gather_front.h",
@@ -6636,8 +6636,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/indexing/scatter_axis.h",
-          "sizeBytes": 1610,
-          "sha256": "43eabd0216101f8e32f5cdd19ce40b7f954564be27fad98a5e0fe345e7b94ce5"
+          "sizeBytes": 1603,
+          "sha256": "c467e01301a9c858e6ce0728a9596ac6483714ef59f754b5ee621587f7c96f63"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/logging.h",
@@ -6651,13 +6651,13 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/quantized.h",
-          "sizeBytes": 98382,
-          "sha256": "3bcdd29bb52f35d1a3cbc6caebda990ba3033e5448e3e7ccb5e25c028ba4cbea"
+          "sizeBytes": 91422,
+          "sha256": "e32f5d65842b61600b6b775f158739ecf2f19f28d85cab361a32325b218ac4bb"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/quantized_nax.h",
-          "sizeBytes": 68876,
-          "sha256": "42a6299e2a8d0ccd959dc8dae933b079cbc674d6f0d6f914305a3f782eb1a613"
+          "sizeBytes": 81992,
+          "sha256": "280ef92b248de11c1ede3db82f8efbf7d7fc83ac1e37ba68ecbecc22c30a4bb3"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/quantized_utils.h",
@@ -6701,8 +6701,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/scan.h",
-          "sizeBytes": 15633,
-          "sha256": "85c1e19ac4ac1b0382ec9956986fcb623979dc12855b261320be7e0528a8d1d1"
+          "sizeBytes": 15442,
+          "sha256": "7b8ec02d0ac1493e18a9b2f3d18245e95c2c6e607b441da28b61b0437dc0badb"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/sdpa_blocked.h",
@@ -6711,8 +6711,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/sdpa_vector.h",
-          "sizeBytes": 23879,
-          "sha256": "b44d2c3541a05742c6c8c801e4dc0bdb702628813243621c86e3340f676eaf74"
+          "sizeBytes": 24471,
+          "sha256": "329033fce3428009e52d4b380da074c1c3899472b33aeeaa443d83e093795d1f"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/searchsorted.h",
@@ -6831,18 +6831,18 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_fused.h",
-          "sizeBytes": 9957,
-          "sha256": "ed49c8b9c73957f0cbc9dea30f484cf84fb821aece68233d6d1967856200d5c7"
+          "sizeBytes": 9977,
+          "sha256": "824629a3b6ee0eaad0545101592b7088f5a382cd09a717c58d2e448db41e56e5"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_fused_nax.h",
-          "sizeBytes": 6437,
-          "sha256": "149ffe9006edd26daf8c1379ced976f39d929c2cf7cdb57d075be24fc1779765"
+          "sizeBytes": 6457,
+          "sha256": "16964cfc9b20b8c2e3ffd0beac6e7d51b9041c7fa5a5e2efbf6fa0dfea237c41"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_gather.h",
-          "sizeBytes": 11492,
-          "sha256": "317e226d116fd64752fc44527c8a846c9947e5d89ade2abf2a3bdb70e1de7907"
+          "sizeBytes": 11524,
+          "sha256": "7d873aa675f294c534e54c0dc4a3307bee085247d4f8db5e3ad638f2c4fb279a"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_gather_nax.h",
@@ -6851,8 +6851,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_masked.h",
-          "sizeBytes": 21578,
-          "sha256": "f6fffe176321a9c4691825e7ddd5f4df09fab06bb1730699fca09a4bb2ebea2f"
+          "sizeBytes": 21597,
+          "sha256": "8f76554508b5fc80b4c2be9391b8baa5c36d744dc8dd165dfe76bd90b1937623"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/steel/gemm/kernels/steel_gemm_segmented.h",
@@ -6936,8 +6936,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/unary_ops.h",
-          "sizeBytes": 9282,
-          "sha256": "af710925f066b029f67289a0bbe4edd0ba6c5e7f51c9df609abb111216fa963f"
+          "sizeBytes": 9393,
+          "sha256": "a0c07cf52aa5c35fa865b8f057727fc2518cffc695ba2a49b44366218bbc7681"
         },
         {
           "path": "mlx/include/mlx/backend/metal/kernels/utils.h",
@@ -6961,8 +6961,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/resident.h",
-          "sizeBytes": 4524,
-          "sha256": "2ad87c746c03fc732be1083636b506dd503b18140a5f644aeaa2416c60dae3a5"
+          "sizeBytes": 4975,
+          "sha256": "4937b6570f2f2b33589910fd4059e2e5d207fcb1f48bc0fb8a1141d75af12ebf"
         },
         {
           "path": "mlx/include/mlx/backend/metal/ternary.h",
@@ -6976,8 +6976,8 @@
         },
         {
           "path": "mlx/include/mlx/backend/metal/utils.h",
-          "sizeBytes": 3979,
-          "sha256": "3efd9d095fbeccd947759c2724bb3621225f7c2d1cd7a5b2c550d4637ee454d1"
+          "sizeBytes": 4215,
+          "sha256": "748af822037e03179e518180de4b4ffeeefd75c1e6b06193b94b4047e992ffb1"
         },
         {
           "path": "mlx/include/mlx/backend/no_gpu/apple_memory.h",
@@ -6996,13 +6996,13 @@
         },
         {
           "path": "mlx/include/mlx/compile_impl.h",
-          "sizeBytes": 2329,
-          "sha256": "8eb09a9112f3d4d432acf2fd71664a292d06ca98a808889ac648c800dad9b0fb"
+          "sizeBytes": 3356,
+          "sha256": "df7c20c450b9ea57a58dcd85f816ebd7e05335f6caaef6691b85f637990dfad8"
         },
         {
           "path": "mlx/include/mlx/config.h",
-          "sizeBytes": 773,
-          "sha256": "d789dc52f766eb016b6746f8ed5a98785aa75683f8c3d10f61871aae23e2a052"
+          "sizeBytes": 1050,
+          "sha256": "c4e698ef3f2c53777288f3f7054481aa8fbd72f19b0d6999712f24e8b3a0e89f"
         },
         {
           "path": "mlx/include/mlx/device.h",
@@ -7031,28 +7031,28 @@
         },
         {
           "path": "mlx/include/mlx/distributed/jaccl/lib/jaccl/jaccl.h",
-          "sizeBytes": 2882,
-          "sha256": "6d37bb30ed633b4724bbf26b073d2e8ef75b8f11dfc8f9a2b56ed4a133505876"
+          "sizeBytes": 2889,
+          "sha256": "7c358cb86652e7f54033c69d2df4edefe83a21b76a3ffe7d87b5852064a31ee2"
         },
         {
           "path": "mlx/include/mlx/distributed/jaccl/lib/jaccl/mesh.h",
-          "sizeBytes": 2466,
-          "sha256": "43d53e2642fb0cae15c56a10b1aad5291c8419d0966d37b3b03bdd4eb4d396e5"
+          "sizeBytes": 2482,
+          "sha256": "0333cb73ce7ddc7a7e2a7ae014f2a7aa7404bb3ea387835ccc9feb301f1d932d"
         },
         {
           "path": "mlx/include/mlx/distributed/jaccl/lib/jaccl/mesh_impl.h",
-          "sizeBytes": 20870,
-          "sha256": "acac6b7a1347ed4c6353d176f6a1c17ee11dc1c04349c1a229433a8376d4115d"
+          "sizeBytes": 20878,
+          "sha256": "f64f270d2e138bfa1cdf79e201a0e91ebd1d8b13ec2406606128c15f9b2d6a5a"
         },
         {
           "path": "mlx/include/mlx/distributed/jaccl/lib/jaccl/rdma.h",
-          "sizeBytes": 11878,
-          "sha256": "25a4c91a98de5fc8414f2d4c9b9aa54a34097690f562531be2365385dcbc1dd7"
+          "sizeBytes": 11903,
+          "sha256": "183c216f07b8a7ccc87d3cb9750d4ac0db569dcb7bea12109cdcc031fa42a5c5"
         },
         {
           "path": "mlx/include/mlx/distributed/jaccl/lib/jaccl/reduction_ops.h",
-          "sizeBytes": 6039,
-          "sha256": "2cc0bfe9f15ef380ebbc195809b639e0d5aee300f8d372bfd702d81b85ee6752"
+          "sizeBytes": 6927,
+          "sha256": "b33ccd568266483b774c71094d678d6231f2107d729a6e2578db0b7e73861006"
         },
         {
           "path": "mlx/include/mlx/distributed/jaccl/lib/jaccl/ring.h",
@@ -7106,8 +7106,8 @@
         },
         {
           "path": "mlx/include/mlx/distributed/reduction_ops.h",
-          "sizeBytes": 735,
-          "sha256": "9051d0606bdaa02935037a6f37b9c0fecc4608d0a8a297fa974fc7fd8e07f03a"
+          "sizeBytes": 1468,
+          "sha256": "dd7d3a8eec87a4c6ab93a89e0464ddac0780f4d89ddb6467c09ba1036c99df12"
         },
         {
           "path": "mlx/include/mlx/distributed/ring/ring.h",
@@ -7156,13 +7156,13 @@
         },
         {
           "path": "mlx/include/mlx/fast.h",
-          "sizeBytes": 3805,
-          "sha256": "52c55824a8ebb03bacd0fbc1f58b83ed59c96ca97f2606da0fb609b15046d8a2"
+          "sizeBytes": 4185,
+          "sha256": "551ae1c49d0b28e89760afa3ba8972e71fbaf079986916893653e4876b6f84aa"
         },
         {
           "path": "mlx/include/mlx/fast_primitives.h",
-          "sizeBytes": 15381,
-          "sha256": "cb881160033258d4cd2d0f559bbd9f274406f101bb438b323ffc912d2594dc4e"
+          "sizeBytes": 15856,
+          "sha256": "a391d2e41362e647db619a0aa81af4f39c1a2489dc10ca4d8159349aefec8cc4"
         },
         {
           "path": "mlx/include/mlx/fence.h",
@@ -7171,8 +7171,8 @@
         },
         {
           "path": "mlx/include/mlx/fft.h",
-          "sizeBytes": 7403,
-          "sha256": "6b7d8151158bb8beededb0e69e3a5dc9bf71fbeb9ba8c6d83d752ef418c60e3b"
+          "sizeBytes": 8741,
+          "sha256": "0ed7074abc6c2d9e4526204cad859f03cf3b63c154395e822f42287f49168065"
         },
         {
           "path": "mlx/include/mlx/graph_utils.h",
@@ -7186,18 +7186,18 @@
         },
         {
           "path": "mlx/include/mlx/io/gguf.h",
-          "sizeBytes": 386,
-          "sha256": "77263f0baee1424c70e57825c09b520f4bfa5a5a4fe6e6e58842ebc7b1265678"
+          "sizeBytes": 400,
+          "sha256": "d0a19fd8fd6d0974da7464943b96e16e98858f94ab65320bc87e794415ef84b2"
         },
         {
           "path": "mlx/include/mlx/io/load.h",
-          "sizeBytes": 5634,
-          "sha256": "b90491429bccf45606cd06619a931154c18fff2b70c8b957d4cfdc76a7411ad7"
+          "sizeBytes": 5817,
+          "sha256": "cc9c8fa75df7fb1e0fb05bd9ccdb7fec7070ebd63133188b72cc96877208f75a"
         },
         {
           "path": "mlx/include/mlx/linalg.h",
-          "sizeBytes": 3460,
-          "sha256": "a2dc3b198403e1f61a3765306db0f84a2322c1f03436a697e7302d1e16400872"
+          "sizeBytes": 3894,
+          "sha256": "7bd4c73cac69998d591d6dd46eea281329e23f23a69c7e3c756a5ca0a19be5b6"
         },
         {
           "path": "mlx/include/mlx/memory.h",
@@ -7211,13 +7211,13 @@
         },
         {
           "path": "mlx/include/mlx/ops.h",
-          "sizeBytes": 59390,
-          "sha256": "a44ee7e7f14952eec30e4cd81373029abf88f975030a7ad00274ab82641ebca5"
+          "sizeBytes": 60334,
+          "sha256": "e892bfe900e13f4b95bf5baea7574cb7ea61bd4587f060ee4c3542faa5d230e7"
         },
         {
           "path": "mlx/include/mlx/primitives.h",
-          "sizeBytes": 71950,
-          "sha256": "2cc67b6dc97d5c423d7c2f364be2be8e2406e7e6c0970a26ecc92b846bea154a"
+          "sizeBytes": 72824,
+          "sha256": "a2734b7d3afd5cdb8aafc052548b29c7736a01129858eb39f218d805c5c71827"
         },
         {
           "path": "mlx/include/mlx/random.h",
@@ -7226,18 +7226,23 @@
         },
         {
           "path": "mlx/include/mlx/scheduler.h",
-          "sizeBytes": 2508,
-          "sha256": "e6577a7ce2abd93a3c2690c850b9593e2a412dc70c12b5bb66987f83dc65ecea"
+          "sizeBytes": 2920,
+          "sha256": "507670f2217d1a4f935aa181b7930018225b2d8b4d83c653b436c3fe2e5a0fc1"
+        },
+        {
+          "path": "mlx/include/mlx/small_unordered_set.h",
+          "sizeBytes": 8455,
+          "sha256": "c8d16ac8c35e1b8dc5a16f318e836429458e60dc74d61efb97f78c2629dcf722"
         },
         {
           "path": "mlx/include/mlx/small_vector.h",
-          "sizeBytes": 15531,
-          "sha256": "2fd7d2a423a74b7857ae886ddae0b6c4183f5b9f1d6b8f8d3ba8db38a5ad4677"
+          "sizeBytes": 15556,
+          "sha256": "28819743063aca1eefb03fdc03e844f73972571070d7630a33e9e324496087d3"
         },
         {
           "path": "mlx/include/mlx/stream.h",
-          "sizeBytes": 1886,
-          "sha256": "f9ce8fe170e788e379729f2daf7345f5c97b4fb57bd7ec63e83fb4d4a358b8fd"
+          "sizeBytes": 2016,
+          "sha256": "8b617e4fa479b0374052c5abfaabcdb4bc8b5c0dc1003a2de85b1c09dcee5b81"
         },
         {
           "path": "mlx/include/mlx/threadpool.h",
@@ -7251,8 +7256,8 @@
         },
         {
           "path": "mlx/include/mlx/transforms_impl.h",
-          "sizeBytes": 2703,
-          "sha256": "c72434abe8c94c916bd09aa66c77abd88f9fadc6f425eee300a39063659416de"
+          "sizeBytes": 2950,
+          "sha256": "2fb019a8272432659abb68e65e8f1abc6c95a8af048bc767ea6c4e3a243e33a4"
         },
         {
           "path": "mlx/include/mlx/types/bf16.h",
@@ -7281,13 +7286,13 @@
         },
         {
           "path": "mlx/include/mlx/utils.h",
-          "sizeBytes": 5761,
-          "sha256": "79b8b26ff3c49119277eb1aea2f4a3e90242b0804502614bfa094c1be0b66bbc"
+          "sizeBytes": 5755,
+          "sha256": "26fe95d1fb49ed17237f1aa648fe4235512b4787633ee70ebce846cb3ebca5c6"
         },
         {
           "path": "mlx/include/mlx/version.h",
           "sizeBytes": 509,
-          "sha256": "733fbb70e2d82c75efbacabcc4d094dd0a166dc6e5326278b63fd9995a7d1bd6"
+          "sha256": "fb9df295a90df4784c552d31020ee5556efd72f68f04f810a28785b373e2eb3c"
         },
         {
           "path": "mlx/lib/cmake/jaccl/jacclTargets-release.cmake",
@@ -7297,22 +7302,22 @@
         {
           "path": "mlx/lib/cmake/jaccl/jacclTargets.cmake",
           "sizeBytes": 4174,
-          "sha256": "ec1ea9f74ef00349d0eb47b870d2e82d769418ab08eb0f730ced6add0f2fb57b"
+          "sha256": "c3864b2cc6aefb0d7bd8547cb4d5aac32183d6a58de83b30a7df76614de6b2ed"
         },
         {
           "path": "mlx/lib/libjaccl.dylib",
-          "sizeBytes": 2500128,
-          "sha256": "ee8911b8e4e73aeb311d8c2a9a9d471dbe2b2530956c92cf25d63512c01958ea"
+          "sizeBytes": 2473952,
+          "sha256": "aca6ff15070cbe482586b3a708a11c2009623980ecee05aa90844b97120d437d"
         },
         {
           "path": "mlx/lib/libmlx.dylib",
-          "sizeBytes": 21823712,
-          "sha256": "2b59923a28080f99d6bff87cf9432f1da5bc641ffab03df6bb8daece764cc2c7"
+          "sizeBytes": 22898336,
+          "sha256": "c3ac705ffb7eb2a7bd0c916e860447ff55bd1db732117b030a6f53f61f2f4d6e"
         },
         {
           "path": "mlx/lib/mlx.metallib",
-          "sizeBytes": 153125744,
-          "sha256": "ec8ff5107227f9f683f1d61c7940dbfc2a90fb199bf41dce11beb0db5393fca0"
+          "sizeBytes": 154877232,
+          "sha256": "159f137974a8b02b409cc89e2e01936f9f31271d844c80cfefde75acc8f50ec2"
         },
         {
           "path": "mlx/share/cmake/MLX/FindCUDNN.cmake",
@@ -7332,12 +7337,12 @@
         {
           "path": "mlx/share/cmake/MLX/MLXConfig.cmake",
           "sizeBytes": 2741,
-          "sha256": "3aec983ceaf5148b6e0caf41880e567608adb64ebb6f92bb6f89310515dd079e"
+          "sha256": "e080db37ffeed764edc9b7b0b0bc90ccc923c8c94d68e07923297f52b819cc6d"
         },
         {
           "path": "mlx/share/cmake/MLX/MLXConfigVersion.cmake",
           "sizeBytes": 2765,
-          "sha256": "f6471823eb603857573ef42ceb9c6101d8edeefd3d2278ca500b9513611b6caf"
+          "sha256": "d76387cdfda91eb96ddd99e76c581bb512e755d7c6c8488267b3cf4eb3487fc8"
         },
         {
           "path": "mlx/share/cmake/MLX/MLXTargets-release.cmake",
@@ -7347,7 +7352,7 @@
         {
           "path": "mlx/share/cmake/MLX/MLXTargets.cmake",
           "sizeBytes": 4768,
-          "sha256": "63ebf4a6695fe2fe68b1590440a0c22c791c6ad8542258e9761bd71b3b4c90c0"
+          "sha256": "7b7e4c497f7f556a8450e797f1aea567611721f7c4e451fdb64b00595e923b7b"
         },
         {
           "path": "mlx/share/cmake/MLX/extension.cmake",
@@ -7365,27 +7370,27 @@
           "sha256": "2c1434f612b7f300dff7077fcfb19d0264484d46455e226ab437d5a14bc7b238"
         },
         {
-          "path": "mlx_metal-0.32.5.dist-info/METADATA",
+          "path": "mlx_metal-0.33.0.dist-info/METADATA",
           "sizeBytes": 5108,
-          "sha256": "f4de898ff1b089c3eaa42ec803d45eb9d2a3a6efa9b1225947d792413c92bb75"
+          "sha256": "b3a5356938288dc87cfd29d248267a66382aa6e08810886ac1c69fe0714b229c"
         },
         {
-          "path": "mlx_metal-0.32.5.dist-info/RECORD",
-          "sizeBytes": 42872,
-          "sha256": "a863c9f23cbcf67b856aa3c2d96e36b0176d6690f4e9f3ebeac6e332fde14398"
+          "path": "mlx_metal-0.33.0.dist-info/RECORD",
+          "sizeBytes": 42969,
+          "sha256": "e62c4c18f376ac3fa937775ecf2731b463739ccfaff1abaac36477a3aadc6e76"
         },
         {
-          "path": "mlx_metal-0.32.5.dist-info/WHEEL",
+          "path": "mlx_metal-0.33.0.dist-info/WHEEL",
           "sizeBytes": 106,
-          "sha256": "161120707f7577a4052be45b614ef36d16d210fc582cbf22a8d63c94935b39ce"
+          "sha256": "4112e1aab38fbd000b44a45f04da1532f5044567ddc7d1d7d618cdd7efe49d0c"
         },
         {
-          "path": "mlx_metal-0.32.5.dist-info/licenses/LICENSE",
+          "path": "mlx_metal-0.33.0.dist-info/licenses/LICENSE",
           "sizeBytes": 1066,
           "sha256": "ccfab7ccb2ea306f71531c8ca77bb55507606cd90768b1e32b8b52ab5b48cf01"
         },
         {
-          "path": "mlx_metal-0.32.5.dist-info/top_level.txt",
+          "path": "mlx_metal-0.33.0.dist-info/top_level.txt",
           "sizeBytes": 4,
           "sha256": "342559cf29acfa86cf943ab649afbe9b7a327e79e62e66b7f0a0a713a8267051"
         }
@@ -34204,5 +34209,5 @@
       ]
     }
   ],
-  "lockDigest": "ca60de0760a60db311ad298f82e8debcd8a59e00f1d6dd3a56232a3b21ba61e7"
+  "lockDigest": "d83407bc2d9760c1b2bac6d667c535ba247bc80d4480308525db60d657bb17d5"
 }
