@@ -73,4 +73,17 @@ function describeDownload(listFiles, options) {
   }
 }
 
-module.exports = { describeDownload };
+/** The speaker models are one pack: a set-up keeps all of its files or downloads them all. */
+function describeSpeakerDownload({ model, packCache }) {
+  const { modelPack, revision } = packCache.artifact;
+  return describeDownload(() => modelPack.files.map((file) => ({
+    kind: 'model',
+    sizeBytes: file.sizeBytes,
+    urls: file.downloadUrls || [file.downloadUrl],
+    repository: model.sourceRepo,
+    revision,
+    license: model.license,
+  })), { upperBound: packCache.valid });
+}
+
+module.exports = { describeDownload, describeSpeakerDownload };

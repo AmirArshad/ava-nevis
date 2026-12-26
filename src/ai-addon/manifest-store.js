@@ -11,6 +11,7 @@ const {
   getAiAddonPaths,
   getCompatibleLegacySummaryRuntimes,
   getKnownSummaryModelById,
+  getModelById,
   getRetiredSummaryModelById,
   getRetiredSummaryModelList,
   getSummaryArtifactForPlatform,
@@ -24,6 +25,7 @@ const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
   inspectPackagedSpeakrsLayout,
 } = require('./speakrs-cli-integrity');
+const { describeSpeakerDownload } = require('./download-facts');
 const { isAllowedDownloadUrl } = require('./download-helpers');
 const { hideLocalPaths } = require('./progress-events');
 const { normalizeDistributionCapabilities } = require('../main/distribution-mode');
@@ -435,6 +437,7 @@ function buildDiarizationStorageFootprint({
   userDataDir,
   packCache,
   runtimeCache,
+  downloadFacts = null,
   fsModule = fs,
   includeSizes = false,
 } = {}) {
@@ -466,6 +469,7 @@ function buildDiarizationStorageFootprint({
     installedBytesAccuracy: includeSizes ? 'actual' : 'notScanned',
     estimatedInstalledBytes,
     estimatedDownloadBytes: (estimatedPackBytes || 0) + (estimatedRuntimeBytes || 0) || null,
+    downloadFacts,
     runtimeFamilies,
   };
 }
@@ -1171,10 +1175,17 @@ async function checkAiAddonSetupStatus({
     cliMissingMessage: speakrsCliPresent ? null : getSpeakrsCliMissingMessage(env),
     setupComplete: speakrsReady,
   };
+  // A set-up refuses these before it downloads anything.
+  const speakersRefused = diarization.status === 'unsupported' || !speakrsPackCache.supported
+    || (env?.AVANEVIS_PACKAGED === '1' && !speakrsCliPresent);
   diarizationWithStorage.storage = buildDiarizationStorageFootprint({
     userDataDir,
     packCache: speakrsPackCache,
     runtimeCache: speakrsRuntimeCache,
+    downloadFacts: speakrsReady || speakersRefused ? null : describeSpeakerDownload({
+      model: getModelById('diarization', speakrsPackCache.artifact.modelId, catalog),
+      packCache: speakrsPackCache,
+    }),
     fsModule,
     includeSizes: includeStorageSizes,
   });

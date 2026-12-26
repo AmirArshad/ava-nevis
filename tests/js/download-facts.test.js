@@ -10,6 +10,8 @@ const path = require('node:path');
 const { describeDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
+const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+const { checkAiAddonSetupStatus, getNativeSpeakrsModelDir, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
 const qwen = require('../../src/main/qwen3-asr-setup');
 const { getQwen3AsrModelDir, getQwen3AsrRuntimeDir, getQwen3AsrRuntimeExecutablePath } = require('../../src/main/qwen3-asr-runtime');
 const { DIRECT, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
@@ -295,4 +297,61 @@ test('Qwen3-ASR leaves out a model or an engine that is already there', async (t
     assert.equal(answer.status, 'unsupported');
     assert.deepEqual([answer.downloadFacts, ...answer.models.map((model) => model.downloadFacts)], [null, null, null]);
   }
+});
+
+const SPEAKER_TARGETS = [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']];
+const GPU_READY = {
+  cudaStatus: { installed: true },
+  summaryCudaStatus: { statusCode: 'ready', ready: true, deviceAvailable: true, driverVersion: '620.85.02', computeCapability: '8.9' },
+};
+
+test('Speaker identification is one part: every pinned model file, from our copy or the original', async (t) => {
+  const [model] = AI_MODEL_CATALOG.diarization.models;
+  for (const [platform, arch] of SPEAKER_TARGETS) {
+    const { userDataDir } = tempRoot(t);
+    const pack = model.packArtifacts[`${platform}-${arch}`].find((entry) => entry.kind === 'model-pack');
+    const { diarization } = (await checkAiAddonSetupStatus({ userDataDir, platform, arch, env: {}, ...GPU_READY })).features;
+    const { downloadFacts, estimatedDownloadBytes } = diarization.storage;
+    assertFacts(downloadFacts, platform);
+    assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf(pack.files), false], platform);
+    assert.equal(estimatedDownloadBytes, downloadFacts.totalBytes, platform);
+    const [part, ...rest] = downloadFacts.parts;
+    assert.deepEqual([part.kind, part.licenses, rest], ['model', [model.license], []], platform);
+    assertAsked(part, pack.files.map((file) => ({ urls: file.downloadUrls })), platform);
+    assert.deepEqual(part.sources.map((source) => source.role), ['copy', 'original'], platform);
+  }
+});
+
+test('Speaker identification says nothing when it is ready or cannot be set up', async (t) => {
+  const { userDataDir } = tempRoot(t);
+  const catalog = structuredClone(AI_MODEL_CATALOG);
+  const [model] = catalog.diarization.models;
+  const pack = model.packArtifacts['win32-x64'].find((entry) => entry.kind === 'model-pack');
+  for (const file of [...pack.files, ...pack.requiredFiles]) file.sizeBytes = 5;
+  const cli = path.join(userDataDir, 'speakrs-cli.exe');
+  const read = async (options = {}) => {
+    const status = await checkAiAddonSetupStatus({
+      userDataDir, platform: 'win32', arch: 'x64', catalog, env: { SPEAKRS_CLI_PATH: cli }, ...GPU_READY, ...options,
+    });
+    const { status: state, storage: { downloadFacts } } = status.features.diarization;
+    if (downloadFacts) assertFacts(downloadFacts, state);
+    return [state, downloadFacts && downloadFacts.totalBytes, downloadFacts && downloadFacts.upperBound];
+  };
+  const all = 5 * pack.files.length;
+  assert.deepEqual(await read(), ['notConfigured', all, false]);
+  // The set-up refuses a packaged app without its program before it downloads anything.
+  assert.deepEqual(await read({ env: { AVANEVIS_PACKAGED: '1' }, resourcesPath: userDataDir }), ['error', null, null]);
+  assert.deepEqual(await read({ platform: 'win32', arch: 'arm64' }), ['unsupported', null, null]);
+
+  write(cli, 'program');
+  const installId = '0123456789abcdef0123456789abcdef';
+  for (const file of pack.files) write(path.join(getNativeSpeakrsModelDir(userDataDir, model.packRevision, installId), ...file.path.split('/')), 'bytes');
+  const save = (status) => saveAiAddonManifest({ userDataDir, catalog, manifest: {
+    features: { diarization: { status, engine: 'speakrs', modelId: model.id, speakrsInstallId: installId } } } });
+  save('error');
+  assert.deepEqual(await read(), ['error', all, true], 'the files are there, and a repair keeps them if they match');
+  save('ready');
+  assert.deepEqual(await read(), ['ready', null, null]);
+  fs.rmSync(path.join(getNativeSpeakrsModelDir(userDataDir, model.packRevision, installId), ...pack.files[0].path.split('/')));
+  assert.deepEqual(await read(), ['error', all, false], 'one file is missing: the whole pack is downloaded again');
 });
