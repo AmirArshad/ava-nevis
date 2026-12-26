@@ -48,10 +48,6 @@ async function inspectReplacementForResume(meeting, { lookupMeetingById }) {
   };
 }
 
-async function waitsForReplacementAnswer(meeting, { lookupMeetingById }) {
-  return (await inspectReplacementForResume(meeting, { lookupMeetingById })).waitsForUser;
-}
-
 module.exports = {
   TRANSCRIPT_CHANGED,
   WAITS_FOR_USER_MESSAGE,
@@ -59,5 +55,4 @@ module.exports = {
   isTranscriptChangedRefusal,
   replacementRefusal,
   inspectReplacementForResume,
-  waitsForReplacementAnswer,
 };
