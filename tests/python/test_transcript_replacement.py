@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import time
 from pathlib import Path
 
 import pytest
 
 from backend.meeting_manager import MeetingManager
 from meetings.normalization import TranscriptionMetadataError, build_pending_transcript_placeholder
+from no_waits import skip_waits
 
 ATTEMPT = '11111111-1111-4111-8111-111111111111'
 TEXT = '# Meeting Transcription\n\n**Speaker 1:** Größe ok 👍\n'
@@ -88,7 +88,7 @@ def test_a_note_that_someone_wrote_in_is_not_replaced_without_an_answer(tmp_path
 def test_a_note_that_is_locked_when_the_first_transcription_ends_refuses_to_replace(tmp_path, monkeypatch):
     manager, transcript = _library(tmp_path, text=build_pending_transcript_placeholder('meeting_1.opus'))
     read = Path.read_bytes
-    monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+    skip_waits(monkeypatch)
     monkeypatch.setattr(Path, 'read_bytes', lambda path: (_ for _ in ()).throw(PermissionError('locked'))
                         if path.name == transcript.name else read(path))
     with pytest.raises(TranscriptionMetadataError) as refused:
@@ -191,7 +191,7 @@ def test_a_transcript_that_cannot_be_read_is_not_called_unedited(tmp_path, monke
             raise PermissionError('locked')
         return read(path)
 
-    monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+    skip_waits(monkeypatch)
     monkeypatch.setattr(Path, 'read_bytes', lambda path: refuse(path, 1))
     assert _describe(manager) == readable, 'a lock that ends is waited for'
     refusals.clear()
@@ -268,7 +268,7 @@ def test_without_a_stored_hash_a_change_after_the_answer_fails_the_commit(tmp_pa
         act(manager, transcript)
     else:
         read = Path.read_bytes
-        monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+        skip_waits(monkeypatch)
         monkeypatch.setattr(Path, 'read_bytes', lambda path: (_ for _ in ()).throw(PermissionError('locked'))
                             if path.name == transcript.name else read(path))
     kept = None if not act else transcript.read_bytes()
@@ -359,7 +359,7 @@ def test_an_unreadable_unhashed_transcript_is_refused_without_a_stamp(tmp_path, 
     """Unreadable is never 'nothing to lose': an unhashed transcript locked on disk must refuse stamp=None."""
     manager, transcript = _library(tmp_path, text='# User edit\n')
     read = Path.read_bytes
-    monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+    skip_waits(monkeypatch)
     monkeypatch.setattr(
         Path,
         'read_bytes',

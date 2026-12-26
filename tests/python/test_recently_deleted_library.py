@@ -14,6 +14,7 @@ import pytest
 
 from backend.meeting_manager import MeetingManager
 from meetings import recently_deleted as rd
+from no_waits import skip_waits
 from search.history_index import rebuild_history_index, search_history_index
 
 ID = "20260101_100000"
@@ -29,7 +30,7 @@ class PowerCut(BaseException):
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
-    monkeypatch.setattr("meeting_manager.time.sleep", lambda _seconds: None)
+    skip_waits(monkeypatch)
     recordings = tmp_path / "recordings"
     recordings.mkdir()
     write_list(recordings, row(recordings, ID), row(recordings, OTHER))

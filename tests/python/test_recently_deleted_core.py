@@ -15,6 +15,7 @@ import pytest
 from backend.meeting_manager import MeetingManager
 from meetings import recently_deleted as rd
 from meetings.recently_deleted_io import CLOCK_FILENAME, ENTRY_FILENAME, ENTRY_SCHEMA_VERSION
+from no_waits import skip_waits
 
 BASE_TIME = datetime(2026, 7, 1, 12, 0, 0, tzinfo=timezone.utc)
 ID_A = "20260701_100000"
@@ -411,9 +412,7 @@ def test_listed_recording_is_never_permanently_deleted(dirs):
 
 
 def test_locked_file_rolls_back_move_and_restore_and_counts_files_left_on_remove(dirs, monkeypatch):
-    import meeting_manager as mm_mod
-
-    monkeypatch.setattr(mm_mod.time, "sleep", lambda _s: None)
+    skip_waits(monkeypatch)
     rec, trash = dirs
     row_a = make_row(rec, ID_A, STEM_A)
     mgr = make_manager(rec, row_a)

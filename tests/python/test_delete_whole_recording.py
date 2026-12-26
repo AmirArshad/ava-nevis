@@ -14,6 +14,7 @@ from meetings.owned_files import owned_files
 from meetings.recently_deleted import settle_recently_deleted
 
 from earlier_delete import delete_like_v0_5_4
+from no_waits import skip_waits
 
 ID = "20260101_100000"
 STEM = f"meeting_{ID}"
@@ -486,7 +487,7 @@ def test_a_failed_save_puts_every_file_back(folder, monkeypatch):
 @pytest.mark.parametrize("name", [f"{STEM}.opus", f"{STEM}.wav", f"{STEM}.speakers.json"])
 def test_a_file_that_is_open_undoes_the_delete(folder, monkeypatch, name):
     manager, _rows, before = whole_recording(folder)
-    monkeypatch.setattr("meeting_manager.time.sleep", lambda _seconds: None)
+    skip_waits(monkeypatch)
     with open(folder / name, "rb"):
         with pytest.raises(PermissionError, match="WinError 32"):
             manager.delete_recording(ID)

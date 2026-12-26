@@ -608,6 +608,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       document: { getElementById: (id) => id === 'history-speaker-bar' ? bar : { style: {} } },
       findMeetingById: () => ({ id: meetingId }),
       askBeforeDelete: async () => true,
+      deletingMeetingIds: new Set(),
       tellDeleted: () => 0,
       refreshRecentlyDeleted: async () => null,
       setTimeout: (callback) => callback(),
@@ -617,7 +618,8 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       historySpeakers: { controller },
       stopSpeakerPreview: () => { stopped = true; },
       setMeetingAudioSource: () => { audioSourceCleared = true; },
-    }, deleteMethod, 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete');
+    }, deleteMethod, 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
+    'whileDeleting', 'deleteAgreedMeetings');
     await context[deleteMethod](meetingId);
     assert.equal(context.currentMeetingId, null);
     assert.equal(context.historySpeakers, null);
