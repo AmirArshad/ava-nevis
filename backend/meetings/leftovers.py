@@ -1,7 +1,7 @@
 """Settle the files that an interrupted delete left behind.
 
-A delete renames the files, saves the library, then removes the renamed files. When it is cut off
-in between, the library decides: a file that is still listed, or that belongs to a listed recording
+Up to v0.5.4 a delete renamed the files, saved the library, then removed the renamed files. The user may
+go back to that version and return, so its leftovers are still settled here. When it was cut off in between, the library decides: a file that is still listed, or that belongs to a listed recording
 by its name, is put back. Any other is removed.
 
 A library that lost recordings makes their leftovers look deleted. So the names of the leftovers
@@ -172,21 +172,6 @@ def leftovers_in_doubt(recordings_dir: Path, library: Optional[meeting_store.Lib
         doubt = None
     return [leftover for leftover, _original, fate in _judge(recordings_dir, leftovers, library, doubt)
             if fate == 'keep']
-
-
-def next_scan_removes(manager, leftovers: List[Path]) -> int:
-    """How many of the leftovers the next scan removes. It keeps the others, or puts them back."""
-    folder = manager.recordings_dir
-    try:
-        library = meeting_store.read_library(manager)
-        if not library.rows:
-            return 0  # Nothing tells an emptied list from a lost one.
-        # The paths of the delete are resolved, and the folder may be named another way.
-        here = [folder / path.relative_to(folder.resolve(strict=False)) for path in leftovers]
-        judged = _judge(folder, here, library, names_in_doubt(manager))
-    except (OSError, ValueError):
-        return 0
-    return sum(fate == 'remove' for _leftover, _original, fate in judged)
 
 
 def _put_back(leftover: Path, original: Path) -> bool:

@@ -202,6 +202,24 @@ def load_meetings_unlocked(manager) -> List[Dict]:
         return []
 
 
+def wait_for_file(file_path: Path, attempts: int = 5, delay_seconds: float = 0.1) -> bool:
+    """Wait briefly for a file to appear.
+
+    Uses ``meeting_manager.time`` so characterization tests that monkeypatch
+    ``meeting_manager.time.sleep`` still intercept the wait loop.
+    """
+    # Lazy import avoids circular import at module load time.
+    import meeting_manager as meeting_manager_module
+
+    time_mod = meeting_manager_module.time
+    for attempt in range(attempts):
+        if file_path.is_file():
+            return True
+        if attempt < attempts - 1:
+            time_mod.sleep(delay_seconds)
+    return False
+
+
 def flush_file(path: Path) -> None:
     """Force a finished file to disk. Raises when the disk refuses."""
     # Windows needs a writable handle for FlushFileBuffers.

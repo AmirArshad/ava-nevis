@@ -1,4 +1,4 @@
-"""Deleting a recording takes everything that is its own, nothing else, and says what is left."""
+"""Deleting a recording moves everything that is its own to Recently Deleted, and nothing else."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 
 from backend.meeting_manager import MeetingManager
-from meetings import delete_tx
 from meetings.owned_files import owned_files
+from meetings.recently_deleted import settle_recently_deleted
+
+from earlier_delete import delete_like_v0_5_4
 
 ID = "20260101_100000"
 STEM = f"meeting_{ID}"
@@ -38,6 +40,10 @@ UNFINISHED_WRITES = [
     ".speakers.json.4242.1766740000000.tmp", f".captions-{ATTEMPT}.json.4242.1766740000000.tmp",
     ".captions.json.a1b2c3_d.tmp", f".{SUMMARY}.summary.md.tmp.4242.20261226100000000000.tmp", ".summary.json.bak",
 ]
+
+
+# What a delete answers, without the token and the number of shared files.
+MOVED = {"deleted": True, "movedToRecentlyDeleted": True, "filesLeft": 0, "filesKept": 0}
 
 
 class PowerCut(BaseException):
@@ -70,6 +76,10 @@ def row(folder: Path, stem: str = STEM, meeting_id: str = ID, suffix: str = ".op
 def library(folder: Path, *rows) -> MeetingManager:
     write(folder / "meetings.json", json.dumps(rows).encode())
     return MeetingManager(str(folder))
+
+
+def listed(folder: Path):
+    return json.loads((folder / "meetings.json").read_bytes())
 
 
 def files(folder: Path):
@@ -149,9 +159,21 @@ def test_the_files_of_a_recording_are_named_with_what_they_are(folder):
 
 def test_a_delete_takes_them_all_and_nothing_else(folder):
     manager, _rows, _before = whole_recording(folder)
-    assert manager.delete_recording(ID) == {"deleted": True, "filesLeft": 0, "filesKept": 0, "filesShared": 0}
+    outcome = manager.delete_recording(ID)
+    assert outcome == {**MOVED, "token": outcome["token"], "filesShared": 0}
     assert files(folder) == [f"{OTHER}.md", f"{OTHER}.opus"]
     assert scan(folder) == [OTHER_ID]
+
+
+def test_a_restore_after_a_restart_brings_them_all_back(folder):
+    manager, rows, before = whole_recording(folder)
+    token = manager.delete_recording(ID)["token"]
+    assert scan(folder) == [OTHER_ID]
+    restored = MeetingManager(str(folder)).restore_recently_deleted(token)
+    assert (restored["success"], restored["meetingId"]) == (True, ID)
+    assert contents(folder) == before
+    assert scan(folder) == [ID, OTHER_ID]
+    assert {item["id"]: item for item in listed(folder)} == {item["id"]: item for item in rows}
 
 
 def test_an_unknown_recording_deletes_nothing(folder):
@@ -270,7 +292,8 @@ def test_audio_in_a_folder_below_takes_what_stands_beside_it(folder):
 def test_a_shared_transcript_stays_and_is_counted(folder):
     other = row(folder, OTHER, OTHER_ID, transcriptPath=str(folder / f"{STEM}.md"))
     manager = library(folder, row(folder), other)
-    assert manager.delete_recording(ID) == {"deleted": True, "filesLeft": 0, "filesKept": 0, "filesShared": 1}
+    outcome = manager.delete_recording(ID)
+    assert outcome == {**MOVED, "token": outcome["token"], "filesShared": 1}
     assert (folder / f"{STEM}.md").exists() and not (folder / f"{STEM}.opus").exists()
 
 
@@ -281,7 +304,7 @@ def test_two_recordings_that_list_the_same_audio_keep_it(folder):
     before = contents(folder)
     outcome = manager.delete_recording(ID)
     assert contents(folder) == before
-    assert outcome == {"deleted": True, "filesLeft": 0, "filesKept": 0, "filesShared": 3}
+    assert outcome == {**MOVED, "token": outcome["token"], "filesShared": 3}
 
 
 def test_two_recordings_with_one_name_in_two_formats_keep_each_others_audio(folder):
@@ -341,59 +364,77 @@ def test_audio_of_another_recording_stays_when_its_name_differs_only_in_case(fol
 # --- A delete that is cut off -----------------------------------------------------------------------
 
 
-def cut_off(monkeypatch, manager, name: str, after: int) -> None:
-    """Ends the delete at the call of ``name`` that follows on ``after`` finished ones."""
-    real = getattr(delete_tx, name)
-    calls = []
-
-    def cut(*args, **kwargs):
-        if len(calls) == after:
-            raise PowerCut
-        calls.append(args)
-        return real(*args, **kwargs)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(delete_tx, name, cut)
-        with pytest.raises(PowerCut):
-            manager.delete_meeting(ID)
-
-
 OWN_FILES = 2 + len(SIDE_FILES) + len(UNFINISHED_WRITES)
 
 
-@pytest.mark.parametrize("renamed", range(OWN_FILES))
-def test_a_delete_cut_off_while_it_renames_loses_nothing(folder, monkeypatch, renamed):
-    manager, _rows, before = whole_recording(folder)
-    cut_off(monkeypatch, manager, "move_file_to_tombstone", renamed)
-    assert len(list(folder.glob(".*.deleting.*"))) == renamed
-    MeetingManager(str(folder))._settle_interrupted_deletes_unlocked()
-    assert contents(folder) == before
+def stored(folder: Path):
+    """The files that Recently Deleted holds, without its own notes."""
+    kept = folder.parent / "recently-deleted"
+    notes = ("entry.json", "restore.json", "clock.json")
+    return [path for path in kept.rglob("*") if path.is_file() and path.name not in notes]
 
 
-def test_a_delete_cut_off_before_the_save_loses_nothing(folder, monkeypatch):
+def settle(folder: Path):
+    """What a scan does first."""
+    manager = MeetingManager(str(folder))
+    settle_recently_deleted(manager, manager.recently_deleted_dir)
+
+
+@pytest.mark.parametrize("moved", range(OWN_FILES))
+def test_a_delete_cut_off_while_it_moves_loses_nothing(folder, monkeypatch, moved):
     manager, _rows, before = whole_recording(folder)
-    monkeypatch.setattr(manager, "_save_meetings_unlocked", lambda _rows: (_ for _ in ()).throw(PowerCut))
-    with pytest.raises(PowerCut):
-        manager.delete_meeting(ID)
-    assert len(list(folder.glob(".*.deleting.*"))) == OWN_FILES
-    MeetingManager(str(folder))._settle_interrupted_deletes_unlocked()
+    real = os.rename
+    done = []
+
+    def cut(source, target, *args, **kwargs):
+        if Path(source).parent == folder:
+            if len(done) == moved:
+                raise PowerCut
+            done.append(source)
+        return real(source, target, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", cut)
+        with pytest.raises(PowerCut):
+            manager.delete_meeting(ID)
+    assert len(stored(folder)) == moved
+    settle(folder)
     assert contents(folder) == before
+    assert stored(folder) == []
     assert scan(folder) == [ID, OTHER_ID]
 
 
-@pytest.mark.parametrize("removed", range(OWN_FILES))
-def test_a_delete_cut_off_after_the_save_is_finished_by_the_scan(folder, monkeypatch, removed):
-    manager, _rows, _before = whole_recording(folder)
-    cut_off(monkeypatch, manager, "delete_file_with_retry", removed)
-    assert len(list(folder.glob(".*.deleting.*"))) == OWN_FILES - removed
-    assert scan(folder) == [OTHER_ID]
-    assert files(folder) == [f"{OTHER}.md", f"{OTHER}.opus"]
+@pytest.mark.parametrize("saved", [False, True])
+def test_a_delete_cut_off_at_the_save(folder, monkeypatch, saved):
+    manager, _rows, before = whole_recording(folder)
+    save = manager._save_meetings_unlocked
+
+    def cut(rows):
+        if saved:
+            save(rows)
+        raise PowerCut
+
+    monkeypatch.setattr(manager, "_save_meetings_unlocked", cut)
+    with pytest.raises(PowerCut):
+        manager.delete_meeting(ID)
+    assert len(stored(folder)) == OWN_FILES
+    settle(folder)
+    assert len(stored(folder)) == (OWN_FILES if saved else 0)
+    assert files(folder) == ([f"{OTHER}.md", f"{OTHER}.opus"] if saved else sorted(before))
+    assert scan(folder) == ([OTHER_ID] if saved else [ID, OTHER_ID])
 
 
-def test_a_cut_off_delete_with_one_name_in_two_formats_keeps_what_may_be_the_others(folder, monkeypatch):
+def test_an_earlier_cut_off_delete_with_one_name_in_two_formats_keeps_what_may_be_the_others(folder, monkeypatch):
     """The audio of the deleted recording also belongs to the other one by its name. Nothing tells them apart."""
     manager = library(folder, row(folder), row(folder, STEM, "twin", suffix=".wav"))
-    cut_off(monkeypatch, manager, "delete_file_with_retry", 0)
+
+    def cut(_path, *_args, **_kwargs):
+        raise PowerCut
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", cut)
+        with pytest.raises(PowerCut):
+            delete_like_v0_5_4(manager, ID)
     assert scan(folder) == ["twin"]
     assert files(folder) == sorted(f"{STEM}{suffix}" for suffix in (".md", ".opus", ".wav"))
 
@@ -417,83 +458,20 @@ def test_a_failed_save_puts_every_file_back(folder, monkeypatch):
     with pytest.raises(OSError):
         manager.delete_recording(ID)
     assert contents(folder) == before
+    assert stored(folder) == []
 
 
 # --- Files that are in use --------------------------------------------------------------------------
 
 
-def hold_when_renamed(monkeypatch, manager, *names):
-    """Opens the renamed files just after the save, as a virus scanner does. Returns the open files."""
-    handles = []
-    save = manager._save_meetings_unlocked
-
-    def then_open(rows):
-        save(rows)
-        handles.extend(open(next(manager.recordings_dir.glob(f".{name}.deleting.*")), "rb") for name in names)
-
-    monkeypatch.setattr(manager, "_save_meetings_unlocked", then_open)
-    monkeypatch.setattr("meeting_manager.time.sleep", lambda _seconds: None)
-    return handles
-
-
-needs_windows = pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to remove an open file")
-
-
-@needs_windows
-@pytest.mark.parametrize("relative", [False, True])
-def test_a_file_that_is_opened_during_the_delete_is_counted_and_goes_with_the_next_scan(folder, monkeypatch, relative):
-    whole_recording(folder)
-    if relative:
-        monkeypatch.chdir(folder.parent)
-    manager = MeetingManager(folder.name if relative else str(folder))
-    handles = hold_when_renamed(monkeypatch, manager, f"{STEM}.wav", f"{STEM}.speakers.json")
-    outcome = manager.delete_recording(ID)
-    assert outcome == {"deleted": True, "filesLeft": 2, "filesKept": 0, "filesShared": 0}
-    assert [item["id"] for item in manager.list_meetings()] == [OTHER_ID]
-    assert scan(folder) == [OTHER_ID], "also while the files are still open"
-    for handle in handles:
-        handle.close()
-    assert scan(folder) == [OTHER_ID]
-    assert files(folder) == [f"{OTHER}.md", f"{OTHER}.opus"]
-
-
-@needs_windows
-def test_after_the_last_recording_an_open_file_is_not_promised_to_go(folder, monkeypatch):
-    """A list without recordings can also be a lost one, so no scan removes anything then."""
-    manager = library(folder, row(folder))
-    handles = hold_when_renamed(monkeypatch, manager, f"{STEM}.opus")
-    assert manager.delete_recording(ID) == {"deleted": True, "filesLeft": 0, "filesKept": 1, "filesShared": 0}
-    handles[0].close()
-    assert scan(folder) == []
-    assert len(files(folder)) == 1
-
-
-@needs_windows
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to move an open file")
 @pytest.mark.parametrize("name", [f"{STEM}.opus", f"{STEM}.wav", f"{STEM}.speakers.json"])
-def test_a_file_that_is_open_before_the_delete_undoes_it(folder, monkeypatch, name):
+def test_a_file_that_is_open_undoes_the_delete(folder, monkeypatch, name):
     manager, _rows, before = whole_recording(folder)
     monkeypatch.setattr("meeting_manager.time.sleep", lambda _seconds: None)
     with open(folder / name, "rb"):
-        with pytest.raises(RuntimeError, match="WinError 32"):
+        with pytest.raises(PermissionError, match="WinError 32"):
             manager.delete_recording(ID)
     assert contents(folder) == before
+    assert stored(folder) == []
     assert scan(folder) == [ID, OTHER_ID]
-
-
-def test_the_answer_does_not_fail_after_the_save(folder, monkeypatch):
-    manager, _rows, _before = whole_recording(folder)
-
-    def refuse(_path, kind, **_retries):
-        raise RuntimeError(f"Failed to delete {kind} file")
-
-    monkeypatch.setattr(delete_tx, "delete_file_with_retry", refuse)
-    save = manager._save_meetings_unlocked
-
-    def then_lose_the_list(rows):
-        save(rows)
-        os.unlink(folder / "meetings.json")
-
-    monkeypatch.setattr(manager, "_save_meetings_unlocked", then_lose_the_list)
-    assert manager.delete_recording(ID) == {
-        "deleted": True, "filesLeft": 0, "filesKept": OWN_FILES, "filesShared": 0,
-    }

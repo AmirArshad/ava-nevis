@@ -14,6 +14,8 @@ import backend.meeting_manager as meeting_manager_module
 from backend.meeting_manager import MeetingManager
 from meetings.normalization import build_pending_transcript_placeholder
 
+from earlier_delete import delete_like_v0_5_4
+
 
 def _create_source_files(recordings_dir: Path, stem: str):
     recordings_dir.mkdir(parents=True, exist_ok=True)
@@ -381,23 +383,17 @@ def test_delete_meeting_keeps_metadata_if_file_delete_fails(tmp_path, monkeypatc
     }
     manager._save_meetings([meeting])
 
-    original_replace = Path.replace
+    real_rename = os.rename
 
-    def failing_replace(self, target):
-        if self == audio_path:
+    def refuse_audio(source, target, *args, **kwargs):
+        if Path(source) == audio_path:
             raise PermissionError('audio locked')
-        return original_replace(self, target)
+        return real_rename(source, target, *args, **kwargs)
 
-    monkeypatch.setattr(Path, 'replace', failing_replace)
+    monkeypatch.setattr(os, 'rename', refuse_audio)
     monkeypatch.setattr(meeting_manager_module.time, 'sleep', lambda _seconds: None)
-
-    try:
+    with pytest.raises(PermissionError, match='audio locked'):
         manager.delete_meeting('20260107_104555')
-    except RuntimeError as error:
-        assert 'audio' in str(error)
-        pass
-    else:
-        raise AssertionError('Expected file delete failure to propagate')
 
     assert audio_path.exists()
     assert transcript_path.exists()
@@ -3076,6 +3072,7 @@ def _leftovers(recordings: Path):
 
 
 def _cut_off_delete(recordings: Path, stamp: str, monkeypatch, *, after_save: bool):
+    """A delete by a version up to v0.5.4 that ended before or after its save."""
     manager = MeetingManager(str(recordings))
     save = manager._save_meetings_unlocked
 
@@ -3087,7 +3084,7 @@ def _cut_off_delete(recordings: Path, stamp: str, monkeypatch, *, after_save: bo
     with monkeypatch.context() as patch:
         patch.setattr(manager, '_save_meetings_unlocked', cut)
         with pytest.raises(_PowerCut):
-            manager.delete_meeting(stamp)
+            delete_like_v0_5_4(manager, stamp)
     assert _leftovers(recordings)
 
 
@@ -3180,6 +3177,7 @@ def test_scan_settles_a_delete_whose_process_was_killed(two_recordings, after_sa
     script = '''
 import os, sys
 from meeting_manager import MeetingManager
+from earlier_delete import delete_like_v0_5_4
 manager = MeetingManager(sys.argv[1])
 save = manager._save_meetings_unlocked
 def die(meetings):
@@ -3187,9 +3185,10 @@ def die(meetings):
         save(meetings)
     os._exit(73)
 manager._save_meetings_unlocked = die
-manager.delete_meeting(sys.argv[2])
+delete_like_v0_5_4(manager, sys.argv[2])
 '''
-    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2] / 'backend'))
+    tests = Path(__file__).resolve().parent
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(tests.parents[1] / 'backend'), str(tests)]))
     dead = subprocess.run([sys.executable, '-c', script, str(recordings), row['id'], str(after_save)],
                           env=env, capture_output=True, timeout=30)
     assert dead.returncode == 73, dead.stderr

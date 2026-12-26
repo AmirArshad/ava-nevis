@@ -13,7 +13,7 @@ import time  # noqa: F401
 from contextlib import contextmanager
 from pathlib import Path
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 import sys
 import shutil
 import threading
@@ -21,11 +21,10 @@ import threading
 from filelock import FileLock
 
 from meetings import cli as meeting_cli
-from meetings import delete_tx as meeting_delete
-from meetings import deletion as meeting_deletion
 from meetings import leftovers as meeting_leftovers
 from meetings import normalization as meeting_norm
 from meetings import paths as meeting_paths
+from meetings import recently_deleted as meeting_recently_deleted
 from meetings import scan_import as meeting_scan
 from meetings import scan_sync as meeting_scan_sync
 from meetings import store as meeting_store
@@ -62,6 +61,8 @@ class MeetingManager:
         self.recordings_dir = Path(recordings_dir)
         self.recordings_dir.mkdir(parents=True, exist_ok=True)
 
+        # Beside the recordings, so that no scan, export or search meets a deleted one.
+        self.recently_deleted_dir = meeting_recently_deleted.folder_beside(self.recordings_dir)
         self.metadata_file = self.recordings_dir / "meetings.json"
         self.metadata_lock_file = self.recordings_dir / "meetings.json.lock"
         self._metadata_thread_lock = threading.RLock()
@@ -178,7 +179,7 @@ class MeetingManager:
         return meeting_paths.meeting_file_references(self, meeting)
 
     def _wait_for_file(self, file_path: Path, attempts: int = 5, delay_seconds: float = 0.1) -> bool:
-        return meeting_delete.wait_for_file(file_path, attempts=attempts, delay_seconds=delay_seconds)
+        return meeting_store.wait_for_file(file_path, attempts=attempts, delay_seconds=delay_seconds)
 
     def _sync_recordings_dir(self):
         meeting_store.sync_directory(os, self.recordings_dir)
@@ -298,7 +299,7 @@ class MeetingManager:
         with self._metadata_guard():
             self._reconcile_import_transactions_unlocked()
             meetings = self._list_meetings_locked()
-            existing_ids = {m['id'] for m in meetings}
+            existing_ids = {m['id'] for m in meetings} | self._ids_in_recently_deleted()
 
             # Ensure unique ID (handle rare case of multiple adds in same second)
             meeting_id = base_id
@@ -573,7 +574,8 @@ class MeetingManager:
             added = 0
             meeting_scan_sync.recover_recorder_temps(self)
 
-            audio_files = self._select_scannable_audio_files(self.recordings_dir)
+            audio_files = meeting_scan_sync.without_unsettled_restores(
+                self, self._select_scannable_audio_files(self.recordings_dir))
             candidates, scanned, skipped = meeting_scan_sync.discover_scan_candidates(
                 self, audio_files, snapshot_audio_names, snapshot_stems
             )
@@ -1222,12 +1224,28 @@ class MeetingManager:
             return meeting_norm.public_transcription_provenance(meeting)
 
     def delete_meeting(self, meeting_id: str) -> bool:
-        """Delete a recording and its files. False when it is not in the list."""
+        """Move a recording and its files to Recently Deleted. False when it is not in the list."""
         return self.delete_recording(meeting_id) is not None
 
     def delete_recording(self, meeting_id: str) -> Optional[Dict]:
-        """Like ``delete_meeting``, and says which files are left. See ``meetings/deletion.py``."""
-        return meeting_deletion.delete_recording(self, meeting_id)
+        """Like ``delete_meeting``, and says under which token it is kept. See ``meetings/recently_deleted.py``."""
+        return meeting_recently_deleted.move_recording_to_recently_deleted(self, self.recently_deleted_dir, meeting_id)
+
+    def _ids_in_recently_deleted(self) -> Set[str]:
+        """A new recording takes none of these: a restore and the citations in Chat go by the ID."""
+        return meeting_recently_deleted.reserved_recording_ids(self.recently_deleted_dir)
+
+    def restore_recently_deleted(self, token: str) -> Dict:
+        """Put one recording back into History, or say why not."""
+        return meeting_recently_deleted.restore_recently_deleted(self, self.recently_deleted_dir, token)
+
+    def delete_recently_deleted(self, tokens: List[str]) -> Dict:
+        """Delete exactly these permanently, and say what became of each."""
+        return meeting_recently_deleted.delete_many_permanently(self, self.recently_deleted_dir, tokens)
+
+    def check_recently_deleted(self) -> Dict:
+        """Delete what is past its time, by the rules of the clock. The caller sees to it that nothing is recorded."""
+        return meeting_recently_deleted.purge_due_entries(self, self.recently_deleted_dir)
 
     def _save_meetings(self, meetings: List[Dict]):
         """Save meetings list to JSON file."""

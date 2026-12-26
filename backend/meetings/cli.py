@@ -42,6 +42,14 @@ def _build_parser():
     delete_parser = subparsers.add_parser('delete', help='Delete meeting')
     delete_parser.add_argument('id', help='Meeting ID')
 
+    # Recently Deleted. Each prints one object, also for a refusal.
+    subparsers.add_parser('list-recently-deleted', help='List the deleted recordings that are kept, without changing anything')
+    restore_parser = subparsers.add_parser('restore-recently-deleted', help='Put a deleted recording back into History')
+    restore_parser.add_argument('token')
+    remove_parser = subparsers.add_parser('delete-recently-deleted', help='Delete exactly these permanently')
+    remove_parser.add_argument('tokens', nargs='+', metavar='token')
+    subparsers.add_parser('check-recently-deleted', help='Delete permanently what is past its time')
+
     # Update meeting (rename, tag, etc.)
     update_parser = subparsers.add_parser('update', help='Update meeting metadata')
     update_parser.add_argument('id', help='Meeting ID')
@@ -157,6 +165,12 @@ def _run_delete(args, manager):
     else:
         print(f"Meeting not found: {args.id}", file=sys.stderr)
         sys.exit(1)
+
+
+def _run_list_recently_deleted(args):
+    from .recently_deleted import folder_beside, list_recently_deleted
+
+    print(json.dumps(list_recently_deleted(folder_beside(Path(args.recordings_dir)))))
 
 
 def _run_update(args, manager, _UNSET):
@@ -323,6 +337,9 @@ def main(MeetingManager, _UNSET):
         # A manager writes the list of recordings when it is missing.
         _run_attention(args)
         return
+    if args.command == 'list-recently-deleted':
+        _run_list_recently_deleted(args)
+        return
 
     manager = MeetingManager(recordings_dir=args.recordings_dir)
 
@@ -337,6 +354,15 @@ def main(MeetingManager, _UNSET):
 
     elif args.command == 'delete':
         _run_delete(args, manager)
+
+    elif args.command == 'restore-recently-deleted':
+        print(json.dumps(manager.restore_recently_deleted(args.token)))
+
+    elif args.command == 'delete-recently-deleted':
+        print(json.dumps(manager.delete_recently_deleted(args.tokens)))
+
+    elif args.command == 'check-recently-deleted':
+        print(json.dumps(manager.check_recently_deleted()))
 
     elif args.command == 'update':
         _run_update(args, manager, _UNSET)

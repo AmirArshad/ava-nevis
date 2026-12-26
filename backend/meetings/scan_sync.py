@@ -15,6 +15,7 @@ from typing import Dict, List, Set, Tuple
 from transcription import captions as transcript_captions
 
 from . import normalization as meeting_norm
+from . import recently_deleted
 from . import scan_import as meeting_scan
 
 
@@ -23,6 +24,7 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
     # The files that this scan leaves out and that need a person. The scan command adds them to its reply.
     manager.scan_left_out = []
     with manager._metadata_guard():
+        recently_deleted.settle_recently_deleted(manager, manager.recently_deleted_dir)
         manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()
         snapshot_meetings = manager._list_meetings_locked()
@@ -34,6 +36,12 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
         snapshot_stems = meeting_scan.listed_stems(snapshot_meetings)
         meeting_scan.remove_stored_handoffs(manager.recordings_dir, snapshot_meetings)
     return snapshot_audio_names, snapshot_stems
+
+
+def without_unsettled_restores(manager, audio_files: List[Path]) -> List[Path]:
+    """The files without those of a restore that was cut off and that no list has settled yet."""
+    waiting = recently_deleted.names_of_unsettled_restores(manager.recently_deleted_dir)
+    return [path for path in audio_files if path.name.casefold() not in waiting]
 
 
 def _is_of_listed_recording(
@@ -204,7 +212,7 @@ def commit_scan_candidates(
             for m in existing_meetings
             if isinstance(m.get('audioPath'), str) and m['audioPath']
         }
-        existing_ids = {m['id'] for m in existing_meetings if m.get('id')}
+        existing_ids = {m['id'] for m in existing_meetings if m.get('id')} | manager._ids_in_recently_deleted()
         existing_stems = meeting_scan.ListedStems(meeting_scan.listed_stems(existing_meetings))
 
         newly_added: List[tuple[Path, Dict]] = []
