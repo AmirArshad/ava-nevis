@@ -604,19 +604,28 @@ def _copy_recoverable_wav(
         return None
 
 
-def cleanup_completed_capture_session(session_dir: PathLike) -> None:
+def cleanup_completed_capture_session(
+    session_dir: PathLike,
+    *,
+    coordinator: Optional[CaptureManifestCoordinator] = None,
+) -> None:
     """Idempotent removal of a completed capture directory and intermediates.
 
     What cannot be deleted is marked as discarded. The recording is saved, so the rest must
     neither be offered for recovery nor hide the finished file.
     """
-    discard_capture_session(session_dir)
+    discard_capture_session(session_dir, coordinator=coordinator)
 
 
-def remove_completed_capture(session_dir: PathLike, data: Dict[str, Any]) -> None:
+def remove_completed_capture(
+    session_dir: PathLike,
+    data: Dict[str, Any],
+    *,
+    coordinator: Optional[CaptureManifestCoordinator] = None,
+) -> None:
     """Delete the capture of a finished recording, or only its large intermediates when it is kept."""
     if not capture_must_be_kept(data):
-        cleanup_completed_capture_session(session_dir)
+        cleanup_completed_capture_session(session_dir, coordinator=coordinator)
         return
     for name in (NORMALIZED_MIC_NAME, NORMALIZED_DESKTOP_NAME, FINAL_CAPTURE_PCM_NAME):
         try:
@@ -868,7 +877,11 @@ def _finish_completed_capture(
                         coordinator.close()
                     except Exception:
                         pass
-                remove_completed_capture(session_path, data)
+                remove_completed_capture(
+                    session_path,
+                    data,
+                    coordinator=None if owns_coordinator else coordinator,
+                )
                 return FinalizationResult(
                     final_path=str(final_candidate),
                     duration=duration,

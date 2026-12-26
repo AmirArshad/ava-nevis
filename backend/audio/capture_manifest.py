@@ -72,13 +72,18 @@ def capture_session_dir_for_output(output_path: PathLike) -> Path:
     return output.with_name(f"{output.stem}{CAPTURE_DIR_SUFFIX}")
 
 
-def discard_capture_session(session_dir: PathLike) -> None:
+def discard_capture_session(
+    session_dir: PathLike,
+    *,
+    coordinator: Optional["CaptureManifestCoordinator"] = None,
+) -> None:
     """Best-effort removal of a capture directory that nobody needs any more.
 
     Used after a discard, after a failed recording start and once a recording is saved.
     The manifest goes last. When a file cannot be deleted, the rest is marked as discarded:
     it is never offered for recovery, and the next clean-up deletes it.
-    Caller must close spool handles and release ``session.lock`` first.
+    If the caller still holds ``session.lock`` via an open ``coordinator``, pass it here so
+    marking the rest as discarded reuses that lock without closing the caller's coordinator.
     """
     root = Path(session_dir)
     if not root.exists() or is_link(root):
@@ -86,24 +91,35 @@ def discard_capture_session(session_dir: PathLike) -> None:
     if empty_capture_folder(root):
         remove_emptied_capture_folder(root)
     else:
-        _mark_rest_as_discarded(root)
+        _mark_rest_as_discarded(root, coordinator=coordinator)
 
 
-def _mark_rest_as_discarded(session_dir: Path) -> None:
+def _mark_rest_as_discarded(
+    session_dir: Path,
+    *,
+    coordinator: Optional["CaptureManifestCoordinator"] = None,
+) -> None:
     # Lazy import avoids a circular import at module load time.
     from .capture_discard import mark_discarded
 
     print(f"Warning: Could not delete all of {session_dir.name}", file=sys.stderr)
+    if coordinator is not None and not coordinator.closed:
+        try:
+            if coordinator.state != "discarded":
+                mark_discarded(coordinator)
+        except Exception as exc:  # noqa: BLE001 - best effort; manifest already kept on disk
+            print(f"Warning: Could not mark the rest of {session_dir.name}: {exc}", file=sys.stderr)
+        return
     try:
-        coordinator = CaptureManifestCoordinator.open_existing(session_dir, lock_timeout=0)
+        opened = CaptureManifestCoordinator.open_existing(session_dir, lock_timeout=0)
     except Exception as exc:  # noqa: BLE001 - in use, or a manifest that no recovery accepts
         print(f"Warning: Could not mark the rest of {session_dir.name}: {exc}", file=sys.stderr)
         return
     try:
-        if coordinator.state != "discarded":
-            mark_discarded(coordinator)
+        if opened.state != "discarded":
+            mark_discarded(opened)
     finally:
-        coordinator.close()
+        opened.close()
 
 
 def mark_capture_discarded_and_cleanup(

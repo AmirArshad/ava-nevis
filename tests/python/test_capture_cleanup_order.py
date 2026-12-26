@@ -244,3 +244,32 @@ def test_a_link_inside_a_capture_is_deleted_and_not_followed(capture, tmp_path, 
     clean_up(capture)
     assert not capture.session_dir.exists()
     assert (music / "song.wav").read_bytes() == b"keep"
+
+
+def test_finalize_complete_capture_with_caller_coordinator_marks_held_rest_discarded(capture, monkeypatch):
+    """Caller-owned coordinator still holds session.lock when a held file blocks cleanup: must still mark discarded."""
+    session, recordings = capture.session_dir, capture.session_dir.parent
+    final_opus = recordings / "recording_1.opus"
+    final_opus.write_bytes(b"opus")
+    capture.set_final_relative_path("recording_1.opus")
+    capture.set_state("complete")
+    monkeypatch.setattr(spp, "probe_audio_duration_seconds", lambda *_a, **_kw: 0.02)
+    monkeypatch.setattr(spp, "ffmpeg_can_decode", lambda *_a, **_kw: True)
+    monkeypatch.setattr(spp, "sync_saved_file", lambda *_a, **_kw: None)
+
+    with held_by_another_program(session / MIC[0], monkeypatch):
+        result = spp._finish_completed_capture(
+            capture,
+            capture.to_dict(),
+            final_opus,
+            "ffmpeg",
+            owns_coordinator=False,
+            recovered=False,
+            before_cleanup=None,
+        )
+        assert result is not None
+        assert state_of(session) == "discarded"
+    capture.close()
+    assert list_interrupted_captures(recordings) == []
+    recover_or_cleanup_recorder_temps(recordings)
+    assert not session.exists()
