@@ -103,7 +103,7 @@ For complete cross-process invariants, read the [contracts](../README.md#canonic
 
 Spawned per-invocation by `src/main/` services — not a long-running server. Platform split is explicit and intentional: `windows_recorder.py` vs `macos_recorder.py` vs `linux_recorder.py`. Parakeet selects its platform adapter inside the shared transcription entry point. Shared stdout emitters live in `backend/audio/recorder_stdout.py`; platform recorders keep thin `_send_*` wrappers so the Electron contract stays stable.
 
-**Windows gotcha:** manifest-less `*.capture` cleanup must probe `session.lock` with `timeout=0`, re-check `manifest.json`, **release the lock, then** `rmtree`. Releasing before the delete is mandatory on Windows — an open lock file cannot be removed.
+**Windows gotcha:** manifest-less `*.capture` cleanup must probe `session.lock` with `timeout=0`, re-check `manifest.json` and that the folder holds no audio (`may_hold_audio` in `backend/meetings/capture_folders.py`), **release the lock, then** delete the folder. Releasing before the delete is mandatory on Windows — an open lock file cannot be removed.
 
 ## Maintenance hotspots
 
