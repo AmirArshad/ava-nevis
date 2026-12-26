@@ -1527,3 +1527,25 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   await new Promise(setImmediate);
   assert.deepEqual(cancelCalls, [{ engine: 'qwen3-asr', operationId: 'qwen-reloaded-77' }]);
 });
+
+test('failed download detail drops a repeated "Download failed:" prefix without eating the message', () => {
+  const detailFor = (message) => {
+    const state = applyAiAddonProgress(createDownloadsIndicatorState(), {
+      feature: 'diarization',
+      phase: 'error',
+      status: 'error',
+      message,
+    });
+    return buildDownloadsIndicatorView(state).items[0].detailText;
+  };
+
+  assert.equal(
+    detailFor('Download failed: could not connect to the download server. Check your connection and try again.'),
+    'could not connect to the download server. Check your connection and try again.',
+  );
+  assert.equal(detailFor('download failed: network timed out.'), 'network timed out.');
+  assert.equal(detailFor('Download failed'), 'Download failed');
+  assert.equal(detailFor('Download failed.'), 'Download failed.');
+  assert.equal(detailFor('Download failed:   '), 'Download failed:');
+  assert.equal(detailFor('Checksum verification failed.'), 'Checksum verification failed.');
+});

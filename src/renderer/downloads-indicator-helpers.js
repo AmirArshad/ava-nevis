@@ -704,7 +704,10 @@
 
   function formatEntryDetailText(entry, options = {}) {
     if (entry.status === 'error') {
-      return entry.message || 'Download failed.';
+      const raw = String(entry.message || '').trim() || 'Download failed.';
+      // The row already reads "Failed" (and the pill "Download failed"); drop a repeated prefix only when a reason follows.
+      const reason = raw.replace(/^download failed:\s*/i, '').trim();
+      return reason || raw;
     }
     if (entry.status === 'cancelling') {
       return entry.message || 'Cancelling…';
