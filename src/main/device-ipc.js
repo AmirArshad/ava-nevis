@@ -15,6 +15,8 @@ const DISK_CRITICAL_BYTES = 2 * 1024 * 1024 * 1024;
 const DEVICE_MANAGER_TIMEOUT_MS = 10000;
 const WARM_UP_DEVICE_CACHE_TTL_MS = 5000;
 const AUDIO_OUTPUT_CACHE_TTL_MS = 15000;
+/** Nobody waits longer for a volume that does not answer, least of all a start. */
+const DISK_CHECK_LIMIT_MS = 2000;
 const DISK_SPACE_WARNING_MESSAGE =
   'Less than 10 GB is available. Long recordings may run out of space.';
 const DISK_SPACE_CRITICAL_MESSAGE =
@@ -230,10 +232,26 @@ function createDeviceIpc(deps) {
     reportedDiskProblem = text;
   }
 
-  /** One request at a time: a volume that hangs must not take every file thread of the app. */
-  function checkDiskSpace() {
+  /**
+   * One request at a time: a volume that hangs must not take every file thread of the app. Who waits
+   * for it hears that the space is not known when the limit is over.
+   */
+  async function checkDiskSpace() {
     inFlightDiskCheck ||= probeDiskSpace().finally(() => { inFlightDiskCheck = null; });
-    return inFlightDiskCheck;
+    let timer;
+    try {
+      return await Promise.race([
+        inFlightDiskCheck,
+        new Promise((resolve) => {
+          timer = setTimeout(() => {
+            reportDiskProblem('Disk space probe did not answer in time');
+            resolve(buildUnknownDiskSpaceResult());
+          }, DISK_CHECK_LIMIT_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function probeDiskSpace() {

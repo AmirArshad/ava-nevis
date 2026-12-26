@@ -104,7 +104,9 @@ function createRecordingSpace(context) {
     const sessionId = getRunningSessionId();
     // One after the other: a volume that hangs then holds one file request, not two.
     const disk = await readDisk();
-    const tracks = sessionId === null ? planTracks(plan) : await readRunningTracks();
+    let tracks = null;
+    if (sessionId === null) tracks = planTracks(plan);
+    else if (disk?.availableBytes >= 0) tracks = await readRunningTracks();
     // A recording started or ended meanwhile, so this would speak of the wrong one.
     if (getRunningSessionId() !== sessionId) return assess(plan);
     return { ...judge(disk, tracks), disk, sessionId };

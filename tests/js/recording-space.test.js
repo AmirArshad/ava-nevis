@@ -5,8 +5,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
+const { createDeviceIpc } = require('../../src/main/device-ipc');
 const { EVENT, READY, createStartHarness, flush } = require('./recorder-start-harness');
 
 const GB = 1e9;
@@ -394,6 +396,49 @@ test('no storage message comes once Stop has begun', async (t) => {
   assert.deepEqual(h.diskWarnings(), []);
   assert.ok(h.notifications.every(({ title }) => !/disk space/.test(title)));
   await h.close(1);
+});
+
+test('a volume that does not answer holds back neither the checks before a start nor the time left', async (t) => {
+  const asked = [];
+  const device = createDeviceIpc({
+    app: { getPath: () => os.tmpdir() },
+    path,
+    fs: { ...fs, existsSync: () => true, promises: { ...fs.promises, access: async () => {} } },
+    statfs: () => new Promise((resolve) => { asked.push(resolve); }),
+    logWarn: () => {},
+  });
+  let folderReads = 0;
+  const readdir = (...args) => { folderReads += 1; return fs.promises.readdir(...args); };
+  const h = createHarness(t, {
+    overrides: { checkDiskSpace: device.checkDiskSpace, fs: { ...fs, promises: { ...fs.promises, readdir } } },
+  });
+  const settle = async (call) => {
+    const state = { settled: false };
+    call.then((value) => { Object.assign(state, { settled: true, value }); });
+    await flush();
+    return state;
+  };
+  const idle = await settle(h.ask());
+  await h.tick(1000);
+  const before = await settle(h.check());
+  await h.tick(1000);
+  assert.deepEqual([idle.value, before.settled], [{ ...NOT_KNOWN, sessionId: null }, false]);
+  await h.tick(1000);
+  assert.deepEqual([before.value.canStart, before.value.warnings], [true, []]);
+  await record(h);
+  const during = await settle(h.ask());
+  await h.tick(2000);
+  assert.deepEqual(during.value, { ...NOT_KNOWN, sessionId: 1 });
+  assert.deepEqual([asked.length, folderReads], [1, 0], 'one request, however many wait, and none for its folders');
+
+  // The volume answers again. That answer is old, so the next question asks anew.
+  asked[0]({ bavail: 1, bsize: 1 });
+  await flush();
+  const after = h.ask();
+  await flush();
+  asked[1]({ bavail: PER_SECOND.both, bsize: 900 });
+  assert.equal((await after).secondsLeft, 900);
+  assert.equal(h.pendingTimeouts().includes(2000), false);
 });
 
 test('the checks before a start warn by the time left, and never refuse the start for it', async (t) => {
