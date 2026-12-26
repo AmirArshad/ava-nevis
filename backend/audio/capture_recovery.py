@@ -38,7 +38,7 @@ from .constants import (
     NORMALIZED_DESKTOP_NAME,
     NORMALIZED_MIC_NAME,
 )
-from .disk_sync import sync_folder, sync_handle, sync_saved_file
+from .disk_sync import sync_finished_handle, sync_folder, sync_saved_file
 from .recorder_stdout import app_is_gone
 from .streaming_post_processor import (
     FinalizationError,
@@ -338,7 +338,7 @@ def write_recovery_handoff(
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False)
         handle.flush()
-        sync_handle(handle.fileno())
+        sync_finished_handle(handle.fileno())
     _replace_manifest_with_retry(temporary, target)
     sync_folder(root)
 

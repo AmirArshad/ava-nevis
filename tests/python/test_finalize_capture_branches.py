@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from fake_disk import FOLDER as FOLDER_NAME, FakeDisk
 from filelock import Timeout
 
 import backend.audio.streaming_post_processor as spp
@@ -22,6 +23,7 @@ from backend.audio.capture_manifest import (
     CaptureManifestError,
     MANIFEST_FILENAME,
 )
+from backend.audio.capture_recovery import write_recovery_handoff
 from backend.audio.constants import (
     FINAL_CAPTURE_PCM_NAME,
     NORMALIZED_DESKTOP_NAME,
@@ -861,6 +863,44 @@ def test_an_earlier_complete_file_is_forced_to_disk_before_its_capture_goes(capt
     cap.patch.setattr(os, "fsync", lambda _handle: cap.trace.append(("disk",)))
     cap.finalize()
     assert cap.trace.index(("disk",)) < cap.trace.index(HOOK) < cap.trace.index(("cleanup",))
+
+
+HANDOFF = "meeting.recovery-request.json.tmp"
+
+
+@pytest.mark.parametrize("platform, folder, full", [
+    ("darwin", [("plain", FOLDER_NAME), ("full", FOLDER_NAME)], True),
+    ("linux", [("plain", FOLDER_NAME)], False),
+    ("win32", [], False),
+])
+def test_the_file_the_folder_and_the_handoff_are_on_disk_before_the_mark_and_the_removal(
+        capture, platform, folder, full):
+    cap = capture()
+    names = (cap.output.name, HANDOFF, FOLDER_NAME)
+    FakeDisk(cap.patch, cap.root, platform, lambda flush: cap.trace.append(flush) if flush[1] in names else None)
+
+    def handoff(audio, duration):
+        assert INPUTS <= cap.files()
+        write_recovery_handoff(cap.root, cap.output.stem, audio, duration, {"engine": "parakeet"})
+
+    cap.finalize(before_cleanup=handoff)
+
+    def file(name):
+        return [("plain", name), *([("full", name)] if full else [])]
+
+    assert cap.trace[len(ENCODED):] == [*file(cap.output.name), *folder, *file(HANDOFF), *folder, *COMPLETE, *DONE]
+
+
+@pytest.mark.parametrize("name", ["meeting.opus", FOLDER_NAME, HANDOFF])
+def test_a_write_that_macos_reports_as_lost_keeps_the_capture(capture, name):
+    cap = capture()
+    FakeDisk(cap.patch, cap.root, "darwin", lambda _flush: None, refuse={name: OSError(errno.EIO, "lost")})
+
+    def handoff(audio, duration):
+        write_recovery_handoff(cap.root, cap.output.stem, audio, duration, {"engine": "parakeet"})
+
+    assert "lost" in str(cap.finalize_error(before_cleanup=handoff))
+    assert cap.saved_state() == "finalizing" and INPUTS <= cap.files()
 
 
 @pytest.mark.parametrize("loud", [0, 1], ids=["left", "right"])

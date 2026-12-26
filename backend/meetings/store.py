@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
+from audio.disk_sync import flush_drive_cache
 from transcription import captions as transcript_captions
 
 _RACY_MTIME_WINDOW_NS = 25_000_000
@@ -207,6 +208,7 @@ def flush_file(path: Path) -> None:
     path.chmod(path.stat().st_mode | stat.S_IWRITE)
     with path.open('r+b') as handle:
         os.fsync(handle.fileno())
+        flush_drive_cache(handle.fileno())
 
 
 def _existing_backup(manager, raw_bytes: bytes) -> Optional[Path]:
@@ -240,6 +242,7 @@ def backup_corrupt_metadata(manager, raw_bytes: bytes) -> Path:
             f.write(raw_bytes)
             f.flush()
             os.fsync(f.fileno())
+            flush_drive_cache(f.fileno())
     except BaseException:
         try:
             backup_path.unlink(missing_ok=True)
@@ -256,6 +259,7 @@ def sync_directory(os_mod, directory: Path) -> None:
         dir_fd = os_mod.open(directory, os_mod.O_RDONLY)
         try:
             os_mod.fsync(dir_fd)
+            flush_drive_cache(dir_fd)
         finally:
             os_mod.close(dir_fd)
     except (AttributeError, OSError):
@@ -283,6 +287,7 @@ def write_atomically(folder: Path, target: Path, payload: bytes) -> None:
             f.write(payload)
             f.flush()
             os_mod.fsync(f.fileno())
+            flush_drive_cache(f.fileno())
 
         transcript_captions.replace_with_retry(temp_path, target)
         sync_directory(os_mod, folder)
