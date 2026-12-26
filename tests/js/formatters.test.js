@@ -7,7 +7,9 @@ const {
   formatAiAddonProgressText,
   formatBytes,
   formatDate,
+  formatDayMonthYear,
   formatElapsedDuration,
+  formatRecordingLength,
   formatRelativeDate,
   formatStatusLabel,
 } = require('../../src/renderer/formatters');
@@ -23,6 +25,19 @@ test('formatDate formats locale short date-time', () => {
   const formatted = formatDate('2026-01-07T15:30:00.000Z');
   assert.match(formatted, /Jan/);
   assert.match(formatted, /7/);
+});
+
+test('formatDayMonthYear always gives the year, and nothing for a date that cannot be read', () => {
+  assert.equal(formatDayMonthYear(new Date(2026, 11, 14, 9).toISOString()), '14 Dec 2026');
+  assert.equal(formatDayMonthYear(new Date(2025, 8, 3, 23, 59).toISOString()), '3 Sep 2025');
+  for (const value of [undefined, null, '', 'not a date']) assert.equal(formatDayMonthYear(value), '');
+});
+
+test('formatRecordingLength shows hours from one hour on and leaves other texts alone', () => {
+  for (const [stored, shown] of [
+    ['0:05', '0:05'], ['42:10', '42:10'], ['59:59', '59:59'], ['60:00', '1:00:00'], ['62:03', '1:02:03'],
+    ['600:07', '10:00:07'], ['1:02:03', '1:02:03'], ['about an hour', 'about an hour'], ['', ''], [undefined, ''],
+  ]) assert.equal(formatRecordingLength(stored), shown);
 });
 
 test('list dates read as the platform writes them, in the time zone of the moment', async (t) => {

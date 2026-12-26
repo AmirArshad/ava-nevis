@@ -459,13 +459,24 @@ function updateHistorySpeakerLabels(state, meeting) {
   setHistorySpeakersExpanded(state.expanded);
 }
 
-function renderHistoryTranscriptMarkdown(transcriptEl, markdown, segments = parseTranscriptMarkdownSegments(markdown)) {
+/** Draws what was said. The header the app writes above it is left out here only: its facts are under the title. */
+function renderHistoryTranscriptMarkdown(
+  transcriptEl, markdown, segments = parseTranscriptMarkdownSegments(markdown, {}, { withoutHeader: true }),
+) {
   transcriptEl.classList.remove('markdown-body');
   clearElement(transcriptEl);
 
   if (!segments.length) {
+    const { body } = window.transcriptHeaderHelpers.splitTranscriptHeader(markdown);
+    if (!body.trim()) {
+      const empty = document.createElement('p');
+      empty.className = 'placeholder';
+      empty.textContent = 'No speech transcribed.';
+      transcriptEl.appendChild(empty);
+      return;
+    }
     transcriptEl.classList.add('markdown-body');
-    renderMarkdownInto(transcriptEl, markdown);
+    renderMarkdownInto(transcriptEl, body);
     return;
   }
 

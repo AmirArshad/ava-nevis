@@ -206,8 +206,7 @@ async function selectMeeting(meetingId, { reveal = false } = {}) {
   // Show meeting details
   closeActiveTagPopover({ restoreFocus: false });
   document.getElementById('meeting-title').textContent = meeting.title;
-  document.getElementById('meeting-date').textContent = formatDate(meeting.date);
-  document.getElementById('meeting-duration').textContent = meeting.duration;
+  renderRecordingFacts(meeting);
   applyTagPillView(
     document.getElementById('meeting-tag-btn'),
     document.getElementById('meeting-tag-btn-label'),
@@ -266,6 +265,7 @@ async function refreshMeetingDetails(targetId) {
       fullMeeting.tag,
     );
     updateSummaryLanguageCaptions(fullMeeting);
+    if (typeof renderRecordingFacts === 'function') renderRecordingFacts(fullMeeting);
     updateTranscriptActions(fullMeeting);
     applyHistoryRetryButtonState(retryBtn, fullMeeting);
     clearElement(transcriptEl);
@@ -280,7 +280,7 @@ async function refreshMeetingDetails(targetId) {
     const transcript = String(fullMeeting.transcript || '');
     if (hasMeetingTranscript(fullMeeting)) {
       transcriptEl.dataset.markdown = transcript;
-      const segments = parseTranscriptMarkdownSegments(transcript);
+      const segments = parseTranscriptMarkdownSegments(transcript, {}, { withoutHeader: true });
       renderHistorySpeakers(fullMeeting, segments);
       renderHistoryTranscriptMarkdown(transcriptEl, transcript, segments);
     } else {

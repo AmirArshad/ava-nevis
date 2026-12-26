@@ -1,0 +1,114 @@
+'use strict';
+
+/** The head of the open recording and its transcript, over the page's own scripts. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
+
+const HEADER = '# Audio Transcript\n\n**File:** a_b.opus\n**Date:** 2026-12-14 15:15:02\n**Duration:** 1:02:03\n**Language:** English\n**Transcribed with:** Parakeet v3\n\n---\n\n## Transcript\n\n';
+const RESULT = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3', artifactRevision: null, device: 'cpu' };
+
+function open(recordings) {
+  const stored = recordings.map((recording, index) => ({
+    id: `m${index + 1}`, title: 'Budget review', date: '2026-12-14T12:00:00.000Z', duration: '62:03', language: 'en',
+    transcriptionStatus: 'completed', transcriptionResult: RESULT, ...recording,
+  }));
+  const copied = [];
+  const view = loadRendererPage({
+    electronAPI: { getMeeting: async (id) => stored.find((meeting) => meeting.id === id), buildFileUrl: String },
+    globals: { Event: class { constructor(type) { this.type = type; } }, navigator: { platform: 'Win32', userAgent: '', clipboard: { writeText: async (text) => { copied.push(text); } } } },
+  });
+  view.document.dispatchEvent = () => true;
+  Object.assign(view.byId('audio-player'), { load() {}, pause() {} });
+  view.page.renderMarkdownInto = (element, markdown) => { element.textContent = markdown; };
+  // The list does not carry the text.
+  view.set({ meetings: stored.map(({ transcript, ...meeting }) => meeting) });
+  const row = view.byId('meeting-facts');
+  return {
+    ...view, stored, copied, row,
+    select: async (id) => { await view.page.selectMeeting(id); await settle(); },
+    button: () => row.querySelector('.recording-engine-btn'),
+    panel: () => row.querySelector('.recording-engine-facts'),
+    text: () => row.querySelector('.recording-facts-text').textContent,
+    speakers: () => view.byId('meeting-transcript').querySelectorAll('.history-transcript-speaker').map((speaker) => speaker.textContent),
+    words: () => view.byId('meeting-transcript').querySelectorAll('.history-transcript-text').map((text) => text.textContent),
+  };
+}
+
+test('no header line is drawn as a speaker, a spoken "Date:" stays in its place, and Copy keeps the file as it is', async () => {
+  const transcript = `${HEADER}**[00:00 - 00:06]** **Speaker 1:**\nCan we start?\n\n**Date:** we said the 14th\n\n**[00:06 - 00:09]** **Mina:**\nYes.\n`;
+  const view = open([{ transcript }]);
+  await view.select('m1');
+  assert.deepEqual(view.speakers(), ['Speaker 1', 'Date', 'Mina']);
+  assert.deepEqual(view.words(), ['Can we start?', 'we said the 14th', 'Yes.']);
+  assert.equal(view.byId('history-speaker-heading').textContent, 'Speakers (1)');
+  assert.equal(view.byId('meeting-transcript').dataset.markdown, transcript);
+  view.page.copyMeetingTranscript();
+  await settle();
+  assert.deepEqual(view.copied, [transcript]);
+});
+
+test('a transcript with no complete header at its top is drawn whole', async () => {
+  const view = open([{ transcript: '**File:** a_b.opus\n**Date:** 2026-12-14\n\n**[00:00 - 00:06]**\nHello.\n' }]);
+  await view.select('m1');
+  assert.deepEqual(view.speakers(), ['File', 'Date']);
+  assert.deepEqual(view.words(), ['a_b.opus', '2026-12-14', 'Hello.']);
+});
+
+test('a transcript without speech shows one sentence and not its header', async () => {
+  const view = open([{ transcript: HEADER }, { transcript: `${HEADER}\nNo speech transcribed.\n` }, { transcript: `${HEADER}Only plain words.\n` }]);
+  for (const [id, shown] of [['m1', 'No speech transcribed.'], ['m2', 'No speech transcribed.'], ['m3', 'Only plain words.']]) {
+    await view.select(id);
+    assert.deepEqual(view.speakers(), []);
+    assert.equal(view.byId('meeting-transcript').textContent.trim(), shown);
+  }
+});
+
+test('the row reads the recording, and the engine opens in place', async () => {
+  const view = open([{ transcript: `${HEADER}Hi.` }]);
+  await view.select('m1');
+  assert.equal(view.text(), '14 Dec 2026·1:02:03·English');
+  const [button, panel] = [view.button(), view.panel()];
+  assert.equal(button.getAttribute('aria-label'), 'Transcribed with Parakeet v3');
+  assert.equal(button.getAttribute('aria-controls'), panel.id);
+  assert.deepEqual([button.hidden, button.getAttribute('aria-expanded'), panel.hidden], [false, 'false', true]);
+
+  button.click();
+  assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden], ['true', false]);
+  assert.deepEqual(panel.querySelectorAll('dt').map((term) => term.textContent), ['Engine', 'Model', 'Revision', 'Processor']);
+  assert.deepEqual(panel.querySelectorAll('dd').map((value) => value.textContent), ['Parakeet v3', 'parakeet-tdt-0.6b-v3', 'Not recorded', 'CPU']);
+  button.click();
+  assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden], ['false', true]);
+});
+
+test('Escape closes the engine facts and gives the focus back, and does nothing while they are closed', async () => {
+  const view = open([{ transcript: 'Hi.' }]);
+  await view.select('m1');
+  const [button, panel] = [view.button(), view.panel()];
+  assert.equal(button.fire('keydown', { key: 'Escape' }).stopped, false);
+  for (const target of [button, panel]) {
+    button.click();
+    view.document.activeElement = null;
+    assert.equal(target.fire('keydown', { key: 'Enter' }).defaultPrevented, false);
+    const event = target.fire('keydown', { key: 'Escape' });
+    assert.deepEqual([event.defaultPrevented, event.stopped, panel.hidden], [true, true, true]);
+    assert.equal(view.document.activeElement, button);
+  }
+});
+
+test('the engine facts stay open when the same recording is read again, and close for another one', async () => {
+  const view = open([{ transcript: 'Hi.' }, { transcript: 'Ho.', transcriptionResult: undefined }, { transcript: '', transcriptionResult: undefined, transcriptionStatus: 'failed' }]);
+  await view.select('m1');
+  const [button, panel] = [view.button(), view.panel()];
+  button.click();
+  await view.page.refreshMeetingDetails('m1');
+  assert.equal(panel.hidden, false);
+  assert.equal(view.button(), button);
+
+  await view.select('m2');
+  assert.deepEqual([panel.hidden, button.hidden, button.querySelector('.recording-engine-name').textContent], [true, false, 'Engine not recorded']);
+  assert.equal(button.hasAttribute('aria-label'), false);
+  await view.select('m3');
+  assert.equal(button.hidden, true);
+});

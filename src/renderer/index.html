@@ -27,6 +27,7 @@
     <script src="recovery-ui-helpers.js" defer></script>
     <script src="update-notification-helpers.js" defer></script>
     <script src="speaker-label-helpers.js" defer></script>
+    <script src="transcript-header-helpers.js" defer></script>
     <script src="history-detail-helpers.js" defer></script>
     <script src="tag-helpers.js" defer></script>
     <script src="history-search-helpers.js" defer></script>
@@ -34,6 +35,7 @@
     <script src="summary-ui-helpers.js" defer></script>
     <script src="error-message-helpers.js" defer></script>
     <script src="summary-language-helpers.js" defer></script>
+    <script src="recording-facts-helpers.js" defer></script>
     <script src="ai-addon-ui-helpers.js" defer></script>
     <script src="dom-helpers.js" defer></script>
     <script src="meeting-helpers.js" defer></script>
@@ -70,6 +72,7 @@
     <script src="activity-list.js" defer></script>
     <script src="history-speakers.js" defer></script>
     <script src="recording-controls.js" defer></script>
+    <script src="recording-facts.js" defer></script>
     <script src="history-detail.js" defer></script>
     <script src="navigation.js" defer></script>
     <script src="home-prompts.js" defer></script>
@@ -1469,11 +1472,7 @@
                           <button type="submit" class="btn btn-small btn-primary">Rename</button>
                           <button type="button" id="meeting-title-cancel" class="btn btn-small">Cancel</button>
                         </form>
-                        <div class="meeting-meta">
-                          <span id="meeting-date"></span>
-                          <span class="meta-separator">&middot;</span>
-                          <span id="meeting-duration"></span>
-                          <span class="meta-separator">&middot;</span>
+                        <div class="meeting-facts" id="meeting-facts">
                           <div class="recording-tag-anchor">
                             <button
                               type="button"
@@ -1602,10 +1601,6 @@
                     >
                       <div class="history-detail-toolbar">
                         <h3 class="history-panel-title">Transcript</h3>
-                        <p id="transcript-summary-language-caption" class="history-language-meta">
-                          <span class="history-language-label">Language:</span>
-                          <span class="history-language-value">Not identified</span>
-                        </p>
                         <div class="transcript-section-actions history-toolbar-actions">
                           <div class="history-toolbar-group history-toolbar-processing">
                             <button id="retry-transcription-btn" aria-describedby="retry-engine-note" class="btn btn-small btn-secondary" type="button" style="display: none;">Retry transcription</button>

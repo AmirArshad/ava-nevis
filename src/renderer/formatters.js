@@ -42,6 +42,22 @@
     return formatEnglishDate(new Date(dateString), DATE_AND_TIME);
   }
 
+  /** The day with its year, as in "14 Dec 2026". Empty for a date that cannot be read. */
+  function formatDayMonthYear(dateString) {
+    const date = new Date(dateString || NaN);
+    if (Number.isNaN(date.getTime())) return '';
+    const parts = new Intl.DateTimeFormat('en-US', DAY_AND_YEAR).formatToParts(date);
+    return ['day', 'month', 'year'].map((type) => parts.find((part) => part.type === type).value).join(' ');
+  }
+
+  /** A stored length is minutes and seconds, and its minutes grow past 59: "62:03" becomes "1:02:03". */
+  function formatRecordingLength(duration) {
+    const text = String(duration == null ? '' : duration).trim();
+    const [, minutes, seconds] = /^(\d+):(\d{2})$/.exec(text) || [];
+    if (Number(minutes) < 60 || minutes === undefined) return text;
+    return formatElapsedDuration(Number(minutes) * 60 + Number(seconds));
+  }
+
   // Compact, Notion-style relative date for the meeting list
   function formatRelativeDate(dateString) {
     const date = new Date(dateString);
@@ -177,8 +193,10 @@
     formatAiAddonProgressText,
     formatBytes,
     formatDate,
+    formatDayMonthYear,
     formatElapsedDuration,
     formatEnglishDate,
+    formatRecordingLength,
     formatRelativeDate,
     formatStatusLabel,
   };

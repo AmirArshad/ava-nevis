@@ -4,6 +4,7 @@
       require('./speaker-label-helpers'),
       require('./formatters'),
       () => require('./gpu-status-helpers'),
+      () => require('./transcript-header-helpers'),
     );
     return;
   }
@@ -12,8 +13,9 @@
     root.speakerLabelHelpers,
     () => root.formatters,
     () => root.gpuStatusHelpers,
+    () => root.transcriptHeaderHelpers,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter, gpuStatusHelpersOrGetter) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, formattersOrGetter, gpuStatusHelpersOrGetter, getTranscriptHeaderHelpers) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
   const SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY = 'avanevis-summary-setup-prompts-dismissed';
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
@@ -79,8 +81,13 @@
       || trimmed === '___';
   }
 
-  function parseTranscriptMarkdownSegments(markdown, speakerNames = {}) {
-    const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
+  /**
+   * The segments of a transcript. The lines of the header the app writes at its top look like untimed speakers.
+   * `withoutHeader` leaves that header out, for everything that shows or counts who spoke.
+   */
+  function parseTranscriptMarkdownSegments(markdown, speakerNames = {}, { withoutHeader = false } = {}) {
+    const source = withoutHeader ? getTranscriptHeaderHelpers().splitTranscriptHeader(markdown).body : markdown;
+    const lines = String(source || '').replace(/\r\n/g, '\n').split('\n');
     const segments = [];
     let hasStructuredSegments = false;
     const mappedSpeaker = (speaker) => {

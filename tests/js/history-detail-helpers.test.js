@@ -22,6 +22,7 @@ const {
   shouldShowHomeSpeakerPrompt,
   shouldShowSpeakerSetupPrompt,
 } = require('../../src/renderer/history-detail-helpers');
+const { extractSpeakerSamples } = require('../../src/renderer/speaker-label-helpers');
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
 } = require('../../src/renderer/ai-addon-ui-helpers');
@@ -919,4 +920,18 @@ test('transcript segments keep underscores in file names and speaker keys', () =
   assert.equal(fileLine.text, 'meeting_2026_12_15_notes.md');
   const spoken = segments.find((segment) => segment.speaker === 'SPEAKER_00');
   assert.equal(spoken.text, 'opened budget_2026_q1.xlsx');
+});
+
+test('the header is left out of the segments only on request, and only when it is the whole one at the top', () => {
+  const header = '# Audio Transcript\n\n**File:** a_b.wav\n**Date:** 2026-12-14 15:15:02\n**Duration:** 0:01:02\n**Language:** English\n\n---\n\n## Transcript\n\n';
+  const spoken = '**[00:00 - 00:04]** **Speaker 1:** Hello.\n\n**Date:** we said the 14th\n';
+  const speakers = (text, options) => parseTranscriptMarkdownSegments(text, {}, options).map((segment) => segment.speaker);
+  const withoutHeader = { withoutHeader: true };
+  assert.deepEqual(speakers(header + spoken), ['File', 'Date', 'Duration', 'Language', 'Speaker 1', 'Date']);
+  assert.deepEqual(speakers(header + spoken, withoutHeader), ['Speaker 1', 'Date']);
+  assert.deepEqual(parseTranscriptMarkdownSegments(header, {}, withoutHeader), []);
+  assert.deepEqual(speakers(`**File:** a_b.wav\n${spoken}`, withoutHeader), ['File', 'Speaker 1', 'Date']);
+  // The samples of a summary are read from the whole file. The header never was a speaker there.
+  assert.deepEqual(extractSpeakerSamples(parseTranscriptMarkdownSegments(header + spoken)),
+    extractSpeakerSamples(parseTranscriptMarkdownSegments(header + spoken, {}, withoutHeader)));
 });
