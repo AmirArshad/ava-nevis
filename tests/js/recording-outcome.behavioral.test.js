@@ -366,7 +366,7 @@ test('an older recording that main saves late does not hide the one that runs', 
 });
 
 test('a recording whose stop this window did not see through is not left without a word', async () => {
-  const ENDED = 'Recording ended. If the audio was saved, it is in History.';
+  const ENDED = 'Recording ended. If the audio was saved, it appears in History.';
   const reloaded = open({ state: 'idle', main: { state: 'stopping', sessionId: 4 } });
   await reloaded.page.hydrateRecordingStateFromMain();
   assert.equal(reloaded.state(), 'stopping');
@@ -395,7 +395,7 @@ function openWithScans(options) {
 }
 
 const KEPT = 'The recording may not be in History yet. The audio is kept on this computer.';
-const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it is in History.';
+const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in History.';
 /** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
 const LOOKS = {
   'it could not be added after a stop': [{ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } }, (page) => page.stop(), '', KEPT],
