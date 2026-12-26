@@ -1,0 +1,230 @@
+'use strict';
+
+/**
+ * The notice of the Record card after a recording that was not saved because storage was full: when
+ * it appears and for which recording, what else the user is told, and how long it stays.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
+
+const GB = 1024 ** 3;
+const SAFE = 'Recording not saved. The audio is safe on this computer. Free about 4 GB, then recover it.';
+const FULL = 'Recording not saved. Storage is full.';
+const SHORTAGE = { storageFull: true, audioSafe: true, bytesToFree: 4 * GB };
+const REPLY = { success: false, code: 'RECORDER_FAILED', message: 'Broken pipe', ...SHORTAGE };
+const UNSAVED = 'The recording could not be saved. Broken pipe. AvaNevis checks whether its audio can be recovered and offers that here.';
+const STARTED = Date.parse('2026-05-04T10:00:00Z');
+const THIS = { startedAtIso: '2026-05-04T09:59:58.000Z', approxBytes: 900 };
+const OLDER = { startedAtIso: '2026-05-03T08:00:00.000Z', approxBytes: 500 };
+
+/** The Record screen while it records session 4. `recovery` is what main says about interrupted recordings. */
+function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recordShown = true, recovery = { status: 'idle', candidates: [] } } = {}) {
+  const send = {};
+  const toasts = [];
+  const main = { stop, recovery, claimed: false };
+  const electronAPI = {
+    stopRecording: async () => (typeof main.stop === 'function' ? main.stop() : main.stop),
+    cancelRecording: async () => cancel,
+    getRecordingState: async () => ({ state: 'recording', sessionId: 4, startedAt: STARTED }),
+    listMeetings: async () => [], scanRecordings: async () => ({ added: 0 }), resumePendingTranscriptions: async () => ({}),
+    getRecordingRecoveryState: async () => {
+      const { candidates } = main.recovery;
+      const promptEligible = main.recovery.status === 'available' && !main.claimed;
+      if (promptEligible) main.claimed = true;
+      return { failed: [], ...main.recovery, totals: { count: candidates.length, approxBytes: 900 }, promptEligible };
+    },
+    recoverRecording: async () => ({ success: true }),
+    getRecordingTimeLeft: async () => ({ success: true, secondsLeft: 30, level: 'critical', sessionId: null }),
+  };
+  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingRecoveryStateChanged']) {
+    const handlers = [];
+    electronAPI[name] = (handler) => { handlers.push(handler); return () => {}; };
+    send[name] = (payload) => handlers.forEach((handler) => handler(payload));
+  }
+  const loaded = loadRendererPage({ electronAPI, globals: { setInterval: () => 1, setTimeout: () => 1 } });
+  const { page, run, set, document, byId } = loaded;
+  for (const name of ['button-icon', 'button-text']) {
+    const part = document.createElement('span');
+    part.className = name;
+    byId('record-btn').append(part);
+  }
+  if (recordShown) byId('record-tab').classList.add('active');
+  page.registerCleanup = () => {};
+  page.showQuestionDialog = async () => 'discard';
+  page.showAppToast = (message, variant) => { toasts.push([variant, message]); };
+  page.setupCaptureEvents();
+  page.setupRecordingRecoveryUi();
+  const running = (sessionId) => ({
+    recordingHydrated: true, isInitializing: false, recordingState: 'recording', activeRecordingSessionId: sessionId, recordingStartTime: STARTED,
+    audioVisualizer: { start() {}, stop() {}, setSourceMuted() {}, updateLevels() {} },
+  });
+  set(running(4));
+  const lines = page.ensureRecordCardLines();
+  let announced = 0;
+  const { replaceChildren } = lines.storage;
+  lines.storage.replaceChildren = (...nodes) => { if (nodes.length) announced += 1; replaceChildren(...nodes); };
+  const dismiss = () => lines.storage.querySelector('button');
+  return {
+    ...loaded, main, send, toasts, lines, dismiss,
+    /** The words of the notice, without its button. */
+    text: () => (dismiss() ? lines.storage.textContent.replace(dismiss().textContent, '') : lines.storage.textContent),
+    announced: () => announced,
+    logged: (text) => byId('progress-log').textContent.includes(text),
+    state: () => run('recordingState'),
+    stop: async () => { await page.stopRecording(); await settle(); },
+    fail: async (fields) => { send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_EXITED', message: 'Broken pipe', ...SHORTAGE, ...fields }); await settle(); },
+    warn: async (fields) => { send.onRecordingWarning({ sessionId: 4, type: 'disk_space', message: 'Low.', secondsLeft: 30, level: 'critical', ...fields }); await settle(); },
+    recovery: async (status, candidates, more) => { main.recovery = { status, candidates, ...more }; send.onRecordingRecoveryStateChanged({}); await settle(); },
+  };
+}
+
+test('a stop that failed for space is told once, on the Record card, and the log keeps the reason', async () => {
+  const page = open();
+  await page.stop();
+  assert.deepEqual([page.state(), page.text(), page.toasts], ['idle', SAFE, []]);
+  assert.deepEqual([page.announced(), page.lines.result.textContent, page.logged(UNSAVED)], [1, '', true]);
+  assert.equal(page.dismiss().getAttribute('aria-label'), 'Dismiss');
+
+  const unsafe = open({ stop: { ...REPLY, audioSafe: undefined } });
+  await unsafe.stop();
+  assert.deepEqual([unsafe.text(), unsafe.toasts], [FULL, []]);
+});
+
+test('without storageFull a failed stop and a failed recording are told as before', async () => {
+  for (const storageFull of [undefined, false, 'true', 1]) {
+    const stopped = open({ stop: { ...REPLY, storageFull } });
+    await stopped.stop();
+    assert.deepEqual([stopped.state(), stopped.text(), stopped.toasts], ['idle', '', [['error', UNSAVED]]]);
+    const failed = open();
+    await failed.fail({ storageFull });
+    assert.deepEqual([failed.state(), failed.text(), failed.toasts], ['idle', '', [['error', 'Recording failed: Broken pipe']]]);
+  }
+});
+
+test('a recording that ended because the storage filled gets the notice in the place of the alert', async () => {
+  const page = open();
+  await page.warn();
+  assert.match(page.text(), /^Storage is almost full\. Less than a minute left\./);
+  await page.warn({ type: 'recorder_exited', code: 'RECORDER_EXITED', message: 'Broken pipe' });
+  await page.fail();
+  assert.deepEqual([page.state(), page.text(), page.toasts, page.logged('Recording failed: Broken pipe')], ['idle', SAFE, [], true]);
+  // Messages that come late, and everything that draws the card again.
+  const before = page.announced();
+  await page.warn();
+  page.page.setRecordingState('idle');
+  page.document.fire('visibilitychange');
+  page.document.fire('change');
+  page.page.renderNextStopHint();
+  await settle();
+  assert.deepEqual([page.text(), page.announced()], [SAFE, before]);
+  assert.equal(page.lines.timeLeft.textContent, 'Less than a minute left', 'the time for the next recording still comes');
+});
+
+test('while another screen is open the same words are also a message', async () => {
+  const stopped = open({ recordShown: false });
+  await stopped.stop();
+  const failed = open({ recordShown: false });
+  await failed.fail();
+  for (const page of [stopped, failed]) assert.deepEqual([page.text(), page.toasts], [SAFE, [['error', SAFE]]]);
+});
+
+test('a recording whose audio was saved in spite of the failure gets no notice', async () => {
+  const page = open({ stop: { ...REPLY, audioPath: '/r/a.opus' } });
+  let saved = null;
+  page.page.transcribeAudio = async (options) => { saved = options.stopErrorNote; };
+  await page.stop();
+  assert.deepEqual([saved, page.text()], ['Broken pipe', '']);
+
+  const kept = open();
+  await kept.fail({ code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' });
+  assert.deepEqual([kept.text(), kept.toasts], ['', [['error', 'Not added.']]]);
+});
+
+test('the notice is only for the recording that is on the screen', async () => {
+  const other = open();
+  await other.fail({ sessionId: 3 });
+  assert.deepEqual([other.state(), other.text()], ['recording', '']);
+  const unnamed = open();
+  await unnamed.fail({ sessionId: undefined });
+  assert.equal(unnamed.text(), '', 'not known whose it is');
+
+  // The answer to an older stop comes when the next start has begun.
+  let answer;
+  const older = open({ stop: () => new Promise((resolve) => { answer = resolve; }) });
+  const stopped = older.page.stopRecording();
+  await settle();
+  older.page.createStartAttempt();
+  answer(REPLY);
+  await stopped;
+  await settle();
+  assert.equal(older.text(), '');
+
+  const discarded = open();
+  await discarded.page.discardRecording();
+  await settle();
+  await discarded.fail();
+  assert.deepEqual([discarded.state(), discarded.text()], ['idle', '']);
+});
+
+test('Dismiss takes the notice away and gives the focus to the Record button', async () => {
+  const page = open();
+  await page.stop();
+  page.dismiss().focus();
+  page.dismiss().click();
+  assert.deepEqual([page.text(), page.lines.storage.childNodes.length], ['', 0]);
+  assert.equal(page.document.activeElement, page.byId('record-btn'));
+});
+
+test('the notice stays through a start that fails and goes when the next recording runs', async () => {
+  const page = open();
+  await page.stop();
+  for (const state of ['starting', 'idle', 'starting', 'countdown', 'cancelling', 'idle', 'starting', 'countdown']) {
+    page.page.setRecordingState(state);
+    assert.equal(page.text(), SAFE, state);
+  }
+  page.set({ activeRecordingSessionId: 5 });
+  page.page.setRecordingState('recording');
+  assert.equal(page.text(), '');
+  await page.warn({ sessionId: 5 });
+  assert.match(page.text(), /^Storage is almost full\./, 'the place belongs to the running recording');
+  page.page.setRecordingState('stopping');
+  page.page.setRecordingState('idle');
+  assert.equal(page.text(), '');
+});
+
+test('the notice goes when its own recording was recovered, and not before', async () => {
+  const page = open({ recovery: { status: 'available', candidates: [OLDER] } });
+  await page.stop();
+  const steps = [
+    ['discovering', [OLDER]], ['available', [OLDER, THIS]], ['recovering', [OLDER, THIS]],
+    // The older one was recovered. This one needs more space.
+    ['error', [THIS], { failed: [{ candidateIndex: 0, code: 'RECOVERY_FAILED' }] }], ['available', [THIS]], ['recovering', [THIS]],
+  ];
+  for (const [status, candidates, more] of steps) {
+    await page.recovery(status, candidates, more);
+    assert.equal(page.text(), SAFE, status);
+  }
+  await page.recovery('error', [], { failed: [{ candidateIndex: null, code: 'DISCOVERY_FAILED' }] });
+  assert.equal(page.text(), SAFE, 'main could not look');
+  await page.recovery('idle', []);
+  assert.equal(page.text(), '');
+
+  const other = open({ recovery: { status: 'available', candidates: [OLDER] } });
+  await other.stop();
+  await other.recovery('idle', []);
+  assert.equal(other.text(), SAFE, 'an older recording was recovered, and this one is not listed yet');
+
+  const unknown = open({ recovery: { status: 'available', candidates: [OLDER] } });
+  unknown.set({ recordingStartTime: null });
+  await unknown.stop();
+  await unknown.recovery('idle', []);
+  assert.equal(unknown.text(), SAFE, 'without its start nothing is known about its recovery');
+
+  // Main can list the capture before it answers the stop.
+  const early = open({ recovery: { status: 'available', candidates: [THIS] } });
+  await early.stop();
+  await early.recovery('error', [OLDER], { failed: [{ candidateIndex: 0, code: 'RECOVERY_FAILED' }] });
+  assert.equal(early.text(), '', 'its own recovery succeeded');
+});

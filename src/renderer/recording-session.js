@@ -638,7 +638,9 @@ async function stopRecording() {
         });
         return;
       }
-      reportUnsavedRecording(result.message || result.code);
+      const reason = result.message || result.code;
+      if (typeof reportStorageFailure === 'function' && epoch === startRecordingEpoch && reportStorageFailure(result, describeUnsavedRecording(reason))) return;
+      reportUnsavedRecording(reason);
       setRecordingState('idle');
       return;
     }
@@ -694,8 +696,12 @@ function getShortReason(reason) {
   return line ? `${line}.` : '';
 }
 
+function describeUnsavedRecording(reason) {
+  return ['The recording could not be saved.', getShortReason(reason), UNSAVED_RECORDING_HINT].filter(Boolean).join(' ');
+}
+
 function reportUnsavedRecording(reason) {
-  setTranscriptMessage(['The recording could not be saved.', getShortReason(reason), UNSAVED_RECORDING_HINT].filter(Boolean).join(' '), true);
+  setTranscriptMessage(describeUnsavedRecording(reason), true);
 }
 
 /**
@@ -1233,10 +1239,9 @@ function setupCaptureEvents() {
     if (audioVisualizer) {
       audioVisualizer.stop();
     }
-    setTranscriptMessage(
-      failure.code === 'RECORDING_HISTORY_SAVE_FAILED' ? failure.message : `Recording failed: ${failure.message}`,
-      true,
-    );
+    const message = failure.code === 'RECORDING_HISTORY_SAVE_FAILED' ? failure.message : `Recording failed: ${failure.message}`;
+    if (typeof reportStorageFailure === 'function' && isRunningRecording(failure.sessionId) && reportStorageFailure(failure, message)) return;
+    setTranscriptMessage(message, true);
     setRecordingState('idle');
     if (failure.code === 'RECORDING_HISTORY_SAVE_FAILED') {
       lookForUnsavedRecording().catch((error) => {

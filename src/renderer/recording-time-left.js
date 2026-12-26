@@ -31,8 +31,9 @@ function showRecordingTimeLeft(source) {
 function showStorageAlert(secondsLeft) {
   const alert = window.recordingTimeLeftHelpers.describeStorageAlert(secondsLeft);
   if (!alert) {
+    // Without an alert, the place can hold the notice about a recording that was not saved.
+    if (storageAlert) setRecordCardLine('storage', null);
     storageAlert = null;
-    setRecordCardLine('storage', null);
   } else if (!storageAlert || (alert.isLastMinute && !storageAlert.saidLastMinute)) {
     const time = document.createElement('span');
     time.textContent = alert.timeLeft;

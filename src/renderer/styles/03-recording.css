@@ -503,6 +503,20 @@
   color: var(--amber);
 }
 
+.record-storage-unsaved {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+/* On the first line of the words, and in their color. */
+.record-storage-unsaved .record-result-dismiss {
+  flex: none;
+  margin: -5px -4px -5px 0;
+  color: inherit;
+}
+
 /* The result of the last recording. */
 .record-result:not(:empty) {
   display: flex;
