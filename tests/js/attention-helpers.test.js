@@ -25,7 +25,7 @@ test('nothing to say gives no row', () => {
 
 test('a recording that was cut off has its facts and its own Recover', () => {
   const row = one({ captures: [capture('recoverable', 'a', { approxDurationSeconds: 42 * 60 })] });
-  assert.deepEqual(said(row), ['A recording was cut off before it was saved', 'It is not in History yet. Recover saves its audio to History.']);
+  assert.deepEqual(said(row), ['A recording was cut off before it was saved', 'It may not be in History yet. Recover saves its audio to History.']);
   assert.equal(row.facts.length, 3);
   assert.match(row.facts[0], /^Started .*2026/);
   assert.deepEqual(row.facts.slice(1), ['about 42 min', '648 MB']);

@@ -95,7 +95,7 @@
     if (kind === 'recoverable') {
       const failure = state.recoveringName === folderName ? null : state.failures.get(folderName) || capture.failure || null;
       return row(kind, folderName, 'A recording was cut off before it was saved',
-        'It is not in History yet. Recover saves its audio to History.',
+        'It may not be in History yet. Recover saves its audio to History.',
         { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
     }
     if (kind === 'unreadable') {
