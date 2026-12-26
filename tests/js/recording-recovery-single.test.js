@@ -19,7 +19,8 @@ const capture = (name) => ({
 /** `answers` gives the outcome of each capture: true, or the message of its failure. */
 function open({ listed = ['a', 'b', 'c'], answers = {}, scan = async () => ({}), listFails = false } = {}) {
   const userData = makeTempDir('avanevis-single-recovery-');
-  const main = { listed, answers, listFails, recovered: [], lists: 0, scans: 0, quitting: false };
+  // With `held` a call to Python answers only when the test takes its function from the list and calls it.
+  const main = { listed, answers, listFails, recovered: [], lists: 0, scans: 0, quitting: false, held: null };
   const channels = new Map();
   const gate = createRecordingsMaintenanceGate({ scanWaitMs: 50 });
   const service = createRecorderService({
@@ -43,7 +44,9 @@ function open({ listed = ['a', 'b', 'c'], answers = {}, scan = async () => ({}),
           ? { success: true, recovered: [{ captureDir, audioPath: `C:\\data\\recordings\\${name}.opus`, duration: 1 }], failed: [] }
           : { success: false, recovered: [], failed: [{ captureDir, code: 'RECOVERY_FAILED', message: answer }] };
       }
-      setImmediate(() => { proc.stdout.emit('data', JSON.stringify(reply)); proc.emit('close', 0); });
+      const finish = () => setImmediate(() => { proc.stdout.emit('data', JSON.stringify(reply)); proc.emit('close', 0); });
+      if (main.held) main.held.push(finish);
+      else finish();
       return proc;
     },
     sendToRenderer() {},
@@ -156,16 +159,71 @@ test('while a recovery runs, another one is refused', async () => {
   assert.deepEqual(main.recovered, ['a', 'b', 'c']);
 });
 
-test('concurrent discoverInterruptedCaptures calls coalesce into one discovery process', async () => {
-  const { service, main, waiting } = open({ listed: ['a', 'b'] });
-  const [first, second] = await Promise.all([
-    service.discoverInterruptedCaptures(),
-    service.discoverInterruptedCaptures(),
-  ]);
+const turns = async (count = 5) => { for (let i = 0; i < count; i += 1) await new Promise(setImmediate); };
+
+test('a look that is asked for while one runs begins after it, and all who wait share it', async () => {
+  const { service, main, waiting } = open({ listed: [] });
+  main.held = [];
+  const atStart = service.discoverInterruptedCaptures();
+  // The first look has read the folder. Then a recorder dies.
+  main.listed = ['crashed'];
+  const later = [service.discoverInterruptedCaptures(), service.discoverInterruptedCaptures()];
+  await turns();
+  assert.equal(main.lists, 1, 'never two at the same time');
+  main.held.shift()();
+  assert.deepEqual((await atStart).candidates, []);
+  await turns();
+  assert.equal(main.lists, 2);
+  main.held.shift()();
+  for (const state of await Promise.all(later)) assert.deepEqual(state.candidates.map((c) => c.captureName), ['crashed.capture']);
+  assert.deepEqual([main.lists, waiting()], [2, ['crashed.capture']]);
+});
+
+test('a recording that failed while a look ran can be recovered by its name', async () => {
+  const { service, main, recover } = open({ listed: [] });
+  main.held = [];
+  const atStart = service.discoverInterruptedCaptures();
+  main.listed = ['crashed'];
+  const reply = recover({ captureName: 'crashed.capture' });
+  const finishFirst = main.held.shift();
+  main.held = null;
+  finishFirst();
+  await atStart;
+  assert.deepEqual([await reply, main.lists], [{ success: true, recovered: 1, failed: 0, audioPath: 'C:\\data\\recordings\\crashed.opus' }, 2]);
+});
+
+test('a recovery waits for a look that runs, and a recording that failed keeps its place', async () => {
+  const { service, main, recover, waiting } = open({ listed: ['a'], answers: { a: 'disk full' } });
+  await service.discoverInterruptedCaptures();
+  main.listed = ['a', 'b'];
+  main.held = [];
+  const look = service.discoverInterruptedCaptures();
+  const reply = recover({ captureName: 'a.capture' });
+  await turns();
+  assert.deepEqual([main.recovered, main.held.length], [[], 1]);
+  const finishLook = main.held.shift();
+  main.held = null;
+  finishLook();
+  await look;
+  assert.equal((await reply).code, 'RECOVERY_FAILED');
+  assert.deepEqual([waiting(), Object.keys(service.getRecoveryFailures())], [['a.capture', 'b.capture'], ['a.capture']]);
+});
+
+test('a look that is asked for during a recovery begins after it and does not offer what was saved', async () => {
+  const { service, main, recover, waiting } = open({ listed: ['a'] });
+  await service.discoverInterruptedCaptures();
+  main.held = [];
+  const reply = recover({ captureName: 'a.capture' });
+  await turns();
+  assert.equal((await service.discoverInterruptedCaptures()).status, 'recovering');
   assert.equal(main.lists, 1);
-  assert.deepEqual(first.candidates.map((c) => c.captureName), ['a.capture', 'b.capture']);
-  assert.deepEqual(second.candidates.map((c) => c.captureName), ['a.capture', 'b.capture']);
-  assert.deepEqual(waiting(), ['a.capture', 'b.capture']);
+  main.listed = ['b'];
+  const finishRecovery = main.held.shift();
+  main.held = null;
+  finishRecovery();
+  assert.equal((await reply).success, true);
+  await turns();
+  assert.deepEqual([main.lists, waiting()], [2, ['b.capture']]);
 });
 
 test('all recordings asked for while one is recovered are not reported as recovered', async () => {

@@ -206,16 +206,30 @@ function createCaptureRecovery(context) {
     });
   }
 
-  async function discoverInterruptedCaptures({ unrefTimeout = false } = {}) {
-    if (recorderState.recoveryStatus === 'recovering') {
+  // One look or one recovery at a time: each writes the list of waiting recordings.
+  let runningLook = null;
+  let nextLook = null;
+  let batchRuns = false;
+  let lookIsOwed = false;
+
+  /**
+   * Looks for interrupted recordings. A look that runs already may have read the folder before the recording
+   * of this caller was left there, so the caller gets the next one, which all who wait share.
+   */
+  async function discoverInterruptedCaptures(options = {}) {
+    if (batchRuns) {
+      lookIsOwed = true;
       return buildRecoveryStateSnapshot();
     }
-    if (!recorderState.recoveryDiscoveryPromise) {
-      recorderState.recoveryDiscoveryPromise = runDiscovery(unrefTimeout).finally(() => {
-        recorderState.recoveryDiscoveryPromise = null;
+    if (runningLook) {
+      nextLook ??= runningLook.then(() => {
+        nextLook = null;
+        return discoverInterruptedCaptures(options);
       });
+      return nextLook;
     }
-    return recorderState.recoveryDiscoveryPromise;
+    runningLook = runDiscovery(options.unrefTimeout === true).finally(() => { runningLook = null; });
+    return runningLook;
   }
 
   async function runDiscovery(unrefTimeout) {
@@ -440,6 +454,23 @@ function createCaptureRecovery(context) {
     if (refusal) {
       return refusal;
     }
+    while (nextLook || runningLook) {
+      // eslint-disable-next-line no-await-in-loop
+      await (nextLook || runningLook);
+    }
+    batchRuns = true;
+    try {
+      return await recoverBatch(captureName);
+    } finally {
+      batchRuns = false;
+      if (lookIsOwed) {
+        lookIsOwed = false;
+        void discoverInterruptedCaptures({ unrefTimeout: true });
+      }
+    }
+  }
+
+  async function recoverBatch(captureName) {
     if (!recordingsMaintenanceGate) {
       return {
         success: false,
@@ -459,7 +490,7 @@ function createCaptureRecovery(context) {
       };
     }
 
-    // Re-check after any scan wait.
+    // Also after the wait for a look and for a scan.
     const lateRefusal = refuseWhileBusy();
     if (lateRefusal) {
       recordingsMaintenanceGate.release('recovery');
