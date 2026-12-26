@@ -346,6 +346,18 @@ test('a seek during a sample ends it and counts from the place of the recording'
   }
 });
 
+test('a player that waits to be put back after a failed delete keeps its place through a sample, and stays paused', async () => {
+  const view = player();
+  view.open('a.opus', 0);
+  let started = 0;
+  view.page.seekMeetingAudio(1800, { afterSeek: () => { started += 1; } });
+  view.sample().click();
+  view.audio.ready();
+  await settle();
+  view.audio.at(30);
+  assert.deepEqual([view.audio.currentTime, view.audio.paused, started], [1800, true, 0]);
+});
+
 test('another recording that is opened during a sample starts at its own beginning', async () => {
   const view = player();
   view.open();

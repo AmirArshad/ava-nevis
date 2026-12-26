@@ -63,6 +63,9 @@ function seekMeetingAudio(targetSeconds, { player, afterSeek } = {}) {
   pendingAudioSeekCleanup = () => {
     audioPlayer.removeEventListener('loadedmetadata', onLoadedMetadata);
   };
+  pendingAudioSeekCleanup.seconds = numeric;
+  /** Asks for the same place again, without starting anything. */
+  pendingAudioSeekCleanup.askAgain = () => seekMeetingAudio(numeric, { player, afterSeek: afterSeek && (() => {}) });
 }
 
 function playSpeakerSample(button, player, sample, updateButton) {
@@ -76,7 +79,9 @@ function playSpeakerSample(button, player, sample, updateButton) {
     ? sample.endSec : sample.startSec + 5;
   const endSec = Math.min(rawEndSec, sample.startSec + MAX_SPEAKER_SAMPLE_PLAYBACK_SEC);
   // The recording plays through the same element. It waits here, paused, and is put back when the sample ends.
-  const recordingSeconds = player.currentTime;
+  // Before the audio has loaded, it is on its way to the place that a citation or a time asked for.
+  const waitingSeek = pendingAudioSeekCleanup;
+  const recordingSeconds = waitingSeek ? waitingSeek.seconds : player.currentTime;
   const stop = () => {
     stopSpeakerPreview = null;
     pendingAudioSeekCleanup?.();
@@ -87,7 +92,8 @@ function playSpeakerSample(button, player, sample, updateButton) {
     player.removeEventListener('error', stop);
     player.pause();
     player.playbackRate = player.defaultPlaybackRate; // The speed that was chosen for the recording.
-    if (player.currentTime !== recordingSeconds) player.currentTime = recordingSeconds;
+    if (waitingSeek) waitingSeek.askAgain();
+    else if (player.currentTime !== recordingSeconds) player.currentTime = recordingSeconds;
     updateButton(false);
   };
   stop.player = player;

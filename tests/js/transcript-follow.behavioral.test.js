@@ -498,6 +498,64 @@ test('a voice sample marks nothing, scrolls nothing and does not turn following 
   assert.deepEqual([view.current(), view.audio.currentTime], [[2], 30], 'a step goes on from the recording');
 });
 
+/** A recording that is opened by a citation at 1:00, whose audio has not loaded yet, and the sample of a speaker. */
+async function citedBeforeLoading() {
+  const view = await open();
+  view.audio.readyState = 0;
+  view.audio.duration = NaN;
+  await view.page.openMeetingAtTimestamp('m1', 60);
+  const load = async () => { Object.assign(view.audio, { readyState: 1, duration: 600 }); view.audio.fire('loadedmetadata'); await settle(); };
+  const cited = () => view.segments().findIndex((segment) => segment.classList.contains('is-citation-highlight'));
+  const seconds = () => view.page.__getRecordingPlayback().seconds;
+  return { ...view, load, cited, seconds };
+}
+
+test('a sample that is played before the audio has loaded does not cancel the jump to a citation', async () => {
+  const view = await citedBeforeLoading();
+  const preview = await view.sample(20);
+  assert.equal(view.seconds(), 60, 'the recording is where the citation sent it');
+  await view.load();
+  assert.deepEqual([view.audio.currentTime, view.audio.paused, view.seconds()], [20, false, 60], 'the sample plays');
+  preview.click();
+  assert.deepEqual([view.audio.currentTime, view.audio.paused, view.cited(), view.current()], [60, true, 5, [5]]);
+  await view.press();
+  view.play(61);
+  assert.deepEqual([view.audio.currentTime, view.current()], [61, [5]]);
+});
+
+test('the jump to a citation also survives samples that end before the audio has loaded', async () => {
+  const ways = {
+    'a second click': (view, preview) => preview.click(),
+    'another sample': async (view) => { (await view.sample(40)).click(); },
+    'an error, and "Try again"': (view) => {
+      Object.assign(view.audio, { error: { code: 4, message: 'Format error' } });
+      view.audio.fire('error');
+      view.document.querySelector('.audio-player-section').querySelector('.cap-retry-btn').click();
+    },
+  };
+  for (const [way, end] of Object.entries(ways)) {
+    const view = await citedBeforeLoading();
+    await end(view, await view.sample(20));
+    view.audio.readyState = 0;
+    await view.load();
+    assert.deepEqual([view.audio.currentTime, view.audio.paused, view.current()], [60, true, [5]], way);
+  }
+});
+
+test('what the person asks for after such a sample counts, and not the citation', async () => {
+  const view = await citedBeforeLoading();
+  await view.sample(20);
+  view.page.seekMeetingAudio(100);
+  await view.load();
+  assert.deepEqual([view.audio.currentTime, view.current()], [100, [9]]);
+
+  const other = await citedBeforeLoading();
+  await other.sample(20);
+  await other.select('m2');
+  await other.load();
+  assert.deepEqual([other.audio.currentTime, other.current()], [0, []]);
+});
+
 test('Play and Next go on from the recording after a sample', async () => {
   const view = await open({ transcript: timed(40) });
   await view.press();
