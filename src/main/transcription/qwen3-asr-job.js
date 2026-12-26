@@ -37,6 +37,7 @@ const {
   resolveQwen3AsrDeviceAdmission,
 } = require('../qwen3-asr-runtime');
 const { resolveJailedQwen3AsrTempRoot } = require('./qwen3-asr-temp');
+const { TRANSCRIPT_CHANGED } = require('./transcript-replacement');
 
 function createQwen3AsrJob(context) {
   const {
@@ -412,6 +413,7 @@ function createQwen3AsrJob(context) {
           attemptId: jobRequest.attemptId,
           candidatePath: qwen3AsrJobState.candidatePath,
           ...(qwen3AsrJobState.captionsCandidatePath ? { captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath } : {}),
+          ...(qwen3AsrJobState.replacementStamp ? { replacementStamp: qwen3AsrJobState.replacementStamp } : {}),
           result: {
             ...jobRequest,
             engine: ENGINE_QWEN3_ASR,
@@ -501,7 +503,7 @@ function createQwen3AsrJob(context) {
           jobRequest.attemptId,
           userCancelled
             ? USER_CANCELLED_TRANSCRIPTION_ERROR
-            : sanitizeTranscriptionError(error.code || error.message),
+            : sanitizeTranscriptionError(error.code === TRANSCRIPT_CHANGED ? error.message : error.code || error.message),
         );
         if (failed?.transcriptionStatus === 'failed') safeToRemove = true;
       } catch (_) {
@@ -558,9 +560,11 @@ function createQwen3AsrJob(context) {
     request,
     epoch = getJobEpoch(meetingId),
     attemptToken = null,
+    replacementStamp = null,
   }) {
     const jobRequest = Object.freeze({ ...request });
     const qwen3AsrJobState = {
+      replacementStamp,
       candidatePath: null,
       captionsCandidatePath: null,
       completed: false,

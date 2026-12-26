@@ -98,6 +98,7 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
     renderActivityList() {},
     syncMeetingInList() {},
     buildOrdinaryRetryOptions: (id) => ({ meetingId: id }),
+    findMeetingById: () => null,
     describeRetryRun: () => '…',
     fetchMeetingDetailsCoalesced: async () => null,
     clearInFlightQueueHistoryRefresh() {
@@ -106,6 +107,7 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
     },
   });
   vm.runInContext(extractTopLevelFunctionSource(appSource, 'loadMeetingHistory'), context);
+  vm.runInContext(extractTopLevelFunctionSource(appSource, 'retryTranscriptionAskingFirst'), context);
   vm.runInContext(extractTopLevelFunctionSource(appSource, 'retranscribeMeetingForCaptions'), context);
 
   // Start an in-flight queue-triggered refresh.

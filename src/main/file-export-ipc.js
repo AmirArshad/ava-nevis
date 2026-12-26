@@ -12,6 +12,7 @@
 const { randomUUID } = require('crypto');
 const { promisify } = require('util');
 const {
+  NEW_TIMINGS_COST,
   VALID_EXPORT_FORMATS,
   applySpeakerNamesToMarkdown,
   convertTranscriptMarkdownToPlainText,
@@ -332,7 +333,7 @@ function createFileExportIpc(deps) {
       return {
         ok: false,
         code: 'CAPTIONS_MISSING',
-        error: 'Subtitles require exact segment timings. Re-transcribe from the saved audio to generate them.',
+        error: `Subtitles require exact segment timings. ${NEW_TIMINGS_COST}`,
       };
     }
 
@@ -346,7 +347,7 @@ function createFileExportIpc(deps) {
       return {
         ok: false,
         code: 'CAPTIONS_MISSING',
-        error: 'Subtitles require exact segment timings. Re-transcribe from the saved audio to generate them.',
+        error: `Subtitles require exact segment timings. ${NEW_TIMINGS_COST}`,
       };
     }
 
@@ -357,7 +358,7 @@ function createFileExportIpc(deps) {
       return {
         ok: false,
         code: 'CAPTIONS_INVALID',
-        error: 'Saved caption timing data could not be read. Re-transcribe from the saved audio to regenerate subtitle timings.',
+        error: `Saved caption timing data could not be read. ${NEW_TIMINGS_COST}`,
       };
     }
 

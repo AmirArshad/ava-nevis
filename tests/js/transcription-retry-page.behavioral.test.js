@@ -575,3 +575,147 @@ test('agreeing to one move to the processor is no answer for another move or ano
     assert.deepEqual([retry.selection.allowCpu, retry.engineChanged], [true, named], `${id} ${asked}`);
   }
 });
+
+const REFUSAL = {
+  success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { speakerNameCount: 3, textEdited: true, stamp: 'stamp-1' },
+};
+const NAMED = { transcript: '# Standup\n\n**Speaker 1**\n\nHello.', transcriptionResult: { transcriptHash: 'sha256:0' }, audioPath: 'a.wav' };
+
+/** The question on the screen, or null. */
+const question = (view) => {
+  const dialog = view.page.document.body.children.find((element) => element.classList.contains('question-dialog'));
+  if (!dialog) return null;
+  const buttons = dialog.querySelectorAll('button');
+  return {
+    texts: dialog.querySelectorAll('p').map((line) => line.textContent),
+    labels: buttons.map((button) => button.textContent),
+    focused: view.page.document.activeElement?.textContent,
+    press: async (label) => { buttons.find((button) => button.textContent === label).click(); await settle(); await settle(); },
+  };
+};
+const windowOpen = (view) => !view.byId('transcript-export-modal').classList.contains('hidden');
+
+const CALLERS = {
+  History: async (view) => { await view.page.selectMeeting('7'); void view.page.retryMeetingTranscription(); },
+  Activity: async (view) => { void view.page.retryActivityTranscription('7'); },
+  'the export window': async (view) => {
+    view.page.setupTranscriptExportDialog();
+    view.page.openTranscriptExportDialog({ suggestedName: 'Standup', content: 'text', meeting: view.stored.get('7') });
+    view.byId('transcript-export-retranscribe-btn').click();
+  },
+};
+
+/** One caller up to the question that main's refusal brings. */
+async function askedBy(caller, meeting = failed(NAMED)) {
+  const view = open({ meeting });
+  view.byId('transcript-export-modal').classList.add('hidden');
+  await CALLERS[caller](view);
+  await settle();
+  assert.equal(question(view), null, 'nothing is asked before main says what would be lost');
+  view.retries[0].resolve(REFUSAL);
+  await settle();
+  return view;
+}
+
+test('every Retry asks before it replaces names or edited text, and sends back what was shown', async () => {
+  for (const caller of Object.keys(CALLERS)) {
+    const view = await askedBy(caller);
+    const asked = question(view);
+    assert.deepEqual(asked.texts, ['Standup', '3 speaker names and your changes to the text will be lost.'], caller);
+    assert.deepEqual(asked.labels, ['Cancel', 'Save a copy first', 'Replace transcript']);
+    assert.equal(asked.focused, 'Cancel');
+
+    // The names changed while the question was open, so main refuses once more and the user sees the new state.
+    await asked.press('Replace transcript');
+    assert.equal(view.retryOptions()[1].replacementStamp, 'stamp-1');
+    view.retries[1].resolve({ ...REFUSAL, replacement: { speakerNameCount: 1, textEdited: false, stamp: 'stamp-2' } });
+    await settle();
+    assert.deepEqual(question(view).texts, ['Standup', '1 speaker name will be lost.']);
+    await question(view).press('Replace transcript');
+    assert.equal(view.retryOptions()[2].replacementStamp, 'stamp-2');
+    assert.deepEqual({ ...view.retryOptions()[2], replacementStamp: undefined }, { ...view.retryOptions()[0], replacementStamp: undefined }, 'the engine of the Retry stays');
+    view.retries[2].resolve({ meeting: { id: '7' } });
+    await settle(); await settle();
+    assert.equal(question(view), null);
+    assert.ok(view.logs.some((line) => /completed\.$/.test(line)), caller);
+  }
+});
+
+test('Cancel keeps the transcript, starts nothing and gives the button back', async () => {
+  for (const caller of Object.keys(CALLERS)) {
+    const view = await askedBy(caller);
+    await question(view).press('Cancel');
+    assert.equal(view.retries.length, 1, caller);
+    assert.equal(view.logs.some((line) => /completed|failed/i.test(line)), false, view.logs.join());
+    assert.match(view.logs.at(-1), /stays as it is/);
+    if (caller === 'History') assert.deepEqual([view.button.disabled, view.button.textContent], [false, 'Retry with Qwen3-ASR 0.6B']);
+    if (caller === 'the export window') {
+      const again = view.byId('transcript-export-retranscribe-btn');
+      assert.deepEqual([windowOpen(view), again.disabled, again.textContent], [true, false, 'Re-transcribe from audio']);
+    }
+  }
+});
+
+test('"Save a copy first" opens the export window of that recording, or returns to the open one', async () => {
+  for (const caller of Object.keys(CALLERS)) {
+    const view = await askedBy(caller);
+    const before = view.run('activeTranscriptExportContext');
+    await question(view).press('Save a copy first');
+    assert.equal(view.retries.length, 1, 'nothing is replaced');
+    assert.equal(windowOpen(view), true, caller);
+    const context = view.run('activeTranscriptExportContext');
+    assert.equal(context.meetingId, '7');
+    if (caller === 'the export window') assert.equal(context, before, 'the same window');
+    else assert.equal(context.content, NAMED.transcript);
+  }
+});
+
+test('a transcript that cannot be read is named where the user is, and nothing counts as finished', async () => {
+  for (const caller of Object.keys(CALLERS)) {
+    const view = open({ meeting: failed(NAMED) });
+    const toasts = [];
+    view.page.showAppToast = (...args) => { toasts.push(args); };
+    await CALLERS[caller](view);
+    await settle();
+    view.retries[0].resolve({ success: false, code: 'TRANSCRIPT_NOT_READABLE', error: 'It could not be read.' });
+    await settle();
+    assert.deepEqual(plain(toasts), [['It could not be read.', 'error']], caller);
+    assert.equal(view.logs.some((line) => /completed/.test(line)), false);
+  }
+});
+
+test('a question that is already open is not pushed away by one that comes late', async () => {
+  const view = await askedBy('Activity');
+  void view.page.retryActivityTranscription('8');
+  await settle();
+  view.retries[1].resolve(REFUSAL);
+  await settle(); await settle();
+  assert.equal(question(view).texts[0], 'Standup');
+  assert.match(view.logs.at(-1), /The transcript of Other stays as it is/);
+  await question(view).press('Replace transcript');
+  assert.deepEqual(view.retryOptions().slice(2).map((options) => [options.meetingId, options.replacementStamp]), [['7', 'stamp-1']]);
+});
+
+test('a waiting recording that main left for the user says so everywhere, and Retry is offered', async () => {
+  const held = waiting({ ...NAMED, transcriptionRequest: { engine: 'parakeet', language: 'en' } });
+  const row = { ...held, transcript: undefined };
+  const view = open({ meeting: held, parakeet: { status: 'ready' }, activeEngine: 'parakeet' });
+  view.set({ meetings: [row] });
+  const push = (waitingForUser, seq) => view.page.applyTranscriptionQueueState({ jobs: [], waitingForUser, busyCount: 0, seq });
+  push([], 1);
+  await view.page.selectMeeting('7');
+  assert.match(view.pane(), /Awaiting transcription/);
+  assert.equal(view.byId('resume-pending-banner').style.display, 'flex');
+
+  push(['7'], 2);
+  assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
+  assert.match(view.pane(), /still has its earlier transcript/);
+  assert.equal(view.byId('resume-pending-banner').style.display, 'none');
+  assert.match(view.byId('meeting-list').textContent, /Waiting for you/);
+  assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.waits_for_answer);
+  assert.ok(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry'));
+  assert.equal(view.button.textContent, 'Retry transcription');
+
+  push([], 3);
+  assert.match(view.byId('meeting-list').textContent, /Awaiting transcription/);
+});

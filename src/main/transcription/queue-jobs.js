@@ -183,6 +183,7 @@ function createQueueJobs(context) {
         await terminateActiveTranscriptionComputeJobs(id);
       }
 
+      transcriptionQueueState.waitingForUser.delete(id);
       if (job) {
         removeQueueJob(transcriptionQueueState, id, { clearCancelFlag: false });
         publishTranscriptionQueueState();
@@ -296,6 +297,7 @@ function createQueueJobs(context) {
       throw error;
     }
 
+    transcriptionQueueState.waitingForUser.delete(meetingId);
     upsertQueueJob(transcriptionQueueState, {
       meetingId,
       status: QUEUE_JOB_STATUSES.queued,
@@ -332,13 +334,14 @@ function createQueueJobs(context) {
     return promise;
   }
 
-  function getMeetingDetails(meetingId, registerProcess = null) {
+  function getMeetingDetails(meetingId, { withReplacement = false } = {}, registerProcess = null) {
     const recordingsDir = getRecordingsDir();
     return new Promise((resolve, reject) => {
       let python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
         'get',
         meetingId,
+        ...(withReplacement ? ['--with-replacement'] : []),
       ]), { cwd: pythonConfig.backendPath });
       if (typeof registerProcess === 'function') {
         python = registerProcess(python);
@@ -369,15 +372,15 @@ function createQueueJobs(context) {
   /**
    * Bounded meeting lookup. Every meeting_manager child spawned inside the
    * compute-queue slot must be wall-clocked so a hung child cannot wedge the
-   * queue (AGENTS.md compute-queue invariant).
+   * queue (AGENTS.md compute-queue invariant). `withReplacement` adds what a new transcript would remove.
    */
-  function lookupMeetingById(meetingId) {
+  function lookupMeetingById(meetingId, options = {}) {
     return runWallClockComputeAction({
       timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
       label: 'Meeting lookup',
       meetingId,
       terminateProcess: terminateProcessBestEffort,
-      action: (registerProcess) => getMeetingDetails(meetingId, registerProcess),
+      action: (registerProcess) => getMeetingDetails(meetingId, options, registerProcess),
     });
   }
 

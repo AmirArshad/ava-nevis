@@ -18,6 +18,7 @@ const RECORDING_STATUS_LABELS = Object.freeze({
   languageUnavailable: 'Can’t transcribe language',
   failed: 'Transcription failed',
   waitsForUser: 'Not transcribed',
+  waitsForAnswer: 'Waiting for you',
   pending: 'Awaiting transcription',
 });
 
@@ -314,7 +315,7 @@ function createMeetingListItem(meeting) {
     let status = meeting.transcriptionStatus === 'failed' ? 'failed' : 'pending';
     if (audioOnly) status = 'audioOnly';
     else if (languageUnavailable) status = 'languageUnavailable';
-    else if (waitsForUser) status = 'waitsForUser';
+    else if (waitsForUser) status = isFirstTranscription(meeting) ? 'waitsForUser' : 'waitsForAnswer';
     statusTag.textContent = RECORDING_STATUS_LABELS[status];
     metaRow.append(date, duration, statusTag);
     if (tagPill) metaRow.appendChild(tagPill);

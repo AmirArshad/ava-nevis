@@ -27,6 +27,7 @@ const {
   vadDir: parakeetVadDir,
 } = require('../parakeet-setup');
 const { PARAKEET_SUPPORTED_LANGUAGES, getAdapterSpec } = require('../transcription-engine-catalog');
+const { TRANSCRIPT_CHANGED } = require('./transcript-replacement');
 const {
   buildParakeetBootstrapArgs,
   buildParakeetDeviceProbeArgs,
@@ -673,6 +674,7 @@ function createParakeetJob(context) {
         return commitTranscriptionAttempt(meetingId, {
           attemptId: jobRequest.attemptId, candidatePath: parakeetJobState.candidatePath,
           ...(parakeetJobState.captionsCandidatePath ? { captionsCandidatePath: parakeetJobState.captionsCandidatePath } : {}),
+          ...(parakeetJobState.replacementStamp ? { replacementStamp: parakeetJobState.replacementStamp } : {}),
           result: {
             ...jobRequest,
             language: childResult.detectedLanguage
@@ -822,7 +824,7 @@ function createParakeetJob(context) {
       try {
         const failed = await failTranscriptionAttempt(meetingId, jobRequest.attemptId,
           userCancelled || deleted ? USER_CANCELLED_TRANSCRIPTION_ERROR
-            : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY'
+            : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY' || error.code === TRANSCRIPT_CHANGED
               ? error.message : error.code || error.message));
         if (parakeetJobState.commitDispatched && failed?.transcriptionStatus === 'failed') {
           await removeParakeetCandidate({ parakeetJobState });
@@ -866,9 +868,11 @@ function createParakeetJob(context) {
     request,
     epoch = getJobEpoch(meetingId),
     attemptToken = null,
+    replacementStamp = null,
   }) {
     const jobRequest = Object.freeze({ ...request });
     const parakeetJobState = {
+      replacementStamp,
       candidatePath: null,
       captionsCandidatePath: null,
       commitDispatched: false,

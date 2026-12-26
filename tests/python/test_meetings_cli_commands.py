@@ -82,7 +82,8 @@ ADD_DEFAULTS = {
 CALLS = {
     "list": (("list",), "list_meetings", (), {}),
     "scan": (("scan",), "scan_and_sync_recordings", (), {}),
-    "get": (("get", "m1"), "get_meeting", ("m1",), {}),
+    "get": (("get", "m1"), "get_meeting", ("m1",), {"with_replacement": False}),
+    "get with replacement": (("get", "m1", "--with-replacement"), "get_meeting", ("m1",), {"with_replacement": True}),
     "update nothing": (("update", "m1"), "update_meeting", ("m1",), UPDATE_DEFAULTS),
     "update everything": (
         ("update", "m1", "--title", "", "--tag", "", "--speaker-names-json", '{"S": null}',
@@ -108,12 +109,12 @@ CALLS = {
     "commit": (
         COMMIT, "commit_transcription_attempt", ("m1",),
         {"attempt_id": "a1", "candidate_path": "c.md", "result": {"r": 1}, "cancel_generation": 2,
-         "delete_generation": 3, "captions_candidate_path": None},
+         "delete_generation": 3, "captions_candidate_path": None, "replacement_stamp": None},
     ),
     "commit with captions": (
-        (*COMMIT, "--captions-candidate", "c.json"), "commit_transcription_attempt", ("m1",),
+        (*COMMIT, "--captions-candidate", "c.json", "--replacement-stamp", "s"), "commit_transcription_attempt", ("m1",),
         {"attempt_id": "a1", "candidate_path": "c.md", "result": {"r": 1}, "cancel_generation": 2,
-         "delete_generation": 3, "captions_candidate_path": "c.json"},
+         "delete_generation": 3, "captions_candidate_path": "c.json", "replacement_stamp": "s"},
     ),
     "update transcription nothing": (
         ("update-transcription", "m1"), "update_transcription", ("m1",), TRANSCRIPTION_DEFAULTS,

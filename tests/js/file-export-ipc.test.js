@@ -524,8 +524,8 @@ test('renderer export modal markup, script order, and summary/transcript save wi
   assert.doesNotMatch(summarySaveFn, /openTranscriptExportDialog/);
   assert.doesNotMatch(summarySaveFn, /\bformat\s*:/);
 
-  const meetingTranscriptSaveFn = extractTopLevelFunctionSource(appJs, 'saveMeetingTranscriptToFile');
-  assert.ok(meetingTranscriptSaveFn, 'missing saveMeetingTranscriptToFile');
+  const meetingTranscriptSaveFn = extractTopLevelFunctionSource(appJs, 'openTranscriptExportForMeeting');
+  assert.ok(meetingTranscriptSaveFn, 'missing openTranscriptExportForMeeting');
   assert.match(meetingTranscriptSaveFn, /openTranscriptExportDialog\(/);
 
   const controlsFn = extractTopLevelFunctionSource(appJs, 'updateTranscriptExportSubtitleControls');

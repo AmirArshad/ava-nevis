@@ -201,6 +201,8 @@ test('a failed commit keeps the files unless saving the failure proves it was no
     ['not saved, with a code', (job) => job.fail('no reply', 'E_COMMIT'), notSaved, { ...failed('E_COMMIT', 'E_COMMIT'), clean: true }],
     ['not saved, out of memory', (job) => job.fail('Use a smaller model.', 'PARAKEET_OUT_OF_MEMORY'), notSaved,
       { ...failed('Use a smaller model.', 'PARAKEET_OUT_OF_MEMORY'), clean: true }],
+    ['refused, the names changed', (job) => job.fail('The names changed.', 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'), notSaved,
+      { ...failed('The names changed.', 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'), clean: true }],
     ['skipped for Quit, not quitting', (job) => job.fail('skipped', 'TRANSCRIPTION_QUIT_SKIPPED'), notSaved, { save: [], end: ['row failed/failed'], code: 'TRANSCRIPTION_QUIT_SKIPPED' }],
     ['cancelled by its code', (job) => job.fail('stopped', 'TRANSCRIPTION_CANCELLED'), notSaved, { ...cancelled, clean: true }],
     ['cancelled by the epoch', (job, harness) => { harness.queue.bumpJobEpoch(MEETING_ID); job.fail('stopped'); }, notSaved, { ...cancelled, clean: true }],

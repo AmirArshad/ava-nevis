@@ -35,6 +35,8 @@ function createTranscriptionQueueState() {
     jobOrder: [],
     activeMeetingId: null,
     cancelFlags: new Set(),
+    // Waiting recordings that resume left alone, because only the user may replace their transcript.
+    waitingForUser: new Set(),
     // Survives removeQueueJob until the in-flight closure settles (delete-while-queued).
     deleteTombstones: new Set(),
     // Active reservation generation currently held for the meeting.
@@ -272,6 +274,7 @@ function buildTranscriptionQueueStatePayload(state) {
     jobs,
     activeMeetingId: state.activeMeetingId,
     busyCount: countBusyTranscriptionJobs(state),
+    waitingForUser: [...state.waitingForUser],
     seq: nextSeq,
   };
 }

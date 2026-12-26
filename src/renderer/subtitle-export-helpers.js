@@ -12,6 +12,8 @@
   const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr']);
   const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
   const MIN_CUE_DURATION_MS = 100;
+  // Follows every reason why a recording has no usable timings. New ones only come with a new transcript.
+  const NEW_TIMINGS_COST = 'Transcribing the saved audio again makes new timings, but it also replaces this transcript: any speaker names and changes to the text are lost.';
   const SHA256_HASH_RE = /^sha256:[a-f0-9]{64}$/;
   const SPEAKER_LABEL_PATTERN_SOURCE = '(?:Speaker (?:[1-9]|[1-9]\\d)|SPEAKER_\\d{2})';
   const CANONICAL_SPEAKER_KEY_RE = new RegExp(`^${SPEAKER_LABEL_PATTERN_SOURCE}$`);
@@ -292,7 +294,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_MISSING',
-        reason: 'Subtitles require exact segment timings. Re-transcribe from the saved audio to generate them.',
+        reason: `Subtitles require exact segment timings. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -301,7 +303,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_INVALID',
-        reason: 'Saved subtitle timing data is invalid. Re-transcribe from the saved audio to regenerate timings.',
+        reason: `Saved subtitle timing data is invalid. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -310,7 +312,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_INVALID',
-        reason: 'Saved subtitle timing format is unsupported. Re-transcribe from the saved audio to regenerate timings.',
+        reason: `Saved subtitle timing format is unsupported. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -319,7 +321,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_INVALID',
-        reason: 'Saved subtitle timing data is missing a transcript checksum. Re-transcribe from the saved audio to regenerate timings.',
+        reason: `Saved subtitle timing data is missing a transcript checksum. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -328,7 +330,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_INVALID',
-        reason: 'Saved subtitle timing metadata is invalid. Re-transcribe from the saved audio to regenerate timings.',
+        reason: `Saved subtitle timing metadata is invalid. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -337,7 +339,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_INVALID',
-        reason: 'Saved subtitle timing entries are invalid. Re-transcribe from the saved audio to regenerate timings.',
+        reason: `Saved subtitle timing entries are invalid. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -349,7 +351,7 @@
         return {
           valid: false,
           code: 'CAPTIONS_INVALID',
-          reason: 'Saved subtitle timing data is damaged. Re-transcribe from the saved audio to regenerate timings.',
+          reason: `Saved subtitle timing data is damaged. ${NEW_TIMINGS_COST}`,
           cues: [],
         };
       }
@@ -358,7 +360,7 @@
         return {
           valid: false,
           code: 'CAPTIONS_INVALID',
-          reason: 'Saved subtitle timestamps are invalid. Re-transcribe from the saved audio to regenerate timings.',
+          reason: `Saved subtitle timestamps are invalid. ${NEW_TIMINGS_COST}`,
           cues: [],
         };
       }
@@ -366,7 +368,7 @@
         return {
           valid: false,
           code: 'CAPTIONS_INVALID',
-          reason: 'Saved subtitle text is invalid. Re-transcribe from the saved audio to regenerate timings.',
+          reason: `Saved subtitle text is invalid. ${NEW_TIMINGS_COST}`,
           cues: [],
         };
       }
@@ -374,7 +376,7 @@
         return {
           valid: false,
           code: 'CAPTIONS_INVALID',
-          reason: 'Saved subtitle speaker label is invalid. Re-transcribe from the saved audio to regenerate timings.',
+          reason: `Saved subtitle speaker label is invalid. ${NEW_TIMINGS_COST}`,
           cues: [],
         };
       }
@@ -385,7 +387,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_STALE',
-        reason: 'This transcript changed after its subtitle timings were created. Re-transcribe from the saved audio to update them.',
+        reason: `This transcript changed after its subtitle timings were created. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -395,7 +397,7 @@
       return {
         valid: false,
         code: 'CAPTIONS_MISSING',
-        reason: 'Subtitles require exact segment timings. Re-transcribe from the saved audio to generate them.',
+        reason: `Subtitles require exact segment timings. ${NEW_TIMINGS_COST}`,
         cues: [],
       };
     }
@@ -781,8 +783,8 @@
   } = {}) {
     const subtitlesReady = Boolean(captionsAvailable);
     const unavailableReason = captionsStatus === 'stale'
-      ? 'This transcript changed after its subtitle timings were created. Re-transcribe from the saved audio to update them.'
-      : 'Subtitles require exact segment timings. Re-transcribe from the saved audio to generate them.';
+      ? `This transcript changed after its subtitle timings were created. ${NEW_TIMINGS_COST}`
+      : `Subtitles require exact segment timings. ${NEW_TIMINGS_COST}`;
 
     return {
       defaultFormat: 'md',
@@ -840,6 +842,7 @@
   return {
     CAPTIONS_SCHEMA_VERSION,
     MIN_CUE_DURATION_MS,
+    NEW_TIMINGS_COST,
     TRANSCRIPT_EXPORT_JSON_SCHEMA_VERSION,
     VALID_CAPTION_ENGINES: Array.from(VALID_CAPTION_ENGINES),
     VALID_EXPORT_FORMATS,

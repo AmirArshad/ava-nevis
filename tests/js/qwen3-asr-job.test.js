@@ -176,6 +176,12 @@ test('the commit carries the saved request, the language found and the device', 
   }
 });
 
+test('the commit carries the accepted state of the transcript it replaces', async (t) => {
+  const harness = createQwenHarness(t);
+  await harness.runJob({ replacementStamp: 'stamp-1' });
+  assert.equal(harness.calls.commit[0].replacementStamp, 'stamp-1');
+});
+
 test('cancel, delete and Quit at any step before the commit stop the job there', async (t) => {
   for (const [point, steps, clean] of [
     ['slot taken', [], ['clean captions none']],
@@ -287,6 +293,8 @@ test('a failed commit keeps the files unless saving the failure proves it was lo
     ['no reply, nothing returned', (job) => job.fail('no reply'), () => undefined, failed('no reply')],
     ['no reply, saving fails', (job) => job.fail('no reply'), (job) => job.fail('stale'), failed('no reply')],
     ['failure recorded', (job) => job.fail('no reply', 'E_COMMIT'), lost, { ...failed('E_COMMIT', 'E_COMMIT'), clean: true }],
+    ['refused, the names changed', (job) => job.fail('The names changed.', 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'), lost,
+      { ...failed('The names changed.', 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'), clean: true }],
     ['skipped for Quit, not quitting', (job) => job.fail('skipped', 'TRANSCRIPTION_QUIT_SKIPPED'), lost, { save: [], end: ['row failed/failed'], code: 'TRANSCRIPTION_QUIT_SKIPPED' }],
     ['cancelled by its code', (job) => job.fail('stopped', 'TRANSCRIPTION_CANCELLED'), lost, { ...cancelled, clean: true }],
     ['cancelled by the epoch', (job, harness) => { harness.queue.bumpJobEpoch(MEETING_ID); job.fail('stopped'); }, lost, { ...cancelled, clean: true }],

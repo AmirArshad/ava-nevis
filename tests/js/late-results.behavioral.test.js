@@ -123,6 +123,21 @@ test('a failed re-transcription changes only the export window of its own record
   assert.deepEqual(again(), READY);
 });
 
+test('a question about one recording leaves the export window of another one alone', async () => {
+  const { page, open, retries, again, run } = exportWindow();
+  open('a');
+  page.document.getElementById('transcript-export-retranscribe-btn').click();
+  open('b');
+  retries.calls[0].resolve({ success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { speakerNameCount: 1, textEdited: false, stamp: 's' } });
+  await settle();
+  const buttons = page.document.body.children.at(-1).querySelectorAll('button');
+  buttons.find((button) => button.textContent === 'Cancel').click();
+  await settle();
+  assert.deepEqual([run('activeTranscriptExportContext').meetingId, again(), retries.calls.length], ['b', READY, 1]);
+  open('a');
+  assert.deepEqual(again(), READY, 'the first recording is free again');
+});
+
 /** The export window of recording a, with details that the test can change between two retries. */
 function retriedExport() {
   const loaded = exportWindow();

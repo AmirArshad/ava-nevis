@@ -1090,3 +1090,39 @@ test('rows without a usable ID and invalid text leave the fast path, so Python c
     assert.equal(spawns, index + 1);
   }
 });
+
+test('a commit names the state the user accepted, and a refusal says in plain words that nothing was replaced', async () => {
+  const spawned = [];
+  let answer = { stdout: '{"id":"meeting-1"}', stderr: '', code: 0 };
+  const client = createMeetingManagerClient({
+    app: { getPath: () => '/tmp/avanevis-test' },
+    path,
+    spawnTrackedPython(args) {
+      spawned.push(args);
+      const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+      queueMicrotask(() => proc.emit('close', answer.code));
+      return proc;
+    },
+    pythonConfig: { backendPath: '/tmp/backend' },
+    getBackendModuleArgs: (moduleName, args) => [moduleName, ...args],
+    collectPythonProcessOutput: () => ({ getStdout: () => answer.stdout, getStderr: () => answer.stderr, assertStdoutWithinLimit() {} }),
+  });
+  const attemptId = '11111111-1111-4111-8111-111111111111';
+  const commit = (extra) => client.commitTranscriptionAttempt('meeting-1', {
+    attemptId, candidatePath: '/tmp/candidate.md', result: { schemaVersion: 1, attemptId, engine: 'parakeet', language: 'en' }, ...extra,
+  });
+
+  await commit();
+  assert.equal(spawned[0].includes('--replacement-stamp'), false);
+  await commit({ replacementStamp: 'sha256:accepted' });
+  assert.deepEqual(spawned[1].slice(-2), ['--replacement-stamp', 'sha256:accepted']);
+
+  answer = { stdout: '', stderr: 'a warning\r\nTRANSCRIPT_CHANGED_DURING_ATTEMPT\r\n', code: 1 };
+  await assert.rejects(commit(), (error) => {
+    assert.equal(error.code, 'TRANSCRIPT_CHANGED_DURING_ATTEMPT');
+    assert.match(error.message, /nothing was replaced/);
+    return true;
+  });
+  answer = { stdout: '', stderr: 'STALE_TRANSCRIPTION_ATTEMPT', code: 1 };
+  await assert.rejects(commit(), { message: 'STALE_TRANSCRIPTION_ATTEMPT' });
+});

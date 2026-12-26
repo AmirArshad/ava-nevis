@@ -364,6 +364,7 @@ function getTranscriptionRetryContext() {
     qwenStatus: qwenEngineStatus,
     qwenOperation: qwenEngineOperation,
     qwenOperationModelId: qwenEngineOperationModelId,
+    waitingForUser: transcriptionQueueState.waitingForUser,
   };
 }
 
@@ -853,10 +854,11 @@ async function retryMeetingTranscription() {
   addLog(`${first ? 'Transcribing' : 'Retrying transcription for'} ${meeting.title}${describeRetryRun(retry)}`);
 
   try {
-    const result = await window.electronAPI.retryTranscription(
-      buildOrdinaryRetryOptions(meetingId, retry),
-    );
+    const result = await retryTranscriptionAskingFirst(meetingId, retry, {
+      title: meeting.title, saveCopy: () => openTranscriptExportForMeeting(meetingId),
+    });
     audioOnlyTranscriptionsInFlight.delete(meetingId);
+    if (!result) return;
     addLog(first ? 'Transcription completed.' : 'Transcription retry completed.');
     if (result && result.diarization) {
       addLog('Speaker-guided transcript saved!');

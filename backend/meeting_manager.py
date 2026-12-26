@@ -28,6 +28,7 @@ from meetings import paths as meeting_paths
 from meetings import scan_import as meeting_scan
 from meetings import scan_sync as meeting_scan_sync
 from meetings import store as meeting_store
+from meetings import transcript_replacement as meeting_replacement
 from meetings.speaker_names import normalize_speaker_names
 from transcription import captions as transcript_captions
 
@@ -603,12 +604,13 @@ class MeetingManager:
         spoken = "\n".join(str(segment.get('text') or '') for segment in parse_markdown_transcript(transcript_text))
         return detect_text_language(spoken, hint=recording_language if isinstance(recording_language, str) else None)
 
-    def get_meeting(self, meeting_id: str) -> Optional[Dict]:
+    def get_meeting(self, meeting_id: str, *, with_replacement: bool = False) -> Optional[Dict]:
         """
         Get a single meeting by ID.
 
         Args:
             meeting_id: Meeting ID to retrieve
+            with_replacement: Also say what a new transcript would remove (``transcriptReplacement``)
 
         Returns:
             Meeting object or None if not found
@@ -648,6 +650,8 @@ class MeetingManager:
                     else:
                         hydrated['summaryStale'] = False
                     hydrated.update(self._inspect_meeting_captions(meeting, hydrated.get('transcript', '')))
+                    if with_replacement:
+                        hydrated['transcriptReplacement'] = meeting_replacement.describe(self, meeting)
                     return hydrated
             return None
 
@@ -952,8 +956,12 @@ class MeetingManager:
         cancel_generation: int,
         delete_generation: int,
         captions_candidate_path: Optional[str] = None,
+        replacement_stamp: Optional[str] = None,
     ) -> Optional[Dict]:
-        """Point metadata at a candidate transcript only after the attempt is still current."""
+        """Point metadata at a candidate transcript only after the attempt is still current.
+
+        ``replacement_stamp`` is what the user agreed to lose. Names or text in any other state refuse the commit.
+        """
         with self._metadata_guard():
             meetings = self._list_meetings_locked()
             meeting = next((item for item in meetings if item['id'] == meeting_id), None)
@@ -1029,6 +1037,7 @@ class MeetingManager:
                 if not valid_captions:
                     raise meeting_norm.TranscriptionMetadataError('INVALID_TRANSCRIPTION_RESULT')
 
+            meeting_replacement.require_accepted(self, meeting, replacement_stamp)
             previous_transcript, previous_captions = (
                 value if isinstance(value, str) else None
                 for value in (meeting.get('transcriptPath'), meeting.get('captionsPath'))

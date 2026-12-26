@@ -31,6 +31,7 @@ def _build_parser():
     # Get meeting
     get_parser = subparsers.add_parser('get', help='Get meeting details')
     get_parser.add_argument('id', help='Meeting ID')
+    get_parser.add_argument('--with-replacement', action='store_true', help='Also say what a new transcript would remove')
 
     # Delete meeting
     delete_parser = subparsers.add_parser('delete', help='Delete meeting')
@@ -93,6 +94,7 @@ def _build_parser():
     commit_parser.add_argument('--result-json', required=True)
     commit_parser.add_argument('--cancel-generation', type=int, required=True)
     commit_parser.add_argument('--delete-generation', type=int, required=True)
+    commit_parser.add_argument('--replacement-stamp', default=None, help='What the user agreed to lose, from get --with-replacement')
 
     # Add meeting (for testing)
     add_parser = subparsers.add_parser('add', help='Add meeting')
@@ -129,7 +131,7 @@ def _run_scan(_args, manager):
 
 
 def _run_get(args, manager):
-    meeting = manager.get_meeting(args.id)
+    meeting = manager.get_meeting(args.id, with_replacement=args.with_replacement)
     if meeting:
         print(json.dumps(meeting, indent=2))
     else:
@@ -212,6 +214,7 @@ def _run_commit_transcription_attempt(args, manager):
             cancel_generation=args.cancel_generation,
             delete_generation=args.delete_generation,
             captions_candidate_path=args.captions_candidate,
+            replacement_stamp=args.replacement_stamp,
         )
     except (json.JSONDecodeError, meeting_norm.TranscriptionMetadataError) as exc:
         print(getattr(exc, 'code', 'INVALID_TRANSCRIPTION_RESULT'), file=sys.stderr)

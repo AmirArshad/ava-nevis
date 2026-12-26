@@ -226,6 +226,32 @@ function openTranscriptExportDialog({ suggestedName, content, meeting = null, tr
   return true;
 }
 
+/**
+ * Every Retry of the page. When main answers that speaker names or edited text would be lost, the user is asked, and
+ * the answer counts only for what main described. Returns null when nothing was started.
+ */
+async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy }) {
+  let replacementStamp = '';
+  for (;;) {
+    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(meetingId, retry, replacementStamp));
+    if (result?.code === 'TRANSCRIPT_NOT_READABLE') {
+      showAppToast(result.error, 'error');
+      addLog(result.error, 'error');
+      return null;
+    }
+    if (result?.code !== 'REPLACEMENT_NOT_CONFIRMED') return result;
+    // A question that is open already keeps its place; the user did not see this one.
+    const answer = isQuestionDialogOpen() ? 'cancel'
+      : await showQuestionDialog(window.transcriptionRetryHelpers.describeReplacementQuestion(result.replacement, title));
+    if (answer !== 'replace') {
+      addLog(`Not started. The transcript of ${title || 'the recording'} stays as it is.`);
+      if (answer === 'save-copy') await saveCopy();
+      return null;
+    }
+    replacementStamp = result.replacement.stamp;
+  }
+}
+
 async function retranscribeMeetingForCaptions(meetingId) {
   const id = String(meetingId || '').trim();
   // The answer comes after a whole transcription. The window may show another recording by then.
@@ -256,7 +282,14 @@ async function retranscribeMeetingForCaptions(meetingId) {
   if (isShown()) showTranscriptExportError('');
   addLog(`Re-transcribing recording ${id} to generate subtitle timings${describeRetryRun(retry)}`);
   try {
-    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id, retry));
+    const result = await retryTranscriptionAskingFirst(id, retry, {
+      title: (contextMeeting || findMeetingById(id))?.title,
+      saveCopy: () => {
+        if (isShown()) document.getElementById('transcript-export-confirm')?.focus();
+        else return openTranscriptExportForMeeting(id);
+      },
+    });
+    if (!result) return;
     if (typeof clearInFlightQueueHistoryRefresh === 'function') {
       clearInFlightQueueHistoryRefresh();
     }
@@ -421,8 +454,6 @@ function setupTranscriptExportDialog() {
 }
 
 // Save the currently selected history meeting's transcript via native dialog.
-// Defaults the filename to the meeting's display label so renamed meetings
-// save with the user-friendly name they chose.
 async function saveMeetingTranscriptToFile() {
   if (!currentMeetingId) {
     addLog('Select a recording first.', 'warning');
@@ -430,6 +461,12 @@ async function saveMeetingTranscriptToFile() {
   }
 
   const meetingId = currentMeetingId;
+  await openTranscriptExportForMeeting(meetingId, { isWanted: () => meetingIdsEqual(currentMeetingId, meetingId) });
+}
+
+// Defaults the filename to the meeting's display label so renamed meetings
+// save with the user-friendly name they chose.
+async function openTranscriptExportForMeeting(meetingId, { isWanted = () => true } = {}) {
   // Never the text on the screen: it can be older than the saved transcript.
   let loaded = null;
   try {
@@ -438,7 +475,7 @@ async function saveMeetingTranscriptToFile() {
     console.error('Failed to load transcript for save:', err);
   }
 
-  if (!meetingIdsEqual(currentMeetingId, meetingId)) {
+  if (!isWanted()) {
     return;
   }
 

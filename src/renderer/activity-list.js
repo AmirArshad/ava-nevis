@@ -246,7 +246,7 @@ function createActivityRowActions(row, { busy, isRenaming, rowMeeting }) {
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'btn btn-small btn-primary';
-    retryBtn.textContent = row.status === 'waits_for_user'
+    retryBtn.textContent = row.status === 'waits_for_user' && !row.hasTranscript
       ? 'Transcribe' : (busy ? 'Retrying…' : 'Retry');
     retryBtn.disabled = busy || isRenaming;
     retryBtn.addEventListener('click', (event) => {
@@ -653,14 +653,18 @@ function applyTranscriptionQueueState(payload) {
     lastAppliedTranscriptionQueueSeq = seq;
   }
   const jobs = Array.isArray(payload && payload.jobs) ? payload.jobs : [];
+  const waitingForUser = (Array.isArray(payload?.waitingForUser) ? payload.waitingForUser : []).map(String);
+  const waitingChanged = waitingForUser.join() !== (transcriptionQueueState.waitingForUser || []).join();
   transcriptionQueueState = {
     jobs,
     activeMeetingId: payload && payload.activeMeetingId ? String(payload.activeMeetingId) : null,
     busyCount: Number(payload && payload.busyCount) || 0,
+    waitingForUser,
     seq,
   };
   syncActivityPacingState(jobs);
   renderActivityList();
+  if (waitingChanged) renderMeetingList();
   if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
     refreshCurrentMeetingAudioOnlyUI();
   }
@@ -735,7 +739,10 @@ async function retryActivityTranscription(meetingId) {
   try {
     // This answers when the transcription ends. The queue state drives the row until then,
     // so a retry never holds the lock that the short row actions share.
-    const result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(id, retry));
+    const result = await retryTranscriptionAskingFirst(id, retry, {
+      title: meeting?.title, saveCopy: () => openTranscriptExportForMeeting(id),
+    });
+    if (!result) return;
     if (result && result.meeting) {
       syncMeetingInList(result.meeting);
     }

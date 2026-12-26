@@ -333,7 +333,7 @@ const deleteMeeting = document.getElementById('delete-meeting');
 // State
 let recordingState = 'idle'; // idle, starting, recording, stopping, cancelling, countdown (transcribing no longer blocks capture)
 let lastStopProgressMessage = '';
-let transcriptionQueueState = { jobs: [], activeMeetingId: null, busyCount: 0, seq: 0 };
+let transcriptionQueueState = { jobs: [], activeMeetingId: null, busyCount: 0, waitingForUser: [], seq: 0 };
 /** meetingId → last-seen terminal status; used to reload History only on new transitions. */
 let lastSeenTerminalTranscriptionStatuses = new Map();
 /** Activity-row inline rename (Electron does not support window.prompt). */

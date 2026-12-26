@@ -187,6 +187,12 @@ test('the commit carries the saved request, the language found and the device', 
   assert.deepEqual(files, ['weekly.captions-ID.json', 'weekly.transcript-ID.md']);
 });
 
+test('the commit carries the accepted state of the transcript it replaces', async (t) => {
+  const harness = createParakeetHarness(t);
+  await harness.runJob({ replacementStamp: 'stamp-1' });
+  assert.equal(harness.calls.commit[0].replacementStamp, 'stamp-1');
+});
+
 test('trouble saving the speakers never loses the committed transcript', async (t) => {
   const failed = { speakers: { error: 'not set up' } };
   const guided = { speakers: SPEAKER_STATUS };

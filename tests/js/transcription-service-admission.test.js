@@ -3209,3 +3209,127 @@ test('a Settings status check reads the disk again and refreshes what passive ch
   assert.equal((await readStatus()).legacyV2Installed, true, 'Recheck and Settings must not return the cached answer');
   assert.equal((await readStatus({ includeStorage: false })).legacyV2Installed, true);
 });
+
+const SAVED_REPLACEMENT = { speakerNameCount: 3, textEdited: true, textReadable: true, stamp: 'stamp-1' };
+const TRANSCRIBED_MEETING = { ...SLICE_A_LEGACY_MEETING, language: 'en', transcriptionStatus: 'completed' };
+
+test('Retry of a recording with speaker names or edited text asks first and starts only for the state that was shown', async () => {
+  const meeting = { ...TRANSCRIBED_MEETING, transcriptReplacement: { ...SAVED_REPLACEMENT } };
+  const harness = createRetryHarness(meeting);
+  const handlers = registerHandlers(harness);
+  const retry = (options) => handlers['retry-transcription']({}, { meetingId: meeting.id, ...options });
+
+  const refusal = {
+    success: false, code: 'REPLACEMENT_NOT_CONFIRMED',
+    replacement: { speakerNameCount: 3, textEdited: true, stamp: 'stamp-1' },
+  };
+  assert.deepEqual(await retry(), refusal);
+  assert.deepEqual(await retry({ replacementStamp: 'stamp-of-another-state' }), refusal);
+  assert.deepEqual(await retry({ replacementStamp: true }), refusal);
+  assert.equal(harness.stagedRequests.length, 0, 'the question must come before anything is saved');
+  assert.equal(harness.getQueueState().jobs.length, 0);
+
+  meeting.transcriptReplacement = { ...SAVED_REPLACEMENT, speakerNameCount: 1, textEdited: false, stamp: 'stamp-2' };
+  assert.deepEqual((await retry({ replacementStamp: 'stamp-1' })).replacement, { speakerNameCount: 1, textEdited: false, stamp: 'stamp-2' });
+
+  await settleAdmitted(harness, retry({ replacementStamp: 'stamp-2' }));
+  assert.equal(harness.stagedRequests.length, 1);
+});
+
+test('a failed Retry of a finished recording asks again, a recording with nothing to lose never does', async () => {
+  const failed = createRetryHarness({ ...TRANSCRIBED_MEETING, transcriptionStatus: 'failed', transcriptReplacement: { ...SAVED_REPLACEMENT, textEdited: false } });
+  const reply = await registerHandlers(failed)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id });
+  assert.equal(reply.code, 'REPLACEMENT_NOT_CONFIRMED');
+
+  for (const transcriptionStatus of ['failed', 'pending', 'completed']) {
+    const harness = createRetryHarness({
+      ...TRANSCRIBED_MEETING, transcriptionStatus,
+      transcriptReplacement: { speakerNameCount: 0, textEdited: false, textReadable: true, stamp: 'nothing' },
+    });
+    await settleAdmitted(harness, registerHandlers(harness)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id }));
+  }
+});
+
+test('Retry starts nothing while the saved transcript cannot be read', async () => {
+  const harness = createRetryHarness({
+    ...TRANSCRIBED_MEETING, transcriptReplacement: { ...SAVED_REPLACEMENT, speakerNameCount: 0, textEdited: false, textReadable: false },
+  });
+  const reply = await registerHandlers(harness)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id, replacementStamp: 'stamp-1' });
+  assert.deepEqual([reply.success, reply.code], [false, 'TRANSCRIPT_NOT_READABLE']);
+  assert.match(reply.error, /could not be read/);
+  assert.equal(harness.stagedRequests.length, 0);
+});
+
+test('Retry asks Python what would be lost with the lookup it already makes', async () => {
+  const spawned = [];
+  const harness = createServiceHarness({
+    runWallClockComputeAction: async ({ action }) => action((proc) => proc, { signal: undefined }),
+    spawnTrackedPython: (args) => {
+      spawned.push(args);
+      const proc = new EventEmitter();
+      proc.stdout = new EventEmitter();
+      proc.stderr = new EventEmitter();
+      queueMicrotask(() => {
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ ...TRANSCRIBED_MEETING, transcriptReplacement: SAVED_REPLACEMENT })));
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+  });
+  const reply = await registerHandlers(harness)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id });
+  assert.equal(reply.code, 'REPLACEMENT_NOT_CONFIRMED');
+  assert.equal(spawned.length, 1);
+  assert.deepEqual(spawned[0].slice(-3), ['get', TRANSCRIBED_MEETING.id, '--with-replacement']);
+});
+
+test('a waiting recording with speaker names or edited text waits for the user at every start and blocks nothing', async () => {
+  const waiting = (id, extra = {}) => ({
+    id, audioPath: `/tmp/avanevis-test/recordings/${id}.opus`, transcriptPath: `/tmp/avanevis-test/recordings/${id}.md`,
+    transcriptionStatus: 'pending', language: 'en', model: 'small', title: id, ...extra,
+  });
+  const names = { ai: { diarization: { speakerNames: { 'Speaker 1': 'Mina' } } } };
+  const hash = { transcriptionResult: { transcriptHash: `sha256:${'a'.repeat(64)}` } };
+  const rows = [waiting('named', names), waiting('edited', hash), waiting('unreadable', hash), waiting('untouched', hash), waiting('fresh')];
+  const replacements = {
+    named: { speakerNameCount: 1, textEdited: false, textReadable: true, stamp: 'n' },
+    edited: { speakerNameCount: 0, textEdited: true, textReadable: true, stamp: 'e' },
+    unreadable: { speakerNameCount: 0, textEdited: false, textReadable: false, stamp: 'u' },
+    untouched: { speakerNameCount: 0, textEdited: false, textReadable: true, stamp: 't' },
+  };
+  const looked = [];
+  const staged = [];
+  const harness = createServiceHarness({
+    fs: { ...createMinimalFs(), existsSync: () => false },
+    listMeetings: async () => rows,
+    getParakeetStatusForImport: async () => ({ status: 'ready' }),
+    runWallClockComputeAction: async ({ label, meetingId, action }) => {
+      if (label !== 'Meeting lookup') return action((proc) => proc, { signal: undefined });
+      looked.push(meetingId);
+      return { ...rows.find((row) => row.id === meetingId), transcriptReplacement: replacements[meetingId] };
+    },
+    stageTranscriptionRequest: async (meetingId, request) => {
+      staged.push(meetingId);
+      return { id: meetingId, transcriptionRequest: { ...request } };
+    },
+  });
+
+  const first = await harness.service.resumePendingTranscriptions();
+  assert.deepEqual(first.meetingIds, ['untouched', 'fresh']);
+  assert.deepEqual(first.skipped.map((entry) => [entry.meetingId, entry.code]), [
+    ['named', 'TRANSCRIPTION_WAITS_FOR_USER'], ['edited', 'TRANSCRIPTION_WAITS_FOR_USER'], ['unreadable', 'TRANSCRIPTION_WAITS_FOR_USER'],
+  ]);
+  assert.deepEqual(staged, ['untouched', 'fresh'], 'a held recording stays as it is in the library');
+  assert.deepEqual(looked, ['named', 'edited', 'unreadable', 'untouched'], 'a new recording needs no extra lookup');
+  assert.deepEqual(harness.getQueueState().waitingForUser, ['named', 'edited', 'unreadable']);
+
+  const second = await harness.service.resumePendingTranscriptions();
+  assert.deepEqual(second.meetingIds, []);
+  assert.equal(second.skipped.length, 3);
+  harness.computeQueue.rejectAll(new Error('test teardown'));
+
+  // The user answered: the recording no longer waits for them.
+  const job = harness.service.admitMeetingTranscriptionJob({ meetingId: 'named', request: hostParakeetRequest() });
+  assert.deepEqual(harness.getQueueState().waitingForUser, ['edited', 'unreadable']);
+  harness.computeQueue.rejectAll(new Error('test teardown'));
+  await assert.rejects(job);
+});

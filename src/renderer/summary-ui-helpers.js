@@ -170,14 +170,17 @@
         : 'Transcription failed for this recording.';
     }
     if (meeting.transcriptionStatus === 'pending') {
-      return 'This recording hasn’t been transcribed yet.';
+      return isFirstTranscription(meeting) ? 'This recording hasn’t been transcribed yet.'
+        : 'The new transcription of this recording didn’t finish, so it still has its earlier transcript. Retry to transcribe it again.';
     }
     return '';
   }
 
   /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Retry". */
   function isFirstTranscription(meeting) {
-    return isAudioOnlyMeeting(meeting) || (meeting?.transcriptionStatus === 'pending' && !hasMeetingTranscript(meeting));
+    // A row of the list comes without its text, but says when the recording had a transcript before.
+    return isAudioOnlyMeeting(meeting) || (meeting?.transcriptionStatus === 'pending' && !hasMeetingTranscript(meeting)
+      && !meeting.transcriptionResult && !meeting.ai?.diarization);
   }
 
   /** `engineChange` describes the engine of a Retry that is not the expected one, or that needs something first. */

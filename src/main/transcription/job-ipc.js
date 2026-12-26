@@ -33,6 +33,7 @@ const {
 const { ENGINE_QWEN3_ASR, QWEN3_ASR_SUPPORTED_LANGUAGES } = require('../qwen3-asr-catalog');
 const { getAdapterSpec } = require('../transcription-engine-catalog');
 const { getChosenLanguage } = require('./request-resolution');
+const { replacementRefusal } = require('./transcript-replacement');
 
 /** Whether a request names a GPU. An older Qwen3-ASR request can name no device. */
 function isGpuTranscriptionRequest(request) {
@@ -459,7 +460,7 @@ function registerJobIpc(ipcMain, context) {
         throw error;
       }
 
-      const meeting = await lookupMeetingById(meetingId);
+      const meeting = await lookupMeetingById(meetingId, { withReplacement: true });
       if (!meeting || !meeting.audioPath || !meeting.transcriptPath) {
         throw new Error('Meeting is missing audio or transcript path.');
       }
@@ -568,6 +569,8 @@ function registerJobIpc(ipcMain, context) {
       }
       assertSafeExistingRecordingAudioPath(meeting.audioPath);
       assertSafeExistingTranscriptPath(meeting.transcriptPath);
+      const refusal = replacementRefusal(meeting, options.replacementStamp);
+      if (refusal) return { reply: refusal };
       await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine: Boolean(explicitSelection) })
         .catch((error) => nameKeptEngine(error, keptRequest));
 
@@ -595,10 +598,11 @@ function registerJobIpc(ipcMain, context) {
         title: meeting.title || '',
         durationSeconds: resolveMeetingDurationSeconds(meeting),
         jobLabel: 'Transcription retry',
+        replacementStamp: meeting.transcriptReplacement?.stamp,
       });
-      return { jobPromise };
+      return { reply: jobPromise };
     });
-    return admission.jobPromise;
+    return admission.reply;
   });
 }
 

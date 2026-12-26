@@ -349,8 +349,8 @@ test('renderer retry entry points send saved-request retries only; no Whisper re
   const resume = functionSource('async function resumePendingTranscriptionsFromBanner');
   const recovery = functionSource('async function handleRecoverRecordingAction');
 
-  assert.match(activityRetry, /buildOrdinaryRetryOptions\(id, retry\)/);
-  assert.match(historyRetry, /buildOrdinaryRetryOptions\(meetingId, retry\)/);
+  assert.match(activityRetry, /retryTranscriptionAskingFirst\(id, retry,/);
+  assert.match(historyRetry, /retryTranscriptionAskingFirst\(meetingId, retry,/);
   assert.doesNotMatch(activityRetry, /languageSelect|modelSelect/);
   assert.doesNotMatch(historyRetry, /languageSelect|modelSelect/);
   assert.match(historyRetry, /getMeetingRetry\(meeting\)/);

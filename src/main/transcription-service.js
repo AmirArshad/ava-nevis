@@ -246,6 +246,7 @@ function createTranscriptionService(deps) {
     distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,
     enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,
     transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,
+    lookupMeetingById, publishTranscriptionQueueState,
   });
 
   const { resolveParakeetBundledSitePackages, runParakeetMeetingJob } = createParakeetJob({

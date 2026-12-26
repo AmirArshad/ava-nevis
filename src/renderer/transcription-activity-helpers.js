@@ -19,6 +19,8 @@
     not_transcribed: 'Not transcribed',
     // The resume at start-up leaves it: only the engine that the user picks in Settings can take it.
     waits_for_user: 'Not transcribed',
+    // It has a transcript, and a new one would remove what the user made.
+    waits_for_answer: 'Waiting for you',
     audio_only: 'Audio only',
   });
 
@@ -436,7 +438,8 @@
       };
     }
     const {
-      canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability, waitsForTranscribe,
+      canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability,
+      waitsForReplacementAnswer, waitsForTranscribe,
     } = getRetryHelpers();
     const retry = resolveTranscriptionRetryAvailability(meeting, retryContext);
     const isResumable = status === 'pending' && getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available;
@@ -461,11 +464,12 @@
     const isWaiting = isResumable && !waitsForUser;
     let chip = status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.not_transcribed;
     let rowStatus = 'failed';
+    const waitsForAnswer = waitsForReplacementAnswer(meeting, retryContext);
     if (isWaiting) {
       chip = ACTIVITY_CHIP_LABELS.queued;
       rowStatus = 'queued';
     } else if (waitsForUser || status === 'pending') {
-      chip = ACTIVITY_CHIP_LABELS.waits_for_user;
+      chip = ACTIVITY_CHIP_LABELS[waitsForAnswer ? 'waits_for_answer' : 'waits_for_user'];
       rowStatus = 'waits_for_user';
     }
     const actions = !isWaiting
@@ -481,6 +485,7 @@
       phase: rowStatus,
       percent: null,
       source: 'durable',
+      ...(waitsForAnswer ? { hasTranscript: true } : {}),
       actions,
     };
   }

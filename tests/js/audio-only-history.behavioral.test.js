@@ -143,6 +143,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   for (const name of [
     'findMeetingById',
     'getRetryNotice',
+    'retryTranscriptionAskingFirst',
     'applyTranscriptionQueueState',
     'refreshMeetingDetails',
     'getUntrackedParakeetSetup',

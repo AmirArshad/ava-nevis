@@ -636,6 +636,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
       qwenEngineOperation: null,
       qwenEngineOperationModelId: '',
       askedProcessorMoves: new Map(),
+      transcriptionQueueState: { jobs: [], waitingForUser: [] },
       ...aiAddonUiHelpers,
       applyAiAddonButtonState: () => {},
       renderAiAddonProgress: () => {},

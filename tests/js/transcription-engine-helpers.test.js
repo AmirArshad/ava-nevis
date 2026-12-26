@@ -120,6 +120,7 @@ test('a retry carries a selection only when the retry rule gives one, and no Whi
   const transcriptionSelection = { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' };
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', { selection: transcriptionSelection }), { meetingId: 'meeting-1', transcriptionSelection });
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', { selection: null }), { meetingId: 'meeting-1' });
+  assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', null, 'stamp'), { meetingId: 'meeting-1', replacementStamp: 'stamp' });
   assert.equal(requireHelpers().buildWhisperRetryOptions, undefined);
 });
 

@@ -393,11 +393,13 @@
       };
     }
 
-    // Without a selection main uses the request saved with the recording.
-    function buildOrdinaryRetryOptions(meetingId, retry = null) {
+    // Without a selection main uses the request saved with the recording. `replacementStamp` is main's own, sent
+    // back once the user agreed to lose what it stands for.
+    function buildOrdinaryRetryOptions(meetingId, retry = null, replacementStamp = '') {
       return {
         meetingId: String(meetingId || '').trim(),
         ...(retry && retry.selection ? { transcriptionSelection: retry.selection } : {}),
+        ...(replacementStamp ? { replacementStamp } : {}),
       };
     }
 

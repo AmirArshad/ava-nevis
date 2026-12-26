@@ -21,6 +21,7 @@ const {
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { WAITS_FOR_USER_MESSAGE, waitsForReplacementAnswer } = require('./transcript-replacement');
 
 /**
  * The language for a new request of a recording: the one chosen with `request`, otherwise the recording's own.
@@ -40,6 +41,7 @@ function createRequestResolution(context) {
     distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,
     enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,
     transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,
+    lookupMeetingById, publishTranscriptionQueueState,
   } = context;
 
   function createRetiredWhisperError() {
@@ -555,6 +557,11 @@ function createRequestResolution(context) {
           if (!isWaitingForTranscription(meeting)) {
             return null;
           }
+          if (await waitsForReplacementAnswer(meeting, { fs, lookupMeetingById })) {
+            transcriptionQueueState.waitingForUser.add(meetingId);
+            publishTranscriptionQueueState();
+            return { waitsForUser: true, error: WAITS_FOR_USER_MESSAGE };
+          }
 
           // Resume uses a persisted Parakeet or Qwen3-ASR request exactly, and after a failed save
           // the one that was kept. A pending Whisper request or an older row without one gets a
@@ -607,7 +614,7 @@ function createRequestResolution(context) {
           skipped.push({
             meetingId,
             code: 'TRANSCRIPTION_WAITS_FOR_USER',
-            error: 'Open it in History and transcribe it with the engine chosen in Settings.',
+            error: admission.error || 'Open it in History and transcribe it with the engine chosen in Settings.',
           });
           continue;
         }

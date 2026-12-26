@@ -328,11 +328,18 @@
     };
   }
 
+  /** Whether main left a waiting recording alone, because a new transcript would remove what the user made. */
+  function waitsForReplacementAnswer(meeting, { waitingForUser = [] } = {}) {
+    return meeting?.transcriptionStatus === 'pending' && waitingForUser.includes(String(meeting.id));
+  }
+
   /**
-   * Whether the resume at start-up leaves a waiting recording for the user: nothing usable is saved with it, and of
-   * the two engines only Qwen3-ASR is installed. Main decides the same way (request-resolution.js).
+   * Whether the resume at start-up leaves a waiting recording for the user: it asks first, or nothing usable is saved
+   * with it and of the two engines only Qwen3-ASR is installed. Main decides the same way (request-resolution.js).
    */
-  function waitsForTranscribe(meeting, { parakeetStatus, qwenStatus } = {}) {
+  function waitsForTranscribe(meeting, context = {}) {
+    if (waitsForReplacementAnswer(meeting, context)) return true;
+    const { parakeetStatus, qwenStatus } = context;
     const engine = lower(getSavedRequest(meeting)?.engine);
     return meeting?.transcriptionStatus === 'pending' && engine !== ENGINE_PARAKEET && engine !== ENGINE_QWEN3_ASR
       && ['not-installed', 'unsupported'].includes(lower(parakeetStatus?.status))
@@ -372,10 +379,27 @@
     return `${retry && retry.runLabel ? ` with ${retry.runLabel}` : ''}…${retry && retry.note ? ` ${retry.note}` : ''}`;
   }
 
+  /** The question before a new transcript replaces speaker names or edited text. `replacement` comes from main. */
+  function describeReplacementQuestion({ speakerNameCount = 0, textEdited = false } = {}, title = '') {
+    const names = speakerNameCount > 0 ? `${speakerNameCount} speaker name${speakerNameCount === 1 ? '' : 's'}` : '';
+    const lost = [names, textEdited ? 'your changes to the text' : ''].filter(Boolean).join(' and ');
+    return {
+      title: 'Replace this transcript?',
+      message: [title, `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.`].filter(Boolean),
+      actions: [
+        { id: 'cancel', label: 'Cancel', kind: 'secondary' },
+        { id: 'save-copy', label: 'Save a copy first', kind: 'secondary' },
+        { id: 'replace', label: 'Replace transcript', kind: 'danger' },
+      ],
+      cancelId: 'cancel',
+    };
+  }
+
   return {
     addsProcessorNote,
     canStillBeTranscribed,
     describeChosenEngineStatus,
+    describeReplacementQuestion,
     describeRetryEngine,
     describeRetryRun,
     getProcessorMoveKey,
@@ -384,6 +408,7 @@
     isUnsupportedLanguageCode,
     resolveTranscriptionRetryAvailability,
     savedRequestRunsOnGpu,
+    waitsForReplacementAnswer,
     waitsForTranscribe,
   };
 }));

@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ...(options.transcriptionSelection
       ? { transcriptionSelection: options.transcriptionSelection }
       : {}),
+    ...(options.replacementStamp ? { replacementStamp: options.replacementStamp } : {}),
   }),
   finalizeRecordingTranscription: (options = {}) => ipcRenderer.invoke('finalize-recording-transcription', {
     ...options,

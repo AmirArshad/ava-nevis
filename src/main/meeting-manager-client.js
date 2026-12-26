@@ -11,6 +11,7 @@ const {
 } = require('./meetings/normalize-records');
 const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
+const { createTranscriptChangedError, isTranscriptChangedRefusal } = require('./transcription/transcript-replacement');
 
 const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;
 const RACY_MTIME_WINDOW_MS = 25;
@@ -1022,9 +1023,14 @@ function createMeetingManagerClient(deps) {
     if (payload.captionsCandidatePath) {
       args.push('--captions-candidate', String(payload.captionsCandidatePath));
     }
+    if (payload.replacementStamp) {
+      args.push('--replacement-stamp', String(payload.replacementStamp));
+    }
     return runMeetingManagerCommand(args, registerProcess).then((result) => {
       notifyMeetingsMutated({ action: 'commit-transcription', meetingId: String(meetingId), meeting: result });
       return result;
+    }, (error) => {
+      throw isTranscriptChangedRefusal(error) ? createTranscriptChangedError() : error;
     });
   }
 
