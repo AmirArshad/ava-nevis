@@ -154,6 +154,8 @@ async function refreshRecentlyDeleted() {
     renderRecentlyDeleted();
     renderRecentlyDeletedRow();
     markCitationsInRecentlyDeleted();
+    // Needs attention names the recordings here that cannot be read.
+    updateRecordingRecoveryBanner();
   }
   return reply;
 }

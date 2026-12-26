@@ -176,9 +176,12 @@
    * quiet lines. A row with `items` stands for all of them and opens. `titles` maps the IDs of the recordings
    * that History shows now to their titles, or is null while it shows none. `failures` holds what the page
    * itself heard from main, by folder name. `recoveringName` is the recording that is being recovered, and
-   * `recoveryBlocked` whether no other one can be.
+   * `recoveryBlocked` whether no other one can be. `recentlyDeleted` is what is to be said of the recordings
+   * there that cannot be read, or ''.
    */
-  function buildAttentionView({ reply, formatBytes, titles = null, failures = new Map(), recoveringName = null, recoveryBlocked = false }) {
+  function buildAttentionView({
+    reply, formatBytes, titles = null, failures = new Map(), recoveringName = null, recoveryBlocked = false, recentlyDeleted = '',
+  }) {
     if (!reply) return { count: 0, rows: [] };
     const state = { formatBytes, titles, failures, recoveringName, recoveryBlocked };
     const captures = (kind) => reply.captures.filter((capture) => capture.kind === kind).map((capture) => describeCapture(capture, state));
@@ -199,7 +202,7 @@
           ? 'it belongs to a recording, so it keeps it' : 'they belong to a recording, so it keeps them'}.`,
         { facts: countFiles(reply.keptInDoubt, formatBytes) })] : []),
       ...reply.leftOut.map((entry) => describeLeftOut(entry, formatBytes)),
-      // Entries of Recently Deleted that cannot be read belong here, after everything else.
+      ...(recentlyDeleted ? [row('recently-deleted', 'recently-deleted', 'Recently Deleted', recentlyDeleted)] : []),
     ];
     const count = rows.filter((item) => !item.quiet).length;
     return { count, rows: count === 0 ? [] : groupByKind(rows) };

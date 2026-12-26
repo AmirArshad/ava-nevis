@@ -406,3 +406,43 @@ test('with an older main Settings has no row and the total of main', async () =>
   const page = await storage({ electronAPI: { listRecentlyDeleted: undefined } });
   assert.deepEqual([page.listed.children.length, page.link(), page.total()], [2, null, page.sum(5000)]);
 });
+
+/** The rows of Needs attention as [title, text], and how many of its buttons are in a row. */
+const attention = (page) => page.byId('history-tab').querySelectorAll('.history-attention-row').map((row) => [
+  row.querySelector('.history-attention-title')?.textContent, row.querySelector('.history-attention-text').textContent, row.querySelectorAll('button').length,
+]);
+const NOTHING = { captures: [], damagedList: null, missingAudio: [], keptInDoubt: null, leftOut: [] };
+const nothingElse = { getLibraryAttention: async () => NOTHING };
+
+test('recordings that cannot be read in Recently Deleted are the last row of Needs attention, with nothing to press', async () => {
+  const page = await open({
+    unreadable: [broken('a')], isOpen: false, electronAPI: { getLibraryAttention: async () => ({ ...NOTHING, leftOut: [{ reason: 'empty', count: 1, totalBytes: 0 }] }) },
+  });
+  await page.page.loadMeetingHistory({ scan: true });
+  await settle();
+  const rows = attention(page);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[1], ['Recently Deleted', '1 recording here cannot be read right now. It is kept.', 0]);
+});
+
+test('such a row opens the block alone, follows the list and goes with it', async () => {
+  const page = await open({ unreadable: [broken('a'), broken('b')], isOpen: false, electronAPI: nothingElse });
+  await page.page.loadMeetingHistory({ scan: true });
+  await settle();
+  assert.deepEqual(attention(page), [['Recently Deleted', '2 recordings here cannot be read right now. They are kept.', 0]]);
+  page.main.reply = list([entry('a')]);
+  await page.page.refreshRecentlyDeleted();
+  assert.deepEqual([attention(page), page.byId('history-tab').querySelector('.history-attention') === null], [[], true]);
+});
+
+test('Needs attention does not open for a list that could not be read at all, or that main does not have', async () => {
+  for (const options of [
+    { reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' }, electronAPI: nothingElse },
+    { unreadable: [broken('a')], electronAPI: { ...nothingElse, listRecentlyDeleted: undefined } },
+  ]) {
+    const page = await open({ isOpen: false, ...options });
+    await page.page.loadMeetingHistory({ scan: true });
+    await settle();
+    assert.equal(page.byId('history-tab').querySelector('.history-attention') === null, true);
+  }
+});

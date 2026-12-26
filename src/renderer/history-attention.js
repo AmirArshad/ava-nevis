@@ -62,6 +62,7 @@ function renderHistoryAttention() {
     failures: historyAttention.failures,
     recoveringName: getRecoveringCaptureName(),
     recoveryBlocked: recoveryActionBusy || recoveryState?.status === 'recovering' || recordingState !== 'idle',
+    recentlyDeleted: window.recentlyDeletedHelpers.describeForAttention(recentlyDeleted.reply),
   });
   historyAttention.view = view;
   const focus = getHistoryAttentionFocus();

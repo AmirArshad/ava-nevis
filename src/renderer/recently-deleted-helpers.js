@@ -65,6 +65,9 @@
       : `${count} recordings here cannot be read right now. They are kept.`;
   }
 
+  /** What Needs attention says of it, or '' when every recording can be read or the list is not known. */
+  const describeForAttention = (reply) => (isList(reply) ? describeUnreadable(reply.unreadable.length) : '');
+
   /**
    * What the view shows for the last answer. `state` is 'loading' while there is none, 'failed', 'empty' or
    * 'list'. Entries keep the order of main, and only main knows the days that are left.
@@ -234,6 +237,7 @@
     describeBrokenCall,
     describeDeleted,
     describeDeletedAll,
+    describeForAttention,
     describeHistoryRow,
     describeRefusal,
     describeRestored,
