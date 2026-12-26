@@ -356,9 +356,15 @@ async function retranscribeMeetingForCaptions(meetingId) {
     if (typeof invalidateMeetingDetailCache === 'function') invalidateMeetingDetailCache(id);
     const refreshed = isShown() ? await fetchMeetingDetailsCoalesced(id).catch(() => null) : null;
     if (isShown()) refreshTranscriptExportContext(refreshed);
-    const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, { runLabel: retry?.runLabel });
-    if (isShown()) showTranscriptExportError(message, details);
-    logFailedTranscription(error);
+    if (isShown()) {
+      const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, { runLabel: retry?.runLabel });
+      showTranscriptExportError(message, details);
+      logFailedTranscription(error);
+    } else {
+      reportFailedTranscription(error, {
+        meetingId: id, title: (contextMeeting || findMeetingById(id))?.title, runLabel: retry?.runLabel, named: true,
+      });
+    }
   } finally {
     captionRetranscriptionIds.delete(id);
     renderTranscriptExportRetranscribeState();

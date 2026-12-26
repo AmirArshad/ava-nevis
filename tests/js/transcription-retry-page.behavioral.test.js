@@ -742,6 +742,40 @@ test('the export window gives the reason that main saved with the recording, bec
   assert.match(view.byId('transcript-export-error').textContent, /^Transcription failed\. Parakeet v3 ran out of memory\. /);
 });
 
+test('a Transcribe again that main refuses from Home, or after the export window was closed, says so in an error that stays', async () => {
+  const finished = { transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing' };
+  const fromHome = { meeting: failed(), press: (view) => { view.page.retryActivityTranscription('7'); } };
+  const fromExport = {
+    meeting: failed(finished),
+    press: (view) => {
+      view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: view.stored.get('7') });
+      view.page.retranscribeMeetingForCaptions('7');
+      view.page.closeTranscriptExportDialog();
+    },
+  };
+  for (const { meeting, press } of [fromHome, fromExport]) {
+    for (const [text, expected] of [
+      ['Audio file was not found.', /^Transcription of "Standup" failed\. The audio file for this recording was not found\. If you moved it, put it back /],
+      ['Set up Parakeet v3 in Settings > Transcription first.', /^Transcription of "Standup" failed\. Set up Parakeet v3 in Settings > Transcription first\.$/],
+      ['Transcription request was not saved.', /^Transcription of "Standup" failed\. The request to transcribe was not saved\. /],
+      ['Cancelled by user', null],
+      ['Meeting was deleted before transcription finished.', null],
+    ]) {
+      const view = open({ meeting, parakeet: { status: 'ready' } });
+      // The recording can be the open one in History, which nobody sees from Home.
+      view.set({ currentMeetingId: '7' });
+      press(view);
+      await settle();
+      view.retries[0].reject(new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`));
+      await settle();
+      await settle();
+      const error = view.byId('app-toast').querySelector('[role="alert"]')?.textContent || '';
+      if (expected) assert.match(error, expected); else assert.equal(error, '', text);
+      assert.equal(view.logs.filter((line) => line === `Transcription failed: ${text}`).length, 1, 'the log has it once');
+    }
+  }
+});
+
 test('an error in the export window is brought into view, because the window scrolls under its buttons', () => {
   const { page, byId } = loadRendererPage();
   const seen = [];

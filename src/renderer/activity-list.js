@@ -798,7 +798,7 @@ async function retryActivityTranscription(meetingId) {
     await loadMeetingHistory();
     addLog('Transcription completed.');
   } catch (error) {
-    logFailedTranscription(error);
+    reportFailedTranscription(error, { meetingId: id, title: meeting?.title, runLabel: retry?.runLabel, named: true });
     await loadMeetingHistory().catch(() => {});
   } finally {
     renderActivityList();

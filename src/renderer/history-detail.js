@@ -930,11 +930,14 @@ async function retryMeetingTranscription() {
   }
 }
 
-/** Says that a transcription failed, and names the recording when another one is open by now. */
-function reportFailedTranscription(error, { meetingId, title, runLabel }) {
+/**
+ * Says that a transcription failed. It names the recording when another one is open by now, and always for a caller
+ * outside History (`named`), where nothing else says which recording it is about.
+ */
+function reportFailedTranscription(error, { meetingId, title, runLabel, named = false }) {
   logFailedTranscription(error);
   const { message, details, endedByPerson } = window.transcriptionErrorHelpers.describeTranscriptionError(error, {
-    lead: String(currentMeetingId) === meetingId ? undefined : `Transcription of "${title}" failed.`, runLabel,
+    lead: title && (named || String(currentMeetingId) !== meetingId) ? `Transcription of "${title}" failed.` : undefined, runLabel,
   });
   if (!endedByPerson) showAppToast(message, 'error', undefined, { details });
 }
