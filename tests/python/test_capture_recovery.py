@@ -363,6 +363,21 @@ def test_recover_rejects_non_child_path(tmp_path):
         recover_capture(other_root, session, ffmpeg_path="ffmpeg")
 
 
+def test_recover_captures_reports_capture_not_found_only_for_missing_capture_folder(tmp_path):
+    missing = tmp_path / "meeting_gone.capture"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    missing_outside = outside / "meeting_elsewhere.capture"
+    not_a_dir = tmp_path / "meeting_file.capture"
+    not_a_dir.write_bytes(b"not a directory")
+    wrong_suffix = tmp_path / "meeting_plain"
+
+    assert recover_captures(tmp_path, [missing])["failed"][0]["code"] == "CAPTURE_NOT_FOUND"
+    assert recover_captures(tmp_path, [missing_outside])["failed"][0]["code"] == "INVALID_CAPTURE"
+    assert recover_captures(tmp_path, [not_a_dir])["failed"][0]["code"] == "INVALID_CAPTURE"
+    assert recover_captures(tmp_path, [wrong_suffix])["failed"][0]["code"] == "INVALID_CAPTURE"
+
+
 def test_recovery_after_final_before_manifest_complete(tmp_path, monkeypatch):
     """Kill after verified output exists but before complete+cleanup."""
     _patch_finalize_io(monkeypatch)

@@ -58,6 +58,10 @@ class CaptureRecoveryError(ValueError):
     """Invalid recovery path or discovery input."""
 
 
+class CaptureNotFoundError(CaptureRecoveryError):
+    """The named capture folder does not exist under the recordings root."""
+
+
 def _is_capture_dir_name(name: str) -> bool:
     return name.lower().endswith(CAPTURE_DIR_SUFFIX)
 
@@ -92,8 +96,6 @@ def resolve_capture_under_recordings(
         raise CaptureRecoveryError(
             f"Recovery target must be a {CAPTURE_DIR_SUFFIX} directory: {resolved.name!r}"
         )
-    if not resolved.is_dir():
-        raise CaptureRecoveryError(f"Capture directory does not exist: {resolved}")
     if resolved.parent != root:
         raise CaptureRecoveryError(
             "Capture directory must be a direct child of the recordings root"
@@ -102,6 +104,10 @@ def resolve_capture_under_recordings(
         resolved.relative_to(root)
     except ValueError as exc:
         raise CaptureRecoveryError("Capture directory escapes the recordings root") from exc
+    if not resolved.is_dir():
+        if not resolved.exists() and not target.is_symlink():
+            raise CaptureNotFoundError(f"Capture directory does not exist: {resolved}")
+        raise CaptureRecoveryError(f"Capture directory does not exist: {resolved}")
     return resolved
 
 
@@ -627,6 +633,8 @@ def recover_captures(
             code = "RECOVERY_FAILED"
             if isinstance(exc, Timeout):
                 code = "SESSION_LOCKED"
+            elif isinstance(exc, CaptureNotFoundError):
+                code = "CAPTURE_NOT_FOUND"
             elif isinstance(exc, CaptureRecoveryError):
                 if "locked (recording may still be active)" in str(exc).lower():
                     code = "SESSION_LOCKED"
@@ -690,7 +698,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             {
                 "success": False,
                 "recovered": [],
-                "failed": [{"captureDir": args.recover, "code": "INVALID_CAPTURE", "message": str(exc)}],
+                "failed": [{
+                    "captureDir": args.recover,
+                    "code": "CAPTURE_NOT_FOUND" if isinstance(exc, CaptureNotFoundError) else "INVALID_CAPTURE",
+                    "message": str(exc),
+                }],
             }
             if args.recover
             else {"success": False, "candidates": [], "error": str(exc)}
