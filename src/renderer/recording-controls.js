@@ -132,12 +132,16 @@ function applySourceMuteButtonView(button, trackEl, canvasEl, view) {
   if (trackEl && trackEl.classList && typeof trackEl.classList.toggle === 'function') {
     trackEl.classList.toggle('is-muted', view.pressed);
   }
-  if (canvasEl && typeof canvasEl.setAttribute === 'function') {
+  // Only a new label: a screen reader can read one again that is written again.
+  if (canvasEl && typeof canvasEl.setAttribute === 'function' && canvasEl.getAttribute?.('aria-label') !== view.canvasAriaLabel) {
     canvasEl.setAttribute('aria-label', view.canvasAriaLabel);
   }
 }
 
 function syncSourceMuteControlsUI() {
+  // First, because no text calls the microphone recorded or live while it is shown as lost.
+  if (typeof refreshSourceLoss === 'function') refreshSourceLoss();
+  const micLost = typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost();
   const { includeMic, includeDesktop } = getCaptureModeSources(activeCaptureMode);
   const canToggle = recordingState === 'recording'
     && Number.isInteger(activeRecordingSessionId)
@@ -152,6 +156,7 @@ function syncSourceMuteControlsUI() {
     available: micAvailable,
     disabled: !canToggle || muteToggleInFlight.mic,
     pending: Boolean(canToggle && muteToggleInFlight.mic),
+    lost: micLost,
   });
   const desktopView = getSourceMuteButtonView({
     source: 'desktop',
@@ -169,14 +174,12 @@ function syncSourceMuteControlsUI() {
     audioVisualizer.setSourceMuted('desktop', desktopView.pressed);
   }
 
-  // First, because the status text names no source while the microphone is shown as lost.
-  if (typeof refreshSourceLoss === 'function') refreshSourceLoss();
   if (recordingState === 'recording') {
     if (statusText) {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
         activeRecordingMutedSources,
-        { desktopDegraded: activeDesktopDegraded, micLost: typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost() },
+        { desktopDegraded: activeDesktopDegraded, micLost },
       );
     }
     if (statusIndicator && statusIndicator.classList) {

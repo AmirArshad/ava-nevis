@@ -272,6 +272,7 @@
     available = true,
     disabled = false,
     pending = false,
+    lost = false,
   } = {}) {
     const isMic = source === 'mic';
     const subjectLower = isMic ? 'microphone' : 'desktop audio';
@@ -300,7 +301,9 @@
     } else {
       label = `Mute ${shortSubject}`;
       ariaLabel = `Mute ${subjectLower}`;
-      canvasAriaLabel = `Live ${subjectLower} input level`;
+      canvasAriaLabel = lost
+        ? `${subjectTitle} input level, no audio is arriving`
+        : `Live ${subjectLower} input level`;
       tone = 'active';
     }
 

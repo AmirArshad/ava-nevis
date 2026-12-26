@@ -34,6 +34,10 @@ function refreshSourceLoss() {
         activeRecordingMutedSources,
         { desktopDegraded: activeDesktopDegraded, micLost: lost.mic },
       );
+      const { canvasAriaLabel } = getSourceMuteButtonView({
+        source: 'mic', muted: activeRecordingMutedSources.mic, lost: lost.mic,
+      });
+      micWaveformCanvas.setAttribute('aria-label', canvasAriaLabel);
     }
   }
   if (audioVisualizer && typeof audioVisualizer.setSourceLost === 'function') {

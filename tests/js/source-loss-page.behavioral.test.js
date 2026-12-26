@@ -38,6 +38,10 @@ function open() {
   const textContent = Object.getOwnPropertyDescriptor(status, 'textContent');
   let statusWrites = 0;
   Object.defineProperty(status, 'textContent', { configurable: true, get: () => textContent.get.call(status), set: (text) => { statusWrites += 1; textContent.set.call(status, text); } });
+  const canvas = loaded.byId('mic-waveform');
+  const { setAttribute } = canvas;
+  let labelWrites = 0;
+  canvas.setAttribute = (name, value) => { if (name === 'aria-label') labelWrites += 1; setAttribute(name, value); };
   const send = (name, payload) => listeners[name].forEach((handler) => handler(payload));
   let session = 0;
   return {
@@ -59,6 +63,8 @@ function open() {
     announced: () => announced,
     status: () => status.textContent,
     statusWrites: () => statusWrites,
+    label: (source = 'mic') => loaded.byId(`${source}-waveform`).getAttribute('aria-label'),
+    labelWrites: () => labelWrites,
   };
 }
 
@@ -123,6 +129,38 @@ test('the status text names no source while the microphone is shown as lost', ()
   assert.deepEqual([p.text(), p.status()], [ALL_LOST, 'Recording…']);
   p.levels({ micOverdueMs: 0 });
   assert.deepEqual([p.text(), p.status()], [DESKTOP_LOST, 'Recording mic only…']);
+});
+
+test('the level display of the microphone is not called live while the line names the microphone', () => {
+  const LIVE = 'Live microphone input level';
+  const LOST = 'Microphone input level, no audio is arriving';
+  const p = open();
+  p.record();
+  p.levels({ micOverdueMs: 4999 });
+  assert.equal(p.label(), LIVE, 'not lost yet');
+  let before = p.labelWrites();
+  for (const micOverdueMs of [5000, 5200, 90000]) p.levels({ micOverdueMs });
+  assert.deepEqual([p.text(), p.label(), p.labelWrites() - before], [MIC_LOST, LOST, 1]);
+  p.page.syncSourceMuteControlsUI();
+  assert.equal(p.labelWrites() - before, 1, 'the same label is not written again');
+
+  p.mute({ mic: true });
+  assert.equal(p.label(), 'Microphone muted');
+  p.levels({ mic: 0, micOverdueMs: 91000 });
+  assert.equal(p.label(), 'Microphone muted');
+  p.mute({});
+  assert.equal(p.label(), LOST, 'it is still lost');
+  before = p.labelWrites();
+  p.levels({ micOverdueMs: 0 });
+  p.levels({ micOverdueMs: 0 });
+  assert.deepEqual([p.label(), p.labelWrites() - before], [LIVE, 1]);
+
+  p.degrade();
+  p.warn(LATE);
+  p.levels({ micOverdueMs: 6000 });
+  assert.deepEqual([p.label(), p.label('desktop')], [LOST, 'Desktop audio input unavailable']);
+  p.page.setRecordingState('stopping');
+  assert.equal(p.label(), LIVE, 'the end takes the loss back with the line');
 });
 
 test('other words in the status text win over the lost microphone as they win today', () => {
