@@ -1198,6 +1198,8 @@ function setupCaptureEvents() {
       syncSourceMuteControlsUI();
     }
 
+    if (warning.type === 'disk_space' && typeof takeDiskSpaceWarning === 'function') takeDiskSpaceWarning(warning);
+
     if (warning.type === 'heartbeat_lost') {
       if (recordingState === 'recording') {
         setPausedWarning(true);

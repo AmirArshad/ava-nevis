@@ -1,0 +1,126 @@
+// The recording time left in the head of the Record card, and the alert for storage that is almost full.
+// Main knows the formats, the space that Stop needs and the levels. This only asks and shows, and it never
+// stops or refuses a recording.
+
+const TIME_LEFT_IDLE_MS = 60 * 1000;
+const TIME_LEFT_RECORDING_MS = 30 * 1000;
+/** Until the page knows whether something is being recorded. Nothing announces that moment. */
+const TIME_LEFT_HYDRATION_MS = 1000;
+
+let timeLeftTimer = null;
+/** The newest request. An answer to an older one is dropped. */
+let timeLeftRequest = 0;
+/** The newest request has no usable answer yet. */
+let timeLeftAwaited = false;
+/** The capture mode that was asked for before a start. */
+let timeLeftMode = '';
+/** The alert that is shown: the node with its time, and whether the last minute was announced. */
+let storageAlert = null;
+
+/** Shows what main said, or nothing for null. */
+function showRecordingTimeLeft(source) {
+  const { secondsLeft, isCritical } = window.recordingTimeLeftHelpers.readTimeLeft(source);
+  setRecordCardLine('timeLeft', window.recordingTimeLeftHelpers.formatTimeLeft(secondsLeft));
+  showStorageAlert(isCritical && recordingState === 'recording' ? secondsLeft : null);
+}
+
+/**
+ * The alert is announced when it appears and once more in the last minute. In between its time changes
+ * on the screen only: from the first change on, that node is no live region.
+ */
+function showStorageAlert(secondsLeft) {
+  const alert = window.recordingTimeLeftHelpers.describeStorageAlert(secondsLeft);
+  if (!alert) {
+    storageAlert = null;
+    setRecordCardLine('storage', null);
+  } else if (!storageAlert || (alert.isLastMinute && !storageAlert.saidLastMinute)) {
+    const time = document.createElement('span');
+    time.textContent = alert.timeLeft;
+    storageAlert = { time, saidLastMinute: alert.isLastMinute };
+    setRecordCardLine('storage', [alert.before, time, alert.after]);
+  } else if (storageAlert.time.textContent !== alert.timeLeft) {
+    storageAlert.time.setAttribute('aria-live', 'off');
+    storageAlert.time.textContent = alert.timeLeft;
+  }
+}
+
+/** Ends the asking, and drops an answer that is still to come. */
+function stopAskingTimeLeft() {
+  clearTimeout(timeLeftTimer);
+  timeLeftTimer = null;
+  timeLeftRequest += 1;
+  timeLeftAwaited = false;
+}
+
+/** Asks now and then again and again, while the page is visible and Ready or recording. */
+function askRecordingTimeLeft() {
+  // The time from before must not stand when a whole interval brought no answer.
+  if (timeLeftAwaited) showRecordingTimeLeft(null);
+  stopAskingTimeLeft();
+  const isRecording = recordingState === 'recording';
+  if (document.hidden || !(isRecording || recordingState === 'idle') || typeof window.electronAPI?.getRecordingTimeLeft !== 'function') return;
+  if (!isRecording && !recordingHydrated) {
+    if (!recordingHydrationFailed) timeLeftTimer = setTimeout(askRecordingTimeLeft, TIME_LEFT_HYDRATION_MS);
+    return;
+  }
+  timeLeftTimer = setTimeout(askRecordingTimeLeft, isRecording ? TIME_LEFT_RECORDING_MS : TIME_LEFT_IDLE_MS);
+  void requestRecordingTimeLeft(isRecording);
+}
+
+async function requestRecordingTimeLeft(isRecording) {
+  const request = timeLeftRequest;
+  timeLeftAwaited = true;
+  timeLeftMode = getDefaultCaptureMode();
+  let reply = null;
+  try {
+    reply = await window.electronAPI.getRecordingTimeLeft({ captureMode: timeLeftMode });
+  } catch (error) {
+    console.warn('Could not read the recording time left:', error);
+  }
+  // Every change of the state, of the mode and of the visibility makes a new request.
+  if (request !== timeLeftRequest) return;
+  const isAnswer = reply?.success === true;
+  // Main can still, or already, speak of another recording than the page.
+  if (isAnswer && !(isRecording ? isRunningRecording(reply.sessionId) : reply.sessionId == null)) return;
+  timeLeftAwaited = false;
+  showRecordingTimeLeft(isAnswer ? reply : null);
+}
+
+function isRunningRecording(sessionId) {
+  return sessionId != null && sessionId === activeRecordingSessionId;
+}
+
+/** Main warns by itself when the level gets worse while recording. */
+function takeDiskSpaceWarning(warning) {
+  if (recordingState !== 'recording' || !isRunningRecording(warning.sessionId)) return;
+  timeLeftAwaited = false;
+  showRecordingTimeLeft(warning);
+}
+
+onRecordingStateChange((state, previousState) => {
+  if (state === previousState) return;
+  if (state === 'starting' || state === 'countdown') {
+    // The time from before the start stays until the recording has its own.
+    stopAskingTimeLeft();
+    return;
+  }
+  showRecordingTimeLeft(null);
+  askRecordingTimeLeft();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopAskingTimeLeft();
+    return;
+  }
+  // The alert waits for the answer, so that it is not announced again when it still holds.
+  if (recordingState === 'idle' || recordingState === 'recording') setRecordCardLine('timeLeft', '');
+  askRecordingTimeLeft();
+});
+
+// Settings and first-run setup each have a control for the capture mode. Both have stored it when the change arrives here.
+document.addEventListener('change', () => {
+  if (recordingState !== 'idle' || !timeLeftMode || getDefaultCaptureMode() === timeLeftMode) return;
+  showRecordingTimeLeft(null);
+  askRecordingTimeLeft();
+});
