@@ -119,7 +119,7 @@ test('a failed re-transcription changes only the export window of its own record
   assert.deepEqual(again(), BUSY, 'the same recording, opened again');
   retries.calls[2].reject(new Error('No engine'));
   await settle();
-  assert.equal(error(), 'Re-transcription failed: No engine');
+  assert.equal(error(), 'Re-transcription failed. Retry this recording. If it fails again, choose another engine in Settings > Transcription.');
   assert.deepEqual(again(), READY);
 });
 
@@ -187,7 +187,7 @@ test('a re-transcription that reports a failure still leaves the saved text in t
   open('a');
   state.details = { ...state.details, transcript: 'saved before the cancel' };
   await retry(new Error('Cancelled'));
-  assert.equal(error(), 'Re-transcription failed: Cancelled');
+  assert.equal(error(), 'Re-transcription failed. Retry this recording. If it fails again, choose another engine in Settings > Transcription.');
   save();
   await settle();
   assert.deepEqual(saved(), ['saved before the cancel']);
@@ -232,11 +232,11 @@ test('a late save closes or changes only the export window that started it', asy
   saves.calls[1].resolve({ ok: false, error: 'No timing data.' });
   await settle();
   assert.equal(error(), '');
-  assert.deepEqual(plain(toasts), [['No timing data.', 'error']], 'a failure is still said');
+  assert.deepEqual(plain(toasts).map((toast) => toast.slice(0, 2)), [['No timing data.', 'error']], 'a failure is still said');
   save();
   saves.calls[2].reject(new Error('Disk full'));
   await settle();
-  assert.equal(error(), 'Failed to save transcript: Disk full');
+  assert.equal(error(), 'The transcript could not be saved. Try again, or choose another format.');
   assert.equal(byId('transcript-export-confirm').disabled, false);
   save();
   saves.calls[3].resolve({ filePath: 'c.md' });
@@ -338,4 +338,30 @@ test('after main did not answer for a while, each waiting question about the rec
   const asked = states.calls.length;
   void ticks[2]();
   assert.equal(states.calls.length, asked + 1);
+});
+
+test('the export window shows a refusal of main as it is, and the raw text of anything else behind Details', async () => {
+  const { page, byId, open, saves, save, error } = exportWindow();
+  const box = page.document.createElement('div');
+  box.append(byId('transcript-export-error'));
+  const details = () => box.querySelector('pre')?.textContent ?? null;
+  open('a');
+  const fail = async (message) => {
+    save();
+    saves.calls.at(-1).reject(new Error(`Error invoking remote method 'save-transcript-as': Error: ${message}`));
+    await settle();
+  };
+  for (const refusal of [
+    'The file could not be saved there (EBUSY). Choose another folder or name.',
+    'AvaNevis keeps its own data in that folder. Choose another folder.',
+  ]) {
+    await fail(refusal);
+    assert.deepEqual([error(), details()], [refusal, null]);
+  }
+  await fail('Failed to get meeting: C:\\Users\\mina\\x');
+  assert.deepEqual([error(), details()], [
+    'The transcript could not be saved. Try again, or choose another format.', 'Failed to get meeting: ~\\x',
+  ]);
+  page.showTranscriptExportError('');
+  assert.deepEqual([error(), details()], ['', null], 'the details go with their error');
 });

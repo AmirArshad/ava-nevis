@@ -116,13 +116,33 @@ function renderTranscriptExportRetranscribeState() {
   button.textContent = busy ? 'Re-transcribing…' : 'Re-transcribe from audio';
 }
 
-function showTranscriptExportError(message) {
+/** The Details view under the error of the window, or null. */
+let transcriptExportErrorDetails = null;
+
+function showTranscriptExportError(message, details = '') {
   const errorEl = document.getElementById('transcript-export-error');
   if (!errorEl) return;
-  errorEl.textContent = message;
+  transcriptExportErrorDetails?.remove();
+  transcriptExportErrorDetails = message ? createErrorDetails(details) : null;
+  // Shown before it gets its text, because a screen reader reads out what changes in a visible alert.
   errorEl.hidden = !message;
+  errorEl.textContent = message;
+  if (transcriptExportErrorDetails) errorEl.parentElement?.append(transcriptExportErrorDetails);
   // The window scrolls under its buttons, and the error is its last line.
-  if (message) errorEl.scrollIntoView?.({ block: 'nearest' });
+  if (message) (transcriptExportErrorDetails || errorEl).scrollIntoView?.({ block: 'nearest' });
+}
+
+/** Refusals of main that name the next step. Everything else gets the sentence of this window. */
+const SAVE_REFUSALS = [
+  [/^The file could not be saved there(?: \([A-Z0-9_]+\))?\. Choose another folder or name\.$/],
+  [/^AvaNevis keeps its own data in that folder\. Choose another folder\.$/],
+  [/^The selected file is a link or not a regular file\. Choose another name or folder\.$/],
+];
+
+function describeSaveFailure(error) {
+  return window.errorMessageHelpers.describeError(error, {
+    texts: SAVE_REFUSALS, fallback: 'The transcript could not be saved. Try again, or choose another format.',
+  });
 }
 
 function closeTranscriptExportDialog({ restoreFocus = true } = {}) {
@@ -314,9 +334,11 @@ async function retranscribeMeetingForCaptions(meetingId) {
     if (typeof invalidateMeetingDetailCache === 'function') invalidateMeetingDetailCache(id);
     const refreshed = isShown() ? await fetchMeetingDetailsCoalesced(id).catch(() => null) : null;
     if (isShown()) refreshTranscriptExportContext(refreshed);
-    const message = `Re-transcription failed: ${stripIpcErrorPrefix(error?.message || error)}`;
-    if (isShown()) showTranscriptExportError(message);
-    addLog(message, 'error');
+    const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, {
+      lead: 'Re-transcription failed.', runLabel: retry?.runLabel,
+    });
+    if (isShown()) showTranscriptExportError(message, details);
+    addLog(joinErrorDetails(message, details), 'error');
   } finally {
     captionRetranscriptionIds.delete(id);
     renderTranscriptExportRetranscribeState();
@@ -365,7 +387,7 @@ function setupTranscriptExportDialog() {
       return;
     }
     if (event.key !== 'Tab') return;
-    const focusables = [...modal.querySelectorAll('input:not(:disabled), button:not(:disabled)')]
+    const focusables = [...modal.querySelectorAll('input:not(:disabled), button:not(:disabled), [tabindex="0"]')]
       .filter((element) => !element.hidden && element.offsetParent !== null);
     if (focusables.length === 0) return;
     const activeIndex = focusables.indexOf(document.activeElement);
@@ -384,9 +406,9 @@ function setupTranscriptExportDialog() {
     if (!context || context.saving || captionRetranscriptionIds.has(context.meetingId)) return;
     // The window can be closed, and opened again, while the file is written.
     const isShown = () => activeTranscriptExportContext === context;
-    const reportFailure = (message) => {
-      if (isShown()) showTranscriptExportError(message);
-      else showAppToast(message, 'error');
+    const reportFailure = (message, details = '') => {
+      if (isShown()) showTranscriptExportError(message, details);
+      else showAppToast(message, 'error', undefined, { details });
     };
     const selectedRadio = form.querySelector('input[name="transcript-export-format"]:checked');
     const format = selectedRadio ? selectedRadio.value : 'md';
@@ -442,9 +464,9 @@ function setupTranscriptExportDialog() {
       }
     } catch (err) {
       console.error('Save failed:', err);
-      const message = `Failed to save transcript: ${stripIpcErrorPrefix(err.message)}`;
-      reportFailure(message);
-      addLog(message, 'error');
+      const { message, details } = describeSaveFailure(err);
+      reportFailure(message, details);
+      addLog(joinErrorDetails(message, details), 'error');
     } finally {
       context.saving = false;
       if (confirmBtn && isShown()) {
