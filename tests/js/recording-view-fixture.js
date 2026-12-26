@@ -1,0 +1,61 @@
+'use strict';
+
+/** Runs the journeys of recording-view-journeys.js in the real page and prints what each one saw. */
+
+const { app, BrowserWindow } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const journeys = require('./recording-view-journeys');
+
+/** A minute of silence, so that nothing can be heard and the player still has a real file. */
+function writeSilence(file) {
+  const rate = 8000;
+  const data = Buffer.alloc(rate * 60, 128);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0); header.writeUInt32LE(36 + data.length, 4); header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate, 28); header.writeUInt16LE(1, 32); header.writeUInt16LE(8, 34);
+  header.write('data', 36); header.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(file, Buffer.concat([header, data]));
+}
+
+app.commandLine.appendSwitch('mute-audio');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.whenReady().then(async () => {
+  const result = {};
+  try {
+    const audio = path.join(app.getPath('userData'), 'silence.wav');
+    writeSilence(audio);
+    process.env.AVANEVIS_TEST_RECORDING_URL = pathToFileURL(audio).href;
+    for (const [name, journey] of Object.entries(journeys)) {
+      const win = new BrowserWindow({
+        show: false,
+        width: 1280,
+        height: 900,
+        webPreferences: {
+          backgroundThrottling: false, offscreen: true, contextIsolation: false, sandbox: false,
+          preload: path.join(__dirname, 'recording-view-preload.js'),
+        },
+      });
+      win.webContents.setAudioMuted(true);
+      win.webContents.on('console-message', (details) => {
+        if (details.level === 'error') process.stderr.write(`${name}: ${details.message}\n`);
+      });
+      await win.loadFile(path.join(__dirname, '../../src/renderer/index.html'));
+      win.webContents.debugger.attach('1.3');
+      // Without it a hidden window reports no focus and no blur, and leaving a field is what saves it.
+      await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      result[name] = await win.webContents.executeJavaScript(`
+        ${Object.values(journeys.tools).map((tool) => tool.toString()).join('\n')}
+        startPage().then(${journey.toString()}).catch((error) => ({ error: error.stack }))
+      `, true);
+      win.destroy();
+    }
+  } catch (error) {
+    result.error = error.stack || String(error);
+  }
+  process.stdout.write(`\nRECORDING_VIEW_RESULT ${JSON.stringify(result)}\n`);
+  app.exit(0);
+});
+app.on('window-all-closed', () => {});
