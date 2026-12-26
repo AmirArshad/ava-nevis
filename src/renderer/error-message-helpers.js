@@ -58,15 +58,21 @@
   }
 
   /**
-   * `sentences` maps the codes a place knows to what a person should read and do. `fallback` is the
-   * sentence of that place for everything else. `details` is empty when it would add nothing.
+   * `sentences` maps the codes a place knows to what a person should read and do. `texts` does the same for
+   * errors without a code: `[pattern, sentence]`, or only `[pattern]` for a text that is already plain and
+   * stays as it is. `fallback` is the sentence of that place for everything else. `details` is empty when it
+   * would add nothing.
    */
-  function describeError(error, { sentences = null, fallback = '' } = {}) {
+  function describeError(error, { sentences = null, texts = [], fallback = '' } = {}) {
     const code = errorCodeOf(error);
-    const known = Boolean(code && sentences && Object.prototype.hasOwnProperty.call(sentences, code)
-      && typeof sentences[code] === 'string');
-    const message = known ? sentences[code] : (String(fallback || '').trim() || GENERAL_ERROR_SENTENCE);
     const raw = removePrivatePaths(rawErrorText(error));
+    let sentence = code && sentences && Object.prototype.hasOwnProperty.call(sentences, code) ? sentences[code] : null;
+    if (typeof sentence !== 'string') {
+      const text = raw ? texts.find(([pattern]) => pattern.test(raw)) : null;
+      sentence = text ? text[1] || raw : null;
+    }
+    const known = sentence !== null;
+    const message = known ? sentence : (String(fallback || '').trim() || GENERAL_ERROR_SENTENCE);
     return { code, known, message, details: raw && raw !== message ? raw : '' };
   }
 

@@ -143,3 +143,15 @@ test('details of a described failure carry neither the prefix nor the home folde
   assert.equal(view.message, 'One of its files is open in another program.');
   assert.equal(view.details, "EBUSY: resource busy or locked, unlink '~\\AppData\\Roaming\\AvaNevis\\recordings\\a.wav'");
 });
+
+test('a text without a code can have its own sentence, or stay when it is plain already', () => {
+  const texts = [[/^Audio file was not found\.$/, 'The audio file is missing.'], [/^Choose another folder\./]];
+  const options = { sentences: SENTENCES, texts, fallback: 'It did not work.' };
+  assert.deepEqual(describeError('Audio file was not found.', options), {
+    code: null, known: true, message: 'The audio file is missing.', details: 'Audio file was not found.',
+  });
+  assert.deepEqual(describeError(new Error('Choose another folder. Not C:\\Users\\mina\\x'), options), {
+    code: null, known: true, message: 'Choose another folder. Not ~\\x', details: '',
+  });
+  assert.equal(describeError('Something else.', options).message, 'It did not work.');
+});

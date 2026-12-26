@@ -55,6 +55,7 @@ const EXPECTED_RENDERER_GLOBALS = [
   'summaryUiHelpers',
   'errorMessageHelpers',
   'audioPlayerHelpers',
+  'transcriptionErrorHelpers',
   'summaryLanguageHelpers',
   'recordingFactsHelpers',
   'aiAddonUiHelpers',
@@ -150,6 +151,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'summary-ui-helpers.js',
   'error-message-helpers.js',
   'audio-player-helpers.js',
+  'transcription-error-helpers.js',
   'summary-language-helpers.js',
   'recording-facts-helpers.js',
   'ai-addon-ui-helpers.js',
@@ -221,7 +223,7 @@ test('extracted pure helpers characterize summary/AI gating without DOM access',
 
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'boom' }),
-    'Transcription failed: boom',
+    'Transcription failed. Retry this recording. If it fails again, choose another engine in Settings > Transcription.',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),

@@ -1,0 +1,94 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
+
+const GENERAL = 'Transcription failed. Retry this recording. If it fails again, choose another engine in Settings > Transcription.';
+
+/** Every engine code that main or Python gives to a job, a set-up or a removal. */
+const ENGINE_CODES = {
+  PARAKEET: [
+    'ARTIFACT_INVALID', 'CPU_UNAVAILABLE', 'GPU_UNAVAILABLE', 'GUIDED_NO_WINDOWS', 'GUIDED_TEMP_FAILED', 'INVALID_OUTPUT',
+    'NOT_INSTALLED', 'OUT_OF_MEMORY', 'PATH_TOO_LONG', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
+    'SETUP_CANCELLED', 'UNSUPPORTED_LANGUAGE', 'UNSUPPORTED_TARGET',
+  ],
+  QWEN3_ASR: [
+    'ARTIFACT_INVALID', 'GPU_UNAVAILABLE', 'INSUFFICIENT_MEMORY', 'INVALID_OUTPUT', 'LOCK_ARCHIVE', 'LOCK_FILES', 'LOCK_HASH',
+    'LOCK_LICENSE', 'LOCK_MODELS', 'LOCK_PATH', 'LOCK_REVISION', 'LOCK_RUNTIMES', 'LOCK_SCHEMA', 'LOCK_SIZE', 'LOCK_TARGET',
+    'LOCK_URL', 'PATH_UNSAFE', 'PROCESS_FAILED', 'REMOVE_REFUSED', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
+    'SETUP_CANCELLED', 'SETUP_INVALID', 'UNSUPPORTED_LANGUAGE', 'UNSUPPORTED_TARGET', 'URL_DISALLOWED',
+  ],
+};
+
+test('every engine code has a sentence without a code in it, and stays readable in the details', () => {
+  for (const [engine, parts] of Object.entries(ENGINE_CODES)) {
+    for (const part of parts) {
+      const code = `${engine}_${part}`;
+      const view = describeTranscriptionError(code);
+      assert.equal(view.known, true, code);
+      assert.equal(view.details, code);
+      assert.match(view.message, /^Transcription failed\. .+\.$/);
+      assert.match(view.message, engine === 'PARAKEET' ? /Parakeet/ : /Qwen3-ASR/, `${code} names its engine`);
+    }
+  }
+  for (const [code, sentence] of Object.entries(TRANSCRIPTION_ERROR_SENTENCES)) {
+    assert.doesNotMatch(sentence, /[A-Z]+_[A-Z]+|attempt|artifact|adapter|meeting/, code);
+  }
+});
+
+test('damaged files say Repair, and a missing GPU never promises a change to the CPU', () => {
+  for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
+    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then retry this recording\.$/);
+  }
+  for (const code of ['PARAKEET_GPU_UNAVAILABLE', 'QWEN3_ASR_GPU_UNAVAILABLE']) {
+    assert.match(describeTranscriptionError(code).message, /does not switch to CPU on its own/);
+  }
+});
+
+test('a missing part of the Store app never says to uninstall, because that takes the recordings along', () => {
+  assert.doesNotMatch(describeTranscriptionError('STORE_BUNDLED_RUNTIME_MISSING').message, /reinstall|uninstall/i);
+});
+
+test('a plain text of main that names the next step stays as it is', () => {
+  for (const text of [
+    'Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.',
+    'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry to try again.',
+    'Set up Parakeet v3 in Settings > Transcription first.',
+    'Qwen3-ASR does not support the requested language. This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription, then retry.',
+  ]) {
+    const view = describeTranscriptionError(new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`));
+    assert.deepEqual([view.message, view.details], [`Transcription failed. ${text}`, '']);
+  }
+});
+
+test('a cancel, a second start and a recording that is gone are not called failed', () => {
+  for (const [error, expected] of [
+    ['Cancelled by user', /^This transcription was cancelled\. The recording is still saved\./],
+    ['TRANSCRIPTION_CANCELLED', /^This transcription was cancelled\./],
+    ['A transcription job is already in progress for this meeting.', /^This recording is already being transcribed\./],
+    ['Meeting was deleted before transcription finished.', /^This recording was deleted/],
+  ]) {
+    const view = describeTranscriptionError(error);
+    assert.match(view.message, expected);
+    assert.equal(view.details, error);
+  }
+});
+
+test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
+  assert.match(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message, /took longer than the time limit/);
+  assert.equal(describeTranscriptionError('Meeting lookup timed out after 1 minute.').message, GENERAL);
+});
+
+test('an unknown text gets the general next step, and its details name no user', () => {
+  const view = describeTranscriptionError('ffmpeg failed for C:\\Users\\mina\\recordings\\a.wav', { lead: 'Re-transcription failed.' });
+  assert.equal(view.message, GENERAL.replace('Transcription failed.', 'Re-transcription failed.'));
+  assert.equal(view.details, 'ffmpeg failed for ~\\recordings\\a.wav');
+  assert.equal(describeTranscriptionError('NEW_CODE_OF_TOMORROW').details, 'NEW_CODE_OF_TOMORROW');
+});
+
+test('the engine that would run is named where a sentence has a place for it', () => {
+  assert.match(describeTranscriptionError('WHISPER_RETIRED', { runLabel: 'Parakeet v3' }).message, /with Parakeet v3 instead/);
+  assert.match(describeTranscriptionError('WHISPER_RETIRED').message, /with a current transcription model instead/);
+});

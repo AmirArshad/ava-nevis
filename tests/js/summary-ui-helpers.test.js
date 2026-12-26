@@ -10,6 +10,7 @@ const {
   getTranscriptActionGate,
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
+  getMeetingTranscriptionStatusView,
   getSummarySetupClarityText,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
@@ -28,10 +29,12 @@ test('isMeetingTranscriptionRetryable only for failed or pending', () => {
   assert.equal(isMeetingTranscriptionRetryable(null), false);
 });
 
+const RETRY_OR_CHANGE = 'Retry this recording. If it fails again, choose another engine in Settings > Transcription.';
+
 test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed', () => {
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'boom' }),
-    'Transcription failed: boom',
+    `Transcription failed. ${RETRY_OR_CHANGE}`,
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed' }),
@@ -67,16 +70,49 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'WHISPER_RETIRED' }),
     /Whisper is no longer included, so transcribe this recording with a current transcription model instead\./,
   );
-  // Inherited keys and unknown codes keep the original text.
+  // Inherited keys and unknown codes get the general next step.
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'toString' }),
-    'Transcription failed: toString',
+    `Transcription failed. ${RETRY_OR_CHANGE}`,
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_OUT_OF_MEMORY' }),
-    'Transcription failed: PARAKEET_OUT_OF_MEMORY',
+    'Transcription failed. Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage(null), '');
+});
+
+test('what a recording stores of a failure comes out as a sentence with details, and is not changed', () => {
+  const code = Object.freeze({ transcriptionStatus: 'failed', transcriptionError: 'QWEN3_ASR_PROCESS_FAILED' });
+  const raw = Object.freeze({
+    transcriptionStatus: 'failed',
+    transcriptionError: 'Failed to read C:\\Users\\mina\\AppData\\recordings\\a.wav: broken',
+  });
+  assert.deepEqual(getMeetingTranscriptionStatusView(code), {
+    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry this recording. If it fails again, choose another engine in Settings > Transcription.',
+    details: 'QWEN3_ASR_PROCESS_FAILED',
+  });
+  assert.deepEqual(getMeetingTranscriptionStatusView(raw), {
+    message: `Transcription failed. ${RETRY_OR_CHANGE}`,
+    details: 'Failed to read ~\\AppData\\recordings\\a.wav: broken',
+  });
+  assert.equal(raw.transcriptionError.includes('mina'), true, 'the stored text stays');
+});
+
+test('only a failure has details', () => {
+  for (const meeting of [
+    null,
+    { transcriptionStatus: 'completed' },
+    { transcriptionStatus: 'pending', transcriptionError: 'PARAKEET_RUNTIME_INVALID' },
+    { transcriptionStatus: 'failed', transcriptionError: AUDIO_ONLY_TRANSCRIPTION_ERROR },
+    { transcriptionStatus: 'failed', transcriptionError: '' },
+    { transcriptionStatus: 'failed', transcriptionError: 'Transcription failed.' },
+  ]) {
+    const view = getMeetingTranscriptionStatusView(meeting);
+    assert.equal(view.details, '');
+    assert.equal(view.message, getMeetingTranscriptionStatusMessage(meeting));
+    assert.doesNotMatch(view.message, /AUDIO_ONLY|PARAKEET_/);
+  }
 });
 
 test('shouldAbortSummaryGenerationAfterPreflight keeps a local cancel across status checks', () => {

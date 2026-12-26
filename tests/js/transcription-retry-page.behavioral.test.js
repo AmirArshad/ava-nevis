@@ -184,7 +184,7 @@ test('a language that no usable engine can transcribe gives one reason in Histor
   assert.doesNotMatch(view.byId('meeting-list').textContent, /Can’t transcribe language/);
   assert.match(view.byId('activity-list').textContent, /Failed/);
   assert.equal(view.button.style.display, 'inline-flex');
-  assert.match(view.pane(), /Transcription failed: boom/);
+  assert.match(view.pane(), /Transcription failed\. Retry this recording\./);
 });
 
 test('a waiting recording that only the chosen engine can take is offered with Transcribe instead of "Awaiting"', async () => {

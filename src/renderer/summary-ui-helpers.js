@@ -1,11 +1,12 @@
 (function initSummaryUiHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./speaker-label-helpers'));
+    module.exports = factory(require('./speaker-label-helpers'), () => require('./transcription-error-helpers'));
     return;
   }
 
-  root.summaryUiHelpers = factory(root.speakerLabelHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSummaryUiHelpers({ hasUnnamedSpeakers }) {
+  // The page loads the error sentences after this file, so they are looked up when they are needed.
+  root.summaryUiHelpers = factory(root.speakerLabelHelpers, () => root.transcriptionErrorHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSummaryUiHelpers({ hasUnnamedSpeakers }, getTranscriptionErrorHelpers) {
   const AUDIO_ONLY_TRANSCRIPTION_ERROR = 'AUDIO_ONLY_NOT_TRANSCRIBED';
 
   function isAudioOnlyMeeting(meeting) {
@@ -140,40 +141,36 @@
     return { state, ...TRANSCRIPT_GATES[state] };
   }
 
-  // Parakeet jobs persist a sanitized error code; show the next step instead of the code.
-  const PARAKEET_FAILURE_GUIDANCE = Object.freeze({
-    PARAKEET_ARTIFACT_INVALID: 'Parakeet v3 files are missing or damaged. Open Settings > Transcription, run Repair, then retry this recording.',
-    PARAKEET_RUNTIME_INVALID: 'The Parakeet v3 runtime is damaged or could not start. Open Settings > Transcription, run Repair, then retry this recording.',
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver, then retry, or choose the CPU option in Settings > Transcription.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 again in Settings > Transcription, then retry this recording.',
-    PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry this recording.',
-    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
-    WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
-  });
-
-  function getMeetingTranscriptionStatusMessage(meeting, { audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel } = {}) {
+  /**
+   * Why a recording has no finished transcription. `details` is the stored text of a failure, for the
+   * Details view, and empty for a recording that did not fail or whose sentence already says it all.
+   */
+  function getMeetingTranscriptionStatusView(meeting, { audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel } = {}) {
+    const say = (message) => ({ message, details: '' });
     if (!meeting) {
-      return '';
+      return say('');
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel }).message;
+      return say(getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel }).message);
     }
     if (meeting.transcriptionStatus === 'failed') {
-      const guidance = Object.prototype.hasOwnProperty.call(PARAKEET_FAILURE_GUIDANCE, meeting.transcriptionError)
-        ? PARAKEET_FAILURE_GUIDANCE[meeting.transcriptionError]
-        : null;
-      if (guidance) {
-        return `Transcription failed. ${guidance.replace('{engine}', runLabel || 'a current transcription model')}`;
+      const stored = String(meeting.transcriptionError || '').trim();
+      // Python stores this text when it was told nothing.
+      if (!stored || stored === 'Transcription failed.') {
+        return say('Transcription failed for this recording.');
       }
-      return meeting.transcriptionError
-        ? `Transcription failed: ${meeting.transcriptionError}`
-        : 'Transcription failed for this recording.';
+      const { message, details } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { runLabel });
+      return { message, details };
     }
     if (meeting.transcriptionStatus === 'pending') {
-      return isFirstTranscription(meeting) ? 'This recording hasn’t been transcribed yet.'
-        : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry to try again.';
+      return say(isFirstTranscription(meeting) ? 'This recording hasn’t been transcribed yet.'
+        : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry to try again.');
     }
-    return '';
+    return say('');
+  }
+
+  function getMeetingTranscriptionStatusMessage(meeting, texts) {
+    return getMeetingTranscriptionStatusView(meeting, texts).message;
   }
 
   /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Retry". */
@@ -352,6 +349,7 @@
     shouldPromptSpeakerNamesBeforeSummary,
     haveSummarySpeakerNamesChanged,
     getMeetingTranscriptionStatusMessage,
+    getMeetingTranscriptionStatusView,
     getSummarySetupClarityText,
     isMeetingTranscriptionRetryable,
     hasMeetingTranscript,
