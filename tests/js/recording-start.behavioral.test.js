@@ -293,12 +293,13 @@ const stopping = Object.assign(new Error('Stopping.'), { code: 'RECORDING_STOP_I
 
 test('a recorder that started after the discard is cancelled, and kept in view until that is confirmed', async () => {
   const before = [...FIRST, 'countdown cancelled', CANCEL];
-  const kept = (text, state = 'cancelling', message = text) => [[NOT_CONFIRMED(text), `message true: ${message}`, `state ${state}`, 'startRecordingPresencePoll'], [state, 'lecture', false, null, null, 0]];
+  // The log has the raw text. The message never does.
+  const kept = (text, state = 'cancelling') => [[NOT_CONFIRMED(text), `message true: ${NO_ANSWER}`, `state ${state}`, 'startRecordingPresencePoll'], [state, 'lecture', false, null, null, 0]];
   const done = [['warning: Recording discarded during startup.', 'state idle'], IDLE_CLEARED];
   for (const [answer, [after, end]] of [
     [{ cancelled: true }, done], [{ cancelled: true, success: true }, done],
     [{ cancelled: true, success: false, message: 'Still on.' }, kept('Still on.')], [{ success: true }, kept(NO_ANSWER)], [{ error: 'Gone.' }, kept('Gone.')], [null, kept(NO_ANSWER)],
-    [new Error('Lost.'), kept('Lost.')], [new Error(''), kept('', 'cancelling', 'Couldn’t confirm that the recording was discarded.')], [stopping, kept('Stopping.', 'stopping')],
+    [new Error('Lost.'), kept('Lost.')], [new Error(''), kept('')], [stopping, kept('Stopping.', 'stopping')],
   ]) {
     const name = answer instanceof Error ? `rejects: ${answer.message}` : JSON.stringify(answer);
     const own = await run({ at: 'start', action: discard, answers: { cancel: [answer] } });
@@ -329,8 +330,8 @@ test('an error while a discarded start is cleaned up ends it, without a second a
   const last = ['cancel active countdown', 'state idle'];
   const end = ['idle', null, false, null];
   for (const [name, answer, prepare, after] of [
-    ['cancel not confirmed', null, breakOn('setTranscriptMessage', ''), [NOT_CONFIRMED(NO_ANSWER), `message true: ${NO_ANSWER}`, NOT_CONFIRMED('Broken view.'), 'message true: Broken view.', ...last]],
-    ['cancel rejected', new Error('Lost.'), breakOn('setTranscriptMessage', ''), [NOT_CONFIRMED('Lost.'), 'message true: Lost.', ...last]],
+    ['cancel not confirmed', null, breakOn('setTranscriptMessage', ''), [NOT_CONFIRMED(NO_ANSWER), `message true: ${NO_ANSWER}`, NOT_CONFIRMED('Broken view.'), `message true: ${NO_ANSWER}`, ...last]],
+    ['cancel rejected', new Error('Lost.'), breakOn('setTranscriptMessage', ''), [NOT_CONFIRMED('Lost.'), `message true: ${NO_ANSWER}`, ...last]],
     ['cancel confirmed', { cancelled: true }, breakOn('addLog', 'Recording discarded during startup.'), ['warning: Recording discarded during startup.', ...last]],
   ]) {
     const result = await run({ at: 'start', action: discard, answers: { cancel: [answer] }, prepare });

@@ -33,6 +33,7 @@
     ['RECORDER_EXITED', 'The recorder stopped unexpectedly.'],
     ['QUIT_CANCEL_STOP_FAILED', 'The recorder did not finish saving.'],
     ['RECORDING_STOP_NO_AUDIO', 'No audio file was found.'],
+    ['ENOSPC', 'Storage is full.'],
   ]);
 
   /** A fault of the computer, by the number that Python or the system gives it. Only the last line counts. */
@@ -59,7 +60,11 @@
     [/^Recording stopped with exit code/, 'The recorder stopped unexpectedly.'],
     [/^Recording stop timeout/, 'The recorder did not finish saving.'],
     [/^Recording cancel timeout/, 'The recorder did not answer in time.'],
-    [/^Recording completed but output file not found/, 'No audio file was found.'],
+    [/^Recording completed but output file not found|Recording did not produce an output file/, 'No audio file was found.'],
+    [/No microphone audio was captured/, 'No microphone audio was recorded.'],
+    [/No desktop audio was captured|Desktop-only capture did not produce usable desktop audio/,
+      'No desktop audio was recorded. Check that sound plays through the selected desktop audio source.'],
+    [/This recording was discarded and is not saved/, 'This recording was discarded and is not saved.'],
   ];
 
   /** What else can hold a microphone back, by system. */
@@ -145,7 +150,7 @@
    */
   function describeRecordingReason(failure) {
     const { known, message, details } = describeError(failure, {
-      sentences: Object.fromEntries(FAILURE_REASONS), texts: [...STOP_TEXTS, ...faultTexts(STOP_FAULTS)],
+      sentences: Object.fromEntries(FAILURE_REASONS), texts: [...faultTexts(STOP_FAULTS), ...STOP_TEXTS],
     });
     return { reason: known ? message : '', details };
   }

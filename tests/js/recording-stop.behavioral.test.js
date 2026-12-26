@@ -115,7 +115,8 @@ function watch(options) {
   const { showAppToast } = page.page;
   page.page.showAppToast = (message, variant, ...rest) => {
     showAppToast(message, variant, ...rest);
-    toasts.push([variant, page.byId('app-toast').textContent]);
+    // The sentences only: the raw text behind Details is not what is said.
+    toasts.push([variant, page.byId('app-toast').querySelectorAll('.app-toast-text').map((text) => text.textContent).join('')]);
   };
   page.page.setupCaptureEvents();
   page.page.setupRecordingProgressEvents();
@@ -133,7 +134,7 @@ test('a failed recording and a lost source are shown once, and small warnings on
   page.send.onRecordingWarning({ sessionId: 4, code: 'RECORDER_EXITED', level: 'error', message: 'It ended.' });
   page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_EXITED', message: 'It ended.' });
   assert.deepEqual(page.toasts, [['error', 'Recording failed. The recorder stopped unexpectedly.']]);
-  assert.ok(page.byId('progress-log').textContent.includes('Recording failed: It ended.'));
+  assert.ok(page.byId('progress-log').textContent.includes('Recording failed. The recorder stopped unexpectedly. It ended.'));
 });
 
 test('a failed stop says whether the recording still runs or its audio may be recovered', async () => {
@@ -141,9 +142,9 @@ test('a failed stop says whether the recording still runs or its audio may be re
   const hint = 'AvaNevis checks whether its audio can be recovered and offers that here.';
   for (const [options, expected, logged = expected] of [
     [{ stop: new Error("Error invoking remote method 'stop-recording': Error: Could not send stop command to recorder: EPIPE"), states: [RUNNING] },
-      'The recording could not be stopped and is still running. Try again. Could not send stop command to recorder: EPIPE.'],
-    [{ stop: new Error(`Recording stopped with exit code 1: \n${'x'.repeat(5000)}`), states: [{ state: 'idle' }] }, `${lost} ${hint}`, `${lost} Recording stopped with exit code 1. ${hint}`],
-    [{ stop: { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'Disk full.' } }, `${lost} ${hint}`, `${lost} Disk full. ${hint}`],
+      'The recording could not be stopped and is still running. Try again.', 'The recording could not be stopped and is still running. Try again. Could not send stop command to recorder: EPIPE'],
+    [{ stop: new Error(`Recording stopped with exit code 1: \n${'x'.repeat(5000)}`), states: [{ state: 'idle' }] }, `${lost} The recorder stopped unexpectedly. ${hint}`, `${lost} The recorder stopped unexpectedly. ${hint} Recording stopped with exit code 1:`],
+    [{ stop: { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'Disk full.' } }, `${lost} ${hint}`, `${lost} ${hint} Disk full.`],
     [{ stop: { success: true } }, `${lost} No audio file was found. ${hint}`],
   ]) {
     const page = watch(options);

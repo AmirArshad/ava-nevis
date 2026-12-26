@@ -100,8 +100,9 @@ const IPC = "Error invoking remote method 'stop-recording': Error: ";
 
 test('the reason of a failed stop or save is plain, by its code or number, and the raw text is only a detail', () => {
   for (const [failure, reason] of [
-    // A report of the recorder is told by how it ended, not by a number somewhere in it.
-    [new Error(`${IPC}${TRACEBACK}`), 'The recorder stopped unexpectedly.'],
+    // A report ends with what stopped the recorder. Without a fault there, it is told by how the recorder ended.
+    [new Error(`${IPC}${TRACEBACK}`), 'Storage is full.'],
+    [new Error(`${IPC}${TRACEBACK}\nKeyError: 7`), 'The recorder stopped unexpectedly.'],
     [{ code: 'RECORDER_FAILED', message: 'Recorder failed: [Errno 28] No space left on device: \'/home/jane/recordings/a.pcm.part\'' }, 'Storage is full.'],
     [{ code: 'RECORDER_FAILED', message: "Recorder failed: [Errno 13] Permission denied: 'C:\\\\Users\\\\Jane\\\\a.opus'" }, 'A file could not be saved. It may be open in another program or protected.'],
     [new Error("ENOENT: no such file or directory, open '/Users/jane/a.opus'"), 'A file that AvaNevis needs was not found.'],

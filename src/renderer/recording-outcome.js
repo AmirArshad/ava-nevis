@@ -118,13 +118,13 @@ function isRecordScreenShown() {
 }
 
 /**
- * A recording ended with an error. `words` hold no raw text of the recorder, which only `logText` may hold.
- * The line says it, and a message too when the line is not in sight or belongs to a newer recording.
+ * A recording ended with an error. `words` hold no raw text, which is in `details`: for the log and for
+ * "Details". The line says it, and a message too when the line is not in sight or belongs to a newer recording.
  */
-function reportFailedRecording(words, logText, epoch = startRecordingEpoch) {
-  addLog(logText, 'error');
+function reportFailedRecording(words, details = '', epoch = startRecordingEpoch) {
+  addLog(details ? `${words} ${details}` : words, 'error');
   showRecordingOutcome({ title: words, failed: true }, epoch);
-  if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingFailure(words);
+  if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingFailure(words, details);
 }
 
 /**

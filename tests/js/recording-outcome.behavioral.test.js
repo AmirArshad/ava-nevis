@@ -55,7 +55,8 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
   page.showQuestionDialog = async () => 'discard';
   page.openMeetingInHistory = (id) => { opened.push(id); };
   page.renderMeetingList = () => {};
-  page.showAppToast = (message, variant) => { toasts.push([variant, message]); };
+  const details = [];
+  page.showAppToast = (message, variant, duration, more) => { toasts.push([variant, message]); details.push(more?.details || ''); };
   page.saveSettings({ recordingReminderSeen: true });
   page.setupCaptureEvents();
   page.setupRecordingProgressEvents();
@@ -66,7 +67,7 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
   });
   const line = () => page.ensureRecordCardLines().result;
   return {
-    ...loaded, answers, send, toasts, opened, timers, line,
+    ...loaded, answers, send, toasts, details, opened, timers, line,
     /** The words of the line, without its buttons. */
     text: () => line().querySelector('.record-result-text')?.textContent || '',
     buttons: () => line().querySelectorAll('button').map((button) => button.getAttribute('aria-label') || button.textContent),
@@ -86,7 +87,7 @@ test('"saved" is not shown before the library has answered', async () => {
     ['a normal stop', STOPPED, `Recording saved · 42:10 · ${WAITING}`, []],
     ['ended early', { ...STOPPED, endReason: 'DESKTOP_ONLY_SOURCE_LOST' }, `Recording ended early and was saved · 42:10 · Desktop audio was lost. · ${WAITING}`, []],
     ['with errors', { ...STOPPED, success: false, message: 'Mixing failed.' }, `Recording saved with errors · 42:10 · ${WAITING}`,
-      [['error', 'Something went wrong while saving the recording: Mixing failed.']]],
+      [['error', 'Something went wrong while saving the recording.']]],
   ]) {
     let answer;
     const page = open({ stop, finalize: () => new Promise((resolve) => { answer = resolve; }) });
@@ -147,7 +148,8 @@ test('a recording that is in History but was not queued says both', async () => 
   ]) {
     const page = open({ finalize: { success: false, code, error: 'The queue is closed.', meeting: SAVED } });
     await page.stop();
-    assert.deepEqual([page.text(), page.buttons(), page.toasts], [text, BOTH, [['error', 'The recording could not be queued for transcription. The queue is closed.']]]);
+    assert.deepEqual([page.text(), page.buttons(), page.toasts], [text, BOTH, [['error', 'The recording could not be queued for transcription.']]]);
+    assert.ok(page.byId('progress-log').textContent.includes('The queue is closed.'));
   }
 });
 
@@ -167,10 +169,10 @@ test('a discard says that nothing was saved, and only when it is confirmed', asy
   for (const [cancel, main, state, toast, line = ''] of [
     [{ success: true }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again.'],
     [{ success: true }, idle, 'idle', null, UNSURE],
-    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. Recording cancel timeout.'],
-    [new Error('Recording cancel timeout'), idle, 'idle', null, UNSURE],
+    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. The recorder did not answer in time.'],
+    [new Error('Recording cancel timeout'), idle, 'idle', null, UNSURE.replace(' If', ' The recorder did not answer in time. If')],
     [new Error('Session changed. (RECORDING_SESSION_MISMATCH)'), idle, 'idle', null, UNSURE],
-    [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. Recording cancel timeout.'],
+    [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. The recorder did not answer in time.'],
   ]) {
     const failed = open({ cancel: () => { failed.answers.main = main; return cancel; } });
     await failed.discard();
@@ -591,27 +593,27 @@ test('a stop tells its own outcome, also when the answer to an older stop comes 
 const failsBy = (failure) => async (page) => { page.send.onRecordingFailed({ sessionId: 4, message: 'Broken pipe', ...failure }); await settle(); };
 /** The ways a recording ends with an error: the page, what ends it, what the line says, and what only the log says. */
 const FAILURES = {
-  'the recorder ended by itself': [{}, failsBy({ code: 'RECORDER_EXITED' }), 'Recording failed. The recorder stopped unexpectedly.', 'Recording failed: Broken pipe'],
+  'the recorder ended by itself': [{}, failsBy({ code: 'RECORDER_EXITED' }), 'Recording failed. The recorder stopped unexpectedly.', 'Recording failed. The recorder stopped unexpectedly. Broken pipe'],
   'a source was lost and the rest was not saved': [{}, async (page) => {
     page.send.onRecordingWarning({ sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' });
     await failsBy({ code: 'RECORDER_EXITED' })(page);
-  }, 'Recording failed. Desktop audio was lost.', 'Recording failed: Broken pipe'],
-  'a quit that was cancelled': [{}, failsBy({ code: 'QUIT_CANCEL_STOP_FAILED' }), 'Recording failed. The recorder did not finish saving.', 'Recording failed: Broken pipe'],
-  'a quit that was cancelled, without a file': [{}, failsBy({ code: 'RECORDING_STOP_NO_AUDIO' }), 'Recording failed. No audio file was found.', 'Recording failed: Broken pipe'],
-  'a reason that is not known': [{}, failsBy({ code: 'NEW_CODE' }), 'Recording failed.', 'Recording failed: Broken pipe'],
+  }, 'Recording failed. Desktop audio was lost.', 'Recording failed. Desktop audio was lost. Broken pipe'],
+  'a quit that was cancelled': [{}, failsBy({ code: 'QUIT_CANCEL_STOP_FAILED' }), 'Recording failed. The recorder did not finish saving.', 'Recording failed. The recorder did not finish saving. Broken pipe'],
+  'a quit that was cancelled, without a file': [{}, failsBy({ code: 'RECORDING_STOP_NO_AUDIO' }), 'Recording failed. No audio file was found.', 'Recording failed. No audio file was found. Broken pipe'],
+  'a reason that is not known': [{}, failsBy({ code: 'NEW_CODE' }), 'Recording failed.', 'Recording failed. Broken pipe'],
   'a stop that saved nothing': [{ stop: { success: false, code: 'RECORDER_FAILED', message: 'Broken pipe' } }, (page) => page.stop(),
-    `The recording could not be saved. ${HINT}`, `The recording could not be saved. Broken pipe. ${HINT}`],
+    `The recording could not be saved. ${HINT}`, `The recording could not be saved. ${HINT} Broken pipe`],
   'a stop after the recorder had ended': [{ stop: { success: false, code: 'RECORDER_EXITED', message: 'Broken pipe' } }, (page) => page.stop(),
-    `The recording could not be saved. The recorder stopped unexpectedly. ${HINT}`, `The recording could not be saved. Broken pipe. ${HINT}`],
+    `The recording could not be saved. The recorder stopped unexpectedly. ${HINT}`, `The recording could not be saved. The recorder stopped unexpectedly. ${HINT} Broken pipe`],
   'a stop without a file': [{ stop: { success: true } }, (page) => page.stop(), `The recording could not be saved. No audio file was found. ${HINT}`, 'No audio file was found.'],
   'a stop that broke, and nothing runs': [{ stop: new Error('Broken pipe'), main: { state: 'idle' } }, (page) => page.stop(),
-    `The recording could not be saved. ${HINT}`, `The recording could not be saved. Broken pipe. ${HINT}`],
+    `The recording could not be saved. ${HINT}`, `The recording could not be saved. ${HINT} Broken pipe`],
   'a save that broke': [{ finalize: new Error('Broken pipe') }, (page) => page.stop(),
-    'The recording could not be queued for transcription.', 'The recording could not be queued for transcription. Broken pipe.'],
+    'The recording could not be queued for transcription.', 'The recording could not be queued for transcription. Broken pipe'],
   'a discard that was not confirmed': [{}, async (page) => {
     page.page.electronAPI.cancelRecording = async () => { page.answers.main = { state: 'idle' }; throw new Error('Broken pipe'); };
     await page.discard();
-  }, 'Couldn’t confirm that the recording was discarded. If the audio was not discarded, AvaNevis will offer to recover it.', 'Couldn’t confirm that the recording was discarded. Broken pipe. If'],
+  }, 'Couldn’t confirm that the recording was discarded. If the audio was not discarded, AvaNevis will offer to recover it.', 'offer to recover it. Broken pipe'],
   'a discard that left files': [{}, async (page) => {
     page.page.electronAPI.cancelRecording = async () => {
       page.answers.main = { state: 'idle' };
@@ -654,9 +656,9 @@ for (const [name, [options, end, text, logged]] of Object.entries(FAILURES)) {
 
 test('an error while the recording goes on, or while main is still busy with it, is a message and not its outcome', async () => {
   for (const [command, options, main, state, message] of [
-    ['stop', { stop: new Error('Broken pipe') }, RUNNING, 'recording', 'The recording could not be stopped and is still running. Try again. Broken pipe.'],
-    ['discard', { cancel: new Error('Broken pipe') }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. Broken pipe.'],
-    ['stop', { stop: new Error('Recording stop timeout') }, { state: 'stopping' }, 'stopping', `The recording could not be saved. Recording stop timeout. ${HINT}`],
+    ['stop', { stop: new Error('Broken pipe') }, RUNNING, 'recording', 'The recording could not be stopped and is still running. Try again.'],
+    ['discard', { cancel: new Error('Broken pipe') }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again.'],
+    ['stop', { stop: new Error('Recording stop timeout') }, { state: 'stopping' }, 'stopping', `The recording could not be saved. The recorder did not finish saving. ${HINT}`],
   ]) {
     const page = open({ ...options, main });
     await page[command]();
@@ -722,4 +724,22 @@ test('a start that main cancelled by itself says that nothing was saved', async 
   await page.page.startRecording('mic-only');
   await settle();
   assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'Recording stopped before it started. Nothing was saved.', ['Dismiss']]);
+});
+
+test('a recorder log, a Python exception, an Errno, a prefix and a home path reach the log and no message', async () => {
+  const log = 'Recording stopped with exit code 1: \nTraceback (most recent call last):\n  File "C:\\Users\\Jane Doe\\app\\r.py", line 3\nOSError: [Errno 28] No space left on device: \'/home/jane/a.pcm\'';
+  const prefixed = new Error(`Error invoking remote method 'stop-recording': Error: ${log}`);
+  for (const [name, options, said] of [
+    ['still running', { stop: prefixed }, ['The recording could not be stopped and is still running. Try again. Storage is full.']],
+    ['nothing runs', { stop: prefixed, main: { state: 'idle' }, recordShown: false }, [`The recording could not be saved. Storage is full. ${HINT}`]],
+    ['not queued', { finalize: prefixed, recordShown: false }, ['The recording could not be queued for transcription. Storage is full.']],
+  ]) {
+    const page = open(options);
+    await page.stop();
+    assert.deepEqual(page.toasts.map(([, message]) => message), said, name);
+    assert.doesNotMatch(`${page.text()} ${page.toasts.join()}`, /Traceback|Errno|exit code|invoking|Jane|jane/, name);
+    assert.match(page.byId('progress-log').textContent, /\[Errno 28\] No space left on device/, name);
+    assert.match(page.details.at(-1), /Traceback[\s\S]*\[Errno 28\]/, name);
+    assert.doesNotMatch(page.details.at(-1), /Jane|jane|invoking/, name);
+  }
 });

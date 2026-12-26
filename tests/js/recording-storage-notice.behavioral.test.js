@@ -14,7 +14,8 @@ const SAFE = 'Recording not saved. The audio is safe on this computer. Free abou
 const FULL = 'Recording not saved. Storage is full.';
 const SHORTAGE = { storageFull: true, audioSafe: true, bytesToFree: 4 * GB };
 const REPLY = { success: false, code: 'RECORDER_FAILED', message: 'Broken pipe', ...SHORTAGE };
-const UNSAVED = 'The recording could not be saved. Broken pipe. AvaNevis checks whether its audio can be recovered and offers that here.';
+const UNSAVED_SAID = 'The recording could not be saved. AvaNevis checks whether its audio can be recovered and offers that here.';
+const UNSAVED = `${UNSAVED_SAID} Broken pipe`;
 const STARTED = Date.parse('2026-05-04T10:00:00Z');
 const THIS = { startedAtIso: '2026-05-04T09:59:58.000Z', approxBytes: 900 };
 const OLDER = { startedAtIso: '2026-05-03T08:00:00.000Z', approxBytes: 500 };
@@ -107,7 +108,7 @@ test('without storageFull a failed stop and a failed recording are told in the r
   for (const storageFull of [undefined, false, 'true', 1]) {
     const stopped = open({ stop: { ...REPLY, storageFull } });
     await stopped.stop();
-    assert.deepEqual(said(stopped), ['idle', '', UNSAVED.replace('Broken pipe. ', ''), []]);
+    assert.deepEqual(said(stopped), ['idle', '', UNSAVED_SAID, []]);
     const failed = open();
     await failed.fail({ storageFull });
     assert.deepEqual(said(failed), ['idle', '', 'Recording failed. The recorder stopped unexpectedly.', []]);

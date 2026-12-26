@@ -180,28 +180,31 @@ test('recording finalization preserves a cleared active tag and resets selection
     languageSelect: { value: 'auto' },
     snapshotTranscriptionSelection: () => ({ engine: 'parakeet', language: 'auto' }),
     isSupportedTranscriptionLanguage: () => true,
-    window: { electronAPI: { async finalizeRecordingTranscription(options) {
-      requests.push(options);
-      return requests.length === 1 ? { success: false, error: 'Could not save' } : { success: true };
-    } } },
+    window: {
+      recordingOutcomeHelpers: require('../../src/renderer/recording-outcome-helpers'),
+      electronAPI: { async finalizeRecordingTranscription(options) {
+        requests.push(options);
+        return requests.length === 1 ? { success: false, error: 'Could not save' } : { success: true };
+      } },
+    },
     addLog() {},
     console: { error() {}, warn() {} },
     setRecordingState() {},
     loadMeetingHistory: async () => {},
     renderRecordingTagControl() {},
-    getShortReason: (reason) => reason,
     setTranscriptMessage: (message) => messages.push(message),
-    reportFailedRecording: (words, logText) => failures.push({ words, logText }),
+    reportFailedRecording: (words, details) => failures.push({ words, details }),
   };
   vm.createContext(context);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'withPlainReason'), context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'transcribeAudio'), context);
   await context.transcribeAudio();
   assert.equal(Object.hasOwn(requests[0], 'tag'), false);
-  // A recording that is not in History is a failed recording: told once, with the raw reason only in the log.
+  // A recording that is not in History is a failed recording: told once, with the raw reason only in the log and behind Details.
   assert.equal(messages.length, 0);
   assert.equal(failures.length, 1);
   assert.doesNotMatch(failures[0].words, /Could not save/);
-  assert.match(failures[0].logText, /Could not save/);
+  assert.match(failures[0].details, /Could not save/);
   assert.equal(context.selectedRecordingTag, 'lecture');
   await context.transcribeAudio();
   assert.equal(Object.hasOwn(requests[1], 'tag'), false);
