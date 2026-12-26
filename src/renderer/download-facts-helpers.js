@@ -69,7 +69,8 @@
     return text.length > LONGEST_LICENSE_NAME || /[\r\n]/.test(text) ? 'other terms' : text;
   }
 
-  const licensesOf = (part) => [...new Set((part.licenses || []).map(licenseName))];
+  // Names that nobody has confirmed for this very item are not shown; the part reads as one without any.
+  const licensesOf = (part) => (part.licensesConfirmed === true ? [...new Set((part.licenses || []).map(licenseName))] : []);
   const isPackageGroup = (part) => part.kind === 'runtime' && part.fileCount > 1;
 
   function describeTotal(facts) {

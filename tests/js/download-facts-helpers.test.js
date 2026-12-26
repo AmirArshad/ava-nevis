@@ -11,7 +11,7 @@ const {
   formatDownloadTotal,
   licenseName,
 } = require('../../src/renderer/download-facts-helpers');
-const { facts, part, source } = require('./download-facts-fixtures');
+const { facts, part, runtimePart, source } = require('./download-facts-fixtures');
 
 test('a size is counted in thousands, trims zeros and is never rounded down to nothing', () => {
   const table = [
@@ -160,4 +160,19 @@ test('an upper bound says "up to", and nothing left to transfer is a real zero',
   const nothing = describeDownloadFacts(facts({ totalBytes: 0, parts: [] }));
   assert.deepEqual(nothing.total, { text: 'Download 0 bytes', label: 'Download 0 bytes', exact: '' });
   assert.deepEqual([nothing.breakdown, nothing.sources, nothing.parts], ['', [], []]);
+});
+
+test('licence names show only for a part whose licences are confirmed', () => {
+  const notices = { text: 'License: see third-party notices', code: '' };
+  const view = (flag) => describeDownloadFacts(facts({ parts: [part({ licensesConfirmed: flag })] }));
+  assert.deepEqual(view(true).sources, ['huggingface.co · Apache 2.0']);
+  assert.deepEqual(view(true).parts[0].lines.at(-1), { text: 'License: Apache 2.0', code: '' });
+  for (const flag of [false, undefined, 'true', 1]) {
+    assert.deepEqual(view(flag).sources, ['huggingface.co'], String(flag));
+    assert.deepEqual(view(flag).parts[0].lines.at(-1), notices, String(flag));
+    assert.equal(JSON.stringify(view(flag)).includes('Apache'), false, String(flag));
+  }
+  const mixed = describeDownloadFacts(facts({ parts: [part({ licensesConfirmed: false }), runtimePart()] }));
+  assert.deepEqual(mixed.sources, ['huggingface.co', 'github.com · MIT']);
+  assert.deepEqual(mixed.parts.map((entry) => entry.lines.at(-1).text), [notices.text, 'License: MIT']);
 });

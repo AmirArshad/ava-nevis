@@ -12,6 +12,7 @@ const part = (overrides = {}) => ({
   fileCount: 1,
   sources: [source({ role: 'copy', repository: 'avanevis/model', revision: 'a'.repeat(40) }), source()],
   licenses: ['Apache-2.0'],
+  licensesConfirmed: true,
   ...overrides,
 });
 
