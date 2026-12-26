@@ -134,7 +134,7 @@ function createRecorderIpc(context) {
       return buildRecordingPreflightReport({
         platform: process.platform,
         deviceCheck,
-        diskCheck: judgeStart(diskCheck, normalizedCaptureMode),
+        diskCheck: judgeStart(diskCheck, { micId, loopbackId, captureMode: normalizedCaptureMode }),
         audioOutputCheck,
         permissionCheck,
         captureMode: normalizedCaptureMode,

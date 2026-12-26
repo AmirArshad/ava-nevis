@@ -85,22 +85,34 @@ test('before a start the answer is for the asked capture mode, with the largest 
   }
 });
 
-test('after the checks before a start the chosen devices count', async (t) => {
+test('before a start the devices of the call count, and one that is not listed counts as not chosen', async (t) => {
   const h = createHarness(t);
-  h.space.availableBytes = PER_SECOND.both * 7200;
-  await h.check();
-  assert.equal((await h.ask()).secondsLeft, 7200);
-  // A check for one source says nothing about the other one.
-  await h.check({ micId: 5, loopbackId: null, captureMode: 'mic-only' });
-  h.space.availableBytes = (384000 + 384000 + 976000) * 100;
-  assert.equal((await h.ask()).secondsLeft, 100);
+  const largest = { mic: 384000, desktop: 1536000 };
+  for (const [micId, loopbackId, mic, desktop] of [
+    [0, 1, FORMATS.mic, FORMATS.desktop],
+    ['0', '1', FORMATS.mic, FORMATS.desktop],
+    [5, 6, largest.mic, largest.desktop],
+    ['', '', largest.mic, largest.desktop],
+    ['0 of another list', '1x', largest.mic, largest.desktop],
+    [{}, [], largest.mic, largest.desktop],
+    [0, undefined, FORMATS.mic, largest.desktop],
+  ]) {
+    h.space.availableBytes = (mic + desktop + 976000) * 7200;
+    const { secondsLeft } = await h.ask({ captureMode: 'mic-and-desktop', micId, loopbackId }); // eslint-disable-line no-await-in-loop
+    assert.equal(secondsLeft, 7200, JSON.stringify([micId, loopbackId]));
+  }
 });
 
-test('Linux without desktop audio is counted with the microphone alone', async (t) => {
+test('Linux without desktop audio is counted with the microphone alone, until a device is chosen again', async (t) => {
   const h = createHarness(t);
+  const ask = async (loopbackId) => (await h.ask({ captureMode: 'mic-and-desktop', micId: 0, loopbackId })).secondsLeft;
+  // A whole recording without desktop audio, and back to idle.
   await h.check({ loopbackId: 'none' });
-  h.space.availableBytes = PER_SECOND.mic * 50;
-  assert.equal((await h.ask()).secondsLeft, 50);
+  await record(h, {}, { ...READY, bytesPerSecond: { mic: FORMATS.mic } });
+  await h.close(1);
+  h.space.availableBytes = PER_SECOND.both * 7200;
+  assert.equal(await ask('none'), Math.floor(PER_SECOND.both * 7200 / PER_SECOND.mic));
+  assert.equal(await ask(1), 7200);
 });
 
 test('without a device list the largest format is counted', async (t) => {
@@ -119,7 +131,7 @@ test('a bad capture mode is refused as for the calls beside it, and a missing re
   assert.equal((await h.handlers['get-recording-time-left'](EVENT)).success, true);
 });
 
-test('the page reaches the call with nothing but the capture mode', async (t) => {
+test('the page reaches the call with nothing but the capture mode and the chosen devices', async (t) => {
   let api = null;
   const calls = [];
   const electron = require.resolve('electron');
@@ -133,11 +145,11 @@ test('the page reaches the call with nothing but the capture mode', async (t) =>
   };
   t.after(() => { require.cache[electron] = kept; if (!kept) delete require.cache[electron]; });
   require('../../src/preload');
-  await api.getRecordingTimeLeft({ captureMode: 'mic-only', path: 'C:/' });
+  await api.getRecordingTimeLeft({ captureMode: 'mic-only', micId: '3', loopbackId: 'monitor', path: 'C:/' });
   await api.getRecordingTimeLeft();
   assert.deepEqual(calls, [
-    ['get-recording-time-left', { captureMode: 'mic-only' }],
-    ['get-recording-time-left', { captureMode: undefined }],
+    ['get-recording-time-left', { captureMode: 'mic-only', micId: '3', loopbackId: 'monitor' }],
+    ['get-recording-time-left', { captureMode: undefined, micId: undefined, loopbackId: undefined }],
   ]);
 });
 
@@ -219,6 +231,17 @@ test('an answer never speaks of a recording that ended while it was worked out',
   await h.close(1);
   release();
   assert.equal((await answer).sessionId, null);
+
+  // The check while recording ends quietly then.
+  await record(h);
+  h.warnings.length = 0;
+  waits = true;
+  await h.tick(30 * 1000);
+  waits = false;
+  await h.close(1, 2);
+  release();
+  await Promise.all(h.checksWhileRecording);
+  assert.deepEqual(h.warnings.filter((line) => line.includes('disk-space monitor')), []);
 });
 
 test('a recording that writes less than its mode says is counted with what it writes', async (t) => {

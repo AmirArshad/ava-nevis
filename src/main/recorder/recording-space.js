@@ -45,26 +45,26 @@ function createRecordingSpace(context) {
   }
 
   /** The chosen device when it is known, and otherwise every device it could be. */
-  function getPossibleDevices(source) {
+  function getPossibleDevices(source, deviceId) {
     const devices = getKnownDevices()?.[source];
-    const chosen = findDeviceById(devices, recorderState.chosenDevices[source]);
+    const chosen = findDeviceById(devices, deviceId);
     return chosen ? [chosen] : devices;
   }
 
-  /** Bytes per second of each source, for a recording that would start now. */
-  function planRates(captureMode) {
+  /** Bytes per second of each source, for a recording of these devices that would start now. */
+  function planRates({ captureMode, micId, loopbackId }) {
     const rates = {};
     if (captureMode !== 'desktop-only') {
-      rates.mic = largestBytesPerSecond(process.platform, 'mic', getPossibleDevices('mic'));
+      rates.mic = largestBytesPerSecond(process.platform, 'mic', getPossibleDevices('mic', micId));
     }
-    if (captureMode !== 'mic-only' && !isDesktopCaptureOffId(recorderState.chosenDevices.desktop)) {
-      rates.desktop = largestBytesPerSecond(process.platform, 'desktop', getPossibleDevices('desktop'));
+    if (captureMode !== 'mic-only' && !isDesktopCaptureOffId(loopbackId)) {
+      rates.desktop = largestBytesPerSecond(process.platform, 'desktop', getPossibleDevices('desktop', loopbackId));
     }
     return rates;
   }
 
-  function planTracks(captureMode) {
-    return Object.values(planRates(captureMode)).map((bytesPerSecond) => ({ bytesPerSecond, writtenBytes: 0 }));
+  function planTracks(plan) {
+    return Object.values(planRates(plan)).map((bytesPerSecond) => ({ bytesPerSecond, writtenBytes: 0 }));
   }
 
   /**
@@ -72,8 +72,12 @@ function createRecordingSpace(context) {
    * the hours in which the computer slept.
    */
   async function readRunningTracks() {
-    const { activeCaptureDir: captureDir, activeCaptureMode, activeDesktopDegraded } = recorderState;
-    const rates = recorderState.activeTrackRates || planRates(activeCaptureMode);
+    const { activeCaptureDir: captureDir, activeDesktopDegraded } = recorderState;
+    const rates = recorderState.activeTrackRates || planRates({
+      captureMode: recorderState.activeCaptureMode,
+      micId: recorderState.chosenDevices.mic,
+      loopbackId: recorderState.chosenDevices.desktop,
+    });
     const written = { mic: 0, desktop: 0 };
     try {
       const names = await fs.promises.readdir(captureDir);
@@ -96,13 +100,13 @@ function createRecordingSpace(context) {
     return { secondsLeft, level: levelOfSecondsLeft(secondsLeft) };
   }
 
-  async function assess(captureMode) {
+  async function assess(plan = {}) {
     const sessionId = getRunningSessionId();
     // One after the other: a volume that hangs then holds one file request, not two.
     const disk = await readDisk();
-    const tracks = sessionId === null ? planTracks(captureMode) : await readRunningTracks();
+    const tracks = sessionId === null ? planTracks(plan) : await readRunningTracks();
     // A recording started or ended meanwhile, so this would speak of the wrong one.
-    if (getRunningSessionId() !== sessionId) return assess(captureMode);
+    if (getRunningSessionId() !== sessionId) return assess(plan);
     return { ...judge(disk, tracks), disk, sessionId };
   }
 
@@ -115,7 +119,7 @@ function createRecordingSpace(context) {
         message: 'Choose a valid recording capture mode.',
       };
     }
-    const { secondsLeft, level, sessionId } = await assess(captureMode);
+    const { secondsLeft, level, sessionId } = await assess({ captureMode, micId: options?.micId, loopbackId: options?.loopbackId });
     return { success: true, secondsLeft, level, sessionId };
   }
 
@@ -126,8 +130,8 @@ function createRecordingSpace(context) {
   }
 
   /** The disk check with the level of the time left. The fixed limits only stand in when that is not known. */
-  function judgeStart(disk, captureMode) {
-    const { secondsLeft, level } = judge(disk, planTracks(captureMode));
+  function judgeStart(disk, plan) {
+    const { secondsLeft, level } = judge(disk, planTracks(plan));
     return secondsLeft === null ? disk : { ...disk, level };
   }
 

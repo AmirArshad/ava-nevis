@@ -12,8 +12,8 @@ let timeLeftTimer = null;
 let timeLeftRequest = 0;
 /** The newest request has no usable answer yet. */
 let timeLeftAwaited = false;
-/** The capture mode that was asked for before a start. */
-let timeLeftMode = '';
+/** What was asked last: the capture mode and the devices of a recording that would start now. */
+let timeLeftQuestion = null;
 /** The alert that is shown: the node with its time, and whether the last minute was announced. */
 let storageAlert = null;
 
@@ -68,17 +68,25 @@ function askRecordingTimeLeft() {
   void requestRecordingTimeLeft(isRecording);
 }
 
+function readTimeLeftQuestion() {
+  return {
+    captureMode: getDefaultCaptureMode(),
+    micId: toOpaqueDeviceId(micSelect.value),
+    loopbackId: toOpaqueDeviceId(desktopSelect.value),
+  };
+}
+
 async function requestRecordingTimeLeft(isRecording) {
   const request = timeLeftRequest;
   timeLeftAwaited = true;
-  timeLeftMode = getDefaultCaptureMode();
+  timeLeftQuestion = readTimeLeftQuestion();
   let reply = null;
   try {
-    reply = await window.electronAPI.getRecordingTimeLeft({ captureMode: timeLeftMode });
+    reply = await window.electronAPI.getRecordingTimeLeft(timeLeftQuestion);
   } catch (error) {
     console.warn('Could not read the recording time left:', error);
   }
-  // Every change of the state, of the mode and of the visibility makes a new request.
+  // Every change of the state, of the mode, of a device and of the visibility makes a new request.
   if (request !== timeLeftRequest) return;
   const isAnswer = reply?.success === true;
   // Main can still, or already, speak of another recording than the page.
@@ -119,9 +127,11 @@ document.addEventListener('visibilitychange', () => {
   askRecordingTimeLeft();
 });
 
-// Settings and first-run setup each have a control for the capture mode. Both have stored it when the change arrives here.
+// Settings and first-run setup each have controls for the capture mode and the microphone. Both have taken over the
+// choice when the change arrives here.
 document.addEventListener('change', () => {
-  if (recordingState !== 'idle' || !timeLeftMode || getDefaultCaptureMode() === timeLeftMode) return;
+  if (recordingState !== 'idle' || !timeLeftQuestion) return;
+  if (JSON.stringify(readTimeLeftQuestion()) === JSON.stringify(timeLeftQuestion)) return;
   showRecordingTimeLeft(null);
   askRecordingTimeLeft();
 });

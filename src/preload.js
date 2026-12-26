@@ -70,7 +70,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   cancelRecording: (options = {}) => ipcRenderer.invoke('cancel-recording', options),
   setRecordingSourceMute: (options = {}) => ipcRenderer.invoke('set-recording-source-mute', options),
   getRecordingState: () => ipcRenderer.invoke('get-recording-state'),
-  getRecordingTimeLeft: (options) => ipcRenderer.invoke('get-recording-time-left', { captureMode: options?.captureMode }),
+  getRecordingTimeLeft: (options) => ipcRenderer.invoke('get-recording-time-left', {
+    captureMode: options?.captureMode, micId: options?.micId, loopbackId: options?.loopbackId,
+  }),
   getRecordingRecoveryState: () => ipcRenderer.invoke('get-recording-recovery-state'),
   recoverRecording: () => ipcRenderer.invoke('recover-recording'),
   deferRecordingRecovery: () => ipcRenderer.invoke('defer-recording-recovery'),

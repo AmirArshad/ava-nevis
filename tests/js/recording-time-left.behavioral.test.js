@@ -61,6 +61,8 @@ function open({ call = true, hydrated = true } = {}) {
     warn: async (fields) => { send.onRecordingWarning({ type: 'disk_space', message: 'Less than 2 GB is available.', sessionId: 4, ...fields }); await settle(); },
     hide: async (hidden) => { document.hidden = hidden; document.fire('visibilitychange'); await settle(); },
     mode: async (defaultCaptureMode) => { page.saveSettings({ defaultCaptureMode }); document.fire('change'); await settle(); },
+    /** Chooses a device, as the lists in Settings do. */
+    choose: async (list, value) => { byId(list).value = value; document.fire('change'); await settle(); },
     stored: () => run('recordingState'),
   };
 }
@@ -73,10 +75,12 @@ async function showing(state, reply) {
   return page;
 }
 
-test('before a start the time left of the button\'s mode stands in the head, and is asked for once a minute', async () => {
+test('before a start the time left of the button\'s mode and devices stands in the head, and is asked for once a minute', async () => {
   const page = open();
+  page.byId('mic-select').value = '3';
+  page.byId('desktop-select').value = 'alsa_output.usb.monitor';
   await page.state('idle');
-  assert.deepEqual(page.requests.map(({ options }) => options), [{ captureMode: 'mic-and-desktop' }]);
+  assert.deepEqual(page.requests.map(({ options }) => options), [{ captureMode: 'mic-and-desktop', micId: '3', loopbackId: 'alsa_output.usb.monitor' }]);
   assert.equal(page.head(), '');
   await page.answer(before(22000));
   assert.deepEqual([page.head(), page.alert(), page.delays()], ['About 6 hours left', '', [60000]]);
@@ -106,12 +110,29 @@ test('nothing is asked before it is known whether something is being recorded', 
   assert.deepEqual([failed.requests.length, failed.delays()], [0, []]);
 });
 
+test('another device empties the place and asks for that device', async () => {
+  const page = await showing('idle', before(14253));
+  await page.choose('desktop-select', 'none');
+  assert.deepEqual([page.head(), page.requests.length, page.requests[1].options.loopbackId], ['', 2, 'none']);
+  await page.answer(before(14253));
+  await page.choose('desktop-select', 'monitor');
+  await page.choose('mic-select', '4');
+  assert.deepEqual([page.head(), page.requests.length, page.requests[3].options], ['', 4, { captureMode: 'mic-and-desktop', micId: '4', loopbackId: 'monitor' }]);
+  await page.answer(before(7200));
+  await page.answer(before(14253), 1);
+  assert.deepEqual([page.head(), page.delays()], ['About 2 hours left', [60000]]);
+  // A running recording keeps its devices.
+  await page.state('recording');
+  await page.choose('mic-select', '5');
+  assert.equal(page.requests.length, 5);
+});
+
 test('another capture mode empties the place and asks for that mode, and other changes do not', async () => {
   const page = await showing('idle', before(7200));
   page.document.fire('change');
   assert.equal(page.requests.length, 1);
   await page.mode('mic-only');
-  assert.deepEqual([page.head(), page.requests.length, page.requests[1].options], ['', 2, { captureMode: 'mic-only' }]);
+  assert.deepEqual([page.head(), page.requests.length, page.requests[1].options.captureMode], ['', 2, 'mic-only']);
   await page.answer(before(90000));
   assert.deepEqual([page.head(), page.delays()], ['More than 24 hours left', [60000]]);
   await page.mode('desktop-only');
