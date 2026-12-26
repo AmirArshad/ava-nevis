@@ -132,17 +132,15 @@ function showTranscriptExportError(message, details = '') {
   if (message) (transcriptExportErrorDetails || errorEl).scrollIntoView?.({ block: 'nearest' });
 }
 
-/** Refusals of main that name the next step. Everything else gets the sentence of this window. */
+/** Refusals of main that name the next step. Everything else gets the sentence of the place that saves. */
 const SAVE_REFUSALS = [
   [/^The file could not be saved there(?: \([A-Z0-9_]+\))?\. Choose another folder or name\.$/],
   [/^AvaNevis keeps its own data in that folder\. Choose another folder\.$/],
   [/^The selected file is a link or not a regular file\. Choose another name or folder\.$/],
 ];
 
-function describeSaveFailure(error) {
-  return window.errorMessageHelpers.describeError(error, {
-    texts: SAVE_REFUSALS, fallback: 'The transcript could not be saved. Try again, or choose another format.',
-  });
+function describeSaveFailure(error, fallback = 'The transcript could not be saved. Try again, or choose another format.') {
+  return window.errorMessageHelpers.describeError(error, { texts: SAVE_REFUSALS, fallback });
 }
 
 function closeTranscriptExportDialog({ restoreFocus = true } = {}) {

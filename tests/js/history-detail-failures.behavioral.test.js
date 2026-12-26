@@ -150,6 +150,34 @@ test('a failed copy of the transcript is an error of the page and not a system d
   assert.equal(view.raw(), 'Document is not focused.');
 });
 
+test('a failed copy of the summary is an error of the page and not a system dialog', async () => {
+  const view = await open({ meeting: { ...MEETING, summary: 'Two decisions.' } });
+  view.page.navigator.clipboard.writeText = async () => { throw new Error('Document is not focused.'); };
+  view.page.copyMeetingSummary();
+  await settle();
+  assert.deepEqual(view.systemDialogs, []);
+  assert.equal(view.error(), 'The summary could not be copied. Try again, or save it as a file.');
+  assert.equal(view.raw(), 'Document is not focused.');
+  assert.equal(view.logs.at(-1), 'The summary could not be copied. Try again, or save it as a file. (Document is not focused.)');
+});
+
+test('a summary that cannot be saved says why in an error of the page, and keeps a refusal that names the next step', async () => {
+  let reason = 'EIO: i/o error, write C:\\Users\\mina\\Summary.md';
+  const view = await open({
+    meeting: { ...MEETING, summary: 'Two decisions.' },
+    saveTranscriptAs: async () => { throw new Error(`Error invoking remote method 'save-transcript-as': Error: ${reason}`); },
+  });
+  await view.page.saveMeetingSummaryToFile();
+  assert.deepEqual(view.systemDialogs, []);
+  assert.equal(view.error(), 'The summary could not be saved. Try again, or copy it instead.');
+  assert.equal(view.raw(), 'EIO: i/o error, write ~\\Summary.md');
+  assert.doesNotMatch(view.logs.join(), /mina|remote method/);
+
+  reason = 'AvaNevis keeps its own data in that folder. Choose another folder.';
+  await view.page.saveMeetingSummaryToFile();
+  assert.deepEqual([view.error(), view.raw(), view.systemDialogs], [reason, null, []]);
+});
+
 /** A Transcribe again in History that main ends with `text`. With `code`, main had saved the attempt and why it failed. */
 async function retrying(meeting) {
   let fail;

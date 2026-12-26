@@ -689,6 +689,12 @@ function getCurrentSummaryMarkdown() {
   return (summaryEl && summaryEl.dataset.markdown) || '';
 }
 
+/** An error of Save or Copy: it stays, with the raw text behind Details. */
+function showSummaryActionError({ message, details }) {
+  addLog(joinErrorDetails(message, details), 'error');
+  showAppToast(message, 'error', undefined, { details });
+}
+
 function copyMeetingSummary() {
   const text = getCurrentSummaryMarkdown();
   if (!text.trim()) {
@@ -706,8 +712,9 @@ function copyMeetingSummary() {
     }, COPY_SUCCESS_TIMEOUT_MS);
   }).catch(err => {
     console.error('Failed to copy summary:', err);
-    addLog(`Failed to copy summary: ${err.message}`, 'error');
-    alert('Failed to copy summary to clipboard');
+    showSummaryActionError(window.errorMessageHelpers.describeError(err, {
+      fallback: 'The summary could not be copied. Try again, or save it as a file.',
+    }));
   });
 }
 
@@ -744,8 +751,7 @@ async function saveMeetingSummaryToFile() {
     }
   } catch (err) {
     console.error('Summary save failed:', err);
-    addLog(`Failed to save summary: ${err.message}`, 'error');
-    alert(`Failed to save summary: ${err.message}`);
+    showSummaryActionError(describeSaveFailure(err, 'The summary could not be saved. Try again, or copy it instead.'));
   }
 }
 
