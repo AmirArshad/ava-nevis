@@ -651,8 +651,11 @@
 
 /* Takes a line of its own under the row and moves the rest down, so it never covers the transcript. */
 .recording-engine-facts {
-  flex: 1 0 100%;
-  min-width: 0;
+  box-sizing: border-box;
+  flex: none;
+  width: min(100%, 350px);
+  /* The rest of the line stays empty, or the panel would stand beside the button. */
+  margin-inline-end: max(0px, calc(100% - 350px));
   padding: 10px 14px 12px;
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
