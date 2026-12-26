@@ -15,7 +15,7 @@ This is draft copy based on the repository. Use it in Partner Center after compl
 
 ## 3. Age ratings
 
-Complete the current Partner Center questionnaire from the actual application and its distributed content. Do not enter an inferred rating. Source-level inputs to evaluate: this is a local audio recording, import, transcription, and optional AI summary/chat tool; users can supply their own audio and text. The repository describes no app account or cloud processing. Inspect the exact package and questionnaire for interactive features, user-generated content, external links, purchases, and any other requested characteristics before answering. The rating authority determines the resulting ratings.
+Complete the current Partner Center questionnaire from the actual application and its distributed content. Do not enter an inferred rating. Source-level inputs to evaluate: this is a local audio recording, import, transcription, and optional AI summary/chat tool; users can supply their own audio, video and text. The repository describes no app account or cloud processing. Inspect the exact package and questionnaire for interactive features, user-generated content, external links, purchases, and any other requested characteristics before answering. The rating authority determines the resulting ratings.
 
 ## 4. Packages
 
@@ -37,15 +37,15 @@ The following is **planned wording**, subject to exact-artifact and listing-prev
 
 **Short description**
 
-Record, import and transcribe audio locally. Optional NVIDIA GPU acceleration requires compatible NVIDIA software.
+Record or import audio and video, and transcribe it locally. Optional NVIDIA GPU acceleration requires compatible NVIDIA software.
 
 **Long description**
 
-Record microphone or desktop audio, or import an audio file, and transcribe it on your Windows 10 or 11 x64 PC. Parakeet v3 supports CPU transcription with automatic detection across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
+Record microphone or desktop audio, or import a file, and transcribe it on your Windows 10 or 11 x64 PC. AvaNevis imports WAV, MP3, Opus and M4A audio, and the first audio track of MP4, MOV, M4V, MKV, WebM and AVI videos. Parakeet v3 supports CPU transcription with automatic detection across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
 
 Transcription requires an initial model download and enough available storage and memory.
 
-Keep recordings and transcripts together in History, search them, and copy or save transcripts. Optional speaker identification, summaries and Chat add more ways to work with recordings. AI models are downloaded when set up; processing takes place on your device.
+Keep recordings and transcripts together in History, search them, and copy or save transcripts. A recording you delete stays in Recently Deleted for 30 days, where you can restore it or delete it permanently. Optional speaker identification, summaries and Chat add more ways to work with recordings. AI models are downloaded when set up; processing takes place on your device.
 
 Uninstalling AvaNevis deletes your recordings and transcripts. To keep them, export them first in Settings > Storage & Data.
 
@@ -65,8 +65,8 @@ Startup downloads no model files until the user agrees. First-launch setup (`v0.
 
 1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
 2. Confirm first-launch setup opens without a model download. On **Set up local transcription**, check the size shown, select **Set up Parakeet** and wait for it to finish. Continue through the remaining steps without setting up add-ons, then select **Start using AvaNevis**. In a separate fresh profile, select **Skip setup** and confirm no download starts, then open **Settings → Transcription → Download model** and dismiss the confirmation. Record the prompts, size and timing.
-3. Open **Import audio** from the navigation rail or History and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
-4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged.
+3. Open **Import audio or video** from the navigation rail or History and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
+4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged. To remove the sample, delete it in History, then choose **Delete now** in **Recently Deleted**.
 5. Confirm CPU execution and that no GPU setup is needed; record the actual screens and results. If this flow fails or differs, fix the package or update these instructions before providing them to reviewers.
 
 ## Evidence still required
