@@ -22,6 +22,7 @@ const NOT_KNOWN = { success: true, secondsLeft: null, level: null };
 
 function createHarness(t, options = {}) {
   const space = { availableBytes: 1000 * GB, availableGB: '931.32', level: null, warning: null, checks: 0 };
+  const checksWhileRecording = [];
   const h = createStartHarness(t, {
     ...options,
     overrides: {
@@ -31,6 +32,8 @@ function createHarness(t, options = {}) {
         const { availableBytes, availableGB, level, warning } = space;
         return { success: true, availableBytes, availableGB, level, warning };
       },
+      // Keeps the promise of each check while recording, so that a test can wait for its end.
+      setIntervalFn: (check, ms) => setInterval(() => { checksWhileRecording.push(check()); }, ms),
       getKnownDevices: () => DEVICES,
       validateSelectedDevices: async () => ({ valid: true, errors: [], warnings: [] }),
       checkAudioOutputSupport: async () => ({ supported: true, warning: null }),
@@ -39,6 +42,7 @@ function createHarness(t, options = {}) {
     },
   });
   h.space = space;
+  h.checksWhileRecording = checksWhileRecording;
   h.ask = (request = { captureMode: 'mic-and-desktop' }) => h.handlers['get-recording-time-left'](EVENT, request);
   h.check = (options_) => h.handlers['run-recording-preflight'](EVENT, { micId: 0, loopbackId: 1, captureMode: 'mic-and-desktop', ...options_ });
   h.diskWarnings = () => h.payloads('recording-warning').filter((warning) => warning.type === 'disk_space');
@@ -65,11 +69,10 @@ async function record(h, options = {}, ready = SAID) {
   return answer;
 }
 
-/** File requests end outside the made-up clock. */
-async function tick(h) {
-  await h.tick(30 * 1000);
-  await new Promise((resolve) => setImmediate(resolve));
-  for (let i = 0; i < 20; i += 1) await flush(); // eslint-disable-line no-await-in-loop
+/** Lets 30 seconds pass, and waits for the check that they start: its file requests take real time. */
+async function tick(h, ms = 30 * 1000) {
+  await h.tick(ms);
+  await Promise.all(h.checksWhileRecording);
 }
 
 test('before a start the answer is for the asked capture mode, with the largest of the known devices', async (t) => {
@@ -285,7 +288,7 @@ test('the check while recording runs every 30 seconds and tells each worse level
   await h.tick(29 * 1000);
   assert.equal(h.space.checks, 0);
   h.restart();
-  await h.tick(1000);
+  await tick(h, 1000);
   await tick(h);
   await tick(h);
   assert.equal(h.space.checks, 3);

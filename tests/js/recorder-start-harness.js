@@ -104,7 +104,8 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
   const pendingTimeouts = trackTimeouts(t);
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-start-'));
   const recordingsDir = path.join(userData, 'recordings');
-  t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
+  // A failure is still read from these files after it was answered, and Windows deletes no open file.
+  t.after(() => fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10 }));
 
   const h = {
     log: [], sent: [], meetings: [], procs: [], spawned: [], notifications: [], window: null, warnings: [], output: [], userData, recordingsDir, pendingTimeouts, flush,
