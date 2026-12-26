@@ -401,3 +401,17 @@ test('get-audio-devices({ refresh: true }) bypasses in-flight enumeration and ig
   const next = await nextPromise;
   assert.equal(next.inputs[0].name, 'Fresh USB Mic');
 });
+
+test('the devices of the newest list stay known when a later list fails', async () => {
+  const list = { input_devices: [{ id: 0, channels: 1 }], loopback_devices: [{ id: 1, channels: 2 }], defaults: {} };
+  let answer = { stdout: JSON.stringify(list) };
+  const service = createService({ platform: 'win32', spawnImpl: () => createFakePython(answer) });
+
+  assert.equal(service.getKnownDevices(), null);
+  await service.validateSelectedDevices({ micId: 0, loopbackId: 1 });
+  const known = { mic: list.input_devices, desktop: list.loopback_devices };
+  assert.deepEqual(service.getKnownDevices(), known);
+  answer = { code: 1, stderr: 'ERROR: gone' };
+  await service.validateSelectedDevices({ micId: 0, loopbackId: 1 });
+  assert.deepEqual(service.getKnownDevices(), known);
+});

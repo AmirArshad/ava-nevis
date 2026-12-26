@@ -619,6 +619,7 @@ const deviceIpc = registerDeviceIpc(ipcMain, {
 });
 const {
   checkDiskSpace,
+  getKnownDevices,
   validateSelectedDevices,
   checkAudioOutputSupport,
   getMacOSPermissionStatus,
@@ -896,6 +897,7 @@ appState.recorderService = createRecorderService({
   clearQuitCommitted,
   validateSelectedDevices,
   checkDiskSpace,
+  getKnownDevices,
   checkAudioOutputSupport,
   getMacOSPermissionStatus,
   addMeetingToHistory,

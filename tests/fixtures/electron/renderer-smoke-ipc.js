@@ -141,6 +141,7 @@ function createAnswers(scenario) {
     'get-recording-state': () => ({
       state: 'idle', sessionId: null, startedAt: null, captureMode: 'mic-and-desktop', mutedSources: { mic: false, desktop: false }, desktopDegraded: false,
     }),
+    'get-recording-time-left': () => ({ success: true, secondsLeft: 36000, level: null, sessionId: null }),
     'get-recording-recovery-state': () => ({
       status: 'idle', candidates: [], totals: { count: 0, approxBytes: null }, activeCandidateIndex: null, failed: [], promptEligible: false, progressMessage: null, lastBatchSize: null, lastSuccessCount: null, scanImportPending: false,
     }),

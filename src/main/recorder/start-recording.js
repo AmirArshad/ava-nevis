@@ -139,6 +139,7 @@ function createStartRecording(context) {
     recorderState.activeMutedSources = { mic: false, desktop: false };
     recorderState.pendingMuteAcks = { mic: 0, desktop: 0 };
     recorderState.activeDesktopDegraded = false;
+    recorderState.activeTrackRates = null;
     // Publish non-idle before releasing the start reservation so recovery
     // cannot race in between admission and capture-state publication.
     publishCaptureState('starting', sessionId, null);
@@ -223,6 +224,7 @@ function createStartRecording(context) {
       fs.mkdirSync(recordingsDir, { recursive: true });
     }
     const outputPath = path.join(recordingsDir, filename);
+    recorderState.activeCaptureDir = path.join(recordingsDir, filename.replace(/\.wav$/, '.capture'));
 
     // FIX 1: Enable power save blocker to keep recording running
     // Platform-specific approach:

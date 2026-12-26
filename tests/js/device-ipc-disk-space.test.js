@@ -157,3 +157,56 @@ test('checkDiskSpace returns unknown space for invalid bavail/bsize', async () =
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('the same disk problem is written to the log once, and again after the disk answered', async () => {
+  const { root, recordingsDir } = createTempRecordingsRoot();
+  const warnings = [];
+  let problem = 'device not ready';
+  try {
+    const service = createDiskProbeService({
+      recordingsDir,
+      logWarn: (...args) => warnings.push(args.join(' ')),
+      statfs: async () => {
+        if (problem) throw new Error(problem);
+        return { bavail: 8, bsize: 1024 };
+      },
+    });
+
+    await service.checkDiskSpace();
+    await service.checkDiskSpace();
+    assert.deepEqual(warnings, ['Disk space probe failed: device not ready']);
+    problem = 'another problem';
+    await service.checkDiskSpace();
+    assert.equal(warnings.length, 2);
+    problem = null;
+    assert.equal((await service.checkDiskSpace()).availableBytes, 8192);
+    problem = 'another problem';
+    await service.checkDiskSpace();
+    assert.equal(warnings.length, 3);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a disk that does not answer gets one request, whoever asks', async () => {
+  const { root, recordingsDir } = createTempRecordingsRoot();
+  const answers = [];
+  try {
+    const service = createDiskProbeService({
+      recordingsDir,
+      logWarn: () => {},
+      statfs: () => new Promise((resolve) => answers.push(resolve)),
+    });
+
+    const both = [service.checkDiskSpace(), service.checkDiskSpace()];
+    assert.equal(answers.length, 1);
+    answers[0]({ bavail: 1, bsize: 1024 });
+    assert.deepEqual((await Promise.all(both)).map((result) => result.availableBytes), [1024, 1024]);
+    const later = service.checkDiskSpace();
+    assert.equal(answers.length, 2);
+    answers[1]({ bavail: 2, bsize: 1024 });
+    assert.equal((await later).availableBytes, 2048);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

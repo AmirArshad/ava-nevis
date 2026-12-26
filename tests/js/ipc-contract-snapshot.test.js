@@ -58,6 +58,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'get-platform',
   'get-recording-recovery-state',
   'get-recording-state',
+  'get-recording-time-left',
   'get-storage-usage',
   'get-system-info',
   'get-transcription-engine-status',

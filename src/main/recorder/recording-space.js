@@ -1,0 +1,188 @@
+'use strict';
+
+/**
+ * The recording time left: the answer for the page, the level for the checks before a start, and the
+ * check while recording. It only tells. Low storage never stops or refuses a recording.
+ */
+
+const { findDeviceById, isDesktopCaptureOffId } = require('../../main-process/device-id-helpers');
+const {
+  computeSecondsLeft,
+  largestBytesPerSecond,
+  levelOfSecondsLeft,
+} = require('../../main-process/recording-space-helpers');
+const { describeStorageAlert, formatTimeLeft } = require('../../renderer/recording-time-left-helpers');
+
+const SEVERITY = { warning: 1, critical: 2 };
+const severityOf = (level) => SEVERITY[level] || 0;
+
+function describeLevel(level, secondsLeft) {
+  if (level === 'critical') {
+    const { before, timeLeft, after } = describeStorageAlert(secondsLeft);
+    return `${before}${timeLeft}${after}`;
+  }
+  return `Storage is running low. ${formatTimeLeft(secondsLeft)}.`;
+}
+
+function createRecordingSpace(context) {
+  const {
+    fs, path, recorderState, checkDiskSpace, getKnownDevices, sendToRenderer, notifyRecordingSafety,
+    normalizeCaptureMode, diskSpaceCheckIntervalMs, setIntervalFn, clearIntervalFn,
+  } = context;
+
+  function getRunningSessionId() {
+    return recorderState.publishedCaptureState.state === 'recording' ? recorderState.activeRecordingSessionId : null;
+  }
+
+  async function readDisk() {
+    try {
+      return await checkDiskSpace();
+    } catch (_) {
+      return null; // Not known.
+    }
+  }
+
+  /** The chosen device when it is known, and otherwise every device it could be. */
+  function getPossibleDevices(source) {
+    const devices = getKnownDevices()?.[source];
+    const chosen = findDeviceById(devices, recorderState.chosenDevices[source]);
+    return chosen ? [chosen] : devices;
+  }
+
+  /** Bytes per second of each source, for a recording that would start now. */
+  function planRates(captureMode) {
+    const rates = {};
+    if (captureMode !== 'desktop-only') {
+      rates.mic = largestBytesPerSecond(process.platform, 'mic', getPossibleDevices('mic'));
+    }
+    if (captureMode !== 'mic-only' && !isDesktopCaptureOffId(recorderState.chosenDevices.desktop)) {
+      rates.desktop = largestBytesPerSecond(process.platform, 'desktop', getPossibleDevices('desktop'));
+    }
+    return rates;
+  }
+
+  function planTracks(captureMode) {
+    return Object.values(planRates(captureMode)).map((bytesPerSecond) => ({ bytesPerSecond, writtenBytes: 0 }));
+  }
+
+  /**
+   * The running recording. Its length comes from its files and not from the clock, which also counts
+   * the hours in which the computer slept.
+   */
+  async function readRunningTracks() {
+    const { activeCaptureDir: captureDir, activeCaptureMode, activeDesktopDegraded } = recorderState;
+    const rates = recorderState.activeTrackRates || planRates(activeCaptureMode);
+    const written = { mic: 0, desktop: 0 };
+    try {
+      const names = await fs.promises.readdir(captureDir);
+      await Promise.all(names.map(async (name) => {
+        const source = /^(mic|desktop)_\d+\.pcm\.part$/.exec(name)?.[1];
+        if (!source) return;
+        const { size } = await fs.promises.stat(path.join(captureDir, name));
+        written[source] += size;
+      }));
+    } catch (_) {
+      return null; // Not known.
+    }
+    return Object.entries(rates).map(([source, bytesPerSecond]) => ({
+      bytesPerSecond, writtenBytes: written[source], ended: source === 'desktop' && activeDesktopDegraded,
+    }));
+  }
+
+  function judge(disk, tracks) {
+    const secondsLeft = computeSecondsLeft({ availableBytes: disk?.availableBytes, tracks });
+    return { secondsLeft, level: levelOfSecondsLeft(secondsLeft) };
+  }
+
+  async function assess(captureMode) {
+    const sessionId = getRunningSessionId();
+    // One after the other: a volume that hangs then holds one file request, not two.
+    const disk = await readDisk();
+    const tracks = sessionId === null ? planTracks(captureMode) : await readRunningTracks();
+    // A recording started or ended meanwhile, so this would speak of the wrong one.
+    if (getRunningSessionId() !== sessionId) return assess(captureMode);
+    return { ...judge(disk, tracks), disk, sessionId };
+  }
+
+  async function getRecordingTimeLeft(options) {
+    const captureMode = normalizeCaptureMode(options?.captureMode);
+    if (!captureMode && getRunningSessionId() === null) {
+      return {
+        success: false,
+        code: 'INVALID_CAPTURE_MODE',
+        message: 'Choose a valid recording capture mode.',
+      };
+    }
+    const { secondsLeft, level, sessionId } = await assess(captureMode);
+    return { success: true, secondsLeft, level, sessionId };
+  }
+
+  /** Remembers the devices of the checks before a start, for the sources that it records. */
+  function rememberChosenDevices({ micId, loopbackId, captureMode }) {
+    if (captureMode !== 'desktop-only') recorderState.chosenDevices.mic = micId;
+    if (captureMode !== 'mic-only') recorderState.chosenDevices.desktop = loopbackId;
+  }
+
+  /** The disk check with the level of the time left. The fixed limits only stand in when that is not known. */
+  function judgeStart(disk, captureMode) {
+    const { secondsLeft, level } = judge(disk, planTracks(captureMode));
+    return secondsLeft === null ? disk : { ...disk, level };
+  }
+
+  function stopDiskSpaceMonitor() {
+    if (recorderState.diskSpaceMonitor) {
+      clearIntervalFn(recorderState.diskSpaceMonitor);
+      recorderState.diskSpaceMonitor = null;
+    }
+    recorderState.lastEmittedDiskSpaceLevel = null;
+  }
+
+  async function checkWhileRecording(sessionId) {
+    if (getRunningSessionId() !== sessionId) return;
+    const { disk, secondsLeft, level: timeLevel } = await assess();
+    if (getRunningSessionId() !== sessionId) return;
+    const isTimed = secondsLeft !== null;
+    // Not known: this says nothing, and it does not forget what was said.
+    if (!isTimed && !(disk?.availableBytes >= 0)) return;
+
+    const level = isTimed ? timeLevel : disk.level;
+    const isWorse = severityOf(level) > severityOf(recorderState.lastEmittedDiskSpaceLevel);
+    recorderState.lastEmittedDiskSpaceLevel = level;
+    if (!isWorse) return;
+
+    const isCritical = level === 'critical';
+    const message = isTimed ? describeLevel(level, secondsLeft) : disk.warning;
+    // The page writes this in its activity log, so it does not go out as `recording-progress` as well.
+    sendToRenderer('recording-warning', {
+      type: 'disk_space',
+      level,
+      code: isCritical ? 'DISK_SPACE_CRITICAL' : 'DISK_SPACE_LOW',
+      message,
+      secondsLeft,
+      availableBytes: disk.availableBytes,
+      availableGB: disk.availableGB,
+      sessionId,
+    });
+    try {
+      notifyRecordingSafety({
+        title: isCritical ? 'AvaNevis disk space is critically low' : 'AvaNevis disk space is running low',
+        body: message,
+      });
+    } catch (error) {
+      console.warn('Recording safety notification failed:', error?.message || error);
+    }
+  }
+
+  function startDiskSpaceMonitor(sessionId) {
+    stopDiskSpaceMonitor();
+    recorderState.diskSpaceMonitor = setIntervalFn(() => checkWhileRecording(sessionId).catch((error) => {
+      console.warn('Recording disk-space monitor error:', error?.message || error);
+    }), diskSpaceCheckIntervalMs);
+  }
+
+  return {
+    getRecordingTimeLeft, judgeStart, rememberChosenDevices, startDiskSpaceMonitor, stopDiskSpaceMonitor,
+  };
+}
+
+module.exports = { createRecordingSpace };

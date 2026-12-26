@@ -10,6 +10,7 @@ const {
   normalizeRecordingStopPayload,
   parseRecorderStdoutChunk,
 } = require('../../main-process-helpers');
+const { readTrackRates } = require('../../main-process/recording-space-helpers');
 
 /**
  * Audio that the user expects is no longer recorded. The recorder reports each loss once.
@@ -318,6 +319,10 @@ function createStartOutput(context) {
 
             if (eventAction.muteState && recorderState.pythonProcess === startAttempt.proc && recorderState.activeRecordingSessionId === sessionId) {
               applySourceMuteAck(eventAction);
+            }
+
+            if (message.payload?.event === 'recording_started') {
+              recorderState.activeTrackRates = readTrackRates(message.payload.bytesPerSecond);
             }
 
             if (eventAction.recordingStartedMessage) {

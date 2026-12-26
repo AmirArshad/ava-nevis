@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The nine recorder IPC handlers: state, recovery, preflight, start, stop, cancel and
+ * The ten recorder IPC handlers: state, time left, recovery, preflight, start, stop, cancel and
  * source mute. They read and write the one state object of recorder-service.js.
  * start-recording.js holds the body of the start handler.
  */
@@ -30,6 +30,9 @@ function createRecorderIpc(context) {
     waitForRecordingStop,
     waitForRecordingCancel,
     notifyWhenAway,
+    getRecordingTimeLeft,
+    judgeStart,
+    rememberChosenDevices,
   } = context;
 
   const { startRecording } = createStartRecording(context);
@@ -75,6 +78,11 @@ function createRecorderIpc(context) {
       return getCaptureState();
     });
 
+    ipcMain.handle('get-recording-time-left', async (event, options) => {
+      assertTrustedRendererSender(event);
+      return getRecordingTimeLeft(options);
+    });
+
     ipcMain.handle('get-recording-recovery-state', async (event) => {
       assertTrustedRendererSender(event);
       return getRecordingRecoveryState();
@@ -102,6 +110,7 @@ function createRecorderIpc(context) {
           permissionStatus: null,
         };
       }
+      rememberChosenDevices({ micId, loopbackId, captureMode: normalizedCaptureMode });
       // Always run the macOS probe so desktop-only keeps its desktop-audio
       // backend and Screen Recording diagnostics. Only the microphone
       // open-test is suppressed, so an unrequested microphone can never raise
@@ -121,7 +130,7 @@ function createRecorderIpc(context) {
       return buildRecordingPreflightReport({
         platform: process.platform,
         deviceCheck,
-        diskCheck,
+        diskCheck: judgeStart(diskCheck, normalizedCaptureMode),
         audioOutputCheck,
         permissionCheck,
         captureMode: normalizedCaptureMode,

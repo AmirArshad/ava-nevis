@@ -1,0 +1,353 @@
+'use strict';
+
+/** The recording time left through the real recorder service, with made-up free space and a made-up clock. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { EVENT, READY, createStartHarness, flush } = require('./recorder-start-harness');
+
+const GB = 1e9;
+const DEVICES = {
+  mic: [{ id: 0, channels: 1, sample_rate: 48000 }, { id: 5, channels: 2, sample_rate: 48000 }],
+  desktop: [{ id: 1, channels: 2, sample_rate: 48000 }, { id: 6, channels: 8, sample_rate: 48000 }],
+};
+const FORMATS = { mic: 192000, desktop: 384000 };
+/** What one more second needs in these formats, with the space for Stop. */
+const PER_SECOND = { both: 576000 + 976000, mic: 192000 + 592000, desktop: 384000 + 592000 };
+const SAID = { ...READY, bytesPerSecond: FORMATS };
+const NOT_KNOWN = { success: true, secondsLeft: null, level: null };
+
+function createHarness(t, options = {}) {
+  const space = { availableBytes: 1000 * GB, availableGB: '931.32', level: null, warning: null, checks: 0 };
+  const h = createStartHarness(t, {
+    ...options,
+    overrides: {
+      checkDiskSpace: async () => {
+        space.checks += 1;
+        if (space.fails) throw new Error('no answer');
+        const { availableBytes, availableGB, level, warning } = space;
+        return { success: true, availableBytes, availableGB, level, warning };
+      },
+      getKnownDevices: () => DEVICES,
+      validateSelectedDevices: async () => ({ valid: true, errors: [], warnings: [] }),
+      checkAudioOutputSupport: async () => ({ supported: true, warning: null }),
+      getMacOSPermissionStatus: async () => ({}),
+      ...options.overrides,
+    },
+  });
+  h.space = space;
+  h.ask = (request = { captureMode: 'mic-and-desktop' }) => h.handlers['get-recording-time-left'](EVENT, request);
+  h.check = (options_) => h.handlers['run-recording-preflight'](EVENT, { micId: 0, loopbackId: 1, captureMode: 'mic-and-desktop', ...options_ });
+  h.diskWarnings = () => h.payloads('recording-warning').filter((warning) => warning.type === 'disk_space');
+  /** Gives the files of the running recording this length, without writing them. */
+  h.recorded = (seconds, rates = FORMATS) => {
+    const output = h.spawned.at(-1).args[h.spawned.at(-1).args.indexOf('--output') + 1];
+    const folder = output.replace(/\.wav$/, '.capture');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'manifest.json'), '{}');
+    for (const [source, rate] of Object.entries(rates)) {
+      // In two parts, as the recorder writes them.
+      [0, 1].forEach((part) => fs.closeSync(fs.openSync(path.join(folder, `${source}_000${part}.pcm.part`), 'w')));
+      fs.truncateSync(path.join(folder, `${source}_0001.pcm.part`), seconds * rate);
+    }
+    return folder;
+  };
+  return h;
+}
+
+/** Records in the usual formats, with empty files. */
+async function record(h, options = {}, ready = SAID) {
+  const answer = await h.record(options, ready);
+  h.recorded(0);
+  return answer;
+}
+
+/** File requests end outside the made-up clock. */
+async function tick(h) {
+  await h.tick(30 * 1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 20; i += 1) await flush(); // eslint-disable-line no-await-in-loop
+}
+
+test('before a start the answer is for the asked capture mode, with the largest of the known devices', async (t) => {
+  const h = createHarness(t);
+  // Nothing is chosen yet: the stereo microphone and the desktop device with eight channels.
+  const largest = { both: 384000 + 1536000 + 976000, mic: 384000 + 592000, desktop: 1536000 + 592000 };
+  for (const [captureMode, rate] of [['mic-and-desktop', largest.both], ['mic-only', largest.mic], ['desktop-only', largest.desktop], [undefined, largest.both]]) {
+    h.space.availableBytes = rate * 7200;
+    assert.deepEqual(await h.ask({ captureMode }), { success: true, secondsLeft: 7200, level: null, sessionId: null }, captureMode);
+  }
+});
+
+test('after the checks before a start the chosen devices count', async (t) => {
+  const h = createHarness(t);
+  h.space.availableBytes = PER_SECOND.both * 7200;
+  await h.check();
+  assert.equal((await h.ask()).secondsLeft, 7200);
+  // A check for one source says nothing about the other one.
+  await h.check({ micId: 5, loopbackId: null, captureMode: 'mic-only' });
+  h.space.availableBytes = (384000 + 384000 + 976000) * 100;
+  assert.equal((await h.ask()).secondsLeft, 100);
+});
+
+test('Linux without desktop audio is counted with the microphone alone', async (t) => {
+  const h = createHarness(t);
+  await h.check({ loopbackId: 'none' });
+  h.space.availableBytes = PER_SECOND.mic * 50;
+  assert.equal((await h.ask()).secondsLeft, 50);
+});
+
+test('without a device list the largest format is counted', async (t) => {
+  const h = createHarness(t, { overrides: { getKnownDevices: () => null } });
+  h.space.availableBytes = (2 * 1536000 + 976000) * 900;
+  assert.deepEqual(await h.ask(), { success: true, secondsLeft: 900, level: 'warning', sessionId: null });
+});
+
+test('a bad capture mode is refused as for the calls beside it, and a missing request is the default mode', async (t) => {
+  const h = createHarness(t);
+  for (const captureMode of ['all', null, 5, {}]) {
+    assert.deepEqual(await h.ask({ captureMode }), {
+      success: false, code: 'INVALID_CAPTURE_MODE', message: 'Choose a valid recording capture mode.',
+    });
+  }
+  assert.equal((await h.handlers['get-recording-time-left'](EVENT)).success, true);
+});
+
+test('the page reaches the call with nothing but the capture mode', async (t) => {
+  let api = null;
+  const calls = [];
+  const electron = require.resolve('electron');
+  const kept = require.cache[electron];
+  require.cache[electron] = {
+    id: electron,
+    exports: {
+      contextBridge: { exposeInMainWorld: (_name, exposed) => { api = exposed; } },
+      ipcRenderer: { invoke: async (...args) => { calls.push(args); }, on() {}, removeListener() {} },
+    },
+  };
+  t.after(() => { require.cache[electron] = kept; if (!kept) delete require.cache[electron]; });
+  require('../../src/preload');
+  await api.getRecordingTimeLeft({ captureMode: 'mic-only', path: 'C:/' });
+  await api.getRecordingTimeLeft();
+  assert.deepEqual(calls, [
+    ['get-recording-time-left', { captureMode: 'mic-only' }],
+    ['get-recording-time-left', { captureMode: undefined }],
+  ]);
+});
+
+test('the call is for the window of the app only', async (t) => {
+  const h = createHarness(t, { overrides: { assertTrustedRendererSender: () => { throw new Error('not trusted'); } } });
+  await assert.rejects(h.ask(), /not trusted/);
+  assert.equal(h.space.checks, 0);
+});
+
+test('space that is not known is no time and no level, before a start and while recording', async (t) => {
+  const h = createHarness(t);
+  const unknown = [{ availableBytes: -1 }, { availableBytes: NaN }, { availableBytes: undefined }, { fails: true }];
+  for (const state of unknown) {
+    Object.assign(h.space, { fails: false }, state);
+    assert.deepEqual(await h.ask(), { ...NOT_KNOWN, sessionId: null });
+  }
+  await record(h);
+  h.warnings.length = 0;
+  for (const state of unknown) {
+    Object.assign(h.space, { fails: false }, state);
+    assert.deepEqual(await h.ask(), { ...NOT_KNOWN, sessionId: 1 });
+    await tick(h);
+  }
+  assert.deepEqual([h.diskWarnings(), h.notifications], [[], []]);
+  assert.deepEqual(h.warnings, [], 'no log line every 30 seconds');
+});
+
+test('while recording the answer has the session, the formats of the recorder and the length so far', async (t) => {
+  const h = createHarness(t);
+  const started = await record(h);
+  assert.equal(started.value.sessionId, 1);
+  h.space.availableBytes = PER_SECOND.both * 900;
+  // The capture mode of the question does not matter now, not even a bad one.
+  for (const captureMode of ['mic-only', 'all']) {
+    assert.deepEqual(await h.ask({ captureMode }), { success: true, secondsLeft: 900, level: 'warning', sessionId: 1 });
+  }
+  h.recorded(600);
+  // Ten recorded minutes need 976,000 bytes a second of Stop before anything else.
+  h.space.availableBytes = 600 * 976000 + PER_SECOND.both * 300;
+  assert.deepEqual(await h.ask(), { success: true, secondsLeft: 300, level: 'critical', sessionId: 1 });
+});
+
+test('the session is there when the start answers, and gone when stop, cancel or the recorder ended it', async (t) => {
+  const ends = {
+    stop: async (h) => { const stop = h.stop(); await h.write({ success: true, audioPath: h.audioFile('a.opus') }, h.procs.length); await h.close(0, h.procs.length); return stop; },
+    'a stop that failed': async (h) => { const stop = h.stop(); await h.close(1, h.procs.length); return stop; },
+    cancel: async (h) => { const cancel = h.cancel(); await h.write({ success: true, cancelled: true }, h.procs.length); await h.close(0, h.procs.length); return cancel; },
+    'the recorder alone': async (h) => { await h.close(1, h.procs.length); return { settled: true }; },
+  };
+  const h = createHarness(t);
+  let session = 0;
+  for (const [name, end] of Object.entries(ends)) {
+    session += 1;
+    assert.equal((await record(h)).settled, true);
+    assert.equal((await h.ask()).sessionId, session, name);
+    assert.equal((await end(h)).settled, true, name);
+    assert.equal((await h.ask()).sessionId, null, name);
+    h.space.availableBytes = 0;
+    h.restart();
+    await tick(h);
+    assert.deepEqual(h.diskWarnings(), [], `nothing after: ${name}`);
+    h.space.availableBytes = 1000 * GB;
+  }
+});
+
+test('an answer never speaks of a recording that ended while it was worked out', async (t) => {
+  let release;
+  let waits = false;
+  const h = createHarness(t, {
+    overrides: {
+      checkDiskSpace: () => (waits ? new Promise((resolve) => { release = () => resolve({ availableBytes: 0 }); }) : Promise.resolve({ availableBytes: 0 })),
+    },
+  });
+  await record(h);
+  waits = true;
+  const answer = h.ask();
+  await flush();
+  waits = false;
+  await h.close(1);
+  release();
+  assert.equal((await answer).sessionId, null);
+});
+
+test('a recording that writes less than its mode says is counted with what it writes', async (t) => {
+  const h = createHarness(t);
+  // Desktop audio failed at the start.
+  await record(h, {}, { ...READY, desktopStatus: 'unavailable', bytesPerSecond: FORMATS });
+  h.space.availableBytes = PER_SECOND.mic * 700;
+  assert.equal((await h.ask()).secondsLeft, 700);
+  await h.close(1, 1);
+
+  await record(h, { captureMode: 'mic-only' }, { ...READY, bytesPerSecond: { mic: 192000 } });
+  assert.equal((await h.ask()).secondsLeft, 700);
+  await h.close(1, 2);
+
+  // Desktop audio is lost after 100 seconds: Stop still needs space for those.
+  await record(h);
+  const folder = h.recorded(100);
+  await h.write({ type: 'warning', code: 'DESKTOP_AUDIO_FAILED', message: 'Lost.' }, 3);
+  h.space.availableBytes = 100 * 976000 + PER_SECOND.mic * 700;
+  assert.equal((await h.ask()).secondsLeft, 700);
+  fs.truncateSync(path.join(folder, 'mic_0001.pcm.part'), 200 * 192000);
+  h.space.availableBytes = 200 * 592000 + 100 * 384000 + PER_SECOND.mic * 700;
+  assert.equal((await h.ask()).secondsLeft, 700);
+});
+
+test('a recorder that does not say its formats keeps the figures from before the start', async (t) => {
+  const h = createHarness(t);
+  await h.check();
+  for (const bytesPerSecond of [undefined, {}, { mic: -1 }, 'loud']) {
+    await record(h, {}, { ...READY, bytesPerSecond });
+    h.space.availableBytes = PER_SECOND.both * 1000;
+    assert.equal((await h.ask()).secondsLeft, 1000);
+    await h.close(1, h.procs.length);
+  }
+});
+
+test('the formats arrive with the ready message of a countdown, before capture begins', async (t) => {
+  const h = createHarness(t);
+  const answer = h.start({ countdownMs: 3000 });
+  await h.write(SAID);
+  assert.equal((await h.ask()).sessionId, null);
+  await h.tick(3000);
+  await h.write({ type: 'event', event: 'capture_started', message: 'Recording started!' });
+  assert.equal(answer.settled, true);
+  h.recorded(0);
+  h.space.availableBytes = PER_SECOND.both * 1000;
+  assert.deepEqual(await h.ask(), { success: true, secondsLeft: 1000, level: 'warning', sessionId: 1 });
+});
+
+test('a length that cannot be read is not known, and then the fixed limits decide the warning', async (t) => {
+  const h = createHarness(t);
+  await h.record({}, SAID); // No capture folder.
+  Object.assign(h.space, { availableBytes: 1000, availableGB: '0.00', level: 'critical', warning: 'Less than 2 GB is available.' });
+  assert.deepEqual(await h.ask(), { ...NOT_KNOWN, sessionId: 1 });
+  await tick(h);
+  assert.deepEqual(h.diskWarnings().map(({ level, secondsLeft, message }) => [level, secondsLeft, message]), [
+    ['critical', null, 'Less than 2 GB is available.'],
+  ]);
+});
+
+test('the check while recording runs every 30 seconds and tells each worse level once, in time', async (t) => {
+  const h = createHarness(t);
+  await record(h);
+  const left = async (seconds) => { h.space.availableBytes = PER_SECOND.both * seconds; await tick(h); };
+
+  h.space.availableBytes = PER_SECOND.both * 3010;
+  await h.tick(29 * 1000);
+  assert.equal(h.space.checks, 0);
+  h.restart();
+  await h.tick(1000);
+  await tick(h);
+  await tick(h);
+  assert.equal(h.space.checks, 3);
+  const low = 'Storage is running low. About 50 minutes left.';
+  assert.deepEqual(h.diskWarnings(), [{
+    type: 'disk_space', level: 'warning', code: 'DISK_SPACE_LOW', message: low, secondsLeft: 3010, availableBytes: h.space.availableBytes, availableGB: '931.32', sessionId: 1,
+  }]);
+  assert.deepEqual(h.notifications, [{ title: 'AvaNevis disk space is running low', body: low }]);
+  // The page writes the warning in its log. The same text as progress would stand there twice.
+  assert.deepEqual(h.payloads('recording-progress'), []);
+
+  await left(250);
+  const full = 'Storage is almost full. About 4 minutes left. If storage runs out, the recording ends early or cannot be saved. The audio so far stays on this computer.';
+  const [, critical] = h.diskWarnings();
+  assert.deepEqual([critical.level, critical.code, critical.message, critical.secondsLeft], ['critical', 'DISK_SPACE_CRITICAL', full, 250]);
+  assert.deepEqual(h.notifications[1], { title: 'AvaNevis disk space is critically low', body: full });
+  await left(200);
+  assert.equal(h.diskWarnings().length, 2);
+
+  // Better, but still low: nothing is said. Worse again: it is.
+  await left(3000);
+  assert.equal(h.diskWarnings().length, 2);
+  await left(240);
+  assert.equal(h.diskWarnings().length, 3);
+  // Not known in between is no better.
+  await left(NaN);
+  await left(240);
+  assert.equal(h.diskWarnings().length, 3);
+  await left(9000);
+  await left(3000);
+  assert.deepEqual(h.diskWarnings().map(({ level }) => level), ['warning', 'critical', 'critical', 'warning']);
+  assert.equal(h.state().published, 'recording', 'and the recording goes on');
+});
+
+test('no storage message comes once Stop has begun', async (t) => {
+  const h = createHarness(t);
+  await record(h);
+  h.space.availableBytes = 0;
+  h.stop();
+  await tick(h);
+  assert.deepEqual(h.diskWarnings(), []);
+  assert.ok(h.notifications.every(({ title }) => !/disk space/.test(title)));
+  await h.close(1);
+});
+
+test('the checks before a start warn by the time left, and never refuse the start for it', async (t) => {
+  const h = createHarness(t);
+  const warned = async (seconds, options) => {
+    h.space.availableBytes = seconds;
+    const report = await h.check(options);
+    assert.equal(report.canStart, true);
+    return report.warnings;
+  };
+  Object.assign(h.space, { availableGB: '1.23' });
+  const warning = ['Only 1.23 GB free in the recordings folder. Recording and saving may fail.'];
+  assert.deepEqual(await warned(PER_SECOND.both * 3600), []);
+  assert.deepEqual(await warned(PER_SECOND.both * 3600 - 1), warning);
+  assert.deepEqual(await warned(PER_SECOND.mic * 3600, { captureMode: 'mic-only' }), []);
+  assert.deepEqual(await warned(0), warning);
+  // The fixed limits would warn here. The time says that there is enough.
+  Object.assign(h.space, { level: 'warning', warning: 'Less than 10 GB is available.' });
+  assert.deepEqual(await warned(PER_SECOND.mic * 3600, { captureMode: 'mic-only' }), []);
+  Object.assign(h.space, { level: null, warning: null, availableGB: null });
+  assert.deepEqual(await warned(-1), []);
+});

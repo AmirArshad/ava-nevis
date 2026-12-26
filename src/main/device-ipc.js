@@ -114,6 +114,10 @@ function createDeviceIpc(deps) {
   let lastConsumedDeviceSeq = 0;
   let inFlightDeviceEnumeration = null;
   let warmedDeviceSnapshot = null;
+  let newestDeviceList = null;
+
+  let inFlightDiskCheck = null;
+  let reportedDiskProblem = null;
 
   // Short-TTL cache + single-flight coalescing for macOS system_profiler diagnostics.
   let cachedAudioOutput = null;
@@ -175,6 +179,7 @@ function createDeviceIpc(deps) {
         }
         try {
           const data = JSON.parse(output);
+          newestDeviceList = data;
           finish({ ok: true, data });
         } catch (parseError) {
           finish({ ok: false, parseError, errorOutput });
@@ -218,7 +223,20 @@ function createDeviceIpc(deps) {
       ? (...args) => fs.promises.statfs(...args)
       : null);
 
-  async function checkDiskSpace() {
+  /** The recording time left asks often. The same problem is written to the log once, until it is over. */
+  function reportDiskProblem(...problem) {
+    const text = problem.join(' ');
+    if (text !== reportedDiskProblem) logWarn(...problem);
+    reportedDiskProblem = text;
+  }
+
+  /** One request at a time: a volume that hangs must not take every file thread of the app. */
+  function checkDiskSpace() {
+    inFlightDiskCheck ||= probeDiskSpace().finally(() => { inFlightDiskCheck = null; });
+    return inFlightDiskCheck;
+  }
+
+  async function probeDiskSpace() {
     try {
       const recordingsDir = path.join(app.getPath('userData'), 'recordings');
 
@@ -228,13 +246,13 @@ function createDeviceIpc(deps) {
           fs.mkdirSync(recordingsDir, { recursive: true });
         } catch (e) {
           // Non-fatal - directory will be created later when needed
-          logWarn('Could not create recordings directory:', e.message);
+          reportDiskProblem('Could not create recordings directory:', e.message);
           return buildUnknownDiskSpaceResult();
         }
       }
 
       if (typeof statfs !== 'function') {
-        logWarn('Disk space probe unavailable: fs.promises.statfs is missing');
+        reportDiskProblem('Disk space probe unavailable: fs.promises.statfs is missing');
         return buildUnknownDiskSpaceResult();
       }
 
@@ -242,20 +260,21 @@ function createDeviceIpc(deps) {
       try {
         stats = await statfs(recordingsDir);
       } catch (probeError) {
-        logWarn('Disk space probe failed:', probeError?.message || probeError);
+        reportDiskProblem('Disk space probe failed:', probeError?.message || probeError);
         return buildUnknownDiskSpaceResult();
       }
 
       const bavail = Number(stats?.bavail);
       const bsize = Number(stats?.bsize);
       if (!Number.isFinite(bavail) || !Number.isFinite(bsize) || bsize <= 0) {
-        logWarn('Disk space probe returned invalid bavail/bsize; treating space as unknown');
+        reportDiskProblem('Disk space probe returned invalid bavail/bsize; treating space as unknown');
         return buildUnknownDiskSpaceResult();
       }
 
+      reportedDiskProblem = null;
       return buildDiskSpaceResult(bavail * bsize);
     } catch (e) {
-      console.error('Unexpected error in checkDiskSpace:', e);
+      reportDiskProblem('Unexpected error in checkDiskSpace:', e?.message || e);
       return buildUnknownDiskSpaceResult();
     }
   }
@@ -641,8 +660,14 @@ function createDeviceIpc(deps) {
     });
   }
 
+  /** The devices of the newest device list, or null before there is one. */
+  function getKnownDevices() {
+    return newestDeviceList && { mic: newestDeviceList.input_devices, desktop: newestDeviceList.loopback_devices };
+  }
+
   return {
     checkDiskSpace,
+    getKnownDevices,
     validateSelectedDevices,
     checkAudioOutputSupport,
     getMacOSPermissionStatus,

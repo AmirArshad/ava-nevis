@@ -109,7 +109,7 @@ function buildRecordingPreflightReport({
     errors.push('Selected audio devices failed validation.');
   }
 
-  if (diskCheck.warning) {
+  if (diskCheck?.level) {
     warnings.push(
       diskCheck.availableGB
         ? `Only ${diskCheck.availableGB} GB free in the recordings folder. Recording and saving may fail.`

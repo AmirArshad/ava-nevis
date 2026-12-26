@@ -12,6 +12,7 @@
 const { createCaptureRecovery } = require('./recorder/capture-recovery');
 const { createQuitDuringRecording } = require('./recorder/quit-during-recording');
 const { createRecorderIpc } = require('./recorder/recorder-ipc');
+const { createRecordingSpace } = require('./recorder/recording-space');
 const { createRecoveredRecordings } = require('./recorder/recovered-recordings');
 const { createStopCancel } = require('./recorder/stop-cancel');
 
@@ -119,6 +120,7 @@ function createRecorderService(deps) {
     clearQuitCommitted = () => {},
     validateSelectedDevices,
     checkDiskSpace,
+    getKnownDevices = () => null, // The devices of the newest device list, as { mic, desktop }.
     checkAudioOutputSupport,
     getMacOSPermissionStatus,
     addMeetingToHistory,
@@ -128,7 +130,7 @@ function createRecorderService(deps) {
     getRecordingStopTimeoutMs = getRecordingStopTimeout,
     onCaptureStateChanged = () => {},
     notifyRecordingSafety = () => {},
-    diskSpaceCheckIntervalMs = 5 * 60 * 1000,
+    diskSpaceCheckIntervalMs = 30 * 1000,
     setIntervalFn = setInterval,
     clearIntervalFn = clearInterval,
     recordingStartupTimeoutMs = null,
@@ -210,6 +212,10 @@ function createRecorderService(deps) {
     // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
     quitStopRecoveryPromise: null,
     endedRecordingSave: null, // The save to History of a recording that ended without a stop.
+    /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
+    activeCaptureDir: null,
+    activeTrackRates: null,
+    chosenDevices: { mic: null, desktop: null }, // From the newest checks before a start.
     diskSpaceMonitor: null,
     lastEmittedDiskSpaceLevel: null,
 
@@ -246,95 +252,12 @@ function createRecorderService(deps) {
     }
   }
 
-  function diskSpaceLevelSeverity(level) {
-    if (level === 'critical') {
-      return 2;
-    }
-    if (level === 'warning') {
-      return 1;
-    }
-    return 0;
-  }
-
-  function stopDiskSpaceMonitor() {
-    if (recorderState.diskSpaceMonitor) {
-      clearIntervalFn(recorderState.diskSpaceMonitor);
-      recorderState.diskSpaceMonitor = null;
-    }
-    recorderState.lastEmittedDiskSpaceLevel = null;
-  }
-
-  async function evaluateDiskSpaceDuringRecording(sessionId) {
-    if (
-      recorderState.publishedCaptureState.state !== 'recording'
-      || recorderState.activeRecordingSessionId !== sessionId
-    ) {
-      return;
-    }
-
-    let result;
-    try {
-      result = await checkDiskSpace();
-    } catch (error) {
-      console.warn('Recording disk-space check failed:', error?.message || error);
-      return;
-    }
-
-    if (
-      recorderState.publishedCaptureState.state !== 'recording'
-      || recorderState.activeRecordingSessionId !== sessionId
-    ) {
-      return;
-    }
-
-    const level = result?.level || null;
-    const nextSeverity = diskSpaceLevelSeverity(level);
-    const previousSeverity = diskSpaceLevelSeverity(recorderState.lastEmittedDiskSpaceLevel);
-    if (nextSeverity <= previousSeverity) {
-      return;
-    }
-
-    recorderState.lastEmittedDiskSpaceLevel = level;
-    const message = result.warning
-      || (level === 'critical'
-        ? 'Less than 2 GB is available. Long recordings may run out of space.'
-        : 'Less than 10 GB is available. Long recordings may run out of space.');
-    const payload = {
-      type: 'disk_space',
-      level,
-      code: level === 'critical' ? 'DISK_SPACE_CRITICAL' : 'DISK_SPACE_LOW',
-      message,
-      availableBytes: result.availableBytes,
-      availableGB: result.availableGB,
-      sessionId,
-    };
-
-    sendToRenderer('recording-warning', payload);
-    sendToRenderer('recording-progress', message);
-
-    try {
-      notifyRecordingSafety({
-        title: level === 'critical'
-          ? 'AvaNevis disk space is critically low'
-          : 'AvaNevis disk space is running low',
-        body: message,
-      });
-    } catch (error) {
-      console.warn('Recording safety notification failed:', error?.message || error);
-    }
-  }
-
-  function startDiskSpaceMonitor(sessionId) {
-    stopDiskSpaceMonitor();
-    const intervalMs = Number.isFinite(diskSpaceCheckIntervalMs) && diskSpaceCheckIntervalMs > 0
-      ? diskSpaceCheckIntervalMs
-      : 5 * 60 * 1000;
-    recorderState.diskSpaceMonitor = setIntervalFn(() => {
-      evaluateDiskSpaceDuringRecording(sessionId).catch((error) => {
-        console.warn('Recording disk-space monitor error:', error?.message || error);
-      });
-    }, intervalMs);
-  }
+  const {
+    getRecordingTimeLeft, judgeStart, rememberChosenDevices, startDiskSpaceMonitor, stopDiskSpaceMonitor,
+  } = createRecordingSpace({
+    fs, path, recorderState, checkDiskSpace, getKnownDevices, sendToRenderer, notifyRecordingSafety,
+    normalizeCaptureMode, diskSpaceCheckIntervalMs, setIntervalFn, clearIntervalFn,
+  });
 
   function publishCaptureState(state, sessionId = recorderState.activeRecordingSessionId, startedAt = recorderState.recordingStartTime) {
     const previousState = recorderState.publishedCaptureState.state;
@@ -703,7 +626,7 @@ function createRecorderService(deps) {
     getMainWindow, getQuitWorkflowPromise, isQuitCommitted, isRecordingsScanInProgress,
     validateSelectedDevices, checkDiskSpace, checkAudioOutputSupport, getMacOSPermissionStatus,
     recordingStartupTimeoutMs, startupCancelGraceMs, terminateProcessBestEffort, recordingsMaintenanceGate,
-    resolveRecorderModule, notifyWhenAway,
+    resolveRecorderModule, notifyWhenAway, getRecordingTimeLeft, judgeStart, rememberChosenDevices,
     getTranscriptionTargetOptions, recorderState, startDiskSpaceMonitor, publishCaptureState,
     getCaptureState, discoverInterruptedCaptures, getRecordingRecoveryState, deferRecordingRecovery,
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,
