@@ -348,6 +348,12 @@ test('an older recording that main saves late does not hide the one that runs', 
     await settle();
     assert.deepEqual([page.state(), page.text()], ['idle', 'Recording ended early and was saved · 00:03'], String(sessionId));
   }
+  // A page that has no session yet cannot tell which one it is.
+  const unnamed = open();
+  unnamed.set({ activeRecordingSessionId: null });
+  unnamed.send.onRecordingSavedDuringQuit(older);
+  await settle();
+  assert.deepEqual([unnamed.state(), unnamed.text()], ['idle', 'Recording ended early and was saved · 00:03']);
   // Nothing runs, so there is nothing to hide.
   const idle = open({ state: 'idle' });
   idle.send.onRecordingSavedDuringQuit(older);
