@@ -174,7 +174,10 @@
     };
   }
 
-  /** `engine` is the Settings tab that the button opens. It is empty when the user still has to choose. */
+  /**
+   * `engine` is the Settings tab that the button opens. It is empty when the user still has to choose.
+   * `saysNextStop`: the banner says that a recording can be made now and transcribed later.
+   */
   function buildParakeetSetupBanner(parakeetStatus) {
     const { label, name, engine, readyLabel } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim();
@@ -185,6 +188,7 @@
     if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
         ...base,
+        saysNextStop: true,
         title: `Setting up ${label}…`,
         message: 'You can record audio now and transcribe it after setup finishes.',
         buttonLabel: 'View progress',
@@ -196,6 +200,7 @@
         isError: true,
         action: 'repair',
         focusRepair: true,
+        saysNextStop: true,
         title: `${label} needs repair`,
         message: `Repair ${label} in Settings > Transcription. You can still record audio now.`,
         buttonLabel: `Repair ${name}`,
@@ -223,6 +228,7 @@
       return {
         ...base,
         engine: '',
+        saysNextStop: true,
         title: `${label} isn’t set up`,
         message: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can still record audio now.`,
         buttonLabel: 'Open Transcription settings',
@@ -231,6 +237,7 @@
     return {
       ...base,
       engine: '',
+      saysNextStop: true,
       title: 'Transcription isn’t set up',
       message: 'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
       buttonLabel: 'Set up transcription',

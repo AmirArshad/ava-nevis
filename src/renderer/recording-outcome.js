@@ -159,11 +159,16 @@ function canSetUpChosenEngine(status) {
   return !getQwen3AsrSettingsView().models.find((model) => model.id === modelId)?.hardBlocked;
 }
 
-/** What the next Stop leads to. Runs after every recording state, and after every engine status and choice in Settings. */
+/**
+ * What the next Stop leads to. Runs after every recording state, and after every engine status and choice in Settings.
+ * It is left out while the setup banner above says the same.
+ */
 function renderNextStopHint() {
   const isReady = recordingState === 'idle' && recordingHydrated;
   const status = isReady ? getParakeetRecordStatus() : null;
-  setRecordCardLine('nextStop', window.recordingOutcomeHelpers.describeNextStop(status, { canSetUp: canSetUpChosenEngine(status) }));
+  const canSetUp = canSetUpChosenEngine(status);
+  const banner = canSetUp && selectRecordSetupBanner({ parakeetStatus: status, platform: getRendererPlatform(), arch: homePromptContext?.arch });
+  setRecordCardLine('nextStop', banner?.saysNextStop ? '' : window.recordingOutcomeHelpers.describeNextStop(status, { canSetUp }));
 }
 
 onRecordingStateChange((state, previousState) => {

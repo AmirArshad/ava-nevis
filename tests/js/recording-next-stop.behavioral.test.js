@@ -33,13 +33,14 @@ test('the line follows the engine that Start checks, in every state', () => {
   page.engineChanged();
   assert.equal(page.text(), PARAKEET_NEXT);
   for (const [changed, expected] of [
-    [{ parakeetEngineStatus: { status: 'repair-required' } }, `${NO_TRANSCRIPT} Repair Parakeet v3 in Settings to transcribe it.`],
-    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Set up Parakeet v3 in Settings to transcribe it.`],
-    [{ parakeetEngineOperation: 'install' }, `${NO_TRANSCRIPT} Parakeet v3 is still being set up.`],
+    // The setup banner says the same for these, so the line does not.
+    [{ parakeetEngineStatus: { status: 'repair-required' } }, ''],
+    [{ parakeetEngineStatus: { status: 'not-installed' } }, ''],
+    [{ parakeetEngineOperation: 'install' }, ''],
     [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'After you stop, the audio is saved on this computer. It is not transcribed.'],
     [{ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: qwenModel({ ready: true }) },
       'After you stop, the recording is saved, then transcribed on this computer with Qwen3-ASR 0.6B.'],
-    [{ qwenEngineStatus: qwenModel({ ready: false }) }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B or switch to Parakeet v3 in Settings to transcribe it.`],
+    [{ qwenEngineStatus: qwenModel({ ready: false }) }, ''],
     // This build leaves Qwen3-ASR out, so nobody can set it up.
     [{ qwenEngineStatus: { status: 'unsupported', supported: false, models: [] } }, `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`],
     [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`],
@@ -56,9 +57,9 @@ test('the line offers to set up a model only when Settings has a button for it',
   assert.equal(page.text(), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
   page.engineChanged({ parakeetEngineStatus: { status: 'not-installed' } });
   assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`);
-  // The smaller model fits, so it can be set up.
+  // The smaller model fits, so it can be set up, and the banner says that.
   page.engineChanged({ transcriptionEnginePreferences: QWEN });
-  assert.equal(page.text(), `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B in Settings to transcribe it.`);
+  assert.equal(page.text(), '');
 });
 
 test('while the status is not known, the line is empty, also when it was known before', () => {
@@ -167,5 +168,24 @@ test('at launch the line stays empty when a recording runs, and when that or the
     // eslint-disable-next-line no-await-in-loop
     for (const step of [page.openSettings, page.warm, page.scanned]) await step();
     assert.equal(page.text(), '', name);
+  }
+});
+
+test('the line is left out only while the setup banner says the same', () => {
+  const page = open();
+  const banner = () => [page.byId('parakeet-setup-banner').style.display, page.byId('parakeet-setup-banner-message').textContent];
+  for (const parakeetEngineStatus of [{ status: 'not-installed' }, { status: 'repair-required' }, { status: 'corrupt' }, { status: 'downloading' }]) {
+    page.engineChanged({ parakeetEngineStatus });
+    assert.equal(page.text(), '', parakeetEngineStatus.status);
+    assert.notEqual(banner()[0], 'none', parakeetEngineStatus.status);
+    assert.match(banner()[1], /record audio/, parakeetEngineStatus.status);
+  }
+  // These banners speak of the device or of the failed setup, not of what Stop leads to.
+  for (const [status, expected] of [
+    ['device-unavailable', `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
+    ['error', `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
+  ]) {
+    page.engineChanged({ parakeetEngineStatus: { status, message: 'The device is busy.' } });
+    assert.equal(page.text(), expected, status);
   }
 });
