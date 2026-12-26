@@ -17,6 +17,7 @@ import json
 import os
 import queue  # noqa: F401  It keeps the real clock only when it is loaded before the clock is replaced.
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -99,7 +100,7 @@ class RecorderProcess:
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
                  mic_no_data_seconds=10.0, desktop_pause="0,0", open_after=1.52,
-                 discard="works"):
+                 discard="works", encoder="works"):
         # The fake macOS helper is a script that asks the PATH for python3. It gets this interpreter:
         # the one of the system can be missing for a moment while an installer replaces it.
         env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(sys.executable), os.environ["PATH"]]),
@@ -111,7 +112,7 @@ class RecorderProcess:
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
                "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
                "FAKE_DESKTOP_PAUSE": desktop_pause, "FAKE_OPEN_AFTER": str(open_after),
-               "FAKE_DISCARD": discard}
+               "FAKE_DISCARD": discard, "FAKE_ENCODER": encoder}
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
@@ -643,6 +644,27 @@ def _hinder_discard(how):
         os.unlink = in_use
 
 
+def _break_encoder(how):
+    """ffmpeg makes no Opus file. With ``disk full`` no copy of the audio fits either: half of it is written."""
+    from backend.audio import compressor
+
+    def run(cmd, *args, **kwargs):
+        if "libopus" in cmd:
+            raise subprocess.CalledProcessError(1, cmd, stderr=b"no Opus today")
+        return subprocess.run(cmd, *args, **kwargs)
+
+    compressor.subprocess = types.SimpleNamespace(**{**vars(subprocess), "run": run})
+    if how == "disk full":
+        shutil.copyfile = shutil.copy = shutil.copy2 = write_half
+
+
+def write_half(source, target, **_kwargs):
+    """A copy on a disk that is full half way."""
+    audio = Path(source).read_bytes()
+    Path(target).write_bytes(audio[: len(audio) // 2])
+    raise OSError(errno.ENOSPC, "No space left on device")
+
+
 def _set_clock(platform):
     """Before any part of the recorder is loaded, because some keep the clock they find then.
 
@@ -665,6 +687,8 @@ def _main():
         _fail_writer(os.environ["FAKE_FAILING_WRITER"])
     if os.environ["FAKE_DISCARD"] != "works":
         _hinder_discard(os.environ["FAKE_DISCARD"])
+    if os.environ["FAKE_ENCODER"] != "works":
+        _break_encoder(os.environ["FAKE_ENCODER"])
     if platform == "windows":
         sys.modules["pyaudiowpatch"] = types.SimpleNamespace(paInt16=8, paContinue=0, paComplete=1)
     import importlib

@@ -71,6 +71,7 @@ from .processor import (
     plan_stereo_enhance,
 )
 from .wav_io import probe_wav_pcm_geometry
+from .whole_copy import copy_whole_wav
 
 ProgressCallback = Optional[Callable[[str, str], None]]
 
@@ -598,8 +599,7 @@ def _copy_recoverable_wav(
         return None
     stable = Path(build_stable_wav_path_for_output(output_path))
     try:
-        shutil.copy2(final_temp, stable)
-        return str(stable)
+        return copy_whole_wav(final_temp, stable)
     except OSError:
         return None
 

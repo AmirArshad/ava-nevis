@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .constants import OPUS_BITRATE, OPUS_COMPRESSION_LEVEL, OPUS_APPLICATION
+from .whole_copy import copy_whole_wav
 
 
 def compress_to_opus(
@@ -90,8 +91,7 @@ def compress_to_opus(
             print(f"WARNING: Recording integrity check failed", file=sys.stderr)
             print(f"Falling back to WAV format...", file=sys.stderr)
             _cleanup_bad_opus_file()
-            shutil.copy(input_path, wav_path)
-            return wav_path, False
+            return copy_whole_wav(input_path, wav_path), False
 
         return opus_path, checked.decode_verified
 
@@ -99,15 +99,13 @@ def compress_to_opus(
         print(f"Warning: ffmpeg not found in PATH", file=sys.stderr)
         print(f"Falling back to WAV format (audio will be larger)...", file=sys.stderr)
         _cleanup_bad_opus_file()
-        shutil.copy(input_path, wav_path)
-        return wav_path, False
+        return copy_whole_wav(input_path, wav_path), False
 
     except subprocess.CalledProcessError as e:
         print(f"Warning: ffmpeg compression failed: {e.stderr.decode()}", file=sys.stderr)
         print(f"Falling back to WAV format...", file=sys.stderr)
         _cleanup_bad_opus_file()
-        shutil.copy(input_path, wav_path)
-        return wav_path, False
+        return copy_whole_wav(input_path, wav_path), False
 
 
 def compress_and_report(
