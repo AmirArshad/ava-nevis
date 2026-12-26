@@ -1,9 +1,14 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const { collectPinnedFiles, describeMismatch } = require('../../scripts/check-pinned-downloads');
+const { isAllowedDownloadUrl } = require('../../src/ai-addon/download-helpers');
+
+const COREML_LIST = path.resolve(__dirname, '..', '..', 'scripts', 'model-mirrors', 'parakeet-tdt-0.6b-v3-coreml.files.json');
 
 test('the pinned download check covers both model sources, GGUF models, llama.cpp and wheels', () => {
   const urls = collectPinnedFiles().map((file) => file.url);
@@ -12,11 +17,48 @@ test('the pinned download check covers both model sources, GGUF models, llama.cp
     '/avanevis/parakeet-tdt-0.6b-v3-mlx/', '/mlx-community/parakeet-tdt-0.6b-v3/',
     '/avanevis/silero-vad-onnx/', '/istupakov/silero-vad-onnx/',
     '/avanevis/speakrs-models/', '/avencera/speakrs-models/',
+    '/avanevis/parakeet-tdt-0.6b-v3-coreml/', '/FluidInference/parakeet-tdt-0.6b-v3-coreml/',
     '.gguf', 'ggml-org/llama.cpp', 'files.pythonhosted.org',
   ]) {
     assert.ok(urls.some((url) => url.includes(part)), part);
   }
   assert.equal(new Set(urls).size, urls.length);
+});
+
+test('the Core ML copy of the iPhone and iPad app adds 40 addresses that nothing else collects', () => {
+  const list = JSON.parse(fs.readFileSync(COREML_LIST, 'utf8'));
+  assert.match(list.repository, /^avanevis\//);
+  assert.match(list.revision, /^[0-9a-f]{40}$/);
+  assert.match(list.upstreamRevision, /^[0-9a-f]{40}$/);
+  assert.equal(list.files.length, 20);
+  assert.equal(new Set(list.files.map((file) => file.path)).size, 20);
+  assert.equal(list.files.reduce((sum, file) => sum + file.sizeBytes, 0), 632169729);
+  // The set the phone installs has the second encoder; the first one is not on our copy.
+  assert.equal(list.files.filter((file) => file.path.startsWith('Encoder_v2.mlmodelc/')).length, 4);
+  assert.equal(list.files.filter((file) => file.path.startsWith('Encoder.mlmodelc/')).length, 0);
+
+  const collected = collectPinnedFiles();
+  const added = collected.filter((file) => file.url.includes('/parakeet-tdt-0.6b-v3-coreml/'));
+  assert.equal(added.length, 40);
+  // The list is read last and an address keeps its first place, so all 40 are new.
+  assert.deepEqual(added, collected.slice(-40));
+  assert.ok(added.every((file) => isAllowedDownloadUrl(file.url)));
+  assert.equal(new Set(collected.map((file) => file.url)).size, collected.length);
+  // Each file in both repositories, with the size and SHA-256 of the list.
+  for (const { path: filePath, sizeBytes, sha256 } of list.files) {
+    for (const [repository, revision] of [[list.repository, list.revision], [list.upstreamRepository, list.upstreamRevision]]) {
+      const url = `https://huggingface.co/${repository}/resolve/${revision}/${filePath}`;
+      assert.deepEqual(added.find((file) => file.url === url), { url, sizeBytes, sha256 });
+    }
+  }
+});
+
+test('a fault in the Core ML list stops the check instead of being left out', (t) => {
+  const readFileSync = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => (
+    file === COREML_LIST ? '{ "files": [] }' : readFileSync(file, ...rest)
+  ));
+  assert.throws(() => collectPinnedFiles(), /parakeet-tdt-0\.6b-v3-coreml\.files\.json: /);
 });
 
 test('missing or changed downloads are reported, and unreported checksums are not', () => {
