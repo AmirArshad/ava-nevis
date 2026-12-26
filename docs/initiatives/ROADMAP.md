@@ -218,7 +218,8 @@ Planned on 2026-12-25, before private sync. Where the two apps differ, the bette
 
 - **Nothing is lost silently.** Recently Deleted for 30 days, a question before a new transcript replaces speaker names or edited text, a "Needs attention" block in History, and limits on imported audio.
 - **An honest recording screen.** It says when no audio is arriving, how much recording time is left and what happened after Stop.
-- **Easier to read.** Compact recording facts, a transcript that follows playback, speakers told apart by colour, plain error messages.
+- **Easier to read.** Compact recording facts, a transcript that follows playback, speakers told apart by colour, plain error messages, and one bundled face for titles and transcripts with a second one for Persian and Arabic script.
+- **Import a video.** Choose a video file and the app takes the audio out of it and transcribes that. The video itself is never changed, moved or copied. Added by the owner on 2026-12-26.
 - **Downloads.** The original source is used when our copy cannot be reached, and exact size and licence are shown first.
 - **Choice and care.** A switch for the automatic update check (on by default), and a one-time note that other people may need to agree to being recorded.
 - **Files from the mobile app.** Subtitles export for recordings transcribed with Apple's on-device engine.
@@ -261,6 +262,7 @@ Revisit after the core workflow is dependable:
 - **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); planned for v0.6.0.
 - **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache on Linux and macOS.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
+- **A statistics page**, on the desktop and in the iPhone and iPad app, after private sync; no version yet. Recordings, hours, transcripts, summaries and chats, by model and by device. It counts what is in the library now: a delete lowers the numbers, there is no lifetime tally, and nothing is tracked. Decided by the owner on 2026-12-26.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
 - **Translating a whole transcript** into another language, line by line. A summary in another language than the recording comes first, in `v0.5.4`.
