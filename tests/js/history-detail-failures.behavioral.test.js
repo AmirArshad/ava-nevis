@@ -214,7 +214,7 @@ test('a transcription that could not run says why and what to do', async () => {
   const view = await retrying();
   const gpu = thrownText('PARAKEET_GPU_UNAVAILABLE', 'for this attempt');
   await view.run(gpu, 'PARAKEET_GPU_UNAVAILABLE');
-  assert.match(view.error(), /^Transcription failed\. Parakeet v3 could not use the NVIDIA GPU, /);
+  assert.match(view.error(), /^Transcription failed\. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own\. /);
   assert.equal(view.raw(), gpu, 'Details and the log keep the words of main');
   assert.equal(view.logs.at(-1), `Transcription failed: ${gpu}`);
   await view.page.selectMeeting('7');
@@ -258,7 +258,7 @@ test('what the engine printed gives way to the code that main saved with the rec
   assert.equal(view.raw(), 'ggml_abort: not enough space in the buffer');
   // The same text can stand for more than one code.
   await view.run(thrownText('PARAKEET_SELECTION_UNAVAILABLE', 'runtime or model'), 'PARAKEET_ARTIFACT_INVALID');
-  assert.match(view.error(), /^Transcription failed\. Parakeet v3 files are missing or damaged\. .*run Repair, /);
+  assert.match(view.error(), /^Transcription failed\. Parakeet v3 files are missing or damaged\. .*select Repair, /);
 });
 
 test('the reason of an earlier attempt is never given for a refusal that saved nothing', async () => {
