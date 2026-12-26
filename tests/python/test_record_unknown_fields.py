@@ -102,9 +102,11 @@ class _Library:
         name = meeting_norm.expected_attempt_transcript_name(self.row()["audioPath"], NEW_ATTEMPT)
         candidate = self.folder / name
         candidate.write_text("# Audio Transcript\n\nHello again.\n", encoding="utf-8")
+        # The recording has a speaker name, so the commit wants the answer to "replace it?".
+        agreed = self.manager.get_meeting(ID, with_replacement=True)["transcriptReplacement"]["stamp"]
         return self.manager.commit_transcription_attempt(
             ID, attempt_id=NEW_ATTEMPT, candidate_path=str(candidate), result=_result(NEW_ATTEMPT),
-            cancel_generation=0, delete_generation=0,
+            cancel_generation=0, delete_generation=0, replacement_stamp=agreed,
         )
 
 
