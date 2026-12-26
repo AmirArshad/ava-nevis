@@ -136,6 +136,31 @@ test('a Retry that waits for a status does not start after the user opened anoth
   assert.deepEqual([view.button.textContent, view.button.disabled], ['Retry transcription with Qwen3-ASR 0.6B', false]);
 });
 
+test('a check that ends for one recording leaves the button of another one waiting, and a second press starts nothing twice', async () => {
+  const view = open({ parakeet: { status: 'ready' }, qwen: null, probes: { 'qwen3-asr': [] } });
+  const checks = [];
+  view.page.checkRetryEngines = () => new Promise((resolve) => { checks.push(resolve); });
+  const press = (id) => { view.set({ currentMeetingId: id }); void view.page.retryMeetingTranscription(); };
+  view.byId('meeting-transcript').dataset = {};
+  press('7');
+  press('8');
+  assert.deepEqual([checks.length, view.button.disabled], [2, true]);
+  checks[0]();
+  await settle();
+  view.page.refreshCurrentMeetingAudioOnlyUI();
+  assert.equal(view.button.disabled, true, 'the check of 8 still runs');
+  press('8');
+  assert.equal(checks.length, 2);
+  // Back to a recording whose check still runs.
+  press('7');
+  press('8');
+  assert.equal(checks.length, 3);
+  view.set({ qwenEngineStatus: QWEN_READY });
+  checks[1]();
+  await settle();
+  assert.deepEqual(view.retryOptions().map(({ meetingId }) => meetingId), ['8']);
+});
+
 test('opening a recording asks for the status that decides its Retry, and the button follows the answer', async () => {
   const probes = { 'qwen3-asr': [] };
   const view = open({ parakeet: { status: 'ready' }, qwen: null, probes });

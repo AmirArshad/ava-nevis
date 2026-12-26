@@ -7,7 +7,7 @@ let activeCitationHighlightTimer = null;
 /** Recordings whose transcription was started from the open recording and has not answered yet. */
 const panelTranscriptions = new Set();
 /** A press of "Transcribe" or "Retry transcription" that first asks an engine for its status. */
-let checkingRetryMeetingId = null;
+const checkingRetryMeetingIds = new Set();
 /** The open recording whose text is ready and not read yet, because a capture ran when it was finished. */
 let heldTranscriptId = null;
 
@@ -609,7 +609,7 @@ function refreshCurrentMeetingAudioOnlyUI() {
   }
   keepTranscriptFocus(() => {
     // While a press waits for an engine, its button stays as the press left it.
-    if (checkingRetryMeetingId !== String(meeting.id)) {
+    if (!checkingRetryMeetingIds.has(String(meeting.id))) {
       applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), meeting);
     }
     paintTranscriptPlace(meeting);
@@ -986,13 +986,18 @@ async function retryMeetingTranscription() {
   const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
   const first = isFirstTranscription(meeting);
   const meetingId = String(currentMeetingId);
+  // Opening it again can free its button while the press before still waits.
+  if (checkingRetryMeetingIds.has(meetingId)) return;
   let retry = getMeetingRetry(meeting);
   if (retry.needsCheck) {
     const shown = retry;
     if (retryBtn) retryBtn.disabled = true;
-    checkingRetryMeetingId = meetingId;
-    await checkRetryEngines(retry.uncheckedEngines);
-    checkingRetryMeetingId = null;
+    checkingRetryMeetingIds.add(meetingId);
+    try {
+      await checkRetryEngines(retry.uncheckedEngines);
+    } finally {
+      checkingRetryMeetingIds.delete(meetingId);
+    }
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;

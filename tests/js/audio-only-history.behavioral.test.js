@@ -126,7 +126,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     audioOnlyTranscriptionsInFlight: new Set(),
     panelTranscriptions: new Set(),
     retriesAwaitingAnswer: new Set(),
-    checkingRetryMeetingId: null,
+    checkingRetryMeetingIds: new Set(),
     heldTranscriptId: null,
     activityActionBusyMeetingId: null,
     recordingState: 'idle',
