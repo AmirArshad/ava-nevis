@@ -12,8 +12,8 @@ let discardRequestedForStart = false;
 /** From a click on Discard until its answer is known, so that a second click does nothing. */
 let discardDecisionPending = false;
 let discardQuestionOpen = false;
-/** While stopRecording runs. It tells the outcome itself. */
-let stopRecordingRunning = false;
+/** The start, by startRecordingEpoch, whose stop runs in stopRecording and tells the outcome itself. */
+let runningStopEpoch = null;
 const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
 const NOTHING_RECORDED = 'Recording stopped before it started. Nothing was saved.';
 const DISCARDED = 'Recording discarded. Nothing was saved.';
@@ -571,7 +571,7 @@ function startCountdown() {
 // Stop recording and auto-transcribe
 async function stopRecording() {
   const epoch = startRecordingEpoch;
-  stopRecordingRunning = true;
+  runningStopEpoch = epoch;
   try {
     addLog('Stopping recording…');
 
@@ -686,7 +686,8 @@ async function stopRecording() {
       reportUnsavedRecording(error.message);
     }
   } finally {
-    stopRecordingRunning = false;
+    // An older stop can be answered while a newer one runs.
+    if (runningStopEpoch === epoch) runningStopEpoch = null;
   }
 }
 

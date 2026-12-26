@@ -324,6 +324,43 @@ test('a recording whose stop this window did not see through is not left without
   assert.deepEqual([late.state(), late.text()], ['idle', ENDED]);
 });
 
+test('a stop tells its own outcome, also when the answer to an older stop comes while it runs', async () => {
+  const older = { success: true, alreadyPersistedForQuit: true, audioPath: '/r/old.opus' };
+  const failed = ['error', 'The recording could not be saved. Disk full. AvaNevis checks whether its audio can be recovered and offers that here.'];
+  for (const [name, withOlderStop] of [['one stop', false], ['an older stop is answered late', true]]) {
+    for (const [stop, text, toasts] of [
+      [STOPPED, `Recording saved · 42:10 · ${WAITING}`, []],
+      [{ success: false, message: 'Disk full.' }, '', [failed]],
+    ]) {
+      const answers = [];
+      const page = open({ stop: () => new Promise((resolve) => { answers.push(resolve); }), library: [SAVED], state: 'idle' });
+      const record = () => { page.page.createStartAttempt(); page.page.setRecordingState('starting'); page.page.setRecordingState('recording'); };
+      // What stands on the line at every change of the state, before the stop has told the rest.
+      const seen = [];
+      page.page.onRecordingStateChange(() => { seen.push(page.text()); });
+      if (withOlderStop) {
+        record();
+        void page.page.stopRecording();
+        page.send.onRecordingSavedDuringQuit({ audioPath: '/r/old.opus', duration: 3, message: 'Saved.' });
+        await settle();
+      }
+      record();
+      seen.length = 0;
+      const stopped = page.page.stopRecording();
+      if (withOlderStop) {
+        answers[0](older);
+        await settle();
+        assert.equal(page.state(), 'stopping', name);
+      }
+      answers.at(-1)(stop);
+      await stopped;
+      await settle();
+      assert.deepEqual([page.state(), page.text(), page.toasts], ['idle', text, toasts], name);
+      assert.deepEqual([...new Set(seen)], [''], name);
+    }
+  }
+});
+
 test('the line stays through queue events, a finished transcript and a new History, until it is dismissed', async () => {
   const page = open();
   await page.stop();

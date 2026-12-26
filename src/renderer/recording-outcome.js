@@ -129,7 +129,7 @@ onRecordingStateChange((state, previousState) => {
     recordingOutcomeTold = false;
   } else if (state !== 'idle') {
     if (previousState === 'idle') recordingOutcomeTold = false;
-  } else if (previousState === 'stopping' && !stopRecordingRunning && !recordingOutcomeTold) {
+  } else if (previousState === 'stopping' && runningStopEpoch !== startRecordingEpoch && !recordingOutcomeTold) {
     // A stop that this window did not see through: it was loaded again meanwhile, or the stop took too long.
     showRecordingOutcome({ title: 'Recording ended. If the audio was saved, it is in History.' });
   }
