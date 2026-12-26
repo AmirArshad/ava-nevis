@@ -235,7 +235,9 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
 
   // Show meeting details
   closeActiveTagPopover({ restoreFocus: false });
-  document.getElementById('meeting-title').textContent = meeting.title;
+  const meetingTitleEl = document.getElementById('meeting-title');
+  meetingTitleEl.setAttribute('dir', 'auto');
+  meetingTitleEl.textContent = meeting.title;
   renderRecordingFacts(meeting);
   applyTagPillView(
     document.getElementById('meeting-tag-btn'),

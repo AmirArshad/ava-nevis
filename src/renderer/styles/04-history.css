@@ -702,6 +702,7 @@
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-primary);
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -900,6 +901,7 @@
 .meeting-title-row h2 {
   margin-bottom: 0;
   min-width: 0;
+  text-align: left;
   overflow-wrap: anywhere;
 }
 

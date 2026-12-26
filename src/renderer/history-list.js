@@ -275,6 +275,7 @@ function createMeetingListItem(meeting) {
 
   const title = document.createElement('div');
   title.className = 'meeting-item-title';
+  title.setAttribute('dir', 'auto');
   title.textContent = meeting.title;
 
   const metaRow = document.createElement('div');

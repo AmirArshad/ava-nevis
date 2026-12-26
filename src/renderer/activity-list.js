@@ -349,6 +349,7 @@ function createActivityRow(row, openActivityMeetingId) {
   } else {
     const title = document.createElement('div');
     title.className = 'activity-row-title';
+    title.setAttribute('dir', 'auto');
     title.tabIndex = -1;
     title.textContent = row.title;
     main.appendChild(title);

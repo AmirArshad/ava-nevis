@@ -9,7 +9,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getStyle } = require('./style-cascade-helpers');
-const { readStyles } = require('./renderer-source-helpers');
+const { loadRendererPage } = require('./renderer-page-helpers');
+const { readRendererFile, readStyles } = require('./renderer-source-helpers');
 
 const root = getStyle({ tag: 'html', classes: [], states: [':root'] });
 const resolve = (value) => value?.replace(/var\((--[\w-]+)(?:,[^()]*)?\)/g, (_, name) => resolve(root[name]));
@@ -114,4 +115,26 @@ test('a long name stays inside its row or wraps in the detail title', () => {
   }
   assert.equal(getStyle(detailTitle)['overflow-wrap'], 'anywhere');
   assert.equal(getStyle(chatTitle)['text-overflow'], 'ellipsis');
+});
+
+test('recording titles set dir="auto" for RTL faces and stay left-aligned in their row', async () => {
+  const { page, byId, set } = loadRendererPage();
+  const meeting = { id: '1', title: 'گزارش جلسه Q4', date: '2026-12-01', transcriptionStatus: 'completed' };
+  const historyTitle = page.createMeetingListItem(meeting).querySelector('.meeting-item-title');
+  const activityRowTitle = page.createActivityRow({
+    meetingId: '1', title: meeting.title, chip: 'Ready', status: 'ready', actions: ['open'],
+  }).querySelector('.activity-row-title');
+  set({ meetings: [meeting] });
+  page.setMeetingAudioSource = () => {};
+  page.refreshMeetingDetails = async () => {};
+  await page.selectMeeting('1');
+
+  assert.equal(historyTitle.getAttribute('dir'), 'auto');
+  assert.equal(activityRowTitle.getAttribute('dir'), 'auto');
+  assert.equal(byId('meeting-title').getAttribute('dir'), 'auto');
+  assert.match(readRendererFile('index.html'), /<h2 id="meeting-title"[^>]*\bdir="auto"/);
+
+  for (const element of [listTitle, activityTitle, detailTitle]) {
+    assert.equal(getStyle(element)['text-align'], 'left');
+  }
 });
