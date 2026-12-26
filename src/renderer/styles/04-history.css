@@ -472,6 +472,12 @@
   display: none;
 }
 
+@media (max-width: 760px) {
+  .follow-playback-btn {
+    margin-inline: 14px;
+  }
+}
+
 .history-detail-panels {
   flex: 1;
   display: flex;

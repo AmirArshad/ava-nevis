@@ -208,6 +208,7 @@ function loadRendererPage({ electronAPI = {}, globals = {}, readScript = readRen
       removeItem: (key) => { storage.delete(key); },
     },
     matchMedia: (query) => fake.makeTarget({ matches: false, media: query }, () => `media ${query}`),
+    IntersectionObserver: class { observe() {} disconnect() {} },
     getComputedStyle: () => ({ getPropertyValue: () => '' }),
     requestAnimationFrame: () => 0, cancelAnimationFrame() {},
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},

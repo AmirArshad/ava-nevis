@@ -1,4 +1,5 @@
 // The transcript follows the recording: it marks what is being spoken and was played, keeps it in sight, and steps from segment to segment.
+// In a narrow window the whole page scrolls. It is never moved by itself there, only by "Follow playback".
 
 const FOLLOW_SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
@@ -29,10 +30,12 @@ function jumpInTranscript(move) {
   again(5);
 }
 
-/** Centres a segment that was asked for. This one may move the page as well, which scrolls itself in a narrow window. */
+/** Centres a segment that was asked for, or shows a long one from its start. This one moves the page as well. */
 function centreTranscriptSegment(node) {
-  const far = Math.abs(node.getBoundingClientRect().top) > window.innerHeight * 2;
-  const move = (behavior) => node.scrollIntoView({ behavior, block: 'center' });
+  const { top, height } = node.getBoundingClientRect();
+  const far = Math.abs(top) > window.innerHeight * 2;
+  const block = height > window.innerHeight / 2 ? 'start' : 'center';
+  const move = (behavior) => node.scrollIntoView({ behavior, block });
   if (far) jumpInTranscript(() => move('auto'));
   else move(getPreferredScrollBehavior());
 }
@@ -90,6 +93,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   let seconds = null; // The recording's own position. A sample does not move it.
   let following = false;
   let offered = false; // The person scrolled away from the followed segment.
+  let away = false; // Hardly anything of the spoken segment is in the window. Counts where the page scrolls.
   let due = ''; // Bring the segment into sight although it stays the same: after 'play', or 'asked' for by the person.
 
   const previous = buildSegmentStepButton('previous-segment', 'Previous segment', 'M6 5h2v14H6zM19 5v14L9 12z');
@@ -103,12 +107,21 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   button.textContent = 'Follow playback';
   tabs.parentElement?.insertBefore(button, tabs.nextElementSibling);
 
+  const narrow = window.matchMedia('(max-width: 900px)');
   const showControls = () => {
-    button.hidden = !offered || current === -1;
+    button.hidden = current === -1 || !(narrow.matches ? away : offered);
     for (const step of [previous, next]) step.disabled = !timeline.segments.length || !audio.src || Boolean(audio.error);
     previous.setAttribute('aria-disabled', String(current === -1));
     next.setAttribute('aria-disabled', String(current === timeline.segments.length - 1));
   };
+
+  narrow.addEventListener('change', showControls);
+
+  const sight = new IntersectionObserver((entries) => {
+    const { intersectionRatio, intersectionRect } = entries.at(-1);
+    away = intersectionRatio < 0.3 && intersectionRect.height < 60;
+    showControls();
+  }, { threshold: [0, 0.3] });
 
   /** Changes only the segments between the old place and the new one. */
   const mark = (index) => {
@@ -117,6 +130,9 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     segments[current]?.node.removeAttribute('aria-current');
     for (let at = Math.min(before, after); at < Math.max(before, after); at += 1) segments[at].node.classList.toggle('is-played', at < after);
     segments[index]?.node.setAttribute('aria-current', 'true');
+    sight.disconnect();
+    if (segments[index]) sight.observe(segments[index].node);
+    if (current === -1) away = false; // Between two segments the button stays as it is until the new one is seen or not.
     current = index;
     showControls();
   };
@@ -170,8 +186,12 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   button.addEventListener('click', () => {
     if (activeHistoryDetailTab !== 'transcript') activateHistoryDetailTab('transcript');
     const hadFocus = document.activeElement === button;
-    follow('asked');
-    place(seconds);
+    if (narrow.matches) {
+      centreTranscriptSegment(timeline.segments[current].node);
+    } else {
+      follow('asked');
+      place(seconds);
+    }
     if (hadFocus) document.getElementById('history-transcript-tab-btn').focus({ preventScroll: true });
   });
 

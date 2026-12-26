@@ -10,7 +10,18 @@ const at = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${
 /** Segments of ten seconds, the first at 0:10. */
 const timed = (count) => Array.from({ length: count }, (_, i) => `**[${at(i * 10 + 10)} - ${at(i * 10 + 20)}]** **Speaker ${(i % 2) + 1}:**\nPart ${i}.\n`).join('\n');
 
-async function open({ transcript = timed(12), reducedMotion = false } = {}) {
+/** Below 900 px the box is as high as its content and the page scrolls. `sight` says how much of the watched segment is in view. */
+async function openNarrow(options) {
+  const view = await open({ ...options, narrow: true });
+  Object.defineProperty(view.box, 'clientHeight', { get: () => view.box.scrollHeight });
+  const shown = [];
+  const watchScrolling = () => view.segments().forEach((segment, index) => { segment.scrollIntoView = ({ behavior, block }) => shown.push([index, behavior, block]); });
+  watchScrolling();
+  return { ...view, shown, watchScrolling };
+}
+
+async function open({ transcript = timed(12), reducedMotion = false, narrow = false } = {}) {
+  const watching = [];
   const frames = [];
   const scrolls = [];
   const stored = ['m1', 'm2'].map((id) => ({
@@ -22,6 +33,11 @@ async function open({ transcript = timed(12), reducedMotion = false } = {}) {
     electronAPI: { getMeeting: async (id) => ({ ...stored.find((meeting) => meeting.id === id) }), buildFileUrl: (path) => `file:///${path}` },
     globals: {
       innerHeight: 800,
+      IntersectionObserver: class {
+        constructor(report) { this.report = report; }
+        observe(node) { watching.push([node, this.report]); }
+        disconnect() { watching.length = 0; }
+      },
       requestAnimationFrame: (run) => frames.push(run), cancelAnimationFrame() { frames.length = 0; }, getSelection: () => selection,
       Event: class { constructor(type) { this.type = type; } },
     },
@@ -29,7 +45,11 @@ async function open({ transcript = timed(12), reducedMotion = false } = {}) {
   const { page, byId, document } = view;
   document.dispatchEvent = () => true;
   const matchMedia = page.matchMedia;
-  page.matchMedia = (query) => Object.assign(matchMedia(query), { matches: reducedMotion && query.includes('reduced-motion') });
+  const queries = new Map();
+  page.matchMedia = (query) => {
+    if (!queries.has(query)) queries.set(query, Object.assign(matchMedia(query), { matches: query.includes('reduced-motion') ? reducedMotion : query.includes('900px') && narrow }));
+    return queries.get(query);
+  };
   const audio = byId('audio-player');
   Object.defineProperty(audio, 'src', { get: () => audio.getAttribute('src') || '', set: (value) => audio.setAttribute('src', value) });
   const empty = () => ({ paused: true, ended: false, error: null, currentTime: 0, duration: 600, readyState: 1, playbackRate: 1 });
@@ -63,6 +83,16 @@ async function open({ transcript = timed(12), reducedMotion = false } = {}) {
     ...view, audio, box, segments, scrolls, selection, select, stored, layOut, follow,
     previous: button('Previous segment'), next: button('Next segment'),
     press: async () => { byId('cap-play-btn').click(); await settle(); },
+    /** How much of the spoken segment the window shows, as the browser reports it: a share, and the height of that part. */
+    sight(ratio, height = ratio * 100) {
+      assert.deepEqual(watching.map(([node]) => segments().indexOf(node)), segments().flatMap((segment, index) => (segment.getAttribute('aria-current') === 'true' ? [index] : [])));
+      watching.forEach(([, report]) => report([{ intersectionRatio: ratio, intersectionRect: { height } }]));
+    },
+    widen(wide) {
+      const query = page.matchMedia('(max-width: 900px)');
+      query.matches = !wide;
+      query.fire('change');
+    },
     /** The recording plays on to this second. */
     play(seconds) { audio.currentTime = seconds; frames.splice(0).forEach((run) => run()); },
     current: () => segments().flatMap((segment, index) => (segment.getAttribute('aria-current') === 'true' ? [index] : [])),
@@ -293,6 +323,67 @@ test('a citation wins: it is not pulled away, and following is off afterwards', 
   view.play(115);
   assert.deepEqual([view.scrolls, view.current()], [[], [10]]);
   assert.equal(view.segments()[9].classList.contains('is-citation-highlight'), true, 'the citation keeps its own mark');
+});
+
+test('in a narrow window nothing scrolls by itself, and "Follow playback" is there while the spoken segment is out of sight', async () => {
+  const view = await openNarrow();
+  assert.equal(view.follow.hidden, true);
+  await view.press();
+  view.play(10);
+  view.sight(1);
+  assert.equal(view.follow.hidden, true);
+  view.play(60);
+  view.sight(0);
+  assert.equal(view.follow.hidden, false);
+  view.play(70);
+  assert.equal(view.follow.hidden, false, 'it does not blink from segment to segment');
+  view.next.click();
+  view.page.seekMeetingAudio(100);
+  assert.deepEqual([view.current(), view.shown, view.scrolls], [[9], [], []]);
+  view.sight(0);
+
+  view.follow.focus();
+  view.follow.click();
+  assert.deepEqual(view.shown, [[9, 'smooth', 'center']]);
+  assert.equal(view.document.activeElement, view.byId('history-transcript-tab-btn'));
+  view.sight(1);
+  assert.equal(view.follow.hidden, true);
+  view.play(110);
+  view.sight(0.1);
+  assert.equal(view.follow.hidden, false, 'it comes back as soon as the spoken segment leaves again');
+  view.sight(0.1, 300);
+  assert.equal(view.follow.hidden, true, 'a long segment is in sight with a part of it');
+  view.sight(0);
+  view.audio.fire('ended');
+  assert.deepEqual([view.follow.hidden, view.shown.length, view.scrolls.length], [true, 1, 0]);
+});
+
+test('in a narrow window the button opens the transcript, jumps with reduced motion, and shows a long segment from its start', async () => {
+  const view = await openNarrow({ reducedMotion: true });
+  await view.press();
+  view.play(20);
+  view.page.activateHistoryDetailTab('summary');
+  view.sight(0);
+  view.segments()[1].getBoundingClientRect = () => ({ top: 900, bottom: 1500, height: 600 });
+  view.follow.click();
+  assert.equal(view.run('activeHistoryDetailTab'), 'transcript');
+  assert.deepEqual(view.shown, [[1, 'auto', 'start']]);
+});
+
+test('the marks of a transcript that is drawn again are watched again, and a wider window follows by itself', async () => {
+  const view = await openNarrow();
+  await view.press();
+  view.play(60);
+  view.sight(0);
+  await view.page.refreshMeetingDetails('m1');
+  view.sight(0);
+  assert.equal(view.follow.hidden, false);
+  view.widen(true);
+  assert.equal(view.follow.hidden, true);
+  view.widen(false);
+  assert.equal(view.follow.hidden, false);
+  await view.select('m2');
+  assert.equal(view.follow.hidden, true);
 });
 
 test('a voice sample marks nothing, scrolls nothing and does not turn following on', async () => {

@@ -43,7 +43,7 @@ const LANGUAGE_GLOBALS = [
 const NODE_GLOBALS = ['Buffer', '__dirname', '__filename', 'clearImmediate', 'exports', 'module', 'process', 'require', 'setImmediate'];
 
 const BROWSER_GLOBALS = [
-  'Audio', 'CSS', 'Event', 'Option', 'ResizeObserver', 'alert', 'cancelAnimationFrame', 'confirm', 'document',
+  'Audio', 'CSS', 'Event', 'IntersectionObserver', 'Option', 'ResizeObserver', 'alert', 'cancelAnimationFrame', 'confirm', 'document',
   'getComputedStyle', 'localStorage', 'navigator', 'performance', 'requestAnimationFrame', 'window',
 ];
 
