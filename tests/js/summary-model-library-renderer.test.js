@@ -1377,6 +1377,30 @@ test('a failed setup check of an installed model leaves the buttons of its card 
   assert.deepEqual(disabled(), []);
 });
 
+test('the timer of a failed setup check does not end a download that starts right after it', async () => {
+  let finish;
+  const harness = createLibraryLifecycleHarness({
+    electronAPI: {
+      validateSummaryModel: async ({ modelId }) => {
+        harness.ctx.handleAiAddonProgress({ feature: 'summary', phase: 'error', status: 'error', modelId, message: 'Broken.' });
+        throw new Error('Broken.');
+      },
+      setupSummaryModel: ({ modelId }) => new Promise((resolve) => { finish = () => resolve(makeSummaryStatus({ modelId })); }),
+    },
+  });
+  const { ctx, byId, library, flushTimers } = harness;
+  const named = (text) => byId['summary-model-library'].querySelectorAll('button').find((btn) => btn.textContent === text);
+  ctx.renderSummaryModelLibrary(library);
+  await named('Check setup').click();
+  const download = named('Download').click();
+  await new Promise(setImmediate);
+  flushTimers();
+  assert.equal(ctx.aiAddonDownloadState.summary.active, true);
+  assert.equal(named('Check setup').disabled, true);
+  finish();
+  await download;
+});
+
 test('Check setup transitions terminal and hides progress bar on notConfigured progress or validation error', async () => {
   const { ctx, byId, library, toasts, flushTimers } = createLibraryLifecycleHarness({
     electronAPI: {

@@ -77,6 +77,8 @@ function setAiAddonProgressState(feature, updates = {}) {
   }
 
   const starting = updates.active === true && updates.terminal === undefined && updates.error === undefined;
+  // The hide timer of the run before must not end this one.
+  if (updates.active === true && !updates.terminal) clearAiAddonProgressHideTimer(feature);
   aiAddonDownloadState[feature] = {
     ...aiAddonDownloadState[feature],
     ...(starting ? { terminal: false, error: false } : {}),
