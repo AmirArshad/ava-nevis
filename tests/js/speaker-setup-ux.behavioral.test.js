@@ -609,7 +609,7 @@ test('Settings gives the reason why Speaker Identification cannot be set up, wit
   assert.equal(textFor({ initialDiarization: { ...feature, cliPresent: false, cliMissingMessage: 'Speakrs CLI is not available.' } }),
     'Speakrs CLI is not available.');
   assert.equal(textFor({ hasNvidiaGpu: false }),
-    'No NVIDIA GPU was detected on this Windows PC; Speaker Identification requires an NVIDIA GPU (CUDA).');
+    'Requires an NVIDIA GPU (CUDA); none was detected on this Windows PC.');
 });
 
 test('Recording detail renders error recovery CTA and non-labeled setup hint navigating to Settings #diarization-addon-card', async () => {
@@ -893,7 +893,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
   assert.equal(winDirectNoGpu.elements.get('diarization-status-text').hidden, false);
   assert.match(
     winDirectNoGpu.elements.get('diarization-status-text').textContent,
-    /No NVIDIA GPU was detected.*requires an NVIDIA GPU \(CUDA\)/,
+    /Requires an NVIDIA GPU \(CUDA\); none was detected on this Windows PC/,
   );
   assert.equal(winDirectNoGpu.elements.get('setup-diarization-btn').disabled, false);
 

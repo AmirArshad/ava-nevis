@@ -626,7 +626,7 @@ function updateAiAddonSettings(status) {
       }
       // What it does, the size and the hardware stand above already, so only the reason is given here.
       if (missingDirectWinGpu) {
-        statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; Speaker Identification requires an NVIDIA GPU (CUDA).`.trim();
+        statusMessage = `${statusMessage} Requires an NVIDIA GPU (CUDA); none was detected on this Windows PC.`.trim();
       }
       statusText.textContent = statusMessage;
       statusText.hidden = !statusMessage;
