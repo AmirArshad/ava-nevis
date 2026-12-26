@@ -626,6 +626,8 @@ async function ensureRecordingHydration() {
     }
     updateButtonUI();
     updateControlsState();
+    // The engine can be known already, and then nothing else draws this line soon.
+    if (typeof renderNextStopHint === 'function') renderNextStopHint();
   } catch (hydrateError) {
     console.error('Failed to hydrate recording state:', hydrateError);
     hydratedCaptureState = false;

@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadRendererPage } = require('./renderer-page-helpers');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 const PARAKEET_NEXT = 'After you stop, the recording is saved, then transcribed on this computer with Parakeet v3.';
 const NO_TRANSCRIPT = 'After you stop, the recording is saved without a transcript.';
@@ -103,4 +103,69 @@ test('the line stands below the result, and dismissing the result leaves it', ()
 
 test('the line is not announced, because it can change by itself', () => {
   assert.equal(open().line().getAttribute('role'), null);
+});
+
+/**
+ * The app from its start. The audio system warms up until warm(), and the look for new recordings ends with
+ * scanned(). `main` answers what is recorded.
+ */
+function launch({ main = { state: 'idle' }, status = { status: 'ready' } } = {}) {
+  let warm;
+  let scanned;
+  const answers = {
+    warmUpAudioSystem: () => new Promise((resolve) => { warm = resolve; }),
+    scanRecordings: () => new Promise((resolve) => { scanned = () => resolve({ added: 0 }); }),
+    getAudioDevices: async () => ({ inputs: [{ id: 1, name: 'Mic' }], loopbacks: [], outputs: [], defaults: {} }),
+    getRecordingState: async () => { if (main instanceof Error) throw main; return main; },
+    getRecordingRecoveryState: async () => ({ status: 'idle' }), getTranscriptionEngineStatus: async () => status,
+    listMeetings: async () => [], getPlatform: async () => 'win32', getArch: async () => 'x64',
+    getDistributionMode: async () => ({ distributionMode: 'direct', isStoreBuild: false }),
+  };
+  const electronAPI = new Proxy(answers, { get: (known, name) => known[name] || (String(name).startsWith('on') ? () => () => {} : async () => ({})) });
+  const loaded = loadRendererPage({ electronAPI });
+  for (const name of ['button-icon', 'button-text']) {
+    const part = loaded.document.createElement('span');
+    part.className = name;
+    loaded.byId('record-btn').append(part);
+  }
+  const pause = async () => { for (let i = 0; i < 10; i += 1) await settle(); }; // eslint-disable-line no-await-in-loop
+  void loaded.page.init();
+  return {
+    ...loaded,
+    text: () => loaded.page.ensureRecordCardLines().nextStop.textContent,
+    canStart: () => !loaded.byId('record-btn').disabled,
+    openSettings: async () => { void loaded.page.initSettingsTab(); await pause(); },
+    warm: async () => { warm(); await pause(); },
+    scanned: async () => { scanned(); await pause(); },
+  };
+}
+
+test('at launch the line comes with Start when the engine is known by then', async () => {
+  const page = launch();
+  // Settings reads the engine. It can be opened while the audio system still warms up.
+  await page.openSettings();
+  assert.deepEqual([page.run('parakeetEngineStatus?.status'), page.canStart(), page.text()], ['ready', false, '']);
+  await page.warm();
+  assert.deepEqual([page.canStart(), page.text()], [true, PARAKEET_NEXT]);
+});
+
+test('at launch the line is empty until the engine is known, and then it comes by itself', async () => {
+  const page = launch();
+  await page.warm();
+  assert.deepEqual([page.run('parakeetEngineStatus'), page.canStart(), page.text()], [null, true, '']);
+  await page.scanned();
+  assert.deepEqual([page.canStart(), page.text()], [true, PARAKEET_NEXT]);
+});
+
+test('at launch the line stays empty when a recording runs, and when that or the engine is not known', async () => {
+  for (const [name, options] of [
+    ['a recording runs', { main: { state: 'recording', sessionId: 4, startedAt: 5000 } }],
+    ['main does not say', { main: new Error('gone') }],
+    ['the engine is not known', { status: { status: 'unknown' } }],
+  ]) {
+    const page = launch(options);
+    // eslint-disable-next-line no-await-in-loop
+    for (const step of [page.openSettings, page.warm, page.scanned]) await step();
+    assert.equal(page.text(), '', name);
+  }
 });
