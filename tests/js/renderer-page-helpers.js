@@ -118,6 +118,12 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
         element.childNodes.splice(Math.max(0, element.childNodes.indexOf(before)), 0, node);
         return node;
       },
+      after(node) {
+        node.remove?.();
+        const siblings = element.parentElement.childNodes;
+        siblings.splice(siblings.indexOf(element) + 1, 0, node);
+        node.parentElement = element.parentElement;
+      },
       removeChild(node) { node.remove(); return node; },
       replaceChildren(...nodes) { element.childNodes.splice(0).forEach((node) => { node.parentElement = null; }); element.append(...nodes); },
       remove() {

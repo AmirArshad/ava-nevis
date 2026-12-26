@@ -310,6 +310,7 @@ async function refreshMeetingDetails(targetId) {
         transcriptEl.appendChild(empty);
       }
     }
+    const keptTranscript = hasMeetingTranscript(fullMeeting) ? transcriptEl.firstElementChild : null;
     if (pending) {
       const waiting = document.createElement('p');
       waiting.className = 'placeholder'; waiting.textContent = 'Awaiting transcription';
@@ -336,7 +337,9 @@ async function refreshMeetingDetails(targetId) {
         ? 'placeholder error'
         : 'placeholder';
       statusMessage.dataset.retryNotice = 'true';
-      transcriptEl.appendChild(statusMessage);
+      // Under a long transcript nobody would see why Transcribe again failed.
+      if (keptTranscript) transcriptEl.insertBefore(statusMessage, keptTranscript);
+      else transcriptEl.appendChild(statusMessage);
       showRetryNotice(statusMessage, retryNotice);
     }
     if (audioOnly || (isMeetingTranscriptionRetryable(fullMeeting) && retry.needsCheck)) {
@@ -461,22 +464,21 @@ function getAudioOnlyTexts(meeting, retry) {
 }
 
 /**
- * The sentence under a recording without a transcript: why there is none, and what a Retry needs first. `details` is
- * the raw text of a failure when the sentence leaves it out.
+ * The sentence in place of a transcript, or above the one that was kept: why the last transcription failed or did not
+ * start, and what a Retry needs first. `details` is the raw text of a failure when the sentence leaves it out.
  */
 function getRetryNotice(meeting, retry) {
   if (!retry.available) return { message: `Can’t transcribe this recording. ${retry.reason}`, details: '' };
   return getMeetingTranscriptionStatusView(meeting, getAudioOnlyTexts(meeting, retry));
 }
 
-/** Writes the sentence into its element, the last one of the pane, with the Details view after it. The same sentence stays as it is. */
+/** Writes the sentence into its element, with the Details view after it. The same sentence stays as it is. */
 function showRetryNotice(noticeEl, { message, details }) {
   if (noticeEl.textContent === message) return;
   noticeEl.textContent = message;
-  const pane = noticeEl.parentElement;
-  pane.querySelector('.error-details')?.remove();
+  noticeEl.parentElement.querySelector('.error-details')?.remove();
   const view = createErrorDetails(details);
-  if (view) pane.append(view);
+  if (view) noticeEl.after(view);
 }
 
 // Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.

@@ -255,6 +255,53 @@ test('the raw text of an unknown failure can be opened where the recording says 
   assert.equal(known.pane.querySelectorAll('pre').length, 0, 'the sentence already says it all');
 });
 
+/** A recording that failed again and kept the transcript from before. */
+const KEPT = {
+  ...MEETING, transcriptionStatus: 'failed', transcriptionError: 'ffmpeg failed', transcriptionRequest: { engine: 'parakeet', language: 'en' },
+  transcript: '**[00:10 - 00:20]** **Speaker 1:**\nFirst.\n\n**[00:20 - 00:30]** **Speaker 1:**\nSecond.\n',
+};
+const kinds = (pane) => pane.children.map((child) => (child.dataset.retryNotice ? 'notice' : child.className));
+
+test('why a Transcribe again failed stands above the transcript that was kept', async () => {
+  const view = await open({ meeting: KEPT });
+  const segment = 'history-transcript-segment';
+  assert.deepEqual(kinds(view.pane), ['notice', 'error-details', segment, segment]);
+
+  // The page writes the sentence again when a status or a new failure comes, in the same place.
+  const notice = view.pane.children[0];
+  view.run("meetings[0].transcriptionError = 'PARAKEET_NOT_INSTALLED'");
+  view.page.refreshCurrentMeetingAudioOnlyUI();
+  assert.ok(view.pane.children[0] === notice);
+  assert.match(notice.textContent, /Parakeet v3 is not set up on this device/);
+  assert.equal(view.pane.querySelector('pre').textContent, 'PARAKEET_NOT_INSTALLED');
+  assert.deepEqual(kinds(view.pane), ['notice', 'error-details', segment, segment]);
+  view.run("meetings[0].transcriptionError = 'Cancelled by user'");
+  view.page.refreshCurrentMeetingAudioOnlyUI();
+  assert.deepEqual(kinds(view.pane), ['notice', segment, segment]);
+
+  const without = await open({ meeting: { ...KEPT, transcript: '' } });
+  assert.deepEqual(kinds(without.pane), ['placeholder', 'notice', 'error-details'], 'without a transcript it stays at the end');
+});
+
+test('a citation and the followed segment are found under the reason that stands above them', async () => {
+  const view = await open({ meeting: KEPT });
+  const segments = view.pane.querySelectorAll('.history-transcript-segment');
+  const jumps = [];
+  // The reason takes the first 120 px of a box that shows 90 px.
+  const scrolls = [];
+  Object.assign(view.pane, {
+    clientHeight: 90, scrollHeight: 320, scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 90, height: 90 }),
+    scrollTo: ({ top }) => { scrolls.push(top); },
+  });
+  segments.forEach((node, index) => Object.assign(node, {
+    getBoundingClientRect: () => ({ top: 120 + index * 100, bottom: 220 + index * 100, height: 100 }), scrollIntoView: () => jumps.push(index),
+  }));
+  view.page.highlightTranscriptSegmentAtTime(22);
+  assert.deepEqual([jumps, segments[1].classList.contains('is-citation-highlight')], [[1], true]);
+  view.page.scrollTranscriptTo(view.pane, segments[0], () => true);
+  assert.deepEqual(scrolls, [90], 'the segment is a third down');
+});
+
 test('the row of the open recording is the current one, also after another one was opened', async () => {
   const view = await open();
   const current = () => view.byId('meeting-list').querySelectorAll('.meeting-item')
