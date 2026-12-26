@@ -36,11 +36,15 @@ test('a citation in Chat opens its recording and not the view that stood there',
 });
 
 test('a transcription that ends reads its recording again and leaves the view open', async () => {
-  const page = await open({ entries: [entry('a')], meetings: [recording('1')], isOpen: false });
+  const failed = { ...recording('1'), transcriptionStatus: 'failed' };
+  const page = await open({ entries: [entry('a')], meetings: [failed], isOpen: false });
   await page.page.selectMeeting('1');
   await page.page.openRecentlyDeleted();
-  page.page.retryTranscriptionAskingFirst = async () => ({ meeting: recording('1') });
+  page.page.getMeetingRetry = () => ({ available: true, engine: 'parakeet', runLabel: '' });
+  let runs = 0;
+  page.page.retryTranscriptionAskingFirst = async () => { runs += 1; return { meeting: recording('1') }; };
   await page.page.retryMeetingTranscription();
+  assert.equal(runs, 1);
   assert.equal(page.page.isRecentlyDeletedOpen(), true);
   assert.deepEqual(isMarked(page, '1'), NOT_OPEN);
 });
@@ -210,6 +214,13 @@ test('a delete that failed says nothing of a move, and asks what Recently Delete
   assert.doesNotMatch(page.said().join(), /Moved/);
 });
 
+test('a recording that moved is not said to have files that will be removed', async () => {
+  const page = await history();
+  page.main.answers.move = async () => ({ success: true, movedToRecentlyDeleted: true, filesLeft: 1, filesKept: 0, filesShared: 0 });
+  await remove(page, ['1']);
+  assert.deepEqual(page.said(), [['info', 'Moved “Title 1” to Recently Deleted.']]);
+});
+
 test('a delete that main did not call a move keeps the messages of a permanent one', async () => {
   const page = await history();
   page.main.answers.move = async () => ({ success: true, filesLeft: 1, filesKept: 0, filesShared: 0 });
@@ -324,6 +335,18 @@ test('a recording that is in History opens there, also when Recently Deleted hol
   assert.deepEqual(page.texts(), ['Talk 1 · 00:05', 'Talk 1 · 00:05']);
   await page.press(page.pills()[0]);
   assert.deepEqual([page.said(), page.tabs, page.run('currentMeetingId')], [[], ['history'], '1']);
+});
+
+test('the words also come when History is read after Recently Deleted', async () => {
+  let answer;
+  const page = await chat(['1'], {
+    entries: [entry('a', { recordingId: '1' })],
+    electronAPI: { listMeetings: async () => { if (!answer) throw new Error('locked'); return answer; } },
+  });
+  assert.equal(page.texts()[0], 'Talk 1 · 00:05');
+  answer = [recording('2')];
+  await page.page.loadMeetingHistory();
+  assert.equal(page.texts()[0], 'Talk 1 · 00:05 · In Recently Deleted');
 });
 
 test('while one of the two lists is not known, nothing is claimed about a citation', async () => {
