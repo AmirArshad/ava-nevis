@@ -1968,6 +1968,39 @@ test('buildQuitRecordingDialogOptions warns clearly about recording data loss', 
   assert.deepEqual(result.buttons, ['Keep App Open', 'Quit Anyway']);
 });
 
+test('buildQuitRecordingDialogOptions turns known stop faults into plain sentences and hides raw errors', () => {
+  const denied = buildQuitRecordingDialogOptions({
+    quitState: 'unsaved',
+    stopErrorMessage: "EACCES: permission denied, open 'C:\\Users\\Robin\\Recordings\\meeting.md'",
+  });
+  assert.equal(
+    denied.detail,
+    'A file could not be saved. It may be open in another program or protected.\n\nKeep the app open to try again. If you quit, the audio file is kept and AvaNevis looks for it the next time it opens.',
+  );
+
+  const busy = buildQuitRecordingDialogOptions({
+    quitState: 'unsaved',
+    stopErrorMessage: "EBUSY: resource busy or locked, open 'C:\\Users\\Robin\\Recordings\\meeting.md'",
+  });
+  assert.match(busy.detail, /^A file could not be saved\. It may be open in another program or protected\.\n\n/);
+
+  const full = buildQuitRecordingDialogOptions({
+    quitState: 'unsaved',
+    stopErrorMessage: "ENOSPC: no space left on device, write 'C:\\Users\\Robin\\Recordings\\meeting.md'",
+  });
+  assert.match(full.detail, /^Storage is full\.\n\n/);
+
+  const unknown = buildQuitRecordingDialogOptions({
+    quitState: 'unsaved',
+    stopErrorMessage: "RuntimeError at /home/robin/ava/meetings.json: bad header",
+  });
+  assert.equal(
+    unknown.detail,
+    'Keep the app open to try again. If you quit, the audio file is kept and AvaNevis looks for it the next time it opens.',
+  );
+  assert.doesNotMatch(unknown.detail, /robin|RuntimeError|meetings\.json/);
+});
+
 
 test('buildPermissionErrorMessage includes error and help details', () => {
   assert.equal(

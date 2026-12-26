@@ -1,13 +1,34 @@
 'use strict';
 
 const { dedupeMessages } = require('./ai-progress-helpers');
+const { describeError, fileFaultTexts } = require('../renderer/error-message-helpers');
 
 const MACOS_PERMISSION_CHECK_TIMEOUT_MS = 8000;
 
+const QUIT_STOP_FAULTS = {
+  full: 'Storage is full.',
+  denied: 'A file could not be saved. It may be open in another program or protected.',
+  missing: 'A file that AvaNevis needs was not found.',
+};
+
+const QUIT_STOP_TEXTS = [
+  ...fileFaultTexts(QUIT_STOP_FAULTS),
+  [/^Recorder stop is taking longer than expected\.$/],
+  [/^Recording completed but output file not found\.$/, 'No audio file was found.'],
+  [/^Recording stopped with exit code/, 'The recorder stopped unexpectedly.'],
+];
+
+function describeQuitStopError(stopErrorMessage) {
+  if (!stopErrorMessage || !String(stopErrorMessage).trim()) {
+    return '';
+  }
+  const { known, message } = describeError(stopErrorMessage, { texts: QUIT_STOP_TEXTS });
+  return known ? message : '';
+}
+
 function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage }) {
-  const errorDetail = stopErrorMessage && stopErrorMessage.trim()
-    ? `${stopErrorMessage.trim()}\n\n`
-    : '';
+  const plainStopError = describeQuitStopError(stopErrorMessage);
+  const errorDetail = plainStopError ? `${plainStopError}\n\n` : '';
 
   let title = 'Recorder Still Busy';
   let message = 'AvaNevis could not stop the recorder cleanly.';
