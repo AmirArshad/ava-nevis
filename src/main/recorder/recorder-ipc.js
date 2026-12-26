@@ -92,9 +92,9 @@ function createRecorderIpc(context) {
       return getRecordingRecoveryState();
     });
 
-    ipcMain.handle('recover-recording', async (event) => {
+    ipcMain.handle('recover-recording', async (event, options) => {
       assertTrustedRendererSender(event);
-      return recoverInterruptedCaptures();
+      return recoverInterruptedCaptures(options);
     });
 
     ipcMain.handle('defer-recording-recovery', async (event) => {

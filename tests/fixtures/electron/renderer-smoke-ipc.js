@@ -154,6 +154,7 @@ function createAnswers(scenario) {
     'recheck-system-cuda': () => systemCuda,
     'list-meetings': () => meetings,
     'scan-recordings': () => ({ added: 0, scanned: meetings.length, skipped: meetings.length }),
+    'get-library-attention': () => ({ folderUnreadable: false, captures: [], damagedList: null, missingAudio: [], keptInDoubt: null, leftOut: [], scanFailure: null }),
     'get-meeting': (id) => {
       const meeting = meetings.find((item) => item.id === id);
       return meeting ? { ...meeting, transcript: meeting.transcriptionStatus === 'completed' ? TRANSCRIPT : '', summary: meeting.ai ? meeting.ai.summary.summary : '', summaryStale: false } : null;

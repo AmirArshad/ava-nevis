@@ -1,0 +1,182 @@
+'use strict';
+
+/** Recover for one recording: it recovers that one, leaves the others as they were, and is never read as "all". */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+
+const { makeTempDir } = require('./temp-dir');
+const { createRecorderService } = require('../../src/main/recorder-service');
+const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
+
+const capture = (name) => ({
+  captureDir: `C:\\data\\recordings\\${name}.capture`, outputStem: name, startedAtIso: '2026-12-14T08:30:00.000Z',
+  approxDurationSeconds: 60, approxBytes: 1024, state: 'recording',
+});
+
+/** `answers` gives the outcome of each capture: true, or the message of its failure. */
+function open({ listed = ['a', 'b', 'c'], answers = {}, scan = async () => ({}), listFails = false } = {}) {
+  const userData = makeTempDir('avanevis-single-recovery-');
+  const main = { listed, answers, listFails, recovered: [], lists: 0, scans: 0, quitting: false };
+  const channels = new Map();
+  const gate = createRecordingsMaintenanceGate({ scanWaitMs: 50 });
+  const service = createRecorderService({
+    app: { getPath: () => userData, quit() {} },
+    path,
+    dialog: {},
+    powerSaveBlocker: { start: () => 1, stop() {} },
+    pythonConfig: { pythonExe: 'python', backendPath: userData, ffmpegPath: 'ffmpeg' },
+    spawnTrackedPython(args) {
+      const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill() {} });
+      let reply;
+      if (args.includes('--list')) {
+        main.lists += 1;
+        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, candidates: main.listed.map(capture) };
+      } else {
+        const captureDir = args[args.indexOf('--recover') + 1];
+        const name = path.win32.basename(captureDir, '.capture');
+        main.recovered.push(name);
+        const answer = main.answers[name] ?? true;
+        reply = answer === true
+          ? { success: true, recovered: [{ captureDir, audioPath: `C:\\data\\recordings\\${name}.opus`, duration: 1 }], failed: [] }
+          : { success: false, recovered: [], failed: [{ captureDir, code: 'RECOVERY_FAILED', message: answer }] };
+      }
+      setImmediate(() => { proc.stdout.emit('data', JSON.stringify(reply)); proc.emit('close', 0); });
+      return proc;
+    },
+    sendToRenderer() {},
+    assertTrustedRendererSender() {},
+    getMainWindow: () => null,
+    setIsQuitting() {}, getAllowImmediateQuit: () => false, setAllowImmediateQuit() {},
+    getQuitWorkflowPromise: () => null, setQuitWorkflowPromise() {},
+    isQuitCommitted: () => main.quitting,
+    addMeetingToHistory: async () => ({}),
+    formatDurationForTranscript: () => '0:00',
+    getRecordingsDir: () => path.join(userData, 'recordings'),
+    recordingsMaintenanceGate: gate,
+    getBackendModuleArgs: (moduleName, extra = []) => ['-m', moduleName, ...extra],
+    collectPythonProcessOutput(python) {
+      let stdout = '';
+      python.stdout.on('data', (data) => { stdout += data; });
+      return { getStdout: () => stdout, getStderr: () => '', assertStdoutWithinLimit() {} };
+    },
+    scanRecordings: async () => { main.scans += 1; return scan(); },
+  });
+  service.registerIpc({ handle: (channel, handler) => channels.set(channel, handler) });
+  const recover = (...options) => channels.get('recover-recording')({}, ...options);
+  const waiting = () => service.getRecordingRecoveryState().candidates.map((candidate) => candidate.captureName);
+  return { service, main, gate, recover, waiting };
+}
+
+test('the named recording is recovered and the others keep waiting', async () => {
+  const { service, main, gate, recover, waiting } = open();
+  await service.discoverInterruptedCaptures();
+  assert.deepEqual(waiting(), ['a.capture', 'b.capture', 'c.capture']);
+  assert.deepEqual(await recover({ captureName: 'b.capture' }), {
+    success: true, recovered: 1, failed: 0, audioPath: 'C:\\data\\recordings\\b.opus',
+  });
+  assert.deepEqual([main.recovered, main.scans, waiting()], [['b'], 1, ['a.capture', 'c.capture']]);
+  assert.equal(service.getRecordingRecoveryState().status, 'available');
+  assert.equal(gate.getOwner(), 'idle');
+});
+
+test('the last recording leaves nothing to recover', async () => {
+  const { service, recover, waiting } = open({ listed: ['a'] });
+  await service.discoverInterruptedCaptures();
+  await recover({ captureName: 'a.capture' });
+  assert.deepEqual([service.getRecordingRecoveryState().status, waiting()], ['idle', []]);
+});
+
+test('a failure is told for its own recording, stays after Dismiss and goes with a success', async () => {
+  const { service, main, recover, waiting } = open({ answers: { b: 'ffmpeg failed for C:\\data\\recordings\\b.capture' } });
+  await service.discoverInterruptedCaptures();
+  const reply = await recover({ captureName: 'b.capture' });
+  assert.deepEqual([reply.success, reply.recovered, reply.failed, reply.code], [false, 0, 1, 'RECOVERY_FAILED']);
+  assert.doesNotMatch(reply.message, /data/);
+  let state = service.getRecordingRecoveryState();
+  assert.deepEqual([state.status, state.failed.map((entry) => entry.candidateIndex), state.lastBatchSize], ['error', [1], 1]);
+  assert.deepEqual(Object.keys(service.getRecoveryFailures()), ['b.capture']);
+
+  service.deferRecordingRecovery();
+  assert.deepEqual(service.getRecoveryFailures()['b.capture'], { code: 'RECOVERY_FAILED', message: reply.message });
+  await service.discoverInterruptedCaptures();
+  assert.deepEqual(Object.keys(service.getRecoveryFailures()), ['b.capture']);
+
+  main.answers = {};
+  assert.equal((await recover({ captureName: 'b.capture' })).success, true);
+  state = service.getRecordingRecoveryState();
+  assert.deepEqual([service.getRecoveryFailures(), state.status, waiting()], [{}, 'available', ['a.capture', 'c.capture']]);
+});
+
+test('the failure of another recording stays with that recording', async () => {
+  const { service, recover } = open({ answers: { c: 'broken' } });
+  await service.discoverInterruptedCaptures();
+  await recover({ captureName: 'c.capture' });
+  await recover({ captureName: 'a.capture' });
+  const state = service.getRecordingRecoveryState();
+  const [failure] = state.failed;
+  assert.deepEqual([state.status, state.failed.length, state.candidates[failure.candidateIndex].captureName], ['error', 1, 'c.capture']);
+});
+
+test('a name that is none is refused and starts nothing', async () => {
+  const { service, main, recover } = open();
+  await service.discoverInterruptedCaptures();
+  const lists = main.lists;
+  for (const options of [{}, { captureName: '' }, { captureName: 7 }, { captureName: '..\\a.capture' }, { captureName: '/x/a.capture' }, { captureName: 'a' }, null, 'a.capture', []]) {
+    assert.deepEqual([(await recover(options)).code, options], ['INVALID_CAPTURE', options]);
+  }
+  assert.deepEqual([main.recovered, main.lists], [[], lists]);
+  await recover();
+  assert.deepEqual(main.recovered, ['a', 'b', 'c']);
+});
+
+test('a recording that main has not seen yet is looked for first', async () => {
+  const { service, main, recover } = open({ listed: [] });
+  await service.discoverInterruptedCaptures();
+  main.listed = ['later', 'other'];
+  assert.equal((await recover({ captureName: 'later.capture' })).success, true);
+  assert.deepEqual(main.recovered, ['later']);
+  assert.equal((await recover({ captureName: 'gone.capture' })).code, 'CAPTURE_NOT_FOUND');
+  assert.deepEqual(main.recovered, ['later']);
+  main.listFails = true;
+  assert.equal((await recover({ captureName: 'gone.capture' })).code, 'DISCOVERY_FAILED');
+});
+
+test('while a recovery runs, another one is refused', async () => {
+  const { service, main, recover } = open();
+  await service.discoverInterruptedCaptures();
+  const first = recover({ captureName: 'a.capture' });
+  assert.equal((await recover({ captureName: 'b.capture' })).code, 'RECOVERY_IN_PROGRESS');
+  await first;
+  const batch = recover();
+  assert.equal((await recover({ captureName: 'b.capture' })).code, 'RECOVERY_IN_PROGRESS');
+  await batch;
+  assert.deepEqual(main.recovered, ['a', 'b', 'c']);
+});
+
+test('all recordings asked for while one is recovered are not reported as recovered', async () => {
+  const { service, main, recover } = open();
+  await service.discoverInterruptedCaptures();
+  const first = recover({ captureName: 'a.capture' });
+  assert.equal((await recover()).code, 'RECOVERY_IN_PROGRESS');
+  await first;
+  assert.deepEqual(main.recovered, ['a']);
+});
+
+test('nothing is recovered, and nothing looked for, while the app quits', async () => {
+  const { main, recover } = open();
+  main.quitting = true;
+  assert.equal((await recover({ captureName: 'a.capture' })).code, 'QUIT_IN_PROGRESS');
+  assert.deepEqual([main.lists, main.recovered], [0, []]);
+});
+
+test('a recovered recording that could not be added to History says so', async () => {
+  const { service, recover, waiting } = open({ scan: async () => { throw new Error('locked'); } });
+  await service.discoverInterruptedCaptures();
+  const reply = await recover({ captureName: 'a.capture' });
+  assert.deepEqual([reply.success, reply.recovered, reply.code], [false, 1, 'SCAN_IMPORT_FAILED']);
+  assert.deepEqual(waiting(), ['b.capture', 'c.capture']);
+  assert.equal(service.getRecordingRecoveryState().scanImportPending, true);
+});

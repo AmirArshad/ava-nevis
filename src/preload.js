@@ -74,7 +74,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     captureMode: options?.captureMode, micId: options?.micId, loopbackId: options?.loopbackId,
   }),
   getRecordingRecoveryState: () => ipcRenderer.invoke('get-recording-recovery-state'),
-  recoverRecording: () => ipcRenderer.invoke('recover-recording'),
+  /** Without `options` every interrupted recording. `options.captureName` names the only one. */
+  recoverRecording: (options) => ipcRenderer.invoke('recover-recording', options),
   deferRecordingRecovery: () => ipcRenderer.invoke('defer-recording-recovery'),
 
   // Transcription
@@ -135,6 +136,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
    */
   saveTranscriptAs: (options) => ipcRenderer.invoke('save-transcript-as', options),
   scanRecordings: () => ipcRenderer.invoke('scan-recordings'),
+  getLibraryAttention: () => ipcRenderer.invoke('get-library-attention'),
   searchHistory: (options = {}) => ipcRenderer.invoke('search-history', options),
 
   // Grounded local Q&A & threaded Chat

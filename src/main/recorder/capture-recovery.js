@@ -1,5 +1,17 @@
 'use strict';
 
+const path = require('node:path');
+
+/** The name of the capture folder. The page names a recording by it, and never sees the path. */
+const captureNameOf = (candidate) => path.win32.basename(candidate.captureDir);
+const RECOVERY_RUNS = {
+  success: false, code: 'RECOVERY_IN_PROGRESS', message: 'Another recording is being recovered.',
+};
+const NOT_WAITING = {
+  success: false, code: 'CAPTURE_NOT_FOUND', message: 'This recording is not waiting to be recovered.',
+};
+const CAPTURE_NAME_RE = /^[^\\/:]+\.capture$/i;
+
 /**
  * Interrupted-capture recovery: discovery, the recovery batch and its prompt state.
  * The state itself stays in recorder-service.js, which passes the one shared object.
@@ -29,7 +41,9 @@ function createCaptureRecovery(context) {
   } = context;
 
   function buildRecoveryStateSnapshot({ claimPrompt = false } = {}) {
-    const displayCandidates = recorderState.recoveryInternalCandidates.map(toDisplayCandidate);
+    const displayCandidates = recorderState.recoveryInternalCandidates.map((candidate) => ({
+      ...toDisplayCandidate(candidate), captureName: captureNameOf(candidate),
+    }));
     let totals = computeRecoveryTotals(displayCandidates);
     // Scan-import-only pending: keep a non-zero count so Dismiss cannot hide the banner.
     if (totals.count === 0 && recorderState.recoveryScanImportPending
@@ -213,6 +227,7 @@ function createCaptureRecovery(context) {
         Array.isArray(result.handoffs) ? result.handoffs : [],
       ));
       const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+      const lastFailures = new Map(recorderState.recoveryInternalCandidates.map((item) => [item.captureDir, item.lastFailure]));
       recorderState.recoveryInternalCandidates = candidates
         .filter((item) => item && typeof item.captureDir === 'string' && item.captureDir)
         .map((item) => ({
@@ -224,6 +239,7 @@ function createCaptureRecovery(context) {
             : null,
           approxBytes: Number.isFinite(item.approxBytes) ? item.approxBytes : null,
           state: item.state ?? null,
+          lastFailure: lastFailures.get(item.captureDir) ?? null,
           ...(item.transcriptionSelection && typeof item.transcriptionSelection === 'object'
             ? { transcriptionSelection: item.transcriptionSelection }
             : {}),
@@ -334,20 +350,86 @@ function createCaptureRecovery(context) {
     }
   }
 
-  async function runRecoveryBatch() {
-    if (isQuitCommitted()) {
-      return {
-        success: false,
-        code: 'QUIT_IN_PROGRESS',
-        message: 'Cannot recover recordings while the app is quitting.',
-      };
+  /** Why the last recovery of each waiting recording failed, by the name of its capture folder. */
+  function getRecoveryFailures() {
+    return Object.fromEntries(recorderState.recoveryInternalCandidates
+      .filter((candidate) => candidate.lastFailure)
+      .map((candidate) => [captureNameOf(candidate), candidate.lastFailure]));
+  }
+
+  /** Discovery makes new objects, so a candidate is known by its folder. */
+  const isAmong = (candidates, candidate) => candidates.some((item) => item.captureDir === candidate.captureDir);
+  const indexOfCandidate = (candidate) => (
+    recorderState.recoveryInternalCandidates.findIndex((item) => item.captureDir === candidate.captureDir)
+  );
+
+  /** The failures that are shown, for recordings that this run does not touch. Each names its candidate. */
+  function failuresOutside(batch) {
+    return recorderState.recoveryFailed
+      .filter((entry) => Number.isInteger(entry.candidateIndex))
+      .map((entry) => ({ ...entry, candidate: recorderState.recoveryInternalCandidates[entry.candidateIndex] }))
+      .filter((entry) => entry.candidate && !isAmong(batch, entry.candidate));
+  }
+
+  /** Keeps `candidates` as the ones that wait, with the failures among them at their new places. */
+  function keepWaiting(candidates, failures) {
+    recorderState.recoveryInternalCandidates = candidates;
+    recorderState.recoveryFailed = failures.map(({ candidate, code, message }) => ({
+      candidateIndex: indexOfCandidate(candidate),
+      code: code || 'RECOVERY_FAILED',
+      message: message || 'Recovery failed',
+    }));
+    recorderState.recoveryActiveCandidateIndex = null;
+    recorderState.recoveryProgressMessage = null;
+  }
+
+  function noteFailure(candidate, failure) {
+    candidate.lastFailure = { code: failure.code, message: sanitizeRecoveryMessage(failure.message) };
+    recorderState.recoveryFailed.push({
+      candidateIndex: indexOfCandidate(candidate),
+      code: failure.code,
+      message: failure.message,
+    });
+    publishRecoveryStateInvalidation();
+  }
+
+  /** What only the caller who named one recording is told: where it is now, or why it is not. */
+  function describeSingleOutcome(only, { recoveredItems, unresolved, scanOk }) {
+    if (!only) return {};
+    if (unresolved.length > 0) {
+      return { code: unresolved[0].code, message: sanitizeRecoveryMessage(unresolved[0].message) };
     }
+    return {
+      audioPath: recoveredItems[0]?.audioPath ?? null,
+      ...(scanOk ? {} : { code: 'SCAN_IMPORT_FAILED', message: 'Recovered audio still needs to be added to History.' }),
+    };
+  }
+
+  /** Why nothing can be recovered at the moment, or null. */
+  function refuseWhileBusy() {
     if (getCaptureState().state !== 'idle') {
       return {
         success: false,
         code: 'RECORDING_IN_PROGRESS',
         message: 'Cannot recover recordings while a recording is active.',
       };
+    }
+    return isQuitCommitted() ? {
+      success: false,
+      code: 'QUIT_IN_PROGRESS',
+      message: 'Cannot recover recordings while the app is quitting.',
+    } : null;
+  }
+
+  const findByName = (captureName) => (
+    recorderState.recoveryInternalCandidates.find((item) => captureNameOf(item) === captureName) || null
+  );
+
+  /** `captureName` names the one recording to recover. Null stands for every waiting one. */
+  async function runRecoveryBatch(captureName) {
+    const refusal = refuseWhileBusy();
+    if (refusal) {
+      return refusal;
     }
     if (!recordingsMaintenanceGate) {
       return {
@@ -369,27 +451,28 @@ function createCaptureRecovery(context) {
     }
 
     // Re-check after any scan wait.
-    if (isQuitCommitted() || getCaptureState().state !== 'idle') {
+    const lateRefusal = refuseWhileBusy();
+    if (lateRefusal) {
       recordingsMaintenanceGate.release('recovery');
-      return {
-        success: false,
-        code: getCaptureState().state !== 'idle' ? 'RECORDING_IN_PROGRESS' : 'QUIT_IN_PROGRESS',
-        message: getCaptureState().state !== 'idle'
-          ? 'Cannot recover recordings while a recording is active.'
-          : 'Cannot recover recordings while the app is quitting.',
-      };
+      return lateRefusal;
     }
 
-    const batch = recorderState.recoveryInternalCandidates.slice();
+    const only = captureName === null ? null : findByName(captureName);
+    if (captureName !== null && !only) {
+      recordingsMaintenanceGate.release('recovery');
+      return NOT_WAITING;
+    }
+    const batch = only ? [only] : recorderState.recoveryInternalCandidates.slice();
     if (batch.length === 0 && !recorderState.recoveryScanImportPending && recorderState.pendingRecoveredSelections.length === 0) {
       recordingsMaintenanceGate.release('recovery');
       setRecoveryStatus('idle');
       return { success: true, recovered: 0, failed: 0 };
     }
 
+    const otherFailures = failuresOutside(batch);
     setRecoveryStatus('recovering');
     recorderState.recoveryFailed = [];
-    recorderState.recoveryActiveCandidateIndex = 0;
+    recorderState.recoveryActiveCandidateIndex = batch.length > 0 ? indexOfCandidate(batch[0]) : 0;
     recorderState.recoveryProgressMessage = null;
     recorderState.recoveryLastBatchSize = batch.length || recorderState.recoveryLastBatchSize || recorderState.recoveryLastSuccessCount || 0;
     if (batch.length > 0) {
@@ -412,9 +495,10 @@ function createCaptureRecovery(context) {
           break;
         }
 
-        recorderState.recoveryActiveCandidateIndex = index;
-        publishRecoveryStateInvalidation();
         const candidate = batch[index];
+        recorderState.recoveryActiveCandidateIndex = indexOfCandidate(candidate);
+        candidate.lastFailure = null;
+        publishRecoveryStateInvalidation();
         try {
           // eslint-disable-next-line no-await-in-loop
           const outcome = await recoverOneCapture(candidate);
@@ -431,12 +515,7 @@ function createCaptureRecovery(context) {
               message: outcome.message || 'Recovery failed',
             };
             unresolved.push(failure);
-            recorderState.recoveryFailed.push({
-              candidateIndex: index,
-              code: failure.code,
-              message: failure.message,
-            });
-            publishRecoveryStateInvalidation();
+            noteFailure(candidate, failure);
           }
         } catch (error) {
           const failure = {
@@ -445,12 +524,7 @@ function createCaptureRecovery(context) {
             message: error?.message || 'Recovery failed',
           };
           unresolved.push(failure);
-          recorderState.recoveryFailed.push({
-            candidateIndex: index,
-            code: failure.code,
-            message: failure.message,
-          });
-          publishRecoveryStateInvalidation();
+          noteFailure(candidate, failure);
         }
       }
 
@@ -500,28 +574,25 @@ function createCaptureRecovery(context) {
         recorderState.pendingRecoveredSelections = selectionsForScan;
       }
 
+      const waiting = recorderState.recoveryInternalCandidates.filter((candidate) => (
+        !isAmong(batch, candidate) || isAmong(unresolved.map((entry) => entry.candidate), candidate)
+      ));
+      const outcome = describeSingleOutcome(only, { recoveredItems, unresolved, scanOk });
       if (unresolved.length === 0 && scanOk) {
-        recorderState.recoveryInternalCandidates = [];
+        keepWaiting(waiting, otherFailures);
         recorderState.pendingRecoveredSelections = [];
-        recorderState.recoveryFailed = [];
-        recorderState.recoveryActiveCandidateIndex = null;
-        recorderState.recoveryProgressMessage = null;
         recorderState.recoveryLastBatchSize = 0;
         recorderState.recoveryLastSuccessCount = 0;
         recorderState.recoveryScanImportPending = false;
-        setRecoveryStatus('idle');
-        return { success: true, recovered: batch.length, failed: 0 };
+        if (otherFailures.length > 0) setRecoveryStatus('error');
+        else setRecoveryStatus(waiting.length > 0 ? 'available' : 'idle');
+        return { success: true, recovered: batch.length, failed: 0, ...outcome };
       }
 
       recorderState.recoveryLastSuccessCount = batch.length > 0
         ? batch.length - unresolved.length
         : recorderState.recoveryLastSuccessCount;
-      recorderState.recoveryInternalCandidates = unresolved.map((entry) => entry.candidate);
-      recorderState.recoveryFailed = unresolved.map((entry, index) => ({
-        candidateIndex: index,
-        code: entry.code || 'RECOVERY_FAILED',
-        message: entry.message || 'Recovery failed',
-      }));
+      keepWaiting(waiting, [...unresolved, ...otherFailures]);
       if (!scanOk) {
         recorderState.recoveryFailed.push({
           candidateIndex: null,
@@ -529,8 +600,6 @@ function createCaptureRecovery(context) {
           message: 'Recovered audio still needs to be added to History.',
         });
       }
-      recorderState.recoveryActiveCandidateIndex = null;
-      recorderState.recoveryProgressMessage = null;
       setRecoveryStatus('error');
       const recoveredThisCall = batch.length > 0
         ? Math.max(0, batch.length - unresolved.length)
@@ -539,6 +608,7 @@ function createCaptureRecovery(context) {
         success: false,
         recovered: recoveredThisCall,
         failed: unresolved.length || (scanOk ? 0 : 1),
+        ...outcome,
       };
     } finally {
       if (heldOwner) {
@@ -548,7 +618,41 @@ function createCaptureRecovery(context) {
     }
   }
 
-  function recoverInterruptedCaptures() {
+  // Whether the running recovery is for one named recording. Nobody else may take its answer for their own.
+  let recoversOnlyOne = false;
+
+  /** Never falls back to all recordings: a name that is not waiting is looked for once and then refused. */
+  async function recoverNamedCapture(captureName) {
+    if (!findByName(captureName) && !refuseWhileBusy()) {
+      await discoverInterruptedCaptures();
+      const failure = recorderState.recoveryFailed.find((entry) => entry.code === 'DISCOVERY_FAILED');
+      if (failure) {
+        return { success: false, code: failure.code, message: failure.message };
+      }
+    }
+    return runRecoveryBatch(captureName);
+  }
+
+  /** `options.captureName` names the one capture folder to recover. Without `options` every waiting one is. */
+  function recoverInterruptedCaptures(options) {
+    if (options !== undefined) {
+      const captureName = options?.captureName;
+      if (typeof captureName !== 'string' || !CAPTURE_NAME_RE.test(captureName)) {
+        return Promise.resolve({ success: false, code: 'INVALID_CAPTURE', message: 'No recording was named.' });
+      }
+      if (recorderState.recoveryActionPromise) {
+        return Promise.resolve(RECOVERY_RUNS);
+      }
+      recoversOnlyOne = true;
+      recorderState.recoveryActionPromise = recoverNamedCapture(captureName).finally(() => {
+        recoversOnlyOne = false;
+        recorderState.recoveryActionPromise = null;
+      });
+      return recorderState.recoveryActionPromise;
+    }
+    if (recoversOnlyOne) {
+      return Promise.resolve(RECOVERY_RUNS);
+    }
     if (recorderState.recoveryActionPromise) {
       return recorderState.recoveryActionPromise;
     }
@@ -564,7 +668,7 @@ function createCaptureRecovery(context) {
 
     // Retry from error already has candidates narrowed to unresolved failures.
     // Scan-import-only Retry keeps an empty candidate list with the pending flag.
-    recorderState.recoveryActionPromise = runRecoveryBatch().finally(() => {
+    recorderState.recoveryActionPromise = runRecoveryBatch(null).finally(() => {
       recorderState.recoveryActionPromise = null;
     });
     return recorderState.recoveryActionPromise;
@@ -573,6 +677,7 @@ function createCaptureRecovery(context) {
   return {
     discoverInterruptedCaptures,
     getRecordingRecoveryState,
+    getRecoveryFailures,
     recoverInterruptedCaptures,
     deferRecordingRecovery,
     notifyScanImportSucceeded,

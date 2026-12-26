@@ -540,6 +540,7 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   validateAiMetadataPaths,
   terminateProcessBestEffort,
   recordingsMaintenanceGate,
+  getRecoveryFailures: () => appState.recorderService?.getRecoveryFailures() ?? {},
   beforeDeleteMeeting: async (meetingId) => {
     if (appState.transcriptionService && typeof appState.transcriptionService.cancelJobForDelete === 'function') {
       return appState.transcriptionService.cancelJobForDelete(meetingId);

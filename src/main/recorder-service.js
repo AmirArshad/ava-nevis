@@ -587,7 +587,7 @@ function createRecorderService(deps) {
 
   const {
     discoverInterruptedCaptures,
-    getRecordingRecoveryState,
+    getRecordingRecoveryState, getRecoveryFailures,
     recoverInterruptedCaptures,
     deferRecordingRecovery,
     notifyScanImportSucceeded,
@@ -647,7 +647,7 @@ function createRecorderService(deps) {
     waitForRecordingCancel,
     parseRecordingStopResultFromStdout,
     discoverInterruptedCaptures,
-    getRecordingRecoveryState,
+    getRecordingRecoveryState, getRecoveryFailures,
     recoverInterruptedCaptures,
     deferRecordingRecovery,
     notifyScanImportSucceeded,

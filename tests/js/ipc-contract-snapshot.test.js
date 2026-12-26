@@ -54,6 +54,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'get-distribution-mode',
   'get-history-qa-eligibility',
   'get-history-qa-model-state',
+  'get-library-attention',
   'get-meeting',
   'get-platform',
   'get-recording-recovery-state',

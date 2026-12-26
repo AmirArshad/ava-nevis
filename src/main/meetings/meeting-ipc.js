@@ -10,7 +10,7 @@ function registerMeetingIpc(ipcMain, context) {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     appendSpawnLogBuffer, assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-    scanRecordings, listMeetings, getMeeting,
+    scanRecordings, listMeetings, getMeeting, getLibraryAttention,
   } = context;
 
   ipcMain.handle('list-meetings', async () => listMeetings());
@@ -85,6 +85,12 @@ function registerMeetingIpc(ipcMain, context) {
    * Scan recordings directory and sync with database
    */
   ipcMain.handle('scan-recordings', async () => scanRecordings());
+
+  /** What in the recordings folder needs the user's attention. Changes nothing. */
+  ipcMain.handle('get-library-attention', async (event) => {
+    assertTrustedRendererSender(event);
+    return getLibraryAttention();
+  });
 
   ipcMain.handle('update-meeting', async (event, payload) => {
     assertTrustedRendererSender(event);

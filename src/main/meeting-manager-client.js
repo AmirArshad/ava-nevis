@@ -11,6 +11,7 @@ const {
 } = require('./meetings/normalize-records');
 const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
+const { createLibraryAttention } = require('./meetings/library-attention');
 const { createTranscriptChangedError, isTranscriptChangedRefusal } = require('./transcription/transcript-replacement');
 
 const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;
@@ -45,6 +46,7 @@ const RACY_MTIME_WINDOW_MS = 25;
  * @param {Function} [deps.beforeDeleteMeeting] - cancel/terminate queued transcription before delete
  * @param {Function} [deps.afterDeleteMeeting] - clear delete tombstone after meeting_manager delete settles
  * @param {Function} [deps.afterUpdateMeeting] - sync queue job title after rename
+ * @param {Function} [deps.getRecoveryFailures] - why recoveries of this session failed, by capture folder name
  * @param {Function} [deps.onMeetingsMutated] - notify derived caches (e.g. search index) on successful mutations
  * @param {number} [deps.recordingsScanTimeoutMs]
  * @param {object} [deps.recordingsMaintenanceGate]
@@ -56,6 +58,8 @@ function createMeetingManagerClient(deps) {
   let mutationEpoch = 0;
   let listCache = null;
   let inFlightList = null;
+  let scanFailure = null;
+  let idleWaiters = [];
   const inFlightGetByKey = new Map();
   const {
     app,
@@ -82,6 +86,7 @@ function createMeetingManagerClient(deps) {
     recordingsMaintenanceGate = null,
     onScanSucceeded = () => {},
     onMeetingsMutated = () => {},
+    getRecoveryFailures = () => ({}),
   } = deps;
 
   function invalidateReadCache() {
@@ -89,6 +94,17 @@ function createMeetingManagerClient(deps) {
     listCache = null;
     inFlightList = null;
     inFlightGetByKey.clear();
+    if (activeMutations === 0) {
+      const waiters = idleWaiters;
+      idleWaiters = [];
+      waiters.forEach((resolve) => resolve());
+    }
+  }
+
+  async function whenLibraryIsIdle() {
+    while (activeMutations > 0) {
+      await new Promise((resolve) => { idleWaiters.push(resolve); });
+    }
   }
 
   function trackMutation(promiseFactory) {
@@ -335,7 +351,11 @@ function createMeetingManagerClient(deps) {
         if (unrefRecordingsScanTimeout) {
           scanTimeout.unref?.();
         }
+      }).catch((error) => {
+        scanFailure = { message: String(error?.message || error).slice(0, 2000) };
+        throw error;
       });
+      scanFailure = null;
       // The scanner deadline has ended. Keep admission through durable staging.
       if (typeof options.beforeAutoResume === 'function') {
         await options.beforeAutoResume(result);
@@ -499,11 +519,11 @@ function createMeetingManagerClient(deps) {
     return entry;
   }
 
-  function listMeetingsViaPython(recordingsDir) {
+  function readViaPython(recordingsDir, command, action) {
     return new Promise((resolve, reject) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
-        'list'
+        command
       ]), { cwd: pythonConfig.backendPath });
 
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
@@ -518,19 +538,30 @@ function createMeetingManagerClient(deps) {
 
         if (code === 0) {
           try {
-            const meetings = JSON.parse(processOutput.getStdout());
-            resolve(meetings);
+            resolve(JSON.parse(processOutput.getStdout()));
           } catch (e) {
-            reject(new Error(`Failed to parse meetings: ${e.message}`));
+            reject(new Error(`Failed to parse the answer to ${action}: ${e.message}`));
           }
         } else {
           const errorMsg = processOutput.getStderr().trim() || 'Unknown error';
-          reject(new Error(`Failed to list meetings: ${errorMsg}`));
+          reject(new Error(`Failed to ${action}: ${errorMsg}`));
         }
       });
       python.on('error', reject);
     });
   }
+
+  const listMeetingsViaPython = (recordingsDir) => readViaPython(recordingsDir, 'list', 'list meetings');
+
+  const getLibraryAttention = createLibraryAttention({
+    runAttention: () => readViaPython(
+      path.join(app.getPath('userData'), 'recordings'), 'attention', 'check the recordings folder',
+    ),
+    whenLibraryIsIdle,
+    getMutationEpoch: () => mutationEpoch,
+    getScanFailure: () => scanFailure,
+    getRecoveryFailures,
+  });
 
   function listMeetings() {
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
@@ -819,7 +850,7 @@ function createMeetingManagerClient(deps) {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       appendSpawnLogBuffer, assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-      scanRecordings, listMeetings, getMeeting,
+      scanRecordings, listMeetings, getMeeting, getLibraryAttention,
     });
   }
 
