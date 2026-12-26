@@ -10,6 +10,7 @@ const { parseRecorderMessageLine } = require('../../src/main-process-helpers');
 const MIC_LOST = 'No microphone audio is arriving. Desktop audio is still being recorded. Check the microphone.';
 const ALL_LOST = 'No microphone audio is arriving. Nothing is being recorded. Check the microphone.';
 const DESKTOP_LOST = 'Desktop audio is not being recorded. The microphone is still being recorded.';
+const NO_AUDIO = 'No audio being recorded';
 const LATE = { code: 'DESKTOP_AUDIO_FAILED', message: 'Lost.' };
 
 function open() {
@@ -62,6 +63,8 @@ function open() {
     text: () => line.textContent,
     announced: () => announced,
     status: () => status.textContent,
+    /** The chip is amber while its dot has this class. */
+    isAmber: () => loaded.byId('status-indicator').classList.contains('no-audio'),
     statusWrites: () => statusWrites,
     label: (source = 'mic') => loaded.byId(`${source}-waveform`).getAttribute('aria-label'),
     labelWrites: () => labelWrites,
@@ -105,7 +108,7 @@ test('mute hides a loss, and a source that is still lost shows it at once when i
   assert.equal(p.text(), '', 'it came back while it was muted');
 });
 
-test('the status text names no source while the microphone is shown as lost', () => {
+test('the status text names no source while the microphone is shown as lost, and says when nothing is recorded', () => {
   const p = open();
   p.record();
   p.levels({ micOverdueMs: 4999 });
@@ -122,13 +125,47 @@ test('the status text names no source while the microphone is shown as lost', ()
   p.mute({ mic: true });
   assert.equal(p.status(), 'Recording desktop audio (mic muted)…');
   p.mute({ desktop: true });
-  assert.deepEqual([p.text(), p.status()], [ALL_LOST, 'Recording…']);
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], [ALL_LOST, NO_AUDIO, true]);
   p.mute({});
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], [MIC_LOST, 'Recording…', false]);
   p.degrade();
   p.warn(LATE);
-  assert.deepEqual([p.text(), p.status()], [ALL_LOST, 'Recording…']);
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], [ALL_LOST, NO_AUDIO, true]);
   p.levels({ micOverdueMs: 0 });
-  assert.deepEqual([p.text(), p.status()], [DESKTOP_LOST, 'Recording mic only…']);
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], [DESKTOP_LOST, 'Recording mic only…', false]);
+});
+
+test('the chip of a microphone recording says that no audio is recorded, while Stop and the recording go on', () => {
+  const p = open();
+  p.set({ recordingHydrated: true });
+  p.record({ mode: 'mic-only' });
+  p.levels({ micOverdueMs: 4999 });
+  assert.deepEqual([p.status(), p.isAmber()], ['Recording mic only…', false]);
+  const before = [p.statusWrites(), p.announced()];
+  for (const micOverdueMs of [5000, 5200, 90000]) p.levels({ micOverdueMs });
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], [ALL_LOST, NO_AUDIO, true]);
+  assert.deepEqual([p.statusWrites() - before[0], p.announced() - before[1]], [1, 1], 'each is written once');
+  const { className, disabled, textContent } = p.byId('record-btn');
+  assert.deepEqual([className, disabled, textContent], ['record-button recording', false, '■Stop']);
+  assert.deepEqual([p.run('recordingState'), p.run('recordingStartTime')], ['recording', 1]);
+
+  p.mute({ mic: true });
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], ['', 'Recording muted (silence)…', false]);
+  p.mute({});
+  assert.deepEqual([p.status(), p.isAmber()], [NO_AUDIO, true]);
+  p.levels({ micOverdueMs: 59 });
+  assert.deepEqual([p.text(), p.status(), p.isAmber()], ['', 'Recording mic only…', false], 'it goes with the line');
+});
+
+test('a muted microphone beside failed desktop audio keeps the words of the mute', () => {
+  const p = open();
+  p.record();
+  p.degrade();
+  p.warn(LATE);
+  p.mute({ mic: true });
+  p.levels({ mic: 0, micOverdueMs: 9000 });
+  assert.match(p.text(), /The microphone is muted\. Nothing is being recorded\.$/);
+  assert.deepEqual([p.status(), p.isAmber()], ['Recording muted (silence)…', false]);
 });
 
 test('the level display of the microphone is not called live while the line names the microphone', () => {
@@ -167,20 +204,20 @@ test('other words in the status text win over the lost microphone as they win to
   const p = open();
   p.record({ mode: 'mic-only' });
   p.levels({ micOverdueMs: 6000 });
-  assert.equal(p.status(), 'Recording…');
+  assert.equal(p.status(), NO_AUDIO);
   p.warn({ type: 'heartbeat_lost', message: 'Quiet.' });
-  assert.equal(p.status(), 'Warning: Recording may be paused');
+  assert.deepEqual([p.status(), p.isAmber()], ['Warning: Recording may be paused', false]);
   p.levels({ micOverdueMs: 9000 });
-  assert.equal(p.status(), 'Recording…');
+  assert.deepEqual([p.status(), p.isAmber()], [NO_AUDIO, true]);
   p.warn({ type: 'heartbeat_lost', message: 'Quiet.' });
   p.levels({ micOverdueMs: 0 });
   assert.equal(p.status(), 'Recording mic only…');
   for (const [state, text] of [['stopping', 'Saving recording…'], ['cancelling', 'Discarding recording…']]) {
     p.levels({ micOverdueMs: 9000 });
     p.page.setRecordingState(state);
-    assert.equal(p.status(), text);
+    assert.deepEqual([p.status(), p.isAmber()], [text, false]);
     p.levels({ micOverdueMs: 9200 });
-    assert.equal(p.status(), text, 'a message that comes late');
+    assert.deepEqual([p.status(), p.isAmber()], [text, false], 'a message that comes late');
     p.page.setRecordingState('idle');
     assert.equal(p.status(), 'Ready');
     p.record({ mode: 'mic-only' });

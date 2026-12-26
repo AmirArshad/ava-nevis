@@ -490,6 +490,21 @@
   display: none;
 }
 
+/* The status chip while nothing is recorded because the microphone is lost. */
+.status-indicator.no-audio {
+  background: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.status-indicator.no-audio::after {
+  content: none;
+  animation: none;
+}
+
+.status-indicator.no-audio + #status-text {
+  color: var(--amber);
+}
+
 /* A source that delivers no audio. */
 .record-source-loss {
   color: var(--amber);

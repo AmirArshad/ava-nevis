@@ -10,6 +10,7 @@ const {
   normalizeMutedSources,
   isAllActiveRecordingSourcesMuted,
   getRecordingSourceStatusText,
+  isNoAudioRecorded,
   getSourceMuteButtonView,
   resolveRecordModeMenuKeyAction,
 } = require('../../src/renderer/recording-state-helpers');
@@ -147,16 +148,21 @@ test('getRecordingSourceStatusText names only the captured sources', () => {
   );
 });
 
-test('a lost microphone leaves a recording text without a source, and a mute keeps its own text', () => {
+test('a lost microphone leaves a text without a source, which says when nothing is recorded, and a mute keeps its own text', () => {
   const lost = { micLost: true };
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop', {}, lost), 'Recording\u2026', 'desktop audio goes on');
+  assert.equal(isNoAudioRecorded('mic-and-desktop', {}, lost), false);
   for (const [mode, muted, options] of [
-    ['mic-and-desktop', {}, lost],
     ['mic-and-desktop', { desktop: true }, lost],
     ['mic-and-desktop', {}, { ...lost, desktopDegraded: true }],
     ['mic-only', {}, lost],
   ]) {
-    assert.equal(getRecordingSourceStatusText(mode, muted, options), 'Recording\u2026', `${mode} ${JSON.stringify(muted)}`);
+    assert.equal(getRecordingSourceStatusText(mode, muted, options), 'No audio being recorded', `${mode} ${JSON.stringify(muted)}`);
+    assert.equal(isNoAudioRecorded(mode, muted, options), true);
+    assert.equal(isNoAudioRecorded(mode, muted, { ...options, micLost: false }), false);
+    assert.equal(isNoAudioRecorded(mode, { ...muted, mic: true }, options), false, 'muted');
   }
+  assert.equal(isNoAudioRecorded('desktop-only', {}, { ...lost, desktopDegraded: true }), false, 'it has no microphone');
   assert.equal(getRecordingSourceStatusText('mic-and-desktop', { mic: true }, lost), 'Recording desktop audio (mic muted)\u2026');
   assert.equal(getRecordingSourceStatusText('mic-only', { mic: true }, lost), 'Recording muted (silence)\u2026');
   assert.equal(getRecordingSourceStatusText('desktop-only', {}, lost), 'Recording desktop audio only\u2026', 'it has no microphone');

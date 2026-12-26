@@ -40,6 +40,10 @@ function refreshSourceLoss() {
       micWaveformCanvas.setAttribute('aria-label', canvasAriaLabel);
     }
   }
+  // Beside `recording` on the dot of the status chip: the dot and the words of the chip are amber.
+  statusIndicator.classList.toggle('no-audio', recordingStateHelpers.isNoAudioRecorded(
+    activeCaptureMode, activeRecordingMutedSources, { desktopDegraded: activeDesktopDegraded, micLost: lost.mic },
+  ));
   if (audioVisualizer && typeof audioVisualizer.setSourceLost === 'function') {
     audioVisualizer.setSourceLost('mic', lost.mic);
     audioVisualizer.setSourceLost('desktop', lost.desktop);

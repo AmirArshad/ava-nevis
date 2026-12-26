@@ -231,10 +231,17 @@
     return resolveRecordingMuteSummary(captureMode, mutedSources, options).allMuted;
   }
 
+  /** Whether a microphone that is shown as lost leaves nothing that records. A mute is not a loss. */
+  function isNoAudioRecorded(captureMode, mutedSources, { micLost = false, ...options } = {}) {
+    const { activeMic, activeDesktop, micMuted, desktopMuted } = resolveRecordingMuteSummary(captureMode, mutedSources, options);
+    return Boolean(micLost) && activeMic && !micMuted && (!activeDesktop || desktopMuted);
+  }
+
   /**
    * Recording status pill copy that names the sources actually being captured
    * and surfaces active mute states so silent recordings are unmistakable.
    * With `micLost` the Record card says what is recorded, and this text names no source.
+   * It says so when nothing is recorded at all.
    */
   function getRecordingSourceStatusText(captureMode, mutedSources, options = {}) {
     const {
@@ -247,6 +254,9 @@
 
     if (allMuted) {
       return 'Recording muted (silence)…';
+    }
+    if (isNoAudioRecorded(captureMode, mutedSources, options)) {
+      return 'No audio being recorded';
     }
     if (options.micLost && activeMic && !micMuted) {
       return 'Recording…';
@@ -372,6 +382,7 @@
     resolveRecordingMuteSummary,
     isAllActiveRecordingSourcesMuted,
     getRecordingSourceStatusText,
+    isNoAudioRecorded,
     getSourceMuteButtonView,
     resolveRecordModeMenuKeyAction,
     getRecordButtonAction,

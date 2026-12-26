@@ -284,6 +284,7 @@ function setPausedWarning(shown) {
   statusIndicator.style.backgroundColor = shown ? '#f59e0b' : '';
   if (shown) {
     statusText.textContent = 'Warning: Recording may be paused';
+    statusIndicator.classList.remove('no-audio');
   }
 }
 
