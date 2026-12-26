@@ -731,6 +731,65 @@ minutes); that wait happens once per source in a set-up attempt, not once per fi
 sources take up to ten minutes. The log says which of the two timeouts it was and names no limit.
 The original repository and commit stay the model identity in folder names and saved recordings.
 
+**Download facts (`v0.5.5`).** Before each download the page states its exact size, where it comes
+from and under which licence, and no size on that path is typed by hand. Main sends the facts as
+data in `downloadFacts`; the page never types a size, a host, a repository or a licence, and main
+never formats a size or writes a sentence into the field.
+
+`downloadFacts` describes the download that the action beside it would start now. It stands beside
+the byte field it explains and is set on every status of these payloads, as the object or `null`:
+
+| Payload | Beside | Place |
+|---|---|---|
+| Parakeet status | `downloadBytes` | top level, and each entry of the adapter list |
+| Qwen3-ASR status | `downloadBytes` | each entry of `models[]`; the top level repeats the default model's |
+| Add-on status, `features.diarization` | `storage.estimatedDownloadBytes` | `storage.downloadFacts` |
+| Summaries & Chat library | `additionalDownloadBytes` | each model row |
+
+```js
+downloadFacts: null | {
+  totalBytes,   // integer bytes, exact; null when not known
+  upperBound,   // boolean
+  parts: [{
+    kind,       // 'model' | 'vad' | 'runtime'
+    bytes,      // integer bytes, exact; null when not known (then totalBytes is null too)
+    fileCount,  // integer, 1 or more
+    sources: [{ role, host, repository, revision, version }],
+    licenses,   // strings exactly as the lock or catalog file has them; may be empty
+  }],
+}
+```
+
+- `null` means there is no download to describe: the state is ready, cannot be set up on this
+  device or build, or the facts could not be built. A fault while building them never fails the
+  status.
+- `totalBytes` is what the action transfers now, all parts together. Whenever it and the byte field
+  beside it are numbers, they are equal. The parts' `bytes` add up to it.
+- `upperBound: true` means `totalBytes` is the most the action can transfer, because files already
+  on the device that still match their pin are kept: a Parakeet repair (and a first set-up when the
+  shared speech detector is already there), a Speaker Identification pack whose files all have the
+  right size, a multi-file summary model with a checksum mismatch. Qwen3-ASR keeps or downloads a
+  whole part and never sets it.
+- A part is the files of one kind that share their sources. A part that is already on the device
+  and valid, or that ships inside the app, is not listed. Order: `model`, `vad`, `runtime`.
+- `sources` are in the order the set-up asks them: `role: 'copy'` (the AvaNevis copy) first and
+  `role: 'original'` second where a copy exists, one `'original'` otherwise. `host` is taken from the
+  pinned address itself (the Summaries & Chat runtime comes from `api.github.com`). `repository` is
+  `owner/name` or `null` (Python packages), `revision` the full pinned commit or `null`, `version`
+  the pinned release tag or version or `null` (also `null` for a part that groups several
+  packages). Our copy is named only when an address really leads to it.
+- Parakeet and Qwen3-ASR facts come from the set-up's own `downloadPlan`, Speaker Identification
+  and Summaries & Chat facts from the catalog entries their set-ups download from
+  (`src/ai-addon/download-facts.js`). The facts describe the download and never steer it.
+- Only the status calls carry the facts. The answer of another call (a removal, main's own check)
+  may carry `null` although a repair would download something; the page reads the status again.
+- The page counts these sizes in thousands and shows the exact count beside the rounded one
+  (`1.01 GB (1,006,809,760 bytes)`). It maps a licence string to a display name, shows a string it
+  does not know as it is, and never shows one that is long or has a line break (one package carries
+  its whole licence text in that field). A part without a recorded licence points to the
+  third-party notices. With `totalBytes: null`, or no facts in a state that offers a download, the
+  page says that the size is not available and never shows a guess, a zero or a partial sum.
+
 **Parakeet on the processor, exact `int8` arithmetic where it is needed (`v0.5.4`).** x64 processors without VNNI add up 8-bit products in 16 bits, which overflows without an error and gives garbled text that would be saved as a finished transcript. The session entry `session.x64quantprecision` = `1` makes ONNX Runtime calculate exactly, but by the source of `onnxruntime` 1.32.0 it also acts on processors with VNNI and costs speed there (not measured). So the app asks the runtime first: before `CpuParakeet` (`backend/transcription/parakeet_onnx.py`) loads the CPU `int8` model, `parakeet_int8_check.py` runs one built-in `MatMulInteger` (a `uint8` graph input, constant `int8` weights, kept as bytes in the code) with known numbers on the CPU provider. A wrong result, or a check that cannot run, sets the entry on the encoder and the decoder session, through the one options object `onnx-asr` uses for both. A right result opens every session as in `v0.5.3`. It runs once per model load and takes a few milliseconds. The VAD, the resamplers and every CUDA session never get the entry, CUDA adapters never run the check, and macOS uses MLX and never imports this adapter. A runtime that refuses the entry still loads, with the plain options. What the check found goes to Python `logging` at info level (`Parakeet int8 check: …`); the app shows it nowhere and it never reaches the result or the user. The pinned model has only `MatMulInteger` products of this kind (217 in the encoder, 3 in the decoder), and the runtime picks their kernel once per process by the types alone, so the small product stands for all of them. A new model needs a new look: the entry does not repair a `ConvInteger` with `int8` weights, and the check does not test one.
 
 **Parakeet ONNX model revision (`v0.5.1`).** Windows and Linux use
