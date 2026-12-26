@@ -13,6 +13,7 @@ const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
 const { createLibraryActions } = require('./meetings/library-actions');
 const { createLibraryCommand } = require('./meetings/library-command');
+const { createClockCheck } = require('./meetings/recently-deleted-clock-check');
 const { registerRecentlyDeletedIpc } = require('./meetings/recently-deleted-ipc');
 const { createLibraryAttention } = require('./meetings/library-attention');
 const { createTranscriptChangedError, isTranscriptChangedRefusal } = require('./transcription/transcript-replacement');
@@ -260,6 +261,13 @@ function createMeetingManagerClient(deps) {
     return run;
   }
 
+  const runLibraryCommand = createLibraryCommand({
+    app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, terminateProcessBestEffort,
+  });
+  const planClockCheck = createClockCheck({
+    libraryActions, runLibraryCommand, isRecorderBusy, trackMutation, notifyMeetingsMutated,
+  });
+
   const createRecorderBusyError = () => Object.assign(
     new Error('Recording recovery scan is unavailable while a recording is active or being saved.'),
     { code: 'RECORDING_IN_PROGRESS' },
@@ -381,6 +389,7 @@ function createMeetingManagerClient(deps) {
         // Best-effort recovery banner cleanup.
       }
       notifyMeetingsMutated({ action: 'scan', result });
+      planClockCheck();
       return result;
     } finally {
       activeMutations -= 1;
@@ -861,9 +870,6 @@ function createMeetingManagerClient(deps) {
   }
 
   function registerIpc(ipcMain) {
-    const runLibraryCommand = createLibraryCommand({
-      app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, terminateProcessBestEffort,
-    });
     registerMeetingIpc(ipcMain, {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
