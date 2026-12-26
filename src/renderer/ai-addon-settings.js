@@ -107,7 +107,7 @@ function hideAiAddonProgressSoon(feature, delayMs = 2500) {
   aiAddonProgressHideTimers[feature] = setTimeout(() => {
     aiAddonProgressHideTimers[feature] = null;
     const state = aiAddonDownloadState[feature];
-    if (state && !state.cancelling) {
+    if (state && !state.cancelling && !state.error) {
       setAiAddonProgressState(feature, { active: false, cancelling: false, terminal: false, error: false });
       if (aiAddonStatusSnapshot) {
         updateAiAddonSettings(aiAddonStatusSnapshot);
@@ -161,8 +161,12 @@ function handleAiAddonProgress(progress) {
       message: progress.message || '',
       modelId: progress.modelId || aiAddonDownloadState[progress.feature].modelId || null,
     });
-    if (holdProgress || isCancelled) {
+    if (isError) {
+      clearAiAddonProgressHideTimer(progress.feature);
+    } else if (holdProgress || isCancelled) {
       hideAiAddonProgressSoon(progress.feature, progress.status === 'ready' ? 2500 : 5000);
+    } else {
+      clearAiAddonProgressHideTimer(progress.feature);
     }
     if (progress.status !== 'ready') {
       setTimeout(() => refreshAiAddonSettings(), 0);
@@ -598,7 +602,15 @@ function updateAiAddonSettings(status) {
         statusText.hidden = !statusMessage;
       }
     }
-    if (aiAddonDownloadState.diarization.active && isAiAddonTerminalStatus(diarization.status) && !aiAddonProgressHideTimers.diarization) {
+    if (aiAddonDownloadState.diarization.error && diarization.status === 'ready') {
+      clearAiAddonProgressHideTimer('diarization');
+      setAiAddonProgressState('diarization', { active: false, terminal: false, error: false, cancelling: false, message: '' });
+    } else if (
+      aiAddonDownloadState.diarization.active
+      && !aiAddonDownloadState.diarization.error
+      && isAiAddonTerminalStatus(diarization.status)
+      && !aiAddonProgressHideTimers.diarization
+    ) {
       hideAiAddonProgressSoon('diarization', 2500);
     }
     updateDiarizationFootprint(diarization);
@@ -652,7 +664,26 @@ function updateAiAddonSettings(status) {
     if (statusText) {
       statusText.textContent = getSummarySetupMessage(summary);
     }
-    if (aiAddonDownloadState.summary.active && (!library || aiAddonDownloadState.summary.terminal) && isAiAddonTerminalStatus(summary.status) && !aiAddonProgressHideTimers.summary) {
+    const summaryErrorModelId = aiAddonDownloadState.summary.modelId;
+    const summaryErrorNowReady = aiAddonDownloadState.summary.error && (
+      library
+        ? Boolean(
+          summaryErrorModelId
+          && Array.isArray(library.models)
+          && library.models.some((item) => item && item.modelId === summaryErrorModelId && item.status === 'ready'),
+        )
+        : summary.status === 'ready'
+    );
+    if (summaryErrorNowReady) {
+      clearAiAddonProgressHideTimer('summary');
+      setAiAddonProgressState('summary', { active: false, terminal: false, error: false, cancelling: false, message: '' });
+    } else if (
+      aiAddonDownloadState.summary.active
+      && !aiAddonDownloadState.summary.error
+      && (!library || aiAddonDownloadState.summary.terminal)
+      && isAiAddonTerminalStatus(summary.status)
+      && !aiAddonProgressHideTimers.summary
+    ) {
       hideAiAddonProgressSoon('summary', 2500);
     }
     updateSummaryFootprint(summary);
@@ -837,6 +868,10 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
   if (typeof beginDownloadsIndicatorAttempt === 'function') {
     beginDownloadsIndicatorAttempt(feature);
   }
+  clearAiAddonProgressHideTimer(feature);
+  if (aiAddonDownloadState[feature]?.error) {
+    setAiAddonProgressState(feature, { active: false, terminal: false, error: false, cancelling: false, message: '' });
+  }
   setAiAddonControlsDisabled(true);
   setButtonBusy(button, true, label);
   let latestStatus = null;
@@ -880,7 +915,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
         percent: 100,
         message,
       });
-      hideAiAddonProgressSoon(feature, 5000);
+      clearAiAddonProgressHideTimer(feature);
     }
     latestStatus = await refreshAiAddonSettings();
   } finally {

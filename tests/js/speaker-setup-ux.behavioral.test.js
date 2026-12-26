@@ -988,3 +988,155 @@ test('shared setup handler retains summary cancellation behavior', async () => {
     ctx.clearAiAddonProgressHideTimer('summary');
   }
 });
+
+function createFakeClock() {
+  let nextId = 1;
+  let now = 0;
+  const timers = new Map();
+  return {
+    setTimeout(fn, delay = 0) {
+      const id = nextId++;
+      timers.set(id, { fn, at: now + Math.max(0, Number(delay) || 0) });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    advance(ms) {
+      const target = now + ms;
+      while (true) {
+        let earliest = null;
+        for (const [id, entry] of timers.entries()) {
+          if (entry.at <= target && (!earliest || entry.at < earliest.entry.at)) {
+            earliest = { id, entry };
+          }
+        }
+        if (!earliest) break;
+        now = earliest.entry.at;
+        timers.delete(earliest.id);
+        earliest.entry.fn();
+      }
+      now = target;
+    },
+  };
+}
+
+function createClockedSetupContext(options = {}) {
+  const clock = createFakeClock();
+  const ctx = createSpeakerSetupContext(options);
+  ctx.setTimeout = clock.setTimeout;
+  ctx.clearTimeout = clock.clearTimeout;
+  return { ctx, clock };
+}
+
+test('setup failure stays visible past 5s for Speaker ID and wizard, and clears on retry, cancel, or ready status', async () => {
+  const onboardingHelpers = require('../../src/renderer/onboarding-wizard-step-helpers');
+  const failMessage = 'Download failed: could not connect to the download server.';
+  let backendDiarizationStatus = {
+    engine: 'speakrs',
+    status: 'notConfigured',
+    setupComplete: false,
+    availability: { supported: true, acceleration: 'cuda' },
+  };
+  const { ctx, clock } = createClockedSetupContext({
+    setupDiarizationImpl: async () => {
+      throw new Error(failMessage);
+    },
+    getAiAddonStatusImpl: async () => ({
+      features: {
+        diarization: backendDiarizationStatus,
+        summary: { status: 'ready', setupComplete: true },
+      },
+    }),
+  });
+
+  // Failure from catch stays past 60s on both Settings and wizard errorText
+  await ctx.elements.get('setup-diarization-btn').click();
+  clock.advance(60000);
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
+  assert.equal(ctx.elements.get('diarization-progress').style.display, 'block');
+  assert.equal(ctx.elements.get('diarization-progress-text').textContent, failMessage);
+  const wizardAfterCatch = onboardingHelpers.buildOnboardingAddonsStepView({
+    aiStatus: ctx.aiAddonStatusSnapshot,
+    platform: 'win32',
+    hasNvidiaGpu: true,
+    diarizationProgress: ctx.aiAddonDownloadState.diarization,
+  });
+  assert.equal(wizardAfterCatch.diarization.errorText, failMessage);
+
+  // Starting setup again clears the stale failure immediately
+  let resolveRetry;
+  const retryPromise = ctx.withAiAddonSetupAction(
+    'diarization',
+    ctx.elements.get('setup-diarization-btn'),
+    'Setting up…',
+    'Speaker Identification setup',
+    () => new Promise((resolve) => { resolveRetry = resolve; }),
+  );
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, false);
+  assert.equal(ctx.aiAddonDownloadState.diarization.message, '');
+
+  // Failure arriving as a progress event also stays past 60s
+  ctx.handleAiAddonProgress({
+    feature: 'diarization',
+    phase: 'error',
+    status: 'error',
+    message: 'Progress failure.',
+  });
+  clock.advance(60000);
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
+  assert.equal(ctx.elements.get('diarization-progress').style.display, 'block');
+  assert.equal(ctx.elements.get('diarization-progress-text').textContent, 'Progress failure.');
+
+  // A later ready status clears the error
+  backendDiarizationStatus = { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } };
+  resolveRetry({
+    features: {
+      diarization: backendDiarizationStatus,
+      summary: { status: 'ready', setupComplete: true },
+    },
+  });
+  await retryPromise;
+  clock.advance(60000);
+  assert.equal(ctx.aiAddonDownloadState.diarization.error, false);
+  assert.equal(ctx.elements.get('diarization-progress').style.display, 'none');
+
+  // Cancel still clears itself after the short delay
+  ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'cancelled', message: 'Cancelled.' });
+  clock.advance(6000);
+  assert.equal(ctx.aiAddonDownloadState.diarization.active, false);
+});
+
+test('Summaries & Chat setup failure stays visible past 5s and clears on ready status or new start', async () => {
+  const { ctx, clock } = createClockedSetupContext({
+    getAiAddonStatusImpl: async () => ({
+      features: {
+        diarization: { status: 'ready', setupComplete: true },
+        summary: { status: 'notConfigured', setupComplete: false },
+      },
+    }),
+  });
+  const failMessage = 'Network unavailable.';
+  await ctx.withAiAddonSetupAction(
+    'summary',
+    ctx.elements.get('setup-summary-btn'),
+    'Installing…',
+    'Summaries & Chat setup',
+    async () => { throw new Error(failMessage); },
+  );
+  clock.advance(60000);
+  assert.equal(ctx.aiAddonDownloadState.summary.error, true);
+  assert.equal(ctx.aiAddonDownloadState.summary.active, true);
+  assert.equal(ctx.aiAddonDownloadState.summary.message, failMessage);
+
+  // Ready status clears the stale failure
+  ctx.updateAiAddonSettings({
+    features: {
+      diarization: { status: 'ready', setupComplete: true },
+      summary: { status: 'ready', setupComplete: true },
+    },
+  });
+  clock.advance(60000);
+  assert.equal(ctx.aiAddonDownloadState.summary.error, false);
+  assert.equal(ctx.aiAddonDownloadState.summary.active, false);
+});
