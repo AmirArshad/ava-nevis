@@ -100,13 +100,15 @@ test('findClosestTranscriptSegmentIndex reads written times and rejects what is 
   assert.equal(findClosestTranscriptSegmentIndex([], 10), -1);
 });
 
-test('a time belongs to the last segment that has started, as the spoken mark does', () => {
+test('a time belongs to the last segment that has started, and of equal starts a citation takes the first and the spoken mark the last', () => {
   const { buildTimeline, segmentAt } = require('../../src/renderer/transcript-follow-helpers');
   const spoken = (starts) => starts.map(([startSec, endSec]) => ({ startSec, endSec }));
+  // A time gives the index for both, or the one of the citation and the one of the spoken mark.
   const cases = {
     'one after the other, of any length': [[[1200, 1212], [1212, 1228], [1228, 1229]], { 1200: 0, 1211: 0, 1211.9: 0, 1212: 1, 1213: 1, 1228: 2 }],
     'a pause between them': [[[0, 20], [180, 210]], { 20: 0, 150: 0, 179: 0, 180: 1 }],
-    'equal starts': [[[10, 20], [30, 60], [30, 31], [30, 45], [70, 80]], { 30: 3, 44: 3, 69: 3, 70: 4 }],
+    'equal starts': [[[10, 20], [30, 60], [30, 31], [30, 45], [70, 80]], { 29: 0, 30: [1, 3], 44: [1, 3], 69: [1, 3], 70: 4 }],
+    'a word in the second in which the next one starts': [[[5, 12], [12, 12], [12, 20], [30, 35]], { 11: 0, 12: [1, 2], 19: [1, 2], 25: [1, 2], 30: 3 }],
     'one speaks into another': [[[0, 60], [10, 20], [70, 80]], { 9: 0, 15: 1, 50: 1 }],
     'after the last': [[[0, 5], [5, 9]], { 9: 1, 5000: 1 }],
     'no order': [[[50, 60], [10, 20]], { 15: 1, 49: 1, 55: 0 }],
@@ -114,9 +116,10 @@ test('a time belongs to the last segment that has started, as the spoken mark do
   for (const [name, [starts, expected]] of Object.entries(cases)) {
     const segments = spoken(starts);
     const timeline = buildTimeline(segments);
-    for (const [time, index] of Object.entries(expected)) {
-      assert.equal(findClosestTranscriptSegmentIndex(segments, Number(time)), index, `${name}: ${time}`);
-      assert.equal(timeline.segments[segmentAt(timeline.starts, Number(time))], segments[index], `${name}: ${time} spoken`);
+    for (const [time, indexes] of Object.entries(expected)) {
+      const [cited, marked] = [indexes].flat().length === 2 ? indexes : [indexes, indexes];
+      assert.equal(findClosestTranscriptSegmentIndex(segments, Number(time)), cited, `${name}: ${time}`);
+      assert.equal(timeline.segments[segmentAt(timeline.starts, Number(time))], segments[marked], `${name}: ${time} spoken`);
     }
   }
 });

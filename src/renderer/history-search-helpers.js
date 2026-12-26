@@ -135,8 +135,10 @@
   }
 
   /**
-   * The segment a time belongs to: the last one that has started, also in the pause after it. The mark of the spoken
-   * segment has the same rule (transcript-follow-helpers.js), so a citation and the sound it starts meet at one place.
+   * The segment that a citation or a search hit means: the last one that has started, also in the pause after it. The
+   * mark of the spoken segment has the same rule (transcript-follow-helpers.js), but for segments that start together.
+   * Times are whole seconds, so a short "Yes." can share its start with the answer to it. Here the first of them is
+   * taken, because a cited passage begins there. The spoken mark takes the last, which is the one still being heard.
    * A time before all of them finds the first, so that a jump always arrives somewhere.
    */
   function findClosestTranscriptSegmentIndex(segments, targetSec) {
@@ -147,7 +149,7 @@
     segments.forEach((segment, index) => {
       const start = toFiniteNonNegativeNumber(segment?.startSec) ?? parseTimestampStringToSeconds(segment?.start);
       if (start === null) return;
-      if (start <= target && start >= foundStart) [found, foundStart] = [index, start];
+      if (start <= target && start > foundStart) [found, foundStart] = [index, start];
       if (start < firstStart) [first, firstStart] = [index, start];
     });
     return found === -1 ? first : found;

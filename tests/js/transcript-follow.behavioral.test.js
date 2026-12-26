@@ -465,6 +465,18 @@ test('a search hit and a citation mark the segment they start at, while the spok
   }
 });
 
+test('of segments that start together a citation highlights the first, and the spoken mark stands on the last', async () => {
+  const line = (start, end, speaker, text) => `**[00:${start} - 00:${end}]** **Speaker ${speaker}:**\n${text}\n`;
+  const view = await open({ transcript: [line('05', '12', 2, 'Agreed?'), line('12', '12', 1, 'Yes.'), line('12', '20', 2, 'Then we go on.'), line('30', '35', 1, 'Fine.')].join('\n') });
+  view.page.handleChatCitationClick({ meetingId: 'm1', startSec: 12 });
+  await settle();
+  const cited = () => view.segments().filter((segment) => segment.classList.contains('is-citation-highlight')).map((segment) => segment.querySelector('.history-transcript-text').textContent);
+  assert.deepEqual([cited(), view.current(), view.played(), view.audio.currentTime], [['Yes.'], [2], [0, 1], 12]);
+  await view.press();
+  view.play(13);
+  assert.deepEqual([cited(), view.current()], [['Yes.'], [2]]);
+});
+
 test('a voice sample marks nothing, scrolls nothing and does not turn following on', async () => {
   const view = await open();
   let preview = await view.sample();
