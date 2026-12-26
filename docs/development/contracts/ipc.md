@@ -31,7 +31,7 @@ Each service file wires its service and returns the public functions. The larger
 
 | Service in `src/main/` | Channels |
 |---|---|
-| `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `set-recording-source-mute`, `get-recording-state`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery`, plus `recording-progress`, `recording-init-progress`, `recording-warning`, `recording-failed`, `recording-mute-state-changed`, `recording-recovery-state-changed`, `recording-saved-during-quit`, `audio-levels` events |
+| `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `set-recording-source-mute`, `get-recording-state`, `get-recording-time-left`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery`, plus `recording-progress`, `recording-init-progress`, `recording-warning`, `recording-failed`, `recording-mute-state-changed`, `recording-recovery-state-changed`, `recording-saved-during-quit`, `audio-levels` events |
 | `transcription-service.js` | `get-transcription-engine-status`, `setup-transcription-engine`, `cancel-transcription-engine-setup`, `validate-transcription-engine`, `remove-transcription-engine`, `diarize-transcript`, `retry-transcription`, `finalize-recording-transcription`, `cancel-pending-transcription`, `resume-pending-transcriptions`, `get-transcription-queue-state`, plus `transcription-engine-setup-progress`, `transcription-progress`, `transcription-queue-state`, `diarization-progress` events |
 | `audio-import-service.js` | `select-import-audio`, `start-import-audio`, `cancel-import-audio`, `import-audio-progress` (event) |
 | `summary-service.js` | `generate-summary`, `cancel-summary-generation`, plus `summary-progress` (event; a `phase: "error"` event can carry `errorCode` and whitelisted `errorDetails`, see [local-ai.md](local-ai.md#runtime-repair-gate-and-summary-failure-codes)) |
@@ -57,6 +57,15 @@ Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combin
 Without it, the channel may return the snapshot left by
 `warm-up-audio-system` once, within 5 seconds, and the macOS output check may be
 reused for 15 seconds. **Refresh Devices** sends `refresh: true`, which always probes again.
+
+### Recording time left, storage and levels
+
+- `get-recording-time-left` only reads. It takes `{ captureMode }` and answers `{ success: true, secondsLeft, level, sessionId }`. `secondsLeft` is a whole number of 0 or more, or `null` when it is not known; `level` is `critical`, `warning` or `null` and is set only with a known time. While a recording runs the answer is for that recording, `sessionId` is its id and `captureMode` is ignored; otherwise it is for a recording that would start now and `sessionId` is `null`. An unknown capture mode without a running recording answers `success: false` with `INVALID_CAPTURE_MODE`. It asks the file system only and starts no process.
+- The page computes nothing and holds no limit. It takes an answer only for the moment it asked for: while recording one with the id of the running recording, otherwise one with `sessionId: null` to its newest request. Every other answer, and anything that is not a finite number of 0 or more, counts as not known and shows nothing.
+- `recording-warning` with `type: 'disk_space'` carries `secondsLeft` (or `null`) and `level` beside its message and `sessionId`. It is no longer repeated as `recording-progress`.
+- A failed `stop-recording` reply and `recording-failed` may carry `storageFull: true`, `audioSafe` (a boolean) and `bytesToFree` (a whole number above 0), only when main has calculated the shortage. Without `storageFull` they mean what they meant before. The page reads only the boolean `true` as yes for either flag.
+- `audio-levels` may carry `micOverdueMs`, a number of 0 or more. A missing field means that the recorder does not say it, never 0.
+- The rules behind all of these are in `recording.md` ("Levels and arriving audio", "Storage").
 
 ### Reading a recording
 
