@@ -491,8 +491,7 @@ async function commitActivityRename(meetingId) {
     cancelActivityRename();
     return;
   }
-  dismissRenameError?.();
-  dismissRenameError = null;
+  closeRenameError();
   activityActionBusyMeetingId = id;
   renderActivityList();
   try {
@@ -513,20 +512,34 @@ async function commitActivityRename(meetingId) {
   }
 }
 
-/** What was typed stays in the field, unless the list is not up to date and trying again does not help. */
-async function showFailedActivityRename(meetingId, error) {
-  const title = findMeetingById(meetingId)?.title || activityRenameOriginal;
+function closeRenameError() {
+  dismissRenameError?.();
+  dismissRenameError = null;
+}
+
+/** Says why a rename failed, on Home and in History. Returns whether the list is not up to date, so that trying again does not help. */
+function reportFailedRename(title, error) {
   const { message, details, reload } = window.deleteFailureHelpers.describeFailedRename({ title, error });
   addLog(joinErrorDetails(message, details), 'error');
   dismissRenameError = showAppToast(message, 'error', undefined, { details });
+  return reload;
+}
+
+function reloadHistoryAfterFailure() {
+  return loadMeetingHistory().catch((error) => {
+    console.warn('Could not refresh history after a failed change:', error);
+  });
+}
+
+/** What was typed stays in the field, unless trying again does not help. */
+async function showFailedActivityRename(meetingId, error) {
+  const reload = reportFailedRename(findMeetingById(meetingId)?.title || activityRenameOriginal, error);
   activityRenameFailedDraft = activityRenameDraft;
   if (!reload) return;
   activityRenameMeetingId = null;
   activityRenameDraft = '';
   activityRenameOriginal = '';
-  await loadMeetingHistory().catch((historyError) => {
-    console.warn('Could not refresh history after a failed rename:', historyError);
-  });
+  await reloadHistoryAfterFailure();
 }
 
 async function deleteActivityMeeting(meetingId, currentTitle = '') {

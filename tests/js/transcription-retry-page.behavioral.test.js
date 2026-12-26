@@ -463,7 +463,7 @@ test('a first transcription never says "Retry": not on the button, in the note, 
     await settle();
     const texts = [view.button.textContent, note.textContent, ...view.logs].join('\n');
     assert.equal(/retry/i.test(texts), !first, texts);
-    assert.match(view.logs.join('\n'), first ? /^Transcription failed: Disk full\.$/m : /^Retry transcription failed: Disk full\.$/m);
+    assert.match(view.logs.join('\n'), /^Transcription failed: Disk full\.$/m);
   }
 });
 

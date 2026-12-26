@@ -12,6 +12,7 @@ function activateHistoryDetailTab(targetTab) {
     const isActive = button.dataset.historyDetailTab === activeHistoryDetailTab;
     button.classList.toggle('active', isActive);
     button.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    button.tabIndex = isActive ? 0 : -1;
   });
 
   document.querySelectorAll('.history-detail-panel').forEach((panel) => {
@@ -21,10 +22,24 @@ function activateHistoryDetailTab(targetTab) {
   });
 }
 
+/** Left, Right, Home and End move between the tabs and open the one they reach. Tab leaves the list. */
+function handleHistoryDetailTabKey(event, tabs, index) {
+  const target = {
+    ArrowLeft: (index - 1 + tabs.length) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1,
+  }[event.key];
+  if (target === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  activateHistoryDetailTab(tabs[target].dataset.historyDetailTab);
+  tabs[target].focus();
+}
+
 function setupHistoryDetailTabs() {
-  document.querySelectorAll('[data-history-detail-tab]').forEach((button) => {
+  const tabs = [...document.querySelectorAll('[data-history-detail-tab]')];
+  tabs.forEach((button, index) => {
     button.addEventListener('click', () => activateHistoryDetailTab(button.dataset.historyDetailTab));
+    button.addEventListener('keydown', (event) => handleHistoryDetailTabKey(event, tabs, index));
   });
+  activateHistoryDetailTab(activeHistoryDetailTab);
 }
 
 function highlightTranscriptSegmentAtTime(startSec) {
@@ -198,7 +213,7 @@ async function selectMeeting(meetingId, { reveal = false } = {}) {
   }
 
   document.querySelectorAll('.meeting-item').forEach((item) => {
-    item.classList.toggle('selected', item.dataset.id === targetId);
+    markOpenMeetingRow(item, item.dataset.id === targetId);
   });
 
   currentMeetingId = targetId;
@@ -313,16 +328,16 @@ async function refreshMeetingDetails(targetId) {
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
     const retryRefused = isMeetingTranscriptionRetryable(fullMeeting) && !retry.available;
-    const transcriptionStatusMessage = isMeetingTranscriptionRetryable(fullMeeting) ? getRetryNotice(fullMeeting, retry) : '';
-    if (transcriptionStatusMessage && (!pending || retryRefused || retry.setupNote)) {
+    const retryNotice = isMeetingTranscriptionRetryable(fullMeeting) ? getRetryNotice(fullMeeting, retry) : null;
+    if (retryNotice?.message && (!pending || retryRefused || retry.setupNote)) {
       const statusMessage = document.createElement('p');
       // A recording that this engine cannot take is explained, not reported as an error.
       statusMessage.className = (!audioOnly && !retryRefused && fullMeeting.transcriptionStatus === 'failed')
         ? 'placeholder error'
         : 'placeholder';
       statusMessage.dataset.retryNotice = 'true';
-      statusMessage.textContent = transcriptionStatusMessage;
       transcriptEl.appendChild(statusMessage);
+      showRetryNotice(statusMessage, retryNotice);
     }
     if (audioOnly || (isMeetingTranscriptionRetryable(fullMeeting) && retry.needsCheck)) {
       void checkRetryEngines(retry.uncheckedEngines);
@@ -445,10 +460,23 @@ function getAudioOnlyTexts(meeting, retry) {
   };
 }
 
-/** The sentence under a recording without a transcript: why there is none, and what a Retry needs first. */
+/**
+ * The sentence under a recording without a transcript: why there is none, and what a Retry needs first. `details` is
+ * the raw text of a failure when the sentence leaves it out.
+ */
 function getRetryNotice(meeting, retry) {
-  if (!retry.available) return `Can’t transcribe this recording. ${retry.reason}`;
-  return getMeetingTranscriptionStatusMessage(meeting, getAudioOnlyTexts(meeting, retry));
+  if (!retry.available) return { message: `Can’t transcribe this recording. ${retry.reason}`, details: '' };
+  return getMeetingTranscriptionStatusView(meeting, getAudioOnlyTexts(meeting, retry));
+}
+
+/** Writes the sentence into its element, the last one of the pane, with the Details view after it. The same sentence stays as it is. */
+function showRetryNotice(noticeEl, { message, details }) {
+  if (noticeEl.textContent === message) return;
+  noticeEl.textContent = message;
+  const pane = noticeEl.parentElement;
+  pane.querySelector('.error-details')?.remove();
+  const view = createErrorDetails(details);
+  if (view) pane.append(view);
 }
 
 // Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.
@@ -479,12 +507,7 @@ function refreshCurrentMeetingAudioOnlyUI() {
       }
     }
   }
-  if (noticeEl) {
-    const message = getRetryNotice(meeting, getMeetingRetry(meeting));
-    if (noticeEl.textContent !== message) {
-      noticeEl.textContent = message;
-    }
-  }
+  if (noticeEl) showRetryNotice(noticeEl, getRetryNotice(meeting, getMeetingRetry(meeting)));
 }
 
 // ============================================================================
@@ -510,12 +533,14 @@ function wireInlineTitleEditor({
 
   let suppressClickAwaySave = false;
   let commitInFlight = false;
+  /** The title that could not be saved, for the next edit of that recording. Leaving the editor does not send it again. */
+  let failedEdit = null;
 
   const enterEditMode = () => {
     const meeting = getMeeting();
     if (!meeting) return;
     suppressClickAwaySave = false;
-    input.value = meeting.title || '';
+    input.value = failedEdit?.id === String(meeting.id) ? failedEdit.title : (meeting.title || '');
     heading.style.display = 'none';
     editBtn.style.display = 'none';
     form.style.display = 'flex';
@@ -540,17 +565,21 @@ function wireInlineTitleEditor({
     enterEditMode();
   });
 
+  const giveUpEdit = () => {
+    suppressClickAwaySave = true;
+    failedEdit = null;
+    exitEditMode();
+  };
+
   cancelBtn.addEventListener('click', (e) => {
     e.preventDefault();
-    suppressClickAwaySave = true;
-    exitEditMode();
+    giveUpEdit();
   });
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      suppressClickAwaySave = true;
-      exitEditMode();
+      giveUpEdit();
     }
   });
 
@@ -570,6 +599,9 @@ function wireInlineTitleEditor({
       return;
     }
     commitInFlight = true;
+    failedEdit = null;
+    closeRenameError();
+    let keepOpen = false;
     try {
       const updated = await window.electronAPI.updateMeeting(meeting.id, { title: newTitle });
       if (!updated || !updated.title) {
@@ -590,12 +622,17 @@ function wireInlineTitleEditor({
       addLog(`Renamed recording to "${updated.title}"`);
     } catch (err) {
       console.error('Rename failed:', err);
-      addLog(`Could not rename recording: ${err.message}`, 'error');
-      alert(`Could not rename recording: ${err.message}`);
+      if (reportFailedRename(meeting.title, err)) {
+        await reloadHistoryAfterFailure();
+      } else {
+        failedEdit = { id: editedMeetingId, title: newTitle };
+        // Whoever still works in the editor goes on in it. An editor that nobody is in would hold back the shortcuts.
+        keepOpen = form.contains(document.activeElement);
+      }
     } finally {
       commitInFlight = false;
       const activeMeeting = getMeeting();
-      if (activeMeeting && String(activeMeeting.id) === editedMeetingId) {
+      if (!keepOpen && (!activeMeeting || String(activeMeeting.id) === editedMeetingId)) {
         exitEditMode();
       }
     }
@@ -610,6 +647,12 @@ function wireInlineTitleEditor({
     }
     if (e.relatedTarget && (form.contains(e.relatedTarget) || e.relatedTarget.id === 'import-audio-button'
       || (formId === 'meeting-title-edit-form' && e.relatedTarget.id === 'import-audio-rail-button'))) {
+      return;
+    }
+    // The buttons of the error belong to the rename, and the focus comes back from them.
+    if (e.relatedTarget?.closest?.('#app-toast')) return;
+    if (failedEdit && failedEdit.id === String(getMeeting()?.id) && failedEdit.title === input.value.trim()) {
+      exitEditMode();
       return;
     }
     void commitTitleEdit();
@@ -872,7 +915,7 @@ async function retryMeetingTranscription() {
     await loadMeetingHistory();
     await selectMeeting(currentMeetingId);
   } catch (error) {
-    addLog(`${first ? 'Transcription' : 'Retry transcription'} failed: ${error.message}`, 'error');
+    reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });
     if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {
       // The attempt may have replaced the audio-only marker; reload before enabling the button again.
       await loadMeetingHistory();
@@ -885,6 +928,20 @@ async function retryMeetingTranscription() {
       applyHistoryRetryButtonState(retryBtn, findMeetingById(currentMeetingId) || meeting);
     }
   }
+}
+
+/** Says that a transcription failed, and names the recording when another one is open by now. */
+function reportFailedTranscription(error, { meetingId, title, runLabel }) {
+  logFailedTranscription(error);
+  const { message, details, endedByPerson } = window.transcriptionErrorHelpers.describeTranscriptionError(error, {
+    lead: String(currentMeetingId) === meetingId ? undefined : `Transcription of "${title}" failed.`, runLabel,
+  });
+  if (!endedByPerson) showAppToast(message, 'error', undefined, { details });
+}
+
+function logFailedTranscription(error) {
+  const { rawErrorText, removePrivatePaths } = window.errorMessageHelpers;
+  addLog(`Transcription failed: ${removePrivatePaths(rawErrorText(error)) || 'no reason given'}`, 'error');
 }
 
 // Copy meeting transcript to clipboard
@@ -905,7 +962,10 @@ function copyMeetingTranscript() {
     }, COPY_SUCCESS_TIMEOUT_MS);
   }).catch(err => {
     console.error('Failed to copy:', err);
-    alert('Failed to copy transcript to clipboard');
+    const { message, details } = window.errorMessageHelpers.describeError(err, {
+      fallback: 'The transcript could not be copied. Try again, or export it as a file.',
+    });
+    showAppToast(message, 'error', undefined, { details });
   });
 }
 
@@ -987,8 +1047,11 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
     } catch (error) {
       console.error('Delete failed:', error);
       restorePlayerAfterFailedDelete(released);
-      addLog(`Error: ${error.message}`, 'error');
-      alert('Could not delete recording: ' + error.message);
+      const { message, details } = window.deleteFailureHelpers.describeFailedDeletes([{ title: meeting?.title || fallbackTitle, error }]);
+      addLog(joinErrorDetails(message, details), 'error');
+      showAppToast(message, 'error', undefined, { details });
+      // A recording that is gone, or partly deleted, must not stand in the list as it was.
+      await reloadHistoryAfterFailure();
     }
   }
 }

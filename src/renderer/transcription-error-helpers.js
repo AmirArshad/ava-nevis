@@ -99,9 +99,12 @@
     [/^This transcript is already saved\.$/],
   ];
 
+  const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2)];
+
   /**
    * `error` is what was stored or thrown. `lead` says what failed and stands before the sentence. `runLabel`
-   * names the engine that a Retry would use. Returns `{ code, known, message, details }` as describeError does.
+   * names the engine that a Retry would use. Returns `{ code, known, message, details }` as describeError does, and
+   * `endedByPerson` when the person cancelled the transcription or deleted the recording.
    */
   function describeTranscriptionError(error, { lead = 'Transcription failed.', runLabel = '' } = {}) {
     const view = describeError(error, {
@@ -110,7 +113,14 @@
     const whole = Object.prototype.hasOwnProperty.call(WHOLE_SENTENCES, view.code)
       || KNOWN_WHOLE_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     const sentence = view.message.replace('{engine}', runLabel || 'a current transcription model');
-    return { code: view.code, known: view.known, message: whole ? sentence : `${lead} ${sentence}`, details: view.details };
+    return {
+      code: view.code,
+      known: view.known,
+      message: whole ? sentence : `${lead} ${sentence}`,
+      // A text of the app that has its own sentence tells nothing more.
+      details: OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error))) ? '' : view.details,
+      endedByPerson: [CANCELLED, WHOLE_SENTENCES.TRANSCRIPTION_DELETED].includes(view.message),
+    };
   }
 
   return { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError };

@@ -8,6 +8,8 @@ const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const retryHelpers = require('../../src/renderer/transcription-retry-helpers');
+const transcriptionErrorHelpers = require('../../src/renderer/transcription-error-helpers');
+const errorMessageHelpers = require('../../src/renderer/error-message-helpers');
 const { resolveParakeetRecordStatus } = require('../../src/renderer/record-banner-helpers');
 
 const appSource = readAppSource();
@@ -35,9 +37,10 @@ function createElement(tagName = 'p') {
     setAttribute: (name, value) => attributes.set(name, String(value)),
     getAttribute: (name) => (attributes.has(name) ? attributes.get(name) : null),
     removeAttribute: (name) => attributes.delete(name),
-    appendChild(child) { this.children.push(child); return child; },
+    appendChild(child) { this.children.push(child); child.parentElement = this; return child; },
     addEventListener() {},
     querySelector(selector) {
+      if (selector === '.error-details') return null;
       assert.equal(selector, '[data-retry-notice="true"]');
       return this.children.find((child) => child.dataset.retryNotice === 'true') || null;
     },
@@ -79,7 +82,11 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
       getElementById: (id) => ({ 'retry-transcription-btn': button, 'meeting-transcript': transcript, ...transcriptActions }[id] || null),
       createElement,
     },
+    createErrorDetails: () => null,
+    showAppToast: noop,
     window: {
+      transcriptionErrorHelpers,
+      errorMessageHelpers,
       electronAPI: {
         getMeeting: async (id) => stored.get(id),
         retryTranscription: (options) => new Promise((resolve, reject) => {
@@ -143,6 +150,9 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   for (const name of [
     'findMeetingById',
     'getRetryNotice',
+    'showRetryNotice',
+    'reportFailedTranscription',
+    'logFailedTranscription',
     'retryTranscriptionAskingFirst',
     'applyTranscriptionQueueState',
     'refreshMeetingDetails',

@@ -72,7 +72,8 @@ test('a cancel, a second start and a recording that is gone are not called faile
   ]) {
     const view = describeTranscriptionError(error);
     assert.match(view.message, expected);
-    assert.equal(view.details, error);
+    assert.equal(view.details, /^[A-Z_]+$/.test(error) ? error : '', 'a text of the app tells nothing more');
+    assert.equal(view.endedByPerson, /cancel|deleted/i.test(error));
   }
 });
 

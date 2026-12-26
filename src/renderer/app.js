@@ -191,6 +191,7 @@ const {
   getHistoryRetryButtonView,
   isFirstTranscription,
   getMeetingTranscriptionStatusMessage,
+  getMeetingTranscriptionStatusView,
   getSummarySetupClarityText,
   isMeetingTranscriptionRetryable,
   hasMeetingTranscript,
