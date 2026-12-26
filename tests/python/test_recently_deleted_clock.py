@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 
 from backend.meeting_manager import MeetingManager
 from meetings import recently_deleted as rd
+from meetings import recently_deleted_clock as rd_clock
 from meetings.recently_deleted_clock import CLOCK_SCHEMA_VERSION, format_utc_iso
 from meetings.recently_deleted_io import CLOCK_FILENAME, ENTRY_FILENAME
 
@@ -372,3 +374,57 @@ def test_nothing_goes_when_the_clock_file_cannot_be_written(tmp_path, monkeypatc
         patch.setattr("meetings.recently_deleted_clock._write_clock_state", lambda *_args: False)
         assert looks(mgr, trash, due + timedelta(days=2)) == []
     assert looks(mgr, trash, due + timedelta(days=2)) == [tok]
+
+
+def test_one_entry_is_judged_alone_exactly_as_among_all_others(monkeypatch):
+    """The list asks for each entry, so its cost must not grow with the others, and its answer must not change."""
+    copied = []
+    real_copy = rd_clock.copy.deepcopy
+
+    def counting_copy(state):
+        copied.append(len(state.clock_start) + len(state.due_first_seen))
+        return real_copy(state)
+
+    monkeypatch.setattr(rd_clock.copy, "deepcopy", counting_copy)
+    rng = random.Random(8)
+    tokens = [f"token{index:03d}" for index in range(12)]
+
+    def moment(spread_days):
+        # Whole hours, so that times are also exactly the same or exactly on a limit.
+        return T0 + timedelta(hours=rng.randint(-24 * spread_days, 24 * spread_days))
+
+    def maybe(value, chance=0.8):
+        return value if rng.random() < chance else None
+
+    def times(spread):
+        return {token: moment(spread) for token in tokens if rng.random() < 0.7}
+
+    seen = set()
+    for _ in range(4000):
+        spread = rng.choice([1, 8, 40, 800])
+        now = moment(spread)
+        state = rd_clock.ClockState(
+            latest_seen_at=maybe(rng.choice([now, moment(spread)]), 0.95),
+            earlier_since=maybe(moment(spread), 0.4),
+            due_first_seen=times(spread),
+            clock_start=times(spread),
+            valid=rng.random() < 0.9,
+        )
+        before = real_copy(state)
+        deleted = {token: moment(spread) for token in tokens}
+        for token in rng.sample(tokens, 3):
+            answer = rd_clock.compute_retention(deleted[token], now, state, token)
+            # What a check at this moment makes of the whole folder says the same about the entry.
+            after, _removable = rd_clock._look(state, deleted, now)
+            shown_at = max(now, after.latest_seen_at)
+            start = min(after.clock_start.get(token, min(deleted[token], shown_at)), shown_at)
+            left = timedelta(days=30) - (shown_at - start)
+            assert answer == ((0, True) if left <= timedelta(0) else (max(1, min(30, -(-left // timedelta(days=1)))), False))
+            seen.add(answer)
+        assert state == before
+    assert len(seen) == 31, "every number of days was seen"
+
+    state = rd_clock.ClockState(latest_seen_at=T0, clock_start={f"entry{index:04d}": T0 for index in range(500)}, valid=True)
+    copied.clear()
+    rd_clock.compute_retention(T0, T0, state, "entry0001")
+    assert copied and max(copied) <= 2

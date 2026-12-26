@@ -239,7 +239,15 @@ def compute_retention(
 
     ``daysLeft`` rounds UP and is 0 only when ``due``.
     """
-    after, _removable = _look(state, {token: deleted_at}, now)
+    # The look copies the state. The other entries have no say in this one, and the list asks for each.
+    own = ClockState(
+        latest_seen_at=state.latest_seen_at,
+        earlier_since=state.earlier_since,
+        due_first_seen={token: state.due_first_seen[token]} if token in state.due_first_seen else {},
+        clock_start={token: state.clock_start[token]} if token in state.clock_start else {},
+        valid=state.valid,
+    )
+    after, _removable = _look(own, {token: deleted_at}, now)
     effective_now = max(now, after.latest_seen_at)
     start = min(after.clock_start.get(token, min(deleted_at, effective_now)), effective_now)
     remaining = RETENTION_SECONDS - (effective_now - start).total_seconds()
