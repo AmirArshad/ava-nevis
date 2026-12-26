@@ -440,6 +440,31 @@ test('the marks of a transcript that is drawn again are watched again, and a wid
   assert.equal(view.follow.hidden, true);
 });
 
+test('a search hit and a citation mark the segment they start at, while the spoken mark and the speaker colours keep their own place', async () => {
+  const ways = {
+    'a search hit': (view, startSec) => view.page.createMeetingListItem({ ...view.stored[0], searchMeta: { bestPassage: { startSec, text: 'Part' } } }).querySelector('.meeting-item-jump-pill').click(),
+    'a citation in Chat': (view, startSec) => view.page.handleChatCitationClick({ meetingId: 'm1', startSec }),
+  };
+  for (const [way, go] of Object.entries(ways)) {
+    const view = await open();
+    const cited = () => view.segments().flatMap((segment, index) => (segment.classList.contains('is-citation-highlight') ? [index] : []));
+    const tones = () => view.segments().map((segment) => segment.querySelector('.history-transcript-speaker').className.match(/speaker-tone-\d/)[0]);
+    const colours = tones();
+    assert.deepEqual(colours.slice(0, 3), ['speaker-tone-1', 'speaker-tone-2', 'speaker-tone-1']);
+    await view.press();
+    view.play(12);
+    go(view, 50);
+    await settle();
+    assert.deepEqual([cited(), view.current(), view.audio.currentTime], [[4], [4], 50], `${way}: the highlight and the sound are at one place`);
+    view.play(53);
+    assert.deepEqual([cited(), view.current()], [[4], [4]], way);
+    view.play(61);
+    assert.deepEqual([cited(), view.current(), view.played()], [[4], [5], [0, 1, 2, 3, 4]], `${way}: playing on moves only the spoken mark`);
+    assert.deepEqual(tones(), colours, way);
+    assert.equal(view.segments()[4].hasAttribute('aria-current'), false);
+  }
+});
+
 test('a voice sample marks nothing, scrolls nothing and does not turn following on', async () => {
   const view = await open();
   let preview = await view.sample();

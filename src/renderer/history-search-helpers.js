@@ -134,60 +134,23 @@
     return list.filter((meeting) => String(meeting && meeting.title ? meeting.title : '').toLowerCase().includes(normalized));
   }
 
-  function resolveSegmentBounds(segment) {
-    if (!segment || typeof segment !== 'object') {
-      return null;
-    }
-    const explicitStart = toFiniteNonNegativeNumber(segment.startSec);
-    const startSec = explicitStart !== null
-      ? explicitStart
-      : parseTimestampStringToSeconds(segment.start);
-    const explicitEnd = toFiniteNonNegativeNumber(segment.endSec);
-    let endSec = explicitEnd !== null
-      ? explicitEnd
-      : parseTimestampStringToSeconds(segment.end);
-
-    if (startSec === null) {
-      return null;
-    }
-    if (endSec === null || endSec < startSec) {
-      endSec = startSec;
-    }
-    return { startSec, endSec };
-  }
-
+  /**
+   * The segment a time belongs to: the last one that has started, also in the pause after it. The mark of the spoken
+   * segment has the same rule (transcript-follow-helpers.js), so a citation and the sound it starts meet at one place.
+   * A time before all of them finds the first, so that a jump always arrives somewhere.
+   */
   function findClosestTranscriptSegmentIndex(segments, targetSec) {
     const target = toFiniteNonNegativeNumber(targetSec);
-    if (!Array.isArray(segments) || segments.length === 0 || target === null) {
-      return -1;
-    }
-
-    let containingIndex = -1;
-    let containingSpanDist = Infinity;
-    let nearestIndex = -1;
-    let nearestDist = Infinity;
-
-    for (let index = 0; index < segments.length; index += 1) {
-      const bounds = resolveSegmentBounds(segments[index]);
-      if (!bounds) {
-        continue;
-      }
-      if (target >= bounds.startSec && target <= bounds.endSec) {
-        const midpoint = (bounds.startSec + bounds.endSec) / 2;
-        const dist = Math.abs(target - midpoint);
-        if (dist < containingSpanDist) {
-          containingSpanDist = dist;
-          containingIndex = index;
-        }
-      }
-      const startDist = Math.abs(bounds.startSec - target);
-      if (startDist < nearestDist) {
-        nearestDist = startDist;
-        nearestIndex = index;
-      }
-    }
-
-    return containingIndex !== -1 ? containingIndex : nearestIndex;
+    if (!Array.isArray(segments) || target === null) return -1;
+    let [found, foundStart] = [-1, -Infinity];
+    let [first, firstStart] = [-1, Infinity];
+    segments.forEach((segment, index) => {
+      const start = toFiniteNonNegativeNumber(segment?.startSec) ?? parseTimestampStringToSeconds(segment?.start);
+      if (start === null) return;
+      if (start <= target && start >= foundStart) [found, foundStart] = [index, start];
+      if (start < firstStart) [first, firstStart] = [index, start];
+    });
+    return found === -1 ? first : found;
   }
 
   return {

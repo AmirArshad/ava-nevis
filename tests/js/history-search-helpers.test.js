@@ -83,7 +83,7 @@ test('fallbackFilterMeetingsByTitle matches case-insensitive titles only', () =>
   assert.deepEqual(fallbackFilterMeetingsByTitle(meetings, 'launch').map((m) => m.id), ['1']);
 });
 
-test('findClosestTranscriptSegmentIndex prefers containing span, supports start string fallback, and rejects null targets', () => {
+test('findClosestTranscriptSegmentIndex reads written times and rejects what is no time', () => {
   const segments = [
     { start: '00:00', end: '00:20' },
     { startSec: null, endSec: null, start: '01:00', end: '01:30' },
@@ -93,12 +93,39 @@ test('findClosestTranscriptSegmentIndex prefers containing span, supports start 
   assert.equal(findClosestTranscriptSegmentIndex(segments, 10), 0);
   assert.equal(findClosestTranscriptSegmentIndex(segments, 75), 1);
   assert.equal(findClosestTranscriptSegmentIndex(segments, 100), 1);
-  assert.equal(findClosestTranscriptSegmentIndex(segments, 150), 2);
-  assert.equal(findClosestTranscriptSegmentIndex(segments, 170), 2);
+  assert.equal(findClosestTranscriptSegmentIndex(segments, 180), 2);
   assert.equal(findClosestTranscriptSegmentIndex(segments, null), -1);
   assert.equal(findClosestTranscriptSegmentIndex(segments, ''), -1);
   assert.equal(findClosestTranscriptSegmentIndex(segments, false), -1);
   assert.equal(findClosestTranscriptSegmentIndex([], 10), -1);
+});
+
+test('a time belongs to the last segment that has started, as the spoken mark does', () => {
+  const { buildTimeline, segmentAt } = require('../../src/renderer/transcript-follow-helpers');
+  const spoken = (starts) => starts.map(([startSec, endSec]) => ({ startSec, endSec }));
+  const cases = {
+    'one after the other, of any length': [[[1200, 1212], [1212, 1228], [1228, 1229]], { 1200: 0, 1211: 0, 1211.9: 0, 1212: 1, 1213: 1, 1228: 2 }],
+    'a pause between them': [[[0, 20], [180, 210]], { 20: 0, 150: 0, 179: 0, 180: 1 }],
+    'equal starts': [[[10, 20], [30, 60], [30, 31], [30, 45], [70, 80]], { 30: 3, 44: 3, 69: 3, 70: 4 }],
+    'one speaks into another': [[[0, 60], [10, 20], [70, 80]], { 9: 0, 15: 1, 50: 1 }],
+    'after the last': [[[0, 5], [5, 9]], { 9: 1, 5000: 1 }],
+    'no order': [[[50, 60], [10, 20]], { 15: 1, 49: 1, 55: 0 }],
+  };
+  for (const [name, [starts, expected]] of Object.entries(cases)) {
+    const segments = spoken(starts);
+    const timeline = buildTimeline(segments);
+    for (const [time, index] of Object.entries(expected)) {
+      assert.equal(findClosestTranscriptSegmentIndex(segments, Number(time)), index, `${name}: ${time}`);
+      assert.equal(timeline.segments[segmentAt(timeline.starts, Number(time))], segments[index], `${name}: ${time} spoken`);
+    }
+  }
+});
+
+test('a time before the first segment finds the first, and a segment without a time is never found', () => {
+  const NONE = { startSec: null, endSec: null };
+  const segments = [NONE, { startSec: 40, endSec: 50 }, NONE, { startSec: 10, endSec: 20 }, { startSec: 20, endSec: 40 }, NONE];
+  assert.deepEqual([0, 9, 10, 20, 45, 99].map((time) => findClosestTranscriptSegmentIndex(segments, time)), [3, 3, 3, 4, 1, 1]);
+  assert.equal(findClosestTranscriptSegmentIndex([NONE, NONE], 10), -1);
 });
 
 test('mergeSearchResultsWithMeetings and fallbackFilterMeetingsByTitle support optional tag filter', () => {
