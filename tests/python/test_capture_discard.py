@@ -206,6 +206,30 @@ def test_a_link_inside_the_capture_is_removed_and_not_followed(capture, monkeypa
     assert (kept / "song.wav").read_bytes() == b"keep"
 
 
+def test_a_manifest_that_can_neither_be_deleted_nor_marked_is_not_offered(capture, monkeypatch):
+    """Another program holds the manifest for the whole discard. It still names audio, and none is left."""
+    recordings = capture.session_dir.parent
+    refuse_in_place(monkeypatch)
+    with monkeypatch.context() as patch:
+        fill_disk(patch)
+        lock_files(patch, "manifest.json")
+        assert mark_capture_discarded_and_cleanup(capture) == capture.session_dir
+    assert state_of(capture.session_dir) == "recording"
+    assert not list(capture.session_dir.glob("*.part"))
+    capture.close()
+    assert nothing_is_offered(recordings)
+    assert not capture.session_dir.exists()
+
+
+def test_a_capture_that_lost_only_a_part_of_its_audio_is_still_offered(capture):
+    recordings = capture.session_dir.parent
+    for name in (*MIC, "mic_0002.pcm.part"):
+        (capture.session_dir / name).unlink()
+    capture.close()
+    assert [item["outputStem"] for item in list_interrupted_captures(recordings)] == ["recording_1"]
+    assert (capture.session_dir / DESKTOP[0]).is_file()
+
+
 @pytest.mark.parametrize("wrong", ["name", "recording", "manifest"])
 def test_a_folder_that_is_not_this_capture_is_left_alone(capture, monkeypatch, tmp_path, wrong):
     if wrong == "name":

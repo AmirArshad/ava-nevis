@@ -635,10 +635,12 @@ def test_approx_bytes_none_when_no_segments(tmp_path):
         mic_frames=4800,
         desktop_frames=None,
     )
-    # Remove segment file so byte estimate is unknown.
+    # Remove segment file so byte estimate is unknown. A file that the manifest does not name yet
+    # is left: a capture without any audio file is not offered at all.
     part = session / "mic_0000.pcm.part"
     if part.exists():
         part.unlink()
+    (session / "mic_0001.pcm.part").write_bytes(b"\x01\x00")
     candidates = list_interrupted_captures(tmp_path)
     assert len(candidates) == 1
     assert candidates[0]["approxBytes"] is None

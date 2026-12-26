@@ -371,12 +371,17 @@ def _has_nothing_to_recover(session_dir: Path) -> bool:
             return True
         if data["state"] not in ("recording", "finalizing", "error"):
             return False
-        if any(type(track["committedFrames"]) is not int or track["committedFrames"] != 0
-               for track in data["tracks"].values()):
+        counts = [track["committedFrames"] for track in data["tracks"].values()]
+        if any(type(count) is not int for count in counts):
             return False
         own = (_CAPTURE_MANIFEST, f"{_CAPTURE_MANIFEST}.tmp", _CAPTURE_LOCK)
-        return all(path.name in own or (path.is_file() and path.stat().st_size == 0)
-                   for path in session_dir.iterdir())
+        entries = list(session_dir.iterdir())
+        # A discard that could write no mark leaves this: the manifest names audio, and no file is there.
+        if all(path.name in own for path in entries):
+            return True
+        if any(counts):
+            return False
+        return all(path.is_file() and path.stat().st_size == 0 for path in entries if path.name not in own)
     except (OSError, UnicodeError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
