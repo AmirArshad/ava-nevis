@@ -99,8 +99,8 @@
 
     const sizeText = formatBytesSafe(formatBytes, recoveryState.totals?.approxBytes);
     const body = count === 1
-      ? 'AvaNevis closed before saving this recording. Your audio is still on disk and can be recovered into History.'
-      : `AvaNevis closed before saving ${count} recordings. Your audio is still on disk and can be recovered into History.`;
+      ? 'This recording was not saved. Your audio is still on disk and can be recovered into History.'
+      : `${count} recordings were not saved. Your audio is still on disk and can be recovered into History.`;
 
     let detail = `Interrupted recordings: ${count}`;
     if (sizeText) {

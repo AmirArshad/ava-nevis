@@ -44,7 +44,7 @@ test('prompt visible only when available and promptEligible', () => {
   const shown = getRecoveryPromptView(oneCandidate, formatBytes);
   assert.equal(shown.visible, true);
   assert.equal(shown.title, 'Finish an interrupted recording?');
-  assert.match(shown.body, /this recording/);
+  assert.equal(shown.body, 'This recording was not saved. Your audio is still on disk and can be recovered into History.');
   assert.match(shown.detail, /Interrupted recordings: 1/);
   assert.match(shown.detail, /45 MB/);
   assert.equal(shown.primaryLabel, 'Recover Now');
@@ -63,7 +63,7 @@ test('prompt plural copy uses totals.count', () => {
     totals: { count: 2, approxBytes: 90 * 1024 * 1024 },
     candidates: [oneCandidate.candidates[0], oneCandidate.candidates[0]],
   }, formatBytes);
-  assert.match(view.body, /2 recordings/);
+  assert.equal(view.body, '2 recordings were not saved. Your audio is still on disk and can be recovered into History.');
   assert.match(view.detail, /Interrupted recordings: 2/);
 });
 
