@@ -531,7 +531,6 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   pythonConfig,
   getBackendModuleArgs,
   collectPythonProcessOutput,
-  appendSpawnLogBuffer,
   assertTrustedRendererSender,
   sanitizeTranscriptionError,
   getRecordingsDir,

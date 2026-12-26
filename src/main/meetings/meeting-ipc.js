@@ -5,10 +5,26 @@
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { isCanonicalSpeakerKey, normalizeSpeakerName } = require('../../renderer/speaker-label-helpers');
 
+/**
+ * What the delete says about the files. The recording is gone when Python ends well, so an answer that
+ * cannot be read is no failure: then the counts are null, for "not known".
+ */
+function readDeleteOutcome(processOutput) {
+  let answer = null;
+  try {
+    processOutput.assertStdoutWithinLimit();
+    answer = JSON.parse(processOutput.getStdout());
+  } catch (error) {
+    console.warn('Could not read what a delete left:', error.message);
+  }
+  const count = (key) => (Number.isInteger(answer?.[key]) ? answer[key] : null);
+  return { success: true, filesLeft: count('filesLeft'), filesKept: count('filesKept'), filesShared: count('filesShared') };
+}
+
 function registerMeetingIpc(ipcMain, context) {
   const {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
-    appendSpawnLogBuffer, assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
+    assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
     scanRecordings, listMeetings, getMeeting, getLibraryAttention,
   } = context;
@@ -21,7 +37,8 @@ function registerMeetingIpc(ipcMain, context) {
   ipcMain.handle('get-meeting', async (event, meetingId, options) => getMeeting(meetingId, { textLanguage: options?.textLanguage === true }));
 
   /**
-   * Delete a meeting
+   * Delete a meeting. The reply counts the files that a later scan removes, that stay, and that another
+   * recording uses.
    */
   ipcMain.handle('delete-meeting', async (event, meetingId) => {
     assertTrustedRendererSender(event);
@@ -49,18 +66,14 @@ function registerMeetingIpc(ipcMain, context) {
           id
         ]), { cwd: pythonConfig.backendPath });
 
-        let errorOutput = '';
-
-        python.stderr.on('data', (data) => {
-          errorOutput = appendSpawnLogBuffer(errorOutput, data);
-        });
+        const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 
         python.on('close', (code) => {
           if (code === 0) {
             notifyMeetingsMutated({ action: 'delete', meetingId: id });
-            resolve({ success: true });
+            resolve(readDeleteOutcome(processOutput));
           } else {
-            const errorMsg = errorOutput.trim() || 'Unknown error';
+            const errorMsg = processOutput.getStderr().trim() || 'Unknown error';
             reject(new Error(`Failed to delete meeting: ${errorMsg}`));
           }
         });

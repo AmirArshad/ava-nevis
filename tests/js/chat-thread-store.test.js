@@ -381,3 +381,15 @@ test('chat thread store supports scope.type = none, chatMode, direct_full, and p
     tags: [],
   });
 });
+
+test('the list of chats says which recordings each one cites', async () => {
+  const store = makeStore(makeTempDir('avanevis-chat-cited-'));
+  const citation = (evidenceId, meetingId) => ({ evidenceId, meetingId, excerpt: 'words' });
+  const cited = await store.createThread({});
+  await store.appendTurn(cited.id, { question: 'One?', answerMarkdown: 'Yes [E1].', citations: [citation('E1', 'm1'), citation('E2', 'm2')] });
+  await store.appendTurn(cited.id, { question: 'Two?', answerMarkdown: 'Yes [E1].', citations: [citation('E1', 'm1')] });
+  const asked = await store.createThread({ scope: { type: 'selected_meetings', meetingIds: ['m3'] } });
+  await store.appendTurn(asked.id, { question: 'Three?', status: 'insufficient_evidence', answerMarkdown: 'No.', inspectedSources: [citation('E1', 'm3')] });
+  const listed = Object.fromEntries((await store.listThreads()).map((thread) => [thread.id, thread.citedMeetingIds]));
+  assert.deepEqual(listed, { [cited.id]: ['m1', 'm2'], [asked.id]: [] });
+});

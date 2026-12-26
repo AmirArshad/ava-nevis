@@ -270,6 +270,8 @@ function summarizeThread(thread) {
     modelId: thread.modelId || null,
     messageCount: messages.length,
     lastMessagePreview: preview,
+    // Whose words the answers keep, also after the recording was deleted.
+    citedMeetingIds: [...new Set(messages.flatMap((message) => message.citations || []).map(({ meetingId }) => meetingId))],
   };
 }
 

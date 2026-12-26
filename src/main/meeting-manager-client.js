@@ -34,7 +34,6 @@ const RACY_MTIME_WINDOW_MS = 25;
  * @param {object} deps.pythonConfig
  * @param {Function} deps.getBackendModuleArgs
  * @param {Function} deps.collectPythonProcessOutput
- * @param {Function} deps.appendSpawnLogBuffer
  * @param {Function} deps.assertTrustedRendererSender
  * @param {Function} deps.sanitizeTranscriptionError
  * @param {Function} deps.getRecordingsDir
@@ -69,7 +68,6 @@ function createMeetingManagerClient(deps) {
     pythonConfig,
     getBackendModuleArgs,
     collectPythonProcessOutput,
-    appendSpawnLogBuffer,
     assertTrustedRendererSender,
     sanitizeTranscriptionError,
     getRecordingsDir,
@@ -848,7 +846,7 @@ function createMeetingManagerClient(deps) {
   function registerIpc(ipcMain) {
     registerMeetingIpc(ipcMain, {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
-      appendSpawnLogBuffer, assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
+      assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
       scanRecordings, listMeetings, getMeeting, getLibraryAttention,
     });
