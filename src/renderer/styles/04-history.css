@@ -268,6 +268,147 @@
   }
 }
 
+/* Recently Deleted, in the place of the open recording. The scripts of the recording set "display" on the
+   elements behind it at any time, so only !important keeps those out of sight. */
+.shows-recently-deleted > :not(.recently-deleted) {
+  display: none !important;
+}
+
+.recently-deleted {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 24px;
+  overflow-y: auto;
+}
+
+.recently-deleted-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+/* The faces of a page title and of the names of recordings, see .meeting-item-title. */
+.recently-deleted-heading,
+.recently-deleted-title {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-feature-settings: normal;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-primary);
+}
+
+.recently-deleted-heading {
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.recently-deleted-title {
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.recently-deleted-title:dir(rtl) {
+  font-family: var(--font-reading-rtl);
+}
+
+.recently-deleted-intro,
+.recently-deleted-facts,
+.recently-deleted-unreadable,
+.recently-deleted-note-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.recently-deleted-intro {
+  margin: 4px 0 12px;
+}
+
+.recently-deleted-intro[hidden],
+.recently-deleted-action[hidden] {
+  display: none;
+}
+
+.recently-deleted-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Without room for both the buttons move together below the words. */
+.recently-deleted-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  box-sizing: border-box;
+  min-height: 58px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.recently-deleted-words {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.recently-deleted-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.recently-deleted-action[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.recently-deleted-unreadable {
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.recently-deleted-note {
+  padding-top: 12px;
+}
+
+.recently-deleted-note.is-empty {
+  padding: 72px 16px;
+  text-align: center;
+}
+
+.recently-deleted-note-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.recently-deleted-note.is-failed > .btn {
+  margin-top: 12px;
+}
+
+.recently-deleted-back {
+  display: none;
+  margin: 0 0 8px -11px;
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (max-width: 900px) {
+  .recently-deleted {
+    padding-inline: 16px;
+  }
+
+  .recently-deleted-back {
+    display: inline-flex;
+  }
+}
+
 .history-sidebar {
   background: var(--surface-1);
   border: 1px solid var(--hairline);
