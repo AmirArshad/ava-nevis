@@ -606,6 +606,7 @@ async function stopRecording() {
           : 'Starting transcription for recovered recording…');
         await transcribeAudio({
           stopErrorNote: result.message || result.code || 'Recording saved with processing errors.',
+          stopError: result,
           transcriptionSelection: activeRecordingTranscriptionSelection,
           skipTranscription: recordAudioOnly,
         });
@@ -684,7 +685,7 @@ async function stopRecording() {
  */
 function withPlainReason(failure, sentence, ...after) {
   const { reason, details } = window.recordingOutcomeHelpers.describeRecordingReason(failure);
-  return { words: [sentence, reason, ...after].filter(Boolean).join(' '), details: details === sentence ? '' : details };
+  return { words: [sentence, reason, ...after].filter(Boolean).join(' '), reason, details: details === sentence ? '' : details };
 }
 
 function reportUnsavedRecording(failure, epoch) {
@@ -895,7 +896,7 @@ async function transcribeAudio(options = {}) {
     ? (capturedSelection?.modelId === 'qwen3-asr-1.7b' ? 'Qwen3-ASR 1.7B' : 'Qwen3-ASR 0.6B')
     : 'Parakeet v3';
   const stopErrorNote = typeof options.stopErrorNote === 'string' ? options.stopErrorNote : '';
-  const { endReason } = options;
+  const { endReason, stopError = null } = options;
 
   const selection = isSupportedTranscriptionLanguage(language, capturedEngine) ? { ok: true } : { ok: false };
   if (!selection.ok) {
@@ -980,7 +981,7 @@ async function transcribeAudio(options = {}) {
     setRecordingState('idle');
     showStoppedRecording(meeting, {
       endReason,
-      stopErrorNote,
+      stopError,
       transcript: window.recordingOutcomeHelpers.resolveTranscriptOutcome({
         meeting, enqueued: result.enqueued === true, audioOnly: savedAudioOnly, request: capturedSelection,
       }),
@@ -1039,6 +1040,7 @@ async function transcribeAudio(options = {}) {
     if (isInHistory) {
       showStoppedRecording(error.meeting, {
         endReason,
+        stopError,
         transcript: error.code === 'TRANSCRIPTION_ALREADY_IN_FLIGHT' ? null : { state: 'not-queued' },
       });
     }
@@ -1048,13 +1050,15 @@ async function transcribeAudio(options = {}) {
 }
 
 /** The outcome of a stop, once the recording is in History. */
-function showStoppedRecording(meeting, { endReason = '', stopErrorNote = '', transcript = null }) {
+function showStoppedRecording(meeting, { endReason = '', stopError = null, transcript = null }) {
+  const problem = stopError ? withPlainReason(stopError, 'Something went wrong while saving the recording.') : null;
   showSavedRecording(meeting, {
-    endedEarly: Boolean(endReason), endReason, hasErrors: Boolean(stopErrorNote), durationSeconds: currentRecordingDurationSeconds, transcript,
+    endedEarly: Boolean(endReason), endReason, hasErrors: Boolean(problem), errorReason: problem?.reason, durationSeconds: currentRecordingDurationSeconds, transcript,
   });
-  if (stopErrorNote) {
-    const told = withPlainReason(stopErrorNote, 'Something went wrong while saving the recording.');
-    setTranscriptMessage(told.words, true, told.details);
+  if (problem) {
+    // The line says it. A message only when the line is not in sight.
+    addLog([problem.words, problem.details].filter(Boolean).join(' '), 'error');
+    if (!isRecordScreenShown()) showRecordingFailure(problem.words, problem.details);
   } else if (endReason) {
     const reasonShown = window.recordingOutcomeHelpers.END_REASONS.has(endReason);
     alertRecordingEndedEarly(reasonShown

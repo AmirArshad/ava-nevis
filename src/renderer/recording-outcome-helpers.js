@@ -135,12 +135,13 @@
   }
 
   /** The parts of the result line for a recording that is in History. What is not known is left out. */
-  function describeSavedRecording({ endedEarly = false, endReason = '', hasErrors = false, durationSeconds = 0, transcript = null } = {}) {
+  function describeSavedRecording({ endedEarly = false, endReason = '', hasErrors = false, errorReason = '', durationSeconds = 0, transcript = null } = {}) {
     const seconds = Number(durationSeconds);
     return {
       title: `${endedEarly ? 'Recording ended early and was saved' : 'Recording saved'}${hasErrors ? ' with errors' : ''}`,
       duration: Number.isFinite(seconds) && seconds >= 1 ? formatElapsedDuration(seconds) : '',
-      details: [endedEarly ? END_REASONS.get(endReason) : '', describeTranscript(transcript)].filter(Boolean),
+      // What went wrong comes first, and is not said again as the reason why it ended early.
+      details: [...new Set([errorReason, endedEarly ? END_REASONS.get(endReason) : ''].filter(Boolean)), describeTranscript(transcript)].filter(Boolean),
     };
   }
 

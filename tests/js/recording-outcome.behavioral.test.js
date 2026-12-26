@@ -86,8 +86,8 @@ test('"saved" is not shown before the library has answered', async () => {
   for (const [name, stop, text, toasts] of [
     ['a normal stop', STOPPED, `Recording saved · 42:10 · ${WAITING}`, []],
     ['ended early', { ...STOPPED, endReason: 'DESKTOP_ONLY_SOURCE_LOST' }, `Recording ended early and was saved · 42:10 · Desktop audio was lost. · ${WAITING}`, []],
-    ['with errors', { ...STOPPED, success: false, message: 'Mixing failed.' }, `Recording saved with errors · 42:10 · ${WAITING}`,
-      [['error', 'Something went wrong while saving the recording.']]],
+    // The line tells it, and nothing else does.
+    ['with errors', { ...STOPPED, success: false, message: 'Mixing failed.' }, `Recording saved with errors · 42:10 · ${WAITING}`, []],
   ]) {
     let answer;
     const page = open({ stop, finalize: () => new Promise((resolve) => { answer = resolve; }) });
@@ -742,4 +742,19 @@ test('a recorder log, a Python exception, an Errno, a prefix and a home path rea
     assert.match(page.details.at(-1), /Traceback[\s\S]*\[Errno 28\]/, name);
     assert.doesNotMatch(page.details.at(-1), /Jane|jane|invoking/, name);
   }
+});
+
+test('a recording that was saved while something went wrong is told once: in the line, or in a message on another screen', async () => {
+  const stop = { ...STOPPED, success: false, code: 'RECORDER_FAILED', message: "Recorder failed: [Errno 28] No space left on device: '/home/jane/a.opus'" };
+  const line = `Recording saved with errors · 42:10 · Storage is full. · ${WAITING}`;
+  for (const [recordShown, toasts] of [[true, []], [false, [['error', 'Something went wrong while saving the recording. Storage is full.']]]]) {
+    const page = open({ stop, recordShown });
+    await page.stop();
+    assert.deepEqual([page.text(), page.toasts], [line, toasts], String(recordShown));
+    assert.match(page.byId('progress-log').textContent, /\[Errno 28\] No space left on device/);
+  }
+  // A recording that could also not be queued keeps the reason in its line.
+  const unqueued = open({ stop, finalize: { success: false, code: 'TRANSCRIPTION_ADMISSION_FAILED', error: 'The queue is closed.', meeting: SAVED } });
+  await unqueued.stop();
+  assert.equal(unqueued.text(), 'Recording saved with errors · 42:10 · Storage is full. · Transcription did not start.');
 });
