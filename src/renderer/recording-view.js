@@ -110,6 +110,7 @@ async function closeRecording() {
   const selection = ++meetingSelectionRequestEpoch;
   await historySpeakers?.flushPendingSaves();
   if (selection !== meetingSelectionRequestEpoch) return;
+  historySpeakers?.reportLostNames();
   document.dispatchEvent(new Event('history-selection-changed'));
   const takesFocus = isFocusOfOpenRecording();
   forgetOpenRecording();
@@ -140,6 +141,7 @@ function focusHomeRow(meetingId, place = 0) {
 function forgetOpenRecording() {
   closeActiveTagPopover();
   closeRecordingMenu();
+  closeInlineTitleEditor({ headingId: 'meeting-title', editBtnId: 'meeting-title-edit', formId: 'meeting-title-edit-form' });
   setMeetingAudioSource(null);
   setRecordingViewOpen(false);
   currentMeetingId = null;

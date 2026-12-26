@@ -280,3 +280,30 @@ test('the end of a job is said once, never a step of it', () => {
 test('in a low and narrow window the open recording can be read, the recorder stays where it is and Back takes the heading line', () => {
   assert.deepEqual(journey('lowAndNarrow'), { controlsStay: true, high: true, header: false, back: true, overflow: [0, 0] });
 });
+
+test('a held Enter does not press what takes the place of the button: in a row of Home and at the menu', () => {
+  assert.deepEqual(journey('holdingEnterInARow'), { name: 'Retry transcription', focus: 'activity-row-open', row: 'r3' });
+  assert.deepEqual(journey('holdingEnterInTheMenu'), { open: false, renaming: false });
+});
+
+test('a text that is finished while its recording is still read during a capture is offered, and comes with the end of the capture', () => {
+  assert.deepEqual(journey('finishingWhileItIsRead'), { held: ['The transcript is ready.', '[Show transcript]'], after: [] });
+});
+
+test('a retry that answers after its text was shown leaves the text alone, and Summary waits while it runs', () => {
+  assert.deepEqual(journey('answerAfterTheText'), {
+    summary: 'A summary needs a transcript. You can make one after transcription finishes.', says: [], sameText: true,
+  });
+});
+
+test('a speaker name that could not be stored is said when its recording is left', () => {
+  const closed = journey('losingANameByClosing');
+  const other = journey('losingANameByOpeningAnother');
+  assert.deepEqual([closed.open, other.open], [null, 'r1']);
+  for (const { message } of [closed, other]) assert.match(message, /Maya.*Recording 2/);
+});
+
+test('closing a recording closes its title field, and nothing can be copied before the text is there', () => {
+  assert.deepEqual(journey('closingAfterAFailedTitle'), { open: null, editor: false });
+  assert.deepEqual(journey('copyingWhileItIsRead'), { during: true, after: false });
+});

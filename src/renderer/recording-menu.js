@@ -122,7 +122,8 @@ function setupRecordingMenu() {
       handleRecordingMenuKey(event);
     } else if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      openRecordingMenu();
+      // A key that is still held after an item was chosen does not open the menu again.
+      if (!event.repeat) openRecordingMenu();
     }
   });
   list.addEventListener('keydown', handleRecordingMenuKey);

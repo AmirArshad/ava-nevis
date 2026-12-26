@@ -220,6 +220,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   if (historySpeakers) {
     await historySpeakers.flushPendingSaves();
     if (selectionEpoch !== meetingSelectionRequestEpoch) return;
+    historySpeakers?.reportLostNames();
   }
 
   if (currentMeetingId !== null && String(currentMeetingId) !== targetId) {
@@ -289,6 +290,7 @@ function showTranscriptLoading() {
   delete transcriptEl.dataset.markdown;
   clearElement(transcriptEl);
   transcriptEl.appendChild(loading);
+  document.getElementById('copy-transcript-btn').disabled = true;
   document.getElementById('history-transcript-panel')?.classList.add('is-loading-transcript', 'is-missing-transcript');
 }
 
@@ -317,6 +319,13 @@ async function showFinishedTranscription(meetingId, status = 'ready') {
     heldTranscriptId = String(meetingId);
     refreshCurrentMeetingAudioOnlyUI();
   }
+}
+
+/** Whether the result of the last transcription is on the page: the queue can say that it is ready before the retry answers. */
+function isResultDrawn(meetingId) {
+  const { loading, attempt } = document.getElementById('meeting-transcript').dataset;
+  return String(currentMeetingId) === meetingId && !loading && Boolean(attempt)
+    && attempt === findMeetingById(meetingId)?.transcriptionResult?.attemptId;
 }
 
 /** Whether a transcription holds the recording: the queue's or one of this pane. One that only waits can be started. */
@@ -401,6 +410,7 @@ function createTranscriptState(meetingId, { message, details, action, isError })
 
 async function refreshMeetingDetails(targetId) {
   const requestEpoch = ++meetingDetailRequestEpoch;
+  const wasHeld = heldTranscriptId === targetId;
   const isLate = () => currentMeetingId !== targetId || requestEpoch !== meetingDetailRequestEpoch;
   try {
     const fullMeeting = typeof fetchMeetingDetailsCoalesced === 'function'
@@ -409,6 +419,8 @@ async function refreshMeetingDetails(targetId) {
 
     if (isLate()) return fullMeeting || null;
     if (!fullMeeting) throw new Error('Recording was not found.');
+    // A transcription that ended while this was read is not in it: its text still waits for a click.
+    if (wasHeld && heldTranscriptId === targetId) heldTranscriptId = null;
     keepTranscriptFocus(() => drawMeetingDetails(targetId, fullMeeting));
     return fullMeeting;
   } catch (error) {
@@ -425,13 +437,14 @@ function clearTranscriptPlace() {
   delete transcriptEl.dataset.loading;
   delete transcriptEl.dataset.unreadable;
   delete transcriptEl.dataset.markdown;
+  delete transcriptEl.dataset.attempt;
   clearElement(transcriptEl);
   document.getElementById('history-transcript-panel')?.classList.remove('is-loading-transcript');
   return transcriptEl;
 }
 
 function drawMeetingDetails(targetId, fullMeeting) {
-  if (heldTranscriptId === targetId) heldTranscriptId = null;
+  const held = heldTranscriptId === targetId;
   applyTagPillView(
     document.getElementById('meeting-tag-btn'),
     document.getElementById('meeting-tag-btn-label'),
@@ -439,8 +452,9 @@ function drawMeetingDetails(targetId, fullMeeting) {
   );
   updateSummaryLanguageCaptions(fullMeeting);
   if (typeof renderRecordingFacts === 'function') renderRecordingFacts(fullMeeting);
-  updateTranscriptActions(fullMeeting);
+  updateTranscriptActions(fullMeeting, { held: held && !hasMeetingTranscript(fullMeeting) });
   const transcriptEl = clearTranscriptPlace();
+  transcriptEl.dataset.attempt = fullMeeting.transcriptionResult?.attemptId || '';
 
   const transcript = String(fullMeeting.transcript || '');
   if (hasMeetingTranscript(fullMeeting)) {
@@ -1025,7 +1039,8 @@ async function retryMeetingTranscription() {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
-    await showFinishedTranscription(meetingId);
+    if (isResultDrawn(meetingId)) refreshCurrentMeetingAudioOnlyUI();
+    else await showFinishedTranscription(meetingId);
   } catch (error) {
     panelTranscriptions.delete(meetingId);
     reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });

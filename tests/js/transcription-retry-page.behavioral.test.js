@@ -456,7 +456,10 @@ test('Summary, Chat, Copy and Export ask to transcribe a recording that waits fo
 
   const late = open({ meeting: waiting(), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await late.page.selectMeeting('7');
+  assert.deepEqual(reasons(late), all('transcribe'), 'nothing is on its way before the queue has it');
+  late.page.applyTranscriptionQueueState(queued());
   assert.deepEqual(reasons(late), all('pending'));
+  late.page.applyTranscriptionQueueState({ jobs: [], waitingForUser: [], busyCount: 0, seq: 2 });
   late.status({ status: 'not-installed' }, QWEN_READY);
   assert.deepEqual(reasons(late), all('transcribe'));
 

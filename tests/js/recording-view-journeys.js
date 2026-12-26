@@ -125,6 +125,31 @@ const tools = {
     button.focus();
     button.click();
   },
+  /** Answers of the main process that differ from the usual ones. */
+  answerWith: function answerWith(answers) {
+    const usual = window.electronAPI;
+    Object.defineProperty(window, 'electronAPI', { configurable: true, value: new Proxy({}, { get: (_, name) => answers[name] || usual[name] }) });
+    return usual;
+  },
+  /** One repeat of a held Enter: the keydown, and the click that the browser makes of it on a button. */
+  repeatEnter: function repeatEnter() {
+    const { activeElement } = document;
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat: true });
+    if (activeElement.dispatchEvent(event) && activeElement.tagName === 'BUTTON' && !activeElement.disabled) activeElement.click();
+  },
+  /** Types a name that cannot be stored, and leaves the recording. */
+  closingAfterAFailedName: async function closingAfterAFailedName(leave) {
+    await openOnHome('r2');
+    answerWith({ updateMeeting: async () => { throw new Error('EACCES'); } });
+    document.getElementById('history-transcript-tab-btn').click();
+    if (document.getElementById('history-speaker-toggle').getAttribute('aria-expanded') !== 'true') document.getElementById('history-speaker-toggle').click();
+    const field = document.querySelector('#history-speaker-rows input');
+    field.focus();
+    field.value = 'Maya';
+    await leave();
+    await pause(100);
+    return { open: currentMeetingId, message: document.getElementById('app-toast')?.textContent || '' };
+  },
   reads: function reads(id) { return callsOf('getMeeting').filter(([, asked]) => asked === id).length; },
   callsOf: function callsOf(...names) {
     return window.__recordingView.calls.filter(([name]) => names.includes(name));
@@ -806,7 +831,112 @@ async function escapeInTheUpdatePopover() {
   return currentMeetingId;
 }
 
+/** "Retry transcription" of a row becomes Cancel while the key is still held. */
+async function holdingEnterInARow() {
+  await change('r3', { transcriptionStatus: 'failed', transcriptionError: 'boom' });
+  await goTo('record');
+  const action = document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-action');
+  const name = action.textContent;
+  action.focus();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'queued' }]);
+  return { name, focus: document.activeElement.className, row: document.activeElement.closest('.activity-row')?.dataset.meetingId };
+}
+
+async function holdingEnterInTheMenu() {
+  await openOnHome('r2');
+  menuButton().focus();
+  for (let n = 0; n < 4; n += 1) repeatEnter();
+  await pause(60);
+  return { open: recordingMenu.open, renaming: isHistoryTitleEditorOpen() };
+}
+
+/** The job ends while the recording is still being read, so that read has the old state. */
+async function finishingWhileItIsRead() {
+  const stored = window.__recordingView.library.get('r3');
+  const { transcript } = window.__recordingView.library.get('r2');
+  Object.assign(stored, { transcriptionStatus: 'pending', transcriptionError: undefined, transcript: '' });
+  await loadMeetingHistory();
+  await goTo('record');
+  setRecordingState('recording');
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  let slow = true;
+  const usual = answerWith({
+    getMeeting: async (id) => { const answer = structuredClone(await usual.getMeeting(id)); if (slow) await pause(200); return answer; },
+  });
+  document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open').click();
+  await pause(60);
+  slow = false;
+  Object.assign(stored, { transcriptionStatus: 'completed', transcript });
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await until(() => !document.getElementById('meeting-transcript').dataset.loading, 'the read');
+  await pause(60);
+  const held = says();
+  setRecordingState('stopping');
+  setRecordingState('idle');
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text after the capture');
+  return { held, after: says() };
+}
+
+/** The queue says that a retry of the pane is ready, the text is shown on request, and then the retry answers. */
+async function answerAfterTheText() {
+  const stored = window.__recordingView.library.get('r3');
+  let answer;
+  answerWith({ retryTranscription: () => new Promise((resolve) => { answer = resolve; }) });
+  setRecordingState('recording');
+  await openWithoutSegments('r3');
+  pressNamed('Retry transcription');
+  await until(() => answer, 'the retry');
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  const summary = document.getElementById('meeting-summary').textContent.trim();
+  Object.assign(stored, {
+    transcriptionStatus: 'completed', transcriptionError: undefined, transcript: window.__recordingView.library.get('r2').transcript,
+    transcriptionResult: { attemptId: 'the-new-one' },
+  });
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await until(() => says().includes('[Show transcript]'), 'the held text');
+  pressNamed('Show transcript');
+  await until(() => document.querySelector('.history-transcript-segment'), 'the text');
+  const first = document.querySelector('.history-transcript-segment');
+  answer({ success: true });
+  await pause(150);
+  return { summary, says: says(), sameText: first === document.querySelector('.history-transcript-segment') };
+}
+
+async function losingANameByClosing() {
+  return closingAfterAFailedName(async () => { document.activeElement.blur(); await closeRecording(); });
+}
+async function losingANameByOpeningAnother() {
+  return closingAfterAFailedName(async () => { document.activeElement.blur(); await selectMeeting('r1'); });
+}
+
+async function closingAfterAFailedTitle() {
+  await openOnHome('r2');
+  answerWith({ updateMeeting: async () => { throw new Error('EACCES'); } });
+  document.getElementById('meeting-title-edit').click();
+  const input = document.getElementById('meeting-title-input');
+  await until(() => document.activeElement === input, 'the field');
+  input.value = 'New name';
+  document.getElementById('meeting-title-edit-form').requestSubmit();
+  await pause(100);
+  // The message about it has buttons, and the editor stays open for whoever comes back from them.
+  document.querySelector('#app-toast button').focus();
+  await closeRecording();
+  return { open: currentMeetingId, editor: isHistoryTitleEditorOpen() };
+}
+
+async function copyingWhileItIsRead() {
+  const usual = answerWith({ getMeeting: async (id) => { await pause(150); return usual.getMeeting(id); } });
+  document.querySelector('.activity-row[data-meeting-id="r2"] .activity-row-open').click();
+  await pause(60);
+  const button = document.getElementById('copy-transcript-btn');
+  const during = button.disabled;
+  await until(() => document.querySelector('.history-transcript-segment'), 'the text');
+  return { during, after: button.disabled };
+}
+
 module.exports = {
+  holdingEnterInARow, holdingEnterInTheMenu, finishingWhileItIsRead, answerAfterTheText, losingANameByClosing,
+  losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
   openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,

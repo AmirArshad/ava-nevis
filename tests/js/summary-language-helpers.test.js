@@ -586,7 +586,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       closeActiveTagPopover() {},
       closeRecordingMenu() {},
       recordingView: { panes: null },
-    }, deleteMethod, 'forgetOpenRecording', 'setRecordingViewOpen', 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
+    }, deleteMethod, 'forgetOpenRecording', 'closeInlineTitleEditor', 'setRecordingViewOpen', 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
     'whileDeleting', 'deleteAgreedMeetings');
     await context[deleteMethod](meetingId);
     assert.equal(context.currentMeetingId, null);

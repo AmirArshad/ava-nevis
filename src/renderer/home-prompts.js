@@ -97,7 +97,7 @@ function updateTranscriptActions(meeting, { loaded = true, held = false } = {}) 
   currentMeetingTranscriptGate = getTranscriptActionGate(meeting, {
     loaded,
     held,
-    waitsForUser,
+    running: isTranscriptionRunning(meeting),
     retryAvailable: !isMeetingTranscriptionRetryable(meeting)
       || (waitsForUser ? retry.available : canStillBeTranscribed(meeting, retry)),
     ...(audioOnly ? { audioOnlyState: getAudioOnlyTranscriptionState(meeting) } : {}),

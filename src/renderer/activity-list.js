@@ -257,12 +257,15 @@ function getActivityFocus() {
   return {
     element,
     id: element.closest('.activity-row')?.dataset.meetingId,
-    isAction: element.classList.contains('activity-row-action'),
+    action: element.classList.contains('activity-row-action') ? element.textContent : '',
     order: [...activityListEl.querySelectorAll('.activity-row')].map((row) => row.dataset.meetingId),
   };
 }
 
-/** Back to the same button of the same row. A row that is gone hands it to its neighbour, never to an action. */
+/**
+ * Back to the same button of the same row. An action that became another one hands it to the row, because a key that is
+ * still held would press it. A row that is gone hands it to its neighbour, never to an action.
+ */
 function restoreActivityFocus(focus) {
   if (!focus) return;
   let target = activityListEl.contains(focus.element) ? focus.element : null;
@@ -271,8 +274,8 @@ function restoreActivityFocus(focus) {
     const at = focus.order.indexOf(focus.id);
     for (const id of [focus.id, ...focus.order.slice(at + 1), ...focus.order.slice(0, at).reverse()]) {
       const row = rows.find((item) => item.dataset.meetingId === id);
-      const action = id === focus.id && focus.isAction ? row?.querySelector('.activity-row-action') : null;
-      target = action && !action.disabled ? action : row?.querySelector('.activity-row-open');
+      const action = id === focus.id && focus.action ? row?.querySelector('.activity-row-action') : null;
+      target = action && !action.disabled && action.textContent === focus.action ? action : row?.querySelector('.activity-row-open');
       if (target) break;
     }
   }

@@ -309,6 +309,15 @@ function renderHistorySpeakers(meeting, segments) {
     async flushPendingSaves() {
       while (pendingSaves.size) await Promise.all(pendingSaves);
     },
+    /** For when the panel goes away, with the names that it could not store. */
+    reportLostNames() {
+      if (!state.hasSaveError) return;
+      for (const [speaker, field] of state.fields) {
+        const name = normalizeSpeakerName(field.value);
+        if (name === (state.names[speaker] || '')) continue;
+        showRecordingAlert(describeLostSpeakerName({ speaker, name, recordingTitle: meeting.title }));
+      }
+    },
     names: meeting.ai?.diarization?.speakerNames || {},
     fields: new Map(),
     requestedNames: new Map(),

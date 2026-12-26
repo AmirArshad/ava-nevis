@@ -128,21 +128,19 @@
   /**
    * Whether Summary, Chat, Copy and Export have a transcript to work on. `loaded` is false while
    * only the list row is known: a row that is not transcribed yet stays blocked until then.
-   * `waitsForUser` marks a waiting recording that only starts when the user asks for it.
+   * `running` marks one that is being transcribed or stands in the queue.
    * `held` marks one whose finished transcript is not shown yet.
    */
-  function getTranscriptActionGate(meeting, { loaded = true, retryAvailable = true, audioOnlyState = '', waitsForUser = false, held = false } = {}) {
+  function getTranscriptActionGate(meeting, { loaded = true, retryAvailable = true, audioOnlyState = '', running = false, held = false } = {}) {
     let state = 'none';
     if (held) {
       state = 'held';
     } else if (hasMeetingTranscript(meeting) || (!loaded && !isMeetingTranscriptionRetryable(meeting))) {
       state = 'available';
-    } else if (audioOnlyState === 'transcribing') {
+    } else if (running || audioOnlyState === 'transcribing') {
       state = 'pending';
     } else if (!retryAvailable || audioOnlyState === 'unsupported') {
       state = 'none';
-    } else if (meeting && meeting.transcriptionStatus === 'pending' && !waitsForUser) {
-      state = 'pending';
     } else if (isMeetingTranscriptionRetryable(meeting)) {
       state = 'transcribe';
     }
