@@ -776,6 +776,33 @@ test('a Transcribe again that main refuses from Home, or after the export window
   }
 });
 
+test('when the check of the engines ends a Transcribe again, Home and a closed export window say why', async () => {
+  const reason = 'Qwen3-ASR doesn’t transcribe Bulgarian. Set up Parakeet v3 in Settings > Transcription to transcribe this recording.';
+  const finished = { transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing', transcriptionRequest: { ...SELECTION, language: 'bg' } };
+  const exportWindow = (view) => {
+    view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: view.stored.get('7') });
+    void view.page.retranscribeMeetingForCaptions('7');
+  };
+  const closed = `Can’t transcribe "Standup". ${reason}`;
+  for (const [name, extra, activeEngine, press, inToast, inWindow] of [
+    ['Home', {}, 'qwen3-asr', (view) => { void view.page.retryActivityTranscription('7'); }, closed, ''],
+    ['the export window, closed', finished, 'parakeet', (view) => { exportWindow(view); view.page.closeTranscriptExportDialog(); }, closed, ''],
+    ['the export window, open', finished, 'parakeet', exportWindow, '', reason],
+  ]) {
+    const probes = { parakeet: [] };
+    const view = open({ meeting: failed({ language: 'bg', ...extra }), activeEngine, parakeet: null, probes });
+    press(view);
+    await settle();
+    assert.equal(probes.parakeet.length, 1, name);
+    probes.parakeet[0].resolve({ status: 'not-installed' });
+    await settle();
+    assert.deepEqual(view.retryOptions(), [], name);
+    assert.equal(view.byId('app-toast').querySelector('[role="alert"]')?.textContent || '', inToast, name);
+    assert.equal(view.byId('transcript-export-error').textContent, inWindow, name);
+    if (inToast) assert.equal(view.logs.at(-1), inToast, name);
+  }
+});
+
 test('an error in the export window is brought into view, because the window scrolls under its buttons', () => {
   const { page, byId } = loadRendererPage();
   const seen = [];

@@ -944,6 +944,13 @@ function reportFailedTranscription(error, { meetingId, title, runLabel, named = 
   if (!endedByPerson) showAppToast(message, 'error', undefined, { details });
 }
 
+/** Says outside History that nothing was started, because no engine can take the recording. History says it in its pane. */
+function reportUnavailableTranscription(reason, title) {
+  const message = `Can’t transcribe ${title ? `"${title}"` : 'this recording'}. ${reason}`;
+  addLog(message, 'warning');
+  showAppToast(message, 'error');
+}
+
 function logFailedTranscription(error) {
   const { rawErrorText, removePrivatePaths } = window.errorMessageHelpers;
   addLog(`Transcription failed: ${removePrivatePaths(rawErrorText(error)) || 'no reason given'}`, 'error');

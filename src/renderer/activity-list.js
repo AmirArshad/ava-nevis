@@ -781,7 +781,7 @@ async function retryActivityTranscription(meetingId) {
     if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Transcribe again')) return;
   }
   if (retry && !retry.available) {
-    addLog(retry.reason, 'warning');
+    reportUnavailableTranscription(retry.reason, meeting.title);
     return;
   }
   addLog(`Transcribing ${meeting?.title || id}${first ? '' : ' again'}${describeRetryRun(retry)}`);

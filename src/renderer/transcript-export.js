@@ -319,6 +319,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     captionRetranscriptionIds.delete(id);
     renderTranscriptExportRetranscribeState();
     if (isShown()) showTranscriptExportError(retry.reason);
+    else reportUnavailableTranscription(retry.reason, contextMeeting.title);
     return;
   }
   if (isShown()) showTranscriptExportError('');
