@@ -185,9 +185,10 @@
     };
   }
 
-  /** What a warning of the recorder says to a person. The text of a lost desktop source can hold an exception. */
+  /** What a warning of the recorder says to a person. The text of a desktop warning can hold an exception or device ID. */
   function describeRecordingWarning({ code, message, help } = {}, lostDesktopCodes) {
     if (lostDesktopCodes.has(code)) return help || 'Desktop audio is no longer recorded.';
+    if (typeof code === 'string' && code.startsWith('DESKTOP_') && help) return help;
     return [message, help].filter(Boolean).join(' ');
   }
 

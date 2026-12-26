@@ -171,6 +171,12 @@ test('a warning about lost desktop audio never shows the text of the exception',
   const lost = { code: 'DESKTOP_RECORDING_FAILED', message: 'Desktop audio recording failed: [Errno -9999]. Continuing with microphone audio only.', help: 'Desktop audio capture failed. The saved file will contain microphone audio only.' };
   assert.equal(describeRecordingWarning(lost, LOST_DESKTOP), lost.help);
   assert.equal(describeRecordingWarning({ ...lost, help: undefined }, LOST_DESKTOP), 'Desktop audio is no longer recorded.');
+  const startFailed = {
+    code: 'DESKTOP_START_FAILED',
+    message: 'Desktop monitor pulse-monitor:stale.monitor was not found. Continuing with microphone audio only.',
+    help: 'Desktop audio capture failed. The saved file will contain microphone audio only.',
+  };
+  assert.equal(describeRecordingWarning(startFailed, LOST_DESKTOP), startFailed.help);
   const mic = { code: 'MIC_NO_DATA', message: 'No microphone audio has arrived for 10 seconds. The recording is still running.', help: 'Check that the microphone is connected and switched on.' };
   assert.equal(describeRecordingWarning(mic, LOST_DESKTOP), `${mic.message} ${mic.help}`);
 });
