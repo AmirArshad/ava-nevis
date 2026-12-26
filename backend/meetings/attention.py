@@ -39,6 +39,10 @@ RECENT = timedelta(days=7)
 MAX_COUNTED_BYTES = 50 * 1024 * 1024
 
 
+NOTHING = {"folderUnreadable": False, "captures": [], "damagedList": None, "missingAudio": [],
+           "keptInDoubt": None, "leftOut": []}
+
+
 class _Library(NamedTuple):
     raw: Optional[bytes]  # None when there is no list.
     contents: Optional[LibraryContents]
@@ -182,6 +186,8 @@ def _is_missing(root: Path, raw_path: object, names: Set[str]) -> bool:
         return False
     path = root / raw_path
     try:
+        if _leads_out_of(root, path):
+            return True
         return not stat.S_ISREG(os.stat(path).st_mode)
     except (FileNotFoundError, NotADirectoryError):
         pass
@@ -191,6 +197,13 @@ def _is_missing(root: Path, raw_path: object, names: Set[str]) -> bool:
         return path.resolve(strict=False).is_relative_to(root.resolve(strict=False))
     except (OSError, ValueError, RuntimeError):
         return False
+
+
+def _leads_out_of(root: Path, path: Path) -> bool:
+    """Whether a link in the folder stands in the way. The app opens no recording through one."""
+    real_root = root.resolve(strict=False)
+    named_here = Path(os.path.normpath(path)).is_relative_to(root) or path.parent.resolve(strict=False).is_relative_to(real_root)
+    return named_here and (path.is_symlink() or not path.resolve(strict=False).is_relative_to(real_root))
 
 
 def _has_transcript(root: Path, row: Dict, names: Set[str]) -> bool:
@@ -243,7 +256,7 @@ def _reason_left_out(audio_file: Path, listed: meeting_scan.ListedStems, listed_
 
 
 def _left_out(entries: Iterable[Path], rows: List[Dict]) -> List[Dict[str, Any]]:
-    listed_names = {Path(row["audioPath"]).name for row in rows if _text(row.get("audioPath"))}
+    listed_names = {_last_name(row["audioPath"]) for row in rows if _text(row.get("audioPath"))}
     listed = meeting_scan.ListedStems(meeting_scan.listed_stems(rows))
     new = [path for path in entries if path.name not in listed_names]
     # Like the scan: the Opus files first, and the disk's own idea of upper and lower case.
@@ -252,7 +265,7 @@ def _left_out(entries: Iterable[Path], rows: List[Dict]) -> List[Dict[str, Any]]
     )
     by_reason: Dict[str, List[Path]] = {"empty": [], "same-name": []}
     for audio_file in audio_files:
-        reason = None if audio_file.is_symlink() else _reason_left_out(audio_file, listed, listed_names)
+        reason = _reason_left_out(audio_file, listed, listed_names)
         if reason:
             by_reason[reason].append(audio_file)
     counted = ((reason, _count(paths)) for reason, paths in by_reason.items())
@@ -270,14 +283,14 @@ def _look(root: Path, now: datetime) -> Dict[str, Any]:
     with os.scandir(root) as listing:
         listed = list(listing)
     entries = [Path(entry.path) for entry in listed]
-    names = {entry.name for entry in listed if entry.is_file()}
+    names = {entry.name for entry in listed if entry.is_file(follow_symlinks=False)}
     return {
         "folderUnreadable": False,
         "captures": _captures(root, entries, library.rows),
         "damagedList": _damaged_list(entries, library, now),
         "missingAudio": _missing_audio(root, library.rows, names),
         "keptInDoubt": _count(leftovers_in_doubt(root, library.contents)),
-        "leftOut": _left_out(entries, library.rows),
+        "leftOut": _left_out([Path(entry.path) for entry in listed if entry.is_file(follow_symlinks=False)], library.rows),
     }
 
 
@@ -285,6 +298,8 @@ def library_attention(recordings_dir: Path, now: datetime) -> Dict[str, Any]:
     """Everything that a person should know about the folder. See ``meeting-persistence.md`` for the fields."""
     root = Path(recordings_dir)
     reply = None
+    if not os.path.lexists(root) and root.parent.is_dir():
+        return {**NOTHING}  # Nothing was recorded yet. The first scan makes the folder.
     for _attempt in range(3):
         before = _signature(root / LIBRARY_FILE)
         try:
@@ -296,5 +311,4 @@ def library_attention(recordings_dir: Path, now: datetime) -> Dict[str, Any]:
     # A drive that went away takes every file with it. That is not a library without audio.
     if reply is not None and _folder_is_there(root):
         return reply
-    return {"folderUnreadable": True, "captures": [], "damagedList": None, "missingAudio": [],
-            "keptInDoubt": None, "leftOut": []}
+    return {**NOTHING, "folderUnreadable": True}

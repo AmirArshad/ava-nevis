@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from . import store as meeting_store
+from .capture_folders import is_link
 from .recording_file_names import RecordingsByName
 
 DOUBT_FILE = '.library-leftovers-to-keep'
@@ -31,7 +32,9 @@ _TOMBSTONE_NAME = re.compile(r'\.(.+)\.deleting\.\d+(?:\.\d+)?')
 def _find_leftovers(recordings_dir: Path) -> List[Path]:
     """Regular files with a tombstone name, newest first. Does not follow links."""
     found = []
-    for folder, _folders, names in os.walk(recordings_dir):
+    for folder, folders, names in os.walk(recordings_dir):
+        # os.walk goes into a junction, and what is behind one is not the library's.
+        folders[:] = [name for name in folders if not is_link(Path(folder, name))]
         for name in names:
             if not _TOMBSTONE_NAME.fullmatch(name):
                 continue

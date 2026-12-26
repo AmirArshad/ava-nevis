@@ -124,7 +124,7 @@ def test_the_command_changes_nothing_on_disk(folder, library):
 
 def test_the_command_does_not_make_a_folder_that_is_not_there(tmp_path):
     gone = tmp_path / "recordings"
-    assert ask(gone) == {**NOTHING, "folderUnreadable": True}
+    assert ask(gone) == NOTHING
     assert not gone.exists()
 
 
@@ -426,3 +426,57 @@ def test_a_file_whose_name_the_disk_takes_for_a_listed_one_is_counted(folder):
     write(folder / "meeting_1.opus")
     save(folder, row(folder, "1"))
     assert ask(folder)["leftOut"] == [{"reason": "same-name", "count": 1, "totalBytes": 5}]
+
+
+def test_a_junction_cannot_supply_or_receive_leftovers(folder, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    write(outside / ".meeting_1.opus.deleting.123")
+    write(outside / ".unknown.wav.deleting.123")
+    link_folder(folder / "linked", outside)
+    save(folder, row(folder, "1"))
+    before = snapshot(outside)
+    manager = MeetingManager(str(folder))
+    doubt = ask(folder)["keptInDoubt"]
+    leftovers.record_doubt(manager)
+    leftovers.settle_interrupted_deletes(manager)
+    assert snapshot(outside) == before
+    assert doubt is None
+    assert json.loads((folder / leftovers.DOUBT_FILE).read_text()) == []
+
+
+def test_attention_skips_linked_audio_and_transcripts(folder, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    write(outside / "sound.opus")
+    write(outside / "words.md", b"private")
+    linked = folder / "linked"
+    link_folder(linked, outside)
+    save(folder, row(folder, "1", audioPath=str(linked / "sound.opus"), transcriptPath=str(linked / "words.md")),
+         row(folder, "2", transcriptPath=str(linked / "words.md")))
+    assert [(r["id"], r["hasTranscript"]) for r in ask(folder)["missingAudio"]] == [("1", False), ("2", False)]
+
+
+def test_audio_extensions_on_directories_are_ignored(folder):
+    (folder / "notes.opus").mkdir()
+    (folder / "backup.wav").mkdir()
+    assert ask(folder) == NOTHING
+
+
+def test_windows_audio_name_is_listed_on_posix(folder, monkeypatch):
+    from pathlib import PurePosixPath
+
+    audio = write(folder / "sound.opus", b"")
+    monkeypatch.setattr(attention, "Path", PurePosixPath)
+    assert attention._left_out([audio], [{"audioPath": r"D:\old\sound.opus"}]) == []
+
+
+def test_attention_ignores_file_links(folder, tmp_path):
+    outside = write(tmp_path / "private", b"private")
+    try:
+        (folder / "meeting_1.opus").symlink_to(outside)
+        (folder / "meeting_1.md").symlink_to(outside)
+    except OSError:
+        pytest.skip("this account may not make links")
+    save(folder, row(folder, "1"))
+    assert ask(folder)["missingAudio"] == [{"id": "1", "title": "Title 1", "hasTranscript": False}]
