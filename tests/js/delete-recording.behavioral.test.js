@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 /** History with the recordings a, b and c. Recording b is open and plays at second 42. */
-function history({ answers = {}, paused = false } = {}) {
+function history({ answers = {}, paused = false, removedAnyway = [] } = {}) {
   const deletes = [];
   /** `[text, address of the player]` of every message about a failed delete. */
   const alerts = [];
@@ -21,6 +21,7 @@ function history({ answers = {}, paused = false } = {}) {
       getMeeting: async (id) => ({ ...all.find((meeting) => meeting.id === id), transcript: 'text' }),
       deleteMeeting: async (id) => {
         deletes.push([id, player.src]);
+        if (removedAnyway.includes(id)) deleted = [...deleted, id];
         await answers[id]?.(page);
         deleted = [...deleted, id];
       },
@@ -109,6 +110,24 @@ test('a partly failed bulk delete keeps the check marks and rows of the recordin
   assert.deepEqual([checked(), ids()], [['a', 'c'], ['a', 'c']], 'also one that was checked meanwhile');
   assert.deepEqual([run('currentMeetingId'), player.src], [null, '']);
   assert.match(alerts[0][0], /could not be deleted/);
+});
+
+test('a delete that was stopped halfway never says that the recording is still in History', async () => {
+  // Python saves the library without the recording first, and is stopped while it deletes the files.
+  const stopped = async () => { throw new Error('Failed to delete meeting: Python was stopped.'); };
+  const halfway = history({ answers: { a: stopped }, removedAnyway: ['a'] });
+  await halfway.page.deleteMeetingHandler('a');
+  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['"A" could not be deleted. It is no longer in History.'], ['b', 'c']]);
+
+  const before = history({ answers: { a: stopped } });
+  await before.page.deleteMeetingHandler('a');
+  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. Try again.'], ['a', 'b', 'c']]);
+
+  // The list cannot be read either, so nobody knows.
+  const unread = history({ answers: { a: stopped }, removedAnyway: ['a'] });
+  unread.page.window.electronAPI.listMeetings = async () => { throw new Error('no answer'); };
+  await unread.page.deleteMeetingHandler('a');
+  assert.equal(unread.alerts[0][0], '"A" could not be deleted. Try again.');
 });
 
 test('a failed delete does not take the player from a recording that was opened meanwhile', async () => {

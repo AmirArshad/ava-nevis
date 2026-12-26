@@ -38,13 +38,19 @@ test('a lock that was gone at the next try, and a locked library, are not blamed
   ]) {
     assert.equal(
       describeFailedDeletes([{ title: 'A', error }]).message,
-      '"A" could not be deleted. It is still in History. Try again.',
+      '"A" could not be deleted. Try again.',
     );
   }
   assert.equal(
     describeFailedDeletes([{ title: 'A', error: fromPython('Meeting not found: 17') }]).message,
     '"A" could not be deleted. It is no longer in History.',
   );
+});
+
+test('a caller that read the list again and missed the recording there can say so', () => {
+  const stopped = fromPython('Process was terminated.');
+  assert.equal(describeFailedDeletes([{ title: 'A', error: stopped, gone: true }]).message, '"A" could not be deleted. It is no longer in History.');
+  assert.equal(describeFailedDeletes([{ title: 'A', error: LOCKED, gone: true }]).message, '"A" could not be deleted. One of its files is open in another program.');
 });
 
 test('up to three recordings are named, the rest is counted, and the details name all of them', () => {
@@ -66,7 +72,7 @@ test('several recordings get one reason, which is true for all of them', () => {
 
 test('a recording without a title or a reason still gets a sentence', () => {
   const view = describeFailedDeletes([{ title: '', error: new Error('') }]);
-  assert.equal(view.message, '"Recording without a title" could not be deleted. It is still in History. Try again.');
+  assert.equal(view.message, '"Recording without a title" could not be deleted. Try again.');
   assert.equal(view.details, '');
 });
 

@@ -42,26 +42,29 @@
     return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   }
 
-  function reasonFor(errors) {
+  function reasonFor(failures) {
+    const errors = failures.map(({ error }) => error);
     const one = errors.length === 1;
     const open = errors.filter(isOpenElsewhere).length;
     if (open === errors.length) {
       return one ? 'One of its files is open in another program.' : 'Some of their files are open in another program.';
     }
     if (open > 0) return 'Some of the files are open in another program.';
-    if (errors.every(isGone)) return one ? 'It is no longer in History.' : 'They are no longer in History.';
-    return one ? 'It is still in History. Try again.' : 'Try again.';
+    if (failures.every(({ error, gone }) => gone || isGone(error))) return one ? 'It is no longer in History.' : 'They are no longer in History.';
+    // Python can be stopped after it saved the list without the recording, so nothing is said about History here.
+    return 'Try again.';
   }
 
   /**
-   * `failures` is `[{ title, error }]`. Returns `{ message, details }`: one sentence that names the recordings
-   * and one that says why, and the raw texts without the home folder.
+   * `failures` is `[{ title, error, gone }]`, with `gone` when the list was read again and no longer has the
+   * recording. Returns `{ message, details }`: one sentence that names the recordings and one that says why, and
+   * the raw texts without the home folder.
    */
   function describeFailedDeletes(failures) {
     const title = (failure) => titleOf(failure.title);
     const raw = ({ error }) => removePrivatePaths(rawErrorText(error));
     return {
-      message: `${nameRecordings(failures.map(title))} could not be deleted. ${reasonFor(failures.map(({ error }) => error))}`,
+      message: `${nameRecordings(failures.map(title))} could not be deleted. ${reasonFor(failures)}`,
       details: failures.length === 1
         ? raw(failures[0])
         : failures.map((failure) => `${title(failure)}: ${raw(failure) || 'no reason given'}`).join('\n\n'),

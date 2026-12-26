@@ -1050,11 +1050,12 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
     } catch (error) {
       console.error('Delete failed:', error);
       restorePlayerAfterFailedDelete(released);
-      const { message, details } = window.deleteFailureHelpers.describeFailedDeletes([{ title: meeting?.title || fallbackTitle, error }]);
-      addLog(joinErrorDetails(message, details), 'error');
-      showAppToast(message, 'error', undefined, { details });
       // A recording that is gone, or partly deleted, must not stand in the list as it was.
       await reloadHistoryAfterFailure();
+      const gone = Boolean(meeting) && !findMeetingById(idToDelete);
+      const { message, details } = window.deleteFailureHelpers.describeFailedDeletes([{ title: meeting?.title || fallbackTitle, error, gone }]);
+      addLog(joinErrorDetails(message, details), 'error');
+      showAppToast(message, 'error', undefined, { details });
     }
   }
 }
