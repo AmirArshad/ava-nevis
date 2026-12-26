@@ -4,6 +4,8 @@
 
 const MIN_RECORDER_TEMP_BYTES = 44; // A WAV header. Same limit as backend/meetings/scan_import.py.
 const NAMES_IN_MESSAGE = 5;
+// An entry that is being deleted for good. Same rule as `is_removing_name` in backend/meetings/recently_deleted_io.py.
+const BEING_REMOVED_RE = /^\..+\.removing(?:\.\d+)?$/;
 
 function twoDigits(value) {
   return String(value).padStart(2, '0');
@@ -104,7 +106,22 @@ function createOmissionChecks({ path, fs }) {
     return recordingLabel(match[1]);
   }
 
-  return { findCaptureLeftOut, unrecoveredTempLabel };
+  /**
+   * How many recordings Recently Deleted holds, those that cannot be read included. Null when it cannot be
+   * checked. It counts what `list_recently_deleted` in backend/meetings/recently_deleted.py lists.
+   */
+  async function countRecentlyDeleted(recentlyDeletedDir) {
+    try {
+      const stats = await fs.promises.lstat(recentlyDeletedDir);
+      if (stats.isSymbolicLink() || !stats.isDirectory()) return null;
+      const entries = await fs.promises.readdir(recentlyDeletedDir, { withFileTypes: true });
+      return entries.filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !BEING_REMOVED_RE.test(entry.name)).length;
+    } catch (error) {
+      return error?.code === 'ENOENT' ? 0 : null;
+    }
+  }
+
+  return { findCaptureLeftOut, unrecoveredTempLabel, countRecentlyDeleted };
 }
 
 function listNames(names) {
@@ -118,7 +135,9 @@ function createExportError(code, message, cause) {
 }
 
 /** Plain sentences for the storage screen and the manifest. `names` holds every name. */
-function buildExportWarnings({ captures, keptDesktop, withoutIndex, damaged, missing, unreadable, noRecordingsFolder }) {
+function buildExportWarnings({
+  captures, keptDesktop, withoutIndex, damaged, missing, unreadable, noRecordingsFolder, recentlyDeleted,
+}) {
   const warnings = [];
   const add = (code, names, one, many) => {
     if (names.length > 0) {
@@ -160,6 +179,19 @@ function buildExportWarnings({ captures, keptDesktop, withoutIndex, damaged, mis
     'One item could not be read and is not in the ZIP. It may be damaged or in use by another program:',
     `${unreadable.length} items could not be read and are not in the ZIP. They may be damaged or in use by another program:`,
   );
+  if (recentlyDeleted === null) {
+    warnings.push({
+      code: 'RECENTLY_DELETED_UNCHECKED', names: [], message: 'Recently Deleted could not be checked. Its recordings are not in the ZIP.',
+    });
+  } else if (recentlyDeleted > 0) {
+    warnings.push({
+      code: 'RECENTLY_DELETED_LEFT_OUT',
+      names: [],
+      message: recentlyDeleted === 1
+        ? '1 recording in Recently Deleted is not in the ZIP.'
+        : `${recentlyDeleted} recordings in Recently Deleted are not in the ZIP.`,
+    });
+  }
   return warnings;
 }
 

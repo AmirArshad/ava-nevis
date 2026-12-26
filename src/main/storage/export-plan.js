@@ -516,7 +516,7 @@ function createExportPlan(context) {
     path, fs, platform, getUserDataDir, getHomeDir, walkDirectory, throwIfExportAborted,
   } = context;
 
-  const { findCaptureLeftOut, unrecoveredTempLabel } = createOmissionChecks({ path, fs });
+  const { findCaptureLeftOut, unrecoveredTempLabel, countRecentlyDeleted } = createOmissionChecks({ path, fs });
 
   /** The bytes, or null when the file is gone. A file that cannot be read rejects with SOURCE_UNREADABLE. */
   async function readRegularFile(filePath, jailDir) {
@@ -895,6 +895,7 @@ function createExportPlan(context) {
       // What the result has to say: recordings that are left out, damaged files, files that vanished.
       notes: {
         captures: [], keptDesktop: [], withoutIndex: [], damaged: [], missing: [], unreadable: [], noRecordingsFolder: !hadRecordingsFolder,
+        recentlyDeleted: await countRecentlyDeleted(path.join(userDataDir, 'recently-deleted')),
       },
       signal,
     };
