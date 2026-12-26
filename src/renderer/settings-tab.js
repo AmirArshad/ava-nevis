@@ -218,9 +218,6 @@ async function initSettingsTabOnce() {
   if (typeof syncRecordingAndExportSettingsControls === 'function') {
     syncRecordingAndExportSettingsControls();
   }
-  if (typeof refreshStorageUsage === 'function') {
-    await refreshStorageUsage().catch(() => {});
-  }
 
   if (typeof renderUpdateUi === 'function') {
     renderUpdateUi();
