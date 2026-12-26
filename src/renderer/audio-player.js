@@ -169,9 +169,11 @@ function setupCustomAudioPlayer() {
   });
   audio.addEventListener('seeked', () => updateProgress());
   audio.addEventListener('ended', () => {
+    // A sample ran to the end of the file. The events before this one may have put the recording back already.
+    if (isSamplePlaying() || !audio.ended) return;
     showPlaying(false);
     stopTicking();
-    if (!isSamplePlaying()) window.__transcriptFollow.ended();
+    window.__transcriptFollow.ended();
     audio.currentTime = 0;
     updateProgress();
   });

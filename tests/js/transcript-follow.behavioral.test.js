@@ -422,6 +422,27 @@ test('Play and Next go on from the recording after a sample', async () => {
   assert.deepEqual([view.audio.currentTime, view.current(), view.scrolls], [301, [29], []]);
 });
 
+test('a sample that reaches the end of the file is not the end of the recording', async () => {
+  // Chromium sends timeupdate, pause and ended. One of the first two already ends the sample.
+  for (const endOfSample of [120, 200]) {
+    const view = await open();
+    await view.press();
+    view.play(55);
+    await view.press();
+    await view.sample(endOfSample - 6);
+    Object.assign(view.audio, { currentTime: 125 });
+    Object.defineProperty(view.audio, 'ended', { configurable: true, get: () => view.audio.currentTime >= 125 });
+    view.audio.fire('timeupdate');
+    view.audio.paused = true;
+    view.audio.fire('pause');
+    view.audio.fire('ended');
+    view.audio.fire('seeked');
+    assert.deepEqual([view.audio.currentTime, view.current(), view.played().length], [55, [4], 4], `sample to ${endOfSample}`);
+    view.next.click();
+    assert.deepEqual(view.current(), [5]);
+  }
+});
+
 test('the end of the recording clears the marks and leaves the page where it is', async () => {
   const view = await open();
   await view.press();
