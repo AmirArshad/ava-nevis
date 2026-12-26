@@ -103,6 +103,7 @@ from .capture_manifest import (
 from .capture_desktop_mix import install_live_mix
 from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
+from .track_rates import track_bytes_per_second
 from .track_spool import TrackSpool
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .source_loss import end_without_source, with_end_reason
@@ -1125,7 +1126,9 @@ class AudioRecorder:
         self.callback_watchdog = threading.Thread(target=watchdog, daemon=True)
         self.callback_watchdog.start()
 
-        _send_event_message("recording_started", "Recording started!")
+        _send_event_message(
+            "recording_started", "Recording started!",
+            bytesPerSecond=track_bytes_per_second(self._capture_manifest))
         self._hold.recorder_ready(self, _send_event_message)
         print("Recording started!", file=sys.stderr)
         # Last, because a sleeping device can take its time and nothing depends on it.

@@ -28,6 +28,7 @@ from .capture_manifest import (
 from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
 from .streaming_post_processor import FinalizationError, finalize_capture
+from .track_rates import track_bytes_per_second
 from .capture_mode import resolve_capture_mode
 from .mute_gate import RecorderMuteController
 from .macos_capture_spools import MacOSCaptureSpools
@@ -477,7 +478,9 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
                 return False
 
         desktop_status = 'active' if self.include_desktop and self.desktop_capture else 'unavailable'
-        _send_event_message("recording_started", "Recording started!", desktopStatus=desktop_status)
+        _send_event_message(
+            "recording_started", "Recording started!", desktopStatus=desktop_status,
+            bytesPerSecond=track_bytes_per_second(self._capture_manifest))
         self._hold.recorder_ready(self, _send_event_message)
         print(f"Recording started!", file=sys.stderr)
         return True

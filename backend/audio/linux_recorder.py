@@ -68,6 +68,7 @@ from .linux_monitor_watch import LinuxMonitorWatch
 from .linux_track_timing import LinuxTrackTiming
 from .source_loss import SourceLoss, with_end_reason
 from .mute_gate import RecorderMuteController
+from .track_rates import track_bytes_per_second
 from .track_spool import TrackSpool
 
 try:
@@ -469,6 +470,7 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
             "recording_started",
             "Recording started!",
             desktopStatus=desktop_status,
+            bytesPerSecond=track_bytes_per_second(self._capture_manifest),
         )
         self._hold.recorder_ready(self, _send_event_message)
         print("Recording started!", file=sys.stderr)
