@@ -170,7 +170,8 @@ def _run_delete(args, manager):
 def _run_list_recently_deleted(args):
     from .recently_deleted import folder_beside, list_recently_deleted
 
-    print(json.dumps(list_recently_deleted(folder_beside(Path(args.recordings_dir)))))
+    recordings_dir = Path(args.recordings_dir)
+    print(json.dumps(list_recently_deleted(folder_beside(recordings_dir), recordings_dir)))
 
 
 def _run_update(args, manager, _UNSET):

@@ -8,7 +8,6 @@
 
 const TOKEN_RE = /^[a-z0-9]{8,12}$/;
 const CODE_RE = /^[A-Z][A-Z0-9_]+$/;
-const MAX_TOKENS = 10_000;
 // A command line on Windows holds about 32,000 characters.
 const TOKENS_PER_RUN = 500;
 
@@ -24,8 +23,9 @@ function onlyValue(request, key) {
 }
 
 function isTokenList(value) {
-  return Array.isArray(value) && value.length > 0 && value.length <= MAX_TOKENS
-    && value.every(isToken) && new Set(value).size === value.length;
+  // Array.from also gives the holes of a list a turn, which every() alone skips.
+  return Array.isArray(value) && value.length > 0
+    && Array.from(value).every(isToken) && new Set(value).size === value.length;
 }
 
 /** The refusal of Python, or its answer when `isWhole` accepts it. Anything else is a broken call. */
@@ -114,15 +114,11 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
 
   /**
    * After a batch that broke off or did not begin. A delete that has begun gave the folder of its entry another name, so an
-   * entry that still has its folder is kept, and one without is gone.
+   * entry that still has its folder is kept, and one without is gone. Rejects when the folder cannot be read:
+   * then nobody knows, and nothing may be called kept.
    */
   async function addTheRest(total, tokens, message) {
-    const names = await fs.promises.readdir(path.join(app.getPath('userData'), 'recently-deleted'))
-      .catch((error) => {
-        console.warn('Could not check what a delete in Recently Deleted left:', error.message);
-        return tokens;
-      });
-    const kept = new Set(names);
+    const kept = new Set(await fs.promises.readdir(path.join(app.getPath('userData'), 'recently-deleted')));
     total.missing.push(...tokens.filter((token) => !kept.has(token)));
     total.failed.push(...tokens.filter((token) => kept.has(token)).map((token) => ({ token, code: 'DELETE_FAILED', message })));
   }
@@ -174,7 +170,7 @@ function registerRecentlyDeletedIpc(ipcMain, context) {
     const tokens = onlyValue(request, 'tokens');
     return isTokenList(tokens)
       ? change(() => deleteMany(tokens))
-      : refuse('INVALID_REQUEST', `delete-all-recently-deleted needs 1 to ${MAX_TOKENS} different tokens`);
+      : refuse('INVALID_REQUEST', 'delete-all-recently-deleted needs one or more different tokens');
   });
 }
 

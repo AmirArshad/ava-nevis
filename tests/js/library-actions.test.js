@@ -174,7 +174,7 @@ test('a scan still does not wait for another scan or a start', async () => {
 });
 
 test('while the app closes nothing begins, also not a change that was waiting', async (t) => {
-  const { ask, commands, gate, quit, runs } = open(t);
+  const { addEntries, ask, commands, gate, quit, runs } = open(t);
   gate.tryAcquire('scan');
   const waiting = CHANGES.map(([channel, payload]) => ask(channel, payload));
   await settle();
@@ -190,13 +190,14 @@ test('while the app closes nothing begins, also not a change that was waiting', 
   // A quit that comes between two batches: what the first one deleted is still told.
   quit.committed = false;
   const tokens = Array.from({ length: 501 }, (_, index) => `t${String(index).padStart(9, '0')}`);
+  addEntries(tokens[500]);
   const all = ask('delete-all-recently-deleted', { tokens });
   await settle();
   quit.committed = true;
   await runs[0].end({ ...GONE, deleted: tokens.slice(0, 500) });
   await all.done;
   assert.equal(commands().length, 1);
-  assert.equal(all.value.deleted.length, 500);
+  assert.deepEqual([all.value.deleted.length, all.value.failed.map(({ token }) => token)], [500, [tokens[500]]]);
 });
 
 function drainFor(libraryActions, quit) {

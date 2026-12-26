@@ -45,7 +45,7 @@ test('an argument that is not as described is refused before Python starts', asy
     ].map((payload) => [channel, payload])),
     ...[
       undefined, null, [TOKEN], { tokens: TOKEN }, { tokens: [] }, { tokens: [TOKEN, TOKEN] }, { tokens: [TOKEN], all: true },
-      { tokens: tokens(10_001) }, ...badTokens.map((token) => ({ tokens: ['abcdefgh', token] })),
+      { tokens: new Array(1) }, { tokens: [TOKEN, , 'abcdefgh'] }, ...badTokens.map((token) => ({ tokens: ['abcdefgh', token] })),
     ].map((payload) => [DELETE_ALL, payload]),
   ];
   for (const [channel, payload] of requests) {
@@ -155,4 +155,15 @@ test('a batch that breaks off keeps what the earlier ones reported, and the fold
     assert.deepEqual(answer.value.failed.map((item) => [item.token, item.code]), [[all[501], 'DELETE_FAILED'], [all[1001], 'DELETE_FAILED']]);
     assert.equal(answer.value.filesLeft, 1);
   }
+});
+
+test('when nobody can say what became of the rest, the call rejects and calls nothing kept', async (t) => {
+  const all = tokens(501);
+  const library = openLibrary(t);
+  const answer = library.ask(DELETE_ALL, { tokens: all });
+  await settle();
+  await library.runs[0].end(deleted(all.slice(0, 500)));
+  await library.runs[1].end('', 1, 'why');
+  await answer.done;
+  assert.equal(answer.error?.code, 'ENOENT');
 });

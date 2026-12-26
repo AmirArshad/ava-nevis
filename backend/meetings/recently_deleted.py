@@ -1211,13 +1211,21 @@ def _row_has_summary(row: Dict[str, Any]) -> bool:
     return isinstance(summary, dict) and summary.get("status") == "completed"
 
 
+def _is_restored(entry_dir: Path, rows: List[Dict[str, Any]]) -> bool:
+    """Whether History has the recording again and only the clean-up of its entry is left to the next scan."""
+    marker, _exists = _read_restore_marker(entry_dir)
+    return marker is not None and any(_same_recording_fields(row, marker["restoredRow"]) for row in rows)
+
+
 def list_recently_deleted(
     recently_deleted_dir: Path,
+    recordings_dir: Optional[Path] = None,
     *,
     clock: Optional[Callable[[], datetime]] = None,
 ) -> Dict[str, Any]:
     """Read-only listing of Recently Deleted entries, unreadable folders and total bytes.
 
+    ``recordings_dir`` is asked for the list of recordings, to leave out what was restored already.
     Creates, changes and removes nothing on disk and runs no clock purge.
     """
     rd_dir = Path(recently_deleted_dir)
@@ -1238,6 +1246,10 @@ def list_recently_deleted(
 
     now = (clock or utc_now)()
     clock_state = read_clock_state(rd_root)
+    try:
+        rows = meeting_store.parse_library((recordings_dir / "meetings.json").read_bytes()).rows if recordings_dir else []
+    except OSError:
+        rows = []
 
     entries: List[Tuple[datetime, str, Dict[str, Any]]] = []
     unreadable: List[Dict[str, Any]] = []
@@ -1283,6 +1295,9 @@ def list_recently_deleted(
                 "reason": reason or "damaged",
                 "sizeBytes": folder_bytes,
             })
+            continue
+
+        if _is_restored(child, rows):
             continue
 
         deleted_at = parse_utc_iso(entry["deletedAt"])

@@ -135,6 +135,18 @@ def test_a_restore_that_cannot_be_undone_is_undone_by_the_next_scan(folder, monk
     assert media(folder) == before
 
 
+def test_a_restored_recording_is_not_listed_while_its_entry_cannot_be_removed(folder, monkeypatch):
+    token = manager_of(folder).delete_recording(ID)["token"]
+    trash = folder.parent / "recently-deleted"
+    with monkeypatch.context() as patch:
+        refuse_rename(patch, lambda _source, target: target.name.endswith(".removing"))
+        assert manager_of(folder).restore_recently_deleted(token)["success"] is True
+    assert (trash / token / "entry.json").is_file()
+    assert rd.list_recently_deleted(trash, folder)["entries"] == []
+    assert scan(folder) == [ID, OTHER]
+    assert not (trash / token).exists()
+
+
 def test_one_entry_that_cannot_be_settled_stops_neither_the_others_nor_the_scan(folder, monkeypatch):
     before = media(folder)
     for meeting_id in (ID, OTHER):

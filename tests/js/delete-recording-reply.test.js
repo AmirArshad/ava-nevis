@@ -32,12 +32,12 @@ async function remove({ stdout = '', stderr = '', code = 0, tooLong = false }) {
   const reply = channels.get('delete-meeting')({}, ' m1 ');
   await new Promise((resolve) => { setImmediate(resolve); });
   proc.emit('close', code);
-  return { reply: await reply, args: proc.args.slice(-2) };
+  return { reply: await reply, args: proc.args.slice(-3) };
 }
 
 test('a delete that Python finished is a success, whatever it printed', async () => {
   for (const stdout of ['{"deleted": true, "token": "a1b2c3d4e5f6"}', '']) {
-    assert.deepEqual(await remove({ stdout }), { reply: { success: true }, args: ['delete', 'm1'] });
+    assert.deepEqual(await remove({ stdout }), { reply: { success: true }, args: ['delete', '--', 'm1'] });
   }
 });
 

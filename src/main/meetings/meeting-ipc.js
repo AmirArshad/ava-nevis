@@ -45,7 +45,7 @@ function registerMeetingIpc(ipcMain, context) {
 
     try {
       return await trackMutation(async () => {
-        const { code, output } = await runLibraryCommand(['delete', id]);
+        const { code, output } = await runLibraryCommand(['delete', '--', id]);
         if (code !== 0) {
           throw new Error(`Failed to delete meeting: ${output.getStderr().trim() || 'Unknown error'}`);
         }
