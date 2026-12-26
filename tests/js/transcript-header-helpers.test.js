@@ -22,7 +22,7 @@ test('the header the app writes is split off, with and without its engine line',
     const split = splitTranscriptHeader(markdown);
     assert.equal(split.header + split.body, markdown);
     assert.equal(split.body.trim(), SPOKEN.trim());
-    assert.equal(split.engineLabel, engineLabel);
+    assert.deepEqual([split.engineLabel, split.isNote], [engineLabel, false]);
   }
 });
 
@@ -57,9 +57,9 @@ test('a transcript that does not start with the whole header loses nothing', () 
     header().replace('## Transcript', '## Notes') + SPOKEN,
   ];
   for (const markdown of kept) {
-    assert.deepEqual(splitTranscriptHeader(markdown), { header: '', body: markdown, engineLabel: '' }, markdown);
+    assert.deepEqual(splitTranscriptHeader(markdown), { header: '', body: markdown, engineLabel: '', isNote: false }, markdown);
   }
-  assert.deepEqual(splitTranscriptHeader(null), { header: '', body: '', engineLabel: '' });
+  assert.deepEqual(splitTranscriptHeader(null), { header: '', body: '', engineLabel: '', isNote: false });
 });
 
 test('a transcript that is only a header has an empty body, and the main process reads it the same way', () => {
@@ -67,6 +67,34 @@ test('a transcript that is only a header has an empty body, and the main process
     assert.equal(splitTranscriptHeader(markdown).body.trim(), '');
     assert.equal(isTranscriptWithoutSpeech(markdown), true);
   }
+});
+
+const LINES = '**Date:** 2026-06-03T08:09:10.000Z\n**Duration:** 0:12\n';
+const NOTES = [
+  ['Saved Before Quit', LINES, 'Transcription was not completed because the app quit while recording was active.\nOpen AvaNevis again to keep this recording in history.\n'],
+  ['Saved Before Quit', LINES, 'Transcription was not completed because the app quit while recording was active.\nOpen Meeting Transcriber again to keep this recording in history.\n'],
+  ['Ended Early', LINES, 'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.\nOpen History to continue with this recording.\n'],
+  ['Recovered After Unexpected Exit', LINES, 'The recorder exited unexpectedly, but the audio file was recovered.\nOpen History to continue with this recording.\n'],
+  // Written by the versions of May to July 2026.
+  ['Awaiting Transcription', `${LINES}**Status:** Transcription failed\n`, 'The recording was saved successfully, but transcription failed.\nUse Retry transcription in AvaNevis History to generate a transcript.\n'],
+].map(([heading, lines, sentences]) => ({ top: `# Recording ${heading}\n\n${lines}\n`, sentences }));
+
+test('a note the app leaves in place of a transcript keeps its sentences and is known as a note', () => {
+  for (const { top, sentences } of NOTES) {
+    for (const added of ['', '\n**[00:01 - 00:02]**\nTyped by hand.\n']) {
+      assert.deepEqual(splitTranscriptHeader(top + sentences + added), { header: top, body: sentences + added, engineLabel: '', isNote: true });
+      const windows = splitTranscriptHeader((top + sentences + added).replace(/\n/g, '\r\n'));
+      assert.deepEqual([windows.isNote, windows.body.replace(/\r/g, '')], [true, sentences + added]);
+    }
+  }
+});
+
+test('a text that only resembles such a note loses nothing', () => {
+  const { top, sentences } = NOTES[0];
+  for (const markdown of [
+    `${top}We talked about the budget.\n`, `Imported.\n\n${top}${sentences}`, top.replace('Saved Before Quit', 'of Monday') + sentences,
+    top.replace('**Date:**', '**Mina:** hello\n**Date:**') + sentences, top.replace(/\*\*Date.*\n/, '') + sentences, top,
+  ]) assert.deepEqual(splitTranscriptHeader(markdown), { header: '', body: markdown, engineLabel: '', isNote: false }, markdown);
 });
 
 test('a long text without a header is read quickly', () => {

@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
+const { buildTranscriptionPlaceholderMarkdown } = require('../../src/main-process/transcription-placeholder');
 
 const HEADER = '# Audio Transcript\n\n**File:** a_b.opus\n**Date:** 2026-12-14 15:15:02\n**Duration:** 1:02:03\n**Language:** English\n**Transcribed with:** Parakeet v3\n\n---\n\n## Transcript\n\n';
 const RESULT = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3', artifactRevision: null, device: 'cpu' };
@@ -62,6 +63,30 @@ test('a transcript without speech shows one sentence and not its header', async 
     await view.select(id);
     assert.deepEqual(view.speakers(), []);
     assert.equal(view.byId('meeting-transcript').textContent.trim(), shown);
+  }
+});
+
+test('a note in place of a transcript shows its sentences without speakers and without an engine', async () => {
+  const sentences = 'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.\nOpen History to continue with this recording.';
+  const transcript = `# Recording Ended Early\n\n**Date:** 2026-12-14T12:00:00.000Z\n**Duration:** 0:12\n\n${sentences}\n`;
+  const view = open([{ transcript, transcriptionResult: undefined }]);
+  await view.select('m1');
+  assert.deepEqual([view.speakers(), view.words()], [[], []]);
+  assert.equal(view.byId('meeting-transcript').textContent.trim(), sentences);
+  assert.equal(view.byId('meeting-transcript').dataset.markdown, transcript);
+  assert.equal(view.button().hidden, true);
+});
+
+test('the note of a recording that waits for its transcript is never drawn', async () => {
+  const notes = [{ status: 'pending' }, { status: 'failed', errorMessage: 'Out of memory.' }, { audioOnly: true }];
+  const view = open(notes.map((note) => ({
+    transcript: buildTranscriptionPlaceholderMarkdown({ audioPath: 'a.wav', duration: 12, ...note }), transcriptionStatus: 'failed', transcriptionResult: undefined,
+  })));
+  for (const { id } of view.stored) {
+    await view.select(id);
+    assert.deepEqual([view.speakers(), view.words()], [[], []]);
+    assert.doesNotMatch(view.byId('meeting-transcript').textContent, /Status:|a\.wav|saved successfully/);
+    assert.equal(view.button().hidden, true);
   }
 });
 

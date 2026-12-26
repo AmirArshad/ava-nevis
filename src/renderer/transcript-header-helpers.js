@@ -20,15 +20,33 @@
     '## Transcript[ \\t]*(?:\\r?\\n|$)',
   ].join(''));
 
+  // The top of the notes the app leaves in place of a transcript. Keep in step with _AWAITING_NOTE and
+  // _RECOVERED_NOTE in backend/meetings/scan_import.py. The sentence after it must be the app's too. The page
+  // never draws the waiting note of today; the versions of May to July 2026 wrote the other sentence.
+  const NOTE_TOP_RE = new RegExp([
+    '^\\s*# Recording (?:',
+    ['Awaiting Transcription[ \\t]*\\r?\\n', BLANK_LINES, '(?:\\*\\*(?:File|Date|Duration):\\*\\*[^\\r\\n]*\\r?\\n){1,3}',
+      line('\\*\\*Status:\\*\\*'), '(?=The recording was saved successfully, but (?:a transcript is not available yet|transcription failed)\\.)'].join(''),
+    '|',
+    ['(?:Saved Before Quit|Ended Early|Recovered After Unexpected Exit)[ \\t]*\\r?\\n', BLANK_LINES,
+      line('\\*\\*Date:\\*\\*'), line('\\*\\*Duration:\\*\\*'),
+      '(?=Transcription was not completed because the app quit|Desktop audio was lost, so the recording ended early',
+      '|The recorder exited unexpectedly, but the audio file was recovered)'].join(''),
+    ')',
+  ].join(''));
+
   /**
    * Splits the header the app writes from the text below it, for what the page shows. The file, Copy, search,
    * Chat and export keep the header. A text that does not start with the whole header comes back as `body`.
+   * `isNote` is true for a note that says why there is no transcript; its sentences are the `body`.
    */
   function splitTranscriptHeader(markdown) {
     const text = String(markdown || '');
     const match = TRANSCRIPT_HEADER_RE.exec(text);
-    if (!match) return { header: '', body: text, engineLabel: '' };
-    return { header: match[0], body: text.slice(match[0].length), engineLabel: (match[1] || '').trim() };
+    const [header] = match || NOTE_TOP_RE.exec(text) || [''];
+    return {
+      header, body: text.slice(header.length), engineLabel: ((match && match[1]) || '').trim(), isNote: Boolean(!match && header),
+    };
   }
 
   return { splitTranscriptHeader };

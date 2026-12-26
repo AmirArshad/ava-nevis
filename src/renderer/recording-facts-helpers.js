@@ -56,13 +56,15 @@
     const recording = meeting || {};
     const day = formatDayMonthYear(recording.date);
     const storedEngine = clean(recording.transcriptionResult && recording.transcriptionResult.engine);
+    const wasTranscribed = (storedEngine && storedEngine !== 'unknown')
+      || (hasTranscript && !splitTranscriptHeader(recording.transcript).isNote);
     return {
       items: [
         { kind: 'date', text: day, title: day && formatDate(recording.date) },
         { kind: 'length', text: formatRecordingLength(recording.duration) },
         { kind: 'language', text: resolveLanguageDisplayName(recording.language) || 'Language not identified' },
       ].filter((item) => item.text),
-      engine: hasTranscript || (storedEngine && storedEngine !== 'unknown') ? buildEngineFacts(recording) : null,
+      engine: wasTranscribed ? buildEngineFacts(recording) : null,
     };
   }
 
