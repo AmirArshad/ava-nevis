@@ -369,6 +369,28 @@ test('time left that wavers around a limit is told once', async (t) => {
   }
 });
 
+test('the answers for a running recording hold the level as the warnings do, and those before a start do not', async (t) => {
+  const h = createHarness(t);
+  const ask = async (seconds) => { h.space.availableBytes = PER_SECOND.both * seconds; const { secondsLeft, level } = await h.ask({ captureMode: 'mic-and-desktop', micId: 0, loopbackId: 1 }); return [secondsLeft, level]; };
+  assert.deepEqual([await ask(590), await ask(610)], [[590, 'critical'], [610, 'warning']], 'nothing runs yet');
+  await record(h);
+  assert.deepEqual(await ask(610), [610, 'warning'], 'nothing is held from before the start');
+  for (const seconds of [590, 610, 590, 610, 590, 900]) assert.deepEqual(await ask(seconds), [seconds, 'critical']); // eslint-disable-line no-await-in-loop
+  // The page shows the alert now, so main tells it too, once.
+  await tick(h);
+  await tick(h);
+  assert.deepEqual([h.diskWarnings().map(({ level }) => level), h.notifications.length], [['critical'], 1]);
+  assert.deepEqual(await ask(-1), [null, null], 'a time that is not known has no level');
+  assert.deepEqual(await ask(610), [610, 'critical'], 'and forgets nothing');
+  for (const [seconds, level] of [[901, 'warning'], [610, 'warning'], [4500, 'warning'], [4501, null], [3601, null]]) {
+    assert.deepEqual(await ask(seconds), [seconds, level]); // eslint-disable-line no-await-in-loop
+  }
+  await ask(590);
+  await h.close(1);
+  await record(h);
+  assert.deepEqual(await ask(610), [610, 'warning'], 'nor from an older recording');
+});
+
 test('a check that cannot tell the time left does not forget what was told', async (t) => {
   const h = createHarness(t);
   await record(h);

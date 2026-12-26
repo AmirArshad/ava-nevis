@@ -32,6 +32,9 @@ function createRecordingSpace(context) {
     normalizeCaptureMode, diskSpaceCheckIntervalMs, setIntervalFn, clearIntervalFn,
   } = context;
 
+  /** The level of the running recording. It holds near its limit, for the page as for the warnings. */
+  let heldLevelOf = { sessionId: null, level: null };
+
   function getRunningSessionId() {
     return recorderState.publishedCaptureState.state === 'recording' ? recorderState.activeRecordingSessionId : null;
   }
@@ -101,6 +104,13 @@ function createRecordingSpace(context) {
     return { secondsLeft, level: levelOfSecondsLeft(secondsLeft) };
   }
 
+  function holdLevel(sessionId, { secondsLeft, level }) {
+    const held = heldLevelOf.sessionId === sessionId ? heldLevel(heldLevelOf.level, secondsLeft) : null;
+    heldLevelOf = { sessionId, level: severityOf(level) > severityOf(held) ? level : held };
+    // A time that is not known has no level, but it does not end the one that is held.
+    return { secondsLeft, level: secondsLeft === null ? null : heldLevelOf.level };
+  }
+
   async function assess(plan = {}) {
     const sessionId = getRunningSessionId();
     // One after the other: a volume that hangs then holds one file request, not two.
@@ -110,7 +120,8 @@ function createRecordingSpace(context) {
     else if (disk?.availableBytes >= 0) tracks = await readRunningTracks();
     // A recording started or ended meanwhile, so this would speak of the wrong one.
     if (getRunningSessionId() !== sessionId) return assess(plan);
-    return { ...judge(disk, tracks), disk, sessionId };
+    const judged = judge(disk, tracks);
+    return { ...(sessionId === null ? judged : holdLevel(sessionId, judged)), disk, sessionId };
   }
 
   async function getRecordingTimeLeft(options) {
