@@ -9,6 +9,7 @@ const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 /** History with the recordings a, b and c. Recording b is open and plays at second 42. */
 function history({ answers = {}, paused = false } = {}) {
   const deletes = [];
+  /** `[text, address of the player]` of every message about a failed delete. */
   const alerts = [];
   let page;
   let deleted = [];
@@ -27,6 +28,8 @@ function history({ answers = {}, paused = false } = {}) {
     globals: { Event, confirm: () => true, alert: (text) => { alerts.push([text, player.src]); }, setTimeout: (run) => setImmediate(run) },
   });
   page = loaded.page;
+  const { showAppToast } = page;
+  page.showAppToast = (text, ...rest) => { alerts.push([text, player.src]); return showAppToast(text, ...rest); };
   loaded.document.dispatchEvent = () => {};
   const player = loaded.byId('audio-player');
   Object.defineProperty(player, 'src', { get: () => player.getAttribute('src') || '', set: (value) => player.setAttribute('src', value) });
@@ -118,4 +121,13 @@ test('a recording that was opened while its delete ran does not stay in the play
   const { page, player, run } = history({ answers: { a: async (inPage) => { await inPage.selectMeeting('a'); } } });
   await page.deleteMeetingHandler('a');
   assert.deepEqual([run('currentMeetingId'), player.src], [null, '']);
+});
+
+test('a failed bulk delete names the recordings by title and never by their id', async () => {
+  const { page, check, alerts, byId } = history({ answers: { a: locked, c: async () => { throw new Error('EBUSY: C:\\Users\\mina\\c.opus'); } } });
+  page.alert = () => { throw new Error('no window of the system'); };
+  check('a', 'b', 'c');
+  await page.deleteCheckedMeetings();
+  assert.equal(alerts[0][0], '"A" and "C" could not be deleted. Some of the files are open in another program.');
+  assert.equal(byId('app-toast').querySelector('pre').textContent, 'A: The file is in use.\n\nC: EBUSY: ~\\c.opus');
 });

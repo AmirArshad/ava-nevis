@@ -371,6 +371,7 @@
 }
 
 .meeting-item:hover .delete-btn-list,
+.meeting-item:focus-within .delete-btn-list,
 .meeting-item.selected .delete-btn-list {
   opacity: 1;
 }

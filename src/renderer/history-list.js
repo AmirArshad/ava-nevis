@@ -220,11 +220,12 @@ function createDeleteIcon() {
   return svg;
 }
 
-function createDeleteButton() {
+function createDeleteButton(title) {
   const button = document.createElement('button');
+  button.type = 'button';
   button.className = 'delete-btn-list';
   button.title = 'Delete';
-  button.setAttribute('aria-label', 'Delete recording');
+  button.setAttribute('aria-label', `Delete "${title}"`);
 
   button.appendChild(createDeleteIcon());
 
@@ -270,7 +271,6 @@ function createMeetingListItem(meeting) {
   const info = document.createElement('button');
   info.type = 'button';
   info.className = 'meeting-info';
-  info.setAttribute('aria-label', meeting.title);
   info.addEventListener('click', () => selectMeeting(meeting.id, { reveal: true }));
 
   const title = document.createElement('div');
@@ -287,7 +287,7 @@ function createMeetingListItem(meeting) {
 
   const duration = document.createElement('span');
   duration.className = 'meeting-item-duration';
-  duration.textContent = meeting.duration;
+  duration.textContent = window.formatters.formatRecordingLength(meeting.duration);
 
   const tagMeta = getTagMeta(meeting && meeting.tag);
   const tagPill = tagMeta ? document.createElement('span') : null;
@@ -302,6 +302,7 @@ function createMeetingListItem(meeting) {
     tagPill.append(dot, label);
   }
 
+  let statusLabel = '';
   if (meeting && meeting.transcriptionStatus && meeting.transcriptionStatus !== 'completed') {
     const statusTag = document.createElement('span');
     const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
@@ -316,13 +317,18 @@ function createMeetingListItem(meeting) {
     if (audioOnly) status = 'audioOnly';
     else if (languageUnavailable) status = 'languageUnavailable';
     else if (waitsForUser) status = isFirstTranscription(meeting) ? 'waitsForUser' : 'waitsForAnswer';
-    statusTag.textContent = RECORDING_STATUS_LABELS[status];
+    statusLabel = RECORDING_STATUS_LABELS[status];
+    statusTag.textContent = statusLabel;
     metaRow.append(date, duration, statusTag);
     if (tagPill) metaRow.appendChild(tagPill);
   } else {
     metaRow.append(date, duration);
     if (tagPill) metaRow.appendChild(tagPill);
   }
+  // Everything the row shows, in its order and with pauses between the parts.
+  info.setAttribute('aria-label', [
+    meeting.title, date.textContent, duration.textContent, statusLabel, tagMeta?.shortLabel,
+  ].filter(Boolean).join(', '));
   info.append(title, metaRow);
   body.appendChild(info);
 
@@ -372,7 +378,7 @@ function createMeetingListItem(meeting) {
     }
   }
 
-  const deleteBtn = createDeleteButton();
+  const deleteBtn = createDeleteButton(meeting.title);
 
   item.append(checkbox, body, deleteBtn);
 
@@ -503,8 +509,46 @@ async function runHistorySearch(rawQuery) {
   renderMeetingList();
 }
 
+const LIST_ROW_CONTROLS = ['.meeting-info', '.meeting-checkbox', '.delete-btn-list', '.meeting-item-jump-pill'];
+
+/** The row and the control in it that have the keyboard focus, or null when the focus is not in the list. */
+function getMeetingListFocus() {
+  const row = meetingList.contains(document.activeElement) ? document.activeElement.closest('.meeting-item') : null;
+  if (!row) return null;
+  return {
+    id: row.dataset.id,
+    control: LIST_ROW_CONTROLS.find((selector) => document.activeElement.matches(selector)) || LIST_ROW_CONTROLS[0],
+    order: [...meetingList.querySelectorAll('.meeting-item')].map((item) => item.dataset.id),
+  };
+}
+
+/**
+ * Puts the focus back after the rows were built again. A recording that is gone hands it to the next one, or
+ * to the one before it, and always to the button that only opens it: Enter must not delete the neighbour.
+ */
+function restoreMeetingListFocus(focus) {
+  if (!focus) return;
+  const rows = new Map([...meetingList.querySelectorAll('.meeting-item')].map((item) => [item.dataset.id, item]));
+  const place = focus.order.indexOf(focus.id);
+  const row = rows.get(focus.id);
+  const neighbour = [...focus.order.slice(place + 1), ...focus.order.slice(0, place).reverse()].find((id) => rows.has(id));
+  const control = row
+    ? row.querySelector(focus.control) || row.querySelector(LIST_ROW_CONTROLS[0])
+    : rows.get(neighbour)?.querySelector(LIST_ROW_CONTROLS[0]);
+  (control || meetingList.querySelector('button') || document.getElementById('meeting-search'))?.focus({ preventScroll: true });
+}
+
+/** Marks the row of the open recording, for the eye and for a screen reader. */
+function markOpenMeetingRow(item, isOpen) {
+  item.classList.toggle('selected', isOpen);
+  const info = item.querySelector('.meeting-info');
+  if (isOpen) info?.setAttribute('aria-current', 'true');
+  else info?.removeAttribute('aria-current');
+}
+
 // Render meeting list
 function renderMeetingList() {
+  const focus = getMeetingListFocus();
   renderHistoryTagFilterBar();
   const query = meetingSearchQueryNormalized;
   const filtered = !query
@@ -542,6 +586,7 @@ function renderMeetingList() {
       setPlaceholder(meetingList, 'No matching recordings');
     }
     updateSelectionToolbar();
+    restoreMeetingListFocus(focus);
     restoreInlineTitleEditorFocus();
     return;
   }
@@ -569,7 +614,7 @@ function renderMeetingList() {
       }
     }
     if (currentMeetingId !== null && String(currentMeetingId) === String(meeting.id)) {
-      item.classList.add('selected');
+      markOpenMeetingRow(item, true);
     }
     fragment.appendChild(item);
   });
@@ -577,6 +622,7 @@ function renderMeetingList() {
   meetingList.appendChild(fragment);
 
   updateSelectionToolbar();
+  restoreMeetingListFocus(focus);
   restoreInlineTitleEditorFocus();
 }
 
@@ -636,6 +682,8 @@ async function deleteCheckedMeetings() {
     : `Delete ${ids.length} selected recordings? This cannot be undone.`;
   if (!confirm(confirmMsg)) return;
 
+  // A recording that is gone afterwards has no title to look up any more.
+  const titles = new Map(ids.map((id) => [id, findMeetingById(id)?.title]));
   const released = releasePlayerForDelete(ids);
 
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -646,7 +694,7 @@ async function deleteCheckedMeetings() {
       await window.electronAPI.deleteMeeting(id);
     } catch (error) {
       console.error(`Failed to delete meeting ${id}:`, error);
-      failures.push({ id, message: error.message });
+      failures.push({ id, title: titles.get(id), error });
     }
   }
 
@@ -661,12 +709,18 @@ async function deleteCheckedMeetings() {
       `Deleted ${ids.length - failures.length} of ${ids.length} recordings (${failures.length} failed).`,
       'error',
     );
-    alert(`Some recordings could not be deleted:\n\n${failures.map((f) => `- ${f.id}: ${f.message}`).join('\n')}`);
+    const { message, details } = window.deleteFailureHelpers.describeFailedDeletes(failures);
+    showAppToast(message, 'error', undefined, { details });
   }
 }
 
+/** Closes the error of the last refresh, which is no longer true once the next one starts. */
+let dismissRefreshError = null;
+
 async function refreshHistoryFromButton() {
   if (refreshHistory.classList.contains('spinning')) return;
+  dismissRefreshError?.();
+  dismissRefreshError = null;
   refreshHistory.classList.add('spinning');
   try {
     const [outcome] = await Promise.all([
@@ -674,7 +728,7 @@ async function refreshHistoryFromButton() {
       new Promise((resolve) => { setTimeout(resolve, 600); }),
     ]);
     if (outcome.listFailed) {
-      showAppToast('Could not load recordings. Refresh to try again.', 'error');
+      dismissRefreshError = showAppToast('Could not load recordings. Refresh to try again.', 'error');
     } else if (outcome.scanFailed) {
       showAppToast('Could not look for new recordings. The list may be incomplete.', 'warning');
     }
