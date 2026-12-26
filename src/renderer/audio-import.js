@@ -358,6 +358,7 @@ function setupAudioImport() {
       setDismissDisabled(false);
       cancel.disabled = false; cancel.textContent = 'Cancel';
       view.reset();
+      if (result?.code === 'IMPORT_INVALID_TAG') byId('fields').hidden = false;
       const button = view.showFailure(result);
       retry.textContent = button === 'choose' ? 'Choose another file' : 'Try again';
       retry.dataset.choose = String(button === 'choose'); retry.hidden = button === 'none';

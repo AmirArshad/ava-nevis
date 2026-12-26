@@ -394,3 +394,17 @@ test('the Tab key stays in the window and reaches the open details', async () =>
   assert.deepEqual([tab(copy), tab(raw), tab(raw, true)], [false, false, false], 'the browser moves on by itself');
   assert.equal(tab(part('retry')), true, 'from the last control');
 });
+
+test('an invalid recording tag keeps the fields visible so the user can pick another tag before retrying', async () => {
+  const { part, submit, shown, details, press, calls } = await open({
+    start: [{ success: false, code: 'IMPORT_INVALID_TAG', error: 'Invalid tag' }],
+  });
+  await submit();
+  assert.deepEqual(shown(), ['That recording tag isn’t valid. Choose another tag, then try again.', 'is-error']);
+  assert.equal(details().length, 0);
+  assert.equal(part('fields').hidden, false);
+  const replacement = part('tag').children[1].value;
+  part('tag').value = replacement;
+  await press('retry');
+  assert.equal(calls[1][1].tag, replacement);
+});
