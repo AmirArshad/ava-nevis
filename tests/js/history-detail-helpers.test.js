@@ -854,7 +854,7 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
   assert.equal(readyRecovery.kind, 'error');
   assert.equal(
     readyRecovery.recoveryHint,
-    'Speaker Identification is set up on this device. Select Transcribe again, or check available GPU memory if it fails again.',
+    'Speaker Identification is set up on this device. Select Retry transcription, or check available GPU memory if it fails again.',
   );
   assert.doesNotMatch(readyRecovery.recoveryHint, /added automatically to new transcripts/i);
 });

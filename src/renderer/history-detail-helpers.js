@@ -1080,7 +1080,7 @@
     if (meetingDiarization && meetingDiarization.status === 'error') {
       const rawError = String(meetingDiarization.error || '').trim();
       const recoveryHint = diarization && diarization.status === 'ready'
-        ? 'Speaker Identification is set up on this device. Select Transcribe again, or check available GPU memory if it fails again.'
+        ? 'Speaker Identification is set up on this device. Select Retry transcription, or check available GPU memory if it fails again.'
         : (diarization
           ? getDiarizationSetupMessage(diarization, { platform, isStoreBuild })
           : 'Open Settings to review Speaker Identification setup.');

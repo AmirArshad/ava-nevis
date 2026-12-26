@@ -97,7 +97,7 @@ function exportWindow() {
     save: () => { byId('transcript-export-form').fire('submit'); },
   };
 }
-const READY = ['Transcribe again', false];
+const READY = ['Retry transcription', false];
 const BUSY = ['Transcribing…', true];
 
 test('a failed re-transcription changes only the export window of its own recording', async () => {
@@ -119,7 +119,7 @@ test('a failed re-transcription changes only the export window of its own record
   assert.deepEqual(again(), BUSY, 'the same recording, opened again');
   retries.calls[2].reject(new Error('No engine'));
   await settle();
-  assert.equal(error(), 'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.');
+  assert.equal(error(), 'Transcription failed. Retry the transcription. If it still fails, choose another engine in Settings > Transcription.');
   assert.deepEqual(again(), READY);
 });
 
@@ -187,7 +187,7 @@ test('a re-transcription that reports a failure still leaves the saved text in t
   open('a');
   state.details = { ...state.details, transcript: 'saved before the cancel' };
   await retry(new Error('Cancelled'));
-  assert.equal(error(), 'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.');
+  assert.equal(error(), 'Transcription failed. Retry the transcription. If it still fails, choose another engine in Settings > Transcription.');
   save();
   await settle();
   assert.deepEqual(saved(), ['saved before the cancel']);

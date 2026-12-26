@@ -10,9 +10,9 @@
   // The page loads the platform helpers after this file.
   root.transcriptionErrorHelpers = factory(root.errorMessageHelpers, () => root.platformSelectionHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ describeError, rawErrorText }, getPlatformHelpers) {
-  const RETRY_OR_CHANGE = 'Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
-  const REPAIR_AND_RETRY = 'Open Settings > Transcription, run Repair, then transcribe this recording again.';
-  const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then transcribe this recording again.';
+  const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
+  const REPAIR_AND_RETRY = 'Open Settings > Transcription, run Repair, then retry the transcription.';
+  const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then retry the transcription.';
   const CATALOG_DAMAGED = 'The list of Qwen3-ASR downloads that comes with AvaNevis is damaged. Update AvaNevis, then try again.';
 
   /** Codes that a job can leave on a recording. Each sentence follows "Transcription failed." */
@@ -20,32 +20,32 @@
     PARAKEET_ARTIFACT_INVALID: `Parakeet v3 files are missing or damaged. ${REPAIR_AND_RETRY}`,
     PARAKEET_RUNTIME_INVALID: `Parakeet v3 is damaged or could not start. ${REPAIR_AND_RETRY}`,
     PARAKEET_CPU_UNAVAILABLE: `Parakeet v3 could not start on the CPU. ${REPAIR_AND_RETRY}`,
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose the CPU option in Settings > Transcription.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then transcribe this recording again.',
-    PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then transcribe this recording again.',
+    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then retry the transcription.',
+    PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry the transcription.',
     PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
     PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this computer. It needs 64-bit Windows or Linux, or a Mac with Apple Silicon and macOS 14 or newer.',
-    PARAKEET_OUT_OF_MEMORY: 'Parakeet v3 ran out of memory. Close other programs, then transcribe this recording again. Your recording is still saved, and any earlier transcript was kept.',
+    PARAKEET_OUT_OF_MEMORY: 'Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
     PARAKEET_INVALID_OUTPUT: `Parakeet v3 did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
-    PARAKEET_GUIDED_NO_WINDOWS: 'Speaker Identification found no speech that Parakeet v3 could use. Transcribe this recording again.',
-    PARAKEET_GUIDED_TEMP_FAILED: 'Parakeet v3 could not save its temporary files. Check that the disk has free space, then transcribe this recording again.',
+    PARAKEET_GUIDED_NO_WINDOWS: 'Speaker Identification found no speech that Parakeet v3 could use. Retry the transcription.',
+    PARAKEET_GUIDED_TEMP_FAILED: 'Parakeet v3 could not save its temporary files. Check that the disk has free space, then retry the transcription.',
 
     QWEN3_ASR_ARTIFACT_INVALID: `Qwen3-ASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
     QWEN3_ASR_RUNTIME_INVALID: `Qwen3-ASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
-    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose another engine in Settings > Transcription.',
-    QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then transcribe this recording again.',
-    QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. To try Parakeet v3, choose it in Settings > Transcription, then transcribe this recording again.',
-    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 in Settings > Transcription, then transcribe this recording again.',
+    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose another engine in Settings > Transcription.',
+    QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then retry the transcription.',
+    QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. To try Parakeet v3, choose it in Settings > Transcription, then retry the transcription.',
+    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
     QWEN3_ASR_PATH_UNSAFE: `Qwen3-ASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
-    QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.',
+    QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
     QWEN3_ASR_INVALID_OUTPUT: `Qwen3-ASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
 
     WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
-    STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Choose Parakeet v3 in Settings > Transcription, then transcribe this recording again.',
-    STORE_BUNDLED_RUNTIME_MISSING: 'A part of AvaNevis is missing or damaged. In Windows Settings, open Apps > Installed apps > AvaNevis > Advanced options and select Repair, then transcribe this recording again.',
-    AI_ADDON_SETUP_CANCELLED: 'The check of the transcription engine was stopped before it finished. Transcribe this recording again.',
-    PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check that the disk has free space, then transcribe this recording again.',
-    ENOSPC: 'The disk is full. Free some space, then transcribe this recording again.',
+    STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
+    STORE_BUNDLED_RUNTIME_MISSING: 'A part of AvaNevis is missing or damaged. In Windows Settings, open Apps > Installed apps > AvaNevis > Advanced options and select Repair, then retry the transcription.',
+    AI_ADDON_SETUP_CANCELLED: 'The check of the transcription engine was stopped before it finished. Retry the transcription.',
+    PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check that the disk has free space, then retry the transcription.',
+    ENOSPC: 'The disk is full. Free some space, then retry the transcription.',
     EACCES: FILE_IN_USE,
     EBUSY: FILE_IN_USE,
     EPERM: FILE_IN_USE,
@@ -54,8 +54,8 @@
 
   /** What a Mac says instead: it has no NVIDIA driver, no CUDA, and no CPU option. */
   const MAC_SENTENCES = new Map([
-    [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.'],
-    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again, or choose another engine in Settings > Transcription.'],
+    [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription.'],
+    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.'],
   ]);
 
   /** Codes of a set-up, a repair or a removal. Settings shows them with the text of main. */
@@ -74,7 +74,7 @@
   };
 
   // A cancel can come too late to say for certain that the transcript from before is in place, so it does not say so.
-  const CANCELLED = 'This transcription was cancelled. The recording is still saved. Transcribe it again when you are ready.';
+  const CANCELLED = 'This transcription was cancelled. The recording is still saved. Retry the transcription when you are ready.';
   /** Codes whose sentence is the whole message, because "Transcription failed." would be untrue before it. */
   const WHOLE_SENTENCES = {
     TRANSCRIPTION_CANCELLED: CANCELLED,
@@ -92,16 +92,16 @@
    */
   const KNOWN_TEXTS = [
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
-    [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Transcribe again.'],
+    [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry transcription.'],
     [/^Set up (?:Parakeet v3|Qwen3-ASR) in Settings > Transcription first\./],
     [/^This recording was saved to use a graphics card \(GPU\), /],
     [/\bThis recording was made for /],
-    [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.'],
+    [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
-    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.'],
-    [/ was (?:terminated|skipped) because the app is quitting\.$/, 'AvaNevis was closed before the transcription finished. Transcribe this recording again.'],
+    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took longer than the time limit and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.'],
+    [/ was (?:terminated|skipped) because the app is quitting\.$/, 'AvaNevis was closed before the transcription finished. Retry the transcription.'],
     [/^Audio file must be in the recordings directory\.$/, 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
-    [/^Meeting transcript file was not found\.$/, 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.'],
+    [/^Meeting transcript file was not found\.$/, 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Meeting transcript must be a Markdown file in the recordings directory\.$/, 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
     [/^Meeting is missing audio or transcript path\.$/, 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
     [/^Meeting not found(?:\.|: \S+)$/, 'This recording is no longer in History.'],
@@ -157,7 +157,7 @@
     const whole = Object.prototype.hasOwnProperty.call(WHOLE_SENTENCES, view.code)
       || KNOWN_WHOLE_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     const said = (platform === 'darwin' && MAC_SENTENCES.get(view.message)) || view.message;
-    const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then transcribe this recording again.');
+    const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then retry the transcription.');
     const sentence = shown.replace('{engine}', runLabel || 'a current transcription model');
     const isOwnText = OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     return {

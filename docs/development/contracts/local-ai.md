@@ -646,11 +646,11 @@ A cancel of a set-up or a file check of either engine has one code,
 cancel caused.
 
 **What a person reads after a failure (`v0.5.5`).** The page calls the Retry of this
-contract **Transcribe again**; the channel `retry-transcription`, the codes and the DOM IDs
+contract **Retry transcription**; the channel `retry-transcription`, the codes and the DOM IDs
 keep their names. `src/renderer/transcription-error-helpers.js` holds one sentence for every
 code that a job or a set-up can leave on a recording, and for the texts that main stores or
 throws without a code. A sentence says what happened and the next step, names the engine
-(Repair, driver check, CPU option in Settings, or Transcribe again with the engine that will
+(Repair, driver check, CPU option in Settings, or Retry transcription with the engine that will
 run), and never implies an automatic CPU or Whisper fallback. A failure with no sentence gets
 a general one, and the stored text stays readable behind "Details". A cancelled run, a
 deleted recording and a run that is already going are not called a failure. A sentence says
@@ -658,7 +658,7 @@ that an earlier transcript was kept only where the stored failure proves it: a c
 not, because two paths store it without that proof.
 
 Only the text of an error crosses from main to the page; the code stays on the recording. So
-after a failed Transcribe again the page reads the recording again
+after a failed Retry transcription the page reads the recording again
 (`withStoredFailureCode` in `src/renderer/transcript-export.js`) and takes the stored code
 only when the recording is `failed` with another `attemptId` than before the press: a refusal
 that stored nothing never gets the reason of an older attempt. The texts that main throws have

@@ -311,7 +311,7 @@ async function refreshMeetingDetails(targetId) {
       }
     }
     const keptTranscript = hasMeetingTranscript(fullMeeting) ? transcriptEl.firstElementChild : null;
-    // Under a long transcript nobody would see what the recording waits for, or why Transcribe again failed.
+    // Under a long transcript nobody would see what the recording waits for, or why Retry transcription failed.
     const addAboveTranscript = (element) => {
       if (keptTranscript) transcriptEl.insertBefore(element, keptTranscript);
       else transcriptEl.appendChild(element);
@@ -825,7 +825,7 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
     : {
       visible: Boolean(retryable && retry.available),
       disabled: false,
-      label: 'Transcribe again',
+      label: 'Retry transcription',
       title: '',
       isAudioOnly: false,
     };
@@ -874,7 +874,7 @@ async function retryMeetingTranscription() {
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
-    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : 'Transcribe again');
+    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : 'Retry transcription');
     applyHistoryRetryButtonState(retryBtn, meeting);
     if (waits) return;
   }

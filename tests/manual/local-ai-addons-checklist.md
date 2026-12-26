@@ -160,7 +160,7 @@ ambient `LD_LIBRARY_PATH` behavior.
 Run this once per platform with a test profile, from source or in a packaged app. A line is ticked when it passed on Windows; the result line at the end says what is open elsewhere.
 
 - [x] Cancel the Parakeet set-up and a summary model set-up during the download. Both end at once, nothing is shown as an error, and no file or record of the cancelled set-up is left.
-- [x] Import a recording of about 15 minutes, cancel its transcription, cancel once more, then select **Transcribe again**. The second cancel changes nothing, and the new transcription finishes.
+- [x] Import a recording of about 15 minutes, cancel its transcription, cancel once more, then select **Retry transcription**. The second cancel changes nothing, and the new transcription finishes.
 - [x] Search for a word of the transcript, and for a word that is not there.
 - [x] Ask the first question of a new chat and stop it. No "New chat" stays in the list. Enter and a held Enter key do not stop a running answer.
 - [x] Ask a question, get an answer with a source, then stop a second question while it is being written. The first answer stays, and the text of the second question is back in the box.

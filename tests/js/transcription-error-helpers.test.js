@@ -10,7 +10,7 @@ const qwenCatalog = require('../../src/main/qwen3-asr-catalog');
 const { ROOT, readThrownTranscriptionErrors, readUtf8 } = require('./source-scan-helpers');
 const { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
 
-const GENERAL = 'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
+const GENERAL = 'Transcription failed. Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
 
 /** The page gets the text of an error only, with the words that Electron puts before it. */
 const received = (text) => new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`);
@@ -68,9 +68,9 @@ test('a computer that an engine does not support is told so', () => {
 test('files of a recording that main cannot use are named, instead of another engine', () => {
   const guards = readUtf8(`${ROOT}/src/main/recording-path-guards.js`) + readUtf8(`${ROOT}/src/main/transcription/job-ipc.js`);
   for (const [text, expected] of [
-    ['Audio file was not found.', 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.'],
+    ['Audio file was not found.', 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     ['Audio file must be in the recordings directory.', 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
-    ['Meeting transcript file was not found.', 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.'],
+    ['Meeting transcript file was not found.', 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     ['Meeting transcript must be a Markdown file in the recordings directory.', 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
     ['Meeting is missing audio or transcript path.', 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
   ]) {
@@ -95,22 +95,22 @@ test('every engine code has a sentence without a code in it, and stays readable 
     }
   }
   for (const [code, sentence] of Object.entries(TRANSCRIPTION_ERROR_SENTENCES)) {
-    assert.doesNotMatch(sentence, /[A-Z]+_[A-Z]+|attempt|artifact|adapter|meeting|\bretry/i, code);
+    assert.doesNotMatch(sentence, /[A-Z]+_[A-Z]+|attempt|artifact|adapter|meeting/i, code);
   }
 });
 
 test('damaged files say Repair', () => {
   for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
-    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then transcribe this recording again\.$/);
+    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then retry the transcription\.$/);
   }
 });
 
 test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
-  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose the CPU option in Settings > Transcription.';
-  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose another engine in Settings > Transcription.';
+  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose the CPU option in Settings > Transcription.';
+  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose another engine in Settings > Transcription.';
   // A Mac has no NVIDIA driver, no CUDA and no CPU option.
-  const parakeetMac = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.';
-  const qwenMac = 'Transcription failed. Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again, or choose another engine in Settings > Transcription.';
+  const parakeetMac = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription.';
+  const qwenMac = 'Transcription failed. Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.';
   for (const [platform, forParakeet, forQwen] of [
     ['win32', parakeet, qwen], ['linux', parakeet, qwen], ['unknown', parakeet, qwen], ['darwin', parakeetMac, qwenMac],
   ]) {
@@ -140,8 +140,8 @@ test('a plain text of main that names the next step stays as it is', () => {
 test('a cancel, a second start and a recording that is gone are not called failed', () => {
   for (const [error, expected] of [
     // Nobody can tell for every cancel that the transcript from before is in place, so none says it.
-    ['Cancelled by user', /^This transcription was cancelled\. The recording is still saved\. Transcribe it again when you are ready\.$/],
-    ['TRANSCRIPTION_CANCELLED', /^This transcription was cancelled\. The recording is still saved\. Transcribe it again when you are ready\.$/],
+    ['Cancelled by user', /^This transcription was cancelled\. The recording is still saved\. Retry the transcription when you are ready\.$/],
+    ['TRANSCRIPTION_CANCELLED', /^This transcription was cancelled\. The recording is still saved\. Retry the transcription when you are ready\.$/],
     ['A transcription job is already in progress for this meeting.', /^This recording is already being transcribed\./],
     ['Meeting was deleted before transcription finished.', /^This recording was deleted/],
   ]) {
@@ -154,7 +154,7 @@ test('a cancel, a second start and a recording that is gone are not called faile
 
 test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
   assert.equal(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message,
-    'Transcription failed. Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.');
+    'Transcription failed. Transcription took longer than the time limit and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.');
   for (const label of ['Parakeet', 'Qwen3-ASR']) {
     assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription took longer than the time limit /);
   }
@@ -191,7 +191,7 @@ async function refusalForKeptRequest(keptRequest, transcriptionSelection) {
   return { text: error.message, received: new Error(`Error invoking remote method 'retry-transcription': Error: ${error.message}`) };
 }
 
-test('a recording made for another engine says to transcribe it again, and the details keep the words of main', async () => {
+test('a recording made for another engine says to retry the transcription, and the details keep the words of main', async () => {
   const { text, received } = await refusalForKeptRequest(
     { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'fa' }, { engine: 'parakeet' },
   );
@@ -199,7 +199,7 @@ test('a recording made for another engine says to transcribe it again, and the d
   assert.ok(text.endsWith(` This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription${ending}`), text);
   const view = describeTranscriptionError(received);
   assert.deepEqual([view.known, view.message, view.details], [
-    true, `Transcription failed. ${text.slice(0, -ending.length)}, then transcribe this recording again.`, text,
+    true, `Transcription failed. ${text.slice(0, -ending.length)}, then retry the transcription.`, text,
   ]);
 });
 
@@ -213,14 +213,14 @@ test('the stored text about too little memory is shown in the words of its code'
   // Main has this text in the library too, so it stays as it is written there.
   const view = describeTranscriptionError('Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.');
   assert.deepEqual([view.message, view.details], [
-    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then transcribe this recording again. Your recording is still saved, and any earlier transcript was kept.', '',
+    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.', '',
   ]);
   assert.equal(describeTranscriptionError('PARAKEET_OUT_OF_MEMORY').message, view.message);
 });
 
 test('a file that is gone says where to put it back', () => {
   assert.equal(describeTranscriptionError('Audio file was not found.').message,
-    'Transcription failed. The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.');
+    'Transcription failed. The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.');
 });
 
 test('the stored text about names that changed during the run is shown with the name of the button', () => {
@@ -229,6 +229,6 @@ test('the stored text about names that changed during the run is shown with the 
   assert.equal(TRANSCRIPT_CHANGED, 'TRANSCRIPT_CHANGED_DURING_ATTEMPT');
   const view = describeTranscriptionError(createTranscriptChangedError().message);
   assert.deepEqual([view.message, view.details], [
-    'Transcription failed. Speaker names or the transcript changed during transcription, so nothing was replaced. Select Transcribe again.', '',
+    'Transcription failed. Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry transcription.', '',
   ]);
 });

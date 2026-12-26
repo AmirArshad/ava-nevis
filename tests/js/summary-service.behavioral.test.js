@@ -352,7 +352,7 @@ test('a recording whose transcription has not finished is refused with what to d
   for (const meetingFields of [
     { transcriptionStatus: 'pending' },
     { transcriptionStatus: 'failed' },
-    // A "Transcribe again" that failed keeps the earlier transcript.
+    // A "Retry transcription" that failed keeps the earlier transcript.
     { transcriptionStatus: 'failed', transcript: '# Meeting\n\nHello.' },
   ]) {
     const { handlers, getSpawnedArgs } = createHarness({ meetingFields });

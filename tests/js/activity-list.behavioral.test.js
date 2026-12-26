@@ -51,12 +51,12 @@ test('each job state gives a row its class, chip and buttons, and each button do
   const stopped = (label) => `${label}: the click must not also open the recording`;
   const expected = {
     Rename: ['beginActivityRename', '7', 'Standup'], Delete: ['deleteActivityMeeting', '7', 'Standup'], Cancel: ['cancelActivityTranscription', '7'],
-    'Transcribe again': ['retryActivityTranscription', '7'], 'Open in History': ['openMeetingInHistory', '7'], 'Name speakers': ['openHistorySpeakerNames', '7'],
+    'Retry transcription': ['retryActivityTranscription', '7'], 'Open in History': ['openMeetingInHistory', '7'], 'Name speakers': ['openHistorySpeakerNames', '7'],
   };
   const table = [
     [[job('active', { phase: 'transcribing' })], 'pending', 'activity-row is-active', ['Rename', 'Delete', 'Cancel'], false],
     [[job('queued')], 'pending', 'activity-row', ['Rename', 'Delete', 'Cancel'], false],
-    [[job('failed')], 'failed', 'activity-row is-failed', ['Rename', 'Delete', 'Transcribe again', 'Open in History'], true],
+    [[job('failed')], 'failed', 'activity-row is-failed', ['Rename', 'Delete', 'Retry transcription', 'Open in History'], true],
     [[job('ready', { speakerCount: 2 })], 'completed', 'activity-row is-ready', ['Rename', 'Delete', 'Open in History', 'Name speakers'], true],
     [[job('ready')], 'completed', 'activity-row is-ready', ['Rename', 'Delete', 'Open in History'], true],
   ];
@@ -86,7 +86,7 @@ test('speakers known from the saved recording also offer Name speakers', () => {
 test('a busy row disables its buttons and says what it does', () => {
   const failed = list({ jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }], activityActionBusyMeetingId: '7' });
   assert.deepEqual(failed.buttons().map((button) => [button.textContent, button.disabled]),
-    [['Rename', true], ['Deleting…', true], ['Transcribe again', true], ['Open in History', false]],
+    [['Rename', true], ['Deleting…', true], ['Retry transcription', true], ['Open in History', false]],
     'a rename or a delete runs, and not a transcription');
   const active = list({ jobs: [job('active')], activityActionBusyMeetingId: '7' });
   assert.deepEqual(active.buttons().map((button) => [button.textContent, button.disabled]), [['Rename', true], ['Deleting…', true], ['Cancelling…', true]]);
@@ -100,7 +100,7 @@ test('the rename form replaces the title and keeps one draft', () => {
   const input = find('.activity-rename-input');
   assert.equal(find('.activity-row-title'), null);
   assert.deepEqual([input.value, input.maxLength, input.disabled], ['Draft', 120, false]);
-  assert.deepEqual(buttons().map((item) => [item.textContent, item.disabled]), [['Delete', true], ['Transcribe again', true], ['Open in History', true]]);
+  assert.deepEqual(buttons().map((item) => [item.textContent, item.disabled]), [['Delete', true], ['Retry transcription', true], ['Open in History', true]]);
   calls.length = 0;
   input.value = 'New title';
   input.fire('input');
@@ -162,17 +162,17 @@ test('an open tag picker of the list closes before the list is cleared and opens
 test('a new render gives the focus back to the same button, or to the title when it is gone', () => {
   const start = () => list({ jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }] });
   const same = start();
-  same.button('Transcribe again').focus();
+  same.button('Retry transcription').focus();
   const before = same.document.activeElement;
   same.page.renderActivityList();
   assert.notEqual(same.document.activeElement, before);
-  assert.equal(same.document.activeElement, same.button('Transcribe again'));
+  assert.equal(same.document.activeElement, same.button('Retry transcription'));
   assert.deepEqual(plain(same.document.activeElement.focusOptions), { preventScroll: true });
   assert.equal(same.calls.at(-1)[0], 'restoreInlineTitleEditorFocus');
 
   for (const change of [{ transcriptionQueueState: { seq: 2, jobs: [job('active')] } }, { activityActionBusyMeetingId: '7' }]) {
     const gone = start();
-    gone.button('Transcribe again').focus();
+    gone.button('Retry transcription').focus();
     gone.set(change);
     gone.page.renderActivityList();
     assert.equal(gone.document.activeElement.className, 'activity-row-title');

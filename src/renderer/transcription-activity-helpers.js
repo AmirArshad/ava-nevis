@@ -367,7 +367,7 @@
   }
 
   function formatRetryDetail(engineChange) {
-    return engineChange ? `Transcribe again: ${engineChange}` : '';
+    return engineChange ? `Retry transcription: ${engineChange}` : '';
   }
 
   function activityRowFromQueueJob(job, pacingOptions = {}) {

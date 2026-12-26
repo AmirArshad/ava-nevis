@@ -156,7 +156,7 @@ If something fails on Windows, repeat that line on `7ba60526`, the last commit b
 
 - [ ] Play a known sound, record one minute, then end only the app from the task manager. On the next launch the recording is in History or offered for recovery, and the desktop audio is in the file.
 - [ ] Repeat, but end the app and the recorder together. Recover the recording. The desktop audio is in the file and in step with the microphone.
-- [ ] Choose Qwen3-ASR, make the save to History fail (on a test profile, make `meetings.json` read-only or lock it), then select **Transcribe again**. The recording is transcribed with Qwen3-ASR.
+- [ ] Choose Qwen3-ASR, make the save to History fail (on a test profile, make `meetings.json` read-only or lock it), then select **Retry transcription**. The recording is transcribed with Qwen3-ASR.
 - [ ] Discard a recording and relaunch. It is not offered.
 
 **Linux**
@@ -218,7 +218,7 @@ Apple Silicon, built-in microphone and speakers, a test profile. "Source" ran fr
 | A `v0.5.2` capture recovered: desktop audio in the file, constant offset | Passed | Not run |
 | Audio helper ended | Passed | Passed |
 | Notification with the window behind, minimised and closed (audio helper ended) | Passed | Not run |
-| Failed save with Qwen3-ASR, setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself, **Transcribe again** was not needed | Passed | Passed |
+| Failed save with Qwen3-ASR, setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself, **Retry transcription** was not needed | Passed | Passed |
 | Only the app ended with Qwen3-ASR chosen: transcribed with Qwen3-ASR | Failed at `f42f0715`, passed after `0c97afc4` | Passed |
 | A discarded recording is not offered after a relaunch | Passed | Passed |
 | A virtual microphone removed while recording. Not a real unplug: the system moved to another microphone, which was 0.12 s early from then on | Desktop audio complete | Not run |
@@ -253,7 +253,7 @@ Windows 11 x64 with an NVIDIA RTX 4070, real loopback of the speakers, a virtual
 | Only the app ended (Parakeet, Qwen3-ASR and audio only). Windows ends the recorder with it, so the recording is offered for recovery, unlike on a Mac | Passed, in step, chosen engine kept | Passed, in step, chosen engine kept |
 | App and recorder ended together, then recovered: desktop audio in the file and in step | Passed | Passed |
 | A `v0.5.2` capture recovered: desktop audio in the file | Passed, in step within 0.02 s | Not run |
-| Failed save with Qwen3-ASR (library locked by another program, and read-only), setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself, **Transcribe again** was not needed | Passed | Passed |
+| Failed save with Qwen3-ASR (library locked by another program, and read-only), setting changed to Parakeet afterwards: transcribed with Qwen3-ASR by itself, **Retry transcription** was not needed | Passed | Passed |
 | A discarded recording is not offered after a relaunch | Passed | Passed |
 | Virtual microphone or output switched off while recording, with and without the other source. Not a real unplug | Audio kept and in step. Two missing messages found and fixed | Not run |
 | Message in the window in front, notification with it minimised and closed | Passed after `9b3de2c9` and `ea3b78a0` | Not run |

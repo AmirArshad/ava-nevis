@@ -178,7 +178,7 @@ test('a summary that cannot be saved says why in an error of the page, and keeps
   assert.deepEqual([view.error(), view.raw(), view.systemDialogs], [reason, null, []]);
 });
 
-/** A Transcribe again in History that main ends with `text`. With `code`, main had saved the attempt and why it failed. */
+/** A Retry transcription in History that main ends with `text`. With `code`, main had saved the attempt and why it failed. */
 async function retrying(meeting) {
   let fail;
   let attempts = 0;
@@ -243,7 +243,7 @@ test('on a Mac neither the error nor the recording speaks of an NVIDIA GPU or a 
   const view = await retrying();
   view.page.navigator.platform = 'MacIntel';
   await view.run('PARAKEET_GPU_UNAVAILABLE', 'PARAKEET_GPU_UNAVAILABLE');
-  const expected = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.';
+  const expected = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription.';
   assert.equal(view.error(), expected);
   await view.page.selectMeeting('7');
   assert.equal(view.pane.querySelector('[data-retry-notice="true"]').textContent, expected);
@@ -300,7 +300,7 @@ const KEPT = {
 };
 const kinds = (pane) => pane.children.map((child) => (child.dataset.retryNotice ? 'notice' : child.className));
 
-test('why a Transcribe again failed stands above the transcript that was kept', async () => {
+test('why a Retry transcription failed stands above the transcript that was kept', async () => {
   const view = await open({ meeting: KEPT });
   const segment = 'history-transcript-segment';
   assert.deepEqual(kinds(view.pane), ['notice', 'error-details', segment, segment]);

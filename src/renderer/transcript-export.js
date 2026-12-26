@@ -113,7 +113,7 @@ function renderTranscriptExportRetranscribeState() {
   if (!button) return;
   const busy = captionRetranscriptionIds.has(activeTranscriptExportContext?.meetingId);
   button.disabled = busy;
-  button.textContent = busy ? 'Transcribing…' : 'Transcribe again';
+  button.textContent = busy ? 'Transcribing…' : 'Retry transcription';
 }
 
 /** The Details view under the error of the window, or null. */
@@ -166,7 +166,7 @@ function getTranscriptExportConfig(meeting) {
     config.canRetranscribe = false;
     config.captionsUnavailableNotice = `Couldn’t rebuild subtitle timings from audio. ${retry.reason}`;
   } else if (config.canRetranscribe && describeRetryEngine(retry)) {
-    config.captionsUnavailableNotice += ` Transcribe again: ${describeRetryEngine(retry)}`;
+    config.captionsUnavailableNotice += ` Retry transcription: ${describeRetryEngine(retry)}`;
   }
   return config;
 }
@@ -307,7 +307,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(contextMeeting);
-    const waits = waitsForSecondPress(id, shown, retry, 'Transcribe again');
+    const waits = waitsForSecondPress(id, shown, retry, 'Retry transcription');
     if (isShown()) refreshTranscriptExportNotice();
     if (waits) {
       captionRetranscriptionIds.delete(id);

@@ -248,7 +248,7 @@
   overflow-clip-margin: 6px;
 }
 
-/* What a recording waits for, or why Transcribe again failed, stands above the transcript that was kept. */
+/* What a recording waits for, or why Retry transcription failed, stands above the transcript that was kept. */
 .meeting-transcript > button[data-awaiting-transcription] + *,
 .meeting-transcript > [data-retry-notice] + :not(.error-details),
 .meeting-transcript > [data-retry-notice] + .error-details + * {

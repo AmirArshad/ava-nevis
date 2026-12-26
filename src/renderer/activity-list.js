@@ -265,7 +265,7 @@ function createActivityRowActions(row, { busy, isRenaming, rowMeeting }) {
     retryBtn.type = 'button';
     retryBtn.className = 'btn btn-small btn-primary';
     // A row is busy with a rename or a delete here. A transcription that runs has Cancel in place of this button.
-    retryBtn.textContent = row.status === 'waits_for_user' && !row.hasTranscript ? 'Transcribe' : 'Transcribe again';
+    retryBtn.textContent = row.status === 'waits_for_user' && !row.hasTranscript ? 'Transcribe' : 'Retry transcription';
     retryBtn.disabled = busy || isRenaming;
     retryBtn.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -778,7 +778,7 @@ async function retryActivityTranscription(meetingId) {
     const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(findMeetingById(id) || meeting);
-    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Transcribe again')) return;
+    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Retry transcription')) return;
   }
   if (retry && !retry.available) {
     reportUnavailableTranscription(retry.reason, meeting.title);

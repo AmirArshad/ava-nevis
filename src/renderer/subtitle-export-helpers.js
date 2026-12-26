@@ -18,7 +18,7 @@
   const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
   const MIN_CUE_DURATION_MS = 100;
   // Follows every reason why a recording has no usable timings. New ones only come with a new transcript.
-  const NEW_TIMINGS_COST = 'Transcribing again makes new timings, but replaces this transcript: speaker names and text edits will be lost.';
+  const NEW_TIMINGS_COST = 'Retrying the transcription makes new timings, but replaces this transcript: speaker names and text edits will be lost.';
   const SHA256_HASH_RE = /^sha256:[a-f0-9]{64}$/;
   const SPEAKER_LABEL_PATTERN_SOURCE = '(?:Speaker (?:[1-9]|[1-9]\\d)|SPEAKER_\\d{2})';
   const CANONICAL_SPEAKER_KEY_RE = new RegExp(`^${SPEAKER_LABEL_PATTERN_SOURCE}$`);

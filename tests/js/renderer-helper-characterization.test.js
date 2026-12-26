@@ -230,7 +230,7 @@ test('extracted pure helpers characterize summary/AI gating without DOM access',
 
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'boom' }),
-    'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.',
+    'Transcription failed. Retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),

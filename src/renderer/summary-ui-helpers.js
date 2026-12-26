@@ -164,7 +164,7 @@
     }
     if (meeting.transcriptionStatus === 'pending') {
       return say(isFirstTranscription(meeting) ? 'This recording hasn’t been transcribed yet.'
-        : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Transcribe again.');
+        : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry transcription.');
     }
     return say('');
   }
@@ -173,7 +173,7 @@
     return getMeetingTranscriptionStatusView(meeting, texts).message;
   }
 
-  /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Transcribe again". */
+  /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Retry transcription". */
   function isFirstTranscription(meeting) {
     // A row of the list comes without its text, but says when the recording had a transcript before.
     return isAudioOnlyMeeting(meeting) || (meeting?.transcriptionStatus === 'pending' && !hasMeetingTranscript(meeting)
@@ -190,7 +190,7 @@
       disabled: false,
       busy: false,
       label: first ? (engineChange ? `Transcribe with ${engineLabel}` : 'Transcribe')
-        : (engineChange ? `Transcribe again with ${engineLabel}` : 'Transcribe again'),
+        : (engineChange ? `Retry transcription with ${engineLabel}` : 'Retry transcription'),
       title: engineChange,
       isAudioOnly: false,
       action: 'transcribe',

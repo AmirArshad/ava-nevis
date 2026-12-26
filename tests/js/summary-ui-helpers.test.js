@@ -29,7 +29,7 @@ test('isMeetingTranscriptionRetryable only for failed or pending', () => {
   assert.equal(isMeetingTranscriptionRetryable(null), false);
 });
 
-const RETRY_OR_CHANGE = 'Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
+const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
 
 test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed', () => {
   assert.equal(
@@ -46,14 +46,14 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending', transcript: '# Standup\n\nHello.' }),
-    'The new transcription didn’t finish, so the earlier transcript was kept. Select Transcribe again.',
+    'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry transcription.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 });
 
 test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes into next steps', () => {
   const repair = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_ARTIFACT_INVALID' });
-  assert.match(repair, /^Transcription failed\. .*run Repair, then transcribe this recording again\.$/);
+  assert.match(repair, /^Transcription failed\. .*run Repair, then retry the transcription\.$/);
   assert.doesNotMatch(repair, /PARAKEET_/);
   const gpu = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
   assert.match(gpu, /does not switch to CPU on its own/);
@@ -81,7 +81,7 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_OUT_OF_MEMORY' }),
-    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then transcribe this recording again. Your recording is still saved, and any earlier transcript was kept.',
+    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage(null), '');
 });
@@ -93,7 +93,7 @@ test('what a recording stores of a failure comes out as a sentence with details,
     transcriptionError: 'Failed to read C:\\Users\\mina\\AppData\\recordings\\a.wav: broken',
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(code), {
-    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.',
+    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
     details: 'QWEN3_ASR_PROCESS_FAILED',
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(raw), {
@@ -266,14 +266,14 @@ test('summary, Chat, copy and export wait for a transcript and say why', () => {
   }
 });
 
-test('recordings that are not audio-only keep the ordinary Transcribe again button', () => {
+test('recordings that are not audio-only keep the ordinary Retry transcription button', () => {
   const ordinaryFailedView = getHistoryRetryButtonView(
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },
     { retryAvailable: true },
   );
   assert.equal(ordinaryFailedView.visible, true);
   assert.equal(ordinaryFailedView.disabled, false);
-  assert.equal(ordinaryFailedView.label, 'Transcribe again');
+  assert.equal(ordinaryFailedView.label, 'Retry transcription');
   assert.equal(ordinaryFailedView.title, '');
   assert.equal(ordinaryFailedView.isAudioOnly, false);
 
@@ -281,7 +281,7 @@ test('recordings that are not audio-only keep the ordinary Transcribe again butt
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },
     { engineLabel: 'Qwen3-ASR 0.6B', engineChange: 'Uses Qwen3-ASR 0.6B.' },
   );
-  assert.deepEqual([changed.label, changed.title, changed.action], ['Transcribe again with Qwen3-ASR 0.6B', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
+  assert.deepEqual([changed.label, changed.title, changed.action], ['Retry transcription with Qwen3-ASR 0.6B', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
 
   const hiddenView = getHistoryRetryButtonView(
     { transcriptionStatus: 'completed' },
