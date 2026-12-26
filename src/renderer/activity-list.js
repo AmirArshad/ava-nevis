@@ -9,6 +9,10 @@ const RECORDING_WARNING_MS = 10000;
 let activityActionBusyMeetingId = null;
 let activityRenameDraft = '';
 let activityRenameOriginal = '';
+/** The title that could not be saved. Leaving the field does not send the same one again. */
+let activityRenameFailedDraft = null;
+/** Closes the error of the last rename, which is no longer true once the next one starts. */
+let dismissRenameError = null;
 const activityJobStartedAt = new Map();
 let activityPacingRefreshTimer = null;
 
@@ -121,6 +125,8 @@ function createActivityRenameForm(row, busy) {
     if (event.relatedTarget && form.contains(event.relatedTarget)) {
       return;
     }
+    // The same title would only fail again, for example at a click on the error itself.
+    if (activityRenameDraft === activityRenameFailedDraft) return;
     void commitActivityRename(row.meetingId);
   });
 
@@ -455,6 +461,7 @@ function beginActivityRename(meetingId, currentTitle = '') {
   activityRenameMeetingId = id;
   activityRenameDraft = (meeting && meeting.title) || currentTitle || '';
   activityRenameOriginal = activityRenameDraft;
+  activityRenameFailedDraft = null;
   renderActivityList();
   requestAnimationFrame(() => {
     focusActivityRenameInput({ select: true });
@@ -484,6 +491,8 @@ async function commitActivityRename(meetingId) {
     cancelActivityRename();
     return;
   }
+  dismissRenameError?.();
+  dismissRenameError = null;
   activityActionBusyMeetingId = id;
   renderActivityList();
   try {
@@ -497,12 +506,27 @@ async function commitActivityRename(meetingId) {
     applyMeetingTitleLocally(updated);
     addLog(`Renamed recording to "${updated.title}"`);
   } catch (error) {
-    addLog(`Could not rename recording: ${error.message}`, 'error');
-    alert(`Could not rename recording: ${error.message}`);
+    await showFailedActivityRename(id, error);
   } finally {
     activityActionBusyMeetingId = null;
     renderActivityList();
   }
+}
+
+/** What was typed stays in the field, unless the list is not up to date and trying again does not help. */
+async function showFailedActivityRename(meetingId, error) {
+  const title = findMeetingById(meetingId)?.title || activityRenameOriginal;
+  const { message, details, reload } = window.deleteFailureHelpers.describeFailedRename({ title, error });
+  addLog(joinErrorDetails(message, details), 'error');
+  dismissRenameError = showAppToast(message, 'error', undefined, { details });
+  activityRenameFailedDraft = activityRenameDraft;
+  if (!reload) return;
+  activityRenameMeetingId = null;
+  activityRenameDraft = '';
+  activityRenameOriginal = '';
+  await loadMeetingHistory().catch((historyError) => {
+    console.warn('Could not refresh history after a failed rename:', historyError);
+  });
 }
 
 async function deleteActivityMeeting(meetingId, currentTitle = '') {

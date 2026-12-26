@@ -1,4 +1,4 @@
-// What a person reads when recordings could not be deleted.
+// What a person reads when recordings could not be deleted, or one could not be renamed.
 
 (function initDeleteFailureHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -15,17 +15,25 @@
   // 5 is "access denied", 32 and 33 say that another program has the file open.
   const WINDOWS_LOCK_RE = /\[WinError (?:5|32|33)\]|\b(?:EBUSY|EPERM)\b/;
 
+  // Main ran the change to its end, but could not read the answer.
+  const UNREAD_ANSWER_RE = /^Failed to parse updated meeting|^Process output exceeded/;
+
   /**
-   * Python ends its report with the error that stopped the delete. The lines before it can name a lock that
-   * was gone at the next try, so only the last line counts. The library itself is no file of the recording.
+   * Python ends its report with the error that stopped it. The lines before it can name a lock that was gone
+   * at the next try, so only the last line counts.
    */
+  const lastLineOf = (error) => rawErrorText(error).split(/\r?\n/).filter((line) => line.trim()).pop() || '';
+
+  /** The library itself is no file of the recording. */
   function isOpenElsewhere(error) {
     if (WINDOWS_LOCK_CODES.has(errorCodeOf(error))) return true;
-    const lastLine = rawErrorText(error).split(/\r?\n/).filter((line) => line.trim()).pop() || '';
+    const lastLine = lastLineOf(error);
     return WINDOWS_LOCK_RE.test(lastLine) && !/meetings\.json/i.test(lastLine);
   }
 
-  const isGone = (error) => /Meeting not found: \S*\s*$/.test(rawErrorText(error));
+  const isGone = (error) => /Meeting not found: \S*\s*$|(?:Meeting|Recording) was not found\.$/.test(rawErrorText(error));
+
+  const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
 
   /** `"A"`, `"A" and "B"`, `"A", "B" and "C"`, and from the fourth on `"A", "B", "C" and 2 more`. */
   function nameRecordings(titles) {
@@ -50,7 +58,7 @@
    * and one that says why, and the raw texts without the home folder.
    */
   function describeFailedDeletes(failures) {
-    const title = (failure) => String(failure.title || '').trim() || 'Recording without a title';
+    const title = (failure) => titleOf(failure.title);
     const raw = ({ error }) => removePrivatePaths(rawErrorText(error));
     return {
       message: `${nameRecordings(failures.map(title))} could not be deleted. ${reasonFor(failures.map(({ error }) => error))}`,
@@ -60,5 +68,36 @@
     };
   }
 
-  return { describeFailedDeletes };
+  /** A rename writes only the library, so a file that cannot be written is the library. */
+  function renameReasonFor(error) {
+    const lastLine = lastLineOf(error);
+    if (/\[Errno 28\]|\[WinError 112\]/.test(lastLine)) return 'The disk is full. Free some space, then try again.';
+    if (/file lock .* could not be acquired/.test(lastLine)) return 'The library is busy. Wait a moment, then try again.';
+    if (WINDOWS_LOCK_RE.test(lastLine) || /^PermissionError\b/.test(lastLine)) {
+      return 'The library file is open in another program or cannot be changed. Close other programs that use it, then try again.';
+    }
+    return 'Try again.';
+  }
+
+  /**
+   * Returns `{ message, details, reload }`. `title` is the one that the recording had. `reload` is true when
+   * trying again does not help, because the page may show a recording or a title that the library has not.
+   */
+  function describeFailedRename({ title, error }) {
+    const name = `"${titleOf(title)}"`;
+    const details = removePrivatePaths(rawErrorText(error));
+    if (UNREAD_ANSWER_RE.test(rawErrorText(error))) {
+      return {
+        message: `AvaNevis could not check whether ${name} was renamed. Look at its title in History, and rename it again if it is still the old one.`,
+        details,
+        reload: true,
+      };
+    }
+    const gone = isGone(error);
+    return {
+      message: `${name} could not be renamed. ${gone ? 'It is no longer in History.' : renameReasonFor(error)}`, details, reload: gone,
+    };
+  }
+
+  return { describeFailedDeletes, describeFailedRename };
 }));

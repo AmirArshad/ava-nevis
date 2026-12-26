@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadRendererPage, plain } = require('./renderer-page-helpers');
+const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 const MEETING = { id: '7', title: 'Standup', tag: 'lecture', transcriptionStatus: 'completed' };
 const SPIES = ['commitActivityRename', 'cancelActivityRename', 'beginActivityRename', 'deleteActivityMeeting', 'cancelActivityTranscription',
@@ -209,6 +209,96 @@ test('the tag picker that opens again saves to the same recording', () => {
   calls.length = 0;
   options.onSelect('podcast');
   assert.deepEqual(calls, [['commitMeetingTagChange', '7', 'podcast']]);
+});
+
+/** The Home list with its real rename. `update` answers for main, and `loads` counts how often History is read again. */
+function renaming(update, { title = 'Budget review' } = {}) {
+  const alerts = [];
+  const calls = [];
+  const loaded = loadRendererPage({
+    electronAPI: { updateMeeting: (id, updates) => { calls.push([id, plain(updates)]); return update(calls.length); } },
+    globals: { alert: (text) => alerts.push(text) },
+  });
+  const { page, set, run, byId } = loaded;
+  let loads = 0;
+  page.loadMeetingHistory = async () => { loads += 1; return {}; };
+  set({
+    recordingState: 'idle', meetings: [{ ...MEETING, title, transcriptionStatus: 'failed' }],
+    transcriptionQueueState: { seq: 1, jobs: [job('failed', { title })], queued: 1 },
+  });
+  page.beginActivityRename('7', title);
+  const toast = byId('app-toast');
+  const input = () => byId('activity-list').querySelector('.activity-rename-input');
+  return {
+    ...loaded, alerts, calls, input, toast,
+    loads: () => loads,
+    error: () => toast.querySelector('[role="alert"]').textContent,
+    button: (name) => toast.querySelectorAll('button').find((item) => item.textContent === name || item.getAttribute('aria-label') === name),
+    type: (value) => { input().value = value; input().fire('input'); },
+    leave: (relatedTarget = null) => byId('activity-list').querySelector('.activity-rename-form').fire('focusout', { relatedTarget }),
+    log: () => run('progressLog').textContent,
+  };
+}
+
+const LOCKED_LIBRARY = "Error invoking remote method 'update-meeting': Error: Traceback (most recent call last):\nPermissionError: [WinError 32] The process cannot access the file: 'C:\\\\Users\\\\mina\\\\recordings\\\\meetings.x.tmp' -> 'C:\\\\Users\\\\mina\\\\recordings\\\\meetings.json'";
+
+test('a failed rename names the recording in an error that stays, and keeps what was typed', async () => {
+  const view = renaming(async () => { throw new Error(LOCKED_LIBRARY); });
+  view.type('Budget 2027');
+  await view.page.commitActivityRename('7');
+  assert.deepEqual(view.alerts, [], 'no system dialog');
+  assert.match(view.error(), /^"Budget review" could not be renamed\. /);
+  assert.doesNotMatch(view.error(), /WinError|Traceback|remote method/);
+  view.button('Details').click();
+  assert.match(view.toast.textContent, /WinError 32/);
+  assert.doesNotMatch(view.toast.textContent + view.log(), /mina|remote method/);
+  assert.deepEqual([view.input().value, view.input().disabled, view.loads()], ['Budget 2027', false, 0]);
+});
+
+test('after a failed rename only Save, Enter or a new title tries again, not a click on the error', async () => {
+  const view = renaming(async (call) => {
+    if (call < 3) throw new Error(LOCKED_LIBRARY);
+    return { id: '7', title: 'Budget 2028' };
+  });
+  view.type('Budget 2027');
+  view.leave();
+  await settle();
+  assert.equal(view.calls.length, 1, 'leaving the field saves');
+  view.leave(view.button('Dismiss message'));
+  view.leave();
+  await settle();
+  assert.equal(view.calls.length, 1);
+  await view.page.commitActivityRename('7');
+  assert.equal(view.calls.length, 2, 'Save tries again with the same title');
+  view.type('Budget 2028');
+  view.leave();
+  await settle();
+  assert.deepEqual(view.calls.at(-1), ['7', { title: 'Budget 2028' }]);
+  assert.deepEqual([view.error(), view.input()], ['', null], 'the error is no longer true');
+});
+
+test('a recording that is gone, or whose new title is not certain, closes the field and reads History again', async () => {
+  for (const [update, sentence] of [
+    [async () => { throw new Error("Error invoking remote method 'update-meeting': Error: Meeting not found: 7"); }, '"Budget review" could not be renamed. It is no longer in History.'],
+    [async () => null, '"Budget review" could not be renamed. It is no longer in History.'],
+    [async () => { throw new Error('Failed to parse updated meeting: Unexpected end of JSON input'); }, /^AvaNevis could not check whether "Budget review" was renamed\. /],
+  ]) {
+    const view = renaming(update);
+    view.type('Budget 2027');
+    await view.page.commitActivityRename('7');
+    if (typeof sentence === 'string') assert.equal(view.error(), sentence);
+    else assert.match(view.error(), sentence);
+    assert.deepEqual([view.input(), view.loads()], [null, 1]);
+  }
+});
+
+test('a failed read of History after a rename leaves the error of the rename', async () => {
+  const view = renaming(async () => null);
+  view.page.loadMeetingHistory = async () => { throw new Error('No answer.'); };
+  view.type('Budget 2027');
+  await view.page.commitActivityRename('7');
+  assert.match(view.error(), /no longer in History/);
+  assert.equal(view.run('activityActionBusyMeetingId'), null);
 });
 
 /** The page while the person is in another window. `comeBack` is their return, and says what is on the screen then. */

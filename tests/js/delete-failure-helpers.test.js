@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { describeFailedDeletes } = require('../../src/renderer/delete-failure-helpers');
+const { describeFailedDeletes, describeFailedRename } = require('../../src/renderer/delete-failure-helpers');
 
 /** What main throws after Python stopped: its log lines and the error that ended it. */
 const fromPython = (...lines) => new Error(
@@ -68,4 +68,44 @@ test('a recording without a title or a reason still gets a sentence', () => {
   const view = describeFailedDeletes([{ title: '', error: new Error('') }]);
   assert.equal(view.message, '"Recording without a title" could not be deleted. It is still in History. Try again.');
   assert.equal(view.details, '');
+});
+
+const renameError = (...lines) => new Error(`Error invoking remote method 'update-meeting': Error: ${lines.join('\n')}`);
+const rename = (error, title = 'Budget review') => describeFailedRename({ title, error });
+
+test('a rename that the library did not take says what stood in the way', () => {
+  const trace = 'Traceback (most recent call last):';
+  for (const [last, reason] of [
+    ["PermissionError: [WinError 32] in use: 'C:\\\\r\\\\meetings.a.tmp' -> 'C:\\\\r\\\\meetings.json'", 'The library file is open in another program or cannot be changed. Close other programs that use it, then try again.'],
+    ["PermissionError: [Errno 13] Permission denied: '/r/meetings.a.tmp'", 'The library file is open in another program or cannot be changed. Close other programs that use it, then try again.'],
+    ["filelock._error.Timeout: The file lock '/r/meetings.lock' could not be acquired.", 'The library is busy. Wait a moment, then try again.'],
+    ['OSError: [Errno 28] No space left on device', 'The disk is full. Free some space, then try again.'],
+    ['OSError: [WinError 112] There is not enough space on the disk', 'The disk is full. Free some space, then try again.'],
+    ['ValueError: something else', 'Try again.'],
+  ]) {
+    const view = rename(renameError(trace, last));
+    assert.equal(view.message, `"Budget review" could not be renamed. ${reason}`, last);
+    assert.equal(view.reload, false, last);
+    assert.match(view.details, /^Traceback/);
+  }
+});
+
+test('only the error that ended the rename counts, and a title needs no name', () => {
+  const view = rename(renameError('Warning: [WinError 32] at the first try', 'OSError: [Errno 28] No space left on device'), '  ');
+  assert.equal(view.message, '"Recording without a title" could not be renamed. The disk is full. Free some space, then try again.');
+  assert.equal(rename(new Error('Failed to update meeting')).message, '"Budget review" could not be renamed. Try again.');
+});
+
+test('a rename of a recording that is gone, or that may have been saved, asks for a fresh list', () => {
+  for (const text of ['Meeting not found: 17', 'Meeting was not found.']) {
+    assert.deepEqual(rename(renameError(text)), {
+      message: '"Budget review" could not be renamed. It is no longer in History.', details: text, reload: true,
+    });
+  }
+  // Main had the answer of a program that ended well, but could not read it.
+  for (const text of ['Failed to parse updated meeting: Unexpected token', 'Process output exceeded the maximum allowed size.']) {
+    assert.deepEqual(rename(renameError(text)), {
+      message: 'AvaNevis could not check whether "Budget review" was renamed. Look at its title in History, and rename it again if it is still the old one.', details: text, reload: true,
+    });
+  }
 });
