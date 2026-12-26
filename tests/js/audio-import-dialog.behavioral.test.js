@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { readRendererFile } = require('./renderer-source-helpers');
 
 const SMALL = 'qwen3-asr-0.6b';
 const LARGE = 'qwen3-asr-1.7b';
@@ -189,6 +190,18 @@ test('an imported meeting opens at its transcript, also when a search hides it',
   const opened = [['tab', 'transcript'], ['select', '5'], ['scroll', { block: 'nearest' }]];
   assert.deepEqual(await run(), { calls: opened, left: ['', '', null, 9], epochs: 0, box: '', focus: 'cap-play-btn' });
   assert.deepEqual(await run('plan'), { calls: [['clear', 9], 'render list', ...opened], left: ['', '', null, null], epochs: 1, box: '', focus: 'cap-play-btn' });
+});
+
+test('the import buttons name audio and video, without a list of types', () => {
+  const page = readRendererFile('index.html');
+  for (const id of ['import-audio-button', 'import-audio-rail-button']) {
+    const [button] = page.match(new RegExp(`<button[^>]*id="${id}"[\\s\\S]*?</button>`));
+    const [, label] = button.match(/aria-label="([^"]*)"/);
+    const [, title] = button.match(/title="([^"]*)"/);
+    const [, text] = button.match(/<span[^>]*>([^<]*)</);
+    assert.deepEqual([label, title], ['Import audio or video…', 'Import audio or video…'], id);
+    assert.equal(text, id === 'import-audio-button' ? 'Import audio or video' : 'Import audio or video…', id);
+  }
 });
 
 test('the window is named for audio and video, and says what happens to the file that was chosen', async () => {
