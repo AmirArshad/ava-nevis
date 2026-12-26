@@ -92,6 +92,81 @@ const {
   parseRecordingStopResult,
 } = require('../main-process-helpers');
 
+/** What a recorder service starts with. The service makes it once and passes the same object on. */
+function createRecorderState() {
+  return {
+    pythonProcess: null,
+    recordingStartTime: null,
+    powerSaveId: null,
+    recordingHeartbeat: null,
+    lastLevelUpdate: null,
+    heartbeatLostWarningActive: false,
+    recordingStopPromise: null,
+    settlingStopPromise: null, // Of a Stop whose recorder has ended, until the Stop has its answer or a new start.
+    recordingCancelPromise: null,
+    stopCommandSent: false,
+    cancelCommandSent: false,
+    retireActiveCancelAttempt: null,
+    /** Settles an in-flight start-recording Promise when cancel wins during starting. */
+    activeStartupCancelSettle: null,
+    /**
+     * Monotonic cancel generation for start attempts.
+     * Each start snapshots the value before admission; cancel bumps it so a discarded
+     * waiter cannot spawn even if a later Start clears other renderer state.
+     */
+    startupCancelGeneration: 0,
+    recordingSessionCounter: 0,
+    activeRecordingSessionId: null,
+    publishedCaptureState: {
+      state: 'idle',
+      sessionId: null,
+      startedAt: null,
+      captureMode: DEFAULT_CAPTURE_MODE,
+      mutedSources: { mic: false, desktop: false },
+      desktopDegraded: false,
+    },
+    /** Capture mode of the in-flight/active recording (main-process authority). */
+    activeCaptureMode: DEFAULT_CAPTURE_MODE,
+    activeMutedSources: { mic: false, desktop: false },
+    pendingMuteAcks: { mic: 0, desktop: 0 },
+    activeDesktopDegraded: false,
+    activeCaptureTranscriptionRequest: null,
+    // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
+    activeCaptureAudioOnly: false,
+    // Last structured result seen by the live stdout listener (not only stop buffer).
+    lastLiveRecorderResult: null,
+    // Suppress unexpected_exit UI after a stop-timeout force-kill (renderer already failed).
+    suppressUnexpectedExitAfterStopTimeout: false,
+    // In-flight quit-cancel persist; stop IPC awaits this before returning so the
+    // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
+    quitStopRecoveryPromise: null,
+    endedRecordingSave: null, // Of a recording that ended without a stop, until the next start: its save to History, or its failure.
+    /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
+    activeCaptureDir: null,
+    activeTrackRates: null,
+    chosenDevices: { mic: null, desktop: null }, // From the newest checks before a start.
+    diskSpaceMonitor: null,
+    lastEmittedDiskSpaceLevel: null,
+
+    // Interrupted-capture recovery (Task 10). Process-owned; push is invalidation only.
+    recoveryStatus: 'idle', // idle|discovering|available|recovering|error
+    /** @type {Array<object>} */
+    recoveryInternalCandidates: [],
+    /** @type {Array<object>} */
+    recoveryFailed: [],
+    recoveryActiveCandidateIndex: null,
+    recoveryPromptClaimed: false,
+    recoveryActionPromise: null,
+    recoveryProcess: null,
+    recoveryScanImportPending: false,
+    /** Recovered audio whose capture-time request is not staged or excluded yet. */
+    pendingRecoveredSelections: [],
+    recoveryProgressMessage: null,
+    recoveryLastBatchSize: 0,
+    recoveryLastSuccessCount: 0,
+  };
+}
+
 /**
  * @param {object} deps
  * @param {Function} deps.getRecordingsDir - Required for successful stop-result parsing.
@@ -167,75 +242,7 @@ function createRecorderService(deps) {
   }
 
   // Single shared recording lifecycle state — never copy these lets into main.js.
-  const recorderState = { pythonProcess: null,
-    recordingStartTime: null,
-    powerSaveId: null,
-    recordingHeartbeat: null,
-    lastLevelUpdate: null,
-    heartbeatLostWarningActive: false,
-    recordingStopPromise: null,
-    settlingStopPromise: null, // Of a Stop whose recorder has ended, until the Stop has its answer or a new start.
-    recordingCancelPromise: null,
-    stopCommandSent: false,
-    cancelCommandSent: false,
-    retireActiveCancelAttempt: null,
-    /** Settles an in-flight start-recording Promise when cancel wins during starting. */
-    activeStartupCancelSettle: null,
-    /**
-     * Monotonic cancel generation for start attempts.
-     * Each start snapshots the value before admission; cancel bumps it so a discarded
-     * waiter cannot spawn even if a later Start clears other renderer state.
-     */
-    startupCancelGeneration: 0,
-    recordingSessionCounter: 0,
-    activeRecordingSessionId: null,
-    publishedCaptureState: {
-      state: 'idle',
-      sessionId: null,
-      startedAt: null,
-      captureMode: DEFAULT_CAPTURE_MODE,
-      mutedSources: { mic: false, desktop: false },
-      desktopDegraded: false,
-    },
-    /** Capture mode of the in-flight/active recording (main-process authority). */
-    activeCaptureMode: DEFAULT_CAPTURE_MODE,
-    activeMutedSources: { mic: false, desktop: false },
-    pendingMuteAcks: { mic: 0, desktop: 0 },
-    activeDesktopDegraded: false,
-    activeCaptureTranscriptionRequest: null,
-    // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
-    activeCaptureAudioOnly: false,
-    // Last structured result seen by the live stdout listener (not only stop buffer).
-    lastLiveRecorderResult: null,
-    // Suppress unexpected_exit UI after a stop-timeout force-kill (renderer already failed).
-    suppressUnexpectedExitAfterStopTimeout: false,
-    // In-flight quit-cancel persist; stop IPC awaits this before returning so the
-    // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
-    quitStopRecoveryPromise: null,
-    endedRecordingSave: null, // Of a recording that ended without a stop, until the next start: its save to History, or its failure.
-    /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
-    activeCaptureDir: null,
-    activeTrackRates: null,
-    chosenDevices: { mic: null, desktop: null }, // From the newest checks before a start.
-    diskSpaceMonitor: null,
-    lastEmittedDiskSpaceLevel: null,
-
-    // Interrupted-capture recovery (Task 10). Process-owned; push is invalidation only.
-    recoveryStatus: 'idle', // idle|discovering|available|recovering|error
-    /** @type {Array<object>} */
-    recoveryInternalCandidates: [],
-    /** @type {Array<object>} */
-    recoveryFailed: [],
-    recoveryActiveCandidateIndex: null,
-    recoveryPromptClaimed: false,
-    recoveryActionPromise: null,
-    recoveryProcess: null,
-    recoveryScanImportPending: false,
-    /** Recovered audio whose capture-time request is not staged or excluded yet. */
-    pendingRecoveredSelections: [],
-    recoveryProgressMessage: null,
-    recoveryLastBatchSize: 0,
-    recoveryLastSuccessCount: 0 };
+  const recorderState = createRecorderState();
   // Audio paths persisted by quit-cancel recovery; stop IPC should not re-save/transcribe.
   const quitPersistedAudioPaths = new Set();
 
