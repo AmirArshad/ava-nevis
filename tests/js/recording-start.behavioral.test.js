@@ -216,8 +216,11 @@ test('checks that fail or a language that is not supported end the start', async
   assert.deepEqual([failed.trace, failed.end], [[...CHECKS, 'warning: Recording cancelled by preflight checks.', 'state idle'], IDLE]);
   for (const step of ['stop mic test', 'preflight']) {
     const broken = await run({ answers: { [step]: [new Error('No.')] } });
-    assert.deepEqual([broken.trace, broken.end], [[...CHECKS.slice(0, step === 'preflight' ? 3 : 2), 'error: Preflight checks failed: No.', 'state idle'], IDLE], step);
+    assert.deepEqual([broken.trace, broken.end], [[...CHECKS.slice(0, step === 'preflight' ? 3 : 2), 'error: Preflight checks failed: No.', 'state idle',
+      'alert Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.'], IDLE], step);
   }
+  const full = await run({ answers: { preflight: [new Error("Error invoking remote method 'run-recording-preflight': Error: ENOSPC: no space left on device, write")] } });
+  assert.equal(full.trace.at(-1), 'alert Recording did not start. Storage is full. Free some space, then try again.');
   const language = await run({ values: { transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'zh' } }, prepare: (page, { trace }) => {
     page.snapshotTranscriptionSelection = () => ({ engine: 'parakeet', language: 'zh' });
     page.reportUnsupportedTranscriptionSelection = (check) => { trace.push(['unsupported', plain(check)]); };

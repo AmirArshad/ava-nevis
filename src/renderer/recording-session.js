@@ -250,6 +250,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     console.error('Preflight checks failed:', error);
     addLog(`Preflight checks failed: ${error.message}`, 'error');
     setIdleIfCurrentStart();
+    alert(window.recordingOutcomeHelpers.describeStartFailure(error, inferRendererHostFamily(navigator.platform)).message);
     return;
   }
 
