@@ -105,7 +105,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
 
   const showControls = () => {
     button.hidden = !offered || current === -1;
-    for (const step of [previous, next]) step.disabled = !timeline.segments.length || !audio.src;
+    for (const step of [previous, next]) step.disabled = !timeline.segments.length || !audio.src || Boolean(audio.error);
     previous.setAttribute('aria-disabled', String(current === -1));
     next.setAttribute('aria-disabled', String(current === timeline.segments.length - 1));
   };
@@ -164,6 +164,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     seekMeetingAudio(timeline.starts[index]);
   };
 
+  for (const type of ['error', 'playing']) audio.addEventListener(type, showControls);
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   button.addEventListener('click', () => {

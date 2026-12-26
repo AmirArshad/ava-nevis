@@ -403,6 +403,25 @@ test('a transcript without times has no marks, no steps and no "Follow playback"
   assert.deepEqual([view.current(), view.follow.hidden, view.audio.currentTime], [[], true, 5]);
 });
 
+test('audio that cannot be played has no steps, and has them again when it plays', async () => {
+  const view = await open();
+  const steps = () => [view.previous.disabled, view.next.disabled];
+  const fail = (error) => { view.audio.error = error; view.audio.fire('error'); };
+  assert.deepEqual(steps(), [false, false]);
+  fail({ code: 4, message: 'Format error' });
+  assert.deepEqual(steps(), [true, true]);
+  assert.equal(view.key('ArrowDown').defaultPrevented, false);
+  await view.page.refreshMeetingDetails('m1');
+  assert.deepEqual(steps(), [true, true], 'also after the transcript was drawn again');
+  await view.select('m2');
+  assert.deepEqual(steps(), [false, false]);
+  fail({ code: 3, message: 'PIPELINE_ERROR_DECODE' });
+  assert.deepEqual(steps(), [true, true], 'also when it broke off');
+  view.audio.error = null;
+  view.audio.fire('playing');
+  assert.deepEqual(steps(), [false, false]);
+});
+
 test('Alt+Up and Alt+Down step only in an open recording and outside of fields and dialogs', async () => {
   const view = await open();
   assert.equal(view.key('ArrowDown').defaultPrevented, true);
