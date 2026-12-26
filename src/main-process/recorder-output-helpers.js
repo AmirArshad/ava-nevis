@@ -50,7 +50,11 @@ function normalizeRecorderLevels(levels) {
   return {
     type: 'levels',
     mic: Number(levels.mic ?? levels.micLevel ?? 0),
-    desktop: Number(levels.desktop ?? levels.desktopLevel ?? 0)
+    desktop: Number(levels.desktop ?? levels.desktopLevel ?? 0),
+    // How long microphone audio is overdue. Missing means that the recorder does not say it, not 0.
+    ...(Number.isFinite(levels.micOverdueMs) && levels.micOverdueMs >= 0
+      ? { micOverdueMs: levels.micOverdueMs }
+      : {}),
   };
 }
 

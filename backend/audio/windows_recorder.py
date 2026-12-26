@@ -88,6 +88,7 @@ from .constants import (
     MIC_BOOST_LINEAR,
 )
 from .track_placement import TrackPlacement, awake_seconds
+from .audio_arrival import ArrivalWatch
 from .windows_callback_health import evaluate_callback_stalls
 from .windows_silent_output import LoopbackPlacement, SilentOutput, is_silence
 from .windows_timing_report import print_timing_report
@@ -432,6 +433,14 @@ class AudioRecorder:
             desktopMuted=state["desktopMuted"],
         )
         return True
+
+    def get_last_arrivals(self):
+        """For each source that is recorded: when its last block came, and how long a block is."""
+        return (
+            (self.last_mic_callback_time, self.chunk_size / self.mic_sample_rate) if self.include_mic else None,
+            (self.last_desktop_callback_time, self.chunk_size / self.loopback_sample_rate)
+            if self.include_desktop and self.loopback_sample_rate else None,
+        )
 
     def _mic_callback(self, in_data, frame_count, time_info, status):
         """Callback for microphone."""
@@ -1293,6 +1302,7 @@ def main():
             # Main loop - print audio levels for visualization
             # PERFORMANCE: Reduced from 20 FPS to 5 FPS to minimize CPU/IPC overhead
             # Visualization still looks smooth, but uses 75% less resources
+            arrivals = ArrivalWatch()
             while not stop_event.is_set():
                 recorder.check_desktop_stream()
                 async_err = recorder.get_async_capture_error()
@@ -1308,7 +1318,7 @@ def main():
                     "mic": round(mic_lvl, 3),
                     "desktop": round(desktop_lvl, 3)
                 }
-                _send_json_message(levels)
+                _send_json_message(arrivals.complete(levels, recorder))
                 time.sleep(0.2) # 5 FPS updates (was 0.05 = 20 FPS)
             
             if stdin_command["cmd"] == RECORDER_STDIN_CANCEL:

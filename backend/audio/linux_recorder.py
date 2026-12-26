@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 
 from . import recorder_stdout as _recorder_stdout
+from .audio_arrival import ArrivalWatch
 from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
     CaptureManifestCoordinator,
@@ -225,6 +226,7 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
         self._desktop_pulse_name = None
         self._desktop_requested = False
         self._desktop_enabled = False
+        self._last_desktop_data_time = None
 
         self.recording_start_time = None
         self.mic_capture_start_time = None
@@ -1136,6 +1138,14 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
             )
             return (mic, desktop)
 
+    def get_last_arrivals(self):
+        """For each source that is recorded: when its last block came, and how long a block is."""
+        block = self.chunk_size / self.sample_rate
+        return (
+            (self.last_mic_data_time, block) if self.include_mic else None,
+            (self._last_desktop_data_time, block) if self.include_desktop else None,
+        )
+
     def is_recording(self) -> bool:
         with self._running_lock:
             return self.is_running
@@ -1290,6 +1300,7 @@ def main() -> None:
             finish_capture_from_stdin_or_duration()
         else:
             print("Recording... (send 'stop' or 'cancel' to stdin)", file=sys.stderr)
+            arrivals = ArrivalWatch()
             while not stop_event.is_set():
                 if recorder._has_async_recording_error():
                     with recorder._error_lock:
@@ -1302,11 +1313,11 @@ def main() -> None:
                 recorder.check_microphone_data()
                 try:
                     mic, desktop = recorder.get_audio_levels()
-                    _send_json_message({
+                    _send_json_message(arrivals.complete({
                         "type": "levels",
                         "mic": round(mic, 3),
                         "desktop": round(desktop, 3),
-                    })
+                    }, recorder))
                 except Exception as exc:
                     print(f"Warning: Failed to send audio levels: {exc}", file=sys.stderr)
                 time.sleep(0.2)

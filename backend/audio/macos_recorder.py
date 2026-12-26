@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .compressor import log_recorder_ffmpeg_path, verify_recording_integrity
+from .audio_arrival import ArrivalWatch
 from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
     MANIFEST_FILENAME,
@@ -1022,6 +1023,14 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
 
         print(f"Recording complete!", file=sys.stderr)
 
+    def get_last_arrivals(self):
+        """For each source that is recorded: when its last block came, and how long a block is."""
+        block = self.chunk_size / self.sample_rate
+        return (
+            (self.last_mic_data_time, block) if self.include_mic else None,
+            (self.desktop_capture.last_audio_time, block) if self.desktop_capture else None,
+        )
+
     def _resolve_desktop_capture_start_time(self):
         """Prefer helper-provided capture timestamps over Python receive times."""
         if self.desktop_capture is None:
@@ -1244,6 +1253,7 @@ def main():
 
             # Main loop - continuously send audio levels for visualization
             # PERFORMANCE: 5 FPS updates to minimize CPU/IPC overhead (matches Windows)
+            arrivals = ArrivalWatch()
             while not stop_event.is_set():
                 if emit_async_recording_error_if_needed():
                     break
@@ -1257,11 +1267,11 @@ def main():
                 try:
                     # Send audio levels as JSON to stdout (Electron will parse this)
                     mic, desktop = recorder.get_audio_levels()
-                    _send_json_message({
+                    _send_json_message(arrivals.complete({
                         "type": "levels",
                         "mic": round(mic, 3),
                         "desktop": round(desktop, 3)
-                    })
+                    }, recorder))
                 except Exception as e:
                     # Don't crash recording if visualization fails
                     print(f"Warning: Failed to send audio levels: {e}", file=sys.stderr)

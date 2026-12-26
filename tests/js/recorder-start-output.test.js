@@ -357,6 +357,10 @@ test('levels are sent ten times a second at most, and only to a window that show
   assert.equal(h.state().lastLevelUpdate, NOW + 1099);
   await h.tick(1);
   assert.deepEqual(await levels(), shown);
+  await h.tick(100);
+  h.restart();
+  await h.write({ type: 'levels', mic: 0.5, desktop: 0.25, micOverdueMs: 5100 });
+  assert.deepEqual(h.payloads('audio-levels'), [{ ...shown[0], micOverdueMs: 5100 }]);
 });
 
 test('a stall of ten seconds is reported once, and again after the levels came back', async (t) => {

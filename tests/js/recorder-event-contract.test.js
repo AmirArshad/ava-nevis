@@ -49,6 +49,15 @@ test('recorder stdout message shapes parse as levels/event/warning/error', () =>
   assert.equal(levels.kind, 'levels');
   assert.deepEqual(levels.payload, { type: 'levels', mic: 0.1, desktop: 0.2 });
 
+  // How long microphone audio is overdue. A recorder may not say it, and no 0 is made up for it.
+  const parsed = (value) => parseRecorderMessageLine(`{"type":"levels","mic":0.1,"desktop":0.2,"micOverdueMs":${value},"other":1}`).payload;
+  for (const value of [0, 59, 5000.5]) {
+    assert.deepEqual(parsed(value), { type: 'levels', mic: 0.1, desktop: 0.2, micOverdueMs: value });
+  }
+  for (const value of ['-1', 'null', '"6000"', 'true', '{}', '1e999']) {
+    assert.deepEqual(parsed(value), { type: 'levels', mic: 0.1, desktop: 0.2 }, value);
+  }
+
   const event = parseRecorderMessageLine(
     '{"type":"event","event":"recording_started","message":"Recording started"}',
   );

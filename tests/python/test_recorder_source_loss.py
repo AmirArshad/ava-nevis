@@ -238,3 +238,56 @@ def test_a_microphone_that_comes_back_is_watched_again():
         recorder.now, recorder.last_mic_data_time = float(now), data
         recorder.check_microphone_data()
     assert sent == [("MIC_NO_DATA", 10.0), ("MIC_NO_DATA", 42.0)]
+
+
+def levels_of(recorder):
+    with recorder.changed:
+        return [item for item in recorder.messages if item.get("type") == "levels"]
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_the_levels_say_how_long_the_microphone_is_overdue(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / "meeting.wav", "--hold-capture", mic_seconds=3.0)
+    recorder.wait_for_opening()
+    assert levels_of(recorder) and all("micOverdueMs" not in item for item in levels_of(recorder)), "countdown"
+    recorder.send("begin_capture")
+    recorder.wait_event("capture_started")
+    recorder.wait_until(lambda: recorder.committed("mic") >= RATE)
+    kept = [item["micOverdueMs"] for item in levels_of(recorder) if "micOverdueMs" in item]
+    assert kept and max(kept) < 400, "audio arrives"
+    recorder.wait_until(lambda: levels_of(recorder)[-1]["micOverdueMs"] >= 1000)
+    recorder.send("mute_mic")
+    recorder.wait_event("source_mute_changed")
+    muted = levels_of(recorder)[-1]["micOverdueMs"]
+    recorder.wait_until(lambda: levels_of(recorder)[-1]["micOverdueMs"] > muted + 300)
+    assert levels_of(recorder)[-1]["desktop"] > 0, "desktop audio still arrives"
+    recorder.send("cancel")
+    recorder.finish()
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_recording_without_a_microphone_says_nothing_about_one(tmp_path, platform):
+    recorder = RecorderProcess(platform, tmp_path / "meeting.wav", "--capture-mode", "desktop-only")
+    recorder.wait_until(lambda: recorder.committed("desktop") >= RATE)
+    recorder.send("cancel")
+    recorder.finish()
+    assert levels_of(recorder) and all("micOverdueMs" not in item for item in levels_of(recorder))
+
+
+def test_a_linux_recording_without_a_desktop_source_counts_its_microphone(tmp_path):
+    recorder = start("linux", tmp_path, "--loopback", "none")
+    recorder.wait_until(lambda: len(levels_of(recorder)) > 3)
+    recorder.send("cancel")
+    recorder.finish()
+    assert all(item["micOverdueMs"] < 400 for item in levels_of(recorder))
+    assert "Could not tell when audio" not in "".join(recorder.stderr)
+
+
+def test_a_quiet_windows_output_has_no_level_and_is_no_problem(tmp_path):
+    recorder = start("windows", tmp_path, desktop_seconds=1.0, desktop_end="silent")
+    recorder.wait_until(lambda: any(item["desktop"] > 0 for item in levels_of(recorder)))
+    recorder.wait_until(lambda: levels_of(recorder)[-1]["desktop"] == 0)
+    recorder.send("cancel")
+    recorder.finish()
+    assert told(recorder.messages) == []
+    assert all(item["micOverdueMs"] < 400 for item in levels_of(recorder))
