@@ -33,8 +33,10 @@ const detailTitle = el('h2', { id: 'meeting-title', parent: el('div', { classes:
 const settingsTitle = el('h2', { parent: el('section', { classes: ['settings-section'] }) });
 const chatTitle = el('h2', { id: 'chat-thread-title', parent: el('div', { classes: ['chat-header-titles'] }) });
 const activityTitle = el('div', { classes: ['activity-row-title'], parent: el('div', { classes: ['activity-row-main'] }) });
+const listTitle = el('div', { classes: ['meeting-item-title'], parent: el('button', { classes: ['meeting-info'] }) });
 
 const READING = {
+  'the name of a recording in the History list': listTitle,
   'a transcript line': line,
   'a paragraph of a transcript without times': paragraph,
   'a list item of such a transcript': item,
@@ -107,8 +109,9 @@ test('the transcript is 0.92 of the reading size in Cascadia Mono and the whole 
 });
 
 test('a long name stays inside its row or wraps in the detail title', () => {
-  const row = getStyle(activityTitle);
-  assert.deepEqual([row['white-space'], row.overflow, row['text-overflow']], ['nowrap', 'hidden', 'ellipsis']);
+  for (const row of [getStyle(activityTitle), getStyle(listTitle)]) {
+    assert.deepEqual([row['white-space'], row.overflow, row['text-overflow']], ['nowrap', 'hidden', 'ellipsis']);
+  }
   assert.equal(getStyle(detailTitle)['overflow-wrap'], 'anywhere');
   assert.equal(getStyle(chatTitle)['text-overflow'], 'ellipsis');
 });

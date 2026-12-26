@@ -482,15 +482,25 @@
   min-width: 0;
 }
 
+/* The name of a recording is in the app's own faces (01-foundation.css). The face is wide, so it is a
+   little smaller than the 13px of the system face, and the line has room for the low letters of the
+   Arabic script. No "ss01" and no space taken from between letters: see 10-visual-foundation.css. */
 .meeting-item-title {
+  font-family: var(--font-reading);
+  font-feature-settings: normal;
   font-weight: 500;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.6;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-bottom: 2px;
-  letter-spacing: -0.005em;
+  letter-spacing: normal;
+}
+
+.meeting-item-title:dir(rtl) {
+  font-family: var(--font-reading-rtl);
 }
 
 .meeting-meta-row {
