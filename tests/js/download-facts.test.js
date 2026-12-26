@@ -12,6 +12,7 @@ const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/
 const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
 const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
 const { checkAiAddonSetupStatus, getNativeSpeakrsModelDir, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
+const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
 const qwen = require('../../src/main/qwen3-asr-setup');
 const { getQwen3AsrModelDir, getQwen3AsrRuntimeDir, getQwen3AsrRuntimeExecutablePath } = require('../../src/main/qwen3-asr-runtime');
 const { DIRECT, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
@@ -204,6 +205,11 @@ test('Parakeet says nothing when it is ready and names the most that a repair ca
     }
   }
   assert.equal(getStatus({ platform: 'sunos', arch: 'x64' }).downloadFacts, null);
+  const [windows] = TARGETS;
+  const paths = tempRoot(t);
+  install(placesOf(paths, makeLock('cpu'), windows.base), ['model']);
+  const installed = getStatus({ ...paths, ...windows, adapterId: windows.base }).availableAdapters.find((adapter) => adapter.adapterId === windows.base);
+  assert.deepEqual([installed.installed, installed.downloadFacts.upperBound], [true, true], 'a model that is there may be kept');
 });
 
 test('a Parakeet lock that cannot be described leaves the status as it was', (t) => {
@@ -302,7 +308,10 @@ test('Qwen3-ASR leaves out a model or an engine that is already there', async (t
 const SPEAKER_TARGETS = [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']];
 const GPU_READY = {
   cudaStatus: { installed: true },
-  summaryCudaStatus: { statusCode: 'ready', ready: true, deviceAvailable: true, driverVersion: '620.85.02', computeCapability: '8.9' },
+  summaryCudaStatus: {
+    statusCode: 'ready', ready: true, installed: true, deviceAvailable: true, runtimeLoadable: true, missingLibraries: [],
+    matchedProfile: 'cuda13', driverVersion: '620.85.02', computeCapability: '8.9',
+  },
 };
 
 test('Speaker identification is one part: every pinned model file, from our copy or the original', async (t) => {
@@ -354,4 +363,21 @@ test('Speaker identification says nothing when it is ready or cannot be set up',
   assert.deepEqual(await read(), ['ready', null, null]);
   fs.rmSync(path.join(getNativeSpeakrsModelDir(userDataDir, model.packRevision, installId), ...pack.files[0].path.split('/')));
   assert.deepEqual(await read(), ['error', all, false], 'one file is missing: the whole pack is downloaded again');
+});
+
+test('the facts of the add-ons reach the page as the status states them', async (t) => {
+  const { userDataDir } = tempRoot(t);
+  const { platform, arch } = process;
+  const as = (target) => { for (const key of ['platform', 'arch']) Object.defineProperty(process, key, { value: target[key] }); };
+  t.after(() => as({ platform, arch }));
+  as({ platform: 'win32', arch: 'x64' });
+  const handlers = {};
+  createAiAddonIpc({
+    app: { getPath: () => userDataDir }, path, fs, assertTrustedRendererSender: () => {},
+    getSummaryDeviceMemory: async () => ({}), getResidentSummaryModelState: () => null,
+  }).registerIpc({ handle: (channel, handler) => { handlers[channel] = handler; } });
+  const shown = await handlers['get-ai-addon-status']({}, {});
+  const stated = await checkAiAddonSetupStatus({ userDataDir });
+  assertFacts(shown.features.diarization.storage.downloadFacts);
+  assert.deepEqual(shown.features.diarization.storage.downloadFacts, stated.features.diarization.storage.downloadFacts);
 });

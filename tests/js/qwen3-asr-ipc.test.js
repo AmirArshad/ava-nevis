@@ -352,7 +352,7 @@ test('get-transcription-engine-status returns populated Qwen3-ASR fields and pre
   assert.equal(omitted.code, 'UNKNOWN_ENGINE');
 });
 
-test('the facts of a Qwen3-ASR download reach the page unchanged, and a Store build gets none', async (t) => {
+test('the facts of a transcription download reach the page unchanged, and a Store build gets none of Qwen3-ASR', async (t) => {
   const { getStatus } = require('../../src/main/qwen3-asr-setup');
   const h = createHarness();
   t.after(() => h.cleanup());
@@ -361,6 +361,17 @@ test('the facts of a Qwen3-ASR download reach the page unchanged, and a Store bu
   const read = await getStatus({ userDataDir: h.root, device: shown.device, cpuSupportsAvx2: false });
   assert.deepEqual(factsOf(shown), factsOf(read));
   if (shown.supported) assert.equal(shown.downloadFacts.totalBytes, shown.downloadBytes);
+
+  const parakeet = require('../../src/main/parakeet-setup');
+  const target = { userDataDir: h.root, osRelease: os.release() };
+  for (const includeStorage of [true, false]) {
+    const page = await h.handlers['get-transcription-engine-status']({}, { engine: 'parakeet', includeStorage });
+    const stated = parakeet.getStatus({ ...target, adapterId: page.adapterId, includeStorage });
+    assert.ok(page.adapterId && page.downloadFacts.totalBytes === page.downloadBytes);
+    assert.deepEqual(page.downloadFacts, stated.downloadFacts);
+    assert.deepEqual(page.availableAdapters, stated.availableAdapters);
+    assert.ok(page.availableAdapters.every((adapter) => adapter.downloadFacts.totalBytes === adapter.downloadBytes));
+  }
 
   const downloadFacts = { totalBytes: 0, upperBound: false, parts: [] };
   const stale = { status: 'not-installed', supported: true, downloadFacts, models: [{ id: 'qwen3-asr-0.6b', downloadFacts }] };
