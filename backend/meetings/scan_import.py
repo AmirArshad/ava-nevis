@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from filelock import FileLock, Timeout
 
@@ -46,6 +46,13 @@ def file_identity(path: Path):
     except FileNotFoundError:
         return None
     return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def is_empty_file(path: Path) -> bool:
+    try:
+        return path.stat().st_size == 0
+    except OSError:
+        return False
 
 
 HANDOFF_SUFFIX = ".recovery-request.json"
@@ -564,7 +571,7 @@ def select_scannable_audio_files(recordings_dir: Path) -> List[Path]:
             preferred_files[stem] = audio_file
             continue
 
-        if current.suffix == ".opus" and audio_file.suffix == ".wav":
+        if current.suffix == ".opus" and audio_file.suffix == ".wav" and not is_empty_file(audio_file):
             preferred_files[stem] = audio_file
 
     return sorted(preferred_files.values(), key=lambda item: item.name)
@@ -655,6 +662,35 @@ def listed_stems(meetings: List[Dict]) -> Set[str]:
         for key in ("audioPath", "transcriptPath")
         if isinstance(meeting.get(key), str) and meeting[key]
     }
+
+
+def disk_takes_for_one_name(audio_file: Path, other_stem: str) -> bool:
+    """Whether the disk finds ``audio_file`` under the other name too, so that their transcripts are one file."""
+    other = audio_file.with_name(f"{other_stem}{audio_file.suffix}")
+    try:
+        # A file of its own under the other name can be a hard link, and is still another recording.
+        return other.samefile(audio_file) and not any(entry.name == other.name for entry in other.parent.iterdir())
+    except OSError:
+        return False
+
+
+class ListedStems:
+    """The stems that History holds, asked with the disk's own idea of upper and lower case."""
+
+    def __init__(self, stems: Iterable[str]):
+        self._by_folded: Dict[str, Set[str]] = {}
+        for stem in stems:
+            self.add(stem)
+
+    def add(self, stem: str) -> None:
+        self._by_folded.setdefault(stem.casefold(), set()).add(stem)
+
+    def find(self, audio_file: Path) -> Optional[str]:
+        """The listed stem that the file belongs to: its own, or one that this disk takes for the same."""
+        stems = self._by_folded.get(audio_file.stem.casefold(), set())
+        if audio_file.stem in stems:
+            return audio_file.stem
+        return next((stem for stem in sorted(stems) if disk_takes_for_one_name(audio_file, stem)), None)
 
 
 def free_scan_id(meeting_id: str, taken: Set[str], recordings_dir: Path) -> str:

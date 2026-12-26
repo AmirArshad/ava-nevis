@@ -19,6 +19,7 @@ import pytest
 
 from backend import meeting_manager as manager_module
 from backend.meeting_manager import MeetingManager
+from backend.meetings import cli
 
 NAME = "meeting_20260713_120000"
 ID = "20260713_120000"
@@ -618,3 +619,115 @@ def test_a_failure_on_a_later_recording_removes_the_earlier_placeholder(scan, mo
         scan.run()
     assert sorted(path.name for path in scan.folder.glob("*.md")) == []
     assert scan.records() == []
+
+
+# --- empty files and names that differ only in case ---------------------------------------------------
+
+
+def _reply(scan, capsys):
+    """What the scan command prints for the app."""
+    capsys.readouterr()
+    cli._run_scan(None, scan.manager)
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("suffix", [".opus", ".wav"])
+def test_an_empty_file_is_no_recording(scan, capsys, suffix):
+    empty = scan.audio(suffix=suffix)
+    empty.write_bytes(b"")
+    scan.audio("meeting_20260714_120000")
+    assert _reply(scan, capsys) == {
+        "scanned": 2, "added": 1, "skipped": 1, "leftOut": [{"name": empty.name, "reason": "empty"}],
+    }
+    assert scan.ids() == ["20260714_120000"]
+    assert empty.exists()
+    assert not (scan.folder / f"{NAME}.md").exists()
+    empty.write_bytes(b"audio")
+    assert _reply(scan, capsys) == {"scanned": 2, "added": 1, "skipped": 1, "leftOut": []}
+    assert ID in scan.ids()
+
+
+def test_an_empty_file_does_not_hide_the_good_one_beside_it(scan):
+    good = scan.audio(suffix=".opus")
+    scan.audio(suffix=".wav").write_bytes(b"")
+    assert scan.run() == (1, 1, 0)
+    assert scan.records()[0]["audioPath"] == str(good.resolve())
+
+
+def test_an_empty_file_with_a_finished_transcript_keeps_its_transcript_in_history(scan):
+    scan.audio().write_bytes(b"")
+    scan.transcript()
+    assert scan.run() == (1, 1, 0)
+    assert scan.records()[0]["transcriptionStatus"] == "completed"
+
+
+def test_an_empty_file_with_the_note_of_a_missing_transcript_is_no_recording(scan):
+    scan.audio().write_bytes(b"")
+    scan.transcript(text=scan.manager._build_pending_transcript_placeholder(f"{NAME}.opus"))
+    assert scan.run() == (1, 0, 1)
+    assert scan.records() == []
+
+
+def _disk_tells_case_apart(folder):
+    (folder / "Case.probe").write_bytes(b"")
+    try:
+        return not (folder / "case.probe").exists()
+    finally:
+        (folder / "Case.probe").unlink()
+
+
+def _names(folder):
+    return sorted(path.name for path in folder.iterdir() if path.suffix in (".opus", ".wav", ".md"))
+
+
+@pytest.mark.parametrize("both_new", [False, True])
+def test_two_recordings_never_share_a_transcript_through_the_case_of_a_name(scan, capsys, both_new):
+    """On a disk that does not tell case apart, ``foo.md`` and ``Foo.md`` are one file."""
+    scan.audio("Foo")
+    scan.transcript("Foo")
+    if not both_new:  # Otherwise only the second pass sees the first of them in History.
+        scan.run()
+    scan.audio("foo", ".wav")
+    before = _names(scan.folder)
+    listed = scan.records()
+    capsys.readouterr()
+    cli._run_scan(None, scan.manager)
+    out, err = capsys.readouterr()
+    left_out = json.loads(out)["leftOut"]
+    records = scan.records()
+    if _disk_tells_case_apart(scan.folder):
+        assert sorted(Path(record["audioPath"]).name for record in records) == ["Foo.opus", "foo.wav"]
+        assert sorted(Path(record["transcriptPath"]).name for record in records) == ["Foo.md", "foo.md"]
+        assert left_out == []
+        return
+    assert [Path(record["audioPath"]).name for record in records] == ["Foo.opus"]
+    assert left_out == [{"name": "foo.wav", "reason": "same-name", "listedName": "Foo"}]
+    assert "Skipping foo.wav: this disk takes its name for that of Foo, which is in History already" in err
+    assert _names(scan.folder) == before
+    assert both_new or records == listed
+
+
+def test_names_that_the_disk_tells_apart_are_two_recordings(scan, capsys, monkeypatch):
+    monkeypatch.setattr(manager_module.meeting_scan, "disk_takes_for_one_name", lambda _file, _stem: False)
+    scan.audio("Foo")
+    scan.run()
+    scan.audio("foo", ".wav")
+    assert _reply(scan, capsys) == {"scanned": 2, "added": 1, "skipped": 1, "leftOut": []}
+
+
+def test_two_real_files_whose_names_differ_only_in_case_are_two_recordings(scan, capsys):
+    if not _disk_tells_case_apart(scan.folder):
+        pytest.skip("This disk holds only one of the two files")
+    scan.audio("Foo")
+    os.link(scan.folder / "Foo.opus", scan.folder / "foo.opus")  # One content, and still two names.
+    assert _reply(scan, capsys) == {"scanned": 2, "added": 2, "skipped": 0, "leftOut": []}
+    assert _names(scan.folder) == ["Foo.md", "Foo.opus", "foo.md", "foo.opus"]
+
+
+def test_a_listed_file_whose_name_changed_only_in_case_is_not_a_second_recording(scan, capsys):
+    audio = scan.audio("Foo")
+    scan.run()
+    audio.rename(scan.folder / "between.opus")
+    (scan.folder / "between.opus").rename(scan.folder / "foo.opus")
+    added = 1 if _disk_tells_case_apart(scan.folder) else 0
+    assert _reply(scan, capsys) == {"scanned": 1, "added": added, "skipped": 1 - added, "leftOut": []}

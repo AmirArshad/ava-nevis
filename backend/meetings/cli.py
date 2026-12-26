@@ -122,6 +122,9 @@ def _run_list(_args, manager):
 
 def _run_scan(_args, manager):
     result = manager.scan_and_sync_recordings()
+    left_out = vars(manager).get("scan_left_out")
+    if left_out is not None:
+        result = {**result, "leftOut": left_out}
     print(json.dumps(result, indent=2))
 
 

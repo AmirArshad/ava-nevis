@@ -20,6 +20,8 @@ from . import scan_import as meeting_scan
 
 def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
     """Settle unfinished deletes and imports. Returns the audio names and the file stems that History holds."""
+    # The files that this scan leaves out and that need a person. The scan command adds them to its reply.
+    manager.scan_left_out = []
     with manager._metadata_guard():
         manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()
@@ -32,6 +34,25 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
         snapshot_stems = meeting_scan.listed_stems(snapshot_meetings)
         meeting_scan.remove_stored_handoffs(manager.recordings_dir, snapshot_meetings)
     return snapshot_audio_names, snapshot_stems
+
+
+def _is_of_listed_recording(
+    manager, audio_file: Path, listed_stems: meeting_scan.ListedStems, listed_audio_names: Set[str],
+) -> bool:
+    """Whether the file belongs to a recording in History. Says so, and reports a name that differs only in case."""
+    listed = listed_stems.find(audio_file)
+    if listed is None:
+        return False
+    if listed == audio_file.stem:
+        print(f"Skipping {audio_file.name}: its recording is in History already", file=sys.stderr)
+    elif audio_file.name.casefold() not in {name.casefold() for name in listed_audio_names}:
+        # Otherwise it is the listed file itself, renamed.
+        print(
+            f"Skipping {audio_file.name}: this disk takes its name for that of {listed}, which is in History already",
+            file=sys.stderr,
+        )
+        manager.scan_left_out.append({"name": audio_file.name, "reason": "same-name", "listedName": listed})
+    return True
 
 
 def recover_recorder_temps(manager) -> None:
@@ -59,6 +80,7 @@ def discover_scan_candidates(
     """Examine the files without the metadata guard. Returns candidates, scanned and skipped."""
     scanned = 0
     skipped = 0
+    listed_stems = meeting_scan.ListedStems(snapshot_stems)
     candidates: List[meeting_scan.ScanCandidate] = []
 
     for audio_file in audio_files:
@@ -73,8 +95,7 @@ def discover_scan_candidates(
             skipped += 1
             continue
 
-        if audio_file.stem in snapshot_stems:
-            print(f"Skipping {audio_file.name}: its recording is in History already", file=sys.stderr)
+        if _is_of_listed_recording(manager, audio_file, listed_stems, snapshot_audio_names):
             skipped += 1
             continue
 
@@ -134,6 +155,14 @@ def discover_scan_candidates(
             skipped += 1
             continue
 
+        # A finished transcript is worth a recording also when its audio is lost.
+        if meeting_scan.is_empty_file(audio_file) and (
+                not has_existing_transcript or missing is not None or audio_only is not None):
+            print(f"Skipping {audio_file.name}: the file is empty", file=sys.stderr)
+            manager.scan_left_out.append({"name": audio_file.name, "reason": "empty"})
+            skipped += 1
+            continue
+
         candidates.append(
             meeting_scan.ScanCandidate(
                 audio_file=audio_file,
@@ -177,7 +206,7 @@ def commit_scan_candidates(
             if isinstance(m.get('audioPath'), str) and m['audioPath']
         }
         existing_ids = {m['id'] for m in existing_meetings if m.get('id')}
-        existing_stems = meeting_scan.listed_stems(existing_meetings)
+        existing_stems = meeting_scan.ListedStems(meeting_scan.listed_stems(existing_meetings))
 
         newly_added: List[tuple[Path, Dict]] = []
         created_placeholders: List[Path] = []
@@ -193,8 +222,7 @@ def commit_scan_candidates(
                 if candidate.audio_file.name in existing_audio_names:
                     skipped += 1
                     continue
-                if candidate.audio_file.stem in existing_stems:
-                    print(f"Skipping {candidate.audio_file.name}: its recording is in History already", file=sys.stderr)
+                if _is_of_listed_recording(manager, candidate.audio_file, existing_stems, existing_audio_names):
                     skipped += 1
                     continue
                 if candidate.transcript_file.is_symlink():
