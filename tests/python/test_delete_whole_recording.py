@@ -102,20 +102,24 @@ def test_audio_in_the_folder_does_not_come_back_when_the_list_names_it_elsewhere
     outside = tmp_path / "old profile"
     outside.mkdir()
     moved["audioPath"] = str(write(outside / f"{stem}.opus"))
+    moved["transcriptPath"] = str(write(outside / f"{stem}.md"))
     manager = library(folder, moved, kept)
     assert manager.delete_meeting(ID) is True
     assert scan(folder) == [OTHER_ID]
     assert not (folder / f"{stem}.opus").exists()
+    assert not (folder / f"{stem}.md").exists()
+    assert (outside / f"{stem}.md").read_bytes() == b"audio"
     assert (outside / f"{stem}.opus").read_bytes() == b"audio"
 
 
-@pytest.mark.parametrize("suffix", [".pcm.tmp", ".temp.wav", "_temp.wav"])
-def test_unfinished_audio_of_the_recorder_does_not_come_back(folder, suffix):
-    manager = library(folder, row(folder), row(folder, OTHER, OTHER_ID))
-    write(folder / f"{STEM}{suffix}", b"x" * 100)
+@pytest.mark.parametrize("stem", [STEM, "my_call"])
+@pytest.mark.parametrize("suffix", [".pcm.tmp", ".temp.wav", "_temp.wav", ".recovering.opus", ".recovering.wav"])
+def test_unfinished_audio_of_the_recorder_does_not_come_back(folder, stem, suffix):
+    manager = library(folder, row(folder, stem), row(folder, OTHER, OTHER_ID))
+    write(folder / f"{stem}{suffix}", b"x" * 100)
     assert manager.delete_meeting(ID) is True
     assert scan(folder) == [OTHER_ID]
-    assert not list(folder.glob(f"{STEM}*"))
+    assert not list(folder.glob(f"{stem}*"))
 
 
 def whole_recording(folder: Path):
@@ -162,7 +166,7 @@ def test_an_unknown_recording_deletes_nothing(folder):
 @pytest.mark.parametrize("name", [
     f"{STEM}_1.opus", f"{STEM}_1.speakers.json", f"{STEM}0.wav", f"{STEM}.notes.md", f"{STEM}.old.opus",
     f"{STEM}.speakers.json.bak", f"{STEM}.transcript-mine.md", f"{STEM}.txt", f"{STEM} copy.wav", f"copy of {STEM}.wav",
-    f"{STEM}.recovering.wav", f".{STEM}.md", f"{STEM}",
+    f".{STEM}.md", f"{STEM}",
 ])
 def test_a_file_under_any_other_name_stays(folder, name):
     manager = library(folder, row(folder), row(folder, OTHER, OTHER_ID))
@@ -171,7 +175,7 @@ def test_a_file_under_any_other_name_stays(folder, name):
     assert (folder / name).read_bytes() == b"mine"
 
 
-@pytest.mark.parametrize("suffix", [suffix for suffix, kind in SIDE_FILES.items() if kind != "audio"])
+@pytest.mark.parametrize("suffix", [suffix for suffix, kind in SIDE_FILES.items() if kind not in ("audio", "unfinished audio")])
 def test_a_name_that_the_app_did_not_give_owns_only_audio(folder, suffix):
     if suffix == ".captions.json":
         pytest.skip("the list names it, whatever the audio is called")

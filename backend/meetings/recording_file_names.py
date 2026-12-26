@@ -12,6 +12,9 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 AUDIO_SUFFIXES = (".opus", ".wav", ".m4a", ".mp3", ".flac")
+# What the recorder and a recovery write before the finished audio. The scan makes a recording of some of
+# these, whatever the stem is, and leaves the others where they are for good.
+UNFINISHED_AUDIO_SUFFIXES = (".pcm.tmp", ".temp.wav", "_temp.wav", ".recovering.opus", ".recovering.wav")
 
 # What an import and the recorder call their files. Early recordings also have milliseconds.
 _APP_STEM = re.compile(
@@ -31,8 +34,6 @@ _SIDE_FILES = tuple((kind, re.compile(pattern, re.IGNORECASE)) for kind, pattern
     ("speaker labels", _SPEAKERS),
     ("summary", _SUMMARY),
     ("recovery request", r"\.recovery-request\.json(?:\.tmp)?"),
-    # The scan makes a recording of these when the finished audio is gone.
-    ("unfinished audio", r"\.pcm\.tmp|\.temp\.wav|_temp\.wav"),
     ("unfinished summary", rf"{_SUMMARY}\.tmp"),
 ))
 # After a dot and the stem: what a write that was cut off leaves.
@@ -69,6 +70,8 @@ def kind_by_name(name: str, stem: str) -> Optional[str]:
     rest = _after(name, stem)
     if rest is not None and rest.lower() in AUDIO_SUFFIXES:
         return "audio"
+    if rest is not None and rest.lower() in UNFINISHED_AUDIO_SUFFIXES:
+        return "unfinished audio"
     if not _APP_STEM.fullmatch(stem):
         return None
     if rest is not None:
