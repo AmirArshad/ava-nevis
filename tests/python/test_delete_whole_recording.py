@@ -118,6 +118,30 @@ def test_audio_in_the_folder_does_not_come_back_when_the_list_names_it_elsewhere
     assert (outside / f"{stem}.opus").read_bytes() == b"audio"
 
 
+@pytest.mark.parametrize("stem", [STEM, "Interview Anna"])
+def test_the_texts_of_a_moved_library_go_along_and_come_back(folder, tmp_path, stem):
+    old = tmp_path / "old profile"
+    names = {key: f"{stem}.transcript-{ATTEMPT}.{end}" for key, end in {
+        "transcriptPath": "md", "captionsPath": "captions.json", "jsonPath": "summary.json", "markdownPath": "summary.md"}.items()}
+    names["segmentsPath"] = f"{stem}.speakers.json"
+    moved = row(folder, stem)
+    (folder / f"{stem}.md").unlink()
+    for name in names.values():
+        write(folder / name, name.encode())
+    moved.update({key: str(old / names[key]) for key in ("transcriptPath", "captionsPath")})
+    moved["ai"] = {
+        "diarization": {"status": "completed", "segmentsPath": str(old / names["segmentsPath"])},
+        "summary": {"status": "completed", "jsonPath": str(old / names["jsonPath"]), "markdownPath": str(old / names["markdownPath"])},
+    }
+    manager = library(folder, moved, row(folder, OTHER, OTHER_ID))
+    contents = lambda: {path.name: path.read_bytes() for path in folder.glob(f"{stem}*")}
+    before = contents()
+    deleted = manager.delete_recording(ID)
+    assert not list(folder.glob(f"{stem}*"))
+    assert manager.restore_recently_deleted(deleted["token"])["success"] is True
+    assert contents() == before
+
+
 @pytest.mark.parametrize("stem", [STEM, "my_call"])
 @pytest.mark.parametrize("suffix", [".pcm.tmp", ".temp.wav", "_temp.wav", ".recovering.opus", ".recovering.wav"])
 def test_unfinished_audio_of_the_recorder_does_not_come_back(folder, stem, suffix):

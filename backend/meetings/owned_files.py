@@ -54,17 +54,25 @@ def _files_by_name(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
                 yield file_names.kind_by_name(name, stem), folder / name
 
 
-def _transcript_of_a_moved_library(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
-    """The transcript in the recordings folder when the list still names it in another one.
+def _files_of_a_moved_library(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
+    """The texts in the recordings folder that the list still names in another one.
 
-    A stem that the user gave says nothing about a transcript beside the audio. The name in the list does.
+    A stem that the user gave says nothing about a text beside the audio. The name in the list does.
     """
-    raw_path = meeting.get("transcriptPath")
-    if not isinstance(raw_path, str) or not raw_path.lower().endswith(".md") or _is_in(root, raw_path):
-        return
-    here = root / file_names.file_name_of(raw_path)
-    if here.is_file() and not here.is_symlink():
-        yield "transcript", here
+    ai = meeting.get("ai") if isinstance(meeting.get("ai"), dict) else {}
+    diarization, summary = (ai[key] if isinstance(ai.get(key), dict) else {} for key in ("diarization", "summary"))
+    for kind, raw_path, suffix in (
+        ("transcript", meeting.get("transcriptPath"), ".md"),
+        ("captions", meeting.get("captionsPath"), ".json"),
+        ("speaker labels", diarization.get("segmentsPath"), ".json"),
+        ("summary JSON", summary.get("jsonPath"), ".json"),
+        ("summary Markdown", summary.get("markdownPath"), ".md"),
+    ):
+        if not isinstance(raw_path, str) or not raw_path.lower().endswith(suffix) or _is_in(root, raw_path):
+            continue
+        here = root / file_names.file_name_of(raw_path)
+        if here.is_file() and not here.is_symlink():
+            yield kind, here
 
 
 def _is_in(root: Path, raw_path: str) -> bool:
@@ -113,7 +121,7 @@ def owned_files(manager, meeting: Dict, others: List[Dict]) -> Tuple[List[OwnedF
     seen: Set[Path] = set()
     for kind, path, is_listed in (
         *((kind, path, True) for kind, path in manager._meeting_file_references(meeting)),
-        *((kind, path, True) for kind, path in _transcript_of_a_moved_library(root, meeting)),
+        *((kind, path, True) for kind, path in _files_of_a_moved_library(root, meeting)),
         *((kind, path, False) for kind, path in _files_by_name(root, meeting)),
     ):
         if path in seen or _belongs_to_the_library(root, path):
