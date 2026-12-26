@@ -2,6 +2,8 @@
 
 const LINUX_DESKTOP_OFF_ID = 'none';
 const MACOS_SYSTEM_AUDIO_LOOPBACK_ID = -1;
+// A person never reads a device ID. It goes to the log, where the selection is checked.
+const DESKTOP_GONE = 'The selected desktop audio source was not found. It may have been disconnected.';
 
 function toOpaqueDeviceId(value) {
   if (value == null) {
@@ -64,7 +66,7 @@ function evaluateSelectedDevices(data, { micId, loopbackId, platform, captureMod
   const micDevice = includeMic ? findDeviceById(inputDevices, micId) : null;
 
   if (includeMic && !micDevice) {
-    errors.push(`Microphone device (ID: ${micId}) not found. It may have been disconnected.`);
+    errors.push('The selected microphone was not found. It may have been disconnected.');
   }
 
   let loopbackDevice = null;
@@ -88,14 +90,14 @@ function evaluateSelectedDevices(data, { micId, loopbackId, platform, captureMod
     } else {
       loopbackDevice = findDeviceById(loopbackDevices, loopbackId);
       if (!loopbackDevice) {
-        errors.push(`Desktop audio device (ID: ${loopbackId}) not found. It may have been disconnected.`);
+        errors.push(DESKTOP_GONE);
       }
     }
   } else {
     loopbackDevice = findDeviceById(loopbackDevices, loopbackId);
     const numericLoopbackId = coerceIntegerDeviceId(loopbackId);
     if (numericLoopbackId != null && numericLoopbackId >= 0 && !loopbackDevice) {
-      errors.push(`Desktop audio device (ID: ${loopbackId}) not found. It may have been disconnected.`);
+      errors.push(DESKTOP_GONE);
     }
   }
 

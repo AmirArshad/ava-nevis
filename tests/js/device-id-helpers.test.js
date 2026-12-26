@@ -77,6 +77,16 @@ test('evaluateSelectedDevices accepts Pulse IDs and none on Linux', () => {
   assert.equal(missing.errors.length, 2);
 });
 
+test('a device that is gone is named by its source, never by its ID', () => {
+  for (const [platform, micId, loopbackId] of [['win32', '3', '17'], ['linux', 'pulse-source:alsa_input.usb', 'pulse-monitor:alsa_output.usb']]) {
+    const { errors } = evaluateSelectedDevices({ input_devices: [], loopback_devices: [] }, { micId, loopbackId, platform });
+    assert.deepEqual(errors, [
+      'The selected microphone was not found. It may have been disconnected.',
+      'The selected desktop audio source was not found. It may have been disconnected.',
+    ], platform);
+  }
+});
+
 test('evaluateSelectedDevices ignores an unrequested microphone for desktop-only capture', () => {
   const result = evaluateSelectedDevices({
     input_devices: [],

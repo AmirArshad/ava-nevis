@@ -326,12 +326,14 @@ function createDeviceIpc(deps) {
     const result = await runDeviceManagerEnumeration();
 
     if (result.ok) {
-      return evaluateSelectedDevices(result.data, {
+      const checked = evaluateSelectedDevices(result.data, {
         micId,
         loopbackId,
         platform,
         captureMode,
       });
+      if (!checked.valid) console.warn('The selected audio devices failed the check:', { micId, loopbackId, errors: checked.errors });
+      return checked;
     }
 
     if (result.timedOut) {
