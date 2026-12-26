@@ -771,8 +771,10 @@ function startRecordingPresencePoll() {
         return;
       }
       addLog('The recording has finished. Refreshing History…');
+      const endedEpoch = startRecordingEpoch;
       try {
-        await loadMeetingHistory({ scan: true });
+        const outcome = await loadMeetingHistory({ scan: true });
+        if (outcome?.scanFailed) reportFailedLookForRecording(endedEpoch, { audioKept: false });
       } catch (error) {
         console.warn('History refresh after hydrated stop failed:', error);
       }

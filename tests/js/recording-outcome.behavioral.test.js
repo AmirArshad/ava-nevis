@@ -361,6 +361,79 @@ test('a recording whose stop this window did not see through is not left without
   assert.deepEqual([late.state(), late.text()], ['idle', ENDED]);
 });
 
+/** A page whose looks for new recordings stay open. `scans` holds each of them. */
+function openWithScans(options) {
+  const scans = [];
+  const page = open({ library: [SAVED], ...options });
+  page.page.electronAPI.scanRecordings = () => new Promise((resolve, reject) => {
+    scans.push({ find: async () => { resolve({ added: 1 }); await settle(); }, fail: async () => { reject(new Error('locked')); await settle(); } });
+  });
+  return { ...page, scans };
+}
+
+const KEPT = 'The recording may not be in History yet. The audio is kept on this computer.';
+const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it is in History.';
+/** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
+const LOOKS = {
+  'it could not be added after a stop': [{ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } }, (page) => page.stop(), '', KEPT],
+  'it is not confirmed that it was added': [{ finalize: { success: true } }, (page) => page.stop(), '', KEPT],
+  'main could not add it before the stop': [{ stop: { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' } }, (page) => page.stop(), '', KEPT],
+  'main could not add it when it ended by itself': [{}, async (page) => {
+    page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' });
+    await settle();
+  }, '', KEPT],
+  'this window did not see the stop through': [{ state: 'idle', main: { state: 'stopping', sessionId: 4 } }, async (page) => {
+    await page.page.hydrateRecordingStateFromMain();
+    page.answers.main = { state: 'idle' };
+    // It ends with the look.
+    void page.tick();
+    await settle();
+  }, ENDED_UNSEEN, 'Recording ended. If the audio was saved, it may not be in History yet.'],
+};
+
+for (const [name, [options, end, before, notSure]] of Object.entries(LOOKS)) {
+  test(`a look for the recording that fails is told, and one that works is not: ${name}`, async () => {
+    const LOOK = `${notSure} Open History and select Refresh to look for it.`;
+    const ended = async (more) => {
+      const page = openWithScans({ ...options, ...more });
+      await end(page);
+      assert.deepEqual([page.state(), page.text(), page.scans.length], ['idle', before, 1]);
+      page.toasts.length = 0;
+      return page;
+    };
+
+    const failed = await ended();
+    await failed.scans[0].fail();
+    assert.deepEqual([failed.text(), failed.buttons(), failed.toasts], [LOOK, ['Dismiss'], []]);
+
+    const found = await ended();
+    await found.scans[0].find();
+    assert.deepEqual([found.text(), found.toasts], [before, []]);
+
+    const elsewhere = await ended({ recordShown: false });
+    await elsewhere.scans[0].fail();
+    assert.deepEqual([elsewhere.text(), elsewhere.toasts], [LOOK, [['warning', LOOK]]]);
+
+    const next = await ended();
+    next.page.createStartAttempt();
+    next.page.setRecordingState('starting');
+    await next.scans[0].fail();
+    assert.deepEqual([next.state(), next.text(), next.toasts], ['starting', '', [['warning', `${notSure} After this recording, open History and select Refresh to look for it.`]]]);
+  });
+}
+
+test('a look that fails does not take the place of the news that main has saved the recording', async () => {
+  const [options, end] = LOOKS['this window did not see the stop through'];
+  const page = openWithScans({ ...options, recordShown: false });
+  await end(page);
+  page.send.onRecordingSavedDuringQuit({ sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });
+  await page.scans[1].find();
+  const saved = `Recording saved · 18:02 · ${WAITING}`;
+  assert.equal(page.text(), saved);
+  await page.scans[0].fail();
+  assert.deepEqual([page.text(), page.toasts], [saved, []]);
+});
+
 test('a stop tells its own outcome, also when the answer to an older stop comes while it runs', async () => {
   const older = { success: true, alreadyPersistedForQuit: true, audioPath: '/r/old.opus' };
   const failed = ['error', 'The recording could not be saved. Disk full. AvaNevis checks whether its audio can be recovered and offers that here.'];

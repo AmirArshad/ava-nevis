@@ -105,13 +105,18 @@ function isRecordScreenShown() {
 }
 
 /**
- * The scan for a recording of the start `epoch` failed. Its audio is a finished file, and another scan may
- * have added it. The line belongs to the newest start, so an older recording only gets the message.
+ * The scan for a recording of the start `epoch` failed. Another scan may have added it. `audioKept` is false
+ * when this window does not know whether its audio is a finished file. The line belongs to the newest start,
+ * so an older recording only gets the message.
  */
-function reportFailedLookForRecording(epoch) {
+function reportFailedLookForRecording(epoch, { audioKept = true } = {}) {
+  if (savedByMainEpoch === epoch) return; // Main has said meanwhile that it is saved.
+  const known = audioKept
+    ? 'The recording may not be in History yet. The audio is kept on this computer.'
+    : 'Recording ended. If the audio was saved, it may not be in History yet.';
   // A scan is refused while something is being recorded, so Refresh would fail too.
   const open = recordingState === 'idle' ? 'Open' : 'After this recording, open';
-  const message = `The recording may not be in History yet. The audio is kept on this computer. ${open} History and select Refresh to look for it.`;
+  const message = `${known} ${open} History and select Refresh to look for it.`;
   showRecordingOutcome({ title: message }, epoch);
   if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingAlert(message, 'warning');
 }

@@ -710,7 +710,9 @@ function reportUnsavedRecording(reason) {
  * chosen engine; asking for the resume again waits for that, so that the list then shows Retry.
  */
 async function lookForUnsavedRecording() {
-  await loadMeetingHistory({ scan: true });
+  const epoch = startRecordingEpoch;
+  const outcome = await loadMeetingHistory({ scan: true });
+  if (outcome?.scanFailed) reportFailedLookForRecording(epoch);
   await window.electronAPI.resumePendingTranscriptions();
   await loadMeetingHistory();
 }
