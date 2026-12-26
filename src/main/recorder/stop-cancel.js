@@ -96,7 +96,7 @@ function createStopCancel(context) {
           // The recorder may have ended by itself and sent its failure before this stop.
           const failure = liveResult?.success === false ? await addStorageShortage(liveResult, captureDir) : null;
           if (failure?.storageFull) resolve(failure);
-          else reject(error);
+          else reject(failure?.message ? Object.assign(new Error(failure.message), { result: failure }) : error);
         };
 
         // Prefer a structured stdout result when present, including non-zero

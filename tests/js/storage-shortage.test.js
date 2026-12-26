@@ -354,18 +354,35 @@ test('a Stop that comes just after the recorder has ended gets that failure, and
     await h.record();
     assert.equal(h.rawState.endedRecordingSave, null);
   });
-  await t.test('without a shortage it is answered as before', async (t2) => {
+  // Without a shortage the recorder's own reason is all there is to say.
+  const unplugged = { success: false, code: 'RECORDER_EXITED', message: 'Microphone was unplugged.' };
+  const toldOnce = [{ title: 'AvaNevis stopped recording', body: unplugged.message }];
+  await t.test('without a shortage, while its end is looked at', async (t2) => {
     const h = createHarness(t2, { availableBytes: 1e12 });
     await h.record();
     h.capture();
-    await h.endAlone();
+    h.disk.hangs = true;
+    await h.write({ ...FAILED, message: unplugged.message });
+    await h.close(1);
+    const stop = h.stop();
+    await flush();
+    assert.deepEqual([stop.settled, h.payloads('recording-failed')], [false, []]);
+    await h.tick(2000);
+    assert.deepEqual([stop.value, h.notifications], [unplugged, toldOnce]);
+    assert.deepEqual(h.pendingTimeouts(), []);
+  });
+  await t.test('without a shortage, after its end was sent', async (t2) => {
+    const h = createHarness(t2, { availableBytes: 1e12 });
+    await h.record();
+    h.capture();
+    await h.endAlone({ ...FAILED, message: unplugged.message });
     const stop = h.stop();
     await until(() => stop.settled);
-    assert.deepEqual(stop.value, { success: true });
+    assert.deepEqual([stop.value, h.notifications], [unplugged, toldOnce]);
   });
 });
 
-test('a Stop between the last word of a recorder and its end gets the shortage, and otherwise fails as before', async (t) => {
+test('a Stop between the last word of a recorder and its end gets the shortage, and otherwise fails with that word', async (t) => {
   for (const [availableBytes, isFull] of [[0, true], [1e12, false]]) {
     for (const code of [0, 1]) {
       // eslint-disable-next-line no-await-in-loop
@@ -380,7 +397,7 @@ test('a Stop between the last word of a recorder and its end gets the shortage, 
         if (isFull) {
           assert.deepEqual([stop.value.code, stop.value.message, fieldsOf(stop.value)], [FAILED.code, FAILED.message, fieldsOf(LATE)]);
         } else {
-          assert.ok(stop.error);
+          assert.equal(stop.error.message, FAILED.message);
         }
         assert.equal(h.notifications.length, 1);
       });

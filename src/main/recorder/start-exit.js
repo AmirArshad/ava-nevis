@@ -156,11 +156,11 @@ function createStartExit(context) {
 
       if (closeAction.warning) {
         const { code: failureCode, message } = closeAction.warning;
-        // The page ignores a failure that arrives after Stop was pressed. That stop gets the shortage
+        // The page ignores a failure that arrives after Stop was pressed. That stop gets the failure
         // from here instead, until the next recording starts.
         recorderState.endedRecordingSave = findStorageShortage(startAttempt.captureDir).then((shortage) => {
           failActiveRecording(closeAction.warning, shortage);
-          return shortage.storageFull ? { success: false, code: failureCode, message, ...shortage } : { success: true };
+          return { success: false, code: failureCode, message, ...shortage };
         });
         startAttempt.startupSettled = true;
         return;

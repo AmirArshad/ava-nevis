@@ -13,7 +13,7 @@ function openQuit(t, { answers = [0], saves = [] } = {}) {
   const dialogs = [];
   const h = createStartHarness(t, {
     overrides: (harness) => ({
-      dialog: { showMessageBox: async (options) => { dialogs.push(options); return { response: answers.shift() }; } },
+      dialog: { showMessageBox: async (options) => { dialogs.push(options); return { response: await answers.shift() }; } },
       getQuitWorkflowPromise: () => workflow,
       setQuitWorkflowPromise: (value) => { workflow = value; },
       addMeetingToHistory: async (meeting) => {
@@ -94,6 +94,35 @@ test('a recorder that fails while the app quits leaves no recording on the scree
       assert.equal(h.state().published, 'idle');
     });
   }
+});
+
+test('a quit keeps the reason of a recorder that ended by itself', async (t) => {
+  const reason = 'Microphone was unplugged.';
+  const result = { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: reason };
+  await t.test('just before the quit asked it to stop', async (t2) => {
+    const { h, quit } = openQuit(t2);
+    await h.record();
+    await h.write(result);
+    const done = quit();
+    await h.close(1);
+    await done;
+    assert.deepEqual(h.payloads('recording-failed').map((failure) => failure.message), [reason]);
+  });
+  await t.test('while the dialog was open, after a stop that could not be sent', async (t2) => {
+    let answer;
+    const { h, quit } = openQuit(t2, { answers: [new Promise((resolve) => { answer = resolve; })] });
+    await h.record();
+    h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+    const done = quit();
+    await flush();
+    await h.write(result);
+    await h.close(1);
+    answer(0);
+    await done;
+    const messages = h.payloads('recording-failed').map((failure) => failure.message);
+    assert.ok(messages.length > 0);
+    assert.deepEqual([...new Set(messages)], [reason]);
+  });
 });
 
 test('a recorder that hangs before anything was recorded is ended when the user keeps the app open', async (t) => {

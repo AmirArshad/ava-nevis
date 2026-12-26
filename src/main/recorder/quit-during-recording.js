@@ -220,6 +220,8 @@ function createQuitDuringRecording(context) {
         // waitForRecordingStop always sends stop (or reuses an in-flight stop).
         stopWasAttempted = true;
         outstandingStopPromise = outstandingStopPromise || recorderState.recordingStopPromise;
+        // A recorder that ended by itself said why. It cannot be asked again.
+        stopped.result ||= error.result || null;
 
         console.warn('Graceful quit stop failed:', error.message);
         const response = await promptForForcedQuit(
