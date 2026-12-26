@@ -8,11 +8,12 @@ const RECENTLY_DELETED_LONG_TOAST_MS = 8000;
 /**
  * `reply` is the last list of main, kept while the view is closed. `running` is the key of the button whose
  * action runs, and `historyRow` the way in above the list of History. `isHistoryKnown` is false until History
- * was read once: before that nothing says that a recording is not in it.
+ * was read once: before that nothing says that a recording is not in it. `fromSettings` is the button in Settings
+ * that opened the view.
  */
 const recentlyDeleted = {
   reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), historyRow: null,
-  isHistoryKnown: false,  dismissError: null,
+  isHistoryKnown: false, fromSettings: null,  dismissError: null,
 };
 
 /** Whether main keeps deleted recordings. An older main has no list of them, and deletes permanently. */
@@ -24,8 +25,8 @@ function isRecentlyDeletedOpen() {
   return recentlyDeleted.parts !== null;
 }
 
-/** Opens the view, also from another tab, and asks main for the list. */
-function openRecentlyDeleted() {
+/** Opens the view, also from another tab, and asks main for the list. "Back" leads to `fromSettings`, if that opened it. */
+function openRecentlyDeleted({ fromSettings = null } = {}) {
   if (!hasRecentlyDeleted()) return null;
   if (!document.getElementById('history-tab')?.classList.contains('active')) activateTab('history');
   if (!isRecentlyDeletedOpen()) {
@@ -42,7 +43,10 @@ function openRecentlyDeleted() {
     markRecentlyDeletedRow();
     renderRecentlyDeleted();
   }
-  const { section, heading } = recentlyDeleted.parts;
+  recentlyDeleted.fromSettings = fromSettings;
+  const { section, heading, back } = recentlyDeleted.parts;
+  back.textContent = fromSettings ? 'Back to Settings' : 'Back to History';
+  back.classList.toggle('leads-to-settings', fromSettings !== null);
   heading.focus({ preventScroll: true });
   // In the narrow layout the view stands below the list.
   if (section.getBoundingClientRect().top >= meetingList.getBoundingClientRect().bottom) {
@@ -57,11 +61,19 @@ function closeRecentlyDeleted() {
   const hadFocus = recentlyDeleted.parts.section.contains(document.activeElement);
   recentlyDeleted.parts.section.remove();
   document.querySelector('.history-content').classList.remove(RECENTLY_DELETED_OPEN_CLASS);
-  Object.assign(recentlyDeleted, { parts: null, view: null, says: '' });
+  Object.assign(recentlyDeleted, { parts: null, view: null, says: '', fromSettings: null });
   recentlyDeleted.rowCache.clear();
   markRecordingBehindRecentlyDeleted(true);
   markRecentlyDeletedRow();
   if (hadFocus) document.getElementById('meeting-search')?.focus();
+}
+
+function leaveRecentlyDeleted() {
+  const { fromSettings } = recentlyDeleted;
+  closeRecentlyDeleted();
+  if (!fromSettings) return;
+  activateTab('settings');
+  fromSettings.focus();
 }
 
 /** The recording whose details stand behind the view is not the one that is shown. */
@@ -248,7 +260,7 @@ function createRecentlyDeletedAction(key, className, label, onAction) {
 function createRecentlyDeletedParts() {
   const section = document.createElement('section');
   section.className = 'recently-deleted';
-  const back = createRecentlyDeletedButton('back', 'recently-deleted-back', 'Back to History', closeRecentlyDeleted);
+  const back = createRecentlyDeletedButton('back', 'recently-deleted-back', '', leaveRecentlyDeleted);
   const heading = createRecentlyDeletedLine('h2', 'recently-deleted-heading', 'Recently Deleted', 'heading');
   heading.id = 'recently-deleted-heading';
   section.setAttribute('aria-labelledby', heading.id);
@@ -259,7 +271,7 @@ function createRecentlyDeletedParts() {
   const intro = createRecentlyDeletedLine('p', 'recently-deleted-intro', '');
   const body = document.createElement('div');
   section.append(back, header, intro, body);
-  return { section, heading, deleteAll, intro, body };
+  return { section, back, heading, deleteAll, intro, body };
 }
 
 /** What stands in the place of the list while there is none: it loads, it failed or it is empty. */

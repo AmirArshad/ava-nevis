@@ -340,3 +340,69 @@ test('while one of the two lists is not known, nothing is claimed about a citati
   await noHistory.press(noHistory.pills()[0]);
   assert.deepEqual(noHistory.said(), [['warning', GONE]]);
 });
+
+/** Storage in Settings with the rows Recordings and Chat history. Main counts 5000 bytes in all and not those of the deleted ones. */
+async function storage(options = {}) {
+  const page = await open({ isOpen: false, ...options, electronAPI: { getStorageUsage: async () => ({ totalBytes: 5000 }), ...options.electronAPI } });
+  const listed = page.document.createElement('div');
+  for (const id of ['recordings', 'chat']) {
+    const row = page.document.createElement('div');
+    row.className = 'info-row';
+    row.append(page.document.querySelector(`[data-storage-category="${id}"]`));
+    listed.append(row);
+  }
+  await page.page.refreshStorageUsage();
+  const [bytes, sum] = [page.run('formatBytes'), page.run('formatStorageBytes')];
+  return Object.assign(page, {
+    listed, bytes, sum,
+    link: () => listed.querySelector('.recently-deleted-storage-link'),
+    used: () => listed.querySelector('.recently-deleted-storage')?.querySelector('.info-value').textContent,
+    total: () => page.byId('storage-usage-total').textContent,
+  });
+}
+
+test('Settings shows what Recently Deleted uses directly after Recordings, and counts it once in the total', async () => {
+  const page = await storage({ entries: [entry('a')] });
+  assert.deepEqual([page.listed.children.length, page.listed.children[1].querySelector('button') === page.link()], [3, true]);
+  assert.deepEqual([page.link().textContent, page.used(), page.total()], ['Recently Deleted', page.bytes(900), page.sum(5900)]);
+  page.main.reply = { ...list([]), totalBytes: 0 };
+  await page.page.refreshStorageUsage();
+  assert.deepEqual([page.listed.children.length, page.used(), page.total()], [3, page.bytes(0), page.sum(5000)], 'the row stays, also for nothing');
+});
+
+test('a list that cannot be read is not shown as nothing, and neither failure hides the other number', async () => {
+  const page = await storage({ reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' } });
+  assert.deepEqual([page.used(), page.total()], ['Could not be read', page.sum(5000)]);
+  const noUsage = await storage({ entries: [entry('a')], electronAPI: { getStorageUsage: async () => { throw new Error('locked'); } } });
+  assert.equal(noUsage.used(), noUsage.bytes(900));
+  assert.match(noUsage.byId('storage-action-status').textContent, /Could not calculate storage usage/);
+});
+
+test('the view that was opened in Settings leads back there, to the same button', async () => {
+  const page = await storage({ entries: [entry('a')] });
+  const tabs = [];
+  page.page.activateTab = (tab) => {
+    tabs.push(tab);
+    page.byId('history-tab').classList.toggle('active', tab === 'history');
+  };
+  page.byId('history-tab').classList.remove('active');
+  await page.press(page.link());
+  assert.deepEqual([page.page.isRecentlyDeletedOpen(), tabs], [true, ['history']]);
+  await page.press(page.button('Back to Settings'));
+  assert.deepEqual([page.view() === null, tabs, page.document.activeElement === page.link()], [true, ['history', 'settings'], true]);
+  // Opened in History afterwards it leads back to History.
+  page.page.activateTab('history');
+  await page.press(page.historyRow());
+  await page.press(page.button('Back to History'));
+  assert.deepEqual([tabs.at(-1), page.document.activeElement.id], ['history', 'meeting-search']);
+});
+
+test('the way back to Settings can be seen at every width', () => {
+  const display = (...classes) => getStyle({ tag: 'button', id: '', classes: ['btn', 'btn-small', 'recently-deleted-back', ...classes], states: [] }).display;
+  assert.deepEqual([display('leads-to-settings'), display()], ['inline-flex', 'none']);
+});
+
+test('with an older main Settings has no row and the total of main', async () => {
+  const page = await storage({ electronAPI: { listRecentlyDeleted: undefined } });
+  assert.deepEqual([page.listed.children.length, page.link(), page.total()], [2, null, page.sum(5000)]);
+});

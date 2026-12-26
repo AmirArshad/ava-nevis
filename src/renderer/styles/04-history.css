@@ -463,6 +463,11 @@
   border-color: transparent;
 }
 
+/* Beside the list of History a recording is the way out. From Settings there is no other. */
+.recently-deleted-back.leads-to-settings {
+  display: inline-flex;
+}
+
 @media (max-width: 900px) {
   .recently-deleted {
     padding-inline: 16px;

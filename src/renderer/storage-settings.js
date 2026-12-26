@@ -19,6 +19,36 @@ function setStorageActionStatus(message, isError = false) {
   el.classList.toggle('error', Boolean(isError));
 }
 
+/** The row of Recently Deleted, directly after Recordings. It leads there, also while nothing is in it. */
+function getRecentlyDeletedStorageRow() {
+  const recordings = document.querySelector('[data-storage-category="recordings"]').closest('.info-row');
+  const known = recordings.parentElement.querySelector('.recently-deleted-storage');
+  if (known) return known;
+  const row = document.createElement('div');
+  row.className = 'info-row recently-deleted-storage';
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'recently-deleted-storage-link';
+  link.append('Recently Deleted', createRecentlyDeletedChevron());
+  link.addEventListener('click', () => void openRecentlyDeleted({ fromSettings: link }));
+  const value = document.createElement('span');
+  value.className = 'info-value';
+  value.textContent = 'Calculating…';
+  row.append(link, value);
+  recordings.after(row);
+  return row;
+}
+
+/** Shows what Recently Deleted uses. Returns its bytes, because the total of main does not count them. */
+async function refreshRecentlyDeletedStorage() {
+  if (typeof hasRecentlyDeleted !== 'function' || !hasRecentlyDeleted()) return 0;
+  const value = getRecentlyDeletedStorageRow().querySelector('.info-value');
+  const reply = await refreshRecentlyDeleted();
+  const isRead = window.recentlyDeletedHelpers.isList(reply);
+  value.textContent = isRead ? formatBytes(reply.totalBytes) : 'Could not be read';
+  return isRead ? reply.totalBytes : 0;
+}
+
 async function refreshStorageUsage() {
   if (!window.electronAPI || typeof window.electronAPI.getStorageUsage !== 'function') {
     return;
@@ -26,6 +56,7 @@ async function refreshStorageUsage() {
   const refreshBtn = document.getElementById('storage-refresh-btn');
   if (refreshBtn) refreshBtn.disabled = true;
   try {
+    const recentlyDeletedUsage = refreshRecentlyDeletedStorage();
     const usage = await window.electronAPI.getStorageUsage();
     const rows = typeof buildStorageBreakdownRows === 'function'
       ? buildStorageBreakdownRows(usage)
@@ -38,9 +69,10 @@ async function refreshStorageUsage() {
     }
     const totalEl = document.getElementById('storage-usage-total');
     if (totalEl) {
-      const totalBytes = usage && usage.totalBytes != null
+      const countedByMain = usage && usage.totalBytes != null
         ? usage.totalBytes
         : rows.reduce((sum, r) => sum + (r.bytes || 0), 0);
+      const totalBytes = countedByMain + await recentlyDeletedUsage;
       totalEl.textContent = typeof formatStorageBytes === 'function'
         ? formatStorageBytes(totalBytes)
         : String(totalBytes);
