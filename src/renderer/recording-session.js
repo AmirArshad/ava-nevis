@@ -1013,11 +1013,14 @@ async function transcribeAudio(options = {}) {
 
     addLog(`Error: ${error.message}`, 'error');
 
-    if (error && error.code === 'PENDING_MEETING_PERSIST_FAILED') {
-      setTranscriptMessage(
-        'Recording was saved on disk, but could not be added to History yet. Scanning for it now.',
-        true,
+    const hasSavedMeeting = Boolean(error?.meeting?.id);
+    if (!hasSavedMeeting && (error?.code === 'PENDING_MEETING_PERSIST_FAILED' || error?.code === 'ENOSPC')) {
+      const notAdded = withPlainReason(
+        error,
+        'Recording was saved on disk, but could not be added to History yet.',
+        'Scanning for it now.',
       );
+      setTranscriptMessage(notAdded.words, true, notAdded.details);
       lookForUnsavedRecording().catch((scanError) => {
         console.warn('Could not scan recordings after pending persist failure:', scanError);
       });
@@ -1026,7 +1029,7 @@ async function transcribeAudio(options = {}) {
     }
 
     const told = withPlainReason(error, 'The recording could not be queued for transcription.');
-    const isInHistory = Boolean(error?.meeting?.id) && error.code !== 'TRANSCRIPTION_DELETED';
+    const isInHistory = hasSavedMeeting && error.code !== 'TRANSCRIPTION_DELETED';
     if (isInHistory) setTranscriptMessage(told.words, true, told.details);
     else reportFailedRecording(told.words, told.details);
     if (error && error.meeting) {

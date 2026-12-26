@@ -143,14 +143,27 @@ test('a recording that is in History but was not queued says both', async () => 
   for (const [code, text] of [
     ['TRANSCRIPTION_ADMISSION_FAILED', 'Recording saved · 42:10 · Transcription did not start.'],
     ['TRANSCRIPTION_CANCELLED', 'Recording saved · 42:10 · Transcription did not start.'],
+    ['PENDING_MEETING_PERSIST_FAILED', 'Recording saved · 42:10 · Transcription did not start.'],
     // Something else transcribes it already.
     ['TRANSCRIPTION_ALREADY_IN_FLIGHT', 'Recording saved · 42:10'],
   ]) {
-    const page = open({ finalize: { success: false, code, error: 'The queue is closed.', meeting: SAVED } });
+    const page = openWithScans({ finalize: { success: false, code, error: 'The queue is closed.', meeting: SAVED } });
     await page.stop();
-    assert.deepEqual([page.text(), page.buttons(), page.toasts], [text, BOTH, [['error', 'The recording could not be queued for transcription.']]]);
+    assert.deepEqual([page.text(), page.buttons(), page.toasts, page.scans.length], [text, BOTH, [['error', 'The recording could not be queued for transcription.']], 0]);
     assert.ok(page.byId('progress-log').textContent.includes('The queue is closed.'));
   }
+});
+
+test('a recording that ENOSPC kept out of History says why and scans without mentioning transcription', async () => {
+  const page = openWithScans({
+    stop: { ...STOPPED, audioOnly: true },
+    finalize: { success: false, code: 'ENOSPC', error: 'ENOSPC: no space left on device, write' },
+  });
+  await page.stop();
+  assert.deepEqual(
+    [page.state(), page.text(), page.toasts, page.scans.length],
+    ['idle', '', [['error', 'Recording was saved on disk, but could not be added to History yet. Storage is full. Scanning for it now.']], 1],
+  );
 });
 
 test('a stop before anything was recorded says that nothing was saved', async () => {
