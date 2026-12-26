@@ -102,6 +102,8 @@
     return labels[status] || 'Unknown';
   }
 
+  const BYTE_BASE = 1024;
+
   function formatBytes(bytes) {
     const value = Number(bytes) || 0;
     if (value <= 0) {
@@ -118,6 +120,37 @@
 
     const precision = unitIndex >= 3 ? 1 : 0;
     return `${size.toFixed(precision)} ${units[unitIndex]}`;
+  }
+
+  /**
+   * Formats a shortfall rounded up so freeing the named amount is always enough.
+   * Uses `BYTE_BASE` and the same unit precision as `formatBytes`.
+   */
+  function formatBytesRoundedUp(bytes) {
+    const value = Number(bytes) || 0;
+    if (value <= 0) {
+      return '0 MB';
+    }
+
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let unitIndex = 0;
+    let unitValue = 1;
+    while (unitIndex < units.length - 1 && value / unitValue >= BYTE_BASE) {
+      unitValue *= BYTE_BASE;
+      unitIndex += 1;
+    }
+
+    const precision = unitIndex >= 3 ? 1 : 0;
+    const scale = 10 ** precision;
+    const rounded = Math.ceil((value * scale) / unitValue) / scale;
+    if (rounded >= BYTE_BASE && unitIndex < units.length - 1) {
+      unitIndex += 1;
+      unitValue *= BYTE_BASE;
+      const nextPrecision = unitIndex >= 3 ? 1 : 0;
+      const nextScale = 10 ** nextPrecision;
+      return `${(Math.ceil((value * nextScale) / unitValue) / nextScale).toFixed(nextPrecision)} ${units[unitIndex]}`;
+    }
+    return `${rounded.toFixed(precision)} ${units[unitIndex]}`;
   }
 
   function formatCompactBytesForProgress(bytes) {
@@ -203,6 +236,7 @@
   return {
     formatAiAddonProgressText,
     formatBytes,
+    formatBytesRoundedUp,
     formatDate,
     formatDayMonthYear,
     formatElapsedDuration,

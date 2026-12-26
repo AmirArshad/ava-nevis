@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const {
   formatAiAddonProgressText,
   formatBytes,
+  formatBytesRoundedUp,
   formatDate,
   formatDayMonthYear,
   formatElapsedDuration,
@@ -94,6 +95,30 @@ test('formatBytes formats byte sizes', () => {
   assert.equal(formatBytes(0), '0 MB');
   assert.equal(formatBytes(1024), '1 KB');
   assert.equal(formatBytes(5 * 1024 * 1024), '5 MB');
+});
+
+test('formatBytesRoundedUp never names less than the shortfall in either base', () => {
+  const base = formatBytes(1000) === '1 KB' ? 1000 : 1024;
+  const parse = (label) => {
+    const [, amount, unit] = label.match(/^(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|TB)$/);
+    return Number(amount) * (base ** ['B', 'KB', 'MB', 'GB', 'TB'].indexOf(unit));
+  };
+  assert.equal(formatBytesRoundedUp(0), '0 MB');
+  assert.equal(formatBytesRoundedUp(1), '1 B');
+  for (const shortfall of [
+    1,
+    1024 ** 2 + 1,
+    1000 ** 2 + 1,
+    1.04e9,
+    9.96e9,
+    23.4e9,
+    23.4e9 + 1,
+    1024 ** 3 + 1,
+    1000 ** 3 + 1,
+  ]) {
+    const shown = formatBytesRoundedUp(shortfall);
+    assert.ok(parse(shown) >= shortfall, `${shortfall} rounded to ${shown}, which is too small for base ${base}`);
+  }
 });
 
 test('formatAiAddonProgressText includes percent and byte progress', () => {

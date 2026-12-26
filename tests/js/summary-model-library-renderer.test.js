@@ -57,6 +57,7 @@ function libraryContext(globals) {
       ...globals.window,
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
       downloadFactsHelpers: require('../../src/renderer/download-facts-helpers'),
+      formatters: require('../../src/renderer/formatters'),
     },
   });
 }
@@ -209,12 +210,27 @@ test('advisory memory fit permits selection and confirmation separates download 
   assert.match(text, /^Model download: 1\.01 GB \(1,006,809,760 bytes\)$/m);
   assert.match(text, /^Runtime download: 10 MB \(10,014,052 bytes\)$/m);
   assert.match(text, /^Total additional download: 1\.02 GB \(1,016,823,812 bytes\)$/m);
-  assert.match(text, /Free another 10 bytes/);
+  assert.match(text, /Free another 10 B before setup\./);
 
   const unknown = context.summaryDownloadConfirmation({ modelName: 'A', downloadBytes: 10, additionalDownloadBytes: 15 }, {});
   assert.match(unknown, /^Model download: size unavailable$/m);
   assert.match(unknown, /^Total additional download: size unavailable$/m);
   assert.doesNotMatch(unknown, /Runtime download|\b1[05] bytes/);
+
+  // Shortfalls just above a step must round up so freeing what is named is always enough.
+  const base = context.window.formatters.formatBytes(1000) === '1 KB' ? 1000 : 1024;
+  const parse = (label) => {
+    const [, amount, unit] = label.match(/^(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|TB)$/);
+    return Number(amount) * (base ** ['B', 'KB', 'MB', 'GB', 'TB'].indexOf(unit));
+  };
+  const shortfall = 1024 ** 3 + 1;
+  const confirmShortfall = context.summaryDownloadConfirmation(
+    { modelName: 'A', downloadFacts: facts(), peakFreeBytes: shortfall },
+    { availableBytes: 0 },
+  );
+  const confirmMatch = confirmShortfall.match(/Free another (\d+(?:\.\d+)?\s+(?:B|KB|MB|GB|TB)) before setup\./);
+  assert.ok(confirmMatch, confirmShortfall);
+  assert.ok(parse(confirmMatch[1]) >= shortfall, `${confirmMatch[1]} is less than ${shortfall}`);
 });
 
 test('active setup card shows progress and cancellation only until terminal state', async () => {

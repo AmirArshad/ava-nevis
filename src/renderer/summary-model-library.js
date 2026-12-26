@@ -107,7 +107,7 @@ function summaryDownloadConfirmation(model, library) {
     '',
     ...summaryDownloadSizeLines(model.downloadFacts, isStoreBuild),
     `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
-    shortfall ? `Free another ${formatBytes(shortfall)} before setup.` : '',
+    shortfall ? `Free another ${window.formatters.formatBytesRoundedUp(shortfall)} before setup.` : '',
     '',
     'Summaries & Chat run on this device. Your recordings stay on this device.',
     'You can cancel or retry at any time; existing recordings and any Ready models stay untouched.',
@@ -1198,7 +1198,7 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
   if (!installed && !isRestricted && !model.storageFit && library.availableBytes != null && model.peakFreeBytes != null && model.peakFreeBytes > library.availableBytes) {
     const warning = document.createElement('p');
     warning.className = 'setting-description summary-library-card-error';
-    warning.textContent = `Free ${formatBytes(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to make room.`;
+    warning.textContent = `Free ${window.formatters.formatBytesRoundedUp(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to make room.`;
     card.appendChild(warning);
   }
   if (activeModel) {
