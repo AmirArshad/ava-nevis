@@ -22,6 +22,30 @@
   src: url("../fonts/CascadiaMonoItalic.woff2") format("woff2");
 }
 
+/* Vazirmatn, for text in Arabic script (source and hash: legal/VAZIRMATN.json). One file under two
+   names. "Vazirmatn Arabic" takes the Arabic script only, so that in a left-to-right line everything
+   else stays in Cascadia Mono. "Vazirmatn" takes all that it holds, for right-to-left lines: there the
+   wide spaces of a monospaced face would pull the words apart. size-adjust: such text is set at 0.92
+   of the reading size for Cascadia Mono, and this draws Vazirmatn at the whole size again. */
+@font-face {
+  font-family: "Vazirmatn Arabic";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  size-adjust: 108.7%;
+  src: url("../fonts/Vazirmatn-Variable.ttf") format("truetype");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF, U+200C-200D, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  size-adjust: 108.7%;
+  src: url("../fonts/Vazirmatn-Variable.ttf") format("truetype");
+}
+
 :root {
   color-scheme: dark;
   accent-color: var(--accent);
@@ -99,6 +123,9 @@
     BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code",
     ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  /* Page titles, the names of recordings and the transcript; the second where the line runs right to left. */
+  --font-reading: "Vazirmatn Arabic", var(--font-mono);
+  --font-reading-rtl: "Vazirmatn", var(--font-mono);
   --focus-ring: 0 0 0 3px rgba(var(--accent-rgb), 0.34);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

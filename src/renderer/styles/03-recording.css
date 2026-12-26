@@ -740,7 +740,9 @@
 }
 
 .activity-row-title {
-  font-size: 13.5px;
+  /* Its face is wide (10-visual-foundation.css). The line has room for the low letters of the Arabic script. */
+  font-size: 12.5px;
+  line-height: 1.6;
   font-weight: 550;
   color: var(--text-primary);
   white-space: nowrap;

@@ -1,0 +1,23 @@
+{
+  "name": "Vazirmatn",
+  "release": "v33.003",
+  "releasePage": "https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003",
+  "files": [
+    {
+      "path": "src/renderer/fonts/Vazirmatn-Variable.ttf",
+      "originalPath": "fonts/variable/Vazirmatn[wght].ttf",
+      "downloadUrl": "https://raw.githubusercontent.com/rastikerdar/vazirmatn/v33.003/fonts/variable/Vazirmatn%5Bwght%5D.ttf",
+      "style": "normal",
+      "weights": [100, 900],
+      "size": 241328,
+      "sha256": "696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca"
+    }
+  ],
+  "license": {
+    "id": "OFL-1.1",
+    "copyright": "Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn)",
+    "file": "legal/vazirmatn-LICENSE.txt",
+    "sourceUrl": "https://raw.githubusercontent.com/rastikerdar/vazirmatn/v33.003/OFL.txt",
+    "sha256": "17e355067c8284f47743a1ee3b1ef7ff684ff0601eda357f9353b10b3016ab31"
+  }
+}

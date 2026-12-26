@@ -425,8 +425,9 @@ select.device-select,
   gap: var(--space-2);
 }
 
+/* A sixth smaller than the 18px of the system face, because this face is wide. */
 .meeting-header h2 {
-  font-size: 18px;
+  font-size: 15px;
 }
 
 .audio-player-section {
@@ -480,7 +481,42 @@ select.device-select,
 
 .settings-section > h2 {
   padding: var(--space-1) 0 var(--space-2);
-  font-size: 20px;
+  font-size: 17px;
+}
+
+/* The title of Chat, 16px in the system face. The id keeps this above the sheet of Chat, which loads later. */
+#chat-thread-title {
+  font-size: 13.5px;
+}
+
+/* ---- Titles, names of recordings and transcripts in the app's own faces ----
+   "font-feature-settings": the body turns on "ss01" for the system face, and in Vazirmatn that draws
+   every digit in another shape. "letter-spacing": space between letters breaks the joins of the Arabic
+   script. A right-to-left line is set whole in Vazirmatn; both lists name the same elements.
+   A transcript without times is the headings, paragraphs, lists and quotes that are direct children of
+   the pane. The messages of the app in that pane are placeholders or stand in a block of their own. */
+#meeting-title,
+#chat-thread-title,
+.settings-section > h2,
+.activity-row-title,
+.history-transcript-text,
+#meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder),
+#meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li),
+#meeting-transcript.markdown-body > :is(ul, ol) li > div {
+  font-family: var(--font-reading);
+  font-feature-settings: normal;
+  letter-spacing: normal;
+}
+
+#meeting-title:dir(rtl),
+#chat-thread-title:dir(rtl),
+.settings-section > h2:dir(rtl),
+.activity-row-title:dir(rtl),
+.history-transcript-text:dir(rtl),
+#meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder):dir(rtl),
+#meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li):dir(rtl),
+#meeting-transcript.markdown-body > :is(ul, ol) li > div:dir(rtl) {
+  font-family: var(--font-reading-rtl);
 }
 
 .settings-content {
@@ -1107,7 +1143,7 @@ button.history-transcript-timestamp:focus-visible {
 .history-transcript-segment.is-citation-highlight {
   background: rgba(var(--accent-rgb), 0.13);
   box-shadow: inset 3px 0 0 var(--accent-strong);
-  padding: 8px 10px 14px 12px;
+  padding: 8px 10px 8px 12px;
   margin-left: -12px;
   margin-right: -10px;
 }

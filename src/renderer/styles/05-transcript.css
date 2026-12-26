@@ -238,8 +238,9 @@
 }
 
 .history-transcript-segment {
-  padding: 0 0 18px;
-  margin-bottom: 18px;
+  /* 22px from the text of one segment to the time of the next, the line between them included. */
+  padding: 0 0 8px;
+  margin-bottom: 13px;
   border-bottom: 1px solid var(--hairline-soft);
   /* Three hours are thousands of segments. Only the ones in sight are laid out, or each change of the spoken one
      would lay out all of them. The clip margin leaves room for the focus ring. */
@@ -292,6 +293,14 @@
 .transcript-cue-text {
   display: block;
   min-width: 0;
+}
+
+/* 0.92 of the 15px of the pane, for Cascadia Mono. The faces of Vazirmatn are scaled back up to 15px.
+   The messages of the app in the same pane keep its size. */
+.history-transcript-text,
+#meeting-transcript.markdown-body > p:not(.placeholder),
+#meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li) {
+  font-size: 13.8px;
 }
 
 .history-transcript-meta {
