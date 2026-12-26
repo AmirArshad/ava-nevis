@@ -357,6 +357,9 @@ function createParakeetJob(context) {
     if (status.status !== 'ready' || status.runtimeLockId !== request.runtimeLockId
         || status.artifactRevision !== request.artifactRevision) {
       invalidateParakeetStatusCache();
+      if (status.runtimeOutdated === true || status.modelOutdated === true) {
+        throw createParakeetError('Parakeet needs Repair after the app update.', 'PARAKEET_REPAIR_NEEDED');
+      }
       throw createParakeetError(
         'The exact saved Parakeet runtime or model is unavailable.',
         status.code || 'PARAKEET_SELECTION_UNAVAILABLE',

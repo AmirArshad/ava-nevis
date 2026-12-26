@@ -34,6 +34,7 @@ const {
   getQwen3AsrModelDir,
   getQwen3AsrRuntimeDir,
   getQwen3AsrRuntimeExecutablePath,
+  needsQwen3AsrRepairAfterUpdate,
   resolveQwen3AsrDeviceAdmission,
 } = require('../qwen3-asr-runtime');
 const { resolveJailedQwen3AsrTempRoot } = require('./qwen3-asr-temp');
@@ -340,6 +341,9 @@ function createQwen3AsrJob(context) {
     }
     const modelDir = getQwen3AsrModelDir(userDataDir, modelSpec.id, modelSpec.revision);
     const runtimeDir = getQwen3AsrRuntimeDir(userDataDir, runtimeAdmission.runtime.id);
+    if (needsQwen3AsrRepairAfterUpdate(userDataDir, runtimeAdmission.runtime.id, fs)) {
+      throw createQwen3AsrError('Qwen3-ASR needs Repair after the app update.', 'QWEN3_ASR_REPAIR_NEEDED');
+    }
     await verifyQwen3AsrModelFilesImplementation(modelDir, modelSpec, {
       fsModule: fs,
       cancelSignal: signal,

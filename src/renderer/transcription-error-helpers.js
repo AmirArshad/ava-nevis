@@ -12,12 +12,14 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ describeError, rawErrorText }, getPlatformHelpers) {
   const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
   const REPAIR_AND_RETRY = 'Open Settings > Transcription, run Repair, then retry the transcription.';
+  const repairAfterUpdate = (engine) => `AvaNevis was updated, and ${engine} needs Repair once before it can transcribe. ${REPAIR_AND_RETRY}`;
   const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then retry the transcription.';
   const CATALOG_DAMAGED = 'The list of Qwen3-ASR downloads that comes with AvaNevis is damaged. Update AvaNevis, then try again.';
 
   /** Codes that a job can leave on a recording. Each sentence follows "Transcription failed." */
   const JOB_SENTENCES = {
     PARAKEET_ARTIFACT_INVALID: `Parakeet v3 files are missing or damaged. ${REPAIR_AND_RETRY}`,
+    PARAKEET_REPAIR_NEEDED: repairAfterUpdate('Parakeet v3'),
     PARAKEET_RUNTIME_INVALID: `Parakeet v3 is damaged or could not start. ${REPAIR_AND_RETRY}`,
     PARAKEET_CPU_UNAVAILABLE: `Parakeet v3 could not start on the CPU. ${REPAIR_AND_RETRY}`,
     PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose the CPU option in Settings > Transcription.',
@@ -31,6 +33,7 @@
     PARAKEET_GUIDED_TEMP_FAILED: 'Parakeet v3 could not save its temporary files. Check that the disk has free space, then retry the transcription.',
 
     QWEN3_ASR_ARTIFACT_INVALID: `Qwen3-ASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
+    QWEN3_ASR_REPAIR_NEEDED: repairAfterUpdate('Qwen3-ASR'),
     QWEN3_ASR_RUNTIME_INVALID: `Qwen3-ASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
     QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose another engine in Settings > Transcription.',
     QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then retry the transcription.',
@@ -114,6 +117,7 @@
     [/^Set up Parakeet before transcribing\.$/, JOB_SENTENCES.PARAKEET_NOT_INSTALLED],
     [/^(?:The Parakeet GPU is unavailable |Parakeet requires its GPU runtime\.|NVIDIA CUDA 13 Toolkit .* required for Parakeet )/, JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE],
     [/^(?:(?:The exact saved|Exact saved|Saved|Requested|Unsupported) Parakeet |.* does not match the (?:installed Parakeet revision|requested device)\.$)/, JOB_SENTENCES.PARAKEET_SELECTION_UNAVAILABLE],
+    [/^Parakeet needs Repair after /, JOB_SENTENCES.PARAKEET_REPAIR_NEEDED],
     [/^Parakeet (?:install is missing |model files |pinned file |file content )/, JOB_SENTENCES.PARAKEET_ARTIFACT_INVALID],
     [/^(?:(?:The |Bundled )?Parakeet (?:CPU )?runtime |Parakeet could not |(?:Store )?Parakeet requires an isolated |A timed-out Parakeet child )/, JOB_SENTENCES.PARAKEET_RUNTIME_INVALID],
     [/^Parakeet (?:returned invalid |candidate transcript |temporary directory path )/, JOB_SENTENCES.PARAKEET_INVALID_OUTPUT],
@@ -124,6 +128,7 @@
     [/^Qwen3-ASR does not support the requested language\.$/, JOB_SENTENCES.QWEN3_ASR_UNSUPPORTED_LANGUAGE],
     [/^Qwen3-ASR (?:CUDA|Metal) acceleration /, JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE],
     [/^(?:(?:The exact saved|Exact saved|Saved|Unknown|Unsupported) Qwen3-ASR |Qwen3-ASR (?:artifact revision|boundary policy|runtime) does not match )/, JOB_SENTENCES.QWEN3_ASR_SELECTION_UNAVAILABLE],
+    [/^Qwen3-ASR needs Repair after /, JOB_SENTENCES.QWEN3_ASR_REPAIR_NEEDED],
     [/^Qwen3-ASR model /, JOB_SENTENCES.QWEN3_ASR_ARTIFACT_INVALID],
     [/^Qwen3-ASR (?:runtime |validation returned )/, JOB_SENTENCES.QWEN3_ASR_RUNTIME_INVALID],
     [/^Qwen3-ASR (?:job )?temp directory /, JOB_SENTENCES.QWEN3_ASR_PATH_UNSAFE],

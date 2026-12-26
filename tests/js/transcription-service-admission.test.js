@@ -2214,13 +2214,16 @@ test('H-5: a GPU request bound to the CUDA 12 runtime fails closed without a pro
       ? '3d25ba6c733d8d76bbef7b5556d80f19afba49b7be4afc808c6cd470ffee57e8'
       : 'aba035b1e6ac0e6af1c6230cbdef787bc20cb787799e06e96235f3a1fc8efddf',
   };
-  for (const [request, status] of [
+  for (const [request, status, code] of [
     // A request saved before H-5 against a now-current CUDA 13 runtime.
     [staleRequest, { status: 'ready', artifactRevision: currentRequest.artifactRevision,
-      runtimeLockId: currentRequest.runtimeLockId }],
+      runtimeLockId: currentRequest.runtimeLockId }, 'PARAKEET_SELECTION_UNAVAILABLE'],
     // A current request while only the CUDA 12 generation is installed.
     [currentRequest, { status: 'repair-required', code: 'PARAKEET_ARTIFACT_INVALID', runtimeOutdated: true,
-      installed: true, runtimeLockId: currentRequest.runtimeLockId }],
+      installed: true, runtimeLockId: currentRequest.runtimeLockId }, 'PARAKEET_REPAIR_NEEDED'],
+    // A current request while only the model of an earlier app version is installed.
+    [currentRequest, { status: 'repair-required', code: 'PARAKEET_ARTIFACT_INVALID', modelOutdated: true,
+      installed: true, runtimeLockId: currentRequest.runtimeLockId }, 'PARAKEET_REPAIR_NEEDED'],
   ]) {
     const meeting = {
       id: 'parakeet-cuda12', audioPath: '/tmp/avanevis-test/recordings/cuda12.opus',
@@ -2240,8 +2243,8 @@ test('H-5: a GPU request bound to the CUDA 12 runtime fails closed without a pro
     });
     const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
     const outcome = await harness.computeQueue.runNext().then(() => null, (error) => error);
-    await assert.rejects(job, (error) => error && /^PARAKEET_(SELECTION_UNAVAILABLE|ARTIFACT_INVALID)$/.test(error.code));
-    assert.ok(outcome && /^PARAKEET_/.test(outcome.code));
+    await assert.rejects(job, (error) => error?.code === code);
+    assert.equal(outcome?.code, code);
     assert.equal(probes, 0);
     assert.equal(children, 0);
     assert.equal(harness.getQueueState().jobs[0].status, 'failed');

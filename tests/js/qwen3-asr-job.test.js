@@ -256,6 +256,26 @@ test('a request, runtime or file that does not match is refused with its reason'
   }
 });
 
+test('a runtime from before an app update asks for Repair, and a missing one stays missing', async (t) => {
+  const request = qwenRequest();
+  const older = request.runtimeId.replace(/-v[\d.]+$/, '-v0.8.60');
+  const otherBuild = older.replace('linux', 'windows');
+  assert.ok(older !== request.runtimeId && otherBuild !== older);
+  const missing = () => { throw Object.assign(new Error('Qwen3-ASR runtime folder is missing.'), { code: 'QWEN3_ASR_RUNTIME_INVALID' }); };
+  for (const [name, installed, code] of [
+    ['older version', [older], 'QWEN3_ASR_REPAIR_NEEDED'],
+    ['nothing', [], 'QWEN3_ASR_RUNTIME_INVALID'],
+    ['older version of another build', [otherBuild], 'QWEN3_ASR_RUNTIME_INVALID'],
+    ['both versions, this one damaged', [older, request.runtimeId], 'QWEN3_ASR_RUNTIME_INVALID'],
+  ]) {
+    const harness = createQwenHarness(t, { request, points: { 'verify runtime': missing } });
+    for (const id of installed) fs.mkdirSync(getQwen3AsrRuntimeDir(harness.context.app.getPath('userData'), id), { recursive: true });
+    const { error, row } = await harness.runJob();
+    assert.deepEqual([error.code, row], [code, 'failed/failed'], name);
+    assert.equal(harness.calls.child, undefined, name);
+  }
+});
+
 test('a request without a runtime or device uses what the computer has', async (t) => {
   const { runtimeId, device, ...request } = qwenRequest();
   assert.ok(runtimeId && device);

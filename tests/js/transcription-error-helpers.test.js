@@ -19,13 +19,13 @@ const received = (text) => new Error(`Error invoking remote method 'retry-transc
 const ENGINE_CODES = {
   PARAKEET: [
     'ARTIFACT_INVALID', 'CPU_UNAVAILABLE', 'GPU_UNAVAILABLE', 'GUIDED_NO_WINDOWS', 'GUIDED_TEMP_FAILED', 'INVALID_OUTPUT',
-    'NOT_INSTALLED', 'OUT_OF_MEMORY', 'PATH_TOO_LONG', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
+    'NOT_INSTALLED', 'OUT_OF_MEMORY', 'PATH_TOO_LONG', 'REPAIR_NEEDED', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
     'SETUP_CANCELLED', 'UNSUPPORTED_LANGUAGE', 'UNSUPPORTED_TARGET',
   ],
   QWEN3_ASR: [
     'ARTIFACT_INVALID', 'GPU_UNAVAILABLE', 'INSUFFICIENT_MEMORY', 'INVALID_OUTPUT', 'LOCK_ARCHIVE', 'LOCK_FILES', 'LOCK_HASH',
     'LOCK_LICENSE', 'LOCK_MODELS', 'LOCK_PATH', 'LOCK_REVISION', 'LOCK_RUNTIMES', 'LOCK_SCHEMA', 'LOCK_SIZE', 'LOCK_TARGET',
-    'LOCK_URL', 'PATH_UNSAFE', 'PROCESS_FAILED', 'REMOVE_REFUSED', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
+    'LOCK_URL', 'PATH_UNSAFE', 'PROCESS_FAILED', 'REMOVE_REFUSED', 'REPAIR_NEEDED', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
     'SETUP_CANCELLED', 'SETUP_INVALID', 'UNSUPPORTED_LANGUAGE', 'UNSUPPORTED_TARGET', 'URL_DISALLOWED',
   ],
 };
@@ -35,7 +35,7 @@ test('every text that main throws gets the sentence of its code, because the cod
   // A new text in main raises this number, and one that drops out of the scan lowers it. The scan reads a text only where
   // it stands next to its code. It does not see a text or a code that comes from a constant, a variable or a function,
   // a ternary other than the one that picks both by the device, an Error without a code, or what Python prints.
-  assert.equal(thrown.length, 109);
+  assert.equal(thrown.length, 111);
   for (const text of ['The Parakeet GPU is unavailable for this attempt.', 'Saved Qwen3-ASR selection is unavailable.',
     'The exact saved Parakeet runtime or model is unavailable.', 'Parakeet runtime file hash does not match the pinned lock.']) {
     assert.ok(thrown.some((entry) => entry.text === text), text);
@@ -102,6 +102,12 @@ test('every engine code has a sentence without a code in it, and stays readable 
 test('damaged files say Repair', () => {
   for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
     assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then retry the transcription\.$/);
+  }
+});
+
+test('an engine from before an app update asks for Repair and is not called damaged', () => {
+  for (const [code, engine] of [['PARAKEET_REPAIR_NEEDED', 'Parakeet v3'], ['QWEN3_ASR_REPAIR_NEEDED', 'Qwen3-ASR']]) {
+    assert.equal(describeTranscriptionError(code).message, `Transcription failed. AvaNevis was updated, and ${engine} needs Repair once before it can transcribe. Open Settings > Transcription, run Repair, then retry the transcription.`);
   }
 });
 

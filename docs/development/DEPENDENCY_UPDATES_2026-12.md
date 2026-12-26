@@ -62,7 +62,7 @@ Old against new on an RTX 4070, with 127 seconds of made-up speech. Each engine 
 | Two Chat answers | 1.3 and 1.1 s | 1.3 and 1.1 s | Same answers and citations |
 
 - Before Repair, a summary and a Chat question are refused with the request to repair. Repair keeps the models and removes the older runtime.
-- A Parakeet recording that waits for the graphics card during the update is tried at the next start and then shows as failed, with the advice to repair and retry. Its audio is kept, and Retry works after Repair.
+- A Parakeet recording that waits for the graphics card during the update is tried at the next start and then shows as failed. It says that AvaNevis was updated and that the engine needs Repair once; Qwen3-ASR says the same. Its audio is kept, and Retry works after Repair.
 
 ## Still to prove on real computers
 

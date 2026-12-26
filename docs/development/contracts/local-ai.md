@@ -502,6 +502,8 @@ check of a second job fell from 337 ms to 0.2 ms. Main
 owns per-job temp directories under `<userData>/temp/qwen3-asr/`, cleans them
 after process settlement, and sweeps abandoned directories at startup via
 `cleanupQwen3AsrTempDirs`.
+A job that meets an engine from before the update stores `QWEN3_ASR_REPAIR_NEEDED` or
+`PARAKEET_REPAIR_NEEDED`; the `…_INVALID` codes mean damage.
 A new runtime version makes an installed Qwen3-ASR `repair-required`; Repair downloads
 the runtime only and keeps the model. A finished set-up or Repair then removes the
 runtime folders of other versions (`isSupersededQwen3AsrRuntimeId`), never a current one

@@ -8,6 +8,7 @@ const path = require('path');
 const {
   QWEN3_ASR_DEFAULT_MODEL_ID,
   getQwen3AsrModelSpec,
+  isCompatibleQwen3AsrRuntimeId,
   resolveQwen3AsrRuntimeSpec,
 } = require('./qwen3-asr-catalog');
 const { buildClearedHuggingFaceTokenEnv } = require('../main-process-helpers');
@@ -215,6 +216,16 @@ function getQwen3AsrRuntimesRoot(userDataDir) {
 
 function getQwen3AsrRuntimeDir(userDataDir, runtimeId) {
   return path.join(getQwen3AsrRuntimesRoot(userDataDir), String(runtimeId || ''));
+}
+
+/** True when this runtime is not there, but another version of the same build is: the app was updated since. */
+function needsQwen3AsrRepairAfterUpdate(userDataDir, runtimeId, fsModule = fs) {
+  try {
+    const names = fsModule.readdirSync(getQwen3AsrRuntimesRoot(userDataDir));
+    return !names.includes(runtimeId) && names.some((name) => isCompatibleQwen3AsrRuntimeId(name, runtimeId));
+  } catch (_error) {
+    return false;
+  }
 }
 
 function getQwen3AsrRuntimeExtractDir(userDataDir, runtimeId) {
@@ -1011,6 +1022,7 @@ module.exports = {
   getQwen3AsrModelDir,
   getQwen3AsrModelsRoot,
   getQwen3AsrRuntimeDir,
+  needsQwen3AsrRepairAfterUpdate,
   getQwen3AsrRuntimeExecutablePath,
   getQwen3AsrRuntimeExtractDir,
   getQwen3AsrRuntimesRoot,
