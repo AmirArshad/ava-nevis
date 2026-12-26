@@ -82,12 +82,15 @@ function playSpeakerSample(button, player, sample, updateButton) {
     player.removeEventListener('ended', stop);
     player.removeEventListener('error', stop);
     player.pause();
+    player.playbackRate = player.defaultPlaybackRate; // The speed that was chosen for the recording.
     updateButton(false);
   };
+  stop.player = player;
   const onTime = () => {
     if (player.currentTime >= endSec) stop();
   };
   stopSpeakerPreview = stop;
+  player.playbackRate = 1;
   updateButton(true);
   player.addEventListener('ended', stop);
   player.addEventListener('error', stop);

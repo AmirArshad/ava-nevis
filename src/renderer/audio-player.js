@@ -4,6 +4,54 @@
 // Custom Audio Player (drives the hidden native <audio id="audio-player">)
 // ============================================================================
 
+/**
+ * The choice of speed. The audio element goes back to `defaultPlaybackRate` with every file it loads, so the
+ * choice holds for all recordings until the app closes. A voice sample plays at 1 and goes back to it too.
+ */
+function buildPlaybackSpeedControl(audio, isSamplePlaying) {
+  const speed = document.createElement('select');
+  speed.id = 'cap-speed';
+  speed.className = 'device-select cap-speed';
+  speed.title = 'Playback speed';
+  speed.setAttribute('aria-label', 'Playback speed');
+  for (const { value, label } of window.audioPlayerHelpers.PLAYBACK_SPEEDS) {
+    const option = document.createElement('option');
+    option.value = String(value);
+    option.textContent = label;
+    speed.appendChild(option);
+  }
+  speed.value = '1';
+  speed.addEventListener('change', () => {
+    audio.defaultPlaybackRate = Number(speed.value);
+    if (!isSamplePlaying()) audio.playbackRate = audio.defaultPlaybackRate;
+  });
+  return speed;
+}
+
+/** The line that says why the audio does not play. When Play cannot help any more, it takes the place of the controls. */
+function buildPlaybackFailureLine(audio, controls) {
+  const line = document.createElement('p');
+  line.className = 'cap-message';
+  line.setAttribute('role', 'status');
+  line.tabIndex = -1;
+  document.querySelector('.audio-player-section').appendChild(line);
+  const show = (message, keepControls) => {
+    if (line.textContent !== message) line.textContent = message;
+    const losesFocus = !keepControls && controls.contains(document.activeElement);
+    controls.hidden = !keepControls;
+    if (losesFocus) line.focus();
+  };
+  return {
+    clear: () => show('', true),
+    report(playError) {
+      const failure = window.audioPlayerHelpers.describePlaybackFailure({ hasAudio: Boolean(audio.src), mediaError: audio.error, playError });
+      if (!failure) return;
+      if (failure.details) console.warn('Audio play failed:', failure.details);
+      show(failure.message, failure.canRetry);
+    },
+  };
+}
+
 function setupCustomAudioPlayer() {
   const audio = document.getElementById('audio-player');
   const playBtn = document.getElementById('cap-play-btn');
@@ -14,43 +62,46 @@ function setupCustomAudioPlayer() {
   const currentEl = document.getElementById('cap-current');
   const durationEl = document.getElementById('cap-duration');
   const volume = document.getElementById('cap-volume');
+  const controls = document.getElementById('custom-audio-player');
+  const { formatClock, formatSpokenPosition } = window.audioPlayerHelpers;
 
   if (!audio || !playBtn || !track) return;
 
   const PLAY_PATH = 'M8 5v14l11-7z';
   const PAUSE_PATH = 'M6 5h4v14H6zM14 5h4v14h-4z';
 
-  const fmt = (s) => {
-    if (!Number.isFinite(s) || s < 0) s = 0;
-    const m = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-    return `${m}:${String(sec).padStart(2, '0')}`;
-  };
+  // Voice samples of speakers play through this element too.
+  const isSamplePlaying = () => stopSpeakerPreview?.player === audio;
+  const failureLine = buildPlaybackFailureLine(audio, controls);
+  controls.insertBefore(buildPlaybackSpeedControl(audio, isSamplePlaying), volume?.closest('.cap-volume') || null);
 
-  const setIcon = (path) => {
-    const svg = playIcon;
-    if (!svg) return;
-    svg.innerHTML = `<path d="${path}"/>`;
+  const showPlaying = (playing) => {
+    playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    if (playIcon) playIcon.innerHTML = `<path d="${playing ? PAUSE_PATH : PLAY_PATH}"/>`;
   };
 
   let lastFormattedCurrent = '';
   let lastAriaValueNow = '';
-  const updateProgress = () => {
+  const sayPosition = (seconds) => {
+    lastAriaValueNow = String(seconds);
+    track.setAttribute('aria-valuenow', lastAriaValueNow);
+    track.setAttribute('aria-valuetext', formatSpokenPosition(seconds, audio.duration));
+  };
+  const updateProgress = ({ playingOn = false } = {}) => {
     const dur = audio.duration || 0;
     const cur = audio.currentTime || 0;
     const pct = dur > 0 ? (cur / dur) * 100 : 0;
     fill.style.width = `${pct}%`;
     thumb.style.left = `${pct}%`;
-    const formattedCurrent = fmt(cur);
+    const formattedCurrent = formatClock(cur);
     if (formattedCurrent !== lastFormattedCurrent) {
       lastFormattedCurrent = formattedCurrent;
       currentEl.textContent = formattedCurrent;
     }
-    const roundedPct = String(Math.round(pct));
-    if (roundedPct !== lastAriaValueNow) {
-      lastAriaValueNow = roundedPct;
-      track.setAttribute('aria-valuenow', roundedPct);
-    }
+    // A screen reader reads out every change of the slider that has the focus. Once a second would drown the recording.
+    const seconds = Math.floor(cur);
+    const step = playingOn && document.activeElement === track ? 10 : 1;
+    if (Math.abs(seconds - Number(lastAriaValueNow)) >= step) sayPosition(seconds);
   };
 
   // ---- Smooth, frame-driven progress (avoids the stuttery 4Hz `timeupdate` event) ----
@@ -58,7 +109,7 @@ function setupCustomAudioPlayer() {
   const tick = () => {
     rafId = null;
     if (!audio.paused && !audio.ended && !document.hidden) {
-      updateProgress();
+      updateProgress({ playingOn: true });
       rafId = requestAnimationFrame(tick);
     }
   };
@@ -85,7 +136,9 @@ function setupCustomAudioPlayer() {
   });
 
   const updateDuration = () => {
-    durationEl.textContent = fmt(audio.duration || 0);
+    durationEl.textContent = formatClock(audio.duration);
+    track.setAttribute('aria-valuemax', String(Number.isFinite(audio.duration) ? Math.floor(audio.duration) : 0));
+    sayPosition(Math.floor(audio.currentTime || 0));
   };
 
   audio.addEventListener('loadedmetadata', () => {
@@ -94,28 +147,45 @@ function setupCustomAudioPlayer() {
   });
   audio.addEventListener('durationchange', updateDuration);
   audio.addEventListener('play', () => {
-    setIcon(PAUSE_PATH);
+    showPlaying(true);
     startTicking();
   });
+  audio.addEventListener('playing', failureLine.clear);
   audio.addEventListener('pause', () => {
-    setIcon(PLAY_PATH);
+    showPlaying(false);
     stopTicking();
   });
-  audio.addEventListener('seeked', updateProgress);
+  audio.addEventListener('error', () => {
+    // Letting go of the file, as a delete does, is no failure.
+    if (!audio.src || !audio.error) return;
+    showPlaying(false);
+    stopTicking();
+    failureLine.report();
+  });
+  audio.addEventListener('seeked', () => updateProgress());
   audio.addEventListener('ended', () => {
-    setIcon(PLAY_PATH);
+    showPlaying(false);
     stopTicking();
     audio.currentTime = 0;
     updateProgress();
   });
 
   playBtn.addEventListener('click', () => {
-    if (!audio.src) return;
-    if (audio.paused) {
-      audio.play().catch((err) => console.warn('Audio play failed:', err));
-    } else {
-      audio.pause();
+    if (!audio.src) {
+      failureLine.report();
+      return;
     }
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    stopSpeakerPreview?.(); // One that still waits for the file.
+    const source = audio.src;
+    audio.play().catch((error) => {
+      if (audio.src !== source) return;
+      showPlaying(!audio.paused);
+      failureLine.report(error);
+    });
   });
 
   // Seeking (click + drag on the track)
@@ -221,6 +291,12 @@ function setupCustomAudioPlayer() {
     });
   }
 
+  /** Whether the recording itself plays, and where. A voice sample on the same element is not the recording. */
+  window.__getRecordingPlayback = () => ({
+    playing: !audio.paused && !audio.ended && !audio.error && !isSamplePlaying(),
+    seconds: audio.currentTime || 0,
+  });
+
   // Sync & reset hooks used by audio seeking / setMeetingAudioSource()
   window.__syncCustomAudioPlayer = () => {
     updateDuration();
@@ -228,7 +304,8 @@ function setupCustomAudioPlayer() {
   };
 
   window.__resetCustomAudioPlayer = () => {
-    setIcon(PLAY_PATH);
+    showPlaying(false);
+    failureLine.clear();
     fill.style.width = '0%';
     thumb.style.left = '0%';
     lastFormattedCurrent = '0:00';
@@ -236,5 +313,7 @@ function setupCustomAudioPlayer() {
     currentEl.textContent = '0:00';
     durationEl.textContent = '0:00';
     track.setAttribute('aria-valuenow', '0');
+    track.setAttribute('aria-valuemax', '0');
+    track.setAttribute('aria-valuetext', formatSpokenPosition(0));
   };
 }

@@ -705,6 +705,26 @@
   box-shadow: var(--shadow-1);
 }
 
+.custom-audio-player[hidden] {
+  display: none;
+}
+
+/* Stays in the page while it is empty, so that a screen reader reads out what appears in it. */
+.cap-message {
+  margin: 0;
+  color: var(--crimson);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.custom-audio-player:not([hidden]) + .cap-message:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+.cap-message:focus {
+  outline: none;
+}
+
 .cap-play-btn {
   flex-shrink: 0;
   width: 38px;
@@ -797,6 +817,16 @@
 
 .cap-track:focus-visible .cap-track-rail {
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.custom-audio-player .cap-speed {
+  flex: none;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 26px 0 8px;
+  font-size: 12px;
+  line-height: 26px;
 }
 
 .cap-volume {
