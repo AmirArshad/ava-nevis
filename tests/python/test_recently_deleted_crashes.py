@@ -225,6 +225,8 @@ def test_cut_off_during_permanent_removal_never_relists_and_finishes_on_settle(t
             rd.delete_many_permanently(mgr, trash, [tok], on_step=crash_on(step))
         else:
             # Prime 24-hour grace first, then crash during second check purge.
+            for day in range(0, 30, 6):
+                rd.purge_due_entries(mgr, trash, clock=make_clock(BASE_TIME + timedelta(days=day)))
             t1 = BASE_TIME + timedelta(days=31)
             t2 = t1 + timedelta(hours=25)
             rd.purge_due_entries(mgr, trash, clock=make_clock(t1))

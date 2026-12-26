@@ -314,6 +314,29 @@ def write_atomically(folder: Path, target: Path, payload: bytes) -> None:
             os_mod.unlink(temp_path)
 
 
+def remove_unfinished_saves(manager) -> None:
+    """The temporary files of a save that was cut off. They hold titles of recordings that may be deleted since.
+
+    Needs the metadata guard. Beside a list that is damaged, empty or missing they may be of use, and stay.
+    """
+    left = [path for path in manager.recordings_dir.glob('meetings.*.tmp')
+            if re.fullmatch(r'meetings\.[a-z0-9_]{8}\.tmp', path.name)]
+    if not left:
+        return
+    try:
+        contents = read_library(manager)
+    except OSError:
+        return
+    if not contents.readable or contents.problem or not contents.rows:
+        return
+    for path in left:
+        try:
+            if path.is_file() and not path.is_symlink():
+                path.unlink()
+        except OSError:
+            pass  # The next scan tries again.
+
+
 def save_meetings_unlocked(manager, meetings: List[Dict]):
     """Atomically save meetings without acquiring the metadata guard."""
     if manager._unsecured_damage is not None:

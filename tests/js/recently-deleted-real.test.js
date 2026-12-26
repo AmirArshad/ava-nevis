@@ -105,6 +105,6 @@ test('a recording is deleted, listed, restored and deleted for good from the pag
   assert.deepEqual(page.titles(), ['Second', 'First'], 'the last one deleted stands first');
   await press('Delete now', () => page.titles().length === 1);
   await press('Delete all', () => page.titles().length === 0);
-  assert.deepEqual(fs.readdirSync(library.recentlyDeletedDir), []);
+  assert.deepEqual(fs.readdirSync(library.recentlyDeletedDir), ['clock.json']);
   assert.deepEqual([inHistory(), readAll(folder)], [[], {}]);
 });

@@ -17,6 +17,7 @@ from transcription import captions as transcript_captions
 from . import normalization as meeting_norm
 from . import recently_deleted
 from . import scan_import as meeting_scan
+from . import store as meeting_store
 
 
 def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
@@ -24,6 +25,7 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
     # The files that this scan leaves out and that need a person. The scan command adds them to its reply.
     manager.scan_left_out = []
     with manager._metadata_guard():
+        meeting_store.remove_unfinished_saves(manager)
         recently_deleted.settle_recently_deleted(manager, manager.recently_deleted_dir)
         manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()

@@ -40,8 +40,10 @@ Point of no return and crash settlement
   cut-off restore from a cut-off delete: if ``restoredRow`` is listed, ``settle`` finishes removing
   the entry; if not, ``settle`` moves the files back into the entry and removes ``restore.json``.
 - **Reused IDs:** after a downgrade, a new recording may reuse an entry's ``recordingId``. A listed
-  row counts as the entry's own recording only when ``id``, ``date``, audio filename and ``duration``
-  match and (for a delete) ``recordings/`` does not already hold a different audio file of that name.
+  row counts as the entry's own recording only when ``id``, ``date`` and audio filename match and (for a
+  delete) ``recordings/`` does not already hold an audio file of that name with another size.
+- **Before a delete or a restore** the entries are settled first, under the same lock, so that no recording
+  ends up in two entries. See ``recently_deleted_settle.py``.
 - **Damaged or empty ``meetings.json``:** decides nothing during ``settle``; nothing moves or goes.
 """
 
@@ -71,7 +73,7 @@ from .recently_deleted_clock import (
     format_utc_iso,
     parse_utc_iso,
     read_clock_state,
-    record_delete_clock_start,
+    record_delete,
     utc_now,
 )
 from .recently_deleted_io import (
@@ -100,6 +102,21 @@ from .recently_deleted_io import (
     stored_name_for,
     unlink_with_retry,
 )
+from .recently_deleted_settle import (  # noqa: F401 - the scan and the tests reach the settling through here
+    SETTLE_STEPS,
+    Listed,
+    cleanup_removing_dirs,
+    emit,
+    goes_back_to_history,
+    kept_files,
+    load_listed,
+    names_of_unsettled_restores,
+    read_restore_marker,
+    settle_before_delete,
+    settle_entries,
+    settle_entry,
+    settle_recently_deleted,
+)
 
 MOVE_STEPS = (
     "entry_written",
@@ -121,13 +138,6 @@ REMOVE_STEPS = (
     "file_removed",
     "entry_removed",
 )
-SETTLE_STEPS = (
-    "put_back_file",
-    "undo_restore_file",
-    "entry_marked_removing",
-    "entry_removed",
-)
-
 _ID_SUFFIX_RE = re.compile(r"^(.*)_(\d+)$")
 _STANDARD_ID_RE = re.compile(r"^(\d{8}_\d{6})(?:_(\d+))?$")
 
@@ -135,11 +145,6 @@ _STANDARD_ID_RE = re.compile(r"^(\d{8}_\d{6})(?:_(\d+))?$")
 def folder_beside(recordings_dir: Path) -> Path:
     """Where the deleted recordings of a library are kept."""
     return Path(recordings_dir).absolute().parent / "recently-deleted"
-
-
-def _emit(on_step: Optional[Callable[[str], None]], step: str) -> None:
-    if on_step is not None:
-        on_step(step)
 
 
 def _row_fingerprint(row: Dict[str, Any]) -> str:
@@ -160,63 +165,6 @@ def _errno_to_restore_code(exc: BaseException) -> str:
     if err_no in (errno.EACCES, errno.EPERM, errno.EBUSY):
         return "FILE_IN_USE"
     return "RESTORE_FAILED"
-
-
-def _same_recording_fields(listed: Dict[str, Any], expected: Dict[str, Any]) -> bool:
-    """True when ``listed`` and ``expected`` describe the same recording, not a reused ID."""
-    if listed.get("id") != expected.get("id"):
-        return False
-
-    exp_audio = expected.get("audioPath")
-    lst_audio = listed.get("audioPath")
-    if isinstance(exp_audio, str) and exp_audio:
-        if not isinstance(lst_audio, str) or not lst_audio:
-            return False
-        if file_names.file_name_of(lst_audio).casefold() != file_names.file_name_of(exp_audio).casefold():
-            return False
-
-    exp_date = expected.get("date")
-    lst_date = listed.get("date")
-    if isinstance(exp_date, str) and exp_date and isinstance(lst_date, str) and lst_date:
-        if lst_date != exp_date:
-            return False
-
-    exp_dur = expected.get("duration")
-    lst_dur = listed.get("duration")
-    if (
-        isinstance(exp_dur, (int, float)) and not isinstance(exp_dur, bool)
-        and isinstance(lst_dur, (int, float)) and not isinstance(lst_dur, bool)
-        and math.isfinite(exp_dur) and math.isfinite(lst_dur)
-    ):
-        if abs(float(lst_dur) - float(exp_dur)) > 1e-6:
-            return False
-
-    return True
-
-
-def _is_same_recording_for_delete(
-    listed: Dict[str, Any],
-    entry: Dict[str, Any],
-    recordings_dir: Path,
-    entry_dir: Path,
-) -> bool:
-    """Check whether ``listed`` is the entry's own recording (not a new recording that reused its ID)."""
-    if not _same_recording_fields(listed, entry["row"]):
-        return False
-    # If a non-shared audio file is present in BOTH places with different size, a new recording
-    # took the same name after a downgrade.
-    for item in entry["files"]:
-        if item["shared"] or item["kind"] != "audio":
-            continue
-        target = safe_child_path(recordings_dir, item["relativePath"])
-        stored = entry_dir / item["storedName"]
-        if target is not None and os.path.lexists(target) and os.path.lexists(stored):
-            try:
-                if target.stat().st_size != stored.stat().st_size:
-                    return False
-            except OSError:
-                return False
-    return True
 
 
 @dataclass
@@ -346,21 +294,21 @@ def prepare_move_to_recently_deleted(
 
     try:
         atomic_write_json(entry_dir, entry_dir / ENTRY_FILENAME, entry_data)
-        _emit(on_step, "entry_written")
+        emit(on_step, "entry_written")
 
         for src, dst in planned_copies:
             copy_file_durable(src, dst)
-            _emit(on_step, "shared_copied")
+            emit(on_step, "shared_copied")
 
         for src, dst in planned_moves:
             rename_with_retry(src, dst, allow_overwrite=False)
             moved_pairs.append((dst, src))
-            _emit(on_step, "file_moved")
+            emit(on_step, "file_moved")
 
         sync_folder(entry_dir)
         sync_folder(rec_root)
-        _emit(on_step, "files_moved")
-        record_delete_clock_start(rd_root, token, now)
+        emit(on_step, "files_moved")
+        record_delete(rd_root, token, now)
     except Exception:
         prepared.rollback()
         raise
@@ -393,6 +341,10 @@ def move_recording_to_recently_deleted(
         if library.problem:
             # A damaged list could not settle a delete that is cut off. This keeps a copy of it first.
             manager._save_meetings_unlocked(meetings)
+        else:
+            settle_before_delete(
+                Path(recently_deleted_dir), recordings_root(manager.recordings_dir), Listed(library.rows), meeting_id,
+            )
 
         others = [item for item in meetings if item.get("id") != meeting_id]
         own, shared = owned_files(manager, meeting, others)
@@ -413,263 +365,11 @@ def move_recording_to_recently_deleted(
             prepared.rollback()
             raise
 
-        _emit(on_step, "metadata_saved")
+        emit(on_step, "metadata_saved")
         return {
             "deleted": True,
             "token": prepared.token,
         }
-
-
-def _read_restore_marker(entry_dir: Path) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """Return ``(marker_dict, exists)``. ``(None, True)`` means present but damaged/unreadable."""
-    marker_path = entry_dir / RESTORE_FILENAME
-    if not os.path.lexists(marker_path):
-        return None, False
-    if is_link(marker_path):
-        return None, True
-    try:
-        parsed = json.loads(marker_path.read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
-        return None, True
-    if (
-        not isinstance(parsed, dict)
-        or parsed.get("schemaVersion") != ENTRY_SCHEMA_VERSION
-        or not isinstance(parsed.get("restoredRow"), dict)
-        or not isinstance(parsed.get("fileMap"), list)
-    ):
-        return None, True
-    return parsed, True
-
-
-def _settle_cut_off_restore(
-    entry_dir: Path,
-    recordings_dir: Path,
-    marker: Dict[str, Any],
-    listed_by_id: Dict[str, Dict[str, Any]],
-    *,
-    on_step: Optional[Callable[[str], None]] = None,
-) -> str:
-    """Finish a committed restore or roll back an uncommitted restore."""
-    restored_row = marker["restoredRow"]
-    target_id = restored_row.get("id")
-    listed = listed_by_id.get(target_id) if isinstance(target_id, str) else None
-    committed = listed is not None and _same_recording_fields(listed, restored_row)
-
-    if committed:
-        for item in marker["fileMap"]:
-            if item.get("reusedExisting"):
-                continue
-            stored = entry_dir / item["storedName"]
-            target = safe_child_path(recordings_dir, item["targetRelativePath"])
-            if not os.path.lexists(stored):
-                continue
-            if target is None or os.path.lexists(target):
-                if item.get("shared") or (target is not None and same_bytes(stored, target)):
-                    continue
-                return "kept_restore"  # Another file is in the way. This one is not removed for it.
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if item.get("shared"):
-                copy_file_durable(stored, target)
-            else:
-                rename_with_retry(stored, target, allow_overwrite=False)
-        sync_folder(recordings_dir)
-        removing = mark_dir_removing(entry_dir)
-        _emit(on_step, "entry_marked_removing")
-        remove_marked_dir(removing)
-        _emit(on_step, "entry_removed")
-        return "finished_restore"
-
-    # Uncommitted restore: move files back to entry_dir and remove restore.json.
-    for item in marker["fileMap"]:
-        if item.get("reusedExisting"):
-            continue
-        stored = entry_dir / item["storedName"]
-        target = safe_child_path(recordings_dir, item["targetRelativePath"])
-        if target is None or not os.path.lexists(target):
-            continue
-        if not os.path.lexists(stored):
-            if item.get("shared"):
-                continue
-            rename_with_retry(target, stored, allow_overwrite=False)
-        elif same_bytes(stored, target):
-            unlink_with_retry(target)  # A copy that the restore made.
-        else:
-            continue
-        _emit(on_step, "undo_restore_file")
-    sync_folder(entry_dir)
-    sync_folder(recordings_dir)
-    unlink_with_retry(entry_dir / RESTORE_FILENAME)
-    sync_folder(entry_dir)
-    return "undone_restore"
-
-
-def _settle_cut_off_delete(
-    entry_dir: Path,
-    recordings_dir: Path,
-    entry: Dict[str, Any],
-    *,
-    on_step: Optional[Callable[[str], None]] = None,
-) -> str:
-    """Put back every non-shared file that is missing from ``recordings_dir``, never overwriting."""
-    all_own_back = True
-    for item in entry["files"]:
-        if item["shared"]:
-            continue
-        stored = entry_dir / item["storedName"]
-        if not os.path.lexists(stored):
-            continue
-        target = safe_child_path(recordings_dir, item["relativePath"])
-        if target is None:
-            all_own_back = False
-            continue
-        if os.path.lexists(target):
-            # Between two disks both are there when a move is cut off. Any other file in the way stays,
-            # and this one is kept in the entry.
-            if not same_bytes(stored, target):
-                all_own_back = False
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        rename_with_retry(stored, target, allow_overwrite=False)
-        _emit(on_step, "put_back_file")
-
-    sync_folder(recordings_dir)
-    if all_own_back:
-        removing = mark_dir_removing(entry_dir)
-        _emit(on_step, "entry_marked_removing")
-        remove_marked_dir(removing)
-        _emit(on_step, "entry_removed")
-        return "undone_delete"
-    return "partial_put_back"
-
-
-def _cleanup_removing_dirs(rd_root: Path) -> int:
-    """Finish deleting any ``.<token>.removing`` folders. Returns total files still left."""
-    files_left = 0
-    try:
-        children = sorted(rd_root.iterdir(), key=lambda p: p.name)
-    except OSError:
-        return 0
-    for child in children:
-        if is_removing_name(child.name) and not is_link(child) and child.is_dir():
-            files_left += remove_marked_dir(child)
-    return files_left
-
-
-def settle_recently_deleted(
-    manager,
-    recently_deleted_dir: Path,
-    *,
-    on_step: Optional[Callable[[str], None]] = None,
-) -> Dict[str, int]:
-    """Reconcile any interrupted delete, restore or permanent removal under the library lock.
-
-    A damaged or empty ``meetings.json`` decides nothing and moves nothing.
-    Safe to run repeatedly and safe to be cut off at any step.
-    """
-    counts = {
-        "undoneDeletes": 0,
-        "finishedRestores": 0,
-        "undoneRestores": 0,
-        "removingFilesLeft": 0,
-    }
-    rd_dir = Path(recently_deleted_dir)
-    if not os.path.lexists(rd_dir):
-        return counts
-    with manager._metadata_guard():
-        try:
-            rd_root = check_root_dir(rd_dir, must_exist=True)
-            rec_root = recordings_root(manager.recordings_dir)
-        except OSError:
-            return counts
-
-        counts["removingFilesLeft"] = _cleanup_removing_dirs(rd_root)
-        remove_unfinished_writes(rec_root, rd_root)
-
-        try:
-            library = meeting_store.read_library(manager)
-        except FileNotFoundError:
-            return counts
-        # A damaged or empty list decides nothing.
-        if not library.readable or library.problem or not library.rows:
-            return counts
-
-        listed_by_id: Dict[str, Dict[str, Any]] = {}
-        for row in library.rows:
-            rid = row.get("id")
-            if isinstance(rid, str) and rid not in listed_by_id:
-                listed_by_id[rid] = row
-
-        try:
-            children = sorted(rd_root.iterdir(), key=lambda p: p.name)
-        except OSError:
-            return counts
-
-        names = {
-            "undone_delete": "undoneDeletes", "finished_restore": "finishedRestores",
-            "undone_restore": "undoneRestores",
-        }
-        for child in children:
-            try:
-                outcome = _settle_entry(child, rec_root, listed_by_id, on_step=on_step)
-            except OSError as error:
-                # One file in use stops neither the others nor the scan. The next scan tries again.
-                print(f"Warning: Could not settle a recording in Recently Deleted yet: {error}", file=sys.stderr)
-                continue
-            if outcome in names:
-                counts[names[outcome]] += 1
-
-    return counts
-
-
-def _holds_only_an_unfinished_entry(entry_dir: Path) -> bool:
-    return all(re.fullmatch(r"\.rd\..+\.tmp", child.name) for child in entry_dir.iterdir())
-
-
-def _settle_entry(
-    entry_dir: Path,
-    rec_root: Path,
-    listed_by_id: Dict[str, Dict[str, Any]],
-    *,
-    on_step: Optional[Callable[[str], None]] = None,
-) -> Optional[str]:
-    """Finish or undo what was cut off in one entry. None when nothing was."""
-    if not is_valid_token(entry_dir.name) or is_link(entry_dir) or not entry_dir.is_dir():
-        return None
-    if _holds_only_an_unfinished_entry(entry_dir):
-        remove_marked_dir(entry_dir)  # Cut off before any file moved.
-        return None
-    entry, reason = read_entry_file(entry_dir, entry_dir.name)
-    if entry is None or reason is not None:
-        return None
-    marker, marker_exists = _read_restore_marker(entry_dir)
-    if marker_exists:
-        if marker is None:
-            return None  # Damaged restore marker: leave untouched.
-        return _settle_cut_off_restore(entry_dir, rec_root, marker, listed_by_id, on_step=on_step)
-    listed = listed_by_id.get(entry["recordingId"])
-    if listed is not None and _is_same_recording_for_delete(listed, entry, rec_root, entry_dir):
-        return _settle_cut_off_delete(entry_dir, rec_root, entry, on_step=on_step)
-    return None
-
-
-def names_of_unsettled_restores(recently_deleted_dir: Path) -> Set[str]:
-    """The names in the recordings folder that a cut-off restore has put there or will put there, in lower case.
-
-    While the list is empty nothing settles such a restore. Its files are no new recordings.
-    """
-    names: Set[str] = set()
-    try:
-        children = list(Path(recently_deleted_dir).iterdir())
-    except OSError:
-        return names
-    for child in children:
-        if not is_valid_token(child.name) or is_link(child):
-            continue
-        marker, _exists = _read_restore_marker(child)
-        for item in marker["fileMap"] if marker else ():
-            if not item.get("reusedExisting"):
-                names.add(Path(item["targetRelativePath"]).name.casefold())
-    return names
 
 
 def reserved_recording_ids(recently_deleted_dir: Path) -> Set[str]:
@@ -756,12 +456,29 @@ def _rewrite_row_paths(
 ) -> Dict[str, Any]:
     """Rewrite every path string in ``row`` (including nested dicts/lists) while preserving all keys."""
     updated = copy.deepcopy(row)
-    cf_name_map = {old.casefold(): new for old, new in name_map.items()}
+    new_by_old = {old.casefold(): new for old, new in name_map.items()}
+
+    def new_place(raw: str) -> Optional[str]:
+        """Where the file of this path goes. Two files may have the same name in different folders."""
+        try:
+            inside = Path(raw).resolve(strict=False).relative_to(recordings_dir).as_posix().casefold()
+        except (OSError, ValueError, RuntimeError):
+            inside = None
+        if inside is not None:
+            return new_by_old.get(inside)
+        # The path of a library that was somewhere else: its longest end that names one of the files.
+        parts = [part for part in re.split(r"[\\/]", raw.casefold()) if part]
+        for start in range(len(parts)):
+            if "/".join(parts[start:]) in new_by_old:
+                return new_by_old["/".join(parts[start:])]
+        same_name = [new for old, new in new_by_old.items() if old.rpartition("/")[2] == parts[-1]] if parts else []
+        return same_name[0] if len(same_name) == 1 else None
 
     def rewrite_str(raw: str) -> str:
         base = file_names.file_name_of(raw)
-        if base.casefold() in cf_name_map:
-            return str(recordings_dir / cf_name_map[base.casefold()])
+        place = new_place(raw)
+        if place is not None:
+            return str(recordings_dir / place)
         if old_stem and new_stem and base.casefold().startswith(old_stem.casefold()):
             renamed = f"{new_stem}{base[len(old_stem):]}"
             return str(recordings_dir / renamed)
@@ -868,7 +585,7 @@ def _plan_restore(
                 "shared": True,
                 "reusedExisting": True,
             })
-            name_map[item["realName"]] = item["relativePath"]
+            name_map[item["relativePath"]] = item["relativePath"]
             continue
 
         if files_renamed:
@@ -890,7 +607,7 @@ def _plan_restore(
             "shared": item["shared"],
             "reusedExisting": False,
         })
-        name_map[item["realName"]] = target_rel
+        name_map[item["relativePath"]] = target_rel
 
     restored_row = _rewrite_row_paths(
         entry["row"],
@@ -945,19 +662,22 @@ def restore_recently_deleted(
             except OSError as exc:
                 return _error_reply("LIBRARY_UNREADABLE", str(exc))
 
-        marker, marker_exists = _read_restore_marker(entry_dir)
-        if marker_exists:
-            if marker is None:
-                return _error_reply("ENTRY_UNREADABLE", f"Entry {token} has a damaged restore marker")
-            listed_by_id = {
-                row["id"]: row for row in library.rows if isinstance(row.get("id"), str)
-            }
+        # A recording that is still in History is not restored beside itself, and no cut-off restore of
+        # another one stays half done next to this one.
+        listed = Listed(library.rows)
+        error = settle_entries(rd_root, rec_root, listed).get(token)
+        marker, marker_exists = read_restore_marker(entry_dir, entry)
+        if marker_exists and marker is None:
+            return _error_reply("ENTRY_UNREADABLE", f"Entry {token} has a damaged restore marker")
+        if marker is not None and error is None:
             try:
-                outcome = _settle_cut_off_restore(entry_dir, rec_root, marker, listed_by_id)
+                settle_entry(entry_dir, rec_root, listed)  # An empty list left it: the person asks for it now.
             except OSError as exc:
-                return _error_reply(_errno_to_restore_code(exc), str(exc))
-            if outcome != "undone_restore":
-                return _error_reply("ENTRY_NOT_FOUND", f"Recently Deleted entry already restored: {token}")
+                error = exc
+        if error is not None:
+            return _error_reply(_errno_to_restore_code(error), str(error))
+        if not entry_dir.is_dir() or os.path.lexists(entry_dir / RESTORE_FILENAME):
+            return _error_reply("ENTRY_NOT_FOUND", f"Recently Deleted entry already restored: {token}")
 
         meetings = manager._list_meetings_locked()
         reserved = reserved_recording_ids(rd_root)
@@ -979,7 +699,7 @@ def restore_recently_deleted(
 
         try:
             atomic_write_json(entry_dir, entry_dir / RESTORE_FILENAME, marker)
-            _emit(on_step, "restore_planned")
+            emit(on_step, "restore_planned")
 
             for item in file_map:
                 if item["reusedExisting"]:
@@ -999,10 +719,10 @@ def restore_recently_deleted(
                 else:
                     rename_with_retry(stored, target, allow_overwrite=False)
                     moved_back.append((target, stored))
-                _emit(on_step, "file_restored")
+                emit(on_step, "file_restored")
 
             sync_folder(rec_root)
-            _emit(on_step, "files_restored")
+            emit(on_step, "files_restored")
 
             updated_meetings = [restored_row, *meetings]
             # Point of no return: saving meetings.json with the restored row commits the restore.
@@ -1029,14 +749,14 @@ def restore_recently_deleted(
             sync_folder(rec_root)
             return _error_reply(_errno_to_restore_code(exc), str(exc))
 
-        _emit(on_step, "metadata_saved")
+        emit(on_step, "metadata_saved")
 
         # Post-commit cleanup: best-effort; settle finishes any leftover if cut off here.
         try:
             removing = mark_dir_removing(entry_dir)
-            _emit(on_step, "entry_marked_removing")
+            emit(on_step, "entry_marked_removing")
             remove_marked_dir(removing)
-            _emit(on_step, "entry_removed")
+            emit(on_step, "entry_removed")
         except OSError:
             pass
 
@@ -1055,7 +775,7 @@ def _delete_entry_locked(
     rd_root: Path,
     rec_root: Path,
     token: str,
-    listed_by_id: Optional[Dict[str, Dict[str, Any]]],
+    listed: Optional[Listed],
     *,
     on_step: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
@@ -1067,48 +787,44 @@ def _delete_entry_locked(
     if entry is None or reason is not None:
         return _error_reply("ENTRY_UNREADABLE", f"Entry {token} is unreadable ({reason})")
 
-    if os.path.lexists(entry_dir / RESTORE_FILENAME):
-        return _error_reply("DELETE_FAILED", f"Refusing to delete entry {token}: restore is in progress")
+    marker, marker_exists = read_restore_marker(entry_dir, entry)
+    if marker_exists:
+        if marker is None:
+            return _error_reply("ENTRY_UNREADABLE", f"Entry {token} has a damaged restore marker")
+        if listed is None:
+            return _error_reply("DELETE_FAILED", f"Refusing to delete entry {token}: restore is in progress")
+        # The person asks for it now, also beside an empty list, which settles nothing by itself.
+        try:
+            outcome = settle_entry(entry_dir, rec_root, listed)
+        except OSError as exc:
+            return _error_reply("DELETE_FAILED", str(exc))
+        if outcome in ("finished_restore", "emptied"):
+            return _error_reply("ENTRY_NOT_FOUND", f"Recently Deleted entry already restored: {token}")
+        if outcome != "undone_restore":
+            return _error_reply("DELETE_FAILED", f"Refusing to delete entry {token}: its restore cannot be undone")
 
-    if listed_by_id is not None:
-        listed = listed_by_id.get(entry["recordingId"])
-        if listed is not None and _is_same_recording_for_delete(listed, entry, rec_root, entry_dir):
-            return _error_reply(
-                "DELETE_FAILED",
-                f"Refusing to permanently delete entry {token}: recording is still listed in History",
-            )
+    if listed is not None and listed.holds(entry, rec_root, entry_dir):
+        return _error_reply(
+            "DELETE_FAILED",
+            f"Refusing to permanently delete entry {token}: recording is still listed in History",
+        )
 
     try:
         removing = mark_dir_removing(entry_dir)
     except OSError as exc:
         return _error_reply("DELETE_FAILED", str(exc))
 
-    _emit(on_step, "entry_marked_removing")
+    emit(on_step, "entry_marked_removing")
     files_left = remove_marked_dir(
         removing,
-        on_file_removed=lambda: _emit(on_step, "file_removed"),
+        on_file_removed=lambda: emit(on_step, "file_removed"),
     )
-    _emit(on_step, "entry_removed")
+    emit(on_step, "entry_removed")
     return {
         "success": True,
         "token": token,
         "filesLeft": files_left,
     }
-
-
-def _load_listed_by_id(manager) -> Optional[Dict[str, Dict[str, Any]]]:
-    try:
-        library = meeting_store.read_library(manager)
-    except (FileNotFoundError, OSError):
-        return None
-    if not library.readable or library.problem:
-        return None
-    listed: Dict[str, Dict[str, Any]] = {}
-    for row in library.rows:
-        rid = row.get("id")
-        if isinstance(rid, str) and rid not in listed:
-            listed[rid] = row
-    return listed
 
 
 def delete_permanently(
@@ -1131,8 +847,8 @@ def delete_permanently(
         except OSError as exc:
             return _error_reply("RECENTLY_DELETED_UNAVAILABLE", str(exc))
 
-        listed_by_id = _load_listed_by_id(manager)
-        return _delete_entry_locked(rd_root, rec_root, token, listed_by_id, on_step=on_step)
+        listed = load_listed(manager)
+        return _delete_entry_locked(rd_root, rec_root, token, listed, on_step=on_step)
 
 
 def delete_many_permanently(
@@ -1167,14 +883,14 @@ def delete_many_permanently(
         except OSError as exc:
             return _error_reply("RECENTLY_DELETED_UNAVAILABLE", str(exc))
 
-        listed_by_id = _load_listed_by_id(manager)
+        listed = load_listed(manager)
         deleted: List[str] = []
         missing: List[str] = []
         failed: List[Dict[str, str]] = []
         total_files_left = 0
 
         for token in tokens:
-            reply = _delete_entry_locked(rd_root, rec_root, token, listed_by_id, on_step=on_step)
+            reply = _delete_entry_locked(rd_root, rec_root, token, listed, on_step=on_step)
             if reply.get("success"):
                 deleted.append(token)
                 total_files_left += int(reply.get("filesLeft", 0))
@@ -1196,6 +912,14 @@ def delete_many_permanently(
         }
 
 
+def _length_in_seconds(row: Dict[str, Any]) -> Optional[float]:
+    """The app stores the number in ``durationSeconds`` and a text such as ``1:05`` in ``duration``."""
+    for value in (row.get("durationSeconds"), row.get("duration")):
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            return value
+    return None
+
+
 def _row_has_transcript(row: Dict[str, Any]) -> bool:
     status = str(row.get("transcriptionStatus") or "completed").strip().lower()
     if status == "completed":
@@ -1209,12 +933,6 @@ def _row_has_summary(row: Dict[str, Any]) -> bool:
         return False
     summary = ai.get("summary")
     return isinstance(summary, dict) and summary.get("status") == "completed"
-
-
-def _is_restored(entry_dir: Path, rows: List[Dict[str, Any]]) -> bool:
-    """Whether History has the recording again and only the clean-up of its entry is left to the next scan."""
-    marker, _exists = _read_restore_marker(entry_dir)
-    return marker is not None and any(_same_recording_fields(row, marker["restoredRow"]) for row in rows)
 
 
 def list_recently_deleted(
@@ -1247,9 +965,10 @@ def list_recently_deleted(
     now = (clock or utc_now)()
     clock_state = read_clock_state(rd_root)
     try:
-        rows = meeting_store.parse_library((recordings_dir / "meetings.json").read_bytes()).rows if recordings_dir else []
+        rec_root = recordings_root(recordings_dir) if recordings_dir else None
+        listed = Listed(meeting_store.parse_library((rec_root / "meetings.json").read_bytes()).rows if rec_root else [])
     except OSError:
-        rows = []
+        rec_root, listed = None, Listed([])
 
     entries: List[Tuple[datetime, str, Dict[str, Any]]] = []
     unreadable: List[Dict[str, Any]] = []
@@ -1297,7 +1016,11 @@ def list_recently_deleted(
             })
             continue
 
-        if _is_restored(child, rows):
+        marker, marker_exists = read_restore_marker(child, entry)
+        if marker_exists and marker is None:
+            unreadable.append({"token": name, "reason": "damaged", "sizeBytes": folder_bytes})
+            continue
+        if rec_root is not None and goes_back_to_history(child, entry, rec_root, listed):
             continue
 
         deleted_at = parse_utc_iso(entry["deletedAt"])
@@ -1309,16 +1032,7 @@ def list_recently_deleted(
         row = entry["row"]
         title = row.get("title")
         recorded_at = row.get("date")
-        duration = row.get("duration")
-        duration_val = (
-            duration
-            if isinstance(duration, (int, float)) and not isinstance(duration, bool) and math.isfinite(duration)
-            else None
-        )
-        file_count = sum(
-            1 for item in entry["files"]
-            if (child / item["storedName"]).is_file() and not is_link(child / item["storedName"])
-        )
+        kept = kept_files(child, entry, rec_root)
 
         entries.append((
             deleted_at,
@@ -1328,14 +1042,14 @@ def list_recently_deleted(
                 "recordingId": entry["recordingId"],
                 "title": title if isinstance(title, str) and title else None,
                 "recordedAtIso": recorded_at if isinstance(recorded_at, str) and recorded_at else None,
-                "durationSeconds": duration_val,
+                "durationSeconds": _length_in_seconds(row),
                 "deletedAtIso": format_utc_iso(deleted_at),
                 "daysLeft": days_left,
                 "due": due,
                 "sizeBytes": folder_bytes if folder_bytes is not None else 0,
-                "fileCount": file_count,
-                "hasTranscript": _row_has_transcript(row),
-                "hasSummary": _row_has_summary(row),
+                "fileCount": kept.count,
+                "hasTranscript": _row_has_transcript(row) and "transcript" in kept.kinds,
+                "hasSummary": _row_has_summary(row) and any(kind.startswith("summary") for kind in kept.kinds),
             },
         ))
 
@@ -1376,10 +1090,10 @@ def purge_due_entries(
         except OSError:
             return {"ran": False, "purged": [], "filesLeft": 0}
 
-        total_files_left = _cleanup_removing_dirs(rd_root)
+        total_files_left = cleanup_removing_dirs(rd_root)
 
-        listed_by_id = _load_listed_by_id(manager)
-        if listed_by_id is None:
+        listed = load_listed(manager)
+        if listed is None:
             # Library is missing or damaged: cannot verify whether an entry holds a listed recording's files.
             return {"ran": False, "purged": [], "filesLeft": total_files_left}
 
@@ -1400,9 +1114,8 @@ def purge_due_entries(
             deleted_at = parse_utc_iso(entry["deletedAt"])
             if deleted_at is None:
                 continue
-            # Never purge an entry whose recording is still listed in History.
-            listed = listed_by_id.get(entry["recordingId"])
-            if listed is not None and _is_same_recording_for_delete(listed, entry, rec_root, child):
+            # Never purge an entry whose recording is still listed in History, or may be missing its audio there.
+            if listed.holds(entry, rec_root, child) or listed.lacks_audio_of(entry, rec_root):
                 continue
             valid_entries[child.name] = deleted_at
 
@@ -1413,7 +1126,7 @@ def purge_due_entries(
 
         purged: List[str] = []
         for token in tokens_to_remove:
-            reply = _delete_entry_locked(rd_root, rec_root, token, listed_by_id, on_step=on_step)
+            reply = _delete_entry_locked(rd_root, rec_root, token, listed, on_step=on_step)
             if reply.get("success"):
                 purged.append(token)
                 total_files_left += int(reply.get("filesLeft", 0))

@@ -53,16 +53,24 @@ def setup_deleted(tmp_path: Path, *, with_b: bool = False):
     return mgr, rec, trash, tok_a
 
 
+def look_each_week(mgr, trash, start: datetime, end: datetime):
+    """The checks of an app that is opened at least once a week, up to ``end`` and without it."""
+    while start < end:
+        assert rd.purge_due_entries(mgr, trash, clock=clock_at(start))["purged"] == []
+        start += timedelta(days=6)
+
+
 def test_days_left_rounds_up_and_zero_only_when_due(tmp_path):
-    _mgr, _rec, trash, _tok = setup_deleted(tmp_path)
+    mgr, _rec, trash, _tok = setup_deleted(tmp_path)
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=25))
 
     for delta, exp_days, exp_due in (
-        (timedelta(seconds=0), 30, False),
-        (timedelta(seconds=1), 30, False),
-        (timedelta(days=1), 29, False),
+        (timedelta(days=24), 6, False),
+        (timedelta(days=24, seconds=1), 6, False),
+        (timedelta(days=25), 5, False),
         (timedelta(days=29, hours=23, minutes=59), 1, False),
         (timedelta(days=30), 0, True),
-        (timedelta(days=40), 0, True),
+        (timedelta(days=31), 0, True),
     ):
         listed = rd.list_recently_deleted(trash, clock=clock_at(T0 + delta))
         e = listed["entries"][0]
@@ -72,6 +80,7 @@ def test_days_left_rounds_up_and_zero_only_when_due(tmp_path):
 def test_removed_only_after_30_days_and_second_check_24h_later(tmp_path):
     mgr, _rec, trash, tok = setup_deleted(tmp_path, with_b=True)
 
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=30))
     # First check past 30 days: records sighting, removes nothing.
     t1 = T0 + timedelta(days=30, seconds=1)
     r1 = rd.purge_due_entries(mgr, trash, clock=clock_at(t1))
@@ -102,23 +111,25 @@ def test_purge_does_nothing_while_recording_is_active(tmp_path):
     assert len(rd.list_recently_deleted(trash, clock=clock_at(t2))["entries"]) == 1
 
 
-def test_clock_set_back_removes_nothing_and_forgets_nothing(tmp_path):
+def test_clock_set_back_removes_nothing_and_begins_the_24_hours_again(tmp_path):
     mgr, _rec, trash, tok = setup_deleted(tmp_path)
 
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=30))
     # First sighting past 30 days.
     t1 = T0 + timedelta(days=31)
     assert rd.purge_due_entries(mgr, trash, clock=clock_at(t1))["purged"] == []
 
-    # Clock jumps backwards to day 10: removes nothing, forgets nothing, list still uses latestSeenAt.
+    # Clock jumps backwards to day 10: removes nothing, list still uses latestSeenAt.
     t_back = T0 + timedelta(days=10)
     assert rd.purge_due_entries(mgr, trash, clock=clock_at(t_back))["purged"] == []
     listed = rd.list_recently_deleted(trash, clock=clock_at(t_back))
     assert listed["entries"][0]["due"] is True
     assert listed["entries"][0]["daysLeft"] == 0
 
-    # Clock returns to t1 + 24h: sighting was NOT forgotten, so it purges now.
+    # By that clock the entry was not due, so the clock needs two looks again.
     t2 = t1 + timedelta(hours=24)
-    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t2))["purged"] == [tok]
+    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t2))["purged"] == []
+    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t2 + timedelta(hours=24)))["purged"] == [tok]
 
 
 def test_clock_far_ahead_for_a_moment_or_a_day_then_fixed_destroys_nothing(tmp_path):
@@ -136,13 +147,14 @@ def test_clock_far_ahead_for_a_moment_or_a_day_then_fixed_destroys_nothing(tmp_p
     t_real_2 = T0 + timedelta(days=3)
     assert rd.purge_due_entries(mgr, trash, clock=clock_at(t_real_2))["purged"] == []
 
+    look_each_week(mgr, trash, t_real_2, T0 + timedelta(days=20))
     # Even on Day 20, entry is still safe.
     t_real_20 = T0 + timedelta(days=20)
     assert rd.purge_due_entries(mgr, trash, clock=clock_at(t_real_20))["purged"] == []
     listed = rd.list_recently_deleted(trash, clock=clock_at(t_real_20))
     assert listed["entries"][0]["token"] == tok
     assert listed["entries"][0]["due"] is False
-    assert listed["entries"][0]["daysLeft"] == 10
+    assert listed["entries"][0]["daysLeft"] == 13, "counted again from the day the clock was believed"
 
 
 def test_delete_with_clock_far_behind_still_gets_thirty_days(tmp_path):
@@ -172,6 +184,7 @@ def test_future_deleted_at_counts_from_first_check(tmp_path):
     data = json.loads(entry_file.read_text(encoding="utf-8"))
     data["deletedAt"] = format_utc_iso(T0 + timedelta(days=3650))
     entry_file.write_text(json.dumps(data), encoding="utf-8")
+    (trash / CLOCK_FILENAME).unlink()
 
     # First check at T0 + 1d establishes start = T0 + 1d.
     t_first = T0 + timedelta(days=1)
@@ -179,6 +192,7 @@ def test_future_deleted_at_counts_from_first_check(tmp_path):
     listed = rd.list_recently_deleted(trash, clock=clock_at(t_first))
     assert listed["entries"][0]["daysLeft"] == 30
 
+    look_each_week(mgr, trash, t_first, t_first + timedelta(days=30))
     # 30 days after t_first: first due sighting; 24h later: purged!
     t_due = t_first + timedelta(days=30, seconds=1)
     assert rd.purge_due_entries(mgr, trash, clock=clock_at(t_due))["purged"] == []
@@ -222,6 +236,7 @@ def test_damaged_clock_state_restarts_grace_and_leaves_entries_readable(tmp_path
 
 def test_only_entries_past_their_time_are_purged_and_unreadable_never_purged(tmp_path):
     mgr, _rec, trash, tok_a = setup_deleted(tmp_path, with_b=True)
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=15))
     # Delete B 15 days later.
     tok_b = rd.move_recording_to_recently_deleted(
         mgr, trash, ID_B, clock=clock_at(T0 + timedelta(days=15))
@@ -233,6 +248,7 @@ def test_only_entries_past_their_time_are_purged_and_unreadable_never_purged(tmp
     (trash / "new000000009").mkdir()
     (trash / "new000000009" / ENTRY_FILENAME).write_text('{"schemaVersion": 2}', encoding="utf-8")
 
+    look_each_week(mgr, trash, T0 + timedelta(days=16), T0 + timedelta(days=30))
     t1 = T0 + timedelta(days=31)
     assert rd.purge_due_entries(mgr, trash, clock=clock_at(t1))["purged"] == []
     t2 = t1 + timedelta(hours=25)
@@ -245,7 +261,8 @@ def test_only_entries_past_their_time_are_purged_and_unreadable_never_purged(tmp
 
     # Even 100 days later, unreadable entries are still never purged.
     t3 = T0 + timedelta(days=120)
-    rd.purge_due_entries(mgr, trash, clock=clock_at(t3))
+    for day in range(33, 121):
+        rd.purge_due_entries(mgr, trash, clock=clock_at(T0 + timedelta(days=day)))
     rd.purge_due_entries(mgr, trash, clock=clock_at(t3 + timedelta(hours=25)))
     listed_final = rd.list_recently_deleted(trash, clock=clock_at(t3 + timedelta(hours=25)))
     assert listed_final["entries"] == []
@@ -265,7 +282,93 @@ def test_thirty_days_never_remove_entry_whose_recording_is_still_listed(tmp_path
         rec, trash, row_a, [("audio", rec / f"{STEM_A}.opus")], [], clock=clock_at(T0)
     )
     t1 = T0 + timedelta(days=40)
+    look_each_week(mgr, trash, T0, t1)
     rd.purge_due_entries(mgr, trash, clock=clock_at(t1))
     res = rd.purge_due_entries(mgr, trash, clock=clock_at(t1 + timedelta(hours=25)))
     assert res["purged"] == []
     assert (trash / prepared.token / ENTRY_FILENAME).is_file()
+
+
+# --- A wrong clock ----------------------------------------------------------------------------------
+
+YEAR = timedelta(days=365)
+HOUR = timedelta(hours=1)
+
+
+def looks(mgr, trash, *times):
+    """The tokens that these checks removed."""
+    return [token for when in times for token in rd.purge_due_entries(mgr, trash, clock=clock_at(when))["purged"]]
+
+
+def days_left(trash, when):
+    return {item["token"]: item["daysLeft"] for item in rd.list_recently_deleted(trash, clock=clock_at(when))["entries"]}
+
+
+@pytest.mark.parametrize("clock_file", ["written", "lost"])
+def test_the_first_delete_under_a_clock_five_years_behind_keeps_its_time(tmp_path, clock_file):
+    mgr, _rec, trash, tok = setup_deleted(tmp_path)  # At T0, which was five years too early.
+    if clock_file == "lost":
+        (trash / CLOCK_FILENAME).unlink()
+    real = T0 + 5 * YEAR
+    assert looks(mgr, trash, *(real + day * timedelta(days=1) for day in range(23))) == []
+    assert days_left(trash, real + timedelta(days=22)) == {tok: 1}
+
+
+def test_a_clock_a_year_behind_for_three_days_removes_nothing(tmp_path):
+    mgr, _rec, trash, tok_y = setup_deleted(tmp_path, with_b=True)
+    looks(mgr, trash, T0 + HOUR)
+    wrong = T0 + timedelta(days=1) - YEAR
+    tok_x = rd.move_recording_to_recently_deleted(mgr, trash, ID_B, clock=clock_at(wrong))["token"]
+    assert looks(mgr, trash, *(wrong + hours * HOUR for hours in range(1, 72, 12))) == []
+    real = T0 + timedelta(days=4)
+    assert looks(mgr, trash, *(real + day * timedelta(days=1) for day in range(22))) == []
+    assert set(days_left(trash, real + timedelta(days=21))) == {tok_x, tok_y}
+
+
+def test_two_wrong_jumps_in_one_afternoon_remove_nothing(tmp_path):
+    mgr, _rec, trash, tok = setup_deleted(tmp_path)
+    assert looks(mgr, trash, T0 + timedelta(days=40), T0 + 2 * HOUR, T0 + timedelta(days=42)) == []
+    # The right clock is believed after 24 hours, and the entry has its time again.
+    assert looks(mgr, trash, T0 + 3 * HOUR, T0 + 28 * HOUR) == []
+    assert days_left(trash, T0 + 28 * HOUR) == {tok: 30}
+
+
+def test_a_second_jump_does_not_use_the_sighting_of_the_first(tmp_path):
+    mgr, _rec, trash, _tok = setup_deleted(tmp_path)
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=26))
+    # Day 26: a jump makes the entry due, the right clock says it is not, and a second jump looks again.
+    assert looks(mgr, trash, T0 + timedelta(days=60), T0 + timedelta(days=26, hours=1), T0 + timedelta(days=62)) == []
+
+
+def test_a_clock_a_year_ahead_for_a_day_removes_nothing(tmp_path):
+    mgr, _rec, trash, _tok = setup_deleted(tmp_path)
+    ahead = T0 + YEAR
+    assert looks(mgr, trash, *(ahead + hours * HOUR for hours in range(0, 73, 6))) == []
+
+
+def test_an_app_that_was_closed_for_weeks_keeps_the_entry_longer_and_removes_it_in_the_end(tmp_path):
+    mgr, _rec, trash, tok = setup_deleted(tmp_path)
+    back = T0 + timedelta(days=50)
+    assert days_left(trash, back) == {tok: 23}, "the list says what the check will do"
+    assert looks(mgr, trash, back) == []
+    assert days_left(trash, back) == {tok: 23}
+    assert looks(mgr, trash, *(back + day * timedelta(days=1) for day in range(1, 26))) == [tok]
+
+
+def test_a_delete_under_a_clock_that_is_ahead_does_not_age_the_others(tmp_path):
+    mgr, _rec, trash, tok_a = setup_deleted(tmp_path, with_b=True)
+    ahead = T0 + timedelta(days=45)
+    tok_b = rd.move_recording_to_recently_deleted(mgr, trash, ID_B, clock=clock_at(ahead))["token"]
+    assert looks(mgr, trash, T0 + HOUR, T0 + 2 * HOUR) == []
+    assert days_left(trash, T0 + 2 * HOUR) == {tok_a: 30, tok_b: 30}
+
+
+def test_nothing_goes_when_the_clock_file_cannot_be_written(tmp_path, monkeypatch):
+    mgr, _rec, trash, tok = setup_deleted(tmp_path)
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=30))
+    due = T0 + timedelta(days=31)
+    looks(mgr, trash, due)
+    with monkeypatch.context() as patch:
+        patch.setattr("meetings.recently_deleted_clock._write_clock_state", lambda *_args: False)
+        assert looks(mgr, trash, due + timedelta(days=2)) == []
+    assert looks(mgr, trash, due + timedelta(days=2)) == [tok]

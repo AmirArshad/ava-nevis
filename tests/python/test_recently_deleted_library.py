@@ -149,9 +149,11 @@ def test_a_restored_recording_is_not_listed_while_its_entry_cannot_be_removed(fo
 
 def test_one_entry_that_cannot_be_settled_stops_neither_the_others_nor_the_scan(folder, monkeypatch):
     before = media(folder)
-    for meeting_id in (ID, OTHER):
-        manager = manager_of(folder)
-        cut_off(monkeypatch, manager, lambda: manager.delete_recording(meeting_id))
+    manager = manager_of(folder)
+    cut_off(monkeypatch, manager, lambda: manager.delete_recording(ID))
+    with monkeypatch.context() as patch:
+        refuse_rename(patch, lambda _source, target: target.name == AUDIO)  # The second delete settles the first.
+        cut_off(monkeypatch, manager, lambda: manager.delete_recording(OTHER))
     with monkeypatch.context() as patch:
         refuse_rename(patch, lambda _source, target: target.name == AUDIO)
         scan(folder)
