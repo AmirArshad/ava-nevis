@@ -713,7 +713,7 @@ test('a failed recording and a lost source are told once, and by the system only
     'no microphone data on Windows': [(h) => h.write({ type: 'warning', code: 'MIC_CALLBACK_STALLED', message: 'No microphone audio.' }), 'AvaNevis lost the microphone'],
     'desktop audio fails twice': [async (h) => {
       await h.write({ type: 'warning', code: 'DESKTOP_AUDIO_FAILED', message: 'Helper gone.' });
-      await h.write({ type: 'warning', code: 'DESKTOP_RECORDING_FAILED', message: 'Track closed.' });
+      await h.write({ type: 'warning', code: 'DESKTOP_AUDIO_FAILED', message: 'Helper gone.' });
     }, 'AvaNevis lost desktop audio'],
     'no levels': [(h) => h.wait(30_000), 'AvaNevis may have stopped recording'],
   };
@@ -873,6 +873,27 @@ test('the notification of lost desktop audio says what to know, never the text o
   await h.write({ type: 'warning', code: 'DESKTOP_RECORDING_FAILED', message, help });
   assert.deepEqual(h.notifications, [{ title: 'AvaNevis lost desktop audio', body: help }]);
   assert.deepEqual(h.payloads('recording-progress'), []);
+});
+
+test('a later desktop loss warning that corrects an earlier one alerts once per code without repeating mute state', async (t) => {
+  const partialHelp = 'Desktop audio capture stopped part-way through. The saved file contains the desktop audio captured up to that point, plus the full microphone recording.';
+  const micOnlyHelp = 'Desktop audio capture failed. The saved file will contain microphone audio only.';
+  const h = createStartHarness(t);
+  await h.record();
+  h.restart();
+  await h.write({ type: 'warning', code: 'DESKTOP_MONITOR_VANISHED', message: 'Desktop monitor vanished.', help: partialHelp });
+  await h.write({ type: 'warning', code: 'DESKTOP_SPOOL_FAILED', message: 'Desktop capture spool failed: [Errno 28] No space left on device.', help: micOnlyHelp });
+  await h.write({ type: 'warning', code: 'DESKTOP_SPOOL_FAILED', message: 'Desktop capture spool failed: [Errno 28] No space left on device.', help: micOnlyHelp });
+  assert.deepEqual(h.payloads('recording-warning').map((w) => [w.code, Boolean(w.alert)]), [
+    ['DESKTOP_MONITOR_VANISHED', true],
+    ['DESKTOP_SPOOL_FAILED', true],
+    ['DESKTOP_SPOOL_FAILED', false],
+  ]);
+  assert.deepEqual(h.notifications, [
+    { title: 'AvaNevis lost desktop audio', body: partialHelp },
+    { title: 'AvaNevis lost desktop audio', body: micOnlyHelp },
+  ]);
+  assert.equal(h.payloads('recording-mute-state-changed').length, 1);
 });
 
 test('the notification of a recording that was saved with errors gives a plain reason or none', async (t) => {

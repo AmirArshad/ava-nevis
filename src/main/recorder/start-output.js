@@ -40,6 +40,8 @@ function createStartOutput(context) {
 
   /** The output functions of one start attempt. */
   function createOutputHandlers({ startAttempt, sessionId, startCancelled, resolve }) {
+    const alertedDesktopFailureCodes = new Set();
+
     const sendInitProgress = (stage, message) => {
       startAttempt.progressStage = stage;
       sendToRenderer('recording-init-progress', { stage, message });
@@ -94,24 +96,28 @@ function createStartOutput(context) {
         && LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)
         && recorderState.pythonProcess === startAttempt.proc
         && recorderState.activeRecordingSessionId === sessionId
-        && !recorderState.activeDesktopDegraded
       ) {
-        recorderState.activeDesktopDegraded = true;
-        if (startAttempt.recordingStarted) {
-          lostSourceTitle = 'AvaNevis lost desktop audio';
+        if (!recorderState.activeDesktopDegraded) {
+          recorderState.activeDesktopDegraded = true;
+          recorderState.activeMutedSources = { ...recorderState.activeMutedSources, desktop: false };
+          recorderState.pendingMuteAcks.desktop = 0;
+          if (recorderState.publishedCaptureState.state === 'recording') {
+            publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
+          }
+          sendToRenderer('recording-mute-state-changed', {
+            sessionId,
+            mutedSources: { ...recorderState.activeMutedSources },
+            source: 'desktop',
+            muted: false,
+            desktopDegraded: true,
+          });
         }
-        recorderState.activeMutedSources = { ...recorderState.activeMutedSources, desktop: false };
-        recorderState.pendingMuteAcks.desktop = 0;
-        if (recorderState.publishedCaptureState.state === 'recording') {
-          publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
+        if (!alertedDesktopFailureCodes.has(warning.code)) {
+          alertedDesktopFailureCodes.add(warning.code);
+          if (startAttempt.recordingStarted) {
+            lostSourceTitle = 'AvaNevis lost desktop audio';
+          }
         }
-        sendToRenderer('recording-mute-state-changed', {
-          sessionId,
-          mutedSources: { ...recorderState.activeMutedSources },
-          source: 'desktop',
-          muted: false,
-          desktopDegraded: true,
-        });
       }
 
       if (lostSourceTitle) {
