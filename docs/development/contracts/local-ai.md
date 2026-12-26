@@ -681,13 +681,41 @@ those words. The helper decides only what is shown, so a changed sentence there 
 what is on disk, and a new stored text in main needs its row in the helper and in
 `tests/js/transcription-error-helpers.test.js`.
 
-**Speech model downloads (`v0.5.1`).** Parakeet, Silero VAD and Speakrs files come
-from the AvaNevis copy first and the original repository second
-(`src/ai-addon/model-mirrors.{js,json}`; [upkeep](../MODEL_HOSTING.md)). Both are
-pinned to full commits and must match the same size and SHA-256. Only HTTP 401, 403,
-404, 410 or 5xx from our copy moves on to the original; a cancel, connection failure,
-full disk or checksum mismatch never does. The original repository and commit stay the
-model identity in folder names and saved recordings.
+**Speech model downloads (`v0.5.1`, second source widened in `v0.5.5`).** Parakeet, Silero VAD,
+Speakrs and Qwen3-ASR model files come from the AvaNevis copy first and the original repository
+second (`src/ai-addon/model-mirrors.{js,json}`; [upkeep](../MODEL_HOSTING.md)). Both are pinned to
+full commits and must match the same size and SHA-256.
+
+The original is asked in two cases only (`isSourceUnavailable`):
+
+- our copy answers HTTP 401, 403, 404, 410 or 5xx;
+- our copy cannot be reached: a refused connection (`ECONNREFUSED`), an unknown host (`ENOTFOUND`,
+  `EAI_AGAIN`), no route (`EHOSTUNREACH`, `ENETUNREACH`), or no answer before the response starts
+  (`ETIMEDOUT`, Node's connect timeout, and the request's own no-data timeout while no response has
+  started). The list in `src/ai-addon/download-request-failure.js` is the whole allowance and is
+  decided by error code, never by the words of a message. This reverses the rule of `v0.5.1`, which
+  stopped at every connection failure on purpose; the phone app does the same.
+
+Everything else stops the download at the source it happened at and never leads to the other one: a
+TLS or certificate failure (something answers in the source's name, and that is not worked around),
+a reset or any unlisted failure before the response headers, a transfer that breaks after the
+response started (a timeout or a short answer included), a cancel at any moment, a full disk or any
+failed write, a refused address (not HTTPS, a host off the allowlist, also after a redirect), and a
+wrong size or SHA-256 from either source. A cancel that arrives just as a source failed ends as a
+cancel and leaves no file.
+
+`downloadFile` marks "cannot be reached" in `error.failureCode` (`SOURCE_UNREACHABLE`), not in
+`error.code`: the setup flows pass `code` on to the page, where it picks the sentence. A failure
+behind a redirect keeps its mark, so an unreachable storage host counts for the source that sent the
+request there. A partial file of one source is never continued with the other: the resume metadata
+is keyed by the address the download started from, a request to another address sends no `Range`,
+and its answer replaces what was on disk. When neither source can be reached the person gets one
+message, that of the last source asked, without a host name or raw error text.
+
+Both copies are on the same host today, so the second case helps only once one of them moves. A
+source that accepts the connection and never answers is given up after the no-data timeout (five
+minutes), so two such sources take up to ten. The original repository and commit stay the model
+identity in folder names and saved recordings.
 
 **Parakeet on the processor, exact `int8` arithmetic where it is needed (`v0.5.4`).** x64 processors without VNNI add up 8-bit products in 16 bits, which overflows without an error and gives garbled text that would be saved as a finished transcript. The session entry `session.x64quantprecision` = `1` makes ONNX Runtime calculate exactly, but by the source of `onnxruntime` 1.32.0 it also acts on processors with VNNI and costs speed there (not measured). So the app asks the runtime first: before `CpuParakeet` (`backend/transcription/parakeet_onnx.py`) loads the CPU `int8` model, `parakeet_int8_check.py` runs one built-in `MatMulInteger` (a `uint8` graph input, constant `int8` weights, kept as bytes in the code) with known numbers on the CPU provider. A wrong result, or a check that cannot run, sets the entry on the encoder and the decoder session, through the one options object `onnx-asr` uses for both. A right result opens every session as in `v0.5.3`. It runs once per model load and takes a few milliseconds. The VAD, the resamplers and every CUDA session never get the entry, CUDA adapters never run the check, and macOS uses MLX and never imports this adapter. A runtime that refuses the entry still loads, with the plain options. What the check found goes to Python `logging` at info level (`Parakeet int8 check: …`); the app shows it nowhere and it never reaches the result or the user. The pinned model has only `MatMulInteger` products of this kind (217 in the encoder, 3 in the decoder), and the runtime picks their kernel once per process by the types alone, so the small product stands for all of them. A new model needs a new look: the entry does not repair a `ConvInteger` with `int8` weights, and the check does not test one.
 
