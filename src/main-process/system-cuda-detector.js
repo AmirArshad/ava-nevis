@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync: defaultExecFileSync } = require('child_process');
 const { readCudnnPeCudaMajor } = require('./store-llama-cuda');
+const { MICROSOFT_STORE_ADVICE } = require('../renderer/app-repair-helpers');
 
 const NVIDIA_OFFICIAL_URLS = Object.freeze({
   cudaToolkit: 'https://developer.nvidia.com/cuda-downloads',
@@ -1137,7 +1138,7 @@ function evaluateWindowsSystemCudaBackends({
       status: 'runtime_unavailable',
       code: 'LLAMA_CUDA_RUNTIME_UNVERIFIED',
       reason: 'Could not identify the CUDA version required by the bundled runtime.',
-      guidance: 'Reinstall AvaNevis from the Microsoft Store, then select Re-check.',
+      guidance: `${MICROSOFT_STORE_ADVICE} Then select Re-check.`,
     });
   } else if (!(llamaCudaMajor === 12 ? driverSupportsCuda12 : driverSupportsCuda13)) {
     Object.assign(llamaCpp, {

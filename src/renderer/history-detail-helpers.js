@@ -186,8 +186,7 @@
   }
 
   function isSpeakrsPackagedCliMissingMessage(value) {
-    const text = String(value || '');
-    return /incomplete|components are missing/i.test(text) && /Reinstall AvaNevis/.test(text);
+    return /^Speaker Identification components are missing\./.test(String(value || ''));
   }
 
   function getDiarizationHardwareRequirement({ platform, acceleration, arch, isStoreBuild = false } = {}) {
@@ -242,7 +241,7 @@
     const status = feature && feature.status;
     const reason = featureReason(feature);
     if (isSpeakrsPackagedCliMissingMessage(reason) || (feature && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage))) {
-      return reason || feature.cliMissingMessage;
+      return feature.cliMissingMessage || reason;
     }
     if (status === 'ready' && feature && feature.setupComplete) {
       return 'Speaker labels are added automatically to new transcripts.';

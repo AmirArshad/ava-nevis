@@ -220,7 +220,7 @@ test('Settings guidance keeps Parakeet CUDA 13/cuDNN links when llama.cpp runtim
   }));
   assert.equal(unverified.guidance.visible, true);
   assert.equal(unverified.guidance.title, 'Summaries & Chat runtime unavailable');
-  assert.match(unverified.guidance.body, /Reinstall AvaNevis/i);
+  assert.match(unverified.guidance.body, /select Repair\..*uninstall AvaNevis, because both delete your recordings\. [A-Z]/);
   assert.match(unverified.guidance.body, /cuDNN 9 for CUDA 13/i);
   assert.equal(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cuda12Archive), false);
   assert.ok(unverified.guidance.links.some((link) => link.url === STORE_NVIDIA_URLS.cudnn));

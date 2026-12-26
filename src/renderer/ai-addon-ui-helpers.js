@@ -22,8 +22,6 @@
       || status === 'unsupported';
   }
 
-  const SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE = 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.';
-
   function isAiAddonProgressPhase(progress) {
     const phase = progress && progress.phase;
     return phase === 'downloading'
@@ -69,8 +67,7 @@
   }
 
   function isSpeakrsPackagedCliMissingMessage(value) {
-    const text = String(value || '');
-    return /incomplete|components are missing/i.test(text) && /Reinstall AvaNevis/.test(text);
+    return /^Speaker Identification components are missing\./.test(String(value || ''));
   }
 
   function getDiarizationDownloadConsentMessage({ feature, platform, isStoreBuild = false } = {}) {
@@ -299,7 +296,6 @@
   }
 
   return {
-    SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
     buildAiAddonGpuGuidance,
     formatBytesCompact,
     formatEtaDuration,

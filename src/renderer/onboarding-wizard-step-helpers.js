@@ -8,6 +8,7 @@
       require('./gpu-status-helpers'),
       require('./transcription-engine-helpers'),
       require('./cuda-migration-helpers'),
+      require('./app-repair-helpers'),
     );
     return;
   }
@@ -19,6 +20,7 @@
     root.gpuStatusHelpers,
     root.transcriptionEngineHelpers,
     root.cudaMigrationHelpers,
+    root.appRepairHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardStepHelpers(
   settingsPreferencesHelpers,
@@ -27,6 +29,7 @@
   gpuStatusHelpers,
   transcriptionEngineHelpers,
   cudaMigrationHelpers,
+  appRepairHelpers,
 ) {
   'use strict';
 
@@ -989,7 +992,7 @@
     let diarizationRequirement = '';
     if (!speakrsEligible) {
       if (cliMissing) {
-        diarizationRequirement = diarization.cliMissingMessage || diarization.error || 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.';
+        diarizationRequirement = diarization.cliMissingMessage || diarization.error || `Speaker Identification components are missing. ${appRepairHelpers.getAppRepairAdvice()}`;
       } else if (diarization && diarization.availability && diarization.availability.supported === false && diarization.availability.reason) {
         diarizationRequirement = String(diarization.availability.reason).trim();
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {

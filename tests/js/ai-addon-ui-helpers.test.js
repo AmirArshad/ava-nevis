@@ -7,8 +7,8 @@ const path = require('node:path');
 const { readAppSource } = require('./renderer-source-helpers');
 const { factsOf } = require('./download-facts-fixtures');
 
+const { SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE } = require('../../src/ai-addon/speakrs-cli-integrity');
 const {
-  SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
   buildAiAddonGpuGuidance,
   formatBytesCompact,
   formatEtaDuration,

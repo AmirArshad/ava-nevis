@@ -8,6 +8,7 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const { parsePythonVersion } = require('../main-process-helpers');
+const { getOwnAppRepairAdvice } = require('./distribution-mode');
 
 function createStartupDiagnostics(context) {
   const {
@@ -100,7 +101,7 @@ function createStartupDiagnostics(context) {
         return {
           success: false,
           error: `Python runtime not found at: ${pythonPath}`,
-          help: 'Please reinstall the application.'
+          help: getOwnAppRepairAdvice()
         };
       }
 
@@ -130,7 +131,7 @@ function createStartupDiagnostics(context) {
         return {
           success: false,
           error: `Python failed to start (exit code ${result.code})`,
-          help: 'The Python runtime may be corrupted. Please reinstall the application.'
+          help: `The Python runtime may be corrupted. ${getOwnAppRepairAdvice()}`
         };
       }
     } catch (e) {
@@ -197,7 +198,7 @@ function createStartupDiagnostics(context) {
         return {
           success: false,
           error: `FFmpeg not found at: ${ffmpegPath}`,
-          help: 'Audio compression will not work. Please reinstall the application.'
+          help: `Audio compression will not work. ${getOwnAppRepairAdvice()}`
         };
       }
 

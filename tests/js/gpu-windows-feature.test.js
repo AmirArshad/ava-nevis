@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { resolveFeatureGpuRuntime } = require('../../src/main-process/gpu-runtime-resolver');
 const { CUDA_DRIVER_MIN_VERSIONS, NVIDIA_OFFICIAL_URLS } = require('../../src/main-process/system-cuda-detector');
+const { MICROSOFT_STORE_ADVICE } = require('../../src/renderer/app-repair-helpers');
 
 const DRIVER_LINK = { label: 'Download NVIDIA Drivers', url: NVIDIA_OFFICIAL_URLS.nvidiaDrivers };
 const CUDA_LINK = { label: 'CUDA Toolkit Downloads (CUDA 13)', url: NVIDIA_OFFICIAL_URLS.cudaToolkit };
@@ -120,7 +121,7 @@ test('Store Summaries & Chat needs the CUDA 13 Toolkit and a verified bundled ru
   runCases([
     ['unverified, own words', 'store', 'summaries', at({ code, reason: 'why', guidance: 'how' }), unverifiedLlama('why', 'how')],
     ['unverified, default words', 'store', 'summaries', at({ code }), unverifiedLlama(
-      'Could not verify the bundled Summaries & Chat CUDA 13 runtime.', `Reinstall AvaNevis from the Microsoft Store, ${RECHECK}`)],
+      'Could not verify the bundled Summaries & Chat CUDA 13 runtime.', `${MICROSOFT_STORE_ADVICE} Then select Re-check.`)],
     ['ready with the folders of the check', 'store', 'summaries', at({ ...ok, binDirs: ['D:\\a', 'D:\\b'] }), { ...system, binDirs: ['D:\\a', 'D:\\b'] }],
     ['ready without folders', 'store', 'summaries', at(ok), system],
     ['ready with an empty list', 'store', 'summaries', at({ ...ok, binDirs: [] }), system],

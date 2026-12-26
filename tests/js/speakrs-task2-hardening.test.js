@@ -28,9 +28,6 @@ const {
   getPackagedSpeakrsCliPreflightError,
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
 } = require('../../src/ai-addon/manifest-store');
-const {
-  SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE: RENDERER_SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
-} = require('../../src/renderer/ai-addon-ui-helpers');
 const { createPythonRuntime } = require('../../src/main/python-runtime');
 const {
   cleanupLegacyDiarizationArtifacts,
@@ -853,7 +850,6 @@ test('engine uninstall uses awaited fs.promises.rm on real trees', async () => {
 });
 
 test('packaged missing Speakrs CLI preflight is a reinstall error, not a Python traceback', () => {
-  assert.equal(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, RENDERER_SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE);
   const error = getPackagedSpeakrsCliPreflightError({
     engine: 'speakrs',
     env: { AVANEVIS_PACKAGED: '1' },

@@ -3,13 +3,13 @@
 
 (function initTranscriptionErrorHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./error-message-helpers'), () => require('./platform-selection-helpers'));
+    module.exports = factory(require('./error-message-helpers'), require('./app-repair-helpers'), () => require('./platform-selection-helpers'));
     return;
   }
 
   // The page loads the platform helpers after this file.
-  root.transcriptionErrorHelpers = factory(root.errorMessageHelpers, () => root.platformSelectionHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ describeError, rawErrorText }, getPlatformHelpers) {
+  root.transcriptionErrorHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers, () => root.platformSelectionHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ describeError, rawErrorText }, { MICROSOFT_STORE_ADVICE }, getPlatformHelpers) {
   const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
   const REPAIR_AND_RETRY = 'Open Settings > Transcription, run Repair, then retry the transcription.';
   const repairAfterUpdate = (engine) => `AvaNevis was updated, and ${engine} needs Repair once before it can transcribe. ${REPAIR_AND_RETRY}`;
@@ -45,7 +45,7 @@
 
     WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
     STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
-    STORE_BUNDLED_RUNTIME_MISSING: 'A part of AvaNevis is missing or damaged. In Windows Settings, open Apps > Installed apps > AvaNevis > Advanced options and select Repair, then retry the transcription.',
+    STORE_BUNDLED_RUNTIME_MISSING: `A part of AvaNevis is missing or damaged. ${MICROSOFT_STORE_ADVICE} Then retry the transcription.`,
     AI_ADDON_SETUP_CANCELLED: 'The check of the transcription engine was stopped before it finished. Retry the transcription.',
     PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check that the disk has free space, then retry the transcription.',
     ENOSPC: 'The disk is full. Free some space, then retry the transcription.',

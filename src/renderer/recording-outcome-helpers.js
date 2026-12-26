@@ -7,6 +7,7 @@
       require('./record-banner-helpers'),
       require('./summary-ui-helpers'),
       require('./transcription-engine-helpers'),
+      require('./app-repair-helpers'),
     );
     return;
   }
@@ -17,6 +18,7 @@
     root.recordBannerHelpers,
     root.summaryUiHelpers,
     root.transcriptionEngineHelpers,
+    root.appRepairHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingOutcomeHelpers(
   { describeError, fileFaultTexts },
@@ -24,6 +26,7 @@
   { isParakeetStatusKnown, shouldShowPreRecordParakeetPrompt },
   { isAudioOnlyMeeting },
   { ENGINE_PARAKEET, ENGINE_QWEN3_ASR, describeQwen3AsrModel, normalizeQwenModelId },
+  { getAppRepairAdvice },
 ) {
   /** Why a recording ended before the user stopped it. A code that is not here is not shown. */
   const END_REASONS = new Map([['DESKTOP_ONLY_SOURCE_LOST', 'Desktop audio was lost.']]);
@@ -41,11 +44,11 @@
     denied: 'A file could not be saved. It may be open in another program or protected.',
     missing: 'A file that AvaNevis needs was not found.',
   };
-  const START_FAULTS = {
+  const getStartFaults = () => ({
     full: 'Storage is full. Free some space, then try again.',
     denied: 'A file could not be saved. Close other programs that may use it, then try again.',
-    missing: 'A file that AvaNevis needs was not found. Reinstall AvaNevis, then try again.',
-  };
+    missing: `A file that AvaNevis needs was not found. ${getAppRepairAdvice()} Then try again.`,
+  });
 
   /** What main says about a stop, a cancel or a save. A report of the recorder is told by how it ended. */
   const STOP_TEXTS = [
@@ -67,22 +70,22 @@
   };
 
   /** Why a start failed and what to do, by the code of the recorder or of main. */
-  const START_SENTENCES = {
+  const getStartSentences = () => ({
     MIC_START_TIMEOUT: 'The microphone did not answer in time. Reconnect it or choose another one, then try again.',
     MIC_NOT_FOUND: 'The selected microphone was not found. Refresh the audio devices and choose it again.',
     DESKTOP_START_FAILED: 'Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.',
     DESKTOP_START_TIMEOUT: 'Desktop audio did not start in time. Try again, or record the microphone only.',
     DESKTOP_NOT_FOUND: 'The selected desktop audio source was not found. Refresh the audio devices and choose it again.',
     PERMISSION_DENIED: 'macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.',
-    NO_DESKTOP_AUDIO_BACKEND: 'A part of AvaNevis that records desktop audio is missing. Reinstall AvaNevis, or record the microphone only.',
+    NO_DESKTOP_AUDIO_BACKEND: `A part of AvaNevis that records desktop audio is missing. ${getAppRepairAdvice()} You can also record the microphone only.`,
     DEVICE_QUERY_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
     DEVICE_ENUMERATION_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
     CAPTURE_SPOOL_OPEN_FAILED: 'The recording files could not be created. Check that the disk has free space and can be written to, then try again.',
     START_TIMEOUT: 'The recorder did not start in time. Check that your audio devices are connected, then try again.',
-    RECORDER_NOT_STARTED: 'The recorder could not be started. Restart AvaNevis. If that does not help, reinstall it.',
+    RECORDER_NOT_STARTED: `The recorder could not be started. Restart AvaNevis. If that does not help, a part of it may be missing. ${getAppRepairAdvice()}`,
     TOO_MANY_OPEN_FILES: 'Too many files are open on this computer. Close some apps, then try again.',
     RECORDER_EXITED: 'The recorder stopped before it was ready. Try again. If that does not help, restart AvaNevis.',
-  };
+  });
   const START_UNKNOWN = 'Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
 
   const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
@@ -163,7 +166,8 @@
     if (cause === 'MIC_START_FAILED') {
       return `The microphone could not be opened. Check that it is connected, ${MICROPHONE_CHECKS[hostFamily] || MICROPHONE_CHECKS.linux}, then try again.`;
     }
-    return Object.hasOwn(START_SENTENCES, cause) ? START_SENTENCES[cause] : '';
+    const sentences = getStartSentences();
+    return Object.hasOwn(sentences, cause) ? sentences[cause] : '';
   }
 
   /**
@@ -176,7 +180,7 @@
       return { message: `Recording did not start. ${failure.message}`, details: '', needsPermission: false };
     }
     const cause = String(failure?.reason || '');
-    const fault = describeError(failure?.message || '', { texts: fileFaultTexts(START_FAULTS) });
+    const fault = describeError(failure?.message || '', { texts: fileFaultTexts(getStartFaults()) });
     const sentence = fault.known ? fault.message : getStartSentence(cause, hostFamily);
     return {
       message: sentence ? `Recording did not start. ${sentence}` : START_UNKNOWN,

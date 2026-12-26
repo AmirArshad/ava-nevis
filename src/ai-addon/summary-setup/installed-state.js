@@ -13,6 +13,7 @@ const {
   buildFeatureUpdates,
 } = require('../manifest-store');
 const { createStoreBundledRuntimeMissingError } = require('../../main/distribution-mode');
+const { MICROSOFT_STORE_ADVICE } = require('../../renderer/app-repair-helpers');
 
 // Throws when the setup cannot go on: weights that a Repair may not download, a
 // broken bundled runtime, or too little disk space.
@@ -65,7 +66,7 @@ async function inspectInstalledSummary({ request, retiredModel, runtimeOnlyRepai
     ? { ...installedRuntimeCache, installed: false, valid: false }
     : installedRuntimeCache;
   if (isStore && !runtimeCache.valid) {
-    const message = runtimeCache.reason || 'The bundled Store llama.cpp runtime is missing or invalid. Reinstall AvaNevis from the store.';
+    const message = runtimeCache.reason || `The bundled Store llama.cpp runtime is missing or invalid. ${MICROSOFT_STORE_ADVICE}`;
     updateManifestFeature({
       userDataDir,
       feature: 'summary',

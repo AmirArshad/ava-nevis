@@ -3,9 +3,10 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { getOwnAppRepairAdvice } = require('../main/distribution-mode');
 const { lacksUnixExecuteBits } = require('../main-process/posix-file-mode');
 
-const SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE = 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.';
+const SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE = `Speaker Identification components are missing. ${getOwnAppRepairAdvice()}`;
 const SPEAKRS_VALIDATE_WAV_NAME = 'speakrs-two-speaker-16k.wav';
 const SPEAKRS_PACKAGED_INTEGRITY_MANIFEST_NAME = 'speakrs-integrity.json';
 const WINDOWS_PE_MACHINE_AMD64 = 0x8664;

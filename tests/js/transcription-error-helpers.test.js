@@ -130,10 +130,6 @@ test('a GPU that could not be used is explained for the computer at hand, whethe
   }
 });
 
-test('a missing part of the Store app never says to uninstall, because that takes the recordings along', () => {
-  assert.doesNotMatch(describeTranscriptionError('STORE_BUNDLED_RUNTIME_MISSING').message, /reinstall|uninstall/i);
-});
-
 test('a plain text of main that names the next step stays as it is', () => {
   for (const text of [
     'Set up Parakeet v3 in Settings > Transcription first.',

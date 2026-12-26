@@ -41,7 +41,7 @@ test('a failure becomes the sentence of the window and the button that can help'
   const invalidVideo = 'AvaNevis couldn’t read the audio in this video. Choose another file, or export a new copy of the video.';
   const invalidAudio = 'AvaNevis couldn’t read the audio in this file. Choose another file.';
   const disk = 'Not enough free disk space to save this recording. Free up space, then try again.';
-  const decoder = 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.';
+  const decoder = 'The audio reader couldn’t start. Get AvaNevis again from where you installed it. Do not uninstall it first, because that can delete your recordings. Then try again.';
   const setup = 'Check transcription setup in Settings > Transcription, then import again.';
   const changed = 'The file changed during import. Wait for recording or downloading to finish, then try again.';
   const unsupported = 'AvaNevis can’t read this file type. Choose an audio or video file.';

@@ -310,6 +310,7 @@ async function getCachedDistributionMode() {
       .then((mode) => {
         if (mode && typeof mode === 'object') {
           cachedDistributionMode = mode;
+          window.appRepairHelpers.setAppRepairMode(mode);
           return mode;
         }
         return { distributionMode: 'unknown', isStoreBuild: false, allowsRuntimeCodeDownload: false, allowsSelfUpdate: false };

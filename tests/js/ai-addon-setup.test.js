@@ -2405,7 +2405,7 @@ test('failed Speakrs preflight with legacy state rejects cleanly and leaves prot
       },
     }),
     (error) => error.code === 'SPEAKRS_PACKAGED_CLI_MISSING'
-      && error.message === 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.',
+      && error.message === 'Speaker Identification components are missing. Reinstall AvaNevis.',
   );
 
   assert.deepEqual(fsModule.readFileSync(legacyHub), snapshot.hub);
@@ -2469,7 +2469,7 @@ test('packaged Speakrs setup rejects a missing bundled CLI before download', asy
     },
   }), {
     code: 'SPEAKRS_PACKAGED_CLI_MISSING',
-    message: 'Speaker Identification components are missing. Reinstall AvaNevis to restore them.',
+    message: 'Speaker Identification components are missing. Reinstall AvaNevis.',
   });
   assert.deepEqual(downloadUrls, []);
 });

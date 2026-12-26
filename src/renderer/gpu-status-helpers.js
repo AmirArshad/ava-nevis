@@ -312,7 +312,7 @@
       const cleaned = typeof text === 'string' ? text.trim() : '';
       if (!cleaned) return '';
       return cleaned
-        .replace(/,?\s*then\s+(?:select|click)\s+Re-check\.?$/i, '.')
+        .replace(/[.,]?\s*then\s+(?:select|click)\s+Re-check\.?$/i, '.')
         .replace(/\s+Select\s+Re-check\s+after\s+installing\.?$/i, '')
         .trim();
     }

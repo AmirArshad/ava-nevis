@@ -193,7 +193,7 @@ test('the add-ons step gives the first reason an add-on is not available', () =>
   };
   assert.equal(requirement('diarization', { diarization: { cliPresent: false, cliMissingMessage: 'Reinstall it.' } }), 'Reinstall it.');
   assert.equal(requirement('diarization', { diarization: { cliPresent: false, error: 'Broken.' } }), 'Broken.');
-  assert.match(requirement('diarization', { diarization: { cliPresent: false } }), /Reinstall AvaNevis/);
+  assert.match(requirement('diarization', { diarization: { cliPresent: false } }), /components are missing\. Get AvaNevis again/);
   const blocked = { availability: { supported: false, reason: ' No GPU here. ' } };
   assert.equal(requirement('diarization', { diarization: blocked }), 'No GPU here.');
   assert.equal(requirement('summary', { summary: blocked }), 'No GPU here.');

@@ -333,10 +333,12 @@ test('Store-mode Parakeet status copy and removal confirmation omit runtime down
 test('getCachedDistributionMode does not cache direct fallback on IPC rejection and preserves missing-API fallback', async () => {
   let calls = 0;
   let shouldReject = true;
+  const told = [];
   const ctx = {
     cachedDistributionMode: null,
     distributionModePromise: null,
     window: {
+      appRepairHelpers: { setAppRepairMode: (mode) => told.push(mode.distributionMode) },
       electronAPI: {
         getDistributionMode: async () => {
           calls += 1;
@@ -359,7 +361,9 @@ test('getCachedDistributionMode does not cache direct fallback on IPC rejection 
   assert.equal(rejectedResult.allowsSelfUpdate, false);
 
   shouldReject = false;
+  assert.deepEqual(told, []);
   const recovered = await ctx.getCachedDistributionMode();
+  assert.deepEqual(told, ['store'], 'the words about a repair follow the version');
   assert.equal(calls, 2);
   assert.equal(recovered.distributionMode, 'store');
   assert.equal(ctx.cachedDistributionMode.isStoreBuild, true);

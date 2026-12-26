@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { MICROSOFT_STORE_ADVICE, getAppRepairAdvice } = require('../renderer/app-repair-helpers');
 
 const DISTRIBUTION_MODES = Object.freeze({
   DIRECT: 'direct',
@@ -216,6 +217,11 @@ function getStoreChannelLabel(storeChannel) {
   }
 }
 
+/** What a person of this version does when a part of the app is missing. The flags and the marker do not change while it runs. */
+function getOwnAppRepairAdvice() {
+  return getAppRepairAdvice(resolveDistributionMode({ isPackaged: !process.defaultApp }));
+}
+
 function createStoreRuntimeDownloadDisabledError(
   message = 'Runtime executable and library downloads are disabled in Store builds.',
 ) {
@@ -225,7 +231,7 @@ function createStoreRuntimeDownloadDisabledError(
 }
 
 function createStoreBundledRuntimeMissingError(
-  message = 'The bundled Store runtime is missing or invalid. Reinstall AvaNevis from the store.',
+  message = `The bundled Store runtime is missing or invalid. ${MICROSOFT_STORE_ADVICE}`,
 ) {
   const error = new Error(message);
   error.code = STORE_BUNDLED_RUNTIME_MISSING;
@@ -274,5 +280,6 @@ module.exports = {
   getStoreChannelLabel,
   createStoreRuntimeDownloadDisabledError,
   createStoreBundledRuntimeMissingError,
+  getOwnAppRepairAdvice,
   normalizeDistributionCapabilities,
 };

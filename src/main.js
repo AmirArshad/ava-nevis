@@ -65,7 +65,7 @@ const {
   formatDurationForTranscript,
   sanitizeTranscriptionError,
 } = require('./main-process/transcription-placeholder');
-const { resolveDistributionMode } = require('./main/distribution-mode');
+const { getOwnAppRepairAdvice, resolveDistributionMode } = require('./main/distribution-mode');
 const { createAppWindow } = require('./main/app-window');
 const { createAppState } = require('./main/app-state');
 const { createStorageExportService } = require('./main/storage-export-service');
@@ -1068,7 +1068,7 @@ app.whenReady().then(async () => {
   if (app.isPackaged && !fs.existsSync(pythonConfig.pythonExe)) {
     const missingError = `Python runtime not found at: ${pythonConfig.pythonExe}`;
     console.error(`✗ Python check failed: ${missingError}`);
-    dialog.showErrorBox('Installation Error', `${missingError}\n\nPlease reinstall the application.`);
+    dialog.showErrorBox('Installation Error', `${missingError}\n\n${getOwnAppRepairAdvice()}`);
     app.quit();
     return;
   }

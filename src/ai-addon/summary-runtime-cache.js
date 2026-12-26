@@ -21,6 +21,7 @@ const {
 const { getLinuxCudaRequiredLibraries } = require('../main-process/linux-cuda-runtime-catalog');
 const { isAllowedDownloadUrl } = require('./download-helpers');
 const { STORE_BUNDLED_RUNTIME_MISSING } = require('../main/distribution-mode');
+const { MICROSOFT_STORE_ADVICE } = require('../renderer/app-repair-helpers');
 const {
   safePathSegment,
   linuxAllowlistedLibraryExists,
@@ -941,7 +942,7 @@ function evaluateBundledSummaryRuntimeCache({
       bundledRuntime: true,
       errorCode: STORE_BUNDLED_RUNTIME_MISSING,
       validationStatus: 'error',
-      reason: inspected.reason || 'The bundled Store llama.cpp runtime is missing or invalid. Reinstall AvaNevis from the store.',
+      reason: inspected.reason || `The bundled Store llama.cpp runtime is missing or invalid. ${MICROSOFT_STORE_ADVICE}`,
       checksumSkippedUnchanged: false,
       estimatedDownloadBytes: 0,
       runtimeDir: bundledDir,

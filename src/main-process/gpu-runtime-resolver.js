@@ -23,6 +23,7 @@ const {
   CUDA_DRIVER_MIN_VERSIONS,
   NVIDIA_OFFICIAL_URLS,
 } = require('./system-cuda-detector');
+const { MICROSOFT_STORE_ADVICE } = require('../renderer/app-repair-helpers');
 const {
   LINUX_SPEAKRS_MIN_DRIVER,
   LINUX_SUMMARY_CUDA13_MIN_COMPUTE_CAPABILITY,
@@ -167,7 +168,7 @@ function resolveWindowsSummaries({ channel, existingManaged, backends, cuda13, c
         action: 'recheck',
         missingPiece: 'Bundled Summaries & Chat runtime',
         reason: llama.reason || 'Could not verify the bundled Summaries & Chat CUDA 13 runtime.',
-        guidance: llama.guidance || 'Reinstall AvaNevis from the Microsoft Store, then select Re-check.',
+        guidance: llama.guidance || `${MICROSOFT_STORE_ADVICE} Then select Re-check.`,
       });
     }
     if (cuda13 && llama && llama.ready && llama.cudaMajor === 13) {

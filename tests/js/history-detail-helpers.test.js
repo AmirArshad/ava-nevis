@@ -26,7 +26,7 @@ const {
 const { extractSpeakerSamples } = require('../../src/renderer/speaker-label-helpers');
 const {
   SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE,
-} = require('../../src/renderer/ai-addon-ui-helpers');
+} = require('../../src/ai-addon/speakrs-cli-integrity');
 const {
   LINUX_DIARIZATION_UNAVAILABLE_REASON,
   LINUX_SUMMARY_UNAVAILABLE_REASON,

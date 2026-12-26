@@ -2,12 +2,12 @@
 
 (function initAudioImportHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./error-message-helpers'));
+    module.exports = factory(require('./error-message-helpers'), require('./app-repair-helpers'));
     return;
   }
 
-  root.audioImportHelpers = factory(root.errorMessageHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAudioImportHelpers({ describeError }) {
+  root.audioImportHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAudioImportHelpers({ describeError }, { getAppRepairAdvice }) {
   const IMPORT_GENERAL_FAILURE = 'Couldn’t import this file. Try again.';
 
   const DESCRIPTIONS = {
@@ -54,7 +54,7 @@
       ENOSPC: 'Not enough free disk space to save this recording. Free up space, then try again.',
       IMPORT_BUSY: 'An import is already in progress. Wait for it to finish, then try again.',
       IMPORT_CANCELLED: 'Import cancelled.',
-      IMPORT_DECODER_UNAVAILABLE: 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.',
+      IMPORT_DECODER_UNAVAILABLE: `The audio reader couldn’t start. ${getAppRepairAdvice()} Then try again.`,
       IMPORT_FAILED: IMPORT_GENERAL_FAILURE,
       IMPORT_INVALID_AUDIO: unreadable,
       IMPORT_INVALID_TAG: 'That recording tag isn’t valid. Choose another tag, then try again.',

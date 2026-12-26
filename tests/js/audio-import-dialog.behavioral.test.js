@@ -148,7 +148,7 @@ test('a failed import says why and offers the step that can help', async () => {
     [{ code: 'IMPORT_SOURCE_CHANGED', error: 'x' }, 'The file changed during import. Wait for recording or downloading to finish, then try again.', 'Try again', 'false', false],
     [{ code: 'IMPORT_SETUP_REQUIRED', error: 'Set up first.' }, 'Set up first.', 'Try again', 'false', true],
     [{ code: 'IMPORT_SETUP_REQUIRED' }, 'Check transcription setup in Settings > Transcription, then import again.', 'Try again', 'false', true],
-    [{ code: 'IMPORT_DECODER_UNAVAILABLE', error: 'x' }, 'The audio reader couldn’t start. Reinstall AvaNevis or check your installation, then try again.', 'Try again', 'false', false],
+    [{ code: 'IMPORT_DECODER_UNAVAILABLE', error: 'x' }, 'The audio reader couldn’t start. Get AvaNevis again from where you installed it. Do not uninstall it first, because that can delete your recordings. Then try again.', 'Try again', 'false', false],
     [{ code: 'IMPORT_SAMPLE_RATE', error: 'Rate.' }, 'Rate.', 'Choose another file', 'true', false],
     [{ code: 'IMPORT_TOO_LONG', error: 'Long.' }, 'Long.', 'Choose another file', 'true', false],
     [{ code: 'IMPORT_TOO_LARGE', error: 'Large.' }, 'Large.', 'Choose another file', 'true', false],
