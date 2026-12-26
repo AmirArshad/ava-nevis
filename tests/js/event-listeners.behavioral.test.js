@@ -291,14 +291,32 @@ test('a quit locks the controls until it is cancelled, and a recording that it s
   set({ closeSummaryLanguageConfirmation: null });
   assert.doesNotThrow(() => send('onAppQuitProgress', 'x'));
 
-  const saved = (text) => [['addLog', text, 'warning'], ['stopTimer'], ['visualizer stop'], ['setTranscriptMessage', text, false], ['setRecordingState', 'idle'], ['loadMeetingHistory', { scan: true }]];
-  assert.deepEqual(send('onRecordingSavedDuringQuit', { message: 'Saved.' }), saved('Saved.'));
-  for (const payload of [null, {}]) assert.deepEqual(send('onRecordingSavedDuringQuit', payload), saved('Recording saved during quit attempt. Open History to continue.'));
-  set({ audioVisualizer: null });
-  page.loadMeetingHistory = async () => { throw new Error('x'); };
-  assert.equal(send('onRecordingSavedDuringQuit', {}).length, 4);
+  // What the user gets: the controls at once, and "saved" only when History has answered.
+  const line = () => page.ensureRecordCardLines().result;
+  const released = (text) => [['addLog', text, 'warning'], ['stopTimer'], ['visualizer stop'], ['loadMeetingHistory', { scan: true }], ['setRecordingState', 'idle']];
+  const saved = { audioPath: '/r/a.opus', duration: 65, message: 'Saved.' };
+  let answer;
+  page.loadMeetingHistory = (options) => { calls.push(['loadMeetingHistory', plain(options)]); return new Promise((resolve) => { answer = resolve; }); };
+  assert.deepEqual(send('onRecordingSavedDuringQuit', saved), released('Saved.'));
   await settle();
-  assert.equal(calls.length, 4);
+  assert.equal(line().childNodes.length, 0, 'History has not answered yet');
+  set({ meetings: [{ id: '7', audioPath: '/r/a.opus' }] });
+  answer({});
+  await settle();
+  assert.equal(line().querySelector('.record-result-text').textContent, 'Recording saved · 01:05');
+  assert.deepEqual(line().querySelectorAll('button').map((button) => button.textContent), ['Open in History', '×']);
+
+  // Main sends this only after its own save, so the words hold also when History cannot be read. There is nothing to open then.
+  page.loadMeetingHistory = async () => { throw new Error('x'); };
+  set({ audioVisualizer: null, meetings: [] });
+  for (const payload of [null, {}]) {
+    page.clearRecordingOutcome();
+    assert.deepEqual(send('onRecordingSavedDuringQuit', payload)[0], ['addLog', 'Recording saved during quit attempt. Open History to continue.', 'warning']);
+    await settle();
+    assert.equal(line().querySelector('.record-result-text').textContent, 'Recording saved');
+    assert.deepEqual(line().querySelectorAll('button').map((button) => button.textContent), ['×']);
+  }
+  assert.deepEqual(calls.filter(([name]) => name === 'setTranscriptMessage'), [], 'the outcome is told once, by the line');
 });
 
 test('a queue event refreshes History once for each job that has just ended', async () => {
