@@ -15,7 +15,7 @@ let discardQuestionOpen = false;
 /** While stopRecording runs. It tells the outcome itself. */
 let stopRecordingRunning = false;
 const UNSAVED_RECORDING_HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
-const NOTHING_RECORDED = 'The recording stopped before it began. Nothing was saved.';
+const NOTHING_RECORDED = 'Recording stopped before it started. Nothing was saved.';
 const DISCARDED = 'Recording discarded. Nothing was saved.';
 const COUNTDOWN_SECONDS = 3;
 let currentAudioFile = null;
@@ -779,10 +779,10 @@ async function confirmDiscardRecording(isSameRecording) {
 /** The recorder did not confirm the discard. `recordingState` is already what main says about it. */
 function reportUnconfirmedDiscard(reason) {
   const parts = recordingState === 'recording'
-    ? ['The recording could not be discarded and is still running. Try again.', getShortReason(reason)]
+    ? ['Couldn’t discard the recording. It is still running. Try again.', getShortReason(reason)]
     : ['Couldn’t confirm that the recording was discarded.', getShortReason(reason),
       // While main is still busy, the poll says this when it is over.
-      recordingState === 'idle' ? 'If its audio was not discarded, AvaNevis offers to recover it.' : ''];
+      recordingState === 'idle' ? 'If the audio was not discarded, AvaNevis will offer to recover it.' : ''];
   setTranscriptMessage(parts.filter(Boolean).join(' '), true);
 }
 
@@ -856,7 +856,7 @@ async function discardRecording() {
       const result = error && error.result;
       const audioPath = result && (result.audioPath || result.outputPath);
       setTranscriptMessage(
-        'The recording had already finished, so it couldn’t be discarded. AvaNevis adds it to History.',
+        'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.',
         true,
       );
       if (audioPath) {
@@ -1050,7 +1050,7 @@ function showStoppedRecording(meeting, { endReason = '', stopErrorNote = '', tra
     endedEarly: Boolean(endReason), endReason, hasErrors: Boolean(stopErrorNote), durationSeconds: currentRecordingDurationSeconds, transcript,
   });
   if (stopErrorNote) {
-    setTranscriptMessage(`Something went wrong while the recording was being saved: ${getShortReason(stopErrorNote)}`, true);
+    setTranscriptMessage(`Something went wrong while saving the recording: ${getShortReason(stopErrorNote)}`, true);
   } else if (endReason) {
     const reasonShown = window.recordingOutcomeHelpers.END_REASONS.has(endReason);
     alertRecordingEndedEarly(reasonShown

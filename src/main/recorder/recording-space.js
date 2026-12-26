@@ -174,7 +174,7 @@ function createRecordingSpace(context) {
     });
     try {
       notifyRecordingSafety({
-        title: isCritical ? 'AvaNevis disk space is critically low' : 'AvaNevis disk space is running low',
+        title: isCritical ? 'AvaNevis storage is almost full' : 'AvaNevis storage is running low',
         body: message,
       });
     } catch (error) {

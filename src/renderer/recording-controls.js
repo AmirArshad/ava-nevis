@@ -763,7 +763,7 @@ function startRecordingPresencePoll() {
       setRecordingState('idle');
       if (wasCancelling) {
         // Main also becomes idle when the recorder was killed before it could discard anything.
-        const message = 'The recording has ended. If its audio was not discarded, AvaNevis offers to recover it.';
+        const message = 'Recording ended. If the audio was not discarded, AvaNevis will offer to recover it.';
         addLog(message, 'warning');
         setTranscriptMessage(message, false);
         return;

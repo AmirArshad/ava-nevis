@@ -147,7 +147,7 @@ def test_a_copy_that_fails_half_way_leaves_nothing(copy_wav, monkeypatch):
 
 def test_a_copy_that_reports_success_but_is_short_is_not_whole(copy_wav, monkeypatch):
     monkeypatch.setattr(shutil, "copyfile", lambda source, target, **_kwargs: Path(target).write_bytes(AUDIO[:-1]))
-    run_failing(copy_wav, "not whole")
+    run_failing(copy_wav, f"The audio copy {STEM}.wav is incomplete")
     assert names(copy_wav.root) == []
 
 
@@ -171,7 +171,7 @@ def test_a_copy_that_does_not_reach_the_disk_is_not_whole(copy_wav, monkeypatch)
 
 def test_a_file_of_the_final_name_is_neither_overwritten_nor_removed(copy_wav):
     (copy_wav.root / f"{STEM}.wav").write_bytes(OLD)
-    run_failing(copy_wav, "already there")
+    run_failing(copy_wav, f"{STEM}.wav already exists")
     assert names(copy_wav.root) == [f"{STEM}.wav"]
     assert (copy_wav.root / f"{STEM}.wav").read_bytes() == OLD
 

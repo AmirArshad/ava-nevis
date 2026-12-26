@@ -60,7 +60,7 @@
       case 'audio-only':
         return 'Audio only. It is not transcribed.';
       case 'not-queued':
-        return 'Not transcribed yet.';
+        return 'Transcription did not start.';
       default:
         return '';
     }
@@ -95,7 +95,7 @@
     if (SETTING_UP_STATES.has(status)) return `${label} is still being set up.`;
     if (status === 'repair-required' || status === 'corrupt') return `Repair ${label} in Settings to transcribe it.`;
     if (status === 'device-unavailable' || status === 'error') return `Check ${label} in Settings to transcribe it.`;
-    if (!canSetUp || status === 'unsupported') return `${readyEngineLabel ? `Switch to ${readyEngineLabel}` : 'Choose another engine'} in Settings to transcribe it.`;
+    if (!canSetUp || status === 'unsupported') return `${readyEngineLabel ? `Switch to ${readyEngineLabel}` : 'Choose another transcription engine'} in Settings to transcribe it.`;
     return `Set up ${label}${readyEngineLabel ? ` or switch to ${readyEngineLabel}` : ''} in Settings to transcribe it.`;
   }
 

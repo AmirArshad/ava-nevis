@@ -13,7 +13,7 @@ test('the time left is rounded down, so that it never promises more than there i
     [0, 'Less than a minute left'], [59, 'Less than a minute left'], [59.9, 'Less than a minute left'],
     [60, 'About 1 minute left'], [119, 'About 1 minute left'], [120, 'About 2 minutes left'], [299, 'About 4 minutes left'], [3599, 'About 59 minutes left'],
     [3600, 'About 1 hour left'], [7199, 'About 1 hour left'], [7200, 'About 2 hours left'], [86399, 'About 23 hours left'],
-    [86400, 'More than 24 hours left'], [9e9, 'More than 24 hours left'],
+    [86400, 'About 24 hours left'], [86401, 'More than 24 hours left'], [9e9, 'More than 24 hours left'],
   ]) assert.equal(formatTimeLeft(seconds), expected, String(seconds));
 });
 

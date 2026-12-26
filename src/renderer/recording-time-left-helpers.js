@@ -27,7 +27,7 @@
   function formatTimeLeft(seconds) {
     if (!isKnown(seconds)) return '';
     if (seconds < MINUTE) return 'Less than a minute left';
-    if (seconds >= DAY) return 'More than 24 hours left';
+    if (seconds > DAY) return 'More than 24 hours left';
     const [unit, size] = seconds < HOUR ? ['minute', MINUTE] : ['hour', HOUR];
     const count = Math.floor(seconds / size);
     return `About ${count} ${unit}${count === 1 ? '' : 's'} left`;

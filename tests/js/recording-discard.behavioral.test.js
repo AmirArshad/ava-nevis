@@ -209,7 +209,7 @@ test('a recording that could not be fully deleted is reported as the recorder wo
 test('a discard that lost against a stop or a finished file says discard, not cancel', async () => {
   for (const [code, text] of [
     ['RECORDING_STOP_IN_PROGRESS', 'The recording is already stopping and cannot be discarded.'],
-    ['RECORDING_CANCEL_FINALIZED', 'The recording had already finished, so it couldn’t be discarded. AvaNevis adds it to History.'],
+    ['RECORDING_CANCEL_FINALIZED', 'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.'],
   ]) {
     const page = open({ cancel: new Error(`x (${code})`) });
     await page.click();

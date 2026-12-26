@@ -71,7 +71,8 @@ def test_a_silent_microphone_device_is_reported_once(tmp_path, platform):
     recorder.send("stop")
     (warning,) = told(recorder.finish())
     assert (warning["type"], warning["code"]) == ("warning", "MIC_NO_DATA")
-    assert warning["message"] and warning["help"]
+    assert warning["message"] == "No microphone audio has arrived for 0.6 seconds. The recording is still running."
+    assert warning["help"]
 
 
 @pytest.mark.parametrize("platform", ["linux", "macos"])

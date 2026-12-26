@@ -34,8 +34,8 @@ test('a muted microphone shows neither the sentence nor a lost trace', () => {
 test('failed desktop audio is told, desktop audio that was left out by choice is not', () => {
   const failed = { desktopDegraded: true, desktopFailed: true };
   assert.deepEqual(view(failed), { mic: false, desktop: true, text: 'Desktop audio is not being recorded. The microphone is still being recorded.' });
-  assert.deepEqual(view({ ...failed, mutedSources: { mic: true } }), { mic: false, desktop: true, text: 'Desktop audio is not being recorded, and your microphone is muted.' });
-  assert.deepEqual(view({ ...failed, micState: 'lost', mutedSources: { mic: true } }).text, 'Desktop audio is not being recorded, and your microphone is muted.');
+  assert.deepEqual(view({ ...failed, mutedSources: { mic: true } }), { mic: false, desktop: true, text: 'Desktop audio is not being recorded. The microphone is muted. Nothing is being recorded.' });
+  assert.deepEqual(view({ ...failed, micState: 'lost', mutedSources: { mic: true } }).text, 'Desktop audio is not being recorded. The microphone is muted. Nothing is being recorded.');
   assert.deepEqual(view({ desktopDegraded: true }), NONE);
   assert.deepEqual(view({ desktopFailed: true }), NONE, 'a warning alone does not end a source');
   assert.deepEqual(view({ ...failed, captureMode: 'mic-only' }), NONE);

@@ -37,7 +37,7 @@
       text = `No microphone audio is arriving. ${rest} Check the microphone.`;
     } else if (desktop && sources.activeMic) {
       text = sources.micMuted
-        ? 'Desktop audio is not being recorded, and your microphone is muted.'
+        ? 'Desktop audio is not being recorded. The microphone is muted. Nothing is being recorded.'
         : 'Desktop audio is not being recorded. The microphone is still being recorded.';
     }
     return { mic, desktop, text };

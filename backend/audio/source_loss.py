@@ -66,7 +66,7 @@ class SourceLoss:
         self._warn(
             "MIC_NO_DATA",
             f"No microphone audio has arrived for {MIC_NO_DATA_SECONDS:g} seconds. "
-            "The recording continues without your microphone.",
+            "The recording is still running.",
             help="Check that the microphone is connected and switched on.",
         )
 

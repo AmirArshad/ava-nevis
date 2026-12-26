@@ -17,7 +17,7 @@ test('a saved recording names its length and what happens to its transcript', ()
     [{ durationSeconds: 2530, transcript: { state: 'waiting', request: PARAKEET } }, 'Recording saved · 42:10 · Waiting to be transcribed with Parakeet v3.'],
     [{ durationSeconds: 2530, transcript: { state: 'waiting', request: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to be transcribed with Qwen3-ASR 1.7B.'],
     [{ durationSeconds: 2530, transcript: { state: 'audio-only' } }, 'Recording saved · 42:10 · Audio only. It is not transcribed.'],
-    [{ durationSeconds: 2530, transcript: { state: 'not-queued' } }, 'Recording saved · 42:10 · Not transcribed yet.'],
+    [{ durationSeconds: 2530, transcript: { state: 'not-queued' } }, 'Recording saved · 42:10 · Transcription did not start.'],
     [{ endedEarly: true, endReason: 'DESKTOP_ONLY_SOURCE_LOST', durationSeconds: 1082, transcript: { state: 'waiting', request: PARAKEET } },
       'Recording ended early and was saved · 18:02 · Desktop audio was lost. · Waiting to be transcribed with Parakeet v3.'],
     [{ hasErrors: true, durationSeconds: 5, transcript: { state: 'audio-only' } }, 'Recording saved with errors · 00:05 · Audio only. It is not transcribed.'],
@@ -80,7 +80,7 @@ test('before a start, the line says what Stop leads to, by the readiness that St
     [{ status: 'unsupported', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }, `${NO_TRANSCRIPT} Switch to Qwen3-ASR 0.6B in Settings to transcribe it.`],
   ]) assert.equal(describeNextStop(status), expected);
   // An engine that this build leaves out cannot be set up.
-  assert.equal(describeNextStop({ ...qwen, status: 'not-installed' }, { canSetUp: false }), `${NO_TRANSCRIPT} Choose another engine in Settings to transcribe it.`);
+  assert.equal(describeNextStop({ ...qwen, status: 'not-installed' }, { canSetUp: false }), `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`);
   assert.equal(describeNextStop({ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, { canSetUp: false }), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
 });
 

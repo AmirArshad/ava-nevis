@@ -42,7 +42,7 @@ test('the line follows the engine that Start checks, in every state', () => {
     [{ qwenEngineStatus: qwenModel({ ready: false }) }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B or switch to Parakeet v3 in Settings to transcribe it.`],
     // This build leaves Qwen3-ASR out, so nobody can set it up.
     [{ qwenEngineStatus: { status: 'unsupported', supported: false, models: [] } }, `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`],
-    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Choose another engine in Settings to transcribe it.`],
+    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`],
   ]) {
     page.engineChanged(changed);
     assert.equal(page.text(), expected);
@@ -55,7 +55,7 @@ test('the line offers to set up a model only when Settings has a button for it',
   page.engineChanged();
   assert.equal(page.text(), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
   page.engineChanged({ parakeetEngineStatus: { status: 'not-installed' } });
-  assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another engine in Settings to transcribe it.`);
+  assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`);
   // The smaller model fits, so it can be set up.
   page.engineChanged({ transcriptionEnginePreferences: QWEN });
   assert.equal(page.text(), `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B in Settings to transcribe it.`);

@@ -321,7 +321,7 @@ test('the check while recording runs every 30 seconds and tells each worse level
   assert.deepEqual(h.diskWarnings(), [{
     type: 'disk_space', level: 'warning', code: 'DISK_SPACE_LOW', message: low, secondsLeft: 3010, availableBytes: h.space.availableBytes, availableGB: '931.32', sessionId: 1,
   }]);
-  assert.deepEqual(h.notifications, [{ title: 'AvaNevis disk space is running low', body: low }]);
+  assert.deepEqual(h.notifications, [{ title: 'AvaNevis storage is running low', body: low }]);
   // The page writes the warning in its log. The same text as progress would stand there twice.
   assert.deepEqual(h.payloads('recording-progress'), []);
 
@@ -329,7 +329,7 @@ test('the check while recording runs every 30 seconds and tells each worse level
   const full = 'Storage is almost full. About 4 minutes left. If storage runs out, the recording ends early or cannot be saved. The audio so far stays on this computer.';
   const [, critical] = h.diskWarnings();
   assert.deepEqual([critical.level, critical.code, critical.message, critical.secondsLeft], ['critical', 'DISK_SPACE_CRITICAL', full, 250]);
-  assert.deepEqual(h.notifications[1], { title: 'AvaNevis disk space is critically low', body: full });
+  assert.deepEqual(h.notifications[1], { title: 'AvaNevis storage is almost full', body: full });
   await left(200);
   assert.equal(h.diskWarnings().length, 2);
 
@@ -394,7 +394,7 @@ test('no storage message comes once Stop has begun', async (t) => {
   h.stop();
   await tick(h);
   assert.deepEqual(h.diskWarnings(), []);
-  assert.ok(h.notifications.every(({ title }) => !/disk space/.test(title)));
+  assert.ok(h.notifications.every(({ title }) => !/storage/i.test(title)));
   await h.close(1);
 });
 

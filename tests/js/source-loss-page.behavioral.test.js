@@ -133,7 +133,7 @@ test('the status text names no source while the microphone is shown as lost', ()
 
 test('the level display of the microphone is not called live while the line names the microphone', () => {
   const LIVE = 'Live microphone input level';
-  const LOST = 'Microphone input level, no audio is arriving';
+  const LOST = 'Microphone input level: no audio arriving';
   const p = open();
   p.record();
   p.levels({ micOverdueMs: 4999 });
@@ -230,7 +230,7 @@ test('desktop audio that fails while recording is told', () => {
   assert.equal(p.text(), ALL_LOST);
   p.levels({ micOverdueMs: 0 });
   p.mute({ mic: true });
-  assert.equal(p.text(), 'Desktop audio is not being recorded, and your microphone is muted.');
+  assert.equal(p.text(), 'Desktop audio is not being recorded. The microphone is muted. Nothing is being recorded.');
   p.page.setRecordingState('stopping');
   p.page.setRecordingState('idle');
   p.record();

@@ -34,11 +34,11 @@ def copy_whole_wav(source: str | os.PathLike, target: str | os.PathLike) -> str:
     is_staged = target.name.endswith(STAGING_SUFFIX)
     staging = target if is_staged else target.with_name(f"{target.stem}{STAGING_SUFFIX}")
     if not is_staged and os.path.lexists(target):
-        raise FileExistsError(f"{target.name} is already there")
+        raise FileExistsError(f"{target.name} already exists")
     try:
         shutil.copy(source, staging)
         if _size_of(staging) != _size_of(source):
-            raise OSError(f"The copy of the audio as {target.name} is not whole")
+            raise OSError(f"The audio copy {target.name} is incomplete")
         sync_saved_file(staging)
         if not is_staged:
             _replace_manifest_with_retry(staging, target)

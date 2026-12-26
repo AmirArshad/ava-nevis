@@ -131,7 +131,7 @@ onRecordingStateChange((state, previousState) => {
     if (previousState === 'idle') recordingOutcomeTold = false;
   } else if (previousState === 'stopping' && !stopRecordingRunning && !recordingOutcomeTold) {
     // A stop that this window did not see through: it was loaded again meanwhile, or the stop took too long.
-    showRecordingOutcome({ title: 'The recording has ended. If its audio was saved, it appears in History.' });
+    showRecordingOutcome({ title: 'Recording ended. If the audio was saved, it is in History.' });
   }
 });
 

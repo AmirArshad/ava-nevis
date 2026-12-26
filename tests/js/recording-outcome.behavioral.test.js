@@ -82,7 +82,7 @@ test('"saved" is not shown before the library has answered', async () => {
     ['a normal stop', STOPPED, `Recording saved · 42:10 · ${WAITING}`, []],
     ['ended early', { ...STOPPED, endReason: 'DESKTOP_ONLY_SOURCE_LOST' }, `Recording ended early and was saved · 42:10 · Desktop audio was lost. · ${WAITING}`, []],
     ['with errors', { ...STOPPED, success: false, message: 'Mixing failed.' }, `Recording saved with errors · 42:10 · ${WAITING}`,
-      [['error', 'Something went wrong while the recording was being saved: Mixing failed.']]],
+      [['error', 'Something went wrong while saving the recording: Mixing failed.']]],
   ]) {
     let answer;
     const page = open({ stop, finalize: () => new Promise((resolve) => { answer = resolve; }) });
@@ -136,8 +136,8 @@ test('a recording that is not in History is never called saved, and its error st
 
 test('a recording that is in History but was not queued says both', async () => {
   for (const [code, text] of [
-    ['TRANSCRIPTION_ADMISSION_FAILED', 'Recording saved · 42:10 · Not transcribed yet.'],
-    ['TRANSCRIPTION_CANCELLED', 'Recording saved · 42:10 · Not transcribed yet.'],
+    ['TRANSCRIPTION_ADMISSION_FAILED', 'Recording saved · 42:10 · Transcription did not start.'],
+    ['TRANSCRIPTION_CANCELLED', 'Recording saved · 42:10 · Transcription did not start.'],
     // Something else transcribes it already.
     ['TRANSCRIPTION_ALREADY_IN_FLIGHT', 'Recording saved · 42:10'],
   ]) {
@@ -150,7 +150,7 @@ test('a recording that is in History but was not queued says both', async () => 
 test('a stop before anything was recorded says that nothing was saved', async () => {
   const page = open({ stop: { success: true, cancelled: true } });
   await page.stop();
-  assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'The recording stopped before it began. Nothing was saved.', ['Dismiss'], []]);
+  assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'Recording stopped before it started. Nothing was saved.', ['Dismiss'], []]);
 });
 
 test('a discard says that nothing was saved, and only when it is confirmed', async () => {
@@ -159,11 +159,11 @@ test('a discard says that nothing was saved, and only when it is confirmed', asy
   assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'Recording discarded. Nothing was saved.', ['Dismiss'], []]);
 
   const idle = { state: 'idle' };
-  const recover = ' If its audio was not discarded, AvaNevis offers to recover it.';
+  const recover = ' If the audio was not discarded, AvaNevis will offer to recover it.';
   for (const [cancel, main, state, toast] of [
-    [{ success: true }, RUNNING, 'recording', 'The recording could not be discarded and is still running. Try again.'],
+    [{ success: true }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again.'],
     [{ success: true }, idle, 'idle', `Couldn’t confirm that the recording was discarded.${recover}`],
-    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'The recording could not be discarded and is still running. Try again. Recording cancel timeout.'],
+    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. Recording cancel timeout.'],
     [new Error('Recording cancel timeout'), idle, 'idle', `Couldn’t confirm that the recording was discarded. Recording cancel timeout.${recover}`],
     [new Error('Session changed. (RECORDING_SESSION_MISMATCH)'), idle, 'idle', `Couldn’t confirm that the recording was discarded. Session changed.${recover}`],
     [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. Recording cancel timeout.'],
@@ -179,7 +179,7 @@ test('a discard that main could never confirm is told when main is idle again', 
   await page.discard();
   page.answers.main = { state: 'idle' };
   await page.tick();
-  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'The recording has ended. If its audio was not discarded, AvaNevis offers to recover it.', ['Dismiss']]);
+  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'Recording ended. If the audio was not discarded, AvaNevis will offer to recover it.', ['Dismiss']]);
 });
 
 test('a discard that came too late says so, and the outcome of the recording takes its place', async () => {
@@ -306,7 +306,7 @@ test('an older recording that main saves late does not hide the one that runs', 
 });
 
 test('a recording whose stop this window did not see through is not left without a word', async () => {
-  const ENDED = 'The recording has ended. If its audio was saved, it appears in History.';
+  const ENDED = 'Recording ended. If the audio was saved, it is in History.';
   const reloaded = open({ state: 'idle', main: { state: 'stopping', sessionId: 4 } });
   await reloaded.page.hydrateRecordingStateFromMain();
   assert.equal(reloaded.state(), 'stopping');
@@ -381,5 +381,5 @@ test('a start that main cancelled by itself says that nothing was saved', async 
   page.run('micSelect').value = 'mic';
   await page.page.startRecording('mic-only');
   await settle();
-  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'The recording stopped before it began. Nothing was saved.', ['Dismiss']]);
+  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'Recording stopped before it started. Nothing was saved.', ['Dismiss']]);
 });
