@@ -1,0 +1,76 @@
+'use strict';
+
+// The facts of a download that the page shows before it starts: exact bytes, sources and licences.
+// They are read from the same pinned files that the set-up downloads, and only describe the download.
+// A status puts them in `downloadFacts`; null means that there is no download to describe.
+
+const { getModelMirror } = require('./model-mirrors');
+
+const PART_KINDS = { model: 'model', vad: 'vad', runtime: 'runtime', wheel: 'runtime' };
+const PART_ORDER = ['model', 'vad', 'runtime'];
+
+function leadsTo(pathname, repository, revision) {
+  return Boolean(repository) && pathname.includes(`/${repository}/`) && (!revision || pathname.includes(`/${revision}/`));
+}
+
+/** Who serves this address. A repository is named only when the address leads to it. */
+function describeSource(url, { repository = null, revision = null, version = null }) {
+  const { hostname: host, pathname } = new URL(url);
+  const mirror = getModelMirror(repository, revision);
+  if (mirror && leadsTo(pathname, mirror.repository, mirror.revision)) {
+    return { role: 'copy', host, repository: mirror.repository, revision: mirror.revision, version: null };
+  }
+  if (repository && !leadsTo(pathname, repository, revision)) {
+    return { role: 'original', host, repository: null, revision: null, version: null };
+  }
+  return { role: 'original', host, repository, revision, version };
+}
+
+const withoutPackageVersion = (source) => (source.repository ? source : { ...source, version: null });
+
+function buildDownloadFacts(files, { upperBound = false } = {}) {
+  const parts = new Map();
+  for (const file of files) {
+    const kind = PART_KINDS[file.kind];
+    if (!kind || !file.urls.length) {
+      throw new Error('A pinned file has no known kind or no address.');
+    }
+    const sources = file.urls.map((url) => describeSource(url, file));
+    const bytes = Number.isSafeInteger(file.sizeBytes) && file.sizeBytes > 0 ? file.sizeBytes : null;
+    // Packages have no repository: those from one host are one part, whatever their versions are.
+    const shared = sources.map(withoutPackageVersion);
+    const key = JSON.stringify([kind, shared]);
+    let part = parts.get(key);
+    if (part) {
+      part.bytes = part.bytes === null || bytes === null ? null : part.bytes + bytes;
+      part.fileCount += 1;
+      part.sources = shared;
+    } else {
+      part = { kind, bytes, fileCount: 1, sources, licenses: [] };
+      parts.set(key, part);
+    }
+    if (typeof file.license === 'string' && file.license.trim() && !part.licenses.includes(file.license)) {
+      part.licenses.push(file.license);
+    }
+  }
+  const ordered = [...parts.values()].sort((a, b) => PART_ORDER.indexOf(a.kind) - PART_ORDER.indexOf(b.kind));
+  const totalBytes = ordered.some((part) => part.bytes === null)
+    ? null
+    : ordered.reduce((sum, part) => sum + part.bytes, 0);
+  return { totalBytes, upperBound: Boolean(upperBound && totalBytes), parts: ordered };
+}
+
+/**
+ * The facts of the files that `listFiles` returns: { kind, sizeBytes, urls, license, repository, revision,
+ * version }, with the addresses in the order the set-up asks them. `upperBound` says that files on the
+ * device may be kept. A fault gives null: a status never fails because of its facts.
+ */
+function describeDownload(listFiles, options) {
+  try {
+    return buildDownloadFacts(listFiles(), options);
+  } catch (_error) {
+    return null;
+  }
+}
+
+module.exports = { describeDownload };
