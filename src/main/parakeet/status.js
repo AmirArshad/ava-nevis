@@ -27,6 +27,7 @@ const {
   resolveBundledRuntime,
   verifyBundledRuntime,
   downloadTotalBytes,
+  describeParakeetDownload,
   estimateParakeetRequiredDiskBytes,
   readJson,
   componentRecords,
@@ -196,8 +197,22 @@ function publicStatus(status, extra = {}) {
     ok: true,
     engine: 'parakeet',
     status,
+    downloadFacts: null,
     ...extra,
   };
+}
+
+/** Adds what a set-up or repair would download now, or null when it would download nothing. */
+function withDownloadFacts(status, { lock, bundled, vadExists }) {
+  // A set-up stops at a shipped runtime that is broken, before it downloads anything.
+  const brokenShippedRuntime = Boolean(bundled && !status.runtimeDir);
+  const downloadFacts = status.status === 'ready' || brokenShippedRuntime
+    ? null
+    : describeParakeetDownload(lock, {
+      allowsRuntimeCodeDownload: !bundled,
+      mayKeepFiles: status.status !== 'not-installed' || vadExists,
+    });
+  return { ...status, downloadFacts };
 }
 
 // NVIDIA's CUDA 12 wheels carry the major in their distribution name
@@ -657,15 +672,15 @@ function getStatus({
   });
 
   if (bundled) {
-    return cacheAndReturn(resolveBundledStatus({
+    return cacheAndReturn(withDownloadFacts(resolveBundledStatus({
       userDataDir, platform, fsModule, systemCuda, target, storeMode, targetIdentity, expectedPythonAbi, records,
       modelPath, vadPath, modelExists, vadExists, expectedDevice, bundled,
-    }));
+    }), { lock: target.lock, bundled, vadExists }));
   }
-  return cacheAndReturn(resolveDownloadedStatus({
+  return cacheAndReturn(withDownloadFacts(resolveDownloadedStatus({
     userDataDir, fsModule, target, targetIdentity, expectedPythonAbi, records,
     modelPath, vadPath, modelExists, vadExists, expectedDevice, _skipRuntimeTreeCheck,
-  }));
+  }), { lock: target.lock, bundled, vadExists }));
 }
 
 /**

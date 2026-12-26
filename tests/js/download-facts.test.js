@@ -4,9 +4,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { describeDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
+const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
+const { DIRECT, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
 
 const [MIRROR] = MODEL_MIRRORS;
 const PIN = { repository: MIRROR.upstreamRepository, revision: MIRROR.upstreamRevision };
@@ -83,4 +87,124 @@ test('a fault gives no facts instead of breaking the status', () => {
   assert.equal(facts([model('a.onnx', 1, { urls: ['not an address'] })]), null);
   assert.equal(facts([model('a.onnx', 1, { urls: [] })]), null, 'a source is never unknown');
   assert.equal(facts([model('a.onnx', 1, { kind: 'other' })]), null);
+});
+
+// The payloads, with the pins of the real lock and catalog files.
+
+const readLock = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'build', name), 'utf8'));
+const sumOf = (files) => files.reduce((sum, file) => sum + file.sizeBytes, 0);
+const unique = (values) => [...new Set(values)];
+
+/** What the page relies on for every download: all keys, whole numbers, and parts that add up. */
+function assertFacts(value, label) {
+  assert.ok(value, label);
+  assert.deepEqual(Object.keys(value), ['totalBytes', 'upperBound', 'parts'], label);
+  assert.equal(typeof value.upperBound, 'boolean', label);
+  assert.equal(value.totalBytes, value.parts.reduce((sum, part) => sum + part.bytes, 0), label);
+  for (const part of value.parts) {
+    assert.deepEqual(Object.keys(part).sort(), ['bytes', 'fileCount', 'kind', 'licenses', 'sources'], label);
+    assert.ok(Number.isSafeInteger(part.bytes) && part.bytes > 0 && part.fileCount >= 1, label);
+    assert.ok(part.sources.length >= 1 && part.sources.at(-1).role === 'original', label);
+    for (const source of part.sources) {
+      assert.deepEqual(Object.keys(source), ['role', 'host', 'repository', 'revision', 'version'], label);
+      assert.ok(source.host && Object.values(source).every((entry) => entry === null || typeof entry === 'string'), label);
+    }
+  }
+}
+
+/** The addresses that the named sources stand for are the ones that the set-up asks, in that order. */
+function assertAsked(part, files, label) {
+  assert.equal(part.fileCount, files.length, label);
+  for (const file of files) {
+    assert.equal(part.sources.length, file.urls.length, label);
+    part.sources.forEach((source, index) => {
+      const url = new URL(file.urls[index]);
+      assert.equal(source.host, url.hostname, label);
+      if (source.repository) assert.ok(url.pathname.startsWith(`/${source.repository}/resolve/${source.revision}/`), label);
+    });
+  }
+}
+
+const PARAKEET_LOCKS = {
+  'parakeet-onnx-win-cpu-v1': 'windows-cpu', 'parakeet-onnx-win-cuda-v1': 'windows-cuda',
+  'parakeet-onnx-linux-cpu-v1': 'linux-cpu', 'parakeet-onnx-linux-cuda-v1': 'linux-cuda', 'parakeet-mlx-metal-v1': 'macos-metal',
+};
+
+test('Parakeet states the pinned bytes, sources and licences of every adapter', (t) => {
+  for (const { platform, arch, osRelease, base, gpu } of TARGETS) {
+    const { userDataDir, resourcesPath } = tempRoot(t);
+    for (const adapterId of [base, gpu].filter(Boolean)) {
+      for (const [distributionMode, withRuntime] of [[DIRECT, true], [STORE, false]]) {
+        const label = `${adapterId} ${distributionMode.distributionMode}`;
+        const lock = readLock(`parakeet/${PARAKEET_LOCKS[adapterId]}.lock.json`);
+        const status = getStatus({ userDataDir, resourcesPath, platform, arch, osRelease, adapterId, distributionMode });
+        const entry = status.availableAdapters.find((adapter) => adapter.adapterId === adapterId);
+        const { downloadFacts } = entry;
+        assertFacts(downloadFacts, label);
+        const pinned = [lock.model.files, lock.vad ? lock.vad.files : [], withRuntime ? lock.wheels : []];
+        assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf(pinned.flat()), false], label);
+        assert.equal(entry.downloadBytes, downloadFacts.totalBytes, label);
+        const kinds = ['model', lock.vad && 'vad', withRuntime && 'runtime'].filter(Boolean);
+        assert.deepEqual(downloadFacts.parts.map((part) => part.kind), kinds, label);
+        const plan = downloadPlan(lock);
+        const [model, ...others] = downloadFacts.parts;
+        assertAsked(model, plan.filter((file) => file.kind === 'model'), label);
+        assert.deepEqual(model.licenses, [lock.model.license], label);
+        for (const part of others) {
+          const isVad = part.kind === 'vad';
+          assertAsked(part, plan.filter((file) => file.kind === (isVad ? 'vad' : 'wheel')), label);
+          assert.deepEqual(part.licenses, unique((isVad ? [lock.vad] : lock.wheels).map((item) => item.license)), label);
+        }
+        // This folder has no shipped runtime, so a Store build cannot start a set-up.
+        assert.deepEqual(status.downloadFacts, withRuntime ? downloadFacts : null, label);
+      }
+    }
+  }
+  const windows = readLock('parakeet/windows-cuda.lock.json');
+  assert.equal(windows.model.license, 'CC-BY-4.0');
+});
+
+test('Parakeet says nothing when it is ready and names the most that a repair can download', (t) => {
+  for (const target of TARGETS) {
+    for (const kind of ['base', 'store', 'runtime']) {
+      const paths = tempRoot(t);
+      const lock = makeLock(target.baseDevice);
+      const places = placesOf(paths, lock, target.base);
+      const seed = (...parts) => install(places, parts, { device: target.baseDevice });
+      const read = () => getStatus({
+        ...paths, platform: target.platform, arch: target.arch, osRelease: target.osRelease, lock, adapterId: target.base,
+        distributionMode: kind === 'store' ? STORE : DIRECT, packaged: kind === 'base',
+      });
+      const files = sumOf([...lock.model.files, ...lock.vad.files, ...(kind === 'runtime' ? lock.wheels : [])]);
+      const expectFacts = (status, upperBound) => {
+        const answer = read();
+        assertFacts(answer.downloadFacts, `${target.platform} ${kind} ${status}`);
+        assert.deepEqual([answer.status, answer.downloadFacts.totalBytes, answer.downloadFacts.upperBound], [status, files, upperBound]);
+      };
+      if (kind !== 'runtime') seed(kind);
+      expectFacts('not-installed', false);
+      seed('vad');
+      expectFacts('not-installed', true); // The other adapter's set-up brought the speech detector.
+      const shown = read().availableAdapters.find((adapter) => adapter.adapterId === target.base);
+      assert.equal(shown.downloadFacts.upperBound, target.platform !== 'darwin');
+      seed('model');
+      write(path.join(places.model, 'config.json'), 'short');
+      expectFacts('repair-required', true);
+      seed('model', kind);
+      if (kind === 'runtime') write(path.join(places.runtime, 'device.json'), { deviceAvailable: false, device: target.baseDevice });
+      expectFacts('device-unavailable', true);
+      if (kind === 'runtime') {
+        seed('runtime');
+        assert.deepEqual([read().status, read().downloadFacts], ['ready', null]);
+      }
+    }
+  }
+  assert.equal(getStatus({ platform: 'sunos', arch: 'x64' }).downloadFacts, null);
+});
+
+test('a Parakeet lock that cannot be described leaves the status as it was', (t) => {
+  const [target] = TARGETS;
+  const lock = makeLock('cpu', { wheels: [{ fileName: 'demo.whl', url: '', sizeBytes: 5 }] });
+  const { status, downloadBytes, downloadFacts } = getStatus({ ...tempRoot(t), ...target, lock, adapterId: target.base, distributionMode: DIRECT });
+  assert.deepEqual([status, downloadBytes, downloadFacts], ['not-installed', sumOf([...lock.model.files, ...lock.vad.files, ...lock.wheels]), null]);
 });

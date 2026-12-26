@@ -30,7 +30,11 @@ function createInstall(t, target, { kind = 'download', device = target.baseDevic
   });
   /** The status without the fields that every answer of this install shares. */
   const answer = (options = {}) => {
-    const { ok, engine, adapterId: adapter, device: shown, executionPrecision, modelId, ...rest } = status({ _skipMetadata: true, includeStorage: false, ...options });
+    const { ok, engine, adapterId: adapter, device: shown, executionPrecision, modelId, downloadFacts, ...rest } = status({ _skipMetadata: true, includeStorage: false, ...options });
+    // A shipped runtime that is broken stops a set-up before it downloads anything.
+    const nothingToDownload = rest.status === 'ready' || (kind !== 'download' && !rest.runtimeDir);
+    assert.equal(downloadFacts === null, nothingToDownload, JSON.stringify(rest));
+    if (downloadFacts) assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [rest.downloadBytes || downloadFacts.totalBytes, rest.status !== 'not-installed']);
     assert.deepEqual([ok, engine, adapter, shown, executionPrecision, modelId],
       [true, 'parakeet', adapterId, device, lock.executionPrecision, 'parakeet-tdt-0.6b-v3']);
     return rest;
@@ -223,7 +227,7 @@ test('an earlier runtime generation is named only while the current one is missi
 
 test('an unsupported computer is refused with its reason', () => {
   const options = { platform: 'sunos', arch: 'x64', _skipMetadata: true };
-  const refused = { ok: true, engine: 'parakeet', status: 'unsupported', message: 'Parakeet is not available on sunos x64.', code: 'PARAKEET_UNSUPPORTED_TARGET' };
+  const refused = { ok: true, engine: 'parakeet', status: 'unsupported', downloadFacts: null, message: 'Parakeet is not available on sunos x64.', code: 'PARAKEET_UNSUPPORTED_TARGET' };
   assert.deepEqual(getStatus(options), refused);
   assert.deepEqual(getStatus({ ...options, distributionMode: STORE }), { ...refused, bundledRuntime: true });
   assert.deepEqual(getStatus({ ...options, _skipMetadata: false }), { ...refused, legacyV2Installed: false, legacyV2Bytes: 0 });

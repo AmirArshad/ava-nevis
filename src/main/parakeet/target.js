@@ -17,6 +17,7 @@ const {
   verifyBundledParakeetRuntimeDir,
   verifyRuntimeTree,
 } = require('../parakeet-runtime');
+const { describeDownload } = require('../../ai-addon/download-facts');
 const { modelFileUrls } = require('../../ai-addon/model-mirrors');
 const { isPathInsideDirectory } = require('../../main-process/path-safety-helpers');
 
@@ -171,6 +172,9 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
         urls: modelFileUrls(group.repository, group.revision, file.path),
         sha256: file.sha256,
         sizeBytes: file.sizeBytes,
+        repository: group.repository,
+        revision: group.revision,
+        license: group.license,
       });
     }
   }
@@ -184,6 +188,8 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
         sizeBytes: wheel.sizeBytes,
         fileName: wheel.fileName,
         extractedFiles: wheel.extractedFiles || [],
+        version: wheel.version,
+        license: wheel.license,
       });
     }
   }
@@ -192,6 +198,11 @@ function downloadPlan(lock, { allowsRuntimeCodeDownload = true } = {}) {
 
 function downloadTotalBytes(lock, options) {
   return downloadPlan(lock, options).reduce((total, file) => total + (Number(file.sizeBytes) || 0), 0);
+}
+
+/** What the page says about this download before it starts. The set-up keeps a model or speech detector that matches. */
+function describeParakeetDownload(lock, { allowsRuntimeCodeDownload, mayKeepFiles }) {
+  return describeDownload(() => downloadPlan(lock, { allowsRuntimeCodeDownload }), { upperBound: mayKeepFiles });
 }
 
 function estimateParakeetRequiredDiskBytes(lock, { allowsRuntimeCodeDownload = true } = {}) {
@@ -341,6 +352,11 @@ function buildAvailableAdaptersSummary({
     const bundled = resolveBundledRuntime({
       distributionMode, adapterId: spec.adapterId, lockDigest: spec.lock.lockDigest, resourcesPath, packaged, fsModule,
     });
+    const installed = userDataDir
+      ? isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, packaged, fsModule })
+      : false;
+    // The adapters of a computer share one speech detector.
+    const vad = userDataDir && spec.lock.vad ? vadDir(userDataDir, spec.lock.vad.revision) : null;
     return {
       adapterId: spec.adapterId,
       device: spec.device,
@@ -348,10 +364,12 @@ function buildAvailableAdaptersSummary({
       modelId: spec.modelId,
       downloadBytes: downloadTotalBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
       requiredFreeBytes: estimateParakeetRequiredDiskBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
+      downloadFacts: describeParakeetDownload(spec.lock, {
+        allowsRuntimeCodeDownload: !bundled,
+        mayKeepFiles: installed || Boolean(vad && fsModule.existsSync(vad)),
+      }),
       ...(bundled ? { bundledRuntime: true } : {}),
-      installed: userDataDir
-        ? isAdapterInstalledOnDisk({ userDataDir, spec, distributionMode, resourcesPath, packaged, fsModule })
-        : false,
+      installed,
     };
   });
 }
@@ -467,6 +485,7 @@ module.exports = {
   removeTree,
   downloadPlan,
   downloadTotalBytes,
+  describeParakeetDownload,
   estimateParakeetRequiredDiskBytes,
   readJson,
   componentRecords,
