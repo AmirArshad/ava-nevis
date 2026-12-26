@@ -20,7 +20,13 @@ function open({ call = true, hydrated = true } = {}) {
   const send = {};
   let nextTimer = 1;
   const electronAPI = { ...(call ? { getRecordingTimeLeft: (options) => new Promise((resolve, reject) => { requests.push({ options: plain(options), resolve, reject }); }) } : {}) };
-  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged']) electronAPI[name] = (handler) => { send[name] = handler; };
+  // A channel can have more than one listener on the page; a message reaches each of them, as in the app.
+  const handlers = {};
+  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged']) {
+    handlers[name] = [];
+    electronAPI[name] = (handler) => { handlers[name].push(handler); return () => {}; };
+    send[name] = (payload) => handlers[name].forEach((handler) => handler(payload));
+  }
   const loaded = loadRendererPage({ electronAPI, globals: {
     setTimeout: (run, delay) => { timers.set(nextTimer, { run, delay }); return nextTimer++; },
     clearTimeout: (id) => { timers.delete(id); },
