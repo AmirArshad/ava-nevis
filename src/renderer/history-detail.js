@@ -175,6 +175,10 @@ function isBehindRecentlyDeleted() {
 
 // In the narrow layout the detail pane sits below the list, so opening a recording scrolls to it.
 function revealMeetingDetails() {
+  if (recordingView.place === 'record') {
+    revealRecordingOnHome();
+    return;
+  }
   const listRect = meetingList.getBoundingClientRect();
   if (meetingDetails.getBoundingClientRect().top >= listRect.bottom) {
     meetingDetails.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
@@ -239,8 +243,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   setMeetingAudioSource(meeting.audioPath);
 
   // Show details panel immediately while transcript loads in the background
-  document.getElementById('meeting-details-empty').style.display = 'none';
-  meetingDetails.style.display = 'flex';
+  setRecordingViewOpen(true);
   if (reveal) revealMeetingDetails();
 
   const transcriptEl = document.getElementById('meeting-transcript');
@@ -920,7 +923,7 @@ async function retryMeetingTranscription() {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
-    await selectMeeting(currentMeetingId, { isRefresh: true });
+    if (currentMeetingId !== null) await selectMeeting(currentMeetingId, { isRefresh: true });
   } catch (error) {
     reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });
     if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {
@@ -1021,11 +1024,7 @@ function dropDeletedMeetings(ids) {
   const isDeleted = (id) => ids.some((deletedId) => meetingIdsEqual(id, deletedId));
   if (currentMeetingId && isDeleted(currentMeetingId)) {
     // It may have been opened while the delete ran.
-    setMeetingAudioSource(null);
-    meetingDetails.style.display = 'none';
-    document.getElementById('meeting-details-empty').style.display = 'flex';
-    currentMeetingId = null;
-    clearHistorySpeakers();
+    forgetOpenRecording();
   }
   meetings = meetings.filter((meeting) => !isDeleted(meeting.id));
   for (const id of ids) {

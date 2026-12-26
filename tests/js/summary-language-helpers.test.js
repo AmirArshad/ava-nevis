@@ -488,7 +488,8 @@ test('Name speakers refreshes the selected recording before focus and respects a
     currentMeetingId: '1',
     meetingIdsEqual,
     findMeetingById: () => true,
-    activateTab() {},
+    isRecordScreenShown: () => true,
+    activateTab: () => assert.fail('The names open where the person is'),
     activateHistoryDetailTab() {},
     selectMeeting: () => assert.fail('Already selected'),
     refreshMeetingDetails: () => new Promise((resolve) => { resolveRefresh = resolve; }),
@@ -581,7 +582,9 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       historySpeakers: { controller },
       stopSpeakerPreview: () => { stopped = true; },
       setMeetingAudioSource: () => { audioSourceCleared = true; },
-    }, deleteMethod, 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
+      closeActiveTagPopover() {},
+      recordingView: { panes: null },
+    }, deleteMethod, 'forgetOpenRecording', 'setRecordingViewOpen', 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
     'whileDeleting', 'deleteAgreedMeetings');
     await context[deleteMethod](meetingId);
     assert.equal(context.currentMeetingId, null);
@@ -600,6 +603,7 @@ test('summary messages hide the mismatch banner and restoring a summary refreshe
   const toasts = [];
   const context = loadRendererFunctions({
     document: { getElementById: () => summaryEl },
+    recordingView: { place: 'record' },
     currentMeetingId: meeting.id,
     window: { electronAPI: { getMeeting: async () => meeting } },
     meetingIdsEqual,
@@ -818,7 +822,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
       },
     },
     currentMeetingId: 'meeting-a',
-    currentRecordingMeeting: null,
+    isRecordingViewShown: () => true,
     summaryGenerationMeetingId: null,
     summaryGenerationCancelling: false,
     rendererQuitCommitted: false,
@@ -923,7 +927,7 @@ test('real regeneration cannot bypass the dialog for a reusable language', async
   const { context, elements } = createDialogHarness();
   Object.assign(context, {
     summaryGenerationMeetingId: null, summaryGenerationCancelling: false,
-    rendererQuitCommitted: false, currentMeetingId: null,
+    rendererQuitCommitted: false, currentMeetingId: null, isRecordingViewShown: () => false,
     addLog() {}, updateSummaryGenerationButtons() {},
     shouldAbortSummaryGenerationAfterPreflight: () => false,
     meetingIdsEqual: (a, b) => a === b, hashSummaryTranscript: async () => 'hash',
@@ -969,6 +973,7 @@ test('Generate summary without a model stays on the recording and offers Setting
     meetingIdsEqual: (a, b) => a === b,
     usableSummaryModels: () => [],
     getSummarySetupMessage: () => 'Set up a model first.',
+    isRecordingViewShown: () => true,
     restoreCurrentHistorySummary: async () => {},
     openSettingsAtSummaryAddon: () => { settingsOpened += 1; },
     window: { electronAPI: {

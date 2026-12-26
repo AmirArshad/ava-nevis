@@ -192,7 +192,7 @@ function createActivityRow(row, { busy = false, day = '' } = {}) {
     open.className = 'activity-row-open';
     open.setAttribute('aria-label', [row.title, row.chip, day, length].filter(Boolean).join(', '));
     open.title = row.title;
-    open.addEventListener('click', () => { void openMeetingInHistory(row.meetingId); });
+    open.addEventListener('click', () => { void openRecentRecording(row.meetingId); });
   }
   const title = document.createElement('div');
   title.className = 'activity-row-title';
@@ -565,7 +565,7 @@ async function openMeetingInHistory(meetingId) {
 async function openHistorySpeakerNames(meetingId) {
   const id = String(meetingId);
   if (!findMeetingById(id)) await loadMeetingHistory();
-  activateTab('history');
+  if (!isRecordScreenShown()) activateTab('history');
   activateHistoryDetailTab('transcript');
   if (meetingIdsEqual(currentMeetingId, id)) {
     if (typeof closeRecentlyDeleted === 'function') closeRecentlyDeleted();

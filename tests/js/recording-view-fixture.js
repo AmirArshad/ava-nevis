@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
     const audio = path.join(app.getPath('userData'), 'silence.wav');
     writeSilence(audio);
     process.env.AVANEVIS_TEST_RECORDING_URL = pathToFileURL(audio).href;
-    for (const [name, journey] of Object.entries(journeys)) {
+    await Promise.all(Object.entries(journeys).map(async ([name, journey]) => {
       const win = new BrowserWindow({
         show: false,
         width: 1280,
@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
         startPage().then(${journey.toString()}).catch((error) => ({ error: error.stack }))
       `, true);
       win.destroy();
-    }
+    }));
   } catch (error) {
     result.error = error.stack || String(error);
   }

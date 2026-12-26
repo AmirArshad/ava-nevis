@@ -113,6 +113,7 @@ const APP_SCRIPTS = [
   'recording-controls.js',
   'recording-facts.js',
   'history-detail.js',
+  'recording-view.js',
   'navigation.js',
   'home-prompts.js',
   'settings-tab.js',
@@ -472,16 +473,20 @@ test('activateTab synchronizes active navigation styling and accessibility state
   };
 
   let closedTagPopover = false;
+  const placed = [];
   const activateTab = vm.runInNewContext(`(${activateTabSource})`, {
     document,
     closeActiveTagPopover: () => { closedTagPopover = true; },
     stopMicPreflight: () => { stoppedMicPreflight += 1; },
+    noteReading: () => placed.push('noted'),
+    placeRecordingView: (tab) => placed.push([tab, panes.find((pane) => pane.classList.contains('active')).id]),
     initSettingsTab: async () => {},
     console,
   });
   activateTab('history');
 
   assert.equal(closedTagPopover, true);
+  assert.deepEqual(placed, ['noted', ['history', 'history-tab']]);
   assert.equal(setupSection.hidden, true);
   assert.equal(stoppedMicPreflight, 1);
   assert.equal(historyTab.classList.contains('active'), true);

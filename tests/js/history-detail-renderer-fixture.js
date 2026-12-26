@@ -67,8 +67,7 @@ function measureHistory(ids) {
 function showHistoryMeeting() {
   const loading = document.getElementById('loading-screen');
   if (loading) loading.remove();
-  document.getElementById('record-tab').classList.remove('active');
-  document.getElementById('history-tab').classList.add('active');
+  activateTab('history');
   document.getElementById('meeting-details-empty').style.display = 'none';
   const details = document.getElementById('meeting-details');
   details.style.display = 'flex';
@@ -252,8 +251,7 @@ function exerciseChatAndTagControls() {
   historyTag().click();
   const historyFocusRestored = historyTag() === document.activeElement && historyTag().getAttribute('aria-pressed') === 'true';
 
-  document.getElementById('history-tab').classList.remove('active');
-  document.getElementById('chat-tab').classList.add('active');
+  activateTab('chat');
   const scopeBtn = document.getElementById('chat-scope-btn');
   scopeBtn.click();
   document.getElementById('chat-scope-selected-btn').click();

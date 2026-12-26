@@ -42,8 +42,11 @@ function journey(name) {
   return seen[name];
 }
 
-test('an open recording offers everything that can be done with it', () => {
-  assert.deepEqual(journey('whatItOffers'), {
+test('an open recording offers everything that can be done with it, on Home as in History', () => {
+  const { onHome, ...inHistory } = journey('whatItOffers');
+  assert.deepEqual(onHome.filter((name) => name !== 'Open in History'), [...inHistory.always, ...inHistory.summary]);
+  assert.equal(onHome.length, inHistory.always.length + inHistory.summary.length + 1);
+  assert.deepEqual(inHistory, {
     always: [
       'Rename recording', 'Add tag ▾', 'Transcribed with Parakeet', 'Ask in Chat', 'Delete',
       'Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume', 'Transcript', 'Summary',
@@ -51,6 +54,31 @@ test('an open recording offers everything that can be done with it', () => {
     transcript: ['Generate summary', 'Copy', 'Export (TXT, MD, SRT, VTT)', 'Hide names'],
     summary: ['Regenerate summary', 'Copy', 'Save'],
   });
+});
+
+test('a row of Home opens its recording there, on the summary if it has one, and Escape closes what is open step by step', () => {
+  assert.deepEqual(journey('openingOnHome'), {
+    none: [false, false],
+    opened: { page: 'record-tab', focus: 'meeting-title', summary: true, rowMarked: 1, withoutSummary: true },
+    places: [30, 30, 30, 30], readAgain: 0, factsFirst: [false, true],
+    closed: [false, false], focus: 'r2', inHistory: 0,
+  });
+});
+
+test('"Open in History" shows the same recording there and is not offered there', () => {
+  assert.deepEqual(journey('linkToHistory'), { page: 'history-tab', open: 'r2', focus: 'meeting-title', link: false });
+});
+
+test('a recording that plays on Home can be deleted there, and its view goes with it', () => {
+  assert.deepEqual(journey('deletingOnHome'), { page: 'record-tab', view: false, paused: true, row: false });
+});
+
+test('while Recently Deleted stands in History, Home shows and steps through the recording, and History is silent', () => {
+  assert.deepEqual(journey('behindRecentlyDeleted'), { onHome: true, plays: true, behind: false, paused: true });
+});
+
+test('a summary that ends after its recording was closed opens nothing', () => {
+  assert.deepEqual(journey('summaryAfterClosing'), { page: 'record-tab', open: null });
 });
 
 test('the sound, its speed and the marks go on while the person is on other pages, and nothing is read again', () => {

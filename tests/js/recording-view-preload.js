@@ -32,7 +32,10 @@ const MODEL = {
 };
 
 const library = new Map([
-  createMeeting(1, { summary: '## Decisions\n\nPlant the hedge in March.' }),
+  createMeeting(1, {
+    summary: '## Decisions\n\nPlant the hedge in March.',
+    ai: { diarization: { status: 'completed', speakerCount: 2, speakerNames: {} }, summary: { markdownPath: 'r1.md', language: 'en' } },
+  }),
   createMeeting(2),
   createMeeting(3, { transcriptionStatus: 'failed', transcript: '', transcriptionError: 'boom', ai: undefined }),
   ...Array.from({ length: 12 }, (_, index) => createMeeting(index + 4)),

@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="styles/14-downloads.css" />
     <link rel="stylesheet" href="styles/15-cuda-migration.css" />
     <link rel="stylesheet" href="styles/16-onboarding.css" />
+    <link rel="stylesheet" href="styles/17-recording-view.css" />
     <script src="recording-state-helpers.js" defer></script>
     <script src="source-loss-helpers.js" defer></script>
     <script src="transcription-activity-helpers.js" defer></script>
@@ -87,6 +88,7 @@
     <script src="recording-controls.js" defer></script>
     <script src="recording-facts.js" defer></script>
     <script src="history-detail.js" defer></script>
+    <script src="recording-view.js" defer></script>
     <script src="navigation.js" defer></script>
     <script src="home-prompts.js" defer></script>
     <script src="settings-tab.js" defer></script>
@@ -1538,11 +1540,6 @@
                   </header>
 
                   <div class="audio-player-section">
-                    <!-- Native player kept for control surface; visually replaced by custom UI -->
-                    <audio id="audio-player" preload="metadata">
-                      Your browser does not support audio playback.
-                    </audio>
-
                     <div class="custom-audio-player" id="custom-audio-player">
                       <button
                         type="button"
@@ -2681,6 +2678,7 @@
         role="status"
         aria-live="polite"
       ></div>
+      <audio id="audio-player" preload="metadata"></audio>
       </div><!-- /.app-pane -->
     </div>
   </body>

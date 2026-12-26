@@ -57,7 +57,7 @@ function showSummaryMessage(message, isError = false) {
 async function restoreCurrentHistorySummary(
   meetingId,
   message,
-  { isError = false, showTab = true, details = '', showToast = true, startedOnHistoryTab = false, title = '' } = {},
+  { isError = false, showTab = true, details = '', showToast = true, startedInSight = false, title = '' } = {},
 ) {
   const formatAwayMessage = (knownTitle) => {
     const listed = typeof meetings !== 'undefined' && Array.isArray(meetings)
@@ -72,11 +72,8 @@ async function restoreCurrentHistorySummary(
     return `Couldn’t create the summary for “${name}”. ${message}`;
   };
   const isOnOtherView = () => {
-    if (typeof isRecentlyDeletedOpen === 'function' && isRecentlyDeletedOpen()) return true;
-    if (!startedOnHistoryTab) return false;
-    const historyTab = document.getElementById('history-tab');
-    return Boolean(historyTab?.classList && typeof historyTab.classList.contains === 'function'
-      && !historyTab.classList.contains('active'));
+    if (recordingView.place === 'history' && isBehindRecentlyDeleted()) return true;
+    return startedInSight && !isRecordingViewShown();
   };
 
   if (!meetingId || !meetingIdsEqual(currentMeetingId, meetingId)) {
@@ -625,9 +622,7 @@ async function generateSummaryForMeeting(meetingId) {
   summaryGenerationMeetingId = normalizedMeetingId;
   summaryGenerationCancelling = false;
   lastSummaryErrorEvent = null;
-  const startedOnHistoryTab = Boolean(
-    document.getElementById('history-tab')?.classList?.contains?.('active'),
-  );
+  const startedInSight = isRecordingViewShown();
   let meetingTitle = '';
   updateSummaryGenerationButtons();
 
@@ -673,7 +668,7 @@ async function generateSummaryForMeeting(meetingId) {
     await restoreCurrentHistorySummary(normalizedMeetingId, message, {
       isError: hasOutdatedRuntime || summaryStatus?.status === 'error',
       showToast: false,
-      startedOnHistoryTab,
+      startedInSight,
     });
     offerSummarySetupInSettings(normalizedMeetingId, message, {
       buttonLabel: hasOutdatedRuntime ? 'Repair in Settings' : 'Open AI Add-ons',
@@ -721,11 +716,6 @@ async function generateSummaryForMeeting(meetingId) {
         updateSummaryTagMismatchBanner(fullMeeting);
         activateHistoryDetailTab('summary');
       }
-    } else if (currentRecordingMeeting && meetingIdsEqual(currentRecordingMeeting.id, normalizedMeetingId)) {
-      syncMeetingInList(result && result.meeting);
-      activateTab('history');
-      await selectMeeting(normalizedMeetingId);
-      if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) activateHistoryDetailTab('summary');
     } else {
       syncMeetingInList(result && result.meeting);
     }
@@ -759,7 +749,7 @@ async function generateSummaryForMeeting(meetingId) {
         isError: true,
         details: failureView.detailsLine,
         showToast: false,
-        startedOnHistoryTab,
+        startedInSight,
         title: meetingTitle,
       });
       offerSummarySetupInSettings(normalizedMeetingId, failureView.message, {
@@ -775,7 +765,7 @@ async function generateSummaryForMeeting(meetingId) {
     await restoreCurrentHistorySummary(normalizedMeetingId, message, {
       isError: true,
       details,
-      startedOnHistoryTab,
+      startedInSight,
       title: meetingTitle,
     });
   } finally {

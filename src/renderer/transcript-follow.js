@@ -228,7 +228,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
       && !(event.key === ' ' && event.target.tagName === 'BUTTON')) leave();
 
     const direction = { 'previous-segment': -1, 'next-segment': 1 }[resolveKeyboardShortcutAction(event, { platform: getRendererPlatform() })];
-    if (!direction || next.disabled || currentMeetingId === null || !document.querySelector('#history-tab').classList.contains('active')) return;
+    if (!direction || next.disabled || currentMeetingId === null || !isRecordingViewShown()) return;
     if (shouldSuppressKeyboardShortcut(event, { isDialogOpen: isKeyboardShortcutDialogOpen() })) return;
     event.preventDefault();
     step(direction);

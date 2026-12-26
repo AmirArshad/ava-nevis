@@ -1,0 +1,167 @@
+// Where the open recording stands. There is one view of it, and it is moved: Home and History show the same element.
+// The audio element is not part of it, so that nothing that plays is ever touched by a move.
+
+/** `place` is the page that holds the view. `panes` are its two places, null until the page has started. */
+const recordingView = { place: 'history', panes: null, reading: null };
+
+function setupRecordingView() {
+  // On Home the view stands beside the list, or in its place where both do not fit.
+  const split = document.createElement('div');
+  split.className = 'home-recent';
+  activityListEl.before(split);
+  const pane = document.createElement('section');
+  pane.className = 'home-recording';
+  pane.setAttribute('aria-labelledby', 'meeting-title');
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'home-recording-back';
+  back.textContent = 'Back to recordings';
+  back.addEventListener('click', () => { void closeRecording(); });
+  pane.append(back);
+  split.append(activityListEl, pane);
+
+  const link = document.createElement('button');
+  link.type = 'button';
+  link.className = 'open-in-history';
+  link.textContent = 'Open in History';
+  link.addEventListener('click', showOpenRecordingInHistory);
+  document.getElementById('meeting-title-row').after(link);
+
+  document.addEventListener('keydown', closeRecordingOnEscape);
+  recordingView.panes = { history: document.querySelector('.history-content'), record: pane };
+  // The app starts on Home.
+  placeRecordingView('record');
+}
+
+/** Everything else that is open takes the key first, and so does a field. */
+function closeRecordingOnEscape(event) {
+  if (event.key !== 'Escape' || event.defaultPrevented || currentMeetingId === null) return;
+  if (recordingView.place !== 'record' || !isRecordingViewShown()) return;
+  if (isKeyboardShortcutDialogOpen() || downloadsIndicatorPopoverOpen || getOpenErrorText()) return;
+  if (event.target.closest?.('textarea, select, input:not([type="range"])')) return;
+  event.preventDefault();
+  void closeRecording();
+}
+
+/** Whether the person sees the open recording, on Home or in History. */
+function isRecordingViewShown() {
+  const page = document.getElementById(`${recordingView.place}-tab`);
+  return Boolean(page?.classList.contains('active')) && !(recordingView.place === 'history' && isBehindRecentlyDeleted());
+}
+
+/** Shows the view or takes it away, in whichever place it stands. */
+function setRecordingViewOpen(open) {
+  meetingDetails.style.display = open ? 'flex' : 'none';
+  document.getElementById('meeting-details-empty').style.display = open ? 'none' : 'flex';
+  recordingView.panes?.record.parentElement.classList.toggle('has-open-recording', open);
+}
+
+/** The text of the open tab, and the box that scrolls it: its own, or one around it in a narrow window. */
+function findReading() {
+  const text = document.getElementById(activeHistoryDetailTab === 'summary' ? 'meeting-summary' : 'meeting-transcript');
+  let box = text;
+  while (box && (box.scrollHeight <= box.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  return { text, box };
+}
+
+/** Remembers which part of the text stands at the top. The two places are not equally wide, so a distance says nothing. */
+function noteReading() {
+  if (!recordingView.panes || !isRecordingViewShown()) return;
+  recordingView.reading = null;
+  const { text, box } = findReading();
+  if (!box?.scrollTop) return;
+  const { top } = box.getBoundingClientRect();
+  const parts = text.children;
+  let [low, high] = [0, parts.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (parts[middle].getBoundingClientRect().bottom > top + 1) high = middle;
+    else low = middle + 1;
+  }
+  const place = parts[low]?.getBoundingClientRect();
+  if (place && place.top <= top + 1) recordingView.reading = { part: parts[low], share: (top - place.top) / place.height };
+}
+
+function restoreReading() {
+  const { reading } = recordingView;
+  if (!reading) return;
+  jumpInTranscript(() => {
+    const { text, box } = findReading();
+    if (!box || !text.contains(reading.part)) return;
+    const place = reading.part.getBoundingClientRect();
+    box.scrollTop += place.top + place.height * reading.share - box.getBoundingClientRect().top;
+  });
+}
+
+/** Moves the view to the page that is shown now. `moveBefore` keeps the focus, a half typed name and what is open. */
+function placeRecordingView(tab) {
+  const pane = recordingView.panes?.[tab];
+  if (!pane || recordingView.place === tab) return;
+  recordingView.place = tab;
+  pane.moveBefore(meetingDetails, null);
+  // Recently Deleted stands in front of it in History, and nothing may play where nobody can stop it.
+  if (!isRecordingViewShown()) document.getElementById('audio-player').pause();
+  else restoreReading();
+}
+
+/** Closes the open recording on both pages. A focus that was on it, or nowhere, goes back to its row. */
+async function closeRecording() {
+  const id = String(currentMeetingId);
+  const selection = ++meetingSelectionRequestEpoch;
+  await historySpeakers?.flushPendingSaves();
+  if (selection !== meetingSelectionRequestEpoch) return;
+  document.dispatchEvent(new Event('history-selection-changed'));
+  const { activeElement } = document;
+  const takesFocus = activeElement === document.body || recordingView.panes.record.parentElement.contains(activeElement);
+  forgetOpenRecording();
+  meetingList.querySelectorAll('.meeting-item').forEach((item) => markOpenMeetingRow(item, false));
+  markOpenActivityRow();
+  if (!takesFocus) return;
+  const rows = [...activityListEl.querySelectorAll('.activity-row')];
+  const row = rows.find((item) => item.dataset.meetingId === id) || rows[0];
+  (row?.querySelector('.activity-row-open') || recordBtn).focus();
+}
+
+/** Takes the open recording out of the page, after it was closed or deleted. */
+function forgetOpenRecording() {
+  closeActiveTagPopover();
+  setMeetingAudioSource(null);
+  setRecordingViewOpen(false);
+  currentMeetingId = null;
+  clearHistorySpeakers();
+}
+
+function showOpenRecordingInHistory() {
+  activateTab('history');
+  meetingList.querySelector('.meeting-item.selected')?.scrollIntoView({ block: 'nearest' });
+  focusOpenRecordingTitle();
+}
+
+function focusOpenRecordingTitle() {
+  const title = document.getElementById('meeting-title');
+  title.tabIndex = -1;
+  title.focus({ preventScroll: true });
+}
+
+/** Shows the view from its top after a row of Home was pressed. Where it took the place of the list, the focus goes along. */
+function revealRecordingOnHome() {
+  recordingView.panes.record.scrollTop = 0;
+  const { activeElement } = document;
+  if (!activityListEl.contains(activeElement)) return;
+  if (!activityListEl.checkVisibility() || activeElement.matches(':focus-visible')) focusOpenRecordingTitle();
+}
+
+/** Opens a recording of the list beside it, on its summary when it has one. */
+async function openRecentRecording(meetingId) {
+  // A recording that was just saved can have a row before History has it.
+  if (!findMeetingById(meetingId)) {
+    const selection = meetingSelectionRequestEpoch;
+    await loadMeetingHistory();
+    // Another one was opened in the meantime.
+    if (selection !== meetingSelectionRequestEpoch) return;
+  }
+  if (!meetingIdsEqual(currentMeetingId, meetingId)) {
+    activateHistoryDetailTab(findMeetingById(meetingId)?.ai?.summary?.markdownPath ? 'summary' : 'transcript');
+  }
+  await selectMeeting(meetingId, { reveal: true });
+}

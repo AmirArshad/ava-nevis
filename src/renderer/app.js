@@ -777,6 +777,7 @@ function setupDevConsole() {
 }
 
 setupChatWorkspace();
+setupRecordingView();
 
 
 // Start the app. Keep this block last: init() runs synchronously up to its first

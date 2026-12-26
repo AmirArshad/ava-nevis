@@ -1,0 +1,86 @@
+/* Home: the list of the latest recordings, and the open recording beside it. */
+
+.home-activity {
+  container: home-activity / inline-size;
+}
+
+.home-recent {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.home-recent.has-open-recording {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+/* The same container as the pane of History, so that the view answers its width in the same way. */
+.home-recording {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--surface-1);
+  border-left: 1px solid var(--hairline);
+  container: history-detail / inline-size;
+}
+
+.has-open-recording > .home-recording {
+  display: flex;
+}
+
+.home-recording > .meeting-details {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.home-recording-back,
+.open-in-history {
+  align-self: flex-start;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.home-recording-back:hover,
+.open-in-history:hover {
+  text-decoration: underline;
+}
+
+.home-recording-back {
+  display: none;
+  flex: none;
+  margin: var(--space-2) var(--space-4) 0;
+}
+
+.history-content .open-in-history {
+  display: none;
+}
+
+/* Too narrow for both: the recording stands where the list was. */
+@container home-activity (max-width: 839px) {
+  .home-recent.has-open-recording {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .has-open-recording > .activity-list {
+    display: none;
+  }
+
+  .home-recording {
+    border-left: 0;
+  }
+
+  .home-recording-back {
+    display: block;
+  }
+}

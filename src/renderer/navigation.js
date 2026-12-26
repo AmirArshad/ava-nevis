@@ -1,6 +1,7 @@
 // The tabs and the keyboard shortcuts.
 
 function activateTab(targetTab) {
+  noteReading();
   closeActiveTagPopover();
   if (targetTab !== 'chat') {
     if (typeof closeChatMobileSidebar === 'function') {
@@ -40,6 +41,7 @@ function activateTab(targetTab) {
   tabPanes.forEach((pane) => {
     pane.classList.toggle('active', pane.id === `${targetTab}-tab`);
   });
+  placeRecordingView(targetTab);
   // History shows interrupted recordings itself.
   if (typeof updateRecordingRecoveryBanner === 'function') updateRecordingRecoveryBanner();
 

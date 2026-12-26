@@ -2,7 +2,7 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: false, preload: path.join(__dirname, 'import-renderer-preload.js') } });
+  const win = new BrowserWindow({ show: false, width: 1280, height: 860, webPreferences: { contextIsolation: false, preload: path.join(__dirname, 'import-renderer-preload.js') } });
   let result;
   try {
     await win.loadFile(path.join(__dirname, '../../src/renderer/index.html'));

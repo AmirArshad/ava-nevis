@@ -7,7 +7,7 @@ const { loadRendererPage, plain } = require('./renderer-page-helpers');
 const MEETING = {
   id: '7', title: 'Standup', date: '2026-01-05T09:30:00', duration: '2:05', transcriptionStatus: 'completed',
 };
-const SPIES = ['cancelActivityTranscription', 'retryActivityTranscription', 'openMeetingInHistory', 'activateTabAndFocusHeading', 'activateTab'];
+const SPIES = ['cancelActivityTranscription', 'retryActivityTranscription', 'openRecentRecording', 'activateTabAndFocusHeading', 'activateTab'];
 const REFRESH = ['updateResumePendingBanner', 'refreshIdleStatusPill', 'updateSoftQueueDepthWarning', 'updateBackgroundTranscriptionTip', 'restoreInlineTitleEditorFocus'];
 
 /** One list. `jobs` are queue jobs; a meeting without a job shows as its own status. */
@@ -75,7 +75,7 @@ test('each row opens its recording and has at most one button for its transcript
     view.calls.length = 0;
     opener(row).click();
     action(row)?.click();
-    assert.deepEqual(view.calls, [['openMeetingInHistory', '7'], ...(label ? [[called, '7']] : [])], name);
+    assert.deepEqual(view.calls, [['openRecentRecording', '7'], ...(label ? [[called, '7']] : [])], name);
   }
 });
 

@@ -30,6 +30,23 @@ const tools = {
     await until(() => String(currentMeetingId) === id
       && document.querySelectorAll('.history-transcript-segment').length > 0, `the text of ${id}`);
   },
+  /** Presses the row of Home the way a keyboard does. */
+  openOnHome: async function openOnHome(id) {
+    const row = document.querySelector(`.activity-row[data-meeting-id="${id}"] .activity-row-open`);
+    row.focus();
+    row.click();
+    await until(() => String(currentMeetingId) === id
+      && document.querySelectorAll('.history-transcript-segment').length > 0, `the text of ${id} on Home`);
+  },
+  press: function press(key, options = {}) {
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
+  },
+  /** The number of the segment that stands at the top of the text. */
+  topSegment: function topSegment() {
+    const { top } = document.getElementById('meeting-transcript').getBoundingClientRect();
+    return [...document.querySelectorAll('.history-transcript-segment')]
+      .findIndex((segment) => segment.getBoundingClientRect().bottom > top + 1);
+  },
   seen: function seen(id) {
     const element = document.getElementById(id);
     return Boolean(element?.checkVisibility({ visibilityProperty: true }));
@@ -165,8 +182,108 @@ async function whatItOffers() {
   const [always, transcript] = [offered(), []];
   transcript.push(...always.splice(always.indexOf('Summary') + 1));
   document.getElementById('history-summary-tab-btn').click();
-  return { always, transcript, summary: offered().slice(always.length) };
+  const summary = offered().slice(always.length);
+  await goTo('record');
+  return { always, transcript, summary, onHome: offered() };
 }
 
-module.exports = { whatItOffers, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary };
+/** Opens from the list of Home, goes to History and back, and closes again. */
+async function openingOnHome() {
+  const none = [seen('meeting-details'), document.querySelector('.home-recording').checkVisibility()];
+  await openOnHome('r1');
+  const opened = {
+    page: document.querySelector('.tab-pane.active').id, focus: document.activeElement.id,
+    summary: seen('history-summary-panel'), rowMarked: document.querySelectorAll('.activity-row [aria-current="true"], .activity-row[aria-current="true"]').length,
+  };
+  await openOnHome('r2');
+  opened.withoutSummary = seen('history-transcript-panel');
+  const reads = callsOf('getMeeting').length;
+  document.querySelectorAll('.history-transcript-segment')[30].scrollIntoView();
+  await pause(100);
+  const places = [topSegment()];
+  for (const tab of ['history', 'record', 'chat', 'history']) {
+    await goTo(tab);
+    await pause(150);
+    if (tab !== 'chat') places.push(topSegment());
+  }
+  await goTo('record');
+  document.querySelector('.recording-engine-btn').click();
+  document.querySelector('.recording-engine-btn').focus();
+  press('Escape');
+  const factsFirst = [seen('recording-engine-facts'), seen('meeting-details')];
+  press('Escape');
+  await until(() => currentMeetingId === null, 'the end of the recording');
+  await pause(60);
+  return {
+    none, opened, places, readAgain: callsOf('getMeeting').length - reads, factsFirst,
+    closed: [seen('meeting-details'), document.getElementById('audio-player').hasAttribute('src')],
+    focus: document.activeElement.closest('.activity-row')?.dataset.meetingId,
+    inHistory: document.querySelectorAll('.meeting-item.selected').length,
+  };
+}
+
+async function linkToHistory() {
+  await openOnHome('r2');
+  document.querySelector('.open-in-history').click();
+  await pause(60);
+  return {
+    page: document.querySelector('.tab-pane.active').id, open: currentMeetingId, focus: document.activeElement.id,
+    link: document.querySelector('.open-in-history').checkVisibility(),
+  };
+}
+
+async function deletingOnHome() {
+  await openOnHome('r2');
+  const audio = document.getElementById('audio-player');
+  document.getElementById('cap-play-btn').click();
+  await until(() => audio.currentTime > 0.3, 'the sound');
+  document.getElementById('delete-meeting').click();
+  const ask = await until(() => document.querySelector('.question-dialog'), 'the question');
+  [...ask.querySelectorAll('button')].at(-1).click();
+  await until(() => !window.__recordingView.library.has('r2'), 'the delete');
+  await until(() => currentMeetingId === null, 'the end of the view');
+  await pause(60);
+  return {
+    page: document.querySelector('.tab-pane.active').id, view: seen('meeting-details'), paused: audio.paused,
+    row: document.querySelector('.activity-row[data-meeting-id="r2"]') !== null,
+  };
+}
+
+/** Recently Deleted stands in front of the recording in History, so its player must not run there. */
+async function behindRecentlyDeleted() {
+  await goTo('history');
+  await openRecording('r2');
+  await openRecentlyDeleted();
+  await goTo('record');
+  const audio = document.getElementById('audio-player');
+  const onHome = seen('meeting-details');
+  document.getElementById('cap-play-btn').click();
+  await until(() => audio.currentTime > 0.3, 'the sound on Home');
+  const before = audio.currentTime;
+  press('ArrowDown', { altKey: true });
+  await until(() => audio.currentTime > before + 0.5, 'the next segment');
+  const plays = !audio.paused;
+  await goTo('history');
+  return { onHome, plays, behind: seen('meeting-details'), paused: audio.paused };
+}
+
+async function summaryAfterClosing() {
+  await openOnHome('r2');
+  document.getElementById('generate-summary-btn').click();
+  const modal = await until(() => [...document.querySelectorAll('.modal-overlay:not(.hidden)')]
+    .find((element) => element.querySelector('form, button[type="submit"]')), 'the question before a summary');
+  modal.querySelector('button[type="submit"]').click();
+  await until(() => window.__recordingView.summary, 'the start of the summary');
+  document.getElementById('cap-play-btn').focus();
+  press('Escape');
+  await until(() => currentMeetingId === null, 'the end of the recording');
+  window.__recordingView.summary('The hedge comes first.');
+  await until(() => summaryGenerationMeetingId === null, 'the end of the summary');
+  await pause(60);
+  return { page: document.querySelector('.tab-pane.active').id, open: currentMeetingId };
+}
+
+module.exports = {
+  whatItOffers, openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
+};
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

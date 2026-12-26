@@ -408,6 +408,7 @@ test('opening a recording in the narrow layout scrolls to its details, and refre
   const scrolls = [];
   const layout = { listBottom: 400, detailsTop: 420 };
   const context = vm.createContext({
+    recordingView: { place: 'history' },
     meetingList: { getBoundingClientRect: () => ({ bottom: layout.listBottom }) },
     meetingDetails: {
       getBoundingClientRect: () => ({ top: layout.detailsTop }),
@@ -423,9 +424,9 @@ test('opening a recording in the narrow layout scrolls to its details, and refre
   context.revealMeetingDetails();
   assert.equal(scrolls.length, 1);
 
-  // Only a recording the user opened asks for it.
+  // Only a recording the user opened asks for it: from History, from Home, and from the line about the last one.
   const opened = [...appSource.matchAll(/selectMeeting\([^;\n]*\{ reveal: true \}\)/g)];
-  assert.equal(opened.length, 2);
+  assert.equal(opened.length, 3);
   assert.match(extractTopLevelFunctionSource(appSource, 'selectMeeting'), /\{ reveal = false\b[^}]*\} = \{\}/);
 });
 
