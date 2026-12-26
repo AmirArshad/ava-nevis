@@ -28,13 +28,22 @@ function createStopCancel(context) {
     addStorageShortage,
   } = context;
 
+  /** The recorder is gone, but the look at the disk can take 2 seconds: until then a quit and a second Stop wait for it. */
+  function keepUntilSettled(stopPromise) {
+    recorderState.settlingStopPromise = stopPromise;
+    const forget = () => {
+      if (recorderState.settlingStopPromise === stopPromise) recorderState.settlingStopPromise = null;
+    };
+    stopPromise.then(forget, forget);
+  }
+
   function stopRecordingProcess() {
     if (recorderState.recordingCancelPromise || recorderState.cancelCommandSent) {
       return recorderState.recordingCancelPromise || Promise.resolve({ success: true, cancelled: true });
     }
 
     if (!recorderState.pythonProcess) {
-      return recorderState.endedRecordingSave || Promise.resolve({ success: true });
+      return recorderState.settlingStopPromise || recorderState.endedRecordingSave || Promise.resolve({ success: true });
     }
 
     if (recorderState.recordingStopPromise) {
@@ -91,6 +100,7 @@ function createStopCancel(context) {
         cleanupListeners();
         const liveResult = recorderState.pythonProcess === currentProcess ? recorderState.lastLiveRecorderResult : null;
         finalizeState();
+        keepUntilSettled(stopPromise);
 
         /** A recorder that ended without a word. The error stays one, so that a quit still asks before it closes. */
         const withShortage = async (error) => {

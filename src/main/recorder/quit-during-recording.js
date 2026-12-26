@@ -205,7 +205,7 @@ function createQuitDuringRecording(context) {
       // Captured across the dialog so F7 still recovers if closeHandler clears
       // stopCommandSent / recordingStopPromise while the dialog is open.
       let stopWasAttempted = Boolean(recorderState.stopCommandSent || recorderState.recordingStopPromise);
-      let outstandingStopPromise = recorderState.recordingStopPromise;
+      let outstandingStopPromise = recorderState.recordingStopPromise || recorderState.settlingStopPromise;
       const stopped = { sessionId: recorderState.activeRecordingSessionId, result: null, saved: false };
       // Only a recording that the renderer shows, and that no stop call of its own is waiting for.
       const sessionId = recorderState.recordingStartTime && !outstandingStopPromise

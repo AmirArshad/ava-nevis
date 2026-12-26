@@ -513,6 +513,27 @@ test('a quit that is called off passes on what its Stop found', async (t) => {
   assert.deepEqual(h.notifications, [{ title: 'AvaNevis stopped recording', body: WORDS }]);
 });
 
+test('a Stop that still looks at the disk is a stop in progress for a quit and for a second Stop', async (t) => {
+  const questions = [];
+  const h = createHarness(t, { overrides: { dialog: { showMessageBox: async (options) => { questions.push(options); return { response: 0 }; } } } });
+  await h.record();
+  h.capture();
+  const stop = h.stop();
+  h.disk.hangs = true;
+  await h.close(1);
+  const second = h.stop();
+  const quitState = getQuitInterceptState(h.service.getQuitInterceptInputs());
+  assert.deepEqual([quitState.interceptQuit, quitState.state], [true, 'stopping']);
+  const quit = h.service.handleQuitDuringRecording(quitState);
+  await flush();
+  assert.deepEqual([stop.settled, second.settled, questions.length], [false, false, 0]);
+  await h.tick(2000);
+  await quit;
+  assert.equal(questions.length, 1);
+  for (const { error } of [stop, second]) assert.match(error.message, /^Recording stopped with exit code 1/);
+  assert.equal(getQuitInterceptState(h.service.getQuitInterceptInputs()).interceptQuit, false);
+});
+
 test('a quit whose recorder ends without a word still asks, and then passes on the shortage', async (t) => {
   for (const [name, waitsFirst] of [['before the question', false], ['after the question', true]]) {
     // eslint-disable-next-line no-await-in-loop

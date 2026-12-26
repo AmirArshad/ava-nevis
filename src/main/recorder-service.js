@@ -174,6 +174,7 @@ function createRecorderService(deps) {
     lastLevelUpdate: null,
     heartbeatLostWarningActive: false,
     recordingStopPromise: null,
+    settlingStopPromise: null, // Of a Stop whose recorder has ended, until the Stop has its answer or a new start.
     recordingCancelPromise: null,
     stopCommandSent: false,
     cancelCommandSent: false,
@@ -551,10 +552,11 @@ function createRecorderService(deps) {
   }
 
   function getQuitInterceptInputs() {
+    const isStopSettling = Boolean(recorderState.settlingStopPromise);
     return {
-      hasRecordingProcess: Boolean(recorderState.pythonProcess),
+      hasRecordingProcess: Boolean(recorderState.pythonProcess) || isStopSettling,
       recordingStartTime: recorderState.recordingStartTime,
-      stopInProgress: Boolean(recorderState.recordingStopPromise),
+      stopInProgress: Boolean(recorderState.recordingStopPromise) || isStopSettling,
       cancelInProgress: Boolean(recorderState.recordingCancelPromise),
     };
   }
