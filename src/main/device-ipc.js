@@ -17,6 +17,8 @@ const WARM_UP_DEVICE_CACHE_TTL_MS = 5000;
 const AUDIO_OUTPUT_CACHE_TTL_MS = 15000;
 /** Nobody waits longer for a volume that does not answer, least of all a start. */
 const DISK_CHECK_LIMIT_MS = 2000;
+/** A late answer serves the next check, which comes after up to 60 seconds, and some more for its own wait. */
+const LATE_DISK_ANSWER_MS = 90 * 1000;
 const DISK_SPACE_WARNING_MESSAGE =
   'Less than 10 GB is available. Long recordings may run out of space.';
 const DISK_SPACE_CRITICAL_MESSAGE =
@@ -118,8 +120,10 @@ function createDeviceIpc(deps) {
   let warmedDeviceSnapshot = null;
   let newestDeviceList = null;
 
-  let inFlightDiskCheck = null;
+  let inFlightDiskCheck = null; // { answer, isLate }
+  let newestDiskAnswer = null; // { result, at }
   let reportedDiskProblem = null;
+  let reportedSlowDisk = false;
 
   // Short-TTL cache + single-flight coalescing for macOS system_profiler diagnostics.
   let cachedAudioOutput = null;
@@ -232,22 +236,38 @@ function createDeviceIpc(deps) {
     reportedDiskProblem = text;
   }
 
+  function startDiskCheck() {
+    const check = { answer: null, isLate: false };
+    check.answer = probeDiskSpace().then((result) => {
+      inFlightDiskCheck = null;
+      newestDiskAnswer = { result, at: now() };
+      if (!check.isLate) reportedSlowDisk = false;
+      return result;
+    });
+    return check;
+  }
+
+  /** What stands in for an answer that takes too long: the one before it while that is recent, marked with `isLate`. */
+  function giveUpWaiting(check) {
+    check.isLate = true;
+    if (!reportedSlowDisk) logWarn('Disk space probe did not answer in time');
+    reportedSlowDisk = true;
+    const isRecent = newestDiskAnswer && now() - newestDiskAnswer.at <= LATE_DISK_ANSWER_MS;
+    return isRecent ? { ...newestDiskAnswer.result, isLate: true } : buildUnknownDiskSpaceResult();
+  }
+
   /**
-   * One request at a time: a volume that hangs must not take every file thread of the app. Who waits
-   * for it hears that the space is not known when the limit is over.
+   * One request at a time: a volume that hangs must not take every file thread of the app. Nobody
+   * waits for it longer than the limit.
    */
   async function checkDiskSpace() {
-    inFlightDiskCheck ||= probeDiskSpace().finally(() => { inFlightDiskCheck = null; });
+    inFlightDiskCheck ||= startDiskCheck();
+    const check = inFlightDiskCheck;
     let timer;
     try {
       return await Promise.race([
-        inFlightDiskCheck,
-        new Promise((resolve) => {
-          timer = setTimeout(() => {
-            reportDiskProblem('Disk space probe did not answer in time');
-            resolve(buildUnknownDiskSpaceResult());
-          }, DISK_CHECK_LIMIT_MS);
-        }),
+        check.answer,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(giveUpWaiting(check)), DISK_CHECK_LIMIT_MS); }),
       ]);
     } finally {
       clearTimeout(timer);

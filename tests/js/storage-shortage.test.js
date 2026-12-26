@@ -40,7 +40,7 @@ function createHarness(t, { availableBytes = 0, overrides = {} } = {}) {
         disk.checks += 1;
         if (disk.fails) throw new Error('no answer');
         if (disk.hangs) await (disk.waitFor || new Promise(() => {}));
-        return { success: true, availableBytes: disk.availableBytes, level: null };
+        return { success: true, availableBytes: disk.availableBytes, level: null, ...(disk.isLate && { isLate: true }) };
       },
       getQuitWorkflowPromise: () => workflow,
       setQuitWorkflowPromise: (value) => { workflow = value; },
@@ -182,6 +182,7 @@ test('what is not known is neither full nor safe', async (t) => {
     'no free space in the answer': { availableBytes: undefined },
     'free space as text': { availableBytes: '0' },
     'a check that fails': { fails: true },
+    'an answer from before the recording ended': { isLate: true },
   })) {
     await checkBothWays(t, name, { disk, capture: {} }, {}); // eslint-disable-line no-await-in-loop
   }

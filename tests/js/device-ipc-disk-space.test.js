@@ -52,7 +52,7 @@ function createTempRecordingsRoot() {
   return { root, recordingsDir };
 }
 
-function createDiskProbeService({ recordingsDir, statfs, logWarn, files = fs }) {
+function createDiskProbeService({ recordingsDir, statfs, logWarn, files = fs, now }) {
   return createDeviceIpc({
     app: {
       getPath: () => path.dirname(recordingsDir),
@@ -75,8 +75,93 @@ function createDiskProbeService({ recordingsDir, statfs, logWarn, files = fs }) 
     MACOS_PERMISSION_CHECK_TIMEOUT_MS: 1000,
     statfs,
     logWarn,
+    now,
   });
 }
+
+/** Checks of a volume that answers when the test says so, on a made-up clock. */
+function createSlowVolume(t, { isRunning = false } = {}) {
+  if (!isRunning) t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { root, recordingsDir } = createTempRecordingsRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const requests = [];
+  const warnings = [];
+  const service = createDiskProbeService({
+    recordingsDir,
+    files: { ...fs, promises: { ...fs.promises, access: async () => {} } },
+    logWarn: (...args) => warnings.push(args.join(' ')),
+    statfs: () => new Promise((resolve, reject) => { requests.push({ resolve, reject }); }),
+  });
+  const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await Promise.resolve(); }; // eslint-disable-line no-await-in-loop
+  return {
+    requests,
+    warnings,
+    wait: async (seconds) => { t.mock.timers.tick(seconds * 1000); await settle(); },
+    answer: async (kilobytes) => { requests.at(-1).resolve({ bavail: kilobytes, bsize: 1024 }); await settle(); },
+    fail: async () => { requests.at(-1).reject(new Error('device not ready')); await settle(); },
+    /** One check, which must end after at most two seconds. The volume answers it at once with `kilobytes`. */
+    check: async (kilobytes) => {
+      let result = null;
+      service.checkDiskSpace().then((value) => { result = value; });
+      await settle();
+      if (kilobytes) requests.at(-1).resolve({ bavail: kilobytes, bsize: 1024 });
+      await settle();
+      t.mock.timers.tick(2000);
+      await settle();
+      return result && { availableBytes: result.availableBytes, isLate: Boolean(result.isLate) };
+    },
+  };
+}
+
+const UNKNOWN = { availableBytes: -1, isLate: false };
+
+test('a volume that needs more than two seconds is known from its last answer', async (t) => {
+  const volume = createSlowVolume(t);
+  assert.deepEqual(await volume.check(), UNKNOWN);
+  for (const kilobytes of [5, 4, 3]) {
+    await volume.wait(1);
+    await volume.answer(kilobytes);
+    await volume.wait(27);
+    assert.deepEqual(await volume.check(), { availableBytes: kilobytes * 1024, isLate: true }); // eslint-disable-line no-await-in-loop
+  }
+  assert.equal(volume.requests.length, 4, 'each check asks anew');
+  assert.deepEqual(volume.warnings, ['Disk space probe did not answer in time']);
+});
+
+test('a kept answer is not used after 90 seconds, and not after a newer request failed', async (t) => {
+  const volume = createSlowVolume(t);
+  await volume.check();
+  await volume.answer(5);
+  await volume.wait(88);
+  assert.deepEqual(await volume.check(), { availableBytes: 5120, isLate: true });
+  await volume.wait(1);
+  assert.deepEqual(await volume.check(), UNKNOWN, 'the volume does not answer any more');
+  await volume.answer(5);
+  await volume.check();
+  await volume.fail();
+  assert.equal((await volume.check()).availableBytes, -1);
+});
+
+test('a slow volume is written to the log once, also when its late answers fail, and again after it was fast', async (t) => {
+  const slow = 'Disk space probe did not answer in time';
+  const failed = 'Disk space probe failed: device not ready';
+  const volume = createSlowVolume(t);
+  for (let round = 0; round < 3; round += 1) {
+    await volume.check(); // eslint-disable-line no-await-in-loop
+    await volume.fail(); // eslint-disable-line no-await-in-loop
+  }
+  assert.deepEqual(volume.warnings, [slow, failed]);
+
+  const other = createSlowVolume(t, { isRunning: true });
+  await other.check();
+  await other.answer(5);
+  await other.check();
+  await other.answer(5);
+  assert.deepEqual(other.warnings, [slow]);
+  assert.deepEqual(await other.check(6), { availableBytes: 6144, isLate: false });
+  await other.check();
+  assert.deepEqual(other.warnings, [slow, slow]);
+});
 
 function rootPlaceholder() {
   return path.join(os.tmpdir(), 'avanevis-unused-backend');

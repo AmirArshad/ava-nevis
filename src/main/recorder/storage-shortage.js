@@ -73,8 +73,9 @@ function createStorageShortage({ fs, path, readDisk }) {
   }
 
   async function measure(captureDir) {
-    const availableBytes = (await readDisk())?.availableBytes;
-    if (!(availableBytes >= 0)) return {};
+    const { availableBytes, isLate } = await readDisk() || {};
+    // A late answer is from before the recording ended, so it does not say what is free now.
+    if (!(availableBytes >= 0) || isLate) return {};
     const tracks = readTracks(JSON.parse(await fs.promises.readFile(path.join(captureDir, 'manifest.json'), 'utf8')));
     if (!tracks) return {};
     const overwritten = tracks.saved.length > 1 ? [...HALF_FINISHED, HALF_FINISHED_DESKTOP] : HALF_FINISHED;
