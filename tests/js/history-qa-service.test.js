@@ -2465,3 +2465,16 @@ test('Chat blocks a model whose runtime needs Repair before creating a thread, r
   assert.equal(healthyRes.status, 'answered');
   await healthy.handlers.get('unload-history-qa-model')({});
 });
+
+test('the delete question can ask for citations without repairing Chat', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-read-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const h = makeQaHarness({ tmpDir });
+  const chat = path.join(tmpDir, 'chat');
+  fs.mkdirSync(chat, { recursive: true });
+  fs.writeFileSync(path.join(chat, 'threads.json'), '{bad');
+  const reply = await h.handlers.get('list-chat-threads')({}, { readOnly: true });
+  assert.equal(reply.threads, null);
+  assert.deepEqual(fs.readdirSync(chat), ['threads.json']);
+  assert.equal(fs.readFileSync(path.join(chat, 'threads.json'), 'utf8'), '{bad');
+});

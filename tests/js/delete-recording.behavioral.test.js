@@ -188,7 +188,7 @@ test('one checked recording is named too, and several are counted', async () => 
   assert.deepEqual(plain(questions).map(({ title }) => title), ['Delete "C"?', 'Delete 2 recordings?']);
 });
 
-test('the question says that Chat keeps its quotes only when Chat cites one of the recordings', async () => {
+test('the question says that Chat keeps its quotes when citations are present or unknown', async () => {
   const cited = async (options, ...checked) => {
     const { page, check, questions } = history({ answer: () => 'cancel', ...options });
     check(...checked);
@@ -200,7 +200,7 @@ test('the question says that Chat keeps its quotes only when Chat cites one of t
   assert.deepEqual(await cited({ threads }, 'b'), SENTENCE);
   assert.deepEqual(await cited({ threads }, 'a', 'b'), SENTENCE);
   assert.deepEqual(await cited({ threads }, 'a', 'c'), []);
-  assert.deepEqual(await cited({ threads: null }, 'b'), [], 'not known');
+  assert.deepEqual(await cited({ threads: null }, 'b'), SENTENCE, 'not known');
 });
 
 test('the question also opens when Chat does not answer', async () => {
@@ -208,8 +208,23 @@ test('the question also opens when Chat does not answer', async () => {
     const { page, questions } = history({ answer: () => 'cancel' });
     page.window.electronAPI.listChatThreads = listChatThreads;
     await page.deleteMeetingHandler('b');
-    assert.deepEqual(plain(questions[0].message), [PERMANENT]);
+    assert.deepEqual(plain(questions[0].message), [PERMANENT, 'Answers in Chat keep the words they quoted.']);
   }
+});
+
+test('a late Chat error after Cancel leaves the question answered and uses a read-only lookup', async () => {
+  const { page, questions } = history({ answer: () => 'cancel' });
+  let rejectLookup;
+  let options;
+  page.window.electronAPI.listChatThreads = (value) => {
+    options = value;
+    return new Promise((resolve, reject) => { rejectLookup = reject; });
+  };
+  await page.deleteMeetingHandler('b');
+  rejectLookup(new Error('late'));
+  await new Promise(setImmediate);
+  assert.deepEqual(plain(options), { readOnly: true });
+  assert.equal(questions.length, 1);
 });
 
 test('the delete takes exactly the recordings that the question named', async () => {
@@ -246,7 +261,12 @@ test('files that are still there are counted after a delete that succeeded', asy
   assert.deepEqual(await single(left(1)), ['Deleted. 1 file is in use and will be removed later.']);
   assert.deepEqual(await single(left(2)), ['Deleted. 2 files are in use and will be removed later.']);
   assert.deepEqual(await single(left(0, 1)), ['Deleted. 1 file is in use and stays on this computer.']);
-  assert.deepEqual(await single(async () => ({ success: true, filesLeft: null, filesKept: null, filesShared: null })), []);
+  const unknown = history({ answers: { a: left(null, null) } });
+  let refreshed = 0;
+  unknown.page.refreshHistoryAttention = () => { refreshed += 1; };
+  await unknown.page.deleteMeetingHandler('a');
+  assert.match(unknown.alerts[0][0], /deleted from History.*some files may still be on this computer/i);
+  assert.equal(refreshed, 1);
 
   const bulk = history({ answers: { a: left(1), b: left(2) } });
   bulk.check('a', 'b', 'c');

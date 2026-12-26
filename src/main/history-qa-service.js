@@ -434,9 +434,9 @@ function createHistoryQaService(deps) {
       return cancelActiveQuestion('Response generation was stopped.');
     });
 
-    ipcMain.handle('list-chat-threads', async (event) => {
+    ipcMain.handle('list-chat-threads', async (event, options) => {
       assertTrustedRendererSender(event);
-      const threads = await chatThreadStore.listThreads();
+      const threads = await chatThreadStore.listThreads({ readOnly: options?.readOnly === true });
       return { threads };
     });
 

@@ -27,8 +27,8 @@ test('several recordings are counted', () => {
   assert.deepEqual(message, ['Their audio, transcripts and summaries are deleted from this computer permanently. This cannot be undone.']);
 });
 
-test('Chat is mentioned only when it is known to cite a recording', () => {
-  for (const citedInChat of [false, null, undefined]) assert.equal(describeDeleteQuestion({ titles: ['A'], citedInChat }).message.length, 1);
+test('Chat is mentioned unless it is known to have no quotes', () => {
+  for (const citedInChat of [null, undefined]) assert.equal(describeDeleteQuestion({ titles: ['A'], citedInChat }).message.length, 2);
   const threads = [{ citedMeetingIds: ['1'] }, { citedMeetingIds: [] }];
   assert.equal(isCitedInChat(threads, [1]), true);
   assert.equal(isCitedInChat(threads, ['10']), false);
@@ -39,7 +39,9 @@ test('Chat is mentioned only when it is known to cite a recording', () => {
 
 test('files that are left are one sentence about all deletes', () => {
   const left = (filesLeft, filesKept = 0) => ({ success: true, filesLeft, filesKept, filesShared: 1 });
-  assert.equal(describeFilesLeft([left(0), { success: true }, undefined, left(null, null)]), null);
+  for (const unknown of [left(null), left(0, null)]) {
+    assert.match(describeFilesLeft([left(0), unknown]), /2 recordings.*History.*some files may still be on this computer/i);
+  }
   assert.equal(describeFilesLeft([left(1), left(0)]), 'Deleted. 1 file is in use and will be removed later.');
   assert.equal(describeFilesLeft([left(1), left(2)]), 'Deleted. 3 files are in use and will be removed later.');
   assert.equal(describeFilesLeft([left(1), left(0, 1)]), 'Deleted. 2 files are in use and stay on this computer.');

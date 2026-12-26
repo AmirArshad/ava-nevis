@@ -15,12 +15,12 @@
   };
   const CHAT_KEEPS_WORDS = 'Answers in Chat keep the words they quoted.';
 
-  /** `titles` are those of the recordings that the answer is about. `citedInChat` is null when it is not known. */
+  /** `titles` are those of the recordings that the answer is about. `citedInChat` is null when it is not known: then Chat is named too. */
   function describeDeleteQuestion({ titles, citedInChat = null }) {
     const one = titles.length === 1;
     return {
       title: one ? `Delete "${String(titles[0] || '').trim() || 'Recording without a title'}"?` : `Delete ${titles.length} recordings?`,
-      message: [one ? WHAT_HAPPENS.one : WHAT_HAPPENS.several, ...(citedInChat === true ? [CHAT_KEEPS_WORDS] : [])],
+      message: [one ? WHAT_HAPPENS.one : WHAT_HAPPENS.several, ...(citedInChat === false ? [] : [CHAT_KEEPS_WORDS])],
       actions: [{ id: 'cancel', label: 'Cancel', kind: 'secondary' }, { id: 'delete', label: 'Delete', kind: 'danger' }],
       cancelId: 'cancel',
     };
@@ -35,9 +35,14 @@
 
   /**
    * `outcomes` are the replies of the deletes that succeeded. Returns the sentence about files that are still
-   * there, or null when none is, or nothing is known. With `someFailed` it says how many recordings it is about.
+   * there, or null when none is. A count of null is not known, and is said so. With `someFailed` it says how many
+   * recordings it is about.
    */
   function describeFilesLeft(outcomes, { someFailed = false } = {}) {
+    if (outcomes.some((outcome) => outcome?.filesLeft === null || outcome?.filesKept === null)) {
+      const what = outcomes.length > 1 ? `${outcomes.length} recordings ` : someFailed ? '1 recording ' : '';
+      return `Deleted ${what}from History. Some files may still be on this computer.`;
+    }
     const sum = (key) => outcomes.reduce((total, outcome) => total + (outcome?.[key] || 0), 0);
     const kept = sum('filesKept');
     const count = sum('filesLeft') + kept;

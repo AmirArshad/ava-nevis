@@ -337,7 +337,8 @@ function createChatThreadStore(deps) {
     }
   }
 
-  async function readStoreUnsafe() {
+  /** With `readOnly` a damaged file stays as it is, and the answer is null. */
+  async function readStoreUnsafe({ readOnly = false } = {}) {
     const targetPath = getThreadsPath();
     let rawText;
     try {
@@ -353,6 +354,7 @@ function createChatThreadStore(deps) {
         throw new Error('Invalid chat thread store structure.');
       }
     } catch (_error) {
+      if (readOnly) return null;
       const backupPath = path.join(getChatDir(), `threads.corrupt.${Date.now()}.json`);
       // Never replace the original unless the corrupt file was safely moved.
       await fs.promises.rename(targetPath, backupPath);
@@ -364,10 +366,11 @@ function createChatThreadStore(deps) {
     return { schemaVersion: SCHEMA_VERSION, threads };
   }
 
-  function listThreads() {
+  /** The chats, newest first. With `readOnly` nothing is repaired, and a damaged file gives null. */
+  function listThreads({ readOnly = false } = {}) {
     return enqueueMutation(async () => {
-      const store = await readStoreUnsafe();
-      return sortThreadsNewestFirst(store.threads).map(summarizeThread);
+      const store = await readStoreUnsafe({ readOnly });
+      return store && sortThreadsNewestFirst(store.threads).map(summarizeThread);
     });
   }
 

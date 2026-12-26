@@ -97,6 +97,9 @@ test('chat thread store backs up corrupt threads.json and serializes concurrent 
   fs.mkdirSync(store.getChatDir(), { recursive: true });
   fs.writeFileSync(store.getThreadsPath(), '{broken json!!!', 'utf8');
 
+  assert.equal(await store.listThreads({ readOnly: true }), null);
+  assert.deepEqual(fs.readdirSync(store.getChatDir()), ['threads.json']);
+  assert.equal(fs.readFileSync(store.getThreadsPath(), 'utf8'), '{broken json!!!');
   assert.deepEqual(await store.listThreads(), []);
   const files = fs.readdirSync(store.getChatDir());
   assert.ok(files.some((name) => /^threads\.corrupt\.\d+\.json$/.test(name)));

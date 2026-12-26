@@ -145,7 +145,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   unloadHistoryQaModel: () => ipcRenderer.invoke('unload-history-qa-model'),
   askHistory: (options = {}) => ipcRenderer.invoke('ask-history', options),
   cancelHistoryQa: () => ipcRenderer.invoke('cancel-history-qa'),
-  listChatThreads: () => ipcRenderer.invoke('list-chat-threads'),
+  listChatThreads: (options) => ipcRenderer.invoke('list-chat-threads', options),
   getChatThread: (threadId) => ipcRenderer.invoke('get-chat-thread', { threadId }),
   createChatThread: (options = {}) => ipcRenderer.invoke('create-chat-thread', options),
   renameChatThread: (threadId, title) => ipcRenderer.invoke('rename-chat-thread', { threadId, title }),

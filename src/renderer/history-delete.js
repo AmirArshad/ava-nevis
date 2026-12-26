@@ -10,7 +10,8 @@ async function lookUpCitedInChat(ids) {
   let timer;
   const late = new Promise((resolve) => { timer = setTimeout(resolve, CHAT_LOOKUP_MS, null); });
   try {
-    const reply = await Promise.race([window.electronAPI.listChatThreads(), late]);
+    // Read-only: a question that may be cancelled does not repair the chats on disk.
+    const reply = await Promise.race([window.electronAPI.listChatThreads({ readOnly: true }), late]);
     return window.deleteQuestionHelpers.isCitedInChat(reply?.threads, ids);
   } catch (error) {
     console.warn('Could not look up whether Chat cites the recording:', error);
@@ -49,5 +50,5 @@ function tellFilesLeft(outcomes, options) {
   addLog(text, 'warning');
   showAppToast(text, 'info', 8000);
   // A file that stays is shown there.
-  if (outcomes.some((outcome) => outcome?.filesKept > 0)) void refreshHistoryAttention();
+  if (outcomes.some((outcome) => outcome?.filesKept > 0 || outcome?.filesKept === null)) void refreshHistoryAttention();
 }
