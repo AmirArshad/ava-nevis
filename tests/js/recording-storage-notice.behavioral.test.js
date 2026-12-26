@@ -20,9 +20,10 @@ const THIS = { startedAtIso: '2026-05-04T09:59:58.000Z', approxBytes: 900 };
 const OLDER = { startedAtIso: '2026-05-03T08:00:00.000Z', approxBytes: 500 };
 
 /** The Record screen while it records session 4. `recovery` is what main says about interrupted recordings. */
-function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recordShown = true, recovery = { status: 'idle', candidates: [] } } = {}) {
+function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recordShown = true, recovery = { status: 'idle', candidates: [] }, missing = [] } = {}) {
   const send = {};
   const toasts = [];
+  let recoveries = 0;
   const main = { stop, recovery, claimed: false };
   const electronAPI = {
     stopRecording: async () => (typeof main.stop === 'function' ? main.stop() : main.stop),
@@ -35,7 +36,7 @@ function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recor
       if (promptEligible) main.claimed = true;
       return { failed: [], ...main.recovery, totals: { count: candidates.length, approxBytes: 900 }, promptEligible };
     },
-    recoverRecording: async () => ({ success: true }),
+    recoverRecording: async () => { recoveries += 1; return { success: true }; },
     getRecordingTimeLeft: async () => ({ success: true, secondsLeft: 30, level: 'critical', sessionId: null }),
   };
   for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingRecoveryStateChanged']) {
@@ -43,7 +44,7 @@ function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recor
     electronAPI[name] = (handler) => { handlers.push(handler); return () => {}; };
     send[name] = (payload) => handlers.forEach((handler) => handler(payload));
   }
-  const loaded = loadRendererPage({ electronAPI, globals: { setInterval: () => 1, setTimeout: () => 1 } });
+  const loaded = loadRendererPage({ electronAPI, missing, globals: { setInterval: () => 1, setTimeout: () => 1 } });
   const { page, run, set, document, byId } = loaded;
   for (const name of ['button-icon', 'button-text']) {
     const part = document.createElement('span');
@@ -51,6 +52,7 @@ function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recor
     byId('record-btn').append(part);
   }
   if (recordShown) byId('record-tab').classList.add('active');
+  byId('recording-recovery-modal').classList.add('hidden');
   page.registerCleanup = () => {};
   page.showQuestionDialog = async () => 'discard';
   page.showAppToast = (message, variant) => { toasts.push([variant, message]); };
@@ -71,6 +73,14 @@ function open({ stop = REPLY, cancel = { success: true, cancelled: true }, recor
     /** The words of the notice, without its button. */
     text: () => (dismiss() ? lines.storage.textContent.replace(dismiss().textContent, '') : lines.storage.textContent),
     announced: () => announced,
+    /** Whether the recovery question is open. */
+    asks: () => !byId('recording-recovery-modal').classList.contains('hidden'),
+    /** The button of the recovery banner, or null when the user cannot use it. */
+    recover: () => {
+      const button = byId('recording-recovery-banner-primary');
+      return byId('recording-recovery-banner').hidden || button.hidden || button.disabled ? null : button;
+    },
+    recoveries: () => recoveries,
     logged: (text) => byId('progress-log').textContent.includes(text),
     state: () => run('recordingState'),
     stop: async () => { await page.stopRecording(); await settle(); },
@@ -227,4 +237,79 @@ test('the notice goes when its own recording was recovered, and not before', asy
   await early.stop();
   await early.recovery('error', [OLDER], { failed: [{ candidateIndex: 0, code: 'RECOVERY_FAILED' }] });
   assert.equal(early.text(), '', 'its own recovery succeeded');
+});
+
+test('the notice stands in for the recovery question, and the banner is the way back to the audio', async () => {
+  const page = open();
+  await page.stop();
+  await page.recovery('discovering', []);
+  await page.recovery('available', [THIS]);
+  assert.deepEqual([page.text(), page.asks(), page.recover().textContent], [SAFE, false, 'Recover']);
+
+  // Without enough space the recovery fails, and the banner offers it again.
+  page.recover().click();
+  await settle();
+  await page.recovery('recovering', [THIS]);
+  assert.deepEqual([page.recoveries(), page.text(), page.asks()], [1, SAFE, false]);
+  await page.recovery('error', [THIS], { failed: [{ candidateIndex: 0, code: 'RECOVERY_FAILED' }] });
+  assert.deepEqual([page.text(), page.asks(), page.recover().textContent], [SAFE, false, 'Retry']);
+  await page.recovery('available', [THIS]);
+  assert.deepEqual([page.text(), page.asks(), page.recover().textContent], [SAFE, false, 'Recover']);
+
+  page.recover().click();
+  await settle();
+  await page.recovery('recovering', [THIS]);
+  await page.recovery('idle', []);
+  assert.deepEqual([page.recoveries(), page.text(), page.asks(), page.recover()], [2, '', false, null]);
+});
+
+test('the notice also comes before the question when main lists the capture before it answers', async () => {
+  let answer;
+  const stopped = open({ stop: () => new Promise((resolve) => { answer = resolve; }) });
+  const stop = stopped.page.stopRecording();
+  await stopped.recovery('available', [THIS]);
+  assert.equal(stopped.asks(), false, 'the screen is still busy');
+  answer(REPLY);
+  await stop;
+  await settle();
+
+  const failed = open();
+  await failed.recovery('available', [THIS]);
+  await failed.fail();
+  for (const page of [stopped, failed]) assert.deepEqual([page.text(), page.asks(), Boolean(page.recover())], [SAFE, false, true]);
+});
+
+test('the question that the notice stood in for does not come later, and the banner stays', async () => {
+  const page = open();
+  await page.stop();
+  await page.recovery('available', [THIS]);
+  page.dismiss().click();
+  page.page.setRecordingState('idle');
+  await page.recovery('available', [THIS]);
+  assert.deepEqual([page.text(), page.asks(), Boolean(page.recover())], ['', false, true]);
+
+  page.set({ activeRecordingSessionId: 5 });
+  page.page.setRecordingState('recording');
+  assert.equal(page.recover(), null);
+  page.page.setRecordingState('idle');
+  await settle();
+  assert.deepEqual([page.asks(), Boolean(page.recover())], [false, true]);
+});
+
+test('the question opens as before where no notice promises the audio, and where the banner is not there', async () => {
+  const other = open({ stop: { ...REPLY, storageFull: undefined } });
+  const unsafe = open({ stop: { ...REPLY, audioSafe: false } });
+  const noBanner = open({ missing: ['recording-recovery-banner'] });
+  for (const [page, words] of [[other, ''], [unsafe, FULL], [noBanner, SAFE]]) {
+    await page.stop();
+    await page.recovery('available', [THIS]);
+    assert.deepEqual([page.text(), page.asks()], [words, true]);
+  }
+
+  // One that waits behind a recording still opens when the recording is over.
+  const queued = open();
+  await queued.recovery('available', [OLDER]);
+  assert.equal(queued.asks(), false);
+  queued.page.setRecordingState('idle');
+  assert.equal(queued.asks(), true);
 });

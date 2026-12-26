@@ -4,8 +4,9 @@
 const CAPTURE_BEFORE_START_MS = 2 * 60 * 1000;
 
 /**
- * The notice that is shown: `since`, from when on its capture can have been created, and `capture`,
- * the start of that capture in the list of interrupted recordings, or null until it is listed.
+ * The notice that is shown: `since`, from when on its capture can have been created, `capture`, the
+ * start of that capture in the list of interrupted recordings, or null until it is listed, and
+ * `promisesRecovery`, whether it says that the audio can be recovered.
  */
 let storageNotice = null;
 let storageNoticeListens = false;
@@ -19,7 +20,9 @@ function reportStorageFailure(failure, logText) {
   if (!words) return false;
   // Without a known start no capture is taken for its own, and the notice stays until it is dismissed.
   const since = Number.isFinite(recordingStartTime) ? recordingStartTime - CAPTURE_BEFORE_START_MS : Infinity;
-  // First, because this also takes the storage alert of the recording away.
+  // Before the screen is idle, because the recovery question can be waiting for that.
+  storageNotice = { since, capture: null, promisesRecovery: failure.audioSafe === true };
+  // Before the words, because this takes the storage alert of the recording away.
   setRecordingState('idle');
   addLog(logText, 'error');
   const text = document.createElement('span');
@@ -29,10 +32,21 @@ function reportStorageFailure(failure, logText) {
   const notice = document.createElement('div');
   notice.className = 'record-storage-unsaved';
   notice.append(text, dismiss);
-  storageNotice = { since, capture: null };
   setRecordCardLine('storage', notice);
   if (!document.getElementById('record-tab')?.classList.contains('active')) showRecordingAlert(words);
   followStorageNoticeRecovery();
+  return true;
+}
+
+/**
+ * Whether the notice stands in for the recovery question. It says the same and what to do first, and
+ * the banner has the button, so the question then counts as asked until the next launch. Without the
+ * banner, or without the promise in the notice, the question is the only way back to the audio.
+ */
+function standsInForRecoveryQuestion() {
+  if (!storageNotice?.promisesRecovery || !recoveryBannerEl || recoveryBannerEl.hidden || recoveryBannerPrimary?.hidden !== false) return false;
+  recoveryPromptClaimHeld = false;
+  recoveryState = { ...recoveryState, promptEligible: false };
   return true;
 }
 

@@ -83,6 +83,7 @@ function applyRecoveryPromptView() {
     }
     return;
   }
+  if (typeof standsInForRecoveryQuestion === 'function' && standsInForRecoveryQuestion()) return;
   openRecoveryPrompt(view);
 }
 
