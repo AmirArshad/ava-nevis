@@ -3,19 +3,19 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
+const { FORMATS, createAudioConverter } = require('./audio-import/convert');
 
 // Import staging is nested so the recording scanner cannot discover unfinished files.
 function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffmpegPath,
-  finalizeRecordingTranscription, validateImportSelection, assertTrustedRendererSender, sendToRenderer, isQuitCommitted }) {
+  finalizeRecordingTranscription, validateImportSelection, assertTrustedRendererSender, sendToRenderer, isQuitCommitted, conversion }) {
+  const converter = createAudioConverter({ ffmpegPath, ...conversion });
   let selected = null;
   let active = null;
   let picking = false;
   let pickerGeneration = 0;
   const activeStagingDirs = new Set();
   const prefix = '.audio-import-';
-  const formats = { '.wav': 'wav', '.mp3': 'mp3', '.opus': 'ogg' };
 
   async function cleanupStaging() {
     const root = getRecordingsDir();
@@ -48,50 +48,9 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     if (generation !== pickerGeneration || isQuitCommitted()) return { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.' };
     if (result.canceled || !result.filePaths || result.filePaths.length !== 1) return { success: false, canceled: true };
     const source = result.filePaths[0];
-    if (!formats[path.extname(source).toLowerCase()]) return { success: false, error: 'Choose an MP3, WAV or Opus file.' };
+    if (!FORMATS[path.extname(source).toLowerCase()]) return { success: false, error: 'Choose an MP3, WAV or Opus file.' };
     selected = source;
     return { success: true, name: path.basename(source) };
-  }
-
-  async function convert(source, output, operation) {
-    const ext = path.extname(source).toLowerCase();
-    const stat = await fs.promises.stat(source);
-    if (!stat.isFile() || !stat.size) {
-      throw Object.assign(new Error('Could not decode the selected audio.'), { code: 'IMPORT_INVALID_AUDIO' });
-    }
-    if (operation.cancelled) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
-    return new Promise((resolve, reject) => {
-      let progress = '';
-      let diagnostic = '';
-      const child = spawn(ffmpegPath, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-xerror',
-        '-protocol_whitelist', 'file,pipe', '-f', formats[ext],
-        ...(ext === '.opus' ? ['-c:a', 'opus'] : []), '-i', source,
-        '-map', '0:a:0', '-vn', '-c:a', 'libopus', '-f', 'opus', '-y',
-        '-progress', 'pipe:1', output], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-      operation.child = child;
-      child.stdout.on('data', (data) => { progress = (progress + data.toString()).slice(-16384); });
-      child.stderr.on('data', (data) => { diagnostic = (diagnostic + data.toString()).slice(-4096); });
-      child.once('error', () => {
-        operation.child = null;
-        reject(Object.assign(new Error('The audio decoder could not start.'), { code: 'IMPORT_DECODER_UNAVAILABLE' }));
-      });
-      child.once('close', async (code) => {
-        operation.child = null;
-        if (operation.cancelled) return reject(Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' }));
-        const times = [...progress.matchAll(/^out_time_us=(\d+)$/gm)];
-        const duration = times.length ? Number(times[times.length - 1][1]) / 1000000 : 0;
-        try {
-          if (code !== 0 || !duration) {
-            if (/no space left on device|disk full/i.test(diagnostic)) throw Object.assign(new Error('Not enough disk space to import audio.'), { code: 'ENOSPC' });
-            throw Object.assign(new Error('Could not decode the selected audio.'), { code: 'IMPORT_INVALID_AUDIO' });
-          }
-          const outputStat = await fs.promises.stat(output);
-          if (!outputStat.size) throw Object.assign(new Error('Could not decode the selected audio.'), { code: 'IMPORT_INVALID_AUDIO' });
-          resolve(duration);
-        } catch (error) { reject(error); }
-      });
-      if (operation.cancelled) child.kill();
-    });
   }
 
   async function start(options = {}) {
@@ -143,7 +102,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         await fs.promises.mkdir(candidateStaging);
         staging = candidateStaging;
         const output = path.join(staging, 'audio.opus');
-        const duration = await convert(source, output, operation);
+        const duration = await converter.convert(source, output, operation);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
         await validateImportSelection(validationOptions);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
@@ -167,6 +126,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
           selected = null;
           return { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.' };
         }
+        if (error.refusal) return { success: false, code: error.code, error: error.message };
         const messages = {
           ENOSPC: 'Not enough disk space to import audio.',
           IMPORT_SETUP_REQUIRED: 'The selected transcription engine or model needs setup in Settings.',
@@ -198,7 +158,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     if (active.phase === 'saving') return { success: false, code: 'IMPORT_COMMITTING' };
     selected = null;
     active.cancelled = true;
-    if (active.child) active.child.kill();
+    if (active.child) active.child.kill('SIGKILL');
     await active.promise;
     return { success: true };
   }

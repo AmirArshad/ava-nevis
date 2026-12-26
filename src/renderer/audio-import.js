@@ -49,6 +49,9 @@ function createImportTagOptions() {
   return [noneOption, ...tagOptions];
 }
 
+// The same file will not get through these a second time.
+const IMPORT_FILE_LIMIT_CODES = Object.freeze(['IMPORT_SAMPLE_RATE', 'IMPORT_TOO_LONG', 'IMPORT_TOO_LARGE']);
+
 function getImportFailureText(result, { invalidAudio, setupRequired }) {
   return result?.code === 'ENOSPC' ? 'Not enough free disk space to save this recording. Free up space, then try again.'
     : invalidAudio ? 'AvaNevis couldn’t read audio from this file. Choose another MP3, WAV or Opus file.'
@@ -249,8 +252,9 @@ function setupAudioImport() {
       const setupRequired = result?.code === 'IMPORT_SETUP_REQUIRED';
       status.classList.add('is-error');
       status.textContent = getImportFailureText(result, { invalidAudio, setupRequired });
-      retry.textContent = invalidAudio ? 'Choose another file' : 'Try again';
-      retry.dataset.choose = String(invalidAudio); retry.hidden = setupRequired;
+      const chooseAnother = invalidAudio || IMPORT_FILE_LIMIT_CODES.includes(result?.code);
+      retry.textContent = chooseAnother ? 'Choose another file' : 'Try again';
+      retry.dataset.choose = String(chooseAnother); retry.hidden = setupRequired;
       if (another) another.hidden = true;
       (retry.hidden ? cancel : retry).focus(); return;
     }
