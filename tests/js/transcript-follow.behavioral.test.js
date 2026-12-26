@@ -354,6 +354,7 @@ test('in a narrow window nothing scrolls by itself, and "Follow playback" is the
   view.sight(0.1, 300);
   assert.equal(view.follow.hidden, true, 'a long segment is in sight with a part of it');
   view.sight(0);
+  Object.assign(view.audio, { paused: true, ended: true });
   view.audio.fire('ended');
   assert.deepEqual([view.follow.hidden, view.shown.length, view.scrolls.length], [true, 1, 0]);
 });
@@ -405,10 +406,20 @@ test('a voice sample marks nothing, scrolls nothing and does not turn following 
   assert.deepEqual([view.current(), view.scrolls], [[1], []], 'and after it');
   view.next.click();
   assert.deepEqual([view.current(), view.audio.currentTime], [[2], 30], 'a step goes on from the recording');
-  await view.sample(90);
-  Object.assign(view.audio, { paused: true, ended: true });
-  view.audio.fire('ended');
-  assert.deepEqual(view.current(), [2], 'a sample that reached the end of the file');
+});
+
+test('Play and Next go on from the recording after a sample', async () => {
+  const view = await open({ transcript: timed(40) });
+  await view.press();
+  view.play(300);
+  const preview = await view.sample(20);
+  view.play(23);
+  preview.click();
+  view.audio.fire('seeked');
+  view.scrolls.length = 0;
+  await view.press();
+  view.play(view.audio.currentTime + 1);
+  assert.deepEqual([view.audio.currentTime, view.current(), view.scrolls], [301, [29], []]);
 });
 
 test('the end of the recording clears the marks and leaves the page where it is', async () => {

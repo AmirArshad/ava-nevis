@@ -75,6 +75,8 @@ function playSpeakerSample(button, player, sample, updateButton) {
   const rawEndSec = Number.isFinite(sample.endSec) && sample.endSec > sample.startSec
     ? sample.endSec : sample.startSec + 5;
   const endSec = Math.min(rawEndSec, sample.startSec + MAX_SPEAKER_SAMPLE_PLAYBACK_SEC);
+  // The recording plays through the same element. It waits here, paused, and is put back when the sample ends.
+  const recordingSeconds = player.currentTime;
   const stop = () => {
     stopSpeakerPreview = null;
     pendingAudioSeekCleanup?.();
@@ -85,9 +87,11 @@ function playSpeakerSample(button, player, sample, updateButton) {
     player.removeEventListener('error', stop);
     player.pause();
     player.playbackRate = player.defaultPlaybackRate; // The speed that was chosen for the recording.
+    if (player.currentTime !== recordingSeconds) player.currentTime = recordingSeconds;
     updateButton(false);
   };
   stop.player = player;
+  stop.recordingSeconds = recordingSeconds;
   const onTime = () => {
     if (player.currentTime >= endSec) stop();
   };

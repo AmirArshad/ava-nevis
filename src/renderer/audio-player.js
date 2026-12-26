@@ -196,10 +196,12 @@ function setupCustomAudioPlayer() {
 
   // Seeking (click + drag on the track)
   let scrubbing = false;
+  const endSample = () => { if (isSamplePlaying()) stopSpeakerPreview(); };
   const seekTo = (seconds) => {
+    endSample(); // The slider moves the recording.
     audio.currentTime = Math.max(0, Math.min(audio.duration, seconds));
     updateProgress();
-    if (!isSamplePlaying()) window.__transcriptFollow.moved(audio.currentTime);
+    window.__transcriptFollow.moved(audio.currentTime);
   };
   const seekFromEvent = (e) => {
     const rect = track.getBoundingClientRect();
@@ -217,6 +219,7 @@ function setupCustomAudioPlayer() {
 
   const seekBySeconds = (deltaSeconds) => {
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    endSample();
     seekTo(audio.currentTime + deltaSeconds);
   };
 
@@ -303,7 +306,7 @@ function setupCustomAudioPlayer() {
   /** Whether the recording itself plays, and where. A voice sample on the same element is not the recording. */
   window.__getRecordingPlayback = () => ({
     playing: !audio.paused && !audio.ended && !audio.error && !isSamplePlaying(),
-    seconds: audio.currentTime || 0,
+    seconds: (isSamplePlaying() ? stopSpeakerPreview.recordingSeconds : audio.currentTime) || 0,
   });
 
   // Sync & reset hooks used by audio seeking / setMeetingAudioSource()

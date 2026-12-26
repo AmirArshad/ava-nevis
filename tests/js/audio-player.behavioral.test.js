@@ -221,6 +221,84 @@ test('a voice sample plays at 1 and gives the chosen speed back, however it ends
   }
 });
 
+test('after a voice sample the recording is where it was, paused, however the sample ends', async () => {
+  const ways = {
+    'its end': (view) => view.audio.at(30),
+    'a second click': (view, sample) => sample.click(),
+    'the button of the player': (view) => view.press(),
+    'an error': (view) => view.audio.fail({ code: 3, message: '' }),
+    'the speaker question or the names being closed': (view) => view.run('stopSpeakerPreview')(),
+  };
+  for (const [way, leave] of Object.entries(ways)) {
+    for (const wasPlaying of [false, true]) {
+      const view = player();
+      view.open();
+      await view.press();
+      view.audio.at(1800);
+      if (!wasPlaying) await view.press();
+      const moves = [];
+      view.page.__transcriptFollow.moved = (seconds) => moves.push(seconds);
+      const sample = view.sample();
+      sample.click();
+      await settle();
+      view.audio.at(25);
+      assert.deepEqual(view.playback(), { playing: false, seconds: 1800 }, `${way}: while it plays`);
+      await leave(view, sample);
+      view.audio.fire('seeked');
+      assert.deepEqual(view.playback(), { playing: false, seconds: 1800 }, way);
+      assert.deepEqual([view.audio.currentTime, view.audio.paused, view.byId('cap-current').textContent, moves], [1800, true, '30:00', []], way);
+    }
+  }
+});
+
+test('a second sample, and one that never began, leave the place of the recording alone', async () => {
+  const view = player();
+  view.open();
+  view.page.seekMeetingAudio(1800);
+  view.sample().click();
+  await settle();
+  view.audio.at(25);
+  view.sample('history-speaker', 50).click();
+  await settle();
+  assert.deepEqual([view.audio.currentTime, view.playback().seconds], [50, 1800]);
+  view.audio.at(60);
+  assert.equal(view.audio.currentTime, 1800);
+  view.audio.refuse = new Error('no output');
+  view.sample().click();
+  await settle();
+  assert.deepEqual([view.audio.currentTime, view.run('stopSpeakerPreview')], [1800, null]);
+});
+
+test('a seek during a sample ends it and counts from the place of the recording', async () => {
+  const seeks = {
+    'an arrow on the slider': [(view) => view.track.fire('keydown', { key: 'ArrowRight' }), 1805],
+    'the end key': [(view) => view.track.fire('keydown', { key: 'End' }), 3723],
+    'a click on the slider': [(view) => { view.track.getBoundingClientRect = () => ({ left: 0, width: 100 }); view.track.fire('mousedown', { clientX: 50 }); }, 1861.5],
+    'a click on a time': [(view) => view.page.seekMeetingAudio(600), 600],
+  };
+  for (const [name, [seek, expected]] of Object.entries(seeks)) {
+    const view = player();
+    view.open();
+    view.page.seekMeetingAudio(1800);
+    view.sample().click();
+    await settle();
+    const moves = [];
+    view.page.__transcriptFollow.moved = (seconds) => moves.push(seconds);
+    seek(view);
+    assert.deepEqual([view.audio.currentTime, view.audio.paused, view.run('stopSpeakerPreview'), moves], [expected, true, null, [expected]], name);
+  }
+});
+
+test('another recording that is opened during a sample starts at its own beginning', async () => {
+  const view = player();
+  view.open();
+  view.page.seekMeetingAudio(1800);
+  view.sample().click();
+  await settle();
+  view.open('b.opus');
+  assert.deepEqual([view.audio.currentTime, view.playback()], [0, { playing: false, seconds: 0 }]);
+});
+
 test('one sample after another stays at 1, and a speed chosen meanwhile waits for its end', async () => {
   const view = player();
   view.open();
