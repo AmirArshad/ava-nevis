@@ -3346,3 +3346,56 @@ test('a waiting recording with speaker names or edited text waits for the user a
   harness.computeQueue.rejectAll(new Error('test teardown'));
   await assert.rejects(job);
 });
+
+test('resumePendingTranscriptions passes the lookup replacement stamp to the resumed job', async (t) => {
+  const tmpDir = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-resume-stamp-'));
+  t.after(() => realFs.rmSync(tmpDir, { recursive: true, force: true }));
+  const recDir = path.join(tmpDir, 'recordings');
+  realFs.mkdirSync(recDir, { recursive: true });
+  const audioPath = path.join(recDir, 'meeting_fresh.opus');
+  const transcriptPath = path.join(recDir, 'meeting_fresh.md');
+  realFs.writeFileSync(audioPath, 'audio');
+  realFs.writeFileSync(transcriptPath, '# Recording Awaiting Transcription\n');
+  const request = hostParakeetRequest();
+  const row = {
+    ...TRANSCRIBED_MEETING,
+    id: 'fresh-resume',
+    audioPath,
+    transcriptPath,
+    transcriptionStatus: 'pending',
+    transcriptionRequest: request,
+  };
+  const commitStamps = [];
+  const harness = createServiceHarness({
+    ...parakeetChildSeams(request, {
+      writeCandidate: async (candidatePath) => {
+        await realFs.promises.writeFile(candidatePath, '# Audio Transcript\n\n## Transcript\n\nnew transcript\n', 'utf8');
+      },
+    }),
+    app: { getPath: () => tmpDir, isPackaged: false },
+    getRecordingsDir: () => recDir,
+    fs: realFs,
+    listMeetings: async () => [row],
+    getParakeetStatusForImport: async () => ({ status: 'ready' }),
+    runWallClockComputeAction: async ({ label, action }) => {
+      if (label === 'Meeting lookup') {
+        return {
+          ...row,
+          transcriptReplacement: {
+            speakerNameCount: 0, textEdited: false, textMayBeEdited: false, textReadable: true, stamp: 'stamp-fresh-resume',
+          },
+        };
+      }
+      return action((proc) => proc, { signal: undefined });
+    },
+    commitTranscriptionAttempt: async (_meetingId, payload) => {
+      commitStamps.push(payload?.replacementStamp ?? null);
+      return { ...row, transcriptionStatus: 'completed' };
+    },
+  });
+
+  const resumed = await harness.service.resumePendingTranscriptions();
+  assert.deepEqual(resumed.meetingIds, ['fresh-resume']);
+  await harness.computeQueue.flush();
+  assert.deepEqual(commitStamps, ['stamp-fresh-resume']);
+});

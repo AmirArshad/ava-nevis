@@ -85,13 +85,15 @@ def test_a_note_that_someone_wrote_in_is_not_replaced_without_an_answer(tmp_path
     assert transcript.read_text(encoding='utf-8') == note
 
 
-def test_a_note_that_is_locked_when_the_first_transcription_ends_does_not_fail_it(tmp_path, monkeypatch):
+def test_a_note_that_is_locked_when_the_first_transcription_ends_refuses_to_replace(tmp_path, monkeypatch):
     manager, transcript = _library(tmp_path, text=build_pending_transcript_placeholder('meeting_1.opus'))
     read = Path.read_bytes
     monkeypatch.setattr(time, 'sleep', lambda _delay: None)
     monkeypatch.setattr(Path, 'read_bytes', lambda path: (_ for _ in ()).throw(PermissionError('locked'))
                         if path.name == transcript.name else read(path))
-    assert _commit(manager)['transcriptionStatus'] == 'completed'
+    with pytest.raises(TranscriptionMetadataError) as refused:
+        _commit(manager)
+    assert refused.value.code == 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'
 
 
 @pytest.mark.parametrize('stored', ['transcriptionResult', 'captionsSourceTranscriptHash', 'captionsPath', 'sibling'])
@@ -351,3 +353,20 @@ def test_a_transcript_without_a_stored_hash_is_replaced_only_after_an_answer(tmp
     assert manager.metadata_file.read_bytes() == library, 'a hash of text nobody can vouch for would call an edit untouched'
     assert _retry(manager, meeting_id, replacement_stamp=described['stamp'])['transcriptionStatus'] == 'completed'
     assert not transcript.exists()
+
+
+def test_an_unreadable_unhashed_transcript_is_refused_without_a_stamp(tmp_path, monkeypatch):
+    """Unreadable is never 'nothing to lose': an unhashed transcript locked on disk must refuse stamp=None."""
+    manager, transcript = _library(tmp_path, text='# User edit\n')
+    read = Path.read_bytes
+    monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+    monkeypatch.setattr(
+        Path,
+        'read_bytes',
+        lambda path: (_ for _ in ()).throw(PermissionError('locked')) if path.name == transcript.name else read(path),
+    )
+    with pytest.raises(TranscriptionMetadataError) as refused:
+        _commit(manager, replacement_stamp=None)
+    assert refused.value.code == 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'
+    monkeypatch.undo()
+    assert transcript.read_bytes() == b'# User edit\n'

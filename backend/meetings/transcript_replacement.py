@@ -112,14 +112,13 @@ def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> None:
     Without a stamp nobody was asked, so there must be nothing to lose. With a stamp only the same
     state passes, also when the new one seems to lose nothing.
 
-    A job without a stamp is a first transcription, or one that start-up resumed after it looked. A note
-    that another program holds at the end of it does not fail the job, unless a hash says there was a transcript.
+    A transcript that cannot be read is never treated as having nothing to lose.
     """
     current = describe(manager, meeting)
     if stamp:
         accepted = current['stamp'] == stamp
     else:
-        accepted = (current['textReadable'] or not _stored_hashes(manager, meeting)) and not (
+        accepted = current['textReadable'] and not (
             current['speakerNameCount'] or current['textEdited'] or current['textMayBeEdited'])
     if not accepted:
         raise meeting_norm.TranscriptionMetadataError('TRANSCRIPT_CHANGED_DURING_ATTEMPT')

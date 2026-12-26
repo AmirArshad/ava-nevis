@@ -21,7 +21,7 @@ const {
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
-const { WAITS_FOR_USER_MESSAGE, waitsForReplacementAnswer } = require('./transcript-replacement');
+const { WAITS_FOR_USER_MESSAGE, inspectReplacementForResume } = require('./transcript-replacement');
 
 /**
  * The language for a new request of a recording: the one chosen with `request`, otherwise the recording's own.
@@ -557,7 +557,8 @@ function createRequestResolution(context) {
           if (!isWaitingForTranscription(meeting)) {
             return null;
           }
-          if (await waitsForReplacementAnswer(meeting, { lookupMeetingById })) {
+          const resumeReplacement = await inspectReplacementForResume(meeting, { lookupMeetingById });
+          if (resumeReplacement.waitsForUser) {
             transcriptionQueueState.waitingForUser.add(meetingId);
             publishTranscriptionQueueState();
             return { waitsForUser: true, error: WAITS_FOR_USER_MESSAGE };
@@ -606,6 +607,7 @@ function createRequestResolution(context) {
             durationSeconds: resolveMeetingDurationSeconds(meeting),
             jobLabel: 'Transcription',
             request,
+            ...(resumeReplacement.replacementStamp ? { replacementStamp: resumeReplacement.replacementStamp } : {}),
           });
           return { jobPromise };
         });

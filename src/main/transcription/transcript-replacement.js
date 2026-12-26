@@ -36,12 +36,20 @@ function replacementRefusal(meeting, acceptedStamp) {
 }
 
 /**
- * Whether a waiting recording must stay as it is until the user transcribes it. Every one is looked up: the row of an
- * old recording with a transcript can look like the row of one that never had any. Only the file tells them apart.
+ * Look up a waiting recording's transcript state for startup resume.
+ * Returns `{ waitsForUser, replacementStamp }` so a resumed job carries the stamp it was checked against.
  */
-async function waitsForReplacementAnswer(meeting, { lookupMeetingById }) {
+async function inspectReplacementForResume(meeting, { lookupMeetingById }) {
   const replacement = (await lookupMeetingById(meeting.id, { withReplacement: true }))?.transcriptReplacement;
-  return mayRemoveHandwork(replacement) || replacement?.textReadable === false;
+  const waitsForUser = mayRemoveHandwork(replacement) || replacement?.textReadable === false;
+  return {
+    waitsForUser,
+    replacementStamp: !waitsForUser && typeof replacement?.stamp === 'string' && replacement.stamp ? replacement.stamp : null,
+  };
+}
+
+async function waitsForReplacementAnswer(meeting, { lookupMeetingById }) {
+  return (await inspectReplacementForResume(meeting, { lookupMeetingById })).waitsForUser;
 }
 
 module.exports = {
@@ -50,5 +58,6 @@ module.exports = {
   createTranscriptChangedError,
   isTranscriptChangedRefusal,
   replacementRefusal,
+  inspectReplacementForResume,
   waitsForReplacementAnswer,
 };
