@@ -361,7 +361,8 @@ async function startOnboardingSummarySetup() {
       percent: wasCancelled ? 0 : 100,
       message,
     });
-    hideAiAddonProgressSoon('summary', 5000);
+    // A failure stays until the next try; its timer could otherwise end that try's progress.
+    if (wasCancelled) hideAiAddonProgressSoon('summary', 5000);
     if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();
   }
 }

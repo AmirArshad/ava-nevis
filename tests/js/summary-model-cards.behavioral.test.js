@@ -284,11 +284,15 @@ async function click(label, { model = AVAILABLE, models = [model], chat, confirm
 }
 
 const REFRESH = ['refresh settings', 'refresh chat'];
-const START = ['progress', { active: true, terminal: false, cancelling: false, modelId: 'b', percent: 0, message: 'Preparing setup…' }];
+const START = ['progress', { active: true, terminal: false, error: false, cancelling: false, modelId: 'b', percent: 0, message: 'Preparing setup…' }];
 const FINISH = [['progress', { terminal: true, cancelling: false }], 'hide in 2500'];
 const FREE = [['progress', { active: false, terminal: false, cancelling: false, modelId: null, message: '' }], ['indicator clear', 'summary']];
 const setup = (extra) => [['indicator begin', 'summary', 'b'], START, ['setupSummaryModel', { modelId: 'b', ...extra }]];
 const ended = (percent, message, modelId = 'b') => [['progress', { active: true, terminal: true, cancelling: false, percent, modelId, message }], 'hide in 5000'];
+/** A cancel hides itself; a failure stays until the next try. */
+const setupEnded = (percent, message) => (percent === 0
+  ? [['progress', { active: true, terminal: true, error: false, cancelling: false, percent, modelId: 'b', message }], 'hide in 5000']
+  : [['progress', { active: true, terminal: true, error: true, cancelling: false, percent, modelId: 'b', message }]]);
 const ASK = 'confirm Download Beta?';
 const UNLOAD = { unloadLoadedModel: true };
 
@@ -304,10 +308,10 @@ test('a download asks first, unloads another model when that is needed, and repo
     ['main finds a loaded model, unloaded', { ipc: [loadedError()], unload: [true] }, [ASK, ...setup(), ...FREE, ['unload', 'A local model', 'Beta'], ...setup(UNLOAD), done, ...FINISH, ...REFRESH]],
     ['main names the loaded model', { ipc: [Object.assign(loadedError('a'), { loadedModelName: 'Named' })], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Named', 'Beta']]],
     ['the chat state names the loaded model', { chat: { modelName: 'Chat model' }, ipc: [loadedError()], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Chat model', 'Beta']]],
-    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...ended(100, 'Loaded.'), 'toast error: Loaded.', REFRESH[0]]],
-    ['cancelled', { ipc: [cancelled()] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...ended(0, 'Stop.'), ...REFRESH]],
-    ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...ended(0, 'Summaries & Chat setup was cancelled.'), ...REFRESH]],
-    ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...ended(100, 'Setup failed.'), 'toast error: Setup failed.', REFRESH[0]]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...setupEnded(100, 'Loaded.'), 'toast error: Loaded.', REFRESH[0]]],
+    ['cancelled', { ipc: [cancelled()] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Stop.'), ...REFRESH]],
+    ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Summaries & Chat setup was cancelled.'), ...REFRESH]],
+    ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...setupEnded(100, 'Setup failed.'), 'toast error: Setup failed.', REFRESH[0]]],
   ];
   for (const [name, options, expected] of table) {
     const { calls, button, disabledDuring, refocused } = await click('Download', options);

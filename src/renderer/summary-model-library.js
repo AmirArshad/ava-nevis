@@ -357,7 +357,7 @@ function updateSummaryModelLibraryProgressInPlace(library) {
       for (const button of actions.querySelectorAll('button')) {
         if (button === cancelBtn || button.className?.includes('summary-library-cancel-btn')) continue;
         const baseDisabled = button.dataset?.baseDisabled === 'true';
-        button.disabled = baseDisabled || Boolean(progress.active);
+        button.disabled = baseDisabled || Boolean(progress.active && !progress.error);
       }
     }
   }
@@ -559,7 +559,7 @@ function renderSummaryModelLibrary(library) {
     .sort((a, b) => (b.modelId === library.defaultModelId ? 1 : 0) - (a.modelId === library.defaultModelId ? 1 : 0));
   const uninstalledModels = allModels.filter((model) => !summaryModelHasFiles(model));
   const inProgressModels = uninstalledModels.filter(
-    (model) => Boolean(progress.active && progress.modelId === model.modelId),
+    (model) => Boolean(progress.active && !progress.error && progress.modelId === model.modelId),
   );
   const inProgressIds = new Set(inProgressModels.map((m) => m.modelId));
   const needsAttentionModels = uninstalledModels.filter(
@@ -867,6 +867,8 @@ function createSummaryModelActions(model, {
     cancelBtn.textContent = progress.cancelling ? 'Cancelling…' : 'Cancel setup';
     actions.appendChild(cancelBtn);
   }
+  // A failed setup stays visible (`active` with `error`), but nothing runs any more.
+  const isSetupRunning = () => Boolean(aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.error);
   const addAction = (label, action, disabled = false, variant = 'secondary') => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -874,7 +876,7 @@ function createSummaryModelActions(model, {
     button.textContent = label;
     if (button.dataset && action === confirmSetup) button.dataset.startsDownload = 'true';
     if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
-    button.disabled = disabled || aiAddonDownloadState.summary.active;
+    button.disabled = disabled || isSetupRunning();
     button.addEventListener('click', async () => {
       const wasFocused = document.activeElement === button;
       let canceled = false;
@@ -889,7 +891,7 @@ function createSummaryModelActions(model, {
       }
       catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
       finally {
-        button.disabled = (button.dataset?.baseDisabled === 'true') || Boolean(aiAddonDownloadState.summary.active);
+        button.disabled = (button.dataset?.baseDisabled === 'true') || isSetupRunning();
         if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
           button.focus();
         }
@@ -918,7 +920,7 @@ function createSummaryModelActions(model, {
       if (typeof beginDownloadsIndicatorAttempt === 'function') {
         beginDownloadsIndicatorAttempt('summary', model.modelId);
       }
-      setAiAddonProgressState('summary', { active: true, terminal: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
+      setAiAddonProgressState('summary', { active: true, terminal: false, error: false, cancelling: false, modelId: model.modelId, percent: 0, message: 'Preparing setup…' });
       try {
         requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
           modelId: model.modelId,
@@ -959,13 +961,14 @@ function createSummaryModelActions(model, {
         setAiAddonProgressState('summary', {
           active: true,
           terminal: true,
+          error: !wasCancelled,
           cancelling: false,
           percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
           modelId: model.modelId,
           message,
         });
-        hideAiAddonProgressSoon('summary', 5000);
         if (wasCancelled) {
+          hideAiAddonProgressSoon('summary', 5000);
           return true;
         }
         throw new Error(message);

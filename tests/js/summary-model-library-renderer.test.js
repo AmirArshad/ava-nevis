@@ -1321,6 +1321,62 @@ test('Cancel setup followed by AI_ADDON_SETUP_CANCELLED rejection suppresses err
   assert.ok(buttons.some((btn) => btn.textContent === 'Download' && btn.disabled === false));
 });
 
+test('a failed model download keeps its message and frees every button, and a retry locks them again', async () => {
+  const modelId = 'gemma-4-e4b';
+  const message = 'Download failed: could not connect to the download server.';
+  let finishRetry;
+  let attempts = 0;
+  const harness = createLibraryLifecycleHarness({
+    electronAPI: {
+      setupSummaryModel: () => {
+        attempts += 1;
+        if (attempts > 1) return new Promise((resolve) => { finishRetry = () => resolve(makeSummaryStatus({ modelId })); });
+        harness.ctx.handleAiAddonProgress({ feature: 'summary', phase: 'error', status: 'error', message, modelId });
+        return Promise.reject(new Error(message));
+      },
+    },
+  });
+  const { ctx, byId, library, flushTimers } = harness;
+  const container = byId['summary-model-library'];
+  const buttons = () => container.querySelectorAll('button').filter((btn) => btn.id !== 'summary-check-device');
+  const named = (text) => buttons().find((btn) => btn.textContent === text);
+  const headings = () => container.querySelectorAll('.summary-library-section-title').map((node) => node.textContent);
+  ctx.renderSummaryModelLibrary(library);
+  await named('Download').click();
+  library.models[1].status = 'error';
+  library.models[1].error = message;
+  flushTimers();
+  ctx.renderSummaryModelLibrary(library);
+
+  assert.equal(ctx.aiAddonDownloadState.summary.error, true, 'the message stays until the next try');
+  assert.deepEqual(buttons().filter((btn) => btn.disabled).map((btn) => btn.textContent), []);
+  assert.ok(headings().includes('Needs attention'), headings().join());
+  assert.ok(!headings().includes('In progress'));
+
+  const retry = named('Retry download').click();
+  await new Promise(setImmediate);
+  flushTimers();
+  assert.equal(ctx.aiAddonDownloadState.summary.error, false);
+  assert.equal(ctx.aiAddonDownloadState.summary.active, true, 'no timer of the failure ends the retry');
+  ctx.renderSummaryModelLibrary(library);
+  assert.ok(headings().includes('In progress'));
+  assert.ok(buttons().filter((btn) => btn.textContent !== 'Cancel setup').every((btn) => btn.disabled));
+  finishRetry();
+  await retry;
+});
+
+test('a failed setup check of an installed model leaves the buttons of its card usable', () => {
+  const { ctx, byId, library } = createLibraryLifecycleHarness();
+  ctx.renderSummaryModelLibrary(library);
+  const modelId = library.models[0].modelId;
+  ctx.handleAiAddonProgress({ feature: 'summary', phase: 'validating', modelId, message: 'Checking model', percent: 95 });
+  const disabled = () => byId['summary-model-library'].querySelectorAll('button')
+    .filter((btn) => btn.disabled && btn.id !== 'summary-check-device').map((btn) => btn.textContent);
+  assert.ok(disabled().includes('Check setup'), 'locked while the check runs');
+  ctx.handleAiAddonProgress({ feature: 'summary', phase: 'error', status: 'error', modelId, message: 'Broken.' });
+  assert.deepEqual(disabled(), []);
+});
+
 test('Check setup transitions terminal and hides progress bar on notConfigured progress or validation error', async () => {
   const { ctx, byId, library, toasts, flushTimers } = createLibraryLifecycleHarness({
     electronAPI: {
