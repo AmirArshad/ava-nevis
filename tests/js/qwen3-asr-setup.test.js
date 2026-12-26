@@ -363,7 +363,7 @@ test('removeQwen3Asr keeps shared runtime while another model remains, then remo
     const spec17 = qwen3Catalog.getQwen3AsrModelSpec('qwen3-asr-1.7b');
     const dir06 = qwen3Runtime.getQwen3AsrModelDir(userDataDir, spec06.id, spec06.revision);
     const dir17 = qwen3Runtime.getQwen3AsrModelDir(userDataDir, spec17.id, spec17.revision);
-    const rtDir = qwen3Runtime.getQwen3AsrRuntimeDir(userDataDir, 'crispasr-win-x64-cpu-legacy-v0.8.60');
+    const rtDir = qwen3Runtime.getQwen3AsrRuntimeDir(userDataDir, 'crispasr-win-x64-cpu-legacy-v0.8.61');
 
     fs.mkdirSync(dir06, { recursive: true });
     fs.mkdirSync(dir17, { recursive: true });

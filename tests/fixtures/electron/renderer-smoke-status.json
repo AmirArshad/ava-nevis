@@ -1317,7 +1317,7 @@
   "activeModelId": null,
   "installedModels": [],
   "runtimeInstalled": false,
-  "runtimeId": "crispasr-linux-x64-cpu-avx2-v0.8.60",
+  "runtimeId": "crispasr-linux-x64-cpu-avx2-v0.8.61",
   "runtimeDownloadBytes": 45880356,
   "models": [
    {
@@ -1366,13 +1366,13 @@
    }
   ],
   "runtime": {
-   "id": "crispasr-linux-x64-cpu-avx2-v0.8.60",
+   "id": "crispasr-linux-x64-cpu-avx2-v0.8.61",
    "device": "cpu",
    "cpuIsa": "avx2",
    "installed": false,
    "valid": false,
    "downloadBytes": 45880356,
-   "executablePath": "/userData/ai-addons/runtimes/qwen3-asr/crispasr-linux-x64-cpu-avx2-v0.8.60/extract/crispasr-linux-x86_64/crispasr"
+   "executablePath": "/userData/ai-addons/runtimes/qwen3-asr/crispasr-linux-x64-cpu-avx2-v0.8.61/extract/crispasr-linux-x86_64/crispasr"
   },
   "downloadBytes": 1052690116,
   "requiredFreeBytes": 1289737248,

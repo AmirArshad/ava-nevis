@@ -84,7 +84,7 @@ test('the details name each part, its exact bytes, where it comes from and its l
     {
       heading: 'Runtime: 10,014,052 bytes, 1 file',
       lines: [
-        { text: 'From github.com · maker/runtime · version ', code: 'v0.8.60' },
+        { text: 'From github.com · maker/runtime · version ', code: 'v0.8.61' },
         { text: 'License: MIT', code: '' },
       ],
     },

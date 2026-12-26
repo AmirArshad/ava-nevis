@@ -40,7 +40,7 @@ from transcription.captions import (
 
 
 VALID_REV = "a" * 40
-VALID_RUNTIME_ID = "crispasr-win-x64-cpu-v0.8.60"
+VALID_RUNTIME_ID = "crispasr-win-x64-cpu-v0.8.61"
 
 
 def _make_qwen3_request(attempt_id: str | None = None, **overrides) -> dict:
@@ -113,7 +113,7 @@ def test_normalize_qwen3_asr_request_accepts_valid_shapes_and_bounds_context():
             "engine": "qwen3-asr",
             "modelId": "qwen3-asr-1.7b",
             "artifactRevision": VALID_REV,
-            "runtimeId": "crispasr-mac-arm64-metal-v0.8.60",
+            "runtimeId": "crispasr-mac-arm64-metal-v0.8.61",
             "device": "metal",
             "language": "auto",
             "boundaryPolicy": QWEN3_ASR_BOUNDARY_POLICY,

@@ -22,7 +22,7 @@ test('list and get preserve bounded Qwen metadata across platforms and models', 
       modelId: `qwen3-asr-${variant}`,
       variant,
       artifactRevision: 'a'.repeat(40),
-      runtimeId: 'crispasr-macos-arm64-metal-v0.8.60',
+      runtimeId: 'crispasr-macos-arm64-metal-v0.8.61',
       boundaryPolicy: 'qwen3-asr-boundaries-v1',
       device: 'metal',
       secret: 'drop',
@@ -50,7 +50,7 @@ test('list and get preserve bounded Qwen metadata across platforms and models', 
       assert.equal(item.transcriptionResult.modelId, item.transcriptionRequest.modelId);
       assert.equal(item.transcriptionRequest.secret, undefined);
       assert.equal(item.transcriptionResult.secret, undefined);
-      assert.equal(item.transcriptionRequest.runtimeId, 'crispasr-macos-arm64-metal-v0.8.60');
+      assert.equal(item.transcriptionRequest.runtimeId, 'crispasr-macos-arm64-metal-v0.8.61');
     }
   }
 });

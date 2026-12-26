@@ -432,7 +432,7 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
     def fake_validate_run(cmd, **kwargs):
         run_calls.append((cmd, kwargs.get("timeout")))
         if "--version" in cmd:
-            return SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="crispasr v0.8.61\n", stderr="")
         # Verify the real 1.0 s 16 kHz mono PCM16 silent WAV was generated inside temp_root.
         wav_path = Path(cmd[cmd.index("-f") + 1])
         assert wav_path.is_file()
@@ -462,7 +462,7 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
     info = transcriber.validate_runtime()
     assert info["ok"] is True
     assert info["smokeInference"] is True
-    assert info["runtimeVersion"] == "crispasr v0.8.60"
+    assert info["runtimeVersion"] == "crispasr v0.8.61"
     assert transcriber.get_model_info()["loaded"] is True
     assert len(run_calls) == 2
     assert list(temp_root.iterdir()) == []
@@ -479,7 +479,7 @@ def test_validate_runtime_smoke_success_and_failure(tmp_path, monkeypatch):
     # Failure during smoke inference raises Qwen3AsrValidationError and cleans up temp dir.
     def fake_smoke_fail(cmd, **kwargs):
         if "--version" in cmd:
-            return SimpleNamespace(returncode=0, stdout="crispasr v0.8.60\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout="crispasr v0.8.61\n", stderr="")
         return SimpleNamespace(returncode=3, stdout="", stderr="cuda init failed")
 
     monkeypatch.setattr(transcriber_mod, "run_program", fake_smoke_fail)
@@ -581,7 +581,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(
         transcriber_mod,
         "run_program",
-        lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr 0.8.60\n", stderr=""),
+        lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="crispasr 0.8.61\n", stderr=""),
     )
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setenv("AVANEVIS_PACKAGED", "1")
@@ -598,7 +598,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     assert bootstrap.os.environ["PATH"].split(bootstrap.os.pathsep) == [str(Path(sys.executable).parent), "existing"]
     val_json = json.loads(captured.out)
     assert val_json["ok"] is True
-    assert val_json["runtimeVersion"] == "crispasr 0.8.60"
+    assert val_json["runtimeVersion"] == "crispasr 0.8.61"
     progress_lines = [json.loads(line) for line in captured.err.strip().splitlines()]
     assert all(ev["type"] == "progress" and ev["feature"] == "transcription" for ev in progress_lines)
     monkeypatch.setattr(transcriber_mod, "run_program", chunking.run_program)
@@ -664,7 +664,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
 
 
 def test_parse_crispasr_output_ignores_requested_language_and_reads_native_detection(tmp_path):
-    # CrispASR v0.8.60 emits `"crispasr": {"language": "fa"}` rather than `"result"`.
+    # CrispASR v0.8.61 emits `"crispasr": {"language": "fa"}` rather than `"result"`.
     json_nested = tmp_path / "nested_lang.json"
     json_nested.write_text(
         json.dumps(

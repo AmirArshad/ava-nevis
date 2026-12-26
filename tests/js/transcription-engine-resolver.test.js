@@ -312,7 +312,7 @@ test('Qwen3-ASR requests resolve model variants, languages (including fa), conte
   assert.equal(defaultResolved.request.variant, '0.6b');
   assert.equal(defaultResolved.request.language, 'fa');
   assert.equal(defaultResolved.request.device, 'cpu');
-  assert.equal(defaultResolved.request.runtimeId, 'crispasr-win-x64-cpu-legacy-v0.8.60');
+  assert.equal(defaultResolved.request.runtimeId, 'crispasr-win-x64-cpu-legacy-v0.8.61');
   assert.equal(defaultResolved.request.contextTerms, 'Metformin Atorvastatin');
   assert.equal(defaultResolved.request.boundaryPolicy, 'qwen3-asr-boundaries-v1');
 
@@ -325,7 +325,7 @@ test('Qwen3-ASR requests resolve model variants, languages (including fa), conte
   assert.equal(largeCuda.ok, true);
   assert.equal(largeCuda.request.modelId, 'qwen3-asr-1.7b');
   assert.equal(largeCuda.request.device, 'cuda');
-  assert.equal(largeCuda.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+  assert.equal(largeCuda.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.61');
 
   const unsupportedLang = resolver.resolveTranscriptionRequest({
     engine: 'qwen3-asr',
@@ -348,6 +348,15 @@ test('Qwen3-ASR requests resolve model variants, languages (including fa), conte
   assert.equal(storedOk.request.modelId, 'qwen3-asr-0.6b');
   assert.equal(storedOk.request.language, 'fa');
 
+  // A request saved before an app update names that app's runtime version. It continues on the current one.
+  const olderRuntime = (runtimeId) => resolver.validateStoredRequest({ ...defaultResolved.request, runtimeId }, WIN);
+  const storedOlder = olderRuntime('crispasr-win-x64-cpu-legacy-v0.8.60');
+  assert.equal(storedOlder.ok, true);
+  assert.equal(storedOlder.request.runtimeId, 'crispasr-win-x64-cpu-legacy-v0.8.61');
+  for (const other of ['crispasr-win-x64-cuda13-v0.8.60', 'crispasr-linux-x64-cpu-legacy-v0.8.60', 'crispasr-win-x64-cpu-legacy']) {
+    assert.equal(olderRuntime(other).code, 'QWEN3_ASR_SELECTION_UNAVAILABLE', other);
+  }
+
   const storedBadRev = resolver.validateStoredRequest({
     ...defaultResolved.request,
     artifactRevision: '0'.repeat(40),
@@ -363,7 +372,7 @@ test('H1: omitted Qwen3-ASR device resolves consistently with installed/preferre
   );
   assert.equal(winCudaDefault.ok, true);
   assert.equal(winCudaDefault.request.device, 'cuda');
-  assert.equal(winCudaDefault.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+  assert.equal(winCudaDefault.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.61');
 
   const winHasCudaOnly = resolver.resolveTranscriptionRequest(
     { engine: 'qwen3-asr', language: 'fa' },
@@ -371,7 +380,7 @@ test('H1: omitted Qwen3-ASR device resolves consistently with installed/preferre
   );
   assert.equal(winHasCudaOnly.ok, true);
   assert.equal(winHasCudaOnly.request.device, 'cuda');
-  assert.equal(winHasCudaOnly.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+  assert.equal(winHasCudaOnly.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.61');
 
   // Explicit device: 'cuda' ALWAYS resolves to CUDA even when defaultQwen3AsrDevice is 'cpu'.
   const explicitCuda = resolver.resolveTranscriptionRequest(
@@ -380,7 +389,7 @@ test('H1: omitted Qwen3-ASR device resolves consistently with installed/preferre
   );
   assert.equal(explicitCuda.ok, true);
   assert.equal(explicitCuda.request.device, 'cuda');
-  assert.equal(explicitCuda.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.60');
+  assert.equal(explicitCuda.request.runtimeId, 'crispasr-win-x64-cuda13-v0.8.61');
 
   // Explicit device: 'cpu' wins over defaultQwen3AsrDevice: 'cuda'.
   const explicitCpu = resolver.resolveTranscriptionRequest(
@@ -389,7 +398,7 @@ test('H1: omitted Qwen3-ASR device resolves consistently with installed/preferre
   );
   assert.equal(explicitCpu.ok, true);
   assert.equal(explicitCpu.request.device, 'cpu');
-  assert.equal(explicitCpu.request.runtimeId, 'crispasr-win-x64-cpu-avx2-v0.8.60');
+  assert.equal(explicitCpu.request.runtimeId, 'crispasr-win-x64-cpu-avx2-v0.8.61');
 
   // macOS arm64 always resolves Metal even if a foreign default is passed.
   const macMetal = resolver.resolveTranscriptionRequest(
@@ -398,5 +407,5 @@ test('H1: omitted Qwen3-ASR device resolves consistently with installed/preferre
   );
   assert.equal(macMetal.ok, true);
   assert.equal(macMetal.request.device, 'metal');
-  assert.equal(macMetal.request.runtimeId, 'crispasr-macos-arm64-metal-v0.8.60');
+  assert.equal(macMetal.request.runtimeId, 'crispasr-macos-arm64-metal-v0.8.61');
 });

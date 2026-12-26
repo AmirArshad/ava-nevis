@@ -307,7 +307,7 @@ test('Qwen3-ASR states the model and the engine of this computer, with both mode
 });
 
 test('Qwen3-ASR leaves out a model or an engine that is already there', async (t) => {
-  const { lock, runtime, status, seedModel, seedRuntime } = qwenInstall(t, 'crispasr-win-x64-cuda13-v0.8.60');
+  const { lock, runtime, status, seedModel, seedRuntime } = qwenInstall(t, 'crispasr-win-x64-cuda13-v0.8.61');
   const modelBytes = sumOf(lock.models[FAST].files);
   const read = async (id = FAST) => {
     const entry = (await status()).models.find((model) => model.id === id);

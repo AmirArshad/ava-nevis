@@ -26,7 +26,7 @@ function partsOf(userDataDir) {
   const parakeet = (dir) => [dir, `${dir}.previous`];
   return [
     qwen(getQwen3AsrModelDir(userDataDir, QWEN_MODEL.id, QWEN_MODEL.revision)),
-    qwen(getQwen3AsrRuntimeDir(userDataDir, 'crispasr-win-x64-cpu-avx2-v0.8.60')),
+    qwen(getQwen3AsrRuntimeDir(userDataDir, 'crispasr-win-x64-cpu-avx2-v0.8.61')),
     parakeet(modelDir(userDataDir, catalog.ONNX_MODEL_REVISION, catalog.EXECUTION_PRECISION_INT8)),
     parakeet(vadDir(userDataDir, catalog.VAD_REVISION)),
     parakeet(runtimeDir(userDataDir, catalog.ADAPTERS.WINDOWS_CUDA, 'ab'.repeat(32))),

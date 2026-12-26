@@ -308,7 +308,7 @@ def _clean_segment_text(value: Any) -> str:
 
 
 def _extract_language_from_payload(payload: Dict[str, Any]) -> Optional[str]:
-    # v0.8.60 crispasr.language echoes -l, even when the model never detected it.
+    # v0.8.61 crispasr.language echoes -l, even when the model never detected it.
     candidates = [
         (payload.get("result") or {}).get("language") if isinstance(payload.get("result"), dict) else None,
         payload.get("detected_language"),

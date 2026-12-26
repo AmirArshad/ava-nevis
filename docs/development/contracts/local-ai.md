@@ -458,7 +458,7 @@ when empty, and a JSON report is logged only when something changed.
 `build/qwen3-asr/qwen3-asr-models.lock.json` (packaged via `package.json`),
 downloaded mirror-first from `avanevis/qwen3-asr-{0.6b,1.7b}-gguf` with
 upstream `cstr/qwen3-asr-{0.6b,1.7b}-GGUF` fallback and full SHA-256 checks,
-and executed via the pinned CrispASR `v0.8.60` GGML binary (Windows/Linux AVX2
+and executed via the pinned CrispASR `v0.8.61` GGML binary (Windows/Linux AVX2
 or AVX1-safe legacy CPU, Windows/Linux CUDA 13, macOS arm64 Metal) with zero
 `onnxruntime` imports on the Qwen3-ASR Python path. Windows/Linux AVX2 probing
 runs asynchronously on Qwen3-ASR paths only (never on Parakeet-only paths) and
@@ -501,6 +501,11 @@ check of a second job fell from 337 ms to 0.2 ms. Main
 owns per-job temp directories under `<userData>/temp/qwen3-asr/`, cleans them
 after process settlement, and sweeps abandoned directories at startup via
 `cleanupQwen3AsrTempDirs`.
+A new runtime version makes an installed Qwen3-ASR `repair-required`; Repair downloads
+the runtime only and keeps the model. A finished set-up or Repair then removes the
+runtime folders of other versions (`isSupersededQwen3AsrRuntimeId`), never a current one
+for another device and never an unknown folder. A request saved before the update
+continues on the current runtime of the same system, device and processor kind.
 
 Qwen decodes 16 kHz mono PCM in windows of up to 30 seconds. For long
 recordings the default planner targets at most 28 seconds, reserves four
@@ -508,7 +513,7 @@ seconds of new audio for the final window and overlaps hard cuts by half a
 second. It trims repeated words only across overlapping windows. In Auto,
 keep native Qwen language reporting enabled and disable external language
 identification on decoding retries. Only catalog languages can contribute
-to the duration-weighted vote. CrispASR v0.8.60 echoes the language request
+to the duration-weighted vote. CrispASR v0.8.61 echoes the language request
 in `crispasr.language`, so this field cannot establish a detection.
 Keep CLI diagnostics private. See the [accuracy investigation](../qwen3-asr-accuracy.md).
 

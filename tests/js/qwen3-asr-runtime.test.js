@@ -75,9 +75,9 @@ test('detectCpuAvx2Support handles injectable probe, Linux cpuinfo, Windows prob
 test('runtime and model path resolution stays under userData/ai-addons', () => {
   const userData = path.join(os.tmpdir(), 'avanevis-qwen3-paths');
   const modelDir = runtime.getQwen3AsrModelDir(userData, 'qwen3-asr-0.6b', 'abc123');
-  const runtimeDir = runtime.getQwen3AsrRuntimeDir(userData, 'crispasr-win-x64-cpu-legacy-v0.8.60');
+  const runtimeDir = runtime.getQwen3AsrRuntimeDir(userData, 'crispasr-win-x64-cpu-legacy-v0.8.61');
   const exePath = runtime.getQwen3AsrRuntimeExecutablePath(userData, {
-    id: 'crispasr-win-x64-cpu-legacy-v0.8.60',
+    id: 'crispasr-win-x64-cpu-legacy-v0.8.61',
     executableRelativePath: 'crispasr-windows-x86_64-cpu-legacy/crispasr.exe',
   });
 
@@ -87,7 +87,7 @@ test('runtime and model path resolution stays under userData/ai-addons', () => {
   );
   assert.equal(
     runtimeDir,
-    path.join(userData, 'ai-addons', 'runtimes', 'qwen3-asr', 'crispasr-win-x64-cpu-legacy-v0.8.60'),
+    path.join(userData, 'ai-addons', 'runtimes', 'qwen3-asr', 'crispasr-win-x64-cpu-legacy-v0.8.61'),
   );
   assert.equal(
     exePath,
@@ -193,7 +193,7 @@ test('resolveQwen3AsrDeviceAdmission never falls back to CPU for an explicit CUD
   });
   assert.equal(allowedCuda.ok, true);
   assert.equal(allowedCuda.device, 'cuda');
-  assert.equal(allowedCuda.runtime.id, 'crispasr-win-x64-cuda13-v0.8.60');
+  assert.equal(allowedCuda.runtime.id, 'crispasr-win-x64-cuda13-v0.8.61');
 
   // Auto on Ivy Bridge (non-AVX2, no CUDA 13) picks legacy AVX1-safe binary.
   const autoLegacy = runtime.resolveQwen3AsrDeviceAdmission({
@@ -204,7 +204,7 @@ test('resolveQwen3AsrDeviceAdmission never falls back to CPU for an explicit CUD
   });
   assert.equal(autoLegacy.ok, true);
   assert.equal(autoLegacy.device, 'cpu');
-  assert.equal(autoLegacy.runtime.id, 'crispasr-win-x64-cpu-legacy-v0.8.60');
+  assert.equal(autoLegacy.runtime.id, 'crispasr-win-x64-cpu-legacy-v0.8.61');
 
   // Auto on modern AVX2 CPU without CUDA picks AVX2 binary.
   const autoAvx2 = runtime.resolveQwen3AsrDeviceAdmission({
@@ -215,7 +215,7 @@ test('resolveQwen3AsrDeviceAdmission never falls back to CPU for an explicit CUD
   });
   assert.equal(autoAvx2.ok, true);
   assert.equal(autoAvx2.device, 'cpu');
-  assert.equal(autoAvx2.runtime.id, 'crispasr-linux-x64-cpu-avx2-v0.8.60');
+  assert.equal(autoAvx2.runtime.id, 'crispasr-linux-x64-cpu-avx2-v0.8.61');
 });
 
 test('verifyQwen3AsrModelFiles and verifyQwen3AsrRuntimeFiles enforce full SHA-256 checks', async () => {
@@ -255,7 +255,7 @@ test('verifyQwen3AsrModelFiles and verifyQwen3AsrRuntimeFiles enforce full SHA-2
 
     const archiveHash = 'a'.repeat(64);
     const runtimeSpec = {
-      id: 'crispasr-win-x64-cpu-legacy-v0.8.60',
+      id: 'crispasr-win-x64-cpu-legacy-v0.8.61',
       fileName: 'crispasr-windows-x86_64-cpu-legacy.zip',
       executableRelativePath: exeRel,
       sizeBytes: 100,
@@ -367,7 +367,7 @@ test('H2/M1: detectCpuAvx2SupportAsync runs non-blockingly and executes cleanly 
 test('H3/H4: verifyQwen3AsrRuntimeFiles rejects unexpected binaries, symlinked extract root, and ancestor junctions', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-h3h4-'));
   try {
-    const runtimeDir = path.join(tmpDir, 'ai-addons', 'runtimes', 'qwen3-asr', 'crispasr-win-x64-cpu-legacy-v0.8.60');
+    const runtimeDir = path.join(tmpDir, 'ai-addons', 'runtimes', 'qwen3-asr', 'crispasr-win-x64-cpu-legacy-v0.8.61');
     const exeRel = 'crispasr-windows-x86_64-cpu-legacy/crispasr.exe';
     const exeBytes = Buffer.from('MZ-fake-crispasr-binary');
     const exeFull = path.join(runtimeDir, 'extract', ...exeRel.split('/'));
@@ -376,7 +376,7 @@ test('H3/H4: verifyQwen3AsrRuntimeFiles rejects unexpected binaries, symlinked e
 
     const archiveHash = 'b'.repeat(64);
     const runtimeSpec = {
-      id: 'crispasr-win-x64-cpu-legacy-v0.8.60',
+      id: 'crispasr-win-x64-cpu-legacy-v0.8.61',
       fileName: 'crispasr-windows-x86_64-cpu-legacy.zip',
       executableRelativePath: exeRel,
       sizeBytes: 100,

@@ -312,6 +312,24 @@ function runtimeRelativeDir(runtimeId) {
   return path.posix.join('ai-addons/runtimes/qwen3-asr', String(runtimeId || ''));
 }
 
+const RUNTIME_ID_VERSION = /-v\d+\.\d+\.\d+$/;
+
+/** True for the runtime itself, and for another version of the same build (system, device and processor kind). */
+function isCompatibleQwen3AsrRuntimeId(runtimeId, activeRuntimeId) {
+  const saved = String(runtimeId || '').trim();
+  const active = String(activeRuntimeId || '');
+  if (!saved || !active) return false;
+  return saved === active || (RUNTIME_ID_VERSION.test(saved) && RUNTIME_ID_VERSION.test(active)
+    && saved.replace(RUNTIME_ID_VERSION, '') === active.replace(RUNTIME_ID_VERSION, ''));
+}
+
+/** True for the folder name of a runtime that an earlier or later app pins, and this one does not. */
+function isSupersededQwen3AsrRuntimeId(name) {
+  const runtimes = Object.values(loadQwen3AsrLock().runtimes);
+  return !runtimes.some((runtime) => runtime.id === name)
+    && runtimes.some((runtime) => isCompatibleQwen3AsrRuntimeId(name, runtime.id));
+}
+
 module.exports = {
   ENGINE_QWEN3_ASR,
   QWEN3_ASR_BOUNDARY_POLICY,
@@ -322,6 +340,8 @@ module.exports = {
   QWEN3_ASR_VARIANTS,
   assertQwen3AsrLockIntegrity,
   getQwen3AsrModelSpec,
+  isCompatibleQwen3AsrRuntimeId,
+  isSupersededQwen3AsrRuntimeId,
   isSupportedQwen3AsrLanguage,
   listQwen3AsrModelSpecs,
   loadQwen3AsrLock,

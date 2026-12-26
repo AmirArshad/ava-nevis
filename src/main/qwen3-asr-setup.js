@@ -10,6 +10,7 @@ const {
   QWEN3_ASR_DEFAULT_MODEL_ID,
   QWEN3_ASR_MODELS,
   getQwen3AsrModelSpec,
+  isSupersededQwen3AsrRuntimeId,
   listQwen3AsrModelSpecs,
   loadQwen3AsrLock,
   resolveQwen3AsrRuntimeSpec,
@@ -263,6 +264,22 @@ function removeTreeBestEffort(target, fsModule = fs) {
     }
   } catch (_error) {
     // Best-effort cleanup.
+  }
+}
+
+/** An app update pins another runtime version, and nothing starts the one before it again. */
+function removeSupersededRuntimes(userDataDir, fsModule) {
+  const root = getQwen3AsrRuntimesRoot(userDataDir);
+  try {
+    assertSafePathInsideRoot(userDataDir, root, { fsModule, expectDirectory: true });
+    for (const name of fsModule.readdirSync(root)) {
+      if (!isSupersededQwen3AsrRuntimeId(name)) continue;
+      const target = path.join(root, name);
+      assertSafePathInsideRoot(root, target, { fsModule, expectDirectory: true });
+      removeTreeBestEffort(target, fsModule);
+    }
+  } catch (_error) {
+    // Best effort: the next set-up or removal tries again.
   }
 }
 
@@ -1022,6 +1039,7 @@ async function promoteQwen3AsrSetup({
   qwen3AsrSetupState.modelPromotion = null;
   qwen3AsrSetupState.runtimePromotion = null;
   for (const promotion of promotions) promotion?.commit();
+  removeSupersededRuntimes(userDataDir, fsModule);
 }
 
 /**

@@ -18,9 +18,9 @@ const CANCELLED = 'AI_ADDON_SETUP_CANCELLED';
 const QUIT = 'QUIT_IN_PROGRESS';
 const MODEL = catalog.getQwen3AsrModelSpec('qwen3-asr-0.6b');
 const TARGETS = [
-  { platform: 'win32', arch: 'x64', device: 'cpu', runtimeId: 'crispasr-win-x64-cpu-avx2-v0.8.60' },
-  { platform: 'linux', arch: 'x64', device: 'cpu', runtimeId: 'crispasr-linux-x64-cpu-avx2-v0.8.60' },
-  { platform: 'darwin', arch: 'arm64', device: 'metal', runtimeId: 'crispasr-macos-arm64-metal-v0.8.60' },
+  { platform: 'win32', arch: 'x64', device: 'cpu', runtimeId: 'crispasr-win-x64-cpu-avx2-v0.8.61' },
+  { platform: 'linux', arch: 'x64', device: 'cpu', runtimeId: 'crispasr-linux-x64-cpu-avx2-v0.8.61' },
+  { platform: 'darwin', arch: 'arm64', device: 'metal', runtimeId: 'crispasr-macos-arm64-metal-v0.8.61' },
 ];
 const LINUX = TARGETS[1];
 
@@ -210,6 +210,30 @@ test('a set-up installs what is missing or damaged, in order, and leaves only th
       }
     }
   }
+});
+
+test('a finished set-up removes the runtimes of other versions and nothing else', async (t) => {
+  const others = ['crispasr-linux-x64-cuda13-v0.8.61', 'crispasr-linux-x64-cpu-avx2', 'my-notes-v0.8.60'];
+  const older = ['crispasr-linux-x64-cpu-avx2-v0.8.60', 'crispasr-linux-x64-cuda13-v0.8.60'];
+  const setup = createSetup(t, LINUX);
+  setup.seed(['model']);
+  const runtimes = path.dirname(setup.places.runtime);
+  for (const name of [...others, ...older]) write(path.join(runtimes, name, 'extract', 'program'), EXE);
+  const linked = path.join(setup.root, 'elsewhere');
+  write(path.join(linked, 'keep.txt'), 'keep');
+  await setup.run();
+  assert.deepEqual(fs.readdirSync(runtimes).sort(), [...others, LINUX.runtimeId].sort());
+
+  // A link in the place of an older runtime is left alone, and so is what it points to.
+  fs.symlinkSync(linked, path.join(runtimes, older[0]), 'junction');
+  assert.equal((await setup.run()).ok, true);
+  assert.deepEqual(treeOf(linked), { 'keep.txt': 'keep' });
+
+  // A set-up that fails keeps the older runtime.
+  const failed = createSetup(t, LINUX, { runSmokeValidation: async () => { throw new Error('no'); } });
+  write(path.join(path.dirname(failed.places.runtime), older[1], 'extract', 'program'), EXE);
+  await assert.rejects(() => failed.run());
+  assert.deepEqual(fs.readdirSync(path.dirname(failed.places.runtime)), [older[1]]);
 });
 
 test('one set-up asks our copy once when it cannot be reached, and the next set-up asks it again', async (t) => {

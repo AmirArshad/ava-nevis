@@ -39,7 +39,7 @@ test('qwen3-asr-catalog loads and freezes pinned lock with strict SHA-256 and HT
   );
 
   const badUrlLock = structuredClone(lock);
-  badUrlLock.runtimes['crispasr-win-x64-cpu-legacy-v0.8.60'].url = 'http://example.com/crispasr.zip';
+  badUrlLock.runtimes['crispasr-win-x64-cpu-legacy-v0.8.61'].url = 'http://example.com/crispasr.zip';
   assert.throws(
     () => qwen3Catalog.assertQwen3AsrLockIntegrity(badUrlLock),
     (err) => err && err.code === 'QWEN3_ASR_LOCK_URL',
@@ -49,27 +49,27 @@ test('qwen3-asr-catalog loads and freezes pinned lock with strict SHA-256 and HT
 test('resolveQwen3AsrRuntimeSpec selects AVX2 vs legacy CPU, CUDA 13, and macOS Metal', () => {
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'win32', arch: 'x64', device: 'cpu', cpuSupportsAvx2: false }).runtimeId,
-    'crispasr-win-x64-cpu-legacy-v0.8.60',
+    'crispasr-win-x64-cpu-legacy-v0.8.61',
   );
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'win32', arch: 'x64', device: 'cpu', cpuSupportsAvx2: true }).runtimeId,
-    'crispasr-win-x64-cpu-avx2-v0.8.60',
+    'crispasr-win-x64-cpu-avx2-v0.8.61',
   );
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'win32', arch: 'x64', device: 'cuda' }).runtimeId,
-    'crispasr-win-x64-cuda13-v0.8.60',
+    'crispasr-win-x64-cuda13-v0.8.61',
   );
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'linux', arch: 'x64', device: 'cpu' }).runtimeId,
-    'crispasr-linux-x64-cpu-legacy-v0.8.60',
+    'crispasr-linux-x64-cpu-legacy-v0.8.61',
   );
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'linux', arch: 'x64', device: 'cuda' }).runtimeId,
-    'crispasr-linux-x64-cuda13-v0.8.60',
+    'crispasr-linux-x64-cuda13-v0.8.61',
   );
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'darwin', arch: 'arm64' }).runtimeId,
-    'crispasr-macos-arm64-metal-v0.8.60',
+    'crispasr-macos-arm64-metal-v0.8.61',
   );
   assert.equal(
     qwen3Catalog.resolveQwen3AsrRuntimeSpec({ platform: 'darwin', arch: 'x64' }).ok,

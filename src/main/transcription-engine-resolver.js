@@ -384,9 +384,10 @@ function validateStoredRequest(input, options = {}) {
     if (!runtimeResult.ok) {
       return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', runtimeResult.message);
     }
-    if (present(source, 'runtimeId') && String(source.runtimeId).trim() !== runtimeResult.runtimeId) {
-      // Allow AVX2/legacy CPU runtime difference only if both are CPU runtimes on the same platform/arch?
-      // No — stored request validation requires exact runtimeId match unless omitted.
+    if (present(source, 'runtimeId')
+      && !qwen3Catalog.isCompatibleQwen3AsrRuntimeId(source.runtimeId, runtimeResult.runtimeId)) {
+      // A request saved before an app update may name the runtime version of that app. Another
+      // system, device or processor kind is still refused.
       return failure('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Exact saved Qwen3-ASR runtime is unavailable.');
     }
     const contextTerms = qwen3Catalog.sanitizeContextTerms(source.contextTerms);

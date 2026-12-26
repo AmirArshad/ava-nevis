@@ -58,7 +58,7 @@ test('the disclosure is closed at first and is named with the model, as is the n
   assert.deepEqual(details.querySelectorAll('.download-facts-part').map((node) => node.textContent),
     ['Model: 1,006,809,760 bytes, 1 file', 'Runtime: 10,014,052 bytes, 1 file']);
   assert.deepEqual(details.querySelectorAll('code').map((node) => node.textContent),
-    ['a'.repeat(40), 'b'.repeat(40), 'v0.8.60']);
+    ['a'.repeat(40), 'b'.repeat(40), 'v0.8.61']);
 });
 
 test('a refresh with the same facts rebuilds nothing, and a change keeps the disclosure open and the focus', () => {

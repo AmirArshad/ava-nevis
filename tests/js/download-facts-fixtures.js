@@ -19,7 +19,7 @@ const part = (overrides = {}) => ({
 const runtimePart = (overrides = {}) => part({
   kind: 'runtime',
   bytes: 10014052,
-  sources: [source({ host: 'github.com', repository: 'maker/runtime', revision: null, version: 'v0.8.60' })],
+  sources: [source({ host: 'github.com', repository: 'maker/runtime', revision: null, version: 'v0.8.61' })],
   licenses: ['MIT'],
   ...overrides,
 });
