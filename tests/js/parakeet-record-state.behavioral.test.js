@@ -105,6 +105,8 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     inferRendererHostFamily: () => 'linux',
     homePromptContext: { platform: 'linux', arch: 'x64', hasNvidiaGpu: false },
     cachedDistributionMode: { isStoreBuild: false },
+    renderParakeetDownloadFacts() {},
+    renderParakeetDownloadFacts() {},
     lastGpuCheckInfo: null,
     lastCudaCheckInfo: null,
     lastStoreSystemCudaStatus: null,

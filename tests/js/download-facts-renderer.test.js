@@ -131,3 +131,56 @@ test('a build without the notices channel offers no button', () => {
   const { sync } = setUp();
   assert.equal(sync().querySelector('button'), null);
 });
+
+/** The Parakeet card of Settings drawn from `status`, as a refresh draws it. */
+function drawParakeet(status) {
+  const loaded = loadRendererPage();
+  const { document, page } = loaded;
+  const card = document.createElement('div');
+  const sentence = document.getElementById('parakeet-download-size');
+  const setup = document.getElementById('parakeet-setup-btn');
+  const repair = document.getElementById('parakeet-repair-btn');
+  card.append(sentence, setup, repair);
+  const draw = (next) => {
+    loaded.set({ parakeetEngineStatus: next });
+    page.renderTranscriptionEngineSettings();
+  };
+  draw(status);
+  return { ...loaded, card, sentence, setup, repair, draw };
+}
+
+const blocks = (card) => card.children.filter((child) => child.dataset.downloadFacts === 'parakeet');
+
+test('Settings shows one Parakeet block in place of the size sentence, and follows the device choice', () => {
+  const { card, sentence, setup, draw } = drawParakeet({
+    status: 'not-installed', device: 'cpu', downloadBytes: 671000000, downloadFacts: factsOf(671000000),
+  });
+  assert.equal(blocks(card).length, 1);
+  const [block] = blocks(card);
+  assert.equal(card.children[0], block);
+  assert.equal(sentence.hidden, true);
+  assert.equal(sentence.textContent, '');
+  assert.equal(block.getAttribute('aria-label'), 'Parakeet v3 download');
+  assert.equal(block.querySelector('.download-facts-total').textContent, 'Download 671 MB (671,000,000 bytes)');
+  assert.match(setup.getAttribute('aria-describedby'), /^download-facts-parakeet-total /);
+
+  draw({ status: 'not-installed', device: 'cuda', downloadBytes: 2550000000, downloadFacts: factsOf(2550000000) });
+  assert.equal(blocks(card).length, 1);
+  assert.equal(blocks(card)[0].querySelector('.download-facts-total').textContent, 'Download 2.55 GB (2,550,000,000 bytes)');
+});
+
+test('the Parakeet block describes the Repair button, and goes once nothing is to be downloaded', () => {
+  const { card, setup, repair, draw } = drawParakeet({ status: 'repair-required', downloadFacts: factsOf(4000000, { upperBound: true }) });
+  assert.equal(blocks(card)[0].querySelector('.download-facts-total').textContent, 'Download up to 4 MB (4,000,000 bytes)');
+  assert.match(repair.getAttribute('aria-describedby'), /^download-facts-parakeet-total /);
+  assert.equal(setup.getAttribute('aria-describedby'), null);
+
+  draw({ status: 'ready', downloadFacts: null });
+  assert.equal(blocks(card).length, 0);
+  assert.equal(repair.getAttribute('aria-describedby'), null);
+});
+
+test('a Parakeet model that can be set up without facts says the size is unavailable', () => {
+  const { card } = drawParakeet({ status: 'not-installed', downloadBytes: 671000000 });
+  assert.equal(blocks(card)[0].querySelector('.download-facts-total').textContent, 'Download size unavailable');
+});

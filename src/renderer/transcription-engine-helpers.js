@@ -9,6 +9,8 @@
   function buildTranscriptionEngineHelpers() {
     'use strict';
 
+    // Read when used: in Node it is a module, on the page a script that may load later.
+    const downloadFactsHelpers = () => root.downloadFactsHelpers || require('./download-facts-helpers');
     const ENGINE_PARAKEET = 'parakeet';
     const ENGINE_QWEN3_ASR = 'qwen3-asr';
     const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR]);
@@ -102,7 +104,6 @@
         shortLabel: '0.6B',
         title: '0.6B — Smaller and faster',
         description: 'For computers with 8 GB memory or more',
-        fallbackSizeLabel: '~670 MB',
       }),
       'qwen3-asr-1.7b': Object.freeze({
         id: 'qwen3-asr-1.7b',
@@ -110,7 +111,6 @@
         shortLabel: '1.7B',
         title: '1.7B — More accurate',
         description: 'Best with a graphics card or 16 GB+ memory',
-        fallbackSizeLabel: '~1.6 GB',
       }),
     });
     // Names for languages saved by older versions that Parakeet v3 cannot transcribe.
@@ -673,13 +673,14 @@
         const rawRequiredFreeBytes = rawModel && rawModel.requiredFreeBytes != null ? Number(rawModel.requiredFreeBytes) : NaN;
         const requiredFreeBytes = Number.isFinite(rawRequiredFreeBytes) && rawRequiredFreeBytes > 0 ? rawRequiredFreeBytes : null;
 
-        let metaLine = `${meta.fallbackSizeLabel} · ${meta.description}`;
+        const downloadFacts = rawModel?.downloadFacts || null;
+        let metaLine = meta.description;
         if (ready && modelBytes) {
           metaLine = `${fmt(modelBytes)} on this device · ${deviceLabel}`;
         } else if (ready) {
           metaLine = `Ready on this device · ${deviceLabel}`;
-        } else if (downloadBytes) {
-          metaLine = `${fmt(downloadBytes)} download · ${meta.description}`;
+        } else if (downloadFacts || (supported && !isChecking && !hardBlocked)) {
+          metaLine = `${downloadFactsHelpers().describeDownloadFacts(downloadFacts).total.text} · ${meta.description}`;
         }
 
         const downloadedBytes = Number(progress && progress.downloadedBytes);
@@ -809,7 +810,8 @@
           downloadBytes,
           modelBytes,
           requiredFreeBytes,
-          sizeLabel: downloadBytes ? fmt(downloadBytes) : meta.fallbackSizeLabel,
+          sizeLabel: downloadBytes ? fmt(downloadBytes) : '',
+          downloadFacts,
           metaLine,
           progress: {
             visible: isBusy,
@@ -972,6 +974,7 @@
         actions.push('recheck');
       }
 
+      const downloadFacts = sourceStatus.downloadFacts || null;
       const downloadedBytes = Number(progress && progress.downloadedBytes);
       const totalBytes = Number(progress && progress.totalBytes);
       const hasDownloaded = progress && progress.downloadedBytes != null && progress.downloadedBytes !== ''
@@ -1055,9 +1058,9 @@
           : (statusTexts[state] || 'Could not check Parakeet v3. Recheck its status.'),
         progressText,
         progressPercent,
-        downloadBytes: Number.isFinite(Number(sourceStatus.downloadBytes))
-          ? Number(sourceStatus.downloadBytes)
-          : null,
+        downloadFacts,
+        downloadOffered: state === 'not-installed' || state === 'repair-required'
+          || (state === 'device-unavailable' && actions.includes('repair') && Boolean(downloadFacts)),
         requiredFreeBytes: resolveParakeetRequiredFreeBytes(sourceStatus),
         setupClarityText,
         runtimeBundled,
@@ -1158,9 +1161,7 @@
       formatBytes = formatBytesFallback,
     } = {}) {
       const sourceStatus = status && typeof status === 'object' ? status : {};
-      const downloadBytes = Number.isFinite(Number(sourceStatus.downloadBytes)) && Number(sourceStatus.downloadBytes) > 0
-        ? Number(sourceStatus.downloadBytes)
-        : null;
+      const total = downloadFactsHelpers().formatDownloadTotal(sourceStatus.downloadFacts) || 'size unavailable';
       const requiredFreeBytes = resolveParakeetRequiredFreeBytes(sourceStatus);
       const isCpuMode = sourceStatus.device === 'cpu';
       const lines = [
@@ -1171,13 +1172,11 @@
             : 'Download the Parakeet v3 model and runtime to this device?'),
         '',
       ];
-      if (downloadBytes != null) {
-        lines.push(
-          runtimeBundled
-            ? `Model download: ${formatBytes(downloadBytes)} (runtime included with AvaNevis)`
-            : `Model and runtime download: ${formatBytes(downloadBytes)}`,
-        );
-      }
+      lines.push(
+        runtimeBundled
+          ? `Model download: ${total}, runtime included with AvaNevis`
+          : `Model and runtime download: ${total}`,
+      );
       if (requiredFreeBytes != null) {
         lines.push(`Free disk space needed: ${formatBytes(requiredFreeBytes)}`);
       }

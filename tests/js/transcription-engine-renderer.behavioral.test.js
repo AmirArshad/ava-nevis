@@ -198,6 +198,7 @@ test('renderTranscriptionEngineSettings shows engine status, adapter and storage
       formatBytes: (bytes) => `${bytes} B`,
       ACTIVE_PARAKEET_UI_STATES: new Set(['downloading', 'verifying', 'waiting-for-validation', 'validating']),
       buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
+      renderParakeetDownloadFacts: () => {},
       isParakeetActionBlocked: () => false,
     cudaMigrationUiState: { busy: false },
     };
@@ -248,7 +249,7 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   assert.doesNotMatch(appSource, /retry-whisper-transcription-btn|whisper-retry-modal|buildWhisperRetryOptions/);
 });
 
-test('Store-mode Parakeet download-size copy and removal confirmation omit runtime downloads', async () => {
+test('Store-mode Parakeet status copy and removal confirmation omit runtime downloads', async () => {
   const { buildParakeetSettingsView } = require('../../src/renderer/transcription-engine-helpers');
   const makeNodes = () => new Map([
     ['parakeet-engine-row', createNode()],
@@ -259,7 +260,10 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   // Store mode
   const storeNodes = makeNodes();
   const storePrompts = [];
+  const blockRequests = [];
+  const renderParakeetDownloadFacts = (sentence, view) => blockRequests.push([view.state, view.downloadOffered]);
   const storeCtx = {
+    renderParakeetDownloadFacts,
     document: { getElementById: (id) => storeNodes.get(id) || null },
     transcriptionEnginePreferences: { schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'auto', whisper: { language: 'en', modelSize: 'small' } },
     parakeetEngineStatus: { status: 'not-installed', downloadBytes: 123456, bundledRuntime: true },
@@ -284,8 +288,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   ].join('\n'), storeCtx);
 
   storeCtx.renderTranscriptionEngineSettings();
-  assert.equal(storeNodes.get('parakeet-download-size').hidden, false);
-  assert.equal(storeNodes.get('parakeet-download-size').textContent, 'Model download: 123456 B (runtime included with AvaNevis).');
+  assert.deepEqual(blockRequests, [['not-installed', true]]);
   assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model to use it on this device.');
 
   await storeCtx.removeParakeetEngine();
@@ -295,6 +298,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   const directNodes = makeNodes();
   const directPrompts = [];
   const directCtx = {
+    renderParakeetDownloadFacts,
     document: { getElementById: (id) => directNodes.get(id) || null },
     transcriptionEnginePreferences: { schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'auto', whisper: { language: 'en', modelSize: 'small' } },
     parakeetEngineStatus: { status: 'not-installed', downloadBytes: 789000 },
@@ -319,7 +323,7 @@ test('Store-mode Parakeet download-size copy and removal confirmation omit runti
   ].join('\n'), directCtx);
 
   directCtx.renderTranscriptionEngineSettings();
-  assert.equal(directNodes.get('parakeet-download-size').textContent, 'Model and runtime download: 789000 B total.');
+  assert.deepEqual(blockRequests.at(-1), ['not-installed', true]);
   assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model and runtime to use it on this device.');
   await directCtx.removeParakeetEngine();
   assert.equal(directPrompts[0], "Remove Parakeet v3 and its GPU runtime from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
@@ -423,6 +427,7 @@ test('renderTranscriptionEngineSettings visually hides Ready status text while p
     buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
     isParakeetActionBlocked: () => false,
     cudaMigrationUiState: { busy: false },
+    renderParakeetDownloadFacts: () => {},
     formatBytes: (n) => `${Math.round(n / (1024 * 1024))} MB`,
     getRendererPlatform: () => 'darwin',
     homePromptContext: { arch: 'arm64' },
@@ -487,7 +492,7 @@ test('Subtitle export modal disables Re-transcribe for unsupported-language reco
   assert.match(retranscribeSrc, /getMeetingRetry\(contextMeeting\)/);
 });
 
-test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and populates download hint', () => {
+test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and describes the device', () => {
   const adapterRow = createNode({ hidden: true });
   const adapterSelect = createSelect();
   const adapterHint = createNode({ hidden: true });
@@ -558,7 +563,7 @@ test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and 
   assert.equal(adapterSelect.options[1].textContent, 'NVIDIA GPU (CUDA)');
   assert.equal(adapterSelect.value, 'parakeet-onnx-win-cuda-v1');
   assert.equal(adapterHint.hidden, false);
-  assert.equal(adapterHint.textContent, 'FP32 · 2.5 GB download');
+  assert.equal(adapterHint.textContent, 'FP32');
   assert.doesNotMatch(adapterSelect.options[1].textContent + adapterHint.textContent, /fastest/i);
 
   // Switching to CPU updates the hint cleanly
@@ -566,7 +571,7 @@ test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and 
   ctx.renderTranscriptionEngineSettings();
   assert.equal(adapterSelect.value, 'parakeet-onnx-win-cpu-v1');
   assert.equal(adapterHint.hidden, false);
-  assert.match(adapterHint.textContent, /^INT8 · \d+ MB download · No NVIDIA GPU required$/);
+  assert.equal(adapterHint.textContent, 'INT8 · No NVIDIA GPU required');
 
   // Single adapter hides row and hint
   ctx.parakeetEngineStatus = { status: 'ready', device: 'metal', availableAdapters: [{ adapterId: 'parakeet-mlx-darwin-arm64-v1', device: 'metal' }] };

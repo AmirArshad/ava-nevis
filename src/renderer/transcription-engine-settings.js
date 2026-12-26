@@ -117,15 +117,7 @@ function renderTranscriptionEngineSettings() {
   }
   if (progressText) progressText.textContent = view.progressText;
 
-  if (downloadSize) {
-    downloadSize.hidden = view.state !== 'not-installed' || view.downloadBytes == null;
-    const runtimeBundled = Boolean(view.runtimeBundled || isStoreBuild);
-    downloadSize.textContent = view.downloadBytes == null
-      ? ''
-      : (runtimeBundled
-        ? `Model download: ${formatBytes(view.downloadBytes)} (runtime included with AvaNevis).`
-        : `Model and runtime download: ${formatBytes(view.downloadBytes)} total.`);
-  }
+  if (downloadSize) renderParakeetDownloadFacts(downloadSize, view);
   if (legacyV2Notice) {
     legacyV2Notice.hidden = !view.legacyV2Installed || !view.legacyV2Notice;
     legacyV2Notice.textContent = view.legacyV2Notice || '';
@@ -177,19 +169,7 @@ function renderTranscriptionEngineSettings() {
         const activeAdapter = availableAdapters.find((item) => item.adapterId === activeAdapterId)
           || availableAdapters[0];
         if (activeAdapter) {
-          const hasDownloadBytes = Number.isFinite(activeAdapter.downloadBytes) && activeAdapter.downloadBytes > 0;
-          const sizeLabel = hasDownloadBytes
-            ? `${formatBytes(activeAdapter.downloadBytes)} download`
-            : '';
-          if (activeAdapter.device === 'cpu') {
-            adapterHint.textContent = sizeLabel
-              ? `INT8 · ${sizeLabel} · No NVIDIA GPU required`
-              : 'INT8 · No NVIDIA GPU required';
-          } else {
-            adapterHint.textContent = sizeLabel
-              ? `FP32 · ${sizeLabel}`
-              : 'FP32';
-          }
+          adapterHint.textContent = activeAdapter.device === 'cpu' ? 'INT8 · No NVIDIA GPU required' : 'FP32';
           adapterHint.hidden = false;
         } else {
           adapterHint.textContent = '';

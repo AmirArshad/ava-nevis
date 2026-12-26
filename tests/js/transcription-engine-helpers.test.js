@@ -1,6 +1,7 @@
 'use strict';
 
 const test = require('node:test');
+const { factsOf } = require('./download-facts-fixtures');
 const assert = require('node:assert/strict');
 
 let helpers = null;
@@ -154,7 +155,7 @@ test('Parakeet settings view covers all documented setup and removal states', ()
   const unsupported = buildParakeetSettingsView({ status: states[1][0] });
   assert.match(unsupported.statusText, /Apple Silicon macOS 14/);
   const notInstalled = buildParakeetSettingsView({ status: states[3][0] });
-  assert.equal(notInstalled.downloadBytes, 1234);
+  assert.equal(notInstalled.downloadOffered, true);
 });
 
 test('download, verification, validation wait, validation, and removal expose the right progress actions', () => {
@@ -317,20 +318,53 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   assert.match(notInstalled.setupClarityText, /Cancelling keeps saved recordings/);
 
   const consentDirect = getParakeetDownloadConsentMessage({
-    status: { downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
+    status: { downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB, downloadFacts: factsOf(671000000) },
     runtimeBundled: false,
   });
-  assert.match(consentDirect, /Model and runtime download:/);
+  assert.match(consentDirect, /^Model and runtime download: 671 MB \(671,000,000 bytes\)$/m);
   assert.match(consentDirect, /Free disk space needed:/);
   assert.match(consentDirect, /Audio stays on this device\./);
   assert.doesNotMatch(consentDirect, /no account/i);
   assert.match(consentDirect, /any working Parakeet v3 setup are kept/i);
 
   const consentStore = getParakeetDownloadConsentMessage({
-    status: { downloadBytes: 480 * MB },
+    status: { downloadBytes: 480 * MB, downloadFacts: factsOf(671000000, { upperBound: true }) },
     runtimeBundled: true,
   });
-  assert.match(consentStore, /runtime included with AvaNevis/i);
+  assert.match(consentStore, /^Model download: up to 671 MB \(671,000,000 bytes\), runtime included with AvaNevis$/m);
+
+  const consentWithoutFacts = getParakeetDownloadConsentMessage({ status: { downloadBytes: 480 * MB } });
+  assert.match(consentWithoutFacts, /^Model and runtime download: size unavailable$/m);
+});
+
+test('the Qwen3-ASR rows and the Parakeet view take a download size from the facts and from nothing else', () => {
+  const { buildQwen3AsrSettingsView, buildParakeetSettingsView } = requireHelpers();
+  const [small, large] = buildQwen3AsrSettingsView({
+    status: {
+      supported: true,
+      models: [
+        { id: 'qwen3-asr-0.6b', installed: false, downloadBytes: 1006809760, downloadFacts: factsOf(1006809760) },
+        { id: 'qwen3-asr-1.7b', installed: false },
+      ],
+    },
+  }).models;
+  assert.equal(small.metaLine, 'Download 1.01 GB (1,006,809,760 bytes) · For computers with 8 GB memory or more');
+  assert.deepEqual(small.downloadFacts, factsOf(1006809760));
+  assert.equal(large.metaLine, 'Download size unavailable · Best with a graphics card or 16 GB+ memory');
+  assert.equal(large.downloadFacts, null);
+  assert.equal(large.sizeLabel, '');
+
+  const ready = buildQwen3AsrSettingsView({ status: { supported: true, models: [{ id: 'qwen3-asr-0.6b', installed: true, ready: true }] } });
+  assert.equal(ready.models[0].metaLine, 'Ready on this device · processor (CPU)');
+
+  const offered = (status) => buildParakeetSettingsView({ status }).downloadOffered;
+  const downloadFacts = factsOf(1);
+  assert.equal(offered({ status: 'not-installed' }), true);
+  assert.equal(offered({ status: 'repair-required', downloadFacts }), true);
+  assert.equal(offered({ status: 'device-unavailable', installed: true, downloadFacts }), true);
+  assert.equal(offered({ status: 'device-unavailable', installed: true }), false);
+  assert.equal(offered({ status: 'ready', downloadFacts }), false);
+  assert.equal(buildParakeetSettingsView({ status: { status: 'not-installed', downloadFacts } }).downloadFacts, downloadFacts);
 });
 
 

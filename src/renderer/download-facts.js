@@ -141,3 +141,16 @@ function syncDownloadFacts(container, {
   describeDownloadButton(button, block);
   return block;
 }
+
+/** Parakeet's block in Settings, where the card had a sentence with a size. */
+function renderParakeetDownloadFacts(sentence, view) {
+  sentence.hidden = true;
+  sentence.textContent = '';
+  const setup = document.getElementById('parakeet-setup-btn');
+  const repair = document.getElementById('parakeet-repair-btn');
+  const [button, other] = view.actions.includes('setup') ? [setup, repair] : [repair, setup];
+  describeDownloadButton(other, null);
+  syncDownloadFacts(sentence.parentElement, {
+    key: 'parakeet', name: 'Parakeet v3', facts: view.downloadFacts, offered: view.downloadOffered, button, before: sentence,
+  });
+}
