@@ -1062,7 +1062,8 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
   const title = meeting?.title || fallbackTitle;
   const displayTitle = String(title || '').trim() || idToDelete;
 
-  if (await askBeforeDelete([{ id: idToDelete, title }])) {
+  if (!await askBeforeDelete([{ id: idToDelete, title }])) return;
+  await whileDeleting([idToDelete], async () => {
     const released = releasePlayerForDelete([idToDelete]);
     try {
       addLog(`Deleting recording: ${displayTitle}...`);
@@ -1090,7 +1091,7 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
     }
     // Also after a failure, because a delete that broke off can have moved the recording.
     void refreshRecentlyDeleted();
-  }
+  });
 }
 
 function setupHistoryDetailActions() {

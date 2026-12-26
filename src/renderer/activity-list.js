@@ -556,6 +556,8 @@ function reportFailedRename(title, error) {
 }
 
 function reloadHistoryAfterFailure() {
+  // What failed can have changed the list all the same.
+  if (typeof clearInFlightQueueHistoryRefresh === 'function') clearInFlightQueueHistoryRefresh();
   return loadMeetingHistory().catch((error) => {
     console.warn('Could not refresh history after a failed change:', error);
   });

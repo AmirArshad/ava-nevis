@@ -8,7 +8,7 @@ const { buildAttentionView, describeRecoveryFailure, listShownCaptures } = requi
 const EMPTY = { folderUnreadable: false, captures: [], damagedList: null, missingAudio: [], keptInDoubt: null, leftOut: [], scanFailure: null };
 const START = new Date(2026, 11, 14, 9, 30).toISOString();
 const capture = (kind, name = kind, fields = {}) => ({
-  kind, folderName: `${name}.capture`, startedAtIso: START, approxDurationSeconds: null, approxBytes: 648 * 1024 * 1024, ...fields,
+  kind, folderName: `${name}.capture`, startedAtIso: START, approxDurationSeconds: null, approxBytes: 648e6, ...fields,
 });
 const copy = (name, fields = {}) => ({
   name: `meetings.corrupt.${name}.json`, sizeBytes: 2048, modifiedIso: START, recent: true, recordingsKept: 41, ...fields,
@@ -130,7 +130,7 @@ test('a recording that History no longer has is not named, and a new title is us
 });
 
 test('files are counted with their size', () => {
-  const doubt = (count) => one({ keptInDoubt: { count, totalBytes: 1.4 * 1024 ** 3 } });
+  const doubt = (count) => one({ keptInDoubt: { count, totalBytes: 1.4e9 } });
   assert.deepEqual([...said(doubt(3)), doubt(3).facts], ['Files that match no recording',
     'AvaNevis could not tell whether they belong to a recording, so it keeps them.', ['3 files, 1.4 GB']]);
   assert.deepEqual([...said(doubt(1)), doubt(1).facts], ['A file that matches no recording',

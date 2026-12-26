@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { broken, entry, list, open, recording } = require('./recently-deleted-page-fixture');
+const { broken, defer, entry, list, open, recording } = require('./recently-deleted-page-fixture');
 const { settle } = require('./renderer-page-helpers');
 const { readRendererFile } = require('./renderer-source-helpers');
 const { getStyle } = require('./style-cascade-helpers');
@@ -354,6 +354,20 @@ test('Settings shows what Recently Deleted uses directly after Recordings, and c
   page.main.reply = { ...list([]), totalBytes: 0 };
   await page.page.refreshStorageUsage();
   assert.deepEqual([page.listed.children.length, page.used(), page.total()], [3, page.sum(0), page.sum(5000)], 'the row stays, also for nothing');
+});
+
+test('an older answer about storage does not replace a newer one', async () => {
+  const page = await storage({ entries: [entry('a')] });
+  const replies = [defer(), defer()];
+  const waiting = [...replies];
+  page.main.answers.list = () => waiting.shift().promise;
+  const refreshes = [page.page.refreshStorageUsage(), page.page.refreshStorageUsage()];
+  replies[1].resolve({ ...list([]), totalBytes: 0 });
+  await refreshes[1];
+  replies[0].resolve({ ...list([entry('a')]), totalBytes: 2048 });
+  await refreshes[0];
+  assert.deepEqual([page.used(), page.total()], [page.sum(0), page.sum(5000)]);
+  assert.equal(page.byId('storage-refresh-btn').disabled, false);
 });
 
 test('a list that cannot be read is not shown as nothing, and neither failure hides the other number', async () => {

@@ -688,7 +688,10 @@ async function deleteCheckedMeetings() {
   // A recording that is gone afterwards has no title to look up any more.
   const listed = new Map(ids.map((id) => [id, findMeetingById(id)]));
   if (!await askBeforeDelete(ids.map((id) => ({ id, title: listed.get(id)?.title })))) return;
+  await whileDeleting(ids, () => deleteAgreedMeetings(ids, listed));
+}
 
+async function deleteAgreedMeetings(ids, listed) {
   const released = releasePlayerForDelete(ids);
 
   await new Promise((resolve) => setTimeout(resolve, 300));

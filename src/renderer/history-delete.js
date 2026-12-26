@@ -5,6 +5,20 @@ const CHAT_LOOKUP_MS = 400;
 
 let deleteQuestionPending = false;
 
+/** The recordings whose delete runs. Their rows stay until it is done. */
+const deletingMeetingIds = new Set();
+
+/** Runs a delete that was agreed to. Until it ends nobody is asked about these recordings again. */
+async function whileDeleting(ids, work) {
+  const keys = ids.map(String);
+  keys.forEach((id) => deletingMeetingIds.add(id));
+  try {
+    await work();
+  } finally {
+    keys.forEach((id) => deletingMeetingIds.delete(id));
+  }
+}
+
 async function lookUpCitedInChat(ids) {
   if (typeof window.electronAPI?.listChatThreads !== 'function') return null;
   let timer;
@@ -25,6 +39,7 @@ async function lookUpCitedInChat(ids) {
 async function askBeforeDelete(recordings) {
   // A second click waits for the first question, and no other question is closed by this one.
   if (deleteQuestionPending || isQuestionDialogOpen()) return false;
+  if (recordings.some(({ id }) => deletingMeetingIds.has(String(id)))) return false;
   deleteQuestionPending = true;
   const trigger = document.activeElement;
   const row = getMeetingListFocus();

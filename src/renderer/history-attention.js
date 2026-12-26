@@ -246,9 +246,12 @@ function doesHistoryAttentionShowRecovery() {
   return candidates.every((candidate) => shown.has(candidate?.captureName));
 }
 
-/** Takes the outcome of one recovery into the block, before main is asked again. */
+/** Takes the outcome of a recovery into the block, before main is asked again. Without a name it was one of all. */
 function noteAttentionRecovery(captureName, result) {
-  if (result?.success) {
+  if (captureName === null) {
+    // Main says what became of each. What a row was told before is older than that.
+    historyAttention.failures.clear();
+  } else if (result?.success) {
     const { reply } = historyAttention;
     if (reply) historyAttention.reply = { ...reply, captures: reply.captures.filter((capture) => capture.folderName !== captureName) };
   } else {
@@ -256,10 +259,19 @@ function noteAttentionRecovery(captureName, result) {
   }
 }
 
+/** Whether the row of the recording is in sight, which says its failure. */
+function isAttentionFailureShown(captureName) {
+  return Boolean(historyAttention.parts) && !isHistoryAttentionCollapsed()
+    && Boolean(document.getElementById('history-tab')?.classList.contains('active'))
+    && window.attentionHelpers.listShownCaptures(historyAttention.view, historyAttention.openKinds).has(captureName);
+}
+
 /** Recovers the one recording of a row. */
 async function recoverFromAttention(captureName) {
   if (recoveryActionBusy || recordingState !== 'idle') return;
   historyAttention.failures.delete(captureName);
+  // The same sentence is spoken again only when it was gone in between.
+  if (historyAttention.parts) historyAttention.parts.live.textContent = '';
   historyAttention.recoveringName = captureName;
   let result;
   try {
@@ -274,10 +286,9 @@ async function recoverFromAttention(captureName) {
     return;
   }
   const { message, details } = window.attentionHelpers.describeRecoveryFailure(result);
-  const isListed = historyAttention.reply?.captures.some((capture) => capture.folderName === captureName);
   // Without its row there is no other place that says it.
-  if (!isListed) showAppToast(message, 'error', undefined, { details });
-  else if (historyAttention.parts) historyAttention.parts.live.textContent = message;
+  if (!isAttentionFailureShown(captureName)) showAppToast(message, 'error', undefined, { details });
+  else historyAttention.parts.live.textContent = message;
 }
 
 /** Opens the recording in the list, unless the user is doing something else by now. */

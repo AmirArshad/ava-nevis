@@ -2,6 +2,8 @@
 
 // ---- Settings: Storage & Data + ZIP64 Export Privacy Modal ----
 
+/** Only the newest request may show its numbers. */
+let storageUsageRequest = 0;
 let dataExportInProgress = false;
 let dataExportTriggerElement = null;
 
@@ -127,9 +129,10 @@ function getRecentlyDeletedStorageRow() {
 }
 
 /** Shows what Recently Deleted uses. Returns its bytes, because the total of main does not count them. */
-async function refreshRecentlyDeletedStorage() {
+async function refreshRecentlyDeletedStorage(request) {
   const value = getRecentlyDeletedStorageRow().querySelector('.info-value');
   const reply = await refreshRecentlyDeleted();
+  if (request !== storageUsageRequest) return 0;
   const isRead = window.recentlyDeletedHelpers.isList(reply);
   value.textContent = isRead
     ? (typeof formatStorageBytes === 'function' ? formatStorageBytes(reply.totalBytes) : String(reply.totalBytes))
@@ -143,9 +146,12 @@ async function refreshStorageUsage() {
   }
   const refreshBtn = document.getElementById('storage-refresh-btn');
   if (refreshBtn) refreshBtn.disabled = true;
+  storageUsageRequest += 1;
+  const request = storageUsageRequest;
   try {
-    const recentlyDeletedUsage = refreshRecentlyDeletedStorage();
+    const recentlyDeletedUsage = refreshRecentlyDeletedStorage(request);
     const usage = await window.electronAPI.getStorageUsage();
+    if (request !== storageUsageRequest) return;
     const rows = typeof buildStorageBreakdownRows === 'function'
       ? buildStorageBreakdownRows(usage)
       : [];
@@ -161,16 +167,18 @@ async function refreshStorageUsage() {
         ? usage.totalBytes
         : rows.reduce((sum, r) => sum + (r.bytes || 0), 0);
       const totalBytes = countedByMain + await recentlyDeletedUsage;
+      if (request !== storageUsageRequest) return;
       totalEl.textContent = typeof formatStorageBytes === 'function'
         ? formatStorageBytes(totalBytes)
         : String(totalBytes);
     }
     renderRetiredWhisperCaches(usage);
   } catch (error) {
+    if (request !== storageUsageRequest) return;
     console.error('Failed to get storage usage:', error);
     showStorageFailure(error, { faults: STORAGE_USAGE_FAULTS, fallback: 'Could not calculate storage usage. Try again.' });
   } finally {
-    if (refreshBtn) refreshBtn.disabled = false;
+    if (refreshBtn && request === storageUsageRequest) refreshBtn.disabled = false;
   }
 }
 

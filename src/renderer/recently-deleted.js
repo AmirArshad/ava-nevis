@@ -8,12 +8,13 @@ const RECENTLY_DELETED_LONG_TOAST_MS = 8000;
 /**
  * `reply` is the last list of main, kept while the view is closed. `running` is the key of the button whose
  * action runs, and `historyRow` the way in above the list of History. `isHistoryKnown` is false until History
- * was read once: before that nothing says that a recording is not in it. `fromSettings` is the button in Settings
+ * was read once: before that nothing says that a recording is not in it. `asking` is true while a question of the view
+ * is open. `fromSettings` is the button in Settings
  * that opened the view.
  */
 const recentlyDeleted = {
   reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), historyRow: null,
-  isHistoryKnown: false, fromSettings: null, dismissError: null,
+  isHistoryKnown: false, fromSettings: null, dismissError: null, asking: false,
 };
 
 function isRecentlyDeletedOpen() {
@@ -52,6 +53,8 @@ function openRecentlyDeleted({ fromSettings = null } = {}) {
 /** Closes the view, so that the open recording is in sight again. A focus in it goes to the search field. */
 function closeRecentlyDeleted() {
   if (!isRecentlyDeletedOpen()) return;
+  // Its question would stand over another page, and still delete.
+  if (recentlyDeleted.asking) closeQuestionDialog();
   const hadFocus = recentlyDeleted.parts.section.contains(document.activeElement);
   recentlyDeleted.parts.section.remove();
   document.querySelector('.history-content').classList.remove(RECENTLY_DELETED_OPEN_CLASS);
@@ -361,12 +364,14 @@ function focusInRecentlyDeleted({ element, key, token, order }) {
 /** Asks before something is deleted. A no gives the focus back, also when the row was drawn again meanwhile. */
 async function askInRecentlyDeleted({ title, message, confirm }, button) {
   const focus = getRecentlyDeletedFocus(button);
+  recentlyDeleted.asking = true;
   const answer = await showQuestionDialog({
     title,
     message,
     actions: [{ id: 'cancel', label: 'Cancel', kind: 'secondary' }, { id: 'delete', label: confirm, kind: 'danger' }],
     cancelId: 'cancel',
   });
+  recentlyDeleted.asking = false;
   // Another question may have taken the place of this one.
   if (!isQuestionDialogOpen() && focus) focusInRecentlyDeleted(focus);
   return answer === 'delete' && recentlyDeleted.running === null;

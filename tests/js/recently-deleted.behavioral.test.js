@@ -192,6 +192,22 @@ test('Delete now asks first, starts on Cancel, and a no changes nothing', async 
   assert.deepEqual([page.dialog(), page.main.calls, page.document.activeElement === button], [null, [], true]);
 });
 
+test('closing the view closes its question, and nothing is deleted', async () => {
+  for (const label of ['Delete now', 'Delete all']) {
+    const page = await open({ entries: [entry('a')] });
+    await page.press(page.button(label));
+    assert.ok(page.dialog());
+    page.page.closeRecentlyDeleted();
+    await settle();
+    assert.deepEqual([page.dialog(), page.main.calls], [null, []]);
+  }
+  // A question of another part of the app stays.
+  const page = await open({ entries: [entry('a')] });
+  void page.page.showQuestionDialog({ title: 'T', message: 'M', actions: [{ id: 'cancel', label: 'Cancel' }], cancelId: 'cancel' });
+  page.page.closeRecentlyDeleted();
+  assert.ok(page.dialog());
+});
+
 test('a question answers for the entry it named, also when the list changed under it', async () => {
   const page = await open({ entries: [entry('a'), entry('b')] });
   await page.press(page.named('Delete Title a now'));

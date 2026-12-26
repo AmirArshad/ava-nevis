@@ -149,6 +149,49 @@ test('an open recording that a stopped delete did remove closes, and its file is
   assert.deepEqual(sources.filter(Boolean), []);
 });
 
+test('a list that was asked for before a stopped delete does not keep the recording open', async () => {
+  let answerOld;
+  const view = history({
+    answers: {
+      b: async (page) => {
+        const { electronAPI } = page.window;
+        const { listMeetings } = electronAPI;
+        const old = [{ id: 'b', title: 'B', audioPath: 'b.opus', transcriptionStatus: 'completed' }, ...await listMeetings()];
+        electronAPI.listMeetings = () => new Promise((resolve) => { answerOld = () => resolve(old); });
+        void page.loadMeetingHistory({ fromQueueEvent: true });
+        electronAPI.listMeetings = listMeetings;
+        throw new Error('Failed to delete meeting: Python was stopped.');
+      },
+    },
+    removedAnyway: ['b'],
+  });
+  const deleting = view.page.deleteMeetingHandler('b');
+  await settle();
+  answerOld?.();
+  await deleting;
+  assert.deepEqual([view.ids(), view.run('currentMeetingId'), view.player.src], [['a', 'c'], null, '']);
+});
+
+test('while a delete runs, its recordings are not asked about again, and others are', async () => {
+  let finish = null;
+  const { page, check, questions, deletes, alerts } = history({
+    answers: { a: async () => { if (!finish) await new Promise((resolve) => { finish = resolve; }); } },
+  });
+  check('a', 'b');
+  const first = page.deleteCheckedMeetings();
+  while (!finish) await settle();
+  await page.deleteCheckedMeetings();
+  await page.deleteMeetingHandler('a');
+  assert.equal(questions.length, 1);
+  await page.deleteMeetingHandler('c');
+  finish();
+  await first;
+  assert.deepEqual([questions.length, deletes.map(([id]) => id)], [2, ['a', 'c', 'b']]);
+  assert.equal(alerts.some(([text]) => /did not finish/.test(text)), false);
+  await page.deleteMeetingHandler('a');
+  assert.equal(questions.length, 3, 'afterwards it can be asked again');
+});
+
 test('a failed delete does not take the player from a recording that was opened meanwhile', async () => {
   const { page, player, run } = history({ answers: { b: async (inPage) => { await inPage.selectMeeting('c'); throw new Error('locked'); } } });
   await page.deleteMeetingHandler('b');

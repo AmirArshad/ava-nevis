@@ -190,6 +190,71 @@ test('a failure whose row is gone is told in a message', async () => {
   assert.deepEqual(page.main.toasts, [['error', 'The audio is recovered and kept, but it is not in History yet. Refresh History to add it.', 'raw']]);
 });
 
+test('a failure whose row is out of sight, or says something else by now, is told in a message', async () => {
+  const refusal = { success: false, code: 'RECORDINGS_MAINTENANCE_IN_PROGRESS', message: 'raw' };
+  for (const [meanwhile, hidden] of [
+    [() => {}, false],
+    [(page) => { page.byId('history-tab').classList.remove('active'); }, true],
+    [(page) => { page.toggle('Needs attention').click(); }, true],
+    [(page) => { page.main.reply = { ...EMPTY, captures: [{ ...waiting('a'), kind: 'unreadable' }] }; }, true],
+  ]) {
+    const page = await open({ reply: { ...EMPTY, captures: [waiting('a')] } });
+    page.main.recover = async () => { meanwhile(page); return refusal; };
+    page.recoverButton('a').click();
+    await settle();
+    await settle();
+    assert.equal(page.main.toasts.length, hidden ? 1 : 0, String(meanwhile));
+  }
+});
+
+test('the same failure is read out again after another attempt', async () => {
+  const page = await open({ reply: { ...EMPTY, captures: [waiting('a')] } });
+  const live = () => page.block().querySelector('.sr-only').textContent;
+  const heard = [];
+  page.main.recover = async () => { heard.push(live()); return { success: false, code: 'RECOVERY_FAILED', message: 'raw' }; };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    page.recoverButton('a').click();
+    await settle();
+    await settle();
+  }
+  assert.deepEqual([heard, live() !== ''], [['', ''], true]);
+});
+
+test('what a row was told before does not hide what a recovery of all found out', async () => {
+  const page = await open({ reply: { ...EMPTY, captures: [waiting('a')] } });
+  page.main.recover = async () => ({ success: false, code: 'RECORDINGS_MAINTENANCE_IN_PROGRESS', message: 'busy' });
+  page.recoverButton('a').click();
+  await settle();
+  await settle();
+  page.main.recover = async () => {
+    page.main.reply = { ...EMPTY, captures: [waiting('a', { failure: { code: 'RECOVERY_FAILED', message: '[Errno 28] No space left on device' } })] };
+    return { success: false, recovered: 0, failed: 1 };
+  };
+  await page.page.handleRecoverRecordingAction();
+  await settle();
+  assert.match(page.block().querySelector('.history-attention-failure').textContent, /^The disk is full/);
+});
+
+test('a recovery does not take a list that was asked for before it', async () => {
+  const page = await open({ reply: { ...EMPTY, captures: [waiting('a')] } });
+  let answerOld;
+  const { listMeetings } = page.page.window.electronAPI;
+  page.page.window.electronAPI.listMeetings = () => new Promise((resolve) => { answerOld = resolve; });
+  page.main.recover = async () => {
+    void page.page.loadMeetingHistory({ fromQueueEvent: true });
+    page.page.window.electronAPI.listMeetings = listMeetings;
+    page.main.reply = EMPTY;
+    page.main.meetings = [meeting('a')];
+    return { success: true, audioPath: 'a.opus' };
+  };
+  page.recoverButton('a').click();
+  await settle();
+  answerOld([]);
+  await settle();
+  await settle();
+  assert.deepEqual([page.run('meetings').length, page.main.opened], [1, ['a']]);
+});
+
 test('during a recording no row can be recovered', async () => {
   const page = await open({ reply: { ...EMPTY, captures: [waiting('a')] } });
   page.set({ recordingState: 'recording' });

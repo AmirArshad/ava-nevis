@@ -257,14 +257,16 @@ async function handleRecoverRecordingAction(captureName = null) {
       addLog(error?.message || 'Recovery failed', 'warning');
     }
   } finally {
-    if (captureName !== null) noteAttentionRecovery(captureName, result);
-    else if (result?.success === false && (result.code || result.message)) tellRefusedRecovery(result);
+    noteAttentionRecovery(captureName, result);
+    if (captureName === null && result?.success === false && (result.code || result.message)) tellRefusedRecovery(result);
     recoveryActionBusy = false;
     await queryRecordingRecoveryState();
     if (result?.success === false && typeof addLog === 'function') {
       for (const failure of recoveryState.failed || []) addLog(`Recovery failed: ${failure.message}`, 'warning');
     }
     try {
+      // A list that was asked for before the recovery does not have the recording.
+      if (typeof clearInFlightQueueHistoryRefresh === 'function') clearInFlightQueueHistoryRefresh();
       await loadMeetingHistory();
     } catch (_) {
       // History refresh is best-effort after recovery.
