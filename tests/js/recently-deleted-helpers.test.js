@@ -105,11 +105,11 @@ test('the question for all names the readable entries only, and says what stays'
   });
   const some = helpers.buildDeleteAllQuestion(list([entry('a'), entry('b'), entry('c')], [broken('x')]));
   assert.deepEqual([some.tokens, some.title, some.message], [['a', 'b', 'c'], 'Delete 3 recordings now?', [
-    'This deletes 3 recordings permanently. This cannot be undone.', '1 recording that cannot be read stays.',
+    'This deletes 3 recordings permanently. This cannot be undone.', '1 recording cannot be read and will stay in Recently Deleted.',
   ]]);
   const one = helpers.buildDeleteAllQuestion(list([entry('a')], [broken('x'), broken('y')]));
   assert.deepEqual([one.title, one.message], ['Delete 1 recording now?', [
-    'This deletes 1 recording permanently. This cannot be undone.', '2 recordings that cannot be read stay.',
+    'This deletes 1 recording permanently. This cannot be undone.', '2 recordings cannot be read and will stay in Recently Deleted.',
   ]]);
 });
 
@@ -183,7 +183,7 @@ test('a code says what is in the way, and an unknown one gets the general senten
   assert.match(say('STORAGE_FULL'), /disk is full.*Free some space/);
   assert.match(say('LIBRARY_UNREADABLE'), /list of recordings cannot be read/);
   assert.match(say('QUIT_IN_PROGRESS'), /AvaNevis is closing/);
-  assert.match(say('RECORDINGS_MAINTENANCE_IN_PROGRESS'), /checking the recordings folder/);
+  assert.match(say('RECORDINGS_MAINTENANCE_IN_PROGRESS'), /still working in the recordings folder/);
   const general = '“Title a” could not be restored. It is still in Recently Deleted. Try again.';
   for (const code of ['RESTORE_FAILED', 'INVALID_REQUEST', 'SOMETHING_NEW', undefined]) assert.equal(say(code), general);
   assert.equal(helpers.describeRefusal('restore', [entry('a')], undefined).message, general);

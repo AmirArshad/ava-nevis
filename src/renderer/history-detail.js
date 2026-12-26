@@ -1068,12 +1068,12 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
       // Small delay to ensure OS releases the file handle
       await new Promise(resolve => setTimeout(resolve, 300));
 
-      const outcome = await window.electronAPI.deleteMeeting(idToDelete);
+      await window.electronAPI.deleteMeeting(idToDelete);
 
       dropDeletedMeetings([idToDelete]);
       await loadMeetingHistory();
 
-      if (tellDeleted([{ title, outcome }]) === 0) addLog('Recording deleted.');
+      tellDeleted([title]);
     } catch (error) {
       console.error('Delete failed:', error);
       // A recording that is gone, or partly deleted, must not stand in the list as it was.

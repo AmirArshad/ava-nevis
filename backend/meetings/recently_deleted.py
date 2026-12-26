@@ -416,11 +416,7 @@ def move_recording_to_recently_deleted(
         _emit(on_step, "metadata_saved")
         return {
             "deleted": True,
-            "movedToRecentlyDeleted": True,
             "token": prepared.token,
-            "filesLeft": 0,
-            "filesKept": 0,
-            "filesShared": len(shared),
         }
 
 

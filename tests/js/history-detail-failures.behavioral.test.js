@@ -138,7 +138,7 @@ test('a failed delete in History names the recording and keeps the raw text for 
   const gone = await open({ deleteMeeting: async () => { gone.stored.delete('8'); throw new Error('Meeting not found: 8'); } });
   gone.page.showQuestionDialog = async () => 'delete';
   await gone.page.deleteMeetingHandler('8');
-  assert.equal(gone.error(), 'Deleting "Other" failed, and it is no longer in History. Some of its files may still be on your computer.');
+  assert.equal(gone.error(), 'Deleting "Other" did not finish, and it is no longer in History. Look for it in Recently Deleted.');
   assert.deepEqual(plain(gone.run('meetings')).map(({ id }) => id), ['7']);
 });
 

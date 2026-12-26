@@ -156,20 +156,3 @@ test('a batch that breaks off keeps what the earlier ones reported, and the fold
     assert.equal(answer.value.filesLeft, 1);
   }
 });
-
-test('a delete says that the recording was moved only when Python said so, with a token', async (t) => {
-  const reply = async (more) => {
-    const library = openLibrary(t);
-    const answer = library.ask('delete-meeting', 'm1');
-    await settle();
-    await library.runs[0].end({ deleted: true, filesLeft: 0, filesKept: 0, filesShared: 1, ...more });
-    await answer.done;
-    return answer.value;
-  };
-  const plain = { success: true, filesLeft: 0, filesKept: 0, filesShared: 1 };
-  assert.deepEqual(await reply({ movedToRecentlyDeleted: true, token: TOKEN }), { ...plain, movedToRecentlyDeleted: true, token: TOKEN });
-  for (const more of [
-    {}, { movedToRecentlyDeleted: true }, { token: TOKEN }, { movedToRecentlyDeleted: 'yes', token: TOKEN },
-    { movedToRecentlyDeleted: true, token: '../x' }, { movedToRecentlyDeleted: false, token: TOKEN },
-  ]) assert.deepEqual(await reply(more), plain);
-});

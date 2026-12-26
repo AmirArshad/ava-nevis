@@ -19,7 +19,7 @@ function openStorage(api = {}) {
       clearTransientCaches: async () => ({ success: true, removedCount: 0, freedBytes: 0 }),
       removeRetiredWhisperCache: async () => ({ success: true, removed: true, freedBytes: 0 }),
       exportUserDataZip: async () => ({ success: true, fileCount: 1, totalBytes: 10, filePath: 'out.zip' }),
-      listRecentlyDeleted: undefined,
+      listRecentlyDeleted: async () => ({ success: true, retentionDays: 30, totalBytes: 0, entries: [], unreadable: [] }),
       ...api,
     },
   });
@@ -32,6 +32,12 @@ function openStorage(api = {}) {
   const modalBody = view.document.createElement('div');
   modalBody.append(view.byId('data-export-zip-error'));
   view.byId('data-export-zip-modal').append(modalBody);
+
+  // The row of Recently Deleted goes after this one.
+  const recordings = view.document.createElement('div');
+  recordings.className = 'info-row';
+  recordings.append(view.document.querySelector('[data-storage-category="recordings"]'));
+  view.document.createElement('div').append(recordings);
 
   view.page.setupStorageAndZipExportSettings();
 
@@ -85,7 +91,7 @@ test('open data folder shows plain words for OS errors and rejected calls', asyn
   await settle();
   assert.deepEqual(
     [denied.statusText(), denied.statusDetails()],
-    ['The data folder could not be opened because access was denied. Check your folder permissions, then try again.', 'EACCES: permission denied'],
+    ['The data folder could not be opened. Check its permissions and close any programs using it, then try again.', 'EACCES: permission denied'],
   );
 });
 

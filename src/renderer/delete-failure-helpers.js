@@ -15,6 +15,12 @@
   // 5 is "access denied", 32 and 33 say that another program has the file open.
   const WINDOWS_LOCK_RE = /\[WinError (?:5|32|33)\]|\b(?:EBUSY|EPERM)\b/;
 
+  /** Main refused before anything was touched. */
+  const NOT_BEGUN = {
+    RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
+    QUIT_IN_PROGRESS: 'AvaNevis is closing.',
+  };
+
   // Main ran the change to its end, but could not read the answer.
   const UNREAD_ANSWER_RE = /^Failed to parse updated meeting|^Process output exceeded/;
 
@@ -48,8 +54,8 @@
 
   function describeGone(names, one) {
     return one
-      ? `Deleting ${names} failed, and it is no longer in History. Some of its files may still be on your computer.`
-      : `Deleting ${names} failed, and they are no longer in History. Some of their files may still be on your computer.`;
+      ? `Deleting ${names} did not finish, and it is no longer in History. Look for it in Recently Deleted.`
+      : `Deleting ${names} did not finish, and they are no longer in History. Look for them in Recently Deleted.`;
   }
 
   function reasonFor(failures) {
@@ -60,10 +66,12 @@
       return one ? 'One of its files is open in another program.' : 'Some of their files are open in another program.';
     }
     if (open > 0) return 'Some of the files are open in another program.';
+    const codes = new Set(errors.map(errorCodeOf));
+    if (codes.size === 1 && NOT_BEGUN[errorCodeOf(errors[0])]) return NOT_BEGUN[errorCodeOf(errors[0])];
     // Python can be stopped after it saved the list without the recording, so nothing is certain about History here.
     return one
-      ? 'Some of its files may already be gone. If it is still in History, try again.'
-      : 'Some of their files may already be gone. If they are still in History, try again.';
+      ? 'If it is still in History, try again. Otherwise look for it in Recently Deleted.'
+      : 'If they are still in History, try again. Otherwise look for them in Recently Deleted.';
   }
 
   /**

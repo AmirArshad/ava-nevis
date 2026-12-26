@@ -59,7 +59,7 @@ async function open({
         const { title } = main.meetings.find((meeting) => meeting.id === id);
         main.meetings = main.meetings.filter((meeting) => meeting.id !== id);
         main.reply = { ...main.reply, entries: [entry(`t${id}`, { recordingId: id, title }), ...main.reply.entries] };
-        return { success: true, movedToRecentlyDeleted: true, filesLeft: 0, filesKept: 0, filesShared: 0 };
+        return { success: true };
       }),
       listChatThreads: async () => ({ threads: main.threads }),
       ...electronAPI,

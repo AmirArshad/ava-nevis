@@ -214,7 +214,7 @@ test('"Delete all" takes exactly the entries that the question named', async () 
   await page.press(page.button('Delete all'));
   assert.equal(page.dialog().querySelector('h2').textContent, 'Delete 2 recordings now?');
   assert.deepEqual(page.dialog().querySelectorAll('p').map((item) => item.textContent),
-    ['This deletes 2 recordings permanently. This cannot be undone.', '1 recording that cannot be read stays.']);
+    ['This deletes 2 recordings permanently. This cannot be undone.', '1 recording cannot be read and will stay in Recently Deleted.']);
   assert.equal(page.document.activeElement.textContent, 'Cancel');
   page.main.reply = list([entry('new'), entry('a'), entry('b')], [broken('x')]);
   await page.page.refreshRecentlyDeleted();
@@ -360,12 +360,4 @@ test('a row wraps its long title, and moves both buttons below together', () => 
   const title = getStyle(element('h3', ['recently-deleted-title']));
   assert.deepEqual([title['overflow-wrap'], title['font-size'], title['font-weight'], title['white-space']], ['anywhere', '13px', '600', undefined]);
   assert.equal(getStyle(element('h2', ['recently-deleted-heading']))['font-size'], '18px');
-});
-
-test('with an older main, which keeps no deleted recordings, the view does not open and nothing is asked', async () => {
-  const page = await open({ isOpen: false });
-  delete page.page.electronAPI.listRecentlyDeleted;
-  assert.equal(await page.page.openRecentlyDeleted(), null);
-  assert.equal(await page.page.refreshRecentlyDeleted(), null);
-  assert.deepEqual([page.view(), page.pane.className, page.main.listed], [null, '', 0]);
 });

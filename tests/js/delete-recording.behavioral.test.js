@@ -27,7 +27,7 @@ function history({ answers = {}, paused = false, removedAnyway = [], answer = ()
         if (removedAnyway.includes(id)) deleted = [...deleted, id];
         const outcome = await answers[id]?.(page);
         deleted = [...deleted, id];
-        return outcome || { success: true, filesLeft: 0, filesKept: 0, filesShared: 0 };
+        return outcome || { success: true };
       },
     },
     globals: { Event, confirm: () => { throw new Error('no window of the system'); }, alert: (text) => { alerts.push([text, player.src]); }, setTimeout: (run) => setImmediate(run) },
@@ -122,17 +122,17 @@ test('a delete that was stopped halfway says what is known about the recording, 
   const stopped = async () => { throw new Error('Failed to delete meeting: Python was stopped.'); };
   const halfway = history({ answers: { a: stopped }, removedAnyway: ['a'] });
   await halfway.page.deleteMeetingHandler('a');
-  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['Deleting "A" failed, and it is no longer in History. Some of its files may still be on your computer.'], ['b', 'c']]);
+  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['Deleting "A" did not finish, and it is no longer in History. Look for it in Recently Deleted.'], ['b', 'c']]);
 
   const before = history({ answers: { a: stopped } });
   await before.page.deleteMeetingHandler('a');
-  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.'], ['a', 'b', 'c']]);
+  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.'], ['a', 'b', 'c']]);
 
   // The list cannot be read either, so nobody knows.
   const unread = history({ answers: { a: stopped }, removedAnyway: ['a'] });
   unread.page.window.electronAPI.listMeetings = async () => { throw new Error('no answer'); };
   await unread.page.deleteMeetingHandler('a');
-  assert.equal(unread.alerts[0][0], '"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.');
+  assert.equal(unread.alerts[0][0], '"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.');
 });
 
 test('an open recording that a stopped delete did remove closes, and its file is not loaded again', async () => {
@@ -143,7 +143,7 @@ test('an open recording that a stopped delete did remove closes, and its file is
   const { setMeetingAudioSource } = page;
   page.setMeetingAudioSource = (path) => { sources.push(path); return setMeetingAudioSource(path); };
   await page.deleteMeetingHandler('b');
-  assert.deepEqual(alerts.map(([text]) => text), ['Deleting "B" failed, and it is no longer in History. Some of its files may still be on your computer.']);
+  assert.deepEqual(alerts.map(([text]) => text), ['Deleting "B" did not finish, and it is no longer in History. Look for it in Recently Deleted.']);
   assert.deepEqual([run('currentMeetingId'), player.src, checked()], [null, '', []]);
   assert.equal(byId('meeting-details').style.display, 'none');
   assert.deepEqual(sources.filter(Boolean), []);
@@ -170,12 +170,12 @@ test('a failed bulk delete names the recordings by title and never by their id',
   assert.equal(byId('app-toast').querySelector('pre').textContent, 'A: The file is in use.\n\nC: EBUSY: ~\\c.opus');
 });
 
-const PERMANENT = 'The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.';
+const MOVES = 'It moves to Recently Deleted and is kept for 30 days. It still uses storage until it is deleted permanently.';
 
 test('the question names the recording, and nothing is deleted without its answer', async () => {
   const { page, questions, deletes, ids, playing } = history({ answer: () => 'cancel' });
   await page.deleteMeetingHandler('b');
-  assert.deepEqual(plain(questions).map(({ title, message, cancelId }) => [title, message, cancelId]), [['Delete "B"?', [PERMANENT], 'cancel']]);
+  assert.deepEqual(plain(questions).map(({ title, message, cancelId }) => [title, message, cancelId]), [['Delete "B"?', [MOVES], 'cancel']]);
   assert.deepEqual([deletes, ids(), playing()], [[], ['a', 'b', 'c'], PLAYING]);
 });
 
@@ -200,7 +200,7 @@ test('the question says that Chat keeps its quotes when citations are present or
   assert.deepEqual(await cited({ threads }, 'b'), SENTENCE);
   assert.deepEqual(await cited({ threads }, 'a', 'b'), SENTENCE);
   assert.deepEqual(await cited({ threads }, 'a', 'c'), []);
-  assert.deepEqual(await cited({ threads: null }, 'b'), SENTENCE, 'not known');
+  assert.deepEqual(await cited({ threads: null }, 'b'), ['If answers in Chat quoted this recording, they keep those words.'], 'not known');
 });
 
 test('the question also opens when Chat does not answer', async () => {
@@ -208,7 +208,7 @@ test('the question also opens when Chat does not answer', async () => {
     const { page, questions } = history({ answer: () => 'cancel' });
     page.window.electronAPI.listChatThreads = listChatThreads;
     await page.deleteMeetingHandler('b');
-    assert.deepEqual(plain(questions[0].message), [PERMANENT, 'Answers in Chat keep the words they quoted.']);
+    assert.deepEqual(plain(questions[0].message), [MOVES, 'If answers in Chat quoted this recording, they keep those words.']);
   }
 });
 
@@ -250,28 +250,15 @@ test('a second click does not ask again', async () => {
   assert.deepEqual([questions.length, deletes.map(([id]) => id)], [1, ['a']]);
 });
 
-test('files that are still there are counted after a delete that succeeded', async () => {
-  const left = (filesLeft, filesKept = 0) => async () => ({ success: true, filesLeft, filesKept, filesShared: 0 });
-  const single = async (answer) => {
-    const { page, alerts } = history({ answers: { a: answer } });
-    await page.deleteMeetingHandler('a');
-    return alerts.map(([text]) => text);
-  };
-  assert.deepEqual(await single(left(0)), []);
-  assert.deepEqual(await single(left(1)), ['Deleted. 1 file is in use and will be removed later.']);
-  assert.deepEqual(await single(left(2)), ['Deleted. 2 files are in use and will be removed later.']);
-  assert.deepEqual(await single(left(0, 1)), ['Deleted. 1 file is in use and stays on this computer.']);
-  const unknown = history({ answers: { a: left(null, null) } });
-  let refreshed = 0;
-  unknown.page.refreshHistoryAttention = () => { refreshed += 1; };
-  await unknown.page.deleteMeetingHandler('a');
-  assert.match(unknown.alerts[0][0], /deleted from History.*some files may still be on this computer/i);
-  assert.equal(refreshed, 1);
+test('after a delete the recording is named, and several are counted', async () => {
+  const single = history();
+  await single.page.deleteMeetingHandler('a');
+  assert.deepEqual(single.alerts.map(([text]) => text), ['Moved “A” to Recently Deleted.']);
 
-  const bulk = history({ answers: { a: left(1), b: left(2) } });
+  const bulk = history();
   bulk.check('a', 'b', 'c');
   await bulk.page.deleteCheckedMeetings();
-  assert.deepEqual(bulk.alerts.map(([text]) => text), ['Deleted. 3 files are in use and will be removed later.']);
+  assert.deepEqual(bulk.alerts.map(([text]) => text), ['Moved 3 recordings to Recently Deleted.']);
 });
 
 test('after a delete that failed nothing is called deleted but what is', async () => {
@@ -279,12 +266,12 @@ test('after a delete that failed nothing is called deleted but what is', async (
   await single.page.deleteMeetingHandler('a');
   assert.deepEqual(single.alerts.map(([text]) => /^Deleted/.test(text)), [false]);
 
-  const bulk = history({ answers: { a: locked, b: async () => ({ success: true, filesLeft: 1, filesKept: 0, filesShared: 0 }) } });
+  const bulk = history({ answers: { a: locked } });
   bulk.check('a', 'b');
   await bulk.page.deleteCheckedMeetings();
   assert.deepEqual(bulk.alerts.map(([text]) => text).sort(), [
-    '"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.',
-    'Deleted 1 recording. 1 file is in use and will be removed later.',
+    '"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.',
+    'Moved “B” to Recently Deleted.',
   ]);
 });
 

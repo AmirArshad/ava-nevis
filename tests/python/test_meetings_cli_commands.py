@@ -160,7 +160,7 @@ def test_a_command_makes_one_call_and_prints_the_answer(run, name):
 
 
 def test_delete_prints_what_is_left(run):
-    outcome = {"deleted": True, "filesLeft": 1, "filesKept": 0, "filesShared": 2}
+    outcome = {"deleted": True, "token": "a1b2c3d4e5f6"}
     code, out, err, calls = run("delete", "m1", answer=outcome)
     assert (code, json.loads(out), err) == (0, outcome, "")
     assert calls == [("created", "recordings"), ("delete_recording", ("m1",), {})]

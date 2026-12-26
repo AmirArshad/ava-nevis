@@ -160,12 +160,6 @@ test('after the last recording was restored in the view, the row in History is g
   assert.equal(historyRow(page), null);
 });
 
-test('with an older main History has no row', async () => {
-  const page = await open({ entries: [entry('a')], isOpen: false, electronAPI: { listRecentlyDeleted: undefined } });
-  await page.page.loadMeetingHistory({ scan: true });
-  assert.equal(historyRow(page), null);
-});
-
 /** Deletes the recordings from History and answers the question. Returns what the question said. */
 async function remove(page, ids) {
   let asked;
@@ -182,7 +176,6 @@ async function remove(page, ids) {
   return said;
 }
 const history = (options) => open({ meetings: ['1', '2', '3'].map(recording), isOpen: false, ...options });
-const MOVES = /moves? to Recently Deleted and (is|are) kept for 30 days/;
 const PERMANENT = /deleted from this computer permanently\. This cannot be undone\./;
 const ids = (page) => page.byId('meeting-list').querySelectorAll('.meeting-item').map((item) => item.dataset.id);
 
@@ -220,42 +213,6 @@ test('a delete that failed says nothing of a move, and asks what Recently Delete
   assert.deepEqual([ids(page), page.main.listed, historyRow(page)], [['1', '2', '3'], 1, null]);
   assert.deepEqual(page.main.toasts.map(({ variant }) => variant), ['error']);
   assert.doesNotMatch(page.said().join(), /Moved/);
-});
-
-test('a recording that moved is not said to have files that will be removed', async () => {
-  const page = await history();
-  page.main.answers.move = async () => ({ success: true, movedToRecentlyDeleted: true, filesLeft: 1, filesKept: 0, filesShared: 0 });
-  await remove(page, ['1']);
-  assert.deepEqual(page.said(), [['info', 'Moved “Title 1” to Recently Deleted.']]);
-});
-
-test('a delete that main did not call a move keeps the messages of a permanent one', async () => {
-  const page = await history();
-  page.main.answers.move = async () => ({ success: true, filesLeft: 1, filesKept: 0, filesShared: 0 });
-  await remove(page, ['1']);
-  assert.deepEqual(page.said(), [['info', 'Deleted. 1 file is in use and will be removed later.']]);
-});
-
-test('an older main, which has no Recently Deleted, is asked for a permanent delete', async () => {
-  const page = await history({ electronAPI: { listRecentlyDeleted: undefined } });
-  page.main.answers.move = async () => ({ success: true, filesLeft: 0, filesKept: 0, filesShared: 0 });
-  for (const chosen of [['1'], ['2', '3']]) {
-    const question = await remove(page, chosen);
-    assert.match(question, PERMANENT);
-    assert.doesNotMatch(question, MOVES);
-  }
-  assert.deepEqual([page.said(), historyRow(page)], [[], null]);
-});
-
-test('files that are left are still named when another recording could not be deleted', async () => {
-  const page = await history({ electronAPI: { listRecentlyDeleted: undefined } });
-  page.main.answers.move = async (id) => {
-    if (id === '2') throw new Error('The file is in use.');
-    return { success: true, filesLeft: 1, filesKept: 0, filesShared: 0 };
-  };
-  await remove(page, ['1', '2']);
-  assert.equal(page.shown().length, 2);
-  assert.equal(page.shown()[1], 'Deleted 1 recording. 1 file is in use and will be removed later.');
 });
 
 /**
@@ -360,9 +317,7 @@ test('the words also come when History is read after Recently Deleted', async ()
 test('while one of the two lists is not known, nothing is claimed about a citation', async () => {
   const failed = await chat(['1'], { reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' }, meetings: [recording('2')] });
   await failed.press(failed.pills()[0]);
-  const older = await chat(['1'], { electronAPI: { listRecentlyDeleted: undefined }, meetings: [recording('2')] });
-  await older.press(older.pills()[0]);
-  for (const page of [failed, older]) assert.deepEqual([page.texts()[0], page.said(), page.tabs], ['Talk 1 · 00:05', [['warning', GONE]], []]);
+  assert.deepEqual([failed.texts()[0], failed.said(), failed.tabs], ['Talk 1 · 00:05', [['warning', GONE]], []]);
 
   const noHistory = await chat(['1'], {
     entries: [entry('a', { recordingId: '1' })], electronAPI: { listMeetings: async () => { throw new Error('locked'); } },
@@ -433,11 +388,6 @@ test('the way back to Settings can be seen at every width', () => {
   assert.deepEqual([display('leads-to-settings'), display()], ['inline-flex', 'none']);
 });
 
-test('with an older main Settings has no row and the total of main', async () => {
-  const page = await storage({ electronAPI: { listRecentlyDeleted: undefined } });
-  assert.deepEqual([page.listed.children.length, page.link(), page.total()], [2, null, page.sum(5000)]);
-});
-
 /** The rows of Needs attention as [title, text], and how many of its buttons are in a row. */
 const attention = (page) => page.byId('history-tab').querySelectorAll('.history-attention-row').map((row) => [
   row.querySelector('.history-attention-title')?.textContent, row.querySelector('.history-attention-text').textContent, row.querySelectorAll('button').length,
@@ -466,14 +416,10 @@ test('such a row opens the block alone, follows the list and goes with it', asyn
   assert.deepEqual([attention(page), page.byId('history-tab').querySelector('.history-attention') === null], [[], true]);
 });
 
-test('Needs attention does not open for a list that could not be read at all, or that main does not have', async () => {
-  for (const options of [
-    { reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' }, electronAPI: nothingElse },
-    { unreadable: [broken('a')], electronAPI: { ...nothingElse, listRecentlyDeleted: undefined } },
-  ]) {
-    const page = await open({ isOpen: false, ...options });
-    await page.page.loadMeetingHistory({ scan: true });
-    await settle();
-    assert.equal(page.byId('history-tab').querySelector('.history-attention') === null, true);
-  }
+test('Needs attention does not open for a list that could not be read at all', async () => {
+  const reply = { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' };
+  const page = await open({ isOpen: false, reply, electronAPI: nothingElse });
+  await page.page.loadMeetingHistory({ scan: true });
+  await settle();
+  assert.equal(page.byId('history-tab').querySelector('.history-attention') === null, true);
 });

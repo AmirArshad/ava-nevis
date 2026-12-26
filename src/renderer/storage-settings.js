@@ -12,7 +12,7 @@ const STORAGE_USAGE_FAULTS = {
 };
 const STORAGE_OPEN_FOLDER_FAULTS = {
   full: 'The disk is full. Free some space, then try again.',
-  denied: 'The data folder could not be opened because access was denied. Check your folder permissions, then try again.',
+  denied: 'The data folder could not be opened. Check its permissions and close any programs using it, then try again.',
   missing: 'The data folder could not be found. Restart AvaNevis, then try again.',
 };
 const STORAGE_CLEAR_CACHE_FAULTS = {
@@ -128,7 +128,6 @@ function getRecentlyDeletedStorageRow() {
 
 /** Shows what Recently Deleted uses. Returns its bytes, because the total of main does not count them. */
 async function refreshRecentlyDeletedStorage() {
-  if (typeof hasRecentlyDeleted !== 'function' || !hasRecentlyDeleted()) return 0;
   const value = getRecentlyDeletedStorageRow().querySelector('.info-value');
   const reply = await refreshRecentlyDeleted();
   const isRead = window.recentlyDeletedHelpers.isList(reply);

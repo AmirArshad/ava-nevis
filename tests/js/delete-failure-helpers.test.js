@@ -38,18 +38,27 @@ test('a lock that was gone at the next try, and a locked library, are not blamed
   ]) {
     assert.equal(
       describeFailedDeletes([{ title: 'A', error }]).message,
-      '"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.',
+      '"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.',
     );
   }
   assert.equal(
     describeFailedDeletes([{ title: 'A', error: fromPython('Meeting not found: 17') }]).message,
-    'Deleting "A" failed, and it is no longer in History. Some of its files may still be on your computer.',
+    'Deleting "A" did not finish, and it is no longer in History. Look for it in Recently Deleted.',
   );
+});
+
+test('a delete that main refused to begin says what stands in the way', () => {
+  const refused = (code) => new Error(`Error invoking remote method 'delete-meeting': Error: ${code}: text for the log`);
+  assert.equal(
+    describeFailedDeletes([{ title: 'A', error: refused('RECORDINGS_MAINTENANCE_IN_PROGRESS') }]).message,
+    '"A" could not be deleted. AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
+  );
+  assert.equal(describeFailedDeletes([{ title: 'A', error: refused('QUIT_IN_PROGRESS') }]).message, '"A" could not be deleted. AvaNevis is closing.');
 });
 
 test('a caller that read the list again and missed the recording there can say so', () => {
   const stopped = fromPython('Process was terminated.');
-  assert.equal(describeFailedDeletes([{ title: 'A', error: stopped, gone: true }]).message, 'Deleting "A" failed, and it is no longer in History. Some of its files may still be on your computer.');
+  assert.equal(describeFailedDeletes([{ title: 'A', error: stopped, gone: true }]).message, 'Deleting "A" did not finish, and it is no longer in History. Look for it in Recently Deleted.');
   assert.equal(describeFailedDeletes([{ title: 'A', error: LOCKED, gone: true }]).message, '"A" could not be deleted. One of its files is open in another program.');
 });
 
@@ -58,11 +67,11 @@ test('several recordings that are all gone from History say so together, and one
   const message = (...failures) => describeFailedDeletes(failures).message;
   assert.equal(
     message({ title: 'A', error: OTHER, gone: true }, { title: 'B', error: missing }),
-    'Deleting "A" and "B" failed, and they are no longer in History. Some of their files may still be on your computer.',
+    'Deleting "A" and "B" did not finish, and they are no longer in History. Look for them in Recently Deleted.',
   );
   assert.equal(
     message({ title: 'A', error: OTHER }, { title: 'B', error: missing }),
-    '"A" and "B" could not be deleted. Some of their files may already be gone. If they are still in History, try again.',
+    '"A" and "B" could not be deleted. If they are still in History, try again. Otherwise look for them in Recently Deleted.',
   );
 });
 
@@ -80,12 +89,12 @@ test('several recordings get one reason, which is true for all of them', () => {
   const reason = (...errors) => describeFailedDeletes(errors.map((error) => ({ title: 'A', error }))).message.split('deleted. ')[1];
   assert.equal(reason(LOCKED, LOCKED), 'Some of their files are open in another program.');
   assert.equal(reason(LOCKED, OTHER), 'Some of the files are open in another program.');
-  assert.equal(reason(OTHER, OTHER), 'Some of their files may already be gone. If they are still in History, try again.');
+  assert.equal(reason(OTHER, OTHER), 'If they are still in History, try again. Otherwise look for them in Recently Deleted.');
 });
 
 test('a recording without a title or a reason still gets a sentence', () => {
   const view = describeFailedDeletes([{ title: '', error: new Error('') }]);
-  assert.equal(view.message, '"Recording without a title" could not be deleted. Some of its files may already be gone. If it is still in History, try again.');
+  assert.equal(view.message, '"Recording without a title" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.');
   assert.equal(view.details, '');
 });
 

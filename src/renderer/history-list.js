@@ -696,7 +696,8 @@ async function deleteCheckedMeetings() {
   const deleted = [];
   for (const id of ids) {
     try {
-      deleted.push({ title: listed.get(id)?.title, outcome: await window.electronAPI.deleteMeeting(id) });
+      await window.electronAPI.deleteMeeting(id);
+      deleted.push(listed.get(id)?.title);
     } catch (error) {
       console.error(`Failed to delete meeting ${id}:`, error);
       failures.push({ id, title: listed.get(id)?.title, error });
@@ -721,8 +722,7 @@ async function deleteCheckedMeetings() {
     const { message, details } = window.deleteFailureHelpers.describeFailedDeletes(failures);
     showAppToast(message, 'error', undefined, { details });
   }
-  const moved = tellDeleted(deleted, { someFailed: failures.length > 0 });
-  if (failures.length === 0 && moved === 0) addLog(`Deleted ${ids.length} recording${ids.length === 1 ? '' : 's'}.`);
+  tellDeleted(deleted);
 }
 
 /** Closes the error of the last refresh, which is no longer true once the next one starts. */

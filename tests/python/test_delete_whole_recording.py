@@ -42,10 +42,6 @@ UNFINISHED_WRITES = [
 ]
 
 
-# What a delete answers, without the token and the number of shared files.
-MOVED = {"deleted": True, "movedToRecentlyDeleted": True, "filesLeft": 0, "filesKept": 0}
-
-
 class PowerCut(BaseException):
     """Ends the work like a killed process: no ``except Exception`` may tidy up after it."""
 
@@ -160,7 +156,7 @@ def test_the_files_of_a_recording_are_named_with_what_they_are(folder):
 def test_a_delete_takes_them_all_and_nothing_else(folder):
     manager, _rows, _before = whole_recording(folder)
     outcome = manager.delete_recording(ID)
-    assert outcome == {**MOVED, "token": outcome["token"], "filesShared": 0}
+    assert outcome == {"deleted": True, "token": outcome["token"]}
     assert files(folder) == [f"{OTHER}.md", f"{OTHER}.opus"]
     assert scan(folder) == [OTHER_ID]
 
@@ -289,11 +285,10 @@ def test_audio_in_a_folder_below_takes_what_stands_beside_it(folder):
 # --- Files of other recordings ----------------------------------------------------------------------
 
 
-def test_a_shared_transcript_stays_and_is_counted(folder):
+def test_a_shared_transcript_stays(folder):
     other = row(folder, OTHER, OTHER_ID, transcriptPath=str(folder / f"{STEM}.md"))
     manager = library(folder, row(folder), other)
-    outcome = manager.delete_recording(ID)
-    assert outcome == {**MOVED, "token": outcome["token"], "filesShared": 1}
+    assert manager.delete_meeting(ID) is True
     assert (folder / f"{STEM}.md").exists() and not (folder / f"{STEM}.opus").exists()
 
 
@@ -302,9 +297,8 @@ def test_two_recordings_that_list_the_same_audio_keep_it(folder):
     manager = library(folder, row(folder), twin)
     write(folder / f"{STEM}.speakers.json")
     before = contents(folder)
-    outcome = manager.delete_recording(ID)
+    assert manager.delete_meeting(ID) is True
     assert contents(folder) == before
-    assert outcome == {**MOVED, "token": outcome["token"], "filesShared": 3}
 
 
 def test_two_recordings_with_one_name_in_two_formats_keep_each_others_audio(folder):
@@ -321,7 +315,7 @@ def test_two_recordings_with_one_name_in_two_formats_keep_each_others_audio(fold
 def test_a_file_that_another_recording_lists_under_an_old_folder_stays(folder, tmp_path):
     other = row(folder, OTHER, OTHER_ID, transcriptPath=str(tmp_path / "old profile" / f"{STEM}.md"))
     manager = library(folder, row(folder), other)
-    assert manager.delete_recording(ID)["filesShared"] == 1
+    assert manager.delete_meeting(ID) is True
     assert (folder / f"{STEM}.md").exists()
 
 

@@ -1,6 +1,6 @@
 'use strict';
 
-/** What main tells the page after a delete. Python ends with 0 only when the recording is gone. */
+/** What main tells the page after a delete. Python ends with 0 only when the recording was moved to Recently Deleted. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,17 +35,9 @@ async function remove({ stdout = '', stderr = '', code = 0, tooLong = false }) {
   return { reply: await reply, args: proc.args.slice(-2) };
 }
 
-test('the counts of Python reach the page', async () => {
-  const stdout = JSON.stringify({ deleted: true, filesLeft: 1, filesKept: 0, filesShared: 2 });
-  assert.deepEqual(await remove({ stdout }), {
-    reply: { success: true, filesLeft: 1, filesKept: 0, filesShared: 2 }, args: ['delete', 'm1'],
-  });
-});
-
-test('an answer that cannot be read is still a delete, and the counts are not known', async () => {
-  const unknown = { success: true, filesLeft: null, filesKept: null, filesShared: null };
-  for (const answer of [{ stdout: '' }, { stdout: 'null' }, { stdout: '{"filesLeft": "many"}' }, { stdout: '{"filesLeft": 1}', tooLong: true }]) {
-    assert.deepEqual((await remove(answer)).reply, unknown);
+test('a delete that Python finished is a success, whatever it printed', async () => {
+  for (const stdout of ['{"deleted": true, "token": "a1b2c3d4e5f6"}', '']) {
+    assert.deepEqual(await remove({ stdout }), { reply: { success: true }, args: ['delete', 'm1'] });
   }
 });
 

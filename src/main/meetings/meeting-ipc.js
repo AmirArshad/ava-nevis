@@ -3,27 +3,7 @@
 // List, get, delete, scan and update handlers of the recording library.
 
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
-const { isToken } = require('./recently-deleted-ipc');
 const { isCanonicalSpeakerKey, normalizeSpeakerName } = require('../../renderer/speaker-label-helpers');
-
-/**
- * What the delete says about the files. The recording is gone when Python ends well, so an answer that
- * cannot be read is no failure: then the counts are null, for "not known".
- */
-function readDeleteOutcome(processOutput) {
-  let answer = null;
-  try {
-    processOutput.assertStdoutWithinLimit();
-    answer = JSON.parse(processOutput.getStdout());
-  } catch (error) {
-    console.warn('Could not read what a delete left:', error.message);
-  }
-  const count = (key) => (Number.isInteger(answer?.[key]) ? answer[key] : null);
-  return {
-    success: true, filesLeft: count('filesLeft'), filesKept: count('filesKept'), filesShared: count('filesShared'),
-    ...(answer?.movedToRecentlyDeleted === true && isToken(answer.token) && { movedToRecentlyDeleted: true, token: answer.token }),
-  };
-}
 
 function registerMeetingIpc(ipcMain, context) {
   const {
@@ -70,7 +50,7 @@ function registerMeetingIpc(ipcMain, context) {
           throw new Error(`Failed to delete meeting: ${output.getStderr().trim() || 'Unknown error'}`);
         }
         notifyMeetingsMutated({ action: 'delete', meetingId: id });
-        return readDeleteOutcome(output);
+        return { success: true };
       });
     } finally {
       try {

@@ -84,7 +84,6 @@ def test_entry_format_on_disk_and_unknown_keys_preserved(dirs):
 
     res = rd.move_recording_to_recently_deleted(mgr, trash, ID_A, clock=make_clock(BASE_TIME))
     assert res is not None
-    assert res["movedToRecentlyDeleted"] is True
     token = res["token"]
     assert re.fullmatch(r"[a-z0-9]{8,12}", token)
     assert ID_A not in token
@@ -179,7 +178,6 @@ def test_shared_files_copied_and_reused_only_when_bytes_match(dirs):
     mgr = make_manager(rec, row_a, row_b)
 
     res_a = rd.move_recording_to_recently_deleted(mgr, trash, ID_A, clock=make_clock(BASE_TIME))
-    assert res_a["filesShared"] >= 1
     assert shared_audio.is_file()  # Still there for B.
 
     # Case 1: bytes unchanged -> restore reuses shared file in place.

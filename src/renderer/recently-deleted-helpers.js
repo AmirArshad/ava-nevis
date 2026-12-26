@@ -134,7 +134,7 @@
       title: kept > 0 ? `Delete ${count} now?` : `Delete everything in ${NAME}?`,
       message: [
         `This deletes ${count} permanently. This cannot be undone.`,
-        ...(kept > 0 ? [`${countRecordings(kept)} that cannot be read ${kept === 1 ? 'stays' : 'stay'}.`] : []),
+        ...(kept > 0 ? [`${countRecordings(kept)} cannot be read and will stay in ${NAME}.`] : []),
       ],
       confirm: 'Delete all',
     };
@@ -197,7 +197,7 @@
     const not = `${was} not ${nameOutcome(action)}`;
     const { message, details } = describeError(reply, {
       sentences: {
-        RECORDINGS_MAINTENANCE_IN_PROGRESS: `AvaNevis is checking the recordings folder. ${name} ${not}. ${still} Wait a moment, then try again.`,
+        RECORDINGS_MAINTENANCE_IN_PROGRESS: `AvaNevis is still working in the recordings folder. ${name} ${not}. ${still} Wait a moment, then try again.`,
         QUIT_IN_PROGRESS: `AvaNevis is closing. ${name} ${not}. ${still}`,
         RECENTLY_DELETED_UNAVAILABLE: `The folder of ${NAME} cannot be used right now. ${name} ${not}. ${still} Try again.`,
         ENTRY_NOT_FOUND: `${name} is no longer in ${NAME}. It may already have been restored or deleted.`,

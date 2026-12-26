@@ -351,9 +351,7 @@ def command(folder: Path, *args):
 
 
 def test_the_commands_in_the_order_of_the_app(folder):
-    moved = command(folder, "delete", ID)
-    token = moved["token"]
-    assert moved["movedToRecentlyDeleted"] is True
+    token = command(folder, "delete", ID)["token"]
     assert [entry["token"] for entry in command(folder, "list-recently-deleted")["entries"]] == [token]
     assert command(folder, "check-recently-deleted") == {"ran": True, "purged": [], "filesLeft": 0}
     restored = command(folder, "restore-recently-deleted", token)
