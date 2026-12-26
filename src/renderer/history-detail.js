@@ -1043,9 +1043,10 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
   }
 
   const meeting = findMeetingById(idToDelete);
-  const displayTitle = (meeting && meeting.title) || String(fallbackTitle || '').trim() || idToDelete;
+  const title = meeting?.title || fallbackTitle;
+  const displayTitle = String(title || '').trim() || idToDelete;
 
-  if (confirm(`Delete "${displayTitle}"? This cannot be undone.`)) {
+  if (await askBeforeDelete([{ id: idToDelete, title }])) {
     const released = releasePlayerForDelete([idToDelete]);
     try {
       addLog(`Deleting recording: ${displayTitle}...`);
@@ -1053,12 +1054,13 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
       // Small delay to ensure OS releases the file handle
       await new Promise(resolve => setTimeout(resolve, 300));
 
-      await window.electronAPI.deleteMeeting(idToDelete);
+      const outcome = await window.electronAPI.deleteMeeting(idToDelete);
 
       dropDeletedMeetings([idToDelete]);
       await loadMeetingHistory();
 
       addLog('Recording deleted.');
+      tellFilesLeft([outcome]);
     } catch (error) {
       console.error('Delete failed:', error);
       // A recording that is gone, or partly deleted, must not stand in the list as it was.
@@ -1067,7 +1069,7 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
       // Only now it is known whether the player still has a file to go on with.
       if (gone) dropDeletedMeetings([idToDelete]);
       else restorePlayerAfterFailedDelete(released);
-      const { message, details } = window.deleteFailureHelpers.describeFailedDeletes([{ title: meeting?.title || fallbackTitle, error, gone }]);
+      const { message, details } = window.deleteFailureHelpers.describeFailedDeletes([{ title, error, gone }]);
       addLog(joinErrorDetails(message, details), 'error');
       showAppToast(message, 'error', undefined, { details });
     }

@@ -7,8 +7,10 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 /** History with the recordings a, b and c. Recording b is open and plays at second 42. */
-function history({ answers = {}, paused = false, removedAnyway = [] } = {}) {
+function history({ answers = {}, paused = false, removedAnyway = [], answer = () => 'delete', threads = [], realQuestion = false } = {}) {
   const deletes = [];
+  /** Every question that was asked. */
+  const questions = [];
   /** `[text, address of the player]` of every message about a failed delete. */
   const alerts = [];
   let page;
@@ -19,16 +21,19 @@ function history({ answers = {}, paused = false, removedAnyway = [] } = {}) {
       buildFileUrl: (path) => `file:///${path}`,
       listMeetings: async () => all.filter(({ id }) => !deleted.includes(id)).map((meeting) => ({ ...meeting })),
       getMeeting: async (id) => ({ ...all.find((meeting) => meeting.id === id), transcript: 'text' }),
+      listChatThreads: async () => ({ threads }),
       deleteMeeting: async (id) => {
         deletes.push([id, player.src]);
         if (removedAnyway.includes(id)) deleted = [...deleted, id];
-        await answers[id]?.(page);
+        const outcome = await answers[id]?.(page);
         deleted = [...deleted, id];
+        return outcome || { success: true, filesLeft: 0, filesKept: 0, filesShared: 0 };
       },
     },
-    globals: { Event, confirm: () => true, alert: (text) => { alerts.push([text, player.src]); }, setTimeout: (run) => setImmediate(run) },
+    globals: { Event, confirm: () => { throw new Error('no window of the system'); }, alert: (text) => { alerts.push([text, player.src]); }, setTimeout: (run) => setImmediate(run) },
   });
   page = loaded.page;
+  if (!realQuestion) page.showQuestionDialog = async (question) => { questions.push(question); return answer(page); };
   const { showAppToast } = page;
   page.showAppToast = (text, ...rest) => { alerts.push([text, player.src]); return showAppToast(text, ...rest); };
   loaded.document.dispatchEvent = () => {};
@@ -50,7 +55,7 @@ function history({ answers = {}, paused = false, removedAnyway = [] } = {}) {
   Object.assign(player, { currentTime: 42, paused });
   resets = 0;
   return {
-    ...loaded, player, deletes, alerts,
+    ...loaded, player, deletes, alerts, questions,
     check: (...ids) => ids.forEach((id) => page.toggleMeetingChecked(id)),
     checked: () => [...loaded.run('checkedMeetingIds')],
     ids: () => plain(loaded.run('meetings')).map(({ id }) => id),
@@ -163,4 +168,154 @@ test('a failed bulk delete names the recordings by title and never by their id',
   await page.deleteCheckedMeetings();
   assert.equal(alerts[0][0], '"A" and "C" could not be deleted. Some of the files are open in another program.');
   assert.equal(byId('app-toast').querySelector('pre').textContent, 'A: The file is in use.\n\nC: EBUSY: ~\\c.opus');
+});
+
+const PERMANENT = 'The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.';
+
+test('the question names the recording, and nothing is deleted without its answer', async () => {
+  const { page, questions, deletes, ids, playing } = history({ answer: () => 'cancel' });
+  await page.deleteMeetingHandler('b');
+  assert.deepEqual(plain(questions).map(({ title, message, cancelId }) => [title, message, cancelId]), [['Delete "B"?', [PERMANENT], 'cancel']]);
+  assert.deepEqual([deletes, ids(), playing()], [[], ['a', 'b', 'c'], PLAYING]);
+});
+
+test('one checked recording is named too, and several are counted', async () => {
+  const { page, check, questions } = history({ answer: () => 'cancel' });
+  check('c');
+  await page.deleteCheckedMeetings();
+  check('a');
+  await page.deleteCheckedMeetings();
+  assert.deepEqual(plain(questions).map(({ title }) => title), ['Delete "C"?', 'Delete 2 recordings?']);
+});
+
+test('the question says that Chat keeps its quotes only when Chat cites one of the recordings', async () => {
+  const cited = async (options, ...checked) => {
+    const { page, check, questions } = history({ answer: () => 'cancel', ...options });
+    check(...checked);
+    await page.deleteCheckedMeetings();
+    return plain(questions[0].message).slice(1);
+  };
+  const threads = [{ id: 't1', citedMeetingIds: [] }, { id: 't2', citedMeetingIds: ['b'] }];
+  const SENTENCE = ['Answers in Chat keep the words they quoted.'];
+  assert.deepEqual(await cited({ threads }, 'b'), SENTENCE);
+  assert.deepEqual(await cited({ threads }, 'a', 'b'), SENTENCE);
+  assert.deepEqual(await cited({ threads }, 'a', 'c'), []);
+  assert.deepEqual(await cited({ threads: null }, 'b'), [], 'not known');
+});
+
+test('the question also opens when Chat does not answer', async () => {
+  for (const listChatThreads of [() => new Promise(() => {}), async () => { throw new Error('damaged'); }, undefined]) {
+    const { page, questions } = history({ answer: () => 'cancel' });
+    page.window.electronAPI.listChatThreads = listChatThreads;
+    await page.deleteMeetingHandler('b');
+    assert.deepEqual(plain(questions[0].message), [PERMANENT]);
+  }
+});
+
+test('the delete takes exactly the recordings that the question named', async () => {
+  const bulk = history({ answer: (page) => { page.toggleMeetingChecked('b'); page.toggleMeetingChecked('a'); return 'delete'; } });
+  bulk.check('a', 'c');
+  await bulk.page.deleteCheckedMeetings();
+  assert.deepEqual([bulk.deletes.map(([id]) => id), bulk.ids(), bulk.checked()], [['a', 'c'], ['b'], ['b']]);
+
+  const single = history({ answer: async (page) => { await page.selectMeeting('c'); return 'delete'; } });
+  await single.page.deleteMeetingHandler();
+  assert.deepEqual([single.deletes.map(([id]) => id), single.run('currentMeetingId')], [['b'], 'c']);
+});
+
+test('a second click does not ask again', async () => {
+  let release;
+  const { page, questions, deletes } = history({ answer: () => new Promise((resolve) => { release = resolve; }) });
+  const first = page.deleteMeetingHandler('a');
+  const second = page.deleteMeetingHandler('c');
+  await second;
+  await settle();
+  release('delete');
+  await first;
+  assert.deepEqual([questions.length, deletes.map(([id]) => id)], [1, ['a']]);
+});
+
+test('files that are still there are counted after a delete that succeeded', async () => {
+  const left = (filesLeft, filesKept = 0) => async () => ({ success: true, filesLeft, filesKept, filesShared: 0 });
+  const single = async (answer) => {
+    const { page, alerts } = history({ answers: { a: answer } });
+    await page.deleteMeetingHandler('a');
+    return alerts.map(([text]) => text);
+  };
+  assert.deepEqual(await single(left(0)), []);
+  assert.deepEqual(await single(left(1)), ['Deleted. 1 file is in use and will be removed later.']);
+  assert.deepEqual(await single(left(2)), ['Deleted. 2 files are in use and will be removed later.']);
+  assert.deepEqual(await single(left(0, 1)), ['Deleted. 1 file is in use and stays on this computer.']);
+  assert.deepEqual(await single(async () => ({ success: true, filesLeft: null, filesKept: null, filesShared: null })), []);
+
+  const bulk = history({ answers: { a: left(1), b: left(2) } });
+  bulk.check('a', 'b', 'c');
+  await bulk.page.deleteCheckedMeetings();
+  assert.deepEqual(bulk.alerts.map(([text]) => text), ['Deleted. 3 files are in use and will be removed later.']);
+});
+
+test('after a delete that failed nothing is called deleted but what is', async () => {
+  const single = history({ answers: { a: locked } });
+  await single.page.deleteMeetingHandler('a');
+  assert.deepEqual(single.alerts.map(([text]) => /^Deleted/.test(text)), [false]);
+
+  const bulk = history({ answers: { a: locked, b: async () => ({ success: true, filesLeft: 1, filesKept: 0, filesShared: 0 }) } });
+  bulk.check('a', 'b');
+  await bulk.page.deleteCheckedMeetings();
+  assert.deepEqual(bulk.alerts.map(([text]) => text).sort(), [
+    '"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.',
+    'Deleted 1 recording. 1 file is in use and will be removed later.',
+  ]);
+});
+
+test('deleting several closes an open recording that a stopped delete did remove', async () => {
+  const stopped = async () => { throw new Error('Failed to delete meeting: Python was stopped.'); };
+  const { page, check, checked, player, run, byId, ids, alerts } = history({ answers: { a: locked, b: stopped }, removedAnyway: ['b'] });
+  const sources = [];
+  const { setMeetingAudioSource } = page;
+  page.setMeetingAudioSource = (path) => { sources.push(path); return setMeetingAudioSource(path); };
+  check('a', 'b');
+  await page.deleteCheckedMeetings();
+  assert.deepEqual([run('currentMeetingId'), player.src, checked(), ids()], [null, '', ['a'], ['a', 'c']]);
+  assert.equal(byId('meeting-details').style.display, 'none');
+  assert.deepEqual(sources.filter(Boolean), [], 'its file is not loaded again');
+  assert.equal(alerts.length, 1);
+});
+
+test('the question starts on Cancel, and Escape gives the focus back to the button in the list', async () => {
+  for (const rebuilt of [false, true]) {
+    const { page, document, deletes } = history({ realQuestion: true });
+    const button = () => document.getElementById('meeting-list').querySelector('.meeting-item[data-id="c"]').querySelector('.delete-btn-list');
+    page.renderMeetingList();
+    const trigger = button();
+    trigger.focus();
+    const done = page.deleteMeetingHandler('c');
+    await settle();
+    const dialog = document.body.children.at(-1);
+    assert.deepEqual(dialog.querySelectorAll('button').map(({ textContent }) => textContent), ['Cancel', 'Delete']);
+    assert.equal(document.activeElement.textContent, 'Cancel');
+    if (rebuilt) {
+      // A refresh builds the rows again while the question is open.
+      page.renderMeetingList();
+      Object.defineProperty(trigger, 'isConnected', { value: false });
+      assert.notEqual(button(), trigger);
+    }
+    document.fire('keydown', { key: 'Escape' });
+    await done;
+    assert.equal(document.activeElement, button());
+    assert.deepEqual(deletes, []);
+  }
+});
+
+test('after a delete from the list the focus is on the next recording, not on its Delete', async () => {
+  const { page, document, ids } = history({ realQuestion: true });
+  page.renderMeetingList();
+  const row = (id) => document.getElementById('meeting-list').querySelector(`.meeting-item[data-id="${id}"]`);
+  row('a').querySelector('.delete-btn-list').focus();
+  const done = page.deleteMeetingHandler('a');
+  await settle();
+  document.body.children.at(-1).querySelectorAll('button')[1].click();
+  await done;
+  assert.deepEqual(ids(), ['b', 'c']);
+  assert.equal(document.activeElement, row('b').querySelector('.meeting-info'));
 });

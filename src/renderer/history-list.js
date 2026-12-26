@@ -682,30 +682,33 @@ async function deleteCheckedMeetings() {
   if (checkedMeetingIds.size === 0) return;
 
   const ids = [...checkedMeetingIds];
-  const confirmMsg = ids.length === 1
-    ? 'Delete the selected recording? This cannot be undone.'
-    : `Delete ${ids.length} selected recordings? This cannot be undone.`;
-  if (!confirm(confirmMsg)) return;
-
   // A recording that is gone afterwards has no title to look up any more.
-  const titles = new Map(ids.map((id) => [id, findMeetingById(id)?.title]));
+  const listed = new Map(ids.map((id) => [id, findMeetingById(id)]));
+  if (!await askBeforeDelete(ids.map((id) => ({ id, title: listed.get(id)?.title })))) return;
+
   const released = releasePlayerForDelete(ids);
 
   await new Promise((resolve) => setTimeout(resolve, 300));
 
   const failures = [];
+  const outcomes = [];
   for (const id of ids) {
     try {
-      await window.electronAPI.deleteMeeting(id);
+      outcomes.push(await window.electronAPI.deleteMeeting(id));
     } catch (error) {
       console.error(`Failed to delete meeting ${id}:`, error);
-      failures.push({ id, title: titles.get(id), error });
+      failures.push({ id, title: listed.get(id)?.title, error });
     }
   }
 
   dropDeletedMeetings(ids.filter((id) => !failures.some((failure) => failure.id === id)));
+  if (failures.length === 0) await loadMeetingHistory();
+  else await reloadHistoryAfterFailure();
+  // A delete that failed can have removed its recording. Only now it is known which.
+  for (const failure of failures) failure.gone = Boolean(listed.get(failure.id)) && !findMeetingById(failure.id);
+  dropDeletedMeetings(failures.filter(({ gone }) => gone).map(({ id }) => id));
   restorePlayerAfterFailedDelete(released);
-  await loadMeetingHistory();
+  tellFilesLeft(outcomes, { someFailed: failures.length > 0 });
 
   if (failures.length === 0) {
     addLog(`Deleted ${ids.length} recording${ids.length === 1 ? '' : 's'}.`);

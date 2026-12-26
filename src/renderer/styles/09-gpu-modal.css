@@ -324,6 +324,11 @@
   overflow-y: auto;
 }
 
+/* It can be the name of a recording. */
+.question-dialog .modal-header h2 {
+  overflow-wrap: anywhere;
+}
+
 .question-dialog .modal-body {
   flex: none;
 }

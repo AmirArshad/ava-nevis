@@ -128,6 +128,7 @@ test('a rename of a recording that is gone closes the editor and reads History a
 
 test('a failed delete in History names the recording and keeps the raw text for Details', async () => {
   const view = await open({ deleteMeeting: async () => { throw new Error('EBUSY: resource busy, C:\\Users\\mina\\a.opus'); } });
+  view.page.showQuestionDialog = async () => 'delete';
   await view.page.deleteMeetingHandler('7');
   assert.deepEqual(view.systemDialogs, []);
   assert.equal(view.error(), '"Budget review" could not be deleted. One of its files is open in another program.');
@@ -135,6 +136,7 @@ test('a failed delete in History names the recording and keeps the raw text for 
   assert.doesNotMatch(view.logs.join(), /mina/);
 
   const gone = await open({ deleteMeeting: async () => { gone.stored.delete('8'); throw new Error('Meeting not found: 8'); } });
+  gone.page.showQuestionDialog = async () => 'delete';
   await gone.page.deleteMeetingHandler('8');
   assert.equal(gone.error(), 'Deleting "Other" failed, and it is no longer in History. Some of its files may still be on your computer.');
   assert.deepEqual(plain(gone.run('meetings')).map(({ id }) => id), ['7']);
