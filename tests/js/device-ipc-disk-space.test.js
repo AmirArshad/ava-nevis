@@ -52,13 +52,13 @@ function createTempRecordingsRoot() {
   return { root, recordingsDir };
 }
 
-function createDiskProbeService({ recordingsDir, statfs, logWarn }) {
+function createDiskProbeService({ recordingsDir, statfs, logWarn, files = fs }) {
   return createDeviceIpc({
     app: {
       getPath: () => path.dirname(recordingsDir),
     },
     path,
-    fs,
+    fs: files,
     spawn: () => {
       throw new Error('spawn should not be used by disk probe tests');
     },
@@ -188,21 +188,57 @@ test('the same disk problem is written to the log once, and again after the disk
   }
 });
 
+test('the recordings folder is looked for and made without holding up the app', async () => {
+  const { root, recordingsDir } = createTempRecordingsRoot();
+  const warnings = [];
+  const holdsUp = () => { throw new Error('this waits for the volume'); };
+  const files = { ...fs, existsSync: holdsUp, mkdirSync: holdsUp, statSync: holdsUp };
+  try {
+    fs.rmdirSync(recordingsDir);
+    const service = createDiskProbeService({
+      recordingsDir, files, logWarn: (...args) => warnings.push(args.join(' ')), statfs: async () => ({ bavail: 1, bsize: 1024 }),
+    });
+    for (const state of ['missing', 'there']) {
+      assert.equal((await service.checkDiskSpace()).availableBytes, 1024, state); // eslint-disable-line no-await-in-loop
+      assert.equal(fs.statSync(recordingsDir).isDirectory(), true);
+    }
+    assert.deepEqual(warnings, []);
+
+    const refused = createDiskProbeService({
+      recordingsDir: path.join(root, 'other', 'recordings'),
+      files: { ...files, promises: { ...fs.promises, mkdir: async () => { throw new Error('read-only'); } } },
+      logWarn: (...args) => warnings.push(args.join(' ')),
+      statfs: async () => ({ bavail: 1, bsize: 1024 }),
+    });
+    assert.deepEqual(await refused.checkDiskSpace(), buildUnknownDiskSpaceResult());
+    assert.deepEqual(warnings, ['Could not create recordings directory: read-only']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a disk that does not answer gets one request, whoever asks', async () => {
   const { root, recordingsDir } = createTempRecordingsRoot();
   const answers = [];
+  let asked = null;
+  /** The next request to the disk. It comes after the look for the folder. */
+  const nextRequest = () => new Promise((resolve) => { asked = resolve; });
   try {
     const service = createDiskProbeService({
       recordingsDir,
       logWarn: () => {},
-      statfs: () => new Promise((resolve) => answers.push(resolve)),
+      statfs: () => new Promise((resolve) => { answers.push(resolve); asked(); }),
     });
 
+    const first = nextRequest();
     const both = [service.checkDiskSpace(), service.checkDiskSpace()];
+    await first;
     assert.equal(answers.length, 1);
     answers[0]({ bavail: 1, bsize: 1024 });
     assert.deepEqual((await Promise.all(both)).map((result) => result.availableBytes), [1024, 1024]);
+    const second = nextRequest();
     const later = service.checkDiskSpace();
+    await second;
     assert.equal(answers.length, 2);
     answers[1]({ bavail: 2, bsize: 1024 });
     assert.equal((await later).availableBytes, 2048);

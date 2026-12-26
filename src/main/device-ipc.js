@@ -258,10 +258,10 @@ function createDeviceIpc(deps) {
     try {
       const recordingsDir = path.join(app.getPath('userData'), 'recordings');
 
-      // Ensure directory exists
-      if (!fs.existsSync(recordingsDir)) {
+      // Ensure directory exists. This runs again and again while recording, so nothing here may hold up the app.
+      if (!await fs.promises.access(recordingsDir).then(() => true, () => false)) {
         try {
-          fs.mkdirSync(recordingsDir, { recursive: true });
+          await fs.promises.mkdir(recordingsDir, { recursive: true });
         } catch (e) {
           // Non-fatal - directory will be created later when needed
           reportDiskProblem('Could not create recordings directory:', e.message);
