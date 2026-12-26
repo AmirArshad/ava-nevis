@@ -153,7 +153,6 @@ const {
   diffSpeakerNames,
   describeLostSpeakerName,
   getDefaultHistorySpeakersExpanded,
-  summarizeSpeakerChips,
 } = window.speakerLabelHelpers;
 const {
   buildHighlightSegmentsFromParts,

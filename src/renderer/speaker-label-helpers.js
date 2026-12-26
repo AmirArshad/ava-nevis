@@ -108,27 +108,6 @@
     return list.length >= 1 && list.length <= 2 && hasUnnamedSpeakers(meeting, list);
   }
 
-  function summarizeSpeakerChips(samples, names, { maxVisibleNamed = 3 } = {}) {
-    const limit = Number.isFinite(Number(maxVisibleNamed)) ? Math.max(0, Math.floor(Number(maxVisibleNamed))) : 3;
-    const named = [];
-    let unnamedCount = 0;
-    for (const sample of Array.isArray(samples) ? samples : []) {
-      if (!sample || !SPEAKER_KEY.test(sample.speaker || '')) continue;
-      const cleanName = normalizeSpeakerName(names && names[sample.speaker]);
-      if (cleanName) {
-        named.push({ speaker: sample.speaker, name: cleanName });
-      } else {
-        unnamedCount += 1;
-      }
-    }
-    const visibleNamed = named.slice(0, limit);
-    return {
-      visibleNamed,
-      overflowNamedCount: Math.max(0, named.length - visibleNamed.length),
-      unnamedCount,
-    };
-  }
-
   /** Says which name was not saved, for a panel that is no longer there to show it. */
   function describeLostSpeakerName({ speaker, name, recordingTitle }) {
     const where = recordingTitle ? `${speaker} in “${recordingTitle}”` : speaker;
@@ -146,6 +125,5 @@
     normalizeSpeakerName,
     diffSpeakerNames,
     getDefaultHistorySpeakersExpanded,
-    summarizeSpeakerChips,
   };
 }));

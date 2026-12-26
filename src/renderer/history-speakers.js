@@ -218,32 +218,10 @@ function setHistorySpeakersExpanded(expanded, options = {}) {
     toggle.textContent = nextExpanded ? 'Hide names' : 'Edit names';
   }
 
-  const isNarrow = typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(max-width: 900px)').matches;
-  const maxVisibleNamed = isNarrow ? 2 : 3;
-  const summarize = typeof summarizeSpeakerChips === 'function'
-    ? summarizeSpeakerChips
-    : (samples, names, opts) => {
-      const limit = opts?.maxVisibleNamed ?? 3;
-      const named = [];
-      let unnamedCount = 0;
-      for (const s of samples || []) {
-        const clean = normalizeSpeakerName(names?.[s.speaker]);
-        if (clean) named.push({ speaker: s.speaker, name: clean });
-        else unnamedCount += 1;
-      }
-      return {
-        visibleNamed: named.slice(0, limit),
-        overflowNamedCount: Math.max(0, named.length - limit),
-        unnamedCount,
-      };
-    };
-  const summary = summarize(historySpeakers.samples, historySpeakers.names, { maxVisibleNamed });
-
+  const unnamedCount = historySpeakers.samples.filter(({ speaker }) => !normalizeSpeakerName(historySpeakers.names[speaker])).length;
   if (unnamedEl) {
-    if (summary.unnamedCount > 0) {
-      unnamedEl.textContent = `${summary.unnamedCount} unnamed`;
+    if (unnamedCount > 0) {
+      unnamedEl.textContent = `${unnamedCount} unnamed`;
       unnamedEl.hidden = false;
     } else {
       unnamedEl.textContent = '';
@@ -255,7 +233,7 @@ function setHistorySpeakersExpanded(expanded, options = {}) {
   chips.replaceChildren();
   if (nextExpanded) return;
 
-  for (const { speaker } of summary.visibleNamed) {
+  for (const { speaker } of historySpeakers.samples) {
     const chip = document.createElement('button');
     chip.className = `history-transcript-speaker history-speaker-chip ${historySpeakers.toneOf(speaker)}`;
     chip.type = 'button';
@@ -263,12 +241,6 @@ function setHistorySpeakersExpanded(expanded, options = {}) {
     chip.title = historySpeakers.names[speaker] || speaker;
     chip.addEventListener('click', () => focusHistorySpeaker(speaker));
     chips.appendChild(chip);
-  }
-  if (summary.overflowNamedCount > 0) {
-    const more = document.createElement('span');
-    more.className = 'history-speaker-overflow';
-    more.textContent = `+${summary.overflowNamedCount}`;
-    chips.appendChild(more);
   }
 }
 
@@ -350,17 +322,6 @@ function renderHistorySpeakers(meeting, segments) {
     }
   };
   rows.addEventListener('focusout', (event) => collapseIfNamed(event.relatedTarget), { signal: state.controller.signal });
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    const mq = window.matchMedia('(max-width: 900px)');
-    const onBreakpoint = () => {
-      if (historySpeakers === state && !state.expanded) {
-        setHistorySpeakersExpanded(false);
-      }
-    };
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', onBreakpoint, { signal: state.controller.signal });
-    }
-  }
   for (const sample of samples) {
     const { speaker } = sample;
     const { row, field } = buildSpeakerRow('history-speaker', sample, state.names, player, state.controller.signal);

@@ -10,7 +10,6 @@ const {
   normalizeSpeakerName,
   diffSpeakerNames,
   getDefaultHistorySpeakersExpanded,
-  summarizeSpeakerChips,
 } = require('../../src/renderer/speaker-label-helpers');
 
 test('samples preserve speaker appearance and use the first nonempty utterance and its timing', () => {
@@ -96,39 +95,6 @@ test('getDefaultHistorySpeakersExpanded opens only for 1-2 speakers with at leas
   assert.equal(getDefaultHistorySpeakersExpanded({}, []), false);
 });
 
-test('summarizeSpeakerChips caps visible named chips, reports +N overflow, and counts unnamed speakers', () => {
-  const samples = [
-    { speaker: 'Speaker 1' },
-    { speaker: 'Speaker 2' },
-    { speaker: 'Speaker 3' },
-    { speaker: 'Speaker 4' },
-    { speaker: 'Speaker 5' },
-  ];
-  const names = {
-    'Speaker 1': 'Maya Lin',
-    'Speaker 2': 'Devon Park',
-    'Speaker 3': 'Elena Ross',
-    'Speaker 4': 'Noah Kim',
-  };
-  assert.deepEqual(summarizeSpeakerChips(samples, names, { maxVisibleNamed: 3 }), {
-    visibleNamed: [
-      { speaker: 'Speaker 1', name: 'Maya Lin' },
-      { speaker: 'Speaker 2', name: 'Devon Park' },
-      { speaker: 'Speaker 3', name: 'Elena Ross' },
-    ],
-    overflowNamedCount: 1,
-    unnamedCount: 1,
-  });
-  assert.deepEqual(summarizeSpeakerChips(samples, names, { maxVisibleNamed: 2 }), {
-    visibleNamed: [
-      { speaker: 'Speaker 1', name: 'Maya Lin' },
-      { speaker: 'Speaker 2', name: 'Devon Park' },
-    ],
-    overflowNamedCount: 2,
-    unnamedCount: 1,
-  });
-});
-
 test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker count changes and auto-collapse does not record userInitiated', () => {
   const vm = require('node:vm');
   const appSource = readAppSource();
@@ -177,7 +143,6 @@ test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker
     normalizeSpeakerName,
     hasUnnamedSpeakers,
     getDefaultHistorySpeakersExpanded,
-    summarizeSpeakerChips,
     buildSpeakerRow: (_prefix, sample) => ({ row: makeEl(), field: { value: '', addEventListener() {} } }),
     console,
   });

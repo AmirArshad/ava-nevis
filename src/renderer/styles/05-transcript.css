@@ -400,15 +400,19 @@ button.history-transcript-speaker:hover {
 
 #history-speaker-bar .history-speaker-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
-  height: 28px;
+  min-height: 28px;
+}
+
+/* One line high, so that they stand beside the first line of chips. */
+#history-speaker-bar .history-speaker-header > :is(h4, .history-speaker-unnamed, .speaker-save-status:not(.is-error)) {
+  line-height: 28px;
 }
 
 #history-speaker-bar:has(#history-speaker-status.is-error) .history-speaker-header {
-  height: auto;
   flex-wrap: wrap;
 }
 
@@ -423,18 +427,22 @@ button.history-transcript-speaker:hover {
 #history-speaker-chips {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
+  box-sizing: border-box;
   min-width: 0;
   flex: 0 1 auto;
-  overflow: hidden;
+  /* Three lines of chips. More scroll here, so that the transcript keeps its room. The padding is for the focus ring. */
+  max-height: 96px;
+  padding: 2px 4px;
+  overflow: hidden auto;
 }
 
 #history-speaker-chips .history-speaker-chip {
   display: block;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 124px;
+  /* Never narrower than its name, up to the limit where the name ends in an ellipsis. */
+  flex: none;
+  max-width: min(100%, 200px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -443,7 +451,7 @@ button.history-transcript-speaker:hover {
   border-radius: var(--r-pill);
   border: 1px solid var(--hairline-soft);
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 22px;
   cursor: pointer;
@@ -458,14 +466,6 @@ button.history-transcript-speaker:hover {
 #history-speaker-toggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-#history-speaker-chips .history-speaker-overflow {
-  flex: none;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  white-space: nowrap;
 }
 
 .history-speaker-unnamed {
@@ -675,6 +675,11 @@ button.history-transcript-speaker:hover {
 @media (max-width: 900px) {
   #history-speaker-bar {
     padding-inline: 16px;
+  }
+
+  /* The page scrolls here, so nothing is gained by a second scrollbar. */
+  #history-speaker-chips {
+    max-height: none;
   }
 
   #history-speaker-rows {
