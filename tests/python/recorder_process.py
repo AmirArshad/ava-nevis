@@ -100,7 +100,7 @@ class RecorderProcess:
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
                  mic_no_data_seconds=10.0, desktop_pause="0,0", open_after=1.52,
-                 discard="works", encoder="works"):
+                 discard="works", encoder="works", unopenable=""):
         # The fake macOS helper is a script that asks the PATH for python3. It gets this interpreter:
         # the one of the system can be missing for a moment while an installer replaces it.
         env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(sys.executable), os.environ["PATH"]]),
@@ -112,7 +112,7 @@ class RecorderProcess:
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
                "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
                "FAKE_DESKTOP_PAUSE": desktop_pause, "FAKE_OPEN_AFTER": str(open_after),
-               "FAKE_DISCARD": discard, "FAKE_ENCODER": encoder}
+               "FAKE_DISCARD": discard, "FAKE_ENCODER": encoder, "FAKE_UNOPENABLE": unopenable}
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
@@ -596,6 +596,8 @@ def _install_windows(module, delay):
             return {"name": "fake", "maxInputChannels": 2, "defaultSampleRate": RATE}
 
         def open(self, input_device_index, stream_callback=None, **_kwargs):
+            if ("mic", "desktop")[input_device_index] == os.environ["FAKE_UNOPENABLE"]:
+                raise OSError(-9996, "Invalid input device")
             if stream_callback is not None and not opened:
                 opened.append(True)
                 _say(f"opened {CLOCK.now()}")

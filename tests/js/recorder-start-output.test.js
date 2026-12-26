@@ -844,3 +844,15 @@ test('only the last attempt to start tells that the recording did not start', as
     });
   }
 });
+
+test('the notification of a failed start gives the plain reason, never the recorder\u2019s own text', async (t) => {
+  const h = createStartHarness(t, { platform: 'win32' });
+  h.start({ isLastAttempt: true });
+  const message = 'Recorder failed: Failed to open microphone stream (device 3): [Errno -9996] Invalid device';
+  await h.write({ type: 'error', code: 'RECORDER_FAILED', cause: 'MIC_START_FAILED', message });
+  await h.close(1);
+  assert.deepEqual(h.notifications, [{
+    title: 'AvaNevis could not start recording',
+    body: 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.',
+  }]);
+});

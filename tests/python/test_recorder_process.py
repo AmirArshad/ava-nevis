@@ -41,3 +41,15 @@ def test_the_stand_in_macos_helper_does_not_need_the_python3_on_the_path(tmp_pat
     recorder = RecorderProcess("macos", tmp_path / "meeting.wav", helper_process=True)
     recorder.send("cancel")
     assert recorder.finish()[-1]["cancelled"] is True
+
+
+@pytest.mark.parametrize("unopenable, cause, message", [
+    ("mic", "MIC_START_FAILED", "Recorder failed: Failed to open microphone stream (device 0): "),
+    ("desktop", "DESKTOP_START_FAILED", "Recorder failed: Failed to open desktop audio stream (device 1): "),
+])
+def test_a_windows_start_that_cannot_open_a_source_names_the_cause(tmp_path, unopenable, cause, message):
+    recorder = RecorderProcess("windows", tmp_path / "meeting.opus", unopenable=unopenable, wait_for="")
+    errors = [item for item in recorder.finish() if item.get("type") == "error"]
+    # The code and the message stay what they were: the cause is one field more.
+    assert [(item["code"], item["cause"]) for item in errors] == [("RECORDER_FAILED", cause)]
+    assert errors[0]["message"].startswith(message)

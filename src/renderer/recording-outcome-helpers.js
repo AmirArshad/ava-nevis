@@ -2,6 +2,7 @@
 (function initRecordingOutcomeHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(
+      require('./error-message-helpers'),
       require('./formatters'),
       require('./record-banner-helpers'),
       require('./summary-ui-helpers'),
@@ -11,12 +12,14 @@
   }
 
   root.recordingOutcomeHelpers = factory(
+    root.errorMessageHelpers,
     root.formatters,
     root.recordBannerHelpers,
     root.summaryUiHelpers,
     root.transcriptionEngineHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingOutcomeHelpers(
+  { describeError },
   { formatElapsedDuration },
   { isParakeetStatusKnown, shouldShowPreRecordParakeetPrompt },
   { isAudioOnlyMeeting },
@@ -31,6 +34,59 @@
     ['QUIT_CANCEL_STOP_FAILED', 'The recorder did not finish saving.'],
     ['RECORDING_STOP_NO_AUDIO', 'No audio file was found.'],
   ]);
+
+  /** A fault of the computer, by the number that Python or the system gives it. Only the last line counts. */
+  const lastLine = (numbers) => new RegExp(`(?:${numbers})[^\\r\\n]*\\s*$`);
+  const SYSTEM_FAULTS = [
+    [lastLine(String.raw`\[Errno 28\]|\[WinError 112\]|^ENOSPC\b`), 'full'],
+    [lastLine(String.raw`\[Errno (?:1|13|16)\]|\[WinError (?:5|32|33)\]|^(?:EACCES|EPERM|EBUSY)\b`), 'denied'],
+    [lastLine(String.raw`\[Errno 2\]|\[WinError [23]\]|^ENOENT\b`), 'missing'],
+  ];
+  const faultTexts = (sentences) => SYSTEM_FAULTS.map(([pattern, fault]) => [pattern, sentences[fault]]);
+  const STOP_FAULTS = {
+    full: 'Storage is full.',
+    denied: 'A file could not be saved. It may be open in another program or protected.',
+    missing: 'A file that AvaNevis needs was not found.',
+  };
+  const START_FAULTS = {
+    full: 'Storage is full. Free some space, then try again.',
+    denied: 'A file could not be saved. Close other programs that may use it, then try again.',
+    missing: 'A file that AvaNevis needs was not found. Reinstall AvaNevis, then try again.',
+  };
+
+  /** What main says about a stop, a cancel or a save. A report of the recorder is told by how it ended. */
+  const STOP_TEXTS = [
+    [/^Recording stopped with exit code/, 'The recorder stopped unexpectedly.'],
+    [/^Recording stop timeout/, 'The recorder did not finish saving.'],
+    [/^Recording cancel timeout/, 'The recorder did not answer in time.'],
+    [/^Recording completed but output file not found/, 'No audio file was found.'],
+  ];
+
+  /** What else can hold a microphone back, by system. */
+  const MICROPHONE_CHECKS = {
+    win32: 'that no other app is using it and that Windows lets desktop apps use the microphone',
+    darwin: 'that no other app is using it and that AvaNevis may use it in System Settings > Privacy & Security > Microphone',
+    linux: 'that no other app is using it and that PipeWire or PulseAudio is running',
+  };
+
+  /** Why a start failed and what to do, by the code of the recorder or of main. */
+  const START_SENTENCES = {
+    MIC_START_TIMEOUT: 'The microphone did not answer in time. Reconnect it or choose another one, then try again.',
+    MIC_NOT_FOUND: 'The selected microphone was not found. Refresh the audio devices and choose it again.',
+    DESKTOP_START_FAILED: 'Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.',
+    DESKTOP_START_TIMEOUT: 'Desktop audio did not start in time. Try again, or record the microphone only.',
+    DESKTOP_NOT_FOUND: 'The selected desktop audio source was not found. Refresh the audio devices and choose it again.',
+    PERMISSION_DENIED: 'macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.',
+    NO_DESKTOP_AUDIO_BACKEND: 'A part of AvaNevis that records desktop audio is missing. Reinstall AvaNevis, or record the microphone only.',
+    DEVICE_QUERY_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
+    DEVICE_ENUMERATION_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
+    CAPTURE_SPOOL_OPEN_FAILED: 'The recording files could not be created. Check that the disk has free space and can be written to, then try again.',
+    START_TIMEOUT: 'The recorder did not start in time. Check that your audio devices are connected, then try again.',
+    RECORDER_NOT_STARTED: 'The recorder could not be started. Restart AvaNevis. If that does not help, reinstall it.',
+    TOO_MANY_OPEN_FILES: 'Too many files are open on this computer. Close some apps, then try again.',
+    RECORDER_EXITED: 'The recorder stopped before it was ready. Try again. If that does not help, restart AvaNevis.',
+  };
+  const START_UNKNOWN = 'Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
 
   const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
 
@@ -83,9 +139,52 @@
     };
   }
 
-  /** The plain reason of a failure, or '' when this version knows none. A lost source says more than the code. */
-  function describeFailureReason(code, endReason = '') {
-    return END_REASONS.get(endReason) || FAILURE_REASONS.get(code) || '';
+  /**
+   * The plain reason of a failed stop or save, or '' when this version knows none, and the raw text, which only
+   * goes to the log and behind Details. `failure` is an error, a text or an answer of main with a code.
+   */
+  function describeRecordingReason(failure) {
+    const { known, message, details } = describeError(failure, {
+      sentences: Object.fromEntries(FAILURE_REASONS), texts: [...STOP_TEXTS, ...faultTexts(STOP_FAULTS)],
+    });
+    return { reason: known ? message : '', details };
+  }
+
+  /** As above, for a recording that ended early or failed. A lost source says more than the code. */
+  function describeFailureReason(failure, endReason = '') {
+    return END_REASONS.get(endReason) || describeRecordingReason(failure).reason;
+  }
+
+  function getStartSentence(cause, hostFamily) {
+    if (cause === 'MIC_START_FAILED') {
+      return `The microphone could not be opened. Check that it is connected, ${MICROPHONE_CHECKS[hostFamily] || MICROPHONE_CHECKS.linux}, then try again.`;
+    }
+    return Object.hasOwn(START_SENTENCES, cause) ? START_SENTENCES[cause] : '';
+  }
+
+  /**
+   * Why a start failed and what to do. `failure` is the answer of main, whose `reason` is the code of the cause,
+   * or an error. `needsPermission` is true when only System Settings can help.
+   * An answer that is not about the recorder is a refusal of main, which is written for a person.
+   */
+  function describeStartFailure(failure, hostFamily) {
+    if (failure?.success === false && failure.code !== 'STARTUP_FAILED' && !failure.reason && failure.message) {
+      return { message: `Recording did not start. ${failure.message}`, details: '', needsPermission: false };
+    }
+    const cause = String(failure?.reason || '');
+    const fault = describeError(failure?.message || '', { texts: faultTexts(START_FAULTS) });
+    const sentence = fault.known ? fault.message : getStartSentence(cause, hostFamily);
+    return {
+      message: sentence ? `Recording did not start. ${sentence}` : START_UNKNOWN,
+      details: fault.details,
+      needsPermission: cause === 'PERMISSION_DENIED',
+    };
+  }
+
+  /** What a warning of the recorder says to a person. The text of a lost desktop source can hold an exception. */
+  function describeRecordingWarning({ code, message, help } = {}, lostDesktopCodes) {
+    if (lostDesktopCodes.has(code)) return help || 'Desktop audio is no longer recorded.';
+    return [message, help].filter(Boolean).join(' ');
   }
 
   /**
@@ -111,5 +210,8 @@
     return `Set up ${label}${readyEngineLabel ? ` or switch to ${readyEngineLabel}` : ''} in Settings to transcribe it.`;
   }
 
-  return { END_REASONS, describeFailureReason, describeNextStop, describeSavedRecording, resolveTranscriptOutcome };
+  return {
+    END_REASONS, describeFailureReason, describeNextStop, describeRecordingReason, describeRecordingWarning,
+    describeSavedRecording, describeStartFailure, resolveTranscriptOutcome,
+  };
 }));

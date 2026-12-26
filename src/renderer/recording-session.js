@@ -332,7 +332,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
         if (recordingResult.sessionId != null) {
           activeRecordingSessionId = recordingResult.sessionId;
         }
-        throw new Error(recordingResult.message || 'Recording failed to start.');
+        // The whole answer goes with it: its code of the cause decides what the user is told.
+        throw Object.assign(new Error(recordingResult.message || 'Recording failed to start.'), { startFailure: recordingResult });
       }
 
       if (recordingResult?.sessionId != null) {
@@ -516,35 +517,16 @@ function showRecordingStarted(recordingResult, captureMode) {
 }
 
 function reportStartFailure(error, maxAttempts) {
-  // All attempts failed
-  const errorMsg = error.message || 'Unknown error';
-  addLog(`Recording failed after ${maxAttempts} attempts: ${errorMsg}`, 'error');
+  // All attempts failed. The recorder's own text is for the log only.
+  addLog(`Recording failed after ${maxAttempts} attempts: ${error.message || 'Unknown error'}`, 'error');
 
-  // Show helpful error dialog
-  const shouldCheckPermissions = errorMsg.toLowerCase().includes('permission') ||
-                                  errorMsg.toLowerCase().includes('access') ||
-                                  errorMsg.toLowerCase().includes('device');
-
-  if (shouldCheckPermissions) {
-    const hostFamily = inferRendererHostFamily(navigator.platform);
-    const guidance = getRecordingPermissionFailureGuidance(hostFamily);
-
-    if (guidance.kind === 'macos-settings') {
-      const shouldOpenSettings = confirm(guidance.confirmMessage);
-      if (shouldOpenSettings) {
-        window.electronAPI.openSystemSettings(guidance.openSettings);
-      }
-    } else {
-      alert(guidance.alertMessage);
-    }
-  } else {
-    if (errorMsg.toLowerCase().includes('desktop audio failed to start')) {
-      addLog(`Desktop audio startup details: ${errorMsg}`, 'error');
-    }
-    alert(
-      `Recording failed: ${errorMsg}\n\n` +
-      'Try refreshing your audio devices or restarting the app.'
-    );
+  const hostFamily = inferRendererHostFamily(navigator.platform);
+  const { message, needsPermission } = window.recordingOutcomeHelpers.describeStartFailure(error.startFailure || error, hostFamily);
+  const guidance = needsPermission ? getRecordingPermissionFailureGuidance(hostFamily) : null;
+  if (guidance?.kind !== 'macos-settings') {
+    alert(message);
+  } else if (confirm(`${message}\n\nOpen System Settings now?`)) {
+    window.electronAPI.openSystemSettings(guidance.openSettings);
   }
 }
 
@@ -640,7 +622,7 @@ async function stopRecording() {
       }
       const reason = result.message || result.code;
       if (typeof reportStorageFailure === 'function' && epoch === startRecordingEpoch && reportStorageFailure(result, describeUnsavedRecording(reason))) return;
-      reportUnsavedRecording(reason, window.recordingOutcomeHelpers.describeFailureReason(result.code), epoch);
+      reportUnsavedRecording(reason, window.recordingOutcomeHelpers.describeFailureReason(result), epoch);
       setRecordingState('idle');
       return;
     }
@@ -1271,7 +1253,7 @@ function setupCaptureEvents() {
     if (isKept) {
       setTranscriptMessage(message, true);
     } else {
-      const reason = window.recordingOutcomeHelpers.describeFailureReason(failure.code, getRecordingEndReason());
+      const reason = window.recordingOutcomeHelpers.describeFailureReason(failure, getRecordingEndReason());
       reportFailedRecording(['Recording failed.', reason].filter(Boolean).join(' '), message);
     }
     setRecordingState('idle');

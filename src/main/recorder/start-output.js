@@ -357,6 +357,8 @@ function createStartOutput(context) {
 
             if (!startAttempt.recordingStarted && !startAttempt.startupFailureMessage) {
               startAttempt.startupFailureMessage = errorPayload.message;
+              // The page chooses its sentence by this. A recorder with one general code names the cause beside it.
+              startAttempt.startupFailureReason = message.payload.cause || errorPayload.code;
             }
             startAttempt.progressStage = 'error';
             if (errorPayload.code === 'DESKTOP_ONLY_SOURCE_LOST') {

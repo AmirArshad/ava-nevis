@@ -151,6 +151,7 @@ function createStartExit(context) {
       }
 
       if (closeAction.errorMessage) {
+        if (!startAttempt.startupFailureMessage) startAttempt.startupFailureReason = 'RECORDER_EXITED';
         settleStartupFailure(closeAction.errorMessage);
       }
     };
@@ -169,6 +170,7 @@ function createStartExit(context) {
         return;
       }
 
+      startAttempt.startupFailureReason = 'RECORDER_NOT_STARTED';
       settleStartupFailure(spawnError?.message || 'Recorder process failed to start.');
     };
 

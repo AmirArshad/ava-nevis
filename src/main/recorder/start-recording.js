@@ -189,6 +189,7 @@ function createStartRecording(context) {
     const settleStartupFailure = (message) => settle('recording startup failure', {
       code: 'STARTUP_FAILED',
       message,
+      ...(startAttempt.startupFailureReason && { reason: startAttempt.startupFailureReason }),
     });
 
     const settleStartupCancelled = () => settle('recording startup cancelled', {
@@ -379,6 +380,7 @@ function createStartRecording(context) {
       }
 
       const errorMessage = describeStartupTimeout({ startAttempt, timeout });
+      if (!startAttempt.startupFailureMessage) startAttempt.startupFailureReason = 'START_TIMEOUT';
       if (recorderState.pythonProcess !== startAttempt.proc) {
         settleStartupFailure(errorMessage);
         return;
@@ -394,6 +396,7 @@ function createStartRecording(context) {
     proc.on('error', exit.handleProcessError);
     if (!proc.stdout || !proc.stderr) {
       // Node leaves them out when the system has no file handles left.
+      startAttempt.startupFailureReason = 'TOO_MANY_OPEN_FILES';
       throw new Error('The recorder could not start because too many files are open. Close some apps and try again.');
     }
 
@@ -514,6 +517,7 @@ function createStartRecording(context) {
         progressStage: 'initializing',
         stdoutRemainder: '',
         startupFailureMessage: null,
+        startupFailureReason: null,
         desktopStartProblem: false,
         startupSettled: false,
         holdsCapture: request.countdownMs > 0,

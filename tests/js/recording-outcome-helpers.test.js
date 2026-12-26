@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeNextStop, describeSavedRecording, resolveTranscriptOutcome } = require('../../src/renderer/recording-outcome-helpers');
+const { describeNextStop, describeRecordingReason, describeRecordingWarning, describeSavedRecording, describeStartFailure, resolveTranscriptOutcome } = require('../../src/renderer/recording-outcome-helpers');
 
 const PARAKEET = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3' };
 const line = (saved) => {
@@ -86,4 +86,90 @@ test('before a start, the line says what Stop leads to, by the readiness that St
 
 test('while it is not known whether the engine is ready, nothing is promised', () => {
   for (const status of [null, undefined, {}, { status: '' }, { status: 'unknown' }, { status: 'checking' }]) assert.equal(describeNextStop(status), '');
+});
+
+const TRACEBACK = [
+  'Recording stopped with exit code 1: Recording... Send \'stop\' or \'cancel\' to stdin or Press Ctrl+C to stop',
+  'Stopping recording...',
+  'Error: [Errno 28] No space left on device',
+  'Traceback (most recent call last):',
+  '  File "C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\AvaNevis\\backend\\audio\\windows_recorder.py", line 1337, in main',
+  'OSError: [Errno 28] No space left on device',
+].join('\n');
+const IPC = "Error invoking remote method 'stop-recording': Error: ";
+
+test('the reason of a failed stop or save is plain, by its code or number, and the raw text is only a detail', () => {
+  for (const [failure, reason] of [
+    // A report of the recorder is told by how it ended, not by a number somewhere in it.
+    [new Error(`${IPC}${TRACEBACK}`), 'The recorder stopped unexpectedly.'],
+    [{ code: 'RECORDER_FAILED', message: 'Recorder failed: [Errno 28] No space left on device: \'/home/jane/recordings/a.pcm.part\'' }, 'Storage is full.'],
+    [{ code: 'RECORDER_FAILED', message: "Recorder failed: [Errno 13] Permission denied: 'C:\\\\Users\\\\Jane\\\\a.opus'" }, 'A file could not be saved. It may be open in another program or protected.'],
+    [new Error("ENOENT: no such file or directory, open '/Users/jane/a.opus'"), 'A file that AvaNevis needs was not found.'],
+    [new Error(`${IPC}Recording stop timeout - process took too long to finish`), 'The recorder did not finish saving.'],
+    [new Error('Recording cancel timeout - process took too long to discard'), 'The recorder did not answer in time.'],
+    [new Error('Recording completed but output file not found.'), 'No audio file was found.'],
+    [{ code: 'RECORDER_EXITED', message: 'Broken pipe' }, 'The recorder stopped unexpectedly.'],
+    // Not known: nothing is guessed, also not from a word like "device" or "access".
+    [{ code: 'RECORDER_FAILED', message: 'Recorder failed: device access lost' }, ''],
+    [{ code: 'NEW_CODE', message: 'Broken pipe' }, ''],
+    // A warning about a number before the last line is not the cause of the report.
+    [new Error('Python process exited with code 1: [Errno 28] retried\nKeyError: 7'), ''],
+    [null, ''],
+  ]) {
+    const told = describeRecordingReason(failure);
+    assert.equal(told.reason, reason, String(failure?.message));
+    assert.doesNotMatch(told.details, /jane|Jane Doe|Error invoking remote method/);
+  }
+  assert.match(describeRecordingReason(new Error(`${IPC}${TRACEBACK}`)).details, /OSError: \[Errno 28\]/);
+});
+
+test('a start that failed says what to do, by the cause that the recorder or main names', () => {
+  const failed = (reason, message = 'Failed to open microphone stream (device 3): [Errno -9996] Invalid input device') => ({ code: 'STARTUP_FAILED', reason, message });
+  const UNKNOWN = 'Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
+  for (const [failure, hostFamily, message] of [
+    [failed('MIC_START_FAILED'), 'win32', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.'],
+    [failed('MIC_START_FAILED'), 'darwin', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that AvaNevis may use it in System Settings > Privacy & Security > Microphone, then try again.'],
+    [failed('MIC_START_FAILED'), 'linux', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that PipeWire or PulseAudio is running, then try again.'],
+    [failed('DESKTOP_START_FAILED', 'Failed to open desktop audio stream (device 9): x'), 'win32', 'Recording did not start. Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.'],
+    [failed('CAPTURE_SPOOL_OPEN_FAILED', 'Failed to open capture spools: [Errno 28] No space left on device'), 'win32', 'Recording did not start. Storage is full. Free some space, then try again.'],
+    [failed('START_TIMEOUT', 'Recording failed to start within 10 seconds.'), 'linux', 'Recording did not start. The recorder did not start in time. Check that your audio devices are connected, then try again.'],
+    [failed('RECORDER_FAILED', 'Recorder failed: [WinError 5] Access is denied'), 'win32', 'Recording did not start. A file could not be saved. Close other programs that may use it, then try again.'],
+    // No permission advice for a cause that nobody knows, whatever words the text has.
+    [failed('RECORDER_FAILED', 'Recorder failed: permission or device access'), 'darwin', UNKNOWN],
+    [failed(undefined, 'Odd.'), 'win32', UNKNOWN],
+    [new Error("Error invoking remote method 'start-recording': Error: spawn C:\\Users\\Jane\\python.exe EPERM"), 'win32', UNKNOWN],
+    [{ success: false, code: 'MISSING_MICROPHONE_SELECTION', message: 'Select a microphone before starting this recording.' }, 'win32', 'Recording did not start. Select a microphone before starting this recording.'],
+  ]) {
+    const told = describeStartFailure(failure, hostFamily);
+    assert.equal(told.message, message, failure.message);
+    assert.equal(told.needsPermission, false);
+    assert.doesNotMatch(told.details, /Jane/);
+  }
+  // Only a denied permission offers System Settings.
+  assert.deepEqual(describeStartFailure(failed('PERMISSION_DENIED', 'Screen capture was denied'), 'darwin'), {
+    message: 'Recording did not start. macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.',
+    details: 'Screen capture was denied',
+    needsPermission: true,
+  });
+});
+
+test('every code that a recorder or main gives a failed start has its own sentence', () => {
+  const unknown = describeStartFailure({ code: 'STARTUP_FAILED' }, 'linux').message;
+  for (const reason of ['MIC_START_FAILED', 'MIC_START_TIMEOUT', 'MIC_NOT_FOUND', 'DESKTOP_START_FAILED', 'DESKTOP_START_TIMEOUT', 'DESKTOP_NOT_FOUND', 'PERMISSION_DENIED',
+    'NO_DESKTOP_AUDIO_BACKEND', 'DEVICE_QUERY_FAILED', 'DEVICE_ENUMERATION_FAILED', 'CAPTURE_SPOOL_OPEN_FAILED', 'START_TIMEOUT', 'RECORDER_NOT_STARTED', 'TOO_MANY_OPEN_FILES', 'RECORDER_EXITED']) {
+    for (const hostFamily of ['win32', 'darwin', 'linux']) {
+      const { message } = describeStartFailure({ code: 'STARTUP_FAILED', reason }, hostFamily);
+      assert.notEqual(message, unknown, reason);
+      assert.doesNotMatch(message, /capture|for good/i, reason);
+    }
+  }
+});
+
+test('a warning about lost desktop audio never shows the text of the exception', () => {
+  const LOST_DESKTOP = new Set(['DESKTOP_RECORDING_FAILED']);
+  const lost = { code: 'DESKTOP_RECORDING_FAILED', message: 'Desktop audio recording failed: [Errno -9999]. Continuing with microphone audio only.', help: 'Desktop audio capture failed. The saved file will contain microphone audio only.' };
+  assert.equal(describeRecordingWarning(lost, LOST_DESKTOP), lost.help);
+  assert.equal(describeRecordingWarning({ ...lost, help: undefined }, LOST_DESKTOP), 'Desktop audio is no longer recorded.');
+  const mic = { code: 'MIC_NO_DATA', message: 'No microphone audio has arrived for 10 seconds. The recording is still running.', help: 'Check that the microphone is connected and switched on.' };
+  assert.equal(describeRecordingWarning(mic, LOST_DESKTOP), `${mic.message} ${mic.help}`);
 });

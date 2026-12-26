@@ -9,6 +9,7 @@
 const { coerceIntegerDeviceId } = require('../../main-process/device-id-helpers');
 const { buildRecordingPreflightReport } = require('../../main-process-helpers');
 const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
+const { describeStartFailure } = require('../../renderer/recording-outcome-helpers');
 const { createStartRecording } = require('./start-recording');
 
 function createRecorderIpc(context) {
@@ -153,7 +154,8 @@ function createRecorderIpc(context) {
         && result.code !== 'RECORDER_BUSY'
         && result.code !== 'QUIT_IN_PROGRESS'
       ) {
-        notifyWhenAway({ title: 'AvaNevis could not start recording', body: result.message });
+        // The recorder's own text is for the log. The notification says what the page says.
+        notifyWhenAway({ title: 'AvaNevis could not start recording', body: describeStartFailure(result, process.platform).message });
       }
       return result;
     });

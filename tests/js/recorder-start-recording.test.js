@@ -241,7 +241,7 @@ test('a quit confirmed while a start waits for the gate stops the start before a
 
 // ----- Failures before the recorder is ready -----
 
-const failed = (message) => ({ success: false, code: 'STARTUP_FAILED', sessionId: 1, message });
+const failed = (message, reason) => ({ success: false, code: 'STARTUP_FAILED', sessionId: 1, message, ...(reason && { reason }) });
 const CANCELLED = {
   success: false,
   cancelled: true,
@@ -342,6 +342,7 @@ test('a recorder without output pipes fails the start, and its error event does 
   await flush();
   assert.equal(answer.value.code, 'STARTUP_FAILED');
   assert.match(answer.value.message, /too many files are open/);
+  assert.equal(answer.value.reason, 'TOO_MANY_OPEN_FILES');
   assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
   assert.equal(h.procs[0].killed, false);
   h.restart();
@@ -415,14 +416,16 @@ test('an exit before ready answers with the first recorder error, else the exit 
   const refresh = '\n\nTip: Try refreshing your audio devices or restarting the app.';
   const inUse = '\n\nTip: Check that your selected audio devices are not in use by another application.';
   const cases = [
-    ['nothing said', [], 1, `Recording failed to start. Process exited with code 1.${refresh}`],
-    ['no exit code', [], null, `Recording failed to start. Process exited without an exit code.${refresh}`],
-    ['configuring', [stage('configuring_devices')], 2, `Recording failed to start. Process exited with code 2.${inUse}`],
-    ['microphone open', [stage('mic_stream_opened')], 2, 'Recording failed to start. Process exited with code 2.'],
-    ['two errors', [{ type: 'error', code: 'A', message: 'first' }, { type: 'error', message: 'second' }], 1, 'first'],
+    ['nothing said', [], 1, `Recording failed to start. Process exited with code 1.${refresh}`, 'RECORDER_EXITED'],
+    ['no exit code', [], null, `Recording failed to start. Process exited without an exit code.${refresh}`, 'RECORDER_EXITED'],
+    ['configuring', [stage('configuring_devices')], 2, `Recording failed to start. Process exited with code 2.${inUse}`, 'RECORDER_EXITED'],
+    ['microphone open', [stage('mic_stream_opened')], 2, 'Recording failed to start. Process exited with code 2.', 'RECORDER_EXITED'],
+    ['two errors', [{ type: 'error', code: 'A', message: 'first' }, { type: 'error', code: 'B', message: 'second' }], 1, 'first', 'A'],
     ['error field', [{ type: 'error', error: 'only error' }], 1, 'only error'],
+    // A recorder that sends one general code can name the cause beside it.
+    ['cause', [{ type: 'error', code: 'RECORDER_FAILED', cause: 'MIC_START_FAILED', message: 'third' }], 1, 'third', 'MIC_START_FAILED'],
   ];
-  for (const [name, messages, code, message] of cases) {
+  for (const [name, messages, code, message, reason] of cases) {
     // eslint-disable-next-line no-await-in-loop
     await t.test(name, async (t2) => {
       const h = createStartHarness(t2);
@@ -432,7 +435,7 @@ test('an exit before ready answers with the first recorder error, else the exit 
       for (const item of messages) await h.write(item);
       h.restart();
       await h.close(code);
-      assert.deepEqual(answer.value, failed(message));
+      assert.deepEqual(answer.value, failed(message, reason));
       assert.deepEqual(h.log, [...CLEARED, 'start -> STARTUP_FAILED']);
       assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
       assert.deepEqual(h.pendingTimeouts(), []);
@@ -450,7 +453,7 @@ test('a recorder that cannot be spawned answers with the error, and the later cl
       h.restart();
       await h.failSpawn(error);
       assert.deepEqual(h.pendingTimeouts(), []);
-      assert.deepEqual(answer.value, failed(message));
+      assert.deepEqual(answer.value, failed(message, 'RECORDER_NOT_STARTED'));
       await h.close(-2);
       assert.deepEqual(h.log, [...CLEARED, 'start -> STARTUP_FAILED']);
       assert.deepEqual(h.state(), { ...IDLE, counter: 1 });
@@ -492,7 +495,8 @@ test('a recorder that is not ready in time is cancelled and then ended, with gui
       await h.tick(4999);
       assert.equal(answer.settled, false);
       await h.tick(1);
-      assert.deepEqual(answer.value, failed(expected));
+      // A recorder that named a fault keeps its own cause.
+      assert.deepEqual(answer.value, failed(expected, message?.type === 'error' ? undefined : 'START_TIMEOUT'));
       assert.deepEqual(h.log, ['state cancelling 1', 'stdin 1: cancel', 'kill 1 SIGTERM', ...CLEARED, 'start -> STARTUP_FAILED']);
       assert.deepEqual(h.state(), { ...IDLE, generation: 1, counter: 1 });
       assert.equal(h.procs[0].stdout.listenerCount('data'), 0);

@@ -109,6 +109,7 @@ from .streaming_post_processor import FinalizationError, finalize_capture
 from .source_loss import end_without_source, with_end_reason
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE, resolve_capture_mode
 from .mute_gate import RecorderMuteController
+from .start_failure import StartFailure, cause_field
 
 
 # Store final output path for meeting manager (legacy interface)
@@ -199,12 +200,12 @@ class AudioRecorder:
             device_count = self.pa.get_device_count()
             if self.include_mic:
                 if mic_device_id < 0 or mic_device_id >= device_count:
-                    raise RuntimeError(
-                        f"Microphone device ID {mic_device_id} is out of range (0-{device_count - 1})"
+                    raise StartFailure(
+                        "MIC_NOT_FOUND", f"Microphone device ID {mic_device_id} is out of range (0-{device_count - 1})"
                     )
                 mic_info = self.pa.get_device_info_by_index(mic_device_id)
                 if mic_info.get('maxInputChannels', 0) <= 0:
-                    raise RuntimeError(f"Microphone device {mic_device_id} has no input channels")
+                    raise StartFailure("MIC_NOT_FOUND", f"Microphone device {mic_device_id} has no input channels")
                 default_rate = int(mic_info['defaultSampleRate'])
                 if default_rate < 48000 and sample_rate == 48000:
                     print(f"Mic default rate is {default_rate} Hz, will attempt to use {sample_rate} Hz", file=sys.stderr)
@@ -216,12 +217,12 @@ class AudioRecorder:
 
             if self.include_desktop:
                 if loopback_device_id < 0 or loopback_device_id >= device_count:
-                    raise RuntimeError(
-                        f"Loopback device ID {loopback_device_id} is out of range (0-{device_count - 1})"
+                    raise StartFailure(
+                        "DESKTOP_NOT_FOUND", f"Loopback device ID {loopback_device_id} is out of range (0-{device_count - 1})"
                     )
                 loopback_info = self.pa.get_device_info_by_index(loopback_device_id)
                 if loopback_info.get('maxInputChannels', 0) <= 0:
-                    raise RuntimeError(f"Loopback device {loopback_device_id} has no input channels")
+                    raise StartFailure("DESKTOP_NOT_FOUND", f"Loopback device {loopback_device_id} has no input channels")
         except Exception:
             self.pa.terminate()
             self.pa = None
@@ -1018,10 +1019,10 @@ class AudioRecorder:
                         _send_event_message("mic_stream_opened", "Microphone stream opened")
                     except Exception as e2:
                         self._abort_start_recording()
-                        raise RuntimeError(f"Failed to open microphone stream: {e2}")
+                        raise StartFailure("MIC_START_FAILED", f"Failed to open microphone stream: {e2}")
                 else:
                     self._abort_start_recording()
-                    raise RuntimeError(f"Failed to open microphone stream (device {self.mic_device_id}): {e}")
+                    raise StartFailure("MIC_START_FAILED", f"Failed to open microphone stream (device {self.mic_device_id}): {e}")
 
         if self.include_desktop:
             # Open desktop stream with error handling
@@ -1040,7 +1041,7 @@ class AudioRecorder:
                 _send_event_message("desktop_stream_opened", "Desktop audio stream opened")
             except Exception as e:
                 self._abort_start_recording()
-                raise RuntimeError(f"Failed to open desktop audio stream (device {self.loopback_device_id}): {e}")
+                raise StartFailure("DESKTOP_START_FAILED", f"Failed to open desktop audio stream (device {self.loopback_device_id}): {e}")
 
         # Open durable spools AFTER rates settle and BEFORE streams start so the
         # first callbacks cannot miss the capture writers.
@@ -1052,7 +1053,7 @@ class AudioRecorder:
             self._open_capture_spools()
         except Exception as spool_err:
             self._abort_start_recording()
-            raise RuntimeError(f"Failed to open capture spools: {spool_err}") from spool_err
+            raise StartFailure("CAPTURE_SPOOL_OPEN_FAILED", f"Failed to open capture spools: {spool_err}") from spool_err
 
         # Start streams
         try:
@@ -1378,7 +1379,7 @@ def main():
                 except Exception as stop_err:
                     print(f"Stop after failure also failed: {stop_err}", file=sys.stderr)
 
-                _send_error_message("RECORDER_FAILED", message)
+                _send_error_message("RECORDER_FAILED", message, **cause_field(e))
                 if _final_output_path:
                     _send_json_message({
                         "success": False,
@@ -1397,7 +1398,7 @@ def main():
                     })
                 sys.exit(1)
         else:
-            _send_error_message("RECORDER_FAILED", message)
+            _send_error_message("RECORDER_FAILED", message, **cause_field(e))
             if _final_output_path:
                 _send_json_message({
                     "success": False,

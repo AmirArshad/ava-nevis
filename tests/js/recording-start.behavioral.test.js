@@ -356,20 +356,28 @@ test('a recorder that is busy or fails ends the start or gets one more attempt',
   assert.equal(session, null, 'a failed start that is tried again no longer names its session');
 });
 
-test('after two failed attempts the reason decides what the user is told', async () => {
-  const twice = (text, options = {}) => run({ answers: { start: [new Error('First.'), text === undefined ? { success: false } : { success: false, message: text }] }, ...options });
+test('after two failed attempts the code of the cause decides what the user is told, and the raw text is only logged', async () => {
+  const failed = (reason, message) => ({ success: false, code: 'STARTUP_FAILED', reason, message });
   const before = (text) => [...FIRST, ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), 'countdown cancelled', 'cancel active countdown', `error: Recording failed after 2 attempts: ${text}`];
-  const LINUX = 'alert Recording failed. Please check:';
-  const MAC = 'confirm Recording failed. Permission might be missing.';
-  for (const [text, options, after] of [
-    ['No PERMISSION.', {}, [LINUX]], ['Access denied.', {}, [LINUX]], ['Device lost.', { platform: 'Win32' }, [LINUX]],
-    ['Device lost.', { platform: 'MacIntel' }, [MAC, 'open settings screen']], ['Device lost.', { platform: 'MacIntel', confirm: false }, [MAC]],
-    ['Odd.', { platform: 'MacIntel' }, ['alert Recording failed: Odd.']],
-    ['Desktop audio failed to start: x', {}, ['error: Desktop audio startup details: Desktop audio failed to start: x', 'alert Recording failed: Desktop audio failed to start: x']],
-    [undefined, {}, ['alert Recording failed: Recording failed to start.']],
+  const not = 'Recording did not start. ';
+  const unknown = 'alert Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
+  const denied = `confirm ${not}macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.`;
+  const mic = `alert ${not}The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.`;
+  for (const [answer, options, after] of [
+    [failed('PERMISSION_DENIED', 'Screen capture was denied'), { platform: 'MacIntel' }, [denied, 'open settings screen']],
+    [failed('PERMISSION_DENIED', 'Screen capture was denied'), { platform: 'MacIntel', confirm: false }, [denied]],
+    [failed('MIC_START_FAILED', 'Failed to open microphone stream (device 3): [Errno -9996] Invalid input device'), { platform: 'Win32' }, [mic]],
+    // A word such as "device" or "access" decides nothing.
+    [failed('RECORDER_FAILED', 'Recorder failed: access to the device list failed'), { platform: 'MacIntel' }, [unknown]],
+    [failed('RECORDER_FAILED', 'Recorder failed: [Errno 28] No space left on device'), {}, [`alert ${not}Storage is full. Free some space, then try again.`]],
+    [{ success: false, code: 'RECORDING_SCAN_IN_PROGRESS', message: 'A scan is running.' }, {}, [`alert ${not}A scan is running.`]],
+    [new Error("Error invoking remote method 'start-recording': TypeError: x is not a function"), {}, [unknown]],
   ]) {
-    const { trace, end } = await twice(text, options);
-    assert.deepEqual([trace, end], [[...before(text ?? 'Recording failed to start.'), ...after, 'state idle'], IDLE], `${text} ${JSON.stringify(options)}`);
+    const { trace, end } = await run({ answers: { start: [new Error('First.'), answer] }, ...options });
+    const raw = answer.message;
+    // A call that was rejected is not answered, so the countdown ends with the failure.
+    const told = before(raw).filter((entry) => !(answer instanceof Error) || entry !== 'countdown cancelled' || raw === undefined);
+    assert.deepEqual([trace, end], [[...told, ...after, 'state idle'], IDLE], `${raw} ${JSON.stringify(options)}`);
   }
   const silent = await run({ answers: { start: [new Error('First.'), new Error('')] } });
   assert.ok(silent.trace.includes('error: Recording failed after 2 attempts: Unknown error'));
