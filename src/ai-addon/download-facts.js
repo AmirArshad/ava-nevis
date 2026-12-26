@@ -90,14 +90,9 @@ function describeSpeakerDownload({ model, packCache }) {
   })), { upperBound: packCache.valid });
 }
 
-// Whether the page may name the licences of the Summaries & Chat models. All of them get one text from
-// `buildHuggingFaceModelSource`, not from a record of their own. Set this to true once the owner has
-// confirmed the licence of each model.
-const SUMMARY_MODEL_LICENSES_CONFIRMED = false;
-
 /** The model files that are still missing, and the runtime archives when `runtimeArtifact` is given. */
 function describeSummaryDownload({
-  source, modelFiles, runtimeArtifact = null, mayKeepFiles, modelLicensesConfirmed = SUMMARY_MODEL_LICENSES_CONFIRMED,
+  source, modelFiles, runtimeArtifact = null, mayKeepFiles,
 }) {
   const facts = describeDownload(() => [
     ...modelFiles.map((file) => ({
@@ -107,7 +102,6 @@ function describeSummaryDownload({
       repository: source.repo,
       revision: source.revision,
       license: source.license,
-      licenseConfirmed: modelLicensesConfirmed,
     })),
     ...(runtimeArtifact ? runtimeArtifact.artifacts : []).map((archive) => ({
       kind: 'runtime',

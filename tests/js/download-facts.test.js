@@ -7,10 +7,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { describeDownload, describeSummaryDownload } = require('../../src/ai-addon/download-facts');
+const { describeDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
 const { AI_MODEL_CATALOG, getSummaryArtifactForPlatform } = require('../../src/ai-addon-state');
+const { buildHuggingFaceModelSource } = require('../../src/ai-addon/catalog/catalog-helpers');
 const { checkAiAddonSetupStatus, getNativeSpeakrsModelDir, getSummaryArtifactFiles, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
 const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
 const qwen = require('../../src/main/qwen3-asr-setup');
@@ -96,21 +97,16 @@ test('the licences of a part are confirmed only when those of every file in it a
   }
 });
 
-test('one switch says whether the licences of the Summaries & Chat models are confirmed, and changes nothing else', () => {
-  const read = (options) => describeSummaryDownload({
-    source: { repo: 'owner/model', revision: 'pin', license: 'apache-2.0' },
-    modelFiles: [{ sizeBytes: 5, downloadUrl: 'https://huggingface.co/owner/model/resolve/pin/m.gguf' }],
-    runtimeArtifact: { repository: 'owner/tool', version: 'v1', artifacts: [
-      { sizeBytes: 7, downloadUrl: 'https://github.com/owner/tool/releases/download/v1/tool.zip', license: 'MIT' }] },
-    mayKeepFiles: true, ...options,
-  });
-  const confirmedOf = ({ parts }) => parts.map((part) => [part.kind, part.licenses, part.licensesConfirmed]);
-  const off = read({ modelLicensesConfirmed: false });
-  const on = read({ modelLicensesConfirmed: true });
-  assert.deepEqual(confirmedOf(off), [['model', ['apache-2.0'], false], ['runtime', ['MIT'], true]]);
-  assert.deepEqual(confirmedOf(on), [['model', ['apache-2.0'], true], ['runtime', ['MIT'], true]]);
-  off.parts[0].licensesConfirmed = true;
-  assert.deepEqual(on, off);
+test('every archive and model of Summaries & Chat has its own licence, and none can be added without one', () => {
+  for (const [platform, runtime] of Object.entries(AI_MODEL_CATALOG.summary.currentRuntimeArtifacts)) {
+    for (const archive of runtime.artifacts) {
+      const expected = archive.fileName.startsWith('cudart-') ? 'NVIDIA proprietary'
+        : platform === 'win32-x64' ? 'MIT; LLVM OpenMP Apache-2.0 WITH LLVM-exception' : 'MIT';
+      assert.equal(archive.license, expected, archive.fileName);
+      assert.match(archive.licenseUrl, /^https:\/\//, archive.fileName);
+    }
+  }
+  assert.throws(() => buildHuggingFaceModelSource({ repo: 'owner/model', revision: 'pin', fileName: 'm.gguf' }), /licen/i);
 });
 
 test('a fault gives no facts instead of breaking the status', () => {
@@ -126,18 +122,15 @@ const readLock = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..',
 const sumOf = (files) => files.reduce((sum, file) => sum + file.sizeBytes, 0);
 const unique = (values) => [...new Set(values)];
 
-// Every Summaries & Chat model gets one shared licence text, which the owner has not confirmed for each model yet.
-const SUMMARIES = { modelLicensesConfirmed: false };
-
 /** What the page relies on for every download: all keys, whole numbers, and parts that add up. */
-function assertFacts(value, label, { modelLicensesConfirmed = true } = {}) {
+function assertFacts(value, label) {
   assert.ok(value, label);
   assert.deepEqual(Object.keys(value), ['totalBytes', 'upperBound', 'parts', ...(value.rulesUrl ? ['rulesUrl'] : [])], label);
   assert.equal(typeof value.upperBound, 'boolean', label);
   assert.equal(value.totalBytes, value.parts.reduce((sum, part) => sum + part.bytes, 0), label);
   for (const part of value.parts) {
     assert.deepEqual(Object.keys(part).sort(), ['bytes', 'fileCount', 'kind', 'licenses', 'licensesConfirmed', 'sources'], label);
-    assert.equal(part.licensesConfirmed, part.kind === 'model' ? modelLicensesConfirmed : true, label);
+    assert.equal(part.licensesConfirmed, true, label);
     assert.ok(Number.isSafeInteger(part.bytes) && part.bytes > 0 && part.fileCount >= 1, label);
     assert.ok(part.sources.length >= 1 && part.sources.at(-1).role === 'original', label);
     for (const source of part.sources) {
@@ -407,7 +400,7 @@ test('Summaries & Chat states the model files and the runtime of every model it 
       const label = `${platform} ${modelId}`;
       const artifact = getSummaryArtifactForPlatform(modelId, platform, arch);
       const files = getSummaryArtifactFiles(artifact);
-      assertFacts(downloadFacts, label, SUMMARIES);
+      assertFacts(downloadFacts, label);
       assert.equal(downloadFacts.rulesUrl, modelId === 'inkling-2-mini' ? 'https://avanevis.com/models.html#inkling-2-mini-rules' : undefined, label);
       assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf([...files, ...runtime.artifacts]), false], label);
       assert.equal(additionalDownloadBytes, downloadFacts.totalBytes, label);
@@ -434,7 +427,7 @@ test('Summaries & Chat leaves out what is already there, and says nothing when n
     });
     const { downloadFacts, additionalDownloadBytes } = summaryLibrary.models.find((row) => row.modelId === f.modelId);
     if (!downloadFacts) return null;
-    assertFacts(downloadFacts, f.modelId, SUMMARIES);
+    assertFacts(downloadFacts, f.modelId);
     assert.equal(downloadFacts.totalBytes, additionalDownloadBytes);
     return [downloadFacts.upperBound, ...downloadFacts.parts.map((part) => [part.kind, part.fileCount, part.bytes])];
   };
@@ -493,6 +486,6 @@ test('the facts of the add-ons reach the page as the status states them', async 
   assertFacts(shown.features.diarization.storage.downloadFacts);
   assert.deepEqual(shown.features.diarization.storage.downloadFacts, stated.features.diarization.storage.downloadFacts);
   const factsOf = (status) => status.summaryLibrary.models.map((row) => row.downloadFacts);
-  factsOf(shown).forEach((downloadFacts) => assertFacts(downloadFacts, 'summaries', SUMMARIES));
+  factsOf(shown).forEach((downloadFacts) => assertFacts(downloadFacts, 'summaries'));
   assert.deepEqual(factsOf(shown), factsOf(stated));
 });

@@ -89,7 +89,7 @@ test('join: real Qwen3-ASR status renders exact 0.6B byte count (1,006,809,760 b
   assert.equal(modelPart.lines.at(-1).text, 'License: Apache 2.0');
 });
 
-test('join: real Speaker Identification and Summaries & Chat status render expected sources and licence confirmation', async (t) => {
+test('join: real Speaker Identification and Summaries & Chat status render expected sources and licences', async (t) => {
   const { userDataDir } = tempRoot(t);
   const status = await checkAiAddonSetupStatus({
     userDataDir,
@@ -111,15 +111,13 @@ test('join: real Speaker Identification and Summaries & Chat status render expec
   for (const row of offeredModels) {
     const view = describeDownloadFacts(row.downloadFacts);
     assertCleanRenderedView(view, `summary:${row.modelId}`);
-    // Model licences are unconfirmed until the owner verifies each model; never show Apache 2.0 yet.
-    assert.ok(!view.sources.some((line) => /apache/i.test(line)), `${row.modelId}: must not name unconfirmed Apache`);
     const modelPart = view.parts.find((part) => part.heading.startsWith('Model:'));
     assert.ok(modelPart, `${row.modelId}: missing Model part`);
-    assert.equal(modelPart.lines.at(-1).text, 'License: see third-party notices');
+    assert.equal(modelPart.lines.at(-1).text, 'License: Apache 2.0');
     const runtimePart = view.parts.find((part) => part.heading.startsWith('Runtime:'));
     if (runtimePart) {
-      assert.ok(view.sources.some((line) => line.startsWith('Runtime · api.github.com') && !/MIT|Apache|NVIDIA/i.test(line)));
-      assert.equal(runtimePart.lines.at(-1).text, 'License: see third-party notices');
+      assert.ok(view.sources.some((line) => line.startsWith('Runtime · api.github.com')));
+      assert.equal(runtimePart.lines.at(-1).text, 'License: MIT, Apache 2.0 with LLVM exception, NVIDIA proprietary');
     }
   }
 });

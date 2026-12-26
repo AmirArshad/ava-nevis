@@ -307,9 +307,24 @@ const B13023_LLAMA_CPP_RUNTIME = deepFreeze({
   releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13023',
 });
 
+// The Windows archives also hold libomp.dll, with its own licence text beside it.
+function ggmlArchiveLicense(fileName) {
+  if (fileName.startsWith('cudart-')) {
+    return { license: 'NVIDIA proprietary', licenseUrl: 'https://docs.nvidia.com/cuda/eula/index.html' };
+  }
+  const [, tag, system] = fileName.match(/^llama-(b\d+)-bin-(\w+)-/);
+  return {
+    license: system === 'win' ? 'MIT; LLVM OpenMP Apache-2.0 WITH LLVM-exception' : 'MIT',
+    licenseUrl: `https://github.com/ggml-org/llama.cpp/blob/${tag}/LICENSE`,
+  };
+}
+
 function ggmlRuntimeArchive(assetId, fileName, sizeBytes, sha256, expandedBytes) {
-  return llamaRuntimeArchive(fileName, sizeBytes, sha256, expandedBytes,
-    `https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/${assetId}`);
+  return {
+    ...llamaRuntimeArchive(fileName, sizeBytes, sha256, expandedBytes,
+      `https://api.github.com/repos/ggml-org/llama.cpp/releases/assets/${assetId}`),
+    ...ggmlArchiveLicense(fileName),
+  };
 }
 
 const B13023_LINUX_COMMON_REQUIRED_FILES = deepFreeze([

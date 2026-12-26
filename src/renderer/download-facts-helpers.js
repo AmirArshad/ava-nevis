@@ -29,6 +29,7 @@
     'LicenseRef-NVIDIA-Proprietary': 'NVIDIA proprietary',
     'NVIDIA Software License Agreement (wheel LICENSE.txt)': 'NVIDIA Software License Agreement',
     'MIT + CC-BY-4.0 + Apache-2.0 (see pack ATTRIBUTION.md)': 'MIT, CC BY 4.0 and Apache 2.0',
+    'MIT; LLVM OpenMP Apache-2.0 WITH LLVM-exception': 'MIT, Apache 2.0 with LLVM exception',
     'llama.cpp MIT; ai-dock build scripts MIT': 'MIT',
   });
   // Some packages record a whole licence text where the others record a name.
