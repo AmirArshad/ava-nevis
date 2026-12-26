@@ -63,10 +63,14 @@ function scrollTranscriptTo(box, node, mayMove) {
   });
 }
 
+function hasSelectionIn(box) {
+  const selection = window.getSelection();
+  return Boolean(selection && !selection.isCollapsed && (box.contains(selection.anchorNode) || box.contains(selection.focusNode)));
+}
+
 /** The person is busy in the transcript: text is selected, a name is edited, or the keyboard is on something that would leave. */
 function holdsTranscriptStill(box, distance, frame) {
-  const selection = window.getSelection();
-  if (selection && !selection.isCollapsed && (box.contains(selection.anchorNode) || box.contains(selection.focusNode))) return true;
+  if (hasSelectionIn(box)) return true;
   const focused = document.activeElement;
   if (!focused) return false;
   if (document.getElementById('history-speaker-rows').contains(focused)) return true;
@@ -93,7 +97,8 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   let seconds = null; // The recording's own position. A sample does not move it.
   let following = false;
   let offered = false; // The person scrolled away from the followed segment.
-  let away = false; // Hardly anything of the spoken segment is in the window. Counts where the page scrolls.
+  let held = false; // The last scroll was not made, because the person is busy in the transcript.
+  let away = false; // Hardly anything of the spoken segment is in sight.
   let due = ''; // Bring the segment into sight although it stays the same: after 'play', or 'asked' for by the person.
 
   const previous = buildSegmentStepButton('previous-segment', 'Previous segment', 'M6 5h2v14H6zM19 5v14L9 12z');
@@ -109,7 +114,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
 
   const narrow = window.matchMedia('(max-width: 900px)');
   const showControls = () => {
-    button.hidden = current === -1 || !(narrow.matches ? away : offered);
+    button.hidden = current === -1 || !(narrow.matches ? away : offered || (held && away));
     for (const step of [previous, next]) step.disabled = !timeline.segments.length || !audio.src || Boolean(audio.error);
     previous.setAttribute('aria-disabled', String(current === -1));
     next.setAttribute('aria-disabled', String(current === timeline.segments.length - 1));
@@ -144,11 +149,16 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     if (index === current && !due) return;
     const asked = due === 'asked';
     due = '';
+    held = false;
     // Measured before the marks change, so that no style has to be worked out twice.
     if (scroll && following && index !== -1) {
-      scrollTranscriptTo(box, timeline.segments[index].node, (distance, frame) => asked || !holdsTranscriptStill(box, distance, frame));
+      scrollTranscriptTo(box, timeline.segments[index].node, (distance, frame) => {
+        held = !asked && holdsTranscriptStill(box, distance, frame);
+        return !held;
+      });
     }
     if (index !== current) mark(index);
+    else showControls();
   };
 
   const follow = (why) => {
@@ -167,6 +177,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   const reset = () => {
     following = false;
     offered = false;
+    held = false;
     due = '';
     chosen = -1;
     seconds = null;
@@ -189,6 +200,8 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     if (narrow.matches) {
       centreTranscriptSegment(timeline.segments[current].node);
     } else {
+      // Selected text would hold the page again with the next segment. The other two holds end with the click itself.
+      if (hasSelectionIn(box)) window.getSelection().removeAllRanges();
       follow('asked');
       place(seconds);
     }

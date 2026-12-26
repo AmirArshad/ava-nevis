@@ -28,7 +28,7 @@ async function open({ transcript = timed(12), reducedMotion = false, narrow = fa
     id, title: id, date: '2026-12-14T12:00:00.000Z', duration: '2:10', audioPath: `${id}.opus`, transcriptionStatus: 'completed', transcript,
     transcriptionResult: { attemptId: id }, ai: { diarization: { status: 'ready', speakerNames: {} } },
   }));
-  const selection = { isCollapsed: true, anchorNode: null, focusNode: null };
+  const selection = { isCollapsed: true, anchorNode: null, focusNode: null, removeAllRanges() { this.isCollapsed = true; } };
   const view = loadRendererPage({
     electronAPI: { getMeeting: async (id) => ({ ...stored.find((meeting) => meeting.id === id) }), buildFileUrl: (path) => `file:///${path}` },
     globals: {
@@ -291,12 +291,65 @@ test('it does not scroll while text is selected, a name is edited or the keyboar
     guard.set(view);
     view.play(60);
     assert.deepEqual([view.scrolls, view.current()], [[], [5]], name);
+    assert.equal(view.follow.hidden, true, `${name}: not before the window reports it`);
+    view.sight(0);
+    assert.equal(view.follow.hidden, false, `${name}: says how to follow again`);
     guard.end(view);
     view.play(61);
     assert.deepEqual(view.scrolls, [], `${name}: not at once`);
     view.play(70);
     assert.equal(view.scrolls.length, 1, `${name}: with the next segment`);
+    assert.equal(view.follow.hidden, true, `${name}: it follows again`);
   }
+});
+
+test('"Follow playback" overrides selected text and a time that has the focus, and goes when the segment is back in sight', async () => {
+  const holds = {
+    selection: (view) => Object.assign(view.selection, { isCollapsed: false, anchorNode: view.segments()[1] }),
+    // Tab to a time and Enter: the sound jumps there and the focus stays.
+    time(view) {
+      const chip = view.segments()[1].querySelector('.history-transcript-timestamp');
+      chip.matches = (selector) => selector === ':focus-visible';
+      chip.getBoundingClientRect = () => view.segments()[1].getBoundingClientRect();
+      chip.focus();
+      chip.click();
+    },
+  };
+  for (const [name, hold] of Object.entries(holds)) {
+    const view = await open();
+    await view.press();
+    view.play(10);
+    hold(view);
+    view.play(20);
+    view.play(60);
+    view.sight(0);
+    assert.deepEqual([view.follow.hidden, view.scrolls], [false, []], name);
+    view.sight(1);
+    assert.equal(view.follow.hidden, true, `${name}: scrolled back by hand`);
+    view.sight(0);
+    view.follow.focus();
+    view.follow.click();
+    assert.deepEqual([view.scrolls, view.follow.hidden], [[[400, 'smooth']], true], name);
+    view.play(110);
+    assert.equal(view.scrolls.length, 2, `${name}: and it goes on following`);
+  }
+});
+
+test('Play while text is selected does not move the page, and says how to follow', async () => {
+  const view = await open();
+  await view.press();
+  view.play(80);
+  await view.press();
+  view.box.scrollTop = 0;
+  Object.assign(view.selection, { isCollapsed: false, anchorNode: view.segments()[0] });
+  view.sight(0);
+  await view.press();
+  view.play(81);
+  assert.deepEqual([view.box.scrollTop, view.follow.hidden], [0, false]);
+  view.play(500);
+  Object.assign(view.audio, { paused: true, ended: true });
+  view.audio.fire('ended');
+  assert.equal(view.follow.hidden, true);
 });
 
 test('a time that was clicked with the mouse keeps the focus and does not hold the page', async () => {
