@@ -97,8 +97,23 @@ async function showRecordingSavedByMain({ audioPath, duration, endedEarly = fals
  * not know the reason: then the user also gets the message.
  */
 function alertRecordingEndedEarly(message, { reasonShown }) {
-  const isRecordShown = Boolean(document.getElementById('record-tab')?.classList.contains('active'));
-  if (!isRecordShown || !reasonShown) showRecordingAlert(message, 'warning');
+  if (!isRecordScreenShown() || !reasonShown) showRecordingAlert(message, 'warning');
+}
+
+function isRecordScreenShown() {
+  return Boolean(document.getElementById('record-tab')?.classList.contains('active'));
+}
+
+/**
+ * The scan for a recording of the start `epoch` failed. Its audio is a finished file, and another scan may
+ * have added it. The line belongs to the newest start, so an older recording only gets the message.
+ */
+function reportFailedLookForRecording(epoch) {
+  // A scan is refused while something is being recorded, so Refresh would fail too.
+  const open = recordingState === 'idle' ? 'Open' : 'After this recording, open';
+  const message = `The recording may not be in History yet. The audio is kept on this computer. ${open} History and select Refresh to look for it.`;
+  showRecordingOutcome({ title: message }, epoch);
+  if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingAlert(message, 'warning');
 }
 
 /** The reason that main gave for the recording of the current start, or ''. */

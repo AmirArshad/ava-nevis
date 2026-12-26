@@ -865,7 +865,10 @@ async function discardRecording() {
         currentRecordingDurationSeconds = Number(result.duration || 0);
       }
       setRecordingState('idle');
-      loadMeetingHistory({ scan: true }).catch((historyError) => {
+      const endedEpoch = startRecordingEpoch;
+      loadMeetingHistory({ scan: true }).then(({ scanFailed }) => {
+        if (scanFailed) reportFailedLookForRecording(endedEpoch);
+      }).catch((historyError) => {
         console.warn('Could not refresh history after cancel-finalized race:', historyError);
       });
       return;

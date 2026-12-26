@@ -192,6 +192,43 @@ test('a discard that came too late says so, and the outcome of the recording tak
   assert.equal(page.text(), `Recording ended early and was saved · 00:09 · ${WAITING}`);
 });
 
+test('a discard that came too late does not stay silent when the recording could not be looked for', async () => {
+  const SAVING = 'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.';
+  const NOT_SURE = 'The recording may not be in History yet. The audio is kept on this computer.';
+  const LOOK = `${NOT_SURE} Open History and select Refresh to look for it.`;
+  /** Discards session 4, whose audio was already saved. `scan` answers the look for it. */
+  const discardTooLate = async (options) => {
+    let scan;
+    const page = open({ cancel: new Error('Saved instead. (RECORDING_CANCEL_FINALIZED)'), library: [SAVED], ...options });
+    page.page.electronAPI.scanRecordings = () => new Promise((resolve, reject) => { scan = { resolve, reject }; });
+    await page.discard();
+    assert.deepEqual([page.state(), page.text(), page.toasts], ['idle', '', [['error', SAVING]]]);
+    page.toasts.length = 0;
+    return { page, fail: async () => { scan.reject(new Error('locked')); await settle(); }, find: async () => { scan.resolve({ added: 1 }); await settle(); } };
+  };
+
+  const failed = await discardTooLate();
+  await failed.fail();
+  assert.deepEqual([failed.page.text(), failed.page.buttons(), failed.page.toasts], [LOOK, ['Dismiss'], []]);
+
+  const found = await discardTooLate();
+  await found.find();
+  assert.deepEqual([found.page.text(), found.page.toasts], ['', []]);
+
+  // Nobody sees the line on another screen.
+  const elsewhere = await discardTooLate({ recordShown: false });
+  await elsewhere.fail();
+  assert.deepEqual([elsewhere.page.text(), elsewhere.page.toasts], [LOOK, [['warning', LOOK]]]);
+
+  // The line belongs to the next recording now, and Refresh does not work while that runs.
+  const next = await discardTooLate();
+  next.page.page.createStartAttempt();
+  next.page.page.setRecordingState('starting');
+  next.page.page.setRecordingState('recording');
+  await next.fail();
+  assert.deepEqual([next.page.state(), next.page.text(), next.page.toasts], ['recording', '', [['warning', `${NOT_SURE} After this recording, open History and select Refresh to look for it.`]]]);
+});
+
 test('a recording that main saved is shown once History is read again', async () => {
   const LOST = { sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' };
   for (const [name, warning, payload, library, expected, buttons] of [
