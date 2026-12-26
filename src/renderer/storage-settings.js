@@ -45,7 +45,9 @@ async function refreshRecentlyDeletedStorage() {
   const value = getRecentlyDeletedStorageRow().querySelector('.info-value');
   const reply = await refreshRecentlyDeleted();
   const isRead = window.recentlyDeletedHelpers.isList(reply);
-  value.textContent = isRead ? formatBytes(reply.totalBytes) : 'Could not be read';
+  value.textContent = isRead
+    ? (typeof formatStorageBytes === 'function' ? formatStorageBytes(reply.totalBytes) : String(reply.totalBytes))
+    : 'Could not be read';
   return isRead ? reply.totalBytes : 0;
 }
 

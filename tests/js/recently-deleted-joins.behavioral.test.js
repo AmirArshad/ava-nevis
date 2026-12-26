@@ -393,19 +393,19 @@ async function storage(options = {}) {
 }
 
 test('Settings shows what Recently Deleted uses directly after Recordings, and counts it once in the total', async () => {
-  const page = await storage({ entries: [entry('a')] });
+  const page = await storage({ reply: { ...list([entry('a')]), totalBytes: 2048 } });
   assert.deepEqual([page.listed.children.length, page.listed.children[1].querySelector('button') === page.link()], [3, true]);
-  assert.deepEqual([page.link().textContent, page.used(), page.total()], ['Recently Deleted', page.bytes(900), page.sum(5900)]);
+  assert.deepEqual([page.link().textContent, page.used(), page.total()], ['Recently Deleted', page.sum(2048), page.sum(7048)]);
   page.main.reply = { ...list([]), totalBytes: 0 };
   await page.page.refreshStorageUsage();
-  assert.deepEqual([page.listed.children.length, page.used(), page.total()], [3, page.bytes(0), page.sum(5000)], 'the row stays, also for nothing');
+  assert.deepEqual([page.listed.children.length, page.used(), page.total()], [3, page.sum(0), page.sum(5000)], 'the row stays, also for nothing');
 });
 
 test('a list that cannot be read is not shown as nothing, and neither failure hides the other number', async () => {
   const page = await storage({ reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' } });
   assert.deepEqual([page.used(), page.total()], ['Could not be read', page.sum(5000)]);
   const noUsage = await storage({ entries: [entry('a')], electronAPI: { getStorageUsage: async () => { throw new Error('locked'); } } });
-  assert.equal(noUsage.used(), noUsage.bytes(900));
+  assert.equal(noUsage.used(), noUsage.sum(900));
   assert.match(noUsage.byId('storage-action-status').textContent, /Could not calculate storage usage/);
 });
 
