@@ -505,6 +505,18 @@
   color: var(--amber);
 }
 
+/* The mute button of a source that is not available. Its label is read, so it is dimmed only by its
+   color, has the room of the icon, and wraps in a font in which that is not enough. */
+#audio-visualizer .track-mute-btn.is-unavailable:disabled {
+  color: var(--text-secondary);
+  opacity: 1;
+  white-space: normal;
+}
+
+#audio-visualizer .track-mute-btn.is-unavailable:disabled svg {
+  display: none;
+}
+
 /* A source that delivers no audio. */
 .record-source-loss {
   color: var(--amber);
