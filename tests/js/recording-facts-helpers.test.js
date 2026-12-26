@@ -40,6 +40,76 @@ test('a fact that is not recorded is marked, and is no identifier', () => {
   ]);
 });
 
+const ATTEMPT = '11111111-1111-4111-8111-111111111111';
+const more = (transcriptionResult, transcriptionRequest) => facts({
+  transcriptionResult: { attemptId: ATTEMPT, ...transcriptionResult },
+  transcriptionRequest: transcriptionRequest && { attemptId: ATTEMPT, ...transcriptionRequest },
+}).engine.more;
+
+test('a Parakeet record gives the languages, the precision and the engine build, and no processor that was asked for', () => {
+  const adapterId = 'parakeet-onnx-cpu';
+  assert.deepEqual(more(
+    { engine: 'parakeet', device: 'cpu', computeType: 'int8', detectedLanguage: 'de', languageSource: 'parakeet-v3-auto', adapterId, runtimeId: 'other', runtimeLockId: 'f'.repeat(64), boundaryPolicy: 'parakeet-boundaries-v1', transcriptHash: 'sha256:0' },
+    { engine: 'parakeet', language: 'auto', adapterId },
+  ), [
+    { label: 'Language asked for', value: 'Automatic' },
+    { label: 'Detected language', value: 'German' },
+    { label: 'Model precision', value: '8-bit integer (int8)', code: 'int8' },
+    { label: 'Engine build', value: adapterId, code: adapterId },
+  ]);
+});
+
+test('a Qwen3-ASR record also gives the processor that was asked for, and never the words of the person', () => {
+  const runtimeId = 'crispasr-windows-cuda';
+  assert.deepEqual(more(
+    { engine: 'qwen3-asr', variant: '0.6b', device: 'cpu', computeType: 'q8_0', languageSource: 'qwen3-asr-requested', runtimeId, adapterId: 'other' },
+    { engine: 'qwen3-asr', language: 'fa', device: 'cuda', contextTerms: 'Secret project', runtimeId },
+  ), [
+    { label: 'Language asked for', value: 'Persian' },
+    { label: 'Processor asked for', value: 'NVIDIA GPU (CUDA)' },
+    { label: 'Model precision', value: 'q8_0', code: 'q8_0' },
+    { label: 'Engine build', value: runtimeId, code: runtimeId },
+  ]);
+});
+
+test('what was asked for comes only from the request of the same attempt', () => {
+  const result = { engine: 'qwen3-asr', device: 'cuda', computeType: 'float16' };
+  const request = { engine: 'qwen3-asr', language: 'en', device: 'cuda' };
+  const labels = (...records) => more(...records).map((row) => row.label);
+  assert.deepEqual(labels(result, request), ['Language asked for', 'Processor asked for', 'Model precision']);
+  assert.deepEqual(labels(result, { ...request, attemptId: '22222222-2222-4222-8222-222222222222' }), ['Model precision']);
+  assert.deepEqual(labels({ ...result, attemptId: undefined }, { ...request, attemptId: undefined }), ['Model precision'], 'two missing attempts are not the same one');
+  assert.deepEqual(labels(result), ['Model precision']);
+  assert.deepEqual(labels(result, { ...request, device: undefined }), ['Language asked for', 'Model precision'], 'an older request names no processor');
+});
+
+test('Apple Silicon has one name, also where the request calls it "metal"', () => {
+  for (const device of ['metal', 'mps']) {
+    assert.deepEqual(more({ engine: 'qwen3-asr' }, { engine: 'qwen3-asr', device }), [{ label: 'Processor asked for', value: 'Apple Silicon (Metal)' }]);
+  }
+});
+
+test('a precision or a language without a name is shown as it is stored', () => {
+  for (const [computeType, value] of [
+    ['float16', '16-bit float (float16)'], ['float32', '32-bit float (float32)'], ['bfloat16', 'bfloat16'], ['q4_k', 'q4_k'], ['constructor', 'constructor'],
+  ]) {
+    assert.deepEqual(more({ engine: 'parakeet', computeType }), [{ label: 'Model precision', value, code: computeType }]);
+  }
+  assert.deepEqual(more({ engine: 'parakeet', detectedLanguage: 'qqq' }, { language: 'qqq' }).map((row) => row.value), ['qqq', 'qqq']);
+});
+
+test('an engine without a name here gives no engine build', () => {
+  for (const engine of ['whisper', 'apple-speech', 'constructor']) {
+    assert.deepEqual(more({ engine, adapterId: 'a', runtimeId: 'b' }), []);
+  }
+});
+
+test('an old recording has nothing more to show', () => {
+  for (const transcriptionResult of [undefined, { engine: 'unknown', artifactRevision: null }]) {
+    assert.deepEqual(facts({ transcriptionResult, transcriptionRequest: { language: 'en', attemptId: ATTEMPT } }).engine.more, []);
+  }
+});
+
 test('each stored engine and processor has its name', () => {
   for (const [result, engine, model, processor] of [
     [{ engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v2', device: 'cuda' }, 'Parakeet v2', 'parakeet-tdt-0.6b-v2', 'NVIDIA GPU (CUDA)'],

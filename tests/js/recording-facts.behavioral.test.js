@@ -31,6 +31,8 @@ function open(recordings) {
     select: async (id) => { await view.page.selectMeeting(id); await settle(); },
     button: () => row.querySelector('.recording-engine-btn'),
     panel: () => row.querySelector('.recording-engine-facts'),
+    moreButton: () => row.querySelector('.recording-more-btn'),
+    more: () => row.querySelector('.recording-more-facts'),
     text: () => row.querySelector('.recording-facts-text').textContent,
     speakers: () => view.byId('meeting-transcript').querySelectorAll('.history-transcript-speaker').map((speaker) => speaker.textContent),
     words: () => view.byId('meeting-transcript').querySelectorAll('.history-transcript-text').map((text) => text.textContent),
@@ -168,4 +170,71 @@ test('the engine facts stay open when the same recording is read again, and clos
   assert.equal(button.hasAttribute('aria-label'), false);
   await view.select('m3');
   assert.equal(button.hidden, true);
+});
+
+const DETAILED = { ...RESULT, computeType: 'int8', detectedLanguage: 'en' };
+
+test('"More details" opens the further facts in place, and is not there when none is stored', async () => {
+  const view = open([{ transcript: 'Hi.', transcriptionResult: DETAILED }, { transcript: 'Ho.' }]);
+  await view.select('m1');
+  view.button().click();
+  const [button, more] = [view.moreButton(), view.more()];
+  assert.equal(button.tagName, 'BUTTON');
+  assert.equal(button.type, 'button');
+  assert.equal(button.getAttribute('aria-controls'), more.id);
+  assert.equal(button.querySelector('span[aria-hidden="true"]').textContent, '▾');
+  assert.deepEqual([button.parentElement.hidden, button.getAttribute('aria-expanded'), more.hidden], [false, 'false', true]);
+
+  button.click();
+  assert.deepEqual([button.getAttribute('aria-expanded'), more.hidden, view.panel().hidden], ['true', false, false]);
+  assert.deepEqual(more.querySelectorAll('dt').map((term) => term.textContent), ['Detected language', 'Model precision']);
+  assert.deepEqual(more.querySelectorAll('dd').map((value) => value.textContent), ['English', '8-bit integer (int8)']);
+  assert.deepEqual(more.querySelectorAll('.recording-fact-code').map((code) => code.textContent), ['int8']);
+  button.click();
+  assert.deepEqual([button.getAttribute('aria-expanded'), more.hidden], ['false', true]);
+
+  await view.select('m2');
+  view.button().click();
+  assert.equal(button.parentElement.hidden, true);
+});
+
+test('"More details" closes with the panel, by its button and by Escape', async () => {
+  const view = open([{ transcript: 'Hi.', transcriptionResult: DETAILED }]);
+  await view.select('m1');
+  const [button, panel, moreButton, more] = [view.button(), view.panel(), view.moreButton(), view.more()];
+  for (const close of [() => button.click(), () => panel.fire('keydown', { key: 'Escape' })]) {
+    button.click();
+    moreButton.click();
+    assert.equal(more.hidden, false);
+    view.document.activeElement = moreButton;
+    close();
+    assert.deepEqual([panel.hidden, more.hidden, moreButton.getAttribute('aria-expanded')], [true, true, 'false']);
+  }
+  assert.equal(view.document.activeElement, button, 'Escape gives the focus back to the engine button');
+});
+
+test('"More details" stays open when the same recording is read again, and is closed for another one', async () => {
+  const view = open([{ transcript: 'Hi.', transcriptionResult: DETAILED }, { transcript: 'Ho.', transcriptionResult: DETAILED }]);
+  await view.select('m1');
+  view.button().click();
+  view.moreButton().click();
+  await view.page.refreshMeetingDetails('m1');
+  assert.deepEqual([view.panel().hidden, view.more().hidden], [false, false]);
+
+  await view.select('m2');
+  view.button().click();
+  assert.deepEqual([view.panel().hidden, view.more().hidden, view.moreButton().getAttribute('aria-expanded')], [false, true, 'false']);
+});
+
+test('"More details" is closed when it comes back after the same recording had nothing more to show', async () => {
+  const view = open([{ transcript: 'Hi.', transcriptionResult: DETAILED }]);
+  await view.select('m1');
+  view.button().click();
+  view.moreButton().click();
+  view.stored[0].transcriptionResult = RESULT;
+  await view.page.refreshMeetingDetails('m1');
+  assert.deepEqual([view.moreButton().parentElement.hidden, view.panel().hidden], [true, false]);
+  view.stored[0].transcriptionResult = DETAILED;
+  await view.page.refreshMeetingDetails('m1');
+  assert.deepEqual([view.moreButton().parentElement.hidden, view.more().hidden], [false, true]);
 });

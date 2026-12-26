@@ -22,7 +22,12 @@
     ['qwen3-asr-1.7b', 'Qwen3-ASR 1.7B'],
   ]);
   const ENGINE_NAMES = new Map([['parakeet', 'Parakeet'], ['qwen3-asr', 'Qwen3-ASR'], ['whisper', 'Whisper']]);
-  const PROCESSOR_NAMES = new Map([['cpu', 'CPU'], ['cuda', 'NVIDIA GPU (CUDA)'], ['mps', 'Apple Silicon (Metal)']]);
+  // A request says "metal" where the result says "mps".
+  const PROCESSOR_NAMES = new Map([
+    ['cpu', 'CPU'], ['cuda', 'NVIDIA GPU (CUDA)'], ['mps', 'Apple Silicon (Metal)'], ['metal', 'Apple Silicon (Metal)'],
+  ]);
+  const BUILD_FIELDS = new Map([['parakeet', 'adapterId'], ['qwen3-asr', 'runtimeId']]);
+  const PRECISION_NAMES = new Map([['int8', '8-bit integer'], ['float16', '16-bit float'], ['float32', '32-bit float']]);
 
   const clean = (value) => String(value == null ? '' : value).trim();
 
@@ -30,6 +35,27 @@
   function buildFact(label, value, code = '') {
     if (!value) return { label, value: NOT_RECORDED, isMissing: true };
     return code ? { label, value, code } : { label, value };
+  }
+
+  const nameProcessor = (device) => PROCESSOR_NAMES.get(device) || device;
+  const nameLanguage = (code) => resolveLanguageDisplayName(code) || code;
+
+  /** The further facts, each only when it is stored. Who chose the language is stored nowhere, so nothing here says it. */
+  function buildMoreEngineFacts(result, storedRequest) {
+    // The stored request is the one of the latest attempt, which can be a later one that failed.
+    const attemptId = clean(result.attemptId);
+    const request = attemptId && storedRequest && clean(storedRequest.attemptId) === attemptId ? storedRequest : {};
+    const language = clean(request.language);
+    const precision = clean(result.computeType);
+    const precisionName = PRECISION_NAMES.get(precision);
+    const build = clean(result[BUILD_FIELDS.get(clean(result.engine))]);
+    return [
+      buildFact('Language asked for', language === 'auto' ? 'Automatic' : nameLanguage(language)),
+      buildFact('Detected language', nameLanguage(clean(result.detectedLanguage))),
+      buildFact('Processor asked for', nameProcessor(clean(request.device))),
+      buildFact('Model precision', precisionName ? `${precisionName} (${precision})` : precision, precision),
+      buildFact('Engine build', build, build),
+    ].filter((fact) => !fact.isMissing);
   }
 
   /** What the stored result says about the transcription. Settings of today never count here. */
@@ -50,8 +76,9 @@
         buildFact('Engine', engine),
         buildFact('Model', model, model),
         buildFact('Revision', revision, revision),
-        buildFact('Processor used', PROCESSOR_NAMES.get(device) || device),
+        buildFact('Processor used', nameProcessor(device)),
       ],
+      more: buildMoreEngineFacts(result, meeting.transcriptionRequest),
     };
   }
 

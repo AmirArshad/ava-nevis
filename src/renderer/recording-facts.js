@@ -2,6 +2,21 @@
 
 let recordingFactsView = null;
 
+/** A button that opens and closes something, with its text and a caret that is only for the eye. */
+function createFactsToggle(className, nameClassName) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  const name = document.createElement('span');
+  name.className = nameClassName;
+  const caret = document.createElement('span');
+  caret.className = 'recording-engine-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  caret.textContent = '▾';
+  button.append(name, caret);
+  return { button, name };
+}
+
 /** The row around the tag button of index.html, and the engine facts that open under it. */
 function getRecordingFactsView() {
   if (recordingFactsView) return recordingFactsView;
@@ -11,16 +26,7 @@ function getRecordingFactsView() {
   const text = document.createElement('p');
   text.className = 'recording-facts-text';
 
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'recording-engine-btn';
-  const name = document.createElement('span');
-  name.className = 'recording-engine-name';
-  const caret = document.createElement('span');
-  caret.className = 'recording-engine-caret';
-  caret.setAttribute('aria-hidden', 'true');
-  caret.textContent = '▾';
-  button.append(name, caret);
+  const { button, name } = createFactsToggle('recording-engine-btn', 'recording-engine-name');
 
   const panel = document.createElement('div');
   panel.id = 'recording-engine-facts';
@@ -33,15 +39,30 @@ function getRecordingFactsView() {
   heading.id = 'recording-engine-heading';
   heading.textContent = 'Transcribed with';
   const list = document.createElement('dl');
-  panel.append(heading, list);
+  const more = document.createElement('div');
+  more.className = 'recording-more';
+  const { button: moreButton, name: moreName } = createFactsToggle('recording-more-btn', 'recording-more-name');
+  moreName.textContent = 'More details';
+  const moreList = document.createElement('dl');
+  moreList.id = 'recording-more-facts';
+  moreList.className = 'recording-more-facts';
+  more.append(moreButton, moreList);
+  panel.append(heading, list, more);
   button.setAttribute('aria-controls', panel.id);
+  moreButton.setAttribute('aria-controls', moreList.id);
 
+  const setMoreOpen = (open) => {
+    moreButton.setAttribute('aria-expanded', String(open));
+    moreList.hidden = !open;
+  };
   const setOpen = (open) => {
     button.setAttribute('aria-expanded', String(open));
     panel.hidden = !open;
+    if (!open) setMoreOpen(false);
   };
   setOpen(false);
   button.addEventListener('click', () => setOpen(panel.hidden));
+  moreButton.addEventListener('click', () => setMoreOpen(moreList.hidden));
   const closeOnEscape = (event) => {
     if (event.key !== 'Escape' || panel.hidden) return;
     event.preventDefault();
@@ -54,7 +75,7 @@ function getRecordingFactsView() {
 
   row.prepend(text);
   row.append(button, panel);
-  recordingFactsView = { text, button, name, panel, list, setOpen, meeting: null };
+  recordingFactsView = { text, button, name, panel, list, more, moreList, setOpen, setMoreOpen, meeting: null };
   return recordingFactsView;
 }
 
@@ -111,6 +132,9 @@ function renderRecordingFacts(meeting) {
   if (facts.engine.accessibleName) view.button.setAttribute('aria-label', facts.engine.accessibleName);
   else view.button.removeAttribute('aria-label');
   view.list.replaceChildren(...facts.engine.rows.map(createEngineFact));
+  view.moreList.replaceChildren(...facts.engine.more.map(createEngineFact));
+  view.more.hidden = facts.engine.more.length === 0;
+  if (view.more.hidden) view.setMoreOpen(false);
 }
 
 /** The player now knows how long the audio is. That fills in a length the recording does not have. */
