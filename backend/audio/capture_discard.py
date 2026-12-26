@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, List
+
+from meetings.capture_folders import delete_entry
 
 from .capture_manifest import (
     CAPTURE_DIR_SUFFIX,
@@ -67,7 +68,7 @@ def discard_unmarked_capture(coordinator: CaptureManifestCoordinator) -> None:
         if not _delete_audio(coordinator):
             raise CaptureDiscardError(session_dir.name)
         if not _remove(session_dir / MANIFEST_FILENAME):
-            _mark(coordinator)
+            mark_discarded(coordinator)
             return
     finally:
         coordinator.close()
@@ -124,7 +125,7 @@ def _delete_audio(coordinator: CaptureManifestCoordinator) -> bool:
         elif not marked:
             marked = _mark_again(coordinator)
     if left and not marked:
-        _mark(coordinator)
+        mark_discarded(coordinator)
     return not left
 
 
@@ -132,10 +133,7 @@ def _remove(path: Path) -> bool:
     """Delete one entry of the capture folder. Of a link only the link itself goes."""
     for delay in (*_LOCKED_BACKOFF_S, None):
         try:
-            if path.is_dir() and not path.is_symlink() and not path.is_junction():
-                shutil.rmtree(path)
-            else:
-                os.unlink(path)
+            delete_entry(path)
             return True
         except FileNotFoundError:
             return True
@@ -155,7 +153,7 @@ def _mark_again(coordinator: CaptureManifestCoordinator) -> bool:
         return False
 
 
-def _mark(coordinator: CaptureManifestCoordinator) -> None:
+def mark_discarded(coordinator: CaptureManifestCoordinator) -> None:
     """Mark what is left, so that it is never offered and the next clean-up deletes it."""
     if _mark_again(coordinator):
         return

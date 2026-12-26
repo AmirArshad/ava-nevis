@@ -18,6 +18,14 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from filelock import FileLock, Timeout
 
 from . import normalization as meeting_norm
+from .capture_folders import (
+    CAPTURE_CREATION_LOCK,
+    CAPTURE_LOCK,
+    CAPTURE_MANIFEST,
+    empty_capture_folder,
+    is_link,
+    remove_emptied_capture_folder,
+)
 
 
 @dataclass(frozen=True)
@@ -256,10 +264,6 @@ def scan_recovery_guard(manager):
 _LEGACY_TEMP_WAV_SUFFIXES = (".temp.wav", "_temp.wav")
 _RECORDER_TEMP_PCM_SUFFIX = ".pcm.tmp"
 _CAPTURE_SESSION_DIR_SUFFIX = ".capture"
-_CAPTURE_MANIFEST = "manifest.json"
-_CAPTURE_LOCK = "session.lock"
-# Beside the captures. Held while a recorder makes a capture folder, its lock and its manifest.
-CAPTURE_CREATION_LOCK = "capture_create.lock"
 _CAPTURE_SEGMENT_SUFFIX = ".pcm.part"
 _RECOVERY_STAGING_SUFFIXES = (".recovering.opus", ".recovering.wav")
 
@@ -329,35 +333,22 @@ def has_sibling_capture_session(audio_file: Path) -> bool:
 
 
 def _remove_capture_if(session_dir: Path, may_go: Callable[[Path], bool]) -> bool:
-    """Delete a capture folder when ``may_go`` says so while nothing else holds its lock.
-
-    The manifest goes last, so a folder that can only be deleted in part keeps its mark.
-    """
-    if session_dir.is_symlink():
+    """Delete a capture folder when ``may_go`` says so while nothing else holds its lock."""
+    if is_link(session_dir):
         return False
-    lock = FileLock(str(session_dir / _CAPTURE_LOCK))
+    lock = FileLock(str(session_dir / CAPTURE_LOCK))
     try:
         lock.acquire(timeout=0)
     except (Timeout, OSError, NotImplementedError):
         return False
     try:
-        if not may_go(session_dir):
+        if not may_go(session_dir) or not empty_capture_folder(session_dir):
             return False
-        for path in session_dir.iterdir():
-            if path.name in (_CAPTURE_MANIFEST, _CAPTURE_LOCK):
-                continue
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
-            else:
-                path.unlink()
-        (session_dir / _CAPTURE_MANIFEST).unlink(missing_ok=True)
     except OSError:
         return False
     finally:
         lock.release()
-    # Only the lock file is left. Windows cannot delete it while it is held.
-    shutil.rmtree(session_dir, ignore_errors=True)
-    return not session_dir.exists()
+    return remove_emptied_capture_folder(session_dir)
 
 
 def _has_nothing_to_recover(session_dir: Path) -> bool:
@@ -366,7 +357,7 @@ def _has_nothing_to_recover(session_dir: Path) -> bool:
     Anything that is not understood counts as audio.
     """
     try:
-        data = json.loads((session_dir / _CAPTURE_MANIFEST).read_text(encoding="utf-8"))
+        data = json.loads((session_dir / CAPTURE_MANIFEST).read_text(encoding="utf-8"))
         if data["state"] == "discarded":
             return True
         if data["state"] not in ("recording", "finalizing", "error"):
@@ -374,7 +365,7 @@ def _has_nothing_to_recover(session_dir: Path) -> bool:
         counts = [track["committedFrames"] for track in data["tracks"].values()]
         if any(type(count) is not int for count in counts):
             return False
-        own = (_CAPTURE_MANIFEST, f"{_CAPTURE_MANIFEST}.tmp", _CAPTURE_LOCK)
+        own = (CAPTURE_MANIFEST, f"{CAPTURE_MANIFEST}.tmp", CAPTURE_LOCK)
         entries = list(session_dir.iterdir())
         # A discard that could write no mark leaves this: the manifest names audio, and no file is there.
         if all(path.name in own for path in entries):
@@ -406,12 +397,12 @@ def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:
     return sum(
         remove_capture_with_nothing_to_recover(entry)
         for entry in entries
-        if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and (entry / _CAPTURE_MANIFEST).is_file()
+        if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and (entry / CAPTURE_MANIFEST).is_file()
     )
 
 
 def _has_no_manifest(session_dir: Path) -> bool:
-    return not (session_dir / _CAPTURE_MANIFEST).exists()
+    return not (session_dir / CAPTURE_MANIFEST).exists()
 
 
 def cleanup_orphan_capture_sessions(recordings_dir: Path) -> int:

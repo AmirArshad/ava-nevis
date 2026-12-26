@@ -12,7 +12,6 @@ from contextlib import contextmanager
 import json
 import os
 import re
-import shutil
 import sys
 import threading
 import time
@@ -21,8 +20,13 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Union
 
 from filelock import FileLock, Timeout
 
+from meetings.capture_folders import (
+    CAPTURE_CREATION_LOCK,
+    empty_capture_folder,
+    is_link,
+    remove_emptied_capture_folder,
+)
 from meetings.normalization import TranscriptionMetadataError, normalize_transcription_request
-from meetings.scan_import import CAPTURE_CREATION_LOCK
 
 from .disk_sync import sync_handle
 
@@ -69,16 +73,37 @@ def capture_session_dir_for_output(output_path: PathLike) -> Path:
 
 
 def discard_capture_session(session_dir: PathLike) -> None:
-    """Best-effort removal of a capture directory that never became recoverable.
+    """Best-effort removal of a capture directory that nobody needs any more.
 
-    Used after a failed recording start so empty/partial ``*.capture`` dirs are
-    not later offered as interrupted-recording recovery candidates.
+    Used after a discard, after a failed recording start and once a recording is saved.
+    The manifest goes last. When a file cannot be deleted, the rest is marked as discarded:
+    it is never offered for recovery, and the next clean-up deletes it.
     Caller must close spool handles and release ``session.lock`` first.
     """
     root = Path(session_dir)
-    if not root.exists():
+    if not root.exists() or is_link(root):
         return
-    shutil.rmtree(root, ignore_errors=True)
+    if empty_capture_folder(root):
+        remove_emptied_capture_folder(root)
+    else:
+        _mark_rest_as_discarded(root)
+
+
+def _mark_rest_as_discarded(session_dir: Path) -> None:
+    # Lazy import avoids a circular import at module load time.
+    from .capture_discard import mark_discarded
+
+    print(f"Warning: Could not delete all of {session_dir.name}", file=sys.stderr)
+    try:
+        coordinator = CaptureManifestCoordinator.open_existing(session_dir, lock_timeout=0)
+    except Exception as exc:  # noqa: BLE001 - in use, or a manifest that no recovery accepts
+        print(f"Warning: Could not mark the rest of {session_dir.name}: {exc}", file=sys.stderr)
+        return
+    try:
+        if coordinator.state != "discarded":
+            mark_discarded(coordinator)
+    finally:
+        coordinator.close()
 
 
 def mark_capture_discarded_and_cleanup(
@@ -452,7 +477,7 @@ class CaptureManifestCoordinator:
                     lock.release()
                 except Exception:
                     pass
-            shutil.rmtree(session_dir, ignore_errors=True)
+            discard_capture_session(session_dir)
             raise
 
     @classmethod

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -36,6 +35,7 @@ from .capture_manifest import (
     CaptureManifestError,
     MANIFEST_FILENAME,
     VALID_PROCESSING_PROFILES,
+    discard_capture_session,
 )
 from .capture_tracks import (  # noqa: F401 - some names are only imported from here by callers
     FinalizationError,
@@ -605,36 +605,12 @@ def _copy_recoverable_wav(
 
 
 def cleanup_completed_capture_session(session_dir: PathLike) -> None:
-    """Idempotent removal of a completed capture directory and intermediates."""
-    root = Path(session_dir)
-    if not root.exists():
-        return
-    for name in (
-        NORMALIZED_MIC_NAME,
-        NORMALIZED_DESKTOP_NAME,
-        FINAL_CAPTURE_PCM_NAME,
-        MANIFEST_FILENAME,
-        f"{MANIFEST_FILENAME}.tmp",
-        "session.lock",
-    ):
-        path = root / name
-        try:
-            if path.is_file():
-                path.unlink()
-        except OSError:
-            pass
-    try:
-        for path in root.glob("*.pcm.part"):
-            try:
-                path.unlink()
-            except OSError:
-                pass
-    except OSError:
-        pass
-    try:
-        root.rmdir()
-    except OSError:
-        shutil.rmtree(root, ignore_errors=True)
+    """Idempotent removal of a completed capture directory and intermediates.
+
+    What cannot be deleted is marked as discarded. The recording is saved, so the rest must
+    neither be offered for recovery nor hide the finished file.
+    """
+    discard_capture_session(session_dir)
 
 
 def remove_completed_capture(session_dir: PathLike, data: Dict[str, Any]) -> None:
