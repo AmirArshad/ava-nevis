@@ -67,6 +67,17 @@ test('what main refuses in plain words stays in those words', async () => {
   assert.deepEqual([view.sentence(), view.details()], [`${PREFIX} ${refusal}`, null]);
 });
 
+test('a refusal that the transcript changed keeps its own words without calling the transcript unchanged', async () => {
+  for (const refusal of [
+    'The transcript changed. Open Prepare summary and try again.',
+    'The transcript changed, or the summary didn’t match your choices. Open Prepare summary and try again.',
+  ]) {
+    const view = open({ generate: () => { throw fromMain(refusal); } });
+    await view.generate();
+    assert.deepEqual([view.sentence(), view.details()], [`Couldn’t create the summary. ${refusal}`, null]);
+  }
+});
+
 test('with a saved summary on the screen the reason is a message with the raw text behind Details', async () => {
   const view = open({ saved: 'Two decisions.', generate: () => { throw fromMain(PYTHON); } });
   await view.generate();
