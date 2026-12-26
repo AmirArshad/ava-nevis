@@ -643,12 +643,26 @@ unless the commit was already sent and nothing proves that it was not saved
 before it saves its request, so a refused Retry changes nothing in the library.
 A cancel of a set-up or a file check of either engine has one code,
 `AI_ADDON_SETUP_CANCELLED`, in the progress event and in the reply, whatever error the
-cancel caused. History
-renders the persisted codes `PARAKEET_ARTIFACT_INVALID`, `PARAKEET_RUNTIME_INVALID`,
-`PARAKEET_GPU_UNAVAILABLE`, `PARAKEET_SELECTION_UNAVAILABLE`,
-`PARAKEET_NOT_INSTALLED`, `PARAKEET_UNSUPPORTED_LANGUAGE` and `WHISPER_RETIRED`
-as plain guidance that names the engine (Repair, driver check, CPU option in Settings,
-or Retry with the engine that will run), and never implies an automatic CPU or Whisper fallback.
+cancel caused.
+
+**What a person reads after a failure (`v0.5.5`).** The page calls the Retry of this
+contract **Transcribe again**; the channel `retry-transcription`, the codes and the DOM IDs
+keep their names. `src/renderer/transcription-error-helpers.js` holds one sentence for every
+code that a job or a set-up can leave on a recording, and for the texts that main stores or
+throws without a code. A sentence says what happened and the next step, names the engine
+(Repair, driver check, CPU option in Settings, or Transcribe again with the engine that will
+run), and never implies an automatic CPU or Whisper fallback. A failure with no sentence gets
+a general one, and the stored text stays readable behind "Details". A cancelled run, a
+deleted recording and a run that is already going are not called a failure. A sentence says
+that an earlier transcript was kept only where the stored failure proves it: a cancel does
+not, because two paths store it without that proof.
+
+Stored failure texts and the notes inside transcript files keep the words they were written
+with ("Select Retry to try again.", "Use Retry transcription in AvaNevis History…",
+"Parakeet ran out of memory. …"). `backend/meetings/scan_import.py` recognises the notes by
+those words. The helper decides only what is shown, so a changed sentence there never changes
+what is on disk, and a new stored text in main needs its row in the helper and in
+`tests/js/transcription-error-helpers.test.js`.
 
 **Speech model downloads (`v0.5.1`).** Parakeet, Silero VAD and Speakrs files come
 from the AvaNevis copy first and the original repository second
