@@ -213,6 +213,7 @@ function getParakeetRecordStatus() {
 function updateHomeAiAddonCTA(aiStatus) {
   // Every engine status and every choice in Settings ends here.
   if (typeof refreshRetryEngineUI === 'function') refreshRetryEngineUI();
+  if (typeof renderNextStopHint === 'function') renderNextStopHint();
   const parakeetBanner = document.getElementById('parakeet-setup-banner');
   const ctaRow = document.getElementById('ai-addon-cta-row');
   const cta = document.getElementById('ai-addon-cta');

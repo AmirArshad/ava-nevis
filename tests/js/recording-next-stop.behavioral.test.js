@@ -1,0 +1,106 @@
+'use strict';
+
+/** The line of the Record card that says, before a start, what the next Stop leads to. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage } = require('./renderer-page-helpers');
+
+const PARAKEET_NEXT = 'After you stop, the recording is saved, then transcribed on this computer with Parakeet v3.';
+const NO_TRANSCRIPT = 'After you stop, the recording is saved without a transcript.';
+const QWEN = { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-0.6b' } };
+const qwenModel = (fields) => ({ status: 'ready', supported: true, models: [{ id: 'qwen3-asr-0.6b', ...fields }] });
+
+/** The Record screen while it is Ready. */
+function open(values = {}) {
+  const loaded = loadRendererPage();
+  for (const name of ['button-icon', 'button-text']) {
+    const part = loaded.document.createElement('span');
+    part.className = name;
+    loaded.byId('record-btn').append(part);
+  }
+  loaded.set({ recordingHydrated: true, isInitializing: false, recordingState: 'idle', parakeetEngineStatus: { status: 'ready' }, ...values });
+  const line = () => loaded.page.ensureRecordCardLines().nextStop;
+  return {
+    ...loaded, line, text: () => line().textContent,
+    /** What the page calls after every engine status and every choice in Settings. */
+    engineChanged: (changed = {}) => { loaded.set(changed); loaded.page.updateHomeAiAddonCTA(null); },
+  };
+}
+
+test('the line follows the engine that Start checks, in every state', () => {
+  const page = open();
+  page.engineChanged();
+  assert.equal(page.text(), PARAKEET_NEXT);
+  for (const [changed, expected] of [
+    [{ parakeetEngineStatus: { status: 'repair-required' } }, `${NO_TRANSCRIPT} Repair Parakeet v3 in Settings to transcribe it.`],
+    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Set up Parakeet v3 in Settings to transcribe it.`],
+    [{ parakeetEngineOperation: 'install' }, `${NO_TRANSCRIPT} Parakeet v3 is still being set up.`],
+    [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'After you stop, the audio is saved on this computer. It is not transcribed.'],
+    [{ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: qwenModel({ ready: true }) },
+      'After you stop, the recording is saved, then transcribed on this computer with Qwen3-ASR 0.6B.'],
+    [{ qwenEngineStatus: qwenModel({ ready: false }) }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B or switch to Parakeet v3 in Settings to transcribe it.`],
+    // This build leaves Qwen3-ASR out, so nobody can set it up.
+    [{ qwenEngineStatus: { status: 'unsupported', supported: false, models: [] } }, `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`],
+    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Choose another engine in Settings to transcribe it.`],
+  ]) {
+    page.engineChanged(changed);
+    assert.equal(page.text(), expected);
+  }
+});
+
+test('the line offers to set up a model only when Settings has a button for it', () => {
+  const blocked = { status: 'not-installed', supported: true, models: [{ id: 'qwen3-asr-1.7b', ready: false, fit: { status: 'needs_more_memory', hardBlocked: true } }, { id: 'qwen3-asr-0.6b', ready: false }] };
+  const page = open({ transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-1.7b' } }, qwenEngineStatus: blocked });
+  page.engineChanged();
+  assert.equal(page.text(), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
+  page.engineChanged({ parakeetEngineStatus: { status: 'not-installed' } });
+  assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another engine in Settings to transcribe it.`);
+  // The smaller model fits, so it can be set up.
+  page.engineChanged({ transcriptionEnginePreferences: QWEN });
+  assert.equal(page.text(), `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B in Settings to transcribe it.`);
+});
+
+test('while the status is not known, the line is empty, also when it was known before', () => {
+  const page = open();
+  for (const parakeetEngineStatus of [null, { status: 'unknown' }, { status: 'checking' }]) {
+    page.engineChanged({ parakeetEngineStatus: { status: 'ready' } });
+    assert.equal(page.text(), PARAKEET_NEXT);
+    page.engineChanged({ parakeetEngineStatus });
+    assert.equal(page.line().childNodes.length, 0, JSON.stringify(parakeetEngineStatus));
+  }
+  // The status of Qwen3-ASR has not been read yet: the one of Parakeet does not answer for it.
+  page.engineChanged({ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: null });
+  assert.equal(page.text(), '');
+});
+
+test('the line is there only while the screen is Ready', () => {
+  const page = open();
+  page.engineChanged();
+  for (const state of ['starting', 'countdown', 'recording', 'stopping', 'cancelling', 'initializing']) {
+    page.page.setRecordingState('idle');
+    assert.equal(page.text(), PARAKEET_NEXT);
+    page.page.setRecordingState(state);
+    page.engineChanged();
+    assert.equal(page.text(), '', state);
+  }
+  // It could not be confirmed whether something is being recorded, so Start is not offered.
+  page.set({ recordingHydrated: false });
+  page.page.setRecordingState('idle');
+  assert.equal(page.text(), '');
+});
+
+test('the line stands below the result, and dismissing the result leaves it', () => {
+  const page = open();
+  page.page.setRecordingState('idle');
+  page.page.showRecordingOutcome({ title: 'Recording discarded. Nothing was saved.' });
+  const { result, nextStop } = page.page.ensureRecordCardLines();
+  const lines = result.parentElement.children;
+  assert.ok(lines.indexOf(result) < lines.indexOf(nextStop));
+  result.querySelectorAll('button').at(-1).click();
+  assert.deepEqual([result.childNodes.length, page.text()], [0, PARAKEET_NEXT]);
+});
+
+test('the line is not announced, because it can change by itself', () => {
+  assert.equal(open().line().getAttribute('role'), null);
+});

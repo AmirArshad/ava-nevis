@@ -1,8 +1,9 @@
-/** What the Record card says about the last recording. */
+/** What the Record card says about the last recording, and about what the next Stop leads to. */
 (function initRecordingOutcomeHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(
       require('./formatters'),
+      require('./record-banner-helpers'),
       require('./summary-ui-helpers'),
       require('./transcription-engine-helpers'),
     );
@@ -11,16 +12,20 @@
 
   root.recordingOutcomeHelpers = factory(
     root.formatters,
+    root.recordBannerHelpers,
     root.summaryUiHelpers,
     root.transcriptionEngineHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingOutcomeHelpers(
   { formatElapsedDuration },
+  { isParakeetStatusKnown, shouldShowPreRecordParakeetPrompt },
   { isAudioOnlyMeeting },
   { ENGINE_PARAKEET, ENGINE_QWEN3_ASR, describeQwen3AsrModel, normalizeQwenModelId },
 ) {
   /** Why a recording ended before the user stopped it. A code that is not here is not shown. */
   const END_REASONS = new Map([['DESKTOP_ONLY_SOURCE_LOST', 'Desktop audio was lost.']]);
+
+  const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
 
   /** The engine of a saved request, or '' when it is not one that this version knows. */
   function getRequestEngineLabel(request) {
@@ -71,5 +76,28 @@
     };
   }
 
-  return { END_REASONS, describeSavedRecording, resolveTranscriptOutcome };
+  /**
+   * What the next Stop leads to, or '' while that is not known. `status` is the one that Start checks
+   * (getParakeetRecordStatus). When the engine is not ready, Start offers a recording of audio only.
+   * `canSetUp` is false when Settings has no way to set up the chosen engine.
+   */
+  function describeNextStop(status, { canSetUp = true } = {}) {
+    if (!isParakeetStatusKnown(status) || status.status === 'checking') return '';
+    const label = status.engineLabel || 'Parakeet v3';
+    if (!shouldShowPreRecordParakeetPrompt(status)) {
+      return `After you stop, the recording is saved, then transcribed on this computer with ${label}.`;
+    }
+    if (status.status === 'unsupported' && !status.readyEngineLabel) return 'After you stop, the audio is saved on this computer. It is not transcribed.';
+    return `After you stop, the recording is saved without a transcript. ${describeMissingEngine(status, label, canSetUp)}`;
+  }
+
+  function describeMissingEngine({ status, readyEngineLabel }, label, canSetUp) {
+    if (SETTING_UP_STATES.has(status)) return `${label} is still being set up.`;
+    if (status === 'repair-required' || status === 'corrupt') return `Repair ${label} in Settings to transcribe it.`;
+    if (status === 'device-unavailable' || status === 'error') return `Check ${label} in Settings to transcribe it.`;
+    if (!canSetUp || status === 'unsupported') return `${readyEngineLabel ? `Switch to ${readyEngineLabel}` : 'Choose another engine'} in Settings to transcribe it.`;
+    return `Set up ${label}${readyEngineLabel ? ` or switch to ${readyEngineLabel}` : ''} in Settings to transcribe it.`;
+  }
+
+  return { END_REASONS, describeNextStop, describeSavedRecording, resolveTranscriptOutcome };
 }));

@@ -1,10 +1,10 @@
 'use strict';
 
-/** The words of the result line after a recording. */
+/** The words of the result line after a recording, and of the line that says what the next Stop leads to. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeSavedRecording, resolveTranscriptOutcome } = require('../../src/renderer/recording-outcome-helpers');
+const { describeNextStop, describeSavedRecording, resolveTranscriptOutcome } = require('../../src/renderer/recording-outcome-helpers');
 
 const PARAKEET = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3' };
 const line = (saved) => {
@@ -61,4 +61,29 @@ test('the transcript state comes from what main saved', () => {
     [{ meeting: null, request: PARAKEET }, null],
     [{}, null],
   ]) assert.deepEqual(resolveTranscriptOutcome(reply), expected, JSON.stringify(reply));
+});
+
+test('before a start, the line says what Stop leads to, by the readiness that Start uses', () => {
+  const qwen = { engine: 'qwen3-asr', engineLabel: 'Qwen3-ASR 0.6B' };
+  const NO_TRANSCRIPT = 'After you stop, the recording is saved without a transcript.';
+  for (const [status, expected] of [
+    [{ status: 'ready', engineLabel: 'Parakeet v3' }, 'After you stop, the recording is saved, then transcribed on this computer with Parakeet v3.'],
+    [{ ...qwen, status: 'ready' }, 'After you stop, the recording is saved, then transcribed on this computer with Qwen3-ASR 0.6B.'],
+    [{ ...qwen, status: 'not-installed' }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B in Settings to transcribe it.`],
+    [{ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B or switch to Parakeet v3 in Settings to transcribe it.`],
+    [{ status: 'downloading', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Parakeet v3 is still being set up.`],
+    [{ status: 'repair-required', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Repair Parakeet v3 in Settings to transcribe it.`],
+    [{ status: 'device-unavailable', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
+    [{ status: 'error', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
+    // Nothing on this device can transcribe, so only audio can be recorded.
+    [{ status: 'unsupported', engineLabel: 'Parakeet v3' }, 'After you stop, the audio is saved on this computer. It is not transcribed.'],
+    [{ status: 'unsupported', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }, `${NO_TRANSCRIPT} Switch to Qwen3-ASR 0.6B in Settings to transcribe it.`],
+  ]) assert.equal(describeNextStop(status), expected);
+  // An engine that this build leaves out cannot be set up.
+  assert.equal(describeNextStop({ ...qwen, status: 'not-installed' }, { canSetUp: false }), `${NO_TRANSCRIPT} Choose another engine in Settings to transcribe it.`);
+  assert.equal(describeNextStop({ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, { canSetUp: false }), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
+});
+
+test('while it is not known whether the engine is ready, nothing is promised', () => {
+  for (const status of [null, undefined, {}, { status: '' }, { status: 'unknown' }, { status: 'checking' }]) assert.equal(describeNextStop(status), '');
 });

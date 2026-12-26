@@ -1,4 +1,4 @@
-// The result line of the Record card: what became of the last recording, until the next start.
+// Two lines of the Record card: what became of the last recording, until the next start, and what the next Stop leads to.
 
 /** How long History may take to answer before the line appears without a link to the recording. */
 const SAVED_RECORDING_LOOKUP_MS = 5000;
@@ -106,6 +106,23 @@ function getRecordingEndReason() {
   return recordingEndReason.epoch === startRecordingEpoch ? recordingEndReason.code : '';
 }
 
+/**
+ * Whether Settings has a way to set up the chosen engine. Record reads a Qwen3-ASR model that this build
+ * leaves out, or that needs more memory than this computer has, as not installed.
+ */
+function canSetUpChosenEngine(status) {
+  if (status?.engine !== ENGINE_QWEN3_ASR) return true;
+  const modelId = normalizeQwenModelId(transcriptionEnginePreferences?.qwen3Asr?.modelId);
+  return !getQwen3AsrSettingsView().models.find((model) => model.id === modelId)?.hardBlocked;
+}
+
+/** What the next Stop leads to. Runs after every recording state, and after every engine status and choice in Settings. */
+function renderNextStopHint() {
+  const isReady = recordingState === 'idle' && recordingHydrated;
+  const status = isReady ? getParakeetRecordStatus() : null;
+  setRecordCardLine('nextStop', window.recordingOutcomeHelpers.describeNextStop(status, { canSetUp: canSetUpChosenEngine(status) }));
+}
+
 onRecordingStateChange((state, previousState) => {
   if (['starting', 'countdown', 'recording'].includes(state)) {
     if (state !== previousState) clearRecordingOutcome();
@@ -117,3 +134,5 @@ onRecordingStateChange((state, previousState) => {
     showRecordingOutcome({ title: 'The recording has ended. If its audio was saved, it appears in History.' });
   }
 });
+
+onRecordingStateChange(renderNextStopHint);
