@@ -82,7 +82,7 @@ test('a failed rename in History says why in an error that stays, and the editor
   view.input.value = 'Budget 2027';
   await view.save();
   assert.deepEqual(view.systemDialogs, []);
-  assert.match(view.error(), /^"Budget review" could not be renamed\. .*Close other programs that use it, then try again\.$/);
+  assert.match(view.error(), /^"Budget review" could not be renamed\. The list of recordings could not be saved\. .*Close any program using it, then try again\.$/);
   assert.match(view.raw(), /WinError 32/);
   assert.doesNotMatch(view.raw() + view.logs.join(), /mina|remote method/);
   assert.deepEqual([view.isOpen(), view.input.value], [true, 'Budget 2027']);
@@ -136,7 +136,7 @@ test('a failed delete in History names the recording and keeps the raw text for 
 
   const gone = await open({ deleteMeeting: async () => { gone.stored.delete('8'); throw new Error('Meeting not found: 8'); } });
   await gone.page.deleteMeetingHandler('8');
-  assert.equal(gone.error(), '"Other" could not be deleted. It is no longer in History.');
+  assert.equal(gone.error(), 'Deleting "Other" failed, and it is no longer in History. Some of its files may still be on your computer.');
   assert.deepEqual(plain(gone.run('meetings')).map(({ id }) => id), ['7']);
 });
 

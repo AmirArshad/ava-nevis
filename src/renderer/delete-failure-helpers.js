@@ -42,6 +42,16 @@
     return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
   }
 
+  /** Nothing can be tried again for recordings that History no longer has. An open file is still named first. */
+  const areAllGone = (failures) => failures.every(({ error, gone }) => gone || isGone(error))
+    && !failures.some(({ error }) => isOpenElsewhere(error));
+
+  function describeGone(names, one) {
+    return one
+      ? `Deleting ${names} failed, and it is no longer in History. Some of its files may still be on your computer.`
+      : `Deleting ${names} failed, and they are no longer in History. Some of their files may still be on your computer.`;
+  }
+
   function reasonFor(failures) {
     const errors = failures.map(({ error }) => error);
     const one = errors.length === 1;
@@ -50,21 +60,23 @@
       return one ? 'One of its files is open in another program.' : 'Some of their files are open in another program.';
     }
     if (open > 0) return 'Some of the files are open in another program.';
-    if (failures.every(({ error, gone }) => gone || isGone(error))) return one ? 'It is no longer in History.' : 'They are no longer in History.';
-    // Python can be stopped after it saved the list without the recording, so nothing is said about History here.
-    return 'Try again.';
+    // Python can be stopped after it saved the list without the recording, so nothing is certain about History here.
+    return one
+      ? 'Some of its files may already be gone. If it is still in History, try again.'
+      : 'Some of their files may already be gone. If they are still in History, try again.';
   }
 
   /**
    * `failures` is `[{ title, error, gone }]`, with `gone` when the list was read again and no longer has the
-   * recording. Returns `{ message, details }`: one sentence that names the recordings and one that says why, and
+   * recording. Returns `{ message, details }`: what names the recordings and says why and what is left to do, and
    * the raw texts without the home folder.
    */
   function describeFailedDeletes(failures) {
     const title = (failure) => titleOf(failure.title);
     const raw = ({ error }) => removePrivatePaths(rawErrorText(error));
+    const names = nameRecordings(failures.map(title));
     return {
-      message: `${nameRecordings(failures.map(title))} could not be deleted. ${reasonFor(failures)}`,
+      message: areAllGone(failures) ? describeGone(names, failures.length === 1) : `${names} could not be deleted. ${reasonFor(failures)}`,
       details: failures.length === 1
         ? raw(failures[0])
         : failures.map((failure) => `${title(failure)}: ${raw(failure) || 'no reason given'}`).join('\n\n'),
@@ -77,7 +89,7 @@
     if (/\[Errno 28\]|\[WinError 112\]/.test(lastLine)) return 'The disk is full. Free some space, then try again.';
     if (/file lock .* could not be acquired/.test(lastLine)) return 'The list of recordings is busy. Wait a moment, then try again.';
     if (WINDOWS_LOCK_RE.test(lastLine) || /^PermissionError\b/.test(lastLine)) {
-      return 'The file with the list of recordings is open in another program or cannot be changed. Close other programs that use it, then try again.';
+      return 'The list of recordings could not be saved. Its file may be open in another program or protected from changes. Close any program using it, then try again.';
     }
     return 'Try again.';
   }

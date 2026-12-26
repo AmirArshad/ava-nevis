@@ -112,22 +112,22 @@ test('a partly failed bulk delete keeps the check marks and rows of the recordin
   assert.match(alerts[0][0], /could not be deleted/);
 });
 
-test('a delete that was stopped halfway never says that the recording is still in History', async () => {
+test('a delete that was stopped halfway says what is known about the recording, and no more', async () => {
   // Python saves the library without the recording first, and is stopped while it deletes the files.
   const stopped = async () => { throw new Error('Failed to delete meeting: Python was stopped.'); };
   const halfway = history({ answers: { a: stopped }, removedAnyway: ['a'] });
   await halfway.page.deleteMeetingHandler('a');
-  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['"A" could not be deleted. It is no longer in History.'], ['b', 'c']]);
+  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['Deleting "A" failed, and it is no longer in History. Some of its files may still be on your computer.'], ['b', 'c']]);
 
   const before = history({ answers: { a: stopped } });
   await before.page.deleteMeetingHandler('a');
-  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. Try again.'], ['a', 'b', 'c']]);
+  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.'], ['a', 'b', 'c']]);
 
   // The list cannot be read either, so nobody knows.
   const unread = history({ answers: { a: stopped }, removedAnyway: ['a'] });
   unread.page.window.electronAPI.listMeetings = async () => { throw new Error('no answer'); };
   await unread.page.deleteMeetingHandler('a');
-  assert.equal(unread.alerts[0][0], '"A" could not be deleted. Try again.');
+  assert.equal(unread.alerts[0][0], '"A" could not be deleted. Some of its files may already be gone. If it is still in History, try again.');
 });
 
 test('an open recording that a stopped delete did remove closes, and its file is not loaded again', async () => {
@@ -138,7 +138,7 @@ test('an open recording that a stopped delete did remove closes, and its file is
   const { setMeetingAudioSource } = page;
   page.setMeetingAudioSource = (path) => { sources.push(path); return setMeetingAudioSource(path); };
   await page.deleteMeetingHandler('b');
-  assert.deepEqual(alerts.map(([text]) => text), ['"B" could not be deleted. It is no longer in History.']);
+  assert.deepEqual(alerts.map(([text]) => text), ['Deleting "B" failed, and it is no longer in History. Some of its files may still be on your computer.']);
   assert.deepEqual([run('currentMeetingId'), player.src, checked()], [null, '', []]);
   assert.equal(byId('meeting-details').style.display, 'none');
   assert.deepEqual(sources.filter(Boolean), []);
