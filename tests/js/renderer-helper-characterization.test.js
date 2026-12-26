@@ -87,6 +87,7 @@ const EXPECTED_RENDERER_GLOBALS = [
   'cudaMigrationHelpers',
   'onboardingWizardStepHelpers',
   'onboardingWizardHelpers',
+  'settingsNetworkNotesHelpers',
 ];
 
 const VENDOR_SCRIPT_SRCS = new Set([
@@ -136,6 +137,7 @@ const APP_SCRIPTS = [
   'chat-workspace.js',
   'mic-preflight.js',
   'storage-settings.js',
+  'settings-network-notes.js',
   'onboarding-wizard-view.js',
   'onboarding-wizard.js',
   'language-controls.js',
@@ -192,6 +194,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'cuda-migration-helpers.js',
   'onboarding-wizard-step-helpers.js',
   'onboarding-wizard-helpers.js',
+  'settings-network-notes-helpers.js',
   ...APP_SCRIPTS,
 ];
 
