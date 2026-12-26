@@ -47,7 +47,9 @@ function open({ meeting = failed(), activeEngine = 'qwen3-asr', parakeet = { sta
   };
   return {
     ...loaded, logs, retries, asked, stored, activity, button: byId('retry-transcription-btn'),
+    // The sentence in the place of the transcript, or above it, and the line under it.
     pane: () => byId('meeting-transcript').textContent,
+    line: () => (byId('retry-engine-note').hidden ? '' : byId('retry-engine-note').textContent),
     badge: () => { page.renderMeetingList(); return byId('meeting-list').textContent; },
     retryOptions: () => retries.map((entry) => entry.options),
     status: (parakeetStatus, qwenStatus) => {
@@ -155,7 +157,7 @@ test('an audio-only recording names the chosen engine in every state and opens S
   const view = open({ meeting: failed(AUDIO_ONLY), qwen: null, probes: { 'qwen3-asr': [] } });
   await view.page.selectMeeting('7');
   assert.deepEqual([view.button.textContent, view.button.disabled], ['Transcribe', true]);
-  assert.match(view.pane(), /Checking if transcription is ready/);
+  assert.match(view.line(), /Checking if transcription is ready/);
   const opened = [];
   view.page.openSettingsAtTranscription = (options) => { opened.push(plain(options)); };
   view.status({ status: 'not-installed' }, { ...QWEN_MISSING, models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] });
@@ -165,7 +167,7 @@ test('an audio-only recording names the chosen engine in every state and opens S
   assert.deepEqual(view.retryOptions(), []);
   view.status({ status: 'ready' }, QWEN_MISSING);
   assert.equal(view.button.textContent, 'Transcribe');
-  assert.match(view.pane(), /with Parakeet v3/);
+  assert.match(view.line(), /Parakeet v3/);
 });
 
 test('a language that no usable engine can transcribe gives one reason in History, the list and Activity', async () => {
@@ -191,7 +193,7 @@ test('a waiting recording that only the chosen engine can take is offered with T
   const meeting = failed({ transcriptionStatus: 'pending', transcriptionError: undefined, language: 'fa' });
   const view = open({ meeting });
   await view.page.selectMeeting('7');
-  assert.doesNotMatch(view.pane(), /Awaiting transcription/);
+  assert.equal(view.pane(), 'No transcript yet.');
   assert.equal(view.button.textContent, 'Transcribe with Qwen3-ASR 0.6B');
   const row = view.activity().textContent;
   assert.match(row, /Not transcribed.*Uses Qwen3-ASR 0\.6B in Persian\./);
@@ -199,7 +201,7 @@ test('a waiting recording that only the chosen engine can take is offered with T
   // A waiting recording that Parakeet v3 can take is still taken by the resume at start-up.
   const resumed = open({ meeting: { ...meeting, language: 'en' }, parakeet: { status: 'ready' } });
   await resumed.page.selectMeeting('7');
-  assert.match(resumed.pane(), /Awaiting transcription/);
+  assert.match(resumed.pane(), /^Your transcript will appear here/);
   assert.match(resumed.activity().textContent, /Queued/);
 });
 
@@ -287,7 +289,7 @@ test('the language that Qwen3-ASR will be told is named when it takes over from 
   const audioOnly = open({ meeting: failed({ ...AUDIO_ONLY, language: 'fr' }) });
   await audioOnly.page.selectMeeting('7');
   assert.equal(audioOnly.button.title, 'Transcribe this recording with Qwen3-ASR 0.6B in French');
-  assert.match(audioOnly.pane(), /make one with Qwen3-ASR 0\.6B in French\./);
+  assert.equal(audioOnly.line(), 'Uses Qwen3-ASR 0.6B in French.');
 });
 
 test('Parakeet is named when it runs although Qwen3-ASR is chosen and nothing usable is saved', async () => {
@@ -396,37 +398,33 @@ test('History offers the engine from Settings for a recording that waits for the
   const view = open({ meeting: waiting() });
   await view.page.selectMeeting('7');
   assert.deepEqual([view.button.style.display, view.button.disabled, view.button.textContent], ['inline-flex', false, 'Transcribe with Qwen3-ASR 0.6B']);
-  assert.doesNotMatch(view.pane(), /Awaiting transcription|View on Home/);
-  assert.match(view.pane(), /hasn’t been transcribed yet/);
+  assert.equal(view.pane(), 'No transcript yet.');
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
 });
 
-test('an open recording stops saying "Awaiting transcription" when a late status shows that it waits for the user', async () => {
+test('an open recording stops saying that its transcript is coming when a late status shows that it waits for the user', async () => {
   const view = open({ meeting: waiting(), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await view.page.selectMeeting('7');
-  assert.match(view.pane(), /Awaiting transcription/);
+  assert.match(view.pane(), /^Your transcript will appear here/);
   view.status({ status: 'not-installed' }, QWEN_READY);
-  assert.doesNotMatch(view.pane(), /Awaiting transcription|View on Home/);
-  assert.equal(view.pane().match(/hasn’t been transcribed yet/g).length, 1);
+  assert.equal(view.pane(), 'No transcript yet.');
   view.status({ status: 'not-installed' }, QWEN_READY);
-  assert.equal(view.pane().match(/hasn’t been transcribed yet/g).length, 1, 'said once');
+  assert.equal(view.pane(), 'No transcript yet.', 'said once');
 });
 
 test('what a waiting recording needs stands above its kept transcript, whether the engines answer before or after it opens', async () => {
   const transcript = '**[00:10 - 00:20]** **Speaker 1:**\nEdited.\n';
   const statuses = [{ status: 'not-installed' }, QWEN_READY];
-  const order = (view) => view.byId('meeting-transcript').children.map((child) => (
-    child.dataset.retryNotice ? 'notice' : child.dataset.awaitingTranscription ? 'waiting' : child.className));
+  const order = (view) => view.byId('meeting-transcript').children.map((child) => child.className);
   const late = open({ meeting: waiting({ transcript }), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await late.page.selectMeeting('7');
-  assert.deepEqual(order(late), ['waiting', 'waiting', 'history-transcript-segment']);
-  assert.match(late.pane(), /^Awaiting transcriptionView on Home/);
+  assert.match(late.pane(), /^Transcribing…Cancel/);
   late.status(...statuses);
   const early = open({ meeting: waiting({ transcript }), parakeet: statuses[0], qwen: statuses[1] });
   await early.page.selectMeeting('7');
   assert.deepEqual([order(late), late.pane()], [order(early), early.pane()]);
-  assert.deepEqual(order(late), ['notice', 'history-transcript-segment']);
+  assert.deepEqual(order(late), ['transcript-state', 'history-transcript-segment']);
 });
 
 test('the recordings list does not say "Awaiting transcription" for a recording that waits for the user', () => {
@@ -470,8 +468,7 @@ test('a first transcription never says "again" or "Retry": not on the button, in
     const note = view.byId('retry-engine-note');
     await view.page.selectMeeting('7');
     assert.equal(note.hidden, false);
-    if (first) assert.equal(note.textContent, 'Transcribe this recording first.');
-    else assert.match(note.textContent, /^Uses Qwen3-ASR 0\.6B/);
+    assert.match(note.textContent, /^Uses Qwen3-ASR 0\.6B/);
     assert.equal(note.classList.contains('is-error'), false);
     void view.page.retryMeetingTranscription();
     assert.equal(view.button.textContent, 'Transcribing…');
@@ -501,7 +498,7 @@ test('a processor note that only the check brings is shown first, and a second p
   const historyNote = (view) => view.byId('retry-engine-note').textContent;
   for (const [name, extra, prepare, press, shownNote] of [
     ['History', {}, (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
-    ['History, first transcription', { transcriptionStatus: 'pending', transcriptionError: undefined },
+    ['History, first transcription', AUDIO_ONLY,
       (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
     ['Activity', {}, (view) => view.page.renderActivityList(), (view) => view.page.retryActivityTranscription('7'),
       (view) => view.byId('activity-list').textContent],
@@ -722,11 +719,11 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   const push = (waitingForUser, seq) => view.page.applyTranscriptionQueueState({ jobs: [], waitingForUser, busyCount: 0, seq });
   push([], 1);
   await view.page.selectMeeting('7');
-  assert.match(view.pane(), /Awaiting transcription/);
+  assert.match(view.pane(), /^Transcribing…/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'flex');
 
   push(['7'], 2);
-  assert.doesNotMatch(view.pane(), /Awaiting transcription|View on Home/);
+  assert.doesNotMatch(view.pane(), /Transcribing…/);
   assert.match(view.pane(), /the earlier transcript was kept/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
   assert.match(view.byId('meeting-list').textContent, /Needs confirmation/);

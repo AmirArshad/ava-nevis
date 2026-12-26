@@ -40,7 +40,7 @@ app.whenReady().then(async () => {
       window.__importTest.transcript = '# Recording Awaiting Transcription\\n\\nThe recording was saved successfully, but a transcript is not available yet.';
       await selectMeeting('new');
       const placeholderText = document.getElementById('meeting-transcript').textContent;
-      const hasActivity = [...document.querySelectorAll('#meeting-transcript button')].some(button => button.textContent === 'View on Home');
+      const hasActivity = [...document.querySelectorAll('#meeting-transcript button')].some(button => button.textContent === 'Cancel');
       window.__importTest.transcript = 'A previous transcript';
       currentMeetingId = null; await selectMeeting('new');
       const previousText = document.getElementById('meeting-transcript').textContent;

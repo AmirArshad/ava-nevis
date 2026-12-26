@@ -31,6 +31,12 @@ test('isMeetingTranscriptionRetryable only for failed or pending', () => {
 
 const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
 
+/** The sentence about a recording that was never transcribed, with the line under it. */
+function said(meeting, texts) {
+  const { message, line } = getMeetingTranscriptionStatusView(meeting, texts);
+  return [message, line].filter(Boolean).join(' ');
+}
+
 test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed', () => {
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'boom' }),
@@ -42,7 +48,7 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
-    'This recording hasn’t been transcribed yet.',
+    'No transcript yet.',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending', transcript: '# Standup\n\nHello.' }),
@@ -188,7 +194,7 @@ test('audio-only recordings get one button whose label, title and message agree'
   assert.equal(isMeetingTranscriptionRetryable(audioOnlyMeeting), true);
 
   const cases = [
-    ['ready', 'Transcribe', 'transcribe', /Select Transcribe /],
+    ['ready', 'Transcribe', 'transcribe', /Uses Parakeet v3/],
     ['setup', 'Set up transcription', 'setup', /Set up transcription in Settings > Transcription/],
     ['setting-up', 'View progress', 'setup', /once Parakeet v3 finishes setting up/],
     ['repair', 'Repair Parakeet v3', 'setup', /Repair Parakeet v3 in Settings > Transcription/],
@@ -196,7 +202,7 @@ test('audio-only recordings get one button whose label, title and message agree'
     ['unknown', 'Open Transcription settings', 'setup', /Check Parakeet v3 in Settings > Transcription/],
     ['checking', 'Transcribe', null, /Checking if/],
     ['unsupported', 'Transcribe', null, /can’t run on this device/],
-    ['transcribing', 'Transcribing…', null, /in progress/],
+    ['transcribing', 'Transcribing…', null, /^No transcript yet\.$/],
   ];
   for (const [audioOnlyState, label, action, messagePattern] of cases) {
     const view = getHistoryRetryButtonView(audioOnlyMeeting, { audioOnlyState });
@@ -208,7 +214,7 @@ test('audio-only recordings get one button whose label, title and message agree'
     assert.equal(view.busy, audioOnlyState === 'transcribing', audioOnlyState);
     assert.ok(view.title, audioOnlyState);
 
-    const message = getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { audioOnlyState });
+    const message = said(audioOnlyMeeting, { audioOnlyState });
     assert.match(message, messagePattern, audioOnlyState);
     assert.doesNotMatch(message, /failed|AUDIO_ONLY_NOT_TRANSCRIBED/i, audioOnlyState);
     if (action !== 'transcribe') assert.doesNotMatch(message, /Select Transcribe/, audioOnlyState);
@@ -218,10 +224,10 @@ test('audio-only recordings get one button whose label, title and message agree'
   // The texts name the engine that would run.
   const qwen = { audioOnlyState: 'repair', engineLabel: 'Qwen3-ASR 0.6B' };
   assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, qwen).label, 'Repair Qwen3-ASR');
-  assert.match(getMeetingTranscriptionStatusMessage(audioOnlyMeeting, qwen), /Repair Qwen3-ASR 0\.6B in Settings > Transcription/);
+  assert.match(said(audioOnlyMeeting, qwen), /Repair Qwen3-ASR 0\.6B in Settings > Transcription/);
   for (const audioOnlyState of ['ready', 'unsupported', 'setting-up', 'device-unavailable', 'unknown']) {
     const options = { audioOnlyState, engineLabel: 'Qwen3-ASR 0.6B' };
-    const texts = [getHistoryRetryButtonView(audioOnlyMeeting, options).title, getMeetingTranscriptionStatusMessage(audioOnlyMeeting, options)];
+    const texts = [getHistoryRetryButtonView(audioOnlyMeeting, options).title, said(audioOnlyMeeting, options)];
     for (const text of texts) {
       assert.match(text, /Qwen3-ASR 0\.6B/, audioOnlyState);
       assert.doesNotMatch(text, /Parakeet/, audioOnlyState);
@@ -232,13 +238,13 @@ test('audio-only recordings get one button whose label, title and message agree'
   for (const audioOnlyState of ['setup', 'checking']) {
     for (const engineLabel of ['Parakeet v3', 'Qwen3-ASR 0.6B']) {
       const options = { audioOnlyState, engineLabel };
-      const texts = `${getHistoryRetryButtonView(audioOnlyMeeting, options).title} ${getMeetingTranscriptionStatusMessage(audioOnlyMeeting, options)}`;
+      const texts = `${getHistoryRetryButtonView(audioOnlyMeeting, options).title} ${said(audioOnlyMeeting, options)}`;
       assert.doesNotMatch(texts, /Parakeet|Qwen/, audioOnlyState);
     }
   }
   assert.equal(
-    getMeetingTranscriptionStatusMessage(audioOnlyMeeting, { audioOnlyState: 'setup', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }),
-    'Audio saved without a transcript. Set up Parakeet v3 or switch to Qwen3-ASR 0.6B in Settings > Transcription.',
+    said(audioOnlyMeeting, { audioOnlyState: 'setup', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }),
+    'No transcript yet. Set up Parakeet v3 or switch to Qwen3-ASR 0.6B in Settings > Transcription.',
   );
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.

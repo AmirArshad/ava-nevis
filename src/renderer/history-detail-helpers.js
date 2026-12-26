@@ -472,7 +472,6 @@
       return {
         active: false,
         label: null,
-        hoverLabel: null,
         title: null,
         ariaBusy: false,
       };
@@ -480,9 +479,8 @@
 
     return {
       active: true,
-      label: cancelling ? 'Cancelling…' : 'Summarizing…',
-      hoverLabel: cancelling ? 'Cancelling…' : 'Cancel summary',
-      title: cancelling ? 'Cancelling summary…' : 'Select to cancel summary',
+      label: cancelling ? 'Cancelling…' : 'Cancel',
+      title: cancelling ? 'Cancelling summary…' : 'Cancel summary',
       ariaBusy: true,
     };
   }

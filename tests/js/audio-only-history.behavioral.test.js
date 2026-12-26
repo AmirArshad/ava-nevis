@@ -38,12 +38,15 @@ function createElement(tagName = 'p') {
     getAttribute: (name) => (attributes.has(name) ? attributes.get(name) : null),
     removeAttribute: (name) => attributes.delete(name),
     appendChild(child) { this.children.push(child); child.parentElement = this; return child; },
-    addEventListener() {},
-    querySelector(selector) {
-      if (selector === '.error-details') return null;
-      assert.equal(selector, '[data-retry-notice="true"]');
-      return this.children.find((child) => child.dataset.retryNotice === 'true') || null;
+    insertBefore(child, before) {
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+      child.parentElement = this;
+      return child;
     },
+    remove() { this.parentElement.children = this.parentElement.children.filter((child) => child !== this); },
+    get firstElementChild() { return this.children[0] || null; },
+    contains: () => false,
+    addEventListener() {},
   };
 }
 
@@ -59,6 +62,9 @@ const audioOnly = (id) => ({
 function createHarness({ meetings, parakeetStatus = null, currentMeetingId = meetings[0].id } = {}) {
   const button = createElement('button');
   const transcript = createElement('div');
+  const note = createElement('p');
+  // The sentence in the place of the transcript, and the line under it.
+  const box = () => transcript.children.find((child) => child.dataset.transcriptState !== undefined);
   const retries = [];
   const settingsOpens = [];
   const statusProbes = [];
@@ -79,7 +85,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     buildOrdinaryRetryOptions: engineHelpers.buildOrdinaryRetryOptions,
     console,
     document: {
-      getElementById: (id) => ({ 'retry-transcription-btn': button, 'meeting-transcript': transcript, ...transcriptActions }[id] || null),
+      getElementById: (id) => ({ 'retry-transcription-btn': button, 'meeting-transcript': transcript, 'retry-engine-note': note, ...transcriptActions }[id] || null),
       createElement,
     },
     createErrorDetails: () => null,
@@ -117,6 +123,12 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     downloadsIndicatorState: { entries: {} },
     cachedDistributionMode: { isStoreBuild: false },
     audioOnlyTranscriptionsInFlight: new Set(),
+    panelTranscriptions: new Set(),
+    retriesAwaitingAnswer: new Set(),
+    checkingRetryMeetingId: null,
+    heldTranscriptId: null,
+    activityActionBusyMeetingId: null,
+    recordingState: 'idle',
     transcriptionQueueState: { jobs: [] },
     lastAppliedTranscriptionQueueSeq: 0,
     aiAddonStatusSnapshot: null,
@@ -150,7 +162,16 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   for (const name of [
     'findMeetingById',
     'getRetryNotice',
-    'showRetryNotice',
+    'getMissingTranscriptLine',
+    'isCapturing',
+    'showFinishedTranscription',
+    'isTranscriptionRunning',
+    'keepTranscriptFocus',
+    'paintTranscriptPlace',
+    'createTranscriptState',
+    'clearTranscriptPlace',
+    'drawMeetingDetails',
+    'drawUnreadableMeeting',
     'reportFailedTranscription',
     'logFailedTranscription',
     'retryTranscriptionAskingFirst',
@@ -183,8 +204,8 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     statusProbes,
     logs,
     stored,
-    notice: () => transcript.querySelector('[data-retry-notice="true"]')?.textContent,
-    paneButtons: () => transcript.children.filter((child) => child.tagName === 'button'),
+    notice: () => [box()?.children[0].textContent, note.hidden ? '' : note.textContent].filter(Boolean).join(' ') || undefined,
+    paneButtons: () => (box()?.children || []).filter((child) => child.tagName === 'button'),
     setStatus(status) {
       context.parakeetEngineStatus = status;
       context.refreshCurrentMeetingAudioOnlyUI();
@@ -210,7 +231,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   h.setStatus({ status: 'ready' });
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
-  assert.match(h.notice(), /Select Transcribe /);
+  assert.match(h.notice(), /Uses Parakeet v3\./);
   assert.equal(h.transcript.children[0], noticeNode);
   assert.equal(h.retries.length, 0);
 
@@ -316,7 +337,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
     assert.equal(h.button.getAttribute('aria-busy'), 'true');
   };
   assertRunning();
-  assert.match(h.notice(), /in progress/);
+  assert.match(h.notice(), /will appear here/);
 
   // A Parakeet status refresh must not re-enable it, and a second click must not queue twice.
   h.setStatus({ status: 'ready' });
@@ -353,7 +374,7 @@ test('a rejected audio-only transcription returns to Transcribe', async () => {
   await run;
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
-  assert.match(h.notice(), /Select Transcribe /);
+  assert.match(h.notice(), /Uses Parakeet v3\./);
 });
 
 test('a job started from Activity also marks the open audio-only recording as transcribing', async () => {

@@ -140,13 +140,6 @@
   overflow-clip-margin: 6px;
 }
 
-/* What a recording waits for, or why Retry transcription failed, stands above the transcript that was kept. */
-.meeting-transcript > button[data-awaiting-transcription] + *,
-.meeting-transcript > [data-retry-notice] + :not(.error-details),
-.meeting-transcript > [data-retry-notice] + .error-details + * {
-  margin-top: var(--space-4);
-}
-
 .history-transcript-segment:last-child {
   border-bottom: none;
   margin-bottom: 0;
@@ -606,41 +599,12 @@ button.history-transcript-speaker:hover {
 }
 
 .summary-generation-active {
-  position: relative;
   min-width: 128px;
-}
-
-.summary-make .btn-primary.summary-generation-active:hover:not(:disabled) {
-  color: #ff6b6f;
-  border-color: rgba(223, 107, 107, 0.42);
-  background: var(--crimson-soft);
-  opacity: 1;
-  font-size: 0;
-  box-shadow: none;
-  transform: none;
-}
-
-.summary-generation-active::before {
-  content: "";
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  animation: spin 0.8s linear infinite;
-}
-
-.summary-generation-active:hover:not(:disabled)::after {
-  content: attr(data-hover-label);
-}
-
-.summary-generation-active:hover:not(:disabled)::before,
-.summary-generation-active:hover:not(:disabled)::after {
-  font-size: 12px;
 }
 
 .summary-make .summary-generation-active:not(.is-cancelling) {
   pointer-events: auto;
+  opacity: 1;
 }
 
 .summary-generation-active.is-cancelling {

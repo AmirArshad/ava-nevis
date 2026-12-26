@@ -222,6 +222,9 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   const context = {
     isMeetingTranscriptionRetryable,
     getMeetingRetry: (meeting) => retryHelpers.resolveTranscriptionRetryAvailability(meeting),
+    isTranscriptionRunning: () => false,
+    panelTranscriptions: new Set(),
+    heldTranscriptId: null,
   };
   vm.createContext(context);
   vm.runInContext(extractBalancedSource(appSource, 'function applyHistoryRetryButtonState('), context);
@@ -240,12 +243,9 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   }
 
   assert.match(extractBalancedSource(appSource, 'function getRetryNotice('), /Can’t transcribe this recording\. \$\{retry\.reason\}/);
-  const detail = extractBalancedSource(appSource, 'async function refreshMeetingDetails(');
-  assert.match(detail, /const pendingStatus = fullMeeting\.transcriptionStatus === 'pending';/);
-  assert.match(detail, /const pending = pendingStatus && resolveTranscriptionResumeAvailability\(fullMeeting\)\.available\s+&& !waitsForTranscribe\(/);
   // The generated "awaiting" placeholder stays hidden for any pending recording,
   // including one Parakeet v3 cannot transcribe.
-  assert.match(detail, /if \(hasMeetingTranscript\(fullMeeting\)\)/);
+  assert.match(extractBalancedSource(appSource, 'function drawMeetingDetails('), /if \(hasMeetingTranscript\(fullMeeting\)\)/);
   assert.doesNotMatch(appSource, /retry-whisper-transcription-btn|whisper-retry-modal|buildWhisperRetryOptions/);
 });
 

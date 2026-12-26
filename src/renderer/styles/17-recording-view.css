@@ -74,7 +74,10 @@
 .home-recording-back {
   display: none;
   flex: none;
-  margin: var(--space-2) var(--space-4) 0;
+  align-self: stretch;
+  padding: 4px 14px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: start;
 }
 
 .history-content .open-in-history {
@@ -97,6 +100,24 @@
 
   .home-recording-back {
     display: block;
+  }
+
+  /* The way back takes the line of the heading. */
+  .home-activity:has(.has-open-recording) .activity-header {
+    display: none;
+  }
+}
+
+/* In a low or narrow window the open recording gets a height it can be read in, and the page scrolls. The room for its
+   bar is kept, so that opening a recording moves nothing of the recorder. */
+@media (max-width: 900px), (max-height: 760px) {
+  .recording-section {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .recording-section > .home-activity:has(.has-open-recording) {
+    flex: 1 0 460px;
   }
 }
 
@@ -210,12 +231,28 @@
 /* "Generate summary", and its Cancel: under the sentence that says there is none, above a summary that is made again. */
 .summary-make {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
   flex: none;
   padding: var(--space-2) var(--space-5);
+  text-align: center;
 }
 
-.summary-make:has(> [hidden]) {
+.summary-make:has(> .btn[hidden]) {
+  display: none;
+}
+
+.summary-running-note {
+  margin: 0;
+}
+
+.summary-running-note[hidden] {
+  display: none;
+}
+
+/* While a summary is written the empty place says nothing of its own. */
+.summary-section.is-summary-running > .meeting-summary.is-empty {
   display: none;
 }
 
@@ -297,10 +334,52 @@
   margin-block: var(--space-2);
 }
 
+/* No transcript: its sentence, the line under it and its button stand together in the middle. */
+.transcript-section.is-missing-transcript {
+  justify-content: safe center;
+}
+
 .transcript-section.is-missing-transcript > .meeting-transcript {
   flex: 0 1 auto;
   min-height: 0;
-  padding-bottom: var(--space-2);
+  padding-block: var(--space-4) var(--space-2);
+  text-align: center;
+}
+
+.is-missing-transcript .placeholder {
+  margin: 0;
+}
+
+.is-missing-transcript > .transcript-retry > #retry-engine-note {
+  order: -1;
+}
+
+.transcript-section.is-loading-transcript > .transcript-retry {
+  display: none;
+}
+
+.transcript-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Above a transcript that was kept, at the start of its lines. */
+.transcript-section:not(.is-missing-transcript) .transcript-state {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+
+.transcript-section:not(.is-missing-transcript) .transcript-state > .placeholder {
+  margin: 0;
+  text-align: start;
+}
+
+.transcript-state .error-details {
+  max-width: 100%;
+  text-align: start;
 }
 
 /* Transcribing again is offered in History only. */

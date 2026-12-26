@@ -111,14 +111,23 @@ async function closeRecording() {
   await historySpeakers?.flushPendingSaves();
   if (selection !== meetingSelectionRequestEpoch) return;
   document.dispatchEvent(new Event('history-selection-changed'));
-  const { activeElement } = document;
-  const takesFocus = activeElement === document.body || recordingView.panes.record.parentElement.contains(activeElement);
+  const takesFocus = isFocusOfOpenRecording();
   forgetOpenRecording();
   meetingList.querySelectorAll('.meeting-item').forEach((item) => markOpenMeetingRow(item, false));
   markOpenActivityRow();
-  if (!takesFocus) return;
+  if (takesFocus) focusHomeRow(id);
+}
+
+/** Whether the focus is on the list and recording of Home, or nowhere. */
+function isFocusOfOpenRecording() {
+  const { activeElement } = document;
+  return activeElement === document.body || Boolean(recordingView.panes?.record.parentElement.contains(activeElement));
+}
+
+/** The row of the recording, else the one that took its place, else "Start Recording". */
+function focusHomeRow(meetingId, place = 0) {
   const rows = [...activityListEl.querySelectorAll('.activity-row')];
-  const row = rows.find((item) => item.dataset.meetingId === id) || rows[0];
+  const row = rows.find((item) => item.dataset.meetingId === meetingId) || rows[Math.min(place, rows.length - 1)];
   (row?.querySelector('.activity-row-open') || recordBtn).focus();
 }
 

@@ -193,6 +193,7 @@ const {
   isMeetingTranscriptionRetryable,
   hasMeetingTranscript,
   getTranscriptActionGate,
+  getTranscriptPlaceView,
   shouldAbortSummaryGenerationAfterPreflight,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,

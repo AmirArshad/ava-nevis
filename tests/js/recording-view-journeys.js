@@ -90,6 +90,42 @@ const tools = {
       return [tab, { open, menu }];
     }));
   },
+  /** What the open tab says in the place of its text, or above it: each visible sentence and button, in order. */
+  says: function says(tab = 'transcript') {
+    const panel = document.getElementById(`history-${tab}-panel`);
+    return [...panel.querySelectorAll('p, button, li')]
+      .filter((element) => element.checkVisibility({ visibilityProperty: true }) && element.textContent.trim()
+        && !element.closest('.history-transcript-segment, #history-speaker-bar, .error-details, #summary-language-caption')
+        && !(tab === 'summary' && element.closest('#meeting-summary:not(.is-empty)')))
+      .sort((a, b) => {
+        const [first, second] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
+        // Side by side, when their heights overlap.
+        return first.bottom > second.top && second.bottom > first.top ? first.left - second.left : first.top - second.top;
+      })
+      .map((element) => (element.tagName === 'BUTTON' ? `[${element.textContent.trim()}]` : element.textContent.trim()));
+  },
+  /** What the main process tells about its queue. */
+  queue: function queue(jobs, waitingForUser = []) {
+    window.__recordingView.seq = (window.__recordingView.seq || 0) + 1;
+    window.__recordingView.listeners.onTranscriptionQueueState({
+      jobs, waitingForUser, busyCount: jobs.filter((job) => job.status === 'queued' || job.status === 'active').length,
+      activeMeetingId: jobs.find((job) => job.status === 'active')?.meetingId || null, seq: window.__recordingView.seq,
+    });
+  },
+  /** Changes a stored recording and lets the page read the list again. */
+  change: async function change(id, fields) {
+    Object.assign(window.__recordingView.library.get(id), fields);
+    invalidateMeetingDetailCache(id);
+    await loadMeetingHistory();
+  },
+  pressNamed: function pressNamed(name) {
+    const button = [...document.querySelectorAll('#meeting-details button')]
+      .find((element) => element.textContent.trim() === name && element.checkVisibility());
+    if (!button) throw new Error(`No button ${name}: ${says().join(' | ')}`);
+    button.focus();
+    button.click();
+  },
+  reads: function reads(id) { return callsOf('getMeeting').filter(([, asked]) => asked === id).length; },
   callsOf: function callsOf(...names) {
     return window.__recordingView.calls.filter(([name]) => names.includes(name));
   },
@@ -344,8 +380,7 @@ async function retryingFromTheMenu() {
   document.getElementById('history-summary-tab-btn').click();
   chooseFromMenu('Retry transcription');
   await until(() => callsOf('retryTranscription').length, 'the retry');
-  const note = document.getElementById('retry-engine-note');
-  const shown = [seen('history-transcript-panel'), seen('retry-engine-note'), note.textContent];
+  const shown = [seen('history-transcript-panel'), ...says()];
   menuButton().click();
   return { shown, menu: menuItems(), focus: document.activeElement.textContent.trim() };
 }
@@ -428,7 +463,9 @@ async function deletingOnHome() {
   await until(() => !window.__recordingView.library.has('r2'), 'the delete');
   await until(() => currentMeetingId === null, 'the end of the view');
   await pause(60);
+  await pause(60);
   return {
+    focus: document.activeElement.closest('.activity-row')?.dataset.meetingId,
     page: document.querySelector('.tab-pane.active').id, view: seen('meeting-details'), paused: audio.paused,
     row: document.querySelector('.activity-row[data-meeting-id="r2"]') !== null,
   };
@@ -468,8 +505,258 @@ async function summaryAfterClosing() {
   return { page: document.querySelector('.tab-pane.active').id, open: currentMeetingId };
 }
 
+async function noTranscriptYet() {
+  await change('r3', { transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' });
+  await change('r4', { transcriptionStatus: 'pending', transcript: '', ai: undefined, transcriptionResult: undefined });
+  await change('r5', { transcript: '' });
+  await change('r6', { transcriptionStatus: 'failed', transcript: '', transcriptionError: 'boom', ai: undefined });
+  await goTo('history');
+  const seenHere = {};
+  for (const id of ['r3', 'r6', 'r5']) {
+    await openWithoutSegments(id);
+    seenHere[id] = says();
+  }
+  await goTo('record');
+  await openWithoutSegments('r6');
+  seenHere.onHome = says();
+  document.getElementById('history-summary-tab-btn').click();
+  seenHere.summary = says('summary');
+  return seenHere;
+}
+
+async function waitingForItsText() {
+  await change('r3', { transcriptionStatus: 'pending', transcript: '', ai: undefined, transcriptionError: undefined });
+  await goTo('history');
+  await openWithoutSegments('r3');
+  const queuedBeforeTheQueueSpoke = says();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'queued' }]);
+  await pause(60);
+  const queued = says();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active', phase: 'transcribing' }]);
+  await goTo('record');
+  const onHome = says();
+  document.getElementById('history-summary-tab-btn').click();
+  const summary = says('summary');
+  document.getElementById('history-transcript-tab-btn').click();
+  pressNamed('Cancel');
+  await until(() => callsOf('cancelPendingTranscription').length, 'the cancel');
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'cancelled' }]);
+  await until(() => says().includes('[Retry transcription]'), 'the pane after the cancel');
+  return {
+    queuedBeforeTheQueueSpoke, queued, onHome, summary, cancelled: callsOf('cancelPendingTranscription').map(([, options]) => options),
+    after: says(), focus: document.activeElement.textContent.trim(),
+  };
+}
+
+async function transcribingAgain() {
+  await goTo('history');
+  await openRecording('r2');
+  queue([{ meetingId: 'r2', title: 'Recording 2', status: 'active' }]);
+  await pause(60);
+  const inHistory = says();
+  await goTo('record');
+  return { inHistory, onHome: says(), text: document.querySelectorAll('.history-transcript-segment').length };
+}
+
+async function unreadableRecording() {
+  const { getMeeting } = window.electronAPI;
+  let fails = true;
+  Object.defineProperty(window, 'electronAPI', {
+    value: new Proxy(window.electronAPI, {
+      get: (target, key) => (key === 'getMeeting' && fails ? async () => { throw new Error('EIO'); } : target[key]),
+    }),
+  });
+  await goTo('history');
+  await openWithoutSegments('r2');
+  const failed = says();
+  document.getElementById('history-summary-tab-btn').click();
+  const summary = says('summary');
+  document.getElementById('history-transcript-tab-btn').click();
+  fails = false;
+  pressNamed('Try again');
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text after all');
+  return { failed, summary, after: says(), focus: document.activeElement.id };
+}
+
+async function summaryPlaces() {
+  await goTo('history');
+  await openRecording('r2');
+  document.getElementById('history-summary-tab-btn').click();
+  const none = says('summary');
+  pressNamed('Generate summary');
+  const modal = await until(() => [...document.querySelectorAll('.modal-overlay:not(.hidden)')]
+    .find((element) => element.querySelector('button[type="submit"]')), 'the question before a summary');
+  modal.querySelector('button[type="submit"]').click();
+  await until(() => window.__recordingView.summary, 'the start of the summary');
+  const running = says('summary');
+  await openRecording('r4');
+  const other = says('summary');
+  const otherDisabled = document.getElementById('generate-summary-btn').disabled;
+  await goTo('record');
+  await openOnHome('r2');
+  document.getElementById('history-summary-tab-btn').click();
+  const back = says('summary');
+  const cancel = document.getElementById('generate-summary-btn');
+  cancel.focus();
+  const focusable = document.activeElement === cancel && !cancel.classList.contains('btn-primary');
+  cancel.click();
+  await until(() => callsOf('cancelSummaryGeneration').length, 'the cancel of the summary');
+  return { none, running, other, otherDisabled, back, focusable, cancelled: callsOf('cancelSummaryGeneration').map(([, options]) => options) };
+}
+
+async function finishingWhileOpen() {
+  const text = window.__recordingView.library.get('r3');
+  const { transcript } = window.__recordingView.library.get('r2');
+  Object.assign(text, { transcriptionStatus: 'pending', transcriptionError: undefined });
+  await loadMeetingHistory();
+  await openOnHome('r2');
+  const row = document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open');
+  row.click();
+  await until(() => String(currentMeetingId) === 'r3' && says().includes('[Cancel]'), 'the waiting recording');
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  menuButton().focus();
+  menuButton().click();
+  const focused = document.activeElement;
+  Object.assign(text, { transcriptionStatus: 'completed', transcript });
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text by itself');
+  await pause(60);
+  return {
+    tab: activeHistoryDetailTab, menuOpen: recordingMenu.open, focusKept: document.activeElement === focused,
+    open: currentMeetingId, says: says(),
+  };
+}
+
+async function finishingDuringACapture() {
+  const stored = window.__recordingView.library.get('r3');
+  const { transcript } = window.__recordingView.library.get('r2');
+  Object.assign(stored, { transcriptionStatus: 'pending', transcriptionError: undefined });
+  await loadMeetingHistory();
+  await goTo('record');
+  const open = async () => {
+    document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open').click();
+    await until(() => String(currentMeetingId) === 'r3' && says().includes('[Cancel]'), 'the waiting recording');
+  };
+  setRecordingState('recording');
+  // A click opens it during a capture as at any other time.
+  await open();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  const before = reads('r3');
+  Object.assign(stored, { transcriptionStatus: 'completed', transcript });
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await pause(150);
+  const held = { says: says(), reads: reads('r3') - before };
+  setRecordingState('stopping');
+  setRecordingState('idle');
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text after the capture');
+
+  // And with the button, while the capture goes on.
+  Object.assign(stored, { transcriptionStatus: 'pending', transcript: '' });
+  await loadMeetingHistory();
+  await closeRecording();
+  setRecordingState('recording');
+  queue([]);
+  await open();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  Object.assign(stored, { transcriptionStatus: 'completed', transcript });
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await pause(150);
+  pressNamed('Show transcript');
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text on request');
+  const shown = says();
+  setRecordingState('idle');
+  return { held, shown };
+}
+
+async function captureLeavesItAlone() {
+  await openOnHome('r2');
+  const box = document.getElementById('meeting-transcript').closest('.home-recording');
+  const scroller = findReading().box;
+  scroller.scrollTop = 300;
+  menuButton().focus();
+  const first = document.querySelector('.history-transcript-segment');
+  const place = scroller.scrollTop;
+  const before = callsOf('getMeeting').length;
+  for (const state of ['starting', 'recording', 'cancelling', 'idle', 'recording', 'stopping', 'idle']) {
+    setRecordingState(state);
+    await pause(30);
+  }
+  return {
+    open: currentMeetingId, shown: Boolean(box) || seen('meeting-details'), sameText: first === document.querySelector('.history-transcript-segment'),
+    place: Math.abs(scroller.scrollTop - place) < 2, focus: document.activeElement.id, reads: callsOf('getMeeting').length - before,
+  };
+}
+
+async function progressCostsNothing() {
+  await change('r3', { transcriptionStatus: 'pending', transcript: '', ai: undefined, transcriptionError: undefined });
+  await goTo('record');
+  await openWithoutSegments('r2').catch(() => {});
+  const look = async (id) => {
+    await openWithoutSegments(id);
+    const job = { meetingId: id, title: `Recording ${id.slice(1)}`, status: 'active', phase: 'transcribing', percent: 1 };
+    queue([job]);
+    await pause(150);
+    const changes = [];
+    const observer = new MutationObserver((records) => changes.push(...records.map((record) => (
+      `${record.type} ${record.target.id || record.target.parentElement?.id} ${record.attributeName || ''}`))));
+    observer.observe(document.getElementById('meeting-details'), { subtree: true, childList: true, attributes: true, characterData: true });
+    const calls = window.__recordingView.calls.length;
+    for (const step of [{ percent: 20 }, { phase: 'identifying_speakers', percent: 60 }, { phase: 'persisting', percent: null }]) {
+      queue([{ ...job, ...step }]);
+      await pause(40);
+    }
+    observer.disconnect();
+    queue([]);
+    return { changes, calls: window.__recordingView.calls.length - calls };
+  };
+  return { waiting: await look('r3'), again: await look('r2') };
+}
+
+async function outcomesAreSaid() {
+  const heard = [];
+  new MutationObserver((records) => {
+    for (const record of records) {
+      const region = (record.target.nodeType === 1 ? record.target : record.target.parentElement)?.closest('[role="status"], [aria-live]');
+      const text = region?.textContent.trim();
+      if (text && /ready|failed|attention/.test(text) && !region.closest('#meeting-details')) heard.push(text);
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  await goTo('record');
+  const job = (id, status, extra) => ({ meetingId: id, title: `Recording ${id.slice(1)}`, status, ...extra });
+  for (const percent of [10, 20]) queue([job('r2', 'active', { percent }), job('r3', 'queued'), job('r4', 'queued')]);
+  queue([job('r2', 'ready'), job('r3', 'active'), job('r4', 'queued')]);
+  await pause(60);
+  queue([job('r2', 'ready'), job('r3', 'failed'), job('r4', 'queued')]);
+  await pause(60);
+  queue([job('r2', 'ready'), job('r3', 'failed')], ['r4']);
+  queue([job('r2', 'ready'), job('r3', 'failed')], ['r4']);
+  await pause(60);
+  return { heard };
+}
+
+async function lowAndNarrow() {
+  await change('r2', { title: 'x'.repeat(120) });
+  const box = () => document.getElementById('home-activity').getBoundingClientRect();
+  const controls = () => {
+    const { left, top, width } = document.getElementById('record-btn').getBoundingClientRect();
+    return [left, top, width].map(Math.round).join();
+  };
+  const before = controls();
+  await openOnHome('r2');
+  await pause(60);
+  const wide = (element) => element.scrollWidth - element.clientWidth;
+  return {
+    controlsStay: controls() === before, high: box().height >= 440,
+    header: document.querySelector('.activity-header').checkVisibility(), back: document.querySelector('.home-recording-back').checkVisibility(),
+    overflow: [wide(document.querySelector('.home-recording')), wide(document.querySelector('.recording-section'))],
+  };
+}
+lowAndNarrow.size = [900, 700];
+
 module.exports = {
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
   openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
+  noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
+  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

@@ -254,7 +254,7 @@ test('extracted pure helpers characterize summary/AI gating without DOM access',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
-    'This recording hasn’t been transcribed yet.',
+    'No transcript yet.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 

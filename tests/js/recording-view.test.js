@@ -117,16 +117,16 @@ test('the speaker names are closed until "Name speakers", and stay open over ano
 
 test('"Retry transcription" from the menu says above the transcript that it runs, and is not offered again meanwhile', () => {
   assert.deepEqual(journey('retryingFromTheMenu'), {
-    shown: [true, true, 'Transcribing…'], menu: ['Rename', 'Add tag', 'Export transcript…', 'Delete'], focus: 'Rename',
+    shown: [true, 'Transcribing…', '[Cancel]'], menu: ['Rename', 'Add tag', 'Export transcript…', 'Delete'], focus: 'Rename',
   });
 });
 
 test('a summary that is made again from the menu has its Cancel in the Summary tab while it runs', () => {
   assert.deepEqual(journey('regeneratingFromTheMenu'), {
     before: false,
-    asked: [true, true, 'Summarizing…'],
-    running: [true, 'Summarizing…', false],
-    menu: ['Rename', 'Add tag', 'Export transcript…', 'Delete'],
+    asked: [true, true, 'Cancel'],
+    running: [true, 'Cancel', false],
+    menu: ['Rename', 'Add tag', 'Export transcript…', 'Save summary…', 'Delete'],
     after: false, focus: 'history-summary-tab-btn',
   });
 });
@@ -145,7 +145,7 @@ test('"Open in History" shows the same recording there and is not offered there'
 });
 
 test('a recording that plays on Home can be deleted there, and its view goes with it', () => {
-  assert.deepEqual(journey('deletingOnHome'), { page: 'record-tab', view: false, paused: true, row: false });
+  assert.deepEqual(journey('deletingOnHome'), { page: 'record-tab', view: false, paused: true, row: false, focus: 'r3' });
 });
 
 test('while Recently Deleted stands in History, Home shows and steps through the recording, and History is silent', () => {
@@ -183,4 +183,83 @@ test('a speaker name that is half typed when the person leaves is saved for the 
 
 test('a summary goes on while the person is on another page and stands there afterwards', () => {
   assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.', summaryOpen: true });
+});
+
+test('where no transcript stands there is one sentence, at most one line under it and one button, in both places alike', () => {
+  const view = journey('noTranscriptYet');
+  assert.deepEqual(view.r3, ['No transcript yet.', 'Uses Parakeet v3.', '[Transcribe]']);
+  assert.deepEqual(view.r5, ['This recording has no transcript.']);
+  assert.equal(view.r6.length, 2, view.r6.join(' | '));
+  assert.match(view.r6[0], /^Transcription failed/);
+  assert.equal(view.r6[1], '[Retry transcription]');
+  assert.deepEqual(view.onHome, view.r6);
+  assert.deepEqual(view.summary, ['A summary needs a transcript. Transcribe this recording first.']);
+});
+
+test('a recording that waits for its text says so with Cancel, and cancels as its row does', () => {
+  const view = journey('waitingForItsText');
+  const waiting = ['Your transcript will appear here when it’s ready.', '[Cancel]'];
+  assert.deepEqual(view.queuedBeforeTheQueueSpoke, waiting);
+  assert.deepEqual(view.queued, waiting);
+  assert.deepEqual(view.onHome, waiting);
+  assert.deepEqual(view.summary, ['A summary needs a transcript. You can make one after transcription finishes.']);
+  assert.deepEqual(view.cancelled, [{ meetingId: 'r3' }]);
+  assert.equal(view.after.at(-1), '[Retry transcription]');
+  assert.equal(view.focus, 'Transcript');
+});
+
+test('while a kept transcript is transcribed again, its text stays and the line above it has Cancel', () => {
+  const view = journey('transcribingAgain');
+  assert.deepEqual(view.inHistory, ['Transcribing…', '[Cancel]']);
+  assert.deepEqual(view.onHome, view.inHistory);
+  assert.equal(view.text, 60);
+});
+
+test('a recording that could not be read says so, and "Try again" reads it again', () => {
+  assert.deepEqual(journey('unreadableRecording'), {
+    failed: ['Couldn’t load this recording.', '[Try again]'], summary: ['Summary unavailable because this recording couldn’t load.'],
+    after: [], focus: 'history-transcript-tab-btn',
+  });
+});
+
+test('the place of a summary says what it needs or what runs, with Cancel for this recording only', () => {
+  const view = journey('summaryPlaces');
+  const none = ['No summary yet. Select Generate summary to make one.', '[Generate summary]'];
+  const running = ['Writing summary in English…', '[Cancel]'];
+  assert.deepEqual(view.none, none);
+  assert.deepEqual(view.running, running);
+  assert.deepEqual(view.other, none);
+  assert.equal(view.otherDisabled, true);
+  assert.deepEqual(view.back, running);
+  assert.equal(view.focusable, true);
+  assert.deepEqual(view.cancelled, [{ meetingId: 'r2' }]);
+});
+
+test('a text that is finished while its recording is open appears, and tab, focus and menu stay', () => {
+  assert.deepEqual(journey('finishingWhileOpen'), { tab: 'transcript', menuOpen: true, focusKept: true, open: 'r3', says: [] });
+});
+
+test('during a capture a finished text waits for a click, or for the end of the capture', () => {
+  assert.deepEqual(journey('finishingDuringACapture'), {
+    held: { says: ['The transcript is ready.', '[Show transcript]'], reads: 0 }, shown: [],
+  });
+});
+
+test('starting, stopping and discarding a capture leave the open recording alone', () => {
+  assert.deepEqual(journey('captureLeavesItAlone'), {
+    open: 'r2', shown: true, sameText: true, place: true, focus: 'recording-menu-btn', reads: 0,
+  });
+});
+
+test('a step of progress changes nothing in the open recording and asks for nothing', () => {
+  const nothing = { changes: [], calls: 0 };
+  assert.deepEqual(journey('progressCostsNothing'), { waiting: nothing, again: nothing });
+});
+
+test('the end of a job is said once, never a step of it', () => {
+  assert.deepEqual(journey('outcomesAreSaid').heard, ['Recording 2 ready', 'Recording 3 failed', 'Recording 4 needs attention']);
+});
+
+test('in a low and narrow window the open recording can be read, the recorder stays where it is and Back takes the heading line', () => {
+  assert.deepEqual(journey('lowAndNarrow'), { controlsStay: true, high: true, header: false, back: true, overflow: [0, 0] });
 });

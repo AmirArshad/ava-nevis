@@ -24,25 +24,25 @@
     transcribing: () => ({
       label: 'Transcribing…',
       title: 'This recording is being transcribed',
-      message: 'Transcription is in progress. You can follow it on Home.',
+      message: '',
       action: null,
     }),
     ready: ({ run }) => ({
       label: 'Transcribe',
       title: `Transcribe this recording with ${run}`,
-      message: `Audio saved without a transcript. Select Transcribe to make one with ${run}.`,
+      message: `Uses ${run}.`,
       action: 'transcribe',
     }),
     checking: () => ({
       label: 'Transcribe',
       title: 'Checking whether transcription is ready',
-      message: 'Audio saved without a transcript. Checking if transcription is ready…',
+      message: 'Checking if transcription is ready…',
       action: null,
     }),
     unsupported: ({ label }) => ({
       label: 'Transcribe',
       title: `${label} can’t run on this device`,
-      message: `Audio saved without a transcript. ${label} can’t run on this device.`,
+      message: `${label} can’t run on this device.`,
       action: null,
     }),
     setup: ({ label, readyEngineLabel }) => ({
@@ -51,32 +51,32 @@
         ? `Set up ${label} or choose ${readyEngineLabel} in Settings > Transcription`
         : 'Set up transcription in Settings > Transcription',
       message: readyEngineLabel
-        ? `Audio saved without a transcript. Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`
-        : 'Audio saved without a transcript. Set up transcription in Settings > Transcription to turn it into text.',
+        ? `Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`
+        : 'Set up transcription in Settings > Transcription to turn it into text.',
       action: 'setup',
     }),
     'setting-up': ({ label }) => ({
       label: 'View progress',
       title: `View ${label} setup in Settings > Transcription`,
-      message: `Audio saved without a transcript. You can transcribe it once ${label} finishes setting up.`,
+      message: `You can transcribe it once ${label} finishes setting up.`,
       action: 'setup',
     }),
     repair: ({ label, name }) => ({
       label: `Repair ${name}`,
       title: `Repair ${label} in Settings > Transcription`,
-      message: `Audio saved without a transcript. Repair ${label} in Settings > Transcription.`,
+      message: `Repair ${label} in Settings > Transcription.`,
       action: 'setup',
     }),
     'device-unavailable': ({ label }) => ({
       label: 'Open Transcription settings',
       title: `Check the ${label} device in Settings > Transcription`,
-      message: `Audio saved without a transcript. Check the device for ${label} in Settings > Transcription.`,
+      message: `Check the device for ${label} in Settings > Transcription.`,
       action: 'setup',
     }),
     unknown: ({ label }) => ({
       label: 'Open Transcription settings',
       title: `Check ${label} in Settings > Transcription`,
-      message: `Audio saved without a transcript. Check ${label} in Settings > Transcription.`,
+      message: `Check ${label} in Settings > Transcription.`,
       action: 'setup',
     }),
   });
@@ -141,9 +141,12 @@
     return { state, ...TRANSCRIPT_GATES[state] };
   }
 
+  const NOT_TRANSCRIBED = 'No transcript yet.';
+
   /**
    * Why a recording has no finished transcription. `details` is the stored text of a failure, for the
    * Details view, and empty for a recording that did not fail or whose sentence already says it all.
+   * `line` says what a recording that was never transcribed needs, under the sentence.
    */
   function getMeetingTranscriptionStatusView(meeting, { audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel } = {}) {
     const say = (message) => ({ message, details: '' });
@@ -151,7 +154,7 @@
       return say('');
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return say(getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel }).message);
+      return { ...say(NOT_TRANSCRIBED), line: getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel }).message };
     }
     if (meeting.transcriptionStatus === 'failed') {
       const stored = String(meeting.transcriptionError || '').trim();
@@ -163,7 +166,7 @@
       return { message, details };
     }
     if (meeting.transcriptionStatus === 'pending') {
-      return say(isFirstTranscription(meeting) ? 'This recording hasn’t been transcribed yet.'
+      return say(isFirstTranscription(meeting) ? NOT_TRANSCRIBED
         : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry transcription.');
     }
     return say('');
@@ -171,6 +174,26 @@
 
   function getMeetingTranscriptionStatusMessage(meeting, texts) {
     return getMeetingTranscriptionStatusView(meeting, texts).message;
+  }
+
+  /**
+   * What stands where a transcript is missing, or above a kept one; null when there is nothing to say. `running`: a
+   * transcription holds the recording. `held`: its text is ready and not read yet, because a capture runs.
+   * `notice` is what getMeetingTranscriptionStatusView says about a recording that can be transcribed.
+   */
+  function getTranscriptPlaceView(meeting, {
+    hasText = false, running = false, held = false, unreadable = false, cancelling = false, notice = null, isError = false,
+  } = {}) {
+    const view = (message, extra = {}) => ({ message, details: '', action: '', isError: false, ...extra });
+    if (unreadable) return view('Couldn’t load this recording.', { action: 'Try again', isError: true });
+    if (held) return view('The transcript is ready.', { action: 'Show transcript' });
+    if (running) {
+      return view(hasText ? 'Transcribing…' : 'Your transcript will appear here when it’s ready.', {
+        action: cancelling ? 'Cancelling…' : 'Cancel',
+      });
+    }
+    if (notice?.message) return view(notice.message, { details: notice.details || '', isError, isNotice: true });
+    return hasText || isMeetingTranscriptionRetryable(meeting) ? null : view('This recording has no transcript.');
   }
 
   /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Retry transcription". */
@@ -355,6 +378,7 @@
     hasMeetingTranscript,
     TRANSCRIPT_GATES,
     getTranscriptActionGate,
+    getTranscriptPlaceView,
     shouldAbortSummaryGenerationAfterPreflight,
   };
 }));

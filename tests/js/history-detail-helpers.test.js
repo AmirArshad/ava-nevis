@@ -291,27 +291,24 @@ test('unsupported add-on footprints advertise a disabled runtime', () => {
   assert.equal(getUnsupportedAiAddonFootprintRows({ status: 'ready' }), null);
 });
 
-test('summary generation button view exposes spinner and cancel hover copy', () => {
+test('summary generation button view says Cancel while a summary is written', () => {
   assert.deepEqual(getSummaryGenerationButtonView({ active: false }), {
     active: false,
     label: null,
-    hoverLabel: null,
     title: null,
     ariaBusy: false,
   });
 
   assert.deepEqual(getSummaryGenerationButtonView({ active: true }), {
     active: true,
-    label: 'Summarizing…',
-    hoverLabel: 'Cancel summary',
-    title: 'Select to cancel summary',
+    label: 'Cancel',
+    title: 'Cancel summary',
     ariaBusy: true,
   });
 
   assert.deepEqual(getSummaryGenerationButtonView({ active: true, cancelling: true }), {
     active: true,
     label: 'Cancelling…',
-    hoverLabel: 'Cancelling…',
     title: 'Cancelling summary…',
     ariaBusy: true,
   });

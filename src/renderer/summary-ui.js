@@ -1,6 +1,8 @@
 // Summaries of the open recording: generation, progress, errors and the summary language.
 
 let summaryGenerationCancelling = false;
+/** What the place of the summary says while this window writes one. */
+let summaryRunningText = 'Writing summary…';
 
 const SUMMARY_FAILED = 'Couldn’t create the summary.';
 const SUMMARY_UNCHANGED = `${SUMMARY_FAILED} Your transcript is unchanged.`;
@@ -50,6 +52,7 @@ function showSummaryMessage(message, isError = false) {
 
   summaryEl.classList.add('is-empty');
   delete summaryEl.dataset.markdown;
+  delete summaryEl.dataset.unreadable;
   setPlaceholder(summaryEl, message, isError ? 'placeholder error' : 'placeholder');
   updateSummaryActionState();
 }
@@ -159,6 +162,7 @@ function renderSummaryMarkdown(markdown, options = {}) {
   }
 
   summaryEl.classList.remove('is-empty');
+  delete summaryEl.dataset.unreadable;
   if (markdown && markdown.trim()) {
     summaryEl.dataset.markdown = markdown;
     renderMarkdownInto(summaryEl, markdown, { aiLinkPolicy: true });
@@ -205,8 +209,9 @@ function updateSummaryActionState() {
 }
 
 /**
- * "Generate summary" stands where a missing summary will be, and is the Cancel there while this recording gets one,
- * also over an old one. "Regenerate summary" is in the menu, for a summary that is there.
+ * "Generate summary" stands where a missing summary will be, when there is a transcript to make it from. While this
+ * recording gets one it is the Cancel there, under a sentence, also over an old summary. "Regenerate summary" is in the
+ * menu, for a summary that is there.
  */
 function updateSummaryButtonPlaces() {
   const summaryEl = document.getElementById('meeting-summary');
@@ -215,12 +220,32 @@ function updateSummaryButtonPlaces() {
   if (!summaryEl || !generate || !regenerate) return;
   const hasSummary = Boolean(summaryEl.dataset?.markdown?.trim());
   const runningHere = Boolean(summaryGenerationMeetingId) && String(summaryGenerationMeetingId) === String(currentMeetingId);
-  const hidden = hasSummary && !runningHere;
+  const transcript = typeof currentMeetingTranscriptGate === 'undefined' || currentMeetingTranscriptGate.available;
+  const hidden = !runningHere && (hasSummary || !transcript || Boolean(summaryEl.dataset?.unreadable));
+  showSummaryRunning(generate, runningHere);
   if (hidden && !generate.hidden && document.activeElement === generate) {
     document.getElementById('history-summary-tab-btn').focus({ preventScroll: true });
   }
   generate.hidden = hidden;
   regenerate.hidden = !hasSummary || Boolean(summaryGenerationMeetingId);
+}
+
+/** The sentence over the Cancel of a summary that is written for the open recording. */
+function showSummaryRunning(button, running) {
+  const place = button.parentElement;
+  if (!place) return;
+  let note = place.querySelector('.summary-running-note');
+  if (!note) {
+    if (!running) return;
+    note = document.createElement('p');
+    note.className = 'summary-running-note';
+    note.setAttribute('role', 'status');
+    place.insertBefore(note, button);
+  }
+  const text = running ? summaryRunningText : '';
+  if (note.textContent !== text) note.textContent = text;
+  note.hidden = !running;
+  place.parentElement?.classList.toggle('is-summary-running', running);
 }
 
 function getSummaryButtonMeetingId(button) {
@@ -245,7 +270,6 @@ function restoreSummaryGenerationButton(button) {
   button.textContent = button.dataset.originalLabel || button.textContent || 'Generate summary';
   button.classList.remove('is-loading', 'summary-generation-active', 'is-cancelling');
   delete button.dataset.originalLabel;
-  delete button.dataset.hoverLabel;
   button.removeAttribute('aria-busy');
 }
 
@@ -298,14 +322,21 @@ function updateSummaryGenerationButtons() {
 
   updateSummaryButtonPlaces();
   for (const button of getSummaryGenerationButtons()) {
+    // The Cancel is the one of the recording it runs for. Another one only says why it cannot start now.
+    if (getSummaryButtonMeetingId(button) !== summaryGenerationMeetingId) {
+      restoreSummaryGenerationButton(button);
+      button.disabled = true;
+      button.title = 'Another summary is being written.';
+      continue;
+    }
     if (!button.dataset.originalLabel) {
       button.dataset.originalLabel = button.textContent;
     }
     button.textContent = view.label;
-    button.dataset.hoverLabel = view.hoverLabel || view.label;
     button.title = view.title || '';
-    button.disabled = getSummaryButtonMeetingId(button) !== summaryGenerationMeetingId || summaryGenerationCancelling;
+    button.disabled = summaryGenerationCancelling;
     button.setAttribute('aria-busy', view.ariaBusy ? 'true' : 'false');
+    button.classList.remove('btn-primary');
     button.classList.add('is-loading', 'summary-generation-active');
     button.classList.toggle('is-cancelling', summaryGenerationCancelling);
   }
@@ -643,6 +674,7 @@ async function generateSummaryForMeeting(meetingId) {
 
   summaryGenerationMeetingId = normalizedMeetingId;
   summaryGenerationCancelling = false;
+  summaryRunningText = 'Writing summary…';
   lastSummaryErrorEvent = null;
   const startedInSight = isRecordingViewShown();
   let meetingTitle = '';
@@ -715,7 +747,8 @@ async function generateSummaryForMeeting(meetingId) {
       await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.', { showTab: false });
       return;
     }
-    if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) showSummaryMessage(`Writing summary in ${policy.names[summaryLanguage]}…`);
+    summaryRunningText = `Writing summary in ${policy.names[summaryLanguage]}…`;
+    updateSummaryGenerationButtons();
     addLog(`Writing summary in ${policy.names[summaryLanguage]}…`);
     lastSummaryErrorEvent = null;
     const summaryProfileSelect = document.getElementById('summary-profile-select');

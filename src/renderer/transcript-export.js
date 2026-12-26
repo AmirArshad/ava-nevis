@@ -266,15 +266,21 @@ async function withStoredFailureCode(error, before) {
  * Every Retry of the page. When main answers that speaker names or edited text would be lost, the user is asked, and
  * the answer counts only for what main described. Returns null when nothing was started.
  */
+/** Recordings with a Retry of this window that has not answered. Its caller says how it failed. */
+const retriesAwaitingAnswer = new Set();
+
 async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy }) {
   const before = findMeetingById(meetingId);
   let replacementStamp = '';
   for (;;) {
     let result;
+    retriesAwaitingAnswer.add(String(meetingId));
     try {
       result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(meetingId, retry, replacementStamp));
     } catch (error) {
       throw await withStoredFailureCode(error, before);
+    } finally {
+      retriesAwaitingAnswer.delete(String(meetingId));
     }
     if (result?.code === 'TRANSCRIPT_NOT_READABLE') {
       showAppToast(result.error, 'error');

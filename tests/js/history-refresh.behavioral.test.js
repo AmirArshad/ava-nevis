@@ -92,6 +92,7 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
     inFlightQueueHistoryRefreshPromise: null,
     activeTranscriptExportContext: null,
     captionRetranscriptionIds: new Set(),
+    retriesAwaitingAnswer: new Set(),
     renderTranscriptExportRetranscribeState() {},
     addLog() {},
     setPlaceholder() {},

@@ -388,6 +388,20 @@ function reloadHistoryAfterFailure() {
   });
 }
 
+/** Where the end of a job is said to a screen reader, on every page. */
+let jobAnnouncer = null;
+
+/**
+ * Says once that a transcription ended or needs the person. A failure of a Retry that this window waits for has its
+ * own message, so it is not said here too.
+ */
+function announceJobOutcome(meetingId, status, jobTitle = '') {
+  const word = { ready: 'ready', failed: 'failed', waiting: 'needs attention' }[status];
+  const title = String(findMeetingById(meetingId)?.title || jobTitle || '').trim();
+  if (!jobAnnouncer || !word || !title || (status === 'failed' && retriesAwaitingAnswer.has(String(meetingId)))) return;
+  jobAnnouncer.textContent = `${title} ${word}`;
+}
+
 function showCompletionToast(job) {
   const toastEl = document.getElementById('activity-completion-toast');
   if (!toastEl || !job) {
@@ -534,7 +548,13 @@ function applyTranscriptionQueueState(payload) {
   }
   const jobs = Array.isArray(payload && payload.jobs) ? payload.jobs : [];
   const waitingForUser = (Array.isArray(payload?.waitingForUser) ? payload.waitingForUser : []).map(String);
-  const waitingChanged = waitingForUser.join() !== (transcriptionQueueState.waitingForUser || []).join();
+  const waitedBefore = transcriptionQueueState.waitingForUser || [];
+  const waitingChanged = waitingForUser.join() !== waitedBefore.join();
+  // A step of progress changes a row, and nothing of the open recording.
+  const statusOf = (list) => (list || []).find((job) => String(job.meetingId) === String(currentMeetingId))?.status || '';
+  const [before, after] = [statusOf(transcriptionQueueState.jobs), statusOf(jobs)];
+  // A job that just ended is shown from what is read then, not from the list as it was.
+  const paintsOpenRecording = waitingChanged || (before !== after && !['ready', 'failed', 'cancelled'].includes(after));
   transcriptionQueueState = {
     jobs,
     activeMeetingId: payload && payload.activeMeetingId ? String(payload.activeMeetingId) : null,
@@ -543,9 +563,10 @@ function applyTranscriptionQueueState(payload) {
     seq,
   };
   syncActivityPacingState(jobs);
+  waitingForUser.filter((id) => !waitedBefore.includes(id)).forEach((id) => announceJobOutcome(id, 'waiting'));
   renderActivityList();
   if (waitingChanged) renderMeetingList();
-  if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+  if (paintsOpenRecording && typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
     refreshCurrentMeetingAudioOnlyUI();
   }
   if (typeof syncCudaMigrationActivity === 'function') {
@@ -586,6 +607,7 @@ async function cancelActivityTranscription(meetingId) {
   }
   activityActionBusyMeetingId = id;
   renderActivityList();
+  refreshCurrentMeetingAudioOnlyUI();
   try {
     const result = await window.electronAPI.cancelPendingTranscription({ meetingId: id });
     if (!result || result.success === false) {
@@ -593,12 +615,16 @@ async function cancelActivityTranscription(meetingId) {
     } else {
       addLog('Transcription cancelled.', 'warning');
     }
+    invalidateMeetingDetailCache(id);
     await loadMeetingHistory();
+    // A recording that only waited has no job whose end would be shown.
+    if (String(currentMeetingId) === id) await refreshMeetingDetails(id);
   } catch (error) {
     addLog(`Cancel failed: ${error.message}`, 'error');
   } finally {
     activityActionBusyMeetingId = null;
     renderActivityList();
+    refreshCurrentMeetingAudioOnlyUI();
   }
 }
 
@@ -680,6 +706,11 @@ function setupQueueResumeButton() {
 }
 
 function setupQueueEvents() {
+  jobAnnouncer = document.createElement('p');
+  jobAnnouncer.className = 'sr-only';
+  jobAnnouncer.setAttribute('role', 'status');
+  document.body.appendChild(jobAnnouncer);
+
   registerCleanup(window.electronAPI.onTranscriptionProgress((data) => {
     // Payload remains a raw string (IPC contract). Attribute via activeMeetingId.
     const activeId = transcriptionQueueState.activeMeetingId;
@@ -719,9 +750,10 @@ function setupQueueEvents() {
           lastSeenTerminalTranscriptionStatuses.set(meetingId, status);
           invalidateMeetingDetailCache(meetingId);
           if (status === 'ready') showCompletionToast(job);
+          announceJobOutcome(meetingId, status, job.title);
           if (String(currentMeetingId) === meetingId) {
-            void refreshMeetingDetails(meetingId);
-          } else if (status === 'ready') {
+            void showFinishedTranscription(meetingId, status);
+          } else if (status === 'ready' && !isCapturing()) {
             prefetchReadyMeetingDetails(meetingId);
           }
         }
@@ -732,7 +764,10 @@ function setupQueueEvents() {
         }
       }
       if (hasNewTerminalTransition) {
-        loadMeetingHistory({ fromQueueEvent: true }).catch((error) => {
+        // The reason of a failure comes with the list. During a capture nothing else is read for the open recording.
+        loadMeetingHistory({ fromQueueEvent: true }).then(() => {
+          if (isCapturing()) refreshCurrentMeetingAudioOnlyUI();
+        }).catch((error) => {
           console.warn('Could not refresh history after queue-state update:', error);
         });
       }

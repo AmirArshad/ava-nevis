@@ -65,6 +65,12 @@ const answers = {
   },
   // Never ends, so that what the page shows while it runs can be looked at.
   retryTranscription: () => new Promise(() => {}),
+  cancelPendingTranscription: async ({ meetingId }) => {
+    Object.assign(library.get(meetingId), { transcriptionStatus: 'failed', transcriptionError: 'Transcription was cancelled.' });
+    return { success: true };
+  },
+  cancelSummaryGeneration: async () => ({ canceled: true }),
+  getTranscriptionEngineStatus: async () => ({ status: 'ready', adapterId: 'parakeet-onnx-windows-cpu-v1', device: 'cpu' }),
   deleteMeeting: async (id) => { library.delete(String(id)); return { success: true }; },
   getAiAddonStatus: async () => ({ features: { summary: MODEL }, summaryLibrary: { defaultModelId: MODEL.modelId, models: [MODEL] } }),
   generateSummary: (options) => new Promise((resolve) => {

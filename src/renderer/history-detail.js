@@ -4,6 +4,12 @@ let meetingDetailRequestEpoch = 0;
 let meetingSelectionRequestEpoch = 0;
 let activeHistoryDetailTab = 'transcript';
 let activeCitationHighlightTimer = null;
+/** Recordings whose transcription was started from the open recording and has not answered yet. */
+const panelTranscriptions = new Set();
+/** A press of "Transcribe" or "Retry transcription" that first asks an engine for its status. */
+let checkingRetryMeetingId = null;
+/** The open recording whose text is ready and not read yet, because a capture ran when it was finished. */
+let heldTranscriptId = null;
 
 function activateHistoryDetailTab(targetTab) {
   activeHistoryDetailTab = normalizeHistoryDetailTab(targetTab);
@@ -224,6 +230,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
     markOpenMeetingRow(item, item.dataset.id === targetId && !isBehindRecentlyDeleted());
   });
 
+  if (heldTranscriptId !== targetId) heldTranscriptId = null;
   currentMeetingId = targetId;
   markOpenActivityRow();
   updateSummaryLanguageCaptions(meeting);
@@ -257,7 +264,9 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   transcriptEl.classList.remove('markdown-body');
   clearHistorySpeakers();
   delete transcriptEl.dataset.markdown;
+  delete transcriptEl.dataset.unreadable;
   clearElement(transcriptEl);
+  document.getElementById('history-transcript-panel')?.classList.add('is-missing-transcript');
   renderSummaryMarkdown('');
   updateSummaryTagMismatchBanner(null);
   updateTranscriptActions(meeting, { loaded: false });
@@ -265,124 +274,213 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   activateHistoryDetailTab(activeHistoryDetailTab);
   const hasReadyPrefetch = typeof getFreshPrefetchedMeeting === 'function'
     && Boolean(getFreshPrefetchedMeeting(targetId, { consume: false }));
-  if (!hasReadyPrefetch) {
-    const loading = document.createElement('p');
-    loading.className = 'placeholder';
-    loading.textContent = 'Loading transcript…';
-    transcriptEl.appendChild(loading);
-  }
+  if (!hasReadyPrefetch) showTranscriptLoading();
   await refreshMeetingDetails(targetId);
+}
+
+/** While the recording is read, its sentence stands alone in the place of the transcript. */
+function showTranscriptLoading() {
+  const transcriptEl = document.getElementById('meeting-transcript');
+  const loading = document.createElement('p');
+  loading.className = 'placeholder';
+  loading.textContent = 'Loading transcript…';
+  transcriptEl.dataset.loading = 'true';
+  delete transcriptEl.dataset.unreadable;
+  delete transcriptEl.dataset.markdown;
+  clearElement(transcriptEl);
+  transcriptEl.appendChild(loading);
+  document.getElementById('history-transcript-panel')?.classList.add('is-loading-transcript', 'is-missing-transcript');
+}
+
+/** Reads the open recording again, because the person asked for it. */
+async function reloadOpenRecording(meetingId) {
+  heldTranscriptId = null;
+  invalidateMeetingDetailCache(meetingId);
+  keepTranscriptFocus(showTranscriptLoading);
+  await refreshMeetingDetails(meetingId);
+}
+
+/** Recording, or starting or ending a recording. Then nothing is read for the open recording without a click. */
+function isCapturing() {
+  return !['idle', 'initializing'].includes(recordingState);
+}
+
+/**
+ * Shows how the transcription of the open recording ended. A text that is finished during a capture waits for a
+ * click, or for the end of the capture.
+ */
+async function showFinishedTranscription(meetingId, status = 'ready') {
+  if (String(currentMeetingId) !== String(meetingId)) return;
+  if (!isCapturing()) {
+    await refreshMeetingDetails(String(meetingId));
+  } else if (status === 'ready') {
+    heldTranscriptId = String(meetingId);
+    refreshCurrentMeetingAudioOnlyUI();
+  }
+}
+
+/** Whether a transcription holds the recording: the queue's, one of this pane, or the resume at start-up. */
+function isTranscriptionRunning(meeting) {
+  const id = String(meeting?.id || '');
+  const job = (transcriptionQueueState.jobs || []).find((item) => String(item.meetingId) === id);
+  if (job?.status === 'queued' || job?.status === 'active') return true;
+  if (panelTranscriptions.has(id) || audioOnlyTranscriptionsInFlight.has(id)) return true;
+  if (job || meeting?.transcriptionStatus !== 'pending' || !resolveTranscriptionResumeAvailability(meeting).available
+    || waitsForTranscribe(meeting, getTranscriptionRetryContext())) return false;
+  // One that needs something first says so, and keeps its button.
+  const retry = getMeetingRetry(meeting);
+  return retry.available && !retry.setupNote;
+}
+
+/** A button of the transcript that goes away hands the focus to the next one there, or to the tab. */
+function keepTranscriptFocus(change) {
+  const panel = document.getElementById('history-transcript-panel');
+  const had = panel?.contains(document.activeElement) ? document.activeElement : null;
+  change();
+  if (!had || (had.isConnected !== false && had.checkVisibility?.() !== false)) return;
+  const next = [...panel.querySelectorAll('.transcript-state button')].find((button) => !button.disabled)
+    || document.getElementById(`history-${activeHistoryDetailTab}-tab-btn`);
+  next?.focus({ preventScroll: true });
+}
+
+/**
+ * The one piece that says what the transcript waits for, or why there is none: in its place, or above a kept one.
+ * The same words are not written again, so a focus on its button stays.
+ */
+function paintTranscriptPlace(meeting) {
+  const transcriptEl = document.getElementById('meeting-transcript');
+  if (!transcriptEl || !meeting || transcriptEl.dataset.loading) return;
+  const id = String(meeting.id);
+  const hasText = Boolean(transcriptEl.dataset.markdown);
+  const retryable = isMeetingTranscriptionRetryable(meeting);
+  const retry = retryable ? getMeetingRetry(meeting) : null;
+  const view = getTranscriptPlaceView(meeting, {
+    hasText,
+    running: isTranscriptionRunning(meeting),
+    held: heldTranscriptId === id,
+    unreadable: Boolean(transcriptEl.dataset.unreadable),
+    cancelling: activityActionBusyMeetingId === id,
+    notice: retryable ? getRetryNotice(meeting, retry) : null,
+    // A recording that this engine cannot take is explained, not reported as an error.
+    isError: retryable && retry.available && !isAudioOnlyMeeting(meeting) && meeting.transcriptionStatus === 'failed',
+  });
+  document.getElementById('history-transcript-panel')?.classList.toggle('is-missing-transcript', !hasText);
+  const children = [...transcriptEl.children];
+  const shown = children.find((child) => child.dataset.transcriptState !== undefined);
+  const says = view ? JSON.stringify([id, view]) : '';
+  if ((shown?.dataset.transcriptState || '') === says) return;
+  shown?.remove();
+  if (!view) return;
+  const box = createTranscriptState(id, view);
+  box.dataset.transcriptState = says;
+  // The sentence about a transcription that failed or did not start, as against what runs or could not be read.
+  if (view.isNotice) box.firstElementChild.dataset.retryNotice = 'true';
+  // Under a long transcript nobody would see it, and the advice about speakers stays first.
+  transcriptEl.insertBefore(box, children.find((child) => child !== shown && !child.classList.contains('recording-speaker-banner')) || null);
+}
+
+function createTranscriptState(meetingId, { message, details, action, isError }) {
+  const box = document.createElement('div');
+  box.className = 'transcript-state';
+  const sentence = document.createElement('p');
+  sentence.className = isError ? 'placeholder error' : 'placeholder';
+  sentence.textContent = message;
+  box.appendChild(sentence);
+  const disclosure = createErrorDetails(details);
+  if (disclosure) box.appendChild(disclosure);
+  if (!action) return box;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = action === 'Show transcript' || action === 'Try again' ? 'btn btn-small btn-primary' : 'btn btn-small';
+  button.textContent = action;
+  button.disabled = action === 'Cancelling…';
+  button.addEventListener('click', () => {
+    void (action === 'Cancel' ? cancelActivityTranscription : reloadOpenRecording)(meetingId);
+  });
+  box.appendChild(button);
+  return box;
 }
 
 async function refreshMeetingDetails(targetId) {
   const requestEpoch = ++meetingDetailRequestEpoch;
-  const transcriptEl = document.getElementById('meeting-transcript');
-  const retryBtn = document.getElementById('retry-transcription-btn');
+  const isLate = () => currentMeetingId !== targetId || requestEpoch !== meetingDetailRequestEpoch;
   try {
     const fullMeeting = typeof fetchMeetingDetailsCoalesced === 'function'
       ? await fetchMeetingDetailsCoalesced(targetId, { consumePrefetch: true })
       : await window.electronAPI.getMeeting(targetId);
 
-    if (!fullMeeting || currentMeetingId !== targetId || requestEpoch !== meetingDetailRequestEpoch) {
-      return fullMeeting || null;
-    }
-    applyTagPillView(
-      document.getElementById('meeting-tag-btn'),
-      document.getElementById('meeting-tag-btn-label'),
-      fullMeeting.tag,
-    );
-    updateSummaryLanguageCaptions(fullMeeting);
-    if (typeof renderRecordingFacts === 'function') renderRecordingFacts(fullMeeting);
-    updateTranscriptActions(fullMeeting);
-    applyHistoryRetryButtonState(retryBtn, fullMeeting);
-    clearElement(transcriptEl);
-
-    const retry = getMeetingRetry(fullMeeting);
-    // A pending recording whose language its engine cannot transcribe is
-    // skipped by startup resume, so it is never really "awaiting" anything.
-    const pendingStatus = fullMeeting.transcriptionStatus === 'pending';
-    const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(fullMeeting);
-    const pending = pendingStatus && resolveTranscriptionResumeAvailability(fullMeeting).available
-      && !waitsForTranscribe(fullMeeting, getTranscriptionRetryContext());
-    const transcript = String(fullMeeting.transcript || '');
-    if (hasMeetingTranscript(fullMeeting)) {
-      transcriptEl.dataset.markdown = transcript;
-      const segments = parseTranscriptMarkdownSegments(transcript, {}, { withoutHeader: true });
-      renderHistorySpeakers(fullMeeting, segments);
-      renderHistoryTranscriptMarkdown(transcriptEl, transcript, segments);
-    } else {
-      clearHistorySpeakers();
-      delete transcriptEl.dataset.markdown;
-      clearElement(transcriptEl);
-      if (!pendingStatus && !audioOnly) {
-        const empty = document.createElement('p');
-        empty.className = 'placeholder';
-        empty.textContent = 'No transcript available';
-        transcriptEl.appendChild(empty);
-      }
-    }
-    const keptTranscript = hasMeetingTranscript(fullMeeting) ? transcriptEl.firstElementChild : null;
-    // Under a long transcript nobody would see what the recording waits for, or why Retry transcription failed.
-    const addAboveTranscript = (element) => {
-      if (keptTranscript) transcriptEl.insertBefore(element, keptTranscript);
-      else transcriptEl.appendChild(element);
-    };
-    if (pending) {
-      const waiting = document.createElement('p');
-      waiting.className = 'placeholder'; waiting.textContent = 'Awaiting transcription';
-      waiting.dataset.awaitingTranscription = 'true';
-      addAboveTranscript(waiting);
-      const activity = document.createElement('button');
-      activity.type = 'button'; activity.className = 'btn btn-small'; activity.textContent = 'View on Home';
-      activity.dataset.awaitingTranscription = 'true';
-      activity.addEventListener('click', () => {
-        activateTab('record');
-        const row = activityListEl.querySelector(`.activity-row[data-meeting-id="${CSS.escape(targetId)}"]`);
-        const open = row?.querySelector('.activity-row-open');
-        if (open) { open.scrollIntoView({ block: 'nearest', behavior: getPreferredScrollBehavior() }); open.focus(); }
-      });
-      addAboveTranscript(activity);
-    }
-    renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
-    const retryRefused = isMeetingTranscriptionRetryable(fullMeeting) && !retry.available;
-    const retryNotice = isMeetingTranscriptionRetryable(fullMeeting) ? getRetryNotice(fullMeeting, retry) : null;
-    if (retryNotice?.message && (!pending || retryRefused || retry.setupNote)) {
-      const statusMessage = document.createElement('p');
-      // A recording that this engine cannot take is explained, not reported as an error.
-      statusMessage.className = (!audioOnly && !retryRefused && fullMeeting.transcriptionStatus === 'failed')
-        ? 'placeholder error'
-        : 'placeholder';
-      statusMessage.dataset.retryNotice = 'true';
-      addAboveTranscript(statusMessage);
-      showRetryNotice(statusMessage, retryNotice);
-    }
-    if (audioOnly || (isMeetingTranscriptionRetryable(fullMeeting) && retry.needsCheck)) {
-      void checkRetryEngines(retry.uncheckedEngines);
-    }
-
-    if (fullMeeting.summary) {
-      renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
-    } else {
-      showSummaryMessage(resolveEmptySummaryPlaceholderText(aiAddonStatusSnapshot));
-    }
-    updateSummaryTagMismatchBanner(fullMeeting);
+    if (isLate()) return fullMeeting || null;
+    if (!fullMeeting) throw new Error('Recording was not found.');
+    keepTranscriptFocus(() => drawMeetingDetails(targetId, fullMeeting));
     return fullMeeting;
   } catch (error) {
     console.error(`Failed to load meeting transcript: ${error.message}`);
-    if (currentMeetingId === targetId && requestEpoch === meetingDetailRequestEpoch) {
-      clearHistorySpeakers();
-      clearElement(transcriptEl);
-      delete transcriptEl.dataset.markdown;
-      const err = document.createElement('p');
-      err.className = 'placeholder error';
-      err.textContent = 'Failed to load transcript. The saved recording is still available above.';
-      transcriptEl.appendChild(err);
-      showSummaryMessage('Summary unavailable because this recording couldn’t load. Refresh History and try again.', true);
-    }
+    if (!isLate()) keepTranscriptFocus(drawUnreadableMeeting);
   } finally {
     restoreInlineTitleEditorFocus();
   }
+}
 
+/** Empties the place of the transcript for what was read, or for saying that it could not be. */
+function clearTranscriptPlace() {
+  const transcriptEl = document.getElementById('meeting-transcript');
+  delete transcriptEl.dataset.loading;
+  delete transcriptEl.dataset.unreadable;
+  delete transcriptEl.dataset.markdown;
+  clearElement(transcriptEl);
+  document.getElementById('history-transcript-panel')?.classList.remove('is-loading-transcript');
+  return transcriptEl;
+}
+
+function drawMeetingDetails(targetId, fullMeeting) {
+  if (heldTranscriptId === targetId) heldTranscriptId = null;
+  applyTagPillView(
+    document.getElementById('meeting-tag-btn'),
+    document.getElementById('meeting-tag-btn-label'),
+    fullMeeting.tag,
+  );
+  updateSummaryLanguageCaptions(fullMeeting);
+  if (typeof renderRecordingFacts === 'function') renderRecordingFacts(fullMeeting);
+  updateTranscriptActions(fullMeeting);
+  const transcriptEl = clearTranscriptPlace();
+
+  const transcript = String(fullMeeting.transcript || '');
+  if (hasMeetingTranscript(fullMeeting)) {
+    transcriptEl.dataset.markdown = transcript;
+    const segments = parseTranscriptMarkdownSegments(transcript, {}, { withoutHeader: true });
+    renderHistorySpeakers(fullMeeting, segments);
+    renderHistoryTranscriptMarkdown(transcriptEl, transcript, segments);
+  } else {
+    clearHistorySpeakers();
+  }
+  applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), fullMeeting);
+  paintTranscriptPlace(fullMeeting);
+  renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
+  if (isAudioOnlyMeeting(fullMeeting) || (isMeetingTranscriptionRetryable(fullMeeting) && getMeetingRetry(fullMeeting).needsCheck)) {
+    void checkRetryEngines(getMeetingRetry(fullMeeting).uncheckedEngines);
+  }
+
+  if (fullMeeting.summary) {
+    renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
+  } else {
+    showSummaryMessage(resolveEmptySummaryPlaceholderText(aiAddonStatusSnapshot));
+  }
+  updateSummaryTagMismatchBanner(fullMeeting);
+}
+
+function drawUnreadableMeeting() {
+  clearHistorySpeakers();
+  const transcriptEl = clearTranscriptPlace();
+  transcriptEl.dataset.unreadable = 'true';
+  const retryBtn = document.getElementById('retry-transcription-btn');
+  if (retryBtn) retryBtn.style.display = 'none';
+  const note = document.getElementById('retry-engine-note');
+  if (note) note.hidden = true;
+  paintTranscriptPlace(findMeetingById(currentMeetingId) || { id: currentMeetingId });
+  showSummaryMessage('Summary unavailable because this recording couldn’t load.', true);
+  const summaryEl = document.getElementById('meeting-summary');
+  if (summaryEl) summaryEl.dataset.unreadable = 'true';
+  updateSummaryActionState();
 }
 
 // Meeting id -> the move to the processor that a press was held back for. The page names it from then on.
@@ -486,44 +584,22 @@ function getRetryNotice(meeting, retry) {
   return getMeetingTranscriptionStatusView(meeting, getAudioOnlyTexts(meeting, retry));
 }
 
-/** Writes the sentence into its element, with the Details view after it. The same sentence stays as it is. */
-function showRetryNotice(noticeEl, { message, details }) {
-  if (noticeEl.textContent === message) return;
-  noticeEl.textContent = message;
-  noticeEl.parentElement.querySelector('.error-details')?.remove();
-  const view = createErrorDetails(details);
-  if (view) noticeEl.after(view);
-}
-
-// Updates only the Retry button and the sentence about it; the rest of the detail pane stays as is.
+// What a transcription changes in the open recording: the sentence, its button and the engine line. The rest stays.
 function refreshCurrentMeetingAudioOnlyUI() {
   const meeting = findMeetingById(currentMeetingId);
-  const retryBtn = document.getElementById('retry-transcription-btn');
-  // Outside audio-only recordings, a disabled button belongs to a Retry that runs.
-  if (!isMeetingTranscriptionRetryable(meeting) || (!isAudioOnlyMeeting(meeting) && retryBtn?.disabled)) {
-    return;
-  }
+  const transcriptEl = document.getElementById('meeting-transcript');
+  if (!meeting || !transcriptEl || transcriptEl.dataset.loading || transcriptEl.dataset.unreadable) return;
   if (!currentMeetingTranscriptGate.available) {
     updateTranscriptActions(meeting);
     refreshCurrentMeetingEmptySummaryPlaceholder();
   }
-  applyHistoryRetryButtonState(retryBtn, meeting);
-
-  const transcriptEl = document.getElementById('meeting-transcript');
-  let noticeEl = transcriptEl?.querySelector('[data-retry-notice="true"]');
-  // Only the status of both engines shows that a recording waits for the user, and it can come after the pane.
-  if (transcriptEl && waitsForTranscribe(meeting, getTranscriptionRetryContext())) {
-    for (const element of [...transcriptEl.children].filter((child) => child.dataset.awaitingTranscription)) {
-      if (noticeEl || element.tagName === 'BUTTON') {
-        element.remove();
-      } else {
-        delete element.dataset.awaitingTranscription;
-        element.dataset.retryNotice = 'true';
-        noticeEl = element;
-      }
+  keepTranscriptFocus(() => {
+    // While a press waits for an engine, its button stays as the press left it.
+    if (checkingRetryMeetingId !== String(meeting.id)) {
+      applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), meeting);
     }
-  }
-  if (noticeEl) showRetryNotice(noticeEl, getRetryNotice(meeting, getMeetingRetry(meeting)));
+    paintTranscriptPlace(meeting);
+  });
 }
 
 // ============================================================================
@@ -831,6 +907,8 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   const retry = retryable ? getMeetingRetry(meeting) : { available: false };
   const audioOnly = typeof isAudioOnlyMeeting === 'function'
     && (isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || '')));
+  const running = retryable && isTranscriptionRunning(meeting);
+  const hasText = typeof document !== 'undefined' && Boolean(document.getElementById('meeting-transcript')?.dataset.markdown);
   const view = typeof getHistoryRetryButtonView === 'function'
     ? getHistoryRetryButtonView(meeting, {
       retryAvailable: retry.available,
@@ -845,17 +923,18 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
       title: '',
       isAudioOnly: false,
     };
-  retryBtn.style.display = view.visible ? 'inline-flex' : 'none';
-  retryBtn.disabled = Boolean(view.disabled);
-  retryBtn.textContent = view.label;
+  // While a transcription runs, the place of the transcript has its Cancel. In the menu a disabled item is not shown.
+  // A text that is ready and waits to be shown needs no other button.
+  const held = retryable && heldTranscriptId === String(meeting.id);
+  const visible = view.visible && !held && !(running && !hasText);
+  retryBtn.style.display = visible ? 'inline-flex' : 'none';
+  retryBtn.disabled = Boolean(view.disabled || running);
+  retryBtn.textContent = panelTranscriptions.has(String(meeting.id)) ? 'Transcribing…' : view.label;
   retryBtn.title = view.title || '';
   const note = typeof document !== 'undefined' && document.getElementById('retry-engine-note');
   if (note) {
-    // The button of a first transcription names its engine, so the line says why the other buttons wait.
-    const text = isFirstTranscription(meeting) && !retry.setupNote
-      ? [currentMeetingTranscriptGate.reason, retry.note].filter(Boolean).join(' ')
-      : describeRetryEngine(retry);
-    note.textContent = view.visible && !audioOnly ? text : '';
+    const text = hasText ? describeRetryEngine(retry) : getMissingTranscriptLine(meeting, retry);
+    note.textContent = visible && !running ? text : '';
     note.hidden = !note.textContent;
   }
   // Without a transcript every other action is blocked, so transcription is the primary one.
@@ -866,6 +945,17 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   } else {
     retryBtn.removeAttribute?.('aria-busy');
   }
+}
+
+/** The line under the sentence of a missing transcript: the engine, or what has to be done first. */
+function getMissingTranscriptLine(meeting, retry) {
+  if (!retry.available) return '';
+  if (isAudioOnlyMeeting(meeting)) {
+    const { line } = getRetryNotice(meeting, retry);
+    return getAudioOnlyTranscriptionState(meeting) === 'ready' ? describeRetryEngine(retry) || line : line;
+  }
+  const named = isFirstTranscription(meeting) && retry.runLabel ? `Uses ${retry.runLabel}.` : '';
+  return describeRetryEngine(retry) || named;
 }
 
 async function retryMeetingTranscription() {
@@ -886,7 +976,9 @@ async function retryMeetingTranscription() {
   if (retry.needsCheck) {
     const shown = retry;
     if (retryBtn) retryBtn.disabled = true;
+    checkingRetryMeetingId = meetingId;
     await checkRetryEngines(retry.uncheckedEngines);
+    checkingRetryMeetingId = null;
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
@@ -911,17 +1003,9 @@ async function retryMeetingTranscription() {
       return;
     }
     audioOnlyTranscriptionsInFlight.add(meetingId);
-    refreshCurrentMeetingAudioOnlyUI();
-  } else if (retryBtn) {
-    retryBtn.disabled = true;
-    retryBtn.textContent = 'Transcribing…';
-    // In the menu nobody sees the button, so the line above the transcript says that it runs.
-    const note = document.getElementById('retry-engine-note');
-    if (note && retryBtn.getAttribute?.('role') === 'menuitem') {
-      note.textContent = 'Transcribing…';
-      note.hidden = false;
-    }
   }
+  panelTranscriptions.add(meetingId);
+  refreshCurrentMeetingAudioOnlyUI();
   addLog(`Transcribing ${meeting.title}${first ? '' : ' again'}${describeRetryRun(retry)}`);
 
   try {
@@ -929,6 +1013,7 @@ async function retryMeetingTranscription() {
       title: meeting.title, saveCopy: () => openTranscriptExportForMeeting(meetingId),
     });
     audioOnlyTranscriptionsInFlight.delete(meetingId);
+    panelTranscriptions.delete(meetingId);
     if (!result) return;
     addLog('Transcription completed.');
     if (result && result.diarization) {
@@ -940,20 +1025,18 @@ async function retryMeetingTranscription() {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
-    if (currentMeetingId !== null) await selectMeeting(currentMeetingId, { isRefresh: true });
+    await showFinishedTranscription(meetingId);
   } catch (error) {
+    panelTranscriptions.delete(meetingId);
     reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });
     if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {
       // The attempt may have replaced the audio-only marker; reload before enabling the button again.
       await loadMeetingHistory();
-      if (String(currentMeetingId) === meetingId) {
-        await refreshMeetingDetails(meetingId);
-      }
+      await showFinishedTranscription(meetingId, 'failed');
     }
   } finally {
-    if (retryBtn) {
-      applyHistoryRetryButtonState(retryBtn, findMeetingById(currentMeetingId) || meeting);
-    }
+    panelTranscriptions.delete(meetingId);
+    if (currentMeetingId !== null) refreshCurrentMeetingAudioOnlyUI();
   }
 }
 
@@ -1039,7 +1122,13 @@ function restorePlayerAfterFailedDelete(released) {
 /** Takes recordings that are really deleted out of the window: open recording, list and check marks. */
 function dropDeletedMeetings(ids) {
   const isDeleted = (id) => ids.some((deletedId) => meetingIdsEqual(id, deletedId));
+  let focusAfter = null;
   if (currentMeetingId && isDeleted(currentMeetingId)) {
+    // On Home the focus goes on to the row that takes the place of this one.
+    if (typeof recordingView !== 'undefined' && recordingView.place === 'record' && isRecordingViewShown() && isFocusOfOpenRecording()) {
+      const rows = [...activityListEl.querySelectorAll('.activity-row')];
+      focusAfter = rows.findIndex((row) => isDeleted(row.dataset.meetingId));
+    }
     // It may have been opened while the delete ran.
     forgetOpenRecording();
   }
@@ -1052,6 +1141,7 @@ function dropDeletedMeetings(ids) {
   if (typeof clearInFlightQueueHistoryRefresh === 'function') clearInFlightQueueHistoryRefresh();
   renderMeetingList();
   renderActivityList();
+  if (focusAfter !== null) focusHomeRow('', Math.max(0, focusAfter));
 }
 
 // Delete meeting
@@ -1119,4 +1209,8 @@ function setupHistoryDetailActions() {
   if (retryTranscriptionBtn) {
     retryTranscriptionBtn.addEventListener('click', retryMeetingTranscription);
   }
+
+  onRecordingStateChange(() => {
+    if (heldTranscriptId && !isCapturing()) void showFinishedTranscription(heldTranscriptId);
+  });
 }

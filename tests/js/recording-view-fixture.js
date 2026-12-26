@@ -31,8 +31,8 @@ app.whenReady().then(async () => {
     await Promise.all(Object.entries(journeys).map(async ([name, journey]) => {
       const win = new BrowserWindow({
         show: false,
-        width: 1280,
-        height: 900,
+        width: journey.size?.[0] || 1280,
+        height: journey.size?.[1] || 900,
         webPreferences: {
           backgroundThrottling: false, offscreen: true, contextIsolation: false, sandbox: false,
           preload: path.join(__dirname, 'recording-view-preload.js'),

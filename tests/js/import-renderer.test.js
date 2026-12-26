@@ -47,7 +47,7 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.equal(result.finalFocus, 'cap-play-btn');
   assert.match(result.diskMessage, /Not enough free disk space/); assert.equal(result.diskRetry, 'Try again');
   assert.equal(result.retryResult, 'Imported into History');
-  assert.match(result.placeholderText, /Awaiting transcription/);
+  assert.match(result.placeholderText, /Your transcript will appear here/);
   assert.doesNotMatch(result.placeholderText, /recording was saved successfully/);
   assert.equal(result.hasActivity, true); assert.match(result.previousText, /A previous transcript/);
   assert.equal(result.cancelChip, 'Cancelled'); assert.equal(result.rowFocus, 'new');

@@ -300,7 +300,9 @@ const KEPT = {
   ...MEETING, transcriptionStatus: 'failed', transcriptionError: 'ffmpeg failed', transcriptionRequest: { engine: 'parakeet', language: 'en' },
   transcript: '**[00:10 - 00:20]** **Speaker 1:**\nFirst.\n\n**[00:20 - 00:30]** **Speaker 1:**\nSecond.\n',
 };
-const kinds = (pane) => pane.children.map((child) => (child.dataset.retryNotice ? 'notice' : child.className));
+// What stands in the pane, with the parts of the block about a transcription in place of the block.
+const kinds = (pane) => pane.children.flatMap((child) => (child.className === 'transcript-state' ? child.children : [child]))
+  .map((child) => (child.dataset.retryNotice ? 'notice' : child.className));
 
 test('why a Retry transcription failed stands above the transcript that was kept', async () => {
   const view = await open({ meeting: KEPT });
@@ -311,8 +313,8 @@ test('why a Retry transcription failed stands above the transcript that was kept
   const notice = view.pane.children[0];
   view.run("meetings[0].transcriptionError = 'PARAKEET_NOT_INSTALLED'");
   view.page.refreshCurrentMeetingAudioOnlyUI();
-  assert.ok(view.pane.children[0] === notice);
-  assert.match(notice.textContent, /Parakeet v3 is not set up on this device/);
+  assert.equal(view.pane.children[0].className, notice.className, 'still first');
+  assert.match(view.pane.children[0].textContent, /Parakeet v3 is not set up on this device/);
   assert.equal(view.pane.querySelector('pre').textContent, 'PARAKEET_NOT_INSTALLED');
   assert.deepEqual(kinds(view.pane), ['notice', 'error-details', segment, segment]);
   view.run("meetings[0].transcriptionError = 'Cancelled by user'");
@@ -320,15 +322,15 @@ test('why a Retry transcription failed stands above the transcript that was kept
   assert.deepEqual(kinds(view.pane), ['notice', segment, segment]);
 
   const without = await open({ meeting: { ...KEPT, transcript: '' } });
-  assert.deepEqual(kinds(without.pane), ['placeholder', 'notice', 'error-details'], 'without a transcript it stays at the end');
+  assert.deepEqual(kinds(without.pane), ['notice', 'error-details'], 'without a transcript there is nothing else');
 });
 
 test('a citation and the followed segment are found under the reason that stands above them', async () => {
   const view = await open({ meeting: KEPT });
   const segments = view.pane.querySelectorAll('.history-transcript-segment');
   const jumps = [];
-  // Every place follows from what stands before it in the pane: the reason and its Details take 60 px each, a segment 100 px.
-  const heightOf = (node) => (segments.includes(node) ? 100 : 60);
+  // Every place follows from what stands before it in the pane: the reason and its Details take 120 px together, a segment 100 px.
+  const heightOf = (node) => (segments.includes(node) ? 100 : 120);
   const topOf = (node) => view.pane.children.slice(0, view.pane.children.indexOf(node)).reduce((sum, before) => sum + heightOf(before), 0);
   const scrolls = [];
   Object.assign(view.pane, {

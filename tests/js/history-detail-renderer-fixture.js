@@ -93,7 +93,7 @@ async function prepareSummaryCancellation() {
   return {
     disabled: button.disabled,
     className: button.className,
-    hoverLabel: button.dataset.hoverLabel || '',
+    label: button.textContent.trim(),
     pointerEvents: getComputedStyle(button).pointerEvents,
     color: getComputedStyle(button).color,
     afterContent: getComputedStyle(button, '::after').content,
@@ -121,9 +121,9 @@ function hitTargetAt(x, y) {
   };
 }
 
-function hoverLabelContent() {
+function hoveredLabel() {
   const button = document.getElementById('generate-summary-btn');
-  return getComputedStyle(button, '::after').content;
+  return { text: button.textContent.trim(), size: getComputedStyle(button).fontSize };
 }
 
 function cancellingStyle() {
@@ -377,7 +377,7 @@ app.whenReady().then(async () => {
       window.__prepareSummaryCancellation = ${prepareSummaryCancellation.toString()};
       window.__buttonCenter = ${buttonCenter.toString()};
       window.__hitTargetAt = ${hitTargetAt.toString()};
-      window.__hoverLabelContent = ${hoverLabelContent.toString()};
+      window.__hoveredLabel = ${hoveredLabel.toString()};
       window.__cancellingStyle = ${cancellingStyle.toString()};
       window.__installLoadingStyle = ${installLoadingStyle.toString()};
       window.__settle = ${settle.toString()};
@@ -423,7 +423,7 @@ app.whenReady().then(async () => {
       }
       check();
     })`, true);
-    result.hoverAfter = await win.webContents.executeJavaScript('window.__hoverLabelContent()', true);
+    result.hoverAfter = await win.webContents.executeJavaScript('window.__hoveredLabel()', true);
     await pointerAt('mousePressed', center, 1);
     await pointerAt('mouseReleased', center, 1);
     result.cancelCalls = await win.webContents.executeJavaScript('window.__cancelCalls', true);
