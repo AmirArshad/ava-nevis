@@ -4,6 +4,7 @@
   "createAiAddonIpc.checkAiAddonSetupStatus",
   "createAiAddonIpc.resourcesPath",
   "createAiComputeQueue.actionQueue",
+  "createAudioImportService.conversion",
   "createGpuRuntimeService.arch",
   "createGpuRuntimeService.detectSystemCuda",
   "createGpuRuntimeService.execFileSyncFn",
