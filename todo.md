@@ -573,16 +573,38 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 
 ### v0.5.5 — Parity with the iPhone and iPad app
 
-Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. Not started. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
+Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. The first group, **Nothing is lost silently**, was built on `2026-12-26` on `release/0.5.5`; the rest is not started. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
 
 **Nothing is lost silently**
 
-- [ ] **Ask before a new transcript removes speaker names or edited text.** Today **Re-transcribe from audio** in the export window replaces both without a question.
-- [ ] **Discard asks clearly and works on a full disk.** Today both the button and the way out of the question can read "Cancel".
-- [ ] **Audio is never deleted only because its capture index is missing,** and macOS forces the saved file fully to disk before the raw audio goes.
+- [x] **Ask before a new transcript removes speaker names or edited text.** Done `2026-12-26`: `0f2b3767`, `60058810`, with the shared question in `ef14e905`. Every Retry asks first when names or edited text would go, with **Cancel**, **Save a copy first** and **Replace transcript**; a change during the job fails the attempt and keeps what was there. A recording without a stored hash of its transcript only asks for speaker names, because an edit cannot be told there.
+- [x] **Discard asks clearly and works on a full disk.** Done `2026-12-26`: `dd604eb3`, `47465755`, `1dd66e01`, `c43587dc`, `8fdaaa01`, `f9563e9b`, `1dae6c04`. The question is in the page, starts on **Keep recording** and never touches a recording that has ended. A discard on a real full volume waits for Phase 6.
+- [ ] **Audio is never deleted only because its capture index is missing,** and macOS forces the saved file fully to disk before the raw audio goes. The macOS half is built (`9c9c4f66`, `2026-12-26`) with the system call replaced in its tests. **Owed on a Mac:** that `F_FULLFSYNC` is accepted for the file and its folder on APFS, and what it adds to Stop.
 - [ ] **A delete takes the whole recording.** A file of the same name in another format can bring a deleted recording back at the next scan *(from reading)*. Say when a file is still in use, and that Chat answers keep what they quoted.
-- [ ] **Limits on imported audio:** sample rate, length, output size and free space. A small file that claims a false sample rate can grow a thousandfold.
-- [ ] **Subtitle export is valid for any text.** One pass turns `--->` into `-->`, which breaks WebVTT and SRT, and WebVTT needs `&` and `<` escaped (`src/renderer/subtitle-export-helpers.js`). Moved here from `v0.6.0`.
+- [x] **Limits on imported audio:** sample rate, length, output size and free space. Done `2026-12-26`: `7301b7cf`. A 4 KB WAV that claims 1 Hz is refused in the running app and leaves nothing behind. A WAV whose header has no usable length now imports as far as it goes. The tests ran with the Windows FFmpeg only.
+- [x] **Subtitle export is valid for any text.** Done `2026-12-26`: `6aa72014`. Moved here from `v0.6.0`.
+- [x] **The scan leaves empty files out and reports two names that differ only in case** where the disk does not tell them apart. Done `2026-12-26`: `d89b3bc3`. The scan reply names what it left out (`leftOut`); showing it is part of **Needs attention**.
+- [x] **Fields of a record that this version does not know survive every write.** Done `2026-12-26`: `e212d104`, a test only. `transcriptionRequest` and `transcriptionResult` are replaced whole, as before.
+
+**Gate of this group (`2026-12-26`).** Built on Windows; nothing here ran on macOS or Linux yet.
+
+- **Reviews:** two, by a reviewer that had not seen the work. The first found no serious fault and six small ones. Four are fixed with a test each (`1dd66e01`, `8fdaaa01`, `f9563e9b`, `befeb809`), one is a known limit below, and the fix for the fifth was taken back: the second review showed that it could delete text a person changed while a Retry ran, on recordings without a stored hash (`60058810`, with those sequences as tests). The second review found three more small faults, fixed in `c43587dc`, `325099e2` and `1dae6c04`.
+- **In the running app** (a test profile, Windows): a 4 KB WAV that claims 1 Hz is refused and leaves nothing; a real clip imports and is transcribed; the question before a replacement comes, **Cancel** changes nothing, **Replace transcript** commits, and a change during the job fails the attempt and keeps the text; Discard asks, **Keep recording** keeps, **Discard recording** removes the capture, and a restart offers nothing. The discard used desktop audio only.
+- **Wording and look:** every new text had one pass for length, and the two questions and the export notice one look at the built screens. Both questions are new and were built without the pictures of the design step; compare them when those exist.
+- **Full suite on the final code** (Windows, `1dae6c04`): JavaScript 3,492 tests, 3,469 passed, 22 skipped, 1 failed; Python 4,060 passed, 81 skipped; both syntax checks clean. The one failure is `tests/js/summary-weekday-names.test.js` (the Punjabi name for Saturday). This group did not touch it: it compares with the `Intl` data of the Node that runs it, and the build machine had Node 22 while the hosted checks use Node 24.
+
+**Found in this group and not fixed.**
+
+- [ ] **Mac check of the full flush** (see the item above): `F_FULLFSYNC` on APFS for the file and its folder, and the time it adds to Stop.
+- [ ] **Import limits and the scan with the macOS and Linux FFmpeg and on a disk that tells case apart.** The tests ran on Windows only.
+- [ ] **A cut-off WAV whose `fact` chunk still states a length** (32-bit float, A-law) is refused as not decodable, as before. Cut-off 8-, 16- and 24-bit PCM imports as far as it goes.
+- [ ] **A Retry fails when the recording changed during the job in a way that loses nothing,** such as a name that was cleared or an old transcript file that was removed. The next Retry works. Accepting it needs to know that text was not edited, which is not known without a stored hash.
+- [ ] **A transcript without a stored hash is replaced without a question** when it has no speaker names: an old recording, or one a scan found with a hand-written `.md`. An edit cannot be told there. Storing a hash for such a recording changes what is stored, so it belongs to the later group.
+- [ ] **A discard that fails is offered for recovery at the next start.** The message names the folder. Hiding it would also hide audio that may be wanted; decide with **Needs attention**.
+- [ ] **Closing the window during a discard asks as if a recording were still running** (`src/main/recording-presence-service.js`, from before this group).
+- [ ] **Three names for one action:** History says "Retry transcription", the export window "Re-transcribe from audio", and the messages "Select Retry". The export window also logs "Re-transcribing…" before its question.
+- [ ] **The History button reads "Export (TXT, MD, SRT, VTT)"** and leaves out JSON, which the window offers.
+- [ ] **A capture folder that is being copied back from a backup, manifest first,** could be removed by a scan in that moment, since a folder with a manifest and no audio file now counts as the rest of a discard. Not seen; from reading.
 
 **Recently Deleted and Needs attention**
 
@@ -594,7 +616,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **Recording time left,** counting the space that Stop needs, and a visible warning.
 - [ ] **A one-time note before the first recording** that other people may need to agree to being recorded, also shown once to people who already use the app. Decided by the owner on `2026-12-25`.
 - [ ] **A switch in Settings for the automatic update check.** The check stays on by default. Decided by the owner on `2026-12-25`.
-- [ ] **Read caption files whose engine is `apple-speech`** (reading only), so subtitles export for a recording that the mobile app transcribed. Brought forward from `v0.6.0` by the owner on `2026-12-25`.
+- [x] **Read caption files whose engine is `apple-speech`** (reading only), so subtitles export for a recording that the mobile app transcribed. Done `2026-12-26`: `6aa72014`. Reading accepts any well-formed engine name; writing stays strict. Brought forward from `v0.6.0` by the owner on `2026-12-25`.
 - [ ] **Say what happened after Stop or Discard,** also for audio only. Today that goes to a closed log.
 
 **Interface.** The desktop keeps its own identity: the rail, coal and slate surfaces, hairlines, lilac accent, monospaced times and the capsule-bar visualizer stay. Each item needs a short design check against the brand before code. The first ones moved here from `v0.6.0`.
@@ -637,7 +659,7 @@ See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery 
 - [ ] **v0.5.5** — [parity with the iPhone and iPad app](#v055--parity-with-the-iphone-and-ipad-app).
 - [ ] **v0.6.0** — private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
   - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released together with it. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
-  - [ ] Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
+  - [x] *Done in `v0.5.5` on `2026-12-26` (`6aa72014`).* Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
 - [ ] **v0.6.5** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
   - [ ] **Upgrade all components after an app update** — on the first launch after an update, one window offers **Upgrade All Components** instead of a separate Repair for each add-on.
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
