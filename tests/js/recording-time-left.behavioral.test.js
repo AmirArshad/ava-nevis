@@ -303,6 +303,32 @@ test('Stop, Discard, an end by itself and a failed start leave no number behind'
   assert.deepEqual([failed.head(), failed.requests.length, failed.delays()], ['', 2, [60000]]);
 });
 
+test('after a recording that failed because storage is full, only an answer from after it gives the time before the next start', async () => {
+  const shortage = { code: 'RECORDER_EXITED', message: 'Broken pipe', storageFull: true, audioSafe: true, bytesToFree: 4 * 1024 ** 3 };
+  const ways = {
+    'it ended by itself': (page) => page.send.onRecordingFailed({ sessionId: 4, ...shortage }),
+    'Stop failed': (page) => {
+      page.page.electronAPI.stopRecording = async () => ({ success: false, ...shortage });
+      return page.page.stopRecording();
+    },
+  };
+  for (const [name, end, late] of Object.entries(ways).flatMap(([way, run]) => [during(7100), before(7100)].map((reply) => [way, run, reply]))) {
+    const page = await showing('recording', during(7200));
+    // The next question is still open when the recording ends.
+    await page.tick();
+    assert.deepEqual([page.head(), page.requests.length], ['About 2 hours left', 2], name);
+    await end(page);
+    await settle();
+    assert.deepEqual([page.stored(), page.head(), page.requests.length], ['idle', '', 3], name);
+    assert.match(page.alert(), /^Recording not saved\. The audio is safe on this computer\./, name);
+    await page.answer(late, 1);
+    assert.equal(page.head(), '', `${name}: the answer from before the end`);
+    await page.answer(before(30, { level: 'critical' }));
+    assert.equal(page.head(), 'Less than a minute left', name);
+    assert.match(page.alert(), /^Recording not saved\./, `${name}: the notice stays`);
+  }
+});
+
 test('every state before a recording keeps the time from before it, and a discard there ends it', async () => {
   const BEFORE_RECORDING = ['starting', 'countdown', 'initializing'];
   const page = await showing('idle', before(7200));
