@@ -157,10 +157,10 @@ test('tag popover flips and clamps against the viewport and cancels queued focus
     requestAnimationFrame: (callback) => animationFrames.push(callback),
   };
   loadRendererFunctions(context, [['function closeActiveTagPopover(', '\nfunction renderRecordingTagControl(']]);
-  context.toggleTagPickerPopover({ triggerBtn, popoverEl, activityMeetingId: '1' });
+  context.toggleTagPickerPopover({ triggerBtn, popoverEl });
   assert.equal(popoverEl.style.left, '148px');
   assert.equal(popoverEl.style.top, '134px');
-  assert.equal(context.activeOpenTagPopover.activityMeetingId, '1');
+  assert.equal(context.activeOpenTagPopover.popoverEl, popoverEl);
   context.closeActiveTagPopover();
   for (const callback of animationFrames) callback();
   assert.equal(popoverEl.hidden, true);

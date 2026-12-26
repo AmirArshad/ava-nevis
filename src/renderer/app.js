@@ -37,7 +37,6 @@ const {
   buildCompletionToastView,
   buildBackgroundTranscriptionTipView,
   buildSoftQueueDepthWarningView,
-  resolveActivityRenameCommit,
 } = window.transcriptionActivityHelpers;
 const {
   ENGINE_PARAKEET = 'parakeet',
@@ -337,8 +336,6 @@ let lastStopProgressMessage = '';
 let transcriptionQueueState = { jobs: [], activeMeetingId: null, busyCount: 0, waitingForUser: [], seq: 0 };
 /** meetingId → last-seen terminal status; used to reload History only on new transitions. */
 let lastSeenTerminalTranscriptionStatuses = new Map();
-/** Activity-row inline rename (Electron does not support window.prompt). */
-let activityRenameMeetingId = null;
 let countdownValue = 3;
 let recordingStartTime = null;
 let activeRecordingSessionId = null;

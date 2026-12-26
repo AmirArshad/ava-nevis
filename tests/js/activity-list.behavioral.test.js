@@ -2,39 +2,46 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { loadRendererPage, plain } = require('./renderer-page-helpers');
 
-const MEETING = { id: '7', title: 'Standup', tag: 'lecture', transcriptionStatus: 'completed' };
-const SPIES = ['commitActivityRename', 'cancelActivityRename', 'beginActivityRename', 'deleteActivityMeeting', 'cancelActivityTranscription',
-  'retryActivityTranscription', 'openMeetingInHistory', 'openHistorySpeakerNames', 'toggleTagPickerPopover', 'closeActiveTagPopover',
-  'commitMeetingTagChange', 'focusActivityRenameInput', 'activateTab'];
+const MEETING = {
+  id: '7', title: 'Standup', date: '2026-01-05T09:30:00', duration: '2:05', transcriptionStatus: 'completed',
+};
+const SPIES = ['cancelActivityTranscription', 'retryActivityTranscription', 'openMeetingInHistory', 'activateTabAndFocusHeading', 'activateTab'];
 const REFRESH = ['updateResumePendingBanner', 'refreshIdleStatusPill', 'updateSoftQueueDepthWarning', 'updateBackgroundTranscriptionTip', 'restoreInlineTitleEditorFocus'];
 
-/** One activity list. `jobs` are queue jobs; a meeting without a job shows as its own status. */
+/** One list. `jobs` are queue jobs; a meeting without a job shows as its own status. */
 function list({ jobs = [], meetings = [MEETING], missing, ...variables } = {}) {
   const calls = [];
   const loaded = loadRendererPage({ missing });
   const { page, byId } = loaded;
-  loaded.set({ recordingState: 'idle', meetings, transcriptionQueueState: { seq: 1, jobs, queued: jobs.length }, ...variables });
-  for (const name of [...SPIES, ...REFRESH]) page[name] = (...args) => { calls.push([name, ...args.map((arg) => (typeof arg === 'object' ? 'options' : arg))]); };
+  loaded.set({ recordingState: 'idle', meetings, transcriptionQueueState: { seq: 1, jobs }, ...variables });
+  for (const name of [...SPIES, ...REFRESH]) page[name] = (...args) => { calls.push([name, ...args]); };
   loaded.set({ triggerAudioImportFromUi: (_, options) => calls.push(['triggerAudioImportFromUi', plain(options)]) });
   page.renderActivityList();
   const listEl = byId('activity-list');
+  const rows = () => listEl.querySelectorAll('.activity-row');
   return {
-    ...loaded, calls, listEl,
-    rows: () => listEl.children,
+    ...loaded, calls, listEl, rows,
+    row: (id) => rows().find((item) => item.dataset.meetingId === id),
     find: (selector) => listEl.querySelector(selector),
-    buttons: () => listEl.querySelectorAll('.activity-row-actions')[0]?.children || [],
     button: (label) => listEl.querySelectorAll('button').find((item) => item.textContent === label),
+    draw: (values = {}) => { loaded.set(values); page.renderActivityList(); },
+    queue: (nextJobs) => { loaded.set({ transcriptionQueueState: { seq: 2, jobs: nextJobs } }); page.renderActivityList(); },
   };
 }
 
 const job = (status, extra = {}) => ({ meetingId: '7', title: 'Standup', status, ...extra });
+const other = (id, extra = {}) => ({ ...MEETING, id, title: `Recording ${id}`, ...extra });
+const opener = (row) => row.querySelector('.activity-row-open');
+const action = (row) => row.querySelector('.activity-row-action');
 
-test('an empty activity list offers the import and refreshes what depends on the queue', () => {
-  const { listEl, calls, set, byId } = list({ meetings: [] });
+test('an empty list says how to get a recording, offers the import and refreshes what depends on the queue', () => {
+  const view = list({ meetings: [] });
+  const { listEl, calls, set, byId } = view;
   assert.equal(listEl.children[0].id, 'activity-empty');
-  assert.ok(listEl.children[0].textContent);
+  assert.equal(listEl.children[0].textContent, 'Start a recording above or import a file to see it here.');
+  assert.equal(view.button('Show all in History'), undefined);
   assert.deepEqual(calls.map(([name]) => name), REFRESH);
   calls.length = 0;
   listEl.children[1].click();
@@ -44,262 +51,197 @@ test('an empty activity list offers the import and refreshes what depends on the
   listEl.children[1].click();
   assert.deepEqual(calls, [['triggerAudioImportFromUi', { openHistory: true }], ['activateTab', 'history']]);
   assert.equal(clicked, 1);
+  view.draw({ meetings: [MEETING] });
+  assert.equal(view.find('#activity-empty'), null);
+  assert.equal(view.rows().length, 1);
   assert.deepEqual(list({ missing: ['activity-list'] }).calls, [], 'a page without the list does nothing');
 });
 
-test('each job state gives a row its class, chip and buttons, and each button does its own thing', () => {
-  const stopped = (label) => `${label}: the click must not also open the recording`;
-  const expected = {
-    Rename: ['beginActivityRename', '7', 'Standup'], Delete: ['deleteActivityMeeting', '7', 'Standup'], Cancel: ['cancelActivityTranscription', '7'],
-    'Retry transcription': ['retryActivityTranscription', '7'], 'Open in History': ['openMeetingInHistory', '7'], 'Name speakers': ['openHistorySpeakerNames', '7'],
-  };
+test('each row opens its recording and has at most one button for its transcription', () => {
   const table = [
-    [[job('active', { phase: 'transcribing' })], 'pending', 'activity-row is-active', ['Rename', 'Delete', 'Cancel'], false],
-    [[job('queued')], 'pending', 'activity-row', ['Rename', 'Delete', 'Cancel'], false],
-    [[job('failed')], 'failed', 'activity-row is-failed', ['Rename', 'Delete', 'Retry transcription', 'Open in History'], true],
-    [[job('ready', { speakerCount: 2 })], 'completed', 'activity-row is-ready', ['Rename', 'Delete', 'Open in History', 'Name speakers'], true],
-    [[job('ready')], 'completed', 'activity-row is-ready', ['Rename', 'Delete', 'Open in History'], true],
+    [[job('active', { phase: 'transcribing' })], 'pending', 'activity-row', 'Cancel', 'cancelActivityTranscription'],
+    [[job('queued')], 'pending', 'activity-row', 'Cancel', 'cancelActivityTranscription'],
+    [[job('failed')], 'failed', 'activity-row is-failed', 'Retry transcription', 'retryActivityTranscription'],
+    [[job('cancelled')], 'failed', 'activity-row is-failed', 'Retry transcription', 'retryActivityTranscription'],
+    [[job('ready', { speakerCount: 2 })], 'completed', 'activity-row', null],
+    [[], 'completed', 'activity-row', null],
   ];
-  for (const [jobs, transcriptionStatus, className, labels, opens] of table) {
-    const { rows, buttons, calls } = list({ jobs, meetings: [{ ...MEETING, transcriptionStatus }] });
-    const name = `${jobs[0].status} ${jobs[0].speakerCount || ''}`;
-    assert.equal(rows().length, 1, name);
-    const [row] = rows();
+  for (const [jobs, transcriptionStatus, className, label, called] of table) {
+    const view = list({ jobs, meetings: [{ ...MEETING, transcriptionStatus }] });
+    const name = `${jobs[0]?.status || 'no job'} ${transcriptionStatus}`;
+    const [row] = view.rows();
     assert.equal(row.className, className, name);
-    assert.deepEqual(buttons().map((button) => button.textContent), labels, name);
-    calls.length = 0;
-    for (const button of buttons()) {
-      assert.equal(button.click().stopped, true, stopped(button.textContent));
-      assert.deepEqual(calls.pop(), expected[button.textContent], name);
-    }
-    row.click();
-    assert.deepEqual(calls, opens ? [['openMeetingInHistory', '7']] : [], name);
-    assert.equal(row.style.cursor, opens ? 'pointer' : undefined, name);
+    assert.deepEqual(row.querySelectorAll('button').map((item) => item.textContent).slice(1), label ? [label] : [], name);
+    view.calls.length = 0;
+    opener(row).click();
+    action(row)?.click();
+    assert.deepEqual(view.calls, [['openMeetingInHistory', '7'], ...(label ? [[called, '7']] : [])], name);
   }
 });
 
-test('speakers known from the saved recording also offer Name speakers', () => {
-  const ai = { diarization: { speakerCount: 2 } };
-  assert.ok(list({ jobs: [job('ready')], meetings: [{ ...MEETING, ai }] }).button('Name speakers'));
+test('a recording that waits for the user offers Transcribe, and a busy row says that it cancels', () => {
+  const { page } = list();
+  const label = (extra) => action(page.createActivityRow({
+    meetingId: '7', title: 'Standup', status: 'waits_for_user', actions: ['retry'], ...extra,
+  })).textContent;
+  assert.deepEqual([label(), label({ hasTranscript: true })], ['Transcribe', 'Retry transcription']);
+  const busy = list({ jobs: [job('active')], activityActionBusyMeetingId: '7' });
+  assert.deepEqual([action(busy.rows()[0]).textContent, action(busy.rows()[0]).disabled], ['Cancelling…', true]);
 });
 
-test('a busy row disables its buttons and says what it does', () => {
-  const failed = list({ jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }], activityActionBusyMeetingId: '7' });
-  assert.deepEqual(failed.buttons().map((button) => [button.textContent, button.disabled]),
-    [['Rename', true], ['Deleting…', true], ['Retry transcription', true], ['Open in History', false]],
-    'a rename or a delete runs, and not a transcription');
-  const active = list({ jobs: [job('active')], activityActionBusyMeetingId: '7' });
-  assert.deepEqual(active.buttons().map((button) => [button.textContent, button.disabled]), [['Rename', true], ['Deleting…', true], ['Cancelling…', true]]);
+test('the row button says the title, chip, day, length, and shows the same', () => {
+  const view = list({ jobs: [job('ready')], meetings: [{ ...MEETING, title: 'گزارش جلسه' }] });
+  const [row] = view.rows();
+  assert.equal(opener(row).getAttribute('aria-label'), 'گزارش جلسه, Ready, 5 Jan 2026 · 09:30, 2:05'
+    .replace(' 2026', new Date().getFullYear() === 2026 ? '' : ' 2026'));
+  assert.equal(opener(row).title, 'گزارش جلسه');
+  assert.equal(row.querySelector('.activity-row-title').getAttribute('dir'), 'auto');
+  const [finished] = list({ meetings: [{ ...MEETING, duration: '0:00', date: '' }] }).rows();
+  assert.deepEqual([opener(finished).getAttribute('aria-label'), finished.querySelector('.activity-row-meta').children.length],
+    ['Standup', 0]);
 });
 
-test('the rename form replaces the title and keeps one draft', () => {
-  const { page, find, buttons, button, calls, run, rows } = list({
-    jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }], activityRenameMeetingId: '7', activityRenameDraft: 'Draft',
-  });
-  const form = find('.activity-rename-form');
-  const input = find('.activity-rename-input');
-  assert.equal(find('.activity-row-title'), null);
-  assert.deepEqual([input.value, input.maxLength, input.disabled], ['Draft', 120, false]);
-  assert.deepEqual(buttons().map((item) => [item.textContent, item.disabled]), [['Delete', true], ['Retry transcription', true], ['Open in History', true]]);
-  calls.length = 0;
-  input.value = 'New title';
-  input.fire('input');
-  assert.equal(run('activityRenameDraft'), 'New title');
-  assert.equal(form.fire('click').stopped, true);
-  const submit = form.fire('submit');
-  assert.deepEqual([submit.defaultPrevented, submit.stopped, calls.splice(0)], [true, true, [['commitActivityRename', '7']]]);
-  form.fire('focusout', { relatedTarget: button('Save') });
-  assert.deepEqual(calls, [], 'moving inside the form does not save');
-  form.fire('focusout', { relatedTarget: page.document.body });
-  form.fire('focusout', { relatedTarget: null });
-  assert.deepEqual(calls.splice(0), [['commitActivityRename', '7'], ['commitActivityRename', '7']]);
-  assert.equal(input.fire('keydown', { key: 'a' }).defaultPrevented, false);
-  assert.equal(input.fire('keydown', { key: 'Escape' }).defaultPrevented, true);
-  const cancel = button('Cancel').click();
-  assert.deepEqual([cancel.defaultPrevented, cancel.stopped], [true, true]);
-  assert.deepEqual(calls.splice(0), [['cancelActivityRename'], ['cancelActivityRename']]);
-  rows()[0].click();
-  assert.deepEqual(calls, [], 'a row being renamed does not open');
-  const busy = list({ jobs: [job('failed')], activityRenameMeetingId: '7', activityActionBusyMeetingId: '7' });
-  assert.deepEqual([busy.button('Saving…').disabled, busy.button('Cancel').disabled, busy.find('.activity-rename-input').disabled], [true, true, true]);
-});
-
-test('the tag button opens the picker for its own recording', async () => {
-  const { find, page, calls } = list({ jobs: [job('active')] });
-  const trigger = find('.activity-tag-btn');
-  const popover = find('.recording-tag-popover');
-  assert.equal(popover.hidden, true);
-  assert.equal(popover.getAttribute('aria-label'), 'Tag for Standup');
-  let options;
-  page.toggleTagPickerPopover = (value) => { options = value; };
-  assert.equal(trigger.click().stopped, true);
-  assert.deepEqual([options.triggerBtn === trigger, options.popoverEl === popover, options.activityMeetingId, options.currentTag],
-    [true, true, '7', 'lecture']);
-  calls.length = 0;
-  await options.onSelect('podcast');
-  assert.deepEqual(calls, [['commitMeetingTagChange', '7', 'podcast']]);
-  assert.equal(list({ jobs: [job('active')], meetings: [] }).find('.activity-tag-btn'), null, 'no saved recording, no tag');
-});
-
-test('an open tag picker of the list closes before the list is cleared and opens again on the same recording', () => {
-  const loaded = list({ jobs: [job('active'), job('queued', { meetingId: '8' })], meetings: [MEETING, { ...MEETING, id: '8' }] });
-  const { page, set, listEl } = loaded;
-  const events = [];
-  page.closeActiveTagPopover = () => events.push(['close', listEl.children.length]);
-  page.toggleTagPickerPopover = ({ activityMeetingId, popoverEl, triggerBtn, currentTag, onSelect }) => {
-    // The picker opens inside its anchor, before the row is on the page.
-    events.push(['open', activityMeetingId, popoverEl.parentElement === triggerBtn.parentElement, Boolean(triggerBtn.closest('.activity-row')), currentTag, typeof onSelect]);
-  };
-  set({ activeOpenTagPopover: { activityMeetingId: '8' } });
-  page.renderActivityList();
-  assert.deepEqual(events, [['close', 2], ['open', '8', true, false, 'lecture', 'function']]);
-  events.length = 0;
-  set({ activeOpenTagPopover: { meetingId: '8' } });
-  page.renderActivityList();
-  assert.deepEqual(events, [], 'a picker of another list stays');
-});
-
-test('a new render gives the focus back to the same button, or to the title when it is gone', () => {
-  const start = () => list({ jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }] });
-  const same = start();
-  same.button('Retry transcription').focus();
-  const before = same.document.activeElement;
-  same.page.renderActivityList();
-  assert.notEqual(same.document.activeElement, before);
-  assert.equal(same.document.activeElement, same.button('Retry transcription'));
-  assert.deepEqual(plain(same.document.activeElement.focusOptions), { preventScroll: true });
-  assert.equal(same.calls.at(-1)[0], 'restoreInlineTitleEditorFocus');
-
-  for (const change of [{ transcriptionQueueState: { seq: 2, jobs: [job('active')] } }, { activityActionBusyMeetingId: '7' }]) {
-    const gone = start();
-    gone.button('Retry transcription').focus();
-    gone.set(change);
-    gone.page.renderActivityList();
-    assert.equal(gone.document.activeElement.className, 'activity-row-title');
-  }
-  const renaming = start();
-  renaming.set({ activityRenameMeetingId: '7' });
-  renaming.page.renderActivityList();
-  renaming.find('.activity-rename-input').focus();
-  renaming.calls.length = 0;
-  renaming.page.renderActivityList();
-  assert.deepEqual(renaming.calls.slice(-2), [['focusActivityRenameInput', 'options'], ['restoreInlineTitleEditorFocus']]);
-});
-
-test('the line under a title shows the chip, the length and why a recording waits', () => {
-  const saved = (extra) => ({ jobs: [], meetings: [{ ...MEETING, transcriptionStatus: 'failed', ...extra }] });
-  const chip = (options) => { const { find } = list(options); return find('.activity-row-meta').children[0].className; };
+test('the chip and the line under a row say what a recording waits for', () => {
+  const chip = (options) => list(options).find('.activity-row-meta').children[0].className;
+  const failed = (extra) => ({ meetings: [{ ...MEETING, transcriptionStatus: 'failed', ...extra }] });
   assert.equal(chip({ jobs: [job('active')] }), 'activity-chip transcribing');
   assert.equal(chip({ jobs: [job('active', { phase: 'preparing' })] }), 'activity-chip preparing');
   assert.equal(chip({ jobs: [job('failed')] }), 'activity-chip failed');
-  assert.equal(chip(saved({ transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })), 'meeting-item-audio-only-badge');
-  assert.equal(list({ jobs: [job('cancelled')] }).rows()[0].className, 'activity-row is-failed');
-  const long = list({ jobs: [job('queued', { durationSeconds: 125 })] });
-  assert.ok(long.find('.activity-row-duration').textContent);
-  const unavailable = list(saved({ language: 'zh', transcriptionRequest: { language: 'zh', engine: 'parakeet' } }));
-  assert.match(unavailable.find('.activity-row-pacing').textContent, /can’t transcribe this language/);
-  assert.equal(Boolean(long.find('.activity-row-pacing')), false);
+  assert.equal(chip(failed({ transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })), 'meeting-item-audio-only-badge');
+  const unavailable = list(failed({ language: 'zh', transcriptionRequest: { language: 'zh', engine: 'parakeet' } }));
+  const pacing = unavailable.find('.activity-row-pacing');
+  assert.match(pacing.textContent, /can’t transcribe this language/);
+  assert.equal(pacing.getAttribute('role'), null, 'it changes with every tick, so it is not read out');
+  assert.equal(list({ jobs: [job('queued')] }).find('.activity-row-pacing'), null);
 });
 
-test('the tag picker that opens again saves to the same recording', () => {
-  const { page, set, calls } = list({ jobs: [job('active')] });
-  let options;
-  page.toggleTagPickerPopover = (value) => { options = value; };
-  set({ activeOpenTagPopover: { activityMeetingId: '7' } });
-  page.renderActivityList();
-  calls.length = 0;
-  options.onSelect('podcast');
-  assert.deepEqual(calls, [['commitMeetingTagChange', '7', 'podcast']]);
+test('a progress step of one job leaves the other rows as they are', () => {
+  const view = list({ jobs: [job('active', { percent: 10 })], meetings: [MEETING, other('8')] });
+  const [first, second] = view.rows();
+  const all = view.find('.activity-show-all');
+  opener(second).focus();
+  view.draw();
+  assert.deepEqual(view.listEl.children.map((item) => item), [first, second, all], 'nothing said differs');
+  view.queue([job('active', { percent: 11 })]);
+  assert.notEqual(view.rows()[0], first);
+  assert.equal(view.rows()[1], second);
+  assert.equal(view.find('.activity-show-all'), all);
+  assert.equal(view.document.activeElement, opener(second));
 });
 
-/** The Home list with its real rename. `update` answers for main, and `loads` counts how often History is read again. */
-function renaming(update, { title = 'Budget review' } = {}) {
-  const alerts = [];
-  const calls = [];
-  const loaded = loadRendererPage({
-    electronAPI: { updateMeeting: (id, updates) => { calls.push([id, plain(updates)]); return update(calls.length); } },
-    globals: { alert: (text) => alerts.push(text) },
-  });
-  const { page, set, run, byId } = loaded;
-  let loads = 0;
-  page.loadMeetingHistory = async () => { loads += 1; return {}; };
-  set({
-    recordingState: 'idle', meetings: [{ ...MEETING, title, transcriptionStatus: 'failed' }],
-    transcriptionQueueState: { seq: 1, jobs: [job('failed', { title })], queued: 1 },
-  });
-  page.beginActivityRename('7', title);
-  const toast = byId('app-toast');
-  const input = () => byId('activity-list').querySelector('.activity-rename-input');
+test('a row that is built again keeps the focus on the same button', () => {
+  const view = list({ jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }] });
+  view.button('Retry transcription').focus();
+  const before = view.document.activeElement;
+  view.draw({ meetings: [{ ...MEETING, title: 'New name', transcriptionStatus: 'failed' }] });
+  assert.notEqual(view.document.activeElement, before);
+  assert.equal(view.document.activeElement, action(view.rows()[0]));
+  assert.deepEqual(plain(view.document.activeElement.focusOptions), { preventScroll: true });
+  // The button is gone: its row has it.
+  view.queue([job('ready')]);
+  assert.equal(view.document.activeElement, opener(view.rows()[0]));
+});
+
+test('a row that goes hands the focus to the next row, else the one before, never to an action', () => {
+  const meetings = [MEETING, other('8', { transcriptionStatus: 'failed' }), other('9', { transcriptionStatus: 'failed' })];
+  const view = list({ meetings });
+  action(view.row('8')).focus();
+  view.draw({ meetings: [meetings[0], meetings[2]] });
+  assert.equal(view.document.activeElement, opener(view.row('9')));
+  view.draw({ meetings: [meetings[0]] });
+  assert.equal(view.document.activeElement, opener(view.row('7')));
+});
+
+test('the row of the open recording is marked, and unmarked when it closes', () => {
+  const view = list({ meetings: [MEETING, other('8')], currentMeetingId: '8' });
+  const marks = () => view.rows().map((row) => [row.classList.contains('selected'), opener(row).getAttribute('aria-current')]);
+  assert.deepEqual(marks(), [[false, null], [true, 'true']]);
+  const [first] = view.rows();
+  view.set({ currentMeetingId: '7' });
+  view.page.markOpenActivityRow();
+  assert.deepEqual(marks(), [[true, 'true'], [false, null]]);
+  view.draw({ currentMeetingId: null });
+  assert.deepEqual(marks(), [[false, null], [false, null]]);
+  assert.equal(view.rows()[0], first);
+});
+
+test('Show all in History follows the rows with a recording', () => {
+  const view = list();
+  view.button('Show all in History').click();
+  assert.deepEqual(view.calls.at(-1), ['activateTabAndFocusHeading', 'history']);
+  const live = list({ meetings: [], recordingState: 'recording', recordingStartTime: Date.now() });
+  assert.equal(live.button('Show all in History'), undefined);
+});
+
+/** The list next to a capture: `state(next)` is what setRecordingState tells the listeners. */
+function capture() {
+  const view = list({ meetings: [MEETING] });
+  let previous = 'idle';
   return {
-    ...loaded, alerts, calls, input, toast,
-    loads: () => loads,
-    error: () => toast.querySelector('[role="alert"]').textContent,
-    button: (name) => toast.querySelectorAll('button').find((item) => item.textContent === name || item.getAttribute('aria-label') === name),
-    type: (value) => { input().value = value; input().fire('input'); },
-    leave: (relatedTarget = null) => byId('activity-list').querySelector('.activity-rename-form').fire('focusout', { relatedTarget }),
-    log: () => run('progressLog').textContent,
+    ...view,
+    state: (next, values = {}) => {
+      view.set({ recordingState: next, ...values });
+      view.page.notifyRecordingStateChange(next, previous);
+      previous = next;
+    },
+    said: () => view.rows().map((row) => `${row.querySelector('.activity-row-title').textContent}: ${
+      row.querySelector('.activity-chip')?.textContent || ''}`),
   };
 }
 
-const LOCKED_LIBRARY = "Error invoking remote method 'update-meeting': Error: Traceback (most recent call last):\nPermissionError: [WinError 32] The process cannot access the file: 'C:\\\\Users\\\\mina\\\\recordings\\\\meetings.x.tmp' -> 'C:\\\\Users\\\\mina\\\\recordings\\\\meetings.json'";
-
-test('a failed rename names the recording in an error that stays, and keeps what was typed', async () => {
-  const view = renaming(async () => { throw new Error(LOCKED_LIBRARY); });
-  view.type('Budget 2027');
-  await view.page.commitActivityRename('7');
-  assert.deepEqual(view.alerts, [], 'no system dialog');
-  assert.match(view.error(), /^"Budget review" could not be renamed\. /);
-  assert.doesNotMatch(view.error(), /WinError|Traceback|remote method/);
-  view.button('Details').click();
-  assert.match(view.toast.textContent, /WinError 32/);
-  assert.doesNotMatch(view.toast.textContent + view.log(), /mina|remote method/);
-  assert.deepEqual([view.input().value, view.input().disabled, view.loads()], ['Budget 2027', false, 0]);
+test('a capture has a row that is not a button until the saved recording takes its place', () => {
+  const view = capture();
+  view.state('countdown');
+  assert.deepEqual(view.said(), ['Standup: ']);
+  view.state('recording', { recordingStartTime: Date.now(), currentRecordingMeeting: null });
+  assert.deepEqual(view.said(), ['New recording: Recording', 'Standup: ']);
+  assert.equal(view.rows()[0].querySelector('button'), null);
+  view.state('stopping');
+  assert.deepEqual(view.said(), ['New recording: Saving', 'Standup: ']);
+  // The job is announced before the stop answers.
+  view.queue([job('queued', { meetingId: 'new', title: 'Saved' })]);
+  assert.deepEqual(view.said(), ['Saved: Queued', 'Standup: ']);
+  view.draw({ currentRecordingMeeting: other('new'), meetings: [other('new', { title: 'Saved' }), MEETING] });
+  assert.deepEqual(view.said(), ['Saved: Queued', 'Standup: ']);
+  view.state('idle');
+  assert.deepEqual(view.said(), ['Saved: Queued', 'Standup: ']);
 });
 
-test('after a failed rename only Save, Enter or a new title tries again, not a click on the error', async () => {
-  const view = renaming(async (call) => {
-    if (call < 3) throw new Error(LOCKED_LIBRARY);
-    return { id: '7', title: 'Budget 2028' };
-  });
-  view.type('Budget 2027');
-  view.leave();
-  await settle();
-  assert.equal(view.calls.length, 1, 'leaving the field saves');
-  view.leave(view.button('Dismiss message'));
-  view.leave();
-  await settle();
-  assert.equal(view.calls.length, 1);
-  await view.page.commitActivityRename('7');
-  assert.equal(view.calls.length, 2, 'Save tries again with the same title');
-  view.type('Budget 2028');
-  view.leave();
-  await settle();
-  assert.deepEqual(view.calls.at(-1), ['7', { title: 'Budget 2028' }]);
-  assert.deepEqual([view.error(), view.input()], ['', null], 'the error is no longer true');
+test('a recording without transcription takes the place of the live row, and a discarded one only drops it', () => {
+  const saving = capture();
+  saving.state('recording', { recordingStartTime: Date.now() });
+  saving.state('stopping');
+  saving.draw({ meetings: [other('new'), MEETING] });
+  assert.deepEqual(saving.said(), ['Recording new: ', 'Standup: ']);
+  const discarded = capture();
+  discarded.state('recording', { recordingStartTime: Date.now() });
+  discarded.state('cancelling');
+  assert.deepEqual(discarded.said(), ['Standup: ']);
+  discarded.state('idle');
+  assert.deepEqual(discarded.said(), ['Standup: ']);
 });
 
-test('a recording that is gone, or whose new title is not certain, closes the field and reads History again', async () => {
-  for (const [update, sentence] of [
-    [async () => { throw new Error("Error invoking remote method 'update-meeting': Error: Meeting not found: 7"); }, '"Budget review" could not be renamed. It is no longer in History.'],
-    [async () => null, '"Budget review" could not be renamed. It is no longer in History.'],
-    [async () => { throw new Error('Failed to parse updated meeting: Unexpected end of JSON input'); }, /^AvaNevis could not check whether "Budget review" was renamed\. /],
-  ]) {
-    const view = renaming(update);
-    view.type('Budget 2027');
-    await view.page.commitActivityRename('7');
-    if (typeof sentence === 'string') assert.equal(view.error(), sentence);
-    else assert.match(view.error(), sentence);
-    assert.deepEqual([view.input(), view.loads()], [null, 1]);
-  }
+test('a row of a recording that History does not have yet reads the list before it opens', async () => {
+  const view = loadRendererPage();
+  const calls = [];
+  view.page.loadMeetingHistory = async () => { calls.push('load'); view.set({ meetings: [MEETING] }); };
+  view.page.activateTab = (tab) => { calls.push(tab); };
+  view.page.activateHistoryDetailTab = () => {};
+  view.page.selectMeeting = async (id) => { calls.push(`open ${id}`); };
+  view.set({ meetings: [] });
+  await view.page.openMeetingInHistory('7');
+  await view.page.openMeetingInHistory('7');
+  assert.deepEqual(calls, ['load', 'history', 'open 7', 'history', 'open 7']);
 });
 
-test('a failed read of History after a rename leaves the error of the rename', async () => {
-  const view = renaming(async () => null);
-  view.page.loadMeetingHistory = async () => { throw new Error('No answer.'); };
-  view.type('Budget 2027');
-  await view.page.commitActivityRename('7');
-  assert.match(view.error(), /no longer in History/);
-  assert.equal(view.run('activityActionBusyMeetingId'), null);
+test('a finished job of a recording deleted in this window leaves the list', () => {
+  const view = list({ jobs: [job('ready')] });
+  view.page.renderMeetingList = () => {};
+  view.page.dropDeletedMeetings(['7']);
+  assert.equal(view.rows().length, 0);
+  view.draw({ meetings: [MEETING] });
+  view.draw({ meetings: [] });
+  assert.equal(view.rows().length, 1, 'a restore forgets the delete');
 });
 
 /** The page while the person is in another window. `comeBack` is their return, and says what is on the screen then. */

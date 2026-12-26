@@ -631,7 +631,6 @@ test('meeting rename saves on click-away without changing the submit path', () =
   assert.match(appSource, /suppressClickAwaySave/);
   assert.match(appSource, /commitTitleEdit/);
   assert.match(appSource, /form\.addEventListener\('submit'/);
-  assert.match(appSource, /activity-rename-form/);
 });
 
 test('recording commands share one hydration/quit admission guard', () => {

@@ -153,21 +153,6 @@ function isHistoryTitleEditorOpen() {
   return Boolean(form && form.style.display === 'flex');
 }
 
-function focusActivityRenameInput({ select = false } = {}) {
-  if (!activityRenameMeetingId || !activityListEl) {
-    return;
-  }
-  const selector = `.activity-row[data-meeting-id="${CSS.escape(activityRenameMeetingId)}"] .activity-rename-input`;
-  const input = activityListEl.querySelector(selector);
-  if (!input) {
-    return;
-  }
-  input.focus({ preventScroll: true });
-  if (select) {
-    input.select();
-  }
-}
-
 function restoreInlineTitleEditorFocus() {
   const historyInput = document.getElementById('meeting-title-input');
   if (
@@ -231,6 +216,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   });
 
   currentMeetingId = targetId;
+  markOpenActivityRow();
   updateSummaryLanguageCaptions(meeting);
 
   // Show meeting details
@@ -338,13 +324,13 @@ async function refreshMeetingDetails(targetId) {
       waiting.dataset.awaitingTranscription = 'true';
       addAboveTranscript(waiting);
       const activity = document.createElement('button');
-      activity.type = 'button'; activity.className = 'btn btn-small'; activity.textContent = 'View in Activity';
+      activity.type = 'button'; activity.className = 'btn btn-small'; activity.textContent = 'View on Home';
       activity.dataset.awaitingTranscription = 'true';
       activity.addEventListener('click', () => {
         activateTab('record');
         const row = activityListEl.querySelector(`.activity-row[data-meeting-id="${CSS.escape(targetId)}"]`);
-        const title = row?.querySelector('.activity-row-title');
-        if (title) { title.scrollIntoView({ block: 'nearest', behavior: getPreferredScrollBehavior() }); title.focus(); }
+        const open = row?.querySelector('.activity-row-open');
+        if (open) { open.scrollIntoView({ block: 'nearest', behavior: getPreferredScrollBehavior() }); open.focus(); }
       });
       addAboveTranscript(activity);
     }
@@ -1043,11 +1029,13 @@ function dropDeletedMeetings(ids) {
   }
   meetings = meetings.filter((meeting) => !isDeleted(meeting.id));
   for (const id of ids) {
+    deletedRecordingIds.add(String(id));
     checkedMeetingIds.delete(String(id));
     if (typeof invalidateMeetingDetailCache === 'function') invalidateMeetingDetailCache(id);
   }
   if (typeof clearInFlightQueueHistoryRefresh === 'function') clearInFlightQueueHistoryRefresh();
   renderMeetingList();
+  renderActivityList();
 }
 
 // Delete meeting

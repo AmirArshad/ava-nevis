@@ -89,6 +89,20 @@
     return formatDayFirst(date, sameYear ? DAY : DAY_AND_YEAR);
   }
 
+  const TIME_OF_DAY = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+
+  /** "Today · 10:15", "Yesterday · 16:20", "14 Dec · 10:15", with the year for another year. */
+  function formatRecordingDay(dateString, now = new Date()) {
+    const date = new Date(dateString || NaN);
+    if (Number.isNaN(date.getTime())) return '';
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    let day;
+    if (date.toDateString() === now.toDateString()) day = 'Today';
+    else if (date.toDateString() === yesterday.toDateString()) day = 'Yesterday';
+    else day = formatDayFirst(date, date.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR);
+    return `${day} · ${shareDateFormat(TIME_OF_DAY).format(date)}`;
+  }
+
   function formatStatusLabel(status) {
     const labels = {
       notConfigured: 'Not configured',
@@ -255,6 +269,7 @@
     formatDayMonthYear,
     formatElapsedDuration,
     formatEnglishDate,
+    formatRecordingDay,
     formatRecordingLength,
     formatRelativeDate,
     formatStatusLabel,

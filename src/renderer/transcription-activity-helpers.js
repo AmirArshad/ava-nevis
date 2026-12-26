@@ -1,6 +1,6 @@
 (function attachTranscriptionActivityHelpers(root) {
-  const SESSION_READY_CAP = 5;
-  const AUDIO_ONLY_ROW_CAP = 5;
+  /** Rows of "Recent recordings" on Home. Work and recordings that need the user are never cut off by it. */
+  const RECENT_ROW_LIMIT = 10;
   const SOFT_QUEUE_DEPTH_WARNING = 3;
   const DEFAULT_MEETING_TITLE_RE = /^(?:Meeting|Recording) \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
@@ -275,7 +275,7 @@
 
   function countResumablePendingMeetings(meetings = [], queueState = {}, retryContext = {}) {
     // A session job supersedes a potentially stale History snapshot. Terminal
-    // rows remain visible in Activity while History refreshes asynchronously.
+    // rows remain visible on Home while History refreshes asynchronously.
     const sessionJobIds = new Set(
       (queueState.jobs || [])
         .filter((job) => {
@@ -349,21 +349,8 @@
     }
     return {
       visible: true,
-      message: `${count} recordings are queued for transcription. You can keep recording — or cancel some from Activity.`,
+      message: `${count} recordings are queued for transcription. You can keep recording — or cancel some below.`,
     };
-  }
-
-  /**
-   * Activity rename must be inline — Electron throws on window.prompt().
-   * @returns {{ action: 'cancel' } | { action: 'save', title: string }}
-   */
-  function resolveActivityRenameCommit({ draft = '', original = '' } = {}) {
-    const cleaned = String(draft || '').trim();
-    const baseline = String(original || '').trim();
-    if (!cleaned || cleaned === baseline) {
-      return { action: 'cancel' };
-    }
-    return { action: 'save', title: cleaned };
   }
 
   function formatRetryDetail(engineChange) {
@@ -377,16 +364,12 @@
     const status = String(job.status || '');
     const chip = getActivityChipLabel(job);
     const title = String(job.title || 'Untitled recording').trim() || 'Untitled recording';
-    const durationLabel = formatDurationLabel(job.durationSeconds);
-    const actions = ['rename', 'delete'];
+    const actions = [];
     if (status === 'queued' || status === 'active') {
       actions.push('cancel');
     }
     if (status === 'failed' || status === 'cancelled') {
-      actions.push('retry', 'open');
-    }
-    if (status === 'ready') {
-      actions.push('open');
+      actions.push('retry');
     }
     const meetingId = String(job.meetingId);
     const startedAtMap = pacingOptions && pacingOptions.jobStartedAtMap;
@@ -401,7 +384,7 @@
     return {
       meetingId,
       title,
-      durationLabel,
+      durationSeconds: Number(job.durationSeconds) || 0,
       chip,
       pacingDetail,
       status,
@@ -414,28 +397,39 @@
     };
   }
 
+  function meetingTitle(meeting) {
+    return String(meeting.title || 'Untitled recording').trim() || 'Untitled recording';
+  }
+
+  /** A row of a saved recording that has nothing to say about a transcription job. */
+  function savedRecordingRow(meeting, fields) {
+    return {
+      meetingId: String(meeting.id),
+      title: meetingTitle(meeting),
+      chip: '',
+      pacingDetail: '',
+      phase: null,
+      percent: null,
+      source: 'durable',
+      actions: [],
+      ...fields,
+    };
+  }
+
   function activityRowFromDurableMeeting(meeting, retryContext) {
     if (!meeting || !meeting.id) {
       return null;
     }
     const status = String(meeting.transcriptionStatus || '');
+    if (!status || status === 'completed') {
+      return savedRecordingRow(meeting, { status: 'completed' });
+    }
     if (status !== 'pending' && status !== 'failed') {
       return null;
     }
     if (isAudioOnly(meeting)) {
       // Stored as 'failed', but nothing failed. History has the one transcription button.
-      return {
-        meetingId: String(meeting.id),
-        title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
-        durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
-        chip: ACTIVITY_CHIP_LABELS.audio_only,
-        pacingDetail: '',
-        status: 'audio_only',
-        phase: null,
-        percent: null,
-        source: 'durable',
-        actions: ['rename', 'delete', 'open'],
-      };
+      return savedRecordingRow(meeting, { chip: ACTIVITY_CHIP_LABELS.audio_only, status: 'audio_only' });
     }
     const {
       canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability,
@@ -446,19 +440,13 @@
     const waitsForUser = isResumable && waitsForTranscribe(meeting, retryContext);
     if (!canStillBeTranscribed(meeting, retry) || (waitsForUser && !retry.available)) {
       // Never silently "Queued": main refuses this language on every resume.
-      return {
-        meetingId: String(meeting.id),
-        title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
-        durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
+      return savedRecordingRow(meeting, {
         chip: ACTIVITY_CHIP_LABELS.unavailable,
         pacingDetail: `${isUnsupportedLanguageCode(retry.code) ? `${retry.engineLabel} can’t transcribe this language. ` : ''}Open the recording for details.`,
         status: 'failed',
         phase: 'failed',
-        percent: null,
-        source: 'durable',
         unavailableCode: retry.code,
-        actions: ['rename', 'delete', 'open'],
-      };
+      });
     }
     // Start-up resume skips a waiting recording that only the engine chosen in Settings can transcribe.
     const isWaiting = isResumable && !waitsForUser;
@@ -472,32 +460,53 @@
       chip = ACTIVITY_CHIP_LABELS[waitsForAnswer ? 'waits_for_answer' : 'waits_for_user'];
       rowStatus = 'waits_for_user';
     }
-    const actions = !isWaiting
-      ? ['rename', 'delete', 'retry', 'open']
-      : ['rename', 'delete', 'cancel', 'open'];
-    return {
-      meetingId: String(meeting.id),
-      title: String(meeting.title || 'Untitled recording').trim() || 'Untitled recording',
-      durationLabel: formatDurationLabel(resolveMeetingDurationSeconds(meeting)),
+    return savedRecordingRow(meeting, {
       chip,
       pacingDetail: isWaiting ? '' : status === 'pending' ? describeRetryEngine(retry) : formatRetryDetail(describeRetryEngine(retry)),
       status: rowStatus,
       phase: rowStatus,
-      percent: null,
-      source: 'durable',
       ...(waitsForAnswer ? { hasTranscript: true } : {}),
-      actions,
+      actions: [isWaiting ? 'cancel' : 'retry'],
+    });
+  }
+
+  /** The length as History shows it, "M:SS". The stored one wins over the length of the job; unknown is empty. */
+  function recordingLengthOf(meeting, durationSeconds) {
+    if (meeting && typeof meeting.duration === 'string' && /[^0:]/.test(meeting.duration)) {
+      return meeting.duration;
+    }
+    const total = Math.round(resolveMeetingDurationSeconds(meeting || {}, durationSeconds) || Number(durationSeconds) || 0);
+    return total > 0 ? `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}` : '';
+  }
+
+  function activityRowFromRecording(live) {
+    const startedAt = new Date(live.startedAt || NaN);
+    return {
+      key: '',
+      meetingId: '',
+      title: 'New recording',
+      chip: live.status === 'saving' ? 'Saving' : 'Recording',
+      pacingDetail: '',
+      status: 'recording',
+      phase: null,
+      percent: null,
+      source: 'live',
+      actions: [],
+      dateIso: Number.isNaN(startedAt.getTime()) ? '' : startedAt.toISOString(),
+      recordingLength: '',
     };
   }
 
   /**
-   * Project queue-state + durable pending/failed meetings into Activity rows.
-   * Session Ready rows come from queue status=ready (cap SESSION_READY_CAP).
-   * Audio-only rows have no work left, so the newest AUDIO_ONLY_ROW_CAP follow the work rows.
+   * The rows of "Recent recordings" on Home: a running capture, running and waiting jobs, then the
+   * latest recordings by their own time. No recording stands twice, and a queue job wins over the
+   * saved state. `deletedIds` are the recordings that were deleted in this window.
    */
   function buildActivityRows({
+    live = null,
     queueState = {},
     meetings = [],
+    deletedIds = new Set(),
     nowMs = Date.now(),
     jobStartedAtMap = null,
     hostContext = {},
@@ -508,78 +517,91 @@
     const rows = [];
     const pacingOptions = { nowMs, jobStartedAtMap, hostContext };
     const meetingsById = new Map();
-    for (const meeting of meetings || []) {
+    // History lists meetings newest first, so the index says how old a recording is.
+    const ageById = new Map();
+    for (const [index, meeting] of (meetings || []).entries()) {
       const id = String(meeting && meeting.id || '');
       if (id) {
         meetingsById.set(id, meeting);
+        ageById.set(id, index);
       }
     }
 
-    const readyJobs = [];
     for (const job of jobs) {
       const status = String(job && job.status || '');
-      if (status === 'ready') {
-        readyJobs.push(job);
+      if (!['queued', 'active', 'ready', 'failed', 'cancelled'].includes(status)) {
         continue;
       }
-      if (status === 'queued' || status === 'active' || status === 'failed' || status === 'cancelled') {
-        let effectiveJob = job;
-        const jobId = String(job && job.meetingId || '');
-        const hasExplicitEngine = Boolean(
-          job && (job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine)),
-        );
-        if (!hasExplicitEngine && jobId && meetingsById.has(jobId)) {
-          const matchedMeeting = meetingsById.get(jobId);
-          const meetingEngine = (matchedMeeting.transcriptionRequest && matchedMeeting.transcriptionRequest.engine)
-            || matchedMeeting.transcriptionEngine
-            || '';
-          if (meetingEngine) {
-            effectiveJob = { ...job, engine: meetingEngine };
-          }
-        }
-        const row = activityRowFromQueueJob(effectiveJob, pacingOptions);
-        if (row) {
-          if (row.actions.includes('retry') && !row.pacingDetail && meetingsById.has(jobId)) {
-            const { describeRetryEngine, resolveTranscriptionRetryAvailability } = getRetryHelpers();
-            row.pacingDetail = formatRetryDetail(
-              describeRetryEngine(resolveTranscriptionRetryAvailability(meetingsById.get(jobId), retryContext)),
-            );
-          }
-          seen.add(row.meetingId);
-          rows.push(row);
+      const jobId = String(job.meetingId || '');
+      // A job that finished as its recording was deleted stays in the queue.
+      if (status !== 'queued' && status !== 'active' && !meetingsById.has(jobId) && deletedIds.has(jobId)) {
+        continue;
+      }
+      let effectiveJob = job;
+      const hasExplicitEngine = Boolean(job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine));
+      const matchedMeeting = meetingsById.get(jobId);
+      if (!hasExplicitEngine && matchedMeeting) {
+        const meetingEngine = (matchedMeeting.transcriptionRequest && matchedMeeting.transcriptionRequest.engine)
+          || matchedMeeting.transcriptionEngine
+          || '';
+        if (meetingEngine) {
+          effectiveJob = { ...job, engine: meetingEngine };
         }
       }
+      const row = activityRowFromQueueJob(effectiveJob, pacingOptions);
+      if (!row) {
+        continue;
+      }
+      if (matchedMeeting) {
+        row.title = matchedMeeting.title ? meetingTitle(matchedMeeting) : row.title;
+        if (row.actions.includes('retry') && !row.pacingDetail) {
+          const { describeRetryEngine, resolveTranscriptionRetryAvailability } = getRetryHelpers();
+          row.pacingDetail = formatRetryDetail(
+            describeRetryEngine(resolveTranscriptionRetryAvailability(matchedMeeting, retryContext)),
+          );
+        }
+      }
+      seen.add(row.meetingId);
+      rows.push(row);
     }
 
-    // Newest ready first, then cap.
-    const readyRows = readyJobs
-      .slice()
-      .reverse()
-      .slice(0, SESSION_READY_CAP)
-      .map((job) => activityRowFromQueueJob(job, pacingOptions))
-      .filter(Boolean);
-    readyRows.forEach((row) => seen.add(row.meetingId));
-
-    const audioOnlyRows = [];
     for (const meeting of meetings || []) {
       const id = String(meeting && meeting.id || '');
       if (!id || seen.has(id)) {
         continue;
       }
-      // Skip durable pending that is already covered by a busy queue row.
       const row = activityRowFromDurableMeeting(meeting, retryContext);
       if (row) {
         seen.add(row.meetingId);
-        (row.status === 'audio_only' ? audioOnlyRows : rows).push(row);
+        rows.push(row);
       }
     }
 
-    // History lists meetings newest first.
-    return rows.concat(audioOnlyRows.slice(0, AUDIO_ONLY_ROW_CAP), readyRows);
+    for (const row of rows) {
+      const meeting = meetingsById.get(row.meetingId);
+      row.key = row.meetingId;
+      row.dateIso = String(meeting && meeting.date || '');
+      row.recordingLength = recordingLengthOf(meeting, row.durationSeconds);
+      delete row.durationSeconds;
+    }
+
+    const active = rows.filter((row) => row.status === 'active');
+    const waiting = rows.filter((row) => row.status === 'queued');
+    const liveRows = live ? [activityRowFromRecording(live)] : [];
+    const work = liveRows.concat(active, waiting);
+    // A job whose recording is not in the list yet is the newest.
+    const age = (row) => ageById.get(row.meetingId) ?? -1;
+    const others = rows.filter((row) => row.status !== 'active' && row.status !== 'queued')
+      .sort((a, b) => age(a) - age(b));
+    const needsUser = (row) => ['failed', 'cancelled', 'waits_for_user'].includes(row.status);
+    let free = Math.max(0, RECENT_ROW_LIMIT - work.length - others.filter(needsUser).length);
+    const shown = others.filter((row) => needsUser(row) || free-- > 0);
+
+    return work.concat(shown);
   }
 
   function getActivityEmptyStateText() {
-    return 'Recordings appear here while they’re being transcribed.';
+    return 'Start a recording above or import a file to see it here.';
   }
 
   function formatQueuedTranscriptionBusyMessage(queuedCount, actionLabel = 'continuing') {
@@ -601,8 +623,7 @@
   }
 
   const helpers = {
-    SESSION_READY_CAP,
-    AUDIO_ONLY_ROW_CAP,
+    RECENT_ROW_LIMIT,
     SOFT_QUEUE_DEPTH_WARNING,
     ACTIVITY_CHIP_LABELS,
     resolveMeetingDurationSeconds,
@@ -623,7 +644,6 @@
     shouldShowBackgroundTranscriptionTip,
     buildBackgroundTranscriptionTipView,
     buildSoftQueueDepthWarningView,
-    resolveActivityRenameCommit,
     buildActivityRows,
     getActivityEmptyStateText,
     formatQueuedTranscriptionBusyMessage,

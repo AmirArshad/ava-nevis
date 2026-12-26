@@ -37,7 +37,7 @@ function closeActiveTagPopover({ restoreFocus = false } = {}) {
   }
 }
 
-function toggleTagPickerPopover({ triggerBtn, popoverEl, currentTag = null, rightAlign = false, activityMeetingId = null, onSelect }) {
+function toggleTagPickerPopover({ triggerBtn, popoverEl, currentTag = null, rightAlign = false, onSelect }) {
   if (!triggerBtn || !popoverEl) return;
   if (activeOpenTagPopover && activeOpenTagPopover.popoverEl === popoverEl && !popoverEl.hidden) {
     closeActiveTagPopover({ restoreFocus: false });
@@ -114,7 +114,7 @@ function toggleTagPickerPopover({ triggerBtn, popoverEl, currentTag = null, righ
 
   popoverEl.hidden = false;
   triggerBtn.setAttribute('aria-expanded', 'true');
-  activeOpenTagPopover = { triggerBtn, popoverEl, activityMeetingId };
+  activeOpenTagPopover = { triggerBtn, popoverEl };
   const positionPopover = () => {
     if (activeOpenTagPopover?.popoverEl !== popoverEl) return;
     const trigger = triggerBtn.getBoundingClientRect();

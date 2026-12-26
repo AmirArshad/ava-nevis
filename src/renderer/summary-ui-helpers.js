@@ -24,7 +24,7 @@
     transcribing: () => ({
       label: 'Transcribing…',
       title: 'This recording is being transcribed',
-      message: 'Transcription is in progress. View it in Activity.',
+      message: 'Transcription is in progress. You can follow it on Home.',
       action: null,
     }),
     ready: ({ run }) => ({

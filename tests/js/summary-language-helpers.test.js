@@ -552,45 +552,6 @@ test('replacing a completion toast cleans up focusout and Name speakers hides it
   assert.equal(context.showCompletionToast._timer, null);
 });
 
-test('a ready Activity row can name speakers from the queue even with completed recording metadata', () => {
-  const created = [];
-  const createElement = () => {
-    const element = {
-      classList: { add() {} }, dataset: {},
-      append() {}, appendChild() {}, setAttribute() {}, addEventListener() {},
-    };
-    created.push(element);
-    return element;
-  };
-  const row = { meetingId: '1', status: 'ready', title: 'Recording', actions: [] };
-  const context = loadRendererFunctions({
-    document: { createElement },
-    activityListEl: createElement(),
-    transcriptionQueueState: { jobs: [{ meetingId: 1, speakerCount: 2 }] },
-    meetings: [],
-    buildActivityRows: () => [row],
-    getTranscriptionRetryContext: () => ({}),
-    shouldRestoreInlineEditorFocus: () => false,
-    activeOpenTagPopover: null,
-    activityActionBusyMeetingId: null,
-    activityRenameMeetingId: null,
-    findMeetingById: () => ({ transcriptionStatus: 'completed' }),
-    applyTagPillView() {},
-    clearElement() {},
-    updateResumePendingBanner() {},
-    refreshIdleStatusPill() {},
-    updateSoftQueueDepthWarning() {},
-    updateBackgroundTranscriptionTip() {},
-    restoreInlineTitleEditorFocus() {},
-  }, 'renderActivityList', 'createActivityRow', 'createActivityTagPicker', 'createActivityRowActions');
-  context.renderActivityList();
-  assert.ok(created.some(({ textContent }) => textContent === 'Name speakers'));
-  created.length = 0;
-  row.status = 'pending';
-  context.renderActivityList();
-  assert.ok(!created.some(({ textContent }) => textContent === 'Name speakers'));
-});
-
 test('single and bulk deletion clear the selected speaker bar and stop its preview', async () => {
   for (const deleteMethod of ['deleteMeetingHandler', 'deleteCheckedMeetings']) {
     const meetingId = 'recording';
@@ -614,6 +575,8 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       setTimeout: (callback) => callback(),
       addLog() {},
       renderMeetingList() {},
+      renderActivityList() {},
+      deletedRecordingIds: new Set(),
       loadMeetingHistory: async () => {},
       historySpeakers: { controller },
       stopSpeakerPreview: () => { stopped = true; },

@@ -1058,7 +1058,6 @@ select.device-select,
 .meeting-item .meeting-info { text-align: left; border: 0; padding: 0; background: transparent; cursor: pointer; }
 .activity-row { flex-wrap: wrap; }
 .activity-row-main { min-width: 140px; }
-.activity-row-actions { flex-wrap: wrap; }
 @media (max-width: 900px) { .history-layout { grid-template-rows: minmax(max-content, 32vh) minmax(0, 1fr); } }
 
 /* ---- Phase 4.1: History Full-Text Search Snippets & Timestamp Jump ---- */

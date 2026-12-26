@@ -642,7 +642,7 @@
 }
 
 /* ============================================================================
-   Home Activity (transcription queue)
+   Home: Recent recordings
    ============================================================================ */
 
 .home-activity {
@@ -655,6 +655,11 @@
   border: 1px solid var(--hairline);
   overflow: hidden;
   position: relative;
+}
+
+/* With nothing in the list the box is only as tall as what it says. */
+.home-activity:has(#activity-empty) {
+  flex: 0 0 auto;
 }
 
 .resume-pending-banner {
@@ -711,6 +716,7 @@
 }
 
 .activity-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -721,22 +727,55 @@
   border-radius: var(--r-sm);
 }
 
-.activity-row.is-active {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline));
-}
-
 .activity-row.is-failed {
   border-color: color-mix(in srgb, var(--crimson) 35%, var(--hairline));
   background: color-mix(in srgb, var(--crimson) 6%, var(--surface-1));
 }
 
-.activity-row.is-ready {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--hairline));
+/* The open recording looks as it does in History. */
+.activity-row.selected {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 var(--accent);
 }
 
 .activity-row-main {
   min-width: 0;
   flex: 1;
+}
+
+/* The row's own button. It has no frame, and all of the row outside the other button presses it. */
+.activity-row-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.activity-row-open {
+  cursor: pointer;
+}
+
+button.activity-row-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+/* The ring stands around the row, in place of the one for all buttons in 10-visual-foundation.css. */
+button.activity-row-open:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+button.activity-row-open:focus-visible::after {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
 }
 
 .activity-row-title {
@@ -780,12 +819,22 @@
 .activity-chip.waiting_resource,
 .activity-chip.persisting { background: #3a4f66; }
 .activity-chip.ready { background: #1f6b52; }
+.activity-chip.recording,
 .activity-chip.failed,
 .activity-chip.cancelled { background: #b5472c; }
 
+.activity-row-date,
 .activity-row-duration {
   font-size: 11px;
   color: var(--text-tertiary);
+}
+
+/* "·" between the parts, as in the rows of History. */
+.activity-row-meta > * ~ .activity-row-date::before,
+.activity-row-meta > * ~ .activity-row-duration::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--text-quaternary);
 }
 
 .activity-row-pacing {
@@ -803,49 +852,14 @@
   color: var(--text-secondary);
 }
 
-.activity-row-actions {
-  display: flex;
-  gap: 6px;
+.activity-row-action {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
-.activity-rename-form {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0 0 4px;
-}
-
-.activity-rename-input {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  background: var(--surface-2);
-  border: 1px solid var(--accent-line, var(--accent));
-  color: var(--text-primary);
-  padding: 4px 8px;
-  border-radius: var(--r-xs);
-  font-size: 13.5px;
-  font-weight: 550;
-  font-family: inherit;
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.15);
-}
-
-.activity-rename-form .btn-small {
-  height: 30px;
-}
-
-.activity-rename-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.25);
-}
-
-.activity-rename-input:disabled {
-  opacity: 0.7;
+.activity-show-all {
+  align-self: center;
 }
 
 .background-transcription-tip,

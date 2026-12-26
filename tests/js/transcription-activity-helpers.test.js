@@ -4,8 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  SESSION_READY_CAP,
-  AUDIO_ONLY_ROW_CAP,
+  RECENT_ROW_LIMIT,
   SOFT_QUEUE_DEPTH_WARNING,
   getActivityChipLabel,
   isCpuTranscriptionJob,
@@ -26,7 +25,6 @@ const {
   buildCompletionToastView,
   buildBackgroundTranscriptionTipView,
   buildSoftQueueDepthWarningView,
-  resolveActivityRenameCommit,
 } = require('../../src/renderer/transcription-activity-helpers');
 
 test('queue state sequence rejects stale init snapshots and duplicate pushes', () => {
@@ -126,41 +124,89 @@ test('resume banner ignores stale pending snapshots for terminal session jobs', 
   }), 1);
 });
 
-test('buildActivityRows merges queue + durable, caps Ready, and exposes rename/delete', () => {
-  const readyJobs = Array.from({ length: SESSION_READY_CAP + 2 }, (_, i) => ({
-    meetingId: `ready_${i}`,
-    status: 'ready',
-    phase: 'completed',
-    title: `Ready ${i}`,
-    durationSeconds: 60,
-  }));
-  const rows = buildActivityRows({
-    queueState: {
-      jobs: [
-        { meetingId: 'active_1', status: 'active', phase: 'transcribing', title: 'Live', durationSeconds: 120 },
-        { meetingId: 'queued_1', status: 'queued', phase: 'queued', title: 'Next', durationSeconds: 30 },
-        ...readyJobs,
-      ],
-    },
-    meetings: [
-      { id: 'pending_old', title: 'Old pending', transcriptionStatus: 'pending', duration: '0:10', durationSeconds: 10 },
-      { id: 'failed_old', title: 'Old failed', transcriptionStatus: 'failed', duration: '0:10', durationSeconds: 10 },
-      { id: 'active_1', title: 'dup', transcriptionStatus: 'pending', duration: 10 },
-    ],
-  });
+const saved = (id, extra = {}) => ({
+  id, title: id, date: `2026-12-${id}`, duration: '1:05', transcriptionStatus: 'completed', ...extra,
+});
+const ids = (input) => buildActivityRows(input).map((row) => row.meetingId);
 
-  const ids = rows.map((row) => row.meetingId);
-  assert.ok(ids.includes('active_1'));
-  assert.ok(ids.includes('queued_1'));
-  assert.ok(ids.includes('pending_old'));
-  assert.ok(ids.includes('failed_old'));
-  assert.equal(rows.filter((row) => row.status === 'ready').length, SESSION_READY_CAP);
-  assert.equal(rows.find((row) => row.meetingId === 'active_1').actions.includes('cancel'), true);
-  assert.equal(rows.find((row) => row.meetingId === 'active_1').actions.includes('rename'), true);
-  assert.equal(rows.find((row) => row.meetingId === 'active_1').actions.includes('delete'), true);
-  assert.equal(rows.find((row) => row.meetingId === 'failed_old').actions.includes('retry'), true);
-  assert.equal(rows.find((row) => row.status === 'ready').actions.includes('open'), true);
-  assert.equal(rows.find((row) => row.meetingId === 'pending_old').durationLabel, '10s');
+test('rows stand as running capture, running jobs, waiting ones, then everything else by recording time', () => {
+  // History lists the newest first.
+  const meetings = [
+    saved('done'), saved('failed', { transcriptionStatus: 'failed' }),
+    saved('pending', { transcriptionStatus: 'pending' }), saved('ready'), saved('queued'), saved('active'),
+    saved('old', { transcriptionStatus: undefined }),
+  ];
+  const jobs = [
+    { meetingId: 'ready', status: 'ready' },
+    { meetingId: 'queued', status: 'queued' },
+    { meetingId: 'active', status: 'active' },
+    { meetingId: 'unlisted', status: 'failed', title: 'Just saved' },
+  ];
+  const rows = buildActivityRows({ live: { status: 'recording', startedAt: Date.UTC(2026, 11, 20) }, queueState: { jobs }, meetings });
+  // 'pending' waits for the start-up resume, so it is waiting work too.
+  assert.deepEqual(rows.map((row) => row.meetingId),
+    ['', 'active', 'queued', 'pending', 'unlisted', 'done', 'failed', 'ready', 'old']);
+  assert.deepEqual(rows.map((row) => row.actions), [[], ['cancel'], ['cancel'], ['cancel'], ['retry'], [], ['retry'], [], []]);
+  assert.deepEqual(rows.map((row) => row.chip).slice(5), ['', 'Failed', 'Ready', '']);
+  assert.deepEqual(rows[5], {
+    key: 'done', meetingId: 'done', title: 'done', chip: '', pacingDetail: '', status: 'completed', phase: null,
+    percent: null, source: 'durable', actions: [], dateIso: '2026-12-done', recordingLength: '1:05',
+  });
+});
+
+test('the live row names the capture and has nothing to press', () => {
+  const [row] = buildActivityRows({ live: { status: 'recording', startedAt: Date.UTC(2026, 11, 20, 9) } });
+  assert.deepEqual([row.key, row.meetingId, row.source, row.status, row.chip, row.title, row.actions, row.dateIso],
+    ['', '', 'live', 'recording', 'Recording', 'New recording', [], '2026-12-20T09:00:00.000Z']);
+  const [saving] = buildActivityRows({ live: { status: 'saving', startedAt: null } });
+  assert.deepEqual([saving.chip, saving.dateIso], ['Saving', '']);
+});
+
+test('the length is the saved one, then the job’s, and unknown is left out', () => {
+  const job = (meetingId, durationSeconds) => ({ meetingId, status: 'ready', durationSeconds });
+  const rows = buildActivityRows({
+    queueState: { jobs: [job('a', 3723), job('b', 0), job('c', 65)] },
+    meetings: [saved('a', { duration: '0:00' }), saved('b', { duration: '0:00' }), saved('c', { duration: '2:00' })],
+  });
+  assert.deepEqual(rows.map((row) => row.recordingLength), ['62:03', '', '2:00']);
+});
+
+test('the limit keeps work and recordings that need the user, and gives the rest to the newest', () => {
+  const done = Array.from({ length: 15 }, (_, i) => saved(`d${i}`));
+  const failed = (count) => Array.from({ length: count }, (_, i) => saved(`f${i}`, { transcriptionStatus: 'failed' }));
+  assert.equal(RECENT_ROW_LIMIT, 10);
+  assert.deepEqual(ids({ meetings: done }), done.slice(0, 10).map((m) => m.id));
+  // Three old failed ones stay, and the rows stay sorted by time.
+  assert.deepEqual(ids({ meetings: [...done, ...failed(3)] }),
+    [...done.slice(0, 7), ...failed(3)].map((m) => m.id));
+  assert.deepEqual(ids({ meetings: [...done, ...failed(12)] }), failed(12).map((m) => m.id));
+  const jobs = [{ meetingId: 'd14', status: 'active' }];
+  assert.deepEqual(ids({ live: { status: 'recording', startedAt: 1 }, queueState: { jobs }, meetings: done }),
+    ['', 'd14', ...done.slice(0, 8).map((m) => m.id)]);
+});
+
+test('no recording stands twice, and a finished job shows the current title', () => {
+  const meetings = [saved('a', { title: 'Renamed', transcriptionStatus: 'pending' })];
+  for (const status of ['queued', 'active', 'ready', 'failed', 'cancelled']) {
+    assert.deepEqual(ids({ queueState: { jobs: [{ meetingId: 'a', status, title: 'Old name' }] }, meetings }), ['a'], status);
+  }
+  const ready = { jobs: [{ meetingId: 'a', status: 'ready', title: 'Old name' }] };
+  assert.equal(buildActivityRows({ queueState: ready, meetings })[0].title, 'Renamed');
+  assert.equal(buildActivityRows({ queueState: ready })[0].title, 'Old name');
+});
+
+test('a finished job of a deleted recording goes, and comes back with a restored one', () => {
+  const jobs = ['ready', 'failed', 'cancelled'].map((status) => ({ meetingId: status, status }));
+  const deletedIds = new Set(['ready', 'failed', 'cancelled']);
+  assert.deepEqual(ids({ queueState: { jobs }, deletedIds }), []);
+  assert.equal(ids({ queueState: { jobs } }).length, 3, 'not yet in the list is not deleted');
+  assert.deepEqual(ids({ queueState: { jobs }, deletedIds, meetings: [saved('ready')] }), ['ready']);
+});
+
+test('the saved row takes the place of the live one', () => {
+  const meetings = [saved('new', { transcriptionStatus: 'pending' })];
+  const jobs = [{ meetingId: 'new', status: 'queued' }];
+  assert.deepEqual(ids({ live: null, queueState: { jobs }, meetings }), ['new']);
 });
 
 test('a failed saved Parakeet request keeps the History recovery path available', () => {
@@ -176,7 +222,6 @@ test('a failed saved Parakeet request keeps the History recovery path available'
   });
 
   assert.equal(row.meetingId, 'parakeet-unavailable');
-  assert.ok(row.actions.includes('open'), 'History stays reachable to choose Retry with Whisper');
   assert.ok(row.actions.includes('retry'), 'ordinary retry stays available for the saved request');
 });
 
@@ -208,23 +253,8 @@ test('first-run tip and soft queue-depth warning helpers', () => {
   assert.equal(buildSoftQueueDepthWarningView(SOFT_QUEUE_DEPTH_WARNING).visible, true);
 });
 
-test('activity rename commit skips empty/unchanged titles (no window.prompt)', () => {
-  assert.deepEqual(
-    resolveActivityRenameCommit({ draft: '  ', original: 'Old' }),
-    { action: 'cancel' },
-  );
-  assert.deepEqual(
-    resolveActivityRenameCommit({ draft: 'Old', original: 'Old' }),
-    { action: 'cancel' },
-  );
-  assert.deepEqual(
-    resolveActivityRenameCommit({ draft: '  Sprint planning  ', original: 'Old' }),
-    { action: 'save', title: 'Sprint planning' },
-  );
-});
-
 test('empty state and fail-fast / quit copy helpers', () => {
-  assert.match(getActivityEmptyStateText(), /transcribe/i);
+  assert.equal(getActivityEmptyStateText(), 'Start a recording above or import a file to see it here.');
   assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are queued/);
   assert.match(formatQuitPendingTranscriptionDetail(1), /next time you open AvaNevis/);
 });
@@ -315,7 +345,7 @@ test('a recording in a language Parakeet v3 cannot transcribe is shown as unavai
     assert.equal(row.chip, 'Can’t transcribe', id);
     assert.equal(row.status, 'failed', id);
     assert.equal(row.unavailableCode, 'PARAKEET_UNSUPPORTED_LANGUAGE', id);
-    assert.deepEqual(row.actions, ['rename', 'delete', 'open'], id);
+    assert.deepEqual(row.actions, [], id);
     assert.match(row.pacingDetail, /Parakeet v3/);
   }
   assert.equal(byId.get('fr-pending').chip, 'Queued');
@@ -333,7 +363,7 @@ test('audio-only recordings are neutral rows until they are transcribed', () => 
     const [row] = build([meeting]);
     assert.equal(row.chip, 'Audio only');
     assert.equal(row.status, 'audio_only');
-    assert.deepEqual(row.actions, ['rename', 'delete', 'open']);
+    assert.deepEqual(row.actions, []);
   }
   assert.equal(countResumablePendingMeetings([audioOnly('m1')], { jobs: [] }), 0);
 
@@ -347,10 +377,4 @@ test('audio-only recordings are neutral rows until they are transcribed', () => 
   const [failed] = build([audioOnly('m1', { transcriptionError: 'PARAKEET_RUNTIME_INVALID' })]);
   assert.equal(failed.chip, 'Failed');
   assert.ok(failed.actions.includes('retry'));
-
-  // Work comes first, and only the newest audio-only recordings are listed.
-  const many = Array.from({ length: AUDIO_ONLY_ROW_CAP + 2 }, (_, i) => audioOnly(`a${i}`));
-  const ids = build([...many, { id: 'p1', transcriptionStatus: 'pending' }], [{ meetingId: 'r1', status: 'ready' }])
-    .map((row) => row.meetingId);
-  assert.deepEqual(ids, ['p1', ...many.slice(0, AUDIO_ONLY_ROW_CAP).map((m) => m.id), 'r1']);
 });

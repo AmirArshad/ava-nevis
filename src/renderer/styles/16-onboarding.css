@@ -701,7 +701,6 @@
 .summary-library-details-body a { color: var(--accent-strong); }
 @media (max-width: 640px) {
   .activity-row:has(.waits_for_user) { flex-direction: column; align-items: start; }
-  .activity-row:has(.waits_for_user) .activity-row-actions { justify-content: start; max-width: 100%; }
   .onboarding-wizard-body .onboarding-engine-details { gap: 5px; }
   .onboarding-wizard-body .onboarding-radio-option { padding: 6px 8px; }
 }

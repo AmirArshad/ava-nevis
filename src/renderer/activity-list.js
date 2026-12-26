@@ -1,4 +1,4 @@
-// The Home activity list: queued and running jobs, rename, and the completion toast.
+// "Recent recordings" on Home: the running capture, transcription jobs, the latest recordings, and the completion toast.
 
 const resumePendingBannerEl = document.getElementById('resume-pending-banner');
 const resumePendingBannerText = document.getElementById('resume-pending-banner-text');
@@ -7,10 +7,14 @@ let lastAppliedTranscriptionQueueSeq = 0;
 /** How long a warning about a recording stays. An error stays until it is dismissed. */
 const RECORDING_WARNING_MS = 10000;
 let activityActionBusyMeetingId = null;
-let activityRenameDraft = '';
-let activityRenameOriginal = '';
-/** The title that could not be saved. Leaving the field does not send the same one again. */
-let activityRenameFailedDraft = null;
+/** key -> { says, element }, so that a row that says the same stays the same element. */
+const activityRowCache = new Map();
+let activityEmptyNodes = null;
+let activityShowAllItem = null;
+/** Recordings deleted in this window. A finished job can stay in the queue after its recording. */
+const deletedRecordingIds = new Set();
+/** What History and the queue held when the capture stopped. */
+let recordingIdsBeforeSave = null;
 /** Closes the error of the last rename, which is no longer true once the next one starts. */
 let dismissRenameError = null;
 const activityJobStartedAt = new Map();
@@ -72,6 +76,13 @@ function showRecordingFailure(message, details = '') {
   failureMessageClosers.push(showRecordingAlert(message, 'error', details));
 }
 
+// The list has a row for the capture while it records and saves.
+onRecordingStateChange((state, previousState) => {
+  if (state === 'stopping' && previousState !== 'stopping') recordingIdsBeforeSave = new Set(listKnownRecordingIds());
+  if (state !== 'stopping') recordingIdsBeforeSave = null;
+  renderActivityList();
+});
+
 // Only a recording that begins: a start that records nothing, and a stop that failed, leave the messages.
 onRecordingStateChange((state, previousState) => {
   if (state !== 'recording' || !['starting', 'countdown'].includes(previousState)) return;
@@ -104,7 +115,8 @@ function updateResumePendingBanner() {
   const count = countResumablePendingMeetings(meetings, transcriptionQueueState, getTranscriptionRetryContext());
   const view = buildResumePendingBannerView(count);
   resumePendingBannerEl.style.display = view.visible ? 'flex' : 'none';
-  if (resumePendingBannerText) {
+  // Written only when it changes: the banner is read out, and the list is drawn often.
+  if (resumePendingBannerText && resumePendingBannerText.textContent !== view.label) {
     resumePendingBannerText.textContent = view.label;
   }
   resumePendingBtn.textContent = view.buttonLabel || 'Resume pending transcriptions';
@@ -113,12 +125,11 @@ function updateResumePendingBanner() {
     || recordingState === 'cancelling';
 }
 
-function renderEmptyActivityList() {
+function createActivityEmptyNodes() {
   const empty = document.createElement('p');
   empty.className = 'placeholder';
   empty.id = 'activity-empty';
   empty.textContent = getActivityEmptyStateText();
-  activityListEl.appendChild(empty);
   const importLink = document.createElement('button');
   importLink.type = 'button';
   importLink.className = 'btn btn-small';
@@ -132,323 +143,197 @@ function renderEmptyActivityList() {
       document.getElementById('import-audio-button')?.click();
     }
   });
-  activityListEl.appendChild(importLink);
-  updateResumePendingBanner();
-  refreshIdleStatusPill();
-  updateSoftQueueDepthWarning();
-  updateBackgroundTranscriptionTip();
-  restoreInlineTitleEditorFocus();
+  return [empty, importLink];
 }
 
-/** The form that replaces the title while a row is renamed. */
-function createActivityRenameForm(row, busy) {
-  const form = document.createElement('form');
-  form.className = 'activity-rename-form';
-  form.addEventListener('click', (event) => event.stopPropagation());
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    void commitActivityRename(row.meetingId);
-  });
-  form.addEventListener('focusout', (event) => {
-    if (event.relatedTarget && form.contains(event.relatedTarget)) {
-      return;
-    }
-    // The same title would only fail again, for example at a click on the error itself.
-    if (activityRenameDraft === activityRenameFailedDraft) return;
-    void commitActivityRename(row.meetingId);
-  });
-
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.className = 'activity-rename-input';
-  input.value = activityRenameDraft;
-  input.maxLength = 120;
-  input.setAttribute('aria-label', 'Recording title');
-  input.disabled = busy;
-  input.addEventListener('input', () => {
-    activityRenameDraft = input.value;
-  });
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      cancelActivityRename();
-    }
-  });
-
-  const saveBtn = document.createElement('button');
-  saveBtn.type = 'submit';
-  saveBtn.className = 'btn btn-small btn-primary';
-  saveBtn.textContent = busy ? 'Saving…' : 'Save';
-  saveBtn.disabled = busy;
-
-  const cancelBtn = document.createElement('button');
-  cancelBtn.type = 'button';
-  cancelBtn.className = 'btn btn-small';
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.disabled = busy;
-  cancelBtn.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    cancelActivityRename();
-  });
-
-  form.appendChild(input);
-  form.appendChild(saveBtn);
-  form.appendChild(cancelBtn);
-  return form;
+function createActivityShowAll() {
+  const item = document.createElement('div');
+  item.className = 'activity-show-all';
+  item.setAttribute('role', 'listitem');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-small';
+  button.textContent = 'Show all in History';
+  button.addEventListener('click', () => activateTabAndFocusHeading('history'));
+  item.append(button);
+  return item;
 }
 
-/** The tag button of a row. Its picker opens again here when it was open before the render. */
-function createActivityTagPicker(row, rowMeeting, openActivityMeetingId) {
-  const rowTagAnchor = document.createElement('div');
-  rowTagAnchor.className = 'activity-row-tag-anchor';
-  const rowTagBtn = document.createElement('button');
-  rowTagBtn.type = 'button';
-  rowTagBtn.className = 'recording-tag-pill activity-tag-btn';
-  const rowTagDot = document.createElement('span');
-  rowTagDot.className = 'recording-tag-dot';
-  rowTagDot.setAttribute('aria-hidden', 'true');
-  const rowTagLabel = document.createElement('span');
-  const rowTagCaret = document.createElement('span');
-  rowTagCaret.className = 'recording-tag-caret';
-  rowTagCaret.setAttribute('aria-hidden', 'true');
-  rowTagCaret.textContent = '▾';
-  rowTagBtn.append(rowTagDot, rowTagLabel, rowTagCaret);
-  rowTagBtn.setAttribute('aria-haspopup', 'listbox');
-  rowTagBtn.setAttribute('aria-expanded', 'false');
-  applyTagPillView(rowTagBtn, rowTagLabel, rowMeeting.tag, { untaggedLabel: 'Tag' });
-
-  const rowTagPopover = document.createElement('div');
-  rowTagPopover.className = 'recording-tag-popover';
-  rowTagPopover.setAttribute('role', 'listbox');
-  rowTagPopover.setAttribute('aria-label', `Tag for ${row.title}`);
-  rowTagPopover.hidden = true;
-
-  rowTagBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    toggleTagPickerPopover({
-      triggerBtn: rowTagBtn,
-      popoverEl: rowTagPopover,
-      activityMeetingId: row.meetingId,
-      currentTag: normalizeTag(findMeetingById(row.meetingId)?.tag),
-      onSelect: async (nextTag) => {
-        await commitMeetingTagChange(row.meetingId, nextTag);
-      },
-    });
+/** The one button next to a row: what can be done about its transcription. */
+function createActivityRowAction(row, busy) {
+  const cancels = row.actions.includes('cancel');
+  if (!cancels && !row.actions.includes('retry')) return null;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = cancels ? 'btn btn-small activity-row-action' : 'btn btn-small btn-primary activity-row-action';
+  if (cancels) button.textContent = busy ? 'Cancelling…' : 'Cancel';
+  else button.textContent = row.status === 'waits_for_user' && !row.hasTranscript ? 'Transcribe' : 'Retry transcription';
+  button.disabled = busy;
+  button.addEventListener('click', () => {
+    void (cancels ? cancelActivityTranscription : retryActivityTranscription)(row.meetingId);
   });
-
-  rowTagAnchor.append(rowTagBtn, rowTagPopover);
-  if (openActivityMeetingId != null && meetingIdsEqual(openActivityMeetingId, row.meetingId)) {
-    toggleTagPickerPopover({
-      triggerBtn: rowTagBtn, popoverEl: rowTagPopover, activityMeetingId: row.meetingId,
-      currentTag: normalizeTag(rowMeeting.tag),
-      onSelect: (nextTag) => commitMeetingTagChange(row.meetingId, nextTag),
-    });
-  }
-  return rowTagAnchor;
+  return button;
 }
 
-function createActivityRowActions(row, { busy, isRenaming, rowMeeting }) {
-  const actions = document.createElement('div');
-  actions.className = 'activity-row-actions';
-
-  if (row.actions.includes('rename') && !isRenaming) {
-    const renameBtn = document.createElement('button');
-    renameBtn.type = 'button';
-    renameBtn.className = 'btn btn-small';
-    renameBtn.textContent = 'Rename';
-    renameBtn.disabled = busy;
-    renameBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      beginActivityRename(row.meetingId, row.title);
-    });
-    actions.appendChild(renameBtn);
-  }
-  if (row.actions.includes('delete')) {
-    const deleteBtn = document.createElement('button');
-    deleteBtn.type = 'button';
-    deleteBtn.className = 'btn btn-small';
-    deleteBtn.textContent = busy ? 'Deleting…' : 'Delete';
-    deleteBtn.disabled = busy || isRenaming;
-    deleteBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      void deleteActivityMeeting(row.meetingId, row.title);
-    });
-    actions.appendChild(deleteBtn);
-  }
-  if (row.actions.includes('cancel')) {
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.className = 'btn btn-small';
-    cancelBtn.textContent = busy ? 'Cancelling…' : 'Cancel';
-    cancelBtn.disabled = busy || isRenaming;
-    cancelBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      void cancelActivityTranscription(row.meetingId);
-    });
-    actions.appendChild(cancelBtn);
-  }
-  if (row.actions.includes('retry')) {
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn btn-small btn-primary';
-    // A row is busy with a rename or a delete here. A transcription that runs has Cancel in place of this button.
-    retryBtn.textContent = row.status === 'waits_for_user' && !row.hasTranscript ? 'Transcribe' : 'Retry transcription';
-    retryBtn.disabled = busy || isRenaming;
-    retryBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      void retryActivityTranscription(row.meetingId);
-    });
-    actions.appendChild(retryBtn);
-  }
-  if (row.actions.includes('open')) {
-    const openBtn = document.createElement('button');
-    openBtn.type = 'button';
-    openBtn.className = 'btn btn-small';
-    openBtn.textContent = 'Open in History';
-    openBtn.disabled = isRenaming;
-    openBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      openMeetingInHistory(row.meetingId);
-    });
-    actions.appendChild(openBtn);
-  }
-  if (row.status === 'ready' && !isRenaming
-      && (rowMeeting?.ai?.diarization?.speakerCount > 0
-        || transcriptionQueueState.jobs.some((job) => String(job.meetingId) === String(row.meetingId) && job.speakerCount > 0))) {
-    const nameButton = document.createElement('button');
-    nameButton.type = 'button';
-    nameButton.className = 'btn btn-small';
-    nameButton.textContent = 'Name speakers';
-    nameButton.addEventListener('click', (event) => {
-      event.stopPropagation();
-      void openHistorySpeakerNames(row.meetingId);
-    });
-    actions.appendChild(nameButton);
-  }
-  return actions;
-}
-
-function createActivityRow(row, openActivityMeetingId) {
+/** Title over chip, day and length. Every row with a recording is a button that opens it. */
+function createActivityRow(row, { busy = false, day = '' } = {}) {
   const item = document.createElement('div');
   item.className = 'activity-row';
   item.setAttribute('role', 'listitem');
   item.dataset.meetingId = row.meetingId;
-  if (row.status === 'active') item.classList.add('is-active');
   if (row.status === 'failed' || row.status === 'cancelled') item.classList.add('is-failed');
-  if (row.status === 'ready') item.classList.add('is-ready');
 
   const main = document.createElement('div');
   main.className = 'activity-row-main';
-  const busy = activityActionBusyMeetingId === row.meetingId;
-  const isRenaming = activityRenameMeetingId === row.meetingId;
-
-  if (isRenaming) {
-    main.appendChild(createActivityRenameForm(row, busy));
-  } else {
-    const title = document.createElement('div');
-    title.className = 'activity-row-title';
-    title.setAttribute('dir', 'auto');
-    title.tabIndex = -1;
-    title.textContent = row.title;
-    main.appendChild(title);
+  const length = window.formatters.formatRecordingLength(row.recordingLength);
+  const open = document.createElement(row.meetingId ? 'button' : 'div');
+  if (row.meetingId) {
+    open.type = 'button';
+    open.className = 'activity-row-open';
+    open.setAttribute('aria-label', [row.title, row.chip, day, length].filter(Boolean).join(', '));
+    open.title = row.title;
+    open.addEventListener('click', () => { void openMeetingInHistory(row.meetingId); });
   }
+  const title = document.createElement('div');
+  title.className = 'activity-row-title';
+  title.setAttribute('dir', 'auto');
+  title.textContent = row.title;
 
   const meta = document.createElement('div');
   meta.className = 'activity-row-meta';
-  const chip = document.createElement('span');
-  chip.className = row.status === 'audio_only'
+  const addPart = (className, text) => {
+    if (!text) return;
+    const part = document.createElement('span');
+    part.className = className;
+    part.textContent = text;
+    meta.append(part);
+  };
+  addPart(row.status === 'audio_only'
     ? 'meeting-item-audio-only-badge'
-    : `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`;
-  chip.textContent = row.chip;
-  meta.appendChild(chip);
-  if (row.durationLabel) {
-    const duration = document.createElement('span');
-    duration.className = 'activity-row-duration';
-    duration.textContent = row.durationLabel;
-    meta.appendChild(duration);
-  }
-  const rowMeeting = findMeetingById(row.meetingId);
-  if (rowMeeting) {
-    meta.appendChild(createActivityTagPicker(row, rowMeeting, openActivityMeetingId));
-  }
-  main.appendChild(meta);
+    : `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`, row.chip);
+  addPart('activity-row-date', day);
+  addPart('activity-row-duration', length);
+  open.append(title, meta);
+  main.append(open);
   if (row.pacingDetail) {
     const pacing = document.createElement('p');
     pacing.className = 'activity-row-pacing';
-    pacing.setAttribute('role', 'status');
     pacing.textContent = row.pacingDetail;
-    main.appendChild(pacing);
+    main.append(pacing);
   }
-  item.appendChild(main);
-
-  item.appendChild(createActivityRowActions(row, { busy, isRenaming, rowMeeting }));
-
-  if (row.actions.includes('open') && !row.actions.includes('cancel') && !isRenaming) {
-    item.style.cursor = 'pointer';
-    item.addEventListener('click', () => openMeetingInHistory(row.meetingId));
-  }
-
+  item.append(main);
+  const action = createActivityRowAction(row, busy);
+  if (action) item.append(action);
   return item;
 }
 
-/** Gives the focus back to the button or title that had it before the rows were replaced. */
-function restoreActivityRowFocus(focusedRowId, focusedAction) {
-  const row = activityListEl.querySelector(`.activity-row[data-meeting-id="${CSS.escape(focusedRowId)}"]`);
-  const action = focusedAction && [...(row?.querySelectorAll('button') || [])]
-    .find((button) => button.textContent === focusedAction && !button.disabled);
-  (action || row?.querySelector('.activity-row-title'))?.focus({ preventScroll: true });
+/** The element of a row, made again only when it has something else to say. */
+function getActivityRow(row) {
+  const busy = Boolean(row.meetingId) && activityActionBusyMeetingId === row.meetingId;
+  const day = window.formatters.formatRecordingDay(row.dateIso);
+  const says = JSON.stringify([row, busy, day]);
+  const known = activityRowCache.get(row.key);
+  if (known?.says === says) return known.element;
+  const element = createActivityRow(row, { busy, day });
+  activityRowCache.set(row.key, { says, element });
+  return element;
+}
+
+/** Marks the row of the open recording, for the eye and for a screen reader, as History does. */
+function markOpenActivityRow() {
+  for (const item of activityListEl?.querySelectorAll('.activity-row') || []) {
+    const isOpen = item.dataset.meetingId !== '' && item.dataset.meetingId === String(currentMeetingId);
+    item.classList.toggle('selected', isOpen);
+    const button = item.querySelector('.activity-row-open');
+    if (isOpen) button?.setAttribute('aria-current', 'true');
+    else button?.removeAttribute('aria-current');
+  }
+}
+
+/** The control of the list that has the keyboard focus, or null when the focus is elsewhere. */
+function getActivityFocus() {
+  const element = document.activeElement;
+  if (!element || !activityListEl.contains(element)) return null;
+  return {
+    element,
+    id: element.closest('.activity-row')?.dataset.meetingId,
+    isAction: element.classList.contains('activity-row-action'),
+    order: [...activityListEl.querySelectorAll('.activity-row')].map((row) => row.dataset.meetingId),
+  };
+}
+
+/** Back to the same button of the same row. A row that is gone hands it to its neighbour, never to an action. */
+function restoreActivityFocus(focus) {
+  if (!focus) return;
+  let target = activityListEl.contains(focus.element) ? focus.element : null;
+  if (!target && focus.id !== undefined) {
+    const rows = [...activityListEl.querySelectorAll('.activity-row')];
+    const at = focus.order.indexOf(focus.id);
+    for (const id of [focus.id, ...focus.order.slice(at + 1), ...focus.order.slice(0, at).reverse()]) {
+      const row = rows.find((item) => item.dataset.meetingId === id);
+      const action = id === focus.id && focus.isAction ? row?.querySelector('.activity-row-action') : null;
+      target = action && !action.disabled ? action : row?.querySelector('.activity-row-open');
+      if (target) break;
+    }
+  }
+  if (target && target !== document.activeElement) target.focus({ preventScroll: true });
+}
+
+function listKnownRecordingIds() {
+  return [
+    ...meetings.map((meeting) => String(meeting.id)),
+    ...(transcriptionQueueState.jobs || []).map((job) => String(job.meetingId)),
+  ];
+}
+
+/** The capture that has no row of its own in History or in the queue yet. */
+function getLiveActivity() {
+  if (recordingState === 'recording') return { status: 'recording', startedAt: recordingStartTime };
+  if (recordingState !== 'stopping' || currentRecordingMeeting) return null;
+  // The saved recording can be announced before the stop answers. Then its own row stands.
+  if (recordingIdsBeforeSave && listKnownRecordingIds().some((id) => !recordingIdsBeforeSave.has(id))) return null;
+  return { status: 'saving', startedAt: recordingStartTime };
 }
 
 function renderActivityList() {
   if (!activityListEl) {
     return;
   }
+  // A recording that was restored counts again.
+  for (const meeting of meetings) deletedRecordingIds.delete(String(meeting.id));
   const rows = buildActivityRows({
+    live: getLiveActivity(),
     queueState: transcriptionQueueState,
     meetings,
+    deletedIds: deletedRecordingIds,
     nowMs: Date.now(),
     jobStartedAtMap: typeof activityJobStartedAt !== 'undefined' ? activityJobStartedAt : null,
     hostContext: typeof homePromptContext !== 'undefined' ? homePromptContext : null,
     retryContext: getTranscriptionRetryContext(),
   });
-  const activeBeforeRender = typeof document !== 'undefined' ? document.activeElement : null;
-  const focusedRow = activeBeforeRender?.closest?.('.activity-row');
-  const focusedRowId = focusedRow?.dataset.meetingId;
-  const focusedAction = activeBeforeRender?.tagName === 'BUTTON' ? activeBeforeRender.textContent : null;
-  const restoreActivityRenameFocus = shouldRestoreInlineEditorFocus({
-    editorOpen: Boolean(activityRenameMeetingId),
-    activeElement: activeBeforeRender,
-    isEditorControl: Boolean(
-      activeBeforeRender
-      && activeBeforeRender.classList
-      && activeBeforeRender.classList.contains('activity-rename-input')
-    ),
-    doc: typeof document !== 'undefined' ? document : null,
-  });
-
-  const openActivityMeetingId = activeOpenTagPopover?.activityMeetingId;
-  if (openActivityMeetingId != null) closeActiveTagPopover();
-  clearElement(activityListEl);
+  const focus = getActivityFocus();
+  let nodes = rows.map(getActivityRow);
   if (!rows.length) {
-    renderEmptyActivityList();
-    return;
+    activityEmptyNodes ||= createActivityEmptyNodes();
+    nodes = activityEmptyNodes;
+  } else if (rows.some((row) => row.meetingId)) {
+    activityShowAllItem ||= createActivityShowAll();
+    nodes.push(activityShowAllItem);
   }
-
-  rows.forEach((row) => {
-    activityListEl.appendChild(createActivityRow(row, openActivityMeetingId));
+  // Only what differs is touched, so the other rows, their focus and the scroll position stay.
+  for (const child of [...activityListEl.children]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, index) => {
+    if (activityListEl.children[index] !== node) activityListEl.insertBefore(node, activityListEl.children[index] || null);
   });
+  const keys = new Set(rows.map((row) => row.key));
+  for (const key of activityRowCache.keys()) if (!keys.has(key)) activityRowCache.delete(key);
+  markOpenActivityRow();
 
   updateResumePendingBanner();
   refreshIdleStatusPill();
   updateSoftQueueDepthWarning();
   updateBackgroundTranscriptionTip();
-  if (restoreActivityRenameFocus) {
-    focusActivityRenameInput({ select: false });
-  } else if (focusedRowId) {
-    restoreActivityRowFocus(focusedRowId, focusedAction);
-  }
+  restoreActivityFocus(focus);
   restoreInlineTitleEditorFocus();
 }
 
@@ -482,66 +367,6 @@ function applyMeetingTitleLocally(updated) {
   renderActivityList();
 }
 
-function beginActivityRename(meetingId, currentTitle = '') {
-  const id = String(meetingId || '').trim();
-  if (!id || activityActionBusyMeetingId) {
-    return;
-  }
-  const meeting = findMeetingById(id);
-  activityRenameMeetingId = id;
-  activityRenameDraft = (meeting && meeting.title) || currentTitle || '';
-  activityRenameOriginal = activityRenameDraft;
-  activityRenameFailedDraft = null;
-  renderActivityList();
-  requestAnimationFrame(() => {
-    focusActivityRenameInput({ select: true });
-  });
-}
-
-function cancelActivityRename() {
-  if (activityActionBusyMeetingId && activityActionBusyMeetingId === activityRenameMeetingId) {
-    return;
-  }
-  activityRenameMeetingId = null;
-  activityRenameDraft = '';
-  activityRenameOriginal = '';
-  renderActivityList();
-}
-
-async function commitActivityRename(meetingId) {
-  const id = String(meetingId || '').trim();
-  if (!id || activityActionBusyMeetingId) {
-    return;
-  }
-  const decision = resolveActivityRenameCommit({
-    draft: activityRenameDraft,
-    original: activityRenameOriginal,
-  });
-  if (decision.action !== 'save') {
-    cancelActivityRename();
-    return;
-  }
-  closeRenameError();
-  activityActionBusyMeetingId = id;
-  renderActivityList();
-  try {
-    const updated = await window.electronAPI.updateMeeting(id, { title: decision.title });
-    if (!updated || !updated.title) {
-      throw new Error('Recording was not found.');
-    }
-    activityRenameMeetingId = null;
-    activityRenameDraft = '';
-    activityRenameOriginal = '';
-    applyMeetingTitleLocally(updated);
-    addLog(`Renamed recording to "${updated.title}"`);
-  } catch (error) {
-    await showFailedActivityRename(id, error);
-  } finally {
-    activityActionBusyMeetingId = null;
-    renderActivityList();
-  }
-}
-
 function closeRenameError() {
   dismissRenameError?.();
   dismissRenameError = null;
@@ -561,32 +386,6 @@ function reloadHistoryAfterFailure() {
   return loadMeetingHistory().catch((error) => {
     console.warn('Could not refresh history after a failed change:', error);
   });
-}
-
-/** What was typed stays in the field, unless trying again does not help. */
-async function showFailedActivityRename(meetingId, error) {
-  const reload = reportFailedRename(findMeetingById(meetingId)?.title || activityRenameOriginal, error);
-  activityRenameFailedDraft = activityRenameDraft;
-  if (!reload) return;
-  activityRenameMeetingId = null;
-  activityRenameDraft = '';
-  activityRenameOriginal = '';
-  await reloadHistoryAfterFailure();
-}
-
-async function deleteActivityMeeting(meetingId, currentTitle = '') {
-  const id = String(meetingId || '').trim();
-  if (!id || activityActionBusyMeetingId) {
-    return;
-  }
-  activityActionBusyMeetingId = id;
-  renderActivityList();
-  try {
-    await deleteMeetingHandler(id, currentTitle);
-  } finally {
-    activityActionBusyMeetingId = null;
-    renderActivityList();
-  }
 }
 
 function showCompletionToast(job) {
@@ -668,7 +467,7 @@ function updateSoftQueueDepthWarning() {
   const view = buildSoftQueueDepthWarningView(transcriptionQueueState.busyCount);
   warningEl.hidden = !view.visible;
   warningEl.style.display = view.visible ? 'block' : 'none';
-  warningEl.textContent = view.message || '';
+  if (warningEl.textContent !== (view.message || '')) warningEl.textContent = view.message || '';
 }
 
 function syncActivityPacingState(jobs = []) {
@@ -755,7 +554,9 @@ function applyTranscriptionQueueState(payload) {
   return true;
 }
 
-function openMeetingInHistory(meetingId) {
+async function openMeetingInHistory(meetingId) {
+  // A recording that was just saved can have a row before History has it.
+  if (!findMeetingById(meetingId)) await loadMeetingHistory();
   activateTab('history');
   activateHistoryDetailTab('transcript');
   void selectMeeting(meetingId, { reveal: true });

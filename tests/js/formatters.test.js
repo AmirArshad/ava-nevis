@@ -10,6 +10,7 @@ const {
   formatMemoryBytes,
   formatDate,
   formatDayMonthYear,
+  formatRecordingDay,
   formatElapsedDuration,
   formatRecordingLength,
   formatRelativeDate,
@@ -166,4 +167,13 @@ test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {
     }),
     'Downloading model · 149 MB · 13.0 MB/s',
   );
+});
+
+test('formatRecordingDay says today, yesterday or the day, with the year only for another one', () => {
+  const now = new Date(2026, 0, 1, 9, 0);
+  assert.equal(formatRecordingDay(new Date(2026, 0, 1, 0, 5), now), 'Today · 00:05');
+  assert.equal(formatRecordingDay(new Date(2025, 11, 31, 16, 20).toISOString(), now), 'Yesterday · 16:20');
+  assert.equal(formatRecordingDay(new Date(2025, 11, 14, 10, 15), now), '14 Dec 2025 · 10:15');
+  assert.equal(formatRecordingDay(new Date(2026, 11, 14, 10, 15), new Date(2026, 11, 26)), '14 Dec · 10:15');
+  for (const bad of ['', undefined, 'not a date']) assert.equal(formatRecordingDay(bad, now), '');
 });

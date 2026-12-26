@@ -396,7 +396,7 @@ test('History offers the engine from Settings for a recording that waits for the
   const view = open({ meeting: waiting() });
   await view.page.selectMeeting('7');
   assert.deepEqual([view.button.style.display, view.button.disabled, view.button.textContent], ['inline-flex', false, 'Transcribe with Qwen3-ASR 0.6B']);
-  assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
+  assert.doesNotMatch(view.pane(), /Awaiting transcription|View on Home/);
   assert.match(view.pane(), /hasn’t been transcribed yet/);
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
@@ -407,7 +407,7 @@ test('an open recording stops saying "Awaiting transcription" when a late status
   await view.page.selectMeeting('7');
   assert.match(view.pane(), /Awaiting transcription/);
   view.status({ status: 'not-installed' }, QWEN_READY);
-  assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
+  assert.doesNotMatch(view.pane(), /Awaiting transcription|View on Home/);
   assert.equal(view.pane().match(/hasn’t been transcribed yet/g).length, 1);
   view.status({ status: 'not-installed' }, QWEN_READY);
   assert.equal(view.pane().match(/hasn’t been transcribed yet/g).length, 1, 'said once');
@@ -421,7 +421,7 @@ test('what a waiting recording needs stands above its kept transcript, whether t
   const late = open({ meeting: waiting({ transcript }), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await late.page.selectMeeting('7');
   assert.deepEqual(order(late), ['waiting', 'waiting', 'history-transcript-segment']);
-  assert.match(late.pane(), /^Awaiting transcriptionView in Activity/);
+  assert.match(late.pane(), /^Awaiting transcriptionView on Home/);
   late.status(...statuses);
   const early = open({ meeting: waiting({ transcript }), parakeet: statuses[0], qwen: statuses[1] });
   await early.page.selectMeeting('7');
@@ -726,7 +726,7 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   assert.equal(view.byId('resume-pending-banner').style.display, 'flex');
 
   push(['7'], 2);
-  assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
+  assert.doesNotMatch(view.pane(), /Awaiting transcription|View on Home/);
   assert.match(view.pane(), /the earlier transcript was kept/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
   assert.match(view.byId('meeting-list').textContent, /Needs confirmation/);

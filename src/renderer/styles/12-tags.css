@@ -304,19 +304,6 @@
   height: 5px;
 }
 
-.activity-row-tag-anchor {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.activity-tag-btn {
-  min-height: 20px;
-  padding: 1px 7px;
-  font-size: 10.5px;
-  line-height: 1.2;
-}
-
 /* Summary Tab Non-Blocking Tag-Mismatch Notice */
 .summary-tag-mismatch-banner {
   display: flex;
