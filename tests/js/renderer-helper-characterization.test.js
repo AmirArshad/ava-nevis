@@ -85,6 +85,7 @@ const APP_SCRIPTS = [
   'history-list.js',
   'ui-common.js',
   'question-dialog.js',
+  'record-card-lines.js',
   'summary-ui.js',
   'activity-list.js',
   'history-speakers.js',

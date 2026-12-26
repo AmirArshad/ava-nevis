@@ -459,6 +459,62 @@
 }
 
 /* ============================================================================
+   Record card lines (built by record-card-lines.js)
+   ============================================================================ */
+
+/* The lines under the controls. The container takes back the gap of the card, and each line
+   that holds something brings its own, so empty lines take no room and are never hidden. */
+.record-card-lines {
+  display: flex;
+  flex-direction: column;
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.record-card-line {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.record-card-line:not(:empty) {
+  margin-top: var(--space-4);
+}
+
+/* Recording time left, in the head of the card. */
+.recording-time-left {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.recording-time-left:empty {
+  display: none;
+}
+
+/* A source that delivers no audio. */
+.record-source-loss {
+  color: var(--amber);
+}
+
+/* Storage: almost full, or a save that failed for space. */
+.record-storage-notice:not(:empty) {
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+/* The result of the last recording. */
+.record-result:not(:empty) {
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* What the next Stop leads to. */
+.record-next-stop {
+  color: var(--text-secondary);
+}
+
+/* ============================================================================
    Home Activity (transcription queue)
    ============================================================================ */
 

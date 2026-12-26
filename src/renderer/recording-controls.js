@@ -312,6 +312,9 @@ function setRecordingState(state) {
   if (typeof syncCudaMigrationActivity === 'function') {
     syncCudaMigrationActivity();
   }
+  if (typeof notifyRecordingStateChange === 'function') {
+    notifyRecordingStateChange(state, previousState);
+  }
 
   // Capture returned to idle: re-query so a deferred once-per-launch prompt can claim.
   if (shouldRequeryRecoveryAfterCaptureIdle(previousState, state)) {
@@ -786,6 +789,7 @@ function getDefaultCaptureMode() {
 
 /** The record button, its capture mode menu and the discard button. */
 function setupRecordButtonListeners() {
+  ensureRecordCardLines();
   recordBtn.addEventListener('click', handleRecordButtonClick);
   if (recordModeToggle && recordModeMenu) {
     recordModeToggle.addEventListener('click', () => {
