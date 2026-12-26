@@ -678,7 +678,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 9px;
 }
 
 #home-activity #activity-empty {
@@ -705,6 +705,20 @@
 
 .activity-row:hover {
   background: var(--surface-3);
+}
+
+/* A line between two recordings, as wide as their text. The open one has its own edge and needs none. */
+.activity-row + .activity-row::before {
+  content: "";
+  position: absolute;
+  inset: -6px 12px auto;
+  border-top: 1px solid var(--hairline);
+  pointer-events: none;
+}
+
+.activity-row.selected::before,
+.activity-row.selected + .activity-row::before {
+  border-color: transparent;
 }
 
 /* The open recording looks as it does in History. */
