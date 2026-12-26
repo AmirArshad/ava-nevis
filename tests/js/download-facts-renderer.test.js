@@ -1,0 +1,133 @@
+'use strict';
+
+/** The block of download facts on the page: made once, updated in place, tied to its button. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { facts, factsOf } = require('./download-facts-fixtures');
+
+function setUp({ electronAPI = {} } = {}) {
+  const loaded = loadRendererPage({ electronAPI });
+  const { document, page } = loaded;
+  const container = document.createElement('div');
+  const button = document.createElement('button');
+  container.append(button);
+  const sync = (options = {}) => page.syncDownloadFacts(container, {
+    key: 'example', name: 'Example model', facts: facts(), button, before: button, ...options,
+  });
+  const texts = (selector) => container.querySelectorAll(selector).map((node) => node.textContent);
+  return { ...loaded, container, button, sync, texts };
+}
+
+test('one block with the total, the parts and the sources stands before the button', () => {
+  const { container, button, sync, texts } = setUp();
+  const block = sync();
+  assert.deepEqual([container.children.length, container.children[0] === block, container.children[1] === button], [2, true, true]);
+  assert.deepEqual([block.className, block.getAttribute('role'), block.getAttribute('aria-label')],
+    ['download-facts', 'group', 'Example model download']);
+  assert.deepEqual(texts('.download-facts-total'), ['Download 1.02 GB (1,016,823,812 bytes)']);
+  assert.deepEqual(texts('.download-facts-exact'), ['(1,016,823,812 bytes)']);
+  assert.deepEqual(texts('.download-facts-breakdown'), ['Model 1.01 GB · Runtime 10 MB']);
+  assert.deepEqual(texts('.download-facts-source'), ['huggingface.co · Apache 2.0', 'github.com · MIT']);
+  assert.equal(block.querySelector('[aria-live]'), null);
+  assert.equal(block.querySelector('[role="status"]'), null);
+});
+
+test('the button is described by the total and the source lines, and no more once the block goes', () => {
+  const { container, button, sync } = setUp();
+  const block = sync();
+  const described = button.getAttribute('aria-describedby').split(' ');
+  const ids = [block.querySelector('.download-facts-total'), ...block.querySelectorAll('.download-facts-source')].map((node) => node.id);
+  assert.deepEqual(described, ids);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(sync({ offered: false }), null);
+  assert.deepEqual([container.children.length, button.getAttribute('aria-describedby')], [1, null]);
+});
+
+test('the disclosure is closed at first and is named with the model, as is the notices button', () => {
+  const { sync } = setUp({ electronAPI: { openLegalNotices: async () => ({ success: true }) } });
+  const details = sync().querySelector('details');
+  assert.equal(details.open || false, false);
+  const summary = details.querySelector('summary');
+  assert.equal(summary.textContent, 'Download details');
+  assert.equal(summary.getAttribute('aria-label'), 'Download details, Example model');
+  const notices = details.querySelector('button');
+  assert.deepEqual([notices.textContent, notices.getAttribute('aria-label'), notices.type],
+    ['Open third-party notices', 'Open third-party notices, Example model', 'button']);
+  assert.deepEqual(details.querySelectorAll('.download-facts-part').map((node) => node.textContent),
+    ['Model: 1,006,809,760 bytes, 1 file', 'Runtime: 10,014,052 bytes, 1 file']);
+  assert.deepEqual(details.querySelectorAll('code').map((node) => node.textContent),
+    ['a'.repeat(40), 'b'.repeat(40), 'v0.8.60']);
+});
+
+test('a refresh with the same facts rebuilds nothing, and a change keeps the disclosure open and the focus', () => {
+  const { document, container, sync } = setUp();
+  const block = sync();
+  const total = block.querySelector('.download-facts-total');
+  const details = block.querySelector('details');
+  details.open = true;
+  details.fire('toggle');
+  block.querySelector('summary').focus();
+  assert.equal(sync(), block);
+  assert.equal(block.querySelector('.download-facts-total'), total);
+  assert.equal(block.querySelector('details'), details);
+
+  assert.equal(sync({ facts: factsOf(2000000000) }), block);
+  assert.equal(container.children.length, 2);
+  assert.equal(block.querySelector('.download-facts-total').textContent, 'Download 2 GB (2,000,000,000 bytes)');
+  assert.equal(block.querySelector('details').open, true);
+  assert.equal(document.activeElement, block.querySelector('summary'));
+});
+
+test('a block made again for the same download starts as it was left', () => {
+  const { document, page, sync } = setUp();
+  const details = sync().querySelector('details');
+  details.open = true;
+  details.fire('toggle');
+  const other = document.createElement('div');
+  const again = page.syncDownloadFacts(other, { key: 'example', name: 'Example model', facts: facts() });
+  assert.equal(again.querySelector('details').open, true);
+  const elsewhere = page.syncDownloadFacts(other, { key: 'another', name: 'Another', facts: facts() });
+  assert.equal(elsewhere.querySelector('details').open || false, false);
+  assert.equal(other.children.length, 2);
+});
+
+test('without facts the block says the size is unavailable, and leaves the button usable', () => {
+  const { button, sync, texts } = setUp();
+  const block = sync({ facts: null });
+  assert.deepEqual(texts('.download-facts-total'), ['Download size unavailable']);
+  assert.equal(block.querySelector('details'), null);
+  assert.equal(button.disabled, false);
+});
+
+test('a library row can do without the disclosure and take the detail lines into its own', () => {
+  const { document, page, sync } = setUp({ electronAPI: { openLegalNotices: async () => ({ success: true }) } });
+  assert.equal(sync({ disclosure: false }).querySelector('details'), null);
+  const body = document.createElement('div');
+  body.append(...page.buildDownloadDetailNodes(facts(), { name: 'Example model' }));
+  assert.equal(body.querySelectorAll('.download-facts-part').length, 2);
+  assert.equal(body.querySelector('button').textContent, 'Open third-party notices');
+  assert.deepEqual(plain(page.buildDownloadDetailNodes(null, { name: 'Example model' }).length), 0);
+});
+
+test('the notices button opens the notices and reports a failure as Settings does', async () => {
+  const table = [
+    [async () => ({ success: true }), []],
+    [async () => ({ success: false, error: 'missing' }), ['Could not open third-party notices: missing']],
+    [async () => { throw new Error('refused'); }, ['Could not open third-party notices: refused']],
+  ];
+  for (const [openLegalNotices, expected] of table) {
+    const { page, sync } = setUp({ electronAPI: { openLegalNotices } });
+    const logged = [];
+    page.addLog = (message) => logged.push(message);
+    sync().querySelector('button').fire('click');
+    await settle();
+    assert.deepEqual(logged, expected);
+  }
+});
+
+test('a build without the notices channel offers no button', () => {
+  const { sync } = setUp();
+  assert.equal(sync().querySelector('button'), null);
+});

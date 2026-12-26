@@ -268,3 +268,52 @@
   }
 }
 
+/* The facts of a download, beside the button that starts it. */
+.download-facts {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.download-facts-exact,
+.download-facts-code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.download-facts .download-facts-total {
+  font-weight: 500;
+}
+
+.download-facts-exact {
+  font-weight: 400;
+}
+
+.download-facts-part {
+  margin-top: var(--space-1);
+  font-weight: 500;
+}
+
+.download-facts-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.download-facts-notices {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.download-facts-notices:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
