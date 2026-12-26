@@ -4,7 +4,7 @@ CLI:
   python -m audio.capture_recovery --recordings-dir <dir> --list
   python -m audio.capture_recovery --recordings-dir <dir> --ffmpeg <path> --recover <capture-dir>
 
-Discovery is read-only. Recovery acquires ``session.lock`` with ``timeout=0``,
+Discovery deletes only what is discarded or holds no audio. Recovery acquires ``session.lock`` with ``timeout=0``,
 marks the session ``finalizing``, and calls ``finalize_capture()``. Failure never
 deletes capture files or a verified final output.
 """
@@ -256,18 +256,18 @@ def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
 
 
 def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
-    """Read-only discovery of recoverable ``*.capture`` sessions.
+    """Discovery of recoverable ``*.capture`` sessions.
 
     Skips sessions whose ``session.lock`` cannot be acquired with ``timeout=0``.
     Orders valid candidates oldest-first by ``startedAtIso`` (nulls last).
-    Also best-effort sweeps manifest-less orphan capture dirs, discarded sessions and
-    sessions without any audio (never promotes).
+    Also best-effort sweeps discarded sessions and folders without any audio (never promotes).
+    A folder that holds audio but no manifest is neither removed nor offered.
     """
     root = resolve_recordings_root(recordings_dir)
     candidates: List[Dict[str, Any]] = []
 
-    # Sweep what can never become a recording: Windows cancel leftovers that lost their discarded
-    # marker, discarded sessions, and sessions that ended before any audio arrived.
+    # Sweep what can never become a recording: discarded sessions, sessions that ended before any
+    # audio arrived, and folders without a manifest and without audio.
     try:
         from meetings.scan_import import cleanup_discarded_capture_sessions, cleanup_orphan_capture_sessions
 

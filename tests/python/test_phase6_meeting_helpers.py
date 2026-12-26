@@ -103,23 +103,25 @@ class MeetingScanImportTests(unittest.TestCase):
             scannable = select_scannable_audio_files(recordings_dir)
             self.assertEqual(scannable, [])
 
-    def test_recover_or_cleanup_recorder_temps_removes_manifestless_orphan_capture(self):
+    def test_recover_or_cleanup_recorder_temps_keeps_audio_without_a_manifest(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)
             capture_dir = recordings_dir / "meeting_orphan.capture"
             capture_dir.mkdir()
             (capture_dir / "mic_0000.pcm.part").write_bytes(b"\x00\x01")
-            # No manifest.json — Windows locked-file rmtree leftover.
+            empty_dir = recordings_dir / "meeting_empty.capture"
+            empty_dir.mkdir()
             result = recover_or_cleanup_recorder_temps(recordings_dir)
-            self.assertGreaterEqual(result.get("orphanCleaned", 0), 1)
-            self.assertFalse(capture_dir.exists())
+            self.assertEqual(result["orphanCleaned"], 1)
+            self.assertFalse(empty_dir.exists())
+            self.assertEqual((capture_dir / "mic_0000.pcm.part").read_bytes(), b"\x00\x01")
 
     def test_orphan_cleanup_does_not_rmtree_root_while_session_lock_is_open(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)
             capture_dir = recordings_dir / "meeting_windows_orphan.capture"
             capture_dir.mkdir()
-            (capture_dir / "mic_0000.pcm.part").write_bytes(b"\x00\x01")
+            (capture_dir / "mic_0000.pcm.part").touch()
 
             real_rmtree = __import__("shutil").rmtree
             lock_open = False

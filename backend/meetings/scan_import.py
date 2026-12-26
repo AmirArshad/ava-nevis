@@ -23,7 +23,9 @@ from .capture_folders import (
     CAPTURE_LOCK,
     CAPTURE_MANIFEST,
     empty_capture_folder,
+    has_no_manifest,
     is_link,
+    may_hold_audio,
     remove_emptied_capture_folder,
 )
 
@@ -401,20 +403,20 @@ def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:
     )
 
 
-def _has_no_manifest(session_dir: Path) -> bool:
-    return not (session_dir / CAPTURE_MANIFEST).exists()
+def _is_empty_orphan(session_dir: Path) -> bool:
+    return not is_link(session_dir) and has_no_manifest(session_dir) and not may_hold_audio(session_dir)
 
 
 def cleanup_orphan_capture_sessions(recordings_dir: Path) -> int:
-    """Best-effort remove ``*.capture`` dirs that have no ``manifest.json``.
+    """Best-effort remove ``*.capture`` dirs that have no ``manifest.json`` and no audio.
 
-    Windows cancel cleanup can leave partial trees after ``rmtree(ignore_errors)``
-    when files are locked (AV/Explorer). Those dirs are invisible to discarded
-    and recovery discovery.
+    One that may hold audio is kept: its manifest can be lost. It can also be the rest of a
+    discarded recording, from a version that did not delete the manifest last. So it is never
+    offered for recovery.
 
     A capture that a recorder is just creating looks the same: its folder exists before its lock
     and its manifest. The creation lock is held until both are there, so with that lock in hand a
-    folder without a manifest is an orphan. While a recorder holds it, nothing is removed.
+    folder without a manifest and without audio is an orphan. While a recorder holds it, nothing is removed.
 
     Returns the number of directories removed. Never promotes audio.
     """
@@ -424,7 +426,7 @@ def cleanup_orphan_capture_sessions(recordings_dir: Path) -> int:
     def orphans() -> List[Path]:
         return [
             entry for entry in recordings_dir.iterdir()
-            if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and entry.is_dir() and _has_no_manifest(entry)
+            if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and entry.is_dir() and _is_empty_orphan(entry)
         ]
 
     try:
@@ -433,7 +435,7 @@ def cleanup_orphan_capture_sessions(recordings_dir: Path) -> int:
         creation_lock = FileLock(str(recordings_dir / CAPTURE_CREATION_LOCK))
         creation_lock.acquire(timeout=0)
         try:
-            return sum(_remove_capture_if(entry, _has_no_manifest) for entry in orphans())
+            return sum(_remove_capture_if(entry, _is_empty_orphan) for entry in orphans())
         finally:
             creation_lock.release()
     except (Timeout, OSError, NotImplementedError):
@@ -468,8 +470,7 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
       a kill-mid-compress recording instead of leaving it orphaned.
 
     Also sweeps discarded-marked ``*.capture`` dirs (cancel tombstones) and
-    manifest-less orphan capture dirs (Windows locked-file rmtree survivors)
-    so they never resurrect via recovery.
+    capture dirs without a manifest and without audio. One that holds audio stays.
     """
     discarded_cleaned = cleanup_discarded_capture_sessions(recordings_dir)
     orphan_cleaned = cleanup_orphan_capture_sessions(recordings_dir)
