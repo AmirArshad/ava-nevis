@@ -326,6 +326,28 @@ test('a second sample, and one that never began, leave the place of the recordin
   assert.deepEqual([view.audio.currentTime, view.run('stopSpeakerPreview')], [1800, null]);
 });
 
+test('a sample that waits for the file does not start behind Recently Deleted, and keeps the place and the speed', async () => {
+  const view = player();
+  view.open('a.opus', 0);
+  view.choose(1.5);
+  view.page.seekMeetingAudio(1800);
+  view.sample().click();
+  let shown = true;
+  view.page.isRecordingViewShown = () => shown;
+  const pane = { moveBefore() {} };
+  view.run('recordingView').panes = { history: pane, record: pane };
+  view.page.placeRecordingView('record');
+  assert.notEqual(view.run('stopSpeakerPreview'), null, 'a page that shows the recording leaves it');
+  shown = false;
+  view.page.placeRecordingView('history');
+  assert.equal(view.run('stopSpeakerPreview'), null);
+  let plays = 0;
+  view.audio.play = async () => { plays += 1; };
+  view.audio.ready();
+  await settle();
+  assert.deepEqual([plays, view.audio.paused, view.audio.currentTime, view.audio.playbackRate], [0, true, 1800, 1.5]);
+});
+
 test('a seek during a sample ends it and counts from the place of the recording', async () => {
   const seeks = {
     'an arrow on the slider': [(view) => view.track.fire('keydown', { key: 'ArrowRight' }), 1805],

@@ -113,8 +113,13 @@ function placeRecordingView(tab) {
   recordingView.place = tab;
   pane.moveBefore(meetingDetails, null);
   // Recently Deleted stands in front of it in History, and nothing may play where nobody can stop it.
-  if (!isRecordingViewShown()) document.getElementById('audio-player').pause();
-  else restoreReading();
+  if (!isRecordingViewShown()) {
+    // A voice sample that waits for the file is not playing yet, so a pause alone does not end it.
+    stopSpeakerPreview?.();
+    document.getElementById('audio-player').pause();
+  } else {
+    restoreReading();
+  }
 }
 
 /** Closes the open recording on both pages. A focus that was on it, or nowhere, goes back to its row. */
