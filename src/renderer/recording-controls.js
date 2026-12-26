@@ -191,6 +191,7 @@ function syncSourceMuteControlsUI() {
     }
   }
 
+  refreshSourceLoss();
   updateRecordingPresenceUI();
 }
 

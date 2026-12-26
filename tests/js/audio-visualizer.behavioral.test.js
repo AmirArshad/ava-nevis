@@ -778,3 +778,46 @@ test('AudioVisualizer suspends RAF when Record tab is inactive and resumes clean
   assert.equal(subpixel.micCanvas.width, 0);
   assert.equal(subpixel.visualizer._tracks.mic.width, 0);
 });
+
+/** The colours of the last draw of a canvas, without their opacity. */
+function readColors(canvas) {
+  const { ops } = canvas._ctx;
+  const text = JSON.stringify(ops.slice(ops.map((op) => op[0]).lastIndexOf('clearRect')));
+  return [...new Set([...text.matchAll(/rgba\((\d+, \d+, \d+)/g)].map((match) => match[1]))];
+}
+
+test('a lost source keeps its bars in grey, and its first level starts it clean in its own colour', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-and-desktop');
+  play(h, 2000, { mic: 0.3, desktop: 0.3 });
+  play(h, 5000, { desktop: 0.3 });
+  const [own] = readColors(h.micCanvas);
+  const { bars } = readPicture(h.micCanvas);
+  const desktop = readColors(h.desktopCanvas);
+  assert.ok(bars.length > 10);
+
+  h.visualizer.setSourceLost('mic', true);
+  assert.deepEqual(readColors(h.micCanvas), ['131, 139, 136'], 'at once, although a still trace asks for no frame');
+  assert.deepEqual(readPicture(h.micCanvas).bars, bars);
+  play(h, 1000, { desktop: 0.3 });
+  assert.deepEqual(readPicture(h.micCanvas).bars, bars);
+  assert.deepEqual(readColors(h.desktopCanvas), desktop);
+
+  h.visualizer.setSourceLost('mic', false);
+  h.visualizer.updateLevels({ mic: 0.3, desktop: 0.3 });
+  h.stepFrame(FRAME_MS);
+  assert.deepEqual(readColors(h.micCanvas), [own]);
+  assert.equal(readPicture(h.micCanvas).bars.length, 0);
+});
+
+test('a new recording does not take over the grey of the last one', () => {
+  const h = createVisualizerHarness();
+  h.visualizer.start('mic-only');
+  play(h, 500, { mic: 0.3 });
+  const own = readColors(h.micCanvas);
+  h.visualizer.setSourceLost('mic', true);
+  h.visualizer.stop();
+  h.visualizer.start('mic-only');
+  play(h, 500, { mic: 0.3 });
+  assert.deepEqual(readColors(h.micCanvas), own);
+});

@@ -1153,7 +1153,7 @@ function setupCaptureEvents() {
       syncSourceMuteControlsUI();
     }
     if (audioVisualizer && recordingState === 'recording') {
-      audioVisualizer.updateLevels(levels);
+      audioVisualizer.updateLevels(noteArrivingAudio(levels));
     }
   }));
 

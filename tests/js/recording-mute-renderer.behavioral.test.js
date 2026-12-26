@@ -132,6 +132,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     console,
     ...recordingStateHelpers,
     closeDiscardQuestion() {},
+    refreshSourceLoss() {},
     getIdleStatusPillText,
     getRecordButtonLabel,
     micMuteBtn,

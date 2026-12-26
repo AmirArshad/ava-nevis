@@ -41,6 +41,7 @@ const INDEX_HTML = path.join(ROOT, 'src', 'renderer', 'index.html');
 
 const EXPECTED_RENDERER_GLOBALS = [
   'recordingStateHelpers',
+  'sourceLossHelpers',
   'transcriptionActivityHelpers',
   'recoveryUiHelpers',
   'updateNotificationHelpers',
@@ -109,6 +110,7 @@ const APP_SCRIPTS = [
   'cuda-migration.js',
   'update-ui.js',
   'audio-visualizer.js',
+  'source-loss-view.js',
   'audio-player.js',
   'audio-import.js',
   'downloads-indicator.js',
@@ -124,6 +126,7 @@ const APP_SCRIPTS = [
 
 const EXPECTED_SCRIPT_ORDER = [
   'recording-state-helpers.js',
+  'source-loss-helpers.js',
   'transcription-activity-helpers.js',
   'recovery-ui-helpers.js',
   'update-notification-helpers.js',

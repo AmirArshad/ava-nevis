@@ -362,6 +362,7 @@
     normalizeCaptureMode,
     getCaptureModeSources,
     normalizeMutedSources,
+    resolveRecordingMuteSummary,
     isAllActiveRecordingSourcesMuted,
     getRecordingSourceStatusText,
     getSourceMuteButtonView,

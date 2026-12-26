@@ -1,0 +1,177 @@
+'use strict';
+
+/** What the Record card says and draws when the audio of a source does not arrive, from the recorder's line on. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, plain } = require('./renderer-page-helpers');
+const { parseRecorderMessageLine } = require('../../src/main-process-helpers');
+
+const MIC_LOST = 'No microphone audio is arriving. Desktop audio is still being recorded. Check the microphone.';
+const ALL_LOST = 'No microphone audio is arriving. Nothing is being recorded. Check the microphone.';
+const DESKTOP_LOST = 'Desktop audio is not being recorded. The microphone is still being recorded.';
+const LATE = { code: 'DESKTOP_AUDIO_FAILED', message: 'Lost.' };
+
+function open() {
+  const listeners = {};
+  const listen = (name) => (handler) => { (listeners[name] ||= []).push(handler); return () => {}; };
+  const names = ['onAudioLevels', 'onRecordingMuteStateChanged', 'onRecordingWarning', 'onRecordingFailed'];
+  const loaded = loadRendererPage({ electronAPI: Object.fromEntries(names.map((name) => [name, listen(name)])) });
+  const { page, run, set } = loaded;
+  const drawn = { levels: null, lost: { mic: false, desktop: false } };
+  let announced = 0;
+  set({ audioVisualizer: {
+    start: () => { drawn.lost = { mic: false, desktop: false }; }, stop() {}, setSourceMuted() {},
+    setSourceLost: (id, lost) => { drawn.lost[id] = lost; },
+    updateLevels: (levels) => { drawn.levels = plain(levels); },
+  } });
+  for (const name of ['button-icon', 'button-text']) {
+    const part = page.document.createElement('span');
+    part.className = name;
+    loaded.byId('record-btn').append(part);
+  }
+  page.setupCaptureEvents();
+  const line = run('ensureRecordCardLines().sourceLoss');
+  const { replaceChildren } = line;
+  line.replaceChildren = (...nodes) => { announced += 1; replaceChildren(...nodes); };
+  const send = (name, payload) => listeners[name].forEach((handler) => handler(payload));
+  let session = 0;
+  return {
+    ...loaded, drawn, send,
+    /** Starts a recording as the answer of main does. `warnings` come before it. */
+    record({ mode = 'mic-and-desktop', warnings = [], ...answer } = {}) {
+      session += 1;
+      page.setRecordingState('initializing');
+      warnings.forEach((warning) => send('onRecordingWarning', { ...warning, sessionId: session }));
+      set({ activeRecordingSessionId: session, activeCaptureMode: mode });
+      page.showRecordingStarted({ startedAt: 1, ...answer }, mode);
+    },
+    /** One line of the recorder, through the parser of the main process. */
+    levels: (fields = {}) => send('onAudioLevels', { ...parseRecorderMessageLine(JSON.stringify({ type: 'levels', mic: 0.5, desktop: 0.25, ...fields })).payload, sessionId: session }),
+    warn: (warning) => send('onRecordingWarning', { ...warning, sessionId: session }),
+    degrade: () => send('onRecordingMuteStateChanged', { sessionId: session, mutedSources: {}, desktopDegraded: true }),
+    mute: (mutedSources) => page.applyAuthoritativeMuteState(mutedSources),
+    text: () => line.textContent,
+    announced: () => announced,
+  };
+}
+
+test('a microphone that stops is told once, drawn as lost, and is back with its first audio', () => {
+  const p = open();
+  p.record();
+  p.levels({ micOverdueMs: 0 });
+  assert.deepEqual([p.text(), p.drawn.levels.mic, p.drawn.lost], ['', 0.5, { mic: false, desktop: false }]);
+  p.levels({ micOverdueMs: 59 });
+  assert.deepEqual([p.text(), 'mic' in p.drawn.levels, p.drawn.levels.desktop], ['', false, 0.25]);
+  p.levels({ micOverdueMs: 4999 });
+  assert.equal(p.text(), '');
+  const before = p.announced();
+  for (const micOverdueMs of [5000, 5200, 5400, 90000]) p.levels({ micOverdueMs });
+  assert.deepEqual([p.text(), p.drawn.lost, 'mic' in p.drawn.levels], [MIC_LOST, { mic: true, desktop: false }, false]);
+  assert.equal(p.announced() - before, 1, 'a screen reader hears it once');
+  p.levels({ micOverdueMs: 0 });
+  assert.deepEqual([p.text(), p.drawn.lost.mic, p.drawn.levels.mic], ['', false, 0.5]);
+});
+
+test('mute hides a loss, and a source that is still lost shows it at once when it is unmuted', () => {
+  const p = open();
+  p.record();
+  p.levels({ micOverdueMs: 6000 });
+  p.mute({ mic: true });
+  assert.deepEqual([p.text(), p.drawn.lost.mic], ['', false]);
+  assert.equal(p.byId('mic-mute-btn').getAttribute('aria-pressed'), 'true');
+  p.levels({ mic: 0, micOverdueMs: 6200 });
+  assert.equal(p.text(), '');
+  assert.equal(p.byId('mic-mute-btn').getAttribute('aria-pressed'), 'true', 'a loss does not unmute');
+  p.mute({});
+  assert.deepEqual([p.text(), p.drawn.lost.mic], [MIC_LOST, true]);
+  p.mute({ desktop: true });
+  assert.equal(p.text(), ALL_LOST);
+  p.mute({ mic: true });
+  p.levels({ micOverdueMs: 0 });
+  p.mute({});
+  assert.equal(p.text(), '', 'it came back while it was muted');
+});
+
+test('silence from the recorder proves nothing: a hidden window waits for the first message', () => {
+  const p = open();
+  p.record();
+  p.levels({ micOverdueMs: 0 });
+  // Minutes without a message, then the first one after the return.
+  p.page.syncSourceMuteControlsUI();
+  assert.equal(p.text(), '');
+  p.levels({ micOverdueMs: 200000 });
+  assert.equal(p.text(), MIC_LOST);
+  p.page.syncSourceMuteControlsUI();
+  p.levels({ micOverdueMs: 0 });
+  assert.equal(p.text(), '');
+});
+
+test('the end of a recording clears the line and the next one starts clean', () => {
+  for (const state of ['stopping', 'cancelling', 'idle']) {
+    const p = open();
+    p.record();
+    p.levels({ micOverdueMs: 7000 });
+    p.page.setRecordingState(state);
+    assert.deepEqual([p.text(), p.drawn.lost.mic], ['', false], state);
+    p.levels({ micOverdueMs: 7200 });
+    assert.equal(p.text(), '', 'a message that comes late');
+    p.page.setRecordingState('idle');
+    p.record();
+    assert.deepEqual([p.text(), p.drawn.lost.mic], ['', false], state);
+  }
+});
+
+test('desktop audio that fails while recording is told', () => {
+  const p = open();
+  p.record();
+  p.levels({ micOverdueMs: 0 });
+  p.degrade();
+  p.warn(LATE);
+  assert.deepEqual([p.text(), p.drawn.lost], [DESKTOP_LOST, { mic: false, desktop: true }]);
+  p.levels({ micOverdueMs: 0 });
+  assert.deepEqual([p.drawn.levels.mic, 'desktop' in p.drawn.levels], [0.5, false]);
+  p.levels({ micOverdueMs: 5000 });
+  assert.equal(p.text(), ALL_LOST);
+  p.levels({ micOverdueMs: 0 });
+  p.mute({ mic: true });
+  assert.equal(p.text(), 'Desktop audio is not being recorded, and your microphone is muted.');
+  p.page.setRecordingState('stopping');
+  p.page.setRecordingState('idle');
+  p.record();
+  assert.deepEqual([p.text(), p.drawn.lost.desktop], ['', false]);
+});
+
+test('desktop audio that could not start is told, and desktop audio left out by choice is not', () => {
+  const failed = open();
+  failed.record({ warnings: [{ code: 'DESKTOP_START_TIMEOUT', message: 'Slow.' }], desktopDegraded: true, desktopFailedToStart: true });
+  assert.deepEqual([failed.text(), failed.drawn.lost.desktop], [DESKTOP_LOST, true]);
+  failed.page.setRecordingState('idle');
+  failed.record({ desktopDegraded: true });
+  assert.deepEqual([failed.text(), failed.drawn.lost.desktop], ['', false], 'the problem of an older recording');
+
+  const chosen = open();
+  chosen.record({ warnings: [{ code: 'MIC_BOOST', message: 'Small.' }], desktopDegraded: true });
+  chosen.levels({ desktop: 0, micOverdueMs: 0 });
+  assert.deepEqual([chosen.text(), chosen.drawn.lost.desktop], ['', false]);
+  chosen.levels({ desktop: 0, micOverdueMs: 5000 });
+  assert.equal(chosen.text(), ALL_LOST);
+
+  const working = open();
+  working.record({ warnings: [{ code: 'DESKTOP_RETRY', message: 'Again.' }] });
+  assert.equal(working.text(), '', 'a problem that did not cost the desktop audio');
+});
+
+test('a window that did not see the failure does not guess', () => {
+  const p = open();
+  p.page.showRecordingFromMain({ sessionId: 9, startedAt: 1, captureMode: 'mic-and-desktop', mutedSources: {}, desktopDegraded: true });
+  assert.equal(p.text(), '');
+});
+
+test('a recorder that does not know the field is shown as before', () => {
+  const p = open();
+  p.record();
+  p.levels();
+  assert.deepEqual([p.text(), p.drawn.levels.mic, p.drawn.levels.desktop], ['', 0.5, 0.25]);
+  assert.equal('micOverdueMs' in p.drawn.levels, false);
+});

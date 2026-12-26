@@ -36,6 +36,7 @@ class AudioVisualizer {
     this.dpr = 1;
     this.micColor = '184, 168, 201';
     this.desktopColor = '168, 176, 200';
+    this.lostColor = '131, 139, 136';
 
     const initialHistorySize = visualizerHistorySize(520);
     this._tracks = {
@@ -378,6 +379,19 @@ class AudioVisualizer {
     }
   }
 
+  /** Shows the bars of a source in grey while its audio is lost. They stand still by themselves. */
+  setSourceLost(sourceId, lost) {
+    const track = this._tracks[sourceId];
+    if (!track) return;
+    const ownColor = sourceId === 'mic' ? this.micColor : this.desktopColor;
+    const color = lost ? this.lostColor : ownColor;
+    if (track.color === color) return;
+    track.color = color;
+    if (this.isRunning && !this._isSuspended()) {
+      this._drawIncludedTracks(performance.now());
+    }
+  }
+
   start(captureMode) {
     this._teardownListeners();
 
@@ -405,6 +419,10 @@ class AudioVisualizer {
     const rootStyles = getComputedStyle(document.documentElement);
     this.micColor = rootStyles.getPropertyValue('--accent-rgb').trim() || this.micColor;
     this.desktopColor = rootStyles.getPropertyValue('--sky-rgb').trim() || this.desktopColor;
+    const lostHex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(rootStyles.getPropertyValue('--text-tertiary').trim());
+    if (lostHex) {
+      this.lostColor = lostHex.slice(1).map((part) => parseInt(part, 16)).join(', ');
+    }
     this._tracks.mic.color = this.micColor;
     this._tracks.desktop.color = this.desktopColor;
     this._tracks.mic.gradient = null;
