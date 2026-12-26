@@ -124,7 +124,7 @@ test('missing hashes, sdists, CUDA 12, and shared managed-tree wheels are reject
   assert.throws(() => catalog.assertParakeetLockIntegrity(ort), (error) => error.code === 'LOCK_ORT');
 
   const cudnnPin = cloneLock(catalog.ADAPTERS.LINUX_CUDA);
-  cudnnPin.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu13').version = '9.29.0.40';
+  cudnnPin.wheels.find((wheel) => wheel.packageName === 'nvidia-cudnn-cu13').version = '9.28.1.4';
   assert.throws(() => catalog.assertParakeetLockIntegrity(cudnnPin), (error) => error.code === 'LOCK_CUDNN');
 
   // The Linux managed CUDA 12 tree (Speaker ID, Summaries & Chat) stays separate.

@@ -103,7 +103,7 @@ test('Parakeet CUDA locks are CUDA 13 on both platforms and decoupled from the L
   }
   for (const map of [winParakeet, linParakeet]) {
     assert.equal(map.wheels.get('onnxruntime-gpu'), '1.32.0');
-    assert.equal(map.wheels.get('nvidia-cudnn-cu13'), '9.28.1.4');
+    assert.equal(map.wheels.get('nvidia-cudnn-cu13'), '9.29.0.40');
     assert.equal([...map.wheels.keys()].some((pkg) => /cu12$/.test(pkg)), false);
   }
   // The managed CUDA 12 tree (Speaker ID, Summaries & Chat) keeps its own pins until H-6/H-7.

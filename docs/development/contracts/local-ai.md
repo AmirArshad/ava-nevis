@@ -821,7 +821,7 @@ verified and promoted.
 
 **Parakeet CUDA runtime (H-5).** The Windows and Linux CUDA `float32` adapters
 pin `onnxruntime-gpu` 1.32.0 (CUDA 13 build) with its own CUDA 13.5 and cuDNN
-9.28.1.4 wheel closure (`build/parakeet/{linux,windows}-cuda.lock.json`,
+9.29.0.40 wheel closure (`build/parakeet/{linux,windows}-cuda.lock.json`,
 `cudaMajor: 13`). `assertParakeetLockIntegrity` rejects any CUDA 12 wheel,
 `cudaMajor` other than 13, a different ORT or cuDNN version, and any wheel or
 path shared with the Linux managed CUDA 12 tree. The adapter ids stay
@@ -830,8 +830,9 @@ identity is the lock digest. An installed generation for an earlier digest (the
 CUDA 12 runtime) is `repair-required` with `runtimeOutdated: true` and a Repair
 message, is never admitted, and new work defaults to the CPU adapter; only an
 explicit Repair (same consent, disk-space, progress and cancel) installs the
-CUDA 13 generation and then prunes the old one. Requests saved with the old
-`runtimeLockId` fail with `PARAKEET_SELECTION_UNAVAILABLE`; an ordinary Retry
+CUDA 13 generation and then prunes the old one. Requests saved with the lock of
+v0.5.1 to v0.5.4 (`COMPATIBLE_RUNTIME_LOCK_ALIASES`) stay valid. Requests saved with
+the CUDA 12 `runtimeLockId` fail with `PARAKEET_SELECTION_UNAVAILABLE`; an ordinary Retry
 re-resolves the current runtime. On Windows the bootstrap preloads only
 `nvidia/cu13/bin/x86_64` and `nvidia/cudnn/bin` from the pinned runtime, or only
 verified Store system directories, never both. On Linux the child clears

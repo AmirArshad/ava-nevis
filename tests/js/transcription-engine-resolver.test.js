@@ -286,6 +286,15 @@ test('M2: saved v0.5.0 macOS MLX lockDigest resolves and resumes onto active bfl
   assert.notEqual(v051LockId, activeSpec.runtimeLockId);
   const resumedV051 = resolver.validateStoredRequest({ ...savedV050Request, runtimeLockId: v051LockId }, MAC);
   assert.equal(resumedV051.request?.runtimeLockId, activeSpec.runtimeLockId);
+  for (const [adapterId, lockId, target] of [
+    [catalog.ADAPTERS.WINDOWS_CUDA, 'e0a81f95ed6073c00eb68a0e41a646b09a2fdfc93cfc703f856b144261cbaa35', { platform: 'win32', arch: 'x64' }],
+    [catalog.ADAPTERS.LINUX_CUDA, '810110f2dd6b3eed1aba2dba39aa62d5e1bd8efc2095445ba44cafd3ce0208c0', LINUX],
+  ]) {
+    const { modelId, artifactRevision, runtimeLockId, boundaryPolicy } = catalog.getAdapterSpec(adapterId);
+    assert.notEqual(lockId, runtimeLockId);
+    const saved = { ...savedV050Request, modelId, artifactRevision, boundaryPolicy, adapterId, runtimeLockId: lockId };
+    assert.equal(resolver.validateStoredRequest(saved, target).request?.runtimeLockId, runtimeLockId, adapterId);
+  }
 
   // Unknown or foreign digests still fail closed on macOS and on Linux/Windows.
   const foreignMac = resolver.validateStoredRequest({ ...savedV050Request, runtimeLockId: 'a'.repeat(64) }, MAC);

@@ -36,7 +36,7 @@ const SCHEMA_VERSION = 1;
 // are the CUDA 13.0 build (libcudart.so.13 / cudart64_13.dll); cuDNN 9 for CUDA 13.
 const PARAKEET_CUDA_MAJOR = 13;
 const PARAKEET_ORT_GPU_VERSION = '1.32.0';
-const PARAKEET_CUDNN_VERSION = '9.28.1.4';
+const PARAKEET_CUDNN_VERSION = '9.29.0.40';
 
 const ADAPTERS = Object.freeze({
   WINDOWS_CUDA: 'parakeet-onnx-win-cuda-v1',
@@ -86,31 +86,31 @@ const REQUIRED_WHEEL_HASHES = Object.freeze({
   [ADAPTERS.LINUX_CUDA]: Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
     'onnxruntime-gpu': '98a4ec16dd3c39cff09f1fcbc11fe7cd8074d9953ee6ca3827d5c2847c2a92db',
-    'nvidia-cublas': 'dcc6d63884c53d07e267ce7e6feac17b2538cebaafec5db865736c3e28e4dc84',
-    'nvidia-cuda-nvrtc': '86b4d68058807988b7d9af5b44917a0601e9c337f35ccd657bfb3c759ff8d8bc',
-    'nvidia-cuda-runtime': 'df2b79a8852f10d1fef8c848489c49eebb5754051bf870202a862831412b179d',
-    'nvidia-cudnn-cu13': 'a54f205b1db1f2895d99f398754db1369816f0569dd459731f925635cf7b65ec',
-    'nvidia-cufft': 'b8be26837a5abad2b5b74f3e92dd29f622a42934b355be0961a48712cbba23ad',
-    'nvidia-curand': '22bb226a857e5888fe6b54ae465fc4371296bcff13a35f79e19691bcf454f529',
-    'nvidia-nvjitlink': '280d7cb9649704145f074b8dbde500de04ce02d0872e066e20a83c17bcaa93eb',
+    'nvidia-cublas': 'f174229685d908a1c98313d1ac6c9acb7e5072d6c8c3830c237deb8ea3789ad8',
+    'nvidia-cuda-nvrtc': '6aa9dc4ff34175ec50027965859672e10adeab03aecf8b1cf67ca37b2764b313',
+    'nvidia-cuda-runtime': '9b23c3a1cfd00e47ab730c5f74c5ae75521feb803bf4e65b7870e8b6bbff5f13',
+    'nvidia-cudnn-cu13': '281e8733cf5fa4b43c062d39b4286a053567ac21f786de87a7c1794bd5e92c82',
+    'nvidia-cufft': 'f56d38bf5c3bd3cb31328384f4070700fd145cce6e62efc3e39f587855cae4bc',
+    'nvidia-curand': '7a1dc0a6779b2a2f16822b420f36b2c6b1e67efb9f498af913cd21a8acfda16b',
+    'nvidia-nvjitlink': 'a5921ccc7a3b110952e60bfac6b4886d296f526d51c07beeef7e51113651dcf0',
     numpy: 'c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe',
-    protobuf: '89f23aa53c24553a2416fd4fd1ec06f74fa42b14b546d8883128813f775bbfd2',
-    flatbuffers: '7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4',
+    protobuf: 'bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417',
+    flatbuffers: 'd66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3',
     packaging: '81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2',
     coloredlogs: '612ee75c546f53e92e70049c9dbfcc18c935a2b9a53b66085ce9ef6a6e5c0934',
-    humanfriendly: '1697e1a8a8f550fd43c2865cd84542fc175a61dcb779b6fee18cf6b6ccba1477',
+    humanfriendly: '4b81ab6caae69668d04ba85f5446bf193a96e98ecc585ed211043892e912ac87',
     sympy: 'e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5',
     mpmath: 'a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c',
   }),
   [ADAPTERS.WINDOWS_CUDA]: Object.freeze({
     'onnxruntime-gpu': '03905e264ed72ac091b8b77acbfa7cc191cedf912c27c6fd26ee25e7b877b53b',
-    'nvidia-cublas': 'c310b749eea855b88fafb906de08d6819b87216c6711640771764fea5dcd8546',
-    'nvidia-cuda-nvrtc': 'e8e6c10b251385707ae3abd7b4ee118de6736fd7678d0f0f4eab4d759f679c21',
-    'nvidia-cuda-runtime': 'f225d3fa5ea6bfbb58fc4979ef72375cbe661d9107f0d8a4ff22cc151525e4a9',
-    'nvidia-cudnn-cu13': '73d874c6bd8a1c75ca040228f77c4e163efe9bab3b65bd85914e2b7334ac68ee',
-    'nvidia-cufft': '78e7585159ecf37d73af1ce43a5dea7fd3360e1af71cde08f070c07966a336bc',
-    'nvidia-curand': 'f6a02a70f5b9715235df31a164a4bf3237a45be1600a5f435f5e4a0d8682eb22',
-    'nvidia-nvjitlink': '4465d4e8f2212118220b580c82523c5654f93a62906bd51d29d79bdfc12376c1',
+    'nvidia-cublas': 'd588500dea1bbb55139862456cfb9d869c984ffd408a28f04351a47f19eec3b0',
+    'nvidia-cuda-nvrtc': '2c0103d6359b7e4cc772545e61cc0e0c7eb2cc5c20065bd6439293f20eea969f',
+    'nvidia-cuda-runtime': '424d690b162ede9cfca058fb9f48a195d34cd67a424040a75fceb467b5caf9c8',
+    'nvidia-cudnn-cu13': '62d58751d449331dd064c94935a8c89b39c8812b27c10b793e1c457f7a87b0c5',
+    'nvidia-cufft': '4c14de5c90208d5d50c1e2edaa2be6777d9bc7938974a55add94606c0ce20ef7',
+    'nvidia-curand': '8f74e097b9e3670f5caebf6fe244e89966bbbfb8c1b622da87f0be1b5e9adf1a',
+    'nvidia-nvjitlink': '999db16f69b485ca0ce1c81fbdd28a308137662d8f6585790ab75b49510c83b8',
   }),
   [ADAPTERS.WINDOWS_CPU]: Object.freeze({
     'onnx-asr': '5e7ceca454609819ea7833f61e2302e0c8f6ece4f8a78b66c5daba53cb51de4a',
@@ -160,6 +160,9 @@ const BASE_ADAPTERS = Object.freeze({
 const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
   [ADAPTERS.WINDOWS_CPU]: Object.freeze(['bef26e4c2a92bc5dcbfa6b2710438504bf2287e8ce1cf270b6e8fb6059b10ebc']),
   [ADAPTERS.LINUX_CPU]: Object.freeze(['f3132fb200157aa8049aef2dca0c4d32803b45b5f294239891031a214e5fb290']),
+  // v0.5.1 to v0.5.4: the same CUDA major, older packages.
+  [ADAPTERS.WINDOWS_CUDA]: Object.freeze(['e0a81f95ed6073c00eb68a0e41a646b09a2fdfc93cfc703f856b144261cbaa35']),
+  [ADAPTERS.LINUX_CUDA]: Object.freeze(['810110f2dd6b3eed1aba2dba39aa62d5e1bd8efc2095445ba44cafd3ce0208c0']),
   [ADAPTERS.MACOS_METAL]: Object.freeze([
     'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7',
     '603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b',

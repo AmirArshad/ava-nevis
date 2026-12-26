@@ -13,6 +13,7 @@ What moved after v0.5.4, what stayed and why. A line says "proved" only when a r
 | softprops/action-gh-release | 3.1.0 → 3.1.1 | A repeated run no longer fails a complete release. Only a release build proves it. |
 | CrispASR (Qwen3-ASR) | 0.8.60 → 0.8.61 | First upgrade of this runtime. Old installs show Repair, which downloads the runtime only. |
 | llama.cpp (Summaries & Chat) | b13171 → b13368 | Old installs show Repair, which downloads the runtime only: about 656 MB on Windows, 672 MB on Linux, 18 MB on macOS. |
+| Parakeet on NVIDIA cards (Windows, Linux) | cuDNN 9.28.1.4 → 9.29.0.40, cuBLAS 13.10 → 13.11, CUDA 13.5.37 → 13.5.76/79 with cuFFT and cuRAND; protobuf 7.37.1, flatbuffers 26.12.11, humanfriendly 10.1 | Same CUDA major and the same ONNX Runtime 1.32.0. An installed GPU runtime shows Repair, a download of about 1.3 GB on Windows and 1.5 GB on Linux; until then new work uses the processor. |
 | Parakeet on the Mac: huggingface-hub | 2.6.0 → 2.8.0 | A download goes on after a dropped connection, and a stalled token request no longer hangs. The three build pins had it already; the lower bound of the four plain requirement files is 2.8.0 too. |
 | Parakeet on the Mac: urllib3 | 2.8.0 → 2.8.1 | Security: CVE-2026-141412 to CVE-2026-141415. |
 | Parakeet on the Mac: parakeet-mlx | 0.8.1 → 0.8.2 | A last window with nothing but overlap is no longer decoded. |
@@ -36,4 +37,5 @@ Reports open upstream on `2026-12-26` that were checked against how the app star
 
 | Part | Why |
 |---|---|
+| mpmath 1.3.0, pyreadline3 3.5.4 | sympy asks for mpmath below 1.4; pyreadline3 5 is a new major version a few days old. |
 | onnx-asr 0.12.0 | 0.13.0 changes the speech detection interface that Parakeet uses on Windows and Linux. |

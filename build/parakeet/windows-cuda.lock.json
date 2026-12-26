@@ -144,30 +144,35 @@
     },
     {
       "packageName": "flatbuffers",
-      "version": "25.12.19",
-      "fileName": "flatbuffers-25.12.19-py2.py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl",
-      "sizeBytes": 26661,
-      "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4",
+      "version": "26.12.11",
+      "fileName": "flatbuffers-26.12.11-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/e6/7f/bcc7654037a71c703a330be75a85a76b0b548c8d0edbfe092a662d268724/flatbuffers-26.12.11-py3-none-any.whl",
+      "sizeBytes": 30962,
+      "sha256": "d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3",
       "license": "Apache 2.0",
       "extractedFiles": [
         {
-          "path": "flatbuffers-25.12.19.dist-info/METADATA",
-          "sizeBytes": 1004,
-          "sha256": "9f38239f96faa21522a6aadab6912e1e560708bbe9c9f696a0679c9403fa089e"
+          "path": "flatbuffers-26.12.11.dist-info/METADATA",
+          "sizeBytes": 937,
+          "sha256": "584cce2444f861d05d9222b6b3fb1ab1cb9ffb729b4150fcbcbd6217b823bbaf"
         },
         {
-          "path": "flatbuffers-25.12.19.dist-info/RECORD",
-          "sizeBytes": 1120,
-          "sha256": "749a2f78c1ee1a641d0018db0a00fe9b576f625ac0aaa960054bed4d442786a4"
+          "path": "flatbuffers-26.12.11.dist-info/RECORD",
+          "sizeBytes": 1223,
+          "sha256": "0b5e5ce38ec9832e2d7a756f1b6f7ee77c3a252f7cc553d7c333e3a7721ae672"
         },
         {
-          "path": "flatbuffers-25.12.19.dist-info/WHEEL",
-          "sizeBytes": 109,
-          "sha256": "24d5a1d459b551dc08415d3be609429f8315b8246cd2ca2d248abe27aadbc425"
+          "path": "flatbuffers-26.12.11.dist-info/WHEEL",
+          "sizeBytes": 91,
+          "sha256": "98e75747d0b7c0c568bfb71263c3d8f970b3a374a6996087bc642be5cb09a1aa"
         },
         {
-          "path": "flatbuffers-25.12.19.dist-info/top_level.txt",
+          "path": "flatbuffers-26.12.11.dist-info/licenses/LICENSE",
+          "sizeBytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "flatbuffers-26.12.11.dist-info/top_level.txt",
           "sizeBytes": 12,
           "sha256": "5175562c0f32b3a1dea93cfaadf29eb28714aba967f992fc9a1642fdcab90447"
         },
@@ -179,12 +184,12 @@
         {
           "path": "flatbuffers/_version.py",
           "sizeBytes": 696,
-          "sha256": "b24df5adb6160ec7a827123d610d5f611f8c3314404f2aac9ed28012fec3ee92"
+          "sha256": "c9a9903febcde60bc830d1d2ac6eec9eda773d0b64057273fcae81774d0f05d6"
         },
         {
           "path": "flatbuffers/builder.py",
-          "sizeBytes": 24567,
-          "sha256": "1eb1b9289f6b6ac8924eb30679ab6449d0ecedf5d5e5fcbff76ec3b206a4a780"
+          "sizeBytes": 25059,
+          "sha256": "14ce5dba96fe28f98fe3cf5cbb2d2f11e833dd0abe4a4c8206572efec1ad9c29"
         },
         {
           "path": "flatbuffers/compat.py",
@@ -225,47 +230,47 @@
     },
     {
       "packageName": "humanfriendly",
-      "version": "10.0",
-      "fileName": "humanfriendly-10.0-py2.py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/f0/0f/310fb31e39e2d734ccaa2c0fb981ee41f7bd5056ce9bc29b2248bd569169/humanfriendly-10.0-py2.py3-none-any.whl",
-      "sizeBytes": 86794,
-      "sha256": "1697e1a8a8f550fd43c2865cd84542fc175a61dcb779b6fee18cf6b6ccba1477",
+      "version": "10.1",
+      "fileName": "humanfriendly-10.1-py2.py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/23/2a/7db7d97bcb0e3ba7846805b745aa1eb3acbce80f0028c9828056e09b6273/humanfriendly-10.1-py2.py3-none-any.whl",
+      "sizeBytes": 86889,
+      "sha256": "4b81ab6caae69668d04ba85f5446bf193a96e98ecc585ed211043892e912ac87",
       "license": "MIT",
       "extractedFiles": [
         {
-          "path": "humanfriendly-10.0.dist-info/LICENSE.txt",
+          "path": "humanfriendly-10.1.dist-info/LICENSE.txt",
           "sizeBytes": 1056,
           "sha256": "4ac48f4117809f2734066150450f120b3bb110ac1d3b32170795e0560dbbc1f5"
         },
         {
-          "path": "humanfriendly-10.0.dist-info/METADATA",
-          "sizeBytes": 9201,
-          "sha256": "68bb349388cdfeca602acc3455b83a7b2fe3cbe84025e27493bcbe76f3ab6c82"
+          "path": "humanfriendly-10.1.dist-info/METADATA",
+          "sizeBytes": 9208,
+          "sha256": "604dcbb071d978a57d5a808ed4b8ad0a6f04e43b89fc9712d93738c2f48614c6"
         },
         {
-          "path": "humanfriendly-10.0.dist-info/RECORD",
+          "path": "humanfriendly-10.1.dist-info/RECORD",
           "sizeBytes": 1840,
-          "sha256": "52d9b85b4fc7619fddcca47a028acbb5e92df4c6bafddec3d1498384d28627b7"
+          "sha256": "76f495d735bcac148c98ea0939935d2a51778573ca0bf17d0e202cac1f5fe1c5"
         },
         {
-          "path": "humanfriendly-10.0.dist-info/WHEEL",
-          "sizeBytes": 110,
-          "sha256": "9064fbe0b5b245466b2f85602e1ebf835d8879597ff6ef5956169dae05d95046"
+          "path": "humanfriendly-10.1.dist-info/WHEEL",
+          "sizeBytes": 109,
+          "sha256": "6b9a20c48eb5bc61811d86c0030212097b1f53b9b12abefa813a4212648d388f"
         },
         {
-          "path": "humanfriendly-10.0.dist-info/entry_points.txt",
-          "sizeBytes": 58,
-          "sha256": "854f800ec1a5b379a07f7a6506df41fa860b0ad043422509674d2486e028a977"
+          "path": "humanfriendly-10.1.dist-info/entry_points.txt",
+          "sizeBytes": 57,
+          "sha256": "813895d24b0a2286939e0e20b792d660fbe034b2f92fcba1b6464e8659617e6c"
         },
         {
-          "path": "humanfriendly-10.0.dist-info/top_level.txt",
+          "path": "humanfriendly-10.1.dist-info/top_level.txt",
           "sizeBytes": 14,
           "sha256": "ede2802a17249a50f86685899169a19d3b35a673ff6f317ee7a553ab40fb588a"
         },
         {
           "path": "humanfriendly/__init__.py",
-          "sizeBytes": 31725,
-          "sha256": "b0f08c42fd7a9b7a7cc58c1ddcdde452cd6b7b05490776460c1905d3ff2feafa"
+          "sizeBytes": 31723,
+          "sha256": "377843214c63dc72b96a16ca118e467af070769119b5581f2f69466ad6266a07"
         },
         {
           "path": "humanfriendly/case.py",
@@ -274,13 +279,13 @@
         },
         {
           "path": "humanfriendly/cli.py",
-          "sizeBytes": 9822,
-          "sha256": "6691aa4c72f07cb8c5002b1069c62437d0e205990679c3f3207cac96258dd62f"
+          "sizeBytes": 9845,
+          "sha256": "afd6582d6042dbe91224fa733a271ad9e4964e8c74132a6a74cf62ca1aaece42"
         },
         {
           "path": "humanfriendly/compat.py",
-          "sizeBytes": 3984,
-          "sha256": "eeaa0518c3458b31a1b39048ca230a4c352adbd0f1cee5c65f8311a192e8e26b"
+          "sizeBytes": 4267,
+          "sha256": "7770941349128443c4ceed60a1f472c674d20130f5f4b58e661bc2d1155b197b"
         },
         {
           "path": "humanfriendly/decorators.py",
@@ -319,13 +324,13 @@
         },
         {
           "path": "humanfriendly/terminal/spinners.py",
-          "sizeBytes": 11323,
-          "sha256": "a3b9e49fcac1753aabf971c84fdef6b08808bb1883ca643990f56407347bbad1"
+          "sizeBytes": 11344,
+          "sha256": "affb80722aa512fb069cd70b3bb80b26dfab4ae7b1b44e7c68413bf1e6b46685"
         },
         {
           "path": "humanfriendly/testing.py",
-          "sizeBytes": 24359,
-          "sha256": "844aec9813790ab7a3e64d4ffc8d1d8502bc200c05af520e67d9103c8ad9532b"
+          "sizeBytes": 24350,
+          "sha256": "164faf6b58c5622b3b5656e792ed50ea0eb85531e170ec48201716e9d1218360"
         },
         {
           "path": "humanfriendly/tests.py",
@@ -5553,27 +5558,27 @@
     },
     {
       "packageName": "nvidia-cublas",
-      "version": "13.10.0.20",
-      "fileName": "nvidia_cublas-13.10.0.20-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/12/39/e1b1b4adb8b171894d9a89035df0596d448cf73dc403802d24dbe30cc0be/nvidia_cublas-13.10.0.20-py3-none-win_amd64.whl",
-      "sizeBytes": 427284863,
-      "sha256": "c310b749eea855b88fafb906de08d6819b87216c6711640771764fea5dcd8546",
+      "version": "13.11.0.59",
+      "fileName": "nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/a9/c8/1cffcc871945b15f841dc38b0667cc9c47581e355765f6a334e5718bdf5f/nvidia_cublas-13.11.0.59-py3-none-win_amd64.whl",
+      "sizeBytes": 382714188,
+      "sha256": "d588500dea1bbb55139862456cfb9d869c984ffd408a28f04351a47f19eec3b0",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cu13/bin/x86_64/cublas64_13.dll",
-          "sizeBytes": 55212656,
-          "sha256": "db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da"
+          "sizeBytes": 45290096,
+          "sha256": "5add17ca3a604bc2ab87dae529bfeee92d03ff02d080356a8a063c8cda59d935"
         },
         {
           "path": "nvidia/cu13/bin/x86_64/cublasLt64_13.dll",
-          "sizeBytes": 499102832,
-          "sha256": "ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f"
+          "sizeBytes": 462043760,
+          "sha256": "b956f770feb0005a087a7c8f7becf0c2f51496997dc4bbc3080f4a4feee16a03"
         },
         {
           "path": "nvidia/cu13/bin/x86_64/nvblas64_13.dll",
-          "sizeBytes": 221296,
-          "sha256": "ee581c7f78fe83a8ab08f0fdbd5872f21e50e2d56957f941f557345efc8a13fb"
+          "sizeBytes": 239728,
+          "sha256": "fcd18c55f9e04be28269afd0937fb0d3527675e84e4c8e27e2f642f42057d70c"
         },
         {
           "path": "nvidia/cu13/include/cublas.h",
@@ -5582,8 +5587,8 @@
         },
         {
           "path": "nvidia/cu13/include/cublasLt.h",
-          "sizeBytes": 124383,
-          "sha256": "6f481f9f487d1322cbaf11ca59b152ab70c2e91d83383ab5d5860029200fe7bd"
+          "sizeBytes": 125244,
+          "sha256": "2a9c4b0f9447c8122a73e878fb45252f42e8167522eec6be5b8abf41fd4de7e7"
         },
         {
           "path": "nvidia/cu13/include/cublasXt.h",
@@ -5593,7 +5598,7 @@
         {
           "path": "nvidia/cu13/include/cublas_api.h",
           "sizeBytes": 337677,
-          "sha256": "8d0e3ec6b5f9956abd6edbd94d973f8304c47be9b00a7dc3d45230625674bd99"
+          "sha256": "7222f196ccfcd4c5fd51926fcb966b0c32b0c85d397679ea06b78d807895577f"
         },
         {
           "path": "nvidia/cu13/include/cublas_v2.h",
@@ -5606,50 +5611,45 @@
           "sha256": "0bebae64184148e78c709fd283616ec831f0802ca915f1951412a9185a627a0c"
         },
         {
-          "path": "nvidia_cublas-13.10.0.20.dist-info/METADATA",
-          "sizeBytes": 1821,
-          "sha256": "058509fb1104daf31bb17298b097f913ba9b90a8a61ac0231e97503beb9fb310"
+          "path": "nvidia_cublas-13.11.0.59.dist-info/METADATA",
+          "sizeBytes": 946,
+          "sha256": "c9f35e819381e7a7ed52f57bace0739bd8701993d901d85fc8c4e924ce8b63bc"
         },
         {
-          "path": "nvidia_cublas-13.10.0.20.dist-info/RECORD",
-          "sizeBytes": 1281,
-          "sha256": "182a16822a90b4c55cad59af64676329263e164b06a539efc9faf1a7dc76e57e"
+          "path": "nvidia_cublas-13.11.0.59.dist-info/RECORD",
+          "sizeBytes": 1174,
+          "sha256": "dbf76112ce81177eb2f2f43aca36d5d811d63e63d969d6220df0152255532a82"
         },
         {
-          "path": "nvidia_cublas-13.10.0.20.dist-info/WHEEL",
-          "sizeBytes": 97,
-          "sha256": "dc8e5555665db05954e35eda092d9b311b9ead2f30b1fbc1abdf4cc9ab415770"
+          "path": "nvidia_cublas-13.11.0.59.dist-info/WHEEL",
+          "sizeBytes": 94,
+          "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_cublas-13.10.0.20.dist-info/licenses/License.txt",
-          "sizeBytes": 59262,
-          "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
-        },
-        {
-          "path": "nvidia_cublas-13.10.0.20.dist-info/top_level.txt",
-          "sizeBytes": 7,
-          "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
+          "path": "nvidia_cublas-13.11.0.59.dist-info/licenses/LICENSE",
+          "sizeBytes": 84470,
+          "sha256": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
         }
       ]
     },
     {
       "packageName": "nvidia-cuda-nvrtc",
-      "version": "13.5.37",
-      "fileName": "nvidia_cuda_nvrtc-13.5.37-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/9f/6c/241c5155199a6de55bad8862213ed64b487dc9526aae817e4af31afea1a4/nvidia_cuda_nvrtc-13.5.37-py3-none-win_amd64.whl",
-      "sizeBytes": 49248991,
-      "sha256": "e8e6c10b251385707ae3abd7b4ee118de6736fd7678d0f0f4eab4d759f679c21",
+      "version": "13.5.79",
+      "fileName": "nvidia_cuda_nvrtc-13.5.79-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/9c/ee/fe8d7ad2c5b1622f468679ac61f2d45e046c93e9c53db5a22e8049ce1a02/nvidia_cuda_nvrtc-13.5.79-py3-none-win_amd64.whl",
+      "sizeBytes": 50215425,
+      "sha256": "2c0103d6359b7e4cc772545e61cc0e0c7eb2cc5c20065bd6439293f20eea969f",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cu13/bin/x86_64/nvrtc-builtins64_135.dll",
-          "sizeBytes": 7407216,
-          "sha256": "ba34df681cec163cc9ff1ff4e752b30b68da1a587cf860bfb734136312e4922a"
+          "sizeBytes": 7404656,
+          "sha256": "43179924ea4af8065b6c3fd25fb4254466c8eb9606d02207bd5ccee026a86628"
         },
         {
           "path": "nvidia/cu13/bin/x86_64/nvrtc64_130_0.dll",
           "sizeBytes": 111767152,
-          "sha256": "83c12ad4303f985ec5e7dd682d94f30d115a4b2fd33917b681d84777591978a8"
+          "sha256": "0230ec11158fce01055af8763598b3fd0502e4c8a70e4af38bb6b71eff18e34c"
         },
         {
           "path": "nvidia/cu13/include/nvrtc.h",
@@ -5657,45 +5657,40 @@
           "sha256": "82a2f1a71a293270c37304f3459f1a57811bdb8bf7fd27c6cec888b711f2aed9"
         },
         {
-          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/METADATA",
-          "sizeBytes": 1764,
-          "sha256": "06b78e5f39dac8b9666ea3dcf1142019d0dc0d0a687ac1ce3ff989a57c1fa3a5"
+          "path": "nvidia_cuda_nvrtc-13.5.79.dist-info/METADATA",
+          "sizeBytes": 582,
+          "sha256": "645bd36f021af155bcd049a2d944f2b98035db06795ec2cbf61191898157ede8"
         },
         {
-          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/RECORD",
-          "sizeBytes": 753,
-          "sha256": "ba2645ec51fbbfbd336654a8b4d7386c4994da25a58ac7f12d3c6ef0685b9d30"
+          "path": "nvidia_cuda_nvrtc-13.5.79.dist-info/RECORD",
+          "sizeBytes": 645,
+          "sha256": "dfd6a9373c119d181145be5614d34580c2111bc91635eb17a671a695eaee7861"
         },
         {
-          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/WHEEL",
-          "sizeBytes": 97,
-          "sha256": "dc8e5555665db05954e35eda092d9b311b9ead2f30b1fbc1abdf4cc9ab415770"
+          "path": "nvidia_cuda_nvrtc-13.5.79.dist-info/WHEEL",
+          "sizeBytes": 94,
+          "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/licenses/License.txt",
-          "sizeBytes": 59262,
-          "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
-        },
-        {
-          "path": "nvidia_cuda_nvrtc-13.5.37.dist-info/top_level.txt",
-          "sizeBytes": 7,
-          "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
+          "path": "nvidia_cuda_nvrtc-13.5.79.dist-info/licenses/LICENSE",
+          "sizeBytes": 84470,
+          "sha256": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
         }
       ]
     },
     {
       "packageName": "nvidia-cuda-runtime",
-      "version": "13.5.37",
-      "fileName": "nvidia_cuda_runtime-13.5.37-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/35/99/e07dd9565d2e0317c1a62ff39ae9fc0542c048f74bcfc777c8be97710347/nvidia_cuda_runtime-13.5.37-py3-none-win_amd64.whl",
-      "sizeBytes": 2780254,
-      "sha256": "f225d3fa5ea6bfbb58fc4979ef72375cbe661d9107f0d8a4ff22cc151525e4a9",
+      "version": "13.5.76",
+      "fileName": "nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/37/8c/a1a67a5279c74ee8c81645b7525f20fe9a7470015d5af6c6a0146a9b6977/nvidia_cuda_runtime-13.5.76-py3-none-win_amd64.whl",
+      "sizeBytes": 2799982,
+      "sha256": "424d690b162ede9cfca058fb9f48a195d34cd67a424040a75fceb467b5caf9c8",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cu13/bin/x86_64/cudart64_13.dll",
           "sizeBytes": 551024,
-          "sha256": "16ab35d8150b6105b7e49da264d360db4ece090157ad48d226c1dc7254136008"
+          "sha256": "c159ce7fddfbcbdc87b91502c8c1d85a882204ed898300eccdff3d5e1093a773"
         },
         {
           "path": "nvidia/cu13/include/builtin_types.h",
@@ -5879,8 +5874,8 @@
         },
         {
           "path": "nvidia/cu13/include/cuda_bf16.hpp",
-          "sizeBytes": 141828,
-          "sha256": "0f8e42270950e13807eae2d09b3791b6ed36c32cfa6195dc380a24a5f2eb49c7"
+          "sizeBytes": 142369,
+          "sha256": "2352d2f57a5c48e0cd60c4bb87c64ca4627c3848a517b0d98b619ddc1cf2b18f"
         },
         {
           "path": "nvidia/cu13/include/cuda_d3d10_interop.h",
@@ -5924,8 +5919,8 @@
         },
         {
           "path": "nvidia/cu13/include/cuda_fp4.hpp",
-          "sizeBytes": 45534,
-          "sha256": "0b20830f3ee04ef27df3b7fdb9ed775136bd63bcb52fc09278ddaf33d14a287c"
+          "sizeBytes": 45622,
+          "sha256": "3c64aa3eebed10918f7b677806a6222361912b9fa53fd05ed833060c6660db93"
         },
         {
           "path": "nvidia/cu13/include/cuda_fp6.h",
@@ -5944,8 +5939,8 @@
         },
         {
           "path": "nvidia/cu13/include/cuda_fp8.hpp",
-          "sizeBytes": 171369,
-          "sha256": "e88f5441bcc82e149ceba4c9da818ddcd0d9f45ca33bdfa66907454d1adc04f1"
+          "sizeBytes": 171464,
+          "sha256": "e41fdd45ea047f10a5ea9653e3f802bab83fd2307a2b61d8064d526ac2cbb9b2"
         },
         {
           "path": "nvidia/cu13/include/cuda_gl_interop.h",
@@ -6185,108 +6180,103 @@
         {
           "path": "nvidia/cu13/lib/x64/cuda.lib",
           "sizeBytes": 854294,
-          "sha256": "905cd4e25a56b7f697502fc34ea6865285f65911a5a3a29e7de96df12b1d497f"
+          "sha256": "15332b72afd29fcdd32cb2af067aaac148ffbcddfcdfc42b4635bee9663c602a"
         },
         {
           "path": "nvidia/cu13/lib/x64/cudadevrt.lib",
-          "sizeBytes": 1262696,
-          "sha256": "a15e0b04a601ba14042cc48a57267c5c81dc282faf0c217a097e75db467bf77d"
+          "sizeBytes": 1262702,
+          "sha256": "a8da3b83b63e901695d3a1b1586132c385ca037861cb5cfc249f75a7285cdffd"
         },
         {
           "path": "nvidia/cu13/lib/x64/cudart.lib",
-          "sizeBytes": 2085396,
-          "sha256": "24f33e6fcea1b02bfb8c9a0396a741a2aae971fc7a906f0dec2affe7150b2689"
+          "sizeBytes": 2085372,
+          "sha256": "0b1e93b5f9841734ca8c57846cbd62b8e04472642458e9c8849b8df34c713766"
         },
         {
           "path": "nvidia/cu13/lib/x64/cudart_static.lib",
           "sizeBytes": 409952,
-          "sha256": "318ab66472ee103884399ab3d1601ed16433ee8f0d83e7f43620ec2f0e0f80ab"
+          "sha256": "7ef0295a82c036eaa6d109af5513c0b454e76a8bb65607cf614b8d0100be792d"
         },
         {
-          "path": "nvidia_cuda_runtime-13.5.37.dist-info/METADATA",
-          "sizeBytes": 1764,
-          "sha256": "08d592d27f907017e42409ba8fc86ebb7385ee3ba90ae77b760bbb8934fe2a45"
+          "path": "nvidia_cuda_runtime-13.5.76.dist-info/METADATA",
+          "sizeBytes": 533,
+          "sha256": "3230a82391fa37cdc40a68a01cf19787afd51337ba8a79a6b0a34513b51c4149"
         },
         {
-          "path": "nvidia_cuda_runtime-13.5.37.dist-info/RECORD",
-          "sizeBytes": 10446,
-          "sha256": "30a8cfa4808ae25de0d0a701d686ed06e7d295d8be181d15628c1247234d7552"
+          "path": "nvidia_cuda_runtime-13.5.76.dist-info/RECORD",
+          "sizeBytes": 10336,
+          "sha256": "201a10306b70229f2c002e173abb1dc8a552eb0aba6f4fa197e1f49f74997c3c"
         },
         {
-          "path": "nvidia_cuda_runtime-13.5.37.dist-info/WHEEL",
-          "sizeBytes": 97,
-          "sha256": "dc8e5555665db05954e35eda092d9b311b9ead2f30b1fbc1abdf4cc9ab415770"
+          "path": "nvidia_cuda_runtime-13.5.76.dist-info/WHEEL",
+          "sizeBytes": 94,
+          "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_cuda_runtime-13.5.37.dist-info/licenses/License.txt",
-          "sizeBytes": 59262,
-          "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
-        },
-        {
-          "path": "nvidia_cuda_runtime-13.5.37.dist-info/top_level.txt",
-          "sizeBytes": 7,
-          "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
+          "path": "nvidia_cuda_runtime-13.5.76.dist-info/licenses/LICENSE",
+          "sizeBytes": 84470,
+          "sha256": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
         }
       ]
     },
     {
       "packageName": "nvidia-cudnn-cu13",
-      "version": "9.28.1.4",
-      "fileName": "nvidia_cudnn_cu13-9.28.1.4-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/48/9c/26e6bdd31c97c389aa565b49c916be0dec17dd61dad6cd33fee286d1b946/nvidia_cudnn_cu13-9.28.1.4-py3-none-win_amd64.whl",
-      "sizeBytes": 407065099,
-      "sha256": "73d874c6bd8a1c75ca040228f77c4e163efe9bab3b65bd85914e2b7334ac68ee",
+      "version": "9.29.0.40",
+      "fileName": "nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/72/1f/be49a32a69014d8fb1d11542928deb9bb23c187c8164a3b4d091d33986a4/nvidia_cudnn_cu13-9.29.0.40-py3-none-win_amd64.whl",
+      "sizeBytes": 408467699,
+      "sha256": "62d58751d449331dd064c94935a8c89b39c8812b27c10b793e1c457f7a87b0c5",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cudnn/bin/cudnn64_9.dll",
-          "sizeBytes": 272496,
-          "sha256": "4a9e4377b8dd01bbbfacfef70fc5ce0bcedac0c4a6467b08be64ee9b3a21d012"
+          "sizeBytes": 275056,
+          "sha256": "c93a4c275f9dde5dbdae66b37e43f89efcd4da6371d3377c4435e4cd24728a21"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_adv64_9.dll",
-          "sizeBytes": 89196656,
-          "sha256": "9e8e03ccf577409c779c29307133ebff855d8cba24e2bf3557cd669c753d66e2"
+          "sizeBytes": 89197168,
+          "sha256": "a944375b8fcc683f40024c3d8607d3583e01f2efed3b49294dd69d337628238b"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_cnn64_9.dll",
           "sizeBytes": 1462384,
-          "sha256": "557cc789dd5151ba9d512f831f3b50cbbf94a1919b6577d4d19227445324434b"
+          "sha256": "59ea2320668de5903d9c7649b80fc0e5171da3c9ca4a15f2c6d95824f55e4561"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_engines_precompiled64_9.dll",
-          "sizeBytes": 219385456,
-          "sha256": "6def0d87bef6e51c0615e04089b621ef02a5e4a5edbf1525960d33817b79ad4d"
+          "sizeBytes": 220987504,
+          "sha256": "8251b559404daaf0dff2d03834069c528325c297ce697d1447899bd7196dae43"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_engines_runtime_compiled64_9.dll",
-          "sizeBytes": 38390896,
-          "sha256": "01e81f1a691174e5b259d24323f483a10dfa8a34313bf2eba2a2f1d86eae12e4"
+          "sizeBytes": 35322992,
+          "sha256": "490c3d017f176b63b1e8286281085dd49fb5ff5c92677f838caec59c6a5ae03e"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_engines_tensor_ir64_9.dll",
           "sizeBytes": 156784,
-          "sha256": "2acad24ea4bdf289476b15d16bb2fe5ffea0e8b1f4aa76c65a06eb2b8d2e815f"
+          "sha256": "03c2bc97bcc89e6a313c6383d8b253fb3a8eea3aba51b73e70174dc6ce15c7a8"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_ext64_9.dll",
-          "sizeBytes": 130160,
-          "sha256": "51b2efd1d94140b400de39e635da5bfcfdf1d058100c75a482b426e14bcb231d"
+          "sizeBytes": 130672,
+          "sha256": "1d84c7495fd3e698fd27a10c2ba741ca6063d2f3a7ace201c131a2ee2e2d89a8"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_graph64_9.dll",
-          "sizeBytes": 125943920,
-          "sha256": "6413db6e0b4bb57750797084d0b88ed7bf1e90d714f48b6d5795eae06049cc84"
+          "sizeBytes": 126057584,
+          "sha256": "7137a840d3c699b044ac2cf9e2842e8c7bde538b78d4b55b95cbcde81cac934e"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_heuristic64_9.dll",
-          "sizeBytes": 94795376,
-          "sha256": "0946e0391135f4a813eae28f727fbff8dfa208ad31ffb450007f43336946fe3c"
+          "sizeBytes": 97306224,
+          "sha256": "0a89d20332dd317298f3a0d17e8c35b67f987ac02fe578e85c6066c0fd1aa7b3"
         },
         {
           "path": "nvidia/cudnn/bin/cudnn_ops64_9.dll",
-          "sizeBytes": 33099376,
-          "sha256": "cca7dd430d34a3a95808d119537776e0d469e147a8adab25b304ec9a81897f3c"
+          "sizeBytes": 33081968,
+          "sha256": "460f5c5d2d00d25eb25c381cb43da4aa6870c76b454de3a5413b65fbd394be78"
         },
         {
           "path": "nvidia/cudnn/include/cudnn.h",
@@ -6296,7 +6286,7 @@
         {
           "path": "nvidia/cudnn/include/cudnn_adv.h",
           "sizeBytes": 50173,
-          "sha256": "d4e92442ada68c82a198f2b7f20d8e68a99d912e2d8fa2c9e35c15a9584af373"
+          "sha256": "c47ecb79d622ea317d6c6213fde26c47d33a2f96b15329e3ad9553681b351a34"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_backend.h",
@@ -6306,22 +6296,22 @@
         {
           "path": "nvidia/cudnn/include/cudnn_cnn.h",
           "sizeBytes": 79078,
-          "sha256": "9bdf1e7fd3271b47e8ddc8946f1eba89599ba5a94262f336be0d759354ed0a85"
+          "sha256": "baba0c40d31031d8fd41b067c686216ba91964c73de3c17eb4df6aacff65dade"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_gnn_ops.h",
-          "sizeBytes": 30971,
-          "sha256": "37737bddc08f5f2cf745fcd14800afc3ee09c14ccde7d8e207e14e08a40edfa2"
+          "sizeBytes": 49931,
+          "sha256": "a92b97a6e9d388a5acf2435fd93aa74155568f4c7544679a6da43df9bf68801d"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_graph.h",
-          "sizeBytes": 253191,
-          "sha256": "ab5530c054c6fabae53de7d8694d32342f8d996e0216ed161121bce95404b5ac"
+          "sizeBytes": 258958,
+          "sha256": "5d06834dc66e5d9a3fe50902dfe5b2ee7e7f1369356cc0268a7fe19570e27a76"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_ops.h",
-          "sizeBytes": 147794,
-          "sha256": "a084d6663ee6d36d37002854a951a0ea6bd160949940bfe8572e7f8746d671f8"
+          "sizeBytes": 149579,
+          "sha256": "2b090e197ee5745f00af80a102496e5ab5a1d7f6ae51e5aa2cc9b2d126526d38"
         },
         {
           "path": "nvidia/cudnn/include/cudnn_subquadratic_ops.h",
@@ -6331,25 +6321,25 @@
         {
           "path": "nvidia/cudnn/include/cudnn_version.h",
           "sizeBytes": 3186,
-          "sha256": "e0b1727561042f03446d7a9fb2386cf8b9cd9b18e4690d7307fb9bc9ec3610d5"
+          "sha256": "440907195c232b4dae5b87dccb0fb62a38815486cf7b14ae0b9f7d12fcef4b80"
         },
         {
-          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/METADATA",
-          "sizeBytes": 938,
-          "sha256": "c45d5a7c4a80cc36d94b7548f68522d03f1ee570bc019aa4d186bdd825d3ada2"
+          "path": "nvidia_cudnn_cu13-9.29.0.40.dist-info/METADATA",
+          "sizeBytes": 939,
+          "sha256": "d44c552410ffedac62874fb13930b35a89d12091be8f1e7a8e39ace1e21bda19"
         },
         {
-          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/RECORD",
-          "sizeBytes": 2187,
-          "sha256": "7e338e56850a1c163ca6ff69f63c21218eb013dcdcf0adaa837f6e3f4e9554cc"
+          "path": "nvidia_cudnn_cu13-9.29.0.40.dist-info/RECORD",
+          "sizeBytes": 2191,
+          "sha256": "26e32bf1524c3533f1746ec8909c7f98ef518fb2660c24141a97410d3c54c08a"
         },
         {
-          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/WHEEL",
+          "path": "nvidia_cudnn_cu13-9.29.0.40.dist-info/WHEEL",
           "sizeBytes": 94,
           "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_cudnn_cu13-9.28.1.4.dist-info/licenses/LICENSE",
+          "path": "nvidia_cudnn_cu13-9.29.0.40.dist-info/licenses/LICENSE",
           "sizeBytes": 29574,
           "sha256": "295a1b7118d3417f5d6a943e5f87b59e2a0631fb277129c3b15dee6248adc7cf"
         }
@@ -6357,22 +6347,22 @@
     },
     {
       "packageName": "nvidia-cufft",
-      "version": "12.5.0.14",
-      "fileName": "nvidia_cufft-12.5.0.14-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/94/79/8f2a7125f560b86571c0be3dbf10e33041187bc4a8cf66107541fe8e5cce/nvidia_cufft-12.5.0.14-py3-none-win_amd64.whl",
-      "sizeBytes": 164476208,
-      "sha256": "78e7585159ecf37d73af1ce43a5dea7fd3360e1af71cde08f070c07966a336bc",
+      "version": "12.5.0.65",
+      "fileName": "nvidia_cufft-12.5.0.65-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/29/cc/bcf51cdb1086e551c63af58ec0cd2d2bdf97c1e7319f7f751ef7cd028375/nvidia_cufft-12.5.0.65-py3-none-win_amd64.whl",
+      "sizeBytes": 165610015,
+      "sha256": "4c14de5c90208d5d50c1e2edaa2be6777d9bc7938974a55add94606c0ce20ef7",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cu13/bin/x86_64/cufft64_12.dll",
           "sizeBytes": 236194928,
-          "sha256": "26097e3b1b1a260d783db53086f2b3dd08418af94bf9112350dd1593eaf50842"
+          "sha256": "179249539bd1e2fc7567f3a1b511ae7e421635ae1d50ffb4fbaa66056ab0aa49"
         },
         {
           "path": "nvidia/cu13/bin/x86_64/cufftw64_12.dll",
           "sizeBytes": 198256,
-          "sha256": "7d4317ba02ba6b681de1464d6fa72faf1374ecd4f4875cd9f0c4ed965db2e8de"
+          "sha256": "7fab89155739ed2138362feccb546439f7e20582d8a6c92ce0b14d55354ed427"
         },
         {
           "path": "nvidia/cu13/include/cudalibxt.h",
@@ -6400,50 +6390,45 @@
           "sha256": "64afcc68790a4e46a5b2556ead6502f66ca23ad45ea88ee5b36865b4cf4d335a"
         },
         {
-          "path": "nvidia_cufft-12.5.0.14.dist-info/METADATA",
-          "sizeBytes": 1816,
-          "sha256": "58b39b40e3497c299e43d72b6959ddd06b3383d12f8b661a7b89eba859bfac87"
+          "path": "nvidia_cufft-12.5.0.65.dist-info/METADATA",
+          "sizeBytes": 925,
+          "sha256": "62af8ffe72b497818966d53705196637b3e6d3b60ef050b64b13734594be086f"
         },
         {
-          "path": "nvidia_cufft-12.5.0.14.dist-info/RECORD",
-          "sizeBytes": 1077,
-          "sha256": "fd90930667a050d845e272717a84ae0ea59dc10bca5e015efed56719ece0d3d6"
+          "path": "nvidia_cufft-12.5.0.65.dist-info/RECORD",
+          "sizeBytes": 972,
+          "sha256": "9f24faecf5c99bddd47460a01a373579949bf1ff26e3ddcbf2a4d2ed326d747f"
         },
         {
-          "path": "nvidia_cufft-12.5.0.14.dist-info/WHEEL",
-          "sizeBytes": 97,
-          "sha256": "dc8e5555665db05954e35eda092d9b311b9ead2f30b1fbc1abdf4cc9ab415770"
+          "path": "nvidia_cufft-12.5.0.65.dist-info/WHEEL",
+          "sizeBytes": 94,
+          "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_cufft-12.5.0.14.dist-info/licenses/License.txt",
-          "sizeBytes": 59262,
-          "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
-        },
-        {
-          "path": "nvidia_cufft-12.5.0.14.dist-info/top_level.txt",
-          "sizeBytes": 7,
-          "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
+          "path": "nvidia_cufft-12.5.0.65.dist-info/licenses/LICENSE",
+          "sizeBytes": 84470,
+          "sha256": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
         }
       ]
     },
     {
       "packageName": "nvidia-curand",
-      "version": "10.4.5.25",
-      "fileName": "nvidia_curand-10.4.5.25-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/ee/b6/5b38490991b6875ae60c4f41e190ac91cadd1e6a1324b152999cc4a3f580/nvidia_curand-10.4.5.25-py3-none-win_amd64.whl",
-      "sizeBytes": 77330709,
-      "sha256": "f6a02a70f5b9715235df31a164a4bf3237a45be1600a5f435f5e4a0d8682eb22",
+      "version": "10.4.5.76",
+      "fileName": "nvidia_curand-10.4.5.76-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/49/96/71bef818c70455998976d4d45e1d270e1d231e65fa849c681564600ec2fd/nvidia_curand-10.4.5.76-py3-none-win_amd64.whl",
+      "sizeBytes": 77153122,
+      "sha256": "8f74e097b9e3670f5caebf6fe244e89966bbbfb8c1b622da87f0be1b5e9adf1a",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cu13/bin/x86_64/curand64_10.dll",
           "sizeBytes": 105042032,
-          "sha256": "6d64766e6f440921c887dd982aec1f2f30da0b94957bedf4a12e9831e7399d03"
+          "sha256": "e2c6b8d4c87cbeb9b268c189cddac2a4730fa78a4c90abea47dd2e9e279f67f9"
         },
         {
           "path": "nvidia/cu13/include/curand.h",
           "sizeBytes": 45155,
-          "sha256": "c832dcc01e9540e68fbd5d5832ec98ff8f08d9cb98617dac3df7584f41545166"
+          "sha256": "2f31e77739901682b2eb0dec7b9c9d713c0e9be9e57dbae7772cee5f1713d72d"
         },
         {
           "path": "nvidia/cu13/include/curand_discrete.h",
@@ -6526,45 +6511,40 @@
           "sha256": "fb53d4a4ffbd811f73ca5b9221f4f6fbf3325a58e86db0ef3c86c0943a464890"
         },
         {
-          "path": "nvidia_curand-10.4.5.25.dist-info/METADATA",
-          "sizeBytes": 1764,
-          "sha256": "0f802be589aca8a110085f1ccdd9baddd04d645fb9a2e6e1ee73a7af8216ea1d"
+          "path": "nvidia_curand-10.4.5.76.dist-info/METADATA",
+          "sizeBytes": 607,
+          "sha256": "005b08df1a0fdc7d9c7051f444f8d80fb642c80eb936fabecd91456b3c3827d2"
         },
         {
-          "path": "nvidia_curand-10.4.5.25.dist-info/RECORD",
-          "sizeBytes": 2171,
-          "sha256": "9dd49a6e1fab5446bda7d1f73661ea27b9fa0b665a7f44008b9eb44444203b5c"
+          "path": "nvidia_curand-10.4.5.76.dist-info/RECORD",
+          "sizeBytes": 2065,
+          "sha256": "8875cf81e66f43eb442edb7bbdc115fa551420e21bf61f84e328fe6b63bb4fab"
         },
         {
-          "path": "nvidia_curand-10.4.5.25.dist-info/WHEEL",
-          "sizeBytes": 97,
-          "sha256": "dc8e5555665db05954e35eda092d9b311b9ead2f30b1fbc1abdf4cc9ab415770"
+          "path": "nvidia_curand-10.4.5.76.dist-info/WHEEL",
+          "sizeBytes": 94,
+          "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_curand-10.4.5.25.dist-info/licenses/License.txt",
-          "sizeBytes": 59262,
-          "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
-        },
-        {
-          "path": "nvidia_curand-10.4.5.25.dist-info/top_level.txt",
-          "sizeBytes": 7,
-          "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
+          "path": "nvidia_curand-10.4.5.76.dist-info/licenses/LICENSE",
+          "sizeBytes": 84470,
+          "sha256": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
         }
       ]
     },
     {
       "packageName": "nvidia-nvjitlink",
-      "version": "13.5.37",
-      "fileName": "nvidia_nvjitlink-13.5.37-py3-none-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/a7/53/c43398492e8374880d5e01c23c4dac33ba0c3bd03515d6ecc574254c0967/nvidia_nvjitlink-13.5.37-py3-none-win_amd64.whl",
-      "sizeBytes": 41467665,
-      "sha256": "4465d4e8f2212118220b580c82523c5654f93a62906bd51d29d79bdfc12376c1",
+      "version": "13.5.79",
+      "fileName": "nvidia_nvjitlink-13.5.79-py3-none-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/8c/e0/386cbba6ed9cf24475c44c4e85275c5e3c07fdc7a398c5dc6468cacadb39/nvidia_nvjitlink-13.5.79-py3-none-win_amd64.whl",
+      "sizeBytes": 42267627,
+      "sha256": "999db16f69b485ca0ce1c81fbdd28a308137662d8f6585790ab75b49510c83b8",
       "license": "LicenseRef-NVIDIA-Proprietary",
       "extractedFiles": [
         {
           "path": "nvidia/cu13/bin/x86_64/nvJitLink_130_0.dll",
           "sizeBytes": 103557232,
-          "sha256": "b1133cafd55715ce6a7ba4589afcde4843b63038de106e5a3aef9b8a050360e2"
+          "sha256": "b8c72e46179017989ce406cb4f761bae824626fb75686606114b7528df92c9ce"
         },
         {
           "path": "nvidia/cu13/include/nvJitLink.h",
@@ -6577,29 +6557,24 @@
           "sha256": "386fad49f4c85f8bbfec93d38b901537413995b7cfed5113ce93c4e074323978"
         },
         {
-          "path": "nvidia_nvjitlink-13.5.37.dist-info/METADATA",
-          "sizeBytes": 1775,
-          "sha256": "aef21b1e86bc82147f6fbf5823a544b203d8ac150959fa4e05470dfdada0a9a0"
+          "path": "nvidia_nvjitlink-13.5.79.dist-info/METADATA",
+          "sizeBytes": 974,
+          "sha256": "0cff965a0fbdd18cc3d4cdf42bd6a8ed204f1f7a4406d494858267b71ecd3bb8"
         },
         {
-          "path": "nvidia_nvjitlink-13.5.37.dist-info/RECORD",
-          "sizeBytes": 738,
-          "sha256": "4f4dd61871991abb7907968e750476a6626b3b2c4a7ee7b3f07d115985881b89"
+          "path": "nvidia_nvjitlink-13.5.79.dist-info/RECORD",
+          "sizeBytes": 631,
+          "sha256": "42eacdf7f048ea375a0ad41bbe0e009d7e5c4a3ee949f0aecbd4610cd20a8b77"
         },
         {
-          "path": "nvidia_nvjitlink-13.5.37.dist-info/WHEEL",
-          "sizeBytes": 97,
-          "sha256": "dc8e5555665db05954e35eda092d9b311b9ead2f30b1fbc1abdf4cc9ab415770"
+          "path": "nvidia_nvjitlink-13.5.79.dist-info/WHEEL",
+          "sizeBytes": 94,
+          "sha256": "969a0119a21422276fbdd678a9100feb56c129825db78148dd65c52f9d06cf2a"
         },
         {
-          "path": "nvidia_nvjitlink-13.5.37.dist-info/licenses/License.txt",
-          "sizeBytes": 59262,
-          "sha256": "ad6f5853fba0ca0d159d0f58d49ae49830c2f8c93f7a92648b9ce90adb4c6ccd"
-        },
-        {
-          "path": "nvidia_nvjitlink-13.5.37.dist-info/top_level.txt",
-          "sizeBytes": 7,
-          "sha256": "7d3900b6216e2f5ea752b07dcad0c3b69cadcf6b7407836f6139d1cf00213b5e"
+          "path": "nvidia_nvjitlink-13.5.79.dist-info/licenses/LICENSE",
+          "sizeBytes": 84470,
+          "sha256": "47168f0a8dbfbbbfb80faab15d6dcfbb3d0deeed8f9b15b0f8c4635bd778bd6a"
         }
       ]
     },
@@ -8708,22 +8683,22 @@
     },
     {
       "packageName": "protobuf",
-      "version": "7.36.2",
-      "fileName": "protobuf-7.36.2-cp310-abi3-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/8a/55/b77bda4e5e5f5971fb51b07663694690e9afdb9402136c16a522bd621cad/protobuf-7.36.2-cp310-abi3-win_amd64.whl",
-      "sizeBytes": 456514,
-      "sha256": "a300819d441e078a5608c0d3c709796bb548136058fda017ae51d425b44fd353",
-      "license": "3-Clause BSD License",
+      "version": "7.37.1",
+      "fileName": "protobuf-7.37.1-cp310-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/42/58/ad17a11e101083565f338e9d21aa31bff4a10a81cbfec25f3dc6153bee11/protobuf-7.37.1-cp310-abi3-win_amd64.whl",
+      "sizeBytes": 473735,
+      "sha256": "95e9203bdda228df098d4edee78602d00d31939189cddebd488e2c3990834cc8",
+      "license": "BSD-3-Clause",
       "extractedFiles": [
         {
           "path": "google/_upb/_message.pyd",
-          "sizeBytes": 745134,
-          "sha256": "58a206771b73f129d45dd2cda625bd4f7d6347b5f2d6dd76b4dbf4d2c6e3ac59"
+          "sizeBytes": 779618,
+          "sha256": "40b094b16af039a3870180aae1bc2eb08129d4c9ae02c80dc2e6504260548e86"
         },
         {
           "path": "google/protobuf/__init__.py",
           "sizeBytes": 346,
-          "sha256": "5f8761b56ede91285b915b3be83dd3ba4ee872bdb856fae73141d22401c7ada7"
+          "sha256": "24add71e8acad474bdd0bd0275e94a4b7873c72c3a7851a560d9143c10684357"
         },
         {
           "path": "google/protobuf/any.py",
@@ -8733,12 +8708,12 @@
         {
           "path": "google/protobuf/any_pb2.py",
           "sizeBytes": 1725,
-          "sha256": "031916122469be9d2281278baf10ca157bc34054a85c6c876c4feec926aba2d5"
+          "sha256": "bff465729b7dfea7f855de03e2f5a2ebb83a6e956cf5a1484b4157e681856c67"
         },
         {
           "path": "google/protobuf/api_pb2.py",
           "sizeBytes": 3600,
-          "sha256": "2579217716172d799d54883be75a30bd45154197e9e524848ca5299650a32391"
+          "sha256": "a94daae6409cb95b473feeeb48c91adc54d4d2b1bb4fc41d29a836eff0c3fe58"
         },
         {
           "path": "google/protobuf/compiler/__init__.py",
@@ -8748,12 +8723,12 @@
         {
           "path": "google/protobuf/compiler/plugin_pb2.py",
           "sizeBytes": 3797,
-          "sha256": "a3efdd0595dc89a3ed15650607d7ffac097722a1d819cc5a1e007c7b72907e39"
+          "sha256": "b91f8f8865269bba4d539680856a502f505bee240a99b9271dd42e0205bfd7f4"
         },
         {
           "path": "google/protobuf/descriptor.py",
-          "sizeBytes": 53315,
-          "sha256": "9b1239b4ecb00eac2a12b4a1d15d90a72aa3856420e1357ee64a16465074b894"
+          "sizeBytes": 54008,
+          "sha256": "0374febd24fba7d514d62d9dba90f2f3b45482e48b8018664b047fd7eea7be04"
         },
         {
           "path": "google/protobuf/descriptor_database.py",
@@ -8763,12 +8738,12 @@
         {
           "path": "google/protobuf/descriptor_pb2.py",
           "sizeBytes": 380231,
-          "sha256": "3c01edd3fc6f21f4b368fdee5d6754e92c3f671629b4001ab2fa8d09adcd9587"
+          "sha256": "d7b47e98f007ce590575de404a612de31fd9f4f8e750f5b640747af4aa9f78da"
         },
         {
           "path": "google/protobuf/descriptor_pool.py",
-          "sizeBytes": 49021,
-          "sha256": "319322d01b4bde165221d4323f3fe356bc50e4081adae8c873ec3c835bbc7e9a"
+          "sizeBytes": 49571,
+          "sha256": "2a8869cb3602f60d37471a3aafe207051d082f899f1f876bb0cb3575a0be57d5"
         },
         {
           "path": "google/protobuf/duration.py",
@@ -8778,17 +8753,17 @@
         {
           "path": "google/protobuf/duration_pb2.py",
           "sizeBytes": 1805,
-          "sha256": "87fe6713613829152feec032b0e18b1862f83ea77363a46f9edcb0fd298497e7"
+          "sha256": "2b9da4116d1f258dcf822e6f37d28d3dfe39d4c238eb47cf7eeb3c548259bd0f"
         },
         {
           "path": "google/protobuf/empty_pb2.py",
           "sizeBytes": 1669,
-          "sha256": "6cd89faa9479b246faf7ce1bbca491194d815de7ef04c584b665802c28f31739"
+          "sha256": "2a1c21997d9f02d3b04e589cd1f76f9bb5daf35d27b5a4ab88cf2a633bfe06c6"
         },
         {
           "path": "google/protobuf/field_mask_pb2.py",
           "sizeBytes": 1765,
-          "sha256": "2362b8b693dba24cd90499b40047def8052223c10d3225c5f4e7d431d86153c7"
+          "sha256": "bf1f74a5b0c5ca590e6f381c90de12ddcc2c7ee86624a2903fc6d21077cc5e15"
         },
         {
           "path": "google/protobuf/internal/__init__.py",
@@ -8796,9 +8771,14 @@
           "sha256": "b93e0182c8f2283152dcbaba56bb4000dfa54ac7a17c9c60d600a55f94e164d1"
         },
         {
+          "path": "google/protobuf/internal/allocation_count.py",
+          "sizeBytes": 1052,
+          "sha256": "8f985741bd14f3342d6bd61f2174220a09d314679422efeed5bde2d775e4dcbf"
+        },
+        {
           "path": "google/protobuf/internal/api_implementation.py",
-          "sizeBytes": 4618,
-          "sha256": "e651f709c17bc034344726a3a6863bd404bf8fb254c4c558a50a1ab4e2e1be2a"
+          "sizeBytes": 4805,
+          "sha256": "dbeee10c7640acccade95d9e3c710aeae7b1705b8e6ca2d2dc65afa1227f26c0"
         },
         {
           "path": "google/protobuf/internal/builder.py",
@@ -8807,13 +8787,13 @@
         },
         {
           "path": "google/protobuf/internal/containers.py",
-          "sizeBytes": 25617,
-          "sha256": "327ba2e1cea0304321ee7436f2f9196e9893d26646219d5bc22fd11883df25c8"
+          "sizeBytes": 25528,
+          "sha256": "ac62b389394fd7a79c8e4c0641b28c764bbd3fed41d1b2eecc4fb3eb45d2732a"
         },
         {
           "path": "google/protobuf/internal/decoder.py",
-          "sizeBytes": 37849,
-          "sha256": "16cd39157aebf77f020fb635a2f65bbb059aa3e07e0ad60aebb0d20553eb2806"
+          "sizeBytes": 38274,
+          "sha256": "e4ae31a8b7f19a168952a18f538b5a42164988c01d11306f372af54b9038cd44"
         },
         {
           "path": "google/protobuf/internal/encoder.py",
@@ -8872,8 +8852,8 @@
         },
         {
           "path": "google/protobuf/internal/well_known_types.py",
-          "sizeBytes": 23336,
-          "sha256": "a0fdac8e76f32657f6c414c51b2904e062bfab8d98c6e68911c51b86492d769c"
+          "sizeBytes": 24366,
+          "sha256": "d183e0c5b4cd23fcfd51a6398ee87d00bd1147a1cec46c4ecc4a42a742ab74b1"
         },
         {
           "path": "google/protobuf/internal/wire_format.py",
@@ -8882,18 +8862,18 @@
         },
         {
           "path": "google/protobuf/json_enumvalue_options_pb2.py",
-          "sizeBytes": 1967,
-          "sha256": "b159bba28a0e4288dfa7b9570ec9ef42220075e1c5168cc5a5e5beec0a3fb43e"
+          "sizeBytes": 2060,
+          "sha256": "8072cfaca8e9509bb48bc16bba28000cc170bb2d968d5ec38498d17c883087eb"
         },
         {
           "path": "google/protobuf/json_format.py",
-          "sizeBytes": 43249,
-          "sha256": "29377061b3f412b132b2289a9558f73aff8c8d39b1e48bfe7a41094ca7b15515"
+          "sizeBytes": 43708,
+          "sha256": "811079c9f206bdf9326617b8e2f3e54902b94ff2852ed3c91de0f013b8c92ba1"
         },
         {
           "path": "google/protobuf/json_options_pb2.py",
-          "sizeBytes": 1566,
-          "sha256": "e5c54388f0d33441c9bb7db4069ea568d96de8acad6b87aab48a269fd3f787ad"
+          "sizeBytes": 1659,
+          "sha256": "924d92f09feeccd0ddc8bc18c6d8a7cf5e89ccdc4835bd52a25f82162806bd9e"
         },
         {
           "path": "google/protobuf/message.py",
@@ -8902,8 +8882,8 @@
         },
         {
           "path": "google/protobuf/message_factory.py",
-          "sizeBytes": 6605,
-          "sha256": "5b8a8cf7d0d9c07ebd4fb7b4f6b00c24445239ead246583feef17285deb22c6f"
+          "sizeBytes": 7143,
+          "sha256": "4b63ebdb26c1c8448130d98aec3ec08318158f734c083a4b1404f0f159cbd027"
         },
         {
           "path": "google/protobuf/proto.py",
@@ -8943,7 +8923,7 @@
         {
           "path": "google/protobuf/runtime_version.py",
           "sizeBytes": 3034,
-          "sha256": "a29ee07c9d81c789e3a620c895cfc83af0b2dfbeccde6dc38338fffc2552b2dd"
+          "sha256": "cba2009e7dcf46d328b4c6914a30facaf12048f74b2c6f6ee140e1446f9557e5"
         },
         {
           "path": "google/protobuf/service_reflection.py",
@@ -8953,12 +8933,12 @@
         {
           "path": "google/protobuf/source_context_pb2.py",
           "sizeBytes": 1791,
-          "sha256": "694625504d69c22b5abc3b897d8e95af5f32581e464bbf80318879925dc2daef"
+          "sha256": "46d739af1c9f44f903a309d2fa23d51144ee8ca3d374ffdd90a1e7da0f378c1f"
         },
         {
           "path": "google/protobuf/struct_pb2.py",
           "sizeBytes": 3061,
-          "sha256": "99f1850625e2e5f58128676e1a396496f3a30404cb1f35178e7e9220cf55250f"
+          "sha256": "d49f9304f786a35f7d456972ee0231fb16c313395a5ec8a4831d5d66d77a88c1"
         },
         {
           "path": "google/protobuf/symbol_database.py",
@@ -8988,12 +8968,12 @@
         {
           "path": "google/protobuf/timestamp_pb2.py",
           "sizeBytes": 1815,
-          "sha256": "7114dfb9a7352c2116dc8b169c9c5f8908f91f82674aa5171abfd18402106c72"
+          "sha256": "02caa54abed124aedd71638c0381e3c9b98f370b4c90ae538351be922fa06b83"
         },
         {
           "path": "google/protobuf/type_pb2.py",
           "sizeBytes": 5438,
-          "sha256": "9221aa4298b062c02125b5358925fc1b84a06fc3229d6e3cd6be6e18d32a6f21"
+          "sha256": "212e71066115c03f7928363ae53fbc72f4dd1a4dec3ce03ea7d5219804e05586"
         },
         {
           "path": "google/protobuf/unknown_fields.py",
@@ -9008,25 +8988,25 @@
         {
           "path": "google/protobuf/wrappers_pb2.py",
           "sizeBytes": 3037,
-          "sha256": "2775987cac2c21bdb5aab0471c0a631d2f3b5c583f6d7dc394d9e70e74111237"
+          "sha256": "fe57d29507c78f213b0bdec66b8bc821f39d827f671f91405d7e8fad2773b8b0"
         },
         {
-          "path": "protobuf-7.36.2.dist-info/LICENSE",
+          "path": "protobuf-7.37.1.dist-info/LICENSE",
           "sizeBytes": 1732,
           "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
         },
         {
-          "path": "protobuf-7.36.2.dist-info/METADATA",
-          "sizeBytes": 595,
-          "sha256": "445916389cc3a87d5f815d763192372a17a221339d474cb661523157bf07d61c"
+          "path": "protobuf-7.37.1.dist-info/METADATA",
+          "sizeBytes": 587,
+          "sha256": "1c137f3cb701f475e94277f3d6d6155545c3bc6d8719965e0dc38a7050a6ec79"
         },
         {
-          "path": "protobuf-7.36.2.dist-info/RECORD",
-          "sizeBytes": 5702,
-          "sha256": "1f0c2136a17ccff253f0bf6e6c907328a250b88299f7699fc6314e13798cc0cd"
+          "path": "protobuf-7.37.1.dist-info/RECORD",
+          "sizeBytes": 5803,
+          "sha256": "27a55b00b0190808f4b6f5febd7674dab9b8ba27af22ec1d3be9bc11be00b405"
         },
         {
-          "path": "protobuf-7.36.2.dist-info/WHEEL",
+          "path": "protobuf-7.37.1.dist-info/WHEEL",
           "sizeBytes": 100,
           "sha256": "30d18a8aa5737049bf47ec7833f079f591ab68a9aef577a21773d55a595d7ece"
         }
@@ -17155,5 +17135,5 @@
       ]
     }
   ],
-  "lockDigest": "e0a81f95ed6073c00eb68a0e41a646b09a2fdfc93cfc703f856b144261cbaa35"
+  "lockDigest": "8851acd04400cfddbc6c6cf81f35275c9c844330213bdfe85e76645e82248412"
 }
