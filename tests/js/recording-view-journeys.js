@@ -859,14 +859,16 @@ async function threeCards() {
   const { left, bottom } = last.getBoundingClientRect();
   const menuOnTop = document.elementFromPoint(left + 5, bottom - 5) === last;
   document.getElementById('record-mode-toggle').click();
-  // What a person aims at stays where it is when a recording starts and ends.
-  const controls = () => ['#record-btn', '#timer', '#recording-tag-btn'].map(rect).map(({ left, top }, index) => [index < 2 && Math.round(left), Math.round(top)].join());
+  // The record button stays where it is when a recording starts and ends, and nothing moves up or down. Discard comes
+  // between it and the timer, so the timer makes room to the right.
+  const controls = () => ['#record-btn', '#timer', '#recording-tag-btn'].map(rect).map(({ left, top }, index) => [!index && Math.round(left), Math.round(top)].join());
   const idle = controls();
   const moved = [];
   for (const state of ['starting', 'recording', 'stopping', 'recording', 'cancelling', 'idle']) {
     setRecordingState(state);
     await pause(20);
     if (controls().join(' ') !== idle.join(' ')) moved.push([state, ...controls()]);
+    if (rect('#discard-recording-btn').right > rect('#timer').left) moved.push([state, 'Discard is not left of the timer']);
   }
   await closeRecording();
   window.__recordingView.library.clear();

@@ -146,7 +146,7 @@
 }
 
 /* ---- Record button (premium) ---- */
-/* As wide with Stop as with Start and its arrow, so that the timer beside it stays in its place. */
+/* As wide with Stop as with Start and its arrow, so that what stands beside it does not shift. */
 .record-split-control { display: inline-flex; position: relative; align-items: stretch; min-width: 206px; }
 .record-split-control #record-btn { flex: 1 0 auto; }
 .record-split-control .record-button {
