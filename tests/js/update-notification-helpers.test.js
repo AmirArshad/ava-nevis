@@ -84,13 +84,13 @@ test('formatters format bytes, speed, relative last-checked time, and update mod
   assert.equal(formatUpdateBytes(0), '0 B');
   assert.equal(formatUpdateBytes(-10), '0 B');
   assert.equal(formatUpdateBytes(512), '512 B');
-  assert.equal(formatUpdateBytes(912 * 1024), '912 KB');
-  assert.equal(formatUpdateBytes(48.2 * 1024 * 1024), '48.2 MB');
-  assert.equal(formatUpdateBytes(1.2 * 1024 * 1024 * 1024), '1.2 GB');
+  assert.equal(formatUpdateBytes(912 * 1000), '912 KB');
+  assert.equal(formatUpdateBytes(48.2 * 1000 * 1000), '48.2 MB');
+  assert.equal(formatUpdateBytes(1.2 * 1000 * 1000 * 1000), '1.2 GB');
 
   assert.equal(formatUpdateSpeed(0), '');
   assert.equal(formatUpdateSpeed(-1), '');
-  assert.equal(formatUpdateSpeed(6.4 * 1024 * 1024), '6.4 MB/s');
+  assert.equal(formatUpdateSpeed(6.4 * 1000 * 1000), '6.4 MB/s');
 
   const now = Date.parse('2026-11-20T15:00:00.000Z');
   assert.equal(formatUpdateLastChecked(null, now), 'Never');
@@ -167,8 +167,8 @@ test('buildUpdateViewModel builds available, downloading, and ready-to-install s
   assert.equal(downloadingVm.rail.showRing, true);
   assert.equal(downloadingVm.rail.tooltip, 'Downloading 50%');
   assert.equal(downloadingVm.progress.percentText, '50%');
-  assert.equal(downloadingVm.progress.transferredText, '50.0 MB / 100.0 MB');
-  assert.equal(downloadingVm.progress.speedText, '5.0 MB/s');
+  assert.equal(downloadingVm.progress.transferredText, '52.4 MB / 104.9 MB');
+  assert.equal(downloadingVm.progress.speedText, '5.2 MB/s');
   assert.ok(Math.abs(downloadingVm.progress.ringDashOffset - (RAIL_UPDATE_RING_CIRCUMFERENCE / 2)) < 0.05);
   assert.equal(downloadingVm.popover.secondaryAction.action, 'cancel');
 

@@ -193,17 +193,19 @@ test('formatStorageBytes formats bytes across units accurately', () => {
   assert.equal(formatStorageBytes(-10), '0 B');
   assert.equal(formatStorageBytes(Number.NaN), '0 B');
   assert.equal(formatStorageBytes(512), '512 B');
-  assert.equal(formatStorageBytes(Math.round(12.4 * 1024)), '12.4 KB');
-  assert.equal(formatStorageBytes(Math.round(340.2 * 1024 * 1024)), '340.2 MB');
-  assert.equal(formatStorageBytes(Math.round(2.15 * 1024 * 1024 * 1024)), '2.15 GB');
+  assert.equal(formatStorageBytes(Math.round(12.4 * 1000)), '12.4 KB');
+  assert.equal(formatStorageBytes(Math.round(340.2 * 1000 * 1000)), '340.2 MB');
+  assert.equal(formatStorageBytes(Math.round(2.15 * 1000 * 1000 * 1000)), '2.15 GB');
+  assert.equal(formatStorageBytes(1024 * 1024), '1.0 MB');
+  assert.equal(formatStorageBytes(1024 ** 3), '1.07 GB');
 });
 
 test('buildStorageBreakdownRows builds structured display rows for all categories', () => {
   const rows = buildStorageBreakdownRows({
-    recordings: 1024 * 1024 * 50,
-    chat: 1024 * 24,
-    searchIndex: 1024 * 512,
-    aiModels: 1024 * 1024 * 1024 * 2,
+    recordings: 1000 * 1000 * 50,
+    chat: 1000 * 24,
+    searchIndex: 1000 * 512,
+    aiModels: 1000 * 1000 * 1000 * 2,
     transientCaches: 0,
   });
 
@@ -225,7 +227,7 @@ test('buildRetiredWhisperCacheRows lists only exact retired Whisper repo folders
   assert.deepEqual(buildRetiredWhisperCacheRows({}), []);
   const rows = buildRetiredWhisperCacheRows({
     retiredWhisperCaches: [
-      { id: 'models--Systran--faster-whisper-small', path: '/h/.cache/huggingface/hub/models--Systran--faster-whisper-small', bytes: 1024 * 1024 * 484 },
+      { id: 'models--Systran--faster-whisper-small', path: '/h/.cache/huggingface/hub/models--Systran--faster-whisper-small', bytes: 1000 * 1000 * 484 },
       { id: 'models--guillaumekln--faster-whisper-large-v3', path: '/x', bytes: 0 },
       { id: 'models--other--tool', path: '/y', bytes: 5 },
       { id: '../models--Systran--faster-whisper-small', path: '/z', bytes: 5 },

@@ -79,8 +79,8 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   assert.equal(view.indeterminate, false);
   assert.equal(view.items[0].percent, 50);
   assert.equal(view.items[0].percentLabel, '50%');
-  assert.match(view.items[0].detailText, /250 MB \/ 500 MB/);
-  assert.match(view.items[0].detailText, /10\.0 MB\/s/);
+  assert.match(view.items[0].detailText, /262 MB \/ 524 MB/);
+  assert.match(view.items[0].detailText, /10\.5 MB\/s/);
   assert.match(view.items[0].detailText, /25s left/);
 
   // Verifying/validating stays indeterminate even when downloadedBytes === totalBytes
@@ -1017,7 +1017,7 @@ test('an upgrade and the step it is running count as one download', () => {
   const view = buildDownloadsIndicatorView(state);
   assert.equal(view.activeCount, 1);
   assert.deepEqual(view.items.map((item) => item.id), ['cuda-migration']);
-  assert.match(view.items[0].detailText, /100/);
+  assert.match(view.items[0].detailText, /105 MB \/ 419 MB/);
 
   // An unrelated download is still listed beside it.
   const withSpeakers = applyAiAddonProgress(state, { feature: 'diarization', operation: 'setup', phase: 'downloading' });

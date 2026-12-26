@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 const GB = 1024 ** 3;
-const SAFE = 'Recording not saved. The audio is safe on this computer. Free about 4 GB, then recover it.';
+const SAFE = 'Recording not saved. The audio is safe on this computer. Free about 4.3 GB, then recover it.';
 const FULL = 'Recording not saved. Storage is full.';
 const SHORTAGE = { storageFull: true, audioSafe: true, bytesToFree: 4 * GB };
 const REPLY = { success: false, code: 'RECORDER_FAILED', message: 'Broken pipe', ...SHORTAGE };

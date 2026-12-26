@@ -307,7 +307,7 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
     },
   });
   assert.equal(downloading.progressPercent, 30);
-  assert.equal(downloading.progressText, '142 MB / 480 MB · 12.4 MB/s · 27s left (30%)');
+  assert.equal(downloading.progressText, '149 MB / 503 MB · 13.0 MB/s · 27s left (30%)');
   assert.match(downloading.setupClarityText, /runs on this device/i);
   assert.match(downloading.setupClarityText, /any working Parakeet v3 setup/i);
 

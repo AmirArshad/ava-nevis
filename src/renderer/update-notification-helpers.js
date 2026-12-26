@@ -83,9 +83,9 @@
     if (!Number.isFinite(num) || num <= 0) {
       return '0 B';
     }
-    const KB = 1024;
-    const MB = KB * 1024;
-    const GB = MB * 1024;
+    const KB = 1000;
+    const MB = KB * 1000;
+    const GB = MB * 1000;
     if (num < KB) {
       return `${Math.round(num)} B`;
     }

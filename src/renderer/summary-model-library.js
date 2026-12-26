@@ -640,7 +640,7 @@ function createDisclosureChevron() {
 }
 
 function formatCompactMemoryBytes(bytes) {
-  return formatBytes(bytes).replace(/\.0(?=\s[A-Z]+$)/, '');
+  return window.formatters.formatMemoryBytes(bytes).replace(/\.0(?=\s[A-Z]+$)/, '');
 }
 
 /** The name, the tier and the badges of a card. */
@@ -748,20 +748,21 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
 function createSummaryDeviceCheckLine(checked, activeStorageFit) {
   const fit = checked.fit || {};
   const storageFit = activeStorageFit || {};
-  const measured = (value) => value == null ? 'unknown' : formatBytes(value);
-  const recommendation = (value) => value == null ? '' : `, ${formatBytes(value)} recommended`;
+  const measuredDisk = (value) => value == null ? 'unknown' : formatBytes(value);
+  const measuredMemory = (value) => value == null ? 'unknown' : window.formatters.formatMemoryBytes(value);
+  const recommendation = (value) => value == null ? '' : `, ${measuredMemory(value)} recommended`;
   const unified = fit.memoryType === 'unified memory';
   const residentNote = !unified && fit.residentModelId && fit.availableMemoryBytes != null
     && fit.minimumRuntimeBytes != null && fit.availableMemoryBytes < fit.minimumRuntimeBytes
     ? ` (${fit.residentModelName || 'A local model'} is loaded. Unloading frees graphics memory.)`
     : '';
-  const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measured(fit.totalMemoryBytes)} total, ${measured(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
-  const system = unified ? null : `System RAM — ${measured(fit.systemTotalBytes)} total, ${measured(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
+  const memory = `${unified ? 'Unified memory' : 'Graphics memory'} — ${measuredMemory(fit.totalMemoryBytes)} total, ${measuredMemory(unified ? fit.systemAvailableBytes : fit.availableMemoryBytes)} free${residentNote}${recommendation(fit.workingMemoryBytes)}`;
+  const system = unified ? null : `System RAM — ${measuredMemory(fit.systemTotalBytes)} total, ${measuredMemory(fit.systemAvailableBytes)} free${fit.systemRecommendedBytes == null ? ', minimum unverified' : recommendation(fit.systemRecommendedBytes)}`;
   let storage = null;
   if (activeStorageFit) {
     storage = storageFit.requiredBytes === 0
       ? 'Setup needs no additional disk space'
-      : `Storage — ${measured(storageFit.availableBytes)} available, ${measured(storageFit.requiredBytes)} needed for setup`;
+      : `Storage — ${measuredDisk(storageFit.availableBytes)} available, ${measuredDisk(storageFit.requiredBytes)} needed for setup`;
   }
   const deviceDetailsEl = document.createElement('p');
   deviceDetailsEl.className = 'setting-description summary-library-model-device';
@@ -791,7 +792,7 @@ function appendSummaryModelProblems(card, model, { installed, isRestricted, remo
   );
   if (showFitNote) {
     const deviceMemoryNote = fitStatus === 'needs_more_memory' && model.fit?.totalMemoryBytes != null
-      ? `Your device: ${formatBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${formatBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
+      ? `Your device: ${window.formatters.formatMemoryBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${window.formatters.formatMemoryBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
       : null;
     const fitP = document.createElement('p');
     fitP.className = 'setting-description summary-library-model-fit';

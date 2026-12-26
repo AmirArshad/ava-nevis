@@ -1095,23 +1095,23 @@
       if (!hasDownloaded && !hasTotal) return '';
       const fmtCompact = (value) => {
         const bytes = Math.max(0, Number(value) || 0);
-        if (bytes < 1024) return `${Math.round(bytes)} B`;
-        if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-        if (bytes < 1024 * 1024 * 1024) {
-          const mb = bytes / (1024 * 1024);
+        if (bytes < 1000) return `${Math.round(bytes)} B`;
+        if (bytes < 1000 * 1000) return `${Math.round(bytes / 1000)} KB`;
+        if (bytes < 1000 * 1000 * 1000) {
+          const mb = bytes / (1000 * 1000);
           return mb < 10 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
         }
-        return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+        return `${(bytes / (1000 * 1000 * 1000)).toFixed(2)} GB`;
       };
       const parts = [
         hasTotal ? `${fmtCompact(hasDownloaded ? downloaded : 0)} / ${fmtCompact(total)}` : fmtCompact(downloaded),
       ];
       const speed = Number(stats && stats.speedBytesPerSec);
       if (Number.isFinite(speed) && speed > 0) {
-        if (speed < 1024) parts.push(`${Math.round(speed)} B/s`);
-        else if (speed < 1024 * 1024) parts.push(`${Math.round(speed / 1024)} KB/s`);
-        else if (speed < 1024 * 1024 * 1024) parts.push(`${(speed / (1024 * 1024)).toFixed(1)} MB/s`);
-        else parts.push(`${(speed / (1024 * 1024 * 1024)).toFixed(2)} GB/s`);
+        if (speed < 1000) parts.push(`${Math.round(speed)} B/s`);
+        else if (speed < 1000 * 1000) parts.push(`${Math.round(speed / 1000)} KB/s`);
+        else if (speed < 1000 * 1000 * 1000) parts.push(`${(speed / (1000 * 1000)).toFixed(1)} MB/s`);
+        else parts.push(`${(speed / (1000 * 1000 * 1000)).toFixed(2)} GB/s`);
       }
       const eta = Number(stats && stats.etaSeconds);
       if (hasTotal && stats && stats.etaSeconds != null && Number.isFinite(eta) && eta >= 0) {
@@ -1192,9 +1192,9 @@
 
     function formatBytesFallback(value) {
       const bytes = Math.max(0, Number(value) || 0);
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      if (bytes < 1000) return `${bytes} B`;
+      if (bytes < 1000 * 1000) return `${Math.round(bytes / 1000)} KB`;
+      return `${(bytes / (1000 * 1000)).toFixed(1)} MB`;
     }
 
     return {

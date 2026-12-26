@@ -40,8 +40,8 @@
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     let size = value;
     let unitIndex = 0;
-    while (size >= 1024 && unitIndex < units.length - 1) {
-      size /= 1024;
+    while (size >= 1000 && unitIndex < units.length - 1) {
+      size /= 1000;
       unitIndex += 1;
     }
     const decimals = unitIndex >= 2 && size < 10 ? 1 : (unitIndex >= 3 ? 2 : 0);

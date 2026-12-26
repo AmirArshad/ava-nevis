@@ -1953,7 +1953,7 @@ test('compact library groups Installed (default first), In progress, Needs atten
       { modelId: 'm-prog', modelName: 'Downloading Model', tier: 'balanced', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 6, fit: { status: 'fits' } },
       { modelId: 'm-err', modelName: 'Errored Model', tier: 'balanced', installed: false, setupComplete: false, status: 'error', error: 'Checksum mismatch.', downloadBytes: 7, fit: { status: 'fits' } },
       { modelId: 'm-avail', modelName: 'Available Model', tier: 'compact', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 3, fit: { status: 'fits' } },
-      { modelId: 'm-big', modelName: 'Huge Model', tier: 'high-capability', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 15, fit: { status: 'needs_more_memory', blocked: true, memoryType: 'unified memory', workingMemoryBytes: 24, totalMemoryBytes: 16 } },
+      { modelId: 'm-big', modelName: 'Huge Model', tier: 'high-capability', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 15, fit: { status: 'needs_more_memory', blocked: true, memoryType: 'unified memory', workingMemoryBytes: 24 * 1024 ** 3, totalMemoryBytes: 16 * 1024 ** 3 } },
     ],
   };
 

@@ -206,10 +206,10 @@
     if (!Number.isFinite(value) || value <= 0) {
       return '0 B';
     }
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
-    const tb = gb * 1024;
+    const kb = 1000;
+    const mb = kb * 1000;
+    const gb = mb * 1000;
+    const tb = gb * 1000;
     if (value < kb) {
       return `${Math.round(value)} B`;
     }

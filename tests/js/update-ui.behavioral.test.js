@@ -89,7 +89,7 @@ test('a download shows its progress in the indicator, the popover and the settin
     assert.equal(byId(`update-${prefix}-progress-track`).getAttribute('aria-valuenow'), '42', prefix);
     assert.equal(byId(`update-${prefix}-progress-fill`).style.width, '41.6%', prefix);
     assert.deepEqual(['percent', 'bytes', 'speed'].map((name) => byId(`update-${prefix}-progress-${name}`).textContent),
-      ['42%', '1 KB / 4 KB', '2.0 MB/s'], prefix);
+      ['42%', '1 KB / 4 KB', '2.1 MB/s'], prefix);
   }
   const fill = byId('rail-update-ring-fill');
   assert.ok(Number(fill.getAttribute('stroke-dashoffset')) > 0);

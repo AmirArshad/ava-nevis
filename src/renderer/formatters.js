@@ -102,9 +102,10 @@
     return labels[status] || 'Unknown';
   }
 
-  const BYTE_BASE = 1024;
+  const BYTE_BASE = 1000;
+  const MEMORY_BYTE_BASE = 1024;
 
-  function formatBytes(bytes) {
+  function formatWithBase(bytes, base) {
     const value = Number(bytes) || 0;
     if (value <= 0) {
       return '0 MB';
@@ -113,18 +114,30 @@
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     let size = value;
     let unitIndex = 0;
-    while (size >= 1024 && unitIndex < units.length - 1) {
-      size /= 1024;
+    while (size >= base && unitIndex < units.length - 1) {
+      size /= base;
       unitIndex += 1;
     }
 
+    if (base === BYTE_BASE && unitIndex === 2 && size < 10) {
+      return `${Number(size.toFixed(2))} MB`;
+    }
     const precision = unitIndex >= 3 ? 1 : 0;
     return `${size.toFixed(precision)} ${units[unitIndex]}`;
   }
 
+  function formatBytes(bytes) {
+    return formatWithBase(bytes, BYTE_BASE);
+  }
+
+  /** Memory (RAM, VRAM, unified memory) stays in binary units (1 GiB = 1,024³ bytes). */
+  function formatMemoryBytes(bytes) {
+    return formatWithBase(bytes, MEMORY_BYTE_BASE);
+  }
+
   /**
    * Formats a shortfall rounded up so freeing the named amount is always enough.
-   * Uses `BYTE_BASE` and the same unit precision as `formatBytes`.
+   * Uses `BYTE_BASE`, with whole MB and one decimal place for GB and TB.
    */
   function formatBytesRoundedUp(bytes) {
     const value = Number(bytes) || 0;
@@ -158,9 +171,9 @@
     if (!Number.isFinite(value) || value <= 0) {
       return '0 B';
     }
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
+    const kb = 1000;
+    const mb = kb * 1000;
+    const gb = mb * 1000;
     if (value < kb) return `${Math.round(value)} B`;
     if (value < mb) return `${Math.round(value / kb)} KB`;
     if (value < gb) {
@@ -173,9 +186,9 @@
   function formatSpeedForProgress(speedBytesPerSec) {
     const speed = Number(speedBytesPerSec);
     if (!Number.isFinite(speed) || speed <= 0) return '';
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
+    const kb = 1000;
+    const mb = kb * 1000;
+    const gb = mb * 1000;
     if (speed < kb) return `${Math.round(speed)} B/s`;
     if (speed < mb) return `${Math.round(speed / kb)} KB/s`;
     if (speed < gb) return `${(speed / mb).toFixed(1)} MB/s`;
@@ -237,6 +250,7 @@
     formatAiAddonProgressText,
     formatBytes,
     formatBytesRoundedUp,
+    formatMemoryBytes,
     formatDate,
     formatDayMonthYear,
     formatElapsedDuration,

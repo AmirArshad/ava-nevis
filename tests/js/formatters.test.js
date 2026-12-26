@@ -7,6 +7,7 @@ const {
   formatAiAddonProgressText,
   formatBytes,
   formatBytesRoundedUp,
+  formatMemoryBytes,
   formatDate,
   formatDayMonthYear,
   formatElapsedDuration,
@@ -91,10 +92,16 @@ test('formatStatusLabel maps known statuses and falls back', () => {
   assert.equal(formatStatusLabel('nope'), 'Unknown');
 });
 
-test('formatBytes formats byte sizes', () => {
+test('formatBytes formats decimal byte sizes and formatMemoryBytes keeps binary units', () => {
   assert.equal(formatBytes(0), '0 MB');
-  assert.equal(formatBytes(1024), '1 KB');
-  assert.equal(formatBytes(5 * 1024 * 1024), '5 MB');
+  assert.equal(formatBytes(1000), '1 KB');
+  assert.equal(formatBytes(1000000), '1 MB');
+  assert.equal(formatBytes(1048576), '1.05 MB');
+  assert.equal(formatBytes(5 * 1000 * 1000), '5 MB');
+  assert.equal(formatBytes(1000 ** 3), '1.0 GB');
+  assert.equal(formatBytes(1024 ** 3), '1.1 GB');
+  assert.equal(formatMemoryBytes(8 * 1024 ** 3), '8.0 GB');
+  assert.equal(formatMemoryBytes(16 * 1024 ** 3), '16.0 GB');
 });
 
 test('formatBytesRoundedUp never names less than the shortfall in either base', () => {
@@ -149,7 +156,7 @@ test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {
       etaSeconds: 27,
       percent: 30,
     }),
-    'Downloading model · 142 MB / 480 MB · 12.4 MB/s · 27s left (30%)',
+    'Downloading model · 149 MB / 503 MB · 13.0 MB/s · 27s left (30%)',
   );
   assert.equal(
     formatAiAddonProgressText({
@@ -157,6 +164,6 @@ test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {
       downloadedBytes: 142 * MB,
       speedBytesPerSec: 12.4 * MB,
     }),
-    'Downloading model · 142 MB · 12.4 MB/s',
+    'Downloading model · 149 MB · 13.0 MB/s',
   );
 });

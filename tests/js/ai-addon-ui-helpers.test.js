@@ -198,9 +198,9 @@ test('formatBytesCompact and formatEtaDuration format compact sizes and remainin
   assert.equal(formatBytesCompact(0), '0 B');
   assert.equal(formatBytesCompact(512), '512 B');
   assert.equal(formatBytesCompact(4096), '4 KB');
-  assert.equal(formatBytesCompact(3.2 * 1024 * 1024), '3.2 MB');
-  assert.equal(formatBytesCompact(142 * 1024 * 1024), '142 MB');
-  assert.equal(formatBytesCompact(1.2 * 1024 * 1024 * 1024), '1.20 GB');
+  assert.equal(formatBytesCompact(3.2 * 1024 * 1024), '3.4 MB');
+  assert.equal(formatBytesCompact(142 * 1024 * 1024), '149 MB');
+  assert.equal(formatBytesCompact(1.2 * 1024 * 1024 * 1024), '1.29 GB');
 
   assert.equal(formatEtaDuration(null), '');
   assert.equal(formatEtaDuration(-5), '');
@@ -222,7 +222,7 @@ test('formatTransferStats covers known total, unknown total, and missing speed/E
       speedBytesPerSec: 12.4 * MB,
       etaSeconds: 27,
     }),
-    '142 MB / 480 MB · 12.4 MB/s · 27s left',
+    '149 MB / 503 MB · 13.0 MB/s · 27s left',
   );
   assert.equal(
     formatTransferStats({
@@ -231,27 +231,27 @@ test('formatTransferStats covers known total, unknown total, and missing speed/E
       speedBytesPerSec: 18.5 * MB,
       etaSeconds: 73,
     }),
-    '1.20 GB / 2.55 GB · 18.5 MB/s · 1m 13s left',
+    '1.29 GB / 2.74 GB · 19.4 MB/s · 1m 13s left',
   );
   assert.equal(
     formatTransferStats({
       downloadedBytes: 142 * MB,
       totalBytes: 480 * MB,
     }),
-    '142 MB / 480 MB',
+    '149 MB / 503 MB',
   );
   assert.equal(
     formatTransferStats({
       downloadedBytes: 142 * MB,
       speedBytesPerSec: 12.4 * MB,
     }),
-    '142 MB · 12.4 MB/s',
+    '149 MB · 13.0 MB/s',
   );
   assert.equal(
     formatTransferStats({
       downloadedBytes: 142 * MB,
     }),
-    '142 MB',
+    '149 MB',
   );
   assert.equal(formatTransferStats({}), '');
 });

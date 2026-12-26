@@ -56,9 +56,9 @@
   function fallbackFormatBytes(bytes) {
     const value = Number(bytes);
     if (!Number.isFinite(value) || value <= 0) return '0 B';
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
+    const kb = 1000;
+    const mb = kb * 1000;
+    const gb = mb * 1000;
     if (value < kb) return `${Math.round(value)} B`;
     if (value < mb) return `${Math.round(value / kb)} KB`;
     if (value < gb) return `${Math.round(value / mb)} MB`;

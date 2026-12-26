@@ -74,9 +74,9 @@
   function formatCompactBytes(bytes) {
     const value = Number(bytes);
     if (!Number.isFinite(value) || value <= 0) return '0 B';
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
+    const kb = 1000;
+    const mb = kb * 1000;
+    const gb = mb * 1000;
     if (value < kb) return `${Math.round(value)} B`;
     if (value < mb) return `${Math.round(value / kb)} KB`;
     if (value < gb) {
@@ -89,9 +89,9 @@
   function formatCompactSpeed(speedBytesPerSec) {
     const speed = Number(speedBytesPerSec);
     if (!Number.isFinite(speed) || speed <= 0) return '';
-    const kb = 1024;
-    const mb = kb * 1024;
-    const gb = mb * 1024;
+    const kb = 1000;
+    const mb = kb * 1000;
+    const gb = mb * 1000;
     if (speed < kb) return `${Math.round(speed)} B/s`;
     if (speed < mb) return `${Math.round(speed / kb)} KB/s`;
     if (speed < gb) return `${(speed / mb).toFixed(1)} MB/s`;

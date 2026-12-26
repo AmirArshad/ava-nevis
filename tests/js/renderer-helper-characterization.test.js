@@ -253,7 +253,7 @@ test('extracted pure helpers characterize summary/AI gating without DOM access',
 
   assert.equal(formatBytes(0), '0 MB');
   assert.equal(formatBytes(1024), '1 KB');
-  assert.equal(formatBytes(5 * 1024 * 1024), '5 MB');
+  assert.equal(formatBytes(5 * 1024 * 1024), '5.24 MB');
 
   assert.equal(isAiAddonTerminalStatus('ready'), true);
   assert.equal(isAiAddonTerminalStatus('downloading'), false);

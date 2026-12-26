@@ -9,9 +9,9 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingStorageNoticeHelpers() {
   'use strict';
 
-  // The same units as formatBytes, which rounds to the nearest amount and could name too little.
-  const MB = 1024 ** 2;
-  const GB = 1024 ** 3;
+  // The same decimal units as formatBytes, rounded up so the amount named is always enough.
+  const MB = 1000 ** 2;
+  const GB = 1000 ** 3;
 
   /** Rounded up, so that it is always enough. '' when it is not known. */
   function formatBytesToFree(bytes) {
