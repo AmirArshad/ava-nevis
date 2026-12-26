@@ -170,6 +170,7 @@ test('tag popover flips and clamps against the viewport and cancels queued focus
 test('recording finalization preserves a cleared active tag and resets selection only on save', async () => {
   const requests = [];
   const messages = [];
+  const failures = [];
   const context = {
     activeRecordingTag: null,
     selectedRecordingTag: 'lecture',
@@ -190,13 +191,17 @@ test('recording finalization preserves a cleared active tag and resets selection
     renderRecordingTagControl() {},
     getShortReason: (reason) => reason,
     setTranscriptMessage: (message) => messages.push(message),
+    reportFailedRecording: (words, logText) => failures.push({ words, logText }),
   };
   vm.createContext(context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'transcribeAudio'), context);
   await context.transcribeAudio();
   assert.equal(Object.hasOwn(requests[0], 'tag'), false);
-  assert.equal(messages.length, 1);
-  assert.match(messages[0], /Could not save/);
+  // A recording that is not in History is a failed recording: told once, with the raw reason only in the log.
+  assert.equal(messages.length, 0);
+  assert.equal(failures.length, 1);
+  assert.doesNotMatch(failures[0].words, /Could not save/);
+  assert.match(failures[0].logText, /Could not save/);
   assert.equal(context.selectedRecordingTag, 'lecture');
   await context.transcribeAudio();
   assert.equal(Object.hasOwn(requests[1], 'tag'), false);
