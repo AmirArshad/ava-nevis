@@ -156,6 +156,18 @@ test('while a recovery runs, another one is refused', async () => {
   assert.deepEqual(main.recovered, ['a', 'b', 'c']);
 });
 
+test('concurrent discoverInterruptedCaptures calls coalesce into one discovery process', async () => {
+  const { service, main, waiting } = open({ listed: ['a', 'b'] });
+  const [first, second] = await Promise.all([
+    service.discoverInterruptedCaptures(),
+    service.discoverInterruptedCaptures(),
+  ]);
+  assert.equal(main.lists, 1);
+  assert.deepEqual(first.candidates.map((c) => c.captureName), ['a.capture', 'b.capture']);
+  assert.deepEqual(second.candidates.map((c) => c.captureName), ['a.capture', 'b.capture']);
+  assert.deepEqual(waiting(), ['a.capture', 'b.capture']);
+});
+
 test('all recordings asked for while one is recovered are not reported as recovered', async () => {
   const { service, main, recover } = open();
   await service.discoverInterruptedCaptures();

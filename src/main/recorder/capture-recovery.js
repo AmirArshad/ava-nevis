@@ -210,6 +210,15 @@ function createCaptureRecovery(context) {
     if (recorderState.recoveryStatus === 'recovering') {
       return buildRecoveryStateSnapshot();
     }
+    if (!recorderState.recoveryDiscoveryPromise) {
+      recorderState.recoveryDiscoveryPromise = runDiscovery(unrefTimeout).finally(() => {
+        recorderState.recoveryDiscoveryPromise = null;
+      });
+    }
+    return recorderState.recoveryDiscoveryPromise;
+  }
+
+  async function runDiscovery(unrefTimeout) {
     setRecoveryStatus('discovering');
     try {
       const { code, result } = await runCaptureRecoveryPython(['--list'], {
