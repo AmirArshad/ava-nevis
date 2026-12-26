@@ -99,7 +99,7 @@ const SUMMARY_MODEL_LICENSES_CONFIRMED = false;
 function describeSummaryDownload({
   source, modelFiles, runtimeArtifact = null, mayKeepFiles, modelLicensesConfirmed = SUMMARY_MODEL_LICENSES_CONFIRMED,
 }) {
-  return describeDownload(() => [
+  const facts = describeDownload(() => [
     ...modelFiles.map((file) => ({
       kind: 'model',
       sizeBytes: file.sizeBytes,
@@ -118,6 +118,8 @@ function describeSummaryDownload({
       license: archive.license,
     })),
   ], { upperBound: mayKeepFiles });
+  // Rules of the maker for the use of the model, which a person sees before the download.
+  return facts && source.rulesUrl ? { ...facts, rulesUrl: source.rulesUrl } : facts;
 }
 
 module.exports = { describeDownload, describeSpeakerDownload, describeSummaryDownload };

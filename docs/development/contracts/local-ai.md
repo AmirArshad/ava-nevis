@@ -766,6 +766,7 @@ downloadFacts: null | {
     licenses,   // strings exactly as the lock or catalog file has them; may be empty
     licensesConfirmed, // boolean
   }],
+  rulesUrl,     // only on a model whose maker sets rules for its use: the page that explains them
 }
 ```
 

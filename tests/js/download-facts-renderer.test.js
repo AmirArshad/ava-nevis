@@ -34,6 +34,14 @@ test('one block with the total, the parts and the sources stands before the butt
   assert.equal(block.querySelector('[role="status"]'), null);
 });
 
+test('a model with rules of its own links them in the block, before the button, and others have no link', () => {
+  const { sync } = setUp();
+  assert.equal(sync().querySelector('a'), null);
+  const link = sync({ facts: facts({ rulesUrl: 'https://example.com/rules' }) }).querySelector('a');
+  assert.deepEqual([link.textContent, link.href, link.target, link.rel],
+    ['Rules for using Example model', 'https://example.com/rules', '_blank', 'noopener noreferrer']);
+});
+
 test('the button is described by the total and the source lines, and no more once the block goes', () => {
   const { container, button, sync } = setUp();
   const block = sync();

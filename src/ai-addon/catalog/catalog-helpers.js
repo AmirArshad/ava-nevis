@@ -87,7 +87,7 @@ const B13368_LLAMA_CPP_RUNTIME = deepFreeze({
 // The build every new install and Repair gets, for every model.
 const UNIFIED_LLAMA_CPP_RUNTIME = B13368_LLAMA_CPP_RUNTIME;
 
-function buildHuggingFaceModelSource({ repo, revision, fileName, repoPath = null, sha256, sizeBytes, files = null }) {
+function buildHuggingFaceModelSource({ repo, revision, fileName, repoPath = null, sha256, sizeBytes, files = null, rulesUrl = null }) {
   if (Array.isArray(files) && files.length > 0) {
     const normalizedFiles = files.map((file) => {
       const localFileName = file.fileName;
@@ -125,6 +125,7 @@ function buildHuggingFaceModelSource({ repo, revision, fileName, repoPath = null
     ...(remotePath !== fileName ? { repoPath: remotePath } : {}),
     gated: false,
     license: 'apache-2.0',
+    ...(rulesUrl ? { rulesUrl } : {}),
     lfsSha256: sha256,
     sizeBytes,
     downloadUrl: `https://huggingface.co/${repo}/resolve/${revision}/${remotePath}`,
@@ -157,6 +158,7 @@ const SUMMARY_MODEL_SOURCES = deepFreeze({
   'inkling-2-mini': buildHuggingFaceModelSource({
     repo: 'ggml-org/Inkling-2-Mini-GGUF', revision: 'e8a2cecf0e78914f07cc27b9be711a9b2c7561d9',
     fileName: 'Inkling-2-Mini-IQ4_NL.gguf', sha256: 'cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4', sizeBytes: 17627940768,
+    rulesUrl: 'https://avanevis.com/models.html#inkling-2-mini-rules',
   }),
   'bonsai-2-9b-q2-0': buildHuggingFaceModelSource({
     repo: 'prism-ml/Ternary-Bonsai-2-9B-gguf', revision: '82265ccc78ddaac4700286a35e9badcc32376dd9',

@@ -153,7 +153,7 @@ test('an unknown size is said, never a zero or a partial sum, and the sources st
   for (const missing of [null, undefined]) {
     assert.deepEqual(describeDownloadFacts(missing), {
       total: { text: 'Download size unavailable', label: 'Download size unavailable', exact: '' },
-      breakdown: '', sources: [], parts: [], detailsLabel: 'Download details', noticesLabel: 'Open third-party notices',
+      breakdown: '', sources: [], parts: [], rulesUrl: '', detailsLabel: 'Download details', noticesLabel: 'Open third-party notices',
     });
   }
 });

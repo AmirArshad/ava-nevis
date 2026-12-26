@@ -8,6 +8,8 @@ const TRUSTED_GITHUB_PATH_PREFIX = '/AmirArshad/ava-nevis';
 const TRUSTED_GITHUB_SPONSORS_URL = 'https://github.com/sponsors/AmirArshad';
 const TRUSTED_GITHUB_SPONSORS_PATH = '/sponsors/AmirArshad';
 const TRUSTED_SUPPORT_EMAIL_URL = 'mailto:support@avanevis.com';
+// The only page of our own website that the app opens.
+const TRUSTED_WEBSITE_URL = 'https://avanevis.com/models.html#inkling-2-mini-rules';
 const TRUSTED_GITHUB_EXACT_PATHS = new Set([
   '/avencera/speakrs',
   '/ggml-org/llama.cpp',
@@ -146,6 +148,10 @@ function isTrustedExternalUrl(url) {
       return parsedUrl.pathname === TRUSTED_GITHUB_PATH_PREFIX
         || parsedUrl.pathname.startsWith(`${TRUSTED_GITHUB_PATH_PREFIX}/`)
         || TRUSTED_GITHUB_EXACT_PATHS.has(parsedUrl.pathname);
+    }
+
+    if (parsedUrl.hostname === 'avanevis.com') {
+      return String(url || '').trim() === TRUSTED_WEBSITE_URL && parsedUrl.href === TRUSTED_WEBSITE_URL;
     }
 
     if (parsedUrl.hostname === 'creativecommons.org') {

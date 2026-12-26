@@ -140,6 +140,16 @@ test('buildFileUrl preserves existing file URLs', () => {
 test('isTrustedExternalUrl only allows explicit external destinations', () => {
   assert.equal(isTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/AmirArshad/ava-nevis/releases/download/v1.8.0/app.exe'), true);
+  const rules = 'https://avanevis.com/models.html#inkling-2-mini-rules';
+  assert.equal(isTrustedExternalUrl(rules), true);
+  for (const other of [
+    'https://avanevis.com/', 'https://avanevis.com/models.html', 'https://avanevis.com/models.html#other', `${rules}-2`, `${rules} x`,
+    'https://avanevis.com/models.html?a=1#inkling-2-mini-rules', 'https://avanevis.com/models.html?#inkling-2-mini-rules',
+    'https://avanevis.com/a/../models.html#inkling-2-mini-rules', 'https://AVANEVIS.com/models.html#inkling-2-mini-rules',
+    'https://www.avanevis.com/models.html#inkling-2-mini-rules', 'https://avanevis.com.example.com/models.html#inkling-2-mini-rules',
+    'https://avanevis.com:8443/models.html#inkling-2-mini-rules', 'https://user@avanevis.com/models.html#inkling-2-mini-rules',
+    'http://avanevis.com/models.html#inkling-2-mini-rules',
+  ]) assert.equal(isTrustedExternalUrl(other), false, other);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad/'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad/button'), false);

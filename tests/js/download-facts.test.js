@@ -132,7 +132,7 @@ const SUMMARIES = { modelLicensesConfirmed: false };
 /** What the page relies on for every download: all keys, whole numbers, and parts that add up. */
 function assertFacts(value, label, { modelLicensesConfirmed = true } = {}) {
   assert.ok(value, label);
-  assert.deepEqual(Object.keys(value), ['totalBytes', 'upperBound', 'parts'], label);
+  assert.deepEqual(Object.keys(value), ['totalBytes', 'upperBound', 'parts', ...(value.rulesUrl ? ['rulesUrl'] : [])], label);
   assert.equal(typeof value.upperBound, 'boolean', label);
   assert.equal(value.totalBytes, value.parts.reduce((sum, part) => sum + part.bytes, 0), label);
   for (const part of value.parts) {
@@ -408,6 +408,7 @@ test('Summaries & Chat states the model files and the runtime of every model it 
       const artifact = getSummaryArtifactForPlatform(modelId, platform, arch);
       const files = getSummaryArtifactFiles(artifact);
       assertFacts(downloadFacts, label, SUMMARIES);
+      assert.equal(downloadFacts.rulesUrl, modelId === 'inkling-2-mini' ? 'https://avanevis.com/models.html#inkling-2-mini-rules' : undefined, label);
       assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [sumOf([...files, ...runtime.artifacts]), false], label);
       assert.equal(additionalDownloadBytes, downloadFacts.totalBytes, label);
       const [model, engine, ...rest] = downloadFacts.parts;

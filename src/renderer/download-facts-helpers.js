@@ -155,6 +155,7 @@
       breakdown: facts ? describeBreakdown(facts, parts) : '',
       sources: describeSourceLines(parts),
       parts: parts.map(describePart),
+      rulesUrl: facts?.rulesUrl || '',
       detailsLabel: DETAILS_LABEL,
       noticesLabel: NOTICES_LABEL,
     };
