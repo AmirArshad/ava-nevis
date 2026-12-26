@@ -594,8 +594,22 @@
   border-radius: var(--r-sm);
   cursor: pointer;
   transition: background-color 0.12s var(--ease-out);
-  margin-bottom: 1px;
+  margin-bottom: 9px;
   position: relative;
+}
+
+/* The line between two recordings, as in the list of Home (03-recording.css). It begins where the text does. */
+.meeting-item + .meeting-item::before {
+  content: "";
+  position: absolute;
+  inset: -6px 8px auto 34px;
+  border-top: 1px solid var(--hairline);
+  pointer-events: none;
+}
+
+.meeting-item:is(.selected, .checked)::before,
+.meeting-item:is(.selected, .checked) + .meeting-item::before {
+  border-color: transparent;
 }
 
 /* ---- Checkbox tile (replaces the previous gradient placeholder) ---- */
