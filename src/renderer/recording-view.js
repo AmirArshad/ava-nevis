@@ -1,8 +1,11 @@
 // Where the open recording stands. There is one view of it, and it is moved: Home and History show the same element.
 // The audio element is not part of it, so that nothing that plays is ever touched by a move.
 
-/** `place` is the page that holds the view. `panes` are its two places, null until the page has started. */
-const recordingView = { place: 'history', panes: null, reading: null };
+/**
+ * `place` is the page that holds the view. `panes` are its two places, null until the page has started. `restoring` is
+ * the jump that brings the text back to `reading`, until the person was seen to read there.
+ */
+const recordingView = { place: 'history', panes: null, reading: null, restoring: null };
 
 function setupRecordingView() {
   // On Home the view stands beside the list, or in its place where both do not fit.
@@ -67,6 +70,9 @@ function findReading() {
 /** Remembers which part of the text stands at the top. The two places are not equally wide, so a distance says nothing. */
 function noteReading() {
   if (!recordingView.panes || !isRecordingViewShown()) return;
+  // The text is still on its way to its place, so where it stands now is not where the person was reading.
+  if (recordingView.restoring === transcriptJump) return;
+  recordingView.restoring = null;
   recordingView.reading = null;
   const { text, box } = findReading();
   if (!box?.scrollTop) return;
@@ -91,12 +97,18 @@ function restoreReading() {
     const place = reading.part.getBoundingClientRect();
     box.scrollTop += place.top + place.height * reading.share - box.getBoundingClientRect().top;
   });
+  recordingView.restoring = transcriptJump;
 }
 
 /** Moves the view to the page that is shown now. `moveBefore` keeps the focus, a half typed name and what is open. */
 function placeRecordingView(tab) {
   const pane = recordingView.panes?.[tab];
-  if (!pane || recordingView.place === tab) return;
+  if (!pane) return;
+  if (recordingView.place === tab) {
+    // It was left before the text stood in its place, and nothing is corrected while it is out of sight.
+    if (recordingView.restoring !== null) restoreReading();
+    return;
+  }
   recordingView.place = tab;
   pane.moveBefore(meetingDetails, null);
   // Recently Deleted stands in front of it in History, and nothing may play where nobody can stop it.

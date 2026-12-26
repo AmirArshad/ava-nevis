@@ -20,12 +20,14 @@ let transcriptJump = 0;
 /**
  * Jumps with `move`, and again after each of the next five frames: segments out of sight are not laid out, so their
  * heights are guesses until the page has been there for about three. A newer jump, or a person who scrolls, ends it.
+ * `transcriptJump` stays the same while it runs.
  */
 function jumpInTranscript(move) {
   const jump = transcriptJump += 1;
   const again = (left) => {
     move();
     if (left) requestAnimationFrame(() => { if (jump === transcriptJump) again(left - 1); });
+    else transcriptJump += 1;
   };
   again(5);
 }

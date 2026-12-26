@@ -14,6 +14,10 @@ const tools = {
   },
   pause: function pause(ms) { return new Promise((resolve) => { setTimeout(resolve, ms); }); },
   startPage: async function startPage() {
+    // Later than the page's own listeners, so that the player already shows the sound when this says it is there.
+    const audio = document.getElementById('audio-player');
+    audio.addEventListener('loadstart', () => { window.__recordingView.sound = false; });
+    audio.addEventListener('loadedmetadata', () => { window.__recordingView.sound = true; });
     document.getElementById('loading-screen')?.remove();
     await until(() => document.querySelectorAll('.meeting-item').length > 0, 'the list');
     await until(() => !isInitializing, 'the end of the start');
@@ -150,6 +154,21 @@ const tools = {
     await pause(100);
     return { open: currentMeetingId, message: document.getElementById('app-toast')?.textContent || '' };
   },
+  /** The sound of the open recording is there, and the player shows how long it is. */
+  soundLoaded: function soundLoaded() {
+    return until(() => window.__recordingView.sound && document.getElementById('audio-player').readyState > 0, 'the sound');
+  },
+  /** The page corrects the place of a text over a few frames, however long they take. */
+  placeStands: function placeStands() {
+    return until(() => recordingView.restoring !== transcriptJump, 'the end of the correction');
+  },
+  /** Puts a segment at the top of the text, as exactly as the page does it. */
+  scrollToSegment: async function scrollToSegment(index) {
+    const segment = document.querySelectorAll('.history-transcript-segment')[index];
+    jumpInTranscript(() => segment.scrollIntoView());
+    const jump = transcriptJump;
+    await until(() => transcriptJump !== jump, 'the end of the jump');
+  },
   reads: function reads(id) { return callsOf('getMeeting').filter(([, asked]) => asked === id).length; },
   callsOf: function callsOf(...names) {
     return window.__recordingView.calls.filter(([name]) => names.includes(name));
@@ -192,15 +211,16 @@ async function readingWithoutAnEdit() {
   await openRecording('r1');
   const box = document.getElementById('meeting-transcript');
   await until(() => box.scrollHeight > box.clientHeight, 'a text that scrolls');
-  box.scrollTop = 300;
-  await pause(60);
+  await scrollToSegment(5);
   const place = box.scrollTop;
   document.querySelector('.recording-engine-btn').click();
   document.querySelector('.recording-more-btn')?.click();
   const namesBefore = seen('history-speaker-rows');
   document.getElementById('history-speaker-toggle').click();
   await goTo('record');
+  await placeStands();
   await goTo('history');
+  await placeStands();
   const back = {
     place: Math.abs(box.scrollTop - place) < 2,
     engineOpen: seen('recording-engine-facts'), namesKept: seen('history-speaker-rows') === !namesBefore,
@@ -227,11 +247,10 @@ async function renaming() {
   input.value = 'Hedge and beds';
   await goTo('record');
   await goTo('history');
-  return {
-    saved: callsOf('updateMeeting').map(([, id, change]) => [id, change]),
-    title: document.getElementById('meeting-title').textContent,
-    row: document.querySelector('.meeting-item[data-id="r2"] .meeting-item-title').textContent,
-  };
+  const title = () => document.getElementById('meeting-title').textContent;
+  const row = () => document.querySelector('.meeting-item[data-id="r2"] .meeting-item-title').textContent;
+  await until(() => title() !== 'Recording 2' && row() !== 'Recording 2', 'the new title');
+  return { saved: callsOf('updateMeeting').map(([, id, change]) => [id, change]), title: title(), row: row() };
 }
 
 async function namingSpeakers() {
@@ -244,7 +263,10 @@ async function namingSpeakers() {
   field.value = 'Maya Chen';
   await goTo('record');
   await goTo('history');
-  const badge = document.querySelector('#meeting-transcript [data-speaker-key="Speaker 1"]');
+  const badge = await until(() => {
+    const found = document.querySelector('#meeting-transcript [data-speaker-key="Speaker 1"]');
+    return found?.textContent !== 'Speaker 1' && found;
+  }, 'the new name');
   return {
     saved: callsOf('updateMeeting').map(([, id, change]) => [id, change.speakerNames]),
     checked: Boolean(callsOf('updateMeeting')[0][2].expectedSourceTranscriptHash),
@@ -343,7 +365,7 @@ async function renameAndTagFromTheMenu() {
   const popover = document.getElementById('meeting-tag-popover');
   await until(() => !popover.hidden && popover.contains(document.activeElement), 'the tags');
   document.activeElement.click();
-  await until(() => window.__recordingView.library.get('r2').tag, 'the tag');
+  await until(() => !document.getElementById('meeting-tag-btn-label').textContent.startsWith('Add tag'), 'the tag');
   await pause(60);
   const focus = document.activeElement.id;
   menuButton().click();
@@ -443,12 +465,11 @@ async function openingOnHome() {
   await openOnHome('r2');
   opened.withoutSummary = seen('history-transcript-panel');
   const reads = callsOf('getMeeting').length;
-  document.querySelectorAll('.history-transcript-segment')[30].scrollIntoView();
-  await pause(100);
+  await scrollToSegment(30);
   const places = [topSegment()];
   for (const tab of ['history', 'record', 'chat', 'history']) {
     await goTo(tab);
-    await pause(150);
+    await placeStands();
     if (tab !== 'chat') places.push(topSegment());
   }
   await goTo('record');
@@ -465,6 +486,41 @@ async function openingOnHome() {
     focus: document.activeElement.closest('.activity-row')?.dataset.meetingId,
     inHistory: document.querySelectorAll('.meeting-item.selected').length,
   };
+}
+
+/**
+ * On a slow computer a person can be faster than the frames in which the page corrects the place of the text. Until
+ * then the layout has moved it, and that is not where the person was reading.
+ */
+async function leavingBeforeThePlaceStands() {
+  await openOnHome('r2');
+  await scrollToSegment(30);
+  const usual = window.requestAnimationFrame;
+  const places = [];
+  for (const way of [['history', 'record'], ['history', 'chat', 'history'], ['record', 'chat', 'record']]) {
+    const frames = [];
+    window.requestAnimationFrame = (callback) => frames.push(callback);
+    for (const tab of way) {
+      await goTo(tab);
+      if (tab !== 'chat') findReading().box.scrollTop += 300;
+      // The last page gets its frames, the others only after they were left.
+      if (tab === 'chat') while (frames.length) frames.shift()(performance.now());
+    }
+    window.requestAnimationFrame = usual;
+    while (frames.length) frames.shift()(performance.now());
+    await placeStands();
+    places.push(topSegment());
+  }
+  // Somebody who scrolls meanwhile is reading there.
+  await goTo('history');
+  window.requestAnimationFrame = () => 0;
+  await goTo('record');
+  document.getElementById('meeting-transcript').dispatchEvent(new WheelEvent('wheel', { deltaY: 1, bubbles: true }));
+  findReading().box.scrollTop = 0;
+  window.requestAnimationFrame = usual;
+  await goTo('history');
+  await placeStands();
+  return { places, scrolled: topSegment() };
 }
 
 async function linkToHistory() {
@@ -696,7 +752,7 @@ async function captureLeavesItAlone() {
   await openOnHome('r2');
   const box = document.getElementById('meeting-transcript').closest('.home-recording');
   const scroller = findReading().box;
-  scroller.scrollTop = 300;
+  await scrollToSegment(5);
   menuButton().focus();
   const first = document.querySelector('.history-transcript-segment');
   const place = scroller.scrollTop;
@@ -717,6 +773,7 @@ async function progressCostsNothing() {
   await openWithoutSegments('r2').catch(() => {});
   const look = async (id) => {
     await openWithoutSegments(id);
+    await soundLoaded();
     const job = { meetingId: id, title: `Recording ${id.slice(1)}`, status: 'active', phase: 'transcribing', percent: 1 };
     queue([job]);
     await pause(150);
@@ -898,6 +955,7 @@ async function answerAfterTheText() {
   await until(() => document.querySelector('.history-transcript-segment'), 'the text');
   const first = document.querySelector('.history-transcript-segment');
   answer({ success: true });
+  await until(() => !says().includes('[Cancel]'), 'the end of the retry');
   await pause(150);
   return { summary, says: says(), sameText: first === document.querySelector('.history-transcript-segment') };
 }
@@ -939,7 +997,7 @@ module.exports = {
   losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
-  openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
+  openingOnHome, leavingBeforeThePlaceStands, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow,
 };

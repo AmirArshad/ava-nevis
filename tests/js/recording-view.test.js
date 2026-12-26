@@ -140,6 +140,10 @@ test('a row of Home opens its recording there, on the summary if it has one, and
   });
 });
 
+test('who leaves a page before the place of the text stands finds the same place again, and who scrolled finds that one', () => {
+  assert.deepEqual(journey('leavingBeforeThePlaceStands'), { places: [30, 30, 30], scrolled: 0 });
+});
+
 test('closing or deleting a recording during a capture never puts the focus on "Stop"', () => {
   assert.deepEqual(journey('focusDuringACapture'), ['r3', 'r1']);
 });
