@@ -110,6 +110,164 @@
   min-height: 0;
 }
 
+/* "Needs attention", above both panes. The block is not in the page while there is nothing to say. */
+.history-attention {
+  flex: none;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-1);
+}
+
+/* With the block above them the panes take what is left, and the tab scrolls when that is too little. */
+.history-attention + .history-layout {
+  flex: 1 0 auto;
+  height: 0;
+  min-height: 320px;
+}
+
+#history-tab:has(> .history-attention) {
+  overflow-y: auto;
+}
+
+.history-attention-header,
+.history-attention-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.history-attention-header {
+  align-items: center;
+}
+
+.history-attention-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.history-attention-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 4px 2px 0;
+  background: none;
+  border: 0;
+  border-radius: var(--r-xs);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-attention-toggle::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--text-secondary);
+  border-bottom: 1.5px solid var(--text-secondary);
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.history-attention-toggle[aria-expanded="true"]::before {
+  transform: translateY(-3px) rotate(45deg);
+}
+
+.history-attention-count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.history-attention-list,
+.history-attention-group {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-attention-list[hidden],
+.history-attention-group[hidden],
+.history-attention-count[hidden] {
+  display: none;
+}
+
+.history-attention-list {
+  margin-top: 8px;
+}
+
+.history-attention-row {
+  padding: 8px 0;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.history-attention-list > .history-attention-row:last-child {
+  padding-bottom: 0;
+}
+
+/* A row that holds others has its button above them. */
+.history-attention-row:has(> .history-attention-group) {
+  display: block;
+}
+
+.history-attention-group {
+  margin-top: 8px;
+  padding-left: 14px;
+}
+
+.history-attention-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.history-attention-title,
+.history-attention-row > .history-attention-toggle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.history-attention-facts,
+.history-attention-text,
+.history-attention-failure {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.history-attention-title + .history-attention-facts {
+  margin-left: 8px;
+}
+
+.history-attention-failure {
+  margin-top: 4px;
+  color: var(--text-primary);
+}
+
+.history-attention-recover {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+@media (max-width: 900px) {
+  .history-attention + .history-layout {
+    flex: none;
+    height: auto;
+    min-height: 100%;
+  }
+}
+
 .history-sidebar {
   background: var(--surface-1);
   border: 1px solid var(--hairline);

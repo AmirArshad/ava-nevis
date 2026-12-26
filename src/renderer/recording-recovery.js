@@ -29,11 +29,13 @@ let recoveryFocusRestoreEl = null;
 let recoveryActionBusy = false;
 
 function updateRecordingRecoveryBanner() {
+  // Everything that changes the banner also changes the rows of the same recordings in History.
+  renderHistoryAttention();
   if (!recoveryBannerEl) {
     return;
   }
   const view = getRecoveryBannerView(recoveryState, recordingState, formatBytes);
-  recoveryBannerEl.hidden = !view.visible;
+  recoveryBannerEl.hidden = !view.visible || doesHistoryAttentionShowRecovery();
   recoveryBannerEl.classList.remove('available', 'recovering', 'error');
   if (view.modifier) {
     recoveryBannerEl.classList.add(view.modifier);
@@ -218,10 +220,12 @@ function invalidateRecordingRecoveryState() {
   void queryRecordingRecoveryState();
 }
 
-async function handleRecoverRecordingAction() {
+/** Recovers the recording of one capture folder, or without a name all of them. Returns what main says, or null. */
+async function handleRecoverRecordingAction(captureName = null) {
   if (recoveryActionBusy || recordingState !== 'idle') {
-    return;
+    return null;
   }
+  let result = null;
   recoveryActionBusy = true;
   recoveryPromptClaimHeld = false;
   updateRecordingRecoveryBanner();
@@ -230,7 +234,7 @@ async function handleRecoverRecordingAction() {
     closeRecoveryPrompt();
   }
   try {
-    const result = await window.electronAPI.recoverRecording();
+    result = await window.electronAPI.recoverRecording(captureName === null ? undefined : { captureName });
     if (result && result.success === false) {
       const message = result.message || result.code || 'Recovery could not start.';
       console.warn('Recover recording refused:', message);
@@ -240,10 +244,12 @@ async function handleRecoverRecordingAction() {
     }
   } catch (error) {
     console.warn('Recover recording failed:', error);
+    result = { success: false, message: error?.message || 'Recovery failed' };
     if (typeof addLog === 'function') {
       addLog(error?.message || 'Recovery failed', 'warning');
     }
   } finally {
+    if (captureName !== null) noteAttentionRecovery(captureName, result);
     recoveryActionBusy = false;
     await queryRecordingRecoveryState();
     try {
@@ -251,7 +257,9 @@ async function handleRecoverRecordingAction() {
     } catch (_) {
       // History refresh is best-effort after recovery.
     }
+    await refreshHistoryAttention();
   }
+  return result;
 }
 
 async function handleDeferRecordingRecoveryAction() {

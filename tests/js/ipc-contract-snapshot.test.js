@@ -371,7 +371,7 @@ test('renderer retry entry points send saved-request retries only; no Whisper re
   assert.match(setupProgress, /'install', 'repair', 'validate'/);
   assert.match(resume, /resumePendingTranscriptions\(\)/);
   assert.doesNotMatch(resume, /snapshotTranscriptionSelection|languageSelect|modelSelect/);
-  assert.match(recovery, /recoverRecording\(\)/);
+  assert.match(recovery, /recoverRecording\(captureName === null \? undefined : \{ captureName \}\)/);
   assert.doesNotMatch(recovery, /transcriptionEngineStatus|activeTranscriptionEngine/);
 
   assert.doesNotMatch(indexSource, /id="retry-whisper-transcription-btn"/);

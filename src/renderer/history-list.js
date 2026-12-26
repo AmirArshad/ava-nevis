@@ -427,6 +427,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
         console.warn('Scan failed:', scanError);
         outcome.scanFailed = true;
       }
+      if (typeof refreshHistoryAttention === 'function') void refreshHistoryAttention();
     }
 
     const requestEpoch = ++meetingHistoryRequestEpoch;
@@ -551,6 +552,7 @@ function markOpenMeetingRow(item, isOpen) {
 
 // Render meeting list
 function renderMeetingList() {
+  if (typeof renderHistoryAttention === 'function') renderHistoryAttention();
   const focus = getMeetingListFocus();
   renderHistoryTagFilterBar();
   const query = meetingSearchQueryNormalized;

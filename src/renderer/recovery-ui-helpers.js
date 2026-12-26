@@ -188,8 +188,9 @@
     }
 
     if (status === 'recovering') {
-      const total = Math.max(count, 1);
-      const index = Number.isInteger(recoveryState.activeCandidateIndex)
+      // One recording can be recovered while others wait. Then its place among them says nothing.
+      const total = recoveryState.lastBatchSize === 1 ? 1 : Math.max(count, 1);
+      const index = total > 1 && Number.isInteger(recoveryState.activeCandidateIndex)
         ? recoveryState.activeCandidateIndex + 1
         : 1;
       let text = `${RECOVERING_BANNER_LABEL} (${index} of ${total})`;
@@ -243,7 +244,8 @@
       if (failedCount > 0 && finished > 0) {
         text = `${finished} of ${batchSize} recordings recovered. ${failedCount} still need${failedCount === 1 ? 's' : ''} another try. Your audio files were kept safe.`;
       } else if (failedCount > 1 || count > 1) {
-        text = `${failedCount || count} recordings still need another try. Your audio files were kept safe.`;
+        const retries = failedCount || count;
+        text = `${retries} recording${retries === 1 ? '' : 's'} still need${retries === 1 ? 's' : ''} another try. Your audio files were kept safe.`;
       } else {
         text = "Couldn't finish recovering — your audio files were kept safe.";
       }
@@ -301,6 +303,9 @@
   }
 
   const helpers = {
+    formatApproxDuration,
+    formatStartedAt,
+    formatBytesSafe,
     FINISHING_RECORDING_LABEL,
     RECOVERING_BANNER_LABEL,
     getRecoveryPromptView,

@@ -40,6 +40,8 @@ function activateTab(targetTab) {
   tabPanes.forEach((pane) => {
     pane.classList.toggle('active', pane.id === `${targetTab}-tab`);
   });
+  // History shows interrupted recordings itself.
+  if (typeof updateRecordingRecoveryBanner === 'function') updateRecordingRecoveryBanner();
 
   if (typeof audioVisualizer !== 'undefined' && audioVisualizer && typeof audioVisualizer.setTabVisible === 'function') {
     audioVisualizer.setTabVisible(targetTab === 'record');
