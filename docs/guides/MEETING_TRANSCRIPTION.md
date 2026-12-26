@@ -65,8 +65,10 @@ Recovery never auto-runs, never deletes capture files on dismiss or failure, and
 
 ## Importing Local Audio
 
-Use **Import audio** in History or the sidebar to choose one local WAV, MP3 or
-Opus file. Confirm the recording language label, then start the import. AvaNevis
+Use **Import audio or video** in History or the sidebar to choose one local file:
+WAV, MP3, Opus or M4A audio, or an MP4, MOV, M4V, MKV, WebM or AVI video. From a
+video only the first audio track is imported; the video stays where it is,
+unchanged. Confirm the recording language label, then start the import. AvaNevis
 creates a playable copy in its own storage and queues transcription in Activity;
 the original file stays in place. You can cancel preparation before the copy is
 saved. After it is saved, use Activity to cancel or retry transcription without
@@ -131,7 +133,7 @@ sidecars are not used as the source for new summaries.
 
 Recordings can carry an optional tag from 11 canonical types: **Meeting**, **Appointment**, **Phone / Support Call**, **Interview**, **Lecture / Study**, **Podcast**, **Video**, **Voice Note**, **Brainstorm**, **Music**, or **Other**.
 
-- Assign or change a tag from **Record**, **Import audio**, **Activity**, or the **History** detail header.
+- Assign or change a tag from **Record**, **Import audio or video**, **Activity**, or the **History** detail header.
 - Filter the **History** list and **Chat** search scope by tag.
 - Changing a tag updates metadata only (`meetings.json`) and never renames files or marks transcripts stale.
 - **Prepare summary** always shows a **Summary format** selector (defaulting to the recording's tag, a previously matching format, or **General (Other)** when untagged) so you can pick any of the 11 formats for a summary run without changing the recording's saved tag. If a recording's tag later differs from its saved summary tag and format, the Summary panel offers a non-blocking **Regenerate** banner without overwriting the existing summary.
