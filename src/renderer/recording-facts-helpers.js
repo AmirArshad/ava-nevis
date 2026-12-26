@@ -26,11 +26,18 @@
 
   const clean = (value) => String(value == null ? '' : value).trim();
 
+  /** One row of the engine facts. `code` is the part of the value that is an identifier. */
+  function buildFact(label, value, code = '') {
+    if (!value) return { label, value: NOT_RECORDED, isMissing: true };
+    return code ? { label, value, code } : { label, value };
+  }
+
   /** What the stored result says about the transcription. Settings of today never count here. */
   function buildEngineFacts(meeting) {
     const result = meeting.transcriptionResult || {};
     const storedEngine = clean(result.engine);
     const model = clean(result.modelId || result.modelSize);
+    const revision = clean(result.artifactRevision);
     const device = clean(result.device);
     // "unknown" is what the library writes for a recording from before the engine was stored.
     const engine = storedEngine && storedEngine !== 'unknown'
@@ -40,10 +47,10 @@
       text: engine || 'Engine not recorded',
       accessibleName: engine ? `Transcribed with ${engine}` : '',
       rows: [
-        { label: 'Engine', value: engine || NOT_RECORDED },
-        { label: 'Model', value: model || NOT_RECORDED },
-        { label: 'Revision', value: clean(result.artifactRevision) || NOT_RECORDED },
-        { label: 'Processor', value: PROCESSOR_NAMES.get(device) || device || NOT_RECORDED },
+        buildFact('Engine', engine),
+        buildFact('Model', model, model),
+        buildFact('Revision', revision, revision),
+        buildFact('Processor used', PROCESSOR_NAMES.get(device) || device),
       ],
     };
   }

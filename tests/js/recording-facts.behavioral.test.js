@@ -101,8 +101,10 @@ test('the row reads the recording, and the engine opens in place', async () => {
 
   button.click();
   assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden], ['true', false]);
-  assert.deepEqual(panel.querySelectorAll('dt').map((term) => term.textContent), ['Engine', 'Model', 'Revision', 'Processor']);
+  assert.deepEqual(panel.querySelectorAll('dt').map((term) => term.textContent), ['Engine', 'Model', 'Revision', 'Processor used']);
   assert.deepEqual(panel.querySelectorAll('dd').map((value) => value.textContent), ['Parakeet v3', 'parakeet-tdt-0.6b-v3', 'Not recorded', 'CPU']);
+  assert.deepEqual(panel.querySelectorAll('.recording-fact-code').map((code) => code.textContent), ['parakeet-tdt-0.6b-v3']);
+  assert.deepEqual(panel.querySelectorAll('.recording-fact-missing').map((value) => value.textContent), ['Not recorded']);
   button.click();
   assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden], ['false', true]);
 });

@@ -28,8 +28,15 @@ test('a Parakeet result opens to its engine, model, revision and processor', () 
   assert.equal(view.engine.text, 'Parakeet v3');
   assert.equal(view.engine.accessibleName, 'Transcribed with Parakeet v3');
   assert.deepEqual(view.engine.rows, [
-    { label: 'Engine', value: 'Parakeet v3' }, { label: 'Model', value: 'parakeet-tdt-0.6b-v3' },
-    { label: 'Revision', value: REVISION }, { label: 'Processor', value: 'CPU' },
+    { label: 'Engine', value: 'Parakeet v3' }, { label: 'Model', value: 'parakeet-tdt-0.6b-v3', code: 'parakeet-tdt-0.6b-v3' },
+    { label: 'Revision', value: REVISION, code: REVISION }, { label: 'Processor used', value: 'CPU' },
+  ]);
+});
+
+test('a fact that is not recorded is marked, and is no identifier', () => {
+  assert.deepEqual(facts({ transcriptionResult: { engine: 'parakeet' } }).engine.rows, [
+    { label: 'Engine', value: 'Parakeet' },
+    ...['Model', 'Revision', 'Processor used'].map((label) => ({ label, value: 'Not recorded', isMissing: true })),
   ]);
 });
 
@@ -45,7 +52,7 @@ test('each stored engine and processor has its name', () => {
     [{ engine: 'parakeet' }, 'Parakeet', 'Not recorded', 'Not recorded'],
   ]) {
     assert.deepEqual(rows(facts({ transcriptionResult: { artifactRevision: null, ...result } })),
-      { Engine: engine, Model: model, Revision: 'Not recorded', Processor: processor });
+      { Engine: engine, Model: model, Revision: 'Not recorded', 'Processor used': processor });
   }
 });
 
