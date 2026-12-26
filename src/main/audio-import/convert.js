@@ -161,6 +161,7 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
     if (!stat.isFile() || !stat.size) throw invalidAudio();
     const facts = await readFacts(source, ext, stat.size, operation);
     if (facts.audioTracks) operation.audioTracks = facts.audioTracks;
+    if (await hasChanged(source, stat)) throw refusals.sourceChanged();
     if (facts.cutOff || await isCutOff(source, ext, stat.size, operation)) {
       throw await hasChanged(source, stat) ? refusals.sourceChanged() : invalidAudio();
     }

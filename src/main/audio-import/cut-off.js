@@ -29,7 +29,13 @@ const NEXT_PART = { mov: nextBox, avi: nextRiff };
 async function isCutOff(source, ext, sourceBytes, operation) {
   const nextPart = NEXT_PART[IMPORT_TYPES[ext].reader];
   if (!nextPart) return false;
-  const file = await fs.promises.open(source, 'r');
+  let file;
+  try {
+    file = await fs.promises.open(source, 'r');
+  } catch (error) {
+    if (error.code === 'ENOENT') return true;
+    throw error;
+  }
   try {
     const head = Buffer.alloc(16);
     for (let at = 0; at + 8 <= sourceBytes && !operation.cancelled;) {

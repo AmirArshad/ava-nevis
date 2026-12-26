@@ -9,6 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { promisify } = require('node:util');
 const { createAudioImportService } = require('../../src/main/audio-import-service');
+const { isCutOff } = require('../../src/main/audio-import/cut-off');
+const { createFactsReader } = require('../../src/main/audio-import/facts');
 const { FIXTURES, SPECIAL_FIXTURES, fixturePath, findBundledFfmpeg } = require('../fixtures/audio-import/fixtures');
 const { fakeDecoder } = require('../fixtures/audio-import/stand-in-decoder');
 
@@ -51,7 +53,7 @@ async function setUp(t, conversion = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'avanevis-import-video-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   let count = 0;
-  const begin = async (name, { changes = false, ...options } = {}) => {
+  const begin = async (name, { changes = false, gone = false, ...options } = {}) => {
     // A path with forward slashes, which Windows takes too, is the one from which FFmpeg finds a neighbour.
     const source = path.join(root, name).replaceAll(path.sep, '/');
     const recordings = path.join(root, `recordings-${count += 1}`);
@@ -72,9 +74,11 @@ async function setUp(t, conversion = {}) {
     assert.equal((await service.select()).success, true, name);
     const result = service.start({}).then(async (reply) => {
       // Nothing holds the source any more, and nothing is left of the import.
-      await fs.rename(source, `${source}.moved`);
-      await fs.rename(`${source}.moved`, source);
-      if (!changes) assert.equal(await hashOf(source), before, `${name}: the source is as it was`);
+      if (!gone) {
+        await fs.rename(source, `${source}.moved`);
+        await fs.rename(`${source}.moved`, source);
+        if (!changes) assert.equal(await hashOf(source), before, `${name}: the source is as it was`);
+      }
       assert.deepEqual(await fs.readdir(recordings), [], `${name}: nothing is left in the recordings folder`);
       assert.doesNotMatch(reply.error || '', /ffmpeg|\[|0x|avanevis-import|\.(mp4|mov|mkv|avi)/i);
       assert.equal(Boolean(saved), reply.success, `${name}: only a success is saved`);
@@ -579,16 +583,78 @@ describe('importing a video', { concurrency: 4 }, () => {
       grows: async (source) => { await fs.appendFile(source, 'more'); await fs.utimes(source, new Date(), 1600000000); },
       'is written again': async (source) => fs.utimes(source, new Date(), new Date(1500000000000)),
       'is replaced': async (source) => { await fs.writeFile(`${source}.new`, Buffer.alloc(4001)); await fs.rename(`${source}.new`, source); },
+      'is gone': async (source) => fs.unlink(source),
     };
     for (const [way, change] of Object.entries(ways)) {
       for (const code of [0, 1]) {
-        const { source, child, result } = await converting(t, { changes: true });
+        const { source, child, result } = await converting(t, { changes: true, gone: way === 'is gone' });
         await change(source);
         await child.says('stdout', 'out_time_us=1000000\nprogress=end\n');
         await child.end(code);
         assert.deepEqual((await result).reply, { ...CHANGED, audioTracks: 2 }, `${way}, ${code}`);
       }
     }
+  });
+
+  test('a file that is gone or grows during the facts pass is refused as changed', async (t) => {
+    const { put, begin, file } = await setUp(t);
+    await put('vanish.mp4', Buffer.alloc(4000, 1));
+    const decoder1 = fakeDecoder();
+    const s1 = await begin('vanish.mp4', { ...decoder1.options, gone: true });
+    const f1 = await decoder1.child(1);
+    await f1.says('stderr', TEXT);
+    await f1.says('stdout', HEAD);
+    await fs.unlink(file('vanish.mp4'));
+    await f1.end(0);
+    assert.deepEqual((await s1.result).reply, { ...CHANGED, audioTracks: 2 }, 'deleted mp4 before isCutOff');
+
+    await put('grow.mkv', Buffer.alloc(4000, 1));
+    const decoder2 = fakeDecoder();
+    const s2 = await begin('grow.mkv', { ...decoder2.options, changes: true });
+    const f2 = await decoder2.child(1);
+    await f2.says('stderr', 'Input #0, matroska,webm, from \'x\':\n  Duration: 00:00:01.00, start: 0.000000, bitrate: 30 kb/s\n');
+    await fs.appendFile(file('grow.mkv'), 'more');
+    await f2.end(0);
+    assert.deepEqual((await s2.result).reply, CHANGED, 'growing mkv before noAudio');
+  });
+
+  test('stream metadata lines cannot spoof duration, cut-off or sample rate in facts', () => {
+    const reader = createFactsReader('.mkv');
+    for (const line of [
+      "Input #0, matroska,webm, from 'x':",
+      '  Duration: 00:00:12.00, start: 0.000000, bitrate: 1400 kb/s',
+      '  Stream #0:0(en',
+      '  Duration: 170:00:00.00, start: 0.000000, bitrate: 1 kb/s',
+      '[matroska,webm @ 0x1] File ended prematurely',
+      '[matroska,webm @ 0x1] Invalid sample rate',
+      '): Audio: pcm_s16le, 16000 Hz, mono',
+    ]) reader.text(line);
+    for (const line of [
+      '#media_type 0: audio',
+      '#codec_id 0: pcm_s16le',
+      '#sample_rate 0: 16000',
+      '#channel_layout_name 0: mono',
+    ]) reader.list(line);
+    const out = reader.result(2200000);
+    assert.equal(out.seconds, 12);
+    assert.equal(out.cutOff, false);
+    assert.equal(out.sampleRate, 16000);
+    assert.equal(out.audioTracks, 1);
+  });
+
+  test('isCutOff handles 64-bit MP4/MOV boxes', async (t) => {
+    const { put, file } = await setUp(t);
+    const make64 = (stated, actual) => {
+      const buf = Buffer.alloc(actual);
+      buf.writeUInt32BE(1, 0);
+      buf.write('mdat', 4, 'latin1');
+      buf.writeBigUInt64BE(BigInt(stated), 8);
+      return buf;
+    };
+    await put('whole64.mp4', make64(64, 64));
+    await put('short64.mp4', make64(128, 64));
+    assert.equal(await isCutOff(file('whole64.mp4'), '.mp4', 64, { cancelled: false }), false);
+    assert.equal(await isCutOff(file('short64.mp4'), '.mp4', 64, { cancelled: false }), true);
   });
 
   test('a file that was only read is not a changed one', async (t) => {
