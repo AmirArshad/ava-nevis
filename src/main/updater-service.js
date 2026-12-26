@@ -16,10 +16,10 @@ const {
   openDownloadPage: defaultOpenDownloadPage,
 } = require('../updater');
 const { resolveMacAppBundlePath } = require('./mac-app-bundle-path');
+const { changeUpdatePreferences, createUpdaterPreferences } = require('./updater/preferences');
 
 const REPO_URL_PREFIX = 'https://github.com/AmirArshad/ava-nevis';
 const DEFAULT_RELEASES_URL = `${REPO_URL_PREFIX}/releases/latest`;
-const PREFERENCES_FILENAME = 'updater-preferences.json';
 const STARTUP_CHECK_DELAY_MS = 5000;
 const PERIODIC_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const PROGRESS_THROTTLE_MS = 150;
@@ -376,50 +376,11 @@ function createUpdaterService(deps = {}) {
     ? (resolvedMode.storeChannel || 'unknown-store')
     : null;
 
-  function getPreferencesPath() {
-    if (!userDataPath) {
-      return null;
-    }
-    return path.join(userDataPath, PREFERENCES_FILENAME);
-  }
-
-  function readPreferences() {
-    const prefsPath = getPreferencesPath();
-    if (!prefsPath) {
-      return { autoDownload: false };
-    }
-    try {
-      const raw = fsImpl.readFileSync(prefsPath, 'utf8');
-      const parsed = JSON.parse(raw);
-      return {
-        autoDownload: Boolean(parsed && parsed.autoDownload === true),
-      };
-    } catch (_error) {
-      return { autoDownload: false };
-    }
-  }
-
-  function writePreferences(prefs) {
-    const prefsPath = getPreferencesPath();
-    if (!prefsPath) {
-      return;
-    }
-    const dir = path.dirname(prefsPath);
-    if (typeof fsImpl.mkdirSync === 'function') {
-      fsImpl.mkdirSync(dir, { recursive: true });
-    }
-    const tmpPath = path.join(
-      dir,
-      `${PREFERENCES_FILENAME}.tmp.${process.pid}.${now()}.${Math.random().toString(36).slice(2, 8)}`,
-    );
-    const payload = JSON.stringify({ autoDownload: Boolean(prefs.autoDownload) }, null, 2);
-    fsImpl.writeFileSync(tmpPath, payload, 'utf8');
-    fsImpl.renameSync(tmpPath, prefsPath);
-  }
-
+  const preferences = createUpdaterPreferences({ userDataPath, fs: fsImpl, now });
+  // A store build never checks or downloads, and its preference file is left alone.
   const initialPrefs = mode === 'store-managed'
-    ? { autoDownload: false }
-    : readPreferences();
+    ? { autoCheck: false, autoDownload: false }
+    : preferences.read();
 
   let state = {
     seq: 1,
@@ -437,7 +398,8 @@ function createUpdaterService(deps = {}) {
     manualPackageKind,
     manualInstallCommand: null,
     progress: null,
-    autoDownload: mode === 'store-managed' ? false : initialPrefs.autoDownload,
+    autoCheck: initialPrefs.autoCheck,
+    autoDownload: initialPrefs.autoDownload,
     installOnNextQuit: false,
     lastCheckedAt: null,
     manualCheck: false,
@@ -454,6 +416,7 @@ function createUpdaterService(deps = {}) {
   let installInFlight = false;
   let updateQuitArmed = false;
   let disposed = false;
+  let periodicChecksStarted = false;
   let startupTimer = null;
   let periodicTimer = null;
   const attachedListeners = [];
@@ -1158,17 +1121,51 @@ function createUpdaterService(deps = {}) {
     if (mode === 'store-managed') {
       return buildStoreManagedBlockedResult({ autoDownload: false, state: cloneState() });
     }
-    const normalized = enabled;
-    writePreferences({ autoDownload: normalized });
+    const next = changeUpdatePreferences(state, { autoDownload: enabled });
+    if (!next) {
+      return {
+        ok: false,
+        code: 'UPDATE_AUTO_CHECK_OFF',
+        autoDownload: false,
+        message: 'Turn on automatic update checks before automatic download.',
+        state: cloneState(),
+      };
+    }
+    preferences.write(next);
     if (autoUpdater) {
-      autoUpdater.autoDownload = normalized;
+      autoUpdater.autoDownload = next.autoDownload;
     }
-    const nextState = emitState({ autoDownload: normalized });
-    if (normalized && mode === 'in-app' && state.status === 'available') {
+    const nextState = emitState(next);
+    if (next.autoDownload && mode === 'in-app' && state.status === 'available') {
       const downloadRes = await downloadUpdate();
-      return { ok: true, autoDownload: normalized, state: downloadRes.state };
+      return { ok: true, autoDownload: next.autoDownload, state: downloadRes.state };
     }
-    return { ok: true, autoDownload: normalized, state: nextState };
+    return { ok: true, autoDownload: next.autoDownload, state: nextState };
+  }
+
+  /** The switch for the checks that start by themselves. A check by hand is not affected. */
+  async function setAutoCheckUpdates(enabled) {
+    if (typeof enabled !== 'boolean') {
+      throw new TypeError('autoCheck enabled flag must be a boolean.');
+    }
+    if (mode === 'store-managed') {
+      return buildStoreManagedBlockedResult({ autoCheck: false, state: cloneState() });
+    }
+    const next = changeUpdatePreferences(state, { autoCheck: enabled });
+    const turnedOn = next.autoCheck && !state.autoCheck;
+    // A preference that cannot be saved throws here, before anything has changed.
+    preferences.write(next);
+    if (autoUpdater) {
+      // Also for a check that is already running: electron-updater reads this when it is answered.
+      autoUpdater.autoDownload = next.autoDownload;
+    }
+    const nextState = emitState(next);
+    if (!next.autoCheck) {
+      stopTimers();
+    } else if (turnedOn && periodicChecksStarted) {
+      startPeriodicChecks();
+    }
+    return { ok: true, autoCheck: next.autoCheck, state: nextState };
   }
 
   async function openUpdateReleasePage() {
@@ -1185,8 +1182,9 @@ function createUpdaterService(deps = {}) {
   }
 
   function startPeriodicChecks() {
+    periodicChecksStarted = true;
     stopTimers();
-    if (mode === 'store-managed') {
+    if (mode === 'store-managed' || disposed || !state.autoCheck) {
       return;
     }
 
@@ -1284,6 +1282,7 @@ function createUpdaterService(deps = {}) {
     installUpdateNow,
     cancelPendingInstall,
     setAutoDownloadUpdates,
+    setAutoCheckUpdates,
     openUpdateReleasePage,
     startPeriodicChecks,
     dispose,

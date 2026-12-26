@@ -19,6 +19,7 @@ const {
 
 const EXPECTED_UPDATE_STATE_KEYS = [
   'allowsSelfUpdate',
+  'autoCheck',
   'autoDownload',
   'availableVersion',
   'currentVersion',
@@ -292,7 +293,7 @@ test('preferences default to autoDownload=false, survive corrupt JSON, and persi
   assert.equal(res.ok, true);
   assert.equal(res.autoDownload, true);
   assert.equal(fakeUpdater.autoDownload, true);
-  assert.deepEqual(JSON.parse(fs.readFileSync(prefsPath, 'utf8')), { autoDownload: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(prefsPath, 'utf8')), { autoCheck: true, autoDownload: true });
 
   // No leftover .tmp files after atomic rename.
   const leftoverTmp = fs.readdirSync(userDataPath).filter((name) => name.includes('.tmp.'));
@@ -1061,6 +1062,16 @@ test('createUpdaterService in store-managed mode suppresses autoUpdater, timers,
   assert.equal(autoDlRes.blocked, true);
   assert.equal(autoDlRes.code, 'STORE_MANAGED_UPDATES');
   assert.equal(autoDlRes.autoDownload, false);
+  assert.equal(initialState.autoCheck, false);
+  await assert.rejects(() => service.setAutoCheckUpdates('false'), /must be a boolean/i);
+  for (const enabled of [false, true]) {
+    const autoCheckRes = await service.setAutoCheckUpdates(enabled);
+    assert.equal(autoCheckRes.ok, false);
+    assert.equal(autoCheckRes.blocked, true);
+    assert.equal(autoCheckRes.code, 'STORE_MANAGED_UPDATES');
+    assert.equal(autoCheckRes.autoCheck, false);
+    assert.equal(autoCheckRes.state.autoCheck, false);
+  }
   assert.deepEqual(JSON.parse(fs.readFileSync(prefsPath, 'utf8')), { autoDownload: true });
 
   const openRes = await service.openUpdateReleasePage();
@@ -1112,4 +1123,243 @@ test('an error names the step that failed: the check or the download', async () 
   await check.service.checkForUpdates({ manual: true });
   assert.deepEqual(check.step(), ['error', 'check']);
   for (const { service } of [rejected, event, check]) service.dispose();
+});
+
+const SIX_HOURS = 6 * 60 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * A service on a fake clock. Every check is answered, with no newer release unless
+ * `release` is set, and `checks()` counts the checks that asked the update host.
+ */
+function startSwitchService(t, { stored, mode = 'in-app', release = null, fsImpl = fs, userDataPath = makeTempUserData() } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const prefsPath = path.join(userDataPath, 'updater-preferences.json');
+  if (stored) fs.writeFileSync(prefsPath, JSON.stringify(stored), 'utf8');
+  const updater = createFakeAutoUpdater();
+  updater.checkForUpdates = async () => {
+    updater.checkCalls += 1;
+    updater.emit(release ? 'update-available' : 'update-not-available', release || {});
+    return null;
+  };
+  let releaseLookups = 0;
+  const pushed = [];
+  const service = createUpdaterService({
+    app: { isPackaged: true, getVersion: () => '3.0.0' },
+    platform: mode === 'in-app' ? 'win32' : 'darwin',
+    macAppDeveloperIdSigned: false,
+    userDataPath,
+    fs: fsImpl,
+    autoUpdater: mode === 'in-app' ? updater : null,
+    CancellationToken: FakeCancellationToken,
+    checkManualRelease: async () => {
+      releaseLookups += 1;
+      return release;
+    },
+    sendToRenderer: (channel, payload) => pushed.push(payload),
+  });
+  t.after(() => service.dispose());
+  return {
+    service,
+    updater,
+    pushed,
+    userDataPath,
+    checks: () => updater.checkCalls + releaseLookups,
+    stored: () => JSON.parse(fs.readFileSync(prefsPath, 'utf8')),
+    /** Moves the clock, then lets the check that started finish. */
+    async pass(milliseconds) {
+      t.mock.timers.tick(milliseconds);
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+}
+
+for (const mode of ['in-app', 'manual-package']) {
+  test(`with automatic checks stored as off, a ${mode} build never checks by itself`, async (t) => {
+    const run = startSwitchService(t, { mode, stored: { autoCheck: false, autoDownload: true } });
+    assert.equal(run.service.getState().autoCheck, false);
+    assert.equal(run.service.getState().autoDownload, false);
+    if (mode === 'in-app') assert.equal(run.updater.autoDownload, false);
+    run.service.startPeriodicChecks();
+    run.service.startPeriodicChecks();
+    await run.pass(5000);
+    await run.pass(DAY);
+    assert.equal(run.checks(), 0);
+    assert.equal(run.updater.downloadCalls.length, 0);
+  });
+}
+
+test('turning checks off stops the start-up timer and the periodic timer', async (t) => {
+  const run = startSwitchService(t);
+  run.service.startPeriodicChecks();
+  await run.pass(4999);
+  const res = await run.service.setAutoCheckUpdates(false);
+  assert.equal(res.ok, true);
+  assert.equal(res.autoCheck, false);
+  assert.equal(res.state.autoCheck, false);
+  assert.equal(run.pushed.at(-1).autoCheck, false);
+  assert.deepEqual(run.stored(), { autoCheck: false, autoDownload: false });
+  await run.pass(1);
+  await run.pass(DAY);
+  assert.equal(run.checks(), 0);
+
+  await run.service.setAutoCheckUpdates(true);
+  await run.pass(5000);
+  assert.equal(run.checks(), 1);
+  await run.service.setAutoCheckUpdates(false);
+  await run.pass(DAY);
+  assert.equal(run.checks(), 1);
+});
+
+test('turning checks on starts them as a start does, and only one pair of timers', async (t) => {
+  const run = startSwitchService(t, { stored: { autoCheck: false } });
+  run.service.startPeriodicChecks();
+  await run.pass(DAY);
+  await run.service.setAutoCheckUpdates(true);
+  await run.pass(4999);
+  assert.equal(run.checks(), 0);
+  // Asking for what is already so does not put the first check off.
+  await run.service.setAutoCheckUpdates(true);
+  await run.pass(1);
+  assert.equal(run.checks(), 1);
+  await run.pass(SIX_HOURS - 5000);
+  assert.equal(run.checks(), 2);
+
+  // No timer is left behind by switching quickly.
+  for (const enabled of [false, true, true, false, true, false]) {
+    await run.service.setAutoCheckUpdates(enabled);
+  }
+  await run.pass(DAY);
+  assert.equal(run.checks(), 2);
+});
+
+test('turning checks on starts no timer before the service was started or after it was disposed', async (t) => {
+  const run = startSwitchService(t, { stored: { autoCheck: false } });
+  await run.service.setAutoCheckUpdates(true);
+  await run.pass(DAY);
+  assert.equal(run.checks(), 0);
+
+  await run.service.setAutoCheckUpdates(false);
+  run.service.startPeriodicChecks();
+  run.service.dispose();
+  await run.service.setAutoCheckUpdates(true);
+  run.service.startPeriodicChecks();
+  await run.pass(DAY);
+  assert.equal(run.checks(), 0);
+});
+
+test('a check that is running when checks are turned off does not download the update', async (t) => {
+  const run = startSwitchService(t, { stored: { autoDownload: true } });
+  let answer;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  run.updater.checkForUpdates = async () => {
+    run.updater.checkCalls += 1;
+    run.updater.emit('checking-for-update');
+    await answered;
+    run.updater.emit('update-available', { version: '3.1.0' });
+    // electron-updater reads its own setting when the answer comes.
+    const token = new FakeCancellationToken();
+    return run.updater.autoDownload
+      ? { cancellationToken: token, downloadPromise: run.updater.downloadUpdate(token) }
+      : { cancellationToken: token, downloadPromise: null };
+  };
+  run.service.startPeriodicChecks();
+  await run.pass(5000);
+  assert.equal(run.checks(), 1);
+  await run.service.setAutoCheckUpdates(false);
+  answer();
+  await run.pass(0);
+  assert.equal(run.service.getState().status, 'available');
+  assert.equal(run.updater.downloadCalls.length, 0);
+});
+
+test('while checks are off automatic download stays off, also after they are turned on again', async (t) => {
+  const run = startSwitchService(t, { stored: { autoDownload: true }, release: { version: '3.1.0' } });
+  await run.service.setAutoCheckUpdates(false);
+  assert.equal(run.service.getState().autoDownload, false);
+  assert.equal(run.updater.autoDownload, false);
+  assert.deepEqual(run.stored(), { autoCheck: false, autoDownload: false });
+
+  await run.service.checkForUpdates({ manual: true });
+  const events = run.pushed.length;
+  const refused = await run.service.setAutoDownloadUpdates(true);
+  assert.deepEqual(refused, {
+    ok: false,
+    code: 'UPDATE_AUTO_CHECK_OFF',
+    autoDownload: false,
+    message: 'Turn on automatic update checks before automatic download.',
+    state: run.service.getState(),
+  });
+  assert.equal(run.pushed.length, events);
+  assert.equal(run.updater.autoDownload, false);
+  assert.equal(run.updater.downloadCalls.length, 0);
+  assert.deepEqual(run.stored(), { autoCheck: false, autoDownload: false });
+  assert.equal((await run.service.setAutoDownloadUpdates(false)).ok, true);
+  assert.deepEqual(run.stored(), { autoCheck: false, autoDownload: false });
+
+  await run.service.setAutoCheckUpdates(true);
+  assert.deepEqual(run.stored(), { autoCheck: true, autoDownload: false });
+  assert.equal(run.service.getState().autoDownload, false);
+  assert.equal(run.updater.autoDownload, false);
+});
+
+test('the switch is still off after a restart, and changing automatic download leaves it alone', async (t) => {
+  const first = startSwitchService(t);
+  await first.service.setAutoCheckUpdates(false);
+  t.mock.timers.reset();
+  const second = startSwitchService(t, { userDataPath: first.userDataPath });
+  assert.equal(second.service.getState().autoCheck, false);
+  await second.service.setAutoDownloadUpdates(false);
+  assert.deepEqual(second.stored(), { autoCheck: false, autoDownload: false });
+  await second.service.setAutoCheckUpdates(true);
+  await second.service.setAutoDownloadUpdates(true);
+  assert.deepEqual(second.stored(), { autoCheck: true, autoDownload: true });
+  await second.service.setAutoDownloadUpdates(false);
+  assert.deepEqual(second.stored(), { autoCheck: true, autoDownload: false });
+});
+
+test('with checks off a check and a download by hand work, and a downloaded update can be installed', async (t) => {
+  const run = startSwitchService(t, { stored: { autoCheck: false }, release: { version: '3.1.0' } });
+  const checked = await run.service.checkForUpdates({ manual: true });
+  assert.equal(checked.status, 'available');
+  assert.equal(run.checks(), 1);
+  assert.equal(run.updater.downloadCalls.length, 0);
+  assert.equal((await run.service.downloadUpdate()).ok, true);
+  run.updater.emit('update-downloaded', { version: '3.1.0' });
+  await run.service.setAutoCheckUpdates(true);
+  await run.service.setAutoCheckUpdates(false);
+  assert.equal(run.service.getState().status, 'ready-to-install');
+  assert.equal((await run.service.installUpdateNow()).ok, true);
+  assert.equal(run.updater.quitAndInstallCalls.length, 1);
+});
+
+test('a preference that cannot be saved changes nothing', async (t) => {
+  let full = false;
+  const fsImpl = {
+    ...fs,
+    renameSync(from, to) {
+      if (full) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      fs.renameSync(from, to);
+    },
+  };
+  const run = startSwitchService(t, { stored: { autoDownload: true }, fsImpl });
+  run.service.startPeriodicChecks();
+  full = true;
+  const before = run.service.getState();
+  await assert.rejects(() => run.service.setAutoCheckUpdates(false), { code: 'ENOSPC' });
+  await assert.rejects(() => run.service.setAutoDownloadUpdates(false), { code: 'ENOSPC' });
+  assert.deepEqual(run.service.getState(), before);
+  assert.equal(run.updater.autoDownload, true);
+  assert.equal(run.pushed.length, 0);
+  assert.deepEqual(run.stored(), { autoDownload: true });
+  await run.pass(5000);
+  assert.equal(run.checks(), 1, 'the timers still run');
+
+  full = false;
+  await run.service.setAutoCheckUpdates(false);
+  full = true;
+  await assert.rejects(() => run.service.setAutoCheckUpdates(true), { code: 'ENOSPC' });
+  assert.equal(run.service.getState().autoCheck, false);
+  await run.pass(DAY);
+  assert.equal(run.checks(), 1);
 });
