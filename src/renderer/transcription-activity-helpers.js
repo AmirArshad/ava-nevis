@@ -416,6 +416,12 @@
     };
   }
 
+  /** Whether a saved recording has nothing that anyone waits for: a transcript, or audio only. */
+  function isOrdinary(meeting) {
+    const status = String(meeting.transcriptionStatus || '');
+    return !status || status === 'completed' || ((status === 'pending' || status === 'failed') && isAudioOnly(meeting));
+  }
+
   function activityRowFromDurableMeeting(meeting, retryContext) {
     if (!meeting || !meeting.id) {
       return null;
@@ -565,10 +571,16 @@
       rows.push(row);
     }
 
+    // The list shows no more ordinary recordings than its limit, and these come newest first. Every other one is looked at.
+    let ordinary = 0;
     for (const meeting of meetings || []) {
       const id = String(meeting && meeting.id || '');
       if (!id || seen.has(id)) {
         continue;
+      }
+      if (isOrdinary(meeting)) {
+        ordinary += 1;
+        if (ordinary > RECENT_ROW_LIMIT) continue;
       }
       const row = activityRowFromDurableMeeting(meeting, retryContext);
       if (row) {

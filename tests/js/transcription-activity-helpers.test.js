@@ -378,3 +378,16 @@ test('audio-only recordings are neutral rows until they are transcribed', () => 
   assert.equal(failed.chip, 'Failed');
   assert.ok(failed.actions.includes('retry'));
 });
+
+test('a large library makes rows only for what the list can show, and an old recording that needs someone still stands in it', () => {
+  let titles = 0;
+  const recording = (index, extra) => ({ id: `m${index}`, get title() { titles += 1; return `R${index}`; }, transcriptionStatus: 'completed', ...extra });
+  const meetings = Array.from({ length: 3000 }, (_, index) => recording(index, index % 2 && { transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }));
+  meetings.push(recording(3000), recording(3001));
+  Object.assign(meetings[2990], { transcriptionStatus: 'failed' });
+  Object.assign(meetings[2992], { transcriptionStatus: 'pending', transcriptionRequest: { engine: 'parakeet', language: 'en' } });
+  titles = 0;
+  const jobs = [{ meetingId: 'm1', status: 'ready' }, { meetingId: 'm2995', status: 'active' }];
+  assert.deepEqual(ids({ queueState: { jobs }, meetings }), ['m2995', 'm2992', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm2990']);
+  assert.ok(titles < 60, `${titles} titles were read`);
+});
