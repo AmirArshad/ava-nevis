@@ -58,6 +58,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const CI_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 const RELEASE_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-release.yml'), 'utf8');
 const PREPARE_RESOURCES_SOURCE = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
+const { stageLegalBundle } = require('../../build/prepare-resources');
 const { writeSpeakrsLinuxElfFixture } = require('./speakrs-linux-elf-fixture');
 const {
   STRIPPED_PYTHON_SECTIONS,
@@ -600,6 +601,24 @@ test('assertNotForbiddenPackagedPath allows CPU onnxruntime site-packages and re
     assert.throws(() => assertNotForbiddenPackagedPath(wheel), /deferred add-on/);
   }
   assert.throws(() => assertNotForbiddenPackagedPath('bin/audiocapture-helper'), /deferred add-on/);
+});
+
+test('the licence texts pass the check of a Linux package, and nothing else of llama.cpp does', (t) => {
+  const staged = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-legal-'));
+  t.after(() => fs.rmSync(staged, { recursive: true, force: true }));
+  stageLegalBundle(staged);
+  const names = fs.readdirSync(staged, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(staged, path.join(entry.parentPath, entry.name)).replace(/\\/g, '/'));
+  assert.ok(names.includes('llama.cpp-LICENSE.txt') && names.includes('THIRD_PARTY_NOTICES.md'), names.join());
+  for (const name of names) assert.doesNotThrow(() => assertNotForbiddenPackagedPath(`legal/${name}`));
+  for (const rel of [
+    'llama.cpp-LICENSE.txt', 'bin/llama.cpp-LICENSE.txt', 'x/legal/llama.cpp-LICENSE.txt', 'legal/llama.cpp-LICENSE.txt/llama-server',
+    'legal/llama.cpp-LICENSE.txt.zip', 'legal/llama.cpp-license.txt', 'legal/llama.cpp/LICENSE.txt', 'legal/llama.cpp', 'legal/llama.cpp.tar.gz',
+    'legal/llama-cli', 'runtimes/llama.cpp/llama-server',
+  ]) {
+    assert.throws(() => assertNotForbiddenPackagedPath(rel), /deferred add-on/, rel);
+  }
 });
 
 test('assertAppImageUsesStaticRuntime rejects malformed ELF and runtimes that still require libfuse.so.2', () => {

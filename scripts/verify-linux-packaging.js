@@ -65,6 +65,9 @@ const FORBIDDEN_PATH_SUBSTRINGS = Object.freeze([
   'pyannote.audio',
 ]);
 
+// The notices need this text. It is the only path with a forbidden name that may ship.
+const LLAMA_CPP_LICENCE_TEXT = 'legal/llama.cpp-LICENSE.txt';
+
 // Retired setup-time archives (the pre-native Speakrs ONNX Runtime packs and
 // the managed CUDA 12 wheels retired in H-7) must never ship either.
 const FORBIDDEN_SETUP_TIME_ARCHIVE_BASENAME_PATTERNS = Object.freeze([
@@ -181,6 +184,7 @@ function assertNotForbiddenPackagedPath(relativePath) {
       fail(`Linux package must not contain deferred add-on path: ${rel}`);
     }
   }
+  if (rel === LLAMA_CPP_LICENCE_TEXT) return;
   const lower = rel.toLowerCase();
   for (const marker of FORBIDDEN_PATH_SUBSTRINGS) {
     if (lower.includes(marker.toLowerCase())) {
