@@ -23,6 +23,13 @@
   /** A list that can be shown. Anything else is a failure, never an empty list. */
   const isList = (reply) => reply?.success === true && Array.isArray(reply.entries) && Array.isArray(reply.unreadable);
 
+  /** The IDs of the recordings that are here and not in History. An ID that is in both belongs to History. */
+  function listOnlyHere(reply, meetings) {
+    if (!isList(reply)) return new Set();
+    const inHistory = new Set(meetings.map(({ id }) => String(id)));
+    return new Set(reply.entries.map(({ recordingId }) => String(recordingId ?? '')).filter((id) => id && !inHistory.has(id)));
+  }
+
   function describeDaysLeft({ due, daysLeft }) {
     if (due) return 'Due to be deleted';
     if (!Number.isFinite(daysLeft)) return '';
@@ -232,5 +239,6 @@
     describeRestored,
     findNextEntry,
     isList,
+    listOnlyHere,
   };
 }));

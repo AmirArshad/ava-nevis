@@ -7,11 +7,12 @@ const RECENTLY_DELETED_LONG_TOAST_MS = 8000;
 
 /**
  * `reply` is the last list of main, kept while the view is closed. `running` is the key of the button whose
- * action runs, and `historyRow` the way in above the list of History.
+ * action runs, and `historyRow` the way in above the list of History. `isHistoryKnown` is false until History
+ * was read once: before that nothing says that a recording is not in it.
  */
 const recentlyDeleted = {
   reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), historyRow: null,
-  dismissError: null,
+  isHistoryKnown: false,  dismissError: null,
 };
 
 /** Whether main keeps deleted recordings. An older main has no list of them, and deletes permanently. */
@@ -140,8 +141,42 @@ async function refreshRecentlyDeleted() {
     recentlyDeleted.reply = reply;
     renderRecentlyDeleted();
     renderRecentlyDeletedRow();
+    markCitationsInRecentlyDeleted();
   }
   return reply;
+}
+
+/** After History was read. The same recording can have been cited, deleted and restored. */
+function noteHistoryForRecentlyDeleted() {
+  recentlyDeleted.isHistoryKnown = true;
+  markCitationsInRecentlyDeleted();
+}
+
+/** Says in every citation of the open chat whether its recording is here and not in History. */
+function markCitationsInRecentlyDeleted() {
+  const { CITATION_LABEL, listOnlyHere } = window.recentlyDeletedHelpers;
+  const ids = recentlyDeleted.isHistoryKnown ? listOnlyHere(recentlyDeleted.reply, meetings) : new Set();
+  for (const pill of document.getElementById('chat-messages')?.querySelectorAll('.chat-citation-pill') || []) {
+    const isHere = ids.has(pill.dataset.meetingId);
+    const state = pill.querySelector('.chat-citation-state');
+    if (isHere === Boolean(state)) continue;
+    pill.classList.toggle('is-in-recently-deleted', isHere);
+    // A name of its own says "Open", which such a citation does not do. Without one the text is the name.
+    const hasName = pill.hasAttribute('aria-label');
+    if (isHere) {
+      const label = document.createElement('span');
+      label.className = 'chat-citation-state';
+      label.textContent = ` · ${CITATION_LABEL}`;
+      if (hasName) label.dataset.nameBefore = pill.getAttribute('aria-label');
+      pill.append(label);
+    } else {
+      state.remove();
+    }
+    if (hasName) {
+      pill.title = isHere ? pill.textContent : state.dataset.nameBefore;
+      pill.setAttribute('aria-label', pill.title);
+    }
+  }
 }
 
 /** Brings the view up to date with what is known. Rows that say the same stay the same elements. */

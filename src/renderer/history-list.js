@@ -444,6 +444,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
       } while (next === 'ask-again');
       if (next === 'drop') return outcome;
       meetings = loadedMeetings;
+      if (typeof noteHistoryForRecentlyDeleted === 'function') noteHistoryForRecentlyDeleted();
       if (meetingSearchQueryNormalized) {
         void runHistorySearch(meetingSearchQuery);
       } else {

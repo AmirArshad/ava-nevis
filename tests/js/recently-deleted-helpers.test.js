@@ -113,6 +113,13 @@ test('the question for all names the readable entries only, and says what stays'
   ]]);
 });
 
+test('an ID that is in History belongs to it, and an unknown list claims nothing', () => {
+  const reply = list([entry('a', { recordingId: '1' }), entry('b', { recordingId: 2 }), entry('c', { recordingId: null })], [broken('x')]);
+  assert.deepEqual([...helpers.listOnlyHere(reply, [{ id: 1 }, { id: '3' }])], ['2']);
+  assert.deepEqual([...helpers.listOnlyHere(reply, [])], ['1', '2']);
+  for (const unknown of [null, { success: false }]) assert.equal(helpers.listOnlyHere(unknown, []).size, 0);
+});
+
 test('a citation in Chat says where its recording is', () => {
   assert.equal(helpers.CITATION_LABEL, 'In Recently Deleted');
   assert.equal(helpers.CITATION_SENTENCE, 'This recording is in Recently Deleted. Restore it to open it.');

@@ -21,7 +21,7 @@ function defer() {
 
 /** History with the view open. `main` answers from `main.reply` and does what was asked, unless a test says otherwise. */
 async function open({
-  entries = [], unreadable = [], reply = list(entries, unreadable), meetings = [], isOpen = true, electronAPI = {},
+  entries = [], unreadable = [], reply = list(entries, unreadable), meetings = [], isOpen = true, electronAPI = {}, readScript,
 } = {}) {
   const main = { reply, meetings, calls: [], toasts: [], listed: 0, historyReads: 0, answers: {}, threads: [] };
   const answer = (name, usual) => async (...args) => {
@@ -31,6 +31,7 @@ async function open({
   };
   const take = (tokens) => { main.reply = { ...main.reply, entries: main.reply.entries.filter(({ token }) => !tokens.includes(token)) }; };
   const loaded = loadRendererPage({
+    readScript,
     // Short waits end at once, and a message stays open.
     globals: { Event, setTimeout: (run, time) => (time <= 400 ? setImmediate(run) : 0) },
     electronAPI: {

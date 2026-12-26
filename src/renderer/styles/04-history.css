@@ -448,6 +448,14 @@
   flex: none;
 }
 
+/* A citation in Chat with more words than others. As one block of text it wraps inside its frame. */
+.chat-citation-pill.is-in-recently-deleted {
+  display: inline-block;
+  border-radius: var(--r-sm);
+  white-space: normal;
+  text-align: start;
+}
+
 .recently-deleted-back {
   display: none;
   margin: 0 0 8px -11px;

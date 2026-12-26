@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { broken, entry, list, open, recording } = require('./recently-deleted-page-fixture');
 const { settle } = require('./renderer-page-helpers');
+const { readRendererFile } = require('./renderer-source-helpers');
 const { getStyle } = require('./style-cascade-helpers');
 
 const isMarked = (page, id) => [page.row(id).classList.contains('selected'), page.row(id).querySelector('.meeting-info').getAttribute('aria-current')];
@@ -236,4 +237,106 @@ test('files that are left are still named when another recording could not be de
   await remove(page, ['1', '2']);
   assert.equal(page.shown().length, 2);
   assert.equal(page.shown()[1], 'Deleted 1 recording. 1 file is in use and will be removed later.');
+});
+
+/**
+ * The fake page has no HTML parser, so the pills in the text of an answer are made here as
+ * markdown-render-helpers.js makes them: with the recording in `data-meeting-id` and a name that says "Open".
+ */
+const INLINE_PILLS = `
+window.markdownRenderHelpers = { ...window.markdownRenderHelpers, renderGroundedMarkdown(container, _text, citations, { onCitationClick }) {
+  container.replaceChildren(...citations.map((citation) => {
+    const pill = document.createElement('button');
+    pill.className = 'chat-citation-pill';
+    pill.dataset.meetingId = String(citation.meetingId);
+    pill.textContent = citation.meetingTitle + ' · 00:05';
+    pill.title = 'Open ' + citation.meetingTitle + ' at 00:05';
+    pill.setAttribute('aria-label', pill.title);
+    pill.addEventListener('click', () => onCitationClick(citation, pill));
+    return pill;
+  }));
+} };`;
+
+/** A chat whose answer cites the recordings, once in its text and once under Sources. */
+async function chat(cited, options = {}) {
+  const page = await open({
+    isOpen: false, readScript: (name) => readRendererFile(name) + (name === 'markdown-render-helpers.js' ? INLINE_PILLS : ''), ...options,
+  });
+  const citations = cited.map((id) => ({ evidenceId: `E${id}`, meetingId: id, meetingTitle: `Talk ${id}`, startSec: 5 }));
+  page.run('chatState').activeThread = {
+    id: 't1', scope: { type: 'all', meetingIds: [], tags: [] },
+    messages: [{ role: 'user', content: 'What?' }, { role: 'assistant', status: 'answered', content: 'Yes.', citations }],
+  };
+  page.page.renderChatStream();
+  await page.page.refreshRecentlyDeleted();
+  const pills = () => page.byId('chat-messages').querySelectorAll('.chat-citation-pill');
+  const tabs = [];
+  const { activateTab } = page.page;
+  page.page.activateTab = (tab) => { tabs.push(tab); return activateTab(tab); };
+  return Object.assign(page, { pills, tabs, texts: () => pills().map((pill) => pill.textContent) });
+}
+const GONE = 'This recording is no longer in History.';
+const RESTORE_IT = 'This recording is in Recently Deleted. Restore it to open it.';
+
+test('a citation of a deleted recording says so in its pill and in its name, in the answer and under Sources', async () => {
+  const page = await chat(['1', '2'], { entries: [entry('a', { recordingId: '1' })], meetings: [recording('2')] });
+  const deleted = 'Talk 1 · 00:05 · In Recently Deleted';
+  assert.deepEqual(page.texts(), [deleted, 'Talk 2 · 00:05', deleted, 'Talk 2 · 00:05']);
+  assert.deepEqual(page.pills().map((pill) => [pill.getAttribute('aria-label'), pill.title || '']),
+    [[deleted, deleted], ['Open Talk 2 at 00:05', 'Open Talk 2 at 00:05'], [null, ''], [null, '']], 'under Sources the text is the name');
+  page.page.renderChatStream();
+  assert.deepEqual(page.texts(), [deleted, 'Talk 2 · 00:05', deleted, 'Talk 2 · 00:05'], 'and when the chat is drawn again');
+  const style = getStyle({ tag: 'button', id: '', classes: ['chat-citation-pill', 'is-in-recently-deleted'], states: [] });
+  assert.deepEqual([style.display, style['white-space']], ['inline-block', 'normal'], 'the text of the pill wraps as one');
+});
+
+test('the words in the pills follow a delete, a restore and a permanent delete', async () => {
+  const page = await chat(['1'], { meetings: [recording('1')] });
+  const names = () => page.pills().map((pill) => pill.getAttribute('aria-label'));
+  const before = [page.texts(), names()];
+  assert.deepEqual(before, [['Talk 1 · 00:05', 'Talk 1 · 00:05'], ['Open Talk 1 at 00:05', null]]);
+  await remove(page, ['1']);
+  assert.ok(page.texts().every((text) => text.endsWith(' · In Recently Deleted')));
+  await page.page.openRecentlyDeleted();
+  page.main.meetings = [recording('1')];
+  await page.press(page.button('Restore'));
+  await settle();
+  assert.deepEqual([page.texts(), names()], before);
+});
+
+test('a click on the citation of a deleted recording says how to open it and stays in Chat', async () => {
+  const page = await chat(['1'], { entries: [entry('a', { recordingId: '1' })], meetings: [recording('2')] });
+  for (const pill of page.pills()) await page.press(pill);
+  assert.deepEqual([page.said(), page.tabs], [[['info', RESTORE_IT], ['info', RESTORE_IT]], []]);
+});
+
+test('a click asks again, because a recording can have been deleted or have left since', async () => {
+  const page = await chat(['1'], { meetings: [recording('2')] });
+  page.main.reply = list([entry('a', { recordingId: '1' })]);
+  await page.press(page.pills()[0]);
+  page.main.reply = list([]);
+  await page.press(page.pills()[0]);
+  assert.deepEqual([page.said(), page.tabs], [[['info', RESTORE_IT], ['warning', GONE]], []]);
+});
+
+test('a recording that is in History opens there, also when Recently Deleted holds one with the same ID', async () => {
+  const page = await chat(['1'], { entries: [entry('a', { recordingId: '1' })], meetings: [recording('1')] });
+  assert.deepEqual(page.texts(), ['Talk 1 · 00:05', 'Talk 1 · 00:05']);
+  await page.press(page.pills()[0]);
+  assert.deepEqual([page.said(), page.tabs, page.run('currentMeetingId')], [[], ['history'], '1']);
+});
+
+test('while one of the two lists is not known, nothing is claimed about a citation', async () => {
+  const failed = await chat(['1'], { reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' }, meetings: [recording('2')] });
+  await failed.press(failed.pills()[0]);
+  const older = await chat(['1'], { electronAPI: { listRecentlyDeleted: undefined }, meetings: [recording('2')] });
+  await older.press(older.pills()[0]);
+  for (const page of [failed, older]) assert.deepEqual([page.texts()[0], page.said(), page.tabs], ['Talk 1 · 00:05', [['warning', GONE]], []]);
+
+  const noHistory = await chat(['1'], {
+    entries: [entry('a', { recordingId: '1' })], electronAPI: { listMeetings: async () => { throw new Error('locked'); } },
+  });
+  assert.equal(noHistory.texts()[0], 'Talk 1 · 00:05');
+  await noHistory.press(noHistory.pills()[0]);
+  assert.deepEqual(noHistory.said(), [['warning', GONE]]);
 });

@@ -93,8 +93,15 @@ async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 't
 
   let meeting = meetings.find((item) => String(item.id) === targetId);
   if (!meeting) {
-    await loadMeetingHistory();
+    const [history, deleted] = await Promise.all([
+      loadMeetingHistory(), typeof refreshRecentlyDeleted === 'function' ? refreshRecentlyDeleted() : null,
+    ]);
     meeting = meetings.find((item) => String(item.id) === targetId);
+    const { CITATION_SENTENCE, listOnlyHere } = window.recentlyDeletedHelpers || {};
+    if (!meeting && deleted && !history?.listFailed && listOnlyHere(deleted, meetings).has(targetId)) {
+      showAppToast(CITATION_SENTENCE, 'info');
+      return false;
+    }
   }
   if (!meeting) {
     showAppToast('This recording is no longer in History.', 'warning');

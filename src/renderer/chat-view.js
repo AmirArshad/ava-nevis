@@ -370,7 +370,7 @@ function extractChatAnswerCopyText(proseEl, msg) {
   if (formatted) return formatted;
   if (proseEl && typeof proseEl.cloneNode === 'function') {
     const clone = proseEl.cloneNode(true);
-    for (const el of clone.querySelectorAll('.chat-code-header, .chat-code-copy-btn')) {
+    for (const el of clone.querySelectorAll('.chat-code-header, .chat-code-copy-btn, .chat-citation-state')) {
       el.remove();
     }
     for (const pill of clone.querySelectorAll('.chat-citation-pill')) {
@@ -825,6 +825,7 @@ function appendChatSources(wrap, msg, notice) {
       const jumpPill = document.createElement('button');
       jumpPill.type = 'button';
       jumpPill.className = 'chat-citation-pill';
+      jumpPill.dataset.meetingId = String(citation.meetingId);
       jumpPill.setAttribute('dir', 'auto');
       const tsLabel = formatCitationSeconds(citation.startSec);
       const isSummaryCitation = isUntimedSummaryCitation(citation);
@@ -997,6 +998,7 @@ function renderChatStream() {
       appendChatStreamingDraft(messagesEl);
     }
   }
+  if (typeof markCitationsInRecentlyDeleted === 'function') markCitationsInRecentlyDeleted();
 
   syncChatProgressBanner();
 
