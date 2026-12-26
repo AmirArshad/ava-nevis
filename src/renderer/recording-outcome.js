@@ -124,7 +124,7 @@ function isRecordScreenShown() {
 function reportFailedRecording(words, logText, epoch = startRecordingEpoch) {
   addLog(logText, 'error');
   showRecordingOutcome({ title: words, failed: true }, epoch);
-  if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingAlert(words);
+  if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingFailure(words);
 }
 
 /**

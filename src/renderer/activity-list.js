@@ -18,6 +18,8 @@ let activityPacingRefreshTimer = null;
 
 /** Recording messages that came and went while the user was in another window. */
 let missedRecordingAlerts = [];
+/** Closes the failure messages, which speak of a recording that is over once the next one begins. */
+let failureMessageClosers = [];
 
 function showMissedRecordingAlerts() {
   const openError = getOpenErrorText();
@@ -26,35 +28,60 @@ function showMissedRecordingAlerts() {
   if (missed.length === 0) return;
   // An open error keeps its place, and what was missed stands under it.
   const isError = !openError && missed.some((alert) => alert.variant === 'error');
-  showAppToast(missed.map((alert) => alert.message).join(' '), isError ? 'error' : 'warning', RECORDING_WARNING_MS);
+  const close = showAppToast(missed.map((alert) => alert.message).join(' '), isError ? 'error' : 'warning', RECORDING_WARNING_MS);
+  // The message goes when every part of it is closed.
+  for (const alert of missed) {
+    alert.close = () => {
+      alert.closed = true;
+      if (missed.every((other) => other.closed)) close();
+    };
+  }
 }
 
-function rememberMissedRecordingAlert(message, variant) {
+function rememberMissedRecordingAlert(alert) {
   if (document.hasFocus()) return;
   if (missedRecordingAlerts.length === 0) {
     window.addEventListener('focus', showMissedRecordingAlerts, { once: true });
   }
-  missedRecordingAlerts.push({ message: stripIpcErrorPrefix(message), variant });
+  missedRecordingAlerts.push(alert);
 }
 
 /**
  * Something happened to a recording that the user has to know. A warning goes by itself, so it is shown again when
  * they come back to the window. An error stays, so only one whose place another error took is.
+ * Returns a function that closes this message, also when it was missed and waits to be shown.
  */
 function showRecordingAlert(message, variant = 'error') {
+  const alert = { message: stripIpcErrorPrefix(message), variant };
   if (variant === 'error') {
-    showAppToast(message, variant, undefined, { onReplaced: () => rememberMissedRecordingAlert(message, variant) });
-    return;
+    alert.close = showAppToast(message, variant, undefined, { onReplaced: () => rememberMissedRecordingAlert(alert) });
+  } else {
+    alert.close = showAppToast(message, variant, RECORDING_WARNING_MS);
+    rememberMissedRecordingAlert(alert);
   }
-  showAppToast(message, variant, RECORDING_WARNING_MS);
-  rememberMissedRecordingAlert(message, variant);
+  return () => {
+    missedRecordingAlerts = missedRecordingAlerts.filter((missed) => missed !== alert);
+    alert.close();
+  };
 }
+
+/** The message that a recording failed. The next recording closes it. */
+function showRecordingFailure(message) {
+  failureMessageClosers.push(showRecordingAlert(message));
+}
+
+// Only a recording that begins: a start that records nothing, and a stop that failed, leave the messages.
+onRecordingStateChange((state, previousState) => {
+  if (state !== 'recording' || !['starting', 'countdown'].includes(previousState)) return;
+  failureMessageClosers.forEach((close) => close());
+  failureMessageClosers = [];
+});
 
 /** The result of a recording. The log is in the closed Developer Console, so an error is a message too, and the rest is the result line. */
 function setTranscriptMessage(message, isError = false) {
   addLog(message, isError ? 'error' : 'info');
   if (isError) {
-    showRecordingAlert(message);
+    showRecordingFailure(message);
   } else {
     showRecordingOutcome({ title: message });
   }
