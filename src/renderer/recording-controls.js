@@ -170,7 +170,7 @@ function syncSourceMuteControlsUI() {
   }
 
   // First, because the status text names no source while the microphone is shown as lost.
-  refreshSourceLoss();
+  if (typeof refreshSourceLoss === 'function') refreshSourceLoss();
   if (recordingState === 'recording') {
     if (statusText) {
       statusText.textContent = getRecordingSourceStatusText(
