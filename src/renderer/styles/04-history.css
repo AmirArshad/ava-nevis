@@ -803,10 +803,7 @@
 
 .history-detail-tabs {
   display: flex;
-  gap: 4px;
-  padding: 8px 24px 0;
-  background: var(--surface-1);
-  border-bottom: 1px solid var(--hairline);
+  gap: var(--space-1);
 }
 
 .history-detail-tab-btn {
@@ -836,27 +833,6 @@
   border-color: var(--hairline);
 }
 
-/* Stands in the row of the tabs, over the line below them: its height and margins add up to nothing. */
-.follow-playback-btn {
-  position: relative;
-  align-self: flex-end;
-  flex: none;
-  box-sizing: border-box;
-  height: 26px;
-  margin: -32px 24px 6px;
-  color: var(--accent-strong);
-}
-
-.follow-playback-btn[hidden] {
-  display: none;
-}
-
-@media (max-width: 760px) {
-  .follow-playback-btn {
-    margin-inline: 14px;
-  }
-}
-
 .history-detail-panels {
   flex: 1;
   display: flex;
@@ -875,7 +851,6 @@
 }
 
 .meeting-header {
-  padding: 20px 24px;
   border-bottom: 1px solid var(--hairline);
   flex-shrink: 0;
 }
@@ -1131,9 +1106,12 @@
    Custom Audio Player (replaces native player visually)
    ============================================================================ */
 
+/* One line: the controls, and beside them what is said or offered about playing. */
 .audio-player-section {
-  padding: 14px 24px;
-  background: var(--surface-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-2);
   border-bottom: 1px solid var(--hairline);
   flex-shrink: 0;
 }
@@ -1149,13 +1127,11 @@
 
 .custom-audio-player {
   display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  padding: 10px 14px;
-  background: var(--surface-1);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-1);
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .custom-audio-player[hidden] {
@@ -1170,16 +1146,17 @@
   overflow-wrap: anywhere;
 }
 
-.custom-audio-player:not([hidden]) + .cap-message:not(:empty) {
-  margin-top: var(--space-2);
+.cap-message:not(:empty) {
+  flex: 1 1 100%;
+}
+
+.custom-audio-player[hidden] ~ .cap-message:not(:empty) {
+  flex: 1 1 0;
+  min-width: 160px;
 }
 
 .cap-message:focus {
   outline: none;
-}
-
-.cap-retry-btn {
-  margin-top: 8px;
 }
 
 .cap-retry-btn[hidden] {

@@ -3,6 +3,7 @@
 function activateTab(targetTab) {
   noteReading();
   closeActiveTagPopover();
+  if (typeof closeRecordingMenu === 'function') closeRecordingMenu();
   if (targetTab !== 'chat') {
     if (typeof closeChatMobileSidebar === 'function') {
       closeChatMobileSidebar({ restoreFocus: false, animate: false });

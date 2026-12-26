@@ -1,7 +1,7 @@
 {
   "covers": "src/renderer/ (the app page, its scripts and styles)",
   "files": {
-    "src/renderer/index.html": 2564
+    "src/renderer/index.html": 2548
   },
   "functions": {}
 }

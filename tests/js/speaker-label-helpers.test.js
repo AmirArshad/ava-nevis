@@ -9,7 +9,6 @@ const {
   hasUnnamedSpeakers,
   normalizeSpeakerName,
   diffSpeakerNames,
-  getDefaultHistorySpeakersExpanded,
 } = require('../../src/renderer/speaker-label-helpers');
 
 test('samples preserve speaker appearance and use the first nonempty utterance and its timing', () => {
@@ -85,16 +84,6 @@ test('extractSpeakerSamples falls back to longest timed (earliest tie-break), st
   ]);
 });
 
-test('getDefaultHistorySpeakersExpanded opens only for 1-2 speakers with at least one unnamed', () => {
-  const twoSamples = [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }];
-  const threeSamples = [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }, { speaker: 'Speaker 3' }];
-  assert.equal(getDefaultHistorySpeakersExpanded({ ai: { diarization: { speakerNames: { 'Speaker 1': 'Maya' } } } }, twoSamples), true);
-  assert.equal(getDefaultHistorySpeakersExpanded({ ai: { diarization: { speakerNames: { 'Speaker 1': 'Maya', 'Speaker 2': 'Devon' } } } }, twoSamples), false);
-  assert.equal(getDefaultHistorySpeakersExpanded({ ai: { diarization: { speakerNames: { 'Speaker 1': 'Maya' } } } }, threeSamples), false);
-  assert.equal(getDefaultHistorySpeakersExpanded({}, [{ speaker: 'Speaker 1' }]), true);
-  assert.equal(getDefaultHistorySpeakersExpanded({}, []), false);
-});
-
 test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker count changes and auto-collapse does not record userInitiated', () => {
   const vm = require('node:vm');
   const appSource = readAppSource();
@@ -142,7 +131,6 @@ test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker
     extractSpeakerSamples: (segs) => segs,
     normalizeSpeakerName,
     hasUnnamedSpeakers,
-    getDefaultHistorySpeakersExpanded,
     buildSpeakerRow: (_prefix, sample) => ({ row: makeEl(), field: { value: '', addEventListener() {} } }),
     console,
   });
@@ -151,19 +139,19 @@ test('renderHistorySpeakers resets saved drawer choice when attemptId or speaker
   const twoUnnamed = [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }];
   const m1Attempt1 = { id: 'm1', transcriptionResult: { attemptId: 'att-1' }, ai: { diarization: { speakerNames: {} } } };
   ctx.renderHistorySpeakers(m1Attempt1, twoUnnamed);
+  assert.equal(ctx.historySpeakers.expanded, false, 'the names are closed until they are asked for');
+
+  // The person opens them on attempt 1.
+  ctx.setHistorySpeakersExpanded(true, { userInitiated: true });
   assert.equal(ctx.historySpeakers.expanded, true);
 
-  // User manually collapses on attempt 1.
-  ctx.setHistorySpeakersExpanded(false, { userInitiated: true });
-  assert.equal(ctx.historySpeakers.expanded, false);
-
-  // Re-rendering the same attempt preserves the user's manual collapse.
+  // Re-rendering the same attempt keeps them open.
   ctx.renderHistorySpeakers(m1Attempt1, twoUnnamed);
-  assert.equal(ctx.historySpeakers.expanded, false);
+  assert.equal(ctx.historySpeakers.expanded, true);
 
-  // Re-transcribing produces a new attemptId -> saved choice is invalidated and smart default re-expands for 2 unnamed speakers.
+  // Re-transcribing produces a new attemptId: the saved choice is dropped and they are closed again.
   const m1Attempt2 = { id: 'm1', transcriptionResult: { attemptId: 'att-2' }, ai: { diarization: { speakerNames: {} } } };
   ctx.renderHistorySpeakers(m1Attempt2, twoUnnamed);
-  assert.equal(ctx.historySpeakers.expanded, true);
+  assert.equal(ctx.historySpeakers.expanded, false);
   assert.equal(ctx.renderHistorySpeakers._lastChoice, null);
 });

@@ -42,17 +42,92 @@ function journey(name) {
   return seen[name];
 }
 
-test('an open recording offers everything that can be done with it, on Home as in History', () => {
-  const { onHome, ...inHistory } = journey('whatItOffers');
-  assert.deepEqual(onHome.filter((name) => name !== 'Open in History'), [...inHistory.always, ...inHistory.summary]);
-  assert.equal(onHome.length, inHistory.always.length + inHistory.summary.length + 1);
-  assert.deepEqual(inHistory, {
-    always: [
-      'Rename recording', 'Add tag ▾', 'Transcribed with Parakeet', 'Ask in Chat', 'Delete',
-      'Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume', 'Transcript', 'Summary',
-    ],
-    transcript: ['Generate summary', 'Copy', 'Export (TXT, MD, SRT, VTT)', 'Hide names'],
-    summary: ['Regenerate summary', 'Copy', 'Save'],
+test('an open recording offers everything that can be done with it, openly or in its menu, on Home as in History', () => {
+  const all = journey('whatItOffers');
+  const top = (tag) => ['Rename recording', tag, 'Transcribed with Parakeet'];
+  const player = ['Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume'];
+  const line = ['Transcript', 'Summary', 'Copy', 'Ask in Chat', 'More actions'];
+  const tail = ['Export transcript…'];
+  const onHome = (open) => [open[0], 'Open in History', ...open.slice(1)];
+  const speakers = ['Edit name for Speaker 1', 'Edit name for Speaker 2', 'Name speakers'];
+  const same = (id, expected) => {
+    for (const tab of ['transcript', 'summary']) {
+      assert.deepEqual(all[id].inHistory[tab], expected[tab], `${id} ${tab} in History`);
+      assert.deepEqual(all[id].onHome[tab], { open: onHome(expected[tab].open), menu: expected[tab].menu }, `${id} ${tab} on Home`);
+    }
+  };
+
+  const withSummary = ['Rename', 'Add tag', ...tail, 'Save summary…', 'Regenerate summary', 'Delete'];
+  const open = [...top('Add tag ▾'), ...player, ...line];
+  same('r1', {
+    transcript: { open: [...open, ...speakers], menu: withSummary },
+    summary: { open, menu: withSummary },
+  });
+  const without = ['Rename', 'Add tag', ...tail, 'Delete'];
+  same('r2', {
+    transcript: { open: [...open, ...speakers], menu: without },
+    summary: { open: [...open, 'Generate summary'], menu: without },
+  });
+  // No transcript: the way to one stands where it will be, and only there. Nothing to export.
+  for (const where of ['inHistory', 'onHome']) {
+    const { transcript, summary } = all.r3[where];
+    assert.ok(transcript.open.includes('Retry transcription') || transcript.open.includes('Transcribe'), transcript.open.join());
+    assert.ok(!summary.open.some((name) => /transcri(be|ption)$/i.test(name)), summary.open.join());
+    assert.deepEqual(transcript.menu, ['Rename', 'Add tag', 'Delete']);
+    assert.deepEqual(summary.menu, ['Rename', 'Add tag', 'Delete']);
+  }
+  // A kept transcript: transcribing again is in the menu, in History only.
+  assert.deepEqual(all.r4.inHistory.transcript.menu, ['Rename', 'Add tag', ...tail, 'Retry transcription', 'Delete']);
+  assert.deepEqual(all.r4.onHome.transcript.menu, ['Rename', 'Add tag', ...tail, 'Delete']);
+  for (const where of ['inHistory', 'onHome']) {
+    assert.ok(!all.r4[where].transcript.open.includes('Retry transcription'), `r4 ${where}`);
+  }
+});
+
+test('the menu works by keyboard, closes with whatever takes its place, and Escape then closes the recording on Home', () => {
+  assert.deepEqual(journey('menuByKeyboard'), {
+    opensWith: [[true, 'Rename', 'true'], [true, 'Rename', 'true'], [true, 'Rename', 'true']],
+    moves: ['Add tag', 'Export transcript…', 'Delete', 'Rename', 'Delete', 'Rename', 'Delete'],
+    escaped: { open: false, focus: true, prevented: true, reached: 0, recording: 'r2' },
+    tabbed: { open: false, focus: true },
+    clickedOutside: false, afterPage: false, afterRecording: false,
+  });
+});
+
+test('Rename and Change tag in the menu use the title field and the tags of the facts row', () => {
+  assert.deepEqual(journey('renameAndTagFromTheMenu'), {
+    renaming: [true, 'Recording 2', false], focus: 'meeting-tag-btn', second: 'Change tag',
+  });
+});
+
+test('a delete question or an export window that is closed gives the focus back to the menu button', () => {
+  assert.deepEqual(journey('closedQuestions'), { afterDelete: 'recording-menu-btn', afterExport: 'recording-menu-btn', kept: true });
+});
+
+test('there is one Copy, and it copies the text of the open tab', () => {
+  assert.deepEqual(journey('copyingTheOpenTab'), { counts: [1, 1], summary: true, transcript: true });
+});
+
+test('the speaker names are closed until "Name speakers", and stay open over another page', () => {
+  assert.deepEqual(journey('openingTheNames'), {
+    closed: [false, 'Name speakers', 'false'], open: [true, 'Hide names', 'true'],
+    kept: [true, 'Hide names', 'true'], again: [false, 'Name speakers', 'false'],
+  });
+});
+
+test('"Retry transcription" from the menu says above the transcript that it runs, and is not offered again meanwhile', () => {
+  assert.deepEqual(journey('retryingFromTheMenu'), {
+    shown: [true, true, 'Transcribing…'], menu: ['Rename', 'Add tag', 'Export transcript…', 'Delete'], focus: 'Rename',
+  });
+});
+
+test('a summary that is made again from the menu has its Cancel in the Summary tab while it runs', () => {
+  assert.deepEqual(journey('regeneratingFromTheMenu'), {
+    before: false,
+    asked: [true, true, 'Summarizing…'],
+    running: [true, 'Summarizing…', false],
+    menu: ['Rename', 'Add tag', 'Export transcript…', 'Delete'],
+    after: false, focus: 'history-summary-tab-btn',
   });
 });
 

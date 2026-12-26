@@ -151,7 +151,6 @@ const {
   normalizeSpeakerName,
   diffSpeakerNames,
   describeLostSpeakerName,
-  getDefaultHistorySpeakersExpanded,
 } = window.speakerLabelHelpers;
 const {
   buildHighlightSegmentsFromParts,
@@ -778,6 +777,7 @@ function setupDevConsole() {
 
 setupChatWorkspace();
 setupRecordingView();
+setupRecordingMenu();
 
 
 // Start the app. Keep this block last: init() runs synchronously up to its first

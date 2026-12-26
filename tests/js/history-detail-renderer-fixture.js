@@ -87,6 +87,7 @@ async function prepareSummaryCancellation() {
     },
   };
   updateSummaryGenerationButtons();
+  activateHistoryDetailTab('summary');
   const button = document.getElementById('generate-summary-btn');
   button.addEventListener('click', () => handleSummaryGenerationButtonClick(currentMeetingId, button));
   return {
@@ -139,7 +140,7 @@ function installLoadingStyle() {
   probe.type = 'button';
   probe.className = 'btn btn-primary is-loading';
   probe.textContent = 'Enable summaries';
-  document.querySelector('.history-toolbar-actions').appendChild(probe);
+  document.querySelector('.summary-make').appendChild(probe);
   const style = getComputedStyle(probe);
   return {
     pointerEvents: style.pointerEvents,
@@ -187,6 +188,7 @@ async function exerciseSpeakerSave() {
     },
   };
   renderHistorySpeakers(meeting, parseTranscriptMarkdownSegments(meeting.transcript));
+  document.getElementById('history-speaker-toggle').click();
   const nameField = document.getElementById('history-speaker-name-Speaker-1');
   const started = prepareSave();
   nameField.focus();
@@ -218,6 +220,7 @@ async function exerciseSpeakerSave() {
 
   reads = [];
   const nextSave = prepareSave();
+  setHistorySpeakersExpanded(true);
   const refreshedField = document.getElementById('history-speaker-name-Speaker-1');
   refreshedField.focus();
   refreshedField.value = 'Maya Patel';
@@ -364,7 +367,7 @@ app.whenReady().then(async () => {
       width, height, deviceScaleFactor: 1, mobile: false,
     });
     await setViewport(600, 400);
-    const buttonIds = JSON.stringify(['generate-summary-btn', 'copy-transcript-btn', 'save-meeting-transcript-btn']);
+    const buttonIds = JSON.stringify(['copy-transcript-btn', 'ask-meeting-in-chat-btn', 'recording-menu-btn']);
     await win.webContents.executeJavaScript(`
       ${clippedBy.toString()}
       ${fullyReachable.toString()}
@@ -432,6 +435,7 @@ app.whenReady().then(async () => {
     result.install = await win.webContents.executeJavaScript('window.__installLoadingStyle()', true);
 
     await setViewport(800, 900);
+    await win.webContents.executeJavaScript("activateHistoryDetailTab('transcript')", true);
     result.tallViewport = await win.webContents.executeJavaScript('window.__settle()', true);
     result.tall = await win.webContents.executeJavaScript(`window.__measureHistory(${buttonIds})`, true);
     const exercise = async (name) => {

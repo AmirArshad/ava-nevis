@@ -89,6 +89,7 @@
     <script src="recording-facts.js" defer></script>
     <script src="history-detail.js" defer></script>
     <script src="recording-view.js" defer></script>
+    <script src="recording-menu.js" defer></script>
     <script src="navigation.js" defer></script>
     <script src="home-prompts.js" defer></script>
     <script src="settings-tab.js" defer></script>
@@ -1462,8 +1463,8 @@
                   style="display: none"
                 >
                   <header class="meeting-header meeting-detail-header">
-                    <div class="meeting-header-layout">
-                      <div class="meeting-heading-copy">
+                    <div class="meeting-heading-copy">
+                      <div class="meeting-title-line">
                         <div class="meeting-title-row" id="meeting-title-row">
                           <h2 id="meeting-title" dir="auto">Recording Details</h2>
                           <button
@@ -1494,47 +1495,30 @@
                           <button type="submit" class="btn btn-small btn-primary">Rename</button>
                           <button type="button" id="meeting-title-cancel" class="btn btn-small">Cancel</button>
                         </form>
-                        <div class="meeting-facts" id="meeting-facts">
-                          <div class="recording-tag-anchor">
-                            <button
-                              type="button"
-                              id="meeting-tag-btn"
-                              class="recording-tag-pill is-untagged"
-                              aria-haspopup="listbox"
-                              aria-expanded="false"
-                              aria-controls="meeting-tag-popover"
-                              title="Set recording tag"
-                            >
-                              <span class="recording-tag-dot" aria-hidden="true"></span>
-                              <span id="meeting-tag-btn-label">Add tag</span>
-                              <span class="recording-tag-caret" aria-hidden="true">▾</span>
-                            </button>
-                            <div
-                              id="meeting-tag-popover"
-                              class="recording-tag-popover"
-                              role="listbox"
-                              aria-label="Choose recording tag"
-                              hidden
-                            ></div>
-                          </div>
-                        </div>
                       </div>
-                      <div class="meeting-detail-actions" role="group" aria-label="Recording actions">
-                        <button
-                          type="button"
-                          id="ask-meeting-in-chat-btn"
-                          class="btn btn-secondary btn-small"
-                          title="Ask questions about this recording in Chat"
-                        >
-                          Ask in Chat
-                        </button>
-                        <button
-                          id="delete-meeting"
-                          class="btn btn-danger btn-small"
-                          title="Delete recording"
-                        >
-                          Delete
-                        </button>
+                      <div class="meeting-facts" id="meeting-facts">
+                        <div class="recording-tag-anchor">
+                          <button
+                            type="button"
+                            id="meeting-tag-btn"
+                            class="recording-tag-pill is-untagged"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-controls="meeting-tag-popover"
+                            title="Set recording tag"
+                          >
+                            <span class="recording-tag-dot" aria-hidden="true"></span>
+                            <span id="meeting-tag-btn-label">Add tag</span>
+                            <span class="recording-tag-caret" aria-hidden="true">▾</span>
+                          </button>
+                          <div
+                            id="meeting-tag-popover"
+                            class="recording-tag-popover"
+                            role="listbox"
+                            aria-label="Choose recording tag"
+                            hidden
+                          ></div>
+                        </div>
                       </div>
                     </div>
                   </header>
@@ -1584,29 +1568,46 @@
                     </div>
                   </div>
 
-                  <div class="history-detail-tabs" role="tablist" aria-label="Recording details">
-                    <button
-                      type="button"
-                      class="history-detail-tab-btn active"
-                      id="history-transcript-tab-btn"
-                      data-history-detail-tab="transcript"
-                      role="tab"
-                      aria-selected="true"
-                      aria-controls="history-transcript-panel"
-                    >
-                      Transcript
-                    </button>
-                    <button
-                      type="button"
-                      class="history-detail-tab-btn"
-                      id="history-summary-tab-btn"
-                      data-history-detail-tab="summary"
-                      role="tab"
-                      tabindex="-1" aria-selected="false"
-                      aria-controls="history-summary-panel"
-                    >
-                      Summary
-                    </button>
+                  <div class="history-detail-bar">
+                    <div class="history-detail-tabs" role="tablist" aria-label="Recording details">
+                      <button
+                        type="button"
+                        class="history-detail-tab-btn active"
+                        id="history-transcript-tab-btn"
+                        data-history-detail-tab="transcript"
+                        role="tab"
+                        aria-selected="true"
+                        aria-controls="history-transcript-panel"
+                      >
+                        Transcript
+                      </button>
+                      <button
+                        type="button"
+                        class="history-detail-tab-btn"
+                        id="history-summary-tab-btn"
+                        data-history-detail-tab="summary"
+                        role="tab"
+                        tabindex="-1" aria-selected="false"
+                        aria-controls="history-summary-panel"
+                      >
+                        Summary
+                      </button>
+                    </div>
+                    <div class="meeting-detail-actions" role="group" aria-label="Recording actions">
+                      <button id="copy-transcript-btn" class="btn btn-small" type="button" data-history-copy="transcript">Copy</button>
+                      <button id="copy-summary-btn" class="btn btn-small" type="button" data-history-copy="summary" disabled hidden>Copy</button>
+                      <button type="button" id="ask-meeting-in-chat-btn" class="btn btn-small" title="Ask questions about this recording in Chat">Ask in Chat</button>
+                      <button type="button" id="recording-menu-btn" class="btn btn-small recording-menu-btn" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="recording-menu">⋯</button>
+                      <div id="recording-menu" class="recording-menu" role="menu" aria-label="More actions" popover="manual">
+                        <button type="button" id="recording-menu-rename" role="menuitem" tabindex="-1">Rename</button>
+                        <button type="button" id="recording-menu-tag" role="menuitem" tabindex="-1">Add tag</button>
+                        <button id="save-meeting-transcript-btn" type="button" role="menuitem" tabindex="-1" title="Export transcript as TXT, MD, SRT, or VTT">Export transcript…</button>
+                        <button id="save-summary-btn" type="button" role="menuitem" tabindex="-1" disabled>Save summary…</button>
+                        <button id="regenerate-summary-btn" type="button" role="menuitem" tabindex="-1" disabled hidden>Regenerate summary</button>
+                        <div role="separator"></div>
+                        <button id="delete-meeting" type="button" role="menuitem" tabindex="-1" title="Delete recording">Delete</button>
+                      </div>
+                    </div>
                   </div>
 
                   <div class="history-detail-panels">
@@ -1616,20 +1617,7 @@
                       role="tabpanel"
                       aria-labelledby="history-transcript-tab-btn"
                     >
-                      <div class="history-detail-toolbar">
-                        <h3 class="history-panel-title">Transcript</h3>
-                        <div class="transcript-section-actions history-toolbar-actions">
-                          <div class="history-toolbar-group history-toolbar-processing">
-                            <button id="retry-transcription-btn" aria-describedby="retry-engine-note" class="btn btn-small btn-secondary" type="button" style="display: none;">Retry transcription</button>
-                            <button id="generate-summary-btn" class="btn btn-small btn-primary" type="button" disabled>Generate summary</button>
-                          </div>
-                          <div class="history-toolbar-group history-toolbar-export">
-                            <button id="copy-transcript-btn" class="btn btn-small" type="button">Copy</button>
-                            <button id="save-meeting-transcript-btn" class="btn btn-small" type="button" title="Export transcript as TXT, MD, SRT, or VTT">Export (TXT, MD, SRT, VTT)</button>
-                          </div>
-                        </div>
-                        <p id="retry-engine-note" role="status" class="setting-description" hidden></p>
-                      </div>
+                      <h3 class="history-panel-title">Transcript</h3>
                       <section id="history-speaker-bar" class="history-speaker-bar" aria-labelledby="history-speaker-heading" hidden>
                         <div class="history-speaker-header">
                           <h4 id="history-speaker-heading">Speakers</h4>
@@ -1637,8 +1625,8 @@
                           <span id="history-speaker-unnamed" class="history-speaker-unnamed" hidden></span>
                           <p id="history-speaker-status" class="speaker-save-status" role="status"></p>
                           <button type="button" id="history-speaker-toggle" class="btn btn-small history-speaker-toggle"
-                            aria-expanded="true" aria-controls="history-speaker-rows">
-                            <span class="history-speaker-toggle-label">Hide names</span>
+                            aria-expanded="false" aria-controls="history-speaker-rows">
+                            <span class="history-speaker-toggle-label">Name speakers</span>
                             <svg class="history-speaker-toggle-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                               <path d="M4 6l4 4 4-4"/>
                             </svg>
@@ -1650,6 +1638,11 @@
                         class="meeting-transcript"
                         id="meeting-transcript"
                       ></div>
+                      <!-- Where a missing transcript will stand. A kept one has its button in the menu. -->
+                      <div class="transcript-retry is-kept" id="transcript-retry">
+                        <button id="retry-transcription-btn" aria-describedby="retry-engine-note" class="btn btn-small btn-secondary" type="button" style="display: none;">Retry transcription</button>
+                        <p id="retry-engine-note" role="status" class="setting-description" hidden></p>
+                      </div>
                     </section>
 
                     <section
@@ -1659,22 +1652,11 @@
                       aria-labelledby="history-summary-tab-btn"
                       hidden
                     >
-                      <div class="history-detail-toolbar">
-                        <h3 class="history-panel-title">Summary</h3>
-                        <p id="summary-language-caption" class="history-language-meta" hidden>
-                          <span class="history-language-label"></span>
-                          <span class="history-language-value"></span>
-                        </p>
-                        <div class="transcript-section-actions history-toolbar-actions">
-                          <div class="history-toolbar-group history-toolbar-processing">
-                            <button id="regenerate-summary-btn" class="btn btn-small btn-primary" type="button" disabled>Generate summary</button>
-                          </div>
-                          <div class="history-toolbar-group history-toolbar-export">
-                            <button id="copy-summary-btn" class="btn btn-small" type="button" disabled>Copy</button>
-                            <button id="save-summary-btn" class="btn btn-small" type="button" disabled>Save</button>
-                          </div>
-                        </div>
-                      </div>
+                      <h3 class="history-panel-title">Summary</h3>
+                      <p id="summary-language-caption" class="history-language-meta" hidden>
+                        <span class="history-language-label"></span>
+                        <span class="history-language-value"></span>
+                      </p>
                       <div
                         id="summary-tag-mismatch-banner"
                         class="summary-tag-mismatch-banner"
@@ -1690,6 +1672,9 @@
                         >
                           Regenerate
                         </button>
+                      </div>
+                      <div class="summary-make">
+                        <button id="generate-summary-btn" class="btn btn-small btn-primary" type="button" disabled>Generate summary</button>
                       </div>
                       <div
                         class="meeting-summary markdown-body"

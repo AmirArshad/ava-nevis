@@ -399,30 +399,14 @@ select.device-select,
 
 .meeting-detail-header {
   position: relative;
-  padding: var(--space-4) var(--space-5);
-}
-
-.meeting-header-layout {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-  width: 100%;
+  padding: var(--space-3) var(--space-5);
 }
 
 .meeting-heading-copy {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.meeting-detail-actions {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: var(--space-2);
+  gap: 4px;
 }
 
 /* A sixth smaller than the 18px of the system face, because this face is wide. */
@@ -431,19 +415,12 @@ select.device-select,
 }
 
 .audio-player-section {
-  padding: var(--space-3) var(--space-5);
-  background: var(--surface-2);
-}
-
-.custom-audio-player {
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--r-xs);
+  padding: 6px var(--space-5);
 }
 
 .cap-play-btn {
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border: 1px solid var(--accent);
   border-radius: var(--r-xs);
   background: var(--accent);
@@ -460,11 +437,6 @@ select.device-select,
 
 .cap-track-fill {
   background: var(--accent);
-}
-
-.history-detail-tabs {
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-5) 0;
 }
 
 .history-detail-tab-btn.active {
@@ -787,8 +759,7 @@ select.device-select,
 
   .meeting-detail-header,
   .audio-player-section,
-  .history-detail-tabs,
-  .history-detail-toolbar,
+  .history-detail-bar,
   .history-speaker-bar {
     padding-left: var(--space-3);
     padding-right: var(--space-3);
@@ -796,19 +767,6 @@ select.device-select,
 
   .summary-tag-mismatch-banner {
     margin: 12px var(--space-3) 0;
-  }
-
-  .meeting-header-layout {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .meeting-detail-actions {
-    justify-content: flex-start;
-  }
-
-  .custom-audio-player {
-    gap: var(--space-2);
   }
 
   .cap-volume {

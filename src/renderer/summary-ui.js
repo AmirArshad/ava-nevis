@@ -195,12 +195,32 @@ function updateSummaryActionState() {
     }
   });
 
+  updateSummaryButtonPlaces();
   const generateButton = document.getElementById('regenerate-summary-btn');
   if (!generateButton) return;
   const label = hasSummary ? 'Regenerate summary' : 'Generate summary';
   // While a summary is written the button says Cancel, and gets this label back afterwards.
   if (generateButton.dataset.originalLabel) generateButton.dataset.originalLabel = label;
   else generateButton.textContent = label;
+}
+
+/**
+ * "Generate summary" stands where a missing summary will be, and is the Cancel there while this recording gets one,
+ * also over an old one. "Regenerate summary" is in the menu, for a summary that is there.
+ */
+function updateSummaryButtonPlaces() {
+  const summaryEl = document.getElementById('meeting-summary');
+  const generate = document.getElementById('generate-summary-btn');
+  const regenerate = document.getElementById('regenerate-summary-btn');
+  if (!summaryEl || !generate || !regenerate) return;
+  const hasSummary = Boolean(summaryEl.dataset?.markdown?.trim());
+  const runningHere = Boolean(summaryGenerationMeetingId) && String(summaryGenerationMeetingId) === String(currentMeetingId);
+  const hidden = hasSummary && !runningHere;
+  if (hidden && !generate.hidden && document.activeElement === generate) {
+    document.getElementById('history-summary-tab-btn').focus({ preventScroll: true });
+  }
+  generate.hidden = hidden;
+  regenerate.hidden = !hasSummary || Boolean(summaryGenerationMeetingId);
 }
 
 function getSummaryButtonMeetingId(button) {
@@ -272,9 +292,11 @@ function updateSummaryGenerationButtons() {
       restoreSummaryGenerationButton(button);
     }
     applySummaryActionAvailability();
+    updateSummaryButtonPlaces();
     return;
   }
 
+  updateSummaryButtonPlaces();
   for (const button of getSummaryGenerationButtons()) {
     if (!button.dataset.originalLabel) {
       button.dataset.originalLabel = button.textContent;

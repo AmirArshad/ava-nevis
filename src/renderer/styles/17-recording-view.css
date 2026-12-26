@@ -38,6 +38,21 @@
   min-height: 0;
 }
 
+/* The title, or the field that renames it, and on Home the way to History at the end of the line. */
+.meeting-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.meeting-title-line > .open-in-history {
+  flex: none;
+  align-self: center;
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+}
+
 .home-recording-back,
 .open-in-history {
   align-self: flex-start;
@@ -82,5 +97,333 @@
 
   .home-recording-back {
     display: block;
+  }
+}
+
+/* The line of the tabs: the tabs at the start, and at the end Copy, Ask in Chat and the menu. */
+.history-detail-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.history-detail-bar > .history-detail-tabs {
+  align-self: flex-end;
+  padding-top: var(--space-1);
+}
+
+.history-detail-bar .history-detail-tab-btn {
+  height: 32px;
+  padding-block: 0;
+}
+
+.meeting-detail-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  margin: 0 0 2px auto;
+}
+
+.meeting-detail-actions > .btn {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.meeting-detail-actions > [hidden] {
+  display: none;
+}
+
+.meeting-detail-actions > .recording-menu-btn {
+  min-width: 30px;
+  padding: 0 6px;
+  font-size: 15px;
+}
+
+/* Drawn above the page, at the place its script gives it, so no pane cuts it off. */
+.recording-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  min-width: 200px;
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-3);
+}
+
+.recording-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The items are the buttons that do the work, so this goes over the looks they have elsewhere. */
+#recording-menu > [role="menuitem"] {
+  flex: none;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  font: 12.5px/1.3 var(--font-sans);
+  text-align: start;
+  transform: none;
+  cursor: pointer;
+}
+
+#recording-menu > [role="menuitem"]:is(:hover, :focus) {
+  background: var(--surface-4);
+  outline: none;
+}
+
+#recording-menu > #delete-meeting {
+  color: var(--crimson);
+}
+
+/* What is not possible for this recording is not shown. */
+#recording-menu > [role="menuitem"]:is(:disabled, [hidden]) {
+  display: none !important;
+}
+
+.recording-menu > [role="separator"] {
+  flex: none;
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--hairline);
+}
+
+/* "Generate summary", and its Cancel: under the sentence that says there is none, above a summary that is made again. */
+.summary-make {
+  display: flex;
+  justify-content: center;
+  flex: none;
+  padding: var(--space-2) var(--space-5);
+}
+
+.summary-make:has(> [hidden]) {
+  display: none;
+}
+
+.summary-section:has(> .meeting-summary.is-empty) > .summary-make {
+  order: 1;
+  padding-bottom: var(--space-5);
+}
+
+.summary-section > .meeting-summary.is-empty {
+  flex: 0 1 auto;
+  padding-bottom: var(--space-2);
+}
+
+.summary-make .btn,
+.transcript-retry .btn {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.summary-make .btn-primary,
+.transcript-retry .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: none;
+  color: var(--surface-0);
+}
+
+.summary-make .btn-primary:hover:not(:disabled),
+.transcript-retry .btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  box-shadow: none;
+  color: var(--surface-0);
+  transform: none;
+}
+
+@media (pointer: coarse) {
+  .meeting-detail-actions > .btn,
+  .summary-make .btn,
+  .transcript-retry .btn,
+  #recording-menu > [role="menuitem"] {
+    min-height: 44px;
+  }
+}
+
+/* The engine of a transcription, and the button for it where there is no transcript yet. */
+.transcript-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  padding: 0 var(--space-5);
+  text-align: center;
+}
+
+.transcript-retry > #retry-transcription-btn {
+  margin-block: var(--space-2);
+}
+
+.transcript-retry > #retry-engine-note {
+  margin: 0 0 var(--space-2);
+}
+
+.transcript-retry > #retry-engine-note[hidden] {
+  display: none;
+}
+
+/* Over a transcript that was kept, above the speakers. */
+.transcript-retry.is-kept {
+  order: -1;
+  align-items: flex-start;
+  text-align: start;
+}
+
+.transcript-retry.is-kept > #retry-engine-note {
+  margin-block: var(--space-2);
+}
+
+.transcript-section.is-missing-transcript > .meeting-transcript {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding-bottom: var(--space-2);
+}
+
+/* Transcribing again is offered in History only. */
+.home-recording .transcript-retry.is-kept,
+.home-recording #recording-menu > #retry-transcription-btn {
+  display: none !important;
+}
+
+.audio-player-section .follow-playback-btn {
+  flex: none;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  color: var(--accent-strong);
+}
+
+.follow-playback-btn[hidden] {
+  display: none;
+}
+
+/* A narrow pane: less space around, so that each line stays one line. */
+@container history-detail (max-width: 519px) {
+  .meeting-detail-header,
+  .audio-player-section,
+  .history-detail-bar,
+  #history-speaker-bar,
+  .history-language-meta,
+  .summary-make,
+  .transcript-retry {
+    padding-inline: var(--space-3);
+  }
+
+  .history-detail-bar {
+    gap: var(--space-1);
+  }
+
+  .history-detail-bar > .history-detail-tabs {
+    gap: 2px;
+  }
+
+  .history-detail-bar .history-detail-tab-btn {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+
+  .meeting-detail-actions {
+    gap: var(--space-1);
+  }
+
+  .meeting-detail-actions > .btn {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+
+  .meeting-detail-actions > .recording-menu-btn {
+    min-width: 26px;
+    font-size: 14px;
+  }
+
+  .custom-audio-player {
+    gap: var(--space-1);
+  }
+
+  .cap-volume-icon {
+    display: none;
+  }
+
+  .custom-audio-player .cap-volume-slider {
+    width: 40px;
+  }
+
+  .cap-track {
+    min-width: 40px;
+  }
+
+  .cap-time {
+    min-width: 30px;
+  }
+
+  .custom-audio-player .cap-speed {
+    width: 58px;
+    padding: 0 18px 0 6px;
+    background-position: calc(100% - 11px) center, calc(100% - 6px) center;
+  }
+
+  .history-speaker-toggle-chevron {
+    display: none;
+  }
+
+  /* Only the arrow is seen. The words stay in the button, so it keeps its name. */
+  .audio-player-section .follow-playback-btn {
+    width: 26px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .follow-playback-btn::before {
+    content: "\2193";
+    font-size: 14px;
+  }
+}
+
+/* The narrowest pane: the player still fits in its line, and the chips get the room of "2 unnamed". */
+@container history-detail (max-width: 399px) {
+  .cap-step-btn {
+    width: 22px;
+  }
+
+  .custom-audio-player .cap-volume-slider {
+    width: 32px;
+  }
+
+  .cap-track {
+    min-width: 30px;
+  }
+
+  .history-speaker-unnamed {
+    display: none;
+  }
+
+  /* "Follow playback" takes the place of the volume while it is offered, so the line stays one line. */
+  .audio-player-section:has(.follow-playback-btn:not([hidden])) .cap-volume {
+    display: none;
   }
 }

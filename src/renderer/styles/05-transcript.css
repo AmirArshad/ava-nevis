@@ -17,22 +17,6 @@
   min-width: 0;
 }
 
-.history-detail-toolbar {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: 16px;
-  row-gap: 8px;
-  flex-shrink: 0;
-  min-width: 0;
-  max-width: 100%;
-  padding: 12px 24px;
-  background: var(--surface-1);
-  border-bottom: 1px solid var(--hairline);
-}
-
 .history-panel-title {
   position: absolute;
   width: 1px;
@@ -52,10 +36,10 @@
   align-items: baseline;
   column-gap: 0.35em;
   row-gap: 2px;
-  flex: 1 1 auto;
+  flex: none;
   min-width: 0;
-  max-width: 100%;
   margin: 0;
+  padding: var(--space-2) var(--space-5) 0;
   color: var(--text-secondary);
   font-size: 12.5px;
   font-weight: 500;
@@ -64,108 +48,15 @@
   cursor: default;
 }
 
+.history-language-meta[hidden] {
+  display: none;
+}
+
 .history-language-value {
   min-width: 0;
   color: var(--text-primary);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.history-toolbar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  margin-left: auto;
-}
-
-.history-toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.history-detail-toolbar [hidden] {
-  display: none !important;
-}
-
-.history-detail-toolbar .btn {
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: 0 12px;
-  font-size: 13px;
-  line-height: 1.2;
-}
-
-.history-detail-toolbar .btn-primary {
-  background: var(--accent);
-  color: var(--surface-0);
-  border-color: var(--accent);
-  box-shadow: none;
-}
-
-.history-detail-toolbar .btn-primary:hover:not(:disabled) {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
-  color: var(--surface-0);
-  box-shadow: none;
-  transform: none;
-}
-
-.history-detail-toolbar .summary-generation-active:hover:not(:disabled)::before,
-.history-detail-toolbar .summary-generation-active:hover:not(:disabled)::after {
-  font-size: 13px;
-  line-height: 1.2;
-}
-
-@container history-detail (max-width: 759px) {
-  .history-language-meta {
-    flex: 1 1 100%;
-  }
-
-  .history-toolbar-actions {
-    flex: 1 1 100%;
-    align-items: flex-start;
-    justify-content: flex-start;
-    margin-left: 0;
-  }
-
-  .history-toolbar-processing {
-    flex: 1 1 0;
-  }
-
-  .history-toolbar-export {
-    flex: 0 0 auto;
-    margin-left: auto;
-  }
-}
-
-@container history-detail (max-width: 519px) {
-  .history-toolbar-actions {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .history-toolbar-processing,
-  .history-toolbar-export {
-    flex: 0 1 auto;
-    width: 100%;
-    margin-left: 0;
-    justify-content: flex-start;
-  }
-}
-
-@media (pointer: coarse) {
-  .history-detail-toolbar .btn {
-    min-height: 44px;
-  }
 }
 
 .meeting-transcript {
@@ -398,7 +289,7 @@ button.history-transcript-speaker:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  padding: 6px 24px;
+  padding: 4px var(--space-5);
   background: var(--surface-1);
   border-bottom: 1px solid var(--hairline-soft);
 }
@@ -448,10 +339,14 @@ button.history-transcript-speaker:hover {
   box-sizing: border-box;
   min-width: 0;
   flex: 0 1 auto;
-  /* Three lines of chips. More scroll here, so that the transcript keeps its room. The padding is for the focus ring. */
-  max-height: 96px;
+  /* One line of chips. More are reached by scrolling sideways. The padding is for the focus ring. */
+  flex-wrap: nowrap;
   padding: 2px 4px;
-  overflow: hidden auto;
+  overflow: auto hidden;
+}
+
+#history-speaker-chips::-webkit-scrollbar {
+  height: 4px;
 }
 
 #history-speaker-chips .history-speaker-chip {
@@ -693,11 +588,6 @@ button.history-transcript-speaker:hover {
     padding-inline: 16px;
   }
 
-  /* The page scrolls here, so nothing is gained by a second scrollbar. */
-  #history-speaker-chips {
-    max-height: none;
-  }
-
   #history-speaker-rows {
     grid-template-columns: minmax(0, 1fr);
     max-height: 72px;
@@ -720,7 +610,7 @@ button.history-transcript-speaker:hover {
   min-width: 128px;
 }
 
-.history-detail-toolbar .btn-primary.summary-generation-active:hover:not(:disabled) {
+.summary-make .btn-primary.summary-generation-active:hover:not(:disabled) {
   color: #ff6b6f;
   border-color: rgba(223, 107, 107, 0.42);
   background: var(--crimson-soft);
@@ -749,7 +639,7 @@ button.history-transcript-speaker:hover {
   font-size: 12px;
 }
 
-.history-detail-toolbar .summary-generation-active:not(.is-cancelling) {
+.summary-make .summary-generation-active:not(.is-cancelling) {
   pointer-events: auto;
 }
 

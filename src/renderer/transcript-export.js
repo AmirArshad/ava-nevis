@@ -541,6 +541,6 @@ async function openTranscriptExportForMeeting(meetingId, { isWanted = () => true
     suggestedName: loaded.title || findMeetingById(meetingId)?.title || 'Transcript',
     content: loaded.transcript,
     meeting: loaded,
-    triggerElement: document.getElementById('save-meeting-transcript-btn'),
+    triggerElement: document.getElementById('recording-menu-btn'),
   });
 }

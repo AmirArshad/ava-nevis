@@ -25,7 +25,7 @@ function setupRecordingView() {
   link.className = 'open-in-history';
   link.textContent = 'Open in History';
   link.addEventListener('click', showOpenRecordingInHistory);
-  document.getElementById('meeting-title-row').after(link);
+  document.querySelector('.meeting-title-line').append(link);
 
   document.addEventListener('keydown', closeRecordingOnEscape);
   recordingView.panes = { history: document.querySelector('.history-content'), record: pane };
@@ -125,6 +125,7 @@ async function closeRecording() {
 /** Takes the open recording out of the page, after it was closed or deleted. */
 function forgetOpenRecording() {
   closeActiveTagPopover();
+  closeRecordingMenu();
   setMeetingAudioSource(null);
   setRecordingViewOpen(false);
   currentMeetingId = null;

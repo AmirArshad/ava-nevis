@@ -30,6 +30,13 @@ const tools = {
     await until(() => String(currentMeetingId) === id
       && document.querySelectorAll('.history-transcript-segment').length > 0, `the text of ${id}`);
   },
+  /** For a recording that has no transcript, or has one and waits for another. */
+  openWithoutSegments: async function openWithoutSegments(id) {
+    document.querySelector(`.meeting-item[data-id="${id}"] .meeting-info`).click();
+    await until(() => String(currentMeetingId) === id
+      && !document.getElementById('meeting-transcript').textContent.includes('Loading'), `the pane of ${id}`);
+    await pause(60);
+  },
   /** Presses the row of Home the way a keyboard does. */
   openOnHome: async function openOnHome(id) {
     const row = document.querySelector(`.activity-row[data-meeting-id="${id}"] .activity-row-open`);
@@ -56,6 +63,32 @@ const tools = {
     return [...document.querySelectorAll('#meeting-details :is(button, select, input, [role="slider"])')]
       .filter((element) => element.checkVisibility({ visibilityProperty: true }) && !element.closest('#meeting-transcript, .speaker-row'))
       .map((element) => (element.getAttribute('aria-label') || element.textContent).replace(/\s+/g, ' ').trim());
+  },
+  menuButton: function menuButton() { return document.getElementById('recording-menu-btn'); },
+  /** The names of what the open menu offers. */
+  menuItems: function menuItems() {
+    return [...document.querySelectorAll('#recording-menu [role="menuitem"]')]
+      .filter((element) => element.checkVisibility({ visibilityProperty: true }))
+      .map((element) => element.textContent.trim());
+  },
+  chooseFromMenu: function chooseFromMenu(name) {
+    menuButton().focus();
+    menuButton().click();
+    const item = [...document.querySelectorAll('#recording-menu [role="menuitem"]')]
+      .find((element) => element.textContent.trim() === name && element.checkVisibility());
+    if (!item) throw new Error(`Not in the menu: ${name} (${menuItems().join(', ')})`);
+    item.click();
+  },
+  /** What the open recording offers on each tab: what stands openly, and what is in the menu. */
+  lookAtBothTabs: function lookAtBothTabs() {
+    return Object.fromEntries(['transcript', 'summary'].map((tab) => {
+      document.getElementById(`history-${tab}-tab-btn`).click();
+      const open = offered();
+      menuButton().click();
+      const menu = menuItems();
+      menuButton().click();
+      return [tab, { open, menu }];
+    }));
   },
   callsOf: function callsOf(...names) {
     return window.__recordingView.calls.filter(([name]) => names.includes(name));
@@ -143,6 +176,7 @@ async function renaming() {
 async function namingSpeakers() {
   await goTo('history');
   await openRecording('r2');
+  document.getElementById('history-speaker-toggle').click();
   const field = document.getElementById('history-speaker-name-Speaker-1');
   const toneBefore = document.querySelector('#meeting-transcript [data-speaker-key="Speaker 1"]').className;
   field.focus();
@@ -177,14 +211,165 @@ async function makingASummary() {
 }
 
 async function whatItOffers() {
+  // A recording that kept its transcript when the next transcription of it failed.
+  Object.assign(window.__recordingView.library.get('r4'), { transcriptionStatus: 'failed', transcriptionError: 'boom' });
+  await loadMeetingHistory();
+  const seenBy = {};
+  for (const id of ['r1', 'r2', 'r3', 'r4']) {
+    await goTo('history');
+    await openWithoutSegments(id);
+    const inHistory = lookAtBothTabs();
+    await goTo('record');
+    seenBy[id] = { inHistory, onHome: lookAtBothTabs() };
+  }
+  return seenBy;
+}
+
+/** The menu without a pointer: open, move, leave; and on Home the next Escape closes the recording. */
+async function menuByKeyboard() {
+  await openOnHome('r2');
+  const button = menuButton();
+  const list = document.getElementById('recording-menu');
+  const open = () => list.matches(':popover-open');
+  const focused = () => document.activeElement.textContent.trim();
+  const opensWith = ['Enter', ' ', 'ArrowDown'].map((key) => {
+    button.focus();
+    press(key);
+    const result = [open(), focused(), button.getAttribute('aria-expanded')];
+    press('Escape');
+    return result;
+  });
+  button.focus();
+  press('Enter');
+  const moves = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowUp', 'Home', 'End']
+    .map((key) => { press(key); return focused(); });
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  let reached = 0;
+  const count = () => { reached += 1; };
+  document.addEventListener('keydown', count);
+  document.activeElement.dispatchEvent(escape);
+  document.removeEventListener('keydown', count);
+  const escaped = {
+    open: open(), focus: document.activeElement === button, prevented: escape.defaultPrevented, reached, recording: currentMeetingId,
+  };
+  button.click();
+  press('Tab');
+  const tabbed = { open: open(), focus: document.activeElement === button };
+  button.click();
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  const clickedOutside = open();
+  button.click();
+  await goTo('history');
+  const afterPage = open();
+  button.click();
+  await openRecording('r1');
+  const afterRecording = open();
+  await goTo('record');
+  button.focus();
+  press('Escape');
+  await until(() => currentMeetingId === null, 'the end of the recording');
+  return { opensWith, moves, escaped, tabbed, clickedOutside, afterPage, afterRecording };
+}
+
+async function renameAndTagFromTheMenu() {
+  await openOnHome('r2');
+  chooseFromMenu('Rename');
+  const input = document.getElementById('meeting-title-input');
+  await until(() => document.activeElement === input, 'the focus in the title');
+  const renaming = [seen('meeting-title-input'), input.value, document.getElementById('recording-menu').matches(':popover-open')];
+  document.getElementById('meeting-title-cancel').click();
+  chooseFromMenu('Add tag');
+  const popover = document.getElementById('meeting-tag-popover');
+  await until(() => !popover.hidden && popover.contains(document.activeElement), 'the tags');
+  document.activeElement.click();
+  await until(() => window.__recordingView.library.get('r2').tag, 'the tag');
+  await pause(60);
+  const focus = document.activeElement.id;
+  menuButton().click();
+  const items = menuItems();
+  return { renaming, focus, second: items[1] };
+}
+
+/** A question or a window that is closed without an answer gives the focus back to the menu button. */
+async function closedQuestions() {
+  await openOnHome('r2');
+  chooseFromMenu('Delete');
+  const question = await until(() => document.querySelector('.question-dialog'), 'the question');
+  question.querySelector('button').click();
+  await pause(60);
+  const afterDelete = document.activeElement.id;
+  chooseFromMenu('Export transcript…');
+  const cancel = () => document.getElementById('transcript-export-cancel');
+  await until(() => seen('transcript-export-cancel'), 'the export window');
+  cancel().click();
+  await pause(60);
+  return { afterDelete, afterExport: document.activeElement.id, kept: window.__recordingView.library.has('r2') };
+}
+
+async function copyingTheOpenTab() {
+  const copied = [];
+  navigator.clipboard.writeText = async (text) => { copied.push(text); };
+  await openOnHome('r1');
+  const press1 = () => [...document.querySelectorAll('#meeting-details button')]
+    .filter((button) => button.textContent.trim() === 'Copy' && button.checkVisibility());
+  const counts = [];
+  for (const tab of ['summary', 'transcript']) {
+    document.getElementById(`history-${tab}-tab-btn`).click();
+    counts.push(press1().length);
+    press1()[0].click();
+    await pause(30);
+  }
+  return { counts, summary: copied[0].includes('Plant the hedge'), transcript: copied[1].includes('Line 1 about the garden') };
+}
+
+async function openingTheNames() {
+  await openOnHome('r2');
+  const toggle = document.getElementById('history-speaker-toggle');
+  const look = () => [seen('history-speaker-rows'), toggle.textContent.trim(), toggle.getAttribute('aria-expanded')];
+  const closed = look();
+  toggle.click();
+  const open = look();
+  await goTo('history');
+  await goTo('record');
+  const kept = look();
+  toggle.click();
+  return { closed, open, kept, again: look() };
+}
+
+async function retryingFromTheMenu() {
+  Object.assign(window.__recordingView.library.get('r4'), { transcriptionStatus: 'failed', transcriptionError: 'boom' });
+  await loadMeetingHistory();
+  await goTo('history');
+  await openWithoutSegments('r4');
+  document.getElementById('history-summary-tab-btn').click();
+  chooseFromMenu('Retry transcription');
+  await until(() => callsOf('retryTranscription').length, 'the retry');
+  const note = document.getElementById('retry-engine-note');
+  const shown = [seen('history-transcript-panel'), seen('retry-engine-note'), note.textContent];
+  menuButton().click();
+  return { shown, menu: menuItems(), focus: document.activeElement.textContent.trim() };
+}
+
+/** While an old summary is made again, the Summary tab has a Cancel. */
+async function regeneratingFromTheMenu() {
   await goTo('history');
   await openRecording('r1');
-  const [always, transcript] = [offered(), []];
-  transcript.push(...always.splice(always.indexOf('Summary') + 1));
-  document.getElementById('history-summary-tab-btn').click();
-  const summary = offered().slice(always.length);
-  await goTo('record');
-  return { always, transcript, summary, onHome: offered() };
+  const generate = document.getElementById('generate-summary-btn');
+  const before = seen('generate-summary-btn');
+  chooseFromMenu('Regenerate summary');
+  const modal = await until(() => [...document.querySelectorAll('.modal-overlay:not(.hidden)')]
+    .find((element) => element.querySelector('form, button[type="submit"]')), 'the question before a summary');
+  const asked = [seen('history-summary-panel'), seen('generate-summary-btn'), generate.textContent];
+  modal.querySelector('button[type="submit"]').click();
+  await until(() => window.__recordingView.summary, 'the start of the summary');
+  const running = [seen('generate-summary-btn'), generate.textContent, generate.disabled];
+  menuButton().click();
+  const menu = menuItems();
+  menuButton().click();
+  generate.focus();
+  window.__recordingView.summary('The beds come first.');
+  await until(() => !document.querySelector('.summary-generation-active'), 'the end of the summary');
+  return { before, asked, running, menu, after: seen('generate-summary-btn'), focus: document.activeElement.id };
 }
 
 /** Opens from the list of Home, goes to History and back, and closes again. */
@@ -237,7 +422,7 @@ async function deletingOnHome() {
   const audio = document.getElementById('audio-player');
   document.getElementById('cap-play-btn').click();
   await until(() => audio.currentTime > 0.3, 'the sound');
-  document.getElementById('delete-meeting').click();
+  chooseFromMenu('Delete');
   const ask = await until(() => document.querySelector('.question-dialog'), 'the question');
   [...ask.querySelectorAll('button')].at(-1).click();
   await until(() => !window.__recordingView.library.has('r2'), 'the delete');
@@ -284,6 +469,7 @@ async function summaryAfterClosing() {
 }
 
 module.exports = {
-  whatItOffers, openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
+  whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
+  openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

@@ -588,12 +588,7 @@
     min-height: 220px;
   }
 
-  .history-detail-tabs {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .history-detail-toolbar {
+  .history-detail-bar {
     padding-left: 14px;
     padding-right: 14px;
   }

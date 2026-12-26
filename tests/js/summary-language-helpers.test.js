@@ -365,6 +365,7 @@ test('History speaker blur and Escape respect the latest committed field state',
     contains: (element) => [...fields.values()].includes(element),
   });
   context.renderHistorySpeakers(meeting, [{ speaker: 'Speaker 1', text: 'Hello' }]);
+  context.setHistorySpeakersExpanded(true); // Closed until the person asks for the names.
   const field = fields.get('Speaker 1');
   const keydown = (key) => field.dispatchEvent(Object.assign(new Event('keydown'), { key }));
   context.document.activeElement = field;
@@ -372,7 +373,7 @@ test('History speaker blur and Escape respect the latest committed field state',
   keydown('Enter');
   await new Promise(setImmediate);
   assert.equal(context.historySpeakers.requestedNames.get('Speaker 1'), 'Alice');
-  assert.deepEqual(expanded, [true]);
+  assert.deepEqual(expanded, [false, true]);
 
   field.value = 'Discard this draft';
   keydown('Escape');
@@ -381,7 +382,7 @@ test('History speaker blur and Escape respect the latest committed field state',
   context.document.activeElement = outside;
   nodes.rows.dispatchEvent(Object.assign(new Event('focusout'), { relatedTarget: outside }));
   field.dispatchEvent(Object.assign(new Event('blur'), { relatedTarget: outside }));
-  assert.deepEqual(expanded, [true, false]);
+  assert.deepEqual(expanded, [false, true, false]);
   assert.equal(requests.length, 1);
 });
 
@@ -583,6 +584,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       stopSpeakerPreview: () => { stopped = true; },
       setMeetingAudioSource: () => { audioSourceCleared = true; },
       closeActiveTagPopover() {},
+      closeRecordingMenu() {},
       recordingView: { panes: null },
     }, deleteMethod, 'forgetOpenRecording', 'setRecordingViewOpen', 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
     'whileDeleting', 'deleteAgreedMeetings');

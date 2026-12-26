@@ -114,6 +114,7 @@ const APP_SCRIPTS = [
   'recording-facts.js',
   'history-detail.js',
   'recording-view.js',
+  'recording-menu.js',
   'navigation.js',
   'home-prompts.js',
   'settings-tab.js',

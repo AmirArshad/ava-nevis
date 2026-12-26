@@ -88,7 +88,6 @@ function holdsTranscriptStill(box, distance, frame) {
 function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   const { buildTimeline, segmentAt, stepFrom } = window.transcriptFollowHelpers;
   const box = document.getElementById('meeting-transcript');
-  const tabs = document.querySelector('.history-detail-tabs');
   const NOTHING = buildTimeline([]);
 
   let timeline = NOTHING;
@@ -105,12 +104,13 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   const next = buildSegmentStepButton('next-segment', 'Next segment', 'M16 5h2v14h-2zM5 5v14l10-7z');
   controls.insertBefore(previous, playButton);
   controls.insertBefore(next, timeLabel);
-  // Next to the tab list and not in it, because a tab list holds only tabs.
+  // In the line of the player. In a narrow pane only its arrow shows; the name stays.
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn-small follow-playback-btn';
   button.textContent = 'Follow playback';
-  tabs.parentElement?.insertBefore(button, tabs.nextElementSibling);
+  button.title = 'Follow playback';
+  controls.parentElement?.insertBefore(button, controls.nextElementSibling);
 
   const narrow = window.matchMedia('(max-width: 900px)');
   const showControls = () => {

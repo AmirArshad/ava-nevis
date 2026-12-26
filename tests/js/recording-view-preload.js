@@ -63,6 +63,8 @@ const answers = {
     if (speakerNames) meeting.ai.diarization.speakerNames = { ...meeting.ai.diarization.speakerNames, ...speakerNames };
     return copy(meeting);
   },
+  // Never ends, so that what the page shows while it runs can be looked at.
+  retryTranscription: () => new Promise(() => {}),
   deleteMeeting: async (id) => { library.delete(String(id)); return { success: true }; },
   getAiAddonStatus: async () => ({ features: { summary: MODEL }, summaryLibrary: { defaultModelId: MODEL.modelId, models: [MODEL] } }),
   generateSummary: (options) => new Promise((resolve) => {

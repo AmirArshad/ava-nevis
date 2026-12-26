@@ -103,11 +103,6 @@
     return patch;
   }
 
-  function getDefaultHistorySpeakersExpanded(meeting, samples) {
-    const list = Array.isArray(samples) ? samples : [];
-    return list.length >= 1 && list.length <= 2 && hasUnnamedSpeakers(meeting, list);
-  }
-
   /** Says which name was not saved, for a panel that is no longer there to show it. */
   function describeLostSpeakerName({ speaker, name, recordingTitle }) {
     const where = recordingTitle ? `${speaker} in “${recordingTitle}”` : speaker;
@@ -124,6 +119,5 @@
     hasUnnamedSpeakers,
     normalizeSpeakerName,
     diffSpeakerNames,
-    getDefaultHistorySpeakersExpanded,
   };
 }));

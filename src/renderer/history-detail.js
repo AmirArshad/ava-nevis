@@ -15,6 +15,11 @@ function activateHistoryDetailTab(targetTab) {
     button.tabIndex = isActive ? 0 : -1;
   });
 
+  // One Copy stands beside the tabs: the one of the open tab.
+  document.querySelectorAll('[data-history-copy]').forEach((button) => {
+    button.hidden = button.dataset.historyCopy !== activeHistoryDetailTab;
+  });
+
   document.querySelectorAll('.history-detail-panel').forEach((panel) => {
     const isActive = panel.id === `history-${activeHistoryDetailTab}-panel`;
     panel.classList.toggle('active', isActive);
@@ -225,6 +230,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
 
   // Show meeting details
   closeActiveTagPopover({ restoreFocus: false });
+  if (typeof closeRecordingMenu === 'function') closeRecordingMenu();
   const meetingTitleEl = document.getElementById('meeting-title');
   meetingTitleEl.setAttribute('dir', 'auto');
   meetingTitleEl.textContent = meeting.title;
@@ -817,6 +823,11 @@ function syncMeetingInList(updatedMeeting) {
 function applyHistoryRetryButtonState(retryBtn, meeting) {
   if (!retryBtn) return;
   const retryable = isMeetingTranscriptionRetryable(meeting);
+  if (typeof placeRetryButton === 'function') {
+    // A row of the list comes without its text, so the text on the page counts too.
+    const kept = hasMeetingTranscript(meeting) || Boolean(document.getElementById('meeting-transcript')?.dataset.markdown);
+    placeRetryButton(retryBtn, !retryable || kept);
+  }
   const retry = retryable ? getMeetingRetry(meeting) : { available: false };
   const audioOnly = typeof isAudioOnlyMeeting === 'function'
     && (isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || '')));
@@ -904,6 +915,12 @@ async function retryMeetingTranscription() {
   } else if (retryBtn) {
     retryBtn.disabled = true;
     retryBtn.textContent = 'Transcribing…';
+    // In the menu nobody sees the button, so the line above the transcript says that it runs.
+    const note = document.getElementById('retry-engine-note');
+    if (note && retryBtn.getAttribute?.('role') === 'menuitem') {
+      note.textContent = 'Transcribing…';
+      note.hidden = false;
+    }
   }
   addLog(`Transcribing ${meeting.title}${first ? '' : ' again'}${describeRetryRun(retry)}`);
 

@@ -225,9 +225,9 @@ function setHistorySpeakersExpanded(expanded, options = {}) {
     ? toggle.querySelector('.history-speaker-toggle-label')
     : null;
   if (toggleLabel) {
-    toggleLabel.textContent = nextExpanded ? 'Hide names' : 'Edit names';
+    toggleLabel.textContent = nextExpanded ? 'Hide names' : 'Name speakers';
   } else {
-    toggle.textContent = nextExpanded ? 'Hide names' : 'Edit names';
+    toggle.textContent = nextExpanded ? 'Hide names' : 'Name speakers';
   }
 
   const unnamedCount = historySpeakers.samples.filter(({ speaker }) => !normalizeSpeakerName(historySpeakers.names[speaker])).length;
@@ -426,9 +426,7 @@ function renderHistorySpeakers(meeting, segments) {
     initialExpanded = savedChoice.expanded;
   } else {
     renderHistorySpeakers._lastChoice = null;
-    initialExpanded = typeof getDefaultHistorySpeakersExpanded === 'function'
-      ? getDefaultHistorySpeakersExpanded(meeting, samples)
-      : (samples.length <= 2 && hasUnnamedSpeakers(meeting, samples));
+    initialExpanded = false;
   }
   setHistorySpeakersExpanded(initialExpanded);
 }
