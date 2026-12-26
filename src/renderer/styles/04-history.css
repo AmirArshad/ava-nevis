@@ -392,6 +392,62 @@
   margin-top: 12px;
 }
 
+/* The way in, directly under the search of History. */
+.recently-deleted-link {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-soft);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recently-deleted-link:hover {
+  background: var(--surface-2);
+}
+
+.recently-deleted-link.selected {
+  background: var(--accent-soft);
+}
+
+/* The sidebar cuts off what stands outside it. */
+.recently-deleted-link:focus-visible {
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
+.recently-deleted-link-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.recently-deleted-link-title,
+.recently-deleted-link-facts {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.recently-deleted-link-title {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.recently-deleted-link-facts {
+  color: var(--text-tertiary);
+}
+
+.recently-deleted-chevron {
+  flex: none;
+}
+
 .recently-deleted-back {
   display: none;
   margin: 0 0 8px -11px;

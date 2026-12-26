@@ -64,6 +64,12 @@ async function open({
   };
   byId('history-tab').classList.add('active');
   document.dispatchEvent = () => true;
+  const sidebar = document.createElement('div');
+  const search = document.createElement('div');
+  search.className = 'sidebar-search';
+  search.append(byId('meeting-search'));
+  sidebar.append(search, byId('history-tag-filter-bar'), byId('selection-toolbar'), byId('meeting-list'));
+  byId('history-tab').append(sidebar);
   document.querySelectorAll = (selector) => byId('meeting-list').querySelectorAll(selector);
   Object.assign(byId('audio-player'), { load() {}, pause() {} });
   await page.loadMeetingHistory();
@@ -73,7 +79,8 @@ async function open({
   const buttons = (label) => all('button').filter((item) => item.textContent === label && !item.hidden);
   const dialog = () => document.body.querySelector('.question-dialog');
   const opened = {
-    ...loaded, main, pane, all, dialog,
+    ...loaded, main, pane, all, dialog, sidebar,
+    historyRow: () => sidebar.querySelector('.recently-deleted-link'),
     view: () => pane.querySelector('.recently-deleted'),
     titles: () => all('.recently-deleted-title').map((item) => item.textContent),
     facts: () => all('.recently-deleted-facts').map((item) => item.textContent),

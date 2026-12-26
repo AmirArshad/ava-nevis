@@ -7,10 +7,11 @@ const RECENTLY_DELETED_LONG_TOAST_MS = 8000;
 
 /**
  * `reply` is the last list of main, kept while the view is closed. `running` is the key of the button whose
- * action runs.
+ * action runs, and `historyRow` the way in above the list of History.
  */
 const recentlyDeleted = {
-  reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), dismissError: null,
+  reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), historyRow: null,
+  dismissError: null,
 };
 
 /** Whether main keeps deleted recordings. An older main has no list of them, and deletes permanently. */
@@ -37,6 +38,7 @@ function openRecentlyDeleted() {
     pane.append(recentlyDeleted.parts.section);
     pane.classList.add(RECENTLY_DELETED_OPEN_CLASS);
     markRecordingBehindRecentlyDeleted(false);
+    markRecentlyDeletedRow();
     renderRecentlyDeleted();
   }
   const { section, heading } = recentlyDeleted.parts;
@@ -57,6 +59,7 @@ function closeRecentlyDeleted() {
   Object.assign(recentlyDeleted, { parts: null, view: null, says: '' });
   recentlyDeleted.rowCache.clear();
   markRecordingBehindRecentlyDeleted(true);
+  markRecentlyDeletedRow();
   if (hadFocus) document.getElementById('meeting-search')?.focus();
 }
 
@@ -65,6 +68,57 @@ function markRecordingBehindRecentlyDeleted(isShown) {
   for (const item of meetingList.querySelectorAll('.meeting-item')) {
     markOpenMeetingRow(item, isShown && currentMeetingId !== null && item.dataset.id === String(currentMeetingId));
   }
+}
+
+/** The row in History looks like an open recording while the view is open. */
+function markRecentlyDeletedRow() {
+  const { historyRow } = recentlyDeleted;
+  if (!historyRow) return;
+  historyRow.button.classList.toggle('selected', isRecentlyDeletedOpen());
+  if (isRecentlyDeletedOpen()) historyRow.button.setAttribute('aria-current', 'true');
+  else historyRow.button.removeAttribute('aria-current');
+}
+
+/** Shows the row in History while main says that Recently Deleted holds something. */
+function renderRecentlyDeletedRow() {
+  const says = window.recentlyDeletedHelpers.describeHistoryRow(recentlyDeleted.reply);
+  if (!says) {
+    const hadFocus = recentlyDeleted.historyRow?.button === document.activeElement;
+    recentlyDeleted.historyRow?.button.remove();
+    recentlyDeleted.historyRow = null;
+    if (hadFocus) document.getElementById('meeting-search').focus();
+    return;
+  }
+  if (!recentlyDeleted.historyRow) {
+    recentlyDeleted.historyRow = createRecentlyDeletedLink();
+    document.getElementById('meeting-search').closest('.sidebar-search').after(recentlyDeleted.historyRow.button);
+    markRecentlyDeletedRow();
+  }
+  recentlyDeleted.historyRow.title.textContent = says.title;
+  recentlyDeleted.historyRow.facts.textContent = says.facts;
+}
+
+function createRecentlyDeletedLink() {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'recently-deleted-link';
+  const words = document.createElement('span');
+  words.className = 'recently-deleted-link-words';
+  const title = createRecentlyDeletedLine('span', 'recently-deleted-link-title', '');
+  const facts = createRecentlyDeletedLine('span', 'recently-deleted-link-facts', '');
+  words.append(title, facts);
+  button.append(words, createRecentlyDeletedChevron());
+  button.addEventListener('click', () => void openRecentlyDeleted());
+  return { button, title, facts };
+}
+
+function createRecentlyDeletedChevron() {
+  const icon = createSvgElement('svg', {
+    width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'recently-deleted-chevron', 'aria-hidden': 'true',
+  });
+  icon.append(createSvgElement('polyline', { points: '9 6 15 12 9 18' }));
+  return icon;
 }
 
 /**
@@ -85,6 +139,7 @@ async function refreshRecentlyDeleted() {
   if (request === recentlyDeleted.request) {
     recentlyDeleted.reply = reply;
     renderRecentlyDeleted();
+    renderRecentlyDeletedRow();
   }
   return reply;
 }

@@ -4,8 +4,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { entry, open, recording } = require('./recently-deleted-page-fixture');
+const { broken, entry, list, open, recording } = require('./recently-deleted-page-fixture');
 const { settle } = require('./renderer-page-helpers');
+const { getStyle } = require('./style-cascade-helpers');
 
 const isMarked = (page, id) => [page.row(id).classList.contains('selected'), page.row(id).querySelector('.meeting-info').getAttribute('aria-current')];
 const OPEN = [true, 'true'];
@@ -69,4 +70,85 @@ test('a view that closes with the focus in it hands it to the search field', asy
   page.button('Delete all').focus();
   await page.page.selectMeeting('1');
   assert.deepEqual([page.view() === null, page.document.activeElement.id], [true, 'meeting-search']);
+});
+
+/** What the row in History says, or null when it is not there. */
+const historyRow = (page) => {
+  const row = page.historyRow();
+  return row && row.children.filter((item) => item.tagName === 'SPAN').flatMap((item) => item.children.map((line) => line.textContent));
+};
+
+test('the row in History stands directly after the search and says how many recordings are kept', async () => {
+  const page = await open({ entries: [entry('a')], unreadable: [broken('b')], isOpen: false });
+  assert.equal(historyRow(page), null, 'nothing is known yet');
+  await page.page.refreshRecentlyDeleted();
+  const row = page.historyRow();
+  assert.deepEqual([row.tagName, row.type, page.sidebar.children.indexOf(row)], ['BUTTON', 'button', 1]);
+  const [title, facts] = historyRow(page);
+  assert.equal(title, 'Recently Deleted');
+  assert.match(facts, /^2 recordings · \S/);
+  assert.equal(row.querySelector('svg').getAttribute('aria-hidden'), 'true');
+  assert.equal(page.byId('meeting-list').contains(row), false);
+  const style = getStyle({ tag: 'button', id: '', classes: ['recently-deleted-link'], states: [] });
+  assert.deepEqual([style.width, style.padding], ['100%', '8px 10px']);
+});
+
+test('the row follows the list: it says the new count, goes with the last recording and comes back', async () => {
+  const page = await open({ entries: [entry('a'), entry('b')], isOpen: false });
+  await page.page.refreshRecentlyDeleted();
+  const row = page.historyRow();
+  page.main.reply = list([entry('a')]);
+  await page.page.refreshRecentlyDeleted();
+  assert.match(historyRow(page)[1], /^1 recording · /);
+  assert.ok(page.historyRow() === row, 'the same button, so that it keeps the focus');
+  page.main.reply = list([]);
+  await page.page.refreshRecentlyDeleted();
+  assert.equal(historyRow(page), null);
+  page.main.reply = list([], [broken('c')]);
+  await page.page.refreshRecentlyDeleted();
+  assert.match(historyRow(page)[1], /^1 recording · /);
+  // A list that could not be read says nothing about what is in it.
+  page.main.reply = { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' };
+  await page.page.refreshRecentlyDeleted();
+  assert.equal(historyRow(page), null);
+});
+
+test('the row opens the view and looks selected while it is open', async () => {
+  const page = await open({ entries: [entry('a')], isOpen: false });
+  await page.page.refreshRecentlyDeleted();
+  const state = () => [page.page.isRecentlyDeletedOpen(), page.historyRow().classList.contains('selected'), page.historyRow().getAttribute('aria-current')];
+  assert.deepEqual(state(), [false, false, null]);
+  await page.press(page.historyRow());
+  assert.deepEqual(state(), [true, true, 'true']);
+  assert.equal(page.document.activeElement.textContent, 'Recently Deleted');
+  page.page.closeRecentlyDeleted();
+  assert.deepEqual(state(), [false, false, null]);
+});
+
+test('a row that goes while it has the focus hands it to the search field', async () => {
+  const page = await open({ entries: [entry('a')], isOpen: false });
+  await page.page.refreshRecentlyDeleted();
+  page.historyRow().focus();
+  await page.page.refreshRecentlyDeleted();
+  assert.ok(page.document.activeElement === page.historyRow());
+  page.main.reply = list([]);
+  await page.page.refreshRecentlyDeleted();
+  assert.equal(page.document.activeElement.id, 'meeting-search');
+  page.main.reply = list([entry('a')]);
+  await page.page.refreshRecentlyDeleted();
+  assert.equal(page.document.activeElement.id, 'meeting-search', 'a row that comes back does not take it');
+});
+
+test('after the last recording was restored in the view, the row in History is gone too', async () => {
+  const page = await open({ entries: [entry('a')] });
+  assert.match(historyRow(page)[1], /^1 recording/);
+  await page.press(page.button('Restore'));
+  await settle();
+  assert.equal(historyRow(page), null);
+});
+
+test('with an older main History has no row', async () => {
+  const page = await open({ entries: [entry('a')], isOpen: false, electronAPI: { listRecentlyDeleted: undefined } });
+  await page.page.loadMeetingHistory({ scan: true });
+  assert.equal(historyRow(page), null);
 });
