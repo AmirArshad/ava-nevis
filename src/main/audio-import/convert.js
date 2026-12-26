@@ -3,18 +3,20 @@
 const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
+const { performance } = require('perf_hooks');
+const { isCutOff } = require('./cut-off');
+const { createFactsReader, factsArgs, saysCutOff } = require('./facts');
+const { IMPORT_TYPES, inputArgs } = require('./formats');
 const { IMPORT_LIMITS, refusals } = require('./limits');
 
-const FORMATS = { '.wav': 'wav', '.mp3': 'mp3', '.opus': 'ogg' };
-
-// The least a second of sound takes in a file. A header that claims more time than that is wrong.
-const LEAST_SOURCE_BYTES_PER_SECOND = { '.wav': 500, '.mp3': 500, '.opus': 15 };
 // The encoder writes about 230 bytes for a second of silence, and never less.
 const LEAST_OUTPUT_BYTES_PER_SECOND = 200;
 const MAX_LINE = 65536;
+const INVALID_AUDIO_TEXT = 'Could not read the audio in this file. It may be damaged or incomplete.';
+const PROGRESS_MS = 1000;
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
-const invalidAudio = () => failure('IMPORT_INVALID_AUDIO', 'Could not decode the selected audio.');
+const invalidAudio = () => failure('IMPORT_INVALID_AUDIO', INVALID_AUDIO_TEXT);
 const cancelled = () => failure('IMPORT_CANCELLED', 'Import cancelled.');
 
 /** Calls back for each whole line. What is beyond MAX_LINE in one line is dropped. */
@@ -29,46 +31,8 @@ function eachLine(stream, onLine) {
   stream.on('end', () => { if (rest) onLine(rest); });
 }
 
-/** What the encoder writes for a second of ordinary sound, by its own default bit rate. */
-function usualOutputBytesPerSecond(layout) {
-  if (layout === 'mono') return 8000;
-  const channels = (String(layout).match(/\d+/g) || []).reduce((sum, count) => sum + Number(count), 0);
-  return 6000 * Math.max(2, channels);
-}
-
-/** The rate, layout and length that FFmpeg prints for a source. Lines of the file's own tags are indented deeper. */
-function createFactsReader() {
-  const seen = { sampleRate: null, layout: '', codec: '', seconds: null, estimated: false };
-  return {
-    line(text) {
-      if (/^\[[^\]]*\] Invalid sample rate/.test(text)) seen.sampleRate = 0;
-      if (/^\[[^\]]*\] Estimating duration from bitrate/.test(text)) seen.estimated = true;
-      const length = /^ {2}Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)/.exec(text);
-      if (length) seen.seconds = Number(length[1]) * 3600 + Number(length[2]) * 60 + Number(length[3]);
-      const stream = /^ {2}Stream #0:\d+.*?: Audio: (\w+).*?, (\d+) Hz(?:, ([^,]+))?/.exec(text);
-      if (stream && !seen.codec) {
-        seen.codec = stream[1];
-        seen.sampleRate = Number(stream[2]);
-        seen.layout = stream[3] || '';
-      }
-    },
-    /** `seconds` is null when the file does not say, or says what its bytes cannot hold. */
-    result(ext, sourceBytes) {
-      const guessed = seen.estimated && !seen.codec.startsWith('pcm_');
-      const possible = seen.seconds > 0 && seen.seconds * LEAST_SOURCE_BYTES_PER_SECOND[ext] <= sourceBytes;
-      return {
-        sampleRate: seen.sampleRate,
-        seconds: possible && !guessed ? seen.seconds : null,
-        usualBytesPerSecond: usualOutputBytesPerSecond(seen.layout),
-        // The header has no length, or one beyond the end of the file.
-        openEnded: ext === '.wav' && seen.estimated,
-      };
-    },
-  };
-}
-
 function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs = (dir) => fs.promises.statfs(dir),
-  setInterval: every = setInterval, clearInterval: stopEvery = clearInterval, limits: changed } = {}) {
+  setInterval: every = setInterval, clearInterval: stopEvery = clearInterval, now = () => performance.now(), limits: changed } = {}) {
   const limits = { ...IMPORT_LIMITS, ...changed };
 
   /**
@@ -100,17 +64,13 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
     });
   }
 
-  const inputArgs = (source, ext) => ['-protocol_whitelist', 'file,pipe', '-f', FORMATS[ext],
-    ...(ext === '.opus' ? ['-c:a', 'opus'] : []), '-i', source];
-
-  /** Without an output file FFmpeg only prints what it found, and ends with an error code. */
   async function readFacts(source, ext, sourceBytes, operation) {
-    const facts = createFactsReader();
-    await run(inputArgs(source, ext), operation, (child, moved) => {
-      child.stdout.resume();
-      eachLine(child.stderr, (line) => { moved(); facts.line(line); });
+    const facts = createFactsReader(ext);
+    await run(factsArgs(source, ext), operation, (child, moved) => {
+      eachLine(child.stdout, (line) => { moved(); facts.list(line); });
+      eachLine(child.stderr, (line) => { moved(); facts.text(line); });
     });
-    return facts.result(ext, sourceBytes);
+    return facts.result(sourceBytes);
   }
 
   /** The bytes that an import may fill, or null when the disk does not say. */
@@ -135,25 +95,31 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
     }
   }
 
-  /** Writes `output` and returns its length in seconds, or throws. The caller removes the output. */
-  async function convert(source, output, operation) {
-    const ext = path.extname(source).toLowerCase();
-    const stat = await fs.promises.stat(source);
-    if (!stat.isFile() || !stat.size) throw invalidAudio();
-    const facts = await readFacts(source, ext, stat.size, operation);
-    const free = await readFreeBytes(path.dirname(output));
-    checkFacts(facts, free);
-    const room = free === null ? Infinity : free - limits.keepFreeBytes;
-    const maxBytes = Math.floor(Math.min(room, limits.maxOutputBytes));
+  /** Passes on how far a conversion is, at most once a second. */
+  function createProgress(facts, operation, onProgress) {
+    let done = 0;
+    let sentAt = -Infinity;
+    return (seconds) => {
+      done = Math.max(done, seconds);
+      if (!facts.audioTracks || operation.cancelled || now() - sentAt < PROGRESS_MS) return;
+      sentAt = now();
+      onProgress({ audioTracks: facts.audioTracks, doneSeconds: done, ...(facts.seconds === null ? {} : { totalSeconds: facts.seconds }) });
+    };
+  }
 
+  /** The conversion itself. Resolves with what FFmpeg said about it, whether it went well or not. */
+  async function writeAudio(source, ext, output, { facts, maxBytes, operation, onProgress }) {
     const progress = { out_time_us: '', total_size: '' };
-    let diagnostic = '';
-    const code = await run([
+    const said = { code: null, seconds: 0, cutOff: false, diskFull: false };
+    const report = createProgress(facts, operation, onProgress);
+    report(0);
+    said.code = await run([
       '-loglevel', 'error', '-xerror',
       // The last packet of such a file is a short one, which -xerror takes for damage.
       ...(facts.openEnded ? ['-fflags', '+discardcorrupt', '-max_size', '1024'] : []),
       ...inputArgs(source, ext),
-      '-map', '0:a:0', '-vn', '-c:a', 'libopus', '-f', 'opus',
+      '-map', '0:a:0', '-vn', ...(IMPORT_TYPES[ext].keepsTags ? [] : ['-map_metadata', '-1', '-map_chapters', '-1']),
+      '-c:a', 'libopus', '-f', 'opus',
       // FFmpeg ends without an error at both limits, so they are looked at again below.
       '-t', String(limits.maxSeconds + 1), '-fs', String(maxBytes),
       '-y', '-progress', 'pipe:1', output,
@@ -164,13 +130,50 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
         if (!Object.hasOwn(progress, key) || !/^\d+$/.test(value) || progress[key] === value) return;
         progress[key] = value;
         moved();
+        if (key === 'out_time_us') report(Number(value) / 1000000);
       });
-      child.stderr.on('data', (data) => { diagnostic = (diagnostic + data.toString()).slice(-4096); });
+      eachLine(child.stderr, (line) => {
+        if (saysCutOff(line, ext)) said.cutOff = true;
+        if (/no space left on device|disk full/i.test(line)) said.diskFull = true;
+      });
     });
-    const seconds = Number(progress.out_time_us) / 1000000;
-    if (code !== 0 || !seconds) {
-      throw /no space left on device|disk full/i.test(diagnostic) ? failure('ENOSPC', 'Not enough disk space to import audio.') : invalidAudio();
+    said.seconds = Number(progress.out_time_us) / 1000000;
+    return said;
+  }
+
+  /** Whether the file is not the one that was looked at first. Its access time does not count. */
+  async function hasChanged(source, before) {
+    try {
+      const after = await fs.promises.stat(source);
+      return after.size !== before.size || after.mtimeMs !== before.mtimeMs;
+    } catch (error) {
+      return true;
     }
+  }
+
+  /**
+   * Writes `output` and returns its length in seconds, or throws. The caller removes the output.
+   * `operation.audioTracks` is set as soon as the number is known, `onProgress` hears how far it is.
+   */
+  async function convert(source, output, operation, onProgress = () => {}) {
+    const ext = path.extname(source).toLowerCase();
+    const stat = await fs.promises.stat(source);
+    if (!stat.isFile() || !stat.size) throw invalidAudio();
+    const facts = await readFacts(source, ext, stat.size, operation);
+    if (facts.audioTracks) operation.audioTracks = facts.audioTracks;
+    if (facts.cutOff || await isCutOff(source, ext, stat.size, operation)) {
+      throw await hasChanged(source, stat) ? refusals.sourceChanged() : invalidAudio();
+    }
+    if (facts.noAudio) throw refusals.noAudioTrack();
+    const free = await readFreeBytes(path.dirname(output));
+    checkFacts(facts, free);
+    const room = free === null ? Infinity : free - limits.keepFreeBytes;
+    const maxBytes = Math.floor(Math.min(room, limits.maxOutputBytes));
+
+    const { code, seconds, cutOff, diskFull } = await writeAudio(source, ext, output, { facts, maxBytes, operation, onProgress });
+    if (code !== 0 && diskFull) throw failure('ENOSPC', 'Not enough disk space to import audio.');
+    if (await hasChanged(source, stat)) throw refusals.sourceChanged();
+    if (code !== 0 || cutOff || !seconds) throw invalidAudio();
     const size = (await fs.promises.stat(output)).size;
     if (!size) throw invalidAudio();
     if (seconds > limits.maxSeconds + 0.5) throw refusals.tooLong();
@@ -185,4 +188,4 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
   return { convert };
 }
 
-module.exports = { FORMATS, createAudioConverter };
+module.exports = { INVALID_AUDIO_TEXT, createAudioConverter };

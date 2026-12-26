@@ -1,0 +1,48 @@
+'use strict';
+
+const fs = require('fs');
+const { IMPORT_TYPES } = require('./formats');
+
+/** The next part at the top of an MP4 or MOV file, or null when its length is unknown. */
+function nextBox(head) {
+  let length = head.readUInt32BE(0);
+  if (length === 1 && head.length === 16) length = Number(head.readBigUInt64BE(8));
+  // The sound itself, the index of the file and that of one piece. Anything else at the end can be missing.
+  return length < 8 ? null : { length, needed: ['mdat', 'moov', 'moof'].includes(head.toString('latin1', 4, 8)), slack: 0 };
+}
+
+/** The same for an AVI file. A recorder that stopped without closing its file leaves a length of 0. */
+function nextRiff(head) {
+  const length = head.readUInt32LE(4);
+  if (head.toString('latin1', 0, 4) !== 'RIFF' || !length || length === 0xffffffff) return null;
+  // Some writers count these 8 bytes twice.
+  return { length: 8 + length + (length % 2), needed: true, slack: 8 };
+}
+
+const NEXT_PART = { mov: nextBox, avi: nextRiff };
+
+/**
+ * True when a part that the sound needs says that it goes on beyond the end of the file.
+ * FFmpeg reads such an AVI up to its end without a word, and an MP4 that ends between two pieces too.
+ * shortcut: a file that never states its size and ends between two pieces is taken as whole; there is nothing in it to compare with.
+ */
+async function isCutOff(source, ext, sourceBytes, operation) {
+  const nextPart = NEXT_PART[IMPORT_TYPES[ext].reader];
+  if (!nextPart) return false;
+  const file = await fs.promises.open(source, 'r');
+  try {
+    const head = Buffer.alloc(16);
+    for (let at = 0; at + 8 <= sourceBytes && !operation.cancelled;) {
+      const { bytesRead } = await file.read(head, 0, 16, at);
+      const part = bytesRead < 8 ? null : nextPart(head.subarray(0, bytesRead));
+      if (!part) return false;
+      at += part.length;
+      if (at > sourceBytes + part.slack) return part.needed;
+    }
+    return false;
+  } finally {
+    await file.close();
+  }
+}
+
+module.exports = { isCutOff };

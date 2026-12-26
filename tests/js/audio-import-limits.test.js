@@ -3,13 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
-const { EventEmitter } = require('node:events');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { PassThrough } = require('node:stream');
 const { promisify } = require('node:util');
 const { createAudioImportService } = require('../../src/main/audio-import-service');
+const { fakeDecoder } = require('../fixtures/audio-import/stand-in-decoder');
 
 const run = promisify(execFile);
 const ffmpegPath = process.env.AVANEVIS_TEST_FFMPEG
@@ -61,8 +61,11 @@ async function setUp(t, { free, ...conversion } = {}) {
         ...(free === undefined ? {} : { statfs: async () => ({ bsize: 1, blocks: 1e12, bavail: free }) }), ...conversion, ...options,
       },
     });
+    const hash = async () => createHash('sha256').update(await fs.readFile(path.join(root, name))).digest('hex');
+    const before = await hash();
     await service.select();
     const result = service.start({}).then(async (answer) => {
+      assert.equal(await hash(), before, `${name}: the source is as it was`);
       assert.deepEqual(await fs.readdir(recordings), [], `${name}: nothing is left in the recordings folder`);
       return answer.success ? { seconds: saved[0] } : { ...answer, saved: saved.length };
     });
@@ -78,7 +81,8 @@ async function setUp(t, { free, ...conversion } = {}) {
   };
 }
 
-const refused = (code, error) => ({ success: false, code, error, saved: 0 });
+/** `audioTracks` is there when the facts of the file were read. */
+const refused = (code, error, audioTracks) => ({ success: false, code, error, saved: 0, ...(audioTracks ? { audioTracks } : {}) });
 const tone = (seconds) => ['-f', 'lavfi', '-i', `sine=duration=${seconds}`];
 
 function assertSeconds(result, seconds, name) {
@@ -93,7 +97,7 @@ test('a sample rate outside 1,000 to 384,000 Hz is refused', async (t) => {
     await write(`${rate}.wav`, wavBytes({ rate, data: noise(4000) }));
     return start(`${rate}.wav`);
   }));
-  assert.deepEqual(results.slice(0, 4), rates.slice(0, 4).map(() => refused('IMPORT_SAMPLE_RATE', text)));
+  assert.deepEqual(results.slice(0, 4), [1, 1, 1, undefined].map((tracks) => refused('IMPORT_SAMPLE_RATE', text, tracks)));
   assertSeconds(results[4], 2, '1000 Hz');
   assert.ok(results[5].seconds > 0, '384000 Hz');
 });
@@ -158,7 +162,7 @@ test('a file over 7 days is refused, also when its length shows only while conve
   ]);
   const names = ['long.wav', 'hidden.mp3', 'exact.wav', 'short.mp3'];
   const [long, hidden, exact, short] = await Promise.all(names.map((name) => start(name)));
-  const text = refused('IMPORT_TOO_LONG', 'This file is longer than 7 days and cannot be imported.');
+  const text = refused('IMPORT_TOO_LONG', 'This file is longer than 7 days and cannot be imported.', 1);
   assert.deepEqual([long, hidden], [text, text]);
   assertSeconds(exact, 3, 'exact');
   assertSeconds(short, 2.9, 'short');
@@ -171,7 +175,7 @@ test('an import that does not fit on the disk is refused with the space it needs
     make('hidden.mp3', '-f', 'lavfi', '-i', 'anoisesrc=d=60', '-ar', '16000', '-write_xing', '0'),
   ]);
   const disk = (free) => ({ statfs: async () => ({ bsize: 1, blocks: 1e12, bavail: free }) });
-  const needs = (space) => refused('IMPORT_NO_SPACE', `This import needs ${space} free. Free up disk space, then try again.`);
+  const needs = (space) => refused('IMPORT_NO_SPACE', `This import needs ${space} free. Free up disk space, then try again.`, 1);
   assert.deepEqual(await Promise.all([
     start('long.wav', disk(1005000)),  // Before the conversion.
     start('long.wav', disk(1200000)),  // Silence of this length would have fitted.
@@ -195,45 +199,10 @@ test('a conversion stops at the size limit', async (t) => {
   const { write, start } = await setUp(t, { limits: { maxOutputBytes: 100000 } });
   await write('large.wav', noiseWav(60));
   assert.deepEqual(await start('large.wav'),
-    refused('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.'));
+    refused('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.', 1));
 });
 
 // --- a conversion that does not move --------------------------------------------------------------
-
-/** FFmpeg played by the test, with a clock that the test turns. */
-function fakeDecoder() {
-  const children = [];
-  const ticks = new Set();
-  return {
-    children,
-    clocks: ticks,
-    options: {
-      setInterval: (tick) => { ticks.add(tick); return tick; },
-      clearInterval: (tick) => { ticks.delete(tick); },
-      limits: { stallTicks: 3 },
-      spawn: () => {
-        const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), killed: [] });
-        child.end = async (code) => {
-          await Promise.all([child.stdout, child.stderr].map((stream) => new Promise((resolve) => { stream.once('end', resolve); stream.end(); })));
-          child.emit('close', code);
-        };
-        child.kill = (signal) => { child.killed.push(signal); void child.end(null); };
-        child.says = async (stream, text) => {
-          const heard = new Promise((resolve) => { child[stream].once('data', resolve); });
-          child[stream].write(text);
-          await heard;
-        };
-        children.push(child);
-        return child;
-      },
-    },
-    tick: (times = 1) => { for (let index = 0; index < times; index += 1) [...ticks].forEach((tick) => tick()); },
-    async child(number) {
-      while (children.length < number) await new Promise((resolve) => { setImmediate(resolve); });
-      return children[number - 1];
-    },
-  };
-}
 
 const STALLED = refused('IMPORT_STALLED', 'Import stopped after 5 minutes with no progress. Try again.');
 

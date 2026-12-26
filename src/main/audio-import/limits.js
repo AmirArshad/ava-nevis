@@ -29,6 +29,8 @@ const refusals = {
   tooLarge: () => refusal('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.'),
   noSpace: ({ needed, free }) => refusal('IMPORT_NO_SPACE',
     `This import needs ${needed > free ? `about ${formatSpace(needed)}` : `more than ${formatSpace(free)}`} free. Free up disk space, then try again.`),
+  noAudioTrack: () => refusal('IMPORT_NO_AUDIO_TRACK', 'This file has no audio track.'),
+  sourceChanged: () => refusal('IMPORT_SOURCE_CHANGED', 'The file changed during the import. Wait until it is complete, then try again.'),
   stalled: () => refusal('IMPORT_STALLED', 'Import stopped after 5 minutes with no progress. Try again.'),
 };
 

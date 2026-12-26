@@ -5,27 +5,11 @@ const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { FORMATS } = require('../../src/main/audio-import/convert');
-const { FIXTURES, fixturePath, findBundledFfmpeg } = require('../fixtures/audio-import/fixtures');
+const { IMPORT_TYPES, inputArgs } = require('../../src/main/audio-import/formats');
+const { FIXTURES, SPECIAL_FIXTURES, fixturePath, findBundledFfmpeg } = require('../fixtures/audio-import/fixtures');
 
-/**
- * What an import of each type needs from FFmpeg: the reader that the ending names, and the decoders of
- * the audio formats that the type usually carries. A type is offered only when the bundled FFmpeg of
- * every platform has all of them. `.m4v` is an MP4 file; FFmpeg's reader called `m4v` is for raw video.
- */
-const IMPORT_TYPES = {
-  '.mp4': { reader: 'mov', decoders: ['aac', 'mp3float', 'ac3'] },
-  '.mov': { reader: 'mov', decoders: ['aac', 'pcm_s16le', 'pcm_s24le'] },
-  '.m4v': { reader: 'mov', decoders: ['aac', 'ac3'] },
-  '.m4a': { reader: 'mov', decoders: ['aac', 'alac'] },
-  '.mkv': { reader: 'matroska', decoders: ['aac', 'opus', 'ac3', 'eac3', 'flac', 'mp3float', 'vorbis'] },
-  '.webm': { reader: 'matroska', decoders: ['opus', 'vorbis'] },
-  '.avi': { reader: 'avi', decoders: ['mp3float', 'pcm_s16le', 'ac3'] },
-  '.wav': { reader: 'wav', decoders: ['pcm_u8', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le', 'pcm_f32le', 'pcm_alaw', 'pcm_mulaw'] },
-  '.mp3': { reader: 'mp3', decoders: ['mp3float'] },
-  '.opus': { reader: 'ogg', decoders: ['opus'] },
-};
-
+// Every type of the product's own table is asked for, so one that is added later cannot escape.
+const TYPES_WITHOUT_FILES = ['.wav', '.mp3', '.opus'];
 const SAMPLE_RATE = 16000;
 const ffmpegPath = findBundledFfmpeg();
 const needsFfmpeg = {
@@ -67,7 +51,7 @@ function missingFor(types, readers, decoders) {
 /** Decodes the first audio track the way an import does, to plain samples at one rate. */
 async function decode(fixture) {
   const { stdout, stderr } = await ffmpeg([
-    '-xerror', '-protocol_whitelist', 'file,pipe', '-f', IMPORT_TYPES[fixture.type].reader, '-i', fixturePath(fixture),
+    '-xerror', ...inputArgs(fixturePath(fixture), fixture.type),
     '-map', '0:a:0', '-vn', '-c:a', 'pcm_s16le', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', 'pipe:1',
   ]);
   const streams = [...stderr.matchAll(/^ {2}Stream #0:\d+ -> #0:\d+ \((\w+) \((\w+)\) -> /gm)];
@@ -92,8 +76,18 @@ test('a missing reader or decoder is named with its ending, by whole names', () 
   assert.throws(() => namesInList('Decoders:\n ------\n'), /listed nothing/);
 });
 
-test('the types that import today are read the way the app reads them', () => {
-  for (const [ext, reader] of Object.entries(FORMATS)) assert.equal(IMPORT_TYPES[ext]?.reader, reader, ext);
+test('every type is opened by the reader that its ending names, and by nothing else', () => {
+  assert.deepEqual(Object.entries(IMPORT_TYPES).map(([ext, { reader, kind }]) => [ext, reader, kind]), [
+    ['.mp3', 'mp3', 'audio'], ['.wav', 'wav', 'audio'], ['.opus', 'ogg', 'audio'], ['.m4a', 'mov', 'audio'],
+    ['.mp4', 'mov', 'video'], ['.mov', 'mov', 'video'], ['.m4v', 'mov', 'video'],
+    ['.mkv', 'matroska', 'video'], ['.webm', 'matroska', 'video'], ['.avi', 'avi', 'video'],
+  ]);
+  for (const [ext, { reader }] of Object.entries(IMPORT_TYPES)) {
+    const args = inputArgs('a file', ext);
+    assert.equal(args[args.indexOf('-f') + 1], reader, ext);
+    assert.equal(args[args.indexOf('-protocol_whitelist') + 1], 'file,pipe', ext);
+    assert.deepEqual(args.slice(-2), ['-i', 'a file'], ext);
+  }
 });
 
 test('the bundled converter has every reader and decoder that the import types need', needsFfmpeg, async (t) => {
@@ -109,6 +103,7 @@ test('the bundled converter can write the library file and is able to use files 
   const [encoders, writers, protocols] = await Promise.all([list('-encoders'), list('-muxers'), ffmpeg(['-protocols'])]);
   assert.ok(encoders.has('libopus'), 'no encoder "libopus"');
   assert.ok(writers.has('opus'), 'no writer "opus"');
+  assert.ok(writers.has('framehash'), 'no writer "framehash", which lists the tracks');
   const [input, output] = protocols.stdout.toString().split(/^Output:/m).map((part) => part.split(/\s+/));
   for (const name of ['file', 'pipe']) {
     assert.ok(input.includes(name), `no input protocol "${name}"`);
@@ -117,11 +112,11 @@ test('the bundled converter can write the library file and is able to use files 
 });
 
 test('the made-up files are the ones on the list, with every decoder of the new types', () => {
-  const others = ['README.md', 'fixtures.js', 'make-fixtures.js'];
+  const others = ['README.md', 'fixtures.js', 'make-fixtures.js', 'stand-in-decoder.js'];
   const files = fs.readdirSync(path.dirname(fixturePath(FIXTURES[0]))).filter((name) => !others.includes(name));
-  assert.deepEqual(files.sort(), FIXTURES.map((fixture) => fixture.file).sort());
+  assert.deepEqual(files.sort(), [...FIXTURES, ...SPECIAL_FIXTURES].map((fixture) => fixture.file).sort());
   for (const [ext, { decoders }] of Object.entries(IMPORT_TYPES)) {
-    if (Object.hasOwn(FORMATS, ext)) continue;
+    if (TYPES_WITHOUT_FILES.includes(ext)) continue;
     // FFmpeg reads the MP3 format with its decoder `mp3float`; the others have the name of the format.
     const covered = FIXTURES.filter((fixture) => fixture.type === ext).map(({ audio }) => (audio === 'mp3' ? 'mp3float' : audio));
     assert.deepEqual(covered.sort(), [...decoders].sort(), ext);

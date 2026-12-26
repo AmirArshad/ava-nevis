@@ -24,6 +24,30 @@ const FIXTURES = [
   tone('.avi', 'mp3'), tone('.avi', 'pcm_s16le'), tone('.avi', 'ac3'),
 ];
 
+const special = (name, type, audio, tones, more = {}) => ({
+  file: `${name}${type}`, type, audio, tracks: tones.length, seconds: 1, tones, ...more,
+});
+
+/**
+ * Files with something out of the ordinary. `tones` has the pitch of each audio track in Hz, so that a
+ * test can tell which one it hears. `firstSeconds` is the length of the first track when it is not 1.
+ */
+const SPECIAL_FIXTURES = [
+  special('no-audio', '.mp4', null, []),
+  special('no-audio', '.mkv', null, []),
+  special('no-audio', '.avi', null, []),
+  special('two-tracks', '.mp4', 'aac', [440, 880]),
+  special('three-tracks', '.mkv', 'aac', [440, 880, 1320]),
+  special('two-tracks', '.avi', 'mp3', [440, 880]),
+  special('empty-first', '.mkv', 'aac', [440, 880], { firstSeconds: 0 }),
+  special('short-first', '.mov', 'pcm_s16le', [440, 880], { firstSeconds: 0.02 }),
+  // A place, a device and a chapter; the MP4 file has a cover picture too.
+  special('tagged', '.mov', 'aac', [440], { tags: true }),
+  special('tagged', '.mp4', 'aac', [440], { tags: true }),
+  // The same, with a tag, a chapter and a language that pose as lines about more tracks.
+  special('fake-tracks', '.mkv', 'aac', [440], { tags: true }),
+];
+
 const fixturePath = (fixture) => path.join(__dirname, fixture.file);
 
 /**
@@ -36,4 +60,4 @@ function findBundledFfmpeg(env = process.env, platform = process.platform) {
   return fs.existsSync(bundled) ? bundled : null;
 }
 
-module.exports = { FIXTURES, fixturePath, findBundledFfmpeg };
+module.exports = { FIXTURES, SPECIAL_FIXTURES, fixturePath, findBundledFfmpeg };

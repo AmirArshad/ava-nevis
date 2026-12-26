@@ -4,7 +4,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { normalizeTagStrict } = require('../renderer/tag-helpers');
-const { FORMATS, createAudioConverter } = require('./audio-import/convert');
+const { INVALID_AUDIO_TEXT, createAudioConverter } = require('./audio-import/convert');
+const { IMPORT_TYPES } = require('./audio-import/formats');
 
 // Import staging is nested so the recording scanner cannot discover unfinished files.
 function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffmpegPath,
@@ -42,20 +43,21 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     let result;
     try {
       result = await dialog.showOpenDialog(getMainWindow(), {
-        properties: ['openFile'], filters: [{ name: 'Audio files', extensions: ['mp3', 'wav', 'opus'] }],
+        properties: ['openFile'], filters: [{ name: 'Audio and video', extensions: Object.keys(IMPORT_TYPES).map((ext) => ext.slice(1)) }],
       });
     } finally { picking = false; }
     if (generation !== pickerGeneration || isQuitCommitted()) return { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.' };
     if (result.canceled || !result.filePaths || result.filePaths.length !== 1) return { success: false, canceled: true };
     const source = result.filePaths[0];
-    if (!FORMATS[path.extname(source).toLowerCase()]) return { success: false, error: 'Choose an MP3, WAV or Opus file.' };
+    const type = IMPORT_TYPES[path.extname(source).toLowerCase()];
+    if (!type) return { success: false, code: 'IMPORT_UNSUPPORTED_TYPE', error: 'Can’t import this type of file. Choose another file.' };
     selected = source;
-    return { success: true, name: path.basename(source) };
+    return { success: true, name: path.basename(source), kind: type.kind };
   }
 
   async function start(options = {}) {
     if (active || picking || isQuitCommitted()) return { success: false, code: 'IMPORT_BUSY', error: 'An import is already in progress.' };
-    if (!selected) return { success: false, error: 'Choose an audio file first.' };
+    if (!selected) return { success: false, error: 'Choose a file first.' };
     let normalizedTag = null;
     try {
       if (options && Object.hasOwn(options, 'tag') && options.tag !== undefined && options.tag !== null
@@ -84,7 +86,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     const validationOptions = effectiveTranscriptionSelection !== undefined
       ? { ...options, transcriptionSelection: effectiveTranscriptionSelection }
       : options;
-    const operation = { cancelled: false, child: null, phase: 'preparing', promise: null };
+    const operation = { cancelled: false, child: null, phase: 'preparing', promise: null, audioTracks: null };
     active = operation;
     operation.promise = (async () => {
       let staging;
@@ -102,7 +104,8 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         await fs.promises.mkdir(candidateStaging);
         staging = candidateStaging;
         const output = path.join(staging, 'audio.opus');
-        const duration = await converter.convert(source, output, operation);
+        const duration = await converter.convert(source, output, operation,
+          (amount) => sendToRenderer('import-audio-progress', { phase: 'preparing', ...amount }));
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
         await validateImportSelection(validationOptions);
         if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
@@ -131,10 +134,10 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
           ENOSPC: 'Not enough disk space to import audio.',
           IMPORT_SETUP_REQUIRED: 'The selected transcription engine or model needs setup in Settings.',
           IMPORT_DECODER_UNAVAILABLE: 'The audio decoder could not start.',
-          IMPORT_INVALID_AUDIO: 'Could not decode the selected audio.',
+          IMPORT_INVALID_AUDIO: INVALID_AUDIO_TEXT,
         };
         const code = Object.hasOwn(messages, error.code) ? error.code : 'IMPORT_FAILED';
-        return { success: false, code, error: messages[code] || 'Could not import the selected audio.' };
+        return { success: false, code, error: messages[code] || 'Could not import this file.' };
       } finally {
         try {
           if (staging) await fs.promises.rm(staging, { recursive: true, force: true });
@@ -145,7 +148,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
           active = null;
         }
       }
-    })();
+    })().then((reply) => (reply && operation.audioTracks ? { ...reply, audioTracks: operation.audioTracks } : reply));
     return operation.promise;
   }
 

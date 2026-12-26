@@ -35,7 +35,8 @@ test('imports real WAV, MP3 and Opus as playable owned copies and preserves sour
     assert.deepEqual(await fs.readFile(source), original);
     assert.deepEqual(await fs.readdir(path.join(root, 'recordings')), []);
   }
-  assert.deepEqual(phases, ['preparing', 'saving', 'preparing', 'saving', 'preparing', 'saving']);
+  // How far it is comes with the phase, so 'preparing' comes more than once.
+  assert.deepEqual(phases.filter((phase, index) => phase !== phases[index - 1]), ['preparing', 'saving', 'preparing', 'saving', 'preparing', 'saving']);
   source = path.join(root, 'bad.wav');
   await fs.writeFile(source, 'bad');
   await service.select();
@@ -81,6 +82,7 @@ test('failed save can retry the same source; a saved admission failure clears it
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const source = path.join(root, 'private.wav');
   execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
+  const original = await fs.readFile(source);
   let calls = 0;
   const service = createAudioImportService({
     dialog: { showOpenDialog: async () => ({ filePaths: [source] }) }, getMainWindow: () => null,
@@ -96,6 +98,8 @@ test('failed save can retry the same source; a saved admission failure clears it
   assert.doesNotMatch(first.error, /secret|private/);
   const second = await service.start({});
   assert.equal(second.meeting.id, 'saved');
+  assert.deepEqual([first.audioTracks, second.audioTracks], [1, 1], 'also when it was not saved or not queued');
+  assert.deepEqual(await fs.readFile(source), original);
   assert.doesNotMatch(second.error, /secret|private/);
   assert.equal((await service.start({})).success, false);
   assert.equal(calls, 2);
@@ -120,6 +124,7 @@ test('rejects Ogg FLAC renamed Opus without exposing paths', async (t) => {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const source = path.join(root, 'private.opus');
   execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-c:a', 'flac', '-f', 'ogg', '-y', source]);
+  const original = await fs.readFile(source);
   let commits = 0;
   const service = createAudioImportService({
     dialog: { showOpenDialog: async () => ({ filePaths: [source] }) }, getMainWindow: () => null,
@@ -132,6 +137,7 @@ test('rejects Ogg FLAC renamed Opus without exposing paths', async (t) => {
   assert.equal(result.code, 'IMPORT_INVALID_AUDIO');
   assert.doesNotMatch(result.error, /private|avanevis-import-format/);
   assert.equal(commits, 0);
+  assert.deepEqual(await fs.readFile(source), original);
 });
 
 test('late cancel cannot interrupt the commit', async (t) => {
@@ -139,6 +145,7 @@ test('late cancel cannot interrupt the commit', async (t) => {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const source = path.join(root, 'test.wav');
   execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
+  const original = await fs.readFile(source);
   let release, entered;
   const inCommit = new Promise((resolve) => { entered = resolve; });
   const gate = new Promise((resolve) => { release = resolve; });
@@ -154,6 +161,7 @@ test('late cancel cannot interrupt the commit', async (t) => {
   assert.equal((await service.cancel()).code, 'IMPORT_COMMITTING');
   release();
   assert.equal((await started).meeting.id, 'saved');
+  assert.deepEqual(await fs.readFile(source), original);
 });
 
 test('M6: deferred startup cleanupStaging skips an active import staging directory while removing abandoned ones', async (t) => {
@@ -167,6 +175,7 @@ test('M6: deferred startup cleanupStaging skips an active import staging directo
   const source = path.join(root, 'test.wav');
   execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
 
+  const original = await fs.readFile(source);
   let enteredCommit;
   let releaseCommit;
   let observedStagingPath = null;
@@ -205,6 +214,7 @@ test('M6: deferred startup cleanupStaging skips an active import staging directo
   releaseCommit();
   const res = await importPromise;
   assert.equal(res.meeting.id, 'm6-saved');
+  assert.deepEqual(await fs.readFile(source), original);
   assert.equal(require('node:fs').existsSync(observedStagingPath), false, 'staging dir cleaned after import completes');
 });
 
@@ -217,6 +227,7 @@ test('L7: staging directory is registered before mkdir so concurrent cleanupStag
   const source = path.join(root, 'race.wav');
   execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
 
+  const original = await fs.readFile(source);
   let racedCleanupPromise = null;
   let createdStagingDir = null;
   const origMkdir = nodeFs.promises.mkdir;
@@ -252,5 +263,6 @@ test('L7: staging directory is registered before mkdir so concurrent cleanupStag
   assert.ok(createdStagingDir);
   assert.ok(racedCleanupPromise);
   assert.equal(res.meeting.id, 'l7-saved');
+  assert.deepEqual(await fs.readFile(source), original);
   assert.equal(nodeFs.existsSync(createdStagingDir), false);
 });
