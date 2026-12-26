@@ -10,8 +10,8 @@
  * injected via `deps`.
  */
 
-const DISK_WARNING_BYTES = 10 * 1024 * 1024 * 1024;
-const DISK_CRITICAL_BYTES = 2 * 1024 * 1024 * 1024;
+const DISK_WARNING_BYTES = 10 * 1000 * 1000 * 1000;
+const DISK_CRITICAL_BYTES = 2 * 1000 * 1000 * 1000;
 const DEVICE_MANAGER_TIMEOUT_MS = 10000;
 const WARM_UP_DEVICE_CACHE_TTL_MS = 5000;
 const AUDIO_OUTPUT_CACHE_TTL_MS = 15000;
@@ -39,7 +39,7 @@ const {
  */
 function buildDiskSpaceResult(availableBytes) {
   const freeBytes = Number(availableBytes);
-  const freeGB = freeBytes / (1024 * 1024 * 1024);
+  const freeGB = freeBytes / (1000 * 1000 * 1000);
   let warning = null;
   let level = null;
   if (freeBytes < DISK_CRITICAL_BYTES) {

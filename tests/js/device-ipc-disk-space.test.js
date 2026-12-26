@@ -35,6 +35,14 @@ test('buildDiskSpaceResult warns below 10 GB and marks critical below 2 GB', () 
   assert.equal(critical.level, 'critical');
 });
 
+test('the free space and both warnings count in thousands, like every other size in the app', () => {
+  assert.deepEqual(
+    [10e9, 10e9 - 1, 2e9, 2e9 - 1].map((bytes) => buildDiskSpaceResult(bytes).level),
+    [null, 'warning', 'warning', 'critical'],
+  );
+  assert.equal(buildDiskSpaceResult(9.5e9).availableGB, '9.50');
+});
+
 test('buildUnknownDiskSpaceResult is non-blocking', () => {
   assert.deepEqual(buildUnknownDiskSpaceResult(), {
     success: true,
