@@ -237,6 +237,12 @@ function renderFootprintRows(container, rows) {
   });
 }
 
+/** An estimate has its own label, so it does not read as an installation that is there already. */
+function describeInstalledSize(installed, estimated) {
+  if (!installed && estimated) return { label: 'Estimated installed size', value: `about ${formatBytes(estimated)}` };
+  return { label: 'Installed', value: installed ? formatBytes(installed) : 'Not installed' };
+}
+
 function updateDiarizationFootprint(diarization) {
   renderDiarizationDownloadFacts(document.getElementById('diarization-footprint'), diarization, aiAddonDownloadState.diarization);
   const unsupportedRows = getUnsupportedAiAddonFootprintRows(diarization);
@@ -263,7 +269,7 @@ function updateDiarizationFootprint(diarization) {
   const downloadState = aiAddonDownloadState.diarization;
   renderFootprintRows(document.getElementById('diarization-footprint'), [
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
-    { label: 'Installed', value: installed ? formatBytes(installed) : (estimatedInstalled ? `about ${formatBytes(estimatedInstalled)}` : 'Not installed') },
+    describeInstalledSize(installed, estimatedInstalled),
     { label: 'Hardware', value: runtimeLabel },
     { label: 'Saved data', value: 'Existing recordings and speaker names remain untouched' },
   ]);
@@ -298,7 +304,7 @@ function updateSummaryFootprint(summary) {
       ? { label: 'Runtime', value: 'Included with app' }
       : { label: 'Runtime download', value: estimatedRuntime ? formatBytes(estimatedRuntime) : null },
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
-    { label: 'Installed', value: installed ? formatBytes(installed) : (estimatedInstalled ? `about ${formatBytes(estimatedInstalled)}` : 'Not installed') },
+    describeInstalledSize(installed, estimatedInstalled),
     { label: 'Hardware', value: runtimeLabel },
   ]);
 }
@@ -606,22 +612,22 @@ function updateAiAddonSettings(status) {
         || (diarization.cache && diarization.cache.reason)
         || (diarization.runtimeCache && diarization.runtimeCache.reason)
         || (diarization.availability && diarization.availability.reason)
-        || diarization.cliPresent === false,
       );
-      if (diarization.status === 'notConfigured' && !hasActionableReason && !missingDirectWinGpu) {
-        statusText.textContent = '';
-        statusText.hidden = true;
-      } else {
-        let statusMessage = getDiarizationSetupMessage(diarization, {
+      let statusMessage = '';
+      if (diarization.status !== 'notConfigured' || hasActionableReason) {
+        statusMessage = getDiarizationSetupMessage(diarization, {
           platform: rendererPlatform,
           isStoreBuild,
         });
-        if (missingDirectWinGpu) {
-          statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; Speaker Identification requires an NVIDIA GPU (CUDA).`;
-        }
-        statusText.textContent = statusMessage;
-        statusText.hidden = !statusMessage;
+      } else if (diarization.cliPresent === false) {
+        statusMessage = diarization.cliMissingMessage || '';
       }
+      // What it does, the size and the hardware stand above already, so only the reason is given here.
+      if (missingDirectWinGpu) {
+        statusMessage = `${statusMessage} No NVIDIA GPU was detected on this Windows PC; Speaker Identification requires an NVIDIA GPU (CUDA).`.trim();
+      }
+      statusText.textContent = statusMessage;
+      statusText.hidden = !statusMessage;
     }
     if (aiAddonDownloadState.diarization.error && diarization.status === 'ready') {
       clearAiAddonProgressHideTimer('diarization');

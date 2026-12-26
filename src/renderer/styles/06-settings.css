@@ -174,6 +174,12 @@
   margin: var(--space-2) 0 var(--space-3);
 }
 
+/* Wide enough that these sentences leave no single word on a second line. */
+#update-settings-description,
+#storage-data-settings > .setting-description {
+  max-width: 88ch;
+}
+
 /* The lines about the network and the files in Storage & Data. */
 .settings-group > .settings-network-notes {
   padding-left: 18px;
@@ -816,6 +822,7 @@
   font-size: 12.5px;
   color: var(--text-secondary);
   line-height: 1.45;
+  white-space: pre-line;
 }
 
 .transcription-model-fit-note {

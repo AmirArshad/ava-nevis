@@ -66,7 +66,7 @@ test('two parts: the total, what it is made of, and one line per host and licenc
     text: 'Download 1.02 GB (1,016,823,812 bytes)', label: 'Download 1.02 GB', exact: '1,016,823,812 bytes',
   });
   assert.equal(view.breakdown, 'Model 1.01 GB · Runtime 10 MB');
-  assert.deepEqual(view.sources, ['huggingface.co · Apache 2.0', 'github.com · MIT']);
+  assert.deepEqual(view.sources, ['Model · huggingface.co · Apache 2.0', 'Runtime · github.com · MIT']);
   assert.deepEqual([view.detailsLabel, view.noticesLabel], ['Download details', 'Open third-party notices']);
 });
 
@@ -99,12 +99,15 @@ test('one part has no breakdown line, three parts are named in order', () => {
   });
   assert.equal(describeDownloadFacts(three).breakdown, 'Model 1.01 GB · Voice detection 621 KB · Runtime 10 MB');
   // Model and voice detection come from one host, but not under one licence.
-  assert.deepEqual(describeDownloadFacts(three).sources.slice(0, 2), ['huggingface.co · Apache 2.0', 'huggingface.co · MIT']);
+  assert.deepEqual(describeDownloadFacts(three).sources.slice(0, 2), ['Model, Runtime · huggingface.co · Apache 2.0', 'Voice detection · huggingface.co · MIT']);
 });
 
 test('parts with the same host and licences share one source line', () => {
   const view = describeDownloadFacts(facts({ parts: [part(), part({ kind: 'vad', bytes: 1000 })] }));
   assert.deepEqual(view.sources, ['huggingface.co · Apache 2.0']);
+  // Beside another line, the shared one names every part it stands for.
+  const mixed = describeDownloadFacts(facts({ parts: [part(), part({ kind: 'vad', bytes: 1000 }), runtimePart()] }));
+  assert.deepEqual(mixed.sources, ['Model, Voice detection · huggingface.co · Apache 2.0', 'Runtime · github.com · MIT']);
 });
 
 test('a runtime of packages is counted, and many licences are summed up', () => {
@@ -145,7 +148,7 @@ test('an unknown size is said, never a zero or a partial sum, and the sources st
   }));
   assert.deepEqual(unknown.total, { text: 'Download size unavailable', label: 'Download size unavailable', exact: '' });
   assert.equal(unknown.breakdown, '', 'no sizes beside an unknown total');
-  assert.deepEqual(unknown.sources, ['huggingface.co · Apache 2.0', 'huggingface.co · MIT']);
+  assert.deepEqual(unknown.sources, ['Model · huggingface.co · Apache 2.0', 'Runtime · huggingface.co · MIT']);
   assert.equal(unknown.parts[1].heading, 'Runtime: size unavailable, 1 file');
   for (const missing of [null, undefined]) {
     assert.deepEqual(describeDownloadFacts(missing), {
@@ -173,7 +176,7 @@ test('licence names show only for a part whose licences are confirmed', () => {
     assert.equal(JSON.stringify(view(flag)).includes('Apache'), false, String(flag));
   }
   const mixed = describeDownloadFacts(facts({ parts: [part({ licensesConfirmed: false }), runtimePart()] }));
-  assert.deepEqual(mixed.sources, ['huggingface.co', 'github.com · MIT']);
+  assert.deepEqual(mixed.sources, ['Model · huggingface.co', 'Runtime · github.com · MIT']);
   assert.deepEqual(mixed.parts.map((entry) => entry.lines.at(-1).text), [notices.text, 'License: MIT']);
   // Confirmed with nothing recorded (a runtime nobody wrote a licence down for) names nothing either.
   const none = describeDownloadFacts(facts({ parts: [runtimePart({ licenses: [], licensesConfirmed: true })] }));

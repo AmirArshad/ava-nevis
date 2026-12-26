@@ -13,7 +13,7 @@
   const DIRECT_NETWORK_LINE = 'AvaNevis uses the network for downloads you start, update checks and any automatic update downloads you enable.';
   const STORE_NETWORK_LINE = 'AvaNevis uses the network for downloads you start. The store manages updates.';
   const FILE_LINES = Object.freeze([
-    'Anyone using this account can open the recording files.',
+    'Anyone signed in to this computer with your account can open the recording files.',
     "Backup or sync tools may copy your recordings. Permanently deleting a recording here doesn't remove those copies.",
   ]);
 

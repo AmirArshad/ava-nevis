@@ -680,7 +680,9 @@
         } else if (ready) {
           metaLine = `Ready on this device · ${deviceLabel}`;
         } else if (downloadFacts || (supported && !isChecking && !hardBlocked)) {
-          metaLine = `${downloadFactsHelpers().describeDownloadFacts(downloadFacts).total.text} · ${meta.description}`;
+          const view = downloadFactsHelpers().describeDownloadFacts(downloadFacts);
+          // The row shows each source and its licence on a line of its own (white-space: pre-line).
+          metaLine = [`${view.total.text} · ${meta.description}`, ...view.sources].join('\n');
         }
 
         const downloadedBytes = Number(progress && progress.downloadedBytes);

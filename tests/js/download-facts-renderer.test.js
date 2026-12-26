@@ -29,7 +29,7 @@ test('one block with the total, the parts and the sources stands before the butt
   assert.deepEqual(texts('.download-facts-total'), ['Download 1.02 GB (1,016,823,812 bytes)']);
   assert.deepEqual(texts('.download-facts-exact'), ['(1,016,823,812 bytes)']);
   assert.deepEqual(texts('.download-facts-breakdown'), ['Model 1.01 GB · Runtime 10 MB']);
-  assert.deepEqual(texts('.download-facts-source'), ['huggingface.co · Apache 2.0', 'github.com · MIT']);
+  assert.deepEqual(texts('.download-facts-source'), ['Model · huggingface.co · Apache 2.0', 'Runtime · github.com · MIT']);
   assert.equal(block.querySelector('[aria-live]'), null);
   assert.equal(block.querySelector('[role="status"]'), null);
 });
@@ -212,6 +212,10 @@ test('Speaker Identification has one block in place of the Download row, outside
   assert.equal(footprint.querySelector('.download-facts'), null);
   assert.equal(blocksOf()[0].querySelector('.download-facts-total').textContent, 'Download 31.9 MB (31,855,000 bytes)');
   assert.match(button.getAttribute('aria-describedby'), /^download-facts-diarization-total /);
+  assert.deepEqual(rows(), ['Installed', 'Hardware', 'Saved data']);
+  draw({ ...offering, storage: { ...offering.storage, estimatedInstalledBytes: 31855000 } });
+  assert.deepEqual(rows(), ['Estimated installed size', 'Hardware', 'Saved data'], 'an estimate does not read as an installation');
+  draw({ ...offering, storage: { ...offering.storage, estimatedInstalledBytes: 31855000, installedBytes: 31855000 } });
   assert.deepEqual(rows(), ['Installed', 'Hardware', 'Saved data']);
 
   draw(offering, { active: true });

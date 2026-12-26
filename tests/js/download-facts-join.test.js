@@ -58,7 +58,7 @@ test('join: real Parakeet status (CPU and CUDA) renders exact size, CC BY 4.0, a
   const cudaView = describeDownloadFacts(cudaAdapter.downloadFacts);
   assertCleanRenderedView(cudaView, 'parakeet-cuda');
   assert.match(cudaView.breakdown, /Runtime /);
-  assert.ok(cudaView.sources.some((line) => line.startsWith('files.pythonhosted.org')));
+  assert.ok(cudaView.sources.some((line) => line.startsWith('Runtime · files.pythonhosted.org')));
 });
 
 test('join: real Qwen3-ASR status renders exact 0.6B byte count (1,006,809,760 bytes) and confirmed licences', async (t) => {
@@ -118,7 +118,7 @@ test('join: real Speaker Identification and Summaries & Chat status render expec
     assert.equal(modelPart.lines.at(-1).text, 'License: see third-party notices');
     const runtimePart = view.parts.find((part) => part.heading.startsWith('Runtime:'));
     if (runtimePart) {
-      assert.ok(view.sources.some((line) => line.startsWith('api.github.com') && !/MIT|Apache|NVIDIA/i.test(line)));
+      assert.ok(view.sources.some((line) => line.startsWith('Runtime · api.github.com') && !/MIT|Apache|NVIDIA/i.test(line)));
       assert.equal(runtimePart.lines.at(-1).text, 'License: see third-party notices');
     }
   }

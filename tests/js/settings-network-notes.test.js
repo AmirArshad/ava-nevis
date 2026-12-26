@@ -9,7 +9,7 @@ const { buildNetworkNotes } = require('../../src/renderer/settings-network-notes
 
 const DIRECT = 'AvaNevis uses the network for downloads you start, update checks and any automatic update downloads you enable.';
 const STORE = 'AvaNevis uses the network for downloads you start. The store manages updates.';
-const ACCOUNT = 'Anyone using this account can open the recording files.';
+const ACCOUNT = 'Anyone signed in to this computer with your account can open the recording files.';
 const BACKUPS = "Backup or sync tools may copy your recordings. Permanently deleting a recording here doesn't remove those copies.";
 
 const DIRECT_MODE = { distributionMode: 'direct', isStoreBuild: false };

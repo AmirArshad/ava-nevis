@@ -1541,8 +1541,13 @@ test('failed download detail drops a repeated "Download failed:" prefix without 
 
   assert.equal(
     detailFor('Download failed: could not connect to the download server. Check your connection and try again.'),
-    'could not connect to the download server. Check your connection and try again.',
+    'Could not connect to the download server. Check your connection and try again.',
   );
+  assert.equal(
+    detailFor('Download failed: the connection was interrupted. Check your connection and try again.'),
+    'The connection was interrupted. Check your connection and try again.',
+  );
+  assert.equal(detailFor('Download failed: could not connect: ECONNRESET'), 'could not connect: ECONNRESET', 'a technical message stays as it is');
   assert.equal(detailFor('download failed: network timed out.'), 'network timed out.');
   assert.equal(detailFor('Download failed'), 'Download failed');
   assert.equal(detailFor('Download failed.'), 'Download failed.');

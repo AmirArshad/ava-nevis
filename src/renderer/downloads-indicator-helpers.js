@@ -707,7 +707,8 @@
       const raw = String(entry.message || '').trim() || 'Download failed.';
       // The row already reads "Failed" (and the pill "Download failed"); drop a repeated prefix only when a reason follows.
       const reason = raw.replace(/^download failed:\s*/i, '').trim();
-      return reason || raw;
+      // The app's own two sentences now stand alone; technical messages stay as they are.
+      return reason.replace(/^(could not connect to the download server|the connection was interrupted)\./, (text) => text[0].toUpperCase() + text.slice(1)) || raw;
     }
     if (entry.status === 'cancelling') {
       return entry.message || 'Cancelling…';

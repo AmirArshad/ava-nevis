@@ -367,6 +367,7 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function logAiAddonErrorOnce(feature, message) {'),
     extractBalancedSource(appSource, 'function handleAiAddonProgress(progress) {'),
     extractBalancedSource(appSource, 'function renderFootprintRows(container, rows) {'),
+    extractBalancedSource(appSource, 'function describeInstalledSize(installed, estimated) {'),
     extractBalancedSource(appSource, 'function updateDiarizationFootprint(diarization) {'),
     extractBalancedSource(appSource, 'function setAiAddonControlsDisabled(disabled) {'),
     extractBalancedSource(appSource, 'function applyAiAddonButtonState('),
@@ -600,6 +601,15 @@ test('Settings footprint surfaces platform prerequisite strings for Direct/Store
     assert.equal(ctx.elements.get('diarization-status-text').hidden, true);
     assert.equal(ctx.elements.get('diarization-status-text').textContent, '');
   }
+});
+
+test('Settings gives the reason why Speaker Identification cannot be set up, without repeating the card', () => {
+  const textFor = (options) => createSpeakerSetupContext({ platform: 'win32', ...options }).elements.get('diarization-status-text').textContent;
+  const feature = { engine: 'speakrs', status: 'notConfigured', setupComplete: false, availability: { supported: true, acceleration: 'cuda' } };
+  assert.equal(textFor({ initialDiarization: { ...feature, cliPresent: false, cliMissingMessage: 'Speakrs CLI is not available.' } }),
+    'Speakrs CLI is not available.');
+  assert.equal(textFor({ hasNvidiaGpu: false }),
+    'No NVIDIA GPU was detected on this Windows PC; Speaker Identification requires an NVIDIA GPU (CUDA).');
 });
 
 test('Recording detail renders error recovery CTA and non-labeled setup hint navigating to Settings #diarization-addon-card', async () => {

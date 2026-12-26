@@ -348,7 +348,7 @@ test('the Qwen3-ASR rows and the Parakeet view take a download size from the fac
       ],
     },
   }).models;
-  assert.equal(small.metaLine, 'Download 1.01 GB (1,006,809,760 bytes) · For computers with 8 GB memory or more');
+  assert.equal(small.metaLine, 'Download 1.01 GB (1,006,809,760 bytes) · For computers with 8 GB memory or more\nhuggingface.co · Apache 2.0');
   assert.deepEqual(small.downloadFacts, factsOf(1006809760));
   assert.equal(large.metaLine, 'Download size unavailable · Best with a graphics card or 16 GB+ memory');
   assert.equal(large.downloadFacts, null);

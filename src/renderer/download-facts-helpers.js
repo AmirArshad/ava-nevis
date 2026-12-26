@@ -91,18 +91,23 @@
     return parts.map((part) => `${PART_LABELS[part.kind] || part.kind} ${formatDownloadSize(part.bytes)}`).join(' · ');
   }
 
-  /** One line for each distinct pair of the host asked first and the licences. */
+  /**
+   * One line for each distinct pair of the host asked first and the licences. With several lines,
+   * each starts with the parts it stands for.
+   */
   function describeSourceLines(parts) {
     const pairs = new Map();
     for (const part of parts) {
       const host = part.sources?.[0]?.host || '';
       const licenses = licensesOf(part);
       const key = JSON.stringify([host, licenses]);
-      const pair = pairs.get(key) || { host, licenses, packages: 0 };
+      const pair = pairs.get(key) || { host, licenses, packages: 0, labels: new Set() };
+      pair.labels.add(PART_LABELS[part.kind] || part.kind);
       if (isPackageGroup(part)) pair.packages += part.fileCount;
       pairs.set(key, pair);
     }
-    return [...pairs.values()].map(({ host, licenses, packages }) => [
+    return [...pairs.values()].map(({ host, licenses, packages, labels }) => [
+      pairs.size > 1 ? [...labels].join(', ') : '',
       host,
       packages ? `${packages} packages` : '',
       licenses.length > 3 ? 'several licenses' : licenses.join(', '),
