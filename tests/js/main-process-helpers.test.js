@@ -2302,3 +2302,26 @@ test('buildRecordingPreflightReport blocks macOS start when desktop backend is u
   assert.match(result.errorMessage, /Desktop audio capture is unavailable/);
   assert.match(result.errorMessage, /rebuild the macOS package/);
 });
+
+test('on a macOS that is too old the report names that cause, not a reinstall or a permission', () => {
+  // The shape that check_permissions.py answers with below macOS 13.
+  const permissionCheck = {
+    all_granted: false,
+    macos_version: { version: '12.7', compatible: false, warning: 'macOS 12.7 detected.' },
+    microphone: { granted: true },
+    screen_recording: { granted: false, error: 'macOS 12.7 detected.' },
+    desktop_audio: { available: false, error: 'macOS 12.7 detected.', help: 'Reinstall AvaNevis or rebuild the macOS package.' },
+  };
+  const report = (captureMode) => buildRecordingPreflightReport({
+    platform: 'darwin', deviceCheck: { valid: true, errors: [], warnings: [] }, permissionCheck, captureMode,
+  });
+
+  const both = report('mic-and-desktop');
+  assert.equal(both.canStart, false);
+  assert.deepEqual(both.errors, ['Recording desktop audio needs macOS 13 (Ventura) or later.']);
+  assert.deepEqual(both.permissionStatus, {
+    missingMicrophone: false, missingScreenRecording: false, missingDesktopAudio: true,
+    desktopAudioNeedsNewerMacOS: true, settingsTarget: null,
+  });
+  assert.equal(report('mic-only').canStart, true);
+});

@@ -133,10 +133,14 @@ function buildRecordingPreflightReport({
     const missingMicrophone = includeMic
       && !microphoneDisconnected
       && permissionCheck.microphone?.granted === false;
+    // Below macOS 13 there is no desktop audio at all, so no permission and no reinstall helps.
+    const desktopAudioNeedsNewerMacOS = includeDesktop
+      && permissionCheck.macos_version?.compatible === false;
     const missingScreenRecording = includeDesktop
+      && !desktopAudioNeedsNewerMacOS
       && permissionCheck.screen_recording?.granted === false;
-    const missingDesktopAudio = includeDesktop
-      && permissionCheck.desktop_audio?.available === false;
+    const missingDesktopAudio = desktopAudioNeedsNewerMacOS || (includeDesktop
+      && permissionCheck.desktop_audio?.available === false);
 
     if (microphoneDisconnected && errors.length === 0) {
       errors.push('The selected microphone was not found. It may have been disconnected.');
@@ -150,7 +154,9 @@ function buildRecordingPreflightReport({
       errors.push(buildPermissionErrorMessage('Screen Recording', permissionCheck.screen_recording));
     }
 
-    if (missingDesktopAudio) {
+    if (desktopAudioNeedsNewerMacOS) {
+      errors.push('Recording desktop audio needs macOS 13 (Ventura) or later.');
+    } else if (missingDesktopAudio) {
       errors.push(buildDesktopAudioAvailabilityError(permissionCheck.desktop_audio));
     }
 
@@ -162,6 +168,7 @@ function buildRecordingPreflightReport({
       missingMicrophone,
       missingScreenRecording,
       missingDesktopAudio,
+      ...(desktopAudioNeedsNewerMacOS ? { desktopAudioNeedsNewerMacOS } : {}),
       settingsTarget: missingMicrophone && missingScreenRecording
         ? 'privacy'
         : (missingMicrophone ? 'microphone' : (missingScreenRecording ? 'screen' : null)),

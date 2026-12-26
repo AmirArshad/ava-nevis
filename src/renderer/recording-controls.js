@@ -24,11 +24,12 @@ function handleMacOSPermissionFailure(permissionStatus) {
     return false;
   }
 
+  const needsNewerMacOS = permissionStatus?.desktopAudioNeedsNewerMacOS;
   if (missingDesktopAudio && !missingMicrophone && !missingScreenRecording) {
-    alert(
-      'Recording did not start. The part of AvaNevis that records desktop audio is missing or does not work on this Mac.\n\n' +
-      'Reinstall AvaNevis, or record the microphone only.'
-    );
+    alert(needsNewerMacOS
+      ? 'Recording did not start. Recording desktop audio needs macOS 13 or later.\n\nUpdate macOS, or record the microphone only.'
+      : 'Recording did not start. The part of AvaNevis that records desktop audio is missing or does not work on this Mac.\n\n'
+        + 'Reinstall AvaNevis, or record the microphone only.');
     return true;
   }
 
@@ -44,7 +45,9 @@ function handleMacOSPermissionFailure(permissionStatus) {
   }
 
   if (missingDesktopAudio) {
-    message += '- Reinstall AvaNevis or rebuild the app so desktop audio capture is bundled correctly\n';
+    message += needsNewerMacOS
+      ? '- Update macOS to record desktop audio (macOS 13 or later is needed), or record the microphone only\n'
+      : '- Reinstall AvaNevis or rebuild the app so desktop audio capture is bundled correctly\n';
   }
 
   message += '\nOpen System Settings now?';

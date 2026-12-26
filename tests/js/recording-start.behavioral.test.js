@@ -435,3 +435,16 @@ test('a Mac without the part that records desktop audio is told in words about r
   assert.equal(page.page.handleMacOSPermissionFailure({ missingDesktopAudio: true }), true);
   assert.deepEqual(page.trace, ['alert Recording did not start. The part of AvaNevis that records desktop audio is missing or does not work on this Mac.']);
 });
+
+test('a Mac that is too old for desktop audio is told to update macOS and not to reinstall', () => {
+  const said = [];
+  const asked = [];
+  const page = open({ platform: 'MacIntel' });
+  page.page.alert = (text) => { said.push(text); };
+  page.page.confirm = (text) => { asked.push(text); return false; };
+  assert.equal(page.page.handleMacOSPermissionFailure({ missingDesktopAudio: true, desktopAudioNeedsNewerMacOS: true }), true);
+  assert.deepEqual(said, ['Recording did not start. Recording desktop audio needs macOS 13 or later.\n\nUpdate macOS, or record the microphone only.']);
+  page.page.handleMacOSPermissionFailure({ missingMicrophone: true, missingDesktopAudio: true, desktopAudioNeedsNewerMacOS: true });
+  assert.match(asked[0], /- Update macOS to record desktop audio \(macOS 13 or later is needed\), or record the microphone only/);
+  assert.doesNotMatch(asked[0], /Reinstall/);
+});
