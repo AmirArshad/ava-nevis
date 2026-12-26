@@ -296,7 +296,7 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 **What to do:** Update to `v0.5.4` or later. The old transcript stays as it is, because a finished recording cannot be transcribed a second time. Import its audio as a new recording:
 
 1. Open **Settings → Storage & Data → Open data folder**, then the `recordings` folder. A recording is usually a file named `meeting_<date>_<time>.opus`. Copy the file to a folder you can find again, such as Downloads.
-2. Open **History** and select **Import audio**. Choose the copy, then select **Import and transcribe**.
+2. Open **History** and select **Import audio or video**. Choose the copy, then select **Import and transcribe**.
 3. The new recording appears at the top of History with today's date, named after the file. The date, title, tags, speaker names and summary of the old recording are not copied. Keep the old recording if you need its date or its original audio.
 
 ---

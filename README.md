@@ -1,6 +1,6 @@
 <h1><img src="build/icons/128x128.png" alt="AvaNevis logo" width="34" height="34" align="absmiddle" /> AvaNevis</h1>
 
-AvaNevis is a free, open-source audio recorder and transcription app for Windows, macOS, and Linux (Core Beta). Record meetings and interviews from your microphone and computer audio, or import an existing audio file. Transcription runs on your device, with no account or audio uploads required.
+AvaNevis is a free, open-source audio recorder and transcription app for Windows, macOS, and Linux (Core Beta). Record meetings and interviews from your microphone and computer audio, or import an existing audio or video file. Transcription runs on your device, with no account or audio uploads required.
 
 **[Visit the AvaNevis website](https://avanevis.com/)** · [Download the latest release on GitHub](https://github.com/AmirArshad/ava-nevis/releases/latest)
 
@@ -14,7 +14,7 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 
 - **Meetings and calls** — Capture the discussion and jump back to a decision or action item later.
 - **Interviews and lectures** — Search for a quote or explanation and hear it in context.
-- **Podcasts and voice notes** — Import WAV, MP3, or Opus audio and export a transcript or timed subtitles.
+- **Podcasts, voice notes, and videos** — Import WAV, MP3, Opus, or M4A audio, or extract the audio track from MP4, MOV, M4V, MKV, WebM, or AVI videos, and export a transcript or timed subtitles.
 
 ## What you can do
 
@@ -39,7 +39,7 @@ The installers bundle the required runtime. A system Python installation is not 
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
 1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup asks which languages you record in and suggests **Parakeet v3**, **Qwen3-ASR** (`0.6B` or `1.7B`) or both. Then you check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
-2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio** from History or the navigation rail.
+2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio or video** from History or the navigation rail.
 3. Transcribe locally. Manage engines and models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup and Metal on Apple Silicon; Qwen3-ASR runs GGML/GGUF models via CrispASR on CPU (including legacy non-AVX2 CPUs), NVIDIA CUDA 13, or Apple Silicon Metal. Search, review, and export the resulting transcript from History.
 
 Optional speaker identification (Speakrs) and **Summaries & Chat** are installed only when you start their setup. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). On Linux, Speakrs and Summaries & Chat each check for a compatible NVIDIA GPU and driver. See the [GPU setup guide](docs/guides/SETUP_GPU.md) for the feature requirements.

@@ -1,6 +1,6 @@
 # Transcription guide
 
-AvaNevis records microphone audio, desktop audio or both. When using both sources it aligns and mixes the tracks after recording stops. You can also import WAV, MP3 or Opus audio. AvaNevis transcribes the saved audio locally and keeps it with the timestamped transcript in History.
+AvaNevis records microphone audio, desktop audio or both. When using both sources it aligns and mixes the tracks after recording stops. You can also import WAV, MP3, Opus, or M4A audio, or extract the first audio track from MP4, MOV, M4V, MKV, WebM, or AVI video files (your video stays where it is, unchanged). AvaNevis transcribes the saved audio locally and keeps it with the timestamped transcript in History.
 
 ## Set up Parakeet v3
 
@@ -8,7 +8,7 @@ AvaNevis records microphone audio, desktop audio or both. When using both source
 
 1. Select **Set up Parakeet v3** in first-launch setup, or open **Settings → Transcription → Download model** and review the download before confirming. Windows and Linux Direct packages include the CPU `int8` runtime. Apple Silicon Direct packages include the MLX/Metal runtime.
 2. On Windows and Linux you can also set up the NVIDIA GPU adapter under **Run Parakeet on**. See [GPU setup](SETUP_GPU.md) for requirements and repair.
-3. Record or import audio. Open History to play the audio, search the transcript or export text and subtitles.
+3. Record or import audio or video. Open History to play the audio, search the transcript or export text and subtitles.
 
 From v0.5.4, first-launch setup first asks which languages you record in and recommends Parakeet v3, Qwen3-ASR or both. You can change them later under **Your languages** in Settings.
 

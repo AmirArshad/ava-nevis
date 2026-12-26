@@ -157,9 +157,11 @@ py -3.14 -m pytest tests/python
 
 ### Run everything
 
-The audio-import regressions generate real fixtures with FFmpeg. Use an FFmpeg
-build with MP3, Opus and FLAC encoders and an Ogg muxer on `PATH`, or set
-`AVANEVIS_TEST_FFMPEG` to the prepared binary. The packaging jobs use the
+The audio- and video-import regressions pin the readers and audio decoders for
+WAV, MP3, Opus, M4A, MP4, MOV, M4V, MKV, WebM, and AVI, and generate real
+fixtures with FFmpeg. Use an FFmpeg build with MP3, Opus, and FLAC encoders and
+an Ogg muxer on `PATH`, or set `AVANEVIS_TEST_FFMPEG` to the prepared binary
+(`build/resources/ffmpeg/ffmpeg` or `ffmpeg.exe`). The packaging jobs use the
 manifest-pinned binary from `build/resources/ffmpeg`.
 
 ```bash
