@@ -1636,7 +1636,7 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
         peakFreeBytes: 61234559,
         runtimeOutdated: true,
         repairAvailable: true,
-        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13171 runtime.',
+        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13368 runtime.',
         fit: { status: 'fits', blocked: false },
         repairFit: { status: 'fits', blocked: false },
       },
@@ -1651,7 +1651,7 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
         additionalDownloadBytes: 5697609929,
         downloadFacts: downloadOf(5680522464, 17087465),
         runtimeOutdated: true,
-        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13171 runtime.',
+        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13368 runtime.',
         fit: { status: 'fits', blocked: false },
       },
     ],
@@ -1660,7 +1660,7 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
   // Installed outdated card shows repairMessage and enabled Repair button; uninstalled card does not.
   const repairNotes = elements.filter((el) => el.className.includes('summary-library-model-repair'));
   assert.equal(repairNotes.length, 1);
-  assert.match(repairNotes[0].textContent, /older macOS Metal runtime.*b13171/);
+  assert.match(repairNotes[0].textContent, /older macOS Metal runtime.*b13368/);
   const repairButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Repair');
   assert.equal(repairButtons.length, 1);
   assert.equal(repairButtons[0].disabled, false);
@@ -1764,7 +1764,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
         peakFreeBytes: 11600000000,
         runtimeOutdated: true,
         repairAvailable: true,
-        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13171 runtime.',
+        repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13368 runtime.',
         fit: { status: 'fits', blocked: false },
         repairFit: { status: 'fits', blocked: false },
       }],

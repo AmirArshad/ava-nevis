@@ -452,23 +452,23 @@ test('Linux Speakrs and Qwen summary catalogs are present and CUDA-gated', () =>
   assert.equal(linuxArtifacts.modelPack.transport, 'files');
   assert.equal(linuxArtifacts.modelFiles.length, 9);
   assert.deepEqual(linuxArtifacts.runtimeArtifacts, []);
-  // H-6: new Linux summary installs use the pinned llama.cpp b13171 CUDA 13.5
+  // H-6: new Linux summary installs use the pinned llama.cpp b13368 CUDA 13.5
   // build and its own CUDA 13.5 libraries, never the managed CUDA 12 tree.
   const cuda13Runtime = getSummaryRuntimeArtifactForPlatform('linux', 'x64');
-  assert.equal(cuda13Runtime.id, 'llama-cpp-b13171-linux-x64-cuda-13.5');
+  assert.equal(cuda13Runtime.id, 'llama-cpp-b13368-linux-x64-cuda-13.5');
   assert.equal(cuda13Runtime.cudaMajor, 13);
   assert.deepEqual(
     cuda13Runtime.artifacts.map(({ fileName, sizeBytes, sha256 }) => ({ fileName, sizeBytes, sha256 })),
     [
       {
-        fileName: 'llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz',
-        sizeBytes: 235030143,
-        sha256: '1ebb1a1c3a1bd818a7f8e626ce1722c29cfec232636425f0b5ae750e0d493116',
+        fileName: 'llama-b13368-bin-ubuntu-cuda-13.5-x64.tar.gz',
+        sizeBytes: 227579048,
+        sha256: '5e02a5c20816617e12a1a80bccb28adb796effd60a277280bedece458d7f3ebd',
       },
       {
-        fileName: 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz',
-        sizeBytes: 444078997,
-        sha256: '857bdea2a7756053af923f8773f994c2c249dd338c67a7708a3ba7c28e5b033f',
+        fileName: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64.tar.gz',
+        sizeBytes: 444080035,
+        sha256: '23b3f4a151e762dc15690450a4504b6d0e32cce441a6b6fbe9ae9c5cb3cb875d',
       },
     ],
   );
@@ -715,8 +715,8 @@ test('Linux CUDA 13 summary runtime environment uses only the pinned CUDA 13.5 l
   assert.equal(runtime.cudaMajor, 13);
   const runtimeDir = getSummaryRuntimeDir(userDataDir, { ...artifact, runtimeArtifactId: runtime.id });
   const extractRoot = path.join(runtimeDir, 'extract');
-  const exeDir = path.join(extractRoot, 'llama-b13171');
-  const cudartDir = path.join(extractRoot, 'cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64');
+  const exeDir = path.join(extractRoot, 'llama-b13368');
+  const cudartDir = path.join(extractRoot, 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64');
   fs.mkdirSync(exeDir, { recursive: true });
   fs.mkdirSync(cudartDir, { recursive: true });
   fs.writeFileSync(path.join(exeDir, 'llama-cli'), '');
@@ -1011,7 +1011,7 @@ test('Linux summary smoke validation honors passed cudaStatus when cached TTL ex
 
     // CUDA 13 runtime: the passed CUDA 13 summary status is honored the same way,
     // and the managed CUDA 12 status alone does not admit it.
-    const cuda13Runtime = { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
+    const cuda13Runtime = { id: 'llama-cpp-b13368-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13 };
     await assert.rejects(withProcessRuntimeAsync({ platform: 'linux', arch: 'x64' }, () => (
       service.validateSummaryRuntimeSmoke({
         modelId: 'qwen3.5-9b-q4-k-m', cudaStatus: readyCuda, runtimeDir: userDataDir, runtimeArtifact: cuda13Runtime,
@@ -1056,7 +1056,7 @@ test('Linux Chat uses a stale reading for passive status and the fresh probe for
   });
   assert.equal(getAiAddonRuntimeOptions().summaryCudaStatus, staleCuda);
   const artifact = { id: 'model-artifact', estimatedSizeBytes: 2 * 1024 ** 3 };
-  const runtimeArtifact = { id: 'llama-cpp-b13171-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13, executableName: 'llama-cli' };
+  const runtimeArtifact = { id: 'llama-cpp-b13368-linux-x64-cuda-13.5', acceleration: 'cuda', cudaMajor: 13, executableName: 'llama-cli' };
   const deviceMemory = { totalBytes: 16 * 1024 ** 3, availableBytes: 12 * 1024 ** 3 };
   const evidence = [{ evidenceId: 'E1', meetingId: 'm1', text: 'Calibrated sensor.' }];
   const liveStatuses = [];

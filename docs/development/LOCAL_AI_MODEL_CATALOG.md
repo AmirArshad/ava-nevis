@@ -97,8 +97,8 @@ The catalog is organized into three hardware tiers (`Compact`, `Balanced`, and
   outperform them).
 
 Bonsai 2 (`9B` — the smallest tier available upstream; Bonsai 2.5 shipped at `27B`
-only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13171`
-(upgraded from `b13023`; while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
+only) and Bonsai 2.5 (`27B`) use stock `Q2_0` on upstream `llama.cpp` `b13368`
+(upgraded from `b13171`; while `PTQ1_0`, `PQ2_0`, and `-mtp` speculative variants target the custom
 `PrismML-Eng/llama.cpp` fork). Both Bonsai models (`2 9B` and `2.5 27B`) and
 `qwen3.8-27b` pass `--reasoning off`,
 `--reasoning-effort none`, and `--reasoning-budget 0` to preserve output tokens
@@ -119,15 +119,16 @@ measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
-Since v0.5.1, all catalog summary models (Qwen3.5, Gemma 4,
+Since v0.5.5, all catalog summary models (Qwen3.5, Gemma 4,
 Bonsai 2 `9B`, Bonsai 2.5 `27B`, Ministral 3 14B, Qwen 3.8 27B, Qwen 4 35B-A3B,
-and Inkling 2 Mini) default to official `ggml-org/llama.cpp` `b13171`: CUDA 13.5
+and Inkling 2 Mini) default to official `ggml-org/llama.cpp` `b13368`: CUDA 13.5
 on Windows x64 and Linux x64 and Metal on macOS arm64
 (`CURRENT_SUMMARY_RUNTIME_ARTIFACTS`). What was and was not tested on that build is in
-[V0_5_1_RUNTIME_UPGRADES.md](V0_5_1_RUNTIME_UPGRADES.md).
+[DEPENDENCY_UPDATES_2026-12.md](DEPENDENCY_UPDATES_2026-12.md).
 Windows 11 RTX 4070 32k runtime comparisons and their limits are recorded in the
 [qualification record](V3_2_QUALIFICATION.md).
-Existing v0.5.0 installations (`b13023` CUDA 13.5 and Metal,
+Existing installations since v0.5.1 (`b13171`, `B13171_SUMMARY_RUNTIME_ARTIFACTS`),
+v0.5.0 installations (`b13023` CUDA 13.5 and Metal,
 `SUMMARY_RUNTIME_CUDA13_ARTIFACTS`) and CUDA 12 shared runtime installations (`b13023` CUDA 12.4/12.8,
 `b12631`, and Qwen3.5 `b9173` / ai-dock `v0.3.0`) remain registered
 (`B13023_SUMMARY_RUNTIME_ARTIFACTS`, `B12631_SUMMARY_RUNTIME_ARTIFACTS`,
@@ -140,7 +141,7 @@ results and remaining gates in the [v3.1 qualification record](V3_1_QUALIFICATIO
 [v3.2 qualification record](V3_2_QUALIFICATION.md), and [v0.5.0 qualification record](V0_5_QUALIFICATION.md).
 
 Inkling 2 Mini uses the official ggml-org `IQ4_NL` pin and is wired to the
-shared `b13171` runtime (`b12631` and later carry
+shared `b13368` runtime (`b12631` and later carry
 the loop-layer scale fix `690b87d8`) with 32,768-token context, bounded
 minimal-reasoning settings (`--reasoning auto`, `--reasoning-effort minimal`,
 `--reasoning-budget 256`), language-check reasoning-budget token
@@ -154,15 +155,15 @@ before enabling Chat. Working-memory recommendations remain advisory.
 ### Linux and Windows summary runtime pins (H-6: CUDA 13.5 default)
 
 New Windows and Linux Summaries & Chat installs for every catalog model use
-`CURRENT_SUMMARY_RUNTIME_ARTIFACTS` (CUDA 13.5 since `H-6`, `b13171` since v0.5.1):
-- Linux: `llama-cpp-b13171-linux-x64-cuda-13.5`, official `ggml-org/llama.cpp`
-  `b13171` Ubuntu CUDA 13.5 x64 paired with
-  `cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz` (`libcudart.so.13`,
+`CURRENT_SUMMARY_RUNTIME_ARTIFACTS` (CUDA 13.5 since `H-6`, `b13368` since v0.5.5):
+- Linux: `llama-cpp-b13368-linux-x64-cuda-13.5`, official `ggml-org/llama.cpp`
+  `b13368` Ubuntu CUDA 13.5 x64 paired with
+  `cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64.tar.gz` (`libcudart.so.13`,
   `libcublas.so.13`, `libcublasLt.so.13`; no NCCL dependency, no managed CUDA 12
   tree dependency). Linux checks the live CUDA 13 GPU/driver gate
   (`src/main-process/linux-summary-cuda.js`) and verifies single-source `.so.13`
   loading via `/proc/<pid>/maps`.
-- Windows: `llama-cpp-b13171-win32-x64-cuda-13.5`, official `b13171` Windows
+- Windows: `llama-cpp-b13368-win32-x64-cuda-13.5`, official `b13368` Windows
   CUDA 13.5 x64 paired with `cudart-llama-bin-win-cuda-13.5-x64.zip` (Store MSIX
   bundles only the trimmed CUDA 13.5 `llama.cpp` binaries per Decision `S1-A`,
   rejecting CUDA 12 `ggml-cuda.dll`).
@@ -234,7 +235,7 @@ is no Mistral model called "Lite"; Flash is the only other model released that d
     32 GB GPU or 48 GB of unified memory with full GPU offload.
   - **Runtime:** support arrived in llama.cpp PRs #35028 and #35052. The first
     published release with binaries that contains both is `b13465`, newer than
-    every pinned build (current `b13171`). The support was days old, with open
+    every pinned build (current `b13368`). The support was days old, with open
     issues for wrong results in the CUDA sparse flash-attention kernel on sm_86
     (#35232) and Metal failures after prompts of 64K tokens or more (#35215).
   - **Licence:** "Mistral 5 Ecosystem Open-Weight License", not Apache-2.0. It

@@ -83,6 +83,7 @@ function validateLinuxCuda13SummaryRuntimePins(runtimeArtifact, auditedRuntimes)
 function getAuditedLinuxSummaryRuntimes() {
   return [
     AI_MODEL_CATALOG.summary.currentRuntimeArtifacts?.['linux-x64'],
+    AI_MODEL_CATALOG.summary.b13171RuntimeArtifacts?.['linux-x64'],
     AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts?.['linux-x64'],
     AI_MODEL_CATALOG.summary.cuda13RuntimeArtifacts?.['linux-x64'],
     AI_MODEL_CATALOG.summary.b12631RuntimeArtifacts?.['linux-x64'],

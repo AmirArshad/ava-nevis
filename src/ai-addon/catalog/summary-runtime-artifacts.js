@@ -7,6 +7,7 @@ const {
   PINNED_LLAMA_CPP_RUNTIME,
   B12631_LLAMA_CPP_RUNTIME,
   B13171_LLAMA_CPP_RUNTIME,
+  B13368_LLAMA_CPP_RUNTIME,
 } = require('./catalog-helpers');
 
 const SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
@@ -588,7 +589,7 @@ const B13171_MACOS_REQUIRED_FILES = deepFreeze([
   { path: 'llama-b13171/llama-server', sha256: '4f93ed7028b726f0df2db407d81621d939c7afff92625abd48ae1bba8f74bed6', sizeBytes: 49984 },
 ]);
 
-const CURRENT_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
+const B13171_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
   'win32-x64': {
     ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...B13171_LLAMA_CPP_RUNTIME,
     id: 'llama-cpp-b13171-win32-x64-cuda-13.5',
@@ -665,7 +666,188 @@ const CURRENT_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
   },
 });
 
+const B13368_LINUX_COMMON_REQUIRED_FILES = deepFreeze([
+  { path: 'llama-b13368/LICENSE', sha256: '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d', sizeBytes: 1078 },
+  { path: 'llama-b13368/libggml-base.so.1.3.0', sha256: '45676d5aaec55d06d910f24aa29247b79eefa06a2ca349fc775363db3e619f4d', sizeBytes: 1001352 },
+  { path: 'llama-b13368/libggml-cpu-alderlake.so', sha256: '063635adf9a804ec8384a503579ead8db6481d40e3618100219998893865dde1', sizeBytes: 1513680 },
+  { path: 'llama-b13368/libggml-cpu-cannonlake.so', sha256: '3e5384d739c076f9ab810ad6a77e7944e06373974df8bb66632f8e82383dfb03', sizeBytes: 1705160 },
+  { path: 'llama-b13368/libggml-cpu-cascadelake.so', sha256: '2af78e3e05151fba0080068e395d7b8794eab1065148ab46bab4d13f5c8a644e', sizeBytes: 1717152 },
+  { path: 'llama-b13368/libggml-cpu-cooperlake.so', sha256: '3ee852283fdcf5eb6d80c4cca98d7e35f53d6733aface69b81fbad5f110344c9', sizeBytes: 1717320 },
+  { path: 'llama-b13368/libggml-cpu-haswell.so', sha256: '3b3da848e8e9e113cf29c78901798c68c3b026bc1b37bc7778bbc30c149ae45f', sizeBytes: 1521656 },
+  { path: 'llama-b13368/libggml-cpu-icelake.so', sha256: '79a8e233d5ab9dd21a10a26786d0e8a8d657609cc09a13f2e5584a089d3d75c2', sizeBytes: 1717152 },
+  { path: 'llama-b13368/libggml-cpu-ivybridge.so', sha256: 'b9d7a3397993b9d038dbc13196ecd2d6f6a2056404a510d25c0e692bfec84a74', sizeBytes: 1432768 },
+  { path: 'llama-b13368/libggml-cpu-piledriver.so', sha256: '8b809f04b88ef0bb800c8f284312bd6e7ff3f78dcc1a0ad09c9359e5c343ac30', sizeBytes: 1432768 },
+  { path: 'llama-b13368/libggml-cpu-sandybridge.so', sha256: '4175ae0f07643945c4c247c4c3948a28a90b1567bfb17650924fe85f6c4c9d62', sizeBytes: 1414312 },
+  { path: 'llama-b13368/libggml-cpu-sapphirerapids.so', sha256: 'dfd6adf25146b88a719ab4fb61be6df80904107de89d56230c9038c70b003101', sizeBytes: 1959040 },
+  { path: 'llama-b13368/libggml-cpu-skylakex.so', sha256: 'f6622024490230594cd77aaab860a36db3a062bc6e0e2812f3c976c14a424cc9', sizeBytes: 1705160 },
+  { path: 'llama-b13368/libggml-cpu-sse42.so', sha256: '54da371f4c2cebc525e0bff4957232835c0fbb3be977a673c80e405816198fe1', sizeBytes: 1087488 },
+  { path: 'llama-b13368/libggml-cpu-x64.so', sha256: '28bde4fd620d2264346e5388c7ea5cbd3a85f7b8bf4e1211f53b25c0c94e4194', sizeBytes: 1083472 },
+  { path: 'llama-b13368/libggml-cpu-zen4.so', sha256: '3c055cd6b4cffc683a58e813431f5cf179086a342264b3f9f0399a86816088e5', sizeBytes: 1717320 },
+  { path: 'llama-b13368/libggml-rpc.so', sha256: 'f0a20c32f8d88b6636eae34dee618e386223319f1a4001fc319a9f01fdef22b8', sizeBytes: 349400 },
+  { path: 'llama-b13368/libggml.so.1.3.0', sha256: '9793733fafb658222f073e551128f2f5b5862070f063fcb401f4c2e5421cf108', sizeBytes: 55960 },
+  { path: 'llama-b13368/libllama-batched-bench-impl.so', sha256: '5d5c318679069b2380e0e142933b3a7910bde20f92c21ee6fbc8db62ae91887e', sizeBytes: 44656 },
+  { path: 'llama-b13368/libllama-bench-impl.so', sha256: '7ad8c95c0bc7125b72995313878852806219f5982059a4832e8ba559001b3492', sizeBytes: 490064 },
+  { path: 'llama-b13368/libllama-cli-impl.so', sha256: '8f6de37ac1a53fe152ba42e0cd98253e0990e12c1085686bde2a534a8e67ba15', sizeBytes: 256048 },
+  { path: 'llama-b13368/libllama-common.so.1.2.0', sha256: 'aab725c127111933041750d752fd2748de1e01a2f5387d2e33393881d4d7281c', sizeBytes: 7301128 },
+  { path: 'llama-b13368/libllama-completion-impl.so', sha256: '7401d137e802fdbb5ac7164fa63580ce3e32a63585cec89f70c70e0f3d0ac423', sizeBytes: 143736 },
+  { path: 'llama-b13368/libllama-fit-params-impl.so', sha256: '9a84a63f0d115a50cbb9a706b218e8301707a764ef00d38905102f4a4efef50c', sizeBytes: 44344 },
+  { path: 'llama-b13368/libllama-perplexity-impl.so', sha256: '451a41d3257b1d5bcbaecdd24191dcb3f1c3ed5f6761d84043c7f5381247c1d6', sizeBytes: 164776 },
+  { path: 'llama-b13368/libllama-quantize-impl.so', sha256: '1d437f0dca29a3acaf95dc90c465219ac02c139766041d47b5079170a4941749', sizeBytes: 120592 },
+  { path: 'llama-b13368/libllama-server-impl.so', sha256: 'a446e10c52c4a02f56854ae8d7cf942aeacf178147cbb391f9c611a27038d0d1', sizeBytes: 8298304 },
+  { path: 'llama-b13368/libllama.so.1.2.0', sha256: '4a4af42317bf9012e9eb75fd9702ef4e3009d73d673f1a500aaf30b3a3bd8aae', sizeBytes: 6379208 },
+  { path: 'llama-b13368/libmtmd.so.1.2.0', sha256: '399864578977bbd8c749d43e3dca468fce54e247b27d6833bfd1a3c6e3b3cd02', sizeBytes: 3620192 },
+  { path: 'llama-b13368/llama-cli', sha256: 'f8ff1a440e49771e3f6457a746e5a1428ab8d879bd8b922acc8e0425f41ed818', sizeBytes: 1559304 },
+  { path: 'llama-b13368/llama-server', sha256: '271621eccffd1f5077b579eec0999b26cf3e737c03ca9aae07f010aa5385f8e1', sizeBytes: 17888 },
+]);
+
+// Extracted-file pins for the Windows and macOS b13368 archives: every library,
+// both executables and the licence, hashed from the pinned upstream archives.
+const B13368_WINDOWS_REQUIRED_FILES = deepFreeze([
+  { path: 'LICENSE-LLVM-OpenMP', sha256: 'fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4', sizeBytes: 19741 },
+  { path: 'ggml-base.dll', sha256: '71ece3f497486a5cd3c08893039b0ae44a8eae3833c157b7ef55e475ba3892c1', sizeBytes: 889344 },
+  { path: 'ggml-cpu-alderlake.dll', sha256: '3bcf7f7d7f01101e189cbb5758fc33ac9e0f3241d6f9134c1ee792b47077cf90', sizeBytes: 1544192 },
+  { path: 'ggml-cpu-cannonlake.dll', sha256: 'f9fb5c4033e0655cf11586cba2d3d0100592260e96fcb7351b20ac14fa837537', sizeBytes: 1781760 },
+  { path: 'ggml-cpu-cascadelake.dll', sha256: 'cbf18d2dd1f2a394c1351ae9ecaeb2b0ccf62592c7120d94b697acd9104b5c64', sizeBytes: 1751552 },
+  { path: 'ggml-cpu-cooperlake.dll', sha256: 'f8e5d7440010aa6ebe6d0d0fcee4e3c0b53d6c395ce1c6c25227fff769a893fd', sizeBytes: 1760256 },
+  { path: 'ggml-cpu-haswell.dll', sha256: 'f172cffa8600ade4d46d8c0ea403c5f3159b48d589202cfb058a6befd2355c77', sizeBytes: 1551872 },
+  { path: 'ggml-cpu-icelake.dll', sha256: 'cdad66b5ed5ad8ad16e63f5a77eda192029dac2b1e9808e0810aba174531aadb', sizeBytes: 1760256 },
+  { path: 'ggml-cpu-ivybridge.dll', sha256: '2192762a2ddf644c67635d2916422be1488a19d84e6de20bc9b142e59d3aeb90', sizeBytes: 1418240 },
+  { path: 'ggml-cpu-piledriver.dll', sha256: '10c72c810179201b4a6f801a37593f724580f833cde7be6c827bd50df1edb479', sizeBytes: 1413120 },
+  { path: 'ggml-cpu-sandybridge.dll', sha256: '7fd77da17d81509ede9978177f95d8590e3157bb9d2fb00ae7f71b38a3614ec0', sizeBytes: 1390080 },
+  { path: 'ggml-cpu-sapphirerapids.dll', sha256: '0c736ece3cd7d1c9b53d41a0caa2d8beee5d6ab927582585e3439f1a5caa6c3c', sizeBytes: 2038784 },
+  { path: 'ggml-cpu-skylakex.dll', sha256: 'd71160cdb034b017c238b352cbbbbe6750d7a9358245183e608ff55df2c843e5', sizeBytes: 1773056 },
+  { path: 'ggml-cpu-sse42.dll', sha256: '4b80a936290ef3a493569c122ae7b0751cb56fd721640c9d70592a9f83a771d8', sizeBytes: 1012736 },
+  { path: 'ggml-cpu-x64.dll', sha256: 'd23cd00a3fe8eed14f99b91a73187f2d1e900d0ddfb8673780159d14e223d416', sizeBytes: 1000448 },
+  { path: 'ggml-cpu-zen4.dll', sha256: 'e72f464e72aa0f2ceb876bbc33efab741e7de67a62c02fb94160cac5653f5eaf', sizeBytes: 1769472 },
+  { path: 'ggml-cuda.dll', sha256: '7f85e5a725936d606d3057305ceb77cb0e1ffb8734c84ca7a36c08369598ae82', sizeBytes: 218375168 },
+  { path: 'ggml-rpc.dll', sha256: '34ab7d24aaa15eadd571c1568052a1dce35f35bab84b8faece53d17361bdb75c', sizeBytes: 253952 },
+  { path: 'ggml.dll', sha256: '7e929a23a5c800668d81862aad853286cf23c828651bf8adfef38567c85fd3d7', sizeBytes: 78848 },
+  { path: 'libomp.dll', sha256: '1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40', sizeBytes: 856064 },
+  { path: 'llama-batched-bench-impl.dll', sha256: '70da2a1f7b4ad6a07039c85d7fa347bd78e7ef3f0949a7fbdad12782d6d17d39', sizeBytes: 62976 },
+  { path: 'llama-bench-impl.dll', sha256: '89d63eff051ffeab7096ce463caa8159d8f0e458648de0ce674744bd03d31786', sizeBytes: 408576 },
+  { path: 'llama-cli-impl.dll', sha256: 'fc92ce7540251a53e5090a2199ed5c93ef5dd07ca31e0b15793a78a5e174678d', sizeBytes: 3448320 },
+  { path: 'llama-cli.exe', sha256: '56a50c65c050fb02f264f119fe9cd4ed6657624136c68ba8da573efa58410d68', sizeBytes: 9728 },
+  { path: 'llama-common.dll', sha256: '953a9c36db72f4edc162a728ef9cb9b02da7d85bbb0d1b0eaeb031a552361ebb', sizeBytes: 8876032 },
+  { path: 'llama-completion-impl.dll', sha256: 'b10e3ca0050fa1b18ba0d8f5f4710c85af2aa19563c1fa562353d39fd71f54b7', sizeBytes: 142848 },
+  { path: 'llama-fit-params-impl.dll', sha256: 'c42479e8a453682fb8e7c9fc66af8227d5a44d7bcf0cdc92249cb48f9b86f32a', sizeBytes: 48640 },
+  { path: 'llama-perplexity-impl.dll', sha256: '034afa3d80df7b5fab85223e415fdf5fa140f9023a345b2b2f9284ae14b48bf0', sizeBytes: 199168 },
+  { path: 'llama-quantize-impl.dll', sha256: 'b40c970c0f5b92f8505eb836323b24a56586097d41326ad547d8a6e780b79827', sizeBytes: 167424 },
+  { path: 'llama-server-impl.dll', sha256: '31923b72b5b436294df62dc2804ece4bbffc30228166bc0cad6b9e3f63b6703c', sizeBytes: 10365440 },
+  { path: 'llama-server.exe', sha256: '489ac235aecb3e3778bc2d42dec27d9eb06079cffbd9471a3d20dc97dd68fae2', sizeBytes: 10240 },
+  { path: 'llama.dll', sha256: '626c7a7d36af55e49eafafa7027006d3acce3514330be559d9c49376d7251d8e', sizeBytes: 4456960 },
+  { path: 'mtmd.dll', sha256: '987ae9aba8773228d4c0043a60f0ffff833693fc9e2c0fd6268f4f2058119ca2', sizeBytes: 3492352 },
+]);
+
+const B13368_WINDOWS_CUDART_REQUIRED_FILES = deepFreeze([
+  { path: 'cublas64_13.dll', sha256: 'db5a1d5a0ed0ef126e005fc7449d3584353aaeb8739a18d716fe74be1254a3da', sizeBytes: 55212656 },
+  { path: 'cublasLt64_13.dll', sha256: 'ca478e1ea932f883ef4fc284f8f33d910079df4e77f9a2ec38d9b4387795f96f', sizeBytes: 499102832 },
+  { path: 'cudart64_13.dll', sha256: '16ab35d8150b6105b7e49da264d360db4ece090157ad48d226c1dc7254136008', sizeBytes: 551024 },
+]);
+
+const B13368_MACOS_REQUIRED_FILES = deepFreeze([
+  { path: 'llama-b13368/LICENSE', sha256: '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d', sizeBytes: 1078 },
+  { path: 'llama-b13368/libggml-base.1.3.0.dylib', sha256: 'fc190dcb463397b2c4625e10d85c11bfe17a62a628101861bb4bf96e2a5ee095', sizeBytes: 808296 },
+  { path: 'llama-b13368/libggml-blas.1.3.0.dylib', sha256: '9efcc513016dfb65996c12e273a3b1b601b1de63d9bfe42f882c24a605efbeca', sizeBytes: 58776 },
+  { path: 'llama-b13368/libggml-cpu.1.3.0.dylib', sha256: '0259378bd71db757e0bbfdeb77f001c4c223ab7a4d1e9ad452fef159acd31425', sizeBytes: 994192 },
+  { path: 'llama-b13368/libggml-metal.1.3.0.dylib', sha256: 'e2e64c1d09a40fdfaf1eec0f8dc48204baeb338aff1c53c3de227e9dd6605562', sizeBytes: 6812216 },
+  { path: 'llama-b13368/libggml-rpc.1.3.0.dylib', sha256: '36e2ea47816ee35d75dd6c0b0833f9cfac814a4570c9876ff4bef3140a744a0e', sizeBytes: 268176 },
+  { path: 'llama-b13368/libggml.1.3.0.dylib', sha256: 'ebac3289a44b9b2cb882515a84145490b7b6457c1a668bdaaae4a5d7621faf3a', sizeBytes: 60016 },
+  { path: 'llama-b13368/libllama-batched-bench-impl.dylib', sha256: 'f04e795e69be4b54a3d8b0cd7b4090582bddef694a51074e600776fb0a043f13', sizeBytes: 56512 },
+  { path: 'llama-b13368/libllama-bench-impl.dylib', sha256: '71f543476e65365eb3b702787a4bd0583b0dcfd4064dc4abf77f3fddc44fbcad', sizeBytes: 323304 },
+  { path: 'llama-b13368/libllama-cli-impl.dylib', sha256: '353f40db3998f36bf3d5897c255a7cb7c8997f7b81c01c2acd93f267f35acd49', sizeBytes: 255224 },
+  { path: 'llama-b13368/libllama-common.1.2.0.dylib', sha256: 'bd9ecca8fa3424c5647d88268cb61c9bcb4fc08c27a151db32021bd867e404d2', sizeBytes: 8525112 },
+  { path: 'llama-b13368/libllama-completion-impl.dylib', sha256: 'e3f58ff7d8684f8d87ceb0071413e3f720a70e60f07478306564750291af21dc', sizeBytes: 123584 },
+  { path: 'llama-b13368/libllama-fit-params-impl.dylib', sha256: '94a1697151e6ad1a7c817df55262f0d7b34fb2f35e47f64d374781b92aac5d69', sizeBytes: 56352 },
+  { path: 'llama-b13368/libllama-perplexity-impl.dylib', sha256: '20a789075f34fbc89d590e5f6949454efc3ad68038b1b11dadc6020a49f9580f', sizeBytes: 156320 },
+  { path: 'llama-b13368/libllama-quantize-impl.dylib', sha256: 'e07f77585cb8a6844b7d0401e7189ec23e300300213109562ba840f3b46d16c7', sizeBytes: 114912 },
+  { path: 'llama-b13368/libllama-server-impl.dylib', sha256: '50d6e823b7ae097e5450af56492e4acd3b1d2d20587f46446c6e16138c1828fe', sizeBytes: 9939960 },
+  { path: 'llama-b13368/libllama.1.2.0.dylib', sha256: '0c655b4411957e794542ff92b580046b1a4f5b2882341e685faf1cd6f51b8593', sizeBytes: 4389840 },
+  { path: 'llama-b13368/libmtmd.1.2.0.dylib', sha256: '52736e36dab47c4607a61b21b19f6988e41228c4491f6f995d4c968b1269caac', sizeBytes: 2660480 },
+  { path: 'llama-b13368/llama-cli', sha256: 'e6aaec08e51c71e6c60061d41e32414002053a1bab355ee068c33ff8e6b745ef', sizeBytes: 49960 },
+  { path: 'llama-b13368/llama-server', sha256: 'b98ac18a32c1f421253cdf26b304884469a9f40f585d1bab8579544ca3a3108f', sizeBytes: 49984 },
+]);
+
+const CURRENT_SUMMARY_RUNTIME_ARTIFACTS = deepFreeze({
+  'win32-x64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['win32-x64'], ...B13368_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13368-win32-x64-cuda-13.5',
+    label: 'llama.cpp b13368 for Windows CUDA 13.5',
+    cudaMajor: 13,
+    artifacts: [
+      {
+        ...ggmlRuntimeArchive(890030775, 'llama-b13368-bin-win-cuda-13.5-x64.zip', 229711961, '587ec596e095bfdfa796197e47a8cd7116e580bf654d853f46fa5dd6e4efe70e', 290337053),
+        requiredFiles: B13368_WINDOWS_REQUIRED_FILES,
+      },
+      {
+        ...ggmlRuntimeArchive(890022742, 'cudart-llama-bin-win-cuda-13.5-x64.zip', 426314199, 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba', 554866512),
+        requiredFiles: B13368_WINDOWS_CUDART_REQUIRED_FILES,
+      },
+    ],
+  },
+  'darwin-arm64': {
+    ...SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'], ...B13368_LLAMA_CPP_RUNTIME,
+    id: 'llama-cpp-b13368-darwin-arm64-metal',
+    label: 'llama.cpp b13368 for macOS Metal',
+    artifacts: [
+      {
+        ...ggmlRuntimeArchive(890024543, 'llama-b13368-bin-macos-arm64.tar.gz', 17629551, '615d610946ca893197d29d6fe4fced29db4a65aafc06c6883617902cdf8b066c', 45629286),
+        requiredFiles: B13368_MACOS_REQUIRED_FILES,
+      },
+    ],
+  },
+  'linux-x64': {
+    id: 'llama-cpp-b13368-linux-x64-cuda-13.5',
+    label: 'llama.cpp b13368 for Linux CUDA 13.5',
+    ...B13368_LLAMA_CPP_RUNTIME,
+    platform: 'linux',
+    arch: 'x64',
+    acceleration: 'cuda',
+    cudaMajor: 13,
+    executableName: 'llama-cli',
+    runtimeFamilies: ['llama-cpp-cuda'],
+    artifacts: [
+      {
+        id: 'ggml-llama-cpp-b13368-linux-x64-cuda-13.5',
+        ...ggmlRuntimeArchive(890026150, 'llama-b13368-bin-ubuntu-cuda-13.5-x64.tar.gz', 227579048, '5e02a5c20816617e12a1a80bccb28adb796effd60a277280bedece458d7f3ebd', 297572910),
+        license: 'MIT',
+        licenseUrl: `https://github.com/ggml-org/llama.cpp/blob/${B13368_LLAMA_CPP_RUNTIME.commit}/LICENSE`,
+        architecture: 'x64',
+        cudaMajor: 13,
+        requiredFiles: [
+          ...B13368_LINUX_COMMON_REQUIRED_FILES,
+          { path: 'llama-b13368/libggml-cuda.so', sha256: 'dc61881a73b446e6389d19fb2422dcb1c3cbfdfab4a0829288c30215cab66df5', sizeBytes: 235024400 },
+        ],
+      },
+      {
+        id: 'ggml-llama-cpp-b13368-cudart-linux-x64-cuda-13.5',
+        kind: 'cuda-runtime-archive',
+        ...ggmlRuntimeArchive(890016831, 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64.tar.gz', 444080035, '23b3f4a151e762dc15690450a4504b6d0e32cce441a6b6fbe9ae9c5cb3cb875d', 609742080),
+        architecture: 'x64',
+        cudaMajor: 13,
+        dynamicLibraryDir: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64',
+        license: 'NVIDIA proprietary',
+        licenseUrl: 'https://docs.nvidia.com/cuda/eula/index.html',
+        requiredFiles: [
+          { path: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64/libcublas.so.13', sha256: 'b43f57b2185afdc10537b8422177edc7c1436f98cced0d2dc216b5acf9eeb00c', sizeBytes: 57282152 },
+          { path: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13', sha256: '34e7a85fe998f33cff4e66968eb32b86ae973e10a66fc62e9ddb58d37763a1ff', sizeBytes: 551653208 },
+          { path: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64/libcudart.so.13', sha256: 'be114eaabb3f3251cf30b6e334be5e8c3cf1b12c0a11c17295a810dd83cc141a', sizeBytes: 806720 },
+        ],
+      },
+    ],
+    requiredDynamicLibraries: [
+      { fileName: 'libcudart.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64/libcudart.so.13' },
+      { fileName: 'libcublas.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64/libcublas.so.13' },
+      { fileName: 'libcublasLt.so.13', source: 'summary-runtime', relativePath: 'cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64/libcublasLt.so.13' },
+      ...LLAMA_LINUX_SYSTEM_LIBRARIES,
+    ],
+    validationStatus: 'ready',
+  },
+});
+
 const LEGACY_SUMMARY_RUNTIME_IDS = Object.freeze([
+  B13171_SUMMARY_RUNTIME_ARTIFACTS['win32-x64'].id,
+  B13171_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
+  B13171_SUMMARY_RUNTIME_ARTIFACTS['linux-x64'].id,
   SUMMARY_RUNTIME_CUDA13_ARTIFACTS['win32-x64'].id,
   B13023_SUMMARY_RUNTIME_ARTIFACTS['darwin-arm64'].id,
   SUMMARY_RUNTIME_CUDA13_ARTIFACTS['linux-x64'].id,
@@ -689,6 +871,7 @@ module.exports = {
   B13023_LLAMA_CPP_RUNTIME,
   B13023_SUMMARY_RUNTIME_ARTIFACTS,
   SUMMARY_RUNTIME_CUDA13_ARTIFACTS,
+  B13171_SUMMARY_RUNTIME_ARTIFACTS,
   CURRENT_SUMMARY_RUNTIME_ARTIFACTS,
   LEGACY_SUMMARY_RUNTIME_IDS,
   GEMMA_SUMMARY_RUNTIME_ARTIFACTS,

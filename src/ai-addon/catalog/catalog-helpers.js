@@ -76,8 +76,16 @@ const B13171_LLAMA_CPP_RUNTIME = deepFreeze({
   releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13171',
 });
 
+const B13368_LLAMA_CPP_RUNTIME = deepFreeze({
+  runtime: 'llama.cpp',
+  version: 'b13368',
+  repository: 'ggml-org/llama.cpp',
+  commit: '7b923e60af99239b876f33c192b736623ab573cf',
+  releaseUrl: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13368',
+});
+
 // The build every new install and Repair gets, for every model.
-const UNIFIED_LLAMA_CPP_RUNTIME = B13171_LLAMA_CPP_RUNTIME;
+const UNIFIED_LLAMA_CPP_RUNTIME = B13368_LLAMA_CPP_RUNTIME;
 
 function buildHuggingFaceModelSource({ repo, revision, fileName, repoPath = null, sha256, sizeBytes, files = null }) {
   if (Array.isArray(files) && files.length > 0) {
@@ -342,6 +350,7 @@ module.exports = {
   PINNED_LLAMA_CPP_RUNTIME,
   B12631_LLAMA_CPP_RUNTIME,
   B13171_LLAMA_CPP_RUNTIME,
+  B13368_LLAMA_CPP_RUNTIME,
   UNIFIED_LLAMA_CPP_RUNTIME,
   buildSummaryArtifact,
   QWEN_INFERENCE_SAMPLING,

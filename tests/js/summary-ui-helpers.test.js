@@ -324,7 +324,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
       promptTokens: 34500,
       contextTokens: 32768,
       modelId: 'gemma-4-e4b',
-      runtimeBuild: 'b13171',
+      runtimeBuild: 'b13368',
       rawBody: 'TRANSCRIPT SECRET',
     },
     fallbackMessage: 'HTTP 400 TRANSCRIPT SECRET',
@@ -334,7 +334,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
   assert.match(overflow.message, /recording.*too long.*more text/i);
   assert.doesNotMatch(overflow.message, /TRANSCRIPT SECRET|SUMMARY_/);
   assert.equal(overflow.showRepairButton, false);
-  assert.equal(overflow.detailsLine, 'Prompt tokens: 34500 · Context size: 32768 · Model: gemma-4-e4b · Runtime: b13171');
+  assert.equal(overflow.detailsLine, 'Prompt tokens: 34500 · Context size: 32768 · Model: gemma-4-e4b · Runtime: b13368');
   assert.doesNotMatch(overflow.detailsLine, /TRANSCRIPT SECRET|rawBody/);
 
   const rejected = formatSummaryFailureView({
@@ -355,14 +355,14 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
 
   const serverErr = formatSummaryFailureView({
     errorCode: 'SUMMARY_SERVER_ERROR',
-    errorDetails: { httpStatus: 500, modelId: 'qwen3.5-9b-q4-k-m', runtimeBuild: 'b13171' },
+    errorDetails: { httpStatus: 500, modelId: 'qwen3.5-9b-q4-k-m', runtimeBuild: 'b13368' },
     fallbackMessage: 'server dump',
   });
   assert.equal(serverErr.coded, true);
   assert.match(serverErr.message, /model stopped with an error.*Try again/i);
   assert.doesNotMatch(serverErr.message, /server dump|SUMMARY_/);
   assert.equal(serverErr.showRepairButton, false);
-  assert.equal(serverErr.detailsLine, 'HTTP 500 · Model: qwen3.5-9b-q4-k-m · Runtime: b13171');
+  assert.equal(serverErr.detailsLine, 'HTTP 500 · Model: qwen3.5-9b-q4-k-m · Runtime: b13368');
 
   const repair = formatSummaryFailureView({
     errorCode: 'SUMMARY_RUNTIME_REPAIR_REQUIRED',

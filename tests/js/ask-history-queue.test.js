@@ -46,7 +46,7 @@ const changed = (change) => (h, options) => {
 };
 const needsRepair = changed((summary) => { summary.runtimeOutdated = true; });
 const REPAIR = {
-  error: 'This model needs Repair before it can run.', code: 'SUMMARY_RUNTIME_REPAIR_REQUIRED', details: { modelId: MODEL_ID, runtimeBuild: 'b13171' },
+  error: 'This model needs Repair before it can run.', code: 'SUMMARY_RUNTIME_REPAIR_REQUIRED', details: { modelId: MODEL_ID, runtimeBuild: 'b13368' },
 };
 const otherRuntime = changed((summary, h) => { summary.runtimeCache.runtimeArtifact = { ...h.runtimeArtifact, id: 'llama-cpp-b13999-linux' }; });
 const exitWith = (code, stderr = '') => (_h, proc) => {

@@ -467,7 +467,7 @@ test('parseAiBackendProgressLine strictly whitelists summary errorCode and error
       httpStatus: 400,
       serverErrorType: 'exceed_context_size_error',
       modelId: 'gemma-4-e4b',
-      runtimeBuild: 'b13171',
+      runtimeBuild: 'b13368',
       rawBody: 'secret transcript text',
       message: 'prompt quoted here',
       prompt: 'hidden prompt',
@@ -480,7 +480,7 @@ test('parseAiBackendProgressLine strictly whitelists summary errorCode and error
     httpStatus: 400,
     serverErrorType: 'exceed_context_size_error',
     modelId: 'gemma-4-e4b',
-    runtimeBuild: 'b13171',
+    runtimeBuild: 'b13368',
   });
 
   // All 4 whitelisted codes pass on phase=error for summary and history-qa.

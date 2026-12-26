@@ -78,7 +78,7 @@ function createChatHarness(t, {
   if (cudaMajor === 12) fs.mkdirSync(path.join(tmpDir, 'ai-addons', 'cuda', 'python'), { recursive: true });
   const runtimeArtifact = cudaMajor === 12
     ? { id: 'llama-cpp-v0.3.0-linux-x64-cuda-12.8', acceleration: 'cuda' }
-    : { id: `llama-cpp-b13171-${platform}`, platform, acceleration: platform === 'darwin' ? 'metal' : 'cuda', cudaMajor: 13 };
+    : { id: `llama-cpp-b13368-${platform}`, platform, acceleration: platform === 'darwin' ? 'metal' : 'cuda', cudaMajor: 13 };
 
   const h = {
     tmpDir, runtimeDir, runtimeArtifact, trace: [], events: [], requests: [], spawns: [], processes: {},

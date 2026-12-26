@@ -13,6 +13,7 @@ const {
   PINNED_LLAMA_CPP_RUNTIME,
   B12631_LLAMA_CPP_RUNTIME,
   B13171_LLAMA_CPP_RUNTIME,
+  B13368_LLAMA_CPP_RUNTIME,
   UNIFIED_LLAMA_CPP_RUNTIME,
 } = require('./ai-addon/catalog/catalog-helpers');
 const {
@@ -21,6 +22,7 @@ const {
   B13023_LLAMA_CPP_RUNTIME,
   B13023_SUMMARY_RUNTIME_ARTIFACTS,
   SUMMARY_RUNTIME_CUDA13_ARTIFACTS,
+  B13171_SUMMARY_RUNTIME_ARTIFACTS,
   CURRENT_SUMMARY_RUNTIME_ARTIFACTS,
   LEGACY_SUMMARY_RUNTIME_IDS,
 } = require('./ai-addon/catalog/summary-runtime-artifacts');
@@ -293,11 +295,13 @@ function getCompatibleLegacySummaryRuntimes(
       results.push(cloneSummaryRuntimeArtifact(entry));
     }
   };
-  // Legacy runtime continuity, newest first: the b13023 builds from v0.5.0
+  // Legacy runtime continuity, newest first: the b13171 builds from
+  // v0.5.1 (the current build until v0.5.5), the b13023 builds from v0.5.0
   // (CUDA 13.5, Metal), then the Windows/Linux CUDA 12 builds used before H-6 and
   // the macOS b9173/b12631 Metal builds. All keep working until Repair
   // (runtimeOutdated). Models requiring b13023+ features (qwen4exp / lazyMode)
   // never fall back to b12631.
+  pushUnique(catalog?.summary?.b13171RuntimeArtifacts?.[platformKey]);
   pushUnique(catalog?.summary?.cuda13RuntimeArtifacts?.[platformKey]);
   pushUnique(getPreviousSummaryRuntimeArtifact(platformKey, catalog, model));
   if (
@@ -321,6 +325,7 @@ function getSummaryRuntimeById(runtimeId, catalog = AI_MODEL_CATALOG) {
   const summaryCatalog = catalog?.summary || AI_MODEL_CATALOG.summary;
   const maps = [
     summaryCatalog?.currentRuntimeArtifacts,
+    summaryCatalog?.b13171RuntimeArtifacts,
     summaryCatalog?.b13023RuntimeArtifacts,
     summaryCatalog?.cuda13RuntimeArtifacts,
     summaryCatalog?.gemmaRuntimeArtifacts,
@@ -928,6 +933,8 @@ module.exports = {
   B12631_SUMMARY_RUNTIME_ARTIFACTS,
   B13023_LLAMA_CPP_RUNTIME,
   B13171_LLAMA_CPP_RUNTIME,
+  B13368_LLAMA_CPP_RUNTIME,
+  B13171_SUMMARY_RUNTIME_ARTIFACTS,
   CURRENT_SUMMARY_RUNTIME_ARTIFACTS,
   B13023_SUMMARY_RUNTIME_ARTIFACTS,
   CURATED_AI_MODELS,

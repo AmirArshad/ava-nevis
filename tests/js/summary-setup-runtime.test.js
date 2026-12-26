@@ -371,7 +371,7 @@ const CASES = {
     expect: {
       ends: 'returns ready',
       record: 'ready, check error, error as shown (default)',
-      shows: 'error/ready: Repair failed: the llama.cpp b13171 runtime could not be set up. The model keeps using its older runtime.',
+      shows: 'error/ready: Repair failed: the llama.cpp b13368 runtime could not be set up. The model keeps using its older runtime.',
       files: { 'weights 0': 'weights', 'old runtime': 'old' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'save ready', 'show error/ready',

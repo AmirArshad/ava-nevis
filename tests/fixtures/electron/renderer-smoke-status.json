@@ -244,15 +244,15 @@
      "reason": "llama.cpp runtime is not installed.",
      "checksumSkippedUnchanged": false,
      "estimatedDownloadBytes": 679109140,
-     "runtimeDir": "/userData/ai-addons/runtimes/llama-cpp/llama-cpp-b13171-linux-x64-cuda-13.5",
-     "expectedExecutablePath": "/userData/ai-addons/runtimes/llama-cpp/llama-cpp-b13171-linux-x64-cuda-13.5/llama-cli",
+     "runtimeDir": "/userData/ai-addons/runtimes/llama-cpp/llama-cpp-b13368-linux-x64-cuda-13.5",
+     "expectedExecutablePath": "/userData/ai-addons/runtimes/llama-cpp/llama-cpp-b13368-linux-x64-cuda-13.5/llama-cli",
      "executablePath": null
     },
     "runtimeOutdated": false,
     "setupComplete": false,
     "storage": {
      "modelCacheDir": "/userData/ai-addons/models/summary/qwen3.5-9b-q4-k-m",
-     "runtimeDir": "/userData/ai-addons/runtimes/llama-cpp/llama-cpp-b13171-linux-x64-cuda-13.5",
+     "runtimeDir": "/userData/ai-addons/runtimes/llama-cpp/llama-cpp-b13368-linux-x64-cuda-13.5",
      "modelBytes": 0,
      "runtimeBytes": null,
      "cacheBytes": null,

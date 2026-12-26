@@ -67,7 +67,7 @@ const EXITS = [
   ['the runtime needs Repair', {
     on: { eligibility: notReady({ runtimeOutdated: true, cache: { valid: true, installed: true } }) },
     error: 'This model needs Repair before it can run.', code: 'SUMMARY_RUNTIME_REPAIR_REQUIRED',
-    details: { modelId: MODEL_ID, runtimeBuild: 'b13171' }, threads: [], trace: 'eligibility >error settled',
+    details: { modelId: MODEL_ID, runtimeBuild: 'b13368' }, threads: [], trace: 'eligibility >error settled',
   }],
   ['another model answered the check', {
     on: { eligibility: (h) => h.readStatus('other-model') }, ask: { threadModelId: MODEL_ID },

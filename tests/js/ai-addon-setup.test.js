@@ -3005,14 +3005,14 @@ test('a pinned summary runtime binds the exact pinned executable', async () => {
   const realFs = require('node:fs');
   const root = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-runtime-bind-'));
   const runtimeDir = path.join(root, 'runtime');
-  const pinnedCli = path.join(runtimeDir, 'extract', 'llama-b13171', 'llama-cli');
+  const pinnedCli = path.join(runtimeDir, 'extract', 'llama-b13368', 'llama-cli');
   realFs.mkdirSync(path.dirname(pinnedCli), { recursive: true });
   realFs.writeFileSync(pinnedCli, 'pinned-cli');
   const catalog = createCatalogWithPinnedSummaryArtifact();
   const runtime = catalog.summary.runtimeArtifacts['win32-x64'];
   runtime.executableName = 'llama-cli';
   runtime.artifacts[0].requiredFiles = [
-    { path: 'llama-b13171/llama-cli', sha256: sha256Text('pinned-cli'), sizeBytes: Buffer.byteLength('pinned-cli') },
+    { path: 'llama-b13368/llama-cli', sha256: sha256Text('pinned-cli'), sizeBytes: Buffer.byteLength('pinned-cli') },
   ];
   const check = (verifyChecksum) => checkSummaryRuntimeCache({
     userDataDir: root, platform: 'win32', arch: 'x64', modelId: 'summary-model', fsModule: realFs, catalog,
@@ -3039,17 +3039,17 @@ test('a pinned summary runtime binds the exact pinned executable', async () => {
 });
 
 // A catalog whose runtime for `platform` pins small files, laid out like the real
-// b13171 archive for that platform, extracted into a real temporary directory.
+// b13368 archive for that platform, extracted into a real temporary directory.
 function createPinnedLoaderRuntimeFixture(platform) {
   const realFs = require('node:fs');
   const root = realFs.mkdtempSync(path.join(os.tmpdir(), `avanevis-loader-${platform}-`));
   const runtimeDir = path.join(root, 'runtime');
   const extract = path.join(runtimeDir, 'extract');
   const isMac = platform === 'darwin';
-  const libDir = isMac ? path.join(extract, 'llama-b13171') : extract;
-  const prefix = isMac ? 'llama-b13171/' : '';
+  const libDir = isMac ? path.join(extract, 'llama-b13368') : extract;
+  const prefix = isMac ? 'llama-b13368/' : '';
   const pinnedNames = isMac
-    ? ['llama-cli', 'llama-server', 'libllama.1.1.1.dylib', 'libggml.1.2.0.dylib', 'LICENSE']
+    ? ['llama-cli', 'llama-server', 'libllama.1.2.0.dylib', 'libggml.1.3.0.dylib', 'LICENSE']
     : ['llama-cli.exe', 'llama-server.exe', 'llama.dll', 'ggml.dll', 'cudart64_13.dll', 'LICENSE-LLVM-OpenMP'];
   realFs.mkdirSync(libDir, { recursive: true });
   const requiredFiles = pinnedNames.map((name) => {
@@ -3060,9 +3060,9 @@ function createPinnedLoaderRuntimeFixture(platform) {
   realFs.writeFileSync(path.join(libDir, isMac ? 'llama-tokenize' : 'llama-bench.exe'), 'unpinned tool');
   if (isMac) {
     // The real macOS archive's alias links, which llama-cli loads by name.
-    realFs.symlinkSync('libllama.1.1.1.dylib', path.join(libDir, 'libllama.1.dylib'));
+    realFs.symlinkSync('libllama.1.2.0.dylib', path.join(libDir, 'libllama.1.dylib'));
     realFs.symlinkSync('libllama.1.dylib', path.join(libDir, 'libllama.dylib'));
-    realFs.symlinkSync('libggml.1.2.0.dylib', path.join(libDir, 'libggml.1.dylib'));
+    realFs.symlinkSync('libggml.1.3.0.dylib', path.join(libDir, 'libggml.1.dylib'));
   }
   const catalog = createCatalogWithPinnedSummaryArtifact();
   const runtime = catalog.summary.runtimeArtifacts['win32-x64'];
@@ -3086,7 +3086,7 @@ test('macOS summary runtime pins bind the dylibs the loader resolves, including 
     assert.equal((await check()).valid, true, (await check()).reason);
     const outsideDir = path.join(root, 'outside');
     realFs.mkdirSync(outsideDir);
-    realFs.writeFileSync(path.join(outsideDir, 'libllama.1.1.1.dylib'), 'pinned libllama.1.1.1.dylib');
+    realFs.writeFileSync(path.join(outsideDir, 'libllama.1.2.0.dylib'), 'pinned libllama.1.2.0.dylib');
     const attacks = [
       ['an alias repointed to a planted dylib', () => {
         realFs.writeFileSync(path.join(libDir, 'evil.dylib.bin'), 'evil');
@@ -3095,14 +3095,14 @@ test('macOS summary runtime pins bind the dylibs the loader resolves, including 
       }],
       ['an alias repointed out of the root', () => {
         realFs.rmSync(path.join(libDir, 'libllama.1.dylib'));
-        realFs.symlinkSync(path.join(outsideDir, 'libllama.1.1.1.dylib'), path.join(libDir, 'libllama.1.dylib'));
+        realFs.symlinkSync(path.join(outsideDir, 'libllama.1.2.0.dylib'), path.join(libDir, 'libllama.1.dylib'));
       }],
       ['an extra dylib', () => realFs.writeFileSync(path.join(libDir, 'libggml-cpu-extra.dylib'), 'extra')],
       ['an extra dylib with an upper-case name', () => realFs.writeFileSync(path.join(libDir, 'LIBGGML-EXTRA.DYLIB'), 'extra')],
       ['a directory link out of the root', () => realFs.symlinkSync(outsideDir, path.join(libDir, 'plugins'))],
       ['a link out of the root outside the loader directory', () => {
         realFs.mkdirSync(path.join(extract, 'docs'));
-        realFs.symlinkSync(path.join(outsideDir, 'libllama.1.1.1.dylib'), path.join(extract, 'docs', 'note'));
+        realFs.symlinkSync(path.join(outsideDir, 'libllama.1.2.0.dylib'), path.join(extract, 'docs', 'note'));
       }],
       ['a link to an unpinned tool', () => realFs.symlinkSync('llama-tokenize', path.join(libDir, 'tool-link'))],
     ];
@@ -3872,12 +3872,12 @@ test('setupSummaryModel uses getDeviceMemory for pre-check when static deviceMem
   assert.equal(downloads, 0);
 });
 
-test('validateSummaryRuntimeArtifact accepts the current b13171 pins and the legacy b13023 and b12631 pins', () => {
+test('validateSummaryRuntimeArtifact accepts the current b13368 pins and the legacy b13023 and b12631 pins', () => {
   const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
     const runtime = getSummaryRuntimeArtifactForPlatform(platform, arch, AI_MODEL_CATALOG, 'gemma-4-e4b');
-    assert.equal(runtime.version, 'b13171');
+    assert.equal(runtime.version, 'b13368');
     assert.equal(runtime.cudaMajor, platform === 'darwin' ? undefined : 13);
     assert.equal(validateSummaryRuntimeArtifact(runtime), null);
     const current = AI_MODEL_CATALOG.summary.b13023RuntimeArtifacts[`${platform}-${arch}`];
@@ -3976,16 +3976,16 @@ test('checkSummaryRuntimeCache keeps an installed CUDA 12 runtime working as a l
   assert.equal(b13023Cuda13.runtimeArtifact.id, 'llama-cpp-b13023-win32-x64-cuda-13.5');
   assert.equal(b13023Cuda13.runtimeOutdated, true);
   assert.equal(b13023Cuda13.legacyCudaMajor, undefined);
-  assert.equal(b13023Cuda13.repairMessage, 'This model uses an older runtime. Run Repair to upgrade to the shared llama.cpp b13171 runtime.');
+  assert.equal(b13023Cuda13.repairMessage, 'This model uses an older runtime. Run Repair to upgrade to the shared llama.cpp b13368 runtime.');
 
   // A CUDA 13.5 folder whose files are not the pinned build is flagged, never trusted.
-  const cuda13Dir = path.join(runtimeRoot, 'llama-cpp-b13171-win32-x64-cuda-13.5', 'extract');
+  const cuda13Dir = path.join(runtimeRoot, 'llama-cpp-b13368-win32-x64-cuda-13.5', 'extract');
   fsModule.mkdirSync(cuda13Dir, { recursive: true });
   fsModule.writeFileSync(path.join(cuda13Dir, 'llama-cli.exe'), 'cuda13-bin');
   const unpinnedCache = await check();
   assert.equal(unpinnedCache.installed, true);
   assert.equal(unpinnedCache.valid, false);
-  assert.equal(unpinnedCache.runtimeArtifact.id, 'llama-cpp-b13171-win32-x64-cuda-13.5');
+  assert.equal(unpinnedCache.runtimeArtifact.id, 'llama-cpp-b13368-win32-x64-cuda-13.5');
 
   // Once the pinned CUDA 13.5 primary is installed it takes precedence and nothing is flagged.
   const tinyPinnedCatalog = structuredClone(AI_MODEL_CATALOG);
@@ -3999,7 +3999,7 @@ test('checkSummaryRuntimeCache keeps an installed CUDA 12 runtime working as a l
   assert.equal(upgradedCache.valid, true);
   assert.equal(upgradedCache.legacyRuntimeFallback, undefined);
   assert.equal(upgradedCache.runtimeOutdated, undefined);
-  assert.equal(upgradedCache.runtimeArtifact.id, 'llama-cpp-b13171-win32-x64-cuda-13.5');
+  assert.equal(upgradedCache.runtimeArtifact.id, 'llama-cpp-b13368-win32-x64-cuda-13.5');
   assert.equal(upgradedCache.runtimeArtifact.cudaMajor, 13);
 
   // Qwen3.5 (default) legacy install on b9173 CUDA 12.4 is recognised the same way.
@@ -4260,7 +4260,7 @@ test('validateSummaryRuntimeArtifact requires the audited Linux CUDA archive and
   const { validateSummaryRuntimeArtifact } = require('../../src/ai-addon/manifest-store');
   const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
   const cuda13 = getSummaryRuntimeArtifactForPlatform('linux', 'x64', undefined, 'gemma-4-e4b');
-  assert.equal(cuda13.id, 'llama-cpp-b13171-linux-x64-cuda-13.5');
+  assert.equal(cuda13.id, 'llama-cpp-b13368-linux-x64-cuda-13.5');
   const cuda13MissingArchive = structuredClone(cuda13);
   cuda13MissingArchive.artifacts = cuda13MissingArchive.artifacts.filter((archive) => archive.kind !== 'cuda-runtime-archive');
   assert.match(validateSummaryRuntimeArtifact(cuda13MissingArchive), /pinned archives|CUDA 13\.5 archive/);
@@ -5582,7 +5582,7 @@ test('H-18 hardening: post-download hash cancel/error, shard-2 pre-meta failure,
     assert.equal(legacyIds.some((id) => id.includes('b12631')), false, `${plat}/${arch} must exclude b12631 for qwen4-35b-a3b`);
   }
 
-  // 2. macOS legacy b9173 and b12631 Metal runtimes report runtimeOutdated: true without legacyCudaMajor so Repair upgrades to b13171.
+  // 2. macOS legacy b9173 and b12631 Metal runtimes report runtimeOutdated: true without legacyCudaMajor so Repair upgrades to b13368.
   const macFs = createMemoryFs();
   const macUserData = '/tmp/AvaNevisMacLegacy';
   const macB9173Dir = path.join(macUserData, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b9173-darwin-arm64-metal', 'extract');
@@ -5601,7 +5601,7 @@ test('H-18 hardening: post-download hash cancel/error, shard-2 pre-meta failure,
   assert.equal(macLegacyCache.legacyRuntimeFallback, true);
   assert.equal(macLegacyCache.runtimeOutdated, true);
   assert.equal(macLegacyCache.legacyCudaMajor, undefined);
-  assert.match(macLegacyCache.repairMessage, /macOS Metal runtime.*b13171/i);
+  assert.match(macLegacyCache.repairMessage, /macOS Metal runtime.*b13368/i);
 
   const tmpRoot = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-h18-hardening-'));
   t.after(() => realFs.rmSync(tmpRoot, { recursive: true, force: true }));
@@ -5759,8 +5759,8 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
   const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
   const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
   const crypto = require('node:crypto');
-  const b13171Archive = 'mac-b13171-archive\n';
-  const b13171Sha = crypto.createHash('sha256').update(b13171Archive).digest('hex');
+  const b13368Archive = 'mac-b13368-archive\n';
+  const b13368Sha = crypto.createHash('sha256').update(b13368Archive).digest('hex');
 
   const buildMacLegacyCatalog = () => {
     const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
@@ -5794,21 +5794,21 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
       }],
       validationStatus: 'ready',
     };
-    const b13171 = {
+    const b13368 = {
       ...b9173,
-      id: 'llama-cpp-b13171-darwin-arm64-metal',
-      label: 'llama.cpp b13171 for macOS Metal',
-      version: 'b13171',
+      id: 'llama-cpp-b13368-darwin-arm64-metal',
+      label: 'llama.cpp b13368 for macOS Metal',
+      version: 'b13368',
       artifacts: [{
-        fileName: 'llama-b13171-bin-macos-arm64.tar.gz',
+        fileName: 'llama-b13368-bin-macos-arm64.tar.gz',
         archiveFormat: 'tar.gz',
-        sha256: b13171Sha,
-        sizeBytes: Buffer.byteLength(b13171Archive),
-        downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-arm64.tar.gz',
+        sha256: b13368Sha,
+        sizeBytes: Buffer.byteLength(b13368Archive),
+        downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz',
       }],
     };
     catalog.summary.runtimeArtifacts = { 'darwin-arm64': b9173 };
-    catalog.summary.currentRuntimeArtifacts = { 'darwin-arm64': b13171 };
+    catalog.summary.currentRuntimeArtifacts = { 'darwin-arm64': b13368 };
     return catalog;
   };
 
@@ -5821,7 +5821,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
     fsModule.mkdirSync(path.dirname(modelPath), { recursive: true });
     fsModule.writeFileSync(modelPath, 'checksum target\n');
     const legacyDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b9173-darwin-arm64-metal');
-    const b13171Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b13171-darwin-arm64-metal');
+    const b13368Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', 'llama-cpp-b13368-darwin-arm64-metal');
     fsModule.mkdirSync(path.join(legacyDir, 'extract'), { recursive: true });
     fsModule.writeFileSync(path.join(legacyDir, 'extract', 'llama-cli'), 'b9173-metal-bin');
     const manifest = loadManifest({ userDataDir, fsModule, catalog });
@@ -5845,11 +5845,11 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
           err.code = AI_ADDON_CANCEL_CODE;
           throw err;
         }
-        fsModule.writeFileSync(destinationPath, mode === 'fail-download' ? 'corrupt\n' : b13171Archive);
+        fsModule.writeFileSync(destinationPath, mode === 'fail-download' ? 'corrupt\n' : b13368Archive);
       },
       extractor: async (_archive, extractDir) => {
         fsModule.mkdirSync(extractDir, { recursive: true });
-        fsModule.writeFileSync(path.join(extractDir, 'llama-cli'), 'b13171-metal-bin');
+        fsModule.writeFileSync(path.join(extractDir, 'llama-cli'), 'b13368-metal-bin');
       },
       runtimeValidator: mode.endsWith('-validate')
         ? async () => {
@@ -5858,7 +5858,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
           throw err;
         }
         : async ({ runtimeDir }) => {
-          assert.equal(runtimeDir, b13171Dir);
+          assert.equal(runtimeDir, b13368Dir);
           assert.equal(fsModule.existsSync(legacyDir), true, 'legacy runtime stays intact until validation completes');
         },
     });
@@ -5880,10 +5880,10 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
       assert.equal(persistedModel.status, 'ready', mode);
       assert.equal(persistedModel.error, null, mode);
       assert.equal(status.features.summary.error, null, mode);
-      assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, 'llama-cpp-b13171-darwin-arm64-metal');
+      assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, 'llama-cpp-b13368-darwin-arm64-metal');
       assert.notEqual(status.features.summary.runtimeOutdated, true);
-      assert.equal(fsModule.existsSync(legacyDir), false, 'old b9173 runtime pruned after b13171 validation');
-      assert.equal(fsModule.existsSync(path.join(b13171Dir, 'extract', 'llama-cli')), true);
+      assert.equal(fsModule.existsSync(legacyDir), false, 'old b9173 runtime pruned after b13368 validation');
+      assert.equal(fsModule.existsSync(path.join(b13368Dir, 'extract', 'llama-cli')), true);
     } else if (mode.startsWith('cancel-')) {
       assert.equal(terminalEvent.phase, 'cancelled', mode);
       assert.equal(terminalEvent.status, 'ready', mode);
@@ -5896,7 +5896,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
       assert.equal(status.features.summary.runtimeOutdated, true, mode);
       assert.equal(status.features.summary.runtimeCache.legacyCudaMajor, undefined, mode);
       assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli')), true, mode);
-      assert.equal(fsModule.existsSync(b13171Dir), false, mode);
+      assert.equal(fsModule.existsSync(b13368Dir), false, mode);
     } else {
       assert.equal(terminalEvent.phase, 'error', mode);
       assert.equal(terminalEvent.status, 'ready', mode);
@@ -5912,7 +5912,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
       assert.equal(status.features.summary.runtimeOutdated, true, mode);
       assert.equal(status.features.summary.runtimeCache.legacyCudaMajor, undefined, mode);
       assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli')), true, mode);
-      assert.equal(fsModule.existsSync(b13171Dir), false, mode);
+      assert.equal(fsModule.existsSync(b13368Dir), false, mode);
     }
   }
 
@@ -5940,7 +5940,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
     const before = await checkAiAddonSetupStatus({ userDataDir, platform: 'darwin', arch: 'arm64', fsModule, catalog });
     const beforeEntry = before.summaryLibrary.models.find((m) => m.modelId === 'summary-model');
     assert.match(beforeEntry.repairMessage, /shared llama\.cpp b14000 runtime/);
-    assert.doesNotMatch(beforeEntry.repairMessage, /b13171/);
+    assert.doesNotMatch(beforeEntry.repairMessage, /b13368/);
 
     const progressEvents = [];
     const status = await setupSummaryModel({
@@ -5955,7 +5955,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
     assert.match(status.features.summary.error || '', /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/);
   }
 
-  // Missing runtime-error message uses catalog-derived target label (no hardcoded b13171), and unknown runtime metadata uses generic wording.
+  // Missing runtime-error message uses catalog-derived target label (no hardcoded b13368), and unknown runtime metadata uses generic wording.
   for (const variant of ['metal-custom-pin', 'unknown-metadata']) {
     const fsModule = createMemoryFs();
     const userDataDir = `/tmp/AvaNevisRepairFallback-${variant}`;
@@ -5994,7 +5994,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
     assert.equal(terminal.phase, 'error', variant);
     assert.equal(terminal.status, 'ready', variant);
     assert.match(status.features.summary.error || '', /the llama\.cpp b14000 runtime could not be set up/, variant);
-    assert.doesNotMatch(status.features.summary.error || '', /b13171/, variant);
+    assert.doesNotMatch(status.features.summary.error || '', /b13368/, variant);
     if (variant === 'unknown-metadata') {
       assert.match(status.features.summary.error || '', /keeps using its older runtime\./);
       assert.doesNotMatch(status.features.summary.error || '', /macOS Metal/);
@@ -6007,8 +6007,8 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
 test('repairing a non-default model rolls back unvalidated runtime and keeps default model intact', async () => {
   const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
   const crypto = require('node:crypto');
-  const b13171Archive = 'mac-b13171-nondefault\n';
-  const b13171Sha = crypto.createHash('sha256').update(b13171Archive).digest('hex');
+  const b13368Archive = 'mac-b13368-nondefault\n';
+  const b13368Sha = crypto.createHash('sha256').update(b13368Archive).digest('hex');
 
   const fsModule = createMemoryFs();
   const userDataDir = '/tmp/AvaNevisNonDefaultRollback';
@@ -6051,21 +6051,21 @@ test('repairing a non-default model rolls back unvalidated runtime and keeps def
     }],
     validationStatus: 'ready',
   };
-  const b13171 = {
+  const b13368 = {
     ...b9173,
-    id: 'llama-cpp-b13171-darwin-arm64-metal',
-    label: 'llama.cpp b13171 for macOS Metal',
-    version: 'b13171',
+    id: 'llama-cpp-b13368-darwin-arm64-metal',
+    label: 'llama.cpp b13368 for macOS Metal',
+    version: 'b13368',
     artifacts: [{
-      fileName: 'llama-b13171-bin-macos-arm64.tar.gz',
+      fileName: 'llama-b13368-bin-macos-arm64.tar.gz',
       archiveFormat: 'tar.gz',
-      sha256: b13171Sha,
-      sizeBytes: Buffer.byteLength(b13171Archive),
-      downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-arm64.tar.gz',
+      sha256: b13368Sha,
+      sizeBytes: Buffer.byteLength(b13368Archive),
+      downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz',
     }],
   };
   catalog.summary.runtimeArtifacts = { 'darwin-arm64': b9173 };
-  catalog.summary.currentRuntimeArtifacts = { 'darwin-arm64': b13171 };
+  catalog.summary.currentRuntimeArtifacts = { 'darwin-arm64': b13368 };
 
   const artA = getSummaryArtifactForPlatform('summary-model', 'darwin', 'arm64', catalog);
   const artB = getSummaryArtifactForPlatform('summary-model-b', 'darwin', 'arm64', catalog);
@@ -6075,7 +6075,7 @@ test('repairing a non-default model rolls back unvalidated runtime and keeps def
     fsModule.writeFileSync(p, 'checksum target\n');
   }
   const legacyDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', b9173.id);
-  const b13171Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', b13171.id);
+  const b13368Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', b13368.id);
   fsModule.mkdirSync(path.join(legacyDir, 'extract'), { recursive: true });
   fsModule.writeFileSync(path.join(legacyDir, 'extract', 'llama-cli'), 'b9173-bin');
   const manifest = loadManifest({ userDataDir, fsModule, catalog });
@@ -6094,10 +6094,10 @@ test('repairing a non-default model rolls back unvalidated runtime and keeps def
     fsModule,
     catalog,
     emitProgress: (ev) => progressEvents.push(ev),
-    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, b13171Archive),
+    downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, b13368Archive),
     extractor: async (_archive, extractDir) => {
       fsModule.mkdirSync(extractDir, { recursive: true });
-      fsModule.writeFileSync(path.join(extractDir, 'llama-cli'), 'b13171-bin');
+      fsModule.writeFileSync(path.join(extractDir, 'llama-cli'), 'b13368-bin');
     },
     runtimeValidator: async ({ modelId }) => {
       assert.equal(modelId, 'summary-model-b');
@@ -6105,8 +6105,8 @@ test('repairing a non-default model rolls back unvalidated runtime and keeps def
     },
   });
 
-  // Unvalidated b13171 runtime must be rolled back; legacy runtime stays active.
-  assert.equal(fsModule.existsSync(b13171Dir), false, 'unvalidated runtime must not shadow legacy runtime');
+  // Unvalidated b13368 runtime must be rolled back; legacy runtime stays active.
+  assert.equal(fsModule.existsSync(b13368Dir), false, 'unvalidated runtime must not shadow legacy runtime');
   assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli')), true);
 
   // Default model A remains default, ready, and error-free on legacy runtime.
@@ -6134,8 +6134,8 @@ test('Repair restores an existing partial primary runtime directory on validatio
   const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
   const { loadManifest, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
   const crypto = require('node:crypto');
-  const b13171Archive = 'mac-b13171-partial-dest\n';
-  const b13171Sha = crypto.createHash('sha256').update(b13171Archive).digest('hex');
+  const b13368Archive = 'mac-b13368-partial-dest\n';
+  const b13368Sha = crypto.createHash('sha256').update(b13368Archive).digest('hex');
 
   for (const mode of ['fail-validate', 'cancel-validate', 'success']) {
     const fsModule = createMemoryFs();
@@ -6171,21 +6171,21 @@ test('Repair restores an existing partial primary runtime directory on validatio
       }],
       validationStatus: 'ready',
     };
-    const b13171 = {
+    const b13368 = {
       ...b9173,
-      id: 'llama-cpp-b13171-darwin-arm64-metal',
-      label: 'llama.cpp b13171 for macOS Metal',
-      version: 'b13171',
+      id: 'llama-cpp-b13368-darwin-arm64-metal',
+      label: 'llama.cpp b13368 for macOS Metal',
+      version: 'b13368',
       artifacts: [{
-        fileName: 'llama-b13171-bin-macos-arm64.tar.gz',
+        fileName: 'llama-b13368-bin-macos-arm64.tar.gz',
         archiveFormat: 'tar.gz',
-        sha256: b13171Sha,
-        sizeBytes: Buffer.byteLength(b13171Archive),
-        downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases/download/b13171/llama-b13171-bin-macos-arm64.tar.gz',
+        sha256: b13368Sha,
+        sizeBytes: Buffer.byteLength(b13368Archive),
+        downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz',
       }],
     };
     catalog.summary.runtimeArtifacts = { 'darwin-arm64': b9173 };
-    catalog.summary.currentRuntimeArtifacts = { 'darwin-arm64': b13171 };
+    catalog.summary.currentRuntimeArtifacts = { 'darwin-arm64': b13368 };
 
     const artifact = getSummaryArtifactForPlatform('summary-model', 'darwin', 'arm64', catalog);
     const modelPath = getSummaryArtifactPath(userDataDir, artifact);
@@ -6194,11 +6194,11 @@ test('Repair restores an existing partial primary runtime directory on validatio
 
     // Seed working legacy runtime AND an incomplete primary runtime directory (no executable).
     const legacyDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', b9173.id);
-    const b13171Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', b13171.id);
+    const b13368Dir = path.join(userDataDir, 'ai-addons', 'runtimes', 'llama-cpp', b13368.id);
     fsModule.mkdirSync(path.join(legacyDir, 'extract'), { recursive: true });
     fsModule.writeFileSync(path.join(legacyDir, 'extract', 'llama-cli'), 'b9173-bin');
-    fsModule.mkdirSync(b13171Dir, { recursive: true });
-    fsModule.writeFileSync(path.join(b13171Dir, 'partial.tmp'), 'leftover-partial');
+    fsModule.mkdirSync(b13368Dir, { recursive: true });
+    fsModule.writeFileSync(path.join(b13368Dir, 'partial.tmp'), 'leftover-partial');
 
     const manifest = loadManifest({ userDataDir, fsModule, catalog });
     manifest.summaryLibrary.defaultModelId = 'summary-model';
@@ -6213,15 +6213,15 @@ test('Repair restores an existing partial primary runtime directory on validatio
       modelId: 'summary-model',
       fsModule,
       catalog,
-      downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, b13171Archive),
+      downloader: async ({ destinationPath }) => fsModule.writeFileSync(destinationPath, b13368Archive),
       extractor: async (_archive, extractDir) => {
         fsModule.mkdirSync(extractDir, { recursive: true });
-        fsModule.writeFileSync(path.join(extractDir, 'llama-cli'), 'b13171-bin');
+        fsModule.writeFileSync(path.join(extractDir, 'llama-cli'), 'b13368-bin');
       },
       runtimeValidator: mode === 'success'
         ? async () => {
           // Backup must remain preserved until validation succeeds.
-          assert.equal(fsModule.existsSync(`${b13171Dir}.backup`), true, 'backup stays until validation commits');
+          assert.equal(fsModule.existsSync(`${b13368Dir}.backup`), true, 'backup stays until validation commits');
         }
         : async () => {
           const err = new Error(mode === 'cancel-validate' ? 'canceled' : 'smoke failed');
@@ -6230,19 +6230,19 @@ test('Repair restores an existing partial primary runtime directory on validatio
         },
     });
 
-    assert.equal(fsModule.existsSync(`${b13171Dir}.backup`), false, `${mode}: backup must not linger`);
+    assert.equal(fsModule.existsSync(`${b13368Dir}.backup`), false, `${mode}: backup must not linger`);
     if (mode === 'success') {
-      assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, b13171.id);
+      assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, b13368.id);
       assert.notEqual(status.features.summary.runtimeOutdated, true);
-      assert.equal(fsModule.existsSync(path.join(b13171Dir, 'extract', 'llama-cli')), true);
+      assert.equal(fsModule.existsSync(path.join(b13368Dir, 'extract', 'llama-cli')), true);
       assert.equal(fsModule.existsSync(legacyDir), false);
     } else {
       assert.equal(status.features.summary.status, 'ready', mode);
       assert.equal(status.features.summary.setupComplete, true, mode);
       assert.equal(status.features.summary.runtimeCache.runtimeArtifact.id, b9173.id, mode);
       assert.equal(status.features.summary.runtimeOutdated, true, mode);
-      assert.equal(fsModule.existsSync(path.join(b13171Dir, 'extract', 'llama-cli')), false, `${mode}: unvalidated runtime must not shadow legacy`);
-      assert.equal(fsModule.existsSync(path.join(b13171Dir, 'partial.tmp')), true, `${mode}: prior partial dir restored from backup`);
+      assert.equal(fsModule.existsSync(path.join(b13368Dir, 'extract', 'llama-cli')), false, `${mode}: unvalidated runtime must not shadow legacy`);
+      assert.equal(fsModule.existsSync(path.join(b13368Dir, 'partial.tmp')), true, `${mode}: prior partial dir restored from backup`);
       assert.equal(fsModule.existsSync(path.join(legacyDir, 'extract', 'llama-cli')), true, mode);
     }
   }

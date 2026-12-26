@@ -64,6 +64,13 @@ function createCatalog({ platform, arch, kind }) {
     if (platform !== 'linux') archive.requiredFiles = index === 0 ? [{ path: runtime.executableName }] : [];
     archive.requiredFiles.forEach((file) => pin(file, `new ${file.path}`));
   });
+  if (platform !== 'linux') {
+    // The build before the current one has file pins too. Here its program holds the text 'old'.
+    catalog.summary.b13171RuntimeArtifacts[key].artifacts.forEach((archive, index) => {
+      archive.requiredFiles = index === 0 ? [{ path: runtime.executableName }] : [];
+      archive.requiredFiles.forEach((file) => pin(file, 'old'));
+    });
+  }
   const model = [...catalog.summary.models, ...catalog.summary.retiredModels].find((item) => item.id === MODEL_IDS[kind]);
   const weights = WEIGHTS[kind];
   const total = weights.join('').length;
