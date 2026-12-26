@@ -24,17 +24,26 @@
   const dateFormats = new Map();
 
   /**
-   * date.toLocaleString('en-US', options) for a list: `options` is one of a few constants.
+   * The format of date.toLocaleString('en-US', options) for a list: `options` is one of a few constants.
    * Setting up a format costs far more than using it, so the rows drawn in one go share it.
    * It is dropped right after, because it would keep the time zone it was made in.
    */
-  function formatEnglishDate(date, options) {
-    if (Number.isNaN(date.getTime())) return String(date);
+  function shareDateFormat(options) {
     if (!dateFormats.has(options)) {
       if (dateFormats.size === 0) void Promise.resolve().then(() => dateFormats.clear());
       dateFormats.set(options, new Intl.DateTimeFormat('en-US', options));
     }
-    return dateFormats.get(options).format(date);
+    return dateFormats.get(options);
+  }
+
+  function formatEnglishDate(date, options) {
+    return Number.isNaN(date.getTime()) ? String(date) : shareDateFormat(options).format(date);
+  }
+
+  /** "14 Dec", and "14 Dec 2026" with DAY_AND_YEAR. */
+  function formatDayFirst(date, options) {
+    const parts = new Map(shareDateFormat(options).formatToParts(date).map(({ type, value }) => [type, value]));
+    return ['day', 'month', 'year'].map((type) => parts.get(type)).filter(Boolean).join(' ');
   }
 
   // Format date helper
@@ -45,9 +54,7 @@
   /** The day with its year, as in "14 Dec 2026". Empty for a date that cannot be read. */
   function formatDayMonthYear(dateString) {
     const date = new Date(dateString || NaN);
-    if (Number.isNaN(date.getTime())) return '';
-    const parts = new Intl.DateTimeFormat('en-US', DAY_AND_YEAR).formatToParts(date);
-    return ['day', 'month', 'year'].map((type) => parts.find((part) => part.type === type).value).join(' ');
+    return Number.isNaN(date.getTime()) ? '' : formatDayFirst(date, DAY_AND_YEAR);
   }
 
   /**
@@ -79,7 +86,7 @@
     if (diffDay < 7) return `${diffDay}d ago`;
 
     const sameYear = date.getFullYear() === now.getFullYear();
-    return formatEnglishDate(date, sameYear ? DAY : DAY_AND_YEAR);
+    return formatDayFirst(date, sameYear ? DAY : DAY_AND_YEAR);
   }
 
   function formatStatusLabel(status) {

@@ -45,7 +45,7 @@ test('formatRecordingLength says nothing for a length that is not known', () => 
   for (const stored of ['0:01', '10:00', '1:00:00']) assert.equal(formatRecordingLength(stored), stored);
 });
 
-test('list dates read as the platform writes them, in the time zone of the moment', async (t) => {
+test('list dates read as the platform writes them with the day first, in the time zone of the moment', async (t) => {
   const zone = process.env.TZ;
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
   const full = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
@@ -59,7 +59,8 @@ test('list dates read as the platform writes them, in the time zone of the momen
     await new Promise((resolve) => { setImmediate(resolve); });
     const written = dates.map((date) => formatDate(date));
     assert.deepEqual(written, dates.map((date) => new Date(date).toLocaleString('en-US', full)), name);
-    assert.deepEqual(dates.map((date) => formatRelativeDate(date)), dates.map((date) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })), name);
+    assert.deepEqual(dates.map((date) => formatRelativeDate(date)), dates.map((date) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).replace(/^(\w+) (\d+), /, '$2 $1 ')), name);
+    assert.deepEqual(dates.map((date) => formatDayMonthYear(date)), dates.map((date) => formatRelativeDate(date)), 'the facts row writes the same day');
     seen.add(written.join());
   }
   if (process.platform !== 'win32') assert.equal(seen.size, 3, 'the zones differ');
@@ -73,9 +74,9 @@ test('list dates read as the platform writes them, in the time zone of the momen
 
 test('formatRelativeDate leaves the year out for the current year', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 12) });
-  assert.equal(formatRelativeDate(new Date(2026, 2, 4, 9)), 'Mar 4');
-  assert.equal(formatRelativeDate(new Date(2025, 2, 4, 9)), 'Mar 4, 2025');
-  assert.equal(formatRelativeDate(new Date(2026, 2, 5, 9)), 'Mar 5');
+  assert.equal(formatRelativeDate(new Date(2026, 2, 4, 9)), '4 Mar');
+  assert.equal(formatRelativeDate(new Date(2025, 2, 4, 9)), '4 Mar 2025');
+  assert.equal(formatRelativeDate(new Date(2026, 2, 5, 9)), '5 Mar');
 });
 
 test('formatRelativeDate returns relative labels and empty for invalid input', () => {
