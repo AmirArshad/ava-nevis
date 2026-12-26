@@ -603,7 +603,7 @@ function createExportPlan(context) {
       if (isDirectory) {
         if (/.\.capture$/i.test(name)) {
           const leftOut = await findCaptureLeftOut(fullPath);
-          if (leftOut) (leftOut.desktopOnly ? notes.keptDesktop : notes.captures).push(leftOut.label);
+          if (leftOut) notes[leftOut.note].push(leftOut.label);
         }
         return !isExcludedRecordingDirName(name);
       }
@@ -634,6 +634,7 @@ function createExportPlan(context) {
     throwIfExportAborted(signal);
     notes.captures.sort();
     notes.keptDesktop.sort();
+    notes.withoutIndex.sort();
     notes.unreadable.sort();
 
     // Reserve generated entry names first so recordings never take them.
@@ -893,7 +894,7 @@ function createExportPlan(context) {
       },
       // What the result has to say: recordings that are left out, damaged files, files that vanished.
       notes: {
-        captures: [], keptDesktop: [], damaged: [], missing: [], unreadable: [], noRecordingsFolder: !hadRecordingsFolder,
+        captures: [], keptDesktop: [], withoutIndex: [], damaged: [], missing: [], unreadable: [], noRecordingsFolder: !hadRecordingsFolder,
       },
       signal,
     };

@@ -33,7 +33,7 @@ function createOmissionChecks({ path, fs }) {
     return await isRegularFile(path.join(dir, `${stem}.opus`)) || isRegularFile(path.join(dir, `${stem}.wav`));
   }
 
-  /** Same rule as `_has_nothing_to_recover` in backend/meetings/scan_import.py: any doubt counts as audio. */
+  /** Same rule as `has_nothing_to_recover` in backend/meetings/scan_import.py: any doubt counts as audio. */
   async function holdsNoAudio(captureDir, manifest) {
     const tracks = manifest.tracks && typeof manifest.tracks === 'object' ? Object.values(manifest.tracks) : null;
     if (!tracks || !tracks.every((track) => track && Number.isInteger(track.committedFrames))) {
@@ -51,9 +51,23 @@ function createOmissionChecks({ path, fs }) {
     return true;
   }
 
+  /** Same rule as `may_hold_audio` in backend/meetings/capture_folders.py, for a folder without a manifest. */
+  async function mayHoldAudio(captureDir) {
+    try {
+      for (const name of await fs.promises.readdir(captureDir)) {
+        const stats = await fs.promises.lstat(path.join(captureDir, name));
+        if (!stats.isFile() || (stats.size > 0 && !['manifest.json.tmp', 'session.lock'].includes(name))) return true;
+      }
+      return false;
+    } catch (error) {
+      return error?.code !== 'ENOENT'; // It is being deleted.
+    }
+  }
+
   /**
-   * The recording whose audio only this `*.capture` folder holds, or null. `desktopOnly`: the recording itself
-   * was saved, and the folder stayed for desktop audio that is not in the saved file.
+   * The recording whose audio only this `*.capture` folder holds, or null. `note` is the list that names it:
+   * `keptDesktop` when the recording itself was saved, and the folder stayed for desktop audio that is not in
+   * the saved file, `withoutIndex` when no manifest says what the audio is, else `captures`.
    */
   async function findCaptureLeftOut(captureDir) {
     const stem = path.basename(captureDir).slice(0, -'.capture'.length);
@@ -64,7 +78,7 @@ function createOmissionChecks({ path, fs }) {
       }
       if (manifest.state === 'complete') {
         if (manifest.keepDesktopTrack === true) {
-          return { label: recordingLabel(stem), desktopOnly: true };
+          return { label: recordingLabel(stem), note: 'keptDesktop' };
         }
         // The capture could not be removed yet.
         if (await hasFinishedAudio(path.dirname(captureDir), stem)) {
@@ -74,10 +88,11 @@ function createOmissionChecks({ path, fs }) {
         return null;
       }
     } catch (error) {
-      // A folder without a manifest is the rest of a discarded capture.
-      if (error && error.code === 'ENOENT') return null;
+      if (error && error.code === 'ENOENT') {
+        return await mayHoldAudio(captureDir) ? { label: recordingLabel(stem), note: 'withoutIndex' } : null;
+      }
     }
-    return { label: recordingLabel(stem), desktopOnly: false };
+    return { label: recordingLabel(stem), note: 'captures' };
   }
 
   /** The name of the recording that is only in a raw file that a recorder of an earlier version left. */
@@ -103,7 +118,7 @@ function createExportError(code, message, cause) {
 }
 
 /** Plain sentences for the storage screen and the manifest. `names` holds every name. */
-function buildExportWarnings({ captures, keptDesktop, damaged, missing, unreadable, noRecordingsFolder }) {
+function buildExportWarnings({ captures, keptDesktop, withoutIndex, damaged, missing, unreadable, noRecordingsFolder }) {
   const warnings = [];
   const add = (code, names, one, many) => {
     if (names.length > 0) {
@@ -124,6 +139,11 @@ function buildExportWarnings({ captures, keptDesktop, damaged, missing, unreadab
     'DESKTOP_AUDIO_LEFT_OUT', keptDesktop,
     'One recording was saved without all of its desktop audio. The rest is kept on this computer as raw audio and is not in the ZIP:',
     `${keptDesktop.length} recordings were saved without all of their desktop audio. The rest is kept on this computer as raw audio and is not in the ZIP:`,
+  );
+  add(
+    'AUDIO_WITHOUT_INDEX', withoutIndex,
+    'Audio was found without its recording index. It may be part of a discarded recording. It is kept on this computer and is not in the ZIP:',
+    `Audio of ${withoutIndex.length} recordings was found without its recording index. It may be part of discarded recordings. It is kept on this computer and is not in the ZIP:`,
   );
   add(
     'DAMAGED_FILE_INCLUDED', damaged,

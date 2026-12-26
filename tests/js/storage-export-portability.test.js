@@ -155,7 +155,10 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   capture('discarded', { state: 'discarded', ...track(9) });
   capture('empty', { state: 'error', ...track(0) }, 0);
   capture('not-committed', { state: 'error', ...track(0) });
+  capture('recording_2026-01-07T10-45-55', null);
   capture('orphan', null);
+  capture('orphan-without-bytes', null, 0);
+  lib.write('orphan-in-folder.capture/more/mic.pcm', 'audio');
   // A discard that could neither delete nor mark its manifest: it names audio, and no file is left.
   lib.write('discard-rest.capture/manifest.json', { state: 'recording', ...track(9) });
   lib.write('discard-rest.capture/session.lock', '');
@@ -183,6 +186,10 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   assert.deepEqual(kept.names, ['mic-only', 'saved-mic-only']);
   assert.match(kept.message, /^2 recordings were saved without all of their desktop audio/);
   assert.match(left.message, /^6 recordings are not in the ZIP/);
+  const lost = warning(result, 'AUDIO_WITHOUT_INDEX');
+  assert.deepEqual(lost.names.length, 3);
+  assert.deepEqual(lost.names.filter((name) => !name.startsWith('Recording 2026-01-07')), ['orphan', 'orphan-in-folder']);
+  assert.match(lost.message, /^Audio of 3 recordings was found without its recording index/);
   assert.deepEqual(json('manifest.json').warnings, result.warnings);
 });
 
