@@ -70,20 +70,11 @@ test('empty-microphone guidance opens System Settings only on macOS', () => {
   assert.equal(linux.logMessage, windows.logMessage);
 });
 
-test('recording permission failure copy is platform-specific and does not treat Linux as Windows', () => {
-  const mac = getRecordingPermissionFailureGuidance('darwin');
-  assert.equal(mac.kind, 'macos-settings');
-  assert.equal(mac.openSettings, 'screen');
-
-  const windows = getRecordingPermissionFailureGuidance('win32');
-  assert.equal(windows.kind, 'alert');
-  assert.match(windows.alertMessage, /Windows Settings/);
-
-  const linux = getRecordingPermissionFailureGuidance('linux');
-  assert.equal(linux.kind, 'alert');
-  assert.match(linux.alertMessage, /pipewire-pulse/);
-  assert.match(linux.alertMessage, /user audio session/);
-  assert.equal(linux.alertMessage.includes('Windows Settings'), false);
+test('only a Mac can be sent to System Settings after a permission failure', () => {
+  assert.deepEqual(getRecordingPermissionFailureGuidance('darwin'), { kind: 'macos-settings', openSettings: 'screen' });
+  for (const hostFamily of ['win32', 'linux', 'unknown']) {
+    assert.deepEqual(getRecordingPermissionFailureGuidance(hostFamily), { kind: 'alert' });
+  }
 });
 
 test('toOpaqueDeviceId and decorateDesktopDevices keep Pulse IDs as strings', () => {

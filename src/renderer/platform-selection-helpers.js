@@ -40,36 +40,12 @@
     };
   }
 
+  /** What can be offered after a start that failed for a permission. The words are the start's own. */
   function getRecordingPermissionFailureGuidance(hostFamily) {
     if (hostFamily === 'darwin') {
-      return {
-        kind: 'macos-settings',
-        confirmMessage: 'Recording failed. Permission might be missing.\n\n'
-          + 'Would you like to open System Settings to check permissions?\n\n'
-          + 'Check both Microphone and Screen Recording permissions.',
-        openSettings: 'screen',
-      };
+      return { kind: 'macos-settings', openSettings: 'screen' };
     }
-    if (hostFamily === 'win32') {
-      return {
-        kind: 'alert',
-        alertMessage: 'Recording failed. Please check:\n\n'
-          + '1. Microphone permissions are granted to this app\n'
-          + '2. Selected devices are not in use by another application\n'
-          + '3. Devices are properly connected\n\n'
-          + '• Grant microphone permissions in Windows Settings\n'
-          + '• Restart the application\n'
-          + '• Try different audio devices',
-      };
-    }
-    return {
-      kind: 'alert',
-      alertMessage: 'Recording failed. Please check:\n\n'
-        + '1. The selected microphone is connected and not in use\n'
-        + '2. pipewire-pulse (or PulseAudio) is installed and your user audio session is running\n'
-        + '3. Microphone access is allowed for this app\n\n'
-        + 'Then refresh devices or restart AvaNevis.',
-    };
+    return { kind: 'alert' };
   }
 
   function toOpaqueDeviceId(value) {
