@@ -770,7 +770,10 @@ downloadFacts: null | {
   on the device that still match their pin are kept: a Parakeet repair (and a first set-up when the
   shared speech detector is already there), a Speaker Identification pack whose files all have the
   right size, a multi-file summary model with a checksum mismatch. Qwen3-ASR keeps or downloads a
-  whole part and never sets it.
+  whole part and never sets it. Known limit: a status call compares sizes only, because hashing
+  every file on each read would be too slow. A file on the device that has its pinned length but
+  damaged content is therefore counted as kept; the set-up checks its SHA-256, refuses it and
+  downloads it again, so it can transfer more than was stated.
 - A part is the files of one kind that share their sources. A part that is already on the device
   and valid, or that ships inside the app, is not listed. Order: `model`, `vad`, `runtime`.
 - `sources` are in the order the set-up asks them: `role: 'copy'` (the AvaNevis copy) first and
@@ -791,6 +794,8 @@ downloadFacts: null | {
   (`src/ai-addon/download-facts.js`). The facts describe the download and never steer it.
 - Only the status calls carry the facts. The answer of another call (a removal, main's own check)
   may carry `null` although a repair would download something; the page reads the status again.
+- With several source lines, each starts with the parts it stands for (`Model · huggingface.co ·
+  CC BY 4.0`); a single line names none.
 - The page counts these sizes in thousands and shows the exact count beside the rounded one
   (`1.01 GB (1,006,809,760 bytes)`). It maps a licence string to a display name, shows a string it
   does not know as it is, and never shows one that is long or has a line break (one package carries
