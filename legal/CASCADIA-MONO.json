@@ -1,0 +1,35 @@
+{
+  "name": "Cascadia Mono",
+  "release": "v2407.24",
+  "releasePage": "https://github.com/microsoft/cascadia-code/releases/tag/v2407.24",
+  "archive": {
+    "downloadUrl": "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip",
+    "size": 150454761,
+    "sha256": "e67a68ee3386db63f48b9054bd196ea752bc6a4ebb4df35adce6733da50c8474"
+  },
+  "files": [
+    {
+      "path": "src/renderer/fonts/CascadiaMono.woff2",
+      "archivePath": "woff2/CascadiaMono.woff2",
+      "style": "normal",
+      "weights": [200, 700],
+      "size": 210484,
+      "sha256": "7d4986a68fbbd674c90cdd8cd5d4a28c698640d3472572b006d2978006049799"
+    },
+    {
+      "path": "src/renderer/fonts/CascadiaMonoItalic.woff2",
+      "archivePath": "woff2/CascadiaMonoItalic.woff2",
+      "style": "italic",
+      "weights": [200, 700],
+      "size": 153708,
+      "sha256": "c00f68dbd1b860cd5634e7c446d6fe68fd7f64e18ce3eb8ef7e52cd27f27116a"
+    }
+  ],
+  "license": {
+    "id": "OFL-1.1",
+    "copyright": "Copyright (c) 2019 - Present, Microsoft Corporation, with Reserved Font Name Cascadia Code.",
+    "file": "legal/cascadia-mono-LICENSE.txt",
+    "sourceUrl": "https://raw.githubusercontent.com/microsoft/cascadia-code/v2407.24/LICENSE",
+    "sha256": "51882cd3cdba4e16f220f44ddb08a635c38c44ea6e0975db2574f4be6f958238"
+  }
+}

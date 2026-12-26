@@ -2,6 +2,26 @@
    AvaNevis v2.9 — calm, local-first recording workspace
    ============================================================================ */
 
+/* The monospaced face, from the app's own files (source and hashes: legal/CASCADIA-MONO.json).
+   A face declared here hides an installed font of the same name, and there is no local() that would
+   let it back in, so every computer shows this version. The files are local and load at once:
+   "block" waits for them instead of drawing a system face first, and a missing file falls through. */
+@font-face {
+  font-family: "Cascadia Mono";
+  font-style: normal;
+  font-weight: 200 700;
+  font-display: block;
+  src: url("../fonts/CascadiaMono.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Cascadia Mono";
+  font-style: italic;
+  font-weight: 200 700;
+  font-display: block;
+  src: url("../fonts/CascadiaMonoItalic.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   accent-color: var(--accent);
