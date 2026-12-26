@@ -113,6 +113,7 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
   const label = document.createElement('label');
   label.htmlFor = `${prefix}-name-${sample.speaker.replace(' ', '-')}`;
   label.textContent = sample.speaker;
+  if (isHistoryCompact) label.className = historySpeakers?.toneOf(sample.speaker) || '';
   const field = document.createElement('input');
   field.type = 'text';
   field.id = label.htmlFor;
@@ -251,7 +252,7 @@ function setHistorySpeakersExpanded(expanded, options = {}) {
 
   for (const { speaker } of summary.visibleNamed) {
     const chip = document.createElement('button');
-    chip.className = 'history-transcript-speaker history-speaker-chip';
+    chip.className = `history-transcript-speaker history-speaker-chip ${historySpeakers.toneOf(speaker)}`;
     chip.type = 'button';
     setHistorySpeakerLabel(chip, speaker, historySpeakers.names);
     chip.title = historySpeakers.names[speaker] || speaker;
@@ -309,9 +310,11 @@ function renderHistorySpeakers(meeting, segments) {
   const status = document.getElementById('history-speaker-status');
   const player = document.getElementById('audio-player');
   const pendingSaves = new Set();
+  const tones = window.speakerColorHelpers?.assignSpeakerTones(segments);
   const state = {
     meeting,
     samples,
+    toneOf: (speaker) => tones?.get(speaker) || '',
     hasSaveError: false,
     async flushPendingSaves() {
       while (pendingSaves.size) await Promise.all(pendingSaves);
@@ -519,6 +522,7 @@ function renderHistoryTranscriptMarkdown(
       speaker.appendChild(speakerBdi);
       if (editable) {
         speaker.type = 'button';
+        speaker.className += ` ${historySpeakers.toneOf(segment.speaker)}`;
         speaker.dataset.speakerKey = segment.speaker;
         setHistorySpeakerLabel(speaker, segment.speaker, historySpeakers.names);
         speaker.addEventListener('click', () => focusHistorySpeaker(segment.speaker));

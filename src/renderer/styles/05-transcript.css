@@ -309,10 +309,36 @@
 }
 
 .history-transcript-speaker {
-  color: var(--sky);
-  background: rgba(var(--sky-rgb), 0.08);
-  border: 1px solid rgba(var(--sky-rgb), 0.22);
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline-strong);
   padding: 2px 9px;
+}
+
+/* Opaque fill and no colour change in any state: the name stays readable, also in a cited part. */
+.linked-speaker.speaker-tone-1 {
+  color: var(--sky);
+}
+
+.linked-speaker.speaker-tone-2 {
+  color: var(--emerald);
+}
+
+.linked-speaker.speaker-tone-3 {
+  color: var(--accent-strong);
+}
+
+/* The dot tells a name from a time chip. It has no text, so a screen reader passes it over. */
+.linked-speaker::before {
+  content: '';
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
 }
 
 button.history-transcript-speaker {
@@ -323,7 +349,7 @@ button.history-transcript-speaker {
 }
 
 button.history-transcript-speaker:hover {
-  border-color: var(--sky);
+  border-color: currentColor;
 }
 
 #history-speaker-bar {
@@ -381,9 +407,10 @@ button.history-transcript-speaker:hover {
 }
 
 #history-speaker-chips .history-speaker-chip {
+  display: block;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 112px;
+  max-width: 124px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -391,20 +418,16 @@ button.history-transcript-speaker:hover {
   padding: 0 8px;
   border-radius: var(--r-pill);
   border: 1px solid var(--hairline-soft);
-  background: var(--surface-2);
-  color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 500;
   line-height: 22px;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: border-color 120ms ease;
 }
 
 #history-speaker-chips .history-speaker-chip:hover {
-  background: var(--surface-3);
-  border-color: var(--hairline-strong);
-  color: var(--text-primary);
+  border-color: currentColor;
 }
 
 #history-speaker-chips .history-speaker-chip:focus-visible,
@@ -520,7 +543,6 @@ button.history-transcript-speaker:hover {
   grid-column: 1;
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-secondary);
   white-space: nowrap;
 }
 
