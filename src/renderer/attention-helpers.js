@@ -16,7 +16,7 @@
   const RECOVERY_FAILURE_SENTENCES = {
     RECOVERY_TIMEOUT: 'Recovering took too long and was stopped. The audio is kept. Try again.',
     SESSION_LOCKED: 'The recording is still in use. Its files are kept. Wait a moment, then try again.',
-    INVALID_CAPTURE: 'The files of this recording could not be read. They are kept. Try again.',
+    INVALID_CAPTURE: 'This recording’s files could not be read. They are kept. Try again.',
     CAPTURE_NOT_FOUND: 'This recording is no longer waiting to be recovered. Refresh History to see where it is.',
     RECORDING_IN_PROGRESS: 'It can be recovered when the current recording has ended. Its files are kept.',
     RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.',

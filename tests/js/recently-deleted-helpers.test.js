@@ -173,6 +173,7 @@ test('every refusal says that nothing happened and that the recording is still t
   for (const code of CODES) {
     const refuse = (...tokens) => helpers.describeRefusal('deleteAll', tokens.map((token) => entry(token)), { success: false, code, message: 'raw' }).message;
     assert.match(refuse('a', 'b'), /They are still in Recently Deleted\./, code);
+    assert.doesNotMatch(refuse('a', 'b'), /recordings is|it were|the recording were/i, code);
     assert.match(refuse('a'), /It is still in Recently Deleted\./, code);
   }
 });
@@ -187,6 +188,10 @@ test('a code says what is in the way, and an unknown one gets the general senten
   const general = '“Title a” could not be restored. It is still in Recently Deleted. Try again.';
   for (const code of ['RESTORE_FAILED', 'INVALID_REQUEST', 'SOMETHING_NEW', undefined]) assert.equal(say(code), general);
   assert.equal(helpers.describeRefusal('restore', [entry('a')], undefined).message, general);
+  assert.equal(helpers.describeRefusal('deleteAll', [entry('a'), entry('b')], { success: false, code: 'FILE_IN_USE', message: 'raw' }).message,
+    'A file is open in another program, so the recordings were not deleted. They are still in Recently Deleted. Close that program, then try again.');
+  assert.equal(helpers.describeRefusal('deleteAll', [entry('a'), entry('b')], { success: false, code: 'ENTRY_NOT_FOUND', message: 'raw' }).message,
+    'The recordings are no longer in Recently Deleted. They may already have been restored or deleted.');
   // The one refusal after which it is not there.
   assert.equal(say('ENTRY_NOT_FOUND'), '“Title a” is no longer in Recently Deleted. It may already have been restored or deleted.');
 });

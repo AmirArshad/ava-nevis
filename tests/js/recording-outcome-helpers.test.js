@@ -126,7 +126,7 @@ test('the reason of a failed stop or save is plain, by its code or number, and t
 
 test('a start that failed says what to do, by the cause that the recorder or main names', () => {
   const failed = (reason, message = 'Failed to open microphone stream (device 3): [Errno -9996] Invalid input device') => ({ code: 'STARTUP_FAILED', reason, message });
-  const UNKNOWN = 'Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
+  const UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
   for (const [failure, hostFamily, message] of [
     [failed('MIC_START_FAILED'), 'win32', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.'],
     [failed('MIC_START_FAILED'), 'darwin', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that AvaNevis may use it in System Settings > Privacy & Security > Microphone, then try again.'],

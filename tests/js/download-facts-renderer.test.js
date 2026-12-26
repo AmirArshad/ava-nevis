@@ -39,7 +39,7 @@ test('a model with rules of its own links them in the block, before the button, 
   assert.equal(sync().querySelector('a'), null);
   const link = sync({ facts: facts({ rulesUrl: 'https://example.com/rules' }) }).querySelector('a');
   assert.deepEqual([link.textContent, link.href, link.target, link.rel],
-    ['Rules for using Example model', 'https://example.com/rules', '_blank', 'noopener noreferrer']);
+    ['Usage rules for Example model', 'https://example.com/rules', '_blank', 'noopener noreferrer']);
 });
 
 test('the button is described by the total and the source lines, and no more once the block goes', () => {

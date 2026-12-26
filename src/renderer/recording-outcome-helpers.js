@@ -86,7 +86,7 @@
     TOO_MANY_OPEN_FILES: 'Too many files are open on this computer. Close some apps, then try again.',
     RECORDER_EXITED: 'The recorder stopped before it was ready. Try again. If that does not help, restart AvaNevis.',
   });
-  const START_UNKNOWN = 'Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
+  const START_UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
 
   const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
 

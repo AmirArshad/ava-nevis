@@ -217,7 +217,7 @@ test('checks that fail or a language that is not supported end the start', async
   for (const step of ['stop mic test', 'preflight']) {
     const broken = await run({ answers: { [step]: [new Error('No.')] } });
     assert.deepEqual([broken.trace, broken.end], [[...CHECKS.slice(0, step === 'preflight' ? 3 : 2), 'error: Preflight checks failed: No.', 'state idle',
-      'alert Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.'], IDLE], step);
+      'alert Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.'], IDLE], step);
   }
   const full = await run({ answers: { preflight: [new Error("Error invoking remote method 'run-recording-preflight': Error: ENOSPC: no space left on device, write")] } });
   assert.equal(full.trace.at(-1), 'alert Recording did not start. Storage is full. Free some space, then try again.');
@@ -364,7 +364,7 @@ test('after two failed attempts the code of the cause decides what the user is t
   const failed = (reason, message) => ({ success: false, code: 'STARTUP_FAILED', reason, message });
   const before = (text) => [...FIRST, ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), 'countdown cancelled', 'cancel active countdown', `error: Recording failed after 2 attempts: ${text}`];
   const not = 'Recording did not start. ';
-  const unknown = 'alert Recording did not start, and AvaNevis does not know why. Refresh the audio devices or restart AvaNevis, then try again.';
+  const unknown = 'alert Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
   const denied = `confirm ${not}macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.`;
   const mic = `alert ${not}The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.`;
   for (const [answer, options, after] of [

@@ -47,7 +47,7 @@ function handleMacOSPermissionFailure(permissionStatus) {
   if (missingDesktopAudio) {
     message += needsNewerMacOS
       ? '- Update macOS to record desktop audio (macOS 13 or later is needed), or record the microphone only\n'
-      : '- Reinstall AvaNevis or rebuild the app so desktop audio capture is bundled correctly\n';
+      : '- Reinstall AvaNevis, or record the microphone only\n';
   }
 
   message += '\nOpen System Settings now?';

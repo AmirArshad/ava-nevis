@@ -101,22 +101,22 @@ test('every engine code has a sentence without a code in it, and stays readable 
 
 test('damaged files say Repair', () => {
   for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
-    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then retry the transcription\.$/);
+    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, select Repair, then retry the transcription\.$/);
   }
 });
 
 test('an engine from before an app update asks for Repair and is not called damaged', () => {
   for (const [code, engine] of [['PARAKEET_REPAIR_NEEDED', 'Parakeet v3'], ['QWEN3_ASR_REPAIR_NEEDED', 'Qwen3-ASR']]) {
-    assert.equal(describeTranscriptionError(code).message, `Transcription failed. AvaNevis was updated, and ${engine} needs Repair once before it can transcribe. Open Settings > Transcription, run Repair, then retry the transcription.`);
+    assert.equal(describeTranscriptionError(code).message, `Transcription failed. AvaNevis was updated, so ${engine} needs a one-time repair. Open Settings > Transcription, select Repair, then retry the transcription.`);
   }
 });
 
 test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
-  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose the CPU option in Settings > Transcription.';
-  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then retry the transcription, or choose another engine in Settings > Transcription.';
+  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, or choose the CPU option in Settings > Transcription. Then retry the transcription.';
+  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, or choose another engine in Settings > Transcription. Then retry the transcription.';
   // A Mac has no NVIDIA driver, no CUDA and no CPU option.
-  const parakeetMac = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription.';
-  const qwenMac = 'Transcription failed. Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.';
+  const parakeetMac = 'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.';
+  const qwenMac = 'Transcription failed. Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.';
   for (const [platform, forParakeet, forQwen] of [
     ['win32', parakeet, qwen], ['linux', parakeet, qwen], ['unknown', parakeet, qwen], ['darwin', parakeetMac, qwenMac],
   ]) {
@@ -156,9 +156,9 @@ test('a cancel, a second start and a recording that is gone are not called faile
 
 test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
   assert.equal(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message,
-    'Transcription failed. Transcription took longer than the time limit and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.');
+    'Transcription failed. Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.');
   for (const label of ['Parakeet', 'Qwen3-ASR']) {
-    assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription took longer than the time limit /);
+    assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription took too long /);
   }
   assert.equal(describeTranscriptionError('Meeting lookup timed out after 1 minute.').message, GENERAL);
 });

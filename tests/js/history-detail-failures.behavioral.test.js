@@ -245,7 +245,7 @@ test('on a Mac neither the error nor the recording speaks of an NVIDIA GPU or a 
   const view = await retrying();
   view.page.navigator.platform = 'MacIntel';
   await view.run('PARAKEET_GPU_UNAVAILABLE', 'PARAKEET_GPU_UNAVAILABLE');
-  const expected = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then retry the transcription.';
+  const expected = 'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.';
   assert.equal(view.error(), expected);
   await view.page.selectMeeting('7');
   assert.equal(view.pane.querySelector('[data-retry-notice="true"]').textContent, expected);

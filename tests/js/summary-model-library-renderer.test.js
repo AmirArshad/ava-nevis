@@ -491,7 +491,7 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
   await new Promise(setImmediate);
   assert.deepEqual(failures, [
     [failure, 'The model could not be changed. Try again.'],
-    [failure, 'The model of this chat could not be changed. Choose one in Chat.'],
+    [failure, 'This chat’s model could not be changed. Choose one in Chat.'],
   ]);
 });
 

@@ -178,7 +178,7 @@
   function nameSubject(action, entries) {
     const [name, one] = action === 'deleteAll'
       ? [entries.length === 1 ? 'The recording' : 'The recordings', entries.length === 1] : [quote(entries[0].title), true];
-    return { name, was: one ? 'was' : 'were', still: `${one ? 'It is' : 'They are'} still in ${NAME}.` };
+    return { name, one, was: one ? 'was' : 'were', still: `${one ? 'It is' : 'They are'} still in ${NAME}.` };
   }
 
   const nameOutcome = (action) => (action === 'restore' ? 'restored' : 'deleted');
@@ -193,16 +193,16 @@
    * changed nothing then, so each sentence says where the recording is, except when it is there no longer.
    */
   function describeRefusal(action, entries, reply) {
-    const { name, was, still } = nameSubject(action, entries);
+    const { name, one, was, still } = nameSubject(action, entries);
     const not = `${was} not ${nameOutcome(action)}`;
     const { message, details } = describeError(reply, {
       sentences: {
         RECORDINGS_MAINTENANCE_IN_PROGRESS: `AvaNevis is still working in the recordings folder. ${name} ${not}. ${still} Wait a moment, then try again.`,
         QUIT_IN_PROGRESS: `AvaNevis is closing. ${name} ${not}. ${still}`,
-        RECENTLY_DELETED_UNAVAILABLE: `The folder of ${NAME} cannot be used right now. ${name} ${not}. ${still} Try again.`,
-        ENTRY_NOT_FOUND: `${name} is no longer in ${NAME}. It may already have been restored or deleted.`,
-        ENTRY_UNREADABLE: `${name} cannot be read right now, so it ${not}. ${still}`,
-        FILE_IN_USE: `A file of ${name} is open in another program, so the recording ${not}. ${still} Close that program, then try again.`,
+        RECENTLY_DELETED_UNAVAILABLE: `${NAME} cannot be used right now. ${name} ${not}. ${still} Try again.`,
+        ENTRY_NOT_FOUND: `${name} ${one ? 'is' : 'are'} no longer in ${NAME}. ${one ? 'It' : 'They'} may already have been restored or deleted.`,
+        ENTRY_UNREADABLE: `${name} cannot be read right now and ${not}. ${still}`,
+        FILE_IN_USE: `A file is open in another program, so ${name.replace(/^The /, 'the ')} ${not}. ${still} Close that program, then try again.`,
         LIBRARY_UNREADABLE: `The list of recordings cannot be read right now. ${name} ${not}. ${still} Refresh History, then try again.`,
         STORAGE_FULL: `The disk is full. ${name} ${not}. ${still} Free some space, then try again.`,
       },

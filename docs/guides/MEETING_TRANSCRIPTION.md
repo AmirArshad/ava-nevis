@@ -92,8 +92,8 @@ A recording you delete in History moves to Recently Deleted with its audio, tran
 kept there for 30 days and then deleted permanently. Until then it still uses storage. Storage & Data in Settings
 shows how much.
 
-To open Recently Deleted, choose its row under the search field in History, which is there while it holds a
-recording, or choose Recently Deleted under Storage & Data in Settings. For each recording there:
+To open Recently Deleted, select its row under the search field in History, or select it in **Settings → Storage &
+Data**. The row in History is there only while Recently Deleted holds a recording. For each recording there:
 
 - **Restore** puts it back in History.
 - **Delete now** deletes it permanently. This cannot be undone.

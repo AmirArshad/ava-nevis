@@ -470,7 +470,7 @@ function renderChatModelChoice() {
           );
           renderChatOnboardingAndComposer();
         }
-      }).catch((error) => showChatFailure(error, 'The model of this chat could not be changed. Choose one in Chat.'))
+      }).catch((error) => showChatFailure(error, 'This chat’s model could not be changed. Choose one in Chat.'))
         .finally(() => { chatState.resettingRemovedModelThreadId = null; });
     } else if (!thread) chatState.pendingModelId = nextModelId;
     saved = nextModelId || '';

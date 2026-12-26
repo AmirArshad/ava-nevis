@@ -266,7 +266,7 @@ This is expected on Windows and Linux, on CPU or GPU, because v0.5.1 uses a newe
 
 ### Local AI features need repair after updating to v0.5.5
 
-This is expected for Parakeet on an NVIDIA card or on Apple Silicon, for Qwen3-ASR, and for Summaries & Chat. Select **Repair** once for each one you use, in **Settings**. Models, recordings and existing results are kept. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters).
+This is expected in the direct versions for Parakeet on an NVIDIA card, for Qwen3-ASR, and for Summaries & Chat. Select **Repair** once for each one you use, in **Settings**. Parakeet on the CPU or on Apple Silicon needs nothing, because its runtime comes with the app. Models, recordings and existing results are kept. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters).
 
 ### Model download fails
 
@@ -339,13 +339,13 @@ The app does not currently expose a per-recording `Show in Folder` action in the
 > **Uninstalling the Microsoft Store version deletes every recording, transcript, summary and chat.** So does **Reset** in Windows Settings.
 
 **If a part of AvaNevis is missing or damaged:**
-1. In Windows **Settings**, open **Apps → Installed apps → AvaNevis → Advanced options** and select **Repair**. [Repair keeps the data of the app](https://learn.microsoft.com/en-us/windows/msix/desktop/managing-your-msix-reset-and-repair).
-2. If that does not help, look for an update of AvaNevis in the Microsoft Store.
-3. If the problem stays, write to `support@avanevis.com` before you uninstall.
+1. In Windows **Settings**, open **Apps → Installed apps** (**Apps & features** in Windows 10) **→ AvaNevis → Advanced options** and select **Repair**. [Repair keeps your app data](https://learn.microsoft.com/en-us/windows/msix/desktop/managing-your-msix-reset-and-repair).
+2. If that does not help, check the Microsoft Store for AvaNevis updates.
+3. If the problem continues, email `support@avanevis.com` before you uninstall.
 
 **Before you uninstall:** open **Settings → Storage & Data → Export data as ZIP…** in AvaNevis and save the file outside the AvaNevis folder. The ZIP holds the recordings, transcripts, summaries and chats as files that other programs can open. AvaNevis cannot read the ZIP back in yet; that is planned for `v0.6.1`.
 
-The direct downloads for Windows, macOS and Linux are different: uninstalling them keeps the data folder.
+The direct Windows, macOS and Linux versions keep the data folder when you uninstall them.
 
 ---
 

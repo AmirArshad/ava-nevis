@@ -20,8 +20,8 @@ What moved after v0.5.4, what stayed and why. A line says "proved" only when a r
 | Parakeet on the Mac: mlx, mlx-metal | 0.32.5 → 0.33.0 | Needs macOS 15, as the app does. Assigning to an array with indexes that a slice separates changed; neither the app nor parakeet-mlx does that. It cannot run on Windows, so only a Mac proves it. |
 | Parakeet on the Mac: httpx2, httpcore2, idna, PyYAML, tqdm, Pygments | 2.18.2, 2.18.2, 3.22, 6.0.5, 4.70.2, 2.21.1 | The same versions as the app itself has; Pygments is a patch. |
 
-The Mac lock has a new digest. An older installed Parakeet runtime shows Repair, and a
-recording that waits with a request from an earlier version can be retried after it.
+The Mac lock has a new digest. The packaged app brings this runtime with it, so
+nothing on a Mac needs Repair for Parakeet. Only a runtime that a development run downloaded shows it.
 
 ## llama.cpp b13368
 
@@ -72,6 +72,6 @@ Old against new on an RTX 4070, with 127 seconds of made-up speech. Each engine 
 |---|---|---|---|
 | CrispASR | Processor (AVX2 and the older kind), CUDA 13 | Metal | Processor, CUDA 13 |
 | llama.cpp | CUDA 13.5, server and `llama-cli`; the `q8_0` cache; speed against b13171 | Metal; Gatekeeper lets the new files start | CUDA 13.5; only `.so.13` libraries are loaded |
-| Parakeet | Repair of the card's runtime, one transcript on the card; the path of the cuDNN files stays under the limit | Repair of the runtime, and a fresh setup; a transcript with the new `mlx`, also a long one that ends just after a window; same text and word times as before | Repair of the card's runtime, one transcript on the card |
+| Parakeet | Repair of the card's runtime, one transcript on the card; the path of the cuDNN files stays under the limit | No Repair after the update, and a fresh setup; a transcript with the new `mlx`, also a long one that ends just after a window; same text and word times as before | Repair of the card's runtime, one transcript on the card |
 | electron-builder | Installer, signature, update | Signed and notarized DMG, update | AppImage, pacman and deb |
 | Release action 3.1.1 | The release build publishes one complete draft | the same | the same |

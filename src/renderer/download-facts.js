@@ -83,7 +83,7 @@ function fillDownloadFactsBlock(block, view, { key, name, disclosure }) {
     nodes.push(source);
   });
   if (view.rulesUrl) {
-    const link = createDownloadFactsElement('a', '', `Rules for using ${name}`);
+    const link = createDownloadFactsElement('a', '', `Usage rules for ${name}`);
     link.href = view.rulesUrl;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';

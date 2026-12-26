@@ -239,5 +239,5 @@ test('the add-ons step names the model, its download and what the setup button d
   assert.equal(addonsView().diarization.downloadFacts, null);
   assert.equal(addonsView({ diarization: { storage } }).diarization.downloadNote, 'Runs on this device. No account or token is required.');
   assert.equal(addonsView({ diarization: { storage }, isStoreBuild: true }).diarization.downloadNote,
-    'Model weights only. Runs on this device. No account or token is required.');
+    'Model files only. Runs on this device. No account or token is required.');
 });

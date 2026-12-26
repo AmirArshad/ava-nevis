@@ -1014,7 +1014,7 @@
       }
     }
 
-    const diarizationDownloadNote = `${store ? 'Model weights only. ' : ''}Runs on this device. No account or token is required.`;
+    const diarizationDownloadNote = `${store ? 'Model files only. ' : ''}Runs on this device. No account or token is required.`;
 
     return {
       isEligible: speakrsEligible,
