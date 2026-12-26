@@ -1078,7 +1078,7 @@ function setupRecordingProgressEvents() {
     addLog(message);
 
     // Update status + button honesty during post-processing (stopping state)
-    if (recordingState === 'stopping') {
+    if (recordingState === 'stopping' && !data?.logOnly) {
       lastStopProgressMessage = message;
       statusText.textContent = message;
       const textEl = recordBtn && recordBtn.querySelector('.button-text');
@@ -1224,7 +1224,7 @@ function setupCaptureEvents() {
       closeDiscardQuestion();
     } else if (warning.level !== 'error' && (recordingState === 'initializing' || recordingState === 'countdown')) {
       // An error is told by the failed start itself, in plain words.
-      statusText.textContent = warning.message;
+      statusText.textContent = window.recordingOutcomeHelpers.describeRecordingWarning(warning, LATE_DESKTOP_FAILURE_WARNING_CODES);
     }
   }));
 

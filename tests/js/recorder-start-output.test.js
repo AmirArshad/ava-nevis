@@ -137,7 +137,7 @@ test('an exit after ready with a result saves the recording once and then says s
   await flush();
   assert.deepEqual(h.log.filter((line) => line !== 'send recording-recovery-state-changed'), [
     ...CLEARED, 'save meeting', 'send recording-saved-during-quit',
-    'send recording-warning', 'send recording-progress', 'send recording-progress',
+    'send recording-warning',
   ]);
   assert.equal(h.meetings.length, 1);
   assert.equal(h.meetings[0].audioPath, audioPath);
@@ -262,7 +262,7 @@ test('a process error after ready keeps the recording, which can still be stoppe
 
 // ----- Output -----
 
-test('stdout is read as lines, however it is cut, and text that is not JSON is shown as progress', async (t) => {
+test('stdout is read as lines, however it is cut, and what is not a known message is progress for the log only', async (t) => {
   const h = createStartHarness(t);
   const answer = h.start();
   h.restart();
@@ -270,7 +270,7 @@ test('stdout is read as lines, however it is cut, and text that is not JSON is s
   assert.deepEqual(h.log, []);
   await h.write('am_opened"}\r\n{bad json\n[1]\n5\n{"type":"ready"}\n\n{"type":"status","message":"warming up"}\n{"note":1,"message":"plain"}\n{"note":2}\n');
   assert.deepEqual(h.payloads('recording-init-progress'), [{ stage: 'mic_opened', message: 'Microphone ready…' }]);
-  assert.deepEqual(h.payloads('recording-progress'), ['{bad json', '5', 'warming up', 'plain']);
+  assert.deepEqual(h.payloads('recording-progress'), ['{bad json', '5', 'warming up', 'plain'].map((message) => ({ message, logOnly: true })));
   assert.equal(h.log.length, 5);
   assert.equal(answer.settled, false);
 });
@@ -314,16 +314,12 @@ test('events, warnings and errors reach the renderer in their own form', async (
     ['recording-warning', {
       type: 'desktop_capture_disabled', code: 'NO_DESKTOP_AUDIO', message: 'No desktop', help: 'Check it', level: 'warning', sessionId: 1,
     }],
-    ['recording-progress', 'No desktop'],
-    ['recording-progress', 'Check it'],
   ]);
   assert.deepEqual(await sent({ type: 'warning', code: 'SLOW_DISK', error: 'slow' }), [
     ['recording-warning', { type: 'warning', code: 'SLOW_DISK', message: 'slow', help: undefined, level: 'warning', sessionId: 1 }],
-    ['recording-progress', 'slow'],
   ]);
   assert.deepEqual(await sent({ type: 'warning' }), [
     ['recording-warning', { type: 'warning', code: undefined, message: 'Recorder warning', help: undefined, level: 'warning', sessionId: 1 }],
-    ['recording-progress', 'Recorder warning'],
   ]);
   assert.deepEqual(await sent({ type: 'error', code: 'MIC_LOST', error: 'gone', help: 'Reconnect' }), [
     ['recording-warning', { type: 'error', code: 'MIC_LOST', message: 'gone', help: 'Reconnect', level: 'error', sessionId: 1 }],

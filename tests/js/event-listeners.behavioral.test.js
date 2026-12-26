@@ -395,13 +395,13 @@ test('levels, mutes, warnings and failures count only for the session that recor
   };
   const logged = ['addLog', '⚠️ Careful', 'warning'];
   assert.deepEqual(warn('recording', { sessionId: 's1' }), [[logged], '', '', false, true]);
-  assert.deepEqual(warn('countdown', { level: 'error', help: 'Do this.' }), [[['addLog', '⚠️ Careful', 'error'], ['addLog', 'Do this.', 'warning']], 'Careful', '', false, true]);
+  assert.deepEqual(warn('countdown', { level: 'error', help: 'Do this.' }), [[['addLog', '⚠️ Careful', 'error'], ['addLog', 'Do this.', 'warning']], '', '', false, true]);
   assert.equal(warn('initializing', {})[1], 'Careful');
   assert.deepEqual(warn('recording', { type: 'heartbeat_lost' }), [[logged], 'Warning: Recording may be paused', '#f59e0b', false, true]);
-  for (const state of ['recording', 'countdown']) assert.deepEqual(warn(state, { code: 'DESKTOP_SPOOL_FAILED' }), [[logged, ['syncSourceMuteControlsUI']], state === 'countdown' ? 'Careful' : '', '', true, false]);
+  for (const state of ['recording', 'countdown']) assert.deepEqual(warn(state, { code: 'DESKTOP_SPOOL_FAILED' }), [[logged, ['syncSourceMuteControlsUI']], state === 'countdown' ? 'Desktop audio is no longer recorded.' : '', '', true, false]);
   assert.deepEqual([warn('stopping', { code: 'DESKTOP_SPOOL_FAILED' }), warn('recording', { code: 'OTHER' })], [[[logged], '', '', false, true], [[logged], '', '', false, true]]);
 
-  const failed = [['stopTimer'], ['visualizer stop'], ['addLog', 'Recording failed: Gone', 'error'], ['setRecordingState', 'idle']];
+  const failed = [['stopTimer'], ['visualizer stop'], ['addLog', 'Recording failed. Gone', 'error'], ['setRecordingState', 'idle']];
   recording('recording');
   assert.deepEqual(send('onRecordingFailed', { sessionId: 's1', message: 'Gone' }), failed);
   assert.deepEqual(send('onRecordingFailed', { message: 'Gone', help: 'Do this.' }), [['addLog', 'Do this.', 'warning'], ...failed]);

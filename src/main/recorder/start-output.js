@@ -122,14 +122,9 @@ function createStartOutput(context) {
             ? describeRecordingWarning(payload, LATE_DESKTOP_FAILURE_WARNING_CODES) : message,
         });
       }
+      // The page writes this in its activity log, so it does not go out as `recording-progress` as well:
+      // that is shown as the status, and the text of a warning can be an exception's.
       sendToRenderer('recording-warning', payload);
-      // Progress is shown as the status. The text of an error, or of lost desktop audio, can be an exception's.
-      if (level !== 'error' && !LATE_DESKTOP_FAILURE_WARNING_CODES.has(warning.code)) {
-        sendToRenderer('recording-progress', message);
-        if (payload.help) {
-          sendToRenderer('recording-progress', payload.help);
-        }
-      }
 
       return payload;
     };
@@ -281,6 +276,9 @@ function createStartOutput(context) {
     let lastLevelSentTime = 0;
     const LEVEL_UPDATE_THROTTLE_MS = 100; // Max 10 updates/sec instead of 20
 
+    // Progress is shown as the status while saving. A line that is not one of our stages is for the log only.
+    const sendRecorderLine = (message) => sendToRenderer('recording-progress', { message, logOnly: true });
+
     const onStdoutData = (data) => {
       // An older recorder that is still closing must not count for the newer recording.
       if (recorderState.pythonProcess !== startAttempt.proc || recorderState.activeRecordingSessionId !== sessionId) {
@@ -374,12 +372,12 @@ function createStartOutput(context) {
 
           case 'status':
             if (message.payload.message) {
-              sendToRenderer('recording-progress', message.payload.message);
+              sendRecorderLine(message.payload.message);
             }
             break;
 
           case 'text':
-            sendToRenderer('recording-progress', message.payload.message);
+            sendRecorderLine(message.payload.message);
             break;
 
           case 'result': {
@@ -399,7 +397,7 @@ function createStartOutput(context) {
 
           case 'json':
             if (message.payload.message) {
-              sendToRenderer('recording-progress', message.payload.message);
+              sendRecorderLine(message.payload.message);
             }
             break;
 
