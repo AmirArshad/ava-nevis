@@ -48,6 +48,39 @@ test('a chat that cannot be read, deleted or re-scoped is told in a sentence of 
   assert.deepEqual(only(view), ['error', 'The recordings that this chat searches could not be changed. Try again.', SHOWN]);
 });
 
+/** Gives the chat t1 a new name in the list, as with Enter. */
+async function rename(view) {
+  Object.assign(view.state(), { threads: [{ id: 't1', title: 'Old', updatedAt: '2026-12-20T10:00:00Z' }], editingThreadId: 't1' });
+  view.page.renderChatThreadSidebar();
+  const form = view.byId('chat-thread-list').querySelector('.chat-thread-rename-form');
+  form.querySelector('.chat-thread-rename-input').value = 'New';
+  form.fire('submit');
+  await settle();
+  return view.byId('chat-thread-list').querySelector('.chat-thread-item-title')?.textContent;
+}
+
+test('a chat that cannot be renamed says so in plain words and keeps its old name', async () => {
+  for (const [raw, sentence, details] of [
+    [PYTHON, 'This chat could not be renamed. Try again.', SHOWN],
+    ['ENOSPC: no space left on device, write', 'The disk is full. Free some space, then try again.', 'ENOSPC: no space left on device, write'],
+    ["EPERM: operation not permitted, rename 'a'", 'A file could not be opened. Close other programs that may use it, then try again.',
+      "EPERM: operation not permitted, rename 'a'"],
+    ["ENOENT: no such file or directory, open 'a'", 'A file that Chat needs was not found. Restart AvaNevis, then try again.',
+      "ENOENT: no such file or directory, open 'a'"],
+  ]) {
+    const view = open({ renameChatThread: fails('rename-chat-thread', raw) });
+    assert.equal(await rename(view), 'Old');
+    assert.deepEqual(only(view), ['error', sentence, details]);
+    assert.ok(view.said.log.includes(`${sentence} (${details})`));
+  }
+});
+
+test('a chat that was renamed is not said to have failed when only the list cannot be read again', async () => {
+  const view = open({ renameChatThread: async () => ({ thread: {} }), listChatThreads: fails('list-chat-threads') });
+  await rename(view);
+  assert.deepEqual(only(view), ['error', 'The list of chats could not be refreshed. Open Chat again to reload it.', SHOWN]);
+});
+
 test('a full disk, a denied file and a missing file have their sentence in Chat', async () => {
   for (const [raw, sentence] of [
     ['[Errno 28] No space left on device', 'The disk is full. Free some space, then try again.'],

@@ -485,9 +485,14 @@ function renderChatThreadSidebar() {
           try {
             const navigation = chatState.navigation;
             await window.electronAPI.renameChatThread(thread.id, nextTitle);
-            await refreshChatThreadList({ selectThreadId: navigation === chatState.navigation && chatState.activeThread?.id === thread.id ? thread.id : null });
+            try {
+              await refreshChatThreadList({ selectThreadId: navigation === chatState.navigation && chatState.activeThread?.id === thread.id ? thread.id : null });
+            } catch (error) {
+              showChatFailure(error, CHAT_LIST_NOT_REFRESHED);
+              renderChatThreadSidebar();
+            }
           } catch (error) {
-            showAppToast(`Could not rename chat: ${error.message}`, 'error');
+            showChatFailure(error, 'This chat could not be renamed. Try again.');
             renderChatThreadSidebar();
           }
         };
