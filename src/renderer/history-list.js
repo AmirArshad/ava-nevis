@@ -692,10 +692,10 @@ async function deleteCheckedMeetings() {
   await new Promise((resolve) => setTimeout(resolve, 300));
 
   const failures = [];
-  const outcomes = [];
+  const deleted = [];
   for (const id of ids) {
     try {
-      outcomes.push(await window.electronAPI.deleteMeeting(id));
+      deleted.push({ title: listed.get(id)?.title, outcome: await window.electronAPI.deleteMeeting(id) });
     } catch (error) {
       console.error(`Failed to delete meeting ${id}:`, error);
       failures.push({ id, title: listed.get(id)?.title, error });
@@ -709,11 +709,10 @@ async function deleteCheckedMeetings() {
   for (const failure of failures) failure.gone = Boolean(listed.get(failure.id)) && !findMeetingById(failure.id);
   dropDeletedMeetings(failures.filter(({ gone }) => gone).map(({ id }) => id));
   restorePlayerAfterFailedDelete(released);
-  tellFilesLeft(outcomes, { someFailed: failures.length > 0 });
+  void refreshRecentlyDeleted();
 
-  if (failures.length === 0) {
-    addLog(`Deleted ${ids.length} recording${ids.length === 1 ? '' : 's'}.`);
-  } else {
+  // An error closes a message that is open already, so what was deleted is said after it.
+  if (failures.length > 0) {
     addLog(
       `Deleted ${ids.length - failures.length} of ${ids.length} recordings (${failures.length} failed).`,
       'error',
@@ -721,6 +720,8 @@ async function deleteCheckedMeetings() {
     const { message, details } = window.deleteFailureHelpers.describeFailedDeletes(failures);
     showAppToast(message, 'error', undefined, { details });
   }
+  const moved = tellDeleted(deleted, { someFailed: failures.length > 0 });
+  if (failures.length === 0 && moved === 0) addLog(`Deleted ${ids.length} recording${ids.length === 1 ? '' : 's'}.`);
 }
 
 /** Closes the error of the last refresh, which is no longer true once the next one starts. */

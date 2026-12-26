@@ -1066,8 +1066,7 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
       dropDeletedMeetings([idToDelete]);
       await loadMeetingHistory();
 
-      addLog('Recording deleted.');
-      tellFilesLeft([outcome]);
+      if (tellDeleted([{ title, outcome }]) === 0) addLog('Recording deleted.');
     } catch (error) {
       console.error('Delete failed:', error);
       // A recording that is gone, or partly deleted, must not stand in the list as it was.
@@ -1080,6 +1079,8 @@ async function deleteMeetingHandler(meetingId, fallbackTitle = '') {
       addLog(joinErrorDetails(message, details), 'error');
       showAppToast(message, 'error', undefined, { details });
     }
+    // Also after a failure, because a delete that broke off can have moved the recording.
+    void refreshRecentlyDeleted();
   }
 }
 

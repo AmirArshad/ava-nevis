@@ -9,21 +9,37 @@
   root.deleteQuestionHelpers = factory();
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildDeleteQuestionHelpers() {
   // The one place that says what becomes of the files.
-  const WHAT_HAPPENS = {
+  const DELETED_PERMANENTLY = {
     one: 'The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.',
     several: 'Their audio, transcripts and summaries are deleted from this computer permanently. This cannot be undone.',
   };
+  const MOVED = {
+    one: 'It moves to Recently Deleted and is kept for 30 days. It still uses storage until it is deleted permanently.',
+    several: 'They move to Recently Deleted and are kept for 30 days. They still use storage until they are deleted permanently.',
+  };
   const CHAT_KEEPS_WORDS = 'Answers in Chat keep the words they quoted.';
 
-  /** `titles` are those of the recordings that the answer is about. `citedInChat` is null when it is not known: then Chat is named too. */
-  function describeDeleteQuestion({ titles, citedInChat = null }) {
+  const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
+
+  /**
+   * `titles` are those of the recordings that the answer is about. `citedInChat` is null when it is not known:
+   * then Chat is named too.
+   * `movesToRecentlyDeleted` says whether main keeps what is deleted.
+   */
+  function describeDeleteQuestion({ titles, citedInChat = null, movesToRecentlyDeleted = false }) {
     const one = titles.length === 1;
+    const whatHappens = movesToRecentlyDeleted ? MOVED : DELETED_PERMANENTLY;
     return {
-      title: one ? `Delete "${String(titles[0] || '').trim() || 'Recording without a title'}"?` : `Delete ${titles.length} recordings?`,
-      message: [one ? WHAT_HAPPENS.one : WHAT_HAPPENS.several, ...(citedInChat === false ? [] : [CHAT_KEEPS_WORDS])],
+      title: one ? `Delete "${titleOf(titles[0])}"?` : `Delete ${titles.length} recordings?`,
+      message: [one ? whatHappens.one : whatHappens.several, ...(citedInChat === false ? [] : [CHAT_KEEPS_WORDS])],
       actions: [{ id: 'cancel', label: 'Cancel', kind: 'secondary' }, { id: 'delete', label: 'Delete', kind: 'danger' }],
       cancelId: 'cancel',
     };
+  }
+
+  /** `titles` are those of the recordings that main moved. */
+  function describeMoved(titles) {
+    return `Moved ${titles.length === 1 ? `“${titleOf(titles[0])}”` : `${titles.length} recordings`} to Recently Deleted.`;
   }
 
   /** Whether an answer in one of the chats quotes one of the recordings, or null when the list does not say. */
@@ -55,5 +71,5 @@
     return `${deleted} ${files} and ${next}.`;
   }
 
-  return { describeDeleteQuestion, isCitedInChat, describeFilesLeft };
+  return { describeDeleteQuestion, isCitedInChat, describeFilesLeft, describeMoved };
 }));

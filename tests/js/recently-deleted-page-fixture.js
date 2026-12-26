@@ -23,7 +23,7 @@ function defer() {
 async function open({
   entries = [], unreadable = [], reply = list(entries, unreadable), meetings = [], isOpen = true, electronAPI = {},
 } = {}) {
-  const main = { reply, meetings, calls: [], toasts: [], listed: 0, historyReads: 0, answers: {} };
+  const main = { reply, meetings, calls: [], toasts: [], listed: 0, historyReads: 0, answers: {}, threads: [] };
   const answer = (name, usual) => async (...args) => {
     main.calls.push([name, ...plain(args)]);
     const given = main.answers[name];
@@ -31,7 +31,8 @@ async function open({
   };
   const take = (tokens) => { main.reply = { ...main.reply, entries: main.reply.entries.filter(({ token }) => !tokens.includes(token)) }; };
   const loaded = loadRendererPage({
-    globals: { Event },
+    // Short waits end at once, and a message stays open.
+    globals: { Event, setTimeout: (run, time) => (time <= 400 ? setImmediate(run) : 0) },
     electronAPI: {
       listMeetings: async () => { main.historyReads += 1; return main.meetings; },
       getMeeting: async (id) => main.meetings.find((meeting) => meeting.id === id),
@@ -53,14 +54,23 @@ async function open({
         take(tokens);
         return { success: true, deleted: tokens, missing: [], failed: [], filesLeft: 0 };
       }),
+      deleteMeeting: answer('move', (id) => {
+        const { title } = main.meetings.find((meeting) => meeting.id === id);
+        main.meetings = main.meetings.filter((meeting) => meeting.id !== id);
+        main.reply = { ...main.reply, entries: [entry(`t${id}`, { recordingId: id, title }), ...main.reply.entries] };
+        return { success: true, movedToRecentlyDeleted: true, filesLeft: 0, filesKept: 0, filesShared: 0 };
+      }),
+      listChatThreads: async () => ({ threads: main.threads }),
       ...electronAPI,
     },
   });
   const { page, byId, document } = loaded;
-  page.showAppToast = (message, variant, _time, more) => {
-    const toast = { message, variant, details: more?.details || '', open: true };
+  const { showAppToast } = page;
+  page.showAppToast = (message, variant, time, more) => {
+    const toast = { message, variant, time, details: more?.details || '', open: true };
     main.toasts.push(toast);
-    return () => { toast.open = false; };
+    const close = showAppToast(message, variant, time, more);
+    return () => { toast.open = false; close(); };
   };
   byId('history-tab').classList.add('active');
   document.dispatchEvent = () => true;
@@ -91,6 +101,8 @@ async function open({
     press: async (button) => { button.focus(); button.click(); await settle(); },
     answer: async (id) => { dialog().querySelectorAll('button').find((item) => item.dataset.answer === id).click(); await settle(); await settle(); },
     row: (id) => byId('meeting-list').querySelector(`.meeting-item[data-id="${id}"]`),
+    /** The messages that can be read now: the open error, and what stands under it. */
+    shown: () => byId('app-toast').querySelectorAll('.is-shown').map((card) => card.querySelector('.app-toast-text').textContent),
     said: () => main.toasts.map(({ variant, message }) => [variant, message]),
   };
   if (isOpen) { void page.openRecentlyDeleted(); await settle(); }

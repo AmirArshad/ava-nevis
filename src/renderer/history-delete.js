@@ -32,7 +32,7 @@ async function askBeforeDelete(recordings) {
     const citedInChat = await lookUpCitedInChat(recordings.map(({ id }) => id));
     if (isQuestionDialogOpen()) return false;
     const answer = await showQuestionDialog(window.deleteQuestionHelpers.describeDeleteQuestion({
-      titles: recordings.map(({ title }) => title), citedInChat,
+      titles: recordings.map(({ title }) => title), citedInChat, movesToRecentlyDeleted: hasRecentlyDeleted(),
     }));
     // The list hands the focus on when the row of the focused button goes, or was built again meanwhile.
     if (trigger?.isConnected) trigger.focus?.({ preventScroll: true });
@@ -43,7 +43,23 @@ async function askBeforeDelete(recordings) {
   }
 }
 
-/** After deletes that succeeded. `outcomes` are what main said about each. */
+/**
+ * After deletes that succeeded. `deleted` is `[{ title, outcome }]`, where `outcome` is what main said. Only main
+ * knows whether it kept a recording, so only its answer decides what is said.
+ */
+function tellDeleted(deleted, options) {
+  const isMoved = ({ outcome }) => outcome?.movedToRecentlyDeleted === true;
+  const moved = deleted.filter(isMoved);
+  if (moved.length > 0) {
+    const text = window.deleteQuestionHelpers.describeMoved(moved.map(({ title }) => title));
+    addLog(text);
+    showAppToast(text, 'info');
+  }
+  tellFilesLeft(deleted.filter((item) => !isMoved(item)).map(({ outcome }) => outcome), options);
+  return moved.length;
+}
+
+/** `outcomes` are what main said about each delete that succeeded. */
 function tellFilesLeft(outcomes, options) {
   const text = window.deleteQuestionHelpers.describeFilesLeft(outcomes, options);
   if (!text) return;

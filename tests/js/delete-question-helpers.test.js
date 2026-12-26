@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeDeleteQuestion, isCitedInChat, describeFilesLeft } = require('../../src/renderer/delete-question-helpers');
+const { describeDeleteQuestion, isCitedInChat, describeFilesLeft, describeMoved } = require('../../src/renderer/delete-question-helpers');
 
 test('one recording is named, and the safe answer comes first', () => {
   assert.deepEqual(describeDeleteQuestion({ titles: ['Budget review'], citedInChat: true }), {
@@ -25,6 +25,21 @@ test('several recordings are counted', () => {
   const { title, message } = describeDeleteQuestion({ titles: ['A', 'B', 'C'], citedInChat: false });
   assert.equal(title, 'Delete 3 recordings?');
   assert.deepEqual(message, ['Their audio, transcripts and summaries are deleted from this computer permanently. This cannot be undone.']);
+});
+
+test('with Recently Deleted the question says where the recordings go and what they still use', () => {
+  const ask = (titles, more) => describeDeleteQuestion({ titles, movesToRecentlyDeleted: true, ...more }).message;
+  const one = 'It moves to Recently Deleted and is kept for 30 days. It still uses storage until it is deleted permanently.';
+  assert.deepEqual(ask(['A'], { citedInChat: false }), [one]);
+  assert.deepEqual(ask(['A'], { citedInChat: true }), [one, 'Answers in Chat keep the words they quoted.']);
+  assert.deepEqual(ask(['A', 'B'], { citedInChat: false }),
+    ['They move to Recently Deleted and are kept for 30 days. They still use storage until they are deleted permanently.']);
+});
+
+test('the message after a move names one recording and counts several', () => {
+  assert.equal(describeMoved(['Budget review']), 'Moved “Budget review” to Recently Deleted.');
+  assert.equal(describeMoved([' ']), 'Moved “Recording without a title” to Recently Deleted.');
+  assert.equal(describeMoved(['A', 'B']), 'Moved 2 recordings to Recently Deleted.');
 });
 
 test('Chat is mentioned unless it is known to have no quotes', () => {

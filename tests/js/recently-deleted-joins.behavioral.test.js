@@ -152,3 +152,88 @@ test('with an older main History has no row', async () => {
   await page.page.loadMeetingHistory({ scan: true });
   assert.equal(historyRow(page), null);
 });
+
+/** Deletes the recordings from History and answers the question. Returns what the question said. */
+async function remove(page, ids) {
+  let asked;
+  if (ids.length === 1) asked = page.page.deleteMeetingHandler(ids[0]);
+  else {
+    ids.forEach((id) => page.page.toggleMeetingChecked(id));
+    asked = page.page.deleteCheckedMeetings();
+  }
+  for (let turn = 0; turn < 5 && !page.dialog(); turn += 1) await settle();
+  const said = page.dialog().textContent;
+  await page.answer('delete');
+  await asked;
+  await settle();
+  return said;
+}
+const history = (options) => open({ meetings: ['1', '2', '3'].map(recording), isOpen: false, ...options });
+const MOVES = /moves? to Recently Deleted and (is|are) kept for 30 days/;
+const PERMANENT = /deleted from this computer permanently\. This cannot be undone\./;
+const ids = (page) => page.byId('meeting-list').querySelectorAll('.meeting-item').map((item) => item.dataset.id);
+
+test('a delete in History says where the recording goes, and then that it went there', async () => {
+  const page = await history();
+  const question = await remove(page, ['1']);
+  assert.match(question, /Delete "Title 1"\?It moves to Recently Deleted and is kept for 30 days\./);
+  assert.doesNotMatch(question, PERMANENT);
+  assert.deepEqual(page.main.toasts.map(({ message, variant, time }) => [message, variant, time]),
+    [['Moved “Title 1” to Recently Deleted.', 'info', undefined]], 'quiet, and for the usual four seconds');
+  assert.deepEqual([ids(page), page.page.isRecentlyDeletedOpen()], [['2', '3'], false]);
+  assert.match(historyRow(page)[1], /^1 recording · /);
+  const several = await remove(page, ['2', '3']);
+  assert.match(several, /Delete 2 recordings\?They move to Recently Deleted/);
+  assert.deepEqual(page.said().at(-1), ['info', 'Moved 2 recordings to Recently Deleted.']);
+  assert.match(historyRow(page)[1], /^3 recordings · /);
+});
+
+test('when some of several could not be deleted, the message counts those that moved and stands under the error', async () => {
+  const page = await history();
+  const move = page.page.electronAPI.deleteMeeting;
+  page.page.electronAPI.deleteMeeting = async (id) => { if (id === '2') throw new Error('The file is in use.'); return move(id); };
+  await remove(page, ['1', '2', '3']);
+  assert.deepEqual(ids(page), ['2']);
+  assert.match(historyRow(page)[1], /^2 recordings · /);
+  const [error, moved, ...rest] = page.shown();
+  assert.match(error, /Title 2.* could not be deleted/);
+  assert.deepEqual([moved, rest], ['Moved 2 recordings to Recently Deleted.', []]);
+});
+
+test('a delete that failed says nothing of a move, and asks what Recently Deleted holds now', async () => {
+  const page = await history();
+  page.main.answers.move = async () => { throw new Error('The file is in use.'); };
+  await remove(page, ['1']);
+  assert.deepEqual([ids(page), page.main.listed, historyRow(page)], [['1', '2', '3'], 1, null]);
+  assert.deepEqual(page.main.toasts.map(({ variant }) => variant), ['error']);
+  assert.doesNotMatch(page.said().join(), /Moved/);
+});
+
+test('a delete that main did not call a move keeps the messages of a permanent one', async () => {
+  const page = await history();
+  page.main.answers.move = async () => ({ success: true, filesLeft: 1, filesKept: 0, filesShared: 0 });
+  await remove(page, ['1']);
+  assert.deepEqual(page.said(), [['info', 'Deleted. 1 file is in use and will be removed later.']]);
+});
+
+test('an older main, which has no Recently Deleted, is asked for a permanent delete', async () => {
+  const page = await history({ electronAPI: { listRecentlyDeleted: undefined } });
+  page.main.answers.move = async () => ({ success: true, filesLeft: 0, filesKept: 0, filesShared: 0 });
+  for (const chosen of [['1'], ['2', '3']]) {
+    const question = await remove(page, chosen);
+    assert.match(question, PERMANENT);
+    assert.doesNotMatch(question, MOVES);
+  }
+  assert.deepEqual([page.said(), historyRow(page)], [[], null]);
+});
+
+test('files that are left are still named when another recording could not be deleted', async () => {
+  const page = await history({ electronAPI: { listRecentlyDeleted: undefined } });
+  page.main.answers.move = async (id) => {
+    if (id === '2') throw new Error('The file is in use.');
+    return { success: true, filesLeft: 1, filesKept: 0, filesShared: 0 };
+  };
+  await remove(page, ['1', '2']);
+  assert.equal(page.shown().length, 2);
+  assert.equal(page.shown()[1], 'Deleted 1 recording. 1 file is in use and will be removed later.');
+});

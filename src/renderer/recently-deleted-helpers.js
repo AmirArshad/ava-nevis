@@ -14,7 +14,6 @@
   const RETENTION_DAYS = 30;
   const CITATION_LABEL = `In ${NAME}`;
   const CITATION_SENTENCE = `This recording is in ${NAME}. Restore it to open it.`;
-  const QUOTED_IN_CHAT = 'Answers in Chat keep the words they quoted.';
 
   const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
   const quote = (title) => `“${titleOf(title)}”`;
@@ -131,23 +130,6 @@
     };
   }
 
-  /** The question of a delete in History. `quoted` says whether Chat cites one of the recordings. */
-  function buildMoveQuestion(titles, { quoted = false } = {}) {
-    const one = titles.length === 1;
-    return {
-      title: one ? `Delete "${titleOf(titles[0])}"?` : `Delete ${countRecordings(titles.length)}?`,
-      message: [
-        one
-          ? `It moves to ${NAME} and is kept for ${countDays(RETENTION_DAYS)}. It still uses storage until it is deleted permanently.`
-          : `They move to ${NAME} and are kept for ${countDays(RETENTION_DAYS)}. They still use storage until they are deleted permanently.`,
-        ...(quoted ? [QUOTED_IN_CHAT] : []),
-      ],
-      confirm: 'Delete',
-    };
-  }
-
-  const describeMoved = (titles) => `Moved ${titles.length === 1 ? quote(titles[0]) : countRecordings(titles.length)} to ${NAME}.`;
-
   function describeRestored({ title, filesRenamed }) {
     return `${quote(title)} was restored to History.${filesRenamed
       ? ' Its files were renamed because the original names were already in use.' : ''}`;
@@ -241,13 +223,11 @@
     CITATION_SENTENCE,
     buildDeleteAllQuestion,
     buildDeleteQuestion,
-    buildMoveQuestion,
     buildRecentlyDeletedView,
     describeBrokenCall,
     describeDeleted,
     describeDeletedAll,
     describeHistoryRow,
-    describeMoved,
     describeRefusal,
     describeRestored,
     findNextEntry,

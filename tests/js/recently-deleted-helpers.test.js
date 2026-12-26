@@ -113,19 +113,7 @@ test('the question for all names the readable entries only, and says what stays'
   ]]);
 });
 
-test('the question of a delete in History says where the recording goes, and speaks of Chat only when it cites one', () => {
-  const kept = 'It moves to Recently Deleted and is kept for 30 days. It still uses storage until it is deleted permanently.';
-  assert.deepEqual(helpers.buildMoveQuestion(['Budget review']), { title: 'Delete "Budget review"?', message: [kept], confirm: 'Delete' });
-  assert.deepEqual(helpers.buildMoveQuestion([null], { quoted: true }), {
-    title: 'Delete "Recording without a title"?', message: [kept, 'Answers in Chat keep the words they quoted.'], confirm: 'Delete',
-  });
-  assert.deepEqual(helpers.buildMoveQuestion(['A', 'B', 'C']), {
-    title: 'Delete 3 recordings?',
-    message: ['They move to Recently Deleted and are kept for 30 days. They still use storage until they are deleted permanently.'],
-    confirm: 'Delete',
-  });
-  assert.equal(helpers.describeMoved(['Budget review']), 'Moved “Budget review” to Recently Deleted.');
-  assert.equal(helpers.describeMoved(['A', 'B']), 'Moved 2 recordings to Recently Deleted.');
+test('a citation in Chat says where its recording is', () => {
   assert.equal(helpers.CITATION_LABEL, 'In Recently Deleted');
   assert.equal(helpers.CITATION_SENTENCE, 'This recording is in Recently Deleted. Restore it to open it.');
 });
@@ -218,7 +206,7 @@ test('no text says "for good" or shows a home folder', () => {
   assert.equal(details, 'EBUSY ~\\x.opus');
   const texts = [
     helpers.buildRecentlyDeletedView(list([entry('a')])), helpers.buildRecentlyDeletedView(list([])), helpers.buildDeleteQuestion(entry('a')),
-    helpers.buildDeleteAllQuestion(list([entry('a')])), helpers.buildMoveQuestion(['A']), helpers.buildMoveQuestion(['A', 'B']),
+    helpers.buildDeleteAllQuestion(list([entry('a')])),
   ];
   assert.doesNotMatch(JSON.stringify(texts), /for good|capture/i);
 });
