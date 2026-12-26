@@ -35,7 +35,7 @@ test('an empty chat without recordings offers import, record and General chat', 
   assert.equal(byId('chat-empty-state').hidden, false);
   assert.equal(grid.classList.contains('chat-empty-actions'), true);
   assert.deepEqual(grid.children.map((button) => [button.dataset.emptyAction, button.textContent, button.disabled]),
-    [['import', 'Import audio', false], ['record', 'Record audio', false], ['general', 'Use General chat', true]]);
+    [['import', 'Import audio or video', false], ['record', 'Record audio', false], ['general', 'Use General chat', true]]);
   calls.length = 0;
   grid.children.forEach((button) => button.click());
   assert.deepEqual(calls, [

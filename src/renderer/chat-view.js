@@ -601,7 +601,7 @@ function renderChatStarterGrid(starterGrid) {
     importBtn.type = 'button';
     importBtn.className = 'btn btn-primary btn-small';
     importBtn.dataset.emptyAction = 'import';
-    importBtn.textContent = 'Import audio';
+    importBtn.textContent = 'Import audio or video';
     importBtn.addEventListener('click', () => {
       if (typeof triggerAudioImportFromUi === 'function') {
         triggerAudioImportFromUi(importBtn, { openHistory: true });

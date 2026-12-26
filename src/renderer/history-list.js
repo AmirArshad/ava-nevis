@@ -571,8 +571,8 @@ function renderMeetingList() {
       const importBtn = document.createElement('button');
       importBtn.type = 'button';
       importBtn.className = 'btn btn-small btn-secondary';
-      importBtn.textContent = 'Import audio';
-      importBtn.title = 'Import audio… (MP3, WAV, Opus)';
+      importBtn.textContent = 'Import audio or video';
+      importBtn.title = 'Import audio or video…';
       importBtn.addEventListener('click', () => {
         if (typeof triggerAudioImportFromUi === 'function') {
           triggerAudioImportFromUi(importBtn);
@@ -582,7 +582,7 @@ function renderMeetingList() {
       });
       const hint = document.createElement('p');
       hint.className = 'history-empty-formats';
-      hint.textContent = 'MP3, WAV, Opus';
+      hint.textContent = '';
       wrap.append(msg, importBtn, hint);
       meetingList.appendChild(wrap);
     } else {

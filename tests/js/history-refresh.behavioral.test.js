@@ -219,7 +219,7 @@ test('when the recording is gone, the focus goes to the next one and never to it
   next.render([ABC[0]]);
   assert.deepEqual(next.focused(), ['a', 'meeting-info'], 'the last one falls back to the one before');
   next.render([]);
-  assert.equal(next.document.activeElement.textContent, 'Import audio');
+  assert.equal(next.document.activeElement.textContent, 'Import audio or video');
 });
 
 test('drawing the list again never takes the focus from somewhere else', () => {

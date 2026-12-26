@@ -93,8 +93,8 @@ function renderEmptyActivityList() {
   const importLink = document.createElement('button');
   importLink.type = 'button';
   importLink.className = 'btn btn-small';
-  importLink.textContent = 'Import audio';
-  importLink.title = 'Import audio… (MP3, WAV, Opus)';
+  importLink.textContent = 'Import audio or video';
+  importLink.title = 'Import audio or video…';
   importLink.addEventListener('click', () => {
     if (typeof triggerAudioImportFromUi === 'function') {
       triggerAudioImportFromUi(importLink, { openHistory: true });
