@@ -3,11 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const {
   DEFAULT_REPORTER_ARGS,
   buildNodeTestArgs,
+  buildTestEnv,
   collectTestFiles,
+  testConcurrencyArgs,
 } = require('../../scripts/run-js-tests');
 
 test('collectTestFiles discovers tests/js files deterministically and ignores logs/', () => {
@@ -111,4 +114,23 @@ test('buildNodeTestArgs expands directory arguments and preserves flags for Node
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
+});
+
+test('at most four test files run at once, and a given number wins', () => {
+  assert.deepEqual(testConcurrencyArgs([], 16), ['--test-concurrency=4']);
+  assert.deepEqual(testConcurrencyArgs([], 4), ['--test-concurrency=3']);
+  assert.deepEqual(testConcurrencyArgs([], 1), ['--test-concurrency=1']);
+  assert.deepEqual(testConcurrencyArgs(['--test-concurrency', '8'], 16), []);
+  assert.deepEqual(testConcurrencyArgs(['--test-concurrency=8'], 16), []);
+});
+
+test('a Node process that a test starts has the memory limit too', () => {
+  const readLimit = 'process.stdout.write(String(require("node:v8").getHeapStatistics().heap_size_limit))';
+  const heapLimitMb = (env) => Number(execFileSync(process.execPath, ['-e', readLimit], { env })) / 1024 / 1024;
+  const { NODE_OPTIONS: _ignored, ...plain } = process.env;
+
+  const limited = heapLimitMb(buildTestEnv(plain));
+  assert.ok(limited >= 2048 && limited < 2400, `${limited} MB`);
+  assert.equal(buildTestEnv({ NODE_OPTIONS: '--no-warnings' }).NODE_OPTIONS, '--no-warnings --max-old-space-size=2048');
+  assert.equal(buildTestEnv({ NODE_OPTIONS: '--max-old-space-size=512' }).NODE_OPTIONS, '--max-old-space-size=512');
 });

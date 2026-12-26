@@ -18,6 +18,9 @@ const { spawn } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_TEST_DIR = path.join(ROOT, 'tests', 'js');
 
+const MAX_TEST_FILES_AT_ONCE = 4;
+const NODE_HEAP_LIMIT_MB = 2048;
+
 const FLAGS_WITH_SEPARATE_VALUE = new Set([
   '--test-name-pattern',
   '--test-skip-pattern',
@@ -135,6 +138,22 @@ function buildNodeTestArgs(userArgs = [], { rootDir = ROOT, defaultTestDir = DEF
   return [...DEFAULT_REPORTER_ARGS, ...expandedArgs];
 }
 
+/**
+ * How many test files run at once: Node's own choice (one less than the processors), but
+ * never more than four. Hosted runners have few processors and stay below that anyway.
+ */
+function testConcurrencyArgs(userArgs = [], processors = os.availableParallelism()) {
+  if (userArgs.some((arg) => /^--test-concurrency(=|$)/.test(arg))) return [];
+  return [`--test-concurrency=${Math.max(1, Math.min(MAX_TEST_FILES_AT_ONCE, processors - 1))}`];
+}
+
+/** Every Node process of a run, also one that a test starts, fails at the limit instead of filling the memory. */
+function buildTestEnv(baseEnv = process.env) {
+  const current = baseEnv.NODE_OPTIONS || '';
+  if (/--max[-_]old[-_]space[-_]size/.test(current)) return { ...baseEnv };
+  return { ...baseEnv, NODE_OPTIONS: `${current} --max-old-space-size=${NODE_HEAP_LIMIT_MB}`.trim() };
+}
+
 function signalExitCode(code, signal, platform = process.platform) {
   if (code !== null && code !== undefined) {
     return code;
@@ -149,9 +168,11 @@ function signalExitCode(code, signal, platform = process.platform) {
 }
 
 function main() {
-  const args = buildNodeTestArgs(process.argv.slice(2));
+  const userArgs = process.argv.slice(2);
+  const args = [...testConcurrencyArgs(userArgs), ...buildNodeTestArgs(userArgs)];
   const child = spawn(process.execPath, args, {
     cwd: ROOT,
+    env: buildTestEnv(),
     stdio: 'inherit',
     shell: false,
   });
@@ -187,6 +208,8 @@ module.exports = {
   DEFAULT_REPORTER_ARGS,
   DEFAULT_TEST_DIR,
   buildNodeTestArgs,
+  buildTestEnv,
   collectTestFiles,
   signalExitCode,
+  testConcurrencyArgs,
 };

@@ -175,6 +175,10 @@ npm run test:all
 - Renderer layout tests run with motion reduced and with motion allowed on every host. CI's Windows and macOS runners report reduced motion and most desktops do not.
 - Source-scan tests read files through `readUtf8` in `tests/js/source-scan-helpers.js`, which accepts Windows line endings.
 
+### Memory limits
+
+`npm run test:js` runs at most four test files at once (fewer with fewer processors) and gives every Node process 2 GB of heap, also those that a test starts. A leak then ends as one failed file instead of a frozen computer. It matters most when a test fails: `assert.equal` on two fake page elements can make Node print the whole linked page, so write `assert.ok(a === b)` for page elements. `--test-concurrency` and `NODE_OPTIONS=--max-old-space-size=<MB>` override it. A bare `node --test` has neither limit, and memory outside the heap, such as buffers, is not limited. The Python tests run one after another.
+
 ### Temp files and local machine hygiene
 
 `npm run test:js` and `npm run test:python` run through
