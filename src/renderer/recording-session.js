@@ -274,6 +274,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       }
 
       // Start countdown in parallel with backend initialization
+      // A failed attempt named its session. This attempt gets a new one in main.
+      activeRecordingSessionId = null;
       resetActiveRecordingMuteState();
       setRecordingState('countdown');
 

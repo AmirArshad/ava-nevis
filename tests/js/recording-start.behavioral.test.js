@@ -126,8 +126,12 @@ test('a start leaves idle at once and shows the recording only when main says th
   assert.deepEqual(first.trace, [...CHECKS, 'log: Starting recording…', ...attempt({ isFirstRecording: true }), RUNNING[0], ['saveSettings', { hasRecordedBefore: true }], ...RUNNING.slice(1)]);
   assert.equal(first.run('isFirstRecording'), false);
 
-  const plainStart = await run({ answers: { start: [{ success: true }] }, values: { activeRecordingSessionId: 'before', activeDesktopDegraded: false } });
-  assert.equal(plainStart.end[3], 'before', 'a reply without a session leaves the one that is known');
+  // Main can name the session on its state channel before it answers the start.
+  const plainStart = await run({
+    answers: { start: [{ success: true }] }, values: { activeRecordingSessionId: 'earlier', activeDesktopDegraded: false },
+    at: 'start', action: (page) => () => page().set({ activeRecordingSessionId: 'named meanwhile' }),
+  });
+  assert.equal(plainStart.end[3], 'named meanwhile', 'a reply without a session leaves the one that main named for this start');
   assert.ok(plainStart.run('recordingStartTime') > 5000);
   const degraded = await run({ answers: { start: [{ ...STARTED, desktopDegraded: true }] }, values: { activeRecordingMutedSources: { mic: true, desktop: true }, activeDesktopDegraded: false } });
   assert.deepEqual(plain(degraded.run('[activeDesktopDegraded, activeRecordingMutedSources]')), [true, { mic: true, desktop: false }]);
@@ -367,4 +371,25 @@ test('after two failed attempts the reason decides what the user is told', async
   }
   const silent = await run({ answers: { start: [new Error('First.'), new Error('')] } });
   assert.ok(silent.trace.includes('error: Recording failed after 2 attempts: Unknown error'));
+});
+
+test('Discard during a second attempt reaches the recorder, whatever session the failed first attempt named', async () => {
+  const reply = Promise.withResolvers();
+  const page = open({ answers: { start: [{ success: false, sessionId: 's3' }, reply.promise] } });
+  // Main records already, and its answer to the second start is still on its way.
+  page.page.electronAPI.getRecordingState = async () => ({ state: 'recording', sessionId: 's4' });
+  const started = page.page.startRecording('mic-and-desktop');
+  const starts = () => page.trace.filter((entry) => entry[0] === 'start').length;
+  for (let turn = 0; turn < 50 && starts() < 2; turn += 1) await settle();
+  assert.equal(starts(), 2);
+
+  void page.page.discardRecording();
+  await settle();
+  const question = page.document.body.querySelector('.question-dialog');
+  question.querySelectorAll('button').find((button) => button.textContent === 'Discard recording').click();
+  await settle();
+  assert.deepEqual(page.trace.filter((entry) => entry[0] === 'cancel'), [['cancel', { sessionId: null }]]);
+
+  reply.resolve({ success: false, cancelled: true });
+  await started;
 });
