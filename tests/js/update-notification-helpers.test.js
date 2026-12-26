@@ -13,6 +13,7 @@ const {
   formatUpdateBytes,
   formatUpdateLastChecked,
   formatUpdateModeLabel,
+  UPDATE_SWITCH_TEXTS,
   formatUpdateSpeed,
   isTrustedUpdateDownloadUrl,
   renderSafeReleaseNotes,
@@ -99,7 +100,7 @@ test('formatters format bytes, speed, relative last-checked time, and update mod
   assert.equal(formatUpdateLastChecked('2026-11-20T13:00:00.000Z', now), '2h ago');
   assert.equal(formatUpdateLastChecked('2026-11-18T15:00:00.000Z', now), '2d ago');
 
-  assert.equal(formatUpdateModeLabel('in-app', null), 'Automatic in-app');
+  assert.equal(formatUpdateModeLabel('in-app', null), 'In-app');
   assert.equal(formatUpdateModeLabel('manual-package', 'dmg'), 'Manual download (DMG)');
   assert.equal(formatUpdateModeLabel('manual-package', 'pacman'), 'System package (pacman)');
   assert.equal(formatUpdateModeLabel('manual-package', 'deb'), 'System package (deb)');
@@ -638,4 +639,68 @@ test('buildUpdateViewModel keeps version text, progress text and the auto-downlo
   }
   const recording = view({ status: 'ready-to-install' }, { isRecordingActive: true });
   assert.equal(recording.settings.primaryAction.disabled, true);
+});
+
+const CHECKS_OFF_SENTENCE = 'Turn on automatic checks to enable automatic downloads.';
+
+test('the card has one sentence for each thing the two update switches can report', () => {
+  assert.deepEqual(UPDATE_SWITCH_TEXTS, {
+    notSaved: 'The setting could not be saved. Try again.',
+    checksOff: CHECKS_OFF_SENTENCE,
+    autoDownloadAlsoOff: 'Automatic downloads are also off.',
+  });
+});
+
+test('the card says when AvaNevis checks, and the switch for it follows the state', () => {
+  const settings = (state) => buildUpdateViewModel(makeBaseState(state)).settings;
+  const shared = { visible: true, title: 'Check for updates automatically', hint: 'Updates can include security fixes.' };
+  for (const mode of ['in-app', 'manual-package', 'dev-unpackaged']) {
+    const on = settings({ mode, autoCheck: true });
+    assert.deepEqual(on.autoCheck, { ...shared, checked: true, disabled: false }, mode);
+    assert.equal(on.descriptionText, 'Checks GitHub Releases after startup and every six hours. No usage data is sent.', mode);
+    const off = settings({ mode, autoCheck: false });
+    assert.deepEqual(off.autoCheck, { ...shared, checked: false, disabled: false }, mode);
+    assert.equal(off.descriptionText, 'Checks GitHub Releases when you ask. No usage data is sent.', mode);
+  }
+  // Before main has said, the switch cannot be changed: it would have to guess what a click means.
+  assert.deepEqual(buildUpdateViewModel({}).settings.autoCheck, { ...shared, checked: true, disabled: true });
+  const store = settings({ mode: 'store-managed', storeChannel: 'microsoft-store', autoCheck: false });
+  assert.deepEqual(store.autoCheck, { ...shared, visible: false, checked: false, disabled: true });
+});
+
+test('with checks off the download switch is off and cannot be changed, and says why', () => {
+  const download = (state) => buildUpdateViewModel(makeBaseState({ autoCheck: false, autoDownload: true, ...state })).settings.autoDownload;
+  assert.deepEqual(download({ mode: 'in-app' }), { checked: false, disabled: true, hint: CHECKS_OFF_SENTENCE });
+  // Where nothing can be downloaded in the app, the package's own reason wins.
+  assert.match(download({ mode: 'manual-package', manualPackageKind: 'dmg' }).hint, /require Developer ID signing/);
+  assert.match(download({ mode: 'manual-package', manualPackageKind: 'deb' }).hint, /through your package manager/);
+  assert.match(download({ mode: 'dev-unpackaged' }).hint, /^Unavailable in development builds/);
+});
+
+test('with checks off a resting card reads Manual checks, and news keeps its own badge', () => {
+  const badge = (state) => {
+    const { badgeText, badgeTone } = buildUpdateViewModel(makeBaseState({ autoCheck: false, ...state })).settings;
+    return [badgeText, badgeTone];
+  };
+  assert.deepEqual(badge({ status: 'idle' }), ['Manual checks', 'disabled']);
+  assert.deepEqual(badge({ status: 'idle', lastCheckedAt: '2026-11-20T14:55:00.000Z' }), ['Manual checks', 'disabled']);
+  assert.deepEqual(badge({ status: 'up-to-date', lastCheckedAt: '2026-11-20T14:55:00.000Z' }), ['Manual checks', 'disabled']);
+  for (const status of ['checking', 'available', 'downloading', 'ready-to-install', 'installing', 'manual-required', 'error']) {
+    const on = buildUpdateViewModel(makeBaseState({ status, availableVersion: '3.0.0', autoCheck: true })).settings;
+    assert.deepEqual(badge({ status, availableVersion: '3.0.0' }), [on.badgeText, on.badgeTone], status);
+  }
+  const nowMs = Date.parse('2026-11-20T15:00:00.000Z');
+  const checked = buildUpdateViewModel(makeBaseState({ autoCheck: false, lastCheckedAt: '2026-11-20T14:55:00.000Z' }), { nowMs });
+  assert.equal(checked.settings.lastCheckedText, formatUpdateLastChecked('2026-11-20T14:55:00.000Z', nowMs));
+  assert.equal(checked.settings.primaryAction.disabled, false, 'a check by hand still works');
+});
+
+test('a sentence about the switches takes the place of the error of the card', () => {
+  const settings = (state, options) => buildUpdateViewModel(makeBaseState(state), options).settings;
+  for (const state of [{ status: 'idle' }, { status: 'error', error: { message: 'No network.' } }]) {
+    const { showError, errorMessage } = settings(state, { settingsProblem: UPDATE_SWITCH_TEXTS.notSaved });
+    assert.deepEqual([showError, errorMessage], [true, 'The setting could not be saved. Try again.'], state.status);
+  }
+  assert.equal(settings({ status: 'idle' }, { settingsProblem: null }).showError, false);
+  assert.equal(settings({ status: 'error', error: { message: 'No network.' } }).errorMessage, 'No network.');
 });

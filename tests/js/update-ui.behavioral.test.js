@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadRendererPage } = require('./renderer-page-helpers');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 const RELEASE = { mode: 'in-app', currentVersion: '2.12.0', availableVersion: '3.0.0' };
 
@@ -70,7 +70,7 @@ test('an available update fills the indicator, the popover, the live text and th
     ['Download update', 'download', 'btn-primary'], ['GitHub', 'github', ''], ['Later', 'later', ''], ['Download update', 'download', 'btn-primary'],
   ]);
   assert.deepEqual(shown(byId, 'update-settings-', ['badge', 'version', 'mode', 'last-checked', 'progress', 'busy-notice', 'error']), {
-    badge: 'v3.0.0 available', version: 'v2.12.0', mode: 'Automatic in-app', 'last-checked': 'Never',
+    badge: 'v3.0.0 available', version: 'v2.12.0', mode: 'In-app', 'last-checked': 'Never',
     progress: 'hidden', 'busy-notice': 'hidden', error: 'hidden',
   });
   assert.equal(byId('update-settings-badge').className, 'setting-badge installing');
@@ -191,4 +191,191 @@ test('a failed download or install is not called a failed check', () => {
   }
   const nameless = render({ status: 'error', error: { step: 'download' } }).byId;
   assert.equal(nameless('update-popover-error-text').textContent, 'Could not download the update.');
+});
+
+const CHECKS_OFF_SENTENCE = 'Turn on automatic checks to enable automatic downloads.';
+const NOT_SAVED_SENTENCE = 'The setting could not be saved. Try again.';
+
+/**
+ * The Updates card set up as the app does it, with main played by `main`: each call is
+ * recorded, and answers with what `reply` returns (or throws).
+ */
+async function updatesCard(state, reply = () => ({})) {
+  const calls = [];
+  let current = { ...RELEASE, status: 'idle', availableVersion: null, seq: 1, autoCheck: true, autoDownload: false, ...state };
+  const save = (name) => async (enabled) => {
+    calls.push([name, enabled]);
+    return reply({ name, enabled, state: current, next: (changes) => { current = { ...current, ...changes, seq: current.seq + 1 }; return current; } });
+  };
+  const loaded = loadRendererPage({
+    electronAPI: {
+      getUpdateState: async () => current,
+      setAutoCheckUpdates: save('setAutoCheckUpdates'),
+      setAutoDownloadUpdates: save('setAutoDownloadUpdates'),
+      checkForUpdates: async () => { calls.push(['checkForUpdates']); current = { ...current, status: 'checking', seq: current.seq + 1 }; return current; },
+    },
+  });
+  const { page, document, byId } = loaded;
+  const section = document.createElement('section');
+  const downloadRow = byId('update-settings-auto-download-row');
+  downloadRow.className = 'update-settings-toggle-row';
+  section.append(downloadRow);
+  loaded.set({ recordingState: 'idle' });
+  page.initUpdateUi();
+  await settle();
+  const rows = () => section.children.filter((node) => node.classList.contains('update-settings-toggle-row'));
+  const autoRow = () => rows().find((row) => row !== downloadRow);
+  const flip = async (toggle) => {
+    toggle.checked = !toggle.checked;
+    toggle.focus();
+    toggle.fire('change');
+    await settle();
+  };
+  return {
+    ...loaded,
+    calls,
+    section,
+    rows,
+    autoRow,
+    downloadRow,
+    flip,
+    autoToggle: () => autoRow().querySelector('input'),
+    downloadToggle: byId('auto-download-updates-toggle'),
+    said: () => section.querySelector('[role="status"]').textContent,
+    problem: () => (byId('update-settings-error').hidden ? '' : byId('update-settings-error').textContent),
+    downloadView: () => [byId('auto-download-updates-toggle').checked, byId('auto-download-updates-toggle').disabled,
+      byId('auto-download-updates-hint').textContent],
+  };
+}
+
+/** Main as it behaves: turning checks off turns the automatic download off too. */
+const main = ({ name, enabled, state, next }) => {
+  if (name === 'setAutoCheckUpdates') {
+    return { ok: true, autoCheck: enabled, state: next({ autoCheck: enabled, autoDownload: enabled && state.autoDownload }) };
+  }
+  if (enabled && !state.autoCheck) return { ok: false, code: 'UPDATE_AUTO_CHECK_OFF', autoDownload: false, message: 'from main', state };
+  return { ok: true, autoDownload: enabled, state: next({ autoDownload: enabled }) };
+};
+
+test('the switch for automatic checks stands above the download switch, shaped like it', async () => {
+  const card = await updatesCard({ autoDownload: true }, main);
+  assert.equal(card.rows().length, 2);
+  assert.equal(card.rows()[1], card.downloadRow);
+  const row = card.autoRow();
+  const [copy, label] = row.children;
+  assert.deepEqual([copy.className, label.className], ['update-settings-toggle-copy', 'transcription-engine-toggle']);
+  const [title, hint] = copy.children;
+  assert.deepEqual([title.className, title.textContent], ['update-settings-toggle-title', 'Check for updates automatically']);
+  assert.deepEqual([hint.className, hint.textContent], ['setting-description update-settings-toggle-desc', 'Updates can include security fixes.']);
+  const [toggle, track] = label.children;
+  assert.equal(label.getAttribute('for'), toggle.id);
+  assert.deepEqual([toggle.type, toggle.getAttribute('role'), toggle.getAttribute('aria-label'), toggle.getAttribute('aria-describedby')],
+    ['checkbox', 'switch', 'Check for updates automatically', hint.id]);
+  assert.deepEqual([track.className, track.getAttribute('aria-hidden'), track.children.length], ['transcription-engine-toggle-track', 'true', 1]);
+  assert.deepEqual([toggle.checked, toggle.disabled, row.hidden], [true, false, false]);
+  const status = card.section.querySelector('[role="status"]');
+  assert.deepEqual([status.getAttribute('aria-live'), status.className, status.textContent], ['polite', 'sr-only', '']);
+});
+
+test('turning checks off calls main once, turns the download switch off and says so once', async () => {
+  const card = await updatesCard({ autoDownload: true }, main);
+  assert.equal(card.said(), '', 'nothing is said at start-up');
+  await card.flip(card.autoToggle());
+  assert.deepEqual(card.calls, [['setAutoCheckUpdates', false]]);
+  assert.equal(card.autoToggle().checked, false);
+  assert.deepEqual(card.downloadView(), [false, true, CHECKS_OFF_SENTENCE]);
+  assert.equal(card.said(), 'Automatic downloads are also off.');
+  assert.equal(card.problem(), '');
+  assert.equal(card.document.activeElement, card.autoToggle());
+  assert.equal(card.byId('update-settings-badge').textContent, 'Manual checks');
+  const region = card.section.querySelector('[role="status"]');
+  const node = region.childNodes[0];
+  card.page.renderUpdateUi();
+  assert.equal(region.childNodes[0], node, 'a render does not say it again');
+  await card.flip(card.autoToggle());
+  assert.equal(card.said(), '');
+  assert.deepEqual(card.downloadView(), [false, false, 'When off, AvaNevis checks for new releases and waits for you to start the download.']);
+});
+
+test('nothing is announced when the automatic download was already off, or for checks already off at start-up', async () => {
+  const off = await updatesCard({ autoDownload: false }, main);
+  await off.flip(off.autoToggle());
+  assert.equal(off.said(), '');
+  const started = await updatesCard({ autoCheck: false }, main);
+  assert.deepEqual([started.said(), started.autoToggle().checked], ['', false]);
+  assert.deepEqual(started.downloadView(), [false, true, CHECKS_OFF_SENTENCE]);
+});
+
+test('a failed save puts both switches back and shows the sentence of the page', async () => {
+  const fail = () => { throw new Error("Error invoking remote method 'set-auto-check-updates': Error: EPERM: operation not permitted"); };
+  for (const which of ['autoToggle', 'downloadToggle']) {
+    const card = await updatesCard({ autoDownload: true }, fail);
+    const toggle = which === 'autoToggle' ? card.autoToggle() : card.downloadToggle;
+    await card.flip(toggle);
+    assert.equal(card.calls.length, 1, which);
+    assert.deepEqual([card.autoToggle().checked, card.downloadToggle.checked, card.downloadToggle.disabled], [true, true, false], which);
+    assert.equal(card.problem(), NOT_SAVED_SENTENCE, which);
+    assert.equal(card.said(), '', which);
+    assert.equal(card.document.activeElement, toggle, which);
+    assert.equal(toggle.disabled, false, which);
+    const alert = card.byId('update-settings-error');
+    const written = alert.childNodes[0];
+    card.page.renderUpdateUi();
+    assert.equal(card.problem(), NOT_SAVED_SENTENCE, `${which}: it stays until something changes`);
+    assert.equal(alert.childNodes[0], written, `${which}: a render does not write the alert again`);
+    await card.flip(toggle);
+    assert.equal(card.problem(), NOT_SAVED_SENTENCE, which);
+    assert.notEqual(alert.childNodes[0], written, `${which}: a second failure is written, so it is read again`);
+  }
+});
+
+test('a saved change or a new status takes the sentence away', async () => {
+  let failing = true;
+  const card = await updatesCard({}, (call) => { if (failing) throw new Error('no'); return main(call); });
+  await card.flip(card.autoToggle());
+  assert.equal(card.problem(), NOT_SAVED_SENTENCE);
+  failing = false;
+  await card.flip(card.autoToggle());
+  assert.equal(card.problem(), '');
+  failing = true;
+  await card.flip(card.autoToggle());
+  await card.page.handleUpdateAction('check');
+  assert.equal(card.problem(), '');
+});
+
+test('a refused download switch shows the sentence of the page and not the text from main', async () => {
+  // Main turned checks off and the page has not heard of it yet.
+  const card = await updatesCard({}, ({ state }) => ({ ok: false, code: 'UPDATE_AUTO_CHECK_OFF', autoDownload: false, message: 'from main', state }));
+  await card.flip(card.downloadToggle);
+  assert.equal(card.problem(), CHECKS_OFF_SENTENCE);
+  assert.equal(card.downloadToggle.checked, false);
+});
+
+test('a switch is not changed twice while it is being saved', async () => {
+  let release;
+  const card = await updatesCard({ autoDownload: true }, (call) => new Promise((resolve) => { release = () => resolve(main(call)); }));
+  const toggle = card.autoToggle();
+  await card.flip(toggle);
+  await card.flip(toggle);
+  await card.flip(card.downloadToggle);
+  assert.deepEqual(card.calls, [['setAutoCheckUpdates', false]]);
+  assert.equal(toggle.disabled, false, 'a disabled switch would lose the focus');
+  release();
+  await settle();
+  assert.deepEqual([toggle.checked, card.downloadToggle.checked], [false, false]);
+});
+
+test('Check for updates still works while automatic checks are off, and the badge then shows the check', async () => {
+  const card = await updatesCard({ autoCheck: false }, main);
+  const button = card.byId('update-settings-primary-btn');
+  assert.deepEqual([button.disabled, button.dataset.action], [false, 'check']);
+  await card.page.handleUpdateAction(button.dataset.action);
+  assert.deepEqual(card.calls, [['checkForUpdates']]);
+  assert.equal(card.byId('update-settings-badge').textContent, 'Checking…');
+});
+
+test('a Store build shows neither switch', async () => {
+  const card = await updatesCard({ mode: 'store-managed', storeChannel: 'microsoft-store', autoCheck: false });
+  assert.deepEqual(card.rows().map((row) => row.hidden), [true, true]);
+  assert.equal(card.said(), '');
 });

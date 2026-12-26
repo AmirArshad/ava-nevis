@@ -125,6 +125,7 @@ const APP_SCRIPTS = [
   'gpu-settings.js',
   'cuda-migration.js',
   'update-ui.js',
+  'update-settings-switches.js',
   'audio-visualizer.js',
   'source-loss-view.js',
   'transcript-follow.js',

@@ -143,6 +143,22 @@
     }
   }
 
+  // What the two update switches can report. The Settings card shows nothing else about them.
+  const UPDATE_SWITCH_TEXTS = Object.freeze({
+    notSaved: 'The setting could not be saved. Try again.',
+    checksOff: 'Turn on automatic checks to enable automatic downloads.',
+    autoDownloadAlsoOff: 'Automatic downloads are also off.',
+  });
+
+  /** The row of the switch for automatic checks. `values` says whether it shows, is on and can be changed. */
+  function buildAutoCheckSwitchView(values) {
+    return {
+      title: 'Check for updates automatically',
+      hint: 'Updates can include security fixes.',
+      ...values,
+    };
+  }
+
   function formatUpdateModeLabel(mode, manualPackageKind = null, storeChannel = null) {
     if (mode === 'store-managed') {
       switch (String(storeChannel || '').trim().toLowerCase()) {
@@ -174,7 +190,7 @@
       }
       return 'System package';
     }
-    return 'Automatic in-app';
+    return 'In-app';
   }
 
   function getManualPackageDownloadLabel(manualPackageKind, installerName = null) {
@@ -317,6 +333,7 @@
         showActions: false,
         showGithubLink: false,
         showAutoDownloadRow: false,
+        autoCheck: buildAutoCheckSwitchView({ visible: false, checked: false, disabled: true }),
         showProgress: false,
         showRecordingNotice: false,
         showError: false,
@@ -656,8 +673,11 @@
     isRecordingActive,
     showRecordingNotice,
     errorMessage,
+    settingsProblem,
     nowMs,
   }) {
+    // Only an explicit `false` is off: before main has said anything, nothing is claimed to be off.
+    const checksOff = state.autoCheck === false;
     let settingsBadgeText = 'Up to date';
     let settingsBadgeTone = 'enabled';
     let settingsPrimaryAction = {
@@ -762,6 +782,12 @@
         break;
     }
 
+    // A card at rest says that AvaNevis will not look by itself. Anything found, running or failed keeps its badge.
+    if (checksOff && (status === 'idle' || status === 'up-to-date')) {
+      settingsBadgeText = 'Manual checks';
+      settingsBadgeTone = 'disabled';
+    }
+
     const autoDownloadSupported = mode === 'in-app';
     let autoDownloadHint = 'When off, AvaNevis checks for new releases and waits for you to start the download.';
     if (mode === 'manual-package') {
@@ -770,6 +796,8 @@
         : 'Unavailable for system package installs. Updates are installed through your package manager.';
     } else if (mode === 'dev-unpackaged') {
       autoDownloadHint = 'Unavailable in development builds.';
+    } else if (checksOff) {
+      autoDownloadHint = UPDATE_SWITCH_TEXTS.checksOff;
     }
 
     return {
@@ -777,24 +805,31 @@
       badgeText: settingsBadgeText,
       badgeTone: settingsBadgeTone,
       versionText: currentTag || 'Unknown',
-      descriptionText: 'Checks GitHub Releases for new versions. No usage data is sent.',
+      descriptionText: checksOff
+        ? 'Checks GitHub Releases when you ask. No usage data is sent.'
+        : 'Checks GitHub Releases after startup and every six hours. No usage data is sent.',
       modeText: formatUpdateModeLabel(mode, manualPackageKind, storeChannel),
       lastCheckedText: formatUpdateLastChecked(state.lastCheckedAt, nowMs),
       showLastChecked: true,
       showActions: true,
       showGithubLink: true,
       showAutoDownloadRow: true,
+      autoCheck: buildAutoCheckSwitchView({
+        visible: true,
+        checked: !checksOff,
+        disabled: typeof state.autoCheck !== 'boolean',
+      }),
       showProgress: status === 'downloading',
       showRecordingNotice,
-      showError: status === 'error',
-      errorMessage,
+      showError: Boolean(settingsProblem) || status === 'error',
+      errorMessage: settingsProblem || errorMessage,
       primaryAction: {
         visible: true,
         ...settingsPrimaryAction,
       },
       autoDownload: {
-        checked: autoDownloadSupported && Boolean(state.autoDownload),
-        disabled: !autoDownloadSupported,
+        checked: autoDownloadSupported && !checksOff && Boolean(state.autoDownload),
+        disabled: !autoDownloadSupported || checksOff,
         hint: autoDownloadHint,
       },
     };
@@ -887,6 +922,7 @@
       isRecordingActive,
       showRecordingNotice,
       errorMessage,
+      settingsProblem: options.settingsProblem || null,
       nowMs,
     });
 
@@ -966,6 +1002,7 @@
     formatUpdateLastChecked,
     formatStoreUpdatesDescription,
     formatUpdateModeLabel,
+    UPDATE_SWITCH_TEXTS,
     buildUpdateViewModel,
     shouldAutoSurfaceUpdatePopover,
     renderSafeReleaseNotes,

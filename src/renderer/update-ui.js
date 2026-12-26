@@ -108,9 +108,10 @@ function initUpdateUi() {
 
     if (autoDownloadToggle) {
       autoDownloadToggle.addEventListener('change', (event) => {
-        void handleAutoDownloadToggleChange(event);
+        void saveUpdateSwitch(event, 'setAutoDownloadUpdates');
       });
     }
+    setupUpdateCheckSwitch();
 
     const handleGlobalKeydown = (event) => {
       if (event.key === 'Escape' && updatePopoverOpen) {
@@ -172,6 +173,11 @@ function applyIncomingUpdateState(nextState, { isHydration = false } = {}) {
   const prevState = updateUiState;
   updateStateSeq = Number(nextState.seq);
   updateUiState = nextState;
+
+  // A sentence about a switch belongs to the moment it failed in.
+  if (prevState && prevState.status !== nextState.status) {
+    clearUpdateSwitchProblem();
+  }
 
   if (nextState.status !== 'ready-to-install') {
     updateAiConfirmPending = false;
@@ -502,7 +508,10 @@ function renderUpdateSettingsCard(vm) {
   }
   if (settingsError) {
     settingsError.hidden = !vm.settings.showError;
-    settingsError.textContent = vm.settings.errorMessage;
+    // Written only when it changes: it is an alert, and each write can be read aloud again.
+    if (settingsError.textContent !== vm.settings.errorMessage) {
+      settingsError.textContent = vm.settings.errorMessage;
+    }
   }
   if (settingsActions) {
     settingsActions.hidden = vm.settings.showActions === false;
@@ -528,6 +537,7 @@ function renderUpdateSettingsCard(vm) {
   if (autoDownloadHint) {
     autoDownloadHint.textContent = vm.settings.autoDownload.hint;
   }
+  renderUpdateCheckSwitch(vm.settings.autoCheck);
 }
 
 function renderUpdateUi() {
@@ -535,6 +545,7 @@ function renderUpdateUi() {
     isRecordingActive: isRecordingActiveForUpdate(),
     dismissedVersion: dismissedUpdateVersion,
     aiConfirmPending: updateAiConfirmPending,
+    settingsProblem: updateSwitchProblem,
   });
 
   // Surface 1: Left-rail indicator
@@ -633,26 +644,6 @@ async function handleInstallUpdateNow({ confirmAiInterrupt = false } = {}) {
   } catch (error) {
     console.error('Failed to install update:', error);
     addLog(`Failed to install update: ${error.message || error}`, 'error');
-  }
-}
-
-async function handleAutoDownloadToggleChange(event) {
-  const toggle = event && event.target ? event.target : null;
-  if (!toggle || typeof window.electronAPI?.setAutoDownloadUpdates !== 'function') {
-    return;
-  }
-  const desired = Boolean(toggle.checked);
-  toggle.disabled = true;
-  try {
-    const result = await window.electronAPI.setAutoDownloadUpdates(desired);
-    if (result && result.state) {
-      applyIncomingUpdateState(result.state, { isHydration: false });
-    }
-  } catch (error) {
-    console.error('Failed to update auto-download preference:', error);
-    toggle.checked = !desired;
-  } finally {
-    renderUpdateUi();
   }
 }
 
