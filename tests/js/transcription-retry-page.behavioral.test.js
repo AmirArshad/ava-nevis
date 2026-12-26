@@ -201,8 +201,11 @@ test('a waiting recording that only the chosen engine can take is offered with T
   // A waiting recording that Parakeet v3 can take is still taken by the resume at start-up.
   const resumed = open({ meeting: { ...meeting, language: 'en' }, parakeet: { status: 'ready' } });
   await resumed.page.selectMeeting('7');
-  assert.match(resumed.pane(), /^Your transcript will appear here/);
+  assert.equal(resumed.pane(), 'No transcript yet.', 'nothing is on its way before the queue has it');
+  assert.equal(resumed.button.disabled, false);
   assert.match(resumed.activity().textContent, /Queued/);
+  resumed.page.applyTranscriptionQueueState(queued());
+  assert.match(resumed.pane(), /^Your transcript will appear here/);
 });
 
 test('the export window transcribes again with the saved engine, and names another one when it has to', async () => {
@@ -352,6 +355,7 @@ test('a language that only the other engine can transcribe reads its status and 
 
 // The resume at start-up leaves this recording for the user: nothing usable is saved and only Qwen3-ASR is installed.
 const waiting = (extra = {}) => failed({ transcriptionStatus: 'pending', transcriptionError: undefined, ...extra });
+const queued = (seq = 1) => ({ jobs: [{ meetingId: '7', title: 'Standup', status: 'queued' }], waitingForUser: [], busyCount: 1, activeMeetingId: null, seq });
 const { ACTIVITY_CHIP_LABELS } = require('../../src/renderer/transcription-activity-helpers');
 const { TRANSCRIPT_GATES } = require('../../src/renderer/summary-ui-helpers');
 const chip = (view) => view.activity().querySelector('.activity-chip');
@@ -403,10 +407,10 @@ test('History offers the engine from Settings for a recording that waits for the
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
 });
 
-test('an open recording stops saying that its transcript is coming when a late status shows that it waits for the user', async () => {
+test('an open recording that waits never says that its transcript is coming, before or after a late status', async () => {
   const view = open({ meeting: waiting(), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await view.page.selectMeeting('7');
-  assert.match(view.pane(), /^Your transcript will appear here/);
+  assert.equal(view.pane(), 'No transcript yet.');
   view.status({ status: 'not-installed' }, QWEN_READY);
   assert.equal(view.pane(), 'No transcript yet.');
   view.status({ status: 'not-installed' }, QWEN_READY);
@@ -419,7 +423,7 @@ test('what a waiting recording needs stands above its kept transcript, whether t
   const order = (view) => view.byId('meeting-transcript').children.map((child) => child.className);
   const late = open({ meeting: waiting({ transcript }), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await late.page.selectMeeting('7');
-  assert.match(late.pane(), /^Transcribing…Cancel/);
+  assert.match(late.pane(), /^The new transcription didn’t finish/);
   late.status(...statuses);
   const early = open({ meeting: waiting({ transcript }), parakeet: statuses[0], qwen: statuses[1] });
   await early.page.selectMeeting('7');
@@ -498,7 +502,9 @@ test('a processor note that only the check brings is shown first, and a second p
   const historyNote = (view) => view.byId('retry-engine-note').textContent;
   for (const [name, extra, prepare, press, shownNote] of [
     ['History', {}, (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
-    ['History, first transcription', AUDIO_ONLY,
+    ['History, first transcription', { transcriptionStatus: 'pending', transcriptionError: undefined },
+      (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
+    ['History, only audio', AUDIO_ONLY,
       (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
     ['Activity', {}, (view) => view.page.renderActivityList(), (view) => view.page.retryActivityTranscription('7'),
       (view) => view.byId('activity-list').textContent],
@@ -719,10 +725,11 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   const push = (waitingForUser, seq) => view.page.applyTranscriptionQueueState({ jobs: [], waitingForUser, busyCount: 0, seq });
   push([], 1);
   await view.page.selectMeeting('7');
-  assert.match(view.pane(), /^Transcribing…/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'flex');
 
-  push(['7'], 2);
+  view.page.applyTranscriptionQueueState(queued(2));
+  assert.match(view.pane(), /^Transcribing…/);
+  push(['7'], 3);
   assert.doesNotMatch(view.pane(), /Transcribing…/);
   assert.match(view.pane(), /the earlier transcript was kept/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
@@ -731,7 +738,7 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   assert.ok(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry transcription'));
   assert.equal(view.button.textContent, 'Retry transcription');
 
-  push([], 3);
+  push([], 4);
   assert.match(view.byId('meeting-list').textContent, /Awaiting transcription/);
 });
 

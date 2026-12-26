@@ -90,12 +90,13 @@ function getSummaryHardwareContext(aiStatus = typeof aiAddonStatusSnapshot !== '
 // Whether the open recording has a transcript for Summary, Chat, Copy and Export to use.
 let currentMeetingTranscriptGate = { available: true, state: 'available', reason: '', summaryMessage: '' };
 
-function updateTranscriptActions(meeting, { loaded = true } = {}) {
+function updateTranscriptActions(meeting, { loaded = true, held = false } = {}) {
   const audioOnly = isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || ''));
   const waitsForUser = waitsForTranscribe(meeting, getTranscriptionRetryContext());
   const retry = getMeetingRetry(meeting);
   currentMeetingTranscriptGate = getTranscriptActionGate(meeting, {
     loaded,
+    held,
     waitsForUser,
     retryAvailable: !isMeetingTranscriptionRetryable(meeting)
       || (waitsForUser ? retry.available : canStillBeTranscribed(meeting, retry)),

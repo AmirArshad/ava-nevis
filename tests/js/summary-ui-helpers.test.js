@@ -52,7 +52,7 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending', transcript: '# Standup\n\nHello.' }),
-    'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry transcription.',
+    'The new transcription didn’t finish, so the earlier transcript was kept. To try again, select Retry transcription in History.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 });

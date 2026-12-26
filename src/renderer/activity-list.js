@@ -396,10 +396,10 @@ let jobAnnouncer = null;
  * own message, so it is not said here too.
  */
 function announceJobOutcome(meetingId, status, jobTitle = '') {
-  const word = { ready: 'ready', failed: 'failed', waiting: 'needs attention' }[status];
+  const word = { ready: 'transcript ready', failed: 'transcription failed', waiting: 'transcription needs attention' }[status];
   const title = String(findMeetingById(meetingId)?.title || jobTitle || '').trim();
   if (!jobAnnouncer || !word || !title || (status === 'failed' && retriesAwaitingAnswer.has(String(meetingId)))) return;
-  jobAnnouncer.textContent = `${title} ${word}`;
+  jobAnnouncer.textContent = `${title}: ${word}.`;
 }
 
 function showCompletionToast(job) {

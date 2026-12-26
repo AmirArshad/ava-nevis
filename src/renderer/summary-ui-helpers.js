@@ -52,13 +52,13 @@
         : 'Set up transcription in Settings > Transcription',
       message: readyEngineLabel
         ? `Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`
-        : 'Set up transcription in Settings > Transcription to turn it into text.',
+        : 'Set up transcription in Settings > Transcription to turn this recording into text.',
       action: 'setup',
     }),
     'setting-up': ({ label }) => ({
       label: 'View progress',
       title: `View ${label} setup in Settings > Transcription`,
-      message: `You can transcribe it once ${label} finishes setting up.`,
+      message: `Transcribe this recording once ${label} finishes setting up.`,
       action: 'setup',
     }),
     repair: ({ label, name }) => ({
@@ -108,6 +108,11 @@
       reason: 'Available after transcription finishes.',
       summaryMessage: 'A summary needs a transcript. You can make one after transcription finishes.',
     },
+    held: {
+      available: false,
+      reason: 'Show the transcript first.',
+      summaryMessage: 'A summary needs a transcript. Select Show transcript first.',
+    },
     transcribe: {
       available: false,
       reason: 'Transcribe this recording first.',
@@ -124,10 +129,13 @@
    * Whether Summary, Chat, Copy and Export have a transcript to work on. `loaded` is false while
    * only the list row is known: a row that is not transcribed yet stays blocked until then.
    * `waitsForUser` marks a waiting recording that only starts when the user asks for it.
+   * `held` marks one whose finished transcript is not shown yet.
    */
-  function getTranscriptActionGate(meeting, { loaded = true, retryAvailable = true, audioOnlyState = '', waitsForUser = false } = {}) {
+  function getTranscriptActionGate(meeting, { loaded = true, retryAvailable = true, audioOnlyState = '', waitsForUser = false, held = false } = {}) {
     let state = 'none';
-    if (hasMeetingTranscript(meeting) || (!loaded && !isMeetingTranscriptionRetryable(meeting))) {
+    if (held) {
+      state = 'held';
+    } else if (hasMeetingTranscript(meeting) || (!loaded && !isMeetingTranscriptionRetryable(meeting))) {
       state = 'available';
     } else if (audioOnlyState === 'transcribing') {
       state = 'pending';
@@ -167,7 +175,7 @@
     }
     if (meeting.transcriptionStatus === 'pending') {
       return say(isFirstTranscription(meeting) ? NOT_TRANSCRIBED
-        : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry transcription.');
+        : 'The new transcription didn’t finish, so the earlier transcript was kept. To try again, select Retry transcription in History.');
     }
     return say('');
   }

@@ -349,7 +349,7 @@
     }
     return {
       visible: true,
-      message: `${count} recordings are queued for transcription. You can keep recording — or cancel some below.`,
+      message: `${count} recordings are queued for transcription. You can keep recording, or cancel any in Recent recordings.`,
     };
   }
 

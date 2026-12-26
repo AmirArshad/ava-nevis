@@ -528,7 +528,6 @@ async function waitingForItsText() {
   await change('r3', { transcriptionStatus: 'pending', transcript: '', ai: undefined, transcriptionError: undefined });
   await goTo('history');
   await openWithoutSegments('r3');
-  const queuedBeforeTheQueueSpoke = says();
   queue([{ meetingId: 'r3', title: 'Recording 3', status: 'queued' }]);
   await pause(60);
   const queued = says();
@@ -543,7 +542,7 @@ async function waitingForItsText() {
   queue([{ meetingId: 'r3', title: 'Recording 3', status: 'cancelled' }]);
   await until(() => says().includes('[Retry transcription]'), 'the pane after the cancel');
   return {
-    queuedBeforeTheQueueSpoke, queued, onHome, summary, cancelled: callsOf('cancelPendingTranscription').map(([, options]) => options),
+    queued, onHome, summary, cancelled: callsOf('cancelPendingTranscription').map(([, options]) => options),
     after: says(), focus: document.activeElement.textContent.trim(),
   };
 }
@@ -610,8 +609,8 @@ async function finishingWhileOpen() {
   Object.assign(text, { transcriptionStatus: 'pending', transcriptionError: undefined });
   await loadMeetingHistory();
   await openOnHome('r2');
-  const row = document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open');
-  row.click();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'queued' }]);
+  document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open').click();
   await until(() => String(currentMeetingId) === 'r3' && says().includes('[Cancel]'), 'the waiting recording');
   queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
   menuButton().focus();
@@ -634,6 +633,7 @@ async function finishingDuringACapture() {
   await loadMeetingHistory();
   await goTo('record');
   const open = async () => {
+    queue([{ meetingId: 'r3', title: 'Recording 3', status: 'queued' }]);
     document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open').click();
     await until(() => String(currentMeetingId) === 'r3' && says().includes('[Cancel]'), 'the waiting recording');
   };
@@ -645,7 +645,7 @@ async function finishingDuringACapture() {
   Object.assign(stored, { transcriptionStatus: 'completed', transcript });
   queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
   await pause(150);
-  const held = { says: says(), reads: reads('r3') - before };
+  const held = { says: says(), reads: reads('r3') - before, summary: document.getElementById('meeting-summary').textContent.trim() };
   setRecordingState('stopping');
   setRecordingState('idle');
   await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text after the capture');
@@ -655,7 +655,6 @@ async function finishingDuringACapture() {
   await loadMeetingHistory();
   await closeRecording();
   setRecordingState('recording');
-  queue([]);
   await open();
   queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
   Object.assign(stored, { transcriptionStatus: 'completed', transcript });
@@ -753,7 +752,62 @@ async function lowAndNarrow() {
 }
 lowAndNarrow.size = [900, 700];
 
+/** While a recording runs its row stands first, and the record button says "Stop": the focus must not land there. */
+async function focusDuringACapture() {
+  recordingState = 'recording';
+  renderActivityList();
+  const where = () => document.activeElement.closest('.activity-row')?.dataset.meetingId || document.activeElement.id;
+  const seenFocus = [];
+  await openOnHome('r2');
+  document.getElementById('delete-meeting').click();
+  const ask = await until(() => document.querySelector('.question-dialog'), 'the question');
+  [...ask.querySelectorAll('button')].at(-1).click();
+  await until(() => currentMeetingId === null, 'the delete');
+  await pause(60);
+  seenFocus.push(where());
+  await goTo('history');
+  await openRecording('r15');
+  await goTo('record');
+  document.activeElement.blur();
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await until(() => currentMeetingId === null, 'the end of the recording');
+  await pause(60);
+  return [...seenFocus, where()];
+}
+
+/** The key that starts a transcription repeats, and must not press the Cancel that takes the place of the button. */
+async function pressingTwice() {
+  document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open').click();
+  const button = document.getElementById('retry-transcription-btn');
+  await until(() => String(currentMeetingId) === 'r3' && button.checkVisibility() && !button.disabled, 'the button');
+  button.focus();
+  button.click();
+  await until(() => !button.checkVisibility(), 'the start');
+  await pause(60);
+  return { focus: document.activeElement.id, cancel: [...document.querySelectorAll('.transcript-state button')].map((item) => item.textContent) };
+}
+
+/** A waiting recording that the queue does not hold: nothing runs, so it can be started here. */
+async function waitingWithoutAJob() {
+  window.__recordingView.library.get('r3').transcriptionStatus = 'pending';
+  await loadMeetingHistory();
+  document.querySelector('.activity-row[data-meeting-id="r3"] .activity-row-open').click();
+  const button = document.getElementById('retry-transcription-btn');
+  await until(() => String(currentMeetingId) === 'r3' && !document.getElementById('meeting-transcript').dataset.loading, 'r3');
+  await pause(100);
+  return { offered: button.checkVisibility() && !button.disabled, says: document.getElementById('meeting-transcript').textContent };
+}
+
+async function escapeInTheUpdatePopover() {
+  await openOnHome('r2');
+  updatePopoverOpen = true;
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await pause(60);
+  return currentMeetingId;
+}
+
 module.exports = {
+  focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
   openingOnHome, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,

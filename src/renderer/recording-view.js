@@ -37,7 +37,7 @@ function setupRecordingView() {
 function closeRecordingOnEscape(event) {
   if (event.key !== 'Escape' || event.defaultPrevented || currentMeetingId === null) return;
   if (recordingView.place !== 'record' || !isRecordingViewShown()) return;
-  if (isKeyboardShortcutDialogOpen() || downloadsIndicatorPopoverOpen || getOpenErrorText()) return;
+  if (isKeyboardShortcutDialogOpen() || downloadsIndicatorPopoverOpen || updatePopoverOpen || getOpenErrorText()) return;
   if (event.target.closest?.('textarea, select, input:not([type="range"])')) return;
   event.preventDefault();
   void closeRecording();
@@ -124,11 +124,16 @@ function isFocusOfOpenRecording() {
   return activeElement === document.body || Boolean(recordingView.panes?.record.parentElement.contains(activeElement));
 }
 
-/** The row of the recording, else the one that took its place, else "Start Recording". */
+/** The rows that open a recording. The one of a running capture does not. */
+function getHomeRows() {
+  return [...activityListEl.querySelectorAll('.activity-row')].filter((row) => row.querySelector('.activity-row-open'));
+}
+
+/** The row of the recording, else the one that took its place, else the button of Home: never one that stops a capture. */
 function focusHomeRow(meetingId, place = 0) {
-  const rows = [...activityListEl.querySelectorAll('.activity-row')];
+  const rows = getHomeRows();
   const row = rows.find((item) => item.dataset.meetingId === meetingId) || rows[Math.min(place, rows.length - 1)];
-  (row?.querySelector('.activity-row-open') || recordBtn).focus();
+  (row?.querySelector('.activity-row-open') || document.querySelector('.rail-btn[data-tab="record"]')).focus();
 }
 
 /** Takes the open recording out of the page, after it was closed or deleted. */

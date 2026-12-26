@@ -140,6 +140,24 @@ test('a row of Home opens its recording there, on the summary if it has one, and
   });
 });
 
+test('closing or deleting a recording during a capture never puts the focus on "Stop"', () => {
+  assert.deepEqual(journey('focusDuringACapture'), ['r3', 'r1']);
+});
+
+test('a key that is held on "Retry transcription" does not press the Cancel that follows', () => {
+  assert.deepEqual(journey('pressingTwice'), { focus: 'history-transcript-tab-btn', cancel: ['Cancel'] });
+});
+
+test('a waiting recording that is not in the queue can be started where its transcript will be', () => {
+  const { offered, says } = journey('waitingWithoutAJob');
+  assert.equal(offered, true);
+  assert.doesNotMatch(says, /will appear here/);
+});
+
+test('Escape closes the update window and leaves the recording open', () => {
+  assert.equal(journey('escapeInTheUpdatePopover'), 'r2');
+});
+
 test('"Open in History" shows the same recording there and is not offered there', () => {
   assert.deepEqual(journey('linkToHistory'), { page: 'history-tab', open: 'r2', focus: 'meeting-title', link: false });
 });
@@ -199,7 +217,6 @@ test('where no transcript stands there is one sentence, at most one line under i
 test('a recording that waits for its text says so with Cancel, and cancels as its row does', () => {
   const view = journey('waitingForItsText');
   const waiting = ['Your transcript will appear here when it’s ready.', '[Cancel]'];
-  assert.deepEqual(view.queuedBeforeTheQueueSpoke, waiting);
   assert.deepEqual(view.queued, waiting);
   assert.deepEqual(view.onHome, waiting);
   assert.deepEqual(view.summary, ['A summary needs a transcript. You can make one after transcription finishes.']);
@@ -241,7 +258,7 @@ test('a text that is finished while its recording is open appears, and tab, focu
 
 test('during a capture a finished text waits for a click, or for the end of the capture', () => {
   assert.deepEqual(journey('finishingDuringACapture'), {
-    held: { says: ['The transcript is ready.', '[Show transcript]'], reads: 0 }, shown: [],
+    held: { says: ['The transcript is ready.', '[Show transcript]'], reads: 0, summary: 'A summary needs a transcript. Select Show transcript first.' }, shown: [],
   });
 });
 
@@ -257,7 +274,7 @@ test('a step of progress changes nothing in the open recording and asks for noth
 });
 
 test('the end of a job is said once, never a step of it', () => {
-  assert.deepEqual(journey('outcomesAreSaid').heard, ['Recording 2 ready', 'Recording 3 failed', 'Recording 4 needs attention']);
+  assert.deepEqual(journey('outcomesAreSaid').heard, ['Recording 2: transcript ready.', 'Recording 3: transcription failed.', 'Recording 4: transcription needs attention.']);
 });
 
 test('in a low and narrow window the open recording can be read, the recorder stays where it is and Back takes the heading line', () => {

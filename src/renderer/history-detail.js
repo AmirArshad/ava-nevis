@@ -319,26 +319,24 @@ async function showFinishedTranscription(meetingId, status = 'ready') {
   }
 }
 
-/** Whether a transcription holds the recording: the queue's, one of this pane, or the resume at start-up. */
+/** Whether a transcription holds the recording: the queue's or one of this pane. One that only waits can be started. */
 function isTranscriptionRunning(meeting) {
   const id = String(meeting?.id || '');
   const job = (transcriptionQueueState.jobs || []).find((item) => String(item.meetingId) === id);
   if (job?.status === 'queued' || job?.status === 'active') return true;
-  if (panelTranscriptions.has(id) || audioOnlyTranscriptionsInFlight.has(id)) return true;
-  if (job || meeting?.transcriptionStatus !== 'pending' || !resolveTranscriptionResumeAvailability(meeting).available
-    || waitsForTranscribe(meeting, getTranscriptionRetryContext())) return false;
-  // One that needs something first says so, and keeps its button.
-  const retry = getMeetingRetry(meeting);
-  return retry.available && !retry.setupNote;
+  return panelTranscriptions.has(id) || audioOnlyTranscriptionsInFlight.has(id);
 }
 
-/** A button of the transcript that goes away hands the focus to the next one there, or to the tab. */
+/**
+ * A button of the transcript that goes away hands the focus to the next one there, or to the tab. Never to Cancel: a key
+ * that is still held would press it.
+ */
 function keepTranscriptFocus(change) {
   const panel = document.getElementById('history-transcript-panel');
   const had = panel?.contains(document.activeElement) ? document.activeElement : null;
   change();
   if (!had || (had.isConnected !== false && had.checkVisibility?.() !== false)) return;
-  const next = [...panel.querySelectorAll('.transcript-state button')].find((button) => !button.disabled)
+  const next = [...panel.querySelectorAll('.transcript-state button')].find((button) => !button.disabled && button.textContent !== 'Cancel')
     || document.getElementById(`history-${activeHistoryDetailTab}-tab-btn`);
   next?.focus({ preventScroll: true });
 }
@@ -477,6 +475,8 @@ function drawUnreadableMeeting() {
   const note = document.getElementById('retry-engine-note');
   if (note) note.hidden = true;
   paintTranscriptPlace(findMeetingById(currentMeetingId) || { id: currentMeetingId });
+  // Nothing is there to copy but the sentence.
+  document.getElementById('copy-transcript-btn').disabled = true;
   showSummaryMessage('Summary unavailable because this recording couldn’t load.', true);
   const summaryEl = document.getElementById('meeting-summary');
   if (summaryEl) summaryEl.dataset.unreadable = 'true';
@@ -590,7 +590,7 @@ function refreshCurrentMeetingAudioOnlyUI() {
   const transcriptEl = document.getElementById('meeting-transcript');
   if (!meeting || !transcriptEl || transcriptEl.dataset.loading || transcriptEl.dataset.unreadable) return;
   if (!currentMeetingTranscriptGate.available) {
-    updateTranscriptActions(meeting);
+    updateTranscriptActions(meeting, { held: heldTranscriptId === String(meeting.id) });
     refreshCurrentMeetingEmptySummaryPlaceholder();
   }
   keepTranscriptFocus(() => {
@@ -1126,8 +1126,7 @@ function dropDeletedMeetings(ids) {
   if (currentMeetingId && isDeleted(currentMeetingId)) {
     // On Home the focus goes on to the row that takes the place of this one.
     if (typeof recordingView !== 'undefined' && recordingView.place === 'record' && isRecordingViewShown() && isFocusOfOpenRecording()) {
-      const rows = [...activityListEl.querySelectorAll('.activity-row')];
-      focusAfter = rows.findIndex((row) => isDeleted(row.dataset.meetingId));
+      focusAfter = getHomeRows().findIndex((row) => isDeleted(row.dataset.meetingId));
     }
     // It may have been opened while the delete ran.
     forgetOpenRecording();
