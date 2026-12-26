@@ -896,7 +896,24 @@ select.device-select,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A long file name: the head gives way, the time stamp and the ending stay. */
+.import-audio-name.is-split {
+  display: flex;
+  position: relative;
+}
+.import-audio-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.import-audio-name-tail {
+  flex: none;
+  white-space: pre;
+}
 .import-audio-content .setting-description { margin-bottom: 0; }
+.import-audio-content .import-audio-tracks { color: var(--text-primary); }
+.import-audio-tracks-first { font-weight: 500; }
 .import-audio-language-details {
   margin-top: 12px;
   border: 1px solid var(--hairline-soft);
@@ -941,8 +958,9 @@ select.device-select,
 }
 .import-audio-status-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 7px 10px;
   margin-top: 12px;
 }
 .import-audio-status-row:has(#import-audio-status:empty) {
@@ -961,6 +979,8 @@ select.device-select,
   display: none;
 }
 #import-audio-status {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: 13px;
   color: var(--text-secondary);
@@ -969,8 +989,33 @@ select.device-select,
   color: var(--crimson);
 }
 #import-audio-fields .setting-description:not(:empty) { margin-top: 8px; }
+/* The amount done while the audio is prepared. */
+.import-audio-percent {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.import-audio-bar {
+  flex-basis: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--hairline);
+}
+.import-audio-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+.import-audio-status-row .error-details {
+  flex-basis: 100%;
+  min-width: 0;
+  margin-top: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   .import-audio-spinner { animation: none; }
+  .import-audio-bar-fill { transition: none; }
   .import-audio-disclosure-chevron { transition: none; }
 }
 .meeting-item:focus-within .meeting-checkbox { opacity: 1; }
