@@ -28,19 +28,35 @@ function buildPlaybackSpeedControl(audio, isSamplePlaying) {
   return speed;
 }
 
-/** The line that says why the audio does not play. When Play cannot help any more, it takes the place of the controls. */
-function buildPlaybackFailureLine(audio, controls) {
+/**
+ * The line that says why the audio does not play. When Play cannot help any more, it takes the place of the controls,
+ * with a button that loads the file again.
+ */
+function buildPlaybackFailureLine(audio, controls, playButton) {
   const line = document.createElement('p');
   line.className = 'cap-message';
   line.setAttribute('role', 'status');
-  line.tabIndex = -1;
-  document.querySelector('.audio-player-section').appendChild(line);
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'btn btn-small cap-retry-btn';
+  retry.textContent = 'Try again';
+  retry.hidden = true;
+  document.querySelector('.audio-player-section').append(line, retry);
   const show = (message, keepControls) => {
     if (line.textContent !== message) line.textContent = message;
     const losesFocus = !keepControls && controls.contains(document.activeElement);
     controls.hidden = !keepControls;
-    if (losesFocus) line.focus();
+    retry.hidden = keepControls;
+    if (losesFocus) retry.focus();
   };
+  retry.addEventListener('click', () => {
+    const { seconds } = window.__getRecordingPlayback();
+    audio.load();
+    show('', true);
+    playButton.focus();
+    // A place that was asked for while the audio did not load is still waiting.
+    if (!pendingAudioSeekCleanup) seekMeetingAudio(seconds, { afterSeek() {} });
+  });
   return {
     clear: () => show('', true),
     report(playError) {
@@ -72,7 +88,7 @@ function setupCustomAudioPlayer() {
 
   // Voice samples of speakers play through this element too.
   const isSamplePlaying = () => stopSpeakerPreview?.player === audio;
-  const failureLine = buildPlaybackFailureLine(audio, controls);
+  const failureLine = buildPlaybackFailureLine(audio, controls, playBtn);
   controls.insertBefore(buildPlaybackSpeedControl(audio, isSamplePlaying), volume?.closest('.cap-volume') || null);
 
   const showPlaying = (playing) => {

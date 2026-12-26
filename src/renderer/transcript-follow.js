@@ -191,7 +191,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     seekMeetingAudio(timeline.starts[index]);
   };
 
-  for (const type of ['error', 'playing']) audio.addEventListener(type, showControls);
+  for (const type of ['error', 'loadedmetadata']) audio.addEventListener(type, showControls);
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   button.addEventListener('click', () => {

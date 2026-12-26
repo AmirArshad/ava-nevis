@@ -133,7 +133,7 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
   field.value = names[sample.speaker] || '';
   row.append(label, field);
   let previewButton = null;
-  if (player?.getAttribute('src') && !player.error && sample.startSec !== null) {
+  if (player?.getAttribute('src') && sample.startSec !== null) {
     const preview = document.createElement('button');
     preview.type = 'button';
     preview.className = 'btn btn-small speaker-preview';
@@ -151,10 +151,12 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
     };
     update(false);
     preview.addEventListener('click', () => playSpeakerSample(preview, player, sample, update));
-    player.addEventListener('error', () => {
-      preview.disabled = true;
-      preview.title = 'Recording audio isn’t available';
-    }, { once: true, signal });
+    const showAvailable = () => {
+      preview.disabled = Boolean(player.error);
+      preview.title = player.error ? 'Recording audio isn’t available' : '';
+    };
+    showAvailable();
+    for (const type of ['error', 'loadedmetadata']) player.addEventListener(type, showAvailable, { signal });
     if (isHistoryCompact) {
       row.appendChild(preview);
     } else {

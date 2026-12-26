@@ -124,9 +124,66 @@ test('a file that does not open gives a sentence in place of the controls, for t
   view.audio.fail(NO_FILE);
   assert.equal(view.line(), `${FAILED} The file could not be opened. It may be missing, empty or open in another program.`);
   assert.equal(view.controls.hidden, true);
-  assert.equal(view.document.activeElement.className, 'cap-message', 'the keyboard is not lost with the button');
+  assert.equal(view.document.activeElement.textContent, 'Try again', 'the keyboard is not lost with the button');
   view.open('b.opus');
   assert.deepEqual([view.line(), view.controls.hidden], ['', false]);
+});
+
+test('"Try again" loads the same file again, as often as needed', () => {
+  const view = player();
+  const retry = () => view.document.querySelector('.audio-player-section').querySelector('.cap-retry-btn');
+  view.open('a.opus', 0);
+  assert.equal(retry().hidden, true);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    view.audio.fail(NO_FILE);
+    assert.deepEqual([retry().hidden, retry().textContent, view.controls.hidden], [false, 'Try again', true]);
+    retry().focus();
+    retry().click();
+    assert.deepEqual([view.audio.error, view.audio.src, view.line(), view.controls.hidden, retry().hidden], [null, 'file:///a.opus', '', false, true]);
+    assert.equal(view.document.activeElement, view.button);
+  }
+  view.audio.ready();
+  assert.deepEqual([view.byId('cap-duration').textContent, view.audio.paused, view.line()], ['1:02:03', true, '']);
+  view.audio.fail(NO_FILE);
+  view.open('b.opus');
+  assert.equal(retry().hidden, true);
+});
+
+test('after "Try again" the recording is where it was, or where the person wanted to go meanwhile', async () => {
+  const view = player();
+  const retry = () => view.document.querySelector('.audio-player-section').querySelector('.cap-retry-btn');
+  const moves = [];
+  view.open();
+  await view.press();
+  view.audio.at(1800);
+  view.page.__transcriptFollow.moved = (seconds) => moves.push(seconds);
+  view.audio.fail({ code: 2, message: 'PIPELINE_ERROR_READ' });
+  retry().click();
+  view.audio.fail(NO_FILE);
+  retry().click();
+  assert.equal(view.audio.currentTime, 0);
+  view.audio.ready();
+  assert.deepEqual([view.audio.currentTime, view.audio.paused, moves], [1800, true, []]);
+
+  // A citation opens a recording whose file is held by another program.
+  view.open('b.opus', 0);
+  view.audio.fail(NO_FILE);
+  view.page.seekMeetingAudio(600);
+  retry().click();
+  view.audio.ready();
+  assert.deepEqual([view.audio.currentTime, moves], [600, [600]]);
+});
+
+test('samples can be played again once the audio loads', () => {
+  const view = player();
+  view.open();
+  const drawnBefore = view.sample();
+  view.audio.fail(NO_FILE);
+  const drawnAfter = view.sample();
+  for (const sample of [drawnBefore, drawnAfter]) assert.deepEqual([sample.disabled, sample.title], [true, 'Recording audio isn’t available']);
+  view.audio.load();
+  view.audio.ready();
+  for (const sample of [drawnBefore, drawnAfter]) assert.deepEqual([sample.disabled, sample.title], [false, '']);
 });
 
 test('an error while it plays stops the clock and shows its sentence', async () => {

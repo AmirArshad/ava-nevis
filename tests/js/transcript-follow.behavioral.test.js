@@ -593,8 +593,8 @@ test('audio that cannot be played has no steps, and has them again when it plays
   assert.deepEqual(steps(), [false, false]);
   fail({ code: 3, message: 'PIPELINE_ERROR_DECODE' });
   assert.deepEqual(steps(), [true, true], 'also when it broke off');
-  view.audio.error = null;
-  view.audio.fire('playing');
+  view.audio.load();
+  view.audio.fire('loadedmetadata');
   assert.deepEqual(steps(), [false, false]);
 });
 

@@ -750,6 +750,14 @@
   outline: none;
 }
 
+.cap-retry-btn {
+  margin-top: 8px;
+}
+
+.cap-retry-btn[hidden] {
+  display: none;
+}
+
 .cap-play-btn {
   flex-shrink: 0;
   width: 38px;
