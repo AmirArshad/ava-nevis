@@ -24,21 +24,28 @@ const UNREACHABLE_CAUSE_CODES = new Set([
   NO_DATA_TIMEOUT,
 ]);
 
-function createNoDataTimeoutError(timeoutMs) {
-  return Object.assign(new Error(`No data received for ${timeoutMs} ms.`), { code: NO_DATA_TIMEOUT });
+/**
+ * The cause of a request that timed out, for the log. It names no limit: Node's default agent has a
+ * shorter one of its own that ends a connection attempt.
+ */
+function createTimeoutError({ connected }) {
+  const message = connected ? 'Timed out waiting for data on an open connection.' : 'Timed out before a connection was made.';
+  return Object.assign(new Error(message), { code: NO_DATA_TIMEOUT });
 }
 
 /**
  * True when a request that got no response failed because its source cannot be reached. The caller
  * must know that no response started: the same codes can also end a transfer. When all addresses of a
- * host fail, Node reports an AggregateError with the code of the first one.
+ * host fail, Node reports one error with the failure of each in `errors`, and the code of the first on
+ * itself. Every one must then be on the list, so that the order of the addresses does not decide.
  */
 function isUnreachableCause(cause) {
-  return Boolean(cause) && UNREACHABLE_CAUSE_CODES.has(cause.code);
+  const failures = Array.isArray(cause?.errors) && cause.errors.length > 0 ? cause.errors : [cause];
+  return failures.every((failure) => UNREACHABLE_CAUSE_CODES.has(failure?.code));
 }
 
 module.exports = {
   SOURCE_UNREACHABLE,
-  createNoDataTimeoutError,
+  createTimeoutError,
   isUnreachableCause,
 };

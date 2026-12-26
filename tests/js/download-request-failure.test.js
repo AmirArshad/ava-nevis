@@ -5,7 +5,7 @@ const http = require('node:http');
 const https = require('node:https');
 const test = require('node:test');
 
-const { createNoDataTimeoutError, isUnreachableCause } = require('../../src/ai-addon/download-request-failure');
+const { createTimeoutError, isUnreachableCause } = require('../../src/ai-addon/download-request-failure');
 
 const withCode = (code) => Object.assign(new Error(code), { code });
 
@@ -61,16 +61,30 @@ test('only the listed codes mean that a source cannot be reached', () => {
 test('the words of a failure never decide', () => {
   for (const cause of [
     new Error('connect ECONNREFUSED 127.0.0.1:443'), new Error('getaddrinfo ENOTFOUND huggingface.co'),
-    new Error('No data received for 300000 ms.'), 'ENOTFOUND', null, undefined, {},
+    createTimeoutError({ connected: true }).message, new Error(createTimeoutError({ connected: false }).message), 'ENOTFOUND', null, undefined, {},
   ]) {
     assert.equal(isUnreachableCause(cause), false);
   }
 });
 
-test('a no-data timeout keeps its text for the log and is recognised by its code', () => {
-  const error = createNoDataTimeoutError(1500);
-  assert.equal(error.message, 'No data received for 1500 ms.');
-  assert.equal(isUnreachableCause(error), true);
+test('a timeout says whether there was a connection, and is recognised by its code', () => {
+  const [connecting, connected] = [false, true].map((value) => createTimeoutError({ connected: value }));
+  assert.equal(connecting.message, 'Timed out before a connection was made.');
+  assert.equal(connected.message, 'Timed out waiting for data on an open connection.');
+  assert.equal(connecting.code, connected.code);
+  assert.ok([connecting, connected].every(isUnreachableCause));
+});
+
+test('with several addresses, every one must have failed with a listed code, in any order', () => {
+  // Node puts the code of the first address on the error itself.
+  const aggregate = (...codes) => Object.assign(new AggregateError(codes.map(withCode)), { code: codes[0] });
+  assert.equal(isUnreachableCause(aggregate('ECONNREFUSED', 'ENETUNREACH', 'ETIMEDOUT')), true);
+  assert.equal(isUnreachableCause(aggregate('ECONNREFUSED', 'EACCES')), false);
+  assert.equal(isUnreachableCause(aggregate('EACCES', 'ECONNREFUSED')), false);
+  assert.equal(isUnreachableCause(Object.assign(new AggregateError([null, withCode('ECONNREFUSED')]), { code: 'ECONNREFUSED' })), false);
+  // Without inner errors the error's own code decides, and an error without any code stops.
+  assert.equal(isUnreachableCause(Object.assign(new AggregateError([]), { code: 'ECONNREFUSED' })), true);
+  assert.equal(isUnreachableCause(new AggregateError([])), false);
 });
 
 test('real socket errors: a refused connection cannot be reached, a reset and a TLS failure are something else', async (t) => {
@@ -90,7 +104,7 @@ test('real socket errors: a refused connection cannot be reached, a reset and a 
   assert.equal(isUnreachableCause(tls), false);
 });
 
-test('a host with several addresses that all refuse cannot be reached', async () => {
+test('a host with several addresses that all refuse cannot be reached', async (t) => {
   const error = await requestError({
     host: 'model-copy.invalid',
     port: await closedPort(),
@@ -101,5 +115,9 @@ test('a host with several addresses that all refuse cannot be reached', async ()
     ]),
   });
   assert.equal(error.errors.length, 2);
+  if (error.errors[1].code !== 'ECONNREFUSED') {
+    t.skip(`This computer has no IPv6 loopback (${error.errors[1].code}).`);
+    return;
+  }
   assert.equal(isUnreachableCause(error), true);
 });

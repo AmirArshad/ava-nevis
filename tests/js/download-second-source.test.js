@@ -70,16 +70,17 @@ const sendHalf = (body, headers = {}) => (_request, response) => {
 /**
  * Serve each source and return a `run` that downloads from the first and then the second. A source is
  * a request handler (a real server), 'refused' (a port without a listener), 'unknown-host' (a lookup
- * that fails as dns.lookup does) or 'not-tls' (a real HTTPS request to a server without TLS).
+ * that fails as dns.lookup does), 'slow-lookup' (a lookup without an answer) or 'not-tls' (a real HTTPS request to a server without TLS).
  */
 async function setUp(t, sources) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-second-source-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  t.mock.method(console, 'warn', () => {});
+  const warnings = [];
+  t.mock.method(console, 'warn', (...args) => warnings.push(args.join(' ')));
   const destinationPath = path.join(dir, 'model.bin');
   const asked = [];
   const routes = new Map();
-  const context = { dir, destinationPath, asked, onClientRequest: null };
+  const context = { dir, destinationPath, asked, warnings, onClientRequest: null, agent: false };
 
   const addRoute = async (url, source) => {
     const route = { source, port: 0, sockets: [] };
@@ -112,17 +113,18 @@ async function setUp(t, sources) {
     assert.ok(route, `A request left for ${url.hostname}`);
     const get = route.source === 'not-tls' ? realHttpsGet : realHttpGet;
     const request = get({
-      host: route.source === 'unknown-host' ? url.hostname : '127.0.0.1',
+      host: ['unknown-host', 'slow-lookup'].includes(route.source) ? url.hostname : '127.0.0.1',
       port: route.port,
       path: url.pathname,
       headers,
-      agent: false,
+      agent: context.agent,
       ...(route.source === 'unknown-host' ? {
         lookup: (hostname, _options, done) => process.nextTick(done, Object.assign(
           new Error(`getaddrinfo ENOTFOUND ${hostname}`),
           { errno: -3008, code: 'ENOTFOUND', syscall: 'getaddrinfo', hostname },
         )),
       } : {}),
+      ...(route.source === 'slow-lookup' ? { lookup: () => {} } : {}),
     }, onResponse);
     context.onClientRequest?.(request, url.href);
     return request;
@@ -174,6 +176,21 @@ test('a first source that accepts and never answers leads to the second', async 
   giveUpOnOurCopySoon(context);
   await context.run();
   assert.deepEqual(context.askedUrls(), [FIRST, SECOND]);
+  assert.match(context.warnings[0], /Timed out waiting for data on an open connection\.$/);
+  assertOnlyTheGoodFile(context);
+});
+
+test('the limit of the agent also ends a connection that is never made, and the log says that', async (t) => {
+  // The app uses Node's default agent, whose sockets time out by themselves while they are connecting.
+  // An agent with a shorter limit takes the same way; the download keeps its own long limit.
+  assert.ok(https.globalAgent.options.timeout > 0);
+  const context = await setUp(t, { first: 'slow-lookup', second: sendWhole(GOOD) });
+  context.agent = new http.Agent({ keepAlive: true, timeout: 100 });
+  t.after(() => context.agent.destroy());
+  await context.run();
+  assert.deepEqual(context.askedUrls(), [FIRST, SECOND]);
+  assert.equal(context.warnings.length, 1);
+  assert.match(context.warnings[0], /Timed out before a connection was made\.$/);
   assertOnlyTheGoodFile(context);
 });
 
@@ -193,7 +210,7 @@ test('a first source that goes silent after its response started stops the downl
     request.setTimeout = (_ms, onTimeout) => { fireTimeout = onTimeout; };
   };
   await assert.rejects(context.run({ onProgress: () => setImmediate(fireTimeout) }), (error) => {
-    assert.match(error.cause.message, /^No data received for /);
+    assert.equal(error.cause.message, 'Timed out waiting for data on an open connection.');
     return failsWith(INTERRUPTED)(error);
   });
   assert.deepEqual(context.askedUrls(), [FIRST]);

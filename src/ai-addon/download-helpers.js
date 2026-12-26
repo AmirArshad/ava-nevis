@@ -9,7 +9,7 @@ const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
-const { SOURCE_UNREACHABLE, createNoDataTimeoutError, isUnreachableCause } = require('./download-request-failure');
+const { SOURCE_UNREACHABLE, createTimeoutError, isUnreachableCause } = require('./download-request-failure');
 const {
   createTransferSpeedTracker,
   forceKillChildProcess,
@@ -1245,7 +1245,7 @@ async function downloadFile({
 
     request.setTimeout(timeoutMs, () => {
       // The error handlers turn this into the message for the user.
-      request.destroy(createNoDataTimeoutError(timeoutMs));
+      request.destroy(createTimeoutError({ connected: Boolean(request.socket) && !request.socket.connecting }));
     });
     request.on('error', (error) => {
       if (isAiAddonCancelError(error)) {
@@ -1255,6 +1255,8 @@ async function downloadFile({
       if (completeAfterLateDownloadAbort(error)) {
         return;
       }
+      // shortcut: when no source can be reached, the last one removes an older part of the first too;
+      // staging folders last one attempt. Name parts per source when downloads resume across attempts.
       fail(
         createConnectionError(error, { responseStarted: Boolean(responseStream) }),
         { keepPartial: preservePartialOnNetworkError },
