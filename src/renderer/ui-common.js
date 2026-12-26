@@ -1,5 +1,6 @@
-// Small helpers that every tab uses: placeholders, selects, icons, buttons, toasts and the log.
+// Small helpers that every tab uses: placeholders, selects, icons, buttons and the log.
 
+const { stripIpcErrorPrefix } = window.errorMessageHelpers;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const progressLog = document.getElementById('progress-log');
 
@@ -337,36 +338,6 @@ function getPreferredScrollBehavior() {
   const prefersReducedMotion = typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return prefersReducedMotion ? 'auto' : 'smooth';
-}
-
-// Electron wraps errors from main in its own prefix, which callers may have put mid-sentence.
-function stripIpcErrorPrefix(message) {
-  return String(message || '')
-    .replace(/Error invoking remote method '[^']*':\s*(?:[A-Za-z]*Error:\s*)*/g, '')
-    .trim();
-}
-
-function showAppToast(message, variant = 'info', durationMs = 4000) {
-  const text = stripIpcErrorPrefix(message);
-  if (!text) {
-    return;
-  }
-  const toastEl = document.getElementById('app-toast');
-  if (!toastEl) {
-    return;
-  }
-  toastEl.textContent = text;
-  toastEl.classList.remove('is-warning', 'is-error', 'is-success');
-  if (variant === 'warning' || variant === 'error' || variant === 'success') {
-    toastEl.classList.add(`is-${variant}`);
-  }
-  toastEl.hidden = false;
-  toastEl.classList.add('is-visible');
-  clearTimeout(showAppToast._timer);
-  showAppToast._timer = setTimeout(() => {
-    toastEl.classList.remove('is-visible');
-    toastEl.hidden = true;
-  }, durationMs);
 }
 
 // Add log message

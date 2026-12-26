@@ -1067,20 +1067,17 @@ button.history-transcript-timestamp:focus-visible {
   margin-right: -10px;
 }
 
+/* The frame of up to two messages: an open error, and one that goes by itself under it. */
 .app-toast {
   position: fixed;
   right: 22px;
   bottom: 36px;
   z-index: 60;
-  max-width: 380px;
-  padding: 10px 14px;
-  border-radius: var(--r-sm);
-  background: var(--surface-3);
-  border: 1px solid var(--hairline-strong);
+  width: max-content;
+  max-width: min(380px, calc(100vw - 44px));
   color: var(--text-primary);
   font-size: 13px;
   line-height: 1.4;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
   opacity: 0;
   visibility: hidden;
   transform: translateY(8px);
@@ -1098,19 +1095,99 @@ button.history-transcript-timestamp:focus-visible {
     visibility 0s;
 }
 
-.app-toast.is-warning {
+/* Stays readable for a screen reader while the frame is hidden: a region that only appears with
+   its text is not read out. It is empty then, so nothing is painted. */
+.app-toast-text {
+  margin: 0;
+  visibility: visible;
+  overflow-wrap: anywhere;
+}
+
+.app-toast-card.is-shown {
+  width: fit-content;
+  max-width: 100%;
+  position: relative;
+  margin-left: auto;
+  padding: 10px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.app-toast-card.is-shown + .app-toast-card.is-shown {
+  margin-top: var(--space-2);
+}
+
+.app-toast-card.is-error .app-toast-text {
+  padding-right: 26px;
+}
+
+.app-toast-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.app-toast-dismiss:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.error-details {
+  margin-top: var(--space-2);
+}
+
+.error-details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.error-details-text {
+  max-height: min(240px, 40vh);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-xs);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-secondary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.error-details-text[hidden] {
+  display: none;
+}
+
+.app-toast-card.is-warning {
   border-color: rgba(210, 168, 92, 0.45);
   background: rgba(39, 34, 24, 0.96);
   color: #f4d89e;
 }
 
-.app-toast.is-error {
+.app-toast-card.is-error {
   border-color: rgba(223, 107, 107, 0.48);
   background: rgba(45, 25, 26, 0.96);
   color: #f4b6b6;
 }
 
-.app-toast.is-success {
+.app-toast-card.is-success {
   border-color: rgba(101, 173, 138, 0.48);
   background: rgba(22, 41, 34, 0.96);
   color: #aee2c8;

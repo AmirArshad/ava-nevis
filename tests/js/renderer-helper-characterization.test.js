@@ -95,6 +95,8 @@ const VENDOR_SCRIPT_SRCS = new Set([
 const APP_SCRIPTS = [
   'history-list.js',
   'ui-common.js',
+  'error-details.js',
+  'app-toast.js',
   'question-dialog.js',
   'record-card-lines.js',
   'summary-ui.js',

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource, readRendererFile } = require('./renderer-source-helpers');
+const { loadRendererPage } = require('./renderer-page-helpers');
 
 function deferred() {
   let resolve, reject;
@@ -510,17 +511,9 @@ test('sendCurrentChatQuestion and sendChatQuestionText refuse to send and never 
 });
 
 test('toasts drop the prefix Electron adds to errors from main', () => {
-  const source = readAppSource();
-  const functionSource = (name) => {
-    const start = source.indexOf(`function ${name}(`);
-    return source.slice(start, source.indexOf('\n}\n', start) + 2);
-  };
-  const toastEl = { classList: { add() {}, remove() {} } };
-  const showAppToast = vm.runInNewContext(`${functionSource('stripIpcErrorPrefix')}; ${functionSource('showAppToast')}; showAppToast`, {
-    document: { getElementById: () => toastEl }, setTimeout: () => 0, clearTimeout: () => {},
-  });
-  showAppToast("Error invoking remote method 'ask-history': Error: The local model quit.", 'error');
-  assert.equal(toastEl.textContent, 'The local model quit.');
-  showAppToast("Could not refresh chats: Error invoking remote method 'list-chat-threads': TypeError: Busy.", 'error');
-  assert.equal(toastEl.textContent, 'Could not refresh chats: Busy.');
+  const { page, byId } = loadRendererPage();
+  page.showAppToast("Error invoking remote method 'ask-history': Error: The local model quit.", 'error');
+  assert.equal(byId('app-toast').textContent, 'The local model quit.');
+  page.showAppToast("Could not refresh chats: Error invoking remote method 'list-chat-threads': TypeError: Busy.", 'error');
+  assert.equal(byId('app-toast').textContent, 'Could not refresh chats: Busy.');
 });
