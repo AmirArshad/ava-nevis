@@ -695,8 +695,10 @@ The original is asked in two cases only (`isSourceUnavailable`):
   `EAI_AGAIN`), no route (`EHOSTUNREACH`, `ENETUNREACH`), or no answer before the response starts
   (`ETIMEDOUT`, Node's connect timeout, and the request's own no-data timeout while no response has
   started). The list in `src/ai-addon/download-request-failure.js` is the whole allowance and is
-  decided by error code, never by the words of a message. This reverses the rule of `v0.5.1`, which
-  stopped at every connection failure on purpose; the phone app does the same.
+  decided by error code, never by the words of a message. When a host has several addresses, it
+  cannot be reached only if every address failed with a listed code; the order of the addresses does
+  not decide. This reverses the rule of `v0.5.1`, which stopped at every connection failure on
+  purpose; the phone app does the same.
 
 Everything else stops the download at the source it happened at and never leads to the other one: a
 TLS or certificate failure (something answers in the source's name, and that is not worked around),
@@ -714,10 +716,20 @@ is keyed by the address the download started from, a request to another address 
 and its answer replaces what was on disk. When neither source can be reached the person gets one
 message, that of the last source asked, without a host name or raw error text.
 
-Both copies are on the same host today, so the second case helps only once one of them moves. A
-source that accepts the connection and never answers is given up after the no-data timeout (five
-minutes), so two such sources take up to ten. The original repository and commit stay the model
-identity in folder names and saved recordings.
+Within one set-up attempt, a source that could not be reached is asked last for the remaining files
+(`unreachableSources`, a Set that each set-up makes beside its file loop and passes to
+`downloadFromSources`). Sources are told apart by host and owner, so all our copies share one note
+and an original on the same host is judged for itself. An HTTP answer is not remembered, and a new
+attempt asks our copy first again. A remembered source is still asked when the other one cannot
+serve a file, and a failure that stops a download stops it at either source: the note changes the
+order, never what switches, and a wrong size or SHA-256 never makes the app pass over our copy.
+
+Both copies are on the same host today, so the second case helps only once one of them moves.
+Node's default agent ends a connection attempt after five seconds, and that counts as "cannot be
+reached". Once connected, a source that never answers is given up after the no-data timeout (five
+minutes); that wait happens once per source in a set-up attempt, not once per file, so two such
+sources take up to ten minutes. The log says which of the two timeouts it was and names no limit.
+The original repository and commit stay the model identity in folder names and saved recordings.
 
 **Parakeet on the processor, exact `int8` arithmetic where it is needed (`v0.5.4`).** x64 processors without VNNI add up 8-bit products in 16 bits, which overflows without an error and gives garbled text that would be saved as a finished transcript. The session entry `session.x64quantprecision` = `1` makes ONNX Runtime calculate exactly, but by the source of `onnxruntime` 1.32.0 it also acts on processors with VNNI and costs speed there (not measured). So the app asks the runtime first: before `CpuParakeet` (`backend/transcription/parakeet_onnx.py`) loads the CPU `int8` model, `parakeet_int8_check.py` runs one built-in `MatMulInteger` (a `uint8` graph input, constant `int8` weights, kept as bytes in the code) with known numbers on the CPU provider. A wrong result, or a check that cannot run, sets the entry on the encoder and the decoder session, through the one options object `onnx-asr` uses for both. A right result opens every session as in `v0.5.3`. It runs once per model load and takes a few milliseconds. The VAD, the resamplers and every CUDA session never get the entry, CUDA adapters never run the check, and macOS uses MLX and never imports this adapter. A runtime that refuses the entry still loads, with the plain options. What the check found goes to Python `logging` at info level (`Parakeet int8 check: …`); the app shows it nowhere and it never reaches the result or the user. The pinned model has only `MatMulInteger` products of this kind (217 in the encoder, 3 in the decoder), and the runtime picks their kernel once per process by the types alone, so the small product stands for all of them. A new model needs a new look: the entry does not repair a `ConvInteger` with `int8` weights, and the check does not test one.
 
