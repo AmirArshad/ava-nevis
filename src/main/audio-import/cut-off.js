@@ -5,6 +5,8 @@ const { IMPORT_TYPES } = require('./formats');
 
 // The longest list of pieces takes 0.8 MB.
 const MAX_PART_BYTES = 1e6;
+// Small parts that stand together come with one read. A file can be made of millions of them.
+const READ_BYTES = 4096;
 
 /** The next part at the top of an MP4 or MOV file, or null when its length is unknown. */
 function nextBox(head) {
@@ -14,16 +16,26 @@ function nextBox(head) {
   if (length === 1) length = head.length === 16 ? Number(head.readBigUInt64BE(8)) : Infinity;
   const type = head.toString('latin1', 4, 8);
   // The sound itself, the index of the file and that of one piece. Anything else at the end can be missing.
-  return length < 8 ? null : { length, type, empty: length <= headBytes, needed: ['mdat', 'moov', 'moof'].includes(type), slack: 0 };
+  return length < headBytes ? null : { length, type, empty: length <= headBytes, needed: ['mdat', 'moov', 'moof'].includes(type), slack: 0 };
+}
+
+/** Gives `length` bytes from a place in the file, or fewer at its end. It keeps what it read last. */
+function createReader(file) {
+  let start = 0;
+  let held = Buffer.alloc(0);
+  return async (at, length) => {
+    if (at < start || at + length > start + held.length) {
+      const bytes = Buffer.alloc(Math.max(length, READ_BYTES));
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, at);
+      start = at;
+      held = bytes.subarray(0, bytesRead);
+    }
+    return held.subarray(at - start, at - start + length);
+  };
 }
 
 /** Reads one part of a file, or null when it is larger than such a part ever is. */
-async function readPart(file, at, length) {
-  if (length > MAX_PART_BYTES) return null;
-  const bytes = Buffer.alloc(length);
-  const { bytesRead } = await file.read(bytes, 0, length, at);
-  return bytes.subarray(0, bytesRead);
-}
+const readPart = async (read, at, length) => (length > MAX_PART_BYTES ? null : read(at, length));
 
 /** Where the last piece ends that a list of pieces (`sidx`) names, or 0 when the list cannot be read. */
 function endOfPieces(part, end) {
@@ -73,21 +85,21 @@ async function isCutOff(source, ext, sourceBytes, operation) {
     throw error;
   }
   try {
-    const head = Buffer.alloc(16);
+    const read = createReader(file);
     // The index of a piece that has no sound yet.
     let waiting = null;
     for (let at = 0; at + 8 <= sourceBytes && !operation.cancelled;) {
-      const { bytesRead } = await file.read(head, 0, 16, at);
-      const part = bytesRead < 8 ? null : nextPart(head.subarray(0, bytesRead));
+      const head = await read(at, 16);
+      const part = head.length < 8 ? null : nextPart(head);
       if (!part) return false;
       const start = at;
       at += part.length;
       if (at > sourceBytes + part.slack) return part.needed;
-      if (part.type === 'sidx' && endOfPieces(await readPart(file, start, part.length), at) > sourceBytes) return true;
+      if (part.type === 'sidx' && endOfPieces(await readPart(read, start, part.length), at) > sourceBytes) return true;
       if (part.type === 'moof') waiting = { start, length: part.length };
       else if (part.type !== 'mdat' || !part.empty) waiting = null;
     }
-    return Boolean(waiting) && namesSamples(await readPart(file, waiting.start, waiting.length));
+    return Boolean(waiting) && namesSamples(await readPart(read, waiting.start, waiting.length));
   } finally {
     await file.close();
   }

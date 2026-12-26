@@ -813,8 +813,52 @@ describe('importing a video', { concurrency: 4 }, () => {
     };
     await put('whole64.mp4', make64(64, 64));
     await put('short64.mp4', make64(128, 64));
+    // Its length ends within its own head, so nothing after it can be read.
+    await put('odd64.mp4', Buffer.concat([make64(12, 16), Buffer.from('mdat')]));
+    assert.equal(await isCutOff(file('odd64.mp4'), '.mp4', 20, { cancelled: false }), false);
     assert.equal(await isCutOff(file('whole64.mp4'), '.mp4', 64, { cancelled: false }), false);
     assert.equal(await isCutOff(file('short64.mp4'), '.mp4', 64, { cancelled: false }), true);
+  });
+
+  test('isCutOff looks at a file of very many small parts with few reads, finds what is missing, and can be cancelled', async (t) => {
+    const { put, file } = await setUp(t);
+    let reads = 0;
+    const { open } = require('node:fs').promises;
+    t.mock.method(require('node:fs').promises, 'open', async (...args) => {
+      const handle = await open(...args);
+      const { read } = handle;
+      handle.read = (...values) => { reads += 1; return read.apply(handle, values); };
+      return handle;
+    });
+    const box = (type, length = 8, body = Buffer.alloc(0)) => {
+      const bytes = Buffer.alloc(length);
+      bytes.writeUInt32BE(length, 0);
+      bytes.write(type, 4, 'latin1');
+      body.copy(bytes, 8);
+      return bytes;
+    };
+    const many = (part, count) => Buffer.concat(Array(count).fill(part));
+    const riff = Buffer.from('RIFF\x02\0\0\0ab', 'latin1');
+    const riffBeyond = Buffer.from('RIFF\xff\0\0\0ab', 'latin1');
+    for (const [name, parts, cut] of [
+      ['many.mp4', [box('moov'), many(box('free'), 60000)], false],
+      ['many.mp4', [box('moov'), many(box('free'), 60000), box('mdat').fill(0xff, 2, 4)], true],
+      ['many.mp4', [box('moov'), many(box('sidx', 32), 15000)], false],
+      ['many.avi', [many(riff, 48000)], false],
+      ['many.avi', [many(riff, 48000), riffBeyond], true],
+    ]) {
+      const bytes = Buffer.concat(parts);
+      await put(name, bytes);
+      reads = 0;
+      assert.equal(await isCutOff(file(name), path.extname(name), bytes.length, { cancelled: false }), cut);
+      assert.ok(reads < 1000, `${reads} reads`);
+    }
+    const bytes = Buffer.concat([box('moov'), many(box('free'), 60000)]);
+    await put('many.mp4', bytes);
+    reads = 0;
+    const operation = { get cancelled() { return reads >= 3; } };
+    await isCutOff(file('many.mp4'), '.mp4', bytes.length, operation);
+    assert.equal(reads, 3);
   });
 
   test('isCutOff knows a piece whose sound is missing', async (t) => {
