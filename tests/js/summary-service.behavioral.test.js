@@ -348,6 +348,17 @@ test('Linux legacy CUDA 12 summary install keeps the managed CUDA 12 gate until 
   );
 });
 
+test('a recording without a transcript is refused with what to do first, and nothing is written', async () => {
+  for (const transcriptionStatus of ['pending', 'failed']) {
+    const { handlers, getSpawnedArgs } = createHarness({ meetingFields: { transcriptionStatus } });
+    await assert.rejects(handlers['generate-summary']({ sender: {} }, confirmedOptions), {
+      message: 'This recording has no transcript yet. Wait for transcription to finish, or transcribe it in History first.',
+    });
+    // Only the read of the recording ran: no summary, and no change of the library.
+    assert.equal(getSpawnedArgs().length, 1, transcriptionStatus);
+  }
+});
+
 test('failed summary regeneration preserves the previously committed sidecars', async () => {
   const { handlers, outputJson, outputMarkdown } = createHarness({ summaryExitCode: 1 });
   fs.writeFileSync(outputJson, '{"overview":"old summary"}');

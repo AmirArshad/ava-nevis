@@ -376,7 +376,7 @@ function createSummaryService(deps) {
       }
       if (meeting.transcriptionStatus && meeting.transcriptionStatus !== 'completed') {
         clearActiveSummaryGeneration();
-        throw new Error('Summaries are available after transcription finishes. Transcribe this recording in History first.');
+        throw new Error('This recording has no transcript yet. Wait for transcription to finish, or transcribe it in History first.');
       }
 
       let aiStatus;
