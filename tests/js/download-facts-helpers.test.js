@@ -175,4 +175,8 @@ test('licence names show only for a part whose licences are confirmed', () => {
   const mixed = describeDownloadFacts(facts({ parts: [part({ licensesConfirmed: false }), runtimePart()] }));
   assert.deepEqual(mixed.sources, ['huggingface.co', 'github.com · MIT']);
   assert.deepEqual(mixed.parts.map((entry) => entry.lines.at(-1).text), [notices.text, 'License: MIT']);
+  // Confirmed with nothing recorded (a runtime nobody wrote a licence down for) names nothing either.
+  const none = describeDownloadFacts(facts({ parts: [runtimePart({ licenses: [], licensesConfirmed: true })] }));
+  assert.deepEqual(none.sources, ['github.com']);
+  assert.deepEqual(none.parts[0].lines.at(-1), notices);
 });
