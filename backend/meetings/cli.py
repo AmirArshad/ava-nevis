@@ -151,8 +151,9 @@ def _run_get(args, manager):
 
 
 def _run_delete(args, manager):
-    if manager.delete_meeting(args.id):
-        print(f"Deleted: {args.id}")
+    outcome = manager.delete_recording(args.id)
+    if outcome is not None:
+        print(json.dumps(outcome))
     else:
         print(f"Meeting not found: {args.id}", file=sys.stderr)
         sys.exit(1)

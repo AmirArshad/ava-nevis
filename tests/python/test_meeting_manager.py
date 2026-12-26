@@ -3350,13 +3350,15 @@ def test_still_listed_is_decided_by_path_before_duplicates_are_dropped(two_recor
 
 
 def test_a_library_that_lists_the_files_in_another_folder_keeps_them(two_recordings, monkeypatch):
-    recordings, row, kept, _files = two_recordings
+    recordings, row, kept, files = two_recordings
     _cut_off_delete(recordings, row['id'], monkeypatch, after_save=False)
-    before = _contents(recordings, '.*.deleting.*')
     moved = json.dumps([row, kept]).replace(_in_json(recordings), 'C:/old/recordings')
     (recordings / 'meetings.json').write_text(moved, encoding='utf-8')
     _scan(recordings)
-    assert _contents(recordings, '.*.deleting.*') == before
+    # They are its own by their names. One that only the list knows is not found again, and stays as it is.
+    hidden = 'meeting_20260101_100000.transcript-1.captions.json'
+    assert _contents(recordings, 'meeting_20260101_100000*') == {name: files[name] for name in files if name != hidden}
+    assert list(_contents(recordings, '.*.deleting.*').values()) == [files[hidden]]
 
 
 def test_delete_keeps_a_file_that_another_recording_uses(two_recordings):

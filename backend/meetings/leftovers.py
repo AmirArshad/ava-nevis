@@ -1,7 +1,8 @@
 """Settle the files that an interrupted delete left behind.
 
 A delete renames the files, saves the library, then removes the renamed files. When it is cut off
-in between, the library decides: a file that is still listed is put back, any other is removed.
+in between, the library decides: a file that is still listed, or that belongs to a listed recording
+by its name, is put back. Any other is removed.
 
 A library that lost recordings makes their leftovers look deleted. So the names of the leftovers
 and unfinished imports of that moment go into ``DOUBT_FILE`` when the library file is found damaged
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 from . import store as meeting_store
+from .recording_file_names import RecordingsByName
 
 DOUBT_FILE = '.library-leftovers-to-keep'
 
@@ -134,6 +136,7 @@ def _judge(recordings_dir: Path, leftovers: List[Path], library: meeting_store.L
     """Each leftover with its original path and ``put-back``, ``remove`` or ``keep``. Changes nothing."""
     # The rows still hold duplicates here, so no reference is lost before it was looked at.
     references = references_by_name(library.rows)
+    recordings = RecordingsByName(library.rows)
     can_remove = doubt is not None and not library.problem and all(
         isinstance(row.get('audioPath'), str) and row['audioPath'] for row in library.rows
     )
@@ -141,7 +144,7 @@ def _judge(recordings_dir: Path, leftovers: List[Path], library: meeting_store.L
     for leftover in leftovers:
         original = leftover.with_name(_TOMBSTONE_NAME.fullmatch(leftover.name).group(1))
         fate = 'keep'
-        if is_referenced(references, original):
+        if is_referenced(references, original) or recordings.own(original, leftover):
             fate = 'put-back'
         elif (
             can_remove
@@ -166,6 +169,21 @@ def leftovers_in_doubt(recordings_dir: Path, library: Optional[meeting_store.Lib
         doubt = None
     return [leftover for leftover, _original, fate in _judge(recordings_dir, leftovers, library, doubt)
             if fate == 'keep']
+
+
+def next_scan_removes(manager, leftovers: List[Path]) -> int:
+    """How many of the leftovers the next scan removes. It keeps the others, or puts them back."""
+    folder = manager.recordings_dir
+    try:
+        library = meeting_store.read_library(manager)
+        if not library.rows:
+            return 0  # Nothing tells an emptied list from a lost one.
+        # The paths of the delete are resolved, and the folder may be named another way.
+        here = [folder / path.relative_to(folder.resolve(strict=False)) for path in leftovers]
+        judged = _judge(folder, here, library, names_in_doubt(manager))
+    except (OSError, ValueError):
+        return 0
+    return sum(fate == 'remove' for _leftover, _original, fate in judged)
 
 
 def _put_back(leftover: Path, original: Path) -> bool:

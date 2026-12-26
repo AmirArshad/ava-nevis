@@ -28,6 +28,7 @@ from .capture_folders import (
     may_hold_audio,
     remove_emptied_capture_folder,
 )
+from .recording_file_names import is_also_named
 
 
 @dataclass(frozen=True)
@@ -668,12 +669,7 @@ def listed_stems(meetings: List[Dict]) -> Set[str]:
 
 def disk_takes_for_one_name(audio_file: Path, other_stem: str) -> bool:
     """Whether the disk finds ``audio_file`` under the other name too, so that their transcripts are one file."""
-    other = audio_file.with_name(f"{other_stem}{audio_file.suffix}")
-    try:
-        # A file of its own under the other name can be a hard link, and is still another recording.
-        return other.samefile(audio_file) and not any(entry.name == other.name for entry in other.parent.iterdir())
-    except OSError:
-        return False
+    return is_also_named(audio_file, f"{other_stem}{audio_file.suffix}")
 
 
 def is_another_file(audio_file: Path, listed_stem: str, listed_audio_names: Set[str]) -> bool:

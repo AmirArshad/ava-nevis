@@ -159,11 +159,12 @@ def test_a_command_makes_one_call_and_prints_the_answer(run, name):
     assert (code, out, err) == (0, RECORD_TEXT, "")
 
 
-def test_delete_prints_the_id(run):
-    assert run("delete", "m1", answer=True) == (
-        0, "Deleted: m1\n", "", [("created", "recordings"), ("delete_meeting", ("m1",), {})],
-    )
-    assert run("delete", "m1", answer=False)[:3] == (1, "", NOT_FOUND)
+def test_delete_prints_what_is_left(run):
+    outcome = {"deleted": True, "filesLeft": 1, "filesKept": 0, "filesShared": 2}
+    code, out, err, calls = run("delete", "m1", answer=outcome)
+    assert (code, json.loads(out), err) == (0, outcome, "")
+    assert calls == [("created", "recordings"), ("delete_recording", ("m1",), {})]
+    assert run("delete", "m1", answer=None)[:3] == (1, "", NOT_FOUND)
 
 
 @pytest.mark.parametrize("name", [

@@ -22,6 +22,7 @@ from filelock import FileLock
 
 from meetings import cli as meeting_cli
 from meetings import delete_tx as meeting_delete
+from meetings import deletion as meeting_deletion
 from meetings import leftovers as meeting_leftovers
 from meetings import normalization as meeting_norm
 from meetings import paths as meeting_paths
@@ -1221,67 +1222,12 @@ class MeetingManager:
             return meeting_norm.public_transcription_provenance(meeting)
 
     def delete_meeting(self, meeting_id: str) -> bool:
-        """
-        Delete a meeting and its associated files.
+        """Delete a recording and its files. False when it is not in the list."""
+        return self.delete_recording(meeting_id) is not None
 
-        Args:
-            meeting_id: Meeting ID to delete
-
-        Returns:
-            True if deleted, False if not found
-        """
-        with self._metadata_guard():
-            meetings = self._list_meetings_locked()
-            meeting = next((m for m in meetings if m['id'] == meeting_id), None)
-
-            if not meeting:
-                return False
-
-            # FIX: Windows retry logic for file locks
-            # Files may be locked by antivirus, file explorer, audio player, etc.
-            max_retries = 3
-            retry_delay = 0.5  # 500ms
-
-            # Before the first file moves, so that a scan can tell these files from older leftovers.
-            meeting_leftovers.names_in_doubt(self)
-            meetings = [m for m in meetings if m['id'] != meeting_id]
-            still_used = meeting_leftovers.references_by_name(meetings)
-
-            moved_files: List[tuple[Path, Path, str]] = []
-            try:
-                for label, file_path in self._meeting_file_references(meeting):
-                    if meeting_leftovers.is_referenced(still_used, file_path):
-                        continue
-                    tombstone_path = meeting_delete.move_file_to_tombstone(
-                        file_path,
-                        label,
-                        max_retries=max_retries,
-                        retry_delay=retry_delay,
-                    )
-                    if tombstone_path is not None:
-                        moved_files.append((tombstone_path, file_path, label))
-
-                # Commit metadata only after files have been moved out of their
-                # canonical paths. If metadata save fails, files are restored.
-                self._sync_recordings_dir()
-                self._save_meetings_unlocked(meetings)
-            except Exception:
-                meeting_delete.restore_moved_files(moved_files)
-                raise
-
-            for tombstone_path, _original_path, label in moved_files:
-                try:
-                    meeting_delete.delete_file_with_retry(
-                        tombstone_path,
-                        label,
-                        max_retries=max_retries,
-                        retry_delay=retry_delay,
-                    )
-                except RuntimeError as deletion_error:
-                    print(f"Warning: {deletion_error}", file=sys.stderr)
-
-            print(f"Meeting deleted: {meeting_id}", file=sys.stderr)
-            return True
+    def delete_recording(self, meeting_id: str) -> Optional[Dict]:
+        """Like ``delete_meeting``, and says which files are left. See ``meetings/deletion.py``."""
+        return meeting_deletion.delete_recording(self, meeting_id)
 
     def _save_meetings(self, meetings: List[Dict]):
         """Save meetings list to JSON file."""
