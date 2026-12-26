@@ -573,7 +573,7 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 
 ### v0.5.5 — Parity with the iPhone and iPad app
 
-Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. Everything but **Recent recordings on Home** was built on `2026-12-26` on `release/0.5.5`, on Windows. Each has its gate below, with what it still owes on real systems. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
+Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. Everything was built on `2026-12-26`, on Windows. Each has its gate below, with what it still owes on real systems. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
 
 **Nothing is lost silently**
 
@@ -693,8 +693,28 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
   Built `2026-12-26` (`ea372b45`): the upright and italic variable files are in `src/renderer/fonts/`, with source and SHA-256 in `legal/CASCADIA-MONO.json` and the licence in the notices. **Owed:** the packaged app on macOS, Windows and Linux shows this face with the network off.
 - [x] **Titles and transcripts in the app's own faces.** Decided by the owner on `2026-12-26`, done the same day: `f0ee9759`, `cca641ae`, `0715f6cc`. Cascadia Mono for page titles, the names of recordings and the transcript; Vazirmatn for Persian, Arabic and other text in Arabic script, chosen by the characters alone. A title in Arabic script runs from right to left inside its row. Source, SHA-256 and licence are in `legal/` and the notices. **Owed:** the packaged app on macOS, Windows and Linux shows both with the network off.
 - [x] **A clearer player:** hours in long recordings, a sentence when the audio cannot be played, and names that a screen reader can use. Done `2026-12-26`: `a8a19409`, `0b90603f`, `e48839d7`, `50a5b9c5`, `e4a2d58b`, `10bb26f4`. Play or Pause as the button's name, the position spoken as time, five speeds from 0.75 to 2 that hold for the session, and "Try again" when the audio does not open or breaks off. A voice sample of "Edit names" plays at 1 and gives back the speed and the recording's place.
-- [ ] **Recent recordings on Home.** Decided by the owner on `2026-12-26`. The ten latest recordings on the first screen, running work first, with the full view of the chosen one: play, transcript, summary, speaker names, export and delete.
+- [x] **Recent recordings on Home.** Decided by the owner and done on `2026-12-26`: `221f83f8`, `97de8674`, `841e9411`, `3321baf8`, `d82a3469`, `bff04461`, `06af5bee`. Activity became one list with running work first and the ten latest recordings. A row opens its recording beside the list, or in its place in a narrow window, with everything History can do: play, transcript, summary, speaker names, tag, export and delete. In both places the player is one slim line, and what is used less stands in a "More actions" menu.
 - [x] **Plain error messages** with the technical detail behind Details, and list rows and delete buttons that name the recording. Done `2026-12-26`: `32db2cc4`, `ab6b90fc`, `9dc5a890`, `16ad3a52`, `28e0ab5d`, `f0f6577c`, `db42c870`, `6c83a1e5`, `c0e1e076`, `bc13b290`, `263d6c74`, and after the reviews `57e6f76b`, `beca8c16`, `1feeb48d`, `95fb91f0`, `66655dbf`, `7c48821b`, `0b2a3737`, `169d960e`, `59bcccb4`. A failed transcription, rename, delete, copy or export is one sentence with the next step; the raw text is behind Details with Copy, without the home folder. An error stays until it is dismissed. A row says its date, length and state, the open one is marked, the tabs take the arrow keys, and the focus survives a new list.
+
+**Gate of Recent recordings on Home (`2026-12-26`).** Built on Windows; nothing here ran on macOS or Linux yet. Nothing that is stored changed, and no channel, no request at the start and no dependency was added.
+
+- **One view, not two.** Home shows the view of History itself, moved between the two pages, so names, tags, titles, facts, player and following are the same code in both places. What the earlier groups built was pinned with tests before the view moved (`4ddceec6`, `e7434a3e`).
+- **Reviews:** two, by reviewers that had not seen the work. The first found one serious fault (after a delete during a recording the focus was on Stop) and four of medium weight; the second found one regression with a held key in a row of Home, a text that never appeared when its transcription ended while the recording was being read, a speaker name that was lost without a message, and four small ones. Each is fixed with a test (`bff04461`, `06af5bee`). The last fixes were replayed against the reviewer's own sequences and not reviewed a third time. One design look and one pass over the wording, both applied.
+- **In the running app** (a test profile with made-up silent recordings, Windows, sound off, no recording started): 31 checks, among them reading through both pages, which left all 24 stored files the same byte for byte; the keyboard alone; a title and a speaker name left half typed; a tag; a window of 800 px; a delete while it plays; a restart. The states during a real recording ran only in page tests.
+- **Speed** (500 recordings, a transcript of three hours, medians of five, before and after): the first drawing of Home 187 and 196 ms; opening the long transcript 87 in History before, 77 on Home and 93 in History now; changing the page 59 and 70 ms; a step of progress 0.8 and 2.1 ms; no task over 50 ms.
+- **Full suite on the final code** (Windows, `634a70bd`): JavaScript 4,638 tests, 4,615 passed, 22 skipped, 1 failed; Python 4,633 passed, 82 skipped, run on `06af5bee`, after which only two JavaScript test files changed; both syntax checks clean. The one failure is `tests/js/summary-weekday-names.test.js` (the Punjabi name for Saturday), as before.
+
+**Owed on real systems for Recent recordings.**
+
+- [ ] **Home on Windows, macOS and Linux,** with an empty and with a filled library, in a wide window and in one under 900 px.
+- [ ] **During a real recording:** open, read, play and close a recording on Home; the recorder's controls stay where they are, and a transcript that finishes waits behind "Show transcript".
+- [ ] **A screen reader** through the list, the open recording, the "More actions" menu and the end of a transcription, which is said once.
+
+**Found in Recent recordings and not fixed.**
+
+- [ ] **A speaker name that is half typed when a transcription of that recording ends** is stored, but the page shows the old name until the recording is opened again. From before this group.
+- [ ] **A recording that waits for the start-up resume** says "Queued" with Cancel in its row, while the open recording says "No transcript yet." with Transcribe. Both work.
+- [ ] **A summary, or a retry from the export window, that ends during a capture** still reads the open recording once.
 
 **Gate of the History and error items (`2026-12-26`).** These are the facts row, the speaker colours, the player, the transcript that follows, the Stop button, the bundled face, the plain errors and the one name. Built on Windows; nothing here ran on macOS or Linux yet. Nothing that is stored changed, and no channel was added.
 
@@ -765,7 +785,7 @@ Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after
 
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
-- [ ] **v0.5.5** — [parity with the iPhone and iPad app](#v055--parity-with-the-iphone-and-ipad-app). Built on `2026-12-26` except **Recent recordings on Home**; the checks on real systems and the release are open.
+- [ ] **v0.5.5** — [parity with the iPhone and iPad app](#v055--parity-with-the-iphone-and-ipad-app). Built on `2026-12-26`; the checks on real systems and the release are open.
 - [ ] **v0.6.0** — private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
   - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released together with it. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
   - [ ] **Edit the text of a transcript.** Decided by the owner on `2026-12-26`. The original is kept and can be restored, and times, speakers and subtitles stay true.
