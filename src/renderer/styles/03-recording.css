@@ -257,10 +257,10 @@
     0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
-/* Recording = same crimson as the v2.9 Stop chrome. */
+/* Recording = dark on crimson, the same pair as the Stop rules in 10-visual-foundation.css. */
 .record-button.recording {
-  background: #b84c4c;
-  color: #fff;
+  background: var(--crimson);
+  color: var(--surface-0);
   box-shadow: none;
   animation: none;
 }
@@ -271,7 +271,7 @@
 
 .record-button.processing {
   background: var(--surface-3);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   border-color: var(--hairline);
   cursor: not-allowed;
 }

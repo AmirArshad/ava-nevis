@@ -230,7 +230,8 @@ select.device-select,
 }
 
 .record-button.recording {
-  background: #b84c4c;
+  color: var(--surface-0);
+  background: var(--crimson);
   border-color: var(--crimson);
   box-shadow: none;
   animation: none;
@@ -271,8 +272,8 @@ select.device-select,
 /* One fill for the whole split so Stop and the disclosure cannot drift. */
 .record-split-control .record-button.recording,
 .record-split-control:has(.record-button.recording) .record-mode-toggle {
-  color: #fff;
-  background: #b84c4c;
+  color: var(--surface-0);
+  background: var(--crimson);
   border-color: var(--crimson);
   box-shadow: none;
   animation: none;
@@ -280,12 +281,31 @@ select.device-select,
 }
 
 .record-split-control:has(.record-button.recording) .record-mode-toggle {
-  border-left-color: rgba(16, 18, 20, 0.22);
+  border-left-color: color-mix(in srgb, var(--surface-0) 24%, transparent);
+}
+
+/* The fill stays through hover and press: an edge inside the button answers instead. */
+.record-split-control .record-button.recording {
+  --stop-edge: 0px;
+  box-shadow: inset 0 0 0 var(--stop-edge) var(--surface-0);
+}
+
+.record-split-control .record-button.recording:hover:not(:disabled) {
+  --stop-edge: 1px;
+}
+
+.record-split-control .record-button.recording:active:not(:disabled) {
+  --stop-edge: 2px;
+}
+
+/* The page's focus rule replaces every shadow, so the edge is named here again beside the ring. */
+.record-split-control .record-button.recording:focus-visible {
+  box-shadow: inset 0 0 0 var(--stop-edge) var(--surface-0), var(--focus-ring) !important;
 }
 
 .record-split-control .record-button.processing,
 .record-split-control:has(.record-button.processing) .record-mode-toggle {
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   background: var(--surface-3);
   border-color: var(--hairline);
   box-shadow: none;
