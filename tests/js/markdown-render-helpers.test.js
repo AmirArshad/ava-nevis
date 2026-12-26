@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { hideLinks } = require('./fake-element-links');
 
 const {
   STRICT_DOMPURIFY_CONFIG,
@@ -16,6 +17,7 @@ function createMockDocument(fillTemplate = null) {
       this.nodeType = nodeType;
       this.parentNode = null;
       this.childNodes = [];
+      hideLinks(this);
     }
 
     appendChild(child) {

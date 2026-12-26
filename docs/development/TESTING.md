@@ -177,7 +177,9 @@ npm run test:all
 
 ### Memory limits
 
-`npm run test:js` runs at most four test files at once (fewer with fewer processors) and gives every Node process 2 GB of heap, also those that a test starts. A leak then ends as one failed file instead of a frozen computer. It matters most when a test fails: `assert.equal` on two fake page elements can make Node print the whole linked page, so write `assert.ok(a === b)` for page elements. `--test-concurrency` and `NODE_OPTIONS=--max-old-space-size=<MB>` override it. A bare `node --test` has neither limit, and memory outside the heap, such as buffers, is not limited. The Python tests run one after another.
+`npm run test:js` runs at most four test files at once (fewer with fewer processors) and gives every Node process 2 GB of heap, also those that a test starts. A leak then ends as one failed file instead of a frozen computer. `--test-concurrency` and `NODE_OPTIONS=--max-old-space-size=<MB>` override it. A bare `node --test` has neither limit, and memory outside the heap, such as buffers, is not limited. The Python tests run one after another.
+
+A fake page element that links to its parent and its children goes through `hideLinks` in `tests/js/fake-element-links.js`, as the shared page of `renderer-page-helpers.js` does. When an assertion fails, Node prints both values nearly without a depth limit, and with visible links that took gigabytes for one failed `assert.equal`. Prefer the shared page to a new fake.
 
 ### Temp files and local machine hygiene
 

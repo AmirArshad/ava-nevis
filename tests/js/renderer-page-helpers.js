@@ -7,6 +7,7 @@
  */
 
 const vm = require('node:vm');
+const { hideLinks } = require('./fake-element-links');
 const { listRendererScripts, readRendererFile } = require('./renderer-source-helpers');
 
 /** The start-up calls at the end of app.js begin here. */
@@ -145,9 +146,10 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
       click() { return element.fire('click'); },
     };
     element.attributes = attributes;
-    // A failing assertion prints the short outline and not every linked element.
+    // console.log prints the short outline. A failing assertion ignores it, so the links are hidden as well.
     Object.defineProperty(element, Symbol.for('nodejs.util.inspect.custom'), { value: () => outline(element) });
-    return makeTarget(element, () => (element.id ? `#${element.id}` : (element.name || `${tag}${element.className ? `.${element.className}` : ''}`)));
+    makeTarget(element, () => (element.id ? `#${element.id}` : (element.name || `${tag}${element.className ? `.${element.className}` : ''}`)));
+    return hideLinks(element);
   }
 
   Object.assign(document, {
@@ -155,7 +157,7 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
     createElement: (tag) => createElement(tag),
     createElementNS: (_, tag) => createElement(tag),
     createDocumentFragment: () => createElement('#fragment'),
-    createTextNode: (text) => ({ text: String(text), parentElement: null, remove() {} }),
+    createTextNode: (text) => hideLinks({ text: String(text), parentElement: null, remove() {} }),
     /** An element of index.html. Every id exists unless the test lists it as missing. */
     getElementById(id) {
       if (absent.has(id)) return null;
@@ -180,6 +182,7 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
   document.body = createElement('body');
   document.documentElement = createElement('html');
   document.activeElement = document.body;
+  hideLinks(document, ['body', 'documentElement', 'activeElement']);
   return { document, makeTarget, absent };
 }
 
@@ -226,6 +229,7 @@ function loadRendererPage({ electronAPI = {}, globals = {}, readScript = readRen
   fake.makeTarget(page, () => 'window');
   page.window = page;
   page.globalThis = page;
+  hideLinks(page, ['document', 'window', 'globalThis']);
   vm.createContext(page);
   for (const script of scripts) {
     let source = readScript(script);
@@ -253,4 +257,4 @@ const settle = () => new Promise((resolve) => { setImmediate(resolve); });
 /** A copy with this realm's prototypes, so that deepEqual compares values from the page. */
 const plain = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
 
-module.exports = { loadRendererPage, outline, plain, settle };
+module.exports = { createFakePage, loadRendererPage, outline, plain, settle };

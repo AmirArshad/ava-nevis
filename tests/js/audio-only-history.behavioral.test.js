@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+const { hideLinks } = require('./fake-element-links');
 const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
@@ -19,7 +20,7 @@ const settle = () => new Promise((resolve) => { setImmediate(resolve); });
 function createElement(tagName = 'p') {
   const attributes = new Map();
   const classes = new Set();
-  return {
+  return hideLinks({
     tagName,
     children: [],
     dataset: {},
@@ -47,7 +48,7 @@ function createElement(tagName = 'p') {
     get firstElementChild() { return this.children[0] || null; },
     contains: () => false,
     addEventListener() {},
-  };
+  });
 }
 
 const audioOnly = (id) => ({

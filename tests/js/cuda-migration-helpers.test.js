@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { hideLinks } = require('./fake-element-links');
 const path = require('node:path');
 const vm = require('node:vm');
 
@@ -1213,7 +1214,7 @@ function makeFakeElement(tagName = 'div', id = '') {
     focus() { if (el.ownerDocument) el.ownerDocument.activeElement = el; },
     scrollIntoView() { this.scrolledIntoView = true; },
   };
-  return el;
+  return hideLinks(el);
 }
 
 function createCudaMigrationRendererHarness(overrides = {}) {

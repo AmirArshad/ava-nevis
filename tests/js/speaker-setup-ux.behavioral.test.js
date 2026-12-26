@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const { hideLinks } = require('./fake-element-links');
 
 const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const { clearElement } = require('../../src/renderer/dom-helpers');
@@ -153,7 +154,7 @@ function makeFakeElement(tagName, id = '', registry = null) {
     scrollIntoView(opts) { el.scrolledIntoView.push(opts); },
   };
   if (id && registry) registry.set(id, el);
-  return el;
+  return hideLinks(el);
 }
 
 function createSpeakerSetupContext({

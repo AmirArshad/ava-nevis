@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
+const { hideLinks } = require('./fake-element-links');
 const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const downloadsHelpers = require('../../src/renderer/downloads-indicator-helpers');
 const {
@@ -691,7 +692,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
         focused = this;
       },
     };
-    return el;
+    return hideLinks(el);
   }
 
   const container = makeEl('div', 'downloads-indicator');
@@ -1257,7 +1258,7 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
       },
       focus() {},
     };
-    return el;
+    return hideLinks(el);
   }
 
   const container = makeEl('div', 'downloads-indicator');
