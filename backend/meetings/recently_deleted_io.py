@@ -7,6 +7,7 @@ followed in either folder.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -96,6 +97,14 @@ def check_root_dir(root: Path, *, must_exist: bool = False) -> Path:
     return root.resolve(strict=False)
 
 
+def recordings_root(recordings_dir: Path) -> Path:
+    """The real recordings folder. The user may have put a link in its place, to keep it on another disk."""
+    root = Path(recordings_dir).resolve(strict=False)
+    if not root.is_dir():
+        raise FileNotFoundError(f"Directory does not exist: {root}")
+    return root
+
+
 def safe_child_path(root: Path, relative_posix: str) -> Optional[Path]:
     """Resolve a relative POSIX path strictly inside ``root`` with no links in the chain."""
     if not isinstance(relative_posix, str) or not relative_posix or "\x00" in relative_posix:
@@ -179,6 +188,34 @@ def atomic_write_json(folder: Path, target: Path, data: Any) -> None:
                 pass
 
 
+def remove_unfinished_writes(*folders: Path) -> None:
+    """The temporary files of a copy or a save that was cut off. Needs the library lock."""
+    for folder in folders:
+        for path in (*folder.glob(".rd-copy.*.tmp"), *folder.glob(".rd.*.tmp")):
+            try:
+                if path.is_file() and not is_link(path):
+                    path.unlink()
+            except OSError:
+                pass  # The next scan tries again.
+
+
+def same_bytes(first: Path, second: Path) -> bool:
+    """Whether both are regular files with the same content. Raises when one cannot be read."""
+    if is_link(first) or is_link(second) or not first.is_file() or not second.is_file():
+        return False
+    return first.stat().st_size == second.stat().st_size and sha256_file(first) == sha256_file(second)
+
+
+def _move_to_another_disk(src: Path, dst: Path) -> None:
+    """A copy that is whole on disk, then the original goes. When that is refused, the copy goes instead."""
+    copy_file_durable(src, dst)
+    try:
+        src.unlink()
+    except OSError:
+        dst.unlink()
+        raise
+
+
 def copy_file_durable(src: Path, dst: Path) -> None:
     """Copy ``src`` to ``dst`` via a flushed temp file, never overwriting an existing ``dst``."""
     if is_link(src):
@@ -218,7 +255,10 @@ def rename_with_retry(
     retry_delay: float = RETRIES["retry_delay"],
     allow_overwrite: bool = False,
 ) -> None:
-    """Move ``src`` to ``dst`` with Windows-lock retries. Refuses to overwrite unless allowed."""
+    """Move ``src`` to ``dst`` with Windows-lock retries. Refuses to overwrite unless allowed.
+
+    Between two disks a rename is impossible: then the file is copied, and both are there for a moment.
+    """
     if not allow_overwrite and os.path.lexists(dst):
         raise FileExistsError(f"Target already exists: {dst}")
     time_mod = _time_mod()
@@ -227,7 +267,12 @@ def rename_with_retry(
             if allow_overwrite:
                 os.replace(src, dst)
             else:
-                os.rename(src, dst)
+                try:
+                    os.rename(src, dst)
+                except OSError as error:
+                    if error.errno != errno.EXDEV or not src.is_file():
+                        raise
+                    _move_to_another_disk(src, dst)
             return
         except PermissionError:
             if attempt < max_retries - 1:
