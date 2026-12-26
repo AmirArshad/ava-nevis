@@ -19,7 +19,7 @@ test('the row shows the date with its year, the length with hours, and the langu
 
 test('a language nobody identified says so, and a missing date or length leaves no gap', () => {
   for (const language of ['auto', 'und', '', undefined]) {
-    assert.deepEqual(facts({ date: 'x', duration: '', language }).items.map((item) => item.text), ['Language not identified']);
+    assert.deepEqual(facts({ date: 'x', duration: '', language }).items.map((item) => item.text), ['Language not recorded']);
   }
 });
 

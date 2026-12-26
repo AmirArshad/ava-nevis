@@ -62,7 +62,7 @@
       items: [
         { kind: 'date', text: day, title: day && formatDate(recording.date) },
         { kind: 'length', text: formatRecordingLength(recording.duration) },
-        { kind: 'language', text: resolveLanguageDisplayName(recording.language) || 'Language not identified' },
+        { kind: 'language', text: resolveLanguageDisplayName(recording.language) || 'Language not recorded' },
       ].filter((item) => item.text),
       engine: wasTranscribed ? buildEngineFacts(recording) : null,
     };

@@ -29,7 +29,7 @@ test('isMeetingTranscriptionRetryable only for failed or pending', () => {
   assert.equal(isMeetingTranscriptionRetryable(null), false);
 });
 
-const RETRY_OR_CHANGE = 'Retry this recording. If it fails again, choose another engine in Settings > Transcription.';
+const RETRY_OR_CHANGE = 'Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
 
 test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed', () => {
   assert.equal(
@@ -53,7 +53,7 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
 
 test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes into next steps', () => {
   const repair = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_ARTIFACT_INVALID' });
-  assert.match(repair, /^Transcription failed\. .*run Repair, then retry this recording\.$/);
+  assert.match(repair, /^Transcription failed\. .*run Repair, then transcribe this recording again\.$/);
   assert.doesNotMatch(repair, /PARAKEET_/);
   const gpu = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
   assert.match(gpu, /does not switch to CPU on its own/);
@@ -81,7 +81,7 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_OUT_OF_MEMORY' }),
-    'Transcription failed. Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.',
+    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then transcribe this recording again. Your recording is still saved, and any earlier transcript was kept.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage(null), '');
 });
@@ -93,7 +93,7 @@ test('what a recording stores of a failure comes out as a sentence with details,
     transcriptionError: 'Failed to read C:\\Users\\mina\\AppData\\recordings\\a.wav: broken',
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(code), {
-    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry this recording. If it fails again, choose another engine in Settings > Transcription.',
+    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.',
     details: 'QWEN3_ASR_PROCESS_FAILED',
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(raw), {

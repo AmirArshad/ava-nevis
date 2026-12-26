@@ -30,9 +30,9 @@
   const FAILED = 'The audio could not be played.';
   const SENTENCES = {
     AUDIO_NONE: `${FAILED} This recording has no audio.`,
-    AUDIO_BROKE_OFF: `${FAILED} Playback stopped with an error.`,
+    AUDIO_BROKE_OFF: 'Playback stopped unexpectedly.',
     AUDIO_UNREADABLE: `${FAILED} The file cannot be read as audio.`,
-    AUDIO_NOT_OPENED: `${FAILED} The file is missing or cannot be read as audio.`,
+    AUDIO_NOT_OPENED: `${FAILED} The file could not be opened. It may be missing, empty or open in another program.`,
   };
 
   function failureCode({ hasAudio, mediaError, playError }) {

@@ -72,9 +72,9 @@
   function renameReasonFor(error) {
     const lastLine = lastLineOf(error);
     if (/\[Errno 28\]|\[WinError 112\]/.test(lastLine)) return 'The disk is full. Free some space, then try again.';
-    if (/file lock .* could not be acquired/.test(lastLine)) return 'The library is busy. Wait a moment, then try again.';
+    if (/file lock .* could not be acquired/.test(lastLine)) return 'The list of recordings is busy. Wait a moment, then try again.';
     if (WINDOWS_LOCK_RE.test(lastLine) || /^PermissionError\b/.test(lastLine)) {
-      return 'The library file is open in another program or cannot be changed. Close other programs that use it, then try again.';
+      return 'The file with the list of recordings is open in another program or cannot be changed. Close other programs that use it, then try again.';
     }
     return 'Try again.';
   }

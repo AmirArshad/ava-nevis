@@ -32,7 +32,7 @@ const shown = (failure) => { const found = describePlaybackFailure({ hasAudio: t
 
 test('a file that did not open is not called missing, because the browser reports a locked or empty file alike', () => {
   const mediaError = { code: 4, message: 'MEDIA_ELEMENT_ERROR: Format error' };
-  const expected = [`${FAILED} The file is missing or cannot be read as audio.`, false];
+  const expected = [`${FAILED} The file could not be opened. It may be missing, empty or open in another program.`, false];
   assert.deepEqual(shown({ mediaError }), expected);
   assert.deepEqual(shown({ mediaError, playError: UNSUPPORTED }), expected, 'the element knows more than play()');
   assert.deepEqual(shown({ mediaError: { code: 4 } }), expected);
@@ -41,7 +41,7 @@ test('a file that did not open is not called missing, because the browser report
 
 test('a file that opened and is no audio says so, and playback that broke off says so', () => {
   assert.deepEqual(shown({ mediaError: { code: 4, message: 'PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed' } }), [`${FAILED} The file cannot be read as audio.`, false]);
-  for (const code of [2, 3]) assert.deepEqual(shown({ mediaError: { code, message: '' } }), [`${FAILED} Playback stopped with an error.`, false]);
+  for (const code of [2, 3]) assert.deepEqual(shown({ mediaError: { code, message: '' } }), ['Playback stopped unexpectedly.', false]);
 });
 
 test('a play that was refused can be tried again, and one that was called off is no failure', () => {

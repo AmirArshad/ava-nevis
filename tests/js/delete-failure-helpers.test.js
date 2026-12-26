@@ -76,9 +76,9 @@ const rename = (error, title = 'Budget review') => describeFailedRename({ title,
 test('a rename that the library did not take says what stood in the way', () => {
   const trace = 'Traceback (most recent call last):';
   for (const [last, reason] of [
-    ["PermissionError: [WinError 32] in use: 'C:\\\\r\\\\meetings.a.tmp' -> 'C:\\\\r\\\\meetings.json'", 'The library file is open in another program or cannot be changed. Close other programs that use it, then try again.'],
-    ["PermissionError: [Errno 13] Permission denied: '/r/meetings.a.tmp'", 'The library file is open in another program or cannot be changed. Close other programs that use it, then try again.'],
-    ["filelock._error.Timeout: The file lock '/r/meetings.lock' could not be acquired.", 'The library is busy. Wait a moment, then try again.'],
+    ["PermissionError: [WinError 32] in use: 'C:\\\\r\\\\meetings.a.tmp' -> 'C:\\\\r\\\\meetings.json'", 'The file with the list of recordings is open in another program or cannot be changed. Close other programs that use it, then try again.'],
+    ["PermissionError: [Errno 13] Permission denied: '/r/meetings.a.tmp'", 'The file with the list of recordings is open in another program or cannot be changed. Close other programs that use it, then try again.'],
+    ["filelock._error.Timeout: The file lock '/r/meetings.lock' could not be acquired.", 'The list of recordings is busy. Wait a moment, then try again.'],
     ['OSError: [Errno 28] No space left on device', 'The disk is full. Free some space, then try again.'],
     ['OSError: [WinError 112] There is not enough space on the disk', 'The disk is full. Free some space, then try again.'],
     ['ValueError: something else', 'Try again.'],

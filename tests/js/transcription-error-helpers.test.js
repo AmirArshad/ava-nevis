@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
 
-const GENERAL = 'Transcription failed. Retry this recording. If it fails again, choose another engine in Settings > Transcription.';
+const GENERAL = 'Transcription failed. Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
 
 /** Every engine code that main or Python gives to a job, a set-up or a removal. */
 const ENGINE_CODES = {
@@ -34,13 +34,13 @@ test('every engine code has a sentence without a code in it, and stays readable 
     }
   }
   for (const [code, sentence] of Object.entries(TRANSCRIPTION_ERROR_SENTENCES)) {
-    assert.doesNotMatch(sentence, /[A-Z]+_[A-Z]+|attempt|artifact|adapter|meeting/, code);
+    assert.doesNotMatch(sentence, /[A-Z]+_[A-Z]+|attempt|artifact|adapter|meeting|\bretry/i, code);
   }
 });
 
 test('damaged files say Repair, and a missing GPU never promises a change to the CPU', () => {
   for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
-    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then retry this recording\.$/);
+    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then transcribe this recording again\.$/);
   }
   for (const code of ['PARAKEET_GPU_UNAVAILABLE', 'QWEN3_ASR_GPU_UNAVAILABLE']) {
     assert.match(describeTranscriptionError(code).message, /does not switch to CPU on its own/);
@@ -53,7 +53,6 @@ test('a missing part of the Store app never says to uninstall, because that take
 
 test('a plain text of main that names the next step stays as it is', () => {
   for (const text of [
-    'Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.',
     'Set up Parakeet v3 in Settings > Transcription first.',
     'Qwen3-ASR does not support the requested language. This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription, then retry.',
   ]) {
@@ -64,8 +63,9 @@ test('a plain text of main that names the next step stays as it is', () => {
 
 test('a cancel, a second start and a recording that is gone are not called failed', () => {
   for (const [error, expected] of [
-    ['Cancelled by user', /^This transcription was cancelled\. The recording is still saved\./],
-    ['TRANSCRIPTION_CANCELLED', /^This transcription was cancelled\./],
+    // Nobody can tell for every cancel that the transcript from before is in place, so none says it.
+    ['Cancelled by user', /^This transcription was cancelled\. The recording is still saved\. Transcribe it again when you are ready\.$/],
+    ['TRANSCRIPTION_CANCELLED', /^This transcription was cancelled\. The recording is still saved\. Transcribe it again when you are ready\.$/],
     ['A transcription job is already in progress for this meeting.', /^This recording is already being transcribed\./],
     ['Meeting was deleted before transcription finished.', /^This recording was deleted/],
   ]) {
@@ -77,7 +77,8 @@ test('a cancel, a second start and a recording that is gone are not called faile
 });
 
 test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
-  assert.match(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message, /took longer than the time limit/);
+  assert.equal(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message,
+    'Transcription failed. Transcription took longer than the time limit and was stopped. Close other programs, then transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.');
   assert.equal(describeTranscriptionError('Meeting lookup timed out after 1 minute.').message, GENERAL);
 });
 
@@ -91,6 +92,20 @@ test('an unknown text gets the general next step, and its details name no user',
 test('the engine that would run is named where a sentence has a place for it', () => {
   assert.match(describeTranscriptionError('WHISPER_RETIRED', { runLabel: 'Parakeet v3' }).message, /with Parakeet v3 instead/);
   assert.match(describeTranscriptionError('WHISPER_RETIRED').message, /with a current transcription model instead/);
+});
+
+test('the stored text about too little memory is shown in the words of its code', () => {
+  // Main has this text in the library too, so it stays as it is written there.
+  const view = describeTranscriptionError('Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.');
+  assert.deepEqual([view.message, view.details], [
+    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then transcribe this recording again. Your recording is still saved, and any earlier transcript was kept.', '',
+  ]);
+  assert.equal(describeTranscriptionError('PARAKEET_OUT_OF_MEMORY').message, view.message);
+});
+
+test('a file that is gone says where to put it back', () => {
+  assert.equal(describeTranscriptionError('Audio file was not found.').message,
+    'Transcription failed. The audio file for this recording was not found. If you moved it, put it back in the recordings folder, then transcribe this recording again.');
 });
 
 test('the stored text about names that changed during the run is shown with the name of the button', () => {

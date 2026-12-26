@@ -122,7 +122,7 @@ test('a file that does not open gives a sentence in place of the controls, for t
   view.open('a.opus', 0);
   view.button.focus();
   view.audio.fail(NO_FILE);
-  assert.equal(view.line(), `${FAILED} The file is missing or cannot be read as audio.`);
+  assert.equal(view.line(), `${FAILED} The file could not be opened. It may be missing, empty or open in another program.`);
   assert.equal(view.controls.hidden, true);
   assert.equal(view.document.activeElement.className, 'cap-message', 'the keyboard is not lost with the button');
   view.open('b.opus');
@@ -134,7 +134,7 @@ test('an error while it plays stops the clock and shows its sentence', async () 
   view.open();
   await view.press();
   view.audio.fail({ code: 3, message: 'PIPELINE_ERROR_DECODE' });
-  assert.deepEqual([view.line(), view.name(), view.playback().playing], [`${FAILED} Playback stopped with an error.`, 'Play', false]);
+  assert.deepEqual([view.line(), view.controls.hidden, view.name(), view.playback().playing], ['Playback stopped unexpectedly.', true, 'Play', false]);
   view.audio.currentTime = 9;
   view.frame();
   assert.equal(view.byId('cap-current').textContent, '0:00');
