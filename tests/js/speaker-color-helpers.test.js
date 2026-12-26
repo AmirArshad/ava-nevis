@@ -142,7 +142,7 @@ test('every colour of a name is readable where it stands, also in a cited part, 
   assert.deepEqual([...values(NAME, 'background|background-color')], ['transparent']);
   assert.deepEqual([...values(NAME, 'opacity|filter')], []);
   const colors = values(NAME, 'color');
-  assert.deepEqual([...colors].sort(), ['var(--accent-strong)', 'var(--emerald)', 'var(--sky)', 'var(--text-secondary)']);
+  assert.deepEqual([...colors].sort(), ['var(--accent-strong)', 'var(--emerald)', 'var(--speaker-blue)', 'var(--text-secondary)']);
   // A name has no fill of its own: it stands on the pane, or on the tint that a cited part lays over it.
   const [cited] = values(/\.history-transcript-segment\.is-citation-highlight\s*$/, 'background');
   const share = Number(/^rgba\(var\(--accent-rgb\), ([\d.]+)\)$/.exec(cited)[1]);

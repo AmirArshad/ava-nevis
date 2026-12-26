@@ -91,6 +91,8 @@
 
   --sky: #a8b0c8;
   --sky-rgb: 168, 176, 200;
+  /* The first speaker: deeper than --sky, which is too near to the grey of the text around the name. */
+  --speaker-blue: #6f9be0;
 
   /* ---- Geometry ---- */
   --r-xs: 4px;
