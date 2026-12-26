@@ -418,7 +418,7 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
   assert.equal(byId['summary-profile-select'].disabled, false);
 });
 
-test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate default entries', () => {
+test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate default entries', async () => {
   function makeControl(tag) {
     return { tag, hidden: false, disabled: false, textContent: '', value: '', children: [], add(o) { this.children.push(o); }, replaceChildren(...items) { this.children = [...items]; } };
   }
@@ -476,6 +476,22 @@ test('renderChatModelChoice implements 0/1/2+ usable model UX without duplicate 
   assert.deepEqual(els['chat-model-select'].children.map((o) => [o.text, o.value]), [
     ['Qwen3.5 9B · Main', ''],
     ['Gemma 4 E4B', 'b'],
+  ]);
+
+  // A change that fails is told in plain words, by the function that keeps the raw text behind Details.
+  const failures = [];
+  const failure = new Error("Error invoking remote method 'chat-thread-update-model': Error: EBUSY: C:\\Users\\Someone\\threads.json");
+  ctx.showChatFailure = (error, sentence) => failures.push([error, sentence]);
+  ctx.window = { electronAPI: { updateChatThreadModel: async () => { throw failure; } } };
+  ctx.chatState.activeThread = { id: 't', modelId: null };
+  els['chat-model-select'].value = 'b';
+  await els['chat-model-select'].onchange();
+  ctx.chatState.activeThread = { id: 't', modelId: 'removed' };
+  ctx.renderChatModelChoice();
+  await new Promise(setImmediate);
+  assert.deepEqual(failures, [
+    [failure, 'The model could not be changed. Try again.'],
+    [failure, 'The model of this chat could not be changed. Choose one in Chat.'],
   ]);
 });
 

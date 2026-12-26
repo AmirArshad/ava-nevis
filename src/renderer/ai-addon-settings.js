@@ -470,7 +470,7 @@ function renderChatModelChoice() {
           );
           renderChatOnboardingAndComposer();
         }
-      }).catch((error) => showAppToast(`Could not reset the removed model: ${error.message}`, 'error'))
+      }).catch((error) => showChatFailure(error, 'The model of this chat could not be changed. Choose one in Chat.'))
         .finally(() => { chatState.resettingRemovedModelThreadId = null; });
     } else if (!thread) chatState.pendingModelId = nextModelId;
     saved = nextModelId || '';
@@ -531,7 +531,7 @@ function renderChatModelChoice() {
         else chatState.activeThread.modelId = modelId;
       } else chatState.pendingModelId = modelId;
       renderChatOnboardingAndComposer();
-    } catch (error) { showAppToast(`Could not change model: ${error.message}`, 'error'); renderChatModelChoice(); }
+    } catch (error) { showChatFailure(error, 'The model could not be changed. Try again.'); renderChatModelChoice(); }
   };
 }
 
