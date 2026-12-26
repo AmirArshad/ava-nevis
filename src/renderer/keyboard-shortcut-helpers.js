@@ -14,6 +14,8 @@
     'start-recording',
     'stop-recording',
     'focus-history-search',
+    'previous-segment',
+    'next-segment',
   ];
 
   function isMacPlatform(platform) {
@@ -38,6 +40,10 @@
         return `${mod}+Shift+S`;
       case 'focus-history-search':
         return `${mod}+F`;
+      case 'previous-segment':
+        return `${mac ? 'Option' : 'Alt'}+Up`;
+      case 'next-segment':
+        return `${mac ? 'Option' : 'Alt'}+Down`;
       default:
         return '';
     }
@@ -61,6 +67,10 @@
         return `${mod}+Shift+S`;
       case 'focus-history-search':
         return `${mod}+F`;
+      case 'previous-segment':
+        return 'Alt+ArrowUp';
+      case 'next-segment':
+        return 'Alt+ArrowDown';
       default:
         return '';
     }
@@ -75,6 +85,8 @@
       { action: 'start-recording', label: 'Start recording (Mic + Desktop)', display: getKeyboardShortcutDisplay('start-recording', { platform }) },
       { action: 'stop-recording', label: 'Stop and save recording', display: getKeyboardShortcutDisplay('stop-recording', { platform }) },
       { action: 'focus-history-search', label: 'Search recordings', display: getKeyboardShortcutDisplay('focus-history-search', { platform }) },
+      { action: 'previous-segment', label: 'Previous segment', display: getKeyboardShortcutDisplay('previous-segment', { platform }) },
+      { action: 'next-segment', label: 'Next segment', display: getKeyboardShortcutDisplay('next-segment', { platform }) },
     ];
   }
 
@@ -159,6 +171,10 @@
       return null;
     }
     const code = normalizeShortcutKey(event);
+    if (code === 'ArrowUp' || code === 'ArrowDown') {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+      return code === 'ArrowUp' ? 'previous-segment' : 'next-segment';
+    }
     const navigation = /^(Digit|Numpad)[1-4]$/.test(code);
     const isFind = code === 'KeyF';
     if (!hasExactShortcutModifiers(event, { platform, navigation, ...(isFind ? { requireShift: false } : {}) })) {

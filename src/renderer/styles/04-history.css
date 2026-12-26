@@ -457,6 +457,21 @@
   border-color: var(--hairline);
 }
 
+/* Stands in the row of the tabs, over the line below them: its height and margins add up to nothing. */
+.follow-playback-btn {
+  position: relative;
+  align-self: flex-end;
+  flex: none;
+  box-sizing: border-box;
+  height: 26px;
+  margin: -32px 24px 6px;
+  color: var(--accent-strong);
+}
+
+.follow-playback-btn[hidden] {
+  display: none;
+}
+
 .history-detail-panels {
   flex: 1;
   display: flex;
@@ -818,6 +833,30 @@
 
 .cap-track:focus-visible .cap-track-rail {
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.cap-step-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.cap-step-btn:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
+.cap-step-btn:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .custom-audio-player .cap-speed {

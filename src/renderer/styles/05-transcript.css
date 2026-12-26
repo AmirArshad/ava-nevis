@@ -241,6 +241,11 @@
   padding: 0 0 18px;
   margin-bottom: 18px;
   border-bottom: 1px solid var(--hairline-soft);
+  /* Three hours are thousands of segments. Only the ones in sight are laid out, or each change of the spoken one
+     would lay out all of them. The clip margin leaves room for the focus ring. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 72px;
+  overflow-clip-margin: 6px;
 }
 
 .history-transcript-segment:last-child {
@@ -339,6 +344,25 @@
   border-radius: 50%;
   background: currentColor;
   vertical-align: 1px;
+}
+
+/* The spoken segment has a filled time with a triangle. The left edge belongs to citations, the marked words to search. */
+.history-transcript-segment[aria-current="true"] button.history-transcript-timestamp {
+  color: var(--surface-0);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.history-transcript-segment[aria-current="true"] .history-transcript-timestamp::before {
+  content: '';
+  flex: none;
+  margin-inline-end: 6px;
+  border-block: 4px solid transparent;
+  border-inline-start: 6px solid currentColor;
+}
+
+.history-transcript-segment.is-played .history-transcript-text {
+  color: var(--text-secondary);
 }
 
 button.history-transcript-speaker {

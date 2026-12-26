@@ -45,6 +45,8 @@ function seekMeetingAudio(targetSeconds, { player, afterSeek } = {}) {
     if (!player && typeof window.__syncCustomAudioPlayer === 'function') {
       window.__syncCustomAudioPlayer();
     }
+    // Samples and a player that is put back have something to do after the seek. The rest is the person's own.
+    if (!afterSeek) window.__transcriptFollow?.moved(clamped);
     afterSeek?.();
   };
 
@@ -300,6 +302,7 @@ function clearHistorySpeakers() {
   stopSpeakerPreview?.();
   historySpeakers?.controller.abort();
   historySpeakers = null;
+  if (typeof window !== 'undefined') window.__transcriptFollow?.drop();
   const bar = document.getElementById('history-speaker-bar');
   if (bar) bar.hidden = true;
 }
@@ -487,6 +490,7 @@ function renderHistoryTranscriptMarkdown(
   }
 
   const fragment = document.createDocumentFragment();
+  const drawn = [];
   segments.forEach((segment) => {
     const segmentDiv = document.createElement('div');
     segmentDiv.className = 'history-transcript-segment';
@@ -542,8 +546,10 @@ function renderHistoryTranscriptMarkdown(
 
     segmentDiv.append(meta, text);
     fragment.appendChild(segmentDiv);
+    drawn.push({ startSec, node: segmentDiv });
   });
   transcriptEl.appendChild(fragment);
+  window.__transcriptFollow?.draw(drawn);
 }
 
 function setupDiarizationEvents() {

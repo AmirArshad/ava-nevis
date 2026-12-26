@@ -35,10 +35,10 @@ function makeEvent(overrides = {}) {
   };
 }
 
-test('bindings expose seven fixed actions with platform modifiers', () => {
+test('bindings expose nine fixed actions with platform modifiers', () => {
   assert.deepEqual(
     [...ACTIONS].sort(),
-    ['focus-history-search', 'goto-chat', 'goto-history', 'goto-record', 'goto-settings', 'start-recording', 'stop-recording'].sort(),
+    ['focus-history-search', 'goto-chat', 'goto-history', 'goto-record', 'goto-settings', 'next-segment', 'previous-segment', 'start-recording', 'stop-recording'].sort(),
   );
   assert.equal(getKeyboardShortcutDisplay('goto-record', { platform: 'win32' }), 'Ctrl+Shift+1');
   assert.equal(getKeyboardShortcutDisplay('goto-chat', { platform: 'win32' }), 'Ctrl+Shift+3');
@@ -61,7 +61,8 @@ test('bindings expose seven fixed actions with platform modifiers', () => {
   assert.doesNotMatch(getKeyboardShortcutAria('start-recording', { platform: 'win32' }), /Ctrl/);
   assert.doesNotMatch(getKeyboardShortcutAria('start-recording', { platform: 'darwin' }), /Command/);
   const bindings = getKeyboardShortcutBindings({ platform: 'win32' });
-  assert.equal(bindings.length, 7);
+  assert.equal(bindings.length, 9);
+  assert.deepEqual(bindings.slice(-2).map(({ label, display }) => [label, display]), [['Previous segment', 'Alt+Up'], ['Next segment', 'Alt+Down']]);
   const searchBinding = bindings.find((b) => b.action === 'focus-history-search');
   assert.deepEqual(searchBinding, {
     action: 'focus-history-search',
@@ -83,6 +84,19 @@ test('command matching requires the exact platform modifier', () => {
   assert.equal(resolveKeyboardShortcutAction(makeEvent({ code: 'KeyR', ctrlKey: true, shiftKey: true, altKey: true }), { platform: 'win32' }), null);
   assert.equal(hasExactShortcutModifiers(makeEvent({ ctrlKey: true, shiftKey: true }), { platform: 'win32' }), true);
   assert.equal(hasExactShortcutModifiers(makeEvent({ ctrlKey: true, shiftKey: true, altKey: true }), { platform: 'win32' }), false);
+});
+
+test('Alt with an arrow steps through the segments on every system, and only without another key', () => {
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    const resolve = (overrides) => resolveKeyboardShortcutAction(makeEvent({ altKey: true, ...overrides }), { platform });
+    assert.equal(resolve({ code: 'ArrowUp' }), 'previous-segment');
+    assert.equal(resolve({ key: 'ArrowDown' }), 'next-segment');
+    for (const other of [{ altKey: false }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }]) assert.equal(resolve({ code: 'ArrowUp', ...other }), null);
+  }
+  assert.equal(getKeyboardShortcutDisplay('previous-segment', { platform: 'darwin' }), 'Option+Up');
+  assert.equal(getKeyboardShortcutDisplay('next-segment', { platform: 'linux' }), 'Alt+Down');
+  assert.equal(getKeyboardShortcutAria('previous-segment', { platform: 'darwin' }), 'Alt+ArrowUp');
+  assert.equal(getKeyboardShortcutAria('next-segment', { platform: 'win32' }), 'Alt+ArrowDown');
 });
 
 test('command matching rejects repeats, composition, handled events, and AltGraph', () => {

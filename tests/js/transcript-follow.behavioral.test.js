@@ -1,0 +1,439 @@
+'use strict';
+
+/** The transcript that follows the player, over the page's own scripts. The transcript box shows 300 px, a segment is 100 px high. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
+
+const at = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+/** Segments of ten seconds, the first at 0:10. */
+const timed = (count) => Array.from({ length: count }, (_, i) => `**[${at(i * 10 + 10)} - ${at(i * 10 + 20)}]** **Speaker ${(i % 2) + 1}:**\nPart ${i}.\n`).join('\n');
+
+async function open({ transcript = timed(12), reducedMotion = false } = {}) {
+  const frames = [];
+  const scrolls = [];
+  const stored = ['m1', 'm2'].map((id) => ({
+    id, title: id, date: '2026-12-14T12:00:00.000Z', duration: '2:10', audioPath: `${id}.opus`, transcriptionStatus: 'completed', transcript,
+    transcriptionResult: { attemptId: id }, ai: { diarization: { status: 'ready', speakerNames: {} } },
+  }));
+  const selection = { isCollapsed: true, anchorNode: null, focusNode: null };
+  const view = loadRendererPage({
+    electronAPI: { getMeeting: async (id) => ({ ...stored.find((meeting) => meeting.id === id) }), buildFileUrl: (path) => `file:///${path}` },
+    globals: {
+      innerHeight: 800,
+      requestAnimationFrame: (run) => frames.push(run), cancelAnimationFrame() { frames.length = 0; }, getSelection: () => selection,
+      Event: class { constructor(type) { this.type = type; } },
+    },
+  });
+  const { page, byId, document } = view;
+  document.dispatchEvent = () => true;
+  const matchMedia = page.matchMedia;
+  page.matchMedia = (query) => Object.assign(matchMedia(query), { matches: reducedMotion && query.includes('reduced-motion') });
+  const audio = byId('audio-player');
+  Object.defineProperty(audio, 'src', { get: () => audio.getAttribute('src') || '', set: (value) => audio.setAttribute('src', value) });
+  const empty = () => ({ paused: true, ended: false, error: null, currentTime: 0, duration: 600, readyState: 1, playbackRate: 1 });
+  Object.assign(audio, empty(), {
+    defaultPlaybackRate: 1,
+    load() { Object.assign(audio, empty()); },
+    async play() { Object.assign(audio, { paused: false, ended: false }); audio.fire('play'); audio.fire('playing'); },
+    pause() { if (!audio.paused) { audio.paused = true; audio.fire('pause'); } },
+  });
+  const box = byId('meeting-transcript');
+  const segments = () => box.querySelectorAll('.history-transcript-segment');
+  Object.assign(box, {
+    clientHeight: 300, scrollTop: 0,
+    getBoundingClientRect: () => ({ top: 50, bottom: 350, height: 300 }),
+    scrollTo: ({ top, behavior }) => { box.scrollTop = top; scrolls.push([top, behavior]); },
+  });
+  Object.defineProperty(box, 'scrollHeight', { get: () => segments().length * 100 });
+  const layOut = () => segments().forEach((segment, index) => {
+    segment.getBoundingClientRect = () => ({ top: 50 + index * 100 - box.scrollTop, bottom: 150 + index * 100 - box.scrollTop, height: 100 });
+  });
+  byId('history-detail-tabs').className = 'history-detail-tabs';
+  view.set({ meetings: stored.map(({ transcript: _, ...meeting }) => meeting) });
+  document.querySelector('#history-tab').classList.add('active');
+  byId('record-mode-menu').hidden = true;
+  page.setupCustomAudioPlayer();
+  const select = async (id) => { await page.selectMeeting(id); await settle(); layOut(); };
+  await select('m1');
+  const button = (name) => byId('custom-audio-player').querySelectorAll('button').find((item) => item.getAttribute('aria-label') === name);
+  const follow = page.__transcriptFollow.button;
+  return {
+    ...view, audio, box, segments, scrolls, selection, select, stored, layOut, follow,
+    previous: button('Previous segment'), next: button('Next segment'),
+    press: async () => { byId('cap-play-btn').click(); await settle(); },
+    /** The recording plays on to this second. */
+    play(seconds) { audio.currentTime = seconds; frames.splice(0).forEach((run) => run()); },
+    current: () => segments().flatMap((segment, index) => (segment.getAttribute('aria-current') === 'true' ? [index] : [])),
+    played: () => segments().flatMap((segment, index) => (segment.classList.contains('is-played') ? [index] : [])),
+    key: (key, init = {}) => document.fire('keydown', { key, code: key, altKey: true, target: document.body, ...init }),
+    async sample(startSec = 80) {
+      const { row } = page.buildSpeakerRow('history-speaker', { speaker: 'Speaker 1', excerpt: '', startSec, endSec: startSec + 6 }, {}, audio, undefined);
+      const preview = row.querySelector('.speaker-preview');
+      preview.click();
+      await settle();
+      return preview;
+    },
+  };
+}
+
+test('playing marks the spoken segment and what was played, and nothing before the first word or before Play', async () => {
+  const view = await open();
+  assert.deepEqual([view.current(), view.played()], [[], []]);
+  await view.press();
+  view.play(3);
+  assert.deepEqual([view.current(), view.played()], [[], []]);
+  view.play(10);
+  assert.deepEqual([view.current(), view.played()], [[0], []]);
+  view.play(41);
+  assert.deepEqual([view.current(), view.played()], [[3], [0, 1, 2]]);
+  view.play(500);
+  assert.deepEqual(view.current(), [11], 'after the last segment, until the file ends');
+  view.audio.currentTime = 20;
+  view.byId('cap-track').fire('keydown', { key: 'ArrowRight' });
+  assert.deepEqual([view.current(), view.played()], [[1], [0]], 'back again');
+  await view.press();
+  assert.deepEqual(view.current(), [1], 'paused');
+});
+
+test('a frame in the same segment touches no segment and measures nothing', async () => {
+  const view = await open();
+  await view.press();
+  view.play(21);
+  const refuse = () => { throw new Error('touched'); };
+  view.box.getBoundingClientRect = refuse;
+  for (const segment of view.segments()) Object.assign(segment, { setAttribute: refuse, removeAttribute: refuse, getBoundingClientRect: refuse, classList: { add: refuse, remove: refuse, toggle: refuse, contains: segment.classList.contains } });
+  for (let seconds = 21; seconds < 30; seconds += 0.5) view.play(seconds);
+  assert.deepEqual(view.current(), [1]);
+});
+
+test('the next segment changes only the two that changed', async () => {
+  const view = await open();
+  await view.press();
+  view.play(31);
+  const touched = new Set();
+  view.segments().forEach((segment, index) => {
+    for (const [holder, names] of [[segment, ['setAttribute', 'removeAttribute']], [segment.classList, ['add', 'remove', 'toggle']]]) {
+      for (const name of names) { const real = holder[name]; holder[name] = (...args) => { touched.add(index); return real(...args); }; }
+    }
+  });
+  view.play(41);
+  assert.deepEqual([[...touched].sort(), view.current(), view.played()], [[2, 3], [3], [0, 1, 2]]);
+});
+
+test('the spoken segment is brought a third down the box, and only when it is out of sight', async () => {
+  const view = await open();
+  await view.press();
+  for (const seconds of [10, 20, 30]) view.play(seconds);
+  assert.deepEqual(view.scrolls, []);
+  view.play(40);
+  assert.deepEqual(view.scrolls, [[200, 'smooth']]);
+  view.play(50);
+  assert.equal(view.scrolls.length, 1);
+  view.play(120);
+  assert.deepEqual(view.scrolls[1], [900, 'auto'], 'a long way is not travelled past the eyes');
+});
+
+/** Segments far away count as 70 px until they were in sight for a frame, as the browser does with parts it did not lay out. */
+function guessHeights(view) {
+  let known = false;
+  view.segments().forEach((segment, index) => {
+    const top = () => 50 + index * (known ? 100 : 70) - view.box.scrollTop;
+    segment.getBoundingClientRect = () => ({ top: top(), bottom: top() + 100, height: 100 });
+  });
+  return () => { known = true; };
+}
+
+test('after a long way the place is measured again, because heights out of sight are guesses', async () => {
+  const view = await open({ transcript: timed(40) });
+  await view.press();
+  const layOut = guessHeights(view);
+  view.play(300);
+  assert.deepEqual(view.scrolls, [[29 * 70 - 100, 'auto']]);
+  layOut();
+  view.play(301);
+  assert.deepEqual(view.scrolls.slice(1), [[29 * 100 - 100, 'auto']]);
+  view.play(302);
+  view.play(303);
+  assert.equal(view.scrolls.length, 2, 'once it is right it is left alone');
+});
+
+test('the second look does not take the page back from someone who scrolls at that moment', async () => {
+  const view = await open({ transcript: timed(40) });
+  await view.press();
+  const layOut = guessHeights(view);
+  view.play(300);
+  view.box.fire('wheel', { deltaY: 40 });
+  layOut();
+  view.play(301);
+  assert.equal(view.scrolls.length, 1);
+});
+
+test('a citation far away is jumped to and centred again after the first frame', async () => {
+  const view = await open({ transcript: timed(40) });
+  const calls = [];
+  view.segments().forEach((segment, index) => {
+    segment.scrollIntoView = ({ behavior, block }) => { calls.push([index, behavior, block]); view.box.scrollTop = index * 100 - 100; };
+  });
+  await view.page.openMeetingAtTimestamp('m1', 303);
+  for (let frame = 0; frame < 8; frame += 1) view.play(303);
+  assert.deepEqual(calls, Array(6).fill([29, 'auto', 'center']));
+  await view.page.openMeetingAtTimestamp('m1', 283);
+  assert.deepEqual(calls.at(-1), [27, 'smooth', 'center'], 'a short way is travelled');
+});
+
+test('with reduced motion it jumps', async () => {
+  const view = await open({ reducedMotion: true });
+  await view.press();
+  view.play(40);
+  assert.deepEqual(view.scrolls, [[200, 'auto']]);
+});
+
+const AWAY = {
+  wheel: (view) => view.box.fire('wheel', { deltaY: 40 }),
+  touch: (view) => view.box.fire('touchmove'),
+  'a page key': (view) => view.document.fire('keydown', { key: 'PageDown', target: view.box }),
+  'an arrow on a time': (view) => view.document.fire('keydown', { key: 'ArrowDown', target: view.box.querySelector('.history-transcript-timestamp') }),
+  'the scrollbar': (view) => { view.box.fire('mousedown', { target: view.box, button: 0 }); view.box.fire('scroll'); },
+  'the middle button': (view) => view.box.fire('mousedown', { target: view.segments()[0], button: 1 }),
+};
+
+test('whoever scrolls away is left alone until "Follow playback" or the next Play', async () => {
+  for (const [way, leave] of Object.entries(AWAY)) {
+    const view = await open();
+    await view.press();
+    view.play(10);
+    assert.equal(view.follow.hidden, true);
+    leave(view);
+    assert.equal(view.follow.hidden, false, way);
+    view.play(90);
+    assert.deepEqual([view.scrolls, view.current()], [[], [8]], way);
+    view.follow.focus();
+    view.follow.click();
+    assert.deepEqual([view.scrolls.length, view.follow.hidden], [1, true], way);
+    assert.equal(view.document.activeElement.id, 'history-transcript-tab-btn', 'the keyboard is not lost with the button');
+    leave(view);
+    view.play(110);
+    await view.press();
+    await view.press();
+    view.play(111);
+    assert.deepEqual([view.scrolls.length, view.follow.hidden], [2, true], `${way}, Play`);
+  }
+});
+
+test('its own scrolling, a press without scrolling and other keys do not count as scrolling away', async () => {
+  const view = await open();
+  await view.press();
+  view.play(40);
+  view.box.fire('scroll');
+  view.box.fire('mousedown', { target: view.box, button: 0 });
+  view.page.fire('mouseup');
+  view.box.fire('scroll');
+  view.box.fire('wheel', { deltaY: 0 });
+  view.box.fire('wheel', { deltaY: 40, ctrlKey: true });
+  view.document.fire('keydown', { key: ' ', target: view.box.querySelector('.history-transcript-timestamp') });
+  view.document.fire('keydown', { key: 'ArrowDown', target: view.byId('cap-track') });
+  view.document.fire('keydown', { key: 'PageDown', target: view.byId('meeting-list') });
+  assert.equal(view.follow.hidden, true);
+  view.play(90);
+  assert.equal(view.scrolls.length, 2);
+});
+
+test('it does not scroll while text is selected, a name is edited or the keyboard is on something it would take away', async () => {
+  const guards = {
+    selection: { set: (view) => Object.assign(view.selection, { isCollapsed: false, anchorNode: view.segments()[1] }), end: (view) => Object.assign(view.selection, { isCollapsed: true }) },
+    name: { set: (view) => view.run('historySpeakers').fields.get('Speaker 1').focus(), end: (view) => view.byId('cap-play-btn').focus() },
+    focus: {
+      set(view) {
+        const chip = view.segments()[0].querySelector('.history-transcript-timestamp');
+        chip.matches = (selector) => selector === ':focus-visible';
+        chip.getBoundingClientRect = () => view.segments()[0].getBoundingClientRect();
+        chip.focus();
+      },
+      end: (view) => view.byId('cap-play-btn').focus(),
+    },
+  };
+  for (const [name, guard] of Object.entries(guards)) {
+    const view = await open();
+    await view.press();
+    view.play(10);
+    guard.set(view);
+    view.play(60);
+    assert.deepEqual([view.scrolls, view.current()], [[], [5]], name);
+    guard.end(view);
+    view.play(61);
+    assert.deepEqual(view.scrolls, [], `${name}: not at once`);
+    view.play(70);
+    assert.equal(view.scrolls.length, 1, `${name}: with the next segment`);
+  }
+});
+
+test('a time that was clicked with the mouse keeps the focus and does not hold the page', async () => {
+  const view = await open();
+  const chip = view.segments()[0].querySelector('.history-transcript-timestamp');
+  chip.matches = () => false;
+  chip.focus();
+  chip.click();
+  assert.deepEqual(view.current(), [0], 'also before Play');
+  await view.press();
+  view.play(60);
+  assert.equal(view.scrolls.length, 1);
+});
+
+test('a citation wins: it is not pulled away, and following is off afterwards', async () => {
+  const view = await open();
+  await view.press();
+  view.play(10);
+  let centred = null;
+  view.segments().forEach((segment, index) => { segment.scrollIntoView = () => { centred = index; }; });
+  await view.page.openMeetingAtTimestamp('m1', 103);
+  assert.deepEqual([centred, view.current(), view.scrolls, view.follow.hidden], [9, [9], [], false]);
+  assert.equal(view.segments()[9].classList.contains('is-citation-highlight'), true);
+  view.play(115);
+  assert.deepEqual([view.scrolls, view.current()], [[], [10]]);
+  assert.equal(view.segments()[9].classList.contains('is-citation-highlight'), true, 'the citation keeps its own mark');
+});
+
+test('a voice sample marks nothing, scrolls nothing and does not turn following on', async () => {
+  const view = await open();
+  let preview = await view.sample();
+  view.play(82);
+  preview.click();
+  view.audio.fire('seeked');
+  assert.deepEqual([view.current(), view.follow.hidden], [[], true]);
+
+  await view.press();
+  view.play(25);
+  view.box.fire('wheel', { deltaY: 40 });
+  preview = await view.sample(90);
+  view.play(92);
+  assert.deepEqual([view.current(), view.follow.hidden], [[1], false], 'while it plays');
+  preview.click();
+  view.audio.fire('seeked');
+  assert.deepEqual([view.current(), view.scrolls], [[1], []], 'and after it');
+  view.next.click();
+  assert.deepEqual([view.current(), view.audio.currentTime], [[2], 30], 'a step goes on from the recording');
+  await view.sample(90);
+  Object.assign(view.audio, { paused: true, ended: true });
+  view.audio.fire('ended');
+  assert.deepEqual(view.current(), [2], 'a sample that reached the end of the file');
+});
+
+test('the end of the recording clears the marks and leaves the page where it is', async () => {
+  const view = await open();
+  await view.press();
+  view.play(120);
+  const { length } = view.scrolls;
+  Object.assign(view.audio, { paused: true, ended: true });
+  view.audio.fire('ended');
+  assert.deepEqual([view.current(), view.played(), view.scrolls.length, view.follow.hidden, view.audio.currentTime], [[], [], length, true, 0]);
+});
+
+test('the marks stay when the same transcript is drawn again, and go with another recording', async () => {
+  const view = await open();
+  await view.press();
+  view.play(35);
+  const [old] = view.segments();
+  await view.page.refreshMeetingDetails('m1');
+  await settle();
+  view.layOut();
+  assert.notEqual(view.segments()[0], old);
+  assert.deepEqual([view.current(), view.played(), view.scrolls], [[2], [0, 1], []]);
+  view.box.fire('wheel', { deltaY: 40 });
+  await view.select('m2');
+  assert.deepEqual([view.current(), view.played(), view.follow.hidden], [[], [], true]);
+});
+
+test('marks go when the player lets go of the file, and the steps work again after a failed delete', async () => {
+  const view = await open();
+  await view.press();
+  view.play(35);
+  view.page.setMeetingAudioSource(null);
+  assert.deepEqual([view.current(), view.next.disabled], [[], true]);
+  view.page.setMeetingAudioSource('m1.opus');
+  assert.equal(view.next.disabled, false);
+  view.next.click();
+  assert.deepEqual(view.current(), [0]);
+});
+
+test('Next and Previous go from segment to segment and bring it into sight', async () => {
+  const view = await open();
+  assert.deepEqual([view.previous.disabled, view.next.disabled, view.previous.getAttribute('aria-disabled')], [false, false, 'true']);
+  assert.deepEqual([view.previous.title, view.next.title], ['Previous segment (Alt+Up)', 'Next segment (Alt+Down)']);
+  view.next.click();
+  assert.deepEqual([view.current(), view.audio.currentTime, view.audio.paused], [[0], 10, true]);
+  await view.press();
+  view.play(33);
+  view.previous.click();
+  assert.equal(view.audio.currentTime, 30, 'more than two seconds in');
+  view.previous.click();
+  assert.equal(view.audio.currentTime, 20);
+  view.box.fire('wheel', { deltaY: 40 });
+  view.audio.currentTime = 95;
+  view.play(95);
+  view.next.click();
+  assert.deepEqual([view.audio.currentTime, view.current(), view.scrolls.length, view.follow.hidden], [100, [9], 1, true]);
+  view.play(121);
+  assert.equal(view.next.getAttribute('aria-disabled'), 'true');
+  view.next.click();
+  assert.equal(view.audio.currentTime, 121);
+});
+
+test('steps pass through segments that start together, and a segment without a time is passed over', async () => {
+  const view = await open({ transcript: '**[00:05 - 00:05]**\nOne.\n\n**[00:05 - 00:08]**\nTwo.\n\n**Mina:** No time.\n\n**[00:20 - 00:22]**\nThree.\n' });
+  const steps = [];
+  for (let step = 0; step < 3; step += 1) { view.next.click(); steps.push([view.current()[0], view.audio.currentTime]); }
+  assert.deepEqual(steps, [[0, 5], [1, 5], [3, 20]]);
+  view.previous.click();
+  view.previous.click();
+  assert.deepEqual(view.current(), [0]);
+  await view.press();
+  view.play(21);
+  assert.deepEqual([view.current(), view.played()], [[3], [0, 1]], 'the one without a time is never called played');
+});
+
+test('a transcript without times has no marks, no steps and no "Follow playback"', async () => {
+  const view = await open({ transcript: '**Speaker 1:** One.\n\n**Speaker 2:** Two.\n' });
+  assert.deepEqual([view.previous.disabled, view.next.disabled], [true, true]);
+  await view.press();
+  view.play(5);
+  view.box.fire('wheel', { deltaY: 40 });
+  assert.equal(view.key('ArrowDown').defaultPrevented, false);
+  assert.deepEqual([view.current(), view.follow.hidden, view.audio.currentTime], [[], true, 5]);
+});
+
+test('Alt+Up and Alt+Down step only in an open recording and outside of fields and dialogs', async () => {
+  const view = await open();
+  assert.equal(view.key('ArrowDown').defaultPrevented, true);
+  assert.equal(view.audio.currentTime, 10);
+  view.key('ArrowDown');
+  view.key('ArrowUp');
+  assert.equal(view.audio.currentTime, 10);
+  const field = view.document.createElement('input');
+  const ignored = {
+    'in a field': () => view.key('ArrowDown', { target: field }),
+    'with another key': () => view.key('ArrowDown', { ctrlKey: true }),
+    'without Alt': () => view.key('ArrowDown', { altKey: false }),
+    'after another handler': () => view.key('ArrowDown', { defaultPrevented: true }),
+    'over a dialog': () => { const real = view.page.isKeyboardShortcutDialogOpen; view.page.isKeyboardShortcutDialogOpen = () => true; view.key('ArrowDown'); view.page.isKeyboardShortcutDialogOpen = real; },
+    'on another tab': () => { const tab = view.document.querySelector('#history-tab'); tab.classList.remove('active'); view.key('ArrowDown'); tab.classList.add('active'); },
+  };
+  for (const [name, press] of Object.entries(ignored)) { press(); assert.equal(view.audio.currentTime, 10, name); }
+  const slider = view.byId('cap-track');
+  assert.equal(slider.fire('keydown', { key: 'ArrowUp', altKey: true }).defaultPrevented, false, 'the slider leaves Alt+Up alone');
+  slider.fire('keydown', { key: 'ArrowUp', altKey: false });
+  assert.equal(view.audio.currentTime, 15);
+});
+
+test('a window that comes back shows the right segment at once', async () => {
+  const view = await open();
+  await view.press();
+  view.play(10);
+  view.document.hidden = true;
+  view.document.fire('visibilitychange');
+  view.audio.currentTime = 90;
+  view.document.hidden = false;
+  view.document.fire('visibilitychange');
+  assert.deepEqual([view.current(), view.scrolls.length], [[8], 1]);
+});

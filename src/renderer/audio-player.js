@@ -102,6 +102,7 @@ function setupCustomAudioPlayer() {
     const seconds = Math.floor(cur);
     const step = playingOn && document.activeElement === track ? 10 : 1;
     if (Math.abs(seconds - Number(lastAriaValueNow)) >= step) sayPosition(seconds);
+    window.__transcriptFollow?.progress();
   };
 
   // ---- Smooth, frame-driven progress (avoids the stuttery 4Hz `timeupdate` event) ----
@@ -148,6 +149,7 @@ function setupCustomAudioPlayer() {
   audio.addEventListener('durationchange', updateDuration);
   audio.addEventListener('play', () => {
     showPlaying(true);
+    window.__transcriptFollow.played();
     startTicking();
   });
   audio.addEventListener('playing', failureLine.clear);
@@ -166,6 +168,7 @@ function setupCustomAudioPlayer() {
   audio.addEventListener('ended', () => {
     showPlaying(false);
     stopTicking();
+    if (!isSamplePlaying()) window.__transcriptFollow.ended();
     audio.currentTime = 0;
     updateProgress();
   });
@@ -190,14 +193,18 @@ function setupCustomAudioPlayer() {
 
   // Seeking (click + drag on the track)
   let scrubbing = false;
+  const seekTo = (seconds) => {
+    audio.currentTime = Math.max(0, Math.min(audio.duration, seconds));
+    updateProgress();
+    if (!isSamplePlaying()) window.__transcriptFollow.moved(audio.currentTime);
+  };
   const seekFromEvent = (e) => {
     const rect = track.getBoundingClientRect();
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
     const ratio = rect.width > 0 ? x / rect.width : 0;
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
-      audio.currentTime = ratio * audio.duration;
-      updateProgress();
+      seekTo(ratio * audio.duration);
     } else {
       // Allow visual feedback even before metadata loads
       fill.style.width = `${ratio * 100}%`;
@@ -207,14 +214,12 @@ function setupCustomAudioPlayer() {
 
   const seekBySeconds = (deltaSeconds) => {
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + deltaSeconds));
-    updateProgress();
+    seekTo(audio.currentTime + deltaSeconds);
   };
 
   const seekToRatio = (ratio) => {
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-    audio.currentTime = Math.max(0, Math.min(1, ratio)) * audio.duration;
-    updateProgress();
+    seekTo(ratio * audio.duration);
   };
 
   const beginScrub = (e) => {
@@ -251,6 +256,7 @@ function setupCustomAudioPlayer() {
   window.addEventListener('touchcancel', endScrub);
 
   track.addEventListener('keydown', (e) => {
+    if (e.altKey) return; // Alt+Up and Alt+Down step through the segments.
     switch (e.key) {
       case 'ArrowLeft':
       case 'ArrowDown':
@@ -315,5 +321,7 @@ function setupCustomAudioPlayer() {
     track.setAttribute('aria-valuenow', '0');
     track.setAttribute('aria-valuemax', '0');
     track.setAttribute('aria-valuetext', formatSpokenPosition(0));
+    window.__transcriptFollow.reset();
   };
+  setupTranscriptFollow(audio, controls, playBtn, currentEl);
 }

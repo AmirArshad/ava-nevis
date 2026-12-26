@@ -1,0 +1,230 @@
+// The transcript follows the recording: it marks what is being spoken and was played, keeps it in sight, and steps from segment to segment.
+
+const FOLLOW_SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
+
+function buildSegmentStepButton(action, label, path) {
+  const platform = getRendererPlatform();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'cap-step-btn';
+  button.title = `${label} (${getKeyboardShortcutDisplay(action, { platform })})`;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-keyshortcuts', getKeyboardShortcutAria(action, { platform }));
+  button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>`;
+  return button;
+}
+
+let transcriptJump = 0;
+
+/**
+ * Jumps with `move`, and again after each of the next five frames: segments out of sight are not laid out, so their
+ * heights are guesses until the page has been there for about three. A newer jump, or a person who scrolls, ends it.
+ */
+function jumpInTranscript(move) {
+  const jump = transcriptJump += 1;
+  const again = (left) => {
+    move();
+    if (left) requestAnimationFrame(() => { if (jump === transcriptJump) again(left - 1); });
+  };
+  again(5);
+}
+
+/** Centres a segment that was asked for. This one may move the page as well, which scrolls itself in a narrow window. */
+function centreTranscriptSegment(node) {
+  const far = Math.abs(node.getBoundingClientRect().top) > window.innerHeight * 2;
+  const move = (behavior) => node.scrollIntoView({ behavior, block: 'center' });
+  if (far) jumpInTranscript(() => move('auto'));
+  else move(getPreferredScrollBehavior());
+}
+
+/**
+ * Moves the transcript's own box, never the page, so that `node` is a third down. Does nothing when all of it is in
+ * sight. `mayMove` gets the distance and can refuse. A long way is a jump, so that it is not travelled past the eyes.
+ */
+function scrollTranscriptTo(box, node, mayMove) {
+  if (!box.clientHeight || box.scrollHeight <= box.clientHeight) return;
+  const frame = box.getBoundingClientRect();
+  const place = node.getBoundingClientRect();
+  if (place.top >= frame.top && place.bottom <= frame.bottom) return;
+  const distance = place.top - frame.top - box.clientHeight / 3;
+  if (!mayMove(distance, frame)) return;
+  if (Math.abs(distance) <= box.clientHeight * 2) {
+    transcriptJump += 1;
+    box.scrollTo({ top: box.scrollTop + distance, behavior: getPreferredScrollBehavior() });
+    return;
+  }
+  jumpInTranscript(() => {
+    const off = node.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;
+    const top = Math.min(Math.max(box.scrollTop + off, 0), box.scrollHeight - box.clientHeight);
+    if (Math.abs(top - box.scrollTop) > 1) box.scrollTo({ top, behavior: 'auto' });
+  });
+}
+
+/** The person is busy in the transcript: text is selected, a name is edited, or the keyboard is on something that would leave. */
+function holdsTranscriptStill(box, distance, frame) {
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && (box.contains(selection.anchorNode) || box.contains(selection.focusNode))) return true;
+  const focused = document.activeElement;
+  if (!focused) return false;
+  if (document.getElementById('history-speaker-rows').contains(focused)) return true;
+  // Only the keyboard: a time that was clicked keeps the focus too, and playing on from it must not hold the page.
+  if (focused === box || !box.contains(focused) || !focused.matches(':focus-visible')) return false;
+  const { top, bottom } = focused.getBoundingClientRect();
+  return top - distance < frame.top || bottom - distance > frame.bottom;
+}
+
+/**
+ * `window.__transcriptFollow` is told what happens to the recording: `progress` with every frame, `moved` when the
+ * person seeks, `played`, `ended`, and `reset` with another file. A voice sample plays through the same element and
+ * is none of these. `draw` and `drop` say which segments are on the page.
+ */
+function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
+  const { buildTimeline, segmentAt, stepFrom } = window.transcriptFollowHelpers;
+  const box = document.getElementById('meeting-transcript');
+  const tabs = document.querySelector('.history-detail-tabs');
+  const NOTHING = buildTimeline([]);
+
+  let timeline = NOTHING;
+  let current = -1;
+  let chosen = -1; // The segment that was stepped to, among those that start together.
+  let seconds = null; // The recording's own position. A sample does not move it.
+  let following = false;
+  let offered = false; // The person scrolled away from the followed segment.
+  let due = ''; // Bring the segment into sight although it stays the same: after 'play', or 'asked' for by the person.
+
+  const previous = buildSegmentStepButton('previous-segment', 'Previous segment', 'M6 5h2v14H6zM19 5v14L9 12z');
+  const next = buildSegmentStepButton('next-segment', 'Next segment', 'M16 5h2v14h-2zM5 5v14l10-7z');
+  controls.insertBefore(previous, playButton);
+  controls.insertBefore(next, timeLabel);
+  // Next to the tab list and not in it, because a tab list holds only tabs.
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-small follow-playback-btn';
+  button.textContent = 'Follow playback';
+  tabs.parentElement?.insertBefore(button, tabs.nextElementSibling);
+
+  const showControls = () => {
+    button.hidden = !offered || current === -1;
+    for (const step of [previous, next]) step.disabled = !timeline.segments.length || !audio.src;
+    previous.setAttribute('aria-disabled', String(current === -1));
+    next.setAttribute('aria-disabled', String(current === timeline.segments.length - 1));
+  };
+
+  /** Changes only the segments between the old place and the new one. */
+  const mark = (index) => {
+    const { segments } = timeline;
+    const [before, after] = [Math.max(current, 0), Math.max(index, 0)];
+    segments[current]?.node.removeAttribute('aria-current');
+    for (let at = Math.min(before, after); at < Math.max(before, after); at += 1) segments[at].node.classList.toggle('is-played', at < after);
+    segments[index]?.node.setAttribute('aria-current', 'true');
+    current = index;
+    showControls();
+  };
+
+  const place = (position, { scroll = true } = {}) => {
+    seconds = position;
+    const index = segmentAt(timeline.starts, position, chosen);
+    if (index !== chosen) chosen = -1;
+    if (index === current && !due) return;
+    const asked = due === 'asked';
+    due = '';
+    // Measured before the marks change, so that no style has to be worked out twice.
+    if (scroll && following && index !== -1) {
+      scrollTranscriptTo(box, timeline.segments[index].node, (distance, frame) => asked || !holdsTranscriptStill(box, distance, frame));
+    }
+    if (index !== current) mark(index);
+  };
+
+  const follow = (why) => {
+    following = true;
+    offered = false;
+    due = why;
+    showControls();
+  };
+  const leave = () => {
+    transcriptJump += 1;
+    if (!following || box.scrollHeight <= box.clientHeight) return;
+    following = false;
+    offered = true;
+    showControls();
+  };
+  const reset = () => {
+    following = false;
+    offered = false;
+    due = '';
+    chosen = -1;
+    seconds = null;
+    mark(-1);
+  };
+  const step = (direction) => {
+    const index = stepFrom(timeline.starts, current, seconds, direction);
+    if (index === -1) return;
+    chosen = index;
+    follow('asked');
+    seekMeetingAudio(timeline.starts[index]);
+  };
+
+  previous.addEventListener('click', () => step(-1));
+  next.addEventListener('click', () => step(1));
+  button.addEventListener('click', () => {
+    if (activeHistoryDetailTab !== 'transcript') activateHistoryDetailTab('transcript');
+    const hadFocus = document.activeElement === button;
+    follow('asked');
+    place(seconds);
+    if (hadFocus) document.getElementById('history-transcript-tab-btn').focus({ preventScroll: true });
+  });
+
+  // Only what a person does counts as scrolling away. The scrolling of this script sets off "scroll" events too, but no
+  // wheel, touch or key, and no scroll while the mouse is held on the box, which is how a scrollbar is dragged.
+  let pressed = false;
+  box.addEventListener('wheel', (event) => { if (event.deltaY && !event.ctrlKey) leave(); }, { passive: true });
+  box.addEventListener('touchmove', leave, { passive: true });
+  box.addEventListener('mousedown', (event) => {
+    pressed = event.target === box;
+    if (event.button === 1) leave();
+  });
+  box.addEventListener('scroll', () => { if (pressed) leave(); }, { passive: true });
+  window.addEventListener('mouseup', () => { pressed = false; });
+  // The release of a scrollbar is not reported.
+  window.addEventListener('mousemove', (event) => { if (!event.buttons) pressed = false; });
+
+  document.addEventListener('keydown', (event) => {
+    const inTranscript = box.contains(event.target) || event.target === document.body;
+    if (inTranscript && FOLLOW_SCROLL_KEYS.has(event.key) && !event.altKey && !event.defaultPrevented
+      && !(event.key === ' ' && event.target.tagName === 'BUTTON')) leave();
+
+    const direction = { 'previous-segment': -1, 'next-segment': 1 }[resolveKeyboardShortcutAction(event, { platform: getRendererPlatform() })];
+    if (!direction || next.disabled || currentMeetingId === null || !document.querySelector('#history-tab').classList.contains('active')) return;
+    if (shouldSuppressKeyboardShortcut(event, { isDialogOpen: isKeyboardShortcutDialogOpen() })) return;
+    event.preventDefault();
+    step(direction);
+  });
+
+  showControls();
+  window.__transcriptFollow = {
+    button,
+    /** Runs with every frame while something plays. Within one segment it only looks up the time. */
+    progress() {
+      const playback = window.__getRecordingPlayback();
+      if (playback.playing) place(playback.seconds);
+    },
+    played() { if (window.__getRecordingPlayback().playing) follow('play'); },
+    moved: (position) => place(position),
+    ended: reset,
+    reset,
+    leave,
+    drop() {
+      timeline = NOTHING;
+      current = -1;
+      chosen = -1;
+      showControls();
+    },
+    /** `segments` are `{ startSec, node }` in the order of the page. The marks of the same recording come back. */
+    draw(segments) {
+      timeline = buildTimeline(segments);
+      current = -1;
+      if (seconds !== null) place(seconds, { scroll: false });
+      showControls();
+    },
+  };
+}

@@ -61,8 +61,9 @@ function highlightTranscriptSegmentAtTime(startSec) {
   }
 
   const matchedNode = descriptors[matchIdx].node;
+  window.__transcriptFollow?.leave(); // The place that was asked for stays in sight.
   matchedNode.classList.add('is-citation-highlight');
-  matchedNode.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'center' });
+  centreTranscriptSegment(matchedNode);
   activeCitationHighlightTimer = setTimeout(() => {
     matchedNode.classList.remove('is-citation-highlight');
     activeCitationHighlightTimer = null;
