@@ -1,0 +1,86 @@
+'use strict';
+
+/** A summary that cannot be made or saved says why in plain words. The raw text is in the log and behind Details. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
+
+const PREFIX = 'Couldn’t create the summary. Your transcript is unchanged.';
+const GENERAL = `${PREFIX} Try again.`;
+const fromMain = (text) => new Error(`Error invoking remote method 'generate-summary': Error: ${text}`);
+const PYTHON = 'Traceback (most recent call last):\n  File "C:\\Users\\Robin\\AvaNevis\\backend\\summaries\\generate.py", line 9\nRuntimeError: boom';
+const SHOWN_PYTHON = 'Traceback (most recent call last):\n  File "~\\AvaNevis\\backend\\summaries\\generate.py", line 9\nRuntimeError: boom';
+
+/** The recording 1 is open and its summary tab can be asked for a summary. */
+function open({ saved = '', generate = async () => ({}), status, getMeeting } = {}) {
+  const said = { toasts: [], log: [] };
+  const ready = {
+    summaryLibrary: null,
+    features: { summary: { setupComplete: true, status: 'ready', languagePolicy: { languages: ['en'], names: { en: 'English' } } } },
+  };
+  const { page, byId, set } = loadRendererPage({
+    electronAPI: {
+      getAiAddonStatus: status || (async () => ready),
+      getMeeting: getMeeting || (async () => ({ id: '1', transcript: 'Hello.', summary: saved })),
+      generateSummary: async () => generate(),
+    },
+  });
+  page.showAppToast = (message, variant, _time, more) => { said.toasts.push([variant, message, more?.details || '']); return () => {}; };
+  page.addLog = (message) => { said.log.push(message); };
+  page.hashSummaryTranscript = async () => 'sha256:0';
+  page.prepareRecordingSummary = async () => ({ summaryLanguage: 'en', summaryLanguageSource: 'chosen', template: 'other' });
+  set({ currentMeetingId: '1' });
+  const panel = () => byId('meeting-summary');
+  return {
+    page, said,
+    async generate() { await page.generateSummaryForMeeting('1'); await settle(); },
+    sentence: () => panel().querySelector('.placeholder')?.textContent,
+    details: () => panel().querySelector('.error-details-text')?.textContent ?? null,
+  };
+}
+
+test('an unknown failure says that the transcript is unchanged, and keeps the raw text behind Details', async () => {
+  const view = open({ generate: () => { throw fromMain(PYTHON); } });
+  await view.generate();
+  assert.equal(view.sentence(), GENERAL);
+  assert.equal(view.details(), SHOWN_PYTHON);
+  assert.ok(view.said.log.includes(`${GENERAL} (${SHOWN_PYTHON})`));
+});
+
+test('a full disk, a denied file and a missing file have their sentence', async () => {
+  for (const [raw, rest] of [
+    ['[Errno 28] No space left on device', 'The disk is full. Free some space, then try again.'],
+    ["[WinError 32] in use: 'a'", 'A file could not be opened. Close other programs that may use it, then try again.'],
+    ["ENOENT: no such file or directory, open 'a'", 'A file that the summary needs was not found. Repair this model in Settings > AI Add-ons, then try again.'],
+  ]) {
+    const view = open({ generate: () => { throw fromMain(raw); } });
+    await view.generate();
+    assert.deepEqual([view.sentence(), view.details()], [`${PREFIX} ${rest}`, raw]);
+  }
+});
+
+test('what main refuses in plain words stays in those words', async () => {
+  const refusal = 'No speech was found in this recording, so there is nothing to summarize.';
+  const view = open({ generate: () => { throw fromMain(refusal); } });
+  await view.generate();
+  assert.deepEqual([view.sentence(), view.details()], [`${PREFIX} ${refusal}`, null]);
+});
+
+test('with a saved summary on the screen the reason is a message with the raw text behind Details', async () => {
+  const view = open({ saved: 'Two decisions.', generate: () => { throw fromMain(PYTHON); } });
+  await view.generate();
+  assert.deepEqual(view.said.toasts, [['error', GENERAL, SHOWN_PYTHON]]);
+});
+
+test('a summary that is not started because the setup cannot be read says so', async () => {
+  const view = open({ status: async () => { throw new Error("Error invoking remote method 'get-ai-addon-status': Error: boom"); } });
+  await view.generate();
+  assert.deepEqual(view.said.toasts, [['error', 'The summary was not started. Try again.', 'boom']]);
+});
+
+test('a Save that cannot read the recording says that the summary was not saved', async () => {
+  const view = open({ getMeeting: async () => { throw new Error("Error invoking remote method 'get-meeting': Error: boom"); } });
+  await view.page.saveMeetingSummaryToFile();
+  assert.deepEqual(view.said.toasts, [['error', 'The summary could not be saved. Try again, or copy it instead.', 'boom']]);
+});

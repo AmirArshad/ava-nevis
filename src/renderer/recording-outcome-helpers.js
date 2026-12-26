@@ -19,7 +19,7 @@
     root.transcriptionEngineHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingOutcomeHelpers(
-  { describeError },
+  { describeError, fileFaultTexts },
   { formatElapsedDuration },
   { isParakeetStatusKnown, shouldShowPreRecordParakeetPrompt },
   { isAudioOnlyMeeting },
@@ -36,14 +36,6 @@
     ['ENOSPC', 'Storage is full.'],
   ]);
 
-  /** A fault of the computer, by the number that Python or the system gives it. Only the last line counts. */
-  const lastLine = (numbers) => new RegExp(`(?:${numbers})[^\\r\\n]*\\s*$`);
-  const SYSTEM_FAULTS = [
-    [lastLine(String.raw`\[Errno 28\]|\[WinError 112\]|^ENOSPC\b`), 'full'],
-    [lastLine(String.raw`\[Errno (?:1|13|16)\]|\[WinError (?:5|32|33)\]|^(?:EACCES|EPERM|EBUSY)\b`), 'denied'],
-    [lastLine(String.raw`\[Errno 2\]|\[WinError [23]\]|^ENOENT\b`), 'missing'],
-  ];
-  const faultTexts = (sentences) => SYSTEM_FAULTS.map(([pattern, fault]) => [pattern, sentences[fault]]);
   const STOP_FAULTS = {
     full: 'Storage is full.',
     denied: 'A file could not be saved. It may be open in another program or protected.',
@@ -151,7 +143,7 @@
    */
   function describeRecordingReason(failure) {
     const { known, message, details } = describeError(failure, {
-      sentences: Object.fromEntries(FAILURE_REASONS), texts: [...faultTexts(STOP_FAULTS), ...STOP_TEXTS],
+      sentences: Object.fromEntries(FAILURE_REASONS), texts: [...fileFaultTexts(STOP_FAULTS), ...STOP_TEXTS],
     });
     return { reason: known ? message : '', details };
   }
@@ -184,7 +176,7 @@
       return { message: `Recording did not start. ${failure.message}`, details: '', needsPermission: false };
     }
     const cause = String(failure?.reason || '');
-    const fault = describeError(failure?.message || '', { texts: faultTexts(START_FAULTS) });
+    const fault = describeError(failure?.message || '', { texts: fileFaultTexts(START_FAULTS) });
     const sentence = fault.known ? fault.message : getStartSentence(cause, hostFamily);
     return {
       message: sentence ? `Recording did not start. ${sentence}` : START_UNKNOWN,

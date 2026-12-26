@@ -648,7 +648,7 @@ test('summary messages hide the mismatch banner and restoring a summary refreshe
   assert.deepEqual(updates, [[null, 'Saved summary'], [meeting, 'Saved summary']]);
   assert.deepEqual(toasts, []);
   await context.restoreCurrentHistorySummary(meeting.id, 'Failed', { isError: true, showTab: false });
-  assert.deepEqual(toasts, [['Failed', 'error', 8000]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(toasts)), [['Failed', 'error', 8000, { details: '' }]]);
 });
 
 test('language captions use readable names without an add-on snapshot', () => {

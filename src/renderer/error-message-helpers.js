@@ -20,6 +20,17 @@
   const WINDOWS_HOME_RE = /\b[A-Za-z]:[\\/]+Users[\\/]+(?:[^\\/"'<>|:*?\r\n]+(?=[\\/])|[^\\/\s"'<>|:*?]+)/gi;
   const UNIX_HOME_RE = /(?<![\w.-])(?:\/mnt\/[a-z])?\/(?:Users|home)\/(?:[^/"'\r\n:]+(?=\/)|[^/\s"':]+)/g;
 
+  /** A fault of the computer, by the number that Python or the system gives it. Only the last line counts. */
+  const lastLine = (numbers) => new RegExp(`(?:${numbers})[^\\r\\n]*\\s*$`);
+  const FILE_FAULTS = [
+    [lastLine(String.raw`\[Errno 28\]|\[WinError 112\]|^ENOSPC\b`), 'full'],
+    [lastLine(String.raw`\[Errno (?:1|13|16)\]|\[WinError (?:5|32|33)\]|^(?:EACCES|EPERM|EBUSY)\b`), 'denied'],
+    [lastLine(String.raw`\[Errno 2\]|\[WinError [23]\]|^ENOENT\b`), 'missing'],
+  ];
+
+  /** The `texts` for a full disk, a denied file and a missing file, in the words of the place: `{ full, denied, missing }`. */
+  const fileFaultTexts = (sentences) => FILE_FAULTS.map(([pattern, fault]) => [pattern, sentences[fault]]);
+
   // Electron wraps errors from main in its own prefix, which callers may have put mid-sentence.
   function stripIpcErrorPrefix(message) {
     return String(message || '')
@@ -80,6 +91,7 @@
     GENERAL_ERROR_SENTENCE,
     describeError,
     errorCodeOf,
+    fileFaultTexts,
     rawErrorText,
     removePrivatePaths,
     stripIpcErrorPrefix,

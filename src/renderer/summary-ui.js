@@ -2,6 +2,39 @@
 
 let summaryGenerationCancelling = false;
 
+const SUMMARY_UNCHANGED = 'Couldn’t create the summary. Your transcript is unchanged.';
+const SUMMARY_FILE_FAULTS = {
+  full: 'The disk is full. Free some space, then try again.',
+  denied: 'A file could not be opened. Close other programs that may use it, then try again.',
+  missing: 'A file that the summary needs was not found. Repair this model in Settings > AI Add-ons, then try again.',
+};
+/** What main refuses in words for a person, which stay. */
+const SUMMARY_REFUSALS = [
+  [/^AvaNevis could not confirm that the previous local model released memory/],
+  [/^Could not create a temporary folder for this summary/],
+  [/^No speech was found in this recording/],
+  [/^Summaries & Chat setup is not ready/],
+  [/^Summary generation is already running/],
+  [/^The recording’s language changed/],
+  [/^The selected summary model is unavailable/],
+  [/^The transcript changed, or the summary didn’t match/],
+  [/^The transcription of this recording has not finished/],
+  [/^This model can’t write a summary in that language/],
+  [/^Cannot generate a summary while the app is quitting/],
+  [/^Meeting transcript is not available/, 'This recording has no transcript to summarize.'],
+  [/^Summaries & Chat on Linux need an NVIDIA GPU/, 'Summaries & Chat on Linux need an NVIDIA GPU with a driver that supports CUDA 13.'],
+  [/^Choose an installed model/, 'Choose an installed model in Settings > AI Add-ons.'],
+];
+
+function describeSummaryFailure(error) {
+  const { message, known, details } = window.errorMessageHelpers.describeError(error, {
+    texts: [...window.errorMessageHelpers.fileFaultTexts(SUMMARY_FILE_FAULTS), ...SUMMARY_REFUSALS],
+    fallback: 'Try again.',
+  });
+  // A refusal that stays in its own words is all there is to know.
+  return { message: `${SUMMARY_UNCHANGED} ${message}`, details: known && message === details ? '' : details };
+}
+
 function showSummaryMessage(message, isError = false) {
   updateSummaryTagMismatchBanner(null);
   const summaryEl = document.getElementById('meeting-summary');
@@ -15,7 +48,7 @@ function showSummaryMessage(message, isError = false) {
   updateSummaryActionState();
 }
 
-async function restoreCurrentHistorySummary(meetingId, message, { isError = false, showTab = true } = {}) {
+async function restoreCurrentHistorySummary(meetingId, message, { isError = false, showTab = true, details = '' } = {}) {
   if (!meetingId || !meetingIdsEqual(currentMeetingId, meetingId)) {
     return;
   }
@@ -31,9 +64,11 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
   if (fullMeeting?.summary) {
     renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
     // The saved summary stays on screen, so say why a new one was not made.
-    if (isError) showAppToast(message, 'error', 8000);
+    if (isError) showAppToast(message, 'error', 8000, { details });
   } else {
     showSummaryMessage(message, isError);
+    const disclosure = createErrorDetails(details);
+    if (disclosure) document.getElementById('meeting-summary')?.appendChild(disclosure);
   }
   updateSummaryTagMismatchBanner(fullMeeting);
   if (showTab) activateHistoryDetailTab('summary');
@@ -553,7 +588,9 @@ async function generateSummaryForMeeting(meetingId) {
     await historySpeakers?.flushPendingSaves();
     aiStatus = await window.electronAPI.getAiAddonStatus();
   } catch (error) {
-    addLog(`Summaries & Chat setup status unavailable: ${error.message}`, 'error');
+    showSummaryActionError(window.errorMessageHelpers.describeError(error, {
+      texts: window.errorMessageHelpers.fileFaultTexts(SUMMARY_FILE_FAULTS), fallback: 'The summary was not started. Try again.',
+    }));
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
     updateSummaryGenerationButtons();
@@ -673,9 +710,9 @@ async function generateSummaryForMeeting(meetingId) {
       return;
     }
 
-    const message = `Couldn’t create the summary. Your transcript is unchanged. ${stripIpcErrorPrefix(error.message)}`;
-    addLog(message, 'error');
-    await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: true });
+    const { message, details } = describeSummaryFailure(error);
+    addLog(joinErrorDetails(message, details), 'error');
+    await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: true, details });
   } finally {
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
@@ -730,7 +767,7 @@ async function saveMeetingSummaryToFile() {
     meeting = await window.electronAPI.getMeeting(meetingId);
   } catch (err) {
     console.error('Failed to load summary for save:', err);
-    addLog(`Failed to load summary: ${err.message}`, 'error');
+    showSummaryActionError(describeSaveFailure(err, 'The summary could not be saved. Try again, or copy it instead.'));
     return;
   }
 
