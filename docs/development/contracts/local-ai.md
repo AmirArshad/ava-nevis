@@ -657,6 +657,23 @@ deleted recording and a run that is already going are not called a failure. A se
 that an earlier transcript was kept only where the stored failure proves it: a cancel does
 not, because two paths store it without that proof.
 
+Only the text of an error crosses from main to the page; the code stays on the recording. So
+after a failed Transcribe again the page reads the recording again
+(`withStoredFailureCode` in `src/renderer/transcript-export.js`) and takes the stored code
+only when the recording is `failed` with another `attemptId` than before the press: a refusal
+that stored nothing never gets the reason of an older attempt. The texts that main throws have
+their rows too, and `tests/js/transcription-error-helpers.test.js` reads the text and code
+pairs out of main's source and pins their number, so a new or changed text in main fails
+there until a row fits it. The scan does not see a text or code that comes from a constant,
+a variable or a function, an error without a code, or what Python prints.
+
+A GPU that could not be used is explained for the computer at hand (`platform`, from
+`inferRendererHostFamily`): on Windows and Linux the sentence names the NVIDIA driver and
+CUDA 13, for Qwen3-ASR with Settings > GPU Acceleration; on a Mac it names neither NVIDIA,
+a driver nor a CPU option. A sentence names a control only if that control is there in every
+state in which the sentence can appear: the Parakeet card can stand as "Ready" after such a
+failure, and its "Check setup" is hidden once a check failed.
+
 Stored failure texts and the notes inside transcript files keep the words they were written
 with ("Select Retry to try again.", "Use Retry transcription in AvaNevis History…",
 "Parakeet ran out of memory. …"). `backend/meetings/scan_import.py` recognises the notes by
