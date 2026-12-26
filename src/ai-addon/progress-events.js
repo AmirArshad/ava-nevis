@@ -18,7 +18,7 @@ function hideLocalPaths(text, privateRoots = []) {
 
 function sanitizeProgressMessage(message) {
   return hideLocalPaths(redactSensitiveText(message))
-    .slice(0, 300);
+    .slice(0, 600);
 }
 
 function createAiAddonProgressEvent(input = {}) {

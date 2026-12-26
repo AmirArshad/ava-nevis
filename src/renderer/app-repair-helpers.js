@@ -11,9 +11,10 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildAppRepairHelpers() {
   const DIRECT_ADVICE = 'Reinstall AvaNevis.';
   // Microsoft says that Repair keeps the data of an app, and not which files it restores.
-  const MICROSOFT_STORE_ADVICE = 'In Windows Settings, open Apps > Installed apps > AvaNevis > Advanced options and select Repair. '
-    + 'If that does not help, look for an update in the Microsoft Store. '
-    + 'Do not select Reset or uninstall AvaNevis, because both delete your recordings.';
+  // The warning comes first, because some places cut a long text.
+  const MICROSOFT_STORE_ADVICE = 'Do not uninstall AvaNevis or select Reset, because both delete your recordings. '
+    + 'In Windows Settings, open Apps > Installed apps (Apps & features in Windows 10) > AvaNevis > Advanced options and select Repair. '
+    + 'If that does not help, check the Microsoft Store for updates.';
   /** True for every version, for when the version is not known. */
   const GENERAL_ADVICE = 'Get AvaNevis again from where you installed it. Do not uninstall it first, because that can delete your recordings.';
 

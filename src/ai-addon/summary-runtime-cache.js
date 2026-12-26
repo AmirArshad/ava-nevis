@@ -942,7 +942,7 @@ function evaluateBundledSummaryRuntimeCache({
       bundledRuntime: true,
       errorCode: STORE_BUNDLED_RUNTIME_MISSING,
       validationStatus: 'error',
-      reason: inspected.reason || `The bundled Store llama.cpp runtime is missing or invalid. ${MICROSOFT_STORE_ADVICE}`,
+      reason: `The Summaries & Chat files that come with AvaNevis are missing or damaged. ${MICROSOFT_STORE_ADVICE} (${inspected.reason})`,
       checksumSkippedUnchanged: false,
       estimatedDownloadBytes: 0,
       runtimeDir: bundledDir,

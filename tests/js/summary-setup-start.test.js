@@ -8,6 +8,10 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { cancel, failWith, outcomeOf, createSummaryFixture } = require('./summary-setup-fixture');
 const { validateSummaryModel } = require('../../src/ai-addon/summary-setup');
+const { MICROSOFT_STORE_ADVICE } = require('../../src/renderer/app-repair-helpers');
+
+// Whole also where it is shown: a cut would take the warning about the recordings with it.
+const STORE_RUNTIME_DAMAGED = `The Summaries & Chat files that come with AvaNevis are missing or damaged. ${MICROSOFT_STORE_ADVICE} (The bundled Store llama.cpp runtime directory is missing.)`;
 
 const STORE = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
 
@@ -157,9 +161,9 @@ const CASES = {
   'Store without its bundled runtime': {
     seed: weights, run: (f) => ({ options: store(f) }),
     expect: {
-      ends: 'throws STORE_BUNDLED_RUNTIME_MISSING: The bundled Store llama.cpp runtime directory is missing.',
+      ends: `throws STORE_BUNDLED_RUNTIME_MISSING: ${STORE_RUNTIME_DAMAGED}`,
       record: 'error, check error, error as shown',
-      shows: 'error/error: The bundled Store llama.cpp runtime directory is missing.',
+      shows: `error/error: ${STORE_RUNTIME_DAMAGED}`,
       files: { 'weights 0': 'weights' },
       steps: ['show downloading 0%', 'save error', 'show error/error'],
     },

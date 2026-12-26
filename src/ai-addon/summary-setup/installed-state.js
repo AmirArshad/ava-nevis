@@ -66,7 +66,7 @@ async function inspectInstalledSummary({ request, retiredModel, runtimeOnlyRepai
     ? { ...installedRuntimeCache, installed: false, valid: false }
     : installedRuntimeCache;
   if (isStore && !runtimeCache.valid) {
-    const message = runtimeCache.reason || `The bundled Store llama.cpp runtime is missing or invalid. ${MICROSOFT_STORE_ADVICE}`;
+    const message = runtimeCache.reason || `The Summaries & Chat files that come with AvaNevis are missing or damaged. ${MICROSOFT_STORE_ADVICE}`;
     updateManifestFeature({
       userDataDir,
       feature: 'summary',

@@ -169,7 +169,7 @@ function createHistoryQaService(deps) {
     sendToRenderer('history-qa-progress', {
       threadId: payload.threadId || null,
       phase: String(payload.phase || 'status'),
-      message: redactSensitiveText(String(payload.message || '')).slice(0, 300),
+      message: redactSensitiveText(String(payload.message || '')).slice(0, 600),
       ...(Number.isFinite(payload.percent) ? { percent: payload.percent } : {}),
       ...(typeof payload.draftMarkdown === 'string' && payload.draftMarkdown
         ? { draftMarkdown: redactSensitiveText(payload.draftMarkdown).slice(0, 16000) }

@@ -23,7 +23,7 @@ const STORE = modeOf({ windowsStore: true });
 test.afterEach(() => setAppRepairMode(null));
 
 test('the Store version is repaired in Windows, and says what deletes the recordings', () => {
-  assert.match(MICROSOFT_STORE_ADVICE, /select Repair\..*update in the Microsoft Store\..*Do not select Reset or uninstall AvaNevis, because both delete your recordings\.$/);
+  assert.match(MICROSOFT_STORE_ADVICE, /^Do not uninstall AvaNevis or select Reset, because both delete your recordings\..*select Repair\..*check the Microsoft Store for updates\.$/);
   assert.equal(getAppRepairAdvice(STORE), MICROSOFT_STORE_ADVICE);
   assert.equal(getAppRepairAdvice(DIRECT), 'Reinstall AvaNevis.');
 });

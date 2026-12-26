@@ -119,7 +119,7 @@ function sanitizeAiProgressMessage(message) {
   return redactSensitiveText(message)
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 300);
+    .slice(0, 600);
 }
 
 function summarizeAiBackendError({ errorOutput, userDataDir = '', homeDir = '', genericMessage = '' } = {}) {
