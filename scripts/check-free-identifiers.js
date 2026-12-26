@@ -58,7 +58,6 @@ const GUARDED_MISSING = [
   'formatCompactBytesForProgress',
   'formatEtaForProgress',
   'formatSpeedForProgress',
-  'getDiarizationDownloadSizeLabel',
 ];
 
 /**
