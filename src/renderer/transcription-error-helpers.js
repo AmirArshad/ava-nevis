@@ -19,7 +19,7 @@
     PARAKEET_ARTIFACT_INVALID: `Parakeet v3 files are missing or damaged. ${REPAIR_AND_RETRY}`,
     PARAKEET_RUNTIME_INVALID: `Parakeet v3 is damaged or could not start. ${REPAIR_AND_RETRY}`,
     PARAKEET_CPU_UNAVAILABLE: `Parakeet v3 could not start on the CPU. ${REPAIR_AND_RETRY}`,
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver, then transcribe this recording again, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver and the GPU setup in Settings > Transcription, then transcribe this recording again, or choose the CPU option in Settings > Transcription.',
     PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then transcribe this recording again.',
     PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then transcribe this recording again.',
     PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
@@ -31,7 +31,7 @@
 
     QWEN3_ASR_ARTIFACT_INVALID: `Qwen3-ASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
     QWEN3_ASR_RUNTIME_INVALID: `Qwen3-ASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
-    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the GPU, and it does not switch to CPU on its own. Check the GPU driver, then transcribe this recording again, or choose another engine in Settings > Transcription.',
+    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the GPU, and it does not switch to CPU on its own. Check the GPU driver and the GPU setup in Settings > Transcription, then transcribe this recording again, or choose another engine in Settings > Transcription.',
     QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then transcribe this recording again.',
     QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. To try Parakeet v3, choose it in Settings > Transcription, then transcribe this recording again.',
     QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 in Settings > Transcription, then transcribe this recording again.',

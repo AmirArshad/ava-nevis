@@ -101,7 +101,9 @@ test('damaged files say Repair, and a missing GPU never promises a change to the
     assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then transcribe this recording again\.$/);
   }
   for (const code of ['PARAKEET_GPU_UNAVAILABLE', 'QWEN3_ASR_GPU_UNAVAILABLE']) {
-    assert.match(describeTranscriptionError(code).message, /does not switch to CPU on its own/);
+    // Settings names what is missing, such as the CUDA 13 Toolkit for the version from the Microsoft Store.
+    assert.match(describeTranscriptionError(code).message,
+      /does not switch to CPU on its own\. Check the GPU driver and the GPU setup in Settings > Transcription, then transcribe this recording again, or choose /);
   }
 });
 
