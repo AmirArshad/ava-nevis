@@ -34,6 +34,8 @@ Choose an installer on the [AvaNevis download page](https://avanevis.com/#downlo
 
 The installers bundle the required runtime. A system Python installation is not needed. Windows, signed macOS releases (`v0.5.0+`), and Linux AppImage offer in-app updates. Ad-hoc macOS builds open the DMG download, and Linux package installs provide upgrade commands.
 
+The direct Windows, macOS and Linux versions keep your recordings when you uninstall them. A Microsoft Store version does not: Windows deletes its recordings with the app, so [export them first](docs/guides/TROUBLESHOOTING.md#repair-or-uninstall-the-microsoft-store-version).
+
 ## First recording
 
 ![AvaNevis recording screen](docs/assets/record-screen.png)

@@ -47,6 +47,8 @@ Transcription requires an initial model download and enough available storage an
 
 Keep recordings and transcripts together in History, search them, and copy or save transcripts. Optional speaker identification, summaries and Chat add more ways to work with recordings. AI models are downloaded when set up; processing takes place on your device.
 
+Uninstalling AvaNevis deletes your recordings and transcripts. To keep them, export them first in Settings > Storage & Data.
+
 **Other listing fields:** Supply verified screenshots from the exact package, language, product features, release notes and contact links. Do not use screenshots or feature claims from another distribution without checking Store parity.
 
 ## 6. Submission options
@@ -70,5 +72,9 @@ Startup downloads no model files until the user agrees. First-launch setup (`v0.
 ## Evidence still required
 
 - Run the [MS-8 clean-VM audit](RUNBOOK.md#task-ms-8-pre-submission-clean-vm-audit--post-launch-store-badge) on the precise release MSIX: install, import/record, CPU transcription, optional GPU paths, model setup, network/filesystem activity, manifest, uninstall and privacy preview. Include a GPU machine with the applicable driver, Toolkit and cuDNN combinations. (Local `--test-identity` MSIX packaging and RTX 4070 driver `621.47` + CUDA `13.5` Store runtime checks are recorded in [V0_5_QUALIFICATION.md](../development/V0_5_QUALIFICATION.md); these earlier checks do not qualify the final MSIX. The clean CPU-only VM and final CUDA 13 plus cuDNN 9 checks remain open.)
+- On a disposable Windows system with a made-up library, check what happens to the recordings:
+  1. **Repair** in Windows Settings keeps them, and also restores a package file that was removed or changed. Microsoft documents that Repair keeps the data, and does not say which files it restores.
+  2. An update through the Store keeps them.
+  3. **Uninstall** removes them, as the listing and the app say.
 - Verify first-run model availability, prompts and file types; no-code-download and no-GitHub-updater assertions; app behavior with no GPU; and each backend's actual compatibility. The GPU distinctions above follow the intended MS-5 design and require artifact verification, not a claim that every system will work.
 - Run applicable Windows certification checks, including WACK if required, and resolve findings. A passing local check does not mean Microsoft has certified or accepted the submission.

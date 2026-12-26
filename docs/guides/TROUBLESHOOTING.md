@@ -326,20 +326,41 @@ C:\Users\<YourUsername>\AppData\Roaming\AvaNevis\recordings\
 ~/.config/avanevis/recordings/
 ```
 
+The Microsoft Store version keeps its data in a private folder that Windows deletes when AvaNevis is uninstalled. See [Repair or uninstall the Microsoft Store version](#repair-or-uninstall-the-microsoft-store-version).
+
 Open **Settings → Storage & Data → Open data folder** in AvaNevis to jump straight to your data directory, or open the `recordings/` path manually in File Explorer, Finder, or your file manager.
 
 The app does not currently expose a per-recording `Show in Folder` action in the history list.
 
 ---
 
+### Repair Or Uninstall The Microsoft Store Version
+
+> **Uninstalling the Microsoft Store version deletes every recording, transcript, summary and chat.** So does **Reset** in Windows Settings.
+
+**If a part of AvaNevis is missing or damaged:**
+1. In Windows **Settings**, open **Apps → Installed apps → AvaNevis → Advanced options** and select **Repair**. [Repair keeps the data of the app](https://learn.microsoft.com/en-us/windows/msix/desktop/managing-your-msix-reset-and-repair).
+2. If that does not help, look for an update of AvaNevis in the Microsoft Store.
+3. If the problem stays, write to `support@avanevis.com` before you uninstall.
+
+**Before you uninstall:** open **Settings → Storage & Data → Export data as ZIP…** in AvaNevis and save the file outside the AvaNevis folder. The ZIP holds the recordings, transcripts, summaries and chats as files that other programs can open. AvaNevis cannot read the ZIP back in yet; that is planned for `v0.6.1`.
+
+The direct downloads for Windows, macOS and Linux are different: uninstalling them keeps the data folder.
+
+---
+
 ### 🗑️ How to Completely Uninstall
+
+These steps also delete your recordings. Export what you want to keep first.
 
 In `v0.5.0+`, downloaded Parakeet v3 models, optional CUDA 13 runtimes, Speakrs packs, and Summaries & Chat models all live under the app's data folder (`ai-addons/`). Deleting the data folder removes them cleanly.
 
-**Windows:**
+**Windows (installer from the website):**
 1. Uninstall via Settings → Apps → AvaNevis
 2. Delete data folder: `%APPDATA%\AvaNevis`
 3. *(Legacy pre-`v0.5.0` Whisper cache, if present)*: `%USERPROFILE%\.cache\huggingface`
+
+**Windows (Microsoft Store):** Uninstall AvaNevis. Windows deletes its data folder with it.
 
 **macOS:**
 1. Drag app to Trash from Applications
