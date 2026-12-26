@@ -12,8 +12,14 @@ const {
   isSetupCancelError,
   resolveAiAddonSetupOutcome,
 } = require('../../src/renderer/ai-addon-ui-helpers');
+const { facts, part, runtimePart } = require('./download-facts-fixtures');
 
 const source = readAppSource();
+/** The facts main sends for a model download of these sizes; a size of 0 is a part that is not downloaded. */
+const downloadOf = (modelBytes, runtimeBytes = 0) => facts({
+  totalBytes: modelBytes + runtimeBytes,
+  parts: [...(modelBytes ? [part({ bytes: modelBytes })] : []), ...(runtimeBytes ? [runtimePart({ bytes: runtimeBytes })] : [])],
+});
 const libraryFile = readRendererFile('summary-model-library.js');
 /** The model library, then the add-on settings from the Chat eligibility up to `next`. */
 function librarySource(next) {
@@ -44,8 +50,14 @@ function makeSummaryStatus({ modelId, status = 'ready', error = null, setupOutco
 
 function libraryContext(globals) {
   return vm.createContext({
+    // The nodes of the download block have their own tests, on the real page.
+    syncSummaryDownloadFacts: () => [],
     ...globals,
-    window: { ...globals.window, summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers') },
+    window: {
+      ...globals.window,
+      summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
+      downloadFactsHelpers: require('../../src/renderer/download-facts-helpers'),
+    },
   });
 }
 
@@ -193,11 +205,16 @@ test('advisory memory fit permits selection and confirmation separates download 
   assert.equal(context.summaryFitLabel('runtime_needed'), 'Setup needed');
   assert.equal(context.summaryFitLabel('unavailable'), 'Unavailable');
   context.formatBytes = (value) => `${value} bytes`;
-  const text = context.summaryDownloadConfirmation({ modelName: 'A', downloadBytes: 10, runtimeDownloadBytes: 5, additionalDownloadBytes: 15, peakFreeBytes: 30 }, { availableBytes: 20 });
-  assert.match(text, /Model download: 10 bytes/);
-  assert.match(text, /Runtime download: 5 bytes/);
-  assert.match(text, /Total additional download: 15 bytes/);
+  const text = context.summaryDownloadConfirmation({ modelName: 'A', downloadFacts: facts(), peakFreeBytes: 30 }, { availableBytes: 20 });
+  assert.match(text, /^Model download: 1\.01 GB \(1,006,809,760 bytes\)$/m);
+  assert.match(text, /^Runtime download: 10 MB \(10,014,052 bytes\)$/m);
+  assert.match(text, /^Total additional download: 1\.02 GB \(1,016,823,812 bytes\)$/m);
   assert.match(text, /Free another 10 bytes/);
+
+  const unknown = context.summaryDownloadConfirmation({ modelName: 'A', downloadBytes: 10, additionalDownloadBytes: 15 }, {});
+  assert.match(unknown, /^Model download: size unavailable$/m);
+  assert.match(unknown, /^Total additional download: size unavailable$/m);
+  assert.doesNotMatch(unknown, /Runtime download|\b1[05] bytes/);
 });
 
 test('active setup card shows progress and cancellation only until terminal state', async () => {
@@ -1393,10 +1410,10 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   ].join('\n'), ctx);
 
   const confirmStore = ctx.summaryDownloadConfirmation(
-    { modelName: 'Gemma 4 E4B', downloadBytes: 100, runtimeDownloadBytes: 0, additionalDownloadBytes: 100, peakFreeBytes: 100, runtimeBundled: true },
+    { modelName: 'Gemma 4 E4B', downloadFacts: downloadOf(100000000), peakFreeBytes: 100, runtimeBundled: true },
     { availableBytes: 500 },
   );
-  assert.match(confirmStore, /Model download: 100 B/);
+  assert.match(confirmStore, /Model download: 100 MB \(100,000,000 bytes\)/);
   assert.match(confirmStore, /Runtime: Included with app/);
   assert.match(confirmStore, /Summaries & Chat run on this device\. Your recordings stay on this device\./);
   assert.doesNotMatch(confirmStore, /no account/i);
@@ -1414,10 +1431,10 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   // Direct mode keeps Runtime download
   ctx.cachedDistributionMode = { distributionMode: 'direct', isStoreBuild: false };
   const confirmDirect = ctx.summaryDownloadConfirmation(
-    { modelName: 'Gemma 4 E4B', downloadBytes: 100, runtimeDownloadBytes: 50, additionalDownloadBytes: 150, peakFreeBytes: 200 },
+    { modelName: 'Gemma 4 E4B', downloadFacts: downloadOf(100000000, 50000000), peakFreeBytes: 200 },
     { availableBytes: 500 },
   );
-  assert.match(confirmDirect, /Runtime download: 50 B/);
+  assert.match(confirmDirect, /Runtime download: 50 MB \(50,000,000 bytes\)/);
   ctx.updateSummaryFootprint({
     artifact: { label: 'Gemma 4 E4B', acceleration: 'cuda' },
     storage: { estimatedModelBytes: 100, estimatedRuntimeBytes: 50, installedBytes: 0, estimatedInstalledBytes: 150 },
@@ -1503,6 +1520,7 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
         downloadBytes: 2740937888,
         runtimeDownloadBytes: 17087465,
         additionalDownloadBytes: 17087465,
+        downloadFacts: downloadOf(0, 17087465),
         peakFreeBytes: 61234559,
         runtimeOutdated: true,
         repairAvailable: true,
@@ -1519,6 +1537,7 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
         downloadBytes: 5680522464,
         runtimeDownloadBytes: 17087465,
         additionalDownloadBytes: 5697609929,
+        downloadFacts: downloadOf(5680522464, 17087465),
         runtimeOutdated: true,
         repairMessage: 'This model uses an older macOS Metal runtime. Run Repair to upgrade to the shared llama.cpp b13171 runtime.',
         fit: { status: 'fits', blocked: false },
@@ -1537,9 +1556,9 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
   await repairButtons[0].click();
   assert.equal(confirms.length, 1);
   assert.match(confirms[0], /^Repair Qwen3\.5 4B\?/);
-  assert.match(confirms[0], /Model download: 0 B \(already installed\)/);
-  assert.match(confirms[0], /Runtime download: 17087465 B/);
-  assert.match(confirms[0], /Total additional download: 17087465 B/);
+  assert.match(confirms[0], /Model download: 0 bytes \(already installed\)/);
+  assert.match(confirms[0], /Runtime download: 17\.1 MB \(17,087,465 bytes\)/);
+  assert.match(confirms[0], /Total additional download: 17\.1 MB \(17,087,465 bytes\)/);
   assert.deepEqual(setupCalls, [{ modelId: 'qwen3.5-4b-q4-k-m', runtimeOnlyRepair: true }]);
 });
 
@@ -1563,6 +1582,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
           downloadBytes: 5680522464,
           runtimeDownloadBytes: 677951134,
           additionalDownloadBytes: 677951134,
+          downloadFacts: downloadOf(0, 677951134),
           peakFreeBytes: 1500000000,
           runtimeOutdated: true,
           legacyCudaMajor: 12,
@@ -1583,6 +1603,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
           downloadBytes: 4590807392,
           runtimeDownloadBytes: 677951134,
           additionalDownloadBytes: 677951134,
+          downloadFacts: downloadOf(0, 677951134),
           peakFreeBytes: 1500000000,
           runtimeOutdated: true,
           legacyCudaMajor: 12,
@@ -1605,7 +1626,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     await repairButtons[1].click();
     assert.equal(confirms.length, 1);
     assert.match(confirms[0], /^Repair Gemma 4 E4B\?/);
-    assert.match(confirms[0], /Model download: 0 B \(already installed\)/);
+    assert.match(confirms[0], /Model download: 0 bytes \(already installed\)/);
     assert.deepEqual(setupCalls, [{ modelId: 'gemma-4-e4b', runtimeOnlyRepair: true }]);
   }
 
@@ -1627,6 +1648,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
         downloadBytes: 23396782368,
         runtimeDownloadBytes: 17087465,
         additionalDownloadBytes: 11537345705,
+        downloadFacts: downloadOf(11520258240, 17087465),
         peakFreeBytes: 11600000000,
         runtimeOutdated: true,
         repairAvailable: true,
@@ -1640,10 +1662,10 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     assert.equal(repairBtn.disabled, false);
     await repairBtn.click();
     assert.equal(confirms.length, 1);
-    assert.doesNotMatch(confirms[0], /0 B \(already installed\)/);
-    assert.match(confirms[0], /Model download: 11520258240 B/);
-    assert.match(confirms[0], /Runtime download: 17087465 B/);
-    assert.match(confirms[0], /Total additional download: 11537345705 B/);
+    assert.doesNotMatch(confirms[0], /already installed/);
+    assert.match(confirms[0], /Model download: 11\.52 GB \(11,520,258,240 bytes\)/);
+    assert.match(confirms[0], /Runtime download: 17\.1 MB \(17,087,465 bytes\)/);
+    assert.match(confirms[0], /Total additional download: 11\.54 GB \(11,537,345,705 bytes\)/);
     assert.deepEqual(setupCalls, [{ modelId: 'qwen4-35b-a3b' }]);
   }
 
@@ -1662,6 +1684,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
       downloadBytes: 5680522464,
       runtimeDownloadBytes: 677951134,
       additionalDownloadBytes: 677951134,
+      downloadFacts: downloadOf(0, 677951134),
       peakFreeBytes: 1500000000,
       runtimeOutdated: true,
       legacyCudaMajor: 12,
@@ -1717,6 +1740,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
         downloadBytes: 5680522464,
         runtimeDownloadBytes: 677951134,
         additionalDownloadBytes: 677951134,
+        downloadFacts: downloadOf(0, 677951134),
         peakFreeBytes: 1500000000,
         runtimeOutdated: true,
         legacyCudaMajor: 12,
@@ -1731,7 +1755,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     assert.equal(repairBtn.disabled, false, 'broken CUDA 12 gate must not disable Repair when CUDA 13 is ready');
     await repairBtn.click();
     assert.equal(confirms.length, 1);
-    assert.match(confirms[0], /Model download: 0 B \(already installed\)/);
+    assert.match(confirms[0], /Model download: 0 bytes \(already installed\)/);
     assert.deepEqual(setupCalls, [{ modelId: 'qwen3.5-9b-q4-k-m', runtimeOnlyRepair: true }]);
   }
 
@@ -1755,6 +1779,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
           runtimeBundled: true,
           runtimeDownloadBytes: 0,
           additionalDownloadBytes: 0,
+          downloadFacts: downloadOf(0, 0),
           runtimeOutdated: true,
           repairMessage: 'Should never appear in Store mode.',
           fit: { status: 'fits', blocked: false },
@@ -1771,6 +1796,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
           downloadBytes: 4590807392,
           runtimeDownloadBytes: 0,
           additionalDownloadBytes: 4590807392,
+          downloadFacts: downloadOf(4590807392, 0),
           peakFreeBytes: 4590807392,
           runtimeOutdated: false,
           fit: { status: 'fits', blocked: false },
@@ -1784,7 +1810,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     assert.equal(repairButtons[0].disabled, false);
     await repairButtons[0].click();
     assert.equal(confirms.length, 1);
-    assert.match(confirms[0], /Model download: 4590807392 B/);
+    assert.match(confirms[0], /Model download: 4\.59 GB \(4,590,807,392 bytes\)/);
     assert.match(confirms[0], /Runtime: Included with app/);
     assert.doesNotMatch(confirms[0], /Runtime download:/);
     assert.deepEqual(setupCalls, [{ modelId: 'gemma-4-e4b' }]);

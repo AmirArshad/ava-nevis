@@ -102,19 +102,35 @@ function summaryDownloadConfirmation(model, library) {
     && !model.removalPending
     && (isRuntimeOnlyRepair || (!model.setupComplete && model.status === 'error') || (!isStoreBuild && model.runtimeOutdated === true)),
   );
-  const modelDownloadBytes = isRuntimeOnlyRepair ? 0 : getRemainingSummaryModelDownloadBytes(model, isStoreBuild);
   return [
     isRepairAction ? `Repair ${model.modelName}?` : `Download ${model.modelName}?`,
     '',
-    isRuntimeOnlyRepair ? 'Model download: 0 B (already installed)' : `Model download: ${size(modelDownloadBytes)}`,
-    isStoreBuild ? 'Runtime: Included with app' : `Runtime download: ${size(model.runtimeDownloadBytes)}`,
-    `Total additional download: ${size(model.additionalDownloadBytes)}`,
+    ...summaryDownloadSizeLines(model.downloadFacts, isStoreBuild),
     `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
     shortfall ? `Free another ${formatBytes(shortfall)} before setup.` : '',
     '',
     'Summaries & Chat run on this device. Your recordings stay on this device.',
     'You can cancel or retry at any time; existing recordings and any Ready models stay untouched.',
   ].filter((line, index, arr) => line !== '' || index === 1 || (index < arr.length - 1 && arr[index + 1] !== '')).join('\n');
+}
+
+/** The size lines of the question before a download, from the same facts as the block of the row. */
+function summaryDownloadSizeLines(facts, isStoreBuild) {
+  const { formatDownloadTotal } = window.downloadFactsHelpers;
+  const exact = (totalBytes) => formatDownloadTotal({ totalBytes, upperBound: facts?.upperBound }) || 'size unavailable';
+  const parts = facts?.parts || [];
+  const model = parts.filter((part) => part.kind !== 'runtime');
+  const runtime = parts.filter((part) => part.kind === 'runtime');
+  const sumOf = (some) => (some.length && some.every((part) => Number.isSafeInteger(part.bytes))
+    ? some.reduce((total, part) => total + part.bytes, 0)
+    : null);
+  // Main lists only what is downloaded, so a known download without model files keeps the installed ones.
+  const modelLine = !model.length && Number.isSafeInteger(facts?.totalBytes)
+    ? 'Model download: 0 bytes (already installed)'
+    : `Model download: ${exact(sumOf(model))}`;
+  let runtimeLine = runtime.length ? `Runtime download: ${exact(sumOf(runtime))}` : null;
+  if (isStoreBuild) runtimeLine = 'Runtime: Included with app';
+  return [modelLine, runtimeLine, `Total additional download: ${exact(facts?.totalBytes)}`].filter(Boolean);
 }
 
 function isStoreSummaryModel(model) {
@@ -704,8 +720,9 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
     const hostText = model.fit?.totalMemoryBytes != null
       ? `${hostPrefix} ${formatCompactMemoryBytes(model.fit.totalMemoryBytes)}`
       : null;
+    const size = window.downloadFactsHelpers.formatDownloadSize(model.downloadFacts?.totalBytes);
     storageP.textContent = [
-      model.downloadBytes == null ? null : `${formatBytes(model.downloadBytes)} download`,
+      size && `${size} download`,
       reqText,
       hostText,
     ].filter(Boolean).join(' · ');
@@ -716,13 +733,14 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
       !removalIncomplete ? capabilitiesText : null,
     ].filter(Boolean).join(' · ');
   } else {
+    // The size of the download stands in the block under this line.
     storageP.textContent = [
-      model.downloadBytes == null ? 'Download size unknown' : `${formatBytes(model.downloadBytes)} download`,
       model.estimatedInstalledBytes != null && model.estimatedInstalledBytes !== model.downloadBytes ? `${formatBytes(model.estimatedInstalledBytes)} installed` : null,
       memorySpec,
       capabilitiesText,
     ].filter(Boolean).join(' · ');
   }
+  storageP.hidden = !storageP.textContent;
   return storageP;
 }
 
@@ -854,6 +872,7 @@ function createSummaryModelActions(model, {
     button.type = 'button';
     button.className = `btn btn-small btn-${variant}${variant === 'danger' ? ' summary-library-remove-btn' : ''}`;
     button.textContent = label;
+    if (button.dataset && action === confirmSetup) button.dataset.startsDownload = 'true';
     if (button.dataset) button.dataset.baseDisabled = disabled ? 'true' : 'false';
     button.disabled = disabled || aiAddonDownloadState.summary.active;
     button.addEventListener('click', async () => {
@@ -1073,10 +1092,10 @@ function createSummaryModelActions(model, {
   return actions;
 }
 
-function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, disclosureState }) {
+function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, downloadDetails, disclosureState }) {
   // The line of a model that needs more memory has no room for the language label.
   const descParts = [model.description, isRestricted && capabilitiesText].filter(Boolean);
-  const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl);
+  const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl || downloadDetails.length);
   if (hasDetailsContent && (!isRestricted || deviceDetailsEl)) {
     const details = document.createElement('details');
     details.className = 'summary-library-details';
@@ -1091,6 +1110,7 @@ function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText
     if (chevron) summary.appendChild(chevron);
     const summaryText = document.createElement('span');
     summaryText.textContent = 'Details';
+    summary.setAttribute('aria-label', `Details, ${model.modelName}`);
     summary.appendChild(summaryText);
     details.appendChild(summary);
     const detailsBody = document.createElement('div');
@@ -1113,6 +1133,7 @@ function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText
       source.appendChild(link);
       detailsBody.appendChild(source);
     }
+    downloadDetails.forEach((node) => detailsBody.appendChild(node));
     if (deviceDetailsEl) {
       detailsBody.appendChild(deviceDetailsEl);
     }
@@ -1153,7 +1174,8 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
   }));
 
   const capabilitiesText = window.summaryLanguageHelpers.describeSummaryModelLanguages(model)?.text;
-  mainWrap.appendChild(createSummaryModelStorageLine(model, { installed, isRestricted, removalIncomplete, capabilitiesText }));
+  const storageLine = createSummaryModelStorageLine(model, { installed, isRestricted, removalIncomplete, capabilitiesText });
+  mainWrap.appendChild(storageLine);
 
   if (isAvailableRow) {
     card.appendChild(mainWrap);
@@ -1186,11 +1208,12 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
   const actions = createSummaryModelActions(model, {
     installed, isRestricted, activeModel, removalIncomplete, blockedOnlyByLoadedModel, fitBlocked, isStoreBuild, outdatedRuntimeRepair, repairFitBlocked,
   }, cardContext);
+  const downloadDetails = syncSummaryDownloadFacts(mainWrap, actions, model, { after: storageLine, downloading: activeModel });
   if (actions.children.length > 0) {
     card.appendChild(actions);
   }
 
-  appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, disclosureState });
+  appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, downloadDetails, disclosureState });
 
   parentEl.appendChild(card);
 }

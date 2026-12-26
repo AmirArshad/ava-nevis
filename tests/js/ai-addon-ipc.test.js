@@ -502,6 +502,8 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     showAppToast: (message, tone) => toasts.push({ message, tone }),
     describeModelUnload,
     getIpcErrorMessage,
+    // The nodes of the download block have their own tests, on the real page.
+    syncSummaryDownloadFacts: () => [],
     getRetiredSummaryModelNotice,
     isRetiredSummaryRuntimeRepairOffered,
     isSetupCancelError,
@@ -509,6 +511,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     window: {
       confirm: () => true,
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
+      downloadFactsHelpers: require('../../src/renderer/download-facts-helpers'),
       electronAPI: {
         setupSummaryModel: async (opts) => {
           calls.push(['setup', opts]);

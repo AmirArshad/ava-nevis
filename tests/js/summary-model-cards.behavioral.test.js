@@ -3,10 +3,21 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { factsOf } = require('./download-facts-fixtures');
 
 const GB = 1024 ** 3;
 const INSTALLED = { modelId: 'a', modelName: 'Alpha', installed: true, setupComplete: true, status: 'ready', installedBytes: 4 * GB, fit: { status: 'fits' } };
-const AVAILABLE = { modelId: 'b', modelName: 'Beta', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 5 * GB, fit: { status: 'fits' } };
+const AVAILABLE = { modelId: 'b', modelName: 'Beta', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 5e9, downloadFacts: factsOf(5e9), fit: { status: 'fits' } };
+/** What the block says of a row with that download, and of a row that downloads with no facts. */
+const SIZE = ['download-facts-total: Download 5 GB (5,000,000,000 bytes)', 'download-facts-source: huggingface.co · Apache 2.0'];
+const UNKNOWN = 'download-facts-total: Download size unavailable';
+/** The lines of that download in the row's own Details. */
+const DETAILS = [
+  'download-facts-part: Model: 5,000,000,000 bytes, 1 file',
+  `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`,
+  `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`,
+  'download-facts-line: License: Apache 2.0',
+];
 const LARGE = { ...AVAILABLE, modelId: 'c', fit: { status: 'needs_more_memory', blocked: true, reason: 'Needs more.', workingMemoryBytes: 16 * GB, totalMemoryBytes: 8 * GB } };
 
 function open({ models, library = {}, chat = {}, progress = {}, checked, electronAPI = {}, missing } = {}) {
@@ -66,42 +77,42 @@ test('each model state shows its badges, texts and buttons', () => {
     ['an incomplete removal', { ...INSTALLED, removalPending: true, residualBytes: GB, error: 'Removal is incomplete.', retired: true, languageSupport: 'english', languagePolicy: policy }, {},
       { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
         texts: ['storage: 1.0 GB left after removal'], buttons: ['Retry removal|danger remove-btn'] }],
-    ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.' }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.0 GB on disk', 'error: Broken.'],
+    ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.', downloadFacts: factsOf(4e9, { upperBound: true }) }, {},
+      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.0 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'download-facts-source: huggingface.co · Apache 2.0', 'error: Broken.', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: 'Repair it.', repairBlockedReason: 'Old driver.' }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it. Repair unavailable: Old driver.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', UNKNOWN, 'repair: Repair it. Repair unavailable: Old driver.'],
         buttons: ['Check setup|secondary', 'Repair|secondary|off', 'Remove model|danger remove-btn'] }],
     ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: 'Repair it.', repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'repair: Repair it.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', UNKNOWN, 'repair: Repair it.'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
       { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk'],
         buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['a retired model with an old runtime', { ...INSTALLED, retired: true, replacedByModelName: 'Beta', modelWeightsValid: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', 'replacement: Suggested replacement: Beta'],
+      { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.0 GB on disk', UNKNOWN, 'replacement: Suggested replacement: Beta'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['a retired model without files', { ...AVAILABLE, retired: true }, {},
-      { card: 'is-available-row', badges: ['No longer recommended|', 'Fits|is-ready'], texts: ['storage: 5.0 GB download'], buttons: ['Remove model|danger remove-btn'] }],
-    ['a download of unknown size', { ...AVAILABLE, downloadBytes: null, estimatedInstalledBytes: 6 * GB }, {},
-      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: Download size unknown · 6.0 GB installed'], buttons: ['Download|primary'] }],
-    ['a failed download', { ...AVAILABLE, status: 'error', error: 'No network.', estimatedInstalledBytes: 5 * GB }, {},
-      { card: '', badges: ['Download failed|is-error'], texts: ['storage: 5.0 GB download', 'error: No network.'], buttons: ['Retry download|primary'] }],
+      { card: 'is-available-row', badges: ['No longer recommended|', 'Fits|is-ready'], texts: ['storage: '], buttons: ['Remove model|danger remove-btn'] }],
+    ['a download of unknown size', { ...AVAILABLE, downloadBytes: null, downloadFacts: null, estimatedInstalledBytes: 6 * GB }, {},
+      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: 6.0 GB installed', 'download-facts-total: Download size unavailable'], buttons: ['Download|primary'] }],
+    ['a failed download', { ...AVAILABLE, status: 'error', error: 'No network.', estimatedInstalledBytes: 5e9 }, {},
+      { card: '', badges: ['Download failed|is-error'], texts: ['storage: ', ...SIZE, 'error: No network.', ...DETAILS], buttons: ['Retry download|primary'] }],
     ['a fit that is not known', { ...AVAILABLE, fit: { status: 'unknown', reason: 'Not checked.' } }, {},
-      { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: 5.0 GB download', 'fit: Not checked.'], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: ', ...SIZE, 'fit: Not checked.', ...DETAILS], buttons: ['Download|primary'] }],
     ['a model blocked only by the loaded one', { ...AVAILABLE, fit: { ...LOADED_ONLY, reason: 'Memory in use.' } }, { chat: LOADED },
-      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: 5.0 GB download', 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).'], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: ', ...SIZE, 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).', ...DETAILS], buttons: ['Download|primary'] }],
     ['a disk that is too full', { ...AVAILABLE, peakFreeBytes: 9 * GB }, { library: { availableBytes: 6 * GB } },
       { card: 'is-available-row', badges: ['Fits|is-ready'],
-        texts: ['storage: 5.0 GB download', 'error: Free 3.0 GB to download this model. Remove an installed model above to make room.'], buttons: ['Download|secondary|off'] }],
+        texts: ['storage: ', ...SIZE, 'error: Free 3.0 GB to download this model. Remove an installed model above to make room.', ...DETAILS], buttons: ['Download|secondary|off'] }],
     ['a disk that the main process calls too full', { ...AVAILABLE, storageFit: { blocked: true, reason: 'Disk full.' } }, {},
-      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: 5.0 GB download', 'error: Disk full.'], buttons: ['Download|secondary|off'] }],
+      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: ', ...SIZE, 'error: Disk full.', ...DETAILS], buttons: ['Download|secondary|off'] }],
     ['a model that needs more memory', LARGE, {},
-      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Needs 16 GB memory · This device has 8 GB'], buttons: [] }],
-    ['the same on a Mac, with fewer facts', { ...LARGE, downloadBytes: null, fit: { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 12 * GB, totalMemoryBytes: 8 * GB, memoryType: 'unified memory' } }, {},
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5 GB download · Needs 16 GB memory · This device has 8 GB'], buttons: [] }],
+    ['the same on a Mac, with fewer facts', { ...LARGE, downloadBytes: null, downloadFacts: null, fit: { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 12 * GB, totalMemoryBytes: 8 * GB, memoryType: 'unified memory' } }, {},
       { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: Needs 12 GB unified memory · This Mac has 8 GB'], buttons: [] }],
     ['the same with no numbers', { ...LARGE, fit: { status: 'needs_more_memory', blocked: true, reason: 'Too big.' } }, {},
-      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5.0 GB download · Too big.'], buttons: [] }],
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5 GB download · Too big.'], buttons: [] }],
   ];
   for (const [name, model, options, expected] of table) {
     assert.deepEqual(show(open({ models: [model], ...options }).card()), expected, name);
@@ -110,16 +121,17 @@ test('each model state shows its badges, texts and buttons', () => {
 
 test('a card repeats no reason that it shows already', () => {
   const reason = 'Too little.';
-  const texts = (model, options) => show(open({ models: [model], ...options }).card()).texts;
+  // The block of a download stands beside these lines and has its own tests.
+  const texts = (model, options) => show(open({ models: [model], ...options }).card()).texts.filter((line) => !line.startsWith('download-facts'));
   const blocked = { status: 'unavailable', blocked: true, reason };
-  assert.deepEqual(texts({ ...AVAILABLE, status: 'error', error: reason, fit: blocked }), ['storage: 5.0 GB download', `fit: ${reason}`]);
+  assert.deepEqual(texts({ ...AVAILABLE, status: 'error', error: reason, fit: blocked }), ['storage: ', `fit: ${reason}`]);
   const old = { ...INSTALLED, runtimeOutdated: true, repairAvailable: false };
   assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: 'Repair it.' }), ['storage: 4.0 GB on disk', `fit: ${reason}`, 'repair: Repair it.']);
   assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.0 GB on disk', `error: ${reason}`]);
   const checked = { b: { fit: { ...blocked }, storageFit: { requiredBytes: 0, reason: 'Disk full.' } } };
   const last = 'device: Last device check · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
-  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: 5.0 GB download', `${last} · ${reason} · Disk full.`]);
-  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: 5.0 GB download', `${last} · ${reason} · Disk full.`]);
+  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: ', `${last} · ${reason} · Disk full.`]);
+  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: ', `${last} · ${reason} · Disk full.`]);
 });
 
 test('the last device check is shown in the details of the card', () => {
@@ -153,6 +165,16 @@ test('the details stay open over a render and list what the model is', () => {
     render();
     assert.deepEqual([details().open, restricted().open], [open, open]);
   }
+});
+
+test('a row that downloads states its total and sources, and lists the details inside its own Details', () => {
+  const { card, button } = open({ models: [{ ...AVAILABLE, description: 'Big.' }], electronAPI: { openLegalNotices: async () => ({ success: true }) } });
+  const row = card('b');
+  assert.equal(row.querySelectorAll('details').length, 1);
+  assert.equal(row.querySelector('summary').getAttribute('aria-label'), 'Details, Beta');
+  assert.deepEqual(row.querySelector('details').querySelectorAll('.download-facts-part').map((node) => node.textContent),
+    ['Model: 5,000,000,000 bytes, 1 file']);
+  assert.match(button('Download', 'b').getAttribute('aria-describedby'), /^download-facts-summary-b-total download-facts-summary-b-source-0$/);
 });
 
 test('the sections, the storage line and the older controls follow the library', () => {

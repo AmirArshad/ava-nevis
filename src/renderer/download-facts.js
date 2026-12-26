@@ -169,3 +169,23 @@ function renderDiarizationDownloadFacts(footprint, feature, { active = false } =
     before: footprint,
   });
 }
+
+/**
+ * The block of a row in the Summaries & Chat library, under its size line, when a button of the row
+ * downloads. Returns the detail lines for the row's own Details.
+ */
+function syncSummaryDownloadFacts(row, actions, model, { after, downloading }) {
+  const button = Array.from(actions.children).find((child) => child.dataset?.startsDownload);
+  if (!button || downloading) return [];
+  const facts = model.downloadFacts || null;
+  const rowChildren = Array.from(row.children);
+  syncDownloadFacts(row, {
+    key: `summary-${model.modelId}`,
+    name: model.modelName,
+    facts,
+    button,
+    before: rowChildren[rowChildren.indexOf(after) + 1],
+    disclosure: false,
+  });
+  return buildDownloadDetailNodes(facts, { name: model.modelName });
+}
