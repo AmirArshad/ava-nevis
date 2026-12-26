@@ -33,6 +33,9 @@ class FakeDisk:
         if handle == FAKE_FOLDER_HANDLE:
             return FOLDER
         info = os.fstat(handle)
+        # Where a folder can be opened, code that uses the real os hands over the folder itself.
+        if os.path.samestat(info, self.root.stat()):
+            return FOLDER
         return next(path.name for path in self.root.rglob("*") if os.path.samestat(info, path.stat()))
 
     def _fcntl(self, handle, command):
