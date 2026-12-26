@@ -325,19 +325,21 @@ test('a citation and the followed segment are found under the reason that stands
   const view = await open({ meeting: KEPT });
   const segments = view.pane.querySelectorAll('.history-transcript-segment');
   const jumps = [];
-  // The reason takes the first 120 px of a box that shows 90 px.
+  // Every place follows from what stands before it in the pane: the reason and its Details take 60 px each, a segment 100 px.
+  const heightOf = (node) => (segments.includes(node) ? 100 : 60);
+  const topOf = (node) => view.pane.children.slice(0, view.pane.children.indexOf(node)).reduce((sum, before) => sum + heightOf(before), 0);
   const scrolls = [];
   Object.assign(view.pane, {
     clientHeight: 90, scrollHeight: 320, scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 90, height: 90 }),
     scrollTo: ({ top }) => { scrolls.push(top); },
   });
   segments.forEach((node, index) => Object.assign(node, {
-    getBoundingClientRect: () => ({ top: 120 + index * 100, bottom: 220 + index * 100, height: 100 }), scrollIntoView: () => jumps.push(index),
+    getBoundingClientRect: () => ({ top: topOf(node), bottom: topOf(node) + 100, height: 100 }), scrollIntoView: () => jumps.push(index),
   }));
   view.page.highlightTranscriptSegmentAtTime(22);
   assert.deepEqual([jumps, segments[1].classList.contains('is-citation-highlight')], [[1], true]);
   view.page.scrollTranscriptTo(view.pane, segments[0], () => true);
-  assert.deepEqual(scrolls, [90], 'the segment is a third down');
+  assert.deepEqual(scrolls, [90], 'the first segment starts at 120 px and lands a third down the box of 90 px');
 });
 
 test('the row of the open recording is the current one, also after another one was opened', async () => {

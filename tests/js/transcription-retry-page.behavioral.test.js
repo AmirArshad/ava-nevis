@@ -413,6 +413,22 @@ test('an open recording stops saying "Awaiting transcription" when a late status
   assert.equal(view.pane().match(/hasn’t been transcribed yet/g).length, 1, 'said once');
 });
 
+test('what a waiting recording needs stands above its kept transcript, whether the engines answer before or after it opens', async () => {
+  const transcript = '**[00:10 - 00:20]** **Speaker 1:**\nEdited.\n';
+  const statuses = [{ status: 'not-installed' }, QWEN_READY];
+  const order = (view) => view.byId('meeting-transcript').children.map((child) => (
+    child.dataset.retryNotice ? 'notice' : child.dataset.awaitingTranscription ? 'waiting' : child.className));
+  const late = open({ meeting: waiting({ transcript }), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
+  await late.page.selectMeeting('7');
+  assert.deepEqual(order(late), ['waiting', 'waiting', 'history-transcript-segment']);
+  assert.match(late.pane(), /^Awaiting transcriptionView in Activity/);
+  late.status(...statuses);
+  const early = open({ meeting: waiting({ transcript }), parakeet: statuses[0], qwen: statuses[1] });
+  await early.page.selectMeeting('7');
+  assert.deepEqual([order(late), late.pane()], [order(early), early.pane()]);
+  assert.deepEqual(order(late), ['notice', 'history-transcript-segment']);
+});
+
 test('the recordings list does not say "Awaiting transcription" for a recording that waits for the user', () => {
   const badge = (options) => {
     const view = open(options);

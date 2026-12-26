@@ -311,11 +311,16 @@ async function refreshMeetingDetails(targetId) {
       }
     }
     const keptTranscript = hasMeetingTranscript(fullMeeting) ? transcriptEl.firstElementChild : null;
+    // Under a long transcript nobody would see what the recording waits for, or why Transcribe again failed.
+    const addAboveTranscript = (element) => {
+      if (keptTranscript) transcriptEl.insertBefore(element, keptTranscript);
+      else transcriptEl.appendChild(element);
+    };
     if (pending) {
       const waiting = document.createElement('p');
       waiting.className = 'placeholder'; waiting.textContent = 'Awaiting transcription';
       waiting.dataset.awaitingTranscription = 'true';
-      transcriptEl.appendChild(waiting);
+      addAboveTranscript(waiting);
       const activity = document.createElement('button');
       activity.type = 'button'; activity.className = 'btn btn-small'; activity.textContent = 'View in Activity';
       activity.dataset.awaitingTranscription = 'true';
@@ -325,7 +330,7 @@ async function refreshMeetingDetails(targetId) {
         const title = row?.querySelector('.activity-row-title');
         if (title) { title.scrollIntoView({ block: 'nearest', behavior: getPreferredScrollBehavior() }); title.focus(); }
       });
-      transcriptEl.appendChild(activity);
+      addAboveTranscript(activity);
     }
     renderMeetingDiarizationStatus(fullMeeting, transcriptEl);
     const retryRefused = isMeetingTranscriptionRetryable(fullMeeting) && !retry.available;
@@ -337,9 +342,7 @@ async function refreshMeetingDetails(targetId) {
         ? 'placeholder error'
         : 'placeholder';
       statusMessage.dataset.retryNotice = 'true';
-      // Under a long transcript nobody would see why Transcribe again failed.
-      if (keptTranscript) transcriptEl.insertBefore(statusMessage, keptTranscript);
-      else transcriptEl.appendChild(statusMessage);
+      addAboveTranscript(statusMessage);
       showRetryNotice(statusMessage, retryNotice);
     }
     if (audioOnly || (isMeetingTranscriptionRetryable(fullMeeting) && retry.needsCheck)) {
