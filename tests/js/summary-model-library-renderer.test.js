@@ -1035,7 +1035,7 @@ test('library progress text avoids duplicate percentages, preserves 95% extracti
     window: { electronAPI: { cancelSummaryModelSetup: async () => {} } },
   });
   vm.runInContext(
-    source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
+    source.slice(source.indexOf('const aiAddonProgressLogState ='), source.indexOf('function renderFootprintRows('))
     + '\n'
     + librarySource('async function refreshAiAddonSettings('),
     ctx,
@@ -1219,7 +1219,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
   });
 
   vm.runInContext(
-    source.slice(source.indexOf('function renderAiAddonProgress('), source.indexOf('function renderFootprintRows('))
+    source.slice(source.indexOf('const aiAddonProgressLogState ='), source.indexOf('function renderFootprintRows('))
     + '\n'
     + librarySource('async function refreshAiAddonSettings(')
     + '\n'
