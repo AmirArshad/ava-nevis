@@ -239,6 +239,16 @@ test('a transcription that could not run says why and what to do', async () => {
   assert.match(view.error(), /^Transcription of "Budget review" failed\. /, 'another recording is open by now');
 });
 
+test('on a Mac neither the error nor the recording speaks of an NVIDIA GPU or a CPU option', async () => {
+  const view = await retrying();
+  view.page.navigator.platform = 'MacIntel';
+  await view.run('PARAKEET_GPU_UNAVAILABLE', 'PARAKEET_GPU_UNAVAILABLE');
+  const expected = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.';
+  assert.equal(view.error(), expected);
+  await view.page.selectMeeting('7');
+  assert.equal(view.pane.querySelector('[data-retry-notice="true"]').textContent, expected);
+});
+
 test('what the engine printed gives way to the code that main saved with the recording', async () => {
   const view = await retrying();
   await view.run('ggml_abort: not enough space in the buffer', 'QWEN3_ASR_PROCESS_FAILED');

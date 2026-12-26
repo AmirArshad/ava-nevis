@@ -3,12 +3,13 @@
 
 (function initTranscriptionErrorHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./error-message-helpers'));
+    module.exports = factory(require('./error-message-helpers'), () => require('./platform-selection-helpers'));
     return;
   }
 
-  root.transcriptionErrorHelpers = factory(root.errorMessageHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ describeError, rawErrorText }) {
+  // The page loads the platform helpers after this file.
+  root.transcriptionErrorHelpers = factory(root.errorMessageHelpers, () => root.platformSelectionHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ describeError, rawErrorText }, getPlatformHelpers) {
   const RETRY_OR_CHANGE = 'Transcribe this recording again. If it still fails, choose another engine in Settings > Transcription.';
   const REPAIR_AND_RETRY = 'Open Settings > Transcription, run Repair, then transcribe this recording again.';
   const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then transcribe this recording again.';
@@ -19,7 +20,7 @@
     PARAKEET_ARTIFACT_INVALID: `Parakeet v3 files are missing or damaged. ${REPAIR_AND_RETRY}`,
     PARAKEET_RUNTIME_INVALID: `Parakeet v3 is damaged or could not start. ${REPAIR_AND_RETRY}`,
     PARAKEET_CPU_UNAVAILABLE: `Parakeet v3 could not start on the CPU. ${REPAIR_AND_RETRY}`,
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the GPU driver and the GPU setup in Settings > Transcription, then transcribe this recording again, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13, then transcribe this recording again, or choose the CPU option in Settings > Transcription.',
     PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then transcribe this recording again.',
     PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then transcribe this recording again.',
     PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
@@ -31,7 +32,7 @@
 
     QWEN3_ASR_ARTIFACT_INVALID: `Qwen3-ASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
     QWEN3_ASR_RUNTIME_INVALID: `Qwen3-ASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
-    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the GPU, and it does not switch to CPU on its own. Check the GPU driver and the GPU setup in Settings > Transcription, then transcribe this recording again, or choose another engine in Settings > Transcription.',
+    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose another engine in Settings > Transcription.',
     QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then transcribe this recording again.',
     QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. To try Parakeet v3, choose it in Settings > Transcription, then transcribe this recording again.',
     QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 in Settings > Transcription, then transcribe this recording again.',
@@ -50,6 +51,12 @@
     EPERM: FILE_IN_USE,
     ENOENT: `A file that the transcription needs was not found. ${REPAIR_AND_RETRY}`,
   };
+
+  /** What a Mac says instead: it has no NVIDIA driver, no CUDA, and no CPU option. */
+  const MAC_SENTENCES = new Map([
+    [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.'],
+    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again, or choose another engine in Settings > Transcription.'],
+  ]);
 
   /** Codes of a set-up, a repair or a removal. Settings shows them with the text of main. */
   const SETUP_SENTENCES = {
@@ -136,16 +143,21 @@
 
   /**
    * `error` is what was stored or thrown. `lead` says what failed and stands before the sentence. `runLabel`
-   * names the engine that the next transcription would use. Returns `{ code, known, message, details }` as
-   * describeError does, and `endedByPerson` when the person cancelled the transcription or deleted the recording.
+   * names the engine that the next transcription would use, `platform` the system it runs on. Returns
+   * `{ code, known, message, details }` as describeError does, and `endedByPerson` when the person cancelled the
+   * transcription or deleted the recording.
    */
-  function describeTranscriptionError(error, { lead = 'Transcription failed.', runLabel = '' } = {}) {
+  function describeTranscriptionError(error, {
+    lead = 'Transcription failed.', runLabel = '',
+    platform = getPlatformHelpers().inferRendererHostFamily(typeof navigator === 'undefined' ? '' : navigator.platform),
+  } = {}) {
     const view = describeError(error, {
       sentences: TRANSCRIPTION_ERROR_SENTENCES, texts: [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS], fallback: RETRY_OR_CHANGE,
     });
     const whole = Object.prototype.hasOwnProperty.call(WHOLE_SENTENCES, view.code)
       || KNOWN_WHOLE_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
-    const shown = view.message.replace(MADE_FOR_ENGINE_RE, '$1, then transcribe this recording again.');
+    const said = (platform === 'darwin' && MAC_SENTENCES.get(view.message)) || view.message;
+    const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then transcribe this recording again.');
     const sentence = shown.replace('{engine}', runLabel || 'a current transcription model');
     const isOwnText = OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     return {
@@ -153,7 +165,7 @@
       known: view.known,
       message: whole ? sentence : `${lead} ${sentence}`,
       // A text of the app that has its own sentence tells nothing more.
-      details: isOwnText ? '' : (view.details || (shown === view.message ? '' : view.message)),
+      details: isOwnText ? '' : (view.details || (shown === said ? '' : said)),
       endedByPerson: [CANCELLED, WHOLE_SENTENCES.TRANSCRIPTION_DELETED].includes(view.message),
     };
   }

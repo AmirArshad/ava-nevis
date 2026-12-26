@@ -32,7 +32,10 @@ const ENGINE_CODES = {
 
 test('every text that main throws gets the sentence of its code, because the code is lost on the way to the page', () => {
   const thrown = readThrownTranscriptionErrors();
-  assert.ok(thrown.length > 100, `only ${thrown.length} texts were found in main`);
+  // A new text in main raises this number, and one that drops out of the scan lowers it. The scan reads a text only where
+  // it stands next to its code. It does not see a text or a code that comes from a constant, a variable or a function,
+  // a ternary other than the one that picks both by the device, an Error without a code, or what Python prints.
+  assert.equal(thrown.length, 109);
   for (const text of ['The Parakeet GPU is unavailable for this attempt.', 'Saved Qwen3-ASR selection is unavailable.',
     'The exact saved Parakeet runtime or model is unavailable.', 'Parakeet runtime file hash does not match the pinned lock.']) {
     assert.ok(thrown.some((entry) => entry.text === text), text);
@@ -96,14 +99,28 @@ test('every engine code has a sentence without a code in it, and stays readable 
   }
 });
 
-test('damaged files say Repair, and a missing GPU never promises a change to the CPU', () => {
+test('damaged files say Repair', () => {
   for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
     assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, run Repair, then transcribe this recording again\.$/);
   }
-  for (const code of ['PARAKEET_GPU_UNAVAILABLE', 'QWEN3_ASR_GPU_UNAVAILABLE']) {
-    // Settings names what is missing, such as the CUDA 13 Toolkit for the version from the Microsoft Store.
-    assert.match(describeTranscriptionError(code).message,
-      /does not switch to CPU on its own\. Check the GPU driver and the GPU setup in Settings > Transcription, then transcribe this recording again, or choose /);
+});
+
+test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
+  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13, then transcribe this recording again, or choose the CPU option in Settings > Transcription.';
+  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose another engine in Settings > Transcription.';
+  // A Mac has no NVIDIA driver, no CUDA and no CPU option.
+  const parakeetMac = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.';
+  const qwenMac = 'Transcription failed. Qwen3-ASR could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again, or choose another engine in Settings > Transcription.';
+  for (const [platform, forParakeet, forQwen] of [
+    ['win32', parakeet, qwen], ['linux', parakeet, qwen], ['unknown', parakeet, qwen], ['darwin', parakeetMac, qwenMac],
+  ]) {
+    for (const [error, expected] of [
+      ['PARAKEET_GPU_UNAVAILABLE', forParakeet], ['The Parakeet GPU is unavailable for this attempt.', forParakeet],
+      ['QWEN3_ASR_GPU_UNAVAILABLE', forQwen], ['Qwen3-ASR Metal acceleration is only available on Apple Silicon macOS.', forQwen],
+    ]) {
+      const view = describeTranscriptionError(received(error), { platform });
+      assert.deepEqual([view.known, view.message, view.details], [true, expected, error], platform);
+    }
   }
 });
 
