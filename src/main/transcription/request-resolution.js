@@ -557,7 +557,7 @@ function createRequestResolution(context) {
           if (!isWaitingForTranscription(meeting)) {
             return null;
           }
-          if (await waitsForReplacementAnswer(meeting, { fs, lookupMeetingById })) {
+          if (await waitsForReplacementAnswer(meeting, { lookupMeetingById })) {
             transcriptionQueueState.waitingForUser.add(meetingId);
             publishTranscriptionQueueState();
             return { waitsForUser: true, error: WAITS_FOR_USER_MESSAGE };

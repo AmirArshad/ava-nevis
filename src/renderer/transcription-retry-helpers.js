@@ -379,14 +379,19 @@
     return `${retry && retry.runLabel ? ` with ${retry.runLabel}` : ''}…${retry && retry.note ? ` ${retry.note}` : ''}`;
   }
 
-  /** The question before a new transcript replaces speaker names or edited text. `replacement` comes from main. */
-  function describeReplacementQuestion({ speakerNameCount = 0, textEdited = false } = {}, title = '') {
+  /**
+   * The question before a new transcript replaces speaker names or text. `replacement` comes from main.
+   * `textMayBeEdited` says that the app has nothing to compare the text with.
+   */
+  function describeReplacementQuestion({ speakerNameCount = 0, textEdited = false, textMayBeEdited = false } = {}, title = '') {
     const names = speakerNameCount > 0 ? `${speakerNameCount} speaker name${speakerNameCount === 1 ? '' : 's'}` : '';
-    const lost = [names, textEdited ? 'your text edits' : ''].filter(Boolean).join(' and ');
+    const edits = textEdited ? 'your text edits' : (textMayBeEdited ? 'any text edits' : '');
+    const lost = [names, edits].filter(Boolean).join(' and ');
+    const notKnown = textMayBeEdited && !textEdited ? ' AvaNevis can’t tell whether this transcript was edited.' : '';
     return {
       title: 'Replace this transcript?',
       subject: title,
-      message: `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.`,
+      message: `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.${notKnown}`,
       actions: [
         { id: 'cancel', label: 'Cancel', kind: 'secondary' },
         { id: 'save-copy', label: 'Save a copy first', kind: 'secondary' },

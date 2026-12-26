@@ -61,10 +61,37 @@ def _summary(described):
     return described['speakerNameCount'], described['textEdited'], described['textReadable']
 
 
-def test_an_untouched_transcript_and_one_without_a_stored_hash_lose_nothing(tmp_path):
-    assert _summary(_describe(_library(tmp_path / 'a', **_result(TEXT))[0])) == (0, False, True)
-    # Nothing to compare with is "not known", never an edit.
-    assert _summary(_describe(_library(tmp_path / 'b', text='# Mine\n')[0])) == (0, False, True)
+def test_only_a_stored_hash_tells_that_a_transcript_is_untouched(tmp_path):
+    described = _describe(_library(tmp_path / 'a', **_result(TEXT))[0])
+    assert (_summary(described), described['textMayBeEdited']) == ((0, False, True), False)
+    # Nothing to compare with is "not known": neither an edit nor untouched.
+    described = _describe(_library(tmp_path / 'b', text='# Mine\n')[0])
+    assert (_summary(described), described['textMayBeEdited']) == ((0, False, True), True)
+
+
+@pytest.mark.parametrize('text', [build_pending_transcript_placeholder('meeting_1.opus'), ' \n', None],
+                         ids=['the note', 'blank', 'no file'])
+def test_a_first_transcription_is_never_asked_about(tmp_path, text):
+    manager, _transcript = _library(tmp_path, text=text)
+    assert _describe(manager)['textMayBeEdited'] is False
+    assert _commit(manager)['transcriptionStatus'] == 'completed'
+
+
+def test_a_note_that_someone_wrote_in_is_not_replaced_without_an_answer(tmp_path):
+    note = build_pending_transcript_placeholder('meeting_1.opus') + 'Call Sara back.\n'
+    manager, transcript = _library(tmp_path, text=note)
+    with pytest.raises(TranscriptionMetadataError):
+        _commit(manager)
+    assert transcript.read_text(encoding='utf-8') == note
+
+
+def test_a_note_that_is_locked_when_the_first_transcription_ends_does_not_fail_it(tmp_path, monkeypatch):
+    manager, transcript = _library(tmp_path, text=build_pending_transcript_placeholder('meeting_1.opus'))
+    read = Path.read_bytes
+    monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+    monkeypatch.setattr(Path, 'read_bytes', lambda path: (_ for _ in ()).throw(PermissionError('locked'))
+                        if path.name == transcript.name else read(path))
+    assert _commit(manager)['transcriptionStatus'] == 'completed'
 
 
 @pytest.mark.parametrize('stored', ['transcriptionResult', 'captionsSourceTranscriptHash', 'captionsPath', 'sibling'])
@@ -231,9 +258,7 @@ WITHOUT_A_STORED_HASH = {
 
 
 @pytest.mark.parametrize('change', WITHOUT_A_STORED_HASH)
-def test_without_a_stored_hash_the_stamp_alone_protects_a_change_during_the_attempt(tmp_path, monkeypatch, change):
-    """Such text is never called edited, so "nothing would be lost" is not known for it. Main sends
-    the stamp with every attempt, also when nobody had to be asked."""
+def test_without_a_stored_hash_a_change_after_the_answer_fails_the_commit(tmp_path, monkeypatch, change):
     names, act = WITHOUT_A_STORED_HASH[change]
     manager, transcript = _library(tmp_path, text='# Mine\n', names=names)
     stamp = _describe(manager)['stamp']
@@ -266,3 +291,63 @@ def test_the_library_file_gets_nothing_new(tmp_path):
     committed = _commit(manager, replacement_stamp=_describe(manager)['stamp'])
     assert 'eplacement' not in manager.metadata_file.read_text(encoding='utf-8')
     assert 'transcriptReplacement' not in committed
+
+
+def _from_an_older_version(tmp_path):
+    return _library(tmp_path)
+
+
+def _listed_by_the_scan(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    (recordings / 'meeting_20260101_100000.opus').write_bytes(b'audio')
+    transcript = recordings / 'meeting_20260101_100000.md'
+    transcript.write_text(TEXT, encoding='utf-8')
+    assert manager.scan_and_sync_recordings()['added'] == 1
+    return manager, transcript
+
+
+def _added_with_a_transcript(tmp_path):
+    recordings = tmp_path / 'recordings'
+    manager = MeetingManager(str(recordings))
+    (recordings / 'recording.opus').write_bytes(b'audio')
+    (recordings / 'recording.md').write_text(TEXT, encoding='utf-8')
+    added = manager.add_meeting(str(recordings / 'recording.opus'), str(recordings / 'recording.md'), 5)
+    return manager, Path(added['transcriptPath'])
+
+
+NO_STORED_HASH = [_from_an_older_version, _listed_by_the_scan, _added_with_a_transcript]
+
+
+def _retry(manager, meeting_id, **options):
+    """A transcription as main runs it: it stages, writes the candidate and commits."""
+    audio = Path(manager.get_meeting(meeting_id)['audioPath'])
+    manager.stage_transcription_request(meeting_id, REQUEST)
+    candidate = audio.with_name(f'{audio.stem}.transcript-{ATTEMPT}.md')
+    candidate.write_text('# New\n', encoding='utf-8')
+    return manager.commit_transcription_attempt(
+        meeting_id, attempt_id=ATTEMPT, candidate_path=str(candidate),
+        result={**REQUEST, 'device': 'cpu', 'computeType': 'int8'},
+        cancel_generation=0, delete_generation=0, **options)
+
+
+@pytest.mark.parametrize('edited', [True, False], ids=['edited', 'untouched'])
+@pytest.mark.parametrize('listed', NO_STORED_HASH, ids=lambda make: make.__name__.strip('_'))
+def test_a_transcript_without_a_stored_hash_is_replaced_only_after_an_answer(tmp_path, listed, edited):
+    """The app cannot tell the two apart: it never saw what the text was, so it asks for both."""
+    manager, transcript = listed(tmp_path)
+    if edited:
+        transcript.write_text(TEXT + 'My own note.\n', encoding='utf-8')
+    text = transcript.read_bytes()
+    meeting_id = manager.list_meetings()[0]['id']
+    with pytest.raises(TranscriptionMetadataError) as refused:
+        _retry(manager, meeting_id)
+    assert refused.value.code == 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'
+    assert transcript.read_bytes() == text
+
+    library = manager.metadata_file.read_bytes()
+    described = manager.get_meeting(meeting_id, with_replacement=True)['transcriptReplacement']
+    assert (described['textEdited'], described['textMayBeEdited']) == (False, True)
+    assert manager.metadata_file.read_bytes() == library, 'a hash of text nobody can vouch for would call an edit untouched'
+    assert _retry(manager, meeting_id, replacement_stamp=described['stamp'])['transcriptionStatus'] == 'completed'
+    assert not transcript.exists()

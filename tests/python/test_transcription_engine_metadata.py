@@ -84,6 +84,11 @@ def _seed_meeting(tmp_path: Path):
     return manager, meeting
 
 
+def _agreed(manager, meeting):
+    """The answer to "replace it?": the seeded transcript has no stored hash, so nobody knows whether it was edited."""
+    return manager.get_meeting(meeting["id"], with_replacement=True)["transcriptReplacement"]["stamp"]
+
+
 def _write_candidate(meeting, attempt_id, text):
     audio = Path(meeting["audioPath"])
     candidate = audio.with_name(f"{audio.stem}.transcript-{attempt_id}.md")
@@ -117,6 +122,7 @@ def test_failed_cross_engine_retry_retains_whisper_provenance(tmp_path):
         result=_result("whisper"),
         cancel_generation=1,
         delete_generation=1,
+        replacement_stamp=_agreed(manager, meeting),
     )
     assert committed["transcriptionResult"]["engine"] == "whisper"
     assert committed["model"] == "small"
@@ -169,6 +175,7 @@ def test_stale_attempt_and_crash_windows_leave_the_referenced_transcript(tmp_pat
         result=_result("whisper"),
         cancel_generation=4,
         delete_generation=5,
+        replacement_stamp=_agreed(manager, meeting),
     )
     assert Path(committed["transcriptPath"]) == candidate
     assert committed["transcriptionResult"]["transcriptHash"].startswith("sha256:")
@@ -181,6 +188,7 @@ def test_atomic_write_failure_does_not_publish_the_candidate_or_change_audio(tmp
     candidate = _write_candidate(meeting, ATTEMPT_ID, "# Transcript\n\nnot yet")
     manager.stage_transcription_request(meeting["id"], _request("parakeet"), cancel_generation=0, delete_generation=0)
     saved_before = manager.metadata_file.read_text(encoding="utf-8")
+    agreed = _agreed(manager, meeting)
 
     def fail_replace(src, dst):
         raise OSError("replace failed")
@@ -194,6 +202,7 @@ def test_atomic_write_failure_does_not_publish_the_candidate_or_change_audio(tmp
             result=_result("parakeet"),
             cancel_generation=0,
             delete_generation=0,
+            replacement_stamp=agreed,
         )
 
     assert manager.metadata_file.read_text(encoding="utf-8") == saved_before
@@ -342,6 +351,7 @@ def test_parakeet_retry_invalidates_speakers_only_on_transcript_commit(tmp_path,
         updated = manager.commit_transcription_attempt(
             meeting['id'], attempt_id=ATTEMPT_ID, candidate_path=str(candidate),
             result=_result('parakeet'), cancel_generation=1, delete_generation=1,
+            replacement_stamp=_agreed(manager, meeting),
         )
         assert not (updated.get('ai') or {}).get('diarization')
         assert Path(updated['transcriptPath']).read_text() == '# Transcript\n\nnew facts'

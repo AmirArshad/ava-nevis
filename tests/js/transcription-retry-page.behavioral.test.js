@@ -746,6 +746,15 @@ test('the replacement question shows the recording as what it is about', async (
   assert.deepEqual([untitled.subject, untitled.message], ['', 'Your text edits will be lost.']);
 });
 
+test('the replacement question says so when nobody knows whether the text was edited', async () => {
+  const { page } = loadRendererPage();
+  const ask = (replacement) => page.transcriptionRetryHelpers.describeReplacementQuestion(replacement).message;
+  assert.equal(ask({ textMayBeEdited: true }), 'Any text edits will be lost. AvaNevis can’t tell whether this transcript was edited.');
+  assert.equal(ask({ speakerNameCount: 1, textMayBeEdited: true }),
+    '1 speaker name and any text edits will be lost. AvaNevis can’t tell whether this transcript was edited.');
+  assert.equal(ask({ speakerNameCount: 1, textMayBeEdited: false }), '1 speaker name will be lost.');
+});
+
 test('the export window gives the reason that main saved with the recording, because the error itself comes without a code', async () => {
   const request = { engine: 'parakeet', language: 'en', attemptId: 'before' };
   const meeting = failed({ transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing', transcriptionRequest: request });

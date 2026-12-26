@@ -79,27 +79,28 @@ def describe(manager, meeting: Dict) -> Dict:
     """What a new transcript would remove. ``stamp`` covers all of it: transcript file, text and names.
 
     Text counts as edited only when it matches none of the stored hashes, neither as it is nor with
-    LF line ends. Without a stored hash that is not known, so nothing is claimed.
+    LF line ends. Without a stored hash that is not known: then it may be edited, and the user is asked.
+    No hash is stored to make up for it. ``commit_transcription_attempt`` stores one for all text that the app
+    writes, so text without one is older or came from elsewhere. A hash taken now would call an edit untouched.
     """
     ai = meeting.get('ai') if isinstance(meeting.get('ai'), dict) else {}
     diarization = ai.get('diarization') if isinstance(ai.get('diarization'), dict) else {}
     names = {key: name for key, name in normalize_speaker_names(diarization.get('speakerNames')).items() if name}
     data, readable = _read_transcript(manager, meeting)
     text_hash = '' if readable else 'unreadable'
-    edited = False
+    edited = may_be_edited = False
     if data is not None:
         lf_data = data.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
         text_hash = _hash_bytes(lf_data)
         known = _stored_hashes(manager, meeting)
-        edited = (
-            bool(known)
-            and not known & {_hash_bytes(data), text_hash}
-            and missing_transcript_kind(lf_data.decode('utf-8', errors='replace')) is None
-        )
-    shown = [str(meeting.get('transcriptPath') or ''), text_hash, names, edited]
+        if missing_transcript_kind(lf_data.decode('utf-8', errors='replace')) is None:
+            edited = bool(known) and not known & {_hash_bytes(data), text_hash}
+            may_be_edited = not known and bool(lf_data.strip())
+    shown = [str(meeting.get('transcriptPath') or ''), text_hash, names, edited, may_be_edited]
     return {
         'speakerNameCount': len(names),
         'textEdited': edited,
+        'textMayBeEdited': may_be_edited,
         'textReadable': readable,
         'stamp': _hash_bytes(json.dumps(shown, sort_keys=True).encode('utf-8')),
     }
@@ -109,14 +110,16 @@ def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> None:
     """Refuse to replace a transcript in another state than the accepted one.
 
     Without a stamp nobody was asked, so there must be nothing to lose. With a stamp only the same
-    state passes, also when the new one seems to lose nothing: text without a stored hash is never
-    called edited, so there the stamp is all that notices a change made during the attempt.
+    state passes, also when the new one seems to lose nothing.
+
+    A job without a stamp is a first transcription, or one that start-up resumed after it looked. A note
+    that another program holds at the end of it does not fail the job, unless a hash says there was a transcript.
     """
     current = describe(manager, meeting)
     if stamp:
         accepted = current['stamp'] == stamp
     else:
-        accepted = not current['speakerNameCount'] and not current['textEdited'] and (
-            current['textReadable'] or not _stored_hashes(manager, meeting))
+        accepted = (current['textReadable'] or not _stored_hashes(manager, meeting)) and not (
+            current['speakerNameCount'] or current['textEdited'] or current['textMayBeEdited'])
     if not accepted:
         raise meeting_norm.TranscriptionMetadataError('TRANSCRIPT_CHANGED_DURING_ATTEMPT')

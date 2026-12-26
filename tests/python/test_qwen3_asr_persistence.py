@@ -20,6 +20,7 @@ from audio.capture_manifest import (
 )
 from meeting_manager import MeetingManager
 from meetings.normalization import (
+    build_pending_transcript_placeholder,
     QWEN3_ASR_BOUNDARY_POLICY,
     QWEN3_ASR_MAX_CONTEXT_CHARS,
     QWEN3_ASR_SUPPORTED_LANGUAGES,
@@ -220,7 +221,7 @@ def test_meeting_manager_add_stage_retry_and_commit_qwen3_asr(tmp_path):
     src_audio = recordings_dir / "temp_recording.opus"
     src_audio.write_bytes(b"OggS-fake-opus-payload")
     src_md = recordings_dir / "temp_recording.md"
-    src_md.write_text("# Recording Awaiting Transcription\n", encoding="utf-8")
+    src_md.write_text(build_pending_transcript_placeholder(src_audio.name), encoding="utf-8")
 
     # 1. Add meeting with a Qwen3-ASR transcriptionRequest (initial capture).
     attempt1 = str(uuid.uuid4())

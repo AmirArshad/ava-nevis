@@ -12,6 +12,7 @@ import pytest
 
 import backend.meeting_manager as meeting_manager_module
 from backend.meeting_manager import MeetingManager
+from meetings.normalization import build_pending_transcript_placeholder
 
 
 def _create_source_files(recordings_dir: Path, stem: str):
@@ -21,6 +22,13 @@ def _create_source_files(recordings_dir: Path, stem: str):
     audio_path.write_bytes(b'audio-bytes')
     transcript_path.write_text('# Transcript\n\nHello world', encoding='utf-8')
     return audio_path, transcript_path
+
+
+def _create_waiting_source_files(recordings_dir: Path, stem: str):
+    """As the app saves a new recording: the note is there in place of a transcript."""
+    audio_path, note_path = _create_source_files(recordings_dir, stem)
+    note_path.write_text(build_pending_transcript_placeholder(audio_path.name), encoding='utf-8')
+    return audio_path, note_path
 
 
 def test_initialization_preserves_a_meeting_committed_while_waiting_for_the_lock(tmp_path):
@@ -1963,7 +1971,7 @@ def test_commit_transcription_attempt_commits_captions_hydrates_ready_and_detect
     from backend.transcription.captions import hash_transcript_text
 
     recordings = tmp_path / 'recordings'
-    audio, transcript = _create_source_files(recordings, 'initial_cap')
+    audio, transcript = _create_waiting_source_files(recordings, 'initial_cap')
     manager = MeetingManager(str(recordings))
 
     attempt_1 = '11111111-1111-4111-8111-111111111111'
@@ -2031,7 +2039,7 @@ def test_commit_transcription_attempt_rejects_corrupt_sidecar_and_preserves_prev
     from backend.transcription.captions import hash_transcript_text
 
     recordings = tmp_path / 'recordings'
-    audio, transcript = _create_source_files(recordings, 'retranscribe_cap')
+    audio, transcript = _create_waiting_source_files(recordings, 'retranscribe_cap')
     manager = MeetingManager(str(recordings))
 
     attempt_1 = '11111111-1111-4111-8111-111111111111'
@@ -2357,7 +2365,7 @@ def test_commit_transcription_attempt_matches_crlf_transcript_to_lf_normalized_c
     from backend.transcription.captions import hash_transcript_text
 
     recordings = tmp_path / 'recordings'
-    audio, transcript = _create_source_files(recordings, 'crlf_cap')
+    audio, transcript = _create_waiting_source_files(recordings, 'crlf_cap')
     manager = MeetingManager(str(recordings))
 
     attempt_1 = '33333333-3333-4333-8333-333333333333'
@@ -3475,7 +3483,9 @@ def _commit_new_transcript(manager, recordings: Path, row, *, captions=False):
         row['id'], attempt_id=attempt, candidate_path=str(candidate),
         captions_candidate_path=str(sidecar) if captions else None,
         result={**request, 'device': 'cpu', 'computeType': 'int8', 'transcriptHash': hash_transcript_text('# New')},
-        cancel_generation=0, delete_generation=0)
+        cancel_generation=0, delete_generation=0,
+        # The old transcript has no stored hash, so the user was asked before it is replaced.
+        replacement_stamp=manager.get_meeting(row['id'], with_replacement=True)['transcriptReplacement']['stamp'])
 
 
 def test_a_new_transcript_keeps_the_old_files_that_another_recording_uses(two_recordings):
