@@ -25,6 +25,13 @@
   /** Why a recording ended before the user stopped it. A code that is not here is not shown. */
   const END_REASONS = new Map([['DESKTOP_ONLY_SOURCE_LOST', 'Desktop audio was lost.']]);
 
+  /** Why a recording failed, by the code of the failure. The recorder's own text is no plain reason: it only goes to the log. */
+  const FAILURE_REASONS = new Map([
+    ['RECORDER_EXITED', 'The recorder stopped unexpectedly.'],
+    ['QUIT_CANCEL_STOP_FAILED', 'The recorder did not finish saving.'],
+    ['RECORDING_STOP_NO_AUDIO', 'No audio file was found.'],
+  ]);
+
   const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
 
   /** The engine of a saved request, or '' when it is not one that this version knows. */
@@ -76,6 +83,11 @@
     };
   }
 
+  /** The plain reason of a failure, or '' when this version knows none. A lost source says more than the code. */
+  function describeFailureReason(code, endReason = '') {
+    return END_REASONS.get(endReason) || FAILURE_REASONS.get(code) || '';
+  }
+
   /**
    * What the next Stop leads to, or '' while that is not known. `status` is the one that Start checks
    * (getParakeetRecordStatus). When the engine is not ready, Start offers a recording of audio only.
@@ -99,5 +111,5 @@
     return `Set up ${label}${readyEngineLabel ? ` or switch to ${readyEngineLabel}` : ''} in Settings to transcribe it.`;
   }
 
-  return { END_REASONS, describeNextStop, describeSavedRecording, resolveTranscriptOutcome };
+  return { END_REASONS, describeFailureReason, describeNextStop, describeSavedRecording, resolveTranscriptOutcome };
 }));

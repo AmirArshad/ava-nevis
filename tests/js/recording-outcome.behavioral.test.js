@@ -35,7 +35,10 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
     getRecordingRecoveryState: async () => ({ status: 'idle' }),
   };
   for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingProgress', 'onRecordingSavedDuringQuit', 'onRecordingInitProgress']) {
-    electronAPI[name] = (handler) => { send[name] = handler; };
+    // A channel can have more than one listener on the page.
+    const handlers = [];
+    electronAPI[name] = (handler) => { handlers.push(handler); return () => {}; };
+    send[name] = (payload) => handlers.forEach((handler) => handler(payload));
   }
   const loaded = loadRendererPage({ electronAPI, globals: {
     setInterval: (tick, delay) => { if (delay === 1000) poll = tick; return 1; },
@@ -76,6 +79,7 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
 }
 
 const BOTH = ['Open in History', 'Dismiss'];
+const HINT = 'AvaNevis checks whether its audio can be recovered and offers that here.';
 
 test('"saved" is not shown before the library has answered', async () => {
   for (const [name, stop, text, toasts] of [
@@ -119,18 +123,18 @@ test('the length stands in its own element, so that it gets the face of the time
 });
 
 test('a recording that is not in History is never called saved, and its error stays an error', async () => {
-  for (const [stop, finalize, toast] of [
+  for (const [stop, finalize, toast, line = ''] of [
     [STOPPED, { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' }, 'Recording was saved on disk, but could not be added to History yet. Scanning for it now.'],
-    [STOPPED, { success: false, code: 'TRANSCRIPTION_DELETED', error: 'Deleted.', meeting: SAVED }, 'The recording could not be queued for transcription. Deleted.'],
-    [STOPPED, new Error('Bad path.'), 'The recording could not be queued for transcription. Bad path.'],
+    [STOPPED, { success: false, code: 'TRANSCRIPTION_DELETED', error: 'Deleted.', meeting: SAVED }, null, 'The recording could not be queued for transcription.'],
+    [STOPPED, new Error('Bad path.'), null, 'The recording could not be queued for transcription.'],
     [STOPPED, { success: true }, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
     [STOPPED, undefined, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
-    [{ success: false, message: 'Disk full.' }, QUEUED, 'The recording could not be saved. Disk full. AvaNevis checks whether its audio can be recovered and offers that here.'],
+    [{ success: false, message: 'Disk full.' }, QUEUED, null, 'The recording could not be saved. AvaNevis checks whether its audio can be recovered and offers that here.'],
   ]) {
     const page = open({ stop, finalize });
     if (finalize === undefined) page.answers.finalize = undefined;
     await page.stop();
-    assert.deepEqual([page.state(), page.line().childNodes.length, page.toasts], ['idle', 0, [['error', toast]]]);
+    assert.deepEqual([page.state(), page.text(), page.toasts], ['idle', line, toast ? [['error', toast]] : []]);
   }
 });
 
@@ -159,18 +163,18 @@ test('a discard says that nothing was saved, and only when it is confirmed', asy
   assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'Recording discarded. Nothing was saved.', ['Dismiss'], []]);
 
   const idle = { state: 'idle' };
-  const recover = ' If the audio was not discarded, AvaNevis will offer to recover it.';
-  for (const [cancel, main, state, toast] of [
+  const UNSURE = 'Couldn’t confirm that the recording was discarded. If the audio was not discarded, AvaNevis will offer to recover it.';
+  for (const [cancel, main, state, toast, line = ''] of [
     [{ success: true }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again.'],
-    [{ success: true }, idle, 'idle', `Couldn’t confirm that the recording was discarded.${recover}`],
+    [{ success: true }, idle, 'idle', null, UNSURE],
     [new Error('Recording cancel timeout'), RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. Recording cancel timeout.'],
-    [new Error('Recording cancel timeout'), idle, 'idle', `Couldn’t confirm that the recording was discarded. Recording cancel timeout.${recover}`],
-    [new Error('Session changed. (RECORDING_SESSION_MISMATCH)'), idle, 'idle', `Couldn’t confirm that the recording was discarded. Session changed.${recover}`],
+    [new Error('Recording cancel timeout'), idle, 'idle', null, UNSURE],
+    [new Error('Session changed. (RECORDING_SESSION_MISMATCH)'), idle, 'idle', null, UNSURE],
     [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. Recording cancel timeout.'],
   ]) {
     const failed = open({ cancel: () => { failed.answers.main = main; return cancel; } });
     await failed.discard();
-    assert.deepEqual([failed.state(), failed.line().childNodes.length, failed.toasts], [state, 0, [['error', toast]]]);
+    assert.deepEqual([failed.state(), failed.text(), failed.toasts], [state, line, toast ? [['error', toast]] : []]);
   }
 });
 
@@ -455,11 +459,10 @@ test('a look that fails does not take the place of the news that main has saved 
 
 test('a stop tells its own outcome, also when the answer to an older stop comes while it runs', async () => {
   const older = { success: true, alreadyPersistedForQuit: true, audioPath: '/r/old.opus' };
-  const failed = ['error', 'The recording could not be saved. Disk full. AvaNevis checks whether its audio can be recovered and offers that here.'];
   for (const [name, withOlderStop] of [['one stop', false], ['an older stop is answered late', true]]) {
-    for (const [stop, text, toasts] of [
-      [STOPPED, `Recording saved · 42:10 · ${WAITING}`, []],
-      [{ success: false, message: 'Disk full.' }, '', [failed]],
+    for (const [stop, text] of [
+      [STOPPED, `Recording saved · 42:10 · ${WAITING}`],
+      [{ success: false, message: 'Disk full.' }, `The recording could not be saved. ${HINT}`],
     ]) {
       const answers = [];
       const page = open({ stop: () => new Promise((resolve) => { answers.push(resolve); }), library: [SAVED], state: 'idle' });
@@ -484,9 +487,85 @@ test('a stop tells its own outcome, also when the answer to an older stop comes 
       answers.at(-1)(stop);
       await stopped;
       await settle();
-      assert.deepEqual([page.state(), page.text(), page.toasts], ['idle', text, toasts], name);
-      assert.deepEqual([...new Set(seen)], [''], name);
+      assert.deepEqual([page.state(), page.text(), page.toasts], ['idle', text, []], name);
+      assert.deepEqual(seen.filter((words) => words && words !== text), [], name);
     }
+  }
+});
+
+const failsBy = (failure) => async (page) => { page.send.onRecordingFailed({ sessionId: 4, message: 'Broken pipe', ...failure }); await settle(); };
+/** The ways a recording ends with an error: the page, what ends it, what the line says, and what only the log says. */
+const FAILURES = {
+  'the recorder ended by itself': [{}, failsBy({ code: 'RECORDER_EXITED' }), 'Recording failed. The recorder stopped unexpectedly.', 'Recording failed: Broken pipe'],
+  'a source was lost and the rest was not saved': [{}, async (page) => {
+    page.send.onRecordingWarning({ sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' });
+    await failsBy({ code: 'RECORDER_EXITED' })(page);
+  }, 'Recording failed. Desktop audio was lost.', 'Recording failed: Broken pipe'],
+  'a quit that was cancelled': [{}, failsBy({ code: 'QUIT_CANCEL_STOP_FAILED' }), 'Recording failed. The recorder did not finish saving.', 'Recording failed: Broken pipe'],
+  'a quit that was cancelled, without a file': [{}, failsBy({ code: 'RECORDING_STOP_NO_AUDIO' }), 'Recording failed. No audio file was found.', 'Recording failed: Broken pipe'],
+  'a reason that is not known': [{}, failsBy({ code: 'NEW_CODE' }), 'Recording failed.', 'Recording failed: Broken pipe'],
+  'a stop that saved nothing': [{ stop: { success: false, code: 'RECORDER_FAILED', message: 'Broken pipe' } }, (page) => page.stop(),
+    `The recording could not be saved. ${HINT}`, `The recording could not be saved. Broken pipe. ${HINT}`],
+  'a stop after the recorder had ended': [{ stop: { success: false, code: 'RECORDER_EXITED', message: 'Broken pipe' } }, (page) => page.stop(),
+    `The recording could not be saved. The recorder stopped unexpectedly. ${HINT}`, `The recording could not be saved. Broken pipe. ${HINT}`],
+  'a stop without a file': [{ stop: { success: true } }, (page) => page.stop(), `The recording could not be saved. No audio file was found. ${HINT}`, 'No audio file was found.'],
+  'a stop that broke, and nothing runs': [{ stop: new Error('Broken pipe'), main: { state: 'idle' } }, (page) => page.stop(),
+    `The recording could not be saved. ${HINT}`, `The recording could not be saved. Broken pipe. ${HINT}`],
+  'a save that broke': [{ finalize: new Error('Broken pipe') }, (page) => page.stop(),
+    'The recording could not be queued for transcription.', 'The recording could not be queued for transcription. Broken pipe.'],
+  'a discard that was not confirmed': [{}, async (page) => {
+    page.page.electronAPI.cancelRecording = async () => { page.answers.main = { state: 'idle' }; throw new Error('Broken pipe'); };
+    await page.discard();
+  }, 'Couldn’t confirm that the recording was discarded. If the audio was not discarded, AvaNevis will offer to recover it.', 'Couldn’t confirm that the recording was discarded. Broken pipe. If'],
+  'a discard that left files': [{}, async (page) => {
+    page.page.electronAPI.cancelRecording = async () => {
+      page.answers.main = { state: 'idle' };
+      throw new Error('Error invoking remote method \'cancel-recording\': Error: The recording could not be fully deleted. Delete "a.capture" from your recordings folder.');
+    };
+    await page.discard();
+  }, 'The recording could not be fully deleted. Delete "a.capture" from your recordings folder.', 'could not be fully deleted'],
+};
+
+for (const [name, [options, end, text, logged]] of Object.entries(FAILURES)) {
+  test(`a recording that ended with an error is told once, in the line, without the raw text: ${name}`, async () => {
+    const recorded = async (more) => {
+      const page = open({ ...options, state: 'idle', ...more });
+      page.page.createStartAttempt();
+      page.page.setRecordingState('starting');
+      page.page.setRecordingState('recording');
+      await end(page);
+      return page;
+    };
+    const page = await recorded();
+    assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', text, ['Dismiss'], []]);
+    assert.ok(page.line().classList.contains('is-failed'));
+    assert.ok(page.byId('progress-log').textContent.includes(logged));
+    page.button('Dismiss').click();
+    assert.equal(page.line().childNodes.length, 0);
+
+    // On another screen nobody sees the line, and it is there when they come back.
+    const elsewhere = await recorded({ recordShown: false });
+    assert.deepEqual([elsewhere.text(), elsewhere.toasts], [text, [['error', text]]]);
+
+    // The next start takes it away, and its own outcome is no error.
+    Object.assign(elsewhere.answers, { stop: STOPPED, finalize: QUEUED });
+    elsewhere.page.setRecordingState('starting');
+    assert.equal(elsewhere.text(), '');
+    elsewhere.page.setRecordingState('recording');
+    await elsewhere.stop();
+    assert.deepEqual([elsewhere.text(), elsewhere.line().classList.contains('is-failed')], [`Recording saved · 42:10 · ${WAITING}`, false]);
+  });
+}
+
+test('an error while the recording goes on, or while main is still busy with it, is a message and not its outcome', async () => {
+  for (const [command, options, main, state, message] of [
+    ['stop', { stop: new Error('Broken pipe') }, RUNNING, 'recording', 'The recording could not be stopped and is still running. Try again. Broken pipe.'],
+    ['discard', { cancel: new Error('Broken pipe') }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. Broken pipe.'],
+    ['stop', { stop: new Error('Recording stop timeout') }, { state: 'stopping' }, 'stopping', `The recording could not be saved. Recording stop timeout. ${HINT}`],
+  ]) {
+    const page = open({ ...options, main });
+    await page[command]();
+    assert.deepEqual([page.state(), page.text(), page.toasts], [state, '', [['error', message]]]);
   }
 });
 

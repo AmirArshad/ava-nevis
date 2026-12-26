@@ -102,14 +102,15 @@ test('a stop that failed for space is told once, on the Record card, and the log
   assert.deepEqual([unsafe.text(), unsafe.toasts], [FULL, []]);
 });
 
-test('without storageFull a failed stop and a failed recording are told as before', async () => {
+test('without storageFull a failed stop and a failed recording are told in the result line', async () => {
+  const said = (page) => [page.state(), page.text(), page.lines.result.querySelector('.record-result-text').textContent, page.toasts];
   for (const storageFull of [undefined, false, 'true', 1]) {
     const stopped = open({ stop: { ...REPLY, storageFull } });
     await stopped.stop();
-    assert.deepEqual([stopped.state(), stopped.text(), stopped.toasts], ['idle', '', [['error', UNSAVED]]]);
+    assert.deepEqual(said(stopped), ['idle', '', UNSAVED.replace('Broken pipe. ', ''), []]);
     const failed = open();
     await failed.fail({ storageFull });
-    assert.deepEqual([failed.state(), failed.text(), failed.toasts], ['idle', '', [['error', 'Recording failed: Broken pipe']]]);
+    assert.deepEqual(said(failed), ['idle', '', 'Recording failed. The recorder stopped unexpectedly.', []]);
   }
 });
 

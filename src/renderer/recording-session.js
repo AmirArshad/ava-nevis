@@ -640,7 +640,7 @@ async function stopRecording() {
       }
       const reason = result.message || result.code;
       if (typeof reportStorageFailure === 'function' && epoch === startRecordingEpoch && reportStorageFailure(result, describeUnsavedRecording(reason))) return;
-      reportUnsavedRecording(reason);
+      reportUnsavedRecording(reason, window.recordingOutcomeHelpers.describeFailureReason(result.code), epoch);
       setRecordingState('idle');
       return;
     }
@@ -671,7 +671,7 @@ async function stopRecording() {
       });
     } else {
       addLog('Warning: Recording stopped but no audio file path returned', 'warning');
-      reportUnsavedRecording('No audio file was found.');
+      reportUnsavedRecording('No audio file was found.', 'No audio file was found.', epoch);
       setRecordingState('idle');
     }
 
@@ -682,8 +682,11 @@ async function stopRecording() {
     await showStateAfterFailedCommand('stopping');
     if (recordingState === 'recording') {
       setTranscriptMessage(`The recording could not be stopped and is still running. Try again. ${getShortReason(error.message)}`, true);
+    } else if (recordingState === 'idle') {
+      reportUnsavedRecording(error.message, '', epoch);
     } else {
-      reportUnsavedRecording(error.message);
+      // Main is still busy with it. The outcome comes when that is over.
+      setTranscriptMessage(describeUnsavedRecording(error.message), true);
     }
   } finally {
     // An older stop can be answered while a newer one runs.
@@ -701,8 +704,10 @@ function describeUnsavedRecording(reason) {
   return ['The recording could not be saved.', getShortReason(reason), UNSAVED_RECORDING_HINT].filter(Boolean).join(' ');
 }
 
-function reportUnsavedRecording(reason) {
-  setTranscriptMessage(describeUnsavedRecording(reason), true);
+/** `reason` is the text of the recorder, for the log. `plainReason` is what the user reads, or '' when none is known. */
+function reportUnsavedRecording(reason, plainReason, epoch) {
+  const words = ['The recording could not be saved.', plainReason, UNSAVED_RECORDING_HINT].filter(Boolean).join(' ');
+  reportFailedRecording(words, describeUnsavedRecording(reason), epoch);
 }
 
 /**
@@ -781,12 +786,20 @@ async function confirmDiscardRecording(isSameRecording) {
 
 /** The recorder did not confirm the discard. `recordingState` is already what main says about it. */
 function reportUnconfirmedDiscard(reason) {
-  const parts = recordingState === 'recording'
-    ? ['Couldn’t discard the recording. It is still running. Try again.', getShortReason(reason)]
-    : ['Couldn’t confirm that the recording was discarded.', getShortReason(reason),
-      // While main is still busy, the poll says this when it is over.
-      recordingState === 'idle' ? 'If the audio was not discarded, AvaNevis will offer to recover it.' : ''];
-  setTranscriptMessage(parts.filter(Boolean).join(' '), true);
+  const shortReason = getShortReason(reason);
+  const withReason = (...parts) => parts.filter(Boolean).join(' ');
+  if (recordingState === 'recording') {
+    setTranscriptMessage(withReason('Couldn’t discard the recording. It is still running. Try again.', shortReason), true);
+    return;
+  }
+  const unconfirmed = 'Couldn’t confirm that the recording was discarded.';
+  if (recordingState !== 'idle') {
+    // Main is still busy with it. The poll tells the outcome when that is over.
+    setTranscriptMessage(withReason(unconfirmed, shortReason), true);
+    return;
+  }
+  const hint = 'If the audio was not discarded, AvaNevis will offer to recover it.';
+  reportFailedRecording(`${unconfirmed} ${hint}`, withReason(unconfirmed, shortReason, hint));
 }
 
 async function discardRecording() {
@@ -881,7 +894,10 @@ async function discardRecording() {
     }
     await showStateAfterFailedCommand('cancelling');
     if (isRecordingDiscardIncompleteError(error)) {
-      setTranscriptMessage(stripIpcErrorPrefix(error.message), true);
+      // The recorder words this one for the user. It names the folder.
+      const message = stripIpcErrorPrefix(error.message);
+      if (recordingState === 'idle') reportFailedRecording(message, message);
+      else setTranscriptMessage(message, true);
     } else {
       reportUnconfirmedDiscard(error.message);
     }
@@ -1029,7 +1045,10 @@ async function transcribeAudio(options = {}) {
       return;
     }
 
-    setTranscriptMessage(`The recording could not be queued for transcription. ${getShortReason(error.message)}`, true);
+    const notQueued = 'The recording could not be queued for transcription.';
+    const isInHistory = Boolean(error?.meeting?.id) && error.code !== 'TRANSCRIPTION_DELETED';
+    if (isInHistory) setTranscriptMessage(`${notQueued} ${getShortReason(error.message)}`, true);
+    else reportFailedRecording(notQueued, `${notQueued} ${getShortReason(error.message)}`);
     if (error && error.meeting) {
       currentRecordingMeeting = error.meeting;
     }
@@ -1039,7 +1058,7 @@ async function transcribeAudio(options = {}) {
       console.warn('Could not refresh history after enqueue failure:', historyError);
     }
     setRecordingState('idle');
-    if (error?.meeting?.id && error.code !== 'TRANSCRIPTION_DELETED') {
+    if (isInHistory) {
       showStoppedRecording(error.meeting, {
         endReason,
         transcript: error.code === 'TRANSCRIPTION_ALREADY_IN_FLIGHT' ? null : { state: 'not-queued' },
@@ -1246,11 +1265,18 @@ function setupCaptureEvents() {
     if (audioVisualizer) {
       audioVisualizer.stop();
     }
-    const message = failure.code === 'RECORDING_HISTORY_SAVE_FAILED' ? failure.message : `Recording failed: ${failure.message}`;
+    // That recording is a finished file, which the look below adds to History.
+    const isKept = failure.code === 'RECORDING_HISTORY_SAVE_FAILED';
+    const message = isKept ? failure.message : `Recording failed: ${failure.message}`;
     if (typeof reportStorageFailure === 'function' && isRunningRecording(failure.sessionId) && reportStorageFailure(failure, message)) return;
-    setTranscriptMessage(message, true);
+    if (isKept) {
+      setTranscriptMessage(message, true);
+    } else {
+      const reason = window.recordingOutcomeHelpers.describeFailureReason(failure.code, getRecordingEndReason());
+      reportFailedRecording(['Recording failed.', reason].filter(Boolean).join(' '), message);
+    }
     setRecordingState('idle');
-    if (failure.code === 'RECORDING_HISTORY_SAVE_FAILED') {
+    if (isKept) {
       lookForUnsavedRecording().catch((error) => {
         console.warn('Could not look for the recording that was not added to History:', error);
       });

@@ -132,22 +132,24 @@ test('a failed recording and a lost source are shown once, and small warnings on
   // Main sends a warning and the failure for one event.
   page.send.onRecordingWarning({ sessionId: 4, code: 'RECORDER_EXITED', level: 'error', message: 'It ended.' });
   page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_EXITED', message: 'It ended.' });
-  assert.deepEqual(page.toasts, [['error', 'Recording failed: It ended.']]);
+  assert.deepEqual(page.toasts, [['error', 'Recording failed. The recorder stopped unexpectedly.']]);
+  assert.ok(page.byId('progress-log').textContent.includes('Recording failed: It ended.'));
 });
 
 test('a failed stop says whether the recording still runs or its audio may be recovered', async () => {
   const lost = 'The recording could not be saved.';
   const hint = 'AvaNevis checks whether its audio can be recovered and offers that here.';
-  for (const [options, expected] of [
+  for (const [options, expected, logged = expected] of [
     [{ stop: new Error("Error invoking remote method 'stop-recording': Error: Could not send stop command to recorder: EPIPE"), states: [RUNNING] },
       'The recording could not be stopped and is still running. Try again. Could not send stop command to recorder: EPIPE.'],
-    [{ stop: new Error(`Recording stopped with exit code 1: \n${'x'.repeat(5000)}`), states: [{ state: 'idle' }] }, `${lost} Recording stopped with exit code 1. ${hint}`],
-    [{ stop: { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'Disk full.' } }, `${lost} Disk full. ${hint}`],
+    [{ stop: new Error(`Recording stopped with exit code 1: \n${'x'.repeat(5000)}`), states: [{ state: 'idle' }] }, `${lost} ${hint}`, `${lost} Recording stopped with exit code 1. ${hint}`],
+    [{ stop: { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'Disk full.' } }, `${lost} ${hint}`, `${lost} Disk full. ${hint}`],
     [{ stop: { success: true } }, `${lost} No audio file was found. ${hint}`],
   ]) {
     const page = watch(options);
     await page.page.stopRecording();
     assert.deepEqual(page.toasts, [['error', expected]]);
+    assert.ok(page.byId('progress-log').textContent.includes(logged), logged);
   }
 });
 
@@ -167,7 +169,7 @@ test('what happens while the user is elsewhere is shown when they come back', ()
   page.toasts.length = 0;
   page.page.document.hasFocus = () => true;
   page.page.fire('focus');
-  assert.deepEqual(page.toasts.splice(0), [['error', 'No microphone audio. Recording failed: It ended.']]);
+  assert.deepEqual(page.toasts.splice(0), [['error', 'No microphone audio. Recording failed.']]);
   page.page.listeners = page.page.listeners.filter((entry) => !entry.options?.once);
   page.send.onRecordingFailed({ message: 'Again.' });
   assert.equal(page.toasts.length, 1);
@@ -195,7 +197,8 @@ test('a recording that could not be queued for transcription says so', async () 
   page.page.electronAPI.finalizeRecordingTranscription = async () => ({ success: false, code: 'TRANSCRIPTION_FAILED', error: 'Queue is closed.' });
   page.set({ activeRecordingTranscriptionSelection: { engine: 'parakeet', language: 'en' } });
   await page.page.stopRecording();
-  assert.deepEqual(page.toasts, [['error', 'The recording could not be queued for transcription. Queue is closed.']]);
+  assert.deepEqual(page.toasts, [['error', 'The recording could not be queued for transcription.']]);
+  assert.ok(page.byId('progress-log').textContent.includes('The recording could not be queued for transcription. Queue is closed.'));
 });
 
 test('a recording that was not added to History is shown again once main has stored its request', async () => {

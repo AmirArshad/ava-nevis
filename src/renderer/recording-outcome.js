@@ -11,9 +11,10 @@ let recordingEndReason = { epoch: null, code: '' };
 
 /**
  * Shows the outcome of a recording: `title`, `duration` and `details` as describeSavedRecording gives
- * them, and `meetingId` for the link. `epoch` is the start it belongs to: one of an older recording is not shown.
+ * them, `meetingId` for the link, and `failed` for the look of an error. `epoch` is the start it belongs to:
+ * one of an older recording is not shown.
  */
-function showRecordingOutcome({ title, duration = '', details = [], meetingId = null }, epoch = startRecordingEpoch) {
+function showRecordingOutcome({ title, duration = '', details = [], meetingId = null, failed = false }, epoch = startRecordingEpoch) {
   if (epoch !== startRecordingEpoch) return;
   recordingOutcomeTold = true;
 
@@ -33,6 +34,7 @@ function showRecordingOutcome({ title, duration = '', details = [], meetingId = 
   const dismiss = createOutcomeButton('record-result-dismiss', '×', clearRecordingOutcome);
   dismiss.setAttribute('aria-label', 'Dismiss');
   actions.append(dismiss);
+  ensureRecordCardLines().result.classList.toggle('is-failed', failed);
   setRecordCardLine('result', [text, actions]);
 }
 
@@ -102,6 +104,16 @@ function alertRecordingEndedEarly(message, { reasonShown }) {
 
 function isRecordScreenShown() {
   return Boolean(document.getElementById('record-tab')?.classList.contains('active'));
+}
+
+/**
+ * A recording ended with an error. `words` hold no raw text of the recorder, which only `logText` may hold.
+ * The line says it, and a message too when the line is not in sight or belongs to a newer recording.
+ */
+function reportFailedRecording(words, logText, epoch = startRecordingEpoch) {
+  addLog(logText, 'error');
+  showRecordingOutcome({ title: words, failed: true }, epoch);
+  if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingAlert(words);
 }
 
 /**

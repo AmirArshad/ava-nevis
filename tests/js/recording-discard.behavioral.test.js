@@ -203,7 +203,8 @@ test('a recording that could not be fully deleted is reported as the recorder wo
   await page.click();
   page.page.electronAPI.cancelRecording = async () => { page.answers.main = { state: 'idle' }; throw page.answers.cancel; };
   await page.answer('Discard recording');
-  assert.deepEqual([page.state(), page.messages], ['idle', [[text, true]]]);
+  const line = page.page.ensureRecordCardLines().result.querySelector('.record-result-text');
+  assert.deepEqual([page.state(), line.textContent, page.messages], ['idle', text, []]);
 });
 
 test('a discard that lost against a stop or a finished file says discard, not cancel', async () => {

@@ -522,8 +522,9 @@
   color: var(--amber);
 }
 
-/* Storage: almost full, or a save that failed for space. */
-.record-storage-notice:not(:empty) {
+/* Storage: almost full, or a save that failed for space. A recording that failed looks the same. */
+.record-storage-notice:not(:empty),
+.record-result.is-failed:not(:empty) {
   padding: 12px;
   border-radius: var(--r-sm);
   background: var(--amber-soft);
@@ -538,7 +539,8 @@
 }
 
 /* On the first line of the words, and in their color. */
-.record-storage-unsaved .record-result-dismiss {
+.record-storage-unsaved .record-result-dismiss,
+.is-failed .record-result-dismiss {
   flex: none;
   margin: -5px -4px -5px 0;
   color: inherit;
@@ -552,6 +554,16 @@
   gap: 4px 12px;
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
+}
+
+.record-result.is-failed:not(:empty) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  border-top: 0;
+}
+
+.is-failed .record-result-text {
+  flex-basis: 0;
 }
 
 /* A long reason wraps. The two actions stay together, below the words when there is no room beside them. */
