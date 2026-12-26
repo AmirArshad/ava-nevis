@@ -42,6 +42,13 @@ test('every file of a list is checked in our copy and in the original', (t) => {
   ]);
 });
 
+test('names with dots in them are ordinary names', (t) => {
+  const list = validList();
+  list.repository = 'avanevis/model-0.6b.v3';
+  list.files[1].path = 'sub.dir/..c.json';
+  assert.equal(readPinnedFileList(listFile(t, list)).length, 4);
+});
+
 test('a malformed list stops with a sentence that names the fault', (t) => {
   const faults = [
     [(list) => { delete list.upstreamRepository; }, /"upstreamRepository" is not a repository written as owner\/name/],
@@ -61,6 +68,15 @@ test('a malformed list stops with a sentence that names the fault', (t) => {
       (list) => { list.files[0].sha256 = sha256; }, /a b\.bin has no SHA-256 of 64 lower-case hex characters/,
     ]),
     [(list) => { list.totalSizeBytes = 31; }, /"totalSizeBytes" is 31, but the files add up to 30/],
+    ...['../..', './model', 'someone/..', 'someone/.'].flatMap((name) => ['upstreamRepository', 'repository'].map((key) => [
+      (list) => { list[key] = name; }, new RegExp(`"${key}" has an empty, "\\." or "\\.\\." part`),
+    ])),
+    [(list) => { list.repository = list.upstreamRepository; }, /"repository" and "upstreamRepository" are the same/],
+    [(list) => { list.repository = list.upstreamRepository; list.revision = list.upstreamRevision; },
+      /"repository" and "upstreamRepository" are the same/],
+    ...['../c.json', 'sub/../c.json', '/c.json', '//c.json', 'sub//c.json', 'sub/', './c.json', 'sub/.', '..'].map((name) => [
+      (list) => { list.files[1].path = name; }, /^model\.files\.json: \S+ has an empty, "\." or "\.\." part in its path\.$/,
+    ]),
     [(list) => { delete list.totalSizeBytes; }, /"totalSizeBytes" is undefined, but the files add up to 30/],
   ];
   for (const [damage, fault] of faults) {
