@@ -24,7 +24,7 @@ A finished recording cannot be transcribed a second time. To get a new transcrip
 
 ## Improve the recording
 
-Keep speech audible, avoid clipping, and check that the selected microphone and desktop sources contain the audio you need. Turn-taking helps when several people share a microphone. Use **Activity** to follow transcription after saving. You can start another recording while transcription is queued or running.
+Keep speech audible, avoid clipping, and check that the selected microphone and desktop sources contain the audio you need. Turn-taking helps when several people share a microphone. Use **Recent recordings** on Home to follow transcription after saving. You can start another recording while transcription is queued or running.
 
 Speaker identification and Summaries & Chat have separate setup in **Settings → AI Add-ons**. Transcription, speaker identification, summaries and Chat inference share the local compute queue.
 

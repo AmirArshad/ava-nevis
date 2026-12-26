@@ -303,7 +303,7 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 
 ### Transcription is slow
 
-Long recordings can take time on CPU. Follow progress in Activity while you continue using the app. On Windows and Linux, compatible NVIDIA hardware can use the optional Parakeet GPU adapter. Apple Silicon uses Metal. See [GPU setup](SETUP_GPU.md).
+Long recordings can take time on CPU. Follow progress in Recent recordings on Home while you continue using the app. On Windows and Linux, compatible NVIDIA hardware can use the optional Parakeet GPU adapter. Apple Silicon uses Metal. See [GPU setup](SETUP_GPU.md).
 
 ### 📁 Where Are My Recordings Saved?
 
