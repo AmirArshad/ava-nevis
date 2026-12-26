@@ -130,6 +130,20 @@ test('a delete that was stopped halfway never says that the recording is still i
   assert.equal(unread.alerts[0][0], '"A" could not be deleted. Try again.');
 });
 
+test('an open recording that a stopped delete did remove closes, and its file is not loaded again', async () => {
+  const view = history({ answers: { b: async () => { throw new Error('Failed to delete meeting: Python was stopped.'); } }, removedAnyway: ['b'] });
+  const { page, player, run, byId, alerts, check, checked } = view;
+  check('b');
+  const sources = [];
+  const { setMeetingAudioSource } = page;
+  page.setMeetingAudioSource = (path) => { sources.push(path); return setMeetingAudioSource(path); };
+  await page.deleteMeetingHandler('b');
+  assert.deepEqual(alerts.map(([text]) => text), ['"B" could not be deleted. It is no longer in History.']);
+  assert.deepEqual([run('currentMeetingId'), player.src, checked()], [null, '', []]);
+  assert.equal(byId('meeting-details').style.display, 'none');
+  assert.deepEqual(sources.filter(Boolean), []);
+});
+
 test('a failed delete does not take the player from a recording that was opened meanwhile', async () => {
   const { page, player, run } = history({ answers: { b: async (inPage) => { await inPage.selectMeeting('c'); throw new Error('locked'); } } });
   await page.deleteMeetingHandler('b');
