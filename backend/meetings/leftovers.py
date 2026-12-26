@@ -17,7 +17,7 @@ import re
 import stat
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 from . import store as meeting_store
 
@@ -129,6 +129,45 @@ def is_referenced(references: Dict[str, List[str]], path: Path) -> bool:
     return key is not None and any(_path_key(raw) == key for raw in references.get(path.name.casefold(), ()))
 
 
+def _judge(recordings_dir: Path, leftovers: List[Path], library: meeting_store.LibraryContents,
+           doubt: Optional[Set[str]]) -> List[Tuple[Path, Path, str]]:
+    """Each leftover with its original path and ``put-back``, ``remove`` or ``keep``. Changes nothing."""
+    # The rows still hold duplicates here, so no reference is lost before it was looked at.
+    references = references_by_name(library.rows)
+    can_remove = doubt is not None and not library.problem and all(
+        isinstance(row.get('audioPath'), str) and row['audioPath'] for row in library.rows
+    )
+    judged = []
+    for leftover in leftovers:
+        original = leftover.with_name(_TOMBSTONE_NAME.fullmatch(leftover.name).group(1))
+        fate = 'keep'
+        if is_referenced(references, original):
+            fate = 'put-back'
+        elif (
+            can_remove
+            and leftover.parent == recordings_dir
+            and _doubt_name(recordings_dir, leftover) not in doubt
+            # Listed under another folder, for example after the recordings were moved.
+            and original.name.casefold() not in references
+        ):
+            fate = 'remove'
+        judged.append((leftover, original, fate))
+    return judged
+
+
+def leftovers_in_doubt(recordings_dir: Path, library: Optional[meeting_store.LibraryContents]) -> List[Path]:
+    """The leftovers that no scan removes or puts back. ``library`` is None when there is no list. Read-only."""
+    leftovers = _find_leftovers(recordings_dir)
+    if not leftovers or library is None or not library.rows:
+        return leftovers
+    try:
+        doubt = _read_doubt(recordings_dir)
+    except FileNotFoundError:
+        doubt = None
+    return [leftover for leftover, _original, fate in _judge(recordings_dir, leftovers, library, doubt)
+            if fate == 'keep']
+
+
 def _put_back(leftover: Path, original: Path) -> bool:
     if os.path.lexists(original):
         print(f"Warning: Kept {leftover.name}: {original.name} exists again", file=sys.stderr)
@@ -155,25 +194,13 @@ def settle_interrupted_deletes(manager) -> None:
         except OSError as exc:
             print(f"Warning: Could not record the leftovers to keep: {exc}", file=sys.stderr)
         return
-    # The rows still hold duplicates here, so no reference is lost before it was looked at.
-    references = references_by_name(library.rows)
-    can_remove = doubt is not None and not library.problem and all(
-        isinstance(row.get('audioPath'), str) and row['audioPath'] for row in library.rows
-    )
     changed = set()
-    for leftover in leftovers:
-        original = leftover.with_name(_TOMBSTONE_NAME.fullmatch(leftover.name).group(1))
+    for leftover, original, fate in _judge(manager.recordings_dir, leftovers, library, doubt):
         try:
-            if is_referenced(references, original):
+            if fate == 'put-back':
                 if _put_back(leftover, original):
                     changed.add(leftover.parent)
-            elif (
-                can_remove
-                and leftover.parent == manager.recordings_dir
-                and _doubt_name(manager.recordings_dir, leftover) not in doubt
-                # Listed under another folder, for example after the recordings were moved.
-                and original.name.casefold() not in references
-            ):
+            elif fate == 'remove':
                 leftover.unlink()
                 changed.add(leftover.parent)
                 print(f"Removed {original.name} after an interrupted delete", file=sys.stderr)

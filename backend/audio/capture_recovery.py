@@ -25,6 +25,7 @@ from .capture_desktop_mix import capture_must_be_kept, desktop_choice_is_unknown
 from .capture_manifest import (
     CAPTURE_DIR_SUFFIX,
     MANIFEST_FILENAME,
+    MANIFEST_SCHEMA_VERSION,
     SESSION_LOCK_FILENAME,
     CaptureManifestCoordinator,
     CaptureManifestError,
@@ -200,7 +201,7 @@ def _resolve_output_beside_root(root: Path, stem: str, suffix: str) -> Path:
     return candidate
 
 
-def _candidate_from_manifest(
+def candidate_from_manifest(
     session_dir: Path,
     data: Dict[str, Any],
 ) -> Dict[str, Any]:
@@ -229,6 +230,36 @@ def _captured_choice(data: Dict[str, Any], *, handoff: bool = False) -> Dict[str
     return {"transcriptionSelection": selection, **({"recoveryHandoff": True} if handoff else {})}
 
 
+def read_capture_manifest(session_dir: Path) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """The manifest, or a short reason why it cannot be used: ``no-access``, ``damaged``,
+    ``newer-version`` or ``invalid``. Both are None when there is no manifest.
+
+    Takes no lock and changes nothing, so the caller finds out whether the capture is in use.
+    """
+    try:
+        raw = (session_dir / MANIFEST_FILENAME).read_bytes()
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, "no-access"
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None, "damaged"
+    version = data.get("schemaVersion") if isinstance(data, dict) else None
+    if type(version) is int and version > MANIFEST_SCHEMA_VERSION:
+        return None, "newer-version"
+    try:
+        return validate_manifest_data(data), None
+    except (CaptureManifestError, TypeError, ValueError):
+        return None, "invalid"
+
+
+def is_saved_without_its_desktop_audio(data: Dict[str, Any]) -> bool:
+    """Its recording is saved. Only desktop audio that could not go into it is left here."""
+    return data.get("state") == "complete" and capture_must_be_kept(data)
+
+
 def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
     """Acquire session.lock with timeout=0, validate, release. Skip if locked."""
     lock_path = session_dir / SESSION_LOCK_FILENAME
@@ -243,11 +274,7 @@ def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
         return None
 
     try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-        validate_manifest_data(raw)
-        return raw
-    except (OSError, json.JSONDecodeError, CaptureManifestError, TypeError, ValueError):
-        return None
+        return read_capture_manifest(session_dir)[0]
     finally:
         try:
             lock.release()
@@ -297,12 +324,11 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
         # Cancelled sessions are cleanup-only — never offer for recovery/promote.
         if is_discarded_manifest_data(data):
             continue
-        # Its recording is saved. Only desktop audio that could not go into it is left here.
-        if data.get("state") == "complete" and capture_must_be_kept(data):
+        if is_saved_without_its_desktop_audio(data):
             continue
         # Complete sessions with a missing directory are already cleaned; a
         # remaining complete dir is still recoverable (idempotent finalize).
-        candidates.append(_candidate_from_manifest(resolved, data))
+        candidates.append(candidate_from_manifest(resolved, data))
 
     def sort_key(item: Dict[str, Any]) -> Tuple[int, str]:
         iso = item.get("startedAtIso")

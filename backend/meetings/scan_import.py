@@ -353,7 +353,7 @@ def _remove_capture_if(session_dir: Path, may_go: Callable[[Path], bool]) -> boo
     return remove_emptied_capture_folder(session_dir)
 
 
-def _has_nothing_to_recover(session_dir: Path) -> bool:
+def has_nothing_to_recover(session_dir: Path) -> bool:
     """A discarded capture, or one in which no track holds audio, committed or on disk.
 
     Anything that is not understood counts as audio.
@@ -381,7 +381,7 @@ def _has_nothing_to_recover(session_dir: Path) -> bool:
 
 def remove_capture_with_nothing_to_recover(session_dir: Path) -> bool:
     """True when the folder is gone. A recorder that still holds the capture keeps it."""
-    return _remove_capture_if(session_dir, _has_nothing_to_recover)
+    return _remove_capture_if(session_dir, has_nothing_to_recover)
 
 
 def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:
@@ -548,9 +548,14 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
 
 
 def select_scannable_audio_files(recordings_dir: Path) -> List[Path]:
+    return select_scannable(list(recordings_dir.glob("*.opus")) + list(recordings_dir.glob("*.wav")))
+
+
+def select_scannable(audio_files: Iterable[Path]) -> List[Path]:
+    """One file for each name, the Opus files given first."""
     preferred_files = {}
 
-    for audio_file in list(recordings_dir.glob("*.opus")) + list(recordings_dir.glob("*.wav")):
+    for audio_file in audio_files:
         if is_recorder_temp_audio_file(audio_file):
             # Defense in depth for any legacy *.temp.wav that still matches *.wav.
             continue
@@ -669,6 +674,16 @@ def disk_takes_for_one_name(audio_file: Path, other_stem: str) -> bool:
         return other.samefile(audio_file) and not any(entry.name == other.name for entry in other.parent.iterdir())
     except OSError:
         return False
+
+
+def is_another_file(audio_file: Path, listed_stem: str, listed_audio_names: Set[str]) -> bool:
+    """Whether a file that belongs to a listed recording is one of its own, with a name that differs only in case.
+
+    Otherwise it has the listed name, or it is the listed file itself, renamed.
+    """
+    return listed_stem != audio_file.stem and audio_file.name.casefold() not in {
+        name.casefold() for name in listed_audio_names
+    }
 
 
 class ListedStems:

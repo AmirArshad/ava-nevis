@@ -7,6 +7,8 @@ load a second copy when it runs as the main module, with a marker of its own.
 import errno
 import json
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
 from . import normalization as meeting_norm
 
@@ -27,6 +29,9 @@ def _build_parser():
 
     # Scan and sync recordings
     subparsers.add_parser('scan', help='Scan recordings directory and add missing meetings to database')
+
+    # What needs the user's attention. Changes nothing.
+    subparsers.add_parser('attention', help='Say what in the recordings folder needs attention, without changing it')
 
     # Get meeting
     get_parser = subparsers.add_parser('get', help='Get meeting details')
@@ -128,6 +133,12 @@ def _run_scan(_args, manager):
     if left_out is not None:
         result = {**result, "leftOut": left_out}
     print(json.dumps(result, indent=2))
+
+
+def _run_attention(args):
+    from .attention import library_attention
+
+    print(json.dumps(library_attention(Path(args.recordings_dir), datetime.now(timezone.utc))))
 
 
 def _run_get(args, manager):
@@ -306,6 +317,11 @@ def main(MeetingManager, _UNSET):
     """CLI for testing meeting manager."""
     parser = _build_parser()
     args = parser.parse_args()
+
+    if args.command == 'attention':
+        # A manager writes the list of recordings when it is missing.
+        _run_attention(args)
+        return
 
     manager = MeetingManager(recordings_dir=args.recordings_dir)
 

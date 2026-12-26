@@ -45,8 +45,7 @@ def _is_of_listed_recording(
         return False
     if listed == audio_file.stem:
         print(f"Skipping {audio_file.name}: its recording is in History already", file=sys.stderr)
-    elif audio_file.name.casefold() not in {name.casefold() for name in listed_audio_names}:
-        # Otherwise it is the listed file itself, renamed.
+    elif meeting_scan.is_another_file(audio_file, listed, listed_audio_names):
         print(
             f"Skipping {audio_file.name}: this disk takes its name for that of {listed}, which is in History already",
             file=sys.stderr,

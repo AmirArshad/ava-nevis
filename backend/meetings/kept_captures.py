@@ -10,7 +10,7 @@ import os
 import stat
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from .capture_folders import (
     CAPTURE_CREATION_LOCK,
@@ -27,7 +27,7 @@ else:
     import fcntl
 
 
-def _is_held(lock_file: Path) -> bool:
+def is_held(lock_file: Path) -> bool:
     """Whether a process holds this lock. ``FileLock`` would create the file, and delete it on Windows."""
     try:
         if not stat.S_ISREG(lock_file.lstat().st_mode):
@@ -52,8 +52,8 @@ def _is_held(lock_file: Path) -> bool:
 
 
 def _kept_files(session_dir: Path) -> Iterator[os.stat_result]:
-    """Every file below the folder but the capture's own two. A link counts as one file and is not followed."""
-    own = (session_dir / CAPTURE_LOCK, session_dir / f"{CAPTURE_MANIFEST}.tmp")
+    """Every file below the folder but the capture's own. A link counts as one file and is not followed."""
+    own = [session_dir / name for name in (CAPTURE_LOCK, CAPTURE_MANIFEST, f"{CAPTURE_MANIFEST}.tmp")]
     for top, folders, files in os.walk(session_dir):
         links = [name for name in folders if is_link(Path(top) / name)]
         folders[:] = [name for name in folders if name not in links]  # os.walk goes into a junction.
@@ -63,7 +63,7 @@ def _kept_files(session_dir: Path) -> Iterator[os.stat_result]:
                 yield path.lstat()
 
 
-def _iso(modified: float) -> Optional[str]:
+def iso_time(modified: float) -> Optional[str]:
     try:
         text = datetime.fromtimestamp(modified, timezone.utc).isoformat(timespec="milliseconds")
     except (OSError, OverflowError, ValueError):
@@ -71,15 +71,39 @@ def _iso(modified: float) -> Optional[str]:
     return text.replace("+00:00", "Z")
 
 
-def _describe(session_dir: Path) -> Dict[str, Any]:
+def describe_kept_files(session_dir: Path) -> Dict[str, Any]:
     files = list(_kept_files(session_dir))
     newest = max((info.st_mtime for info in files), default=None)
     return {
         "folderName": session_dir.name,
         "fileCount": len(files),
         "totalBytes": sum(info.st_size for info in files),
-        "newestModifiedIso": _iso(session_dir.lstat().st_mtime if newest is None else newest),
+        "newestModifiedIso": iso_time(session_dir.lstat().st_mtime if newest is None else newest),
     }
+
+
+def describe_capture_without_manifest(session_dir: Path) -> Optional[Dict[str, Any]]:
+    """None when the folder has a manifest, holds no audio, is in use or is being deleted.
+
+    The caller has made sure that no recorder is creating a capture.
+    """
+    try:
+        if not may_hold_audio(session_dir):
+            return None
+        described = describe_kept_files(session_dir)
+    except OSError:
+        return None
+    # The manifest is looked for last: a recorder writes it before it writes any audio.
+    return described if not is_held(session_dir / CAPTURE_LOCK) and has_no_manifest(session_dir) else None
+
+
+def capture_folders(entries: Iterable[Path]) -> List[Path]:
+    """The ``*.capture`` folders among the entries, by name. A link is none."""
+    return sorted(
+        (entry for entry in entries
+         if entry.name.lower().endswith(".capture") and not is_link(entry) and entry.is_dir()),
+        key=lambda path: path.name,
+    )
 
 
 def list_captures_without_manifest(recordings_dir: Path) -> List[Dict[str, Any]]:
@@ -90,21 +114,10 @@ def list_captures_without_manifest(recordings_dir: Path) -> List[Dict[str, Any]]
     """
     root = Path(recordings_dir)
     try:
-        entries = sorted(root.iterdir(), key=lambda path: path.name)
+        folders = capture_folders(root.iterdir())
     except OSError:
         return []
-    if _is_held(root / CAPTURE_CREATION_LOCK):
+    if is_held(root / CAPTURE_CREATION_LOCK):
         return []
-    kept = []
-    for entry in entries:
-        try:
-            if (not entry.name.lower().endswith(".capture") or is_link(entry) or not entry.is_dir()
-                    or not may_hold_audio(entry)):
-                continue
-            described = _describe(entry)
-        except OSError:
-            continue  # It is being deleted.
-        # The manifest is looked for last: a recorder writes it before it writes any audio.
-        if not _is_held(entry / CAPTURE_LOCK) and has_no_manifest(entry):
-            kept.append(described)
-    return kept
+    described = (describe_capture_without_manifest(folder) for folder in folders)
+    return [item for item in described if item is not None]
