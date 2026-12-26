@@ -54,8 +54,33 @@ function showSummaryMessage(message, isError = false) {
   updateSummaryActionState();
 }
 
-async function restoreCurrentHistorySummary(meetingId, message, { isError = false, showTab = true, details = '' } = {}) {
+async function restoreCurrentHistorySummary(
+  meetingId,
+  message,
+  { isError = false, showTab = true, details = '', showToast = true, startedOnHistoryTab = false, title = '' } = {},
+) {
+  const formatAwayMessage = (knownTitle) => {
+    const listed = typeof meetings !== 'undefined' && Array.isArray(meetings)
+      ? meetings.find((item) => meetingIdsEqual(item?.id, meetingId))
+      : null;
+    const name = String(knownTitle || listed?.title || '').trim();
+    if (!name) return message;
+    const prefix = 'Couldn’t create the summary.';
+    if (message.startsWith(prefix)) {
+      return `Couldn’t create the summary for “${name}”.${message.slice(prefix.length)}`;
+    }
+    return `Couldn’t create the summary for “${name}”. ${message}`;
+  };
+  const isOnOtherView = () => {
+    if (typeof isRecentlyDeletedOpen === 'function' && isRecentlyDeletedOpen()) return true;
+    if (!startedOnHistoryTab) return false;
+    const historyTab = document.getElementById('history-tab');
+    return Boolean(historyTab?.classList && typeof historyTab.classList.contains === 'function'
+      && !historyTab.classList.contains('active'));
+  };
+
   if (!meetingId || !meetingIdsEqual(currentMeetingId, meetingId)) {
+    if (isError && meetingId) showAppToast(formatAwayMessage(title), 'error', 8000, { details });
     return;
   }
 
@@ -66,15 +91,29 @@ async function restoreCurrentHistorySummary(meetingId, message, { isError = fals
     console.warn(`Could not restore saved summary: ${error.message}`);
   }
 
-  if (!meetingIdsEqual(currentMeetingId, meetingId)) return;
+  if (!meetingIdsEqual(currentMeetingId, meetingId)) {
+    if (isError) showAppToast(formatAwayMessage(fullMeeting?.title || title), 'error', 8000, { details });
+    return;
+  }
+
+  const away = isOnOtherView();
   if (fullMeeting?.summary) {
     renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
-    // The saved summary stays on screen, so say why a new one was not made.
-    if (isError) showAppToast(message, 'error', 8000, { details });
+    if (isError && away) {
+      showAppToast(formatAwayMessage(fullMeeting.title || title), 'error', 8000, { details });
+    } else if (isError && showToast) {
+      // The saved summary stays on screen, so say why a new one was not made.
+      showAppToast(message, 'error', 8000, { details });
+    }
   } else {
     showSummaryMessage(message, isError);
-    const disclosure = createErrorDetails(details);
-    if (disclosure) document.getElementById('meeting-summary')?.appendChild(disclosure);
+    if (showToast) {
+      const disclosure = createErrorDetails(details);
+      if (disclosure) document.getElementById('meeting-summary')?.appendChild(disclosure);
+    }
+    if (isError && away) {
+      showAppToast(formatAwayMessage(fullMeeting?.title || title), 'error', 8000, { details });
+    }
   }
   updateSummaryTagMismatchBanner(fullMeeting);
   if (showTab) activateHistoryDetailTab('summary');
@@ -586,6 +625,10 @@ async function generateSummaryForMeeting(meetingId) {
   summaryGenerationMeetingId = normalizedMeetingId;
   summaryGenerationCancelling = false;
   lastSummaryErrorEvent = null;
+  const startedOnHistoryTab = Boolean(
+    document.getElementById('history-tab')?.classList?.contains?.('active'),
+  );
+  let meetingTitle = '';
   updateSummaryGenerationButtons();
 
   addLog('Checking summary availability…');
@@ -627,7 +670,11 @@ async function generateSummaryForMeeting(meetingId) {
       ? 'This model needs repair before it can run. Repair it in Settings > AI Add-ons.'
       : getSummarySetupMessage(summaryStatus);
     addLog(message, summaryStatus && summaryStatus.status === 'unsupported' ? 'error' : 'warning');
-    await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: hasOutdatedRuntime || summaryStatus?.status === 'error' });
+    await restoreCurrentHistorySummary(normalizedMeetingId, message, {
+      isError: hasOutdatedRuntime || summaryStatus?.status === 'error',
+      showToast: false,
+      startedOnHistoryTab,
+    });
     offerSummarySetupInSettings(normalizedMeetingId, message, {
       buttonLabel: hasOutdatedRuntime ? 'Repair in Settings' : 'Open AI Add-ons',
     });
@@ -642,6 +689,7 @@ async function generateSummaryForMeeting(meetingId) {
     if (!policy || (!library && !policy.languages?.length)) throw new Error('Choose an installed model');
     await historySpeakers?.flushPendingSaves();
     const meeting = await window.electronAPI.getMeeting(normalizedMeetingId, { textLanguage: true });
+    meetingTitle = meeting?.title || '';
     const sourceTranscriptHash = await hashSummaryTranscript(meeting?.transcript);
     if (summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) throw new Error('Summary generation cancelled.');
     const selection = await prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library);
@@ -707,7 +755,13 @@ async function generateSummaryForMeeting(meetingId) {
         ? `${failureView.message} (${failureView.detailsLine})`
         : failureView.message;
       addLog(logMessage, 'error');
-      await restoreCurrentHistorySummary(normalizedMeetingId, failureView.message, { isError: true });
+      await restoreCurrentHistorySummary(normalizedMeetingId, failureView.message, {
+        isError: true,
+        details: failureView.detailsLine,
+        showToast: false,
+        startedOnHistoryTab,
+        title: meetingTitle,
+      });
       offerSummarySetupInSettings(normalizedMeetingId, failureView.message, {
         showButton: failureView.showRepairButton,
         buttonLabel: 'Repair in Settings',
@@ -718,7 +772,12 @@ async function generateSummaryForMeeting(meetingId) {
 
     const { message, details } = describeSummaryFailure(error);
     addLog(joinErrorDetails(message, details), 'error');
-    await restoreCurrentHistorySummary(normalizedMeetingId, message, { isError: true, details });
+    await restoreCurrentHistorySummary(normalizedMeetingId, message, {
+      isError: true,
+      details,
+      startedOnHistoryTab,
+      title: meetingTitle,
+    });
   } finally {
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;

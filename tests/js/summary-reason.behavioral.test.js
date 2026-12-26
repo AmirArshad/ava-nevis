@@ -13,29 +13,38 @@ const PYTHON = 'Traceback (most recent call last):\n  File "C:\\Users\\Robin\\Av
 const SHOWN_PYTHON = 'Traceback (most recent call last):\n  File "~\\AvaNevis\\backend\\summaries\\generate.py", line 9\nRuntimeError: boom';
 
 /** The recording 1 is open and its summary tab can be asked for a summary. */
-function open({ saved = '', generate = async () => ({}), status, getMeeting } = {}) {
+function open({ saved = '', generate = async () => ({}), status, getMeeting, meetings = [{ id: '1', title: 'First' }, { id: '2', title: 'Second' }], onProgress = null } = {}) {
   const said = { toasts: [], log: [] };
+  let progressListener = null;
   const ready = {
     summaryLibrary: null,
     features: { summary: { setupComplete: true, status: 'ready', languagePolicy: { languages: ['en'], names: { en: 'English' } } } },
   };
   const { page, byId, set } = loadRendererPage({
+    globals: { Event },
     electronAPI: {
+      onSummaryProgress(fn) { progressListener = fn; return () => {}; },
       getAiAddonStatus: status || (async () => ready),
       getMeeting: getMeeting || (async () => ({ id: '1', transcript: 'Hello.', summary: saved })),
-      generateSummary: async () => generate(),
+      generateSummary: async () => generate({ page, emitProgress: (event) => progressListener?.(event) }),
     },
   });
   page.showAppToast = (message, variant, _time, more) => { said.toasts.push([variant, message, more?.details || '']); return () => {}; };
   page.addLog = (message) => { said.log.push(message); };
   page.hashSummaryTranscript = async () => 'sha256:0';
   page.prepareRecordingSummary = async () => ({ summaryLanguage: 'en', summaryLanguageSource: 'chosen', template: 'other' });
-  set({ currentMeetingId: '1' });
+  page.document.dispatchEvent = () => {};
+  page.setMeetingAudioSource = () => {};
+  page.refreshMeetingDetails = async () => {};
+  page.setupSummaryEvents();
+  set({ currentMeetingId: '1', meetings });
+  if (onProgress) onProgress((event) => progressListener?.(event));
   const panel = () => byId('meeting-summary');
   return {
-    page, said,
+    page, byId, set, said,
     async generate() { await page.generateSummaryForMeeting('1'); await settle(); },
     sentence: () => panel().querySelector('.placeholder')?.textContent,
+    notice: () => panel().querySelector('.summary-setup-notice')?.textContent ?? null,
     details: () => panel().querySelector('.error-details-text')?.textContent ?? null,
   };
 }
@@ -94,4 +103,61 @@ test('a Save that cannot read the recording says that the summary was not saved'
   const view = open({ getMeeting: async () => { throw new Error("Error invoking remote method 'get-meeting': Error: boom"); } });
   await view.page.saveMeetingSummaryToFile();
   assert.deepEqual(view.said.toasts, [['error', 'The summary could not be saved. Try again, or copy it instead.', 'boom']]);
+});
+
+test('a coded summary failure with a saved summary shows only the notice and no toast', async () => {
+  const view = open({
+    saved: 'Original summary.',
+    generate: ({ emitProgress }) => {
+      emitProgress({ meetingId: '1', phase: 'error', errorCode: 'SUMMARY_SERVER_ERROR' });
+      throw fromMain('Server error');
+    },
+  });
+  await view.generate();
+  assert.equal(view.notice(), 'The summary model stopped with an error. Try again.');
+  assert.deepEqual(view.said.toasts, []);
+});
+
+test('a failed summary after opening another recording or another view shows one toast naming the recording', async () => {
+  const otherRecording = open({
+    generate: async ({ page, emitProgress }) => {
+      await page.selectMeeting('2');
+      page.showSummaryMessage('Recording two');
+      emitProgress({ meetingId: '1', phase: 'error', errorCode: 'SUMMARY_SERVER_ERROR' });
+      throw fromMain('Server error');
+    },
+  });
+  await otherRecording.generate();
+  assert.equal(otherRecording.sentence(), 'Recording two');
+  assert.deepEqual(otherRecording.said.toasts, [[
+    'error',
+    'Couldn’t create the summary for “First”. The summary model stopped with an error. Try again.',
+    '',
+  ]]);
+
+  const otherView = open({
+    saved: 'Original summary.',
+    generate: ({ emitProgress }) => {
+      otherView.byId('history-tab').classList.remove('active');
+      emitProgress({ meetingId: '1', phase: 'error', errorCode: 'SUMMARY_SERVER_ERROR' });
+      throw fromMain('Server error');
+    },
+  });
+  otherView.byId('history-tab').classList.add('active');
+  await otherView.generate();
+  assert.deepEqual(otherView.said.toasts, [[
+    'error',
+    'Couldn’t create the summary for “First”. The summary model stopped with an error. Try again.',
+    '',
+  ]]);
+
+  const untitled = open({
+    meetings: [{ id: '1', title: '' }, { id: '2', title: 'Second' }],
+    generate: async ({ page }) => {
+      await page.selectMeeting('2');
+      throw fromMain(PYTHON);
+    },
+  });
+  await untitled.generate();
+  assert.deepEqual(untitled.said.toasts, [['error', GENERAL, SHOWN_PYTHON]]);
 });
