@@ -447,8 +447,13 @@ def test_an_earlier_cut_off_delete_with_one_name_in_two_formats_keeps_what_may_b
     """The audio of the deleted recording also belongs to the other one by its name. Nothing tells them apart."""
     manager = library(folder, row(folder), row(folder, STEM, "twin", suffix=".wav"))
 
-    def cut(_path, *_args, **_kwargs):
-        raise PowerCut
+    real = Path.unlink
+
+    def cut(path, *args, **kwargs):
+        # On macOS filelock removes a probe file of its own when it takes the lock, before the list is saved.
+        if ".deleting." in path.name:
+            raise PowerCut
+        return real(path, *args, **kwargs)
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "unlink", cut)
