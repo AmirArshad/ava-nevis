@@ -444,7 +444,7 @@ def test_hf_downloader_main_emits_checksum_mismatch_code_on_integrity_error(tmp_
     assert out_lines[-1]["code"] == "CHECKSUM_MISMATCH"
 
 
-CONNECT_FAILED = 'Download failed: could not connect to {host}. Check your connection and try again.'
+CONNECT_FAILED = 'Download failed: could not connect to the download server. Check your connection and try again.'
 INTERRUPTED = 'Download failed: the connection was interrupted. Check your connection and try again.'
 NOT_SAVED = (
     'Download failed: could not save the file. Check free disk space and folder permissions, then try again.'
@@ -472,13 +472,12 @@ def _failure(exc, **kwargs):
     return event.get('code'), event['message']
 
 
-def test_network_failures_follow_the_node_rule_for_connect_and_interrupted(monkeypatch):
+def test_network_failures_follow_the_node_rule_for_connect_and_interrupted():
     import socket
     import ssl
 
     import httpx2
 
-    monkeypatch.delenv('HF_ENDPOINT', raising=False)
     failures = [
         httpx2.ConnectError('[Errno 11001] getaddrinfo failed'),
         httpx2.ReadTimeout('The read operation timed out'),
@@ -495,7 +494,7 @@ def test_network_failures_follow_the_node_rule_for_connect_and_interrupted(monke
     ]
     for error in failures:
         # Before the file starts to arrive the host was never reached; after that the transfer broke.
-        assert _failure(error) == ('CONNECTION_FAILED', CONNECT_FAILED.format(host='huggingface.co')), repr(error)
+        assert _failure(error) == ('CONNECTION_FAILED', CONNECT_FAILED), repr(error)
         assert _failure(error, response_started=True) == ('CONNECTION_INTERRUPTED', INTERRUPTED), repr(error)
 
 
@@ -506,7 +505,7 @@ def test_hub_lookup_errors_are_never_reported_as_disk_errors(monkeypatch):
     from huggingface_hub.errors import FileMetadataError, LocalEntryNotFoundError, OfflineModeIsEnabled
 
     monkeypatch.setenv('HF_ENDPOINT', 'https://user:secret@hf-mirror.example/')
-    expected = ('CONNECTION_FAILED', CONNECT_FAILED.format(host='hf-mirror.example'))
+    expected = ('CONNECTION_FAILED', CONNECT_FAILED)
     tls = _raised(
         httpx2.ConnectError('certificate verify failed'),
         cause=ssl.SSLCertVerificationError(1, 'certificate verify failed'),
@@ -657,7 +656,7 @@ def _reply(handler, *, length, body=b'', hub=True):
 
 
 def test_real_hub_reports_an_unreachable_host(tmp_path, loopback_server):
-    expected = {'type': 'error', 'code': 'CONNECTION_FAILED', 'message': CONNECT_FAILED.format(host='127.0.0.1')}
+    expected = {'type': 'error', 'code': 'CONNECTION_FAILED', 'message': CONNECT_FAILED}
 
     # TLS failure: an HTTPS request to a plain HTTP port.
     port = loopback_server(lambda handler: _reply(handler, length=0))

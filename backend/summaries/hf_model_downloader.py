@@ -132,7 +132,7 @@ def describe_download_failure(exc: BaseException, *, response_started: bool = Fa
         if response_started
         else (
             "CONNECTION_FAILED",
-            f"could not connect to {_download_host()}. Check your connection and try again.",
+            "could not connect to the download server. Check your connection and try again.",
         )
     )
     write_failure = (

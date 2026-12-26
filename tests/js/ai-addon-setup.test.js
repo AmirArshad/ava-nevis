@@ -1416,7 +1416,7 @@ test('downloadHuggingFaceSummaryArtifact shows the plain message and keeps the r
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({ sha256: CHECKSUM_TARGET_SHA256 });
   const artifact = getSummaryArtifactForPlatform('summary-model', 'win32', 'x64', catalog);
-  const message = 'Download failed: could not connect to huggingface.co. Check your connection and try again.';
+  const message = 'Download failed: could not connect to the download server. Check your connection and try again.';
   fsModule.__spawn = () => {
     const child = new EventEmitter();
     child.stdout = new EventEmitter();
