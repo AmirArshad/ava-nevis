@@ -9,6 +9,7 @@ const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
+const { SOURCE_UNREACHABLE, createNoDataTimeoutError, isUnreachableCause } = require('./download-request-failure');
 const {
   createTransferSpeedTracker,
   forceKillChildProcess,
@@ -655,9 +656,11 @@ function createDownloadError(message, cause, code = null) {
   return error;
 }
 
-function createConnectionError(cause, unreachableHost = null) {
-  const problem = unreachableHost ? `could not connect to ${unreachableHost}` : 'the connection was interrupted';
-  return createDownloadError(`${problem}. Check your connection and try again.`, cause);
+function createConnectionError(cause, { responseStarted = true } = {}) {
+  const problem = responseStarted ? 'the connection was interrupted' : 'could not connect to the download server';
+  const error = createDownloadError(`${problem}. Check your connection and try again.`, cause);
+  if (!responseStarted && isUnreachableCause(cause)) error.failureCode = SOURCE_UNREACHABLE;
+  return error;
 }
 
 function createResumeError(cause) {
@@ -1242,7 +1245,7 @@ async function downloadFile({
 
     request.setTimeout(timeoutMs, () => {
       // The error handlers turn this into the message for the user.
-      request.destroy(new Error(`No data received for ${timeoutMs} ms.`));
+      request.destroy(createNoDataTimeoutError(timeoutMs));
     });
     request.on('error', (error) => {
       if (isAiAddonCancelError(error)) {
@@ -1253,7 +1256,7 @@ async function downloadFile({
         return;
       }
       fail(
-        createConnectionError(error, responseStream ? null : host),
+        createConnectionError(error, { responseStarted: Boolean(responseStream) }),
         { keepPartial: preservePartialOnNetworkError },
       );
     });

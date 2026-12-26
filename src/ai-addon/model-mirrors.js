@@ -4,7 +4,10 @@
 // original author's repository second; both serve the same bytes and callers check the same
 // SHA-256. The upstream repository and commit stay the model's identity everywhere else.
 // Publishing and upkeep: docs/development/MODEL_HOSTING.md.
+const fs = require('fs');
+const { SOURCE_UNREACHABLE } = require('./download-request-failure');
 const { mirrors: MODEL_MIRRORS } = require('./model-mirrors.json');
+const { createAiAddonCancelError, isAiAddonCancelError } = require('./progress-events');
 
 const HUGGING_FACE_ORIGIN = 'https://huggingface.co';
 
@@ -27,11 +30,30 @@ function modelFileUrls(repository, revision, filePath) {
   ];
 }
 
-// Only an answer saying this source cannot serve the file moves on to the next one. Cancels,
-// connection failures, full disks and checksum mismatches would fail or matter there too.
+// Only a source that cannot be reached, or that answers that it cannot serve the file, moves on to
+// the next one. Cancels, broken transfers, TLS failures, refused addresses, full disks and a wrong
+// size or checksum stop: they would fail there too, or must not be worked around.
 function isSourceUnavailable(error) {
+  if (error && error.failureCode === SOURCE_UNREACHABLE) {
+    return true;
+  }
   const status = Number(error && error.httpStatus);
   return [401, 403, 404, 410].includes(status) || (status >= 500 && status < 600);
+}
+
+/** The cancel error for a cancel that arrived when a source had just failed. Like any cancel, it leaves no file. */
+function cancelAfterFailure(error, { destinationPath, fsModule = fs }) {
+  if (isAiAddonCancelError(error)) {
+    return error;
+  }
+  for (const filePath of destinationPath ? [destinationPath, `${destinationPath}.meta.json`] : []) {
+    try {
+      fsModule.unlinkSync(filePath);
+    } catch (_cleanupError) {
+      // Usually nothing is left; a failed source removes its own part.
+    }
+  }
+  return createAiAddonCancelError('Download was cancelled.');
 }
 
 /** Run `downloader` against each URL in turn until one source serves the file. */
@@ -40,6 +62,9 @@ async function downloadFromSources(downloader, { urls, ...options }) {
     try {
       return await downloader({ ...options, url: urls[index] });
     } catch (error) {
+      if (options.cancelSignal && options.cancelSignal.aborted) {
+        throw cancelAfterFailure(error, options);
+      }
       if (index + 1 >= urls.length || !isSourceUnavailable(error)) {
         throw error;
       }

@@ -838,7 +838,7 @@ test('transcription service busy gate reports in-flight Parakeet setup (and neve
 
 test('downloadFile failures read the same for every feature and keep the technical detail on cause and in the log', async (t) => {
   const interrupted = 'Download failed: the connection was interrupted. Check your connection and try again.';
-  const unreachable = 'Download failed: could not connect to huggingface.co. Check your connection and try again.';
+  const unreachable = 'Download failed: could not connect to the download server. Check your connection and try again.';
   const withCode = (message, code) => Object.assign(new Error(message), { code });
   const respond = (statusCode, headers, body) => (cb) => {
     const res = new PassThrough();

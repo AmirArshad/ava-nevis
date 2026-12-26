@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { isAllowedDownloadUrl } = require('../../src/ai-addon/download-helpers');
+const { SOURCE_UNREACHABLE } = require('../../src/ai-addon/download-request-failure');
 const { MODEL_MIRRORS, downloadFromSources, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { getSpeakrsSourceFiles, getSpeakrsModelPackArtifact } = require('../../src/ai-addon/speakrs-pack-spec');
 
@@ -49,16 +50,34 @@ test('Speakrs files download from both sources and keep the upstream identity', 
   }
 });
 
-test('the second source is used only when the first cannot serve the file', async () => {
-  for (const status of [401, 403, 404, 410, 500, 503]) {
-    const { calls, downloader } = failingFirst(httpError(status));
+test('the second source is used only when the first cannot serve the file or cannot be reached', async () => {
+  const unreachable = Object.assign(new Error('could not connect'), { failureCode: SOURCE_UNREACHABLE });
+  for (const error of [...[401, 403, 404, 410, 500, 503, 599].map(httpError), unreachable]) {
+    const { calls, downloader } = failingFirst(error);
     const result = await downloadFromSources(downloader, { urls: ['one', 'two'], expectedSha256: 'pin' });
     assert.deepEqual(calls, ['one', 'two']);
     assert.equal(result.expectedSha256, 'pin');
   }
-  for (const error of [httpError(416), new Error('checksum mismatch'), Object.assign(new Error('x'), { code: 'ENOTFOUND' })]) {
+  // downloadFile alone decides what "cannot be reached" is. A bare system code, or our word in
+  // `code`, can come from anywhere and stops.
+  for (const error of [
+    ...[400, 402, 408, 416, 429, 499, 600].map(httpError),
+    new Error('checksum mismatch'),
+    ...['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'ECONNRESET', 'ENOSPC', 'CHECKSUM_MISMATCH', SOURCE_UNREACHABLE]
+      .map((code) => Object.assign(new Error('x'), { code })),
+  ]) {
     const { calls, downloader } = failingFirst(error);
     await assert.rejects(downloadFromSources(downloader, { urls: ['one', 'two'] }), error);
     assert.deepEqual(calls, ['one']);
   }
+});
+
+test('when no source can be reached, the last failure is the only one reported', async () => {
+  const failures = ['one', 'two'].map((name) => Object.assign(new Error(name), { failureCode: SOURCE_UNREACHABLE }));
+  let calls = 0;
+  await assert.rejects(
+    downloadFromSources(async () => { throw failures[calls++]; }, { urls: ['one', 'two'] }),
+    (error) => error === failures[1],
+  );
+  assert.equal(calls, 2);
 });
