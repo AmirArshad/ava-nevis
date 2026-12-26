@@ -288,7 +288,7 @@ test('in a low and narrow window the open recording can be read, the recorder st
 test('recorder, list and Developer Console are three cards to the bottom of the page, and only list and text scroll', () => {
   const gaps = [12, 12, 0];
   assert.deepEqual(journey('threeCards'), {
-    full: gaps, open: { gaps, scrolls: [], text: true }, withLines: { gaps, scrolls: [] }, menuOnTop: true, moved: [], empty: gaps, inside: true,
+    full: gaps, open: { gaps, scrolls: [], text: true, list: true, action: true }, withLines: { gaps, scrolls: [] }, menuOnTop: true, moved: [], empty: gaps, inside: true,
   });
 });
 

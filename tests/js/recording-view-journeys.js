@@ -850,7 +850,7 @@ async function threeCards() {
   });
   const full = look();
   await openOnHome('r2');
-  const open = { gaps: look(), scrolls: scrolls(), text: rect('#meeting-transcript').height >= 140 };
+  const open = { gaps: look(), scrolls: scrolls(), text: rect('#meeting-transcript').height >= 140, list: rect('#activity-list').width <= 280, action: rect('.activity-row-action').top >= rect('.activity-row:has(.activity-row-action) .activity-row-main').bottom };
   setRecordCardLine('storage', 'The disk is almost full.');
   setRecordCardLine('result', 'The last recording was saved.');
   const withLines = { gaps: look(), scrolls: scrolls() };

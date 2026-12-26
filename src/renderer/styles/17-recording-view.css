@@ -13,7 +13,17 @@
 }
 
 .home-recent.has-open-recording {
-  grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+/* Beside an open recording the list is narrow, and the button of a row stands under its text. */
+.has-open-recording > .activity-list .activity-row {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.has-open-recording > .activity-list .activity-row-main {
+  flex-basis: 100%;
 }
 
 /* The same container as the pane of History, so that the view answers its width in the same way. */
@@ -468,7 +478,9 @@
   #history-speaker-bar,
   .history-language-meta,
   .summary-make,
-  .transcript-retry {
+  .transcript-retry,
+  .meeting-transcript,
+  .meeting-summary {
     padding-inline: var(--space-3);
   }
 
