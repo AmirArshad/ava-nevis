@@ -24,3 +24,25 @@ test('each visit to Settings reads the storage once, also the first', async () =
     page.activateTab('record');
   }
 });
+
+test('a closed recording menu looks at nothing when the page scrolls, is resized or is clicked', () => {
+  const { page, document, byId, run } = loadRendererPage({ globals: { MutationObserver: class { observe() {} } } });
+  page.setupRecordingMenu();
+  let looks = 0;
+  for (const element of [byId('recording-menu'), byId('recording-menu-btn')]) {
+    const { contains } = element;
+    element.contains = (...args) => { looks += 1; return contains.apply(element, args); };
+  }
+  const pane = document.createElement('div');
+  pane.contains = () => { looks += 1; return true; };
+  const events = [['scroll', page], ['resize', page], ['pointerdown', document], ['focusin', document]];
+  for (const [name, target] of events) target.fire(name, { target: pane });
+  assert.equal(looks, 0);
+  // An open one still closes with each of them.
+  byId('recording-menu').hidePopover = () => {};
+  for (const [name, target] of events) {
+    run('recordingMenu').open = true;
+    target.fire(name, { target: pane });
+    assert.equal(run('recordingMenu').open, false, name);
+  }
+});

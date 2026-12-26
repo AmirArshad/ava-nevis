@@ -131,15 +131,18 @@ function setupRecordingMenu() {
   new MutationObserver(keepRecordingMenuFocus)
     .observe(list, { subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'style'] });
 
+  // A closed menu costs nothing: a scroll of any list in the window comes here.
   const closeOutside = (event) => {
-    if (!list.contains(event.target) && !button.contains(event.target)) closeRecordingMenu();
+    if (recordingMenu.open && !list.contains(event.target) && !button.contains(event.target)) closeRecordingMenu();
   };
   document.addEventListener('pointerdown', closeOutside);
   document.addEventListener('focusin', closeOutside);
   // The menu does not move with its button.
-  window.addEventListener('resize', () => closeRecordingMenu({ restoreFocus: list.contains(document.activeElement) }));
+  window.addEventListener('resize', () => {
+    if (recordingMenu.open) closeRecordingMenu({ restoreFocus: list.contains(document.activeElement) });
+  });
   window.addEventListener('scroll', (event) => {
-    if (event.target.contains?.(button)) closeRecordingMenu({ restoreFocus: list.contains(document.activeElement) });
+    if (recordingMenu.open && event.target.contains?.(button)) closeRecordingMenu({ restoreFocus: list.contains(document.activeElement) });
   }, true);
   window.addEventListener('blur', () => closeRecordingMenu());
 }
