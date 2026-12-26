@@ -36,11 +36,15 @@ function createOmissionChecks({ path, fs }) {
   /** Same rule as `_has_nothing_to_recover` in backend/meetings/scan_import.py: any doubt counts as audio. */
   async function holdsNoAudio(captureDir, manifest) {
     const tracks = manifest.tracks && typeof manifest.tracks === 'object' ? Object.values(manifest.tracks) : null;
-    if (!tracks || !tracks.every((track) => track && track.committedFrames === 0)) {
+    if (!tracks || !tracks.every((track) => track && Number.isInteger(track.committedFrames))) {
       return false;
     }
-    for (const name of await fs.promises.readdir(captureDir)) {
-      if (['manifest.json', 'manifest.json.tmp', 'session.lock'].includes(name)) continue;
+    const own = ['manifest.json', 'manifest.json.tmp', 'session.lock'];
+    const others = (await fs.promises.readdir(captureDir)).filter((name) => !own.includes(name));
+    // A discard that could write no mark leaves this: the manifest names audio, and no file is there.
+    if (others.length === 0) return true;
+    if (tracks.some((track) => track.committedFrames !== 0)) return false;
+    for (const name of others) {
       const stats = await fs.promises.lstat(path.join(captureDir, name));
       if (!stats.isFile() || stats.size > 0) return false;
     }

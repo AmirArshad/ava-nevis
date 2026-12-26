@@ -156,6 +156,10 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   capture('empty', { state: 'error', ...track(0) }, 0);
   capture('not-committed', { state: 'error', ...track(0) });
   capture('orphan', null);
+  // A discard that could neither delete nor mark its manifest: it names audio, and no file is left.
+  lib.write('discard-rest.capture/manifest.json', { state: 'recording', ...track(9) });
+  lib.write('discard-rest.capture/session.lock', '');
+  lib.write('odd-count.capture/manifest.json', { state: 'recording', ...track(null) });
   capture('saved', { state: 'complete', ...track(9) });
   capture('mic-only', { state: 'complete', keepDesktopTrack: true, ...track(9) });
   capture('saved-mic-only', { state: 'complete', keepDesktopTrack: true, ...track(9) });
@@ -174,11 +178,11 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   const { result, files, json } = await lib.run();
   assert.deepEqual([...files.keys()].sort(), ['manifest.json', 'recordings/saved-mic-only.opus', 'recordings/saved.opus', 'settings.json']);
   const left = warning(result, 'CAPTURE_LEFT_OUT');
-  assert.deepEqual(left.names, ['Recording 2026-01-07 10:45', 'not-committed', 'old', 'unreadable', 'unsaved']);
+  assert.deepEqual(left.names, ['Recording 2026-01-07 10:45', 'not-committed', 'odd-count', 'old', 'unreadable', 'unsaved']);
   const kept = warning(result, 'DESKTOP_AUDIO_LEFT_OUT');
   assert.deepEqual(kept.names, ['mic-only', 'saved-mic-only']);
   assert.match(kept.message, /^2 recordings were saved without all of their desktop audio/);
-  assert.match(left.message, /^5 recordings are not in the ZIP/);
+  assert.match(left.message, /^6 recordings are not in the ZIP/);
   assert.deepEqual(json('manifest.json').warnings, result.warnings);
 });
 
