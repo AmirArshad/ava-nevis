@@ -263,32 +263,19 @@ function updateSummaryLanguageCaptions(meeting) {
   historyLanguageCaptionMeeting = meeting || null;
   const helpers = window.summaryLanguageHelpers;
   if (!helpers) return;
-  const captions = [
-    ['transcript-summary-language-caption', helpers.formatTranscriptLanguageCaption(meeting && meeting.language)],
-    ['summary-language-caption', (() => {
-      const caption = helpers.formatSummaryLanguageCaption(meeting);
-      const { modelId, template } = meeting?.ai?.summary || {};
-      if (caption.visible && modelId && typeof summaryModelName === 'function') caption.value += ` · ${summaryModelName(modelId)}`;
-      const format = getTagMeta(template);
-      if (caption.visible && format) caption.value += ` · ${format.slug === 'other' ? 'General (Other)' : format.label} format`;
-      return caption;
-    })()],
-  ];
-  for (const [id, caption] of captions) {
-    const element = document.getElementById(id);
-    if (!element) continue;
-    const label = element.querySelector('.history-language-label');
-    const value = element.querySelector('.history-language-value');
-    if (!caption || !caption.visible) {
-      element.hidden = true;
-      if (label) label.textContent = '';
-      if (value) value.textContent = '';
-      continue;
-    }
-    element.hidden = false;
-    if (label) label.textContent = `${caption.label}:`;
-    if (value) value.textContent = caption.value;
-  }
+  const caption = helpers.formatSummaryLanguageCaption(meeting);
+  const { modelId, template } = meeting?.ai?.summary || {};
+  if (caption.visible && modelId && typeof summaryModelName === 'function') caption.value += ` · ${summaryModelName(modelId)}`;
+  const format = getTagMeta(template);
+  if (caption.visible && format) caption.value += ` · ${format.slug === 'other' ? 'General (Other)' : format.label} format`;
+
+  const element = document.getElementById('summary-language-caption');
+  if (!element) return;
+  const label = element.querySelector('.history-language-label');
+  const value = element.querySelector('.history-language-value');
+  element.hidden = !caption.visible;
+  if (label) label.textContent = caption.visible ? `${caption.label}:` : '';
+  if (value) value.textContent = caption.visible ? caption.value : '';
 }
 
 function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library = null) {

@@ -725,7 +725,7 @@ test('summary captions stay distinct from transcript language and clear when abs
 
 test('rendered history captions replace previous meetings and ignore add-on names', () => {
   const elements = {};
-  for (const id of ['transcript-summary-language-caption', 'summary-language-caption']) {
+  for (const id of ['summary-language-caption']) {
     const label = { textContent: 'Transcript language:' };
     const value = { textContent: 'confirm when generating' };
     elements[id] = {
@@ -758,9 +758,6 @@ test('rendered history captions replace previous meetings and ignore add-on name
     summary: 'Saved summary',
     ai: { summary: { language: 'zh-HK', markdownPath: 'summary.md', template: 'interview' } },
   });
-  assert.equal(elements['transcript-summary-language-caption'].hidden, false);
-  assert.equal(elements['transcript-summary-language-caption'].label.textContent, 'Language:');
-  assert.equal(elements['transcript-summary-language-caption'].value.textContent, 'English');
   assert.equal(elements['summary-language-caption'].hidden, false);
   assert.equal(elements['summary-language-caption'].label.textContent, 'Summary language:');
   assert.match(elements['summary-language-caption'].value.textContent, /Chinese/);
@@ -768,7 +765,6 @@ test('rendered history captions replace previous meetings and ignore add-on name
   assert.equal(elements['summary-language-caption'].value.textContent.includes('Should not appear'), false);
 
   context.updateSummaryLanguageCaptions({ language: 'und' });
-  assert.equal(elements['transcript-summary-language-caption'].value.textContent, 'Not identified');
   assert.equal(elements['summary-language-caption'].hidden, true);
   assert.equal(elements['summary-language-caption'].label.textContent, '');
   assert.equal(elements['summary-language-caption'].value.textContent, '');
@@ -792,7 +788,6 @@ function createCaptionElement(labelText, valueText) {
 
 test('a deferred summary response cannot replace the selected meeting captions or their refresh replay', async () => {
   const elements = buildDialogElements((_, element) => { context.document.activeElement = element; });
-  elements['transcript-summary-language-caption'] = createCaptionElement('', '');
   elements['summary-language-caption'] = createCaptionElement('', '');
 
   const meetingB = {
@@ -916,7 +911,6 @@ test('a deferred summary response cannot replace the selected meeting captions o
   context.currentMeetingId = meetingB.id;
   context.updateSummaryLanguageCaptions(meetingB);
   assert.equal(context.historyLanguageCaptionMeeting, meetingB);
-  assert.equal(elements['transcript-summary-language-caption'].value.textContent, 'German');
   assert.equal(elements['summary-language-caption'].value.textContent, 'Not recorded');
 
   releaseLateMeeting();
@@ -936,17 +930,14 @@ test('a deferred summary response cannot replace the selected meeting captions o
   assert.equal(context.historyLanguageCaptionMeeting, meetingB);
   assert.equal(context.historyLanguageCaptionMeeting.summary, 'Legacy summary prose.');
   assert.equal(context.historyLanguageCaptionMeeting.ai.summary.markdownPath, 'legacy.md');
-  assert.equal(elements['transcript-summary-language-caption'].value.textContent, 'German');
   assert.equal(elements['summary-language-caption'].hidden, false);
   assert.equal(elements['summary-language-caption'].label.textContent, 'Summary language:');
   assert.equal(elements['summary-language-caption'].value.textContent, 'Not recorded');
 
-  elements['transcript-summary-language-caption'].value.textContent = 'CLEARED';
   elements['summary-language-caption'].value.textContent = 'CLEARED';
   await context.refreshAiAddonSettings();
   assert.equal(refreshStatusReads, 1);
   assert.equal(context.historyLanguageCaptionMeeting, meetingB);
-  assert.equal(elements['transcript-summary-language-caption'].value.textContent, 'German');
   assert.equal(elements['summary-language-caption'].value.textContent, 'Not recorded');
 });
 

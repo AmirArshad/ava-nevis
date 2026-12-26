@@ -485,11 +485,6 @@
   .recording-tag-popover {
     width: min(296px, calc(100vw - 32px));
   }
-
-  .meeting-meta {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
