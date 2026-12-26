@@ -297,6 +297,19 @@ test('a stop that hears that main has saved the recording does not tell it twice
   assert.deepEqual([alone.state(), alone.text()], ['idle', `Recording saved · 42:10 · ${WAITING}`]);
 });
 
+test('a Stop pressed before the page hears that the recording ended and was saved shows only that', async () => {
+  let answer;
+  const page = open({ library: [SAVED], stop: () => new Promise((resolve) => { answer = resolve; }) });
+  const stopped = page.stop();
+  await settle();
+  page.send.onRecordingSavedDuringQuit({ sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', alert: true });
+  answer({ success: true, alreadyPersistedForQuit: true });
+  await stopped;
+  assert.deepEqual([page.state(), page.text()], ['idle', `Recording ended early and was saved · 18:02 · ${WAITING}`]);
+  // The event may name no reason, so the same is also a message. Nothing says that it is lost.
+  assert.deepEqual(page.toasts, [['warning', 'Saved.']]);
+});
+
 test('an older recording does not touch the line or the state of a newer one', async () => {
   let answer;
   let library;

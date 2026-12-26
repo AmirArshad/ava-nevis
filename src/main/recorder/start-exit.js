@@ -107,7 +107,8 @@ function createStartExit(context) {
           : 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.';
         // Do not mark quitPersistedAudioPaths here — no stop IPC is waiting
         // to consume the flag (that Set is only for quit-cancel ↔ stop races).
-        const save = Promise.resolve()
+        // A stop that comes from now on has no recorder to ask. It gets the result of this, until the next recording starts.
+        recorderState.endedRecordingSave = Promise.resolve()
           .then(() => persistRecoveredRecordingAfterUnexpectedExit(recovered))
           .then(() => {
             sendToRenderer('recording-saved-during-quit', {
@@ -125,32 +126,14 @@ function createStartExit(context) {
           })
           .catch((persistError) => {
             console.warn('Failed to persist recovered recording after unexpected exit:', persistError.message);
-            failActiveRecording(endedEarly ? {
-              type: 'recorder_exited',
-              code: 'RECORDING_HISTORY_SAVE_FAILED',
-              message: 'Desktop audio was lost and the recording ended early. Its audio is kept, but it could not be added to History.',
-              help: 'AvaNevis looks for it again when History loads.',
-            } : {
-              type: 'recorder_exited',
-              code: 'RECORDER_EXITED',
-              level: 'error',
-              message: recovered.message
-                || 'Recorder exited unexpectedly after startup.',
-              help: 'A recording file may still exist on disk. Open History or scan recordings after relaunch.',
-            });
-            return {
-              success: false,
-              code: 'RECORDING_HISTORY_SAVE_FAILED',
-              message: 'The recording has ended. Its audio is kept, but it could not be added to History.',
-            };
-          })
-          .finally(() => {
-            if (recorderState.endedRecordingSave === save) {
-              recorderState.endedRecordingSave = null;
-            }
+            const code = 'RECORDING_HISTORY_SAVE_FAILED';
+            const ending = endedEarly ? 'Desktop audio was lost and the recording ended early.' : 'The recording has ended.';
+            const refusal = `${ending} Its audio is kept, but it could not be added to History.`;
+            // The recorder's own reason, when it had one, goes in the log.
+            const reason = recovered.success === false && recovered.message ? `${recovered.message} ` : '';
+            failActiveRecording({ code, message: refusal, help: `${reason}AvaNevis looks for it again when History loads.` });
+            return { success: false, code, message: refusal };
           });
-        // A stop that comes now has no recorder to ask. It waits for this and gets its result.
-        recorderState.endedRecordingSave = save;
         startAttempt.startupSettled = true;
         return;
       }

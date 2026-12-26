@@ -211,7 +211,7 @@ function createRecorderService(deps) {
     // In-flight quit-cancel persist; stop IPC awaits this before returning so the
     // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
     quitStopRecoveryPromise: null,
-    endedRecordingSave: null, // Of a recording that ended without a stop: its save to History, or its failure.
+    endedRecordingSave: null, // Of a recording that ended without a stop, until the next start: its save to History, or its failure.
     /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
     activeCaptureDir: null,
     activeTrackRates: null,

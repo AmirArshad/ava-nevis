@@ -130,6 +130,10 @@ function createQuitDuringRecording(context) {
           stopped.result = await outstandingStopPromise;
         } else if (recorderState.recordingStopPromise) {
           stopped.result = await recorderState.recordingStopPromise;
+        } else if (!recorderState.pythonProcess && recorderState.endedRecordingSave) {
+          // It ended by itself while the dialog was open, and that is told with its result.
+          await recorderState.endedRecordingSave;
+          return;
         } else {
           stopped.result = await waitForRecordingStop({
             forceKillOnTimeout: false,

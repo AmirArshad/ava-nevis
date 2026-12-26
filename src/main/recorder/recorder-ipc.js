@@ -53,9 +53,8 @@ function createRecorderIpc(context) {
         timeoutMessage: 'Recording stop timeout - process took too long to finish',
       });
       const shortageText = describeStorageFailure(result);
-      // A recorder that ended by itself was already told of, but not that its file is missing in History.
-      const wasTold = hadEnded && result?.code !== 'RECORDING_HISTORY_SAVE_FAILED';
-      if (result?.success === false && !wasTold) {
+      // A recorder that ended by itself was already told of, with what became of its audio.
+      if (result?.success === false && !hadEnded) {
         report(result.audioPath ? {
           title: 'The recording was saved with errors',
           body: result.message,

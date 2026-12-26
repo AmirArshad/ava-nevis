@@ -143,6 +143,30 @@ test('a quit keeps the reason of a recorder that ended by itself', async (t) => 
   });
 });
 
+test('a quit that is called off does not report a recording again that ended by itself with a file', async (t) => {
+  for (const [name, saves, failures, saved] of [
+    ['saved', [], [], 1],
+    ['refused', [new Error('locked')], ['RECORDING_HISTORY_SAVE_FAILED'], 0],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      let answer;
+      const { h, quit } = openQuit(t2, { saves, answers: [new Promise((resolve) => { answer = resolve; })] });
+      await h.record();
+      h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+      const done = quit();
+      await flush();
+      await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+      await h.close(1);
+      answer(0);
+      await done;
+      assert.deepEqual(h.payloads('recording-failed').map(({ code }) => code), failures);
+      assert.equal(h.payloads('recording-saved-during-quit').length, saved);
+      assert.equal(h.notifications.length, 1);
+    });
+  }
+});
+
 test('a recorder that hangs before anything was recorded is ended when the user keeps the app open', async (t) => {
   const { h, dialogs, quit, codes } = openQuit(t);
   const start = h.start();
@@ -169,10 +193,14 @@ test('a recorder that may still be saving is not ended when the user keeps the a
   await done;
 });
 
-test('a stop that comes while an ended recording is added to History waits for that', async (t) => {
-  for (const [name, error, expected] of [
-    ['saved', null, { success: true, alreadyPersistedForQuit: true }],
-    ['refused', new Error('locked'), { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'The recording has ended. Its audio is kept, but it could not be added to History.' }],
+test('a stop that comes while or after an ended recording is added to History gets the result of that, and the user is told once', async (t) => {
+  const refused = (message) => ({ success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message });
+  const lost = { endReason: 'desktop_lost' };
+  for (const [name, error, result, expected, title] of [
+    ['saved', null, lost, { success: true, alreadyPersistedForQuit: true }, 'Recording ended early'],
+    ['saved after an exit', null, {}, { success: true, alreadyPersistedForQuit: true }, 'AvaNevis stopped recording'],
+    ['refused', new Error('locked'), lost, refused('Desktop audio was lost and the recording ended early. Its audio is kept, but it could not be added to History.'), 'AvaNevis stopped recording'],
+    ['refused after an exit', new Error('locked'), {}, refused('The recording has ended. Its audio is kept, but it could not be added to History.'), 'AvaNevis stopped recording'],
   ]) {
     // eslint-disable-next-line no-await-in-loop
     await t.test(name, async (t2) => {
@@ -185,7 +213,7 @@ test('a stop that comes while an ended recording is added to History waits for t
         },
       });
       await h.record({ captureMode: 'desktop-only' });
-      await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12, endReason: 'desktop_lost' });
+      await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12, ...result });
       await h.close(0);
       const stop = h.stop();
       await flush();
@@ -193,7 +221,14 @@ test('a stop that comes while an ended recording is added to History waits for t
       finishSave();
       await flush();
       assert.deepEqual(stop.value, expected);
-      assert.equal(h.rawState.endedRecordingSave, null);
+      // The page can press Stop before it hears of the end, and then ignores a failure.
+      const late = h.stop();
+      await flush();
+      assert.deepEqual(late.value, expected);
+      assert.deepEqual(h.payloads('recording-failed').map(({ code, message }) => ({ success: false, code, message })), error ? [expected] : []);
+      assert.deepEqual(h.notifications.map((notification) => notification.title), [title]);
+      await h.record();
+      assert.equal(h.rawState.endedRecordingSave, null, 'it is not for the next recording');
     });
   }
 });

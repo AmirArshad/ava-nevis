@@ -171,24 +171,26 @@ test('a recording that is saved late is named, while the next one already runs',
   assert.equal(h.state().published, 'recording');
 });
 
-test('an exit after ready whose recording cannot be saved reports the file that may exist', async (t) => {
-  for (const [result, message] of [
-    [{ success: true, duration: 1 }, 'Recorder exited unexpectedly after startup.'],
-    [{ success: false, code: 'MIX_FAILED', message: 'Mixing failed.' }, 'Mixing failed.'],
+test('an exit after ready whose recording History refuses says so, and keeps the reason of the recorder for the log', async (t) => {
+  const code = 'RECORDING_HISTORY_SAVE_FAILED';
+  const message = 'The recording has ended. Its audio is kept, but it could not be added to History.';
+  const looks = 'AvaNevis looks for it again when History loads.';
+  for (const [name, result, help] of [
+    ['a finished file', { success: true, duration: 1 }, looks],
+    ['a file with errors', { success: false, code: 'MIX_FAILED', message: 'Mixing failed.' }, `Mixing failed. ${looks}`],
   ]) {
     // eslint-disable-next-line no-await-in-loop
-    await t.test(message, async (t2) => {
+    await t.test(name, async (t2) => {
       const h = createStartHarness(t2, { overrides: { addMeetingToHistory: async () => { throw new Error('locked'); } } });
       await h.record();
       await h.write({ ...result, outputPath: h.audioFile('kept.opus') });
       h.restart();
       await h.close(1);
-      const help = 'A recording file may still exist on disk. Open History or scan recordings after relaunch.';
       assert.deepEqual(h.payloads('recording-saved-during-quit'), []);
       assert.deepEqual(h.payloads('recording-warning'), [{
-        type: 'recorder_exited', code: 'RECORDER_EXITED', message, help, level: 'error', sessionId: 1,
+        type: 'recorder_exited', code, message, help, level: 'error', sessionId: 1,
       }]);
-      assert.deepEqual(h.payloads('recording-failed'), [{ sessionId: 1, message, code: 'RECORDER_EXITED', help }]);
+      assert.deepEqual(h.payloads('recording-failed'), [{ sessionId: 1, message, code, help }]);
       assert.deepEqual(h.payloads('recording-progress'), [message, help]);
       assert.ok(h.warnings.includes('Failed to persist recovered recording after unexpected exit: locked'));
     });
