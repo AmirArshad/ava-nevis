@@ -20,7 +20,9 @@ function defer() {
 }
 
 /** History with the view open. `main` answers from `main.reply` and does what was asked, unless a test says otherwise. */
-async function open({ entries = [], unreadable = [], reply = list(entries, unreadable), meetings = [], isOpen = true } = {}) {
+async function open({
+  entries = [], unreadable = [], reply = list(entries, unreadable), meetings = [], isOpen = true, electronAPI = {},
+} = {}) {
   const main = { reply, meetings, calls: [], toasts: [], listed: 0, historyReads: 0, answers: {} };
   const answer = (name, usual) => async (...args) => {
     main.calls.push([name, ...plain(args)]);
@@ -29,8 +31,12 @@ async function open({ entries = [], unreadable = [], reply = list(entries, unrea
   };
   const take = (tokens) => { main.reply = { ...main.reply, entries: main.reply.entries.filter(({ token }) => !tokens.includes(token)) }; };
   const loaded = loadRendererPage({
+    globals: { Event },
     electronAPI: {
       listMeetings: async () => { main.historyReads += 1; return main.meetings; },
+      getMeeting: async (id) => main.meetings.find((meeting) => meeting.id === id),
+      buildFileUrl: (file) => `file:///${file}`,
+      scanRecordings: async () => ({ added: 0 }),
       listRecentlyDeleted: async () => {
         main.listed += 1;
         if (main.answers.list) return main.answers.list();
@@ -47,6 +53,7 @@ async function open({ entries = [], unreadable = [], reply = list(entries, unrea
         take(tokens);
         return { success: true, deleted: tokens, missing: [], failed: [], filesLeft: 0 };
       }),
+      ...electronAPI,
     },
   });
   const { page, byId, document } = loaded;
@@ -56,6 +63,9 @@ async function open({ entries = [], unreadable = [], reply = list(entries, unrea
     return () => { toast.open = false; };
   };
   byId('history-tab').classList.add('active');
+  document.dispatchEvent = () => true;
+  document.querySelectorAll = (selector) => byId('meeting-list').querySelectorAll(selector);
+  Object.assign(byId('audio-player'), { load() {}, pause() {} });
   await page.loadMeetingHistory();
   main.historyReads = 0;
   const pane = document.querySelector('.history-content');
@@ -73,6 +83,7 @@ async function open({ entries = [], unreadable = [], reply = list(entries, unrea
     focus: () => { const { activeElement } = document; return activeElement.getAttribute('aria-label') || activeElement.textContent; },
     press: async (button) => { button.focus(); button.click(); await settle(); },
     answer: async (id) => { dialog().querySelectorAll('button').find((item) => item.dataset.answer === id).click(); await settle(); await settle(); },
+    row: (id) => byId('meeting-list').querySelector(`.meeting-item[data-id="${id}"]`),
     said: () => main.toasts.map(({ variant, message }) => [variant, message]),
   };
   if (isOpen) { void page.openRecentlyDeleted(); await settle(); }

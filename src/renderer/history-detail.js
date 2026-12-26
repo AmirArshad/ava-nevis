@@ -102,6 +102,7 @@ async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 't
   }
 
   activateTab('history');
+  if (typeof closeRecentlyDeleted === 'function') closeRecentlyDeleted();
   activateHistoryDetailTab(detailTab);
 
   if (String(currentMeetingId || '') !== targetId) {
@@ -175,6 +176,11 @@ function restoreInlineTitleEditorFocus() {
   }
 }
 
+/** Whether the details stand out of sight, so that no row is the open one. */
+function isBehindRecentlyDeleted() {
+  return typeof isRecentlyDeletedOpen === 'function' && isRecentlyDeletedOpen();
+}
+
 // In the narrow layout the detail pane sits below the list, so opening a recording scrolls to it.
 function revealMeetingDetails() {
   const listRect = meetingList.getBoundingClientRect();
@@ -184,8 +190,8 @@ function revealMeetingDetails() {
 }
 
 // Select meeting from history. `reveal` is only for a recording the user just opened; refreshes
-// must not move the page.
-async function selectMeeting(meetingId, { reveal = false } = {}) {
+// must not move the page. `isRefresh` reads the open recording again and leaves Recently Deleted open.
+async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = {}) {
   const selectionEpoch = ++meetingSelectionRequestEpoch;
   const targetId = String(meetingId);
   const meeting = meetings.find((m) => String(m.id) === targetId);
@@ -194,6 +200,7 @@ async function selectMeeting(meetingId, { reveal = false } = {}) {
     return;
   }
 
+  if (!isRefresh && typeof closeRecentlyDeleted === 'function') closeRecentlyDeleted();
   if (shouldSkipMeetingReselect({
     currentMeetingId,
     nextMeetingId: targetId,
@@ -213,7 +220,7 @@ async function selectMeeting(meetingId, { reveal = false } = {}) {
   }
 
   document.querySelectorAll('.meeting-item').forEach((item) => {
-    markOpenMeetingRow(item, item.dataset.id === targetId);
+    markOpenMeetingRow(item, item.dataset.id === targetId && !isBehindRecentlyDeleted());
   });
 
   currentMeetingId = targetId;
@@ -918,7 +925,7 @@ async function retryMeetingTranscription() {
       syncMeetingInList(result.meeting);
     }
     await loadMeetingHistory();
-    await selectMeeting(currentMeetingId);
+    await selectMeeting(currentMeetingId, { isRefresh: true });
   } catch (error) {
     reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });
     if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {

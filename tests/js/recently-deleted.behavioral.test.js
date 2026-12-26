@@ -42,18 +42,10 @@ test('it opens from another tab, once', async () => {
   assert.deepEqual([tabs, page.all('.recently-deleted').length, page.main.listed], [['history'], 1, 2]);
 });
 
-test('Back to History closes it and gives the focus back to where it came from', async () => {
-  const page = await open({ entries: [entry('a')], isOpen: false });
-  const opener = page.document.createElement('button');
-  page.byId('history-tab').append(opener);
-  opener.focus();
-  await page.page.openRecentlyDeleted();
+test('Back to History closes it and gives the focus to the search field', async () => {
+  const page = await open({ entries: [entry('a')] });
   await page.press(page.button('Back to History'));
-  assert.deepEqual([page.view(), page.document.activeElement === opener], [null, true]);
-  page.byId('meeting-transcript').focus();
-  await page.page.openRecentlyDeleted();
-  await page.press(page.button('Back to History'));
-  assert.equal(page.document.activeElement.id, 'meeting-search');
+  assert.deepEqual([page.view() === null, page.document.activeElement.id], [true, 'meeting-search']);
 });
 
 test('an entry shows its title and facts, and its buttons say what they are for', async () => {

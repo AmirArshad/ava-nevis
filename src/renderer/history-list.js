@@ -428,6 +428,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
         outcome.scanFailed = true;
       }
       if (typeof refreshHistoryAttention === 'function') void refreshHistoryAttention();
+      if (typeof refreshRecentlyDeleted === 'function') void refreshRecentlyDeleted();
     }
 
     const requestEpoch = ++meetingHistoryRequestEpoch;
@@ -618,7 +619,7 @@ function renderMeetingList() {
         cb.setAttribute('aria-checked', 'true');
       }
     }
-    if (currentMeetingId !== null && String(currentMeetingId) === String(meeting.id)) {
+    if (currentMeetingId !== null && String(currentMeetingId) === String(meeting.id) && !isBehindRecentlyDeleted()) {
       markOpenMeetingRow(item, true);
     }
     fragment.appendChild(item);

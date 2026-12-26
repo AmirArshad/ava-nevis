@@ -426,7 +426,7 @@ test('opening a recording in the narrow layout scrolls to its details, and refre
   // Only a recording the user opened asks for it.
   const opened = [...appSource.matchAll(/selectMeeting\([^;\n]*\{ reveal: true \}\)/g)];
   assert.equal(opened.length, 2);
-  assert.match(extractTopLevelFunctionSource(appSource, 'selectMeeting'), /\{ reveal = false \} = \{\}/);
+  assert.match(extractTopLevelFunctionSource(appSource, 'selectMeeting'), /\{ reveal = false\b[^}]*\} = \{\}/);
 });
 
 test('the separate audio-only setup button is gone', () => {

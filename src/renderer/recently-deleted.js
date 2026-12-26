@@ -7,10 +7,10 @@ const RECENTLY_DELETED_LONG_TOAST_MS = 8000;
 
 /**
  * `reply` is the last list of main, kept while the view is closed. `running` is the key of the button whose
- * action runs, and `cameFrom` the control that had the focus when the view opened.
+ * action runs.
  */
 const recentlyDeleted = {
-  reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), cameFrom: null, dismissError: null,
+  reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), dismissError: null,
 };
 
 /** Whether main keeps deleted recordings. An older main has no list of them, and deletes permanently. */
@@ -25,13 +25,11 @@ function isRecentlyDeletedOpen() {
 /** Opens the view, also from another tab, and asks main for the list. */
 function openRecentlyDeleted() {
   if (!hasRecentlyDeleted()) return null;
-  const cameFrom = document.activeElement;
   if (!document.getElementById('history-tab')?.classList.contains('active')) activateTab('history');
   if (!isRecentlyDeletedOpen()) {
     // The player is out of sight from here on, so nothing may go on playing in it.
     stopSpeakerPreview?.();
     document.getElementById('audio-player')?.pause?.();
-    recentlyDeleted.cameFrom = cameFrom;
     // A failure from before says nothing about now.
     if (!window.recentlyDeletedHelpers.isList(recentlyDeleted.reply)) recentlyDeleted.reply = null;
     recentlyDeleted.parts = createRecentlyDeletedParts();
@@ -50,14 +48,16 @@ function openRecentlyDeleted() {
   return refreshRecentlyDeleted();
 }
 
-/** Closes the view, so that the open recording is in sight again. Leaves the focus to the caller. */
+/** Closes the view, so that the open recording is in sight again. A focus in it goes to the search field. */
 function closeRecentlyDeleted() {
   if (!isRecentlyDeletedOpen()) return;
+  const hadFocus = recentlyDeleted.parts.section.contains(document.activeElement);
   recentlyDeleted.parts.section.remove();
   document.querySelector('.history-content').classList.remove(RECENTLY_DELETED_OPEN_CLASS);
-  Object.assign(recentlyDeleted, { parts: null, view: null, says: '', cameFrom: null });
+  Object.assign(recentlyDeleted, { parts: null, view: null, says: '' });
   recentlyDeleted.rowCache.clear();
   markRecordingBehindRecentlyDeleted(true);
+  if (hadFocus) document.getElementById('meeting-search')?.focus();
 }
 
 /** The recording whose details stand behind the view is not the one that is shown. */
@@ -65,14 +65,6 @@ function markRecordingBehindRecentlyDeleted(isShown) {
   for (const item of meetingList.querySelectorAll('.meeting-item')) {
     markOpenMeetingRow(item, isShown && currentMeetingId !== null && item.dataset.id === String(currentMeetingId));
   }
-}
-
-function leaveRecentlyDeleted() {
-  const { cameFrom } = recentlyDeleted;
-  closeRecentlyDeleted();
-  const isInHistory = cameFrom?.isConnected && document.getElementById('history-tab').contains(cameFrom);
-  const target = isInHistory ? cameFrom : meetingList.querySelector('.meeting-item.selected .meeting-info');
-  (target || document.getElementById('meeting-search'))?.focus();
 }
 
 /**
@@ -166,7 +158,7 @@ function createRecentlyDeletedAction(key, className, label, onAction) {
 function createRecentlyDeletedParts() {
   const section = document.createElement('section');
   section.className = 'recently-deleted';
-  const back = createRecentlyDeletedButton('back', 'recently-deleted-back', 'Back to History', leaveRecentlyDeleted);
+  const back = createRecentlyDeletedButton('back', 'recently-deleted-back', 'Back to History', closeRecentlyDeleted);
   const heading = createRecentlyDeletedLine('h2', 'recently-deleted-heading', 'Recently Deleted', 'heading');
   heading.id = 'recently-deleted-heading';
   section.setAttribute('aria-labelledby', heading.id);
