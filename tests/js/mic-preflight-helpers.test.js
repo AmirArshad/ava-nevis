@@ -685,6 +685,10 @@ function parakeetStateSource(appSource) {
 }
 
 const CHOSEN_PARAKEET = {
+  document: {},
+  // The reminder before the first recording was seen.
+  recordingReminderOpen: false,
+  hasSeenRecordingReminder: () => true,
   ENGINE_QWEN3_ASR: 'qwen3-asr',
   normalizeActiveEngine: require('../../src/renderer/transcription-engine-helpers').normalizeActiveEngine,
   describeChosenEngineStatus: require('../../src/renderer/transcription-retry-helpers').describeChosenEngineStatus,

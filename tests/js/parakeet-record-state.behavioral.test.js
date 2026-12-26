@@ -122,6 +122,9 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     parakeetSetupCancelSent: false,
     parakeetPreRecordModalOpen: false,
     parakeetPreRecordCheckInFlight: false,
+    // The reminder before the first recording was seen.
+    recordingReminderOpen: false,
+    hasSeenRecordingReminder: () => true,
     downloadsIndicatorState: downloadsHelpers.createDownloadsIndicatorState(),
     ACTIVE_PARAKEET_UI_STATES: new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']),
     initSettingsTab: {}, // Settings was never opened.

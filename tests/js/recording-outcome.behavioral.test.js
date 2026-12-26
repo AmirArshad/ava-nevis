@@ -53,6 +53,7 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
   page.openMeetingInHistory = (id) => { opened.push(id); };
   page.renderMeetingList = () => {};
   page.showAppToast = (message, variant) => { toasts.push([variant, message]); };
+  page.saveSettings({ recordingReminderSeen: true });
   page.setupCaptureEvents();
   page.setupRecordingProgressEvents();
   set({

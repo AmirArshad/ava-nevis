@@ -18,6 +18,8 @@ function open({ during = {}, answers = {}, values = {}, mic = 'mic-1', desktop =
     navigator: { platform },
   } });
   const { page, run, set } = loaded;
+  // The reminder before the first recording has its own tests (recording-reminder).
+  page.saveSettings({ recordingReminderSeen: true });
   const ticks = new Map();
   page.setInterval = (tick) => { ticks.set(ticks.size + 1, tick); return ticks.size; };
   page.clearInterval = (id) => { ticks.set(id, () => {}); };

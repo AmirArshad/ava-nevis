@@ -142,7 +142,7 @@ function promptParakeetBeforeRecording(status) {
 
 // Start recording with retry logic
 async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
-  if (parakeetPreRecordModalOpen || parakeetPreRecordCheckInFlight) {
+  if (parakeetPreRecordModalOpen || parakeetPreRecordCheckInFlight || recordingReminderOpen) {
     return;
   }
   // Normalize once at the renderer boundary so every downstream consumer
@@ -189,10 +189,13 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   }
 
   let recordAudioOnly = false;
+  /** What had the focus before the question about the engine. */
+  let startControl = null;
   if (
     typeof shouldShowPreRecordParakeetPrompt === 'function'
     && shouldShowPreRecordParakeetPrompt(currentParakeetStatus)
   ) {
+    startControl = document.activeElement;
     const { decision, focusRepair, engine } = await promptParakeetBeforeRecording(currentParakeetStatus);
     if (decision === 'setup') {
       openSettingsAtTranscription({ focusRepair, engine });
@@ -203,6 +206,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     }
     recordAudioOnly = true;
   }
+
+  // The last question. Nothing of the start has begun before its answer.
+  if (!hasSeenRecordingReminder() && !await askRecordingReminder(startControl)) return;
 
   activeCaptureMode = captureMode;
   activeRecordingTag = selectedRecordingTag;

@@ -25,6 +25,7 @@ function open({ activeEngine = 'parakeet', parakeet = NONE, qwen = null, values 
     homePromptContext: { platform: 'linux', arch: 'x64', hasNvidiaGpu: true }, ...values,
   });
   page.addLog = () => {};
+  page.saveSettings({ recordingReminderSeen: true });
   const banner = () => {
     page.updateHomeAiAddonCTA(run('aiAddonStatusSnapshot'));
     const shown = byId('parakeet-setup-banner').style.display === 'flex';

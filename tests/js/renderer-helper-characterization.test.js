@@ -100,6 +100,7 @@ const APP_SCRIPTS = [
   'recording-recovery.js',
   'recording-session.js',
   'recording-outcome.js',
+  'recording-reminder.js',
   'transcript-export.js',
   'ai-addon-settings.js',
   'summary-model-library.js',

@@ -149,6 +149,7 @@
       ),
       onboardingCompleted: normalizeBooleanPreference(source.onboardingCompleted, false),
       onboardingVersion: normalizeOnboardingVersionPreference(source.onboardingVersion),
+      recordingReminderSeen: normalizeBooleanPreference(source.recordingReminderSeen, false),
     };
   }
 
@@ -183,11 +184,12 @@
   function buildPortableSettingsSnapshot(rawSettings) {
     const normalized = normalizeSettingsPreferences(rawSettings);
     const cleaned = stripSensitiveAndPathFields(normalized);
-    // Strip machine-local audio device IDs and onboarding completion flags; keep portable user preferences.
+    // Strip machine-local audio device IDs and what this user has already been shown; keep portable user preferences.
     delete cleaned.micId;
     delete cleaned.desktopId;
     delete cleaned.onboardingCompleted;
     delete cleaned.onboardingVersion;
+    delete cleaned.recordingReminderSeen;
     return {
       ...cleaned,
       defaultCaptureMode: normalized.defaultCaptureMode,

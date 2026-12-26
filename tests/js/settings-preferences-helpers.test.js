@@ -163,6 +163,18 @@ test('normalizeSettingsPreferences normalizes onboardingCompleted and onboarding
   assert.equal(snapshot.onboardingVersion, undefined);
 });
 
+test('the reminder before the first recording counts as seen only when it was stored as true, and stays on this computer', () => {
+  // The settings of an earlier version do not have the key, and nothing else in them stands for it.
+  for (const settings of [undefined, null, {}, { hasRecordedBefore: true, onboardingCompleted: true, onboardingVersion: 1 },
+    { recordingReminderSeen: false }, { recordingReminderSeen: 'true' }, { recordingReminderSeen: 1 }, { recordingReminderSeen: null }]) {
+    assert.equal(normalizeSettingsPreferences(settings).recordingReminderSeen, false, JSON.stringify(settings));
+  }
+  assert.equal(normalizeSettingsPreferences({ recordingReminderSeen: true }).recordingReminderSeen, true);
+  for (const recordingReminderSeen of [true, false, 'yes']) {
+    assert.equal('recordingReminderSeen' in buildPortableSettingsSnapshot({ recordingReminderSeen }), false);
+  }
+});
+
 test('normalizeSettingsPreferences and portable snapshot prefer transcriptionLanguage over legacy whisper.language', () => {
   const normalized = normalizeSettingsPreferences({
     transcriptionLanguage: 'fr',
