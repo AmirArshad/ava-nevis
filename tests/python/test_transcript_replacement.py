@@ -192,6 +192,7 @@ CHANGES = {
     'no answer': lambda manager, transcript: None,
     'added': lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 2': 'Omid'}),
     'changed': lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 1': 'Sarah'}),
+    'cleared': lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 1': ''}),
     'text': lambda manager, transcript: transcript.write_text('# Mine\n', encoding='utf-8'),
 }
 
@@ -213,22 +214,42 @@ def test_a_change_after_the_answer_fails_the_commit_and_stays(tmp_path, change):
     assert transcript.read_bytes() == text
 
 
-LOSES_NOTHING = {
-    'names cleared': ({'Speaker 1': 'Sara'}, lambda manager, transcript: manager.update_meeting('1', speaker_names={'Speaker 1': ''})),
-    'transcript deleted': (None, lambda manager, transcript: transcript.unlink()),
+def _edit(manager, transcript):
+    transcript.write_text('# Mine, changed\n', encoding='utf-8')
+
+
+def _clear_the_name_and_edit(manager, transcript):
+    manager.update_meeting('1', speaker_names={'Speaker 1': ''})
+    _edit(manager, transcript)
+
+
+WITHOUT_A_STORED_HASH = {
+    'text edited': (None, _edit),
+    'name cleared and text edited': ({'Speaker 1': 'Sara'}, _clear_the_name_and_edit),
+    'transcript unreadable': (None, None),
 }
 
 
-@pytest.mark.parametrize('change', LOSES_NOTHING)
-def test_a_change_after_the_answer_that_leaves_nothing_to_lose_is_accepted(tmp_path, change):
-    """An attempt that asked nothing is accepted in this state, so one that asked is too."""
-    names, act = LOSES_NOTHING[change]
-    manager, transcript = _library(tmp_path, names=names, **_result(TEXT))
+@pytest.mark.parametrize('change', WITHOUT_A_STORED_HASH)
+def test_without_a_stored_hash_the_stamp_alone_protects_a_change_during_the_attempt(tmp_path, monkeypatch, change):
+    """Such text is never called edited, so "nothing would be lost" is not known for it. Main sends
+    the stamp with every attempt, also when nobody had to be asked."""
+    names, act = WITHOUT_A_STORED_HASH[change]
+    manager, transcript = _library(tmp_path, text='# Mine\n', names=names)
     stamp = _describe(manager)['stamp']
-    act(manager, transcript)
-    assert _describe(manager)['stamp'] != stamp
-    assert _commit(manager, replacement_stamp=stamp)['transcriptionStatus'] == 'completed'
-    assert not transcript.exists()
+    if act:
+        act(manager, transcript)
+    else:
+        read = Path.read_bytes
+        monkeypatch.setattr(time, 'sleep', lambda _delay: None)
+        monkeypatch.setattr(Path, 'read_bytes', lambda path: (_ for _ in ()).throw(PermissionError('locked'))
+                            if path.name == transcript.name else read(path))
+    kept = None if not act else transcript.read_bytes()
+    with pytest.raises(TranscriptionMetadataError) as refused:
+        _commit(manager, replacement_stamp=stamp)
+    assert refused.value.code == 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'
+    monkeypatch.undo()
+    assert transcript.read_bytes() == (kept or b'# Mine\n')
 
 
 @pytest.mark.parametrize('change', ['added', 'text'])
