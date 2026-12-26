@@ -52,6 +52,7 @@ const {
   matchWindowsPythonPrunablePath,
 } = require('../build/windows-python-trim');
 const { matchStoreParakeetPrunablePath } = require('../build/store-parakeet-trim');
+const { findMissingStoreLicenceTexts } = require('../build/store-licence-texts');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const MAX_DISTRIBUTION_MARKER_BYTES = 4096;
@@ -487,6 +488,13 @@ function throwPythonTrimViolations(violations) {
   }
 }
 
+function verifyStoreLicenceTexts(sizeOf) {
+  const missing = findMissingStoreLicenceTexts(sizeOf);
+  if (missing.length > 0) {
+    throw createError('MSIX_LICENCE_TEXT_MISSING', `The Store package lacks ${missing.length} licence text(s): ${missing.slice(0, 5).join(', ')}`, { missing });
+  }
+}
+
 function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_ROOT } = {}) {
   if (typeof unpackedDir !== 'string' || !unpackedDir.trim()) {
     throw createError('MSIX_VERIFY_CLI_INVALID', 'Unpacked directory path is required.');
@@ -567,6 +575,7 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
     SUPPORTED_PYTHON_ABI_TAG,
     fsModule,
   );
+  verifyStoreLicenceTexts((file) => fsModule.statSync(path.join(resourcesDir, file), { throwIfNoEntry: false })?.size || 0);
 
   // Runtime inspection returns canonical paths, so use the same root for reporting.
   const realRoot = path.resolve(fsModule.realpathSync(resolvedDir));
@@ -1047,6 +1056,8 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
   const pythonFiles = verifyMsixPythonTrimFromZip(entriesByPath);
   const visualAssetsCount = verifyMsixVisualAssetsFromZip(entriesByPath);
   const runtimes = verifyMsixBundledRuntimesFromZip(entriesByPath);
+  const sizes = new Map([...entriesByPath].map(([file, entry]) => [file.toLowerCase(), entry.header.size]));
+  verifyStoreLicenceTexts((file) => sizes.get(`app/resources/${file}`.toLowerCase()) || 0);
 
   return {
     ok: true,

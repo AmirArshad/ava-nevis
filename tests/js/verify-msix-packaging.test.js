@@ -29,6 +29,8 @@ const {
   writeSpeakrsPackagedIntegrityManifest,
 } = require('../../build/prepare-resources');
 
+const { STORE_LICENCE_TEXTS } = require('../../build/store-licence-texts');
+
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const VERIFY_SCRIPT = path.join(REPO_ROOT, 'scripts', 'verify-msix-packaging.js');
 
@@ -90,6 +92,11 @@ function createCleanUnpackedFixture(rootDir) {
     llamaCppSourceDir: llamaSrc,
     parakeetSourceDir: parakeetSrc,
   });
+
+  for (const [place] of STORE_LICENCE_TEXTS) {
+    fs.mkdirSync(path.dirname(path.join(resourcesDir, place)), { recursive: true });
+    fs.writeFileSync(path.join(resourcesDir, place), 'licence text');
+  }
 
   return { unpackedDir, resourcesDir, binDir };
 }
@@ -718,6 +725,30 @@ test('final Store packages require matching CRT files beside each child executab
   entries.set(file, entries.get('app/' + bin));
   writeMsixFromEntries(archive, entries);
   assert.throws(() => verifyMsixArchive(archive), { code: 'MSIX_CRT_INVALID' });
+});
+
+test('the Store package is refused without the licence text of a runtime inside it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-licences-'));
+  try {
+    const entries = createCleanMsixEntries(path.join(root, 'fixture'));
+    const resources = path.join(root, 'fixture', 'win-unpacked', 'resources');
+    const names = STORE_LICENCE_TEXTS.map(([place]) => place);
+    for (const pattern of [/^legal\/llama\.cpp-LICENSE\.txt$/, /LICENSE-LLVM-OpenMP$/, /\/flatbuffers-[^/]+\/licenses\/LICENSE$/, /onnxruntime\/ThirdPartyNotices\.txt$/]) {
+      const name = names.find((entry) => pattern.test(entry));
+      assert.ok(name, String(pattern));
+      const without = new Map(entries);
+      without.delete(`app/resources/${name}`);
+      const archive = path.join(root, 'without.msix');
+      writeMsixFromEntries(archive, without);
+      const refused = (error) => error.code === 'MSIX_LICENCE_TEXT_MISSING' && error.message.includes(name);
+      assert.throws(() => verifyMsixArchive(archive), refused);
+      fs.writeFileSync(path.join(resources, name), '');
+      assert.throws(() => verifyUnpackedStoreDir(path.dirname(resources)), refused, 'an empty file is no licence text');
+      fs.writeFileSync(path.join(resources, name), 'licence text');
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('Store CUDA linkage verification accepts the extract runtime layout', () => {

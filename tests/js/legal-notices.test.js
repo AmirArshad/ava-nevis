@@ -116,14 +116,52 @@ test('the soxr source offer matches the version every platform pins', () => {
   assert.match(notices, new RegExp(`libsoxr \`${SOXR_SOURCE.libsoxrVersion.replace(/\./g, '\\.')}\``));
   assert.match(notices, /^\| \[soxr\][^\n]*\(legal\/soxr-SOURCE-OFFER\.txt\)/m);
   const aboutHtml = fs.readFileSync(path.join(repoRoot, 'src', 'renderer', 'index.html'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(aboutHtml, /source offers for ffmpeg and soxr are in the <code>legal<\/code> folder/);
+  assert.match(aboutHtml, /source offers for ffmpeg, soxr and the LGPL libraries in the macOS version are in the <code>legal<\/code> folder/);
 });
 
-test('every installer carries the ffmpeg and soxr source offers', () => {
+const readRepo = (...parts) => fs.readFileSync(path.join(repoRoot, ...parts), 'utf8');
+const wheelsOf = (name) => JSON.parse(readRepo('build', 'parakeet', `${name}.lock.json`)).wheels;
+const noticesPart = (from, to) => {
+  const notices = readRepo('THIRD_PARTY_NOTICES.md').replace(/\r\n/g, '\n');
+  assert.ok(notices.includes(from) && notices.includes(to));
+  return notices.slice(notices.indexOf(from), notices.indexOf(to));
+};
+
+test('the notices name every Python package that is bundled or downloaded for the GPU', () => {
+  const rows = noticesPart('### Bundled Python packages', 'Full pinned versions:').split('\n').filter((line) => line.startsWith('| '));
+  const named = new Set(rows.flatMap((row) => row.split(' | ')[0].toLowerCase().match(/[a-z][\w-]*/g) || []));
+  const bundled = [...readRepo('legal', 'PYTHON-BUNDLED-PACKAGES.md').matchAll(/^\| ([a-z][\w.-]*) \|/gm)].map((match) => match[1]);
+  assert.ok(bundled.length > 50);
+  assert.deepEqual(bundled.filter((name) => !named.has(name.replaceAll('_', '-'))), []);
+
+  const gpu = noticesPart('### Transcription — NVIDIA Parakeet', '### Transcription — Qwen3-ASR');
+  for (const wheel of [...wheelsOf('windows-cuda'), ...wheelsOf('linux-cuda')]) {
+    assert.ok(gpu.includes(`\`${wheel.packageName}`) && gpu.includes(wheel.version), `${wheel.packageName} ${wheel.version}`);
+  }
+});
+
+test('the notices link the rules of Inkling 2 Mini beside its licence', () => {
+  const row = noticesPart('| Inkling 2 Mini GGUF weights', '| [llama.cpp]');
+  assert.match(row, /Apache-2\.0[^|]*\(https:\/\/thinkingmachines\.ai\/model-acceptable-use-policy\/\)/);
+});
+
+// Read from the libraries in the pinned wheels. When a pin moves, look them up again and update the offer.
+test('the source offer for the LGPL libraries of the macOS version matches the pinned packages', () => {
+  const offer = readRepo('legal', 'soundfile-SOURCE-OFFER.txt');
+  const versions = Object.fromEntries(wheelsOf('macos-metal').map((wheel) => [wheel.packageName, wheel.version]));
+  assert.equal(versions.soundfile, '0.14.0');
+  assert.equal(versions.scipy, '1.18.1');
+  for (const text of [`soundfile ${versions.soundfile}`, `SciPy ${versions.scipy}`, 'libsndfile-1.2.2.tar.xz', 'lame-3.100.tar.gz', 'mpg123-1.32.3.tar.bz2']) {
+    assert.ok(offer.includes(text), text);
+  }
+  assert.equal(offer.match(/SHA-256: [0-9a-f]{64}$/gm).length, 3);
+});
+
+test('every installer carries the source offers, and the licence texts that a package leaves out', () => {
   const staged = fs.mkdtempSync(path.join(os.tmpdir(), 'legal-bundle-'));
   try {
     stageLegalBundle(staged);
-    for (const name of ['ffmpeg-SOURCE-OFFER.txt', 'soxr-SOURCE-OFFER.txt']) {
+    for (const name of ['ffmpeg-SOURCE-OFFER.txt', 'soxr-SOURCE-OFFER.txt', 'soundfile-SOURCE-OFFER.txt', 'llama.cpp-LICENSE.txt', 'portaudio-LICENSE.txt']) {
       assert.deepEqual(
         fs.readFileSync(path.join(staged, name)),
         fs.readFileSync(path.join(repoRoot, 'legal', name)),

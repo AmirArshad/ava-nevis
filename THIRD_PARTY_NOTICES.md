@@ -29,22 +29,37 @@ These components are included when you build installers via
 | [Zstandard](https://github.com/facebook/zstd) | Compression library inside the bundled Python 3.14 runtime | BSD-3-Clause | See [legal/zstandard-LICENSE.txt](legal/zstandard-LICENSE.txt) |
 | [Microsoft Visual C++ runtime](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution) | Windows x64 native dependencies | Microsoft Visual Studio license terms | App-local release DLLs from the Python distribution and Visual Studio 2022 VC143 CRT redistributable |
 | [ffmpeg](https://ffmpeg.org/) | Opus compression after recording | **GPLv3** (typical third-party builds) | See [legal/ffmpeg-SOURCE-OFFER.txt](legal/ffmpeg-SOURCE-OFFER.txt) and [legal/FFMPEG-COMPLIANCE.json](legal/FFMPEG-COMPLIANCE.json). Windows: gyan.dev essentials build. macOS: shaka-project/static-ffmpeg-binaries arm64 static build. Linux (when packaged): shaka-project `ffmpeg-linux-x64` static build. Windows builds may include `legal/ffmpeg-upstream-*` copied from the gyan.dev archive. |
-| Python packages in `requirements-*-build.txt` | Recording, transcription, HF downloads | Mostly MIT / BSD / Apache-2.0 | Non-exhaustive list below |
+| Python packages in `requirements-*-build.txt` | Recording, transcription, HF downloads | Mostly MIT / BSD / Apache-2.0; some MPL-2.0 and LGPL | Complete list below |
 | macOS `audiocapture-helper` (Swift) | Desktop audio capture | Same as AvaNevis (MIT) unless otherwise noted in `swift/` | |
 | `speakrs-cli` | Token-free speaker-identification engine (optional add-on) | Apache-2.0 | Built from `native/speakrs-cli` (Speakrs 0.8.1) and bundled under `Resources/bin/`. Pinned native model files are explicit setup-time downloads. |
 
-### Notable bundled Python packages
+### Bundled Python packages
 
-| Package | License (typical) |
-|---------|-------------------|
-| onnxruntime (`1.32.0`, Windows/Linux base Python & VAD) | MIT |
-| onnx-asr (`0.12.0`, Windows/Linux bundled Parakeet CPU base runtime) | MIT |
-| parakeet-mlx (`0.8.2`), mlx (macOS bundled Parakeet runtime) | Apache-2.0 / MIT |
-| numpy, scipy (macOS Parakeet runtime), scikit-learn / numba / llvmlite (macOS Parakeet runtime) | BSD |
-| [soxr](https://github.com/dofuuz/python-soxr) (`1.2.0`, all platforms; its extension module statically contains the SoX Resampler library libsoxr `0.1.3` and PFFFT) | **LGPL-2.1-or-later** (PFFFT: FFTPACK BSD-style licence). Source offer: [legal/soxr-SOURCE-OFFER.txt](legal/soxr-SOURCE-OFFER.txt). The licence texts ship in the bundled `soxr-1.2.0.dist-info/licenses/`. |
-| pulsectl, SoundCard | MIT / BSD-3-Clause |
-| pyaudiowpatch, sounddevice | MIT |
-| huggingface-hub, hf-xet, httpx2, httpcore2 | Apache-2.0 / BSD |
+Every Python package in the installers, by licence. The licence of each was read in the wheel that
+is pinned. Unless a row says otherwise, the licence text is in the installed app, in the package's
+own `.dist-info` folder or in the package itself.
+
+| Package | License | Notes |
+|---------|---------|-------|
+| annotated-doc, annotated-types, anyio, charset-normalizer, dacite, filelock, h11, markdown-it-py, mdurl, mlx, mlx-metal, narwhals, onnx-asr, platformdirs, pulsectl, pydantic, pydantic-core, pyyaml, rich, truststore, typer, typing-inspection, urllib3 | MIT | pulsectl: Linux. filelock, anyio, h11, pyyaml and truststore: every system. onnx-asr: Windows and Linux. The rest: macOS |
+| onnxruntime (`1.32.0`, Windows/Linux base Python & VAD) | MIT | Copyright (c) Microsoft Corporation. The licences of the code inside it are in `onnxruntime/ThirdPartyNotices.txt` |
+| sounddevice (macOS) | MIT | Contains the PortAudio library (MIT, Copyright (c) 1999-2006 Ross Bencina and Phil Burk): [legal/portaudio-LICENSE.txt](legal/portaudio-LICENSE.txt) |
+| pyaudiowpatch (Windows) | Apache-2.0 | Copyright (c) 2022 S0D3S. Contains PortAudio: [legal/portaudio-LICENSE.txt](legal/portaudio-LICENSE.txt) |
+| cffi (macOS and Linux) | MIT-0 | |
+| click, cloudpickle, colorama, fsspec, httpcore2, httpx2, idna, joblib, lazy-loader, pooch, protobuf, pycparser, soundcard, threadpoolctl | BSD-3-Clause | protobuf: Copyright 2008 Google Inc. |
+| numpy (`2.5.5`) | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | On Windows and Linux it also contains OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI) and the GCC runtime library libgfortran (GPL-3.0-or-later WITH GCC-exception-3.1). The texts are in `numpy-2.5.5.dist-info/licenses/` |
+| scipy (`1.18.1`, macOS) | BSD-3-Clause | Also contains the GCC runtime libraries libgfortran and libgcc (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (**LGPL-2.1-or-later**). Source: [legal/soundfile-SOURCE-OFFER.txt](legal/soundfile-SOURCE-OFFER.txt) |
+| scikit-learn (macOS) | BSD-3-Clause | Also contains the LLVM OpenMP runtime `libomp.dylib`; its text is in the package's `COPYING` |
+| soundfile (`0.14.0`, macOS) | BSD-3-Clause | Contains libsndfile `1.2.2` (**LGPL-2.1-or-later**), LAME `3.100` (**LGPL-2.0-or-later**), mpg123 `1.32.3` (**LGPL-2.1**), and libogg, libvorbis, libFLAC and libopus (BSD-3-Clause). Source offer: [legal/soundfile-SOURCE-OFFER.txt](legal/soundfile-SOURCE-OFFER.txt) |
+| [soxr](https://github.com/dofuuz/python-soxr) (`1.2.0`, all platforms; its extension module statically contains the SoX Resampler library libsoxr `0.1.3` and PFFFT) | **LGPL-2.1-or-later** (PFFFT: FFTPACK BSD-style licence) | Source offer: [legal/soxr-SOURCE-OFFER.txt](legal/soxr-SOURCE-OFFER.txt). The licence texts ship in the bundled `soxr-1.2.0.dist-info/licenses/`. |
+| decorator, numba, pygments (macOS) | BSD-2-Clause | numba also has `LICENSES.third-party` |
+| llvmlite (macOS) | BSD-2-Clause AND Apache-2.0 WITH LLVM-exception | Contains LLVM |
+| flatbuffers, hf-xet, huggingface-hub, msgpack, parakeet-mlx (`0.8.2`), requests | Apache-2.0 | requests: Copyright 2019 Kenneth Reitz |
+| packaging | Apache-2.0 OR BSD-2-Clause | Copyright (c) Donald Stufft and individual contributors |
+| certifi | MPL-2.0 | Unchanged. Source: [python-certifi](https://github.com/certifi/python-certifi) and its wheel, which is plain source |
+| tqdm | MPL-2.0 AND MIT | Unchanged. Source: [tqdm](https://github.com/tqdm/tqdm) and its wheel, which is plain source |
+| librosa, shellingham (macOS) | ISC | |
+| typing-extensions | PSF-2.0 | |
 
 Full pinned versions: `requirements-windows-build.txt`, `requirements-macos-build.txt`, `requirements-linux-build.txt`, and bundled Parakeet base runtime locks (`build/parakeet/{windows-cpu,linux-cpu,macos-metal}.lock.json`). A generated table of bundled pins lives in [legal/PYTHON-BUNDLED-PACKAGES.md](legal/PYTHON-BUNDLED-PACKAGES.md) (refresh with `npm run legal:sbom`).
 
@@ -60,10 +75,19 @@ Users download these artifacts on first use or during explicit setup in Settings
 |------|---------|--------|
 | NVIDIA Parakeet (`parakeet-tdt-0.6b-v3`, legacy `parakeet-tdt-0.6b-v2`) | **CC BY 4.0** | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) |
 | Windows / Linux CUDA (`fp32`) & CPU (`int8`) ONNX weights | **CC BY 4.0** (converted weights) | [`istupakov/parakeet-tdt-0.6b-v3-onnx`](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) via `onnx-asr` |
-| macOS Apple Silicon MLX weights | **CC BY 4.0** (converted weights) | [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) via `parakeet-mlx` (`0.8.1`) |
+| macOS Apple Silicon MLX weights | **CC BY 4.0** (converted weights) | [`mlx-community/parakeet-tdt-0.6b-v3`](https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3) via `parakeet-mlx` (`0.8.2`) |
 | Silero VAD ONNX | MIT | [`istupakov/silero-vad-onnx`](https://huggingface.co/istupakov/silero-vad-onnx) |
 | Parakeet GPU runtime: `onnxruntime-gpu` 1.32.0 (CUDA 13 build), downloaded only on explicit Windows / Linux GPU setup | MIT; Copyright (c) Microsoft Corporation | [PyPI](https://pypi.org/project/onnxruntime-gpu/1.32.0/) |
 | Parakeet GPU runtime: NVIDIA CUDA 13.5 wheels (`nvidia-cublas` 13.11.0.59, `nvidia-cuda-runtime` 13.5.76, `nvidia-cuda-nvrtc` / `nvidia-nvjitlink` 13.5.79, `nvidia-cufft` 12.5.0.65, `nvidia-curand` 10.4.5.76) and `nvidia-cudnn-cu13` 9.29.0.40, same explicit setup | NVIDIA proprietary licenses shipped in each wheel ([CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html), [cuDNN SLA](https://docs.nvidia.com/deeplearning/cudnn/latest/reference/eula.html)) | [PyPI](https://pypi.org/project/nvidia-cudnn-cu13/9.29.0.40/); exact URLs and SHA-256 in `build/parakeet/{linux,windows}-cuda.lock.json` |
+| Python packages of the Parakeet GPU runtime, same explicit setup: `coloredlogs` 15.0.1 and `humanfriendly` 10.1 (Copyright (c) Peter Odding) | MIT | [coloredlogs](https://pypi.org/project/coloredlogs/15.0.1/), [humanfriendly](https://pypi.org/project/humanfriendly/10.1/) |
+| `mpmath` 1.3.0 (Copyright (c) 2005-2021 Fredrik Johansson and mpmath contributors); `protobuf` 7.37.1 (Copyright 2008 Google Inc.) | BSD-3-Clause | [mpmath](https://pypi.org/project/mpmath/1.3.0/), [protobuf](https://pypi.org/project/protobuf/7.37.1/) |
+| `pyreadline3` 3.5.4, Windows only (Copyright (c) 2020 Bassem Girgis, 2006-2020 Jørgen Stenarson, 2003-2006 Gary Bishop and Jack Trainor) | BSD-3-Clause | [PyPI](https://pypi.org/project/pyreadline3/3.5.4/) |
+| `sympy` 1.14.0 (Copyright (c) SymPy Development Team) | BSD-3-Clause; `sympy/parsing/latex` MIT, Copyright 2016 latex2sympy | [PyPI](https://pypi.org/project/sympy/1.14.0/) |
+| `flatbuffers` 26.12.11 | Apache-2.0 | [PyPI](https://pypi.org/project/flatbuffers/26.12.11/) |
+| `packaging` 26.4 | Apache-2.0 OR BSD-2-Clause | [PyPI](https://pypi.org/project/packaging/26.4/) |
+| `numpy` 2.5.5, `onnx-asr` 0.12.0 | As in section 1 | [numpy](https://pypi.org/project/numpy/2.5.5/), [onnx-asr](https://pypi.org/project/onnx-asr/0.12.0/) |
+
+The Microsoft Store package is different: it already contains this Parakeet GPU runtime and the `llama.cpp` runtime below, without the NVIDIA libraries, and carries their licence texts.
 
 **Attribution (CC BY 4.0):** When using Parakeet transcription, credit the model, for example:  
 *Transcription uses NVIDIA Parakeet ([nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0).*
@@ -108,10 +132,11 @@ notices are installed under `Resources/legal/speakrs-model-pack/`.
 |------|-------------------|--------|
 | Qwen3 / Qwen3.5 / Qwen3.8 / Qwen4 GGUF weights (catalog pins) | **Apache-2.0** | e.g. [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B), [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B), community GGUF repos such as `unsloth/Qwen3.5-9B-GGUF`, [`unsloth/Qwen3.8-27B-GGUF`](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF), and [`unsloth/Qwen4-35B-A3B-GGUF`](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) |
 | Gemma 4 E4B, 12B, and 26B-A4B GGUF weights | **Apache-2.0** | [Gemma 4 E4B](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF), [Gemma 4 12B](https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF), [Gemma 4 26B-A4B](https://huggingface.co/ggml-org/gemma-4-26B-A4B-it-GGUF) |
-| Prism ML Bonsai 2 (`9B` `Q2_0`) and Bonsai 2.5 (`27B` `Q2_0`) GGUF weights | **Apache-2.0** | [prism-ml/Ternary-Bonsai-2-9B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf), [prism-ml/Ternary-Bonsai-2.5-27B-GGUF](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF) (Copyright 2026-present Prism ML, Inc.; built from `Qwen/Qwen3.8-27B`, Copyright 2026 Alibaba Cloud, Apache-2.0; “Created using Bonsai by Prism ML”) |
-| Mistral AI Ministral 3 14B GGUF weights | **Apache-2.0** | [`unsloth/Ministral-3-14B-Instruct-2512-GGUF`](https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF) |
-| Inkling 2 Mini GGUF weights (where supported) | **Apache-2.0** | [ggml-org/Inkling-2-Mini-GGUF](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF) |
+| Prism ML Bonsai 2 (`9B` `Q2_0`) and Bonsai 2.5 (`27B` `Q2_0`) GGUF weights | **Apache-2.0** | [prism-ml/Ternary-Bonsai-2-9B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-2-9B-gguf), [prism-ml/Ternary-Bonsai-2.5-27B-GGUF](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF) (Copyright 2026-present Prism ML, Inc.; built from `Qwen/Qwen3.8-27B`, Copyright 2026 Alibaba Cloud, Apache-2.0; “Created using Bonsai by Prism ML”. Bonsai 2 9B is built from `Qwen/Qwen3.5-9B`, Copyright 2026 Alibaba Cloud, Apache-2.0. Each repository has a `NOTICE.txt`) |
+| Mistral AI Ministral 3 14B GGUF weights | **Apache-2.0**. The model card adds: “You must not use this model in a manner that infringes, misappropriates, or otherwise violates any third party’s rights, including intellectual property rights.” | [`unsloth/Ministral-3-14B-Instruct-2512-GGUF`](https://huggingface.co/unsloth/Ministral-3-14B-Instruct-2512-GGUF) |
+| Inkling 2 Mini GGUF weights (where supported) | **Apache-2.0**, with the maker's [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) | [ggml-org/Inkling-2-Mini-GGUF](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF), which states no licence of its own; licence and policy are those of the maker's model, [thinkingmachines/Inkling-2-Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini) |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) runtime binaries | MIT | Direct setup downloads binaries from pinned GitHub releases. MSIX bundles the trimmed Windows CUDA 13.5 build and uses user-installed NVIDIA libraries. Official `b13368` (`ggml-org/llama.cpp`) CUDA 13.5 (Windows/Linux) and Metal (macOS) are the default across all catalog models (Qwen3.5, Gemma 4, Bonsai 2 9B, Bonsai 2.5 27B, Ministral 3 14B, Qwen 3.8 27B, Qwen 4 35B-A3B, and Inkling 2 Mini); earlier builds (`b13171` CUDA 13.5 and Metal from v0.5.1, `b13023` CUDA 13.5 and Metal from v0.5.0, and the pre-H-6 `b13023` CUDA 12, `b12631`, and `b9173`/`v0.3.0`) remain pinned only for legacy-install continuity until Repair. |
+| LLVM OpenMP runtime (`libomp.dll`) inside the Windows `llama.cpp` archives | Apache-2.0 WITH LLVM-exception | Its text, `LICENSE-LLVM-OpenMP`, is in the archive and in the installed runtime folder. The archive has no copy of llama.cpp's own MIT text, so every installer carries [legal/llama.cpp-LICENSE.txt](legal/llama.cpp-LICENSE.txt) (Copyright (c) 2023-2026 The ggml authors) |
 | [ai-dock/llama.cpp-cuda](https://github.com/ai-dock/llama.cpp-cuda) Linux CUDA build scripts | MIT | Used by the legacy Linux Qwen3.5 summary runtime (`v0.3.0`); the contained llama.cpp binaries remain MIT |
 | NVIDIA CUDA runtime | [NVIDIA CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html) | Used in optional Direct Parakeet GPU setup and Linux/Windows Summaries & Chat setup. Default `b13368` CUDA 13.5 pins are `cudart-llama-b13368-bin-ubuntu-cuda-13.5-x64.tar.gz` and `cudart-llama-bin-win-cuda-13.5-x64.zip`; installs since v0.5.1 keep `cudart-llama-b13171-bin-ubuntu-cuda-13.5-x64.tar.gz` and v0.5.0 installs keep `cudart-llama-b13023-bin-ubuntu-cuda-13.5-x64.tar.gz` until Repair; legacy CUDA 12 continuity keeps `cudart-llama-b13023-bin-ubuntu-cuda-12.8-x64.tar.gz`, `cudart-llama-bin-win-cuda-12.4-x64.zip`, `cudart-llama-b12631-bin-ubuntu-cuda-12.8-x64.tar.gz`, and `cudart-llama-bin-win-cuda-12.4-x64.zip`. |
 | [NVIDIA NCCL wheel](https://pypi.org/project/nvidia-nccl-cu12/2.31.2/) | NVIDIA Software License Agreement (`nvidia/nccl/lib/LICENSE.txt`) | Used only by the legacy Linux Qwen3.5 summary runtime. |
@@ -132,7 +157,7 @@ Names such as **Parakeet**, **Qwen**, **Gemma**, **Bonsai**, **Mistral**, **Mini
 
 ---
 
-## 5. Copyleft compliance (ffmpeg and soxr)
+## 5. Copyleft compliance (ffmpeg, soxr, soundfile and SciPy)
 
 If you distribute AvaNevis installers that bundle ffmpeg:
 
@@ -143,6 +168,8 @@ If you distribute AvaNevis installers that bundle ffmpeg:
 5. Honor GPLv3 obligations for the specific ffmpeg build you ship (license text, source offer, and any notices from the third-party binary archive).
 
 If you distribute AvaNevis installers, they also bundle soxr (LGPL-2.1-or-later). Include [legal/soxr-SOURCE-OFFER.txt](legal/soxr-SOURCE-OFFER.txt), which gives the exact public source of the shipped soxr and the libsoxr it contains, and keep the licence texts in `soxr-1.2.0.dist-info/licenses/`.
+
+The macOS installers also bundle soundfile and SciPy, which contain LGPL libraries. Include [legal/soundfile-SOURCE-OFFER.txt](legal/soundfile-SOURCE-OFFER.txt), which gives the public source of each, and keep the licence texts it names.
 
 Installers intentionally omit the full ffmpeg source tarball to save size; the release page is the canonical source distribution channel for AvaNevis builds produced by this repository.
 
