@@ -91,6 +91,19 @@ test('a failure message that was shown again after a return is closed too', () =
   assert.deepEqual(view.said(), ['', '']);
 });
 
+test('an error that was missed keeps its details when another error is open at the return', () => {
+  const view = open();
+  view.leave();
+  view.page.setTranscriptMessage('It failed.', true, 'raw text 1');
+  view.page.showAppToast('Could not rename.', 'error', undefined, { details: 'raw text 2' });
+  assert.deepEqual(view.comeBack(), ['It failed.']);
+  assert.deepEqual(view.said(), ['Could not rename.', 'It failed.']);
+  assert.deepEqual(view.byId('app-toast').querySelectorAll('pre').map((item) => item.textContent), ['raw text 2', 'raw text 1']);
+  // The next recording closes the one that spoke of the last, and only that.
+  view.start(...RECORDS);
+  assert.deepEqual(view.said(), ['Could not rename.', '']);
+});
+
 test('the next recording leaves a warning, a storage notice and its own messages', () => {
   const warned = open();
   warned.page.showRecordingAlert('No microphone audio.', 'warning');

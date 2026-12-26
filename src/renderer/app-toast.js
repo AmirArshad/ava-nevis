@@ -1,5 +1,6 @@
 // Short messages in the corner of the window. An error stays until it is dismissed or another error comes. Every
-// other message goes by itself, and one that comes while an error is open stands under it, so none is lost.
+// other message goes by itself, unless it has details to read, and one that comes while an error is open stands
+// under it, so none is lost.
 
 const appToastView = createAppToastView();
 
@@ -73,9 +74,9 @@ function createToastDismissButton(slot) {
 }
 
 /**
- * Shows a message. `durationMs` counts for everything but an error, which stays. `details` is the raw text of an
- * error, for the Details view. `onReplaced` is called when another error takes the place of this one, so nobody
- * closed it. Returns a function that closes this message if it is still the one shown.
+ * Shows a message. `durationMs` counts for everything but an error, which stays, and so does a lesser message with
+ * `details`: the raw text of an error, for the Details view. `onReplaced` is called when another error takes the
+ * place of this one, so nobody closed it. Returns a function that closes this message if it is still the one shown.
  */
 function showAppToast(message, variant = 'info', durationMs = 4000, { details = '', onReplaced = null } = {}) {
   const text = stripIpcErrorPrefix(message);
@@ -100,17 +101,19 @@ function showAppToast(message, variant = 'info', durationMs = 4000, { details = 
   const close = () => {
     if (slot.shown === shown) closeToastCard(slot);
   };
-  if (!isError) {
+  const detailsView = createErrorDetails(details);
+  if (!isError && !detailsView) {
     slot.timer = setTimeout(close, durationMs);
+    if (hadFocus && slot.cameFrom?.isConnected) slot.cameFrom.focus({ preventScroll: true });
     return close;
   }
   // An error takes the place of a message that would only take attention from it.
-  closeToastCard(other);
-  const detailsView = createErrorDetails(details);
+  if (isError) closeToastCard(other);
   if (detailsView) slot.extras.append(detailsView);
   const dismiss = createToastDismissButton(slot);
   slot.extras.append(dismiss);
   if (hadFocus) dismiss.focus({ preventScroll: true });
+  if (!isError) return close;
   // The same listener is never added twice.
   document.addEventListener('keydown', dismissErrorToastOnEscape);
   replaced?.();

@@ -62,6 +62,33 @@ test('a message that comes while an error is open does not take the error away',
   assert.deepEqual(said(), ['It broke.', '']);
 });
 
+test('a lesser message with details stands under an open error with both, and stays until it is dismissed', () => {
+  const { show, said, expire, escape, root, document } = toasts();
+  const buttons = (label) => root.querySelectorAll('button').filter((item) => item.textContent === label || item.getAttribute('aria-label') === label);
+  show('It broke.', 'error', undefined, { details: 'raw 2' });
+  const before = document.createElement('button');
+  document.body.append(before);
+  before.focus();
+  show('Missed.', 'warning', 10, { details: 'raw 1' });
+  expire();
+  assert.deepEqual(said(), ['It broke.', 'Missed.']);
+  assert.ok(document.activeElement === before, 'it takes no focus');
+  assert.deepEqual(root.querySelectorAll('pre').map((item) => item.textContent), ['raw 2', 'raw 1']);
+  escape();
+  assert.deepEqual(said(), ['', 'Missed.'], 'Escape closes the error');
+  const [dismiss] = buttons('Dismiss message');
+  root.fire?.('focusin', { target: dismiss, relatedTarget: before });
+  dismiss.click();
+  assert.deepEqual([said(), root.querySelectorAll('button').length], [['', ''], 0]);
+  // The next one has none, and goes by itself again.
+  show('Missed.', 'warning', 10, { details: 'raw 1' });
+  buttons('Dismiss message')[0].focus();
+  show('Stopped.', 'info');
+  assert.equal(root.querySelectorAll('button').length, 0);
+  expire();
+  assert.deepEqual(said(), ['', '']);
+});
+
 test('an error takes the place of any message before it', () => {
   const { show, said } = toasts();
   show('No sound.', 'warning');

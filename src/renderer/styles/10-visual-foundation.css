@@ -1065,7 +1065,7 @@ button.history-transcript-timestamp:focus-visible {
   margin-right: -10px;
 }
 
-/* The frame of up to two messages: an open error, and one that goes by itself under it. */
+/* The frame of up to two messages: an open error, and a lesser one under it. */
 .app-toast {
   position: fixed;
   right: 22px;
@@ -1117,7 +1117,7 @@ button.history-transcript-timestamp:focus-visible {
   margin-top: var(--space-2);
 }
 
-.app-toast-card.is-error .app-toast-text {
+.app-toast-card:has(.app-toast-dismiss) .app-toast-text {
   padding-right: 26px;
 }
 
