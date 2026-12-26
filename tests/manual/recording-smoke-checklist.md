@@ -94,7 +94,7 @@ Ship static `build/iconRecording.png` (18×18) and `build/iconRecording@2x.png` 
 - [ ] Verify mixed output still sounds balanced and stereo channels are intact.
 - [ ] Verify stopping a long recording completes without timeout or truncated output.
 - [ ] **Stop stages (Release 2 Task 6):** same as macOS — visible stage changes during stop; capture (`REC`) vs finalization (`Finishing recording…`) distinguishable.
-- [ ] **Disk reserve (Release 2 Task 6):** with free space below 10 GB (or a test double), confirm a single `recording-warning` / native safety toast when crossing warning, and escalation to critical below 2 GB; recording must **not** auto-stop.
+- [ ] **Disk reserve (Release 2 Task 6, changed in `v0.5.5`):** with less than 60 minutes of recording time left (or a test double), confirm a single `recording-warning` / native safety toast "Storage is running low. About 50 minutes left." when crossing warning, and escalation below 10 minutes left to "Storage is almost full. About 4 minutes left. …", which the Record card also shows as an alert; recording must **not** auto-stop. The levels count the space that Stop needs.
 
 ## Historical Linux (Phases 3–4 closed — 60-minute soak cancelled; Phase 5 Core Beta packaging closed 2026-08-28)
 
