@@ -85,7 +85,8 @@ function noteReading() {
     else low = middle + 1;
   }
   const place = parts[low]?.getBoundingClientRect();
-  if (place && place.top <= top + 1) recordingView.reading = { part: parts[low], share: (top - place.top) / place.height };
+  // Between two parts it is the lower one, which then begins a little below the top.
+  if (place) recordingView.reading = { part: parts[low], share: (top - place.top) / place.height };
 }
 
 function restoreReading() {

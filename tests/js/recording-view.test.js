@@ -144,6 +144,10 @@ test('who leaves a page before the place of the text stands finds the same place
   assert.deepEqual(journey('leavingBeforeThePlaceStands'), { places: [30, 30, 30], scrolled: 0 });
 });
 
+test('a place between two segments is kept too, on pages where the lines break elsewhere', () => {
+  assert.deepEqual(journey('readingBetweenTwoSegments'), [30, 30, 30, 30, 30]);
+});
+
 test('closing or deleting a recording during a capture never puts the focus on "Stop"', () => {
   assert.deepEqual(journey('focusDuringACapture'), ['r3', 'r1']);
 });

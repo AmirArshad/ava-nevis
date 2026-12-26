@@ -523,6 +523,23 @@ async function leavingBeforeThePlaceStands() {
   return { places, scrolled: topSegment() };
 }
 
+/** The top of the text can stand in the room between two segments, and the lines break elsewhere on the other page. */
+async function readingBetweenTwoSegments() {
+  await openOnHome('r2');
+  document.querySelectorAll('.history-transcript-text').forEach((text, index) => { if (index % 2) text.textContent = 'word '.repeat(28); });
+  await scrollToSegment(30);
+  document.getElementById('meeting-transcript').scrollTop -= 10;
+  await pause(100);
+  const places = [topSegment()];
+  for (const tab of ['history', 'record', 'chat', 'history', 'record']) {
+    await goTo(tab);
+    await placeStands();
+    if (tab !== 'chat') places.push(topSegment());
+  }
+  return places;
+}
+readingBetweenTwoSegments.size = [1000, 900];
+
 async function linkToHistory() {
   await openOnHome('r2');
   document.querySelector('.open-in-history').click();
@@ -1042,7 +1059,7 @@ module.exports = {
   losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
-  openingOnHome, leavingBeforeThePlaceStands, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
+  openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, threeCards,
 };
