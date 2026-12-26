@@ -266,4 +266,7 @@ function renderSetupModelChoice(s) {
   document.getElementById('onboarding-summary-recommended').hidden = !isRecommended;
   document.getElementById('onboarding-summary-model-facts').textContent = facts;
   document.getElementById('onboarding-model-language-note').textContent = note?.text || '';
+  syncWizardDownloadFacts(document.getElementById('onboarding-summary-action-row'), 'onboarding-summary-setup-btn', {
+    key: 'onboarding-summary', name: item?.modelName || 'Summaries & Chat', facts: s.downloadFacts, offered: Boolean(s.showSetupButton),
+  });
 }

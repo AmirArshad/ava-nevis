@@ -528,10 +528,11 @@
     }
 
     const positiveBytes = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null);
-    const withFreeSpace = (summary, adapter) => {
+    // The size of the download stands in its own block; this line keeps the disk space setup needs.
+    const freeSpaceNote = (adapter) => {
       const requiredBytes = positiveBytes(adapter && adapter.requiredFreeBytes)
         ?? (adapter && adapter.adapterId === sourceStatus.adapterId ? positiveBytes(sourceStatus.requiredFreeBytes) : null);
-      return requiredBytes ? `${summary}. Needs about ${fmt(requiredBytes)} of free disk space.` : `${summary}.`;
+      return requiredBytes ? `Needs about ${fmt(requiredBytes)} of free disk space.` : '';
     };
     const statusBadge = isReady
       ? 'Ready'
@@ -568,7 +569,6 @@
     // macOS Apple Silicon (MLX Metal)
     if (normalizedPlatform === 'darwin') {
       const dlBytes = positiveBytes(metalAdapter && metalAdapter.downloadBytes) ?? positiveBytes(sourceStatus.downloadBytes);
-      const sizeText = dlBytes ? fmt(dlBytes) : '';
       return {
         state: isBusy ? (phase || 'downloading') : rawStatus,
         isUnsupported: false,
@@ -583,10 +583,8 @@
         variantTitle: 'Apple Silicon Mac',
         variantDetail: 'Downloads only Parakeet v3. Built to run on Apple Silicon.',
         downloadBytes: dlBytes,
-        downloadSummary: withFreeSpace(
-          sizeText ? `Download: ${sizeText}` : 'Model download',
-          metalAdapter || sourceStatus,
-        ),
+        downloadFacts: sourceStatus.downloadFacts || metalAdapter?.downloadFacts || null,
+        downloadSummary: freeSpaceNote(metalAdapter || sourceStatus),
         consentNote,
         gpuNote: '',
         unsupportedMessage: '',
@@ -650,11 +648,9 @@
     if (showVariantPicker) variantTitle = 'Where Parakeet v3 runs';
     const variantDetail = describeVariant(effectiveDevice);
 
-    const sizeText = effectiveBytes ? fmt(effectiveBytes) : '';
-    const downloadSummary = withFreeSpace(store
-      ? (sizeText ? `Download: ${sizeText}` : 'Model weights only')
-      : (sizeText ? `Download: ${sizeText}` : (effectiveDevice === 'cuda' ? 'Model and CUDA 13 runtime' : 'Model download')),
-    effectiveAdapter);
+    // The status speaks for its own device, also of a repair; another device has its adapter's facts.
+    const statusSpeaks = !effectiveAdapter || effectiveAdapter.device === sourceStatus.device;
+    const downloadFacts = (statusSpeaks && sourceStatus.downloadFacts) || effectiveAdapter?.downloadFacts || null;
 
     return {
       state: isBusy ? (phase || 'downloading') : rawStatus,
@@ -670,7 +666,8 @@
       variantTitle,
       variantDetail,
       downloadBytes: effectiveBytes,
-      downloadSummary,
+      downloadFacts,
+      downloadSummary: freeSpaceNote(effectiveAdapter),
       consentNote,
       gpuNote,
       unsupportedMessage: '',
@@ -765,7 +762,7 @@
       title: model.title,
       description: model.description,
       sizeLabel: model.sizeLabel,
-      detail: `${model.sizeLabel} · ${model.description}`,
+      detail: [model.sizeLabel, model.description].filter(Boolean).join(' · '),
       fitStatus: model.fitStatus,
       fitBadge: model.fitBadge,
       fitBadgeTone: model.fitBadgeTone,
@@ -778,7 +775,6 @@
     }));
 
     const deviceLabel = settingsView ? settingsView.deviceLabel : 'processor (CPU)';
-    const downloadSizeText = chosenModel ? chosenModel.sizeLabel : '~670 MB';
     const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
       ? ` · Needs ${fmt(chosenModel.requiredFreeBytes)} free`
       : '';
@@ -786,7 +782,7 @@
       ? ''
       : (selectedReady
         ? 'Ready to transcribe on this device.'
-        : `Download: ${downloadSizeText} · Runs on ${deviceLabel}${requiredFreeNote}`);
+        : `Runs on ${deviceLabel}${requiredFreeNote}`);
 
     const fitNote = isUnsupported
       ? (settingsView.unsupportedMessage || 'Qwen3-ASR can’t run on this device.')
@@ -821,6 +817,7 @@
       selectedShortLabel: effectiveShortLabel,
       variants,
       fitNote,
+      downloadFacts: chosenModel?.downloadFacts || null,
       downloadSummary,
       statusBadge,
       statusTone: anyReady && !isBusy ? 'ready' : (isBusy ? 'active' : (selectedRepair ? 'warning' : 'muted')),
@@ -912,9 +909,8 @@
     return enabled[0];
   }
 
-  function buildSummaryModelOptions(summaryLibrary, { isStoreBuild = false, formatBytes = fallbackFormatBytes } = {}) {
+  function buildSummaryModelOptions(summaryLibrary) {
     const models = summaryLibrary && Array.isArray(summaryLibrary.models) ? summaryLibrary.models : [];
-    const store = Boolean(isStoreBuild);
     return models
       .filter((model) => model && typeof model === 'object' && model.modelId)
       .map((model) => {
@@ -923,25 +919,6 @@
         const memoryBlocked = Boolean(fit && (fit.status === 'needs_more_memory' || fit.blocked === true));
         const storageBlocked = Boolean(model.storageFit && (model.storageFit.blocked === true || model.storageFit.ok === false));
         const disabled = !ready && (memoryBlocked || storageBlocked);
-
-        const modelOnlyBytes = Number.isFinite(Number(model.modelDownloadBytes)) && Number(model.modelDownloadBytes) > 0
-          ? Number(model.modelDownloadBytes)
-          : (Number.isFinite(Number(model.downloadBytes)) && Number(model.downloadBytes) > 0
-            ? Number(model.downloadBytes)
-            : null);
-
-        let downloadBytes = null;
-        if (store) {
-          downloadBytes = modelOnlyBytes
-            ?? (Number.isFinite(Number(model.additionalDownloadBytes)) && Number(model.additionalDownloadBytes) > 0
-              ? Number(model.additionalDownloadBytes)
-              : null);
-        } else if (Number.isFinite(Number(model.additionalDownloadBytes)) && Number(model.additionalDownloadBytes) > 0) {
-          downloadBytes = Number(model.additionalDownloadBytes);
-        } else {
-          const sum = (Number(model.modelDownloadBytes) || 0) + (Number(model.runtimeDownloadBytes) || 0);
-          downloadBytes = sum > 0 ? sum : modelOnlyBytes;
-        }
 
         let fitLabel = (fit && fit.label) || '';
         if (!fitLabel && fit && fit.status) {
@@ -968,7 +945,7 @@
           recommended: Boolean(model.recommended),
           installed: Boolean(model.installed),
           ready,
-          downloadBytes,
+          downloadFacts: model.downloadFacts || null,
           requiredFreeBytes: Number((model.storageFit && model.storageFit.requiredBytes) ?? model.peakFreeBytes) || null,
           fitStatus: (fit && fit.status) || 'unknown',
           fitLabel,
@@ -1034,12 +1011,7 @@
       }
     }
 
-    const diarizationSizeLabel = historyDetailHelpers && typeof historyDetailHelpers.getDiarizationDownloadSizeLabel === 'function'
-      ? historyDetailHelpers.getDiarizationDownloadSizeLabel(diarization, { platform: normalizedPlatform })
-      : '';
-    const diarizationDownloadNote = store
-      ? `Model weights only${diarizationSizeLabel ? `: ${diarizationSizeLabel}` : ''}. Runs on this device. No account or token is required.`
-      : `${diarizationSizeLabel ? `Download size: ${diarizationSizeLabel}. ` : ''}Runs on this device. No account or token is required.`;
+    const diarizationDownloadNote = `${store ? 'Model weights only. ' : ''}Runs on this device. No account or token is required.`;
 
     return {
       isEligible: speakrsEligible,
@@ -1054,7 +1026,7 @@
       cancelButtonLabel: diarizationCancelling ? 'Cancelling…' : 'Cancel',
       statusBadge: diarizationReady ? 'Ready' : (diarizationBusy ? 'Setting up' : (speakrsEligible ? 'Optional' : 'Unavailable')),
       statusTone: diarizationReady ? 'ready' : (diarizationBusy ? 'active' : 'muted'),
-      downloadSizeLabel: diarizationSizeLabel,
+      downloadFacts: diarization?.storage?.downloadFacts || null,
       downloadNote: diarizationDownloadNote,
       requirementText: diarizationRequirement,
       progress: {
@@ -1093,7 +1065,7 @@
       summaryEligible = false;
     }
 
-    const modelOptions = buildSummaryModelOptions(summaryLibrary, { isStoreBuild: store, formatBytes: fmt });
+    const modelOptions = buildSummaryModelOptions(summaryLibrary);
     const readyModels = modelOptions.filter((m) => m.ready);
     const summaryReady = Boolean(
       readyModels.length > 0
@@ -1163,17 +1135,9 @@
       && (showModelPicker ? Boolean(selectedModel && !selectedIsReady) : !summaryReady),
     );
 
-    const summarySizeLabel = selectedModel && selectedModel.downloadBytes
-      ? fmt(selectedModel.downloadBytes)
-      : (summary && summary.storage && Number(summary.storage.estimatedDownloadBytes) > 0
-        ? fmt(summary.storage.estimatedDownloadBytes)
-        : '');
-
     const summaryFreeSpaceNote = selectedModel?.requiredFreeBytes
-      ? `, needing about ${fmt(selectedModel.requiredFreeBytes)} of free disk space` : '';
-    const summaryDownloadNote = summarySizeLabel
-      ? `Download: ${summarySizeLabel}${summaryFreeSpaceNote}. Runs on this device.`
-      : 'Runs on this device.';
+      ? `Needs about ${fmt(selectedModel.requiredFreeBytes)} of free disk space. ` : '';
+    const summaryDownloadNote = `${summaryFreeSpaceNote}Runs on this device.`;
 
     return {
       isEligible: summaryEligible,
@@ -1199,7 +1163,7 @@
       cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
       statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable')),
       statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : 'muted'),
-      downloadSizeLabel: summarySizeLabel,
+      downloadFacts: selectedModel?.downloadFacts || null,
       downloadNote: summaryDownloadNote,
       requirementText: summaryRequirement,
       progress: {

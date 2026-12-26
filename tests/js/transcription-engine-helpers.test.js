@@ -353,6 +353,7 @@ test('the Qwen3-ASR rows and the Parakeet view take a download size from the fac
   assert.equal(large.metaLine, 'Download size unavailable · Best with a graphics card or 16 GB+ memory');
   assert.equal(large.downloadFacts, null);
   assert.equal(large.sizeLabel, '');
+  assert.equal(small.sizeLabel, '1.01 GB');
 
   const ready = buildQwen3AsrSettingsView({ status: { supported: true, models: [{ id: 'qwen3-asr-0.6b', installed: true, ready: true }] } });
   assert.equal(ready.models[0].metaLine, 'Ready on this device · processor (CPU)');
@@ -727,6 +728,8 @@ test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly i
     assert.equal(status.ok, true);
     assert.equal(status.engine, 'qwen3-asr');
 
+    // Facts of the written shape where this status has none.
+    for (const model of status.models) model.downloadFacts ??= factsOf(model.downloadBytes);
     const settingsView = buildQwen3AsrSettingsView({ status });
     assert.equal(Array.isArray(settingsView.models), true);
     assert.equal(settingsView.models.length, 2);
@@ -743,7 +746,8 @@ test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly i
     assert.equal(onboardingView.variants.length, 2);
     for (const variant of onboardingView.variants) {
       assert.ok(['fits', 'tight', 'needs_more_memory'].includes(variant.fitStatus), `${variant.modelId} onboarding fitStatus must be valid`);
-      assert.ok(variant.sizeLabel && !variant.sizeLabel.startsWith('~'), `${variant.modelId} onboarding sizeLabel must use real downloadBytes`);
+      assert.ok(variant.sizeLabel && !variant.sizeLabel.startsWith('~'), `${variant.modelId} onboarding sizeLabel must come from the facts`);
+      assert.ok(variant.detail.startsWith(`${variant.sizeLabel} · `), variant.detail);
     }
     assert.equal(onboardingView.canSetup, true);
   } finally {

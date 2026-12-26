@@ -810,7 +810,7 @@
           downloadBytes,
           modelBytes,
           requiredFreeBytes,
-          sizeLabel: downloadBytes ? fmt(downloadBytes) : '',
+          sizeLabel: downloadFactsHelpers().formatDownloadSize(downloadFacts?.totalBytes) || '',
           downloadFacts,
           metaLine,
           progress: {

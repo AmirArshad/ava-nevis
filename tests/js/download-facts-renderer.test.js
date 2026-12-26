@@ -230,3 +230,59 @@ test('Speaker Identification offers no block once nothing can be downloaded, and
   const unknown = drawDiarization({ status: 'error', storage: { estimatedDownloadBytes: 31855000 } });
   assert.equal(unknown.blocksOf()[0].querySelector('.download-facts-total').textContent, 'Download size unavailable');
 });
+
+const IDLE = { visible: false, percent: null, indeterminate: false, text: '' };
+
+/** The page with the named wizard elements together in one box, as the markup has them. */
+function openWizard(...ids) {
+  const loaded = loadRendererPage({ globals: { Option: function Option(text, value) { return { textContent: text, value }; } } });
+  loaded.page.renderOnboardingWizard = () => {};
+  const box = loaded.document.createElement('div');
+  box.append(...ids.map((id) => loaded.byId(`onboarding-${id}`)));
+  const blocksOf = (key) => box.children.filter((child) => child.dataset.downloadFacts === key);
+  const totalOf = (key) => blocksOf(key).map((block) => block.querySelector('.download-facts-total').textContent);
+  return { ...loaded, box, blocksOf, totalOf };
+}
+
+test('the wizard keeps one block under the Parakeet choice and under the Qwen3-ASR choice', () => {
+  const { page, box, byId, blocksOf, totalOf } = openWizard('parakeet-download-summary', 'parakeet-setup-btn', 'qwen-download-summary', 'qwen-setup-btn');
+  const draw = (parakeet, qwen) => {
+    page.renderOnboardingParakeetDrawer({ canSetup: true, variants: [], progress: IDLE, ...parakeet });
+    page.renderOnboardingQwenDrawer({ canSetup: true, variants: [], progress: IDLE, ...qwen });
+  };
+  draw({ downloadFacts: factsOf(671000000) }, { downloadFacts: factsOf(1006809760) });
+  draw({ downloadFacts: factsOf(2550000000) }, { downloadFacts: factsOf(1006809760) });
+  assert.deepEqual(totalOf('onboarding-parakeet'), ['Download 2.55 GB (2,550,000,000 bytes)']);
+  assert.deepEqual(totalOf('onboarding-qwen'), ['Download 1.01 GB (1,006,809,760 bytes)']);
+  assert.equal(box.children[0], blocksOf('onboarding-parakeet')[0]);
+  assert.match(byId('onboarding-qwen-setup-btn').getAttribute('aria-describedby'), /^download-facts-onboarding-qwen-total /);
+
+  draw({ canSetup: false, downloadFacts: null }, { canSetup: false, downloadFacts: null });
+  assert.deepEqual([...totalOf('onboarding-parakeet'), ...totalOf('onboarding-qwen')], []);
+});
+
+test('the wizard keeps one block under each add-on, outside the line that a screen reader announces', () => {
+  const { page, byId, document, box, totalOf } = openWizard('diarization-download-note', 'diarization-setup-btn', 'summary-setup-btn');
+  const status = document.createElement('p');
+  status.append(byId('onboarding-summary-model-facts'));
+  const actionRow = byId('onboarding-summary-action-row');
+  box.append(status, byId('onboarding-model-language-note'), actionRow);
+  const picker = document.createElement('div');
+  picker.append(byId('onboarding-summary-model-picker'));
+
+  page.renderOnboardingAddonsStep({
+    diarization: { isEligible: true, showSetupButton: true, downloadFacts: factsOf(31855000), progress: IDLE },
+    summary: { modelOptions: [], showSetupButton: true, downloadFacts: null, progress: IDLE },
+  });
+  assert.deepEqual(totalOf('onboarding-diarization'), ['Download 31.9 MB (31,855,000 bytes)']);
+  assert.deepEqual(totalOf('onboarding-summary'), ['Download size unavailable']);
+  assert.equal(status.querySelector('.download-facts'), null);
+  assert.equal(box.children[box.children.indexOf(actionRow) - 1].dataset.downloadFacts, 'onboarding-summary');
+
+  page.renderOnboardingAddonsStep({
+    diarization: { showSetupButton: false, downloadFacts: null, progress: IDLE },
+    summary: { modelOptions: [{ modelId: 'm', modelName: 'Model' }], selectedModelId: 'm', showSetupButton: true, downloadFacts: factsOf(5e9), progress: IDLE },
+  });
+  assert.deepEqual(totalOf('onboarding-diarization'), []);
+  assert.deepEqual(totalOf('onboarding-summary'), ['Download 5 GB (5,000,000,000 bytes)']);
+});

@@ -390,6 +390,9 @@ function renderOnboardingParakeetDrawer(view) {
   }
 
   const downloadSummaryEl = document.getElementById('onboarding-parakeet-download-summary');
+  syncWizardDownloadFacts(downloadSummaryEl, 'onboarding-parakeet-setup-btn', {
+    key: 'onboarding-parakeet', name: 'Parakeet v3', facts: view.downloadFacts, offered: Boolean(view.canSetup),
+  });
   if (downloadSummaryEl) {
     downloadSummaryEl.textContent = view.downloadSummary || '';
     downloadSummaryEl.hidden = view.isUnsupported || view.isReady || !view.downloadSummary;
@@ -508,6 +511,10 @@ function renderOnboardingQwenDrawer(effectiveQwen) {
   }
 
   const qwenDownloadEl = document.getElementById('onboarding-qwen-download-summary');
+  syncWizardDownloadFacts(qwenDownloadEl, 'onboarding-qwen-setup-btn', {
+    key: 'onboarding-qwen', name: `Qwen3-ASR ${effectiveQwen.selectedShortLabel || ''}`.trim(), facts: effectiveQwen.downloadFacts,
+    offered: Boolean(effectiveQwen.canSetup),
+  });
   if (qwenDownloadEl) {
     qwenDownloadEl.textContent = effectiveQwen.downloadSummary || '';
     qwenDownloadEl.hidden = !effectiveQwen.downloadSummary;
@@ -596,6 +603,9 @@ function renderOnboardingAddonsStep(view) {
   const d = view.diarization;
   setOnboardingBadge(document.getElementById('onboarding-diarization-badge'), d.statusBadge, d.statusTone);
   const dNote = document.getElementById('onboarding-diarization-download-note');
+  syncWizardDownloadFacts(dNote, 'onboarding-diarization-setup-btn', {
+    key: 'onboarding-diarization', name: 'Speaker Identification', facts: d.downloadFacts, offered: Boolean(d.showSetupButton),
+  });
   if (dNote) {
     dNote.textContent = d.downloadNote || '';
     dNote.hidden = !d.isEligible || d.isReady || !d.downloadNote;

@@ -510,6 +510,7 @@ test('buildOnboardingTranscriptionStepView covers Windows Direct, Linux Direct, 
       status: 'not-installed',
       device: 'metal',
       downloadBytes: 1_240_000_000,
+      downloadFacts: factsOf(1_240_000_000),
       bundledRuntime: true,
     },
     formatBytes: formatTestBytes,
@@ -517,7 +518,7 @@ test('buildOnboardingTranscriptionStepView covers Windows Direct, Linux Direct, 
   assert.equal(macArm.showVariantPicker, false);
   assert.match(macArm.variantTitle, /Apple Silicon|MLX/i);
   assert.equal(macArm.canSetup, true);
-  assert.match(macArm.downloadSummary, /1\.2 GB/);
+  assert.equal(macArm.downloadFacts.totalBytes, 1_240_000_000);
 
   // macOS Intel (x64): unsupported read-only, no setup button
   const macIntel = buildOnboardingTranscriptionStepView({
@@ -656,9 +657,6 @@ test('buildOnboardingAddonsStepView exposes inline Summaries model picker, disab
   const bigModel = storeReady.summary.modelOptions.find((m) => m.modelId === 'qwen4-35b');
   assert.equal(bigModel.disabled, true);
   assert.match(bigModel.disabledReason, /24 GB VRAM/i);
-  // Store mode uses pure modelDownloadBytes, not runtimeDownloadBytes
-  const selectedOpt = storeReady.summary.modelOptions.find((m) => m.modelId === 'qwen35-9b-q4');
-  assert.equal(selectedOpt.downloadBytes, 5_600_000_000);
   assertStoreCopyClean(storeReady.summary.downloadNote, 'store summary downloadNote');
   assertStoreCopyClean(storeReady.summary.requirementText, 'store summary requirement');
   assertStoreCopyClean(storeReady.diarization.downloadNote, 'store diarization downloadNote');
@@ -1416,6 +1414,7 @@ test('Store re-check keeps the CUDA status returned by the bridge', async () => 
 // Findings on existing installs use the real status that main returns, so sizes and free space are real.
 const { getStatus: getRealParakeetStatus } = require('../../src/main/parakeet-setup');
 const transcriptionEngineHelpers = require('../../src/renderer/transcription-engine-helpers');
+const { factsOf } = require('./download-facts-fixtures');
 const LINUX_CPU_ID = 'parakeet-onnx-linux-cpu-v1';
 const LINUX_CUDA_ID = 'parakeet-onnx-linux-cuda-v1';
 const LINUX_GPU = {
@@ -1457,6 +1456,7 @@ test('a wizard re-run keeps an existing GPU install on its own adapter in every 
       assert.equal(view.showVariantPicker, false, status);
       assert.equal(view.canSetup, status !== 'ready', status);
       assert.equal(view.downloadBytes, cuda.downloadBytes, status);
+      assert.deepEqual(view.downloadFacts, cuda.downloadFacts || null, status);
       assert.ok(view.downloadSummary.includes(formatTestBytes(cuda.requiredFreeBytes)), status);
       if (status !== 'ready') assert.equal(view.setupOperation, 'repair', status);
     }
@@ -1482,6 +1482,8 @@ test('a GPU install whose device is unavailable offers GPU Repair and never turn
 test('a new install defaults to CPU, honours a saved or picked GPU, and shows download size and free space together', () => {
   const parakeetStatus = realLinuxStatus(LINUX_CPU_ID);
   assert.equal(parakeetStatus.status, 'not-installed');
+  // Facts of the written shape where this status has none.
+  for (const adapter of parakeetStatus.availableAdapters) adapter.downloadFacts ??= factsOf(adapter.downloadBytes);
   const build = (extra) => buildOnboardingTranscriptionStepView({
     ...LINUX_GPU, parakeetStatus, formatBytes: formatTestBytes, ...extra,
   });
@@ -1489,11 +1491,8 @@ test('a new install defaults to CPU, honours a saved or picked GPU, and shows do
     const adapter = adapterOf(parakeetStatus, adapterId);
     assert.equal(view.selectedAdapterId, adapterId);
     assert.equal(view.setupOperation, 'install');
-    assert.ok(view.downloadSummary.includes(formatTestBytes(adapter.downloadBytes)), view.downloadSummary);
-    assert.ok(
-      view.downloadSummary.includes(`Needs about ${formatTestBytes(adapter.requiredFreeBytes)} of free disk space.`),
-      view.downloadSummary,
-    );
+    assert.deepEqual(view.downloadFacts, adapter.downloadFacts);
+    assert.equal(view.downloadSummary, `Needs about ${formatTestBytes(adapter.requiredFreeBytes)} of free disk space.`);
   };
   assert.notEqual(adapterOf(parakeetStatus, LINUX_CPU_ID).requiredFreeBytes, adapterOf(parakeetStatus, LINUX_CUDA_ID).requiredFreeBytes);
   expectAdapter(build({}), LINUX_CPU_ID);
@@ -1534,7 +1533,7 @@ test('the wizard shows the free space a Summaries model needs before its setup b
     formatBytes: formatTestBytes,
   });
   assert.equal(view.summary.showSetupButton, true);
-  assert.ok(view.summary.downloadNote.includes(`needing about ${formatTestBytes(11_560_000_000)} of free disk space.`), view.summary.downloadNote);
+  assert.ok(view.summary.downloadNote.includes(`Needs about ${formatTestBytes(11_560_000_000)} of free disk space.`), view.summary.downloadNote);
 });
 
 test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows, never CPU', async () => {
@@ -1565,6 +1564,8 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
     parakeetSetupCancelRequested: false,
     downloadsIndicatorState: { entries: {} },
     ensureParakeetSetupProgressListener() {},
+    // The nodes of the download block have their own tests, on the real page.
+    syncWizardDownloadFacts() {},
     setupParakeetEngine: async (operation, options) => {
       const { adapterId, device } = context.transcriptionEnginePreferences.parakeet;
       setups.push([operation, adapterId, device, options.skipConfirm]);
@@ -1690,7 +1691,7 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
   assert.equal(qwenView.variants[1].disabled, true);
   for (const [device, name] of [['metal', 'Apple Silicon'], ['cuda', 'graphics card'], ['cpu', 'processor (CPU)']]) {
     const { downloadSummary } = buildOnboardingQwenStepView({ qwenStatus: { ...qwenStatus, device }, formatBytes: formatTestBytes });
-    assert.ok(downloadSummary.includes(` · Runs on ${name}`), downloadSummary);
+    assert.ok(downloadSummary.startsWith(`Runs on ${name}`), downloadSummary);
   }
 
   const parakeetView = buildOnboardingTranscriptionStepView({

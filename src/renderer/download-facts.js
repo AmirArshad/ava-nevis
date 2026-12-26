@@ -189,3 +189,8 @@ function syncSummaryDownloadFacts(row, actions, model, { after, downloading }) {
   });
   return buildDownloadDetailNodes(facts, { name: model.modelName });
 }
+
+/** The block of a wizard step: before `before`, which stands in the same box, and tied to the step's button. */
+function syncWizardDownloadFacts(before, buttonId, { key, name, facts, offered }) {
+  syncDownloadFacts(before?.parentElement, { key, name, facts, offered, before, button: document.getElementById(buttonId) });
+}

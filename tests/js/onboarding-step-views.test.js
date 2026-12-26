@@ -9,8 +9,8 @@ const {
 } = require('../../src/renderer/onboarding-wizard-step-helpers');
 
 const formatBytes = (bytes) => `${bytes} bytes`;
-const CPU = { adapterId: 'cpu-1', device: 'cpu', downloadBytes: 600 };
-const CUDA = { adapterId: 'cuda-1', device: 'cuda', downloadBytes: 2600 };
+const CPU = { adapterId: 'cpu-1', device: 'cpu', downloadBytes: 600, downloadFacts: factsOf(600) };
+const CUDA = { adapterId: 'cuda-1', device: 'cuda', downloadBytes: 2600, downloadFacts: factsOf(2600) };
 const GPU = { hasGPU: true, computeCapability: '8.9', gpuName: 'RTX 4070' };
 
 function transcriptionView(parakeetStatus, extra = {}) {
@@ -74,16 +74,16 @@ test('the transcription step says why a device cannot transcribe', () => {
 test('the transcription step describes each variant, its size and what is downloaded', () => {
   const ready13 = { driver: { available: true, driverVersion: '581.00' }, cuda13: { version: '13.1' }, backends: { parakeetGpu: { ready: true } } };
   const store = { isStoreBuild: true, systemCuda: ready13 };
-  const read = (view) => [view.selectedDevice, view.variantTitle, view.variantDetail, view.downloadBytes, view.downloadSummary, view.consentNote];
+  const read = (view) => [view.selectedDevice, view.variantTitle, view.variantDetail, view.downloadFacts.totalBytes, view.downloadSummary, view.consentNote];
   const local = 'Audio stays on this device.';
   const cpuDetail = 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.';
   assert.deepEqual(read(transcriptionView({ status: 'not-installed' })),
-    ['cpu', 'Where Parakeet v3 runs', cpuDetail, 600, 'Download: 600 bytes.', `Select Set up Parakeet v3 to start the download. ${local}`]);
+    ['cpu', 'Where Parakeet v3 runs', cpuDetail, 600, '', `Select Set up Parakeet v3 to start the download. ${local}`]);
   assert.deepEqual(read(transcriptionView({ status: 'not-installed' }, { selectedAdapterId: 'cuda-1' })),
-    ['cuda', 'Where Parakeet v3 runs', 'Downloads Parakeet v3 and NVIDIA graphics software (CUDA 13) to run transcription on your graphics card.', 2600, 'Download: 2600 bytes.',
+    ['cuda', 'Where Parakeet v3 runs', 'Downloads Parakeet v3 and NVIDIA graphics software (CUDA 13) to run transcription on your graphics card.', 2600, '',
       `Select Set up Parakeet v3 to start the download. ${local}`]);
   assert.deepEqual(read(transcriptionView({ status: 'not-installed' }, store)),
-    ['cpu', 'Where Parakeet v3 runs', 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.', 600, 'Download: 600 bytes.',
+    ['cpu', 'Where Parakeet v3 runs', 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.', 600, '',
       `Select Set up Parakeet v3 to start the download. ${local}`]);
   assert.match(transcriptionView({ status: 'not-installed' }, { ...store, selectedAdapterId: 'cuda-1' }).variantDetail, /already on this PC/);
   assert.match(transcriptionView({ status: 'corrupt' }).consentNote, /^Select Repair Parakeet/);
@@ -94,19 +94,25 @@ test('the transcription step describes each variant, its size and what is downlo
   assert.deepEqual(transcriptionView({ status: 'not-installed' }).variants.map((item) => item.selected), [true, false]);
   assert.deepEqual(transcriptionView({ status: 'not-installed' }, { gpuInfo: null }).variants, []);
 
-  const unsized = { status: 'not-installed', availableAdapters: [{ ...CPU, downloadBytes: null }, { ...CUDA, downloadBytes: null }] };
-  assert.equal(transcriptionView(unsized).downloadSummary, 'Model download.');
-  assert.equal(transcriptionView(unsized, { selectedAdapterId: 'cuda-1' }).downloadSummary, 'Model and CUDA 13 runtime.');
-  assert.equal(transcriptionView(unsized, store).downloadSummary, 'Model weights only.');
+  const bare = (adapter) => ({ adapterId: adapter.adapterId, device: adapter.device });
+  const unsized = { status: 'not-installed', availableAdapters: [bare(CPU), bare(CUDA)] };
+  assert.equal(transcriptionView(unsized).downloadFacts, null);
+  assert.equal(transcriptionView(unsized, store).downloadSummary, '');
+  // The status speaks for its own device, for example of a repair, and for no other.
+  const repair = factsOf(4, { upperBound: true });
+  const corrupt = { status: 'corrupt', adapterId: 'cpu-1', device: 'cpu', downloadFacts: repair };
+  assert.equal(transcriptionView(corrupt).downloadFacts, repair);
+  const picked = { status: 'not-installed', device: 'cpu', downloadFacts: repair };
+  assert.equal(transcriptionView(picked, { selectedAdapterId: 'cuda-1' }).downloadFacts, CUDA.downloadFacts);
   // The status size counts only for the device it was read for.
   assert.equal(transcriptionView({ ...unsized, device: 'cuda', downloadBytes: 9 }).downloadBytes, null);
   assert.equal(transcriptionView({ ...unsized, device: 'cpu', downloadBytes: 9 }).downloadBytes, 9);
 
   const macView = (adapter) => transcriptionView({ status: 'not-installed', availableAdapters: [adapter] }, { platform: 'darwin', arch: 'arm64', gpuInfo: null });
-  assert.equal(macView({ adapterId: 'mlx-1', device: 'mps', downloadBytes: 700 }).downloadSummary, 'Download: 700 bytes.');
-  assert.equal(macView({ adapterId: 'mlx-1', device: 'metal' }).downloadSummary, 'Model download.');
+  assert.equal(macView({ adapterId: 'mlx-1', device: 'mps', downloadFacts: CPU.downloadFacts }).downloadFacts, CPU.downloadFacts);
+  assert.equal(macView({ adapterId: 'mlx-1', device: 'metal' }).downloadFacts, null);
   assert.equal(transcriptionView({ status: 'not-installed', adapterId: 'saved-1', requiredFreeBytes: 50, availableAdapters: [] }).downloadSummary,
-    'Model download. Needs about 50 bytes of free disk space.');
+    'Needs about 50 bytes of free disk space.');
 });
 
 test('the transcription step explains why the GPU is not offered', () => {
@@ -210,28 +216,28 @@ test('the add-ons step gives the first reason an add-on is not available', () =>
   assert.match(addonsView({ models: [full] }).summary.requirementText, /Not enough free disk space/);
 });
 
-test('the add-ons step names the model, its size and what the setup button does', () => {
+test('the add-ons step names the model, its download and what the setup button does', () => {
   const read = (view) => [view.selectedModelId, view.selectedModelName, view.buttonLabel, view.showSetupButton, view.downloadNote];
   assert.deepEqual(read(addonsView().summary),
-    ['m1', 'Model One', 'Download Model One', true, 'Download: 500 bytes. Runs on this device.']);
-  assert.match(addonsView({ isStoreBuild: true }).summary.downloadNote, /^Download: 300 bytes\./);
+    ['m1', 'Model One', 'Download Model One', true, 'Runs on this device.']);
+  const downloadFacts = factsOf(500);
+  assert.equal(addonsView({ models: [{ ...MODEL, downloadFacts }] }).summary.downloadFacts, downloadFacts);
+  assert.equal(addonsView().summary.downloadFacts, null);
   assert.deepEqual(read(addonsView({ models: [] }).summary),
     [null, '', 'Set up Summaries & Chat', true, 'Runs on this device.']);
   assert.match(addonsView({ models: [], isStoreBuild: true }).summary.downloadNote, /^Runs/);
-  assert.match(addonsView({ models: [], summary: { storage: { estimatedDownloadBytes: 77 } } }).summary.downloadNote, /^Download: 77 bytes\./);
-  assert.match(addonsView({ models: [{ ...MODEL, storageFit: { ok: true, requiredBytes: 900 } }] }).summary.downloadNote, /needing about 900 bytes of free disk space/);
+  assert.equal(addonsView({ models: [{ ...MODEL, storageFit: { ok: true, requiredBytes: 900 } }] }).summary.downloadNote,
+    'Needs about 900 bytes of free disk space. Runs on this device.');
 
   const installed = { ...MODEL, installed: true, setupComplete: true, status: 'ready' };
   const second = { ...installed, modelId: 'm2', modelName: 'Model Two' };
   const ready = addonsView({ models: [installed, second] }).summary;
   assert.deepEqual([ready.isReady, ready.installedModelName, ready.selectedModelReady, ready.showSetupButton], [true, 'Model One', true, false]);
   assert.equal(addonsView({ models: [], summary: { status: 'ready', setupComplete: true, modelName: 'Old' } }).summary.installedModelName, 'Old');
-  const sized = { diarization: { downloadSizeLabel: '1.6 GB', storage: { downloadFacts: factsOf(1_600_000_000) } } };
-  const size = addonsView(sized).diarization.downloadSizeLabel;
-  assert.equal(size, '1.6 GB (1,600,000,000 bytes)');
-  assert.equal(addonsView(sized).diarization.downloadNote, `Download size: ${size}. Runs on this device. No account or token is required.`);
-  assert.equal(addonsView({ ...sized, isStoreBuild: true }).diarization.downloadNote,
-    `Model weights only: ${size}. Runs on this device. No account or token is required.`);
-  assert.match(addonsView().diarization.downloadNote, /Runs on this device\. No account or token is required\.$/);
-  assert.match(addonsView({ isStoreBuild: true }).diarization.downloadNote, /^Model weights only/);
+  const storage = { estimatedDownloadBytes: 1_600_000_000, downloadFacts: factsOf(1_600_000_000) };
+  assert.equal(addonsView({ diarization: { storage } }).diarization.downloadFacts, storage.downloadFacts);
+  assert.equal(addonsView().diarization.downloadFacts, null);
+  assert.equal(addonsView({ diarization: { storage } }).diarization.downloadNote, 'Runs on this device. No account or token is required.');
+  assert.equal(addonsView({ diarization: { storage }, isStoreBuild: true }).diarization.downloadNote,
+    'Model weights only. Runs on this device. No account or token is required.');
 });
