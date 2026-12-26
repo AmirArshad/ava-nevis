@@ -23,6 +23,7 @@ const { renameWithRetrySync } = require('../main-process/rename-retry');
 const {
   downloadFile,
   downloadResultVerifiedSha256,
+  formatShortfallGb,
 } = require('./download-helpers');
 const { downloadFromSources } = require('./model-mirrors');
 
@@ -380,7 +381,7 @@ async function setupNativeSpeakrs({
           const requiredBytes = artifact.modelPack.files.reduce((total, file) => total + BigInt(file.sizeBytes), 0n) + 1048576n;
           if (availableBytes < requiredBytes) {
             const shortfallBytes = Number(requiredBytes - availableBytes);
-            const shortfallGb = Math.max(0.01, shortfallBytes / 1e9).toFixed(2);
+            const shortfallGb = formatShortfallGb(shortfallBytes);
             const error = new Error(
               `Not enough disk space to install the Speakrs models. Free ${shortfallGb} GB and retry.`,
             );

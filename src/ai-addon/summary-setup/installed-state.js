@@ -3,6 +3,7 @@
 // What a summary setup finds on disk before it changes anything.
 
 const { emitSafeProgress } = require('../progress-events');
+const { formatShortfallGb } = require('../download-helpers');
 const {
   checkSummaryModelCache,
   checkSummaryRuntimeCache,
@@ -94,7 +95,7 @@ async function inspectInstalledSummary({ request, retiredModel, runtimeOnlyRepai
   });
   if (storageFit?.blocked) {
     const shortfall = storageFit.requiredBytes - storageFit.availableBytes;
-    throw new Error(`Not enough free disk space for the summary model download and setup. Free ${(shortfall / 1e9).toFixed(2)} GB and retry.`);
+    throw new Error(`Not enough free disk space for the summary model download and setup. Free ${formatShortfallGb(shortfall)} GB and retry.`);
   }
   return { cache, installedRuntimeCache, repairingLegacyRuntime, runtimeCache };
 }

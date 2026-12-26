@@ -645,6 +645,16 @@ test('checkFreeDiskSpace treats bsize === 0 as unchecked and never formats 0.00 
   });
   assert.equal(tinyShortfall.ok, false);
   assert.equal(tinyShortfall.shortfallGb, '0.01');
+  // Freeing exactly what is named must be enough.
+  for (const [shortfall, text] of [[1_000_000_000, '1.00'], [1_004_000_000, '1.01'], [2_344_900_000, '2.35'], [1_100_000_000, '1.10']]) {
+    const { shortfallGb } = checkFreeDiskSpace({
+      targetPath: os.tmpdir(),
+      requiredBytes: shortfall + 500,
+      fsModule: { ...fs, statfsSync: () => ({ bavail: 500, bsize: 1 }) },
+    });
+    assert.equal(shortfallGb, text);
+    assert.ok(Number(shortfallGb) * 1e9 >= shortfall);
+  }
 });
 
 test('downloadFile skips weak ETags in If-Range and rejects premature EOF while preserving partial', async (t) => {

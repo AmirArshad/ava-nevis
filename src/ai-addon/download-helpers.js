@@ -326,6 +326,11 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
   }
 }
 
+/** The amount to free, in GB, rounded up so that freeing what is named is always enough. */
+function formatShortfallGb(bytes) {
+  return (Math.max(1, Math.ceil(bytes / 1e7)) / 100).toFixed(2);
+}
+
 function checkFreeDiskSpace({ targetPath, requiredBytes, fsModule = fs } = {}) {
   const required = Math.max(0, Math.ceil(Number(requiredBytes) || 0));
   if (required <= 0) {
@@ -363,7 +368,7 @@ function checkFreeDiskSpace({ targetPath, requiredBytes, fsModule = fs } = {}) {
     }
     if (availableBytes < required) {
       const shortfallBytes = Math.ceil(required - availableBytes);
-      const shortfallGb = Math.max(0.01, shortfallBytes / 1e9).toFixed(2);
+      const shortfallGb = formatShortfallGb(shortfallBytes);
       return {
         ok: false,
         checked: true,
@@ -1267,6 +1272,7 @@ async function downloadFile({
 
 module.exports = {
   downloadFile,
+  formatShortfallGb,
   downloadHuggingFaceSummaryArtifact,
   isAllowedDownloadUrl,
   // Private helpers used by setup flows / other ai-addon modules
