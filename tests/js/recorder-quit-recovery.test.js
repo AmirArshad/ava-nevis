@@ -44,7 +44,7 @@ test('a recording that History refused during a quit is saved again when the use
   assert.equal(h.meetings[0].audioPath, audioPath);
   assert.equal(dialogs[0].title, 'Recording Not In History Yet');
   assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_SAVED_AFTER_QUIT_CANCEL']);
-  assert.equal(h.payloads('recording-saved-during-quit').length, 1);
+  assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ sessionId }) => sessionId), [1]);
   assert.deepEqual(h.payloads('recording-failed'), []);
 });
 
@@ -92,6 +92,24 @@ test('a recorder that fails while the app quits leaves no recording on the scree
       await done;
       assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), [code]);
       assert.equal(h.state().published, 'idle');
+    });
+  }
+});
+
+test('the recording that a quit saves is named, also when a stop call waits for the same stop', async (t) => {
+  for (const stopsFirst of [false, true]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(`stop first: ${stopsFirst}`, async (t2) => {
+      const { h, quit } = openQuit(t2);
+      await h.record();
+      await h.close(1);
+      await h.record();
+      if (stopsFirst) h.stop();
+      const done = quit();
+      await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 }, 2);
+      await h.close(0, 2);
+      await done;
+      assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ sessionId }) => sessionId), [2]);
     });
   }
 });

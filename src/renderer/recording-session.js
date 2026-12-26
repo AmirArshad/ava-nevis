@@ -1118,8 +1118,9 @@ function setupRecordingProgressEvents() {
         ? payload.message
         : 'Recording saved during quit attempt. Open History to continue.';
       addLog(message, 'warning');
-      if (recordingState === 'starting' || recordingState === 'countdown') {
-        // An older recording: the one on the screen has not begun yet.
+      const isOlder = payload?.sessionId != null && activeRecordingSessionId != null && payload.sessionId !== activeRecordingSessionId;
+      if (recordingState === 'starting' || recordingState === 'countdown' || (isOlder && recordingState !== 'idle')) {
+        // An older recording: the one on the screen has not begun yet, or it goes on.
         if (payload?.alert) showRecordingAlert(message, 'warning');
         void loadMeetingHistory({ scan: true });
         return;

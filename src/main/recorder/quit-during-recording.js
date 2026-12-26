@@ -41,6 +41,7 @@ function createQuitDuringRecording(context) {
     stopped.saved = true;
     markQuitPersistedAudioPath(result.audioPath);
     sendToRenderer('recording-saved-during-quit', {
+      sessionId: stopped.sessionId,
       audioPath: result.audioPath,
       duration: result.duration || 0,
       message,
@@ -202,7 +203,7 @@ function createQuitDuringRecording(context) {
       // stopCommandSent / recordingStopPromise while the dialog is open.
       let stopWasAttempted = Boolean(recorderState.stopCommandSent || recorderState.recordingStopPromise);
       let outstandingStopPromise = recorderState.recordingStopPromise;
-      const stopped = { result: null, saved: false };
+      const stopped = { sessionId: recorderState.activeRecordingSessionId, result: null, saved: false };
       // Only a recording that the renderer shows, and that no stop call of its own is waiting for.
       const sessionId = recorderState.recordingStartTime && !outstandingStopPromise
         ? recorderState.activeRecordingSessionId

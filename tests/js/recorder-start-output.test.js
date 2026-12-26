@@ -144,7 +144,7 @@ test('an exit after ready with a result saves the recording once and then says s
   assert.equal(h.meetings[0].duration, 12);
   assert.equal(h.meetings[0].transcriptionStatus, 'failed');
   assert.deepEqual(h.payloads('recording-saved-during-quit'), [{
-    audioPath, duration: 12, message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.', alert: true,
+    sessionId: 1, audioPath, duration: 12, message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.', alert: true,
   }]);
   assert.deepEqual(h.payloads('recording-warning'), [{
     type: 'recorder_exited_with_audio',
@@ -155,6 +155,20 @@ test('an exit after ready with a result saves the recording once and then says s
     sessionId: 1,
   }]);
   assert.deepEqual(h.payloads('recording-failed'), []);
+});
+
+test('a recording that is saved late is named, while the next one already runs', async (t) => {
+  let finishSave;
+  const h = createStartHarness(t, { overrides: { addMeetingToHistory: () => new Promise((resolve) => { finishSave = () => resolve({ id: 'meeting-1' }); }) } });
+  await h.record();
+  await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+  await h.close(1);
+  const next = await h.record();
+  assert.deepEqual([next.value.sessionId, h.payloads('recording-saved-during-quit')], [2, []]);
+  finishSave();
+  await flush();
+  assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ sessionId }) => sessionId), [1]);
+  assert.equal(h.state().published, 'recording');
 });
 
 test('an exit after ready whose recording cannot be saved reports the file that may exist', async (t) => {
@@ -779,7 +793,7 @@ test('a desktop-only recording that loses its source is saved and told as ended 
   await h.close(0);
   assert.deepEqual(h.meetings.map((meeting) => [meeting.audioPath, meeting.title]), [[audioPath, 'Recording ended early']]);
   const message = 'Desktop audio was lost, so the recording ended early. It was saved to History.';
-  assert.deepEqual(h.payloads('recording-saved-during-quit'), [{ audioPath, duration: 30, message, alert: true }]);
+  assert.deepEqual(h.payloads('recording-saved-during-quit'), [{ sessionId: 1, audioPath, duration: 30, message, alert: true }]);
   assert.deepEqual(h.notifications, [{ title: 'Recording ended early', body: message }]);
   assert.deepEqual(h.payloads('recording-failed'), []);
   assert.equal(h.payloads('recording-warning').length, 1);

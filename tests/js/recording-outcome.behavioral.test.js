@@ -281,6 +281,30 @@ test('an older recording does not touch the line or the state of a newer one', a
   assert.deepEqual([page.state(), page.text(), page.toasts], ['starting', '', [['warning', 'Older.']]]);
 });
 
+test('an older recording that main saves late does not hide the one that runs', async () => {
+  const older = { sessionId: 3, audioPath: '/r/old.opus', duration: 3, message: 'Older.', alert: true };
+  for (const state of ['recording', 'stopping', 'cancelling', 'starting', 'countdown']) {
+    const page = open({ state });
+    let scans = 0;
+    page.page.electronAPI.scanRecordings = async () => { scans += 1; return { added: 0 }; };
+    page.send.onRecordingSavedDuringQuit(older);
+    await settle();
+    assert.deepEqual([page.state(), page.text(), page.toasts, scans], [state, '', [['warning', 'Older.']], 1], state);
+  }
+  // The one that runs, and a main that does not name it.
+  for (const sessionId of [4, undefined, null]) {
+    const page = open();
+    page.send.onRecordingSavedDuringQuit({ ...older, sessionId });
+    await settle();
+    assert.deepEqual([page.state(), page.text()], ['idle', 'Recording ended early and was saved · 00:03'], String(sessionId));
+  }
+  // Nothing runs, so there is nothing to hide.
+  const idle = open({ state: 'idle' });
+  idle.send.onRecordingSavedDuringQuit(older);
+  await settle();
+  assert.deepEqual([idle.state(), idle.text()], ['idle', 'Recording ended early and was saved · 00:03']);
+});
+
 test('a recording whose stop this window did not see through is not left without a word', async () => {
   const ENDED = 'The recording has ended. If its audio was saved, it appears in History.';
   const reloaded = open({ state: 'idle', main: { state: 'stopping', sessionId: 4 } });

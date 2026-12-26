@@ -111,6 +111,7 @@ function createStartExit(context) {
           .then(() => persistRecoveredRecordingAfterUnexpectedExit(recovered))
           .then(() => {
             sendToRenderer('recording-saved-during-quit', {
+              sessionId,
               audioPath: recovered.audioPath,
               duration: recovered.duration || 0,
               message,
