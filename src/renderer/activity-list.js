@@ -763,8 +763,12 @@ async function openHistorySpeakerNames(meetingId) {
   if (!findMeetingById(id)) await loadMeetingHistory();
   activateTab('history');
   activateHistoryDetailTab('transcript');
-  if (meetingIdsEqual(currentMeetingId, id)) await refreshMeetingDetails(id);
-  else await selectMeeting(id);
+  if (meetingIdsEqual(currentMeetingId, id)) {
+    if (typeof closeRecentlyDeleted === 'function') closeRecentlyDeleted();
+    await refreshMeetingDetails(id);
+  } else {
+    await selectMeeting(id);
+  }
   if (!meetingIdsEqual(currentMeetingId, id)) return;
   const samples = historySpeakers?.samples || [];
   const speaker = samples.find((sample) => !historySpeakers.names[sample.speaker]) || samples[0];

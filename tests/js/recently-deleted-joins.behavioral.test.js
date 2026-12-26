@@ -35,6 +35,14 @@ test('a citation in Chat opens its recording and not the view that stood there',
   }
 });
 
+test('Name speakers for the recording that is already open closes the view in front of its names', async () => {
+  const page = await open({ entries: [entry('a')], meetings: [recording('1')], isOpen: false });
+  await page.page.selectMeeting('1');
+  await page.page.openRecentlyDeleted();
+  await page.page.openHistorySpeakerNames('1');
+  assert.deepEqual([page.view() === null, page.run('currentMeetingId'), isMarked(page, '1')], [true, '1', OPEN]);
+});
+
 test('a transcription that ends reads its recording again and leaves the view open', async () => {
   const failed = { ...recording('1'), transcriptionStatus: 'failed' };
   const page = await open({ entries: [entry('a')], meetings: [failed], isOpen: false });
