@@ -43,7 +43,7 @@ Each service file wires its service and returns the public functions. The larger
 | `summary-service.js` | `generate-summary`, `cancel-summary-generation`, plus `summary-progress` (event; a `phase: "error"` event can carry `errorCode` and whitelisted `errorDetails`, see [local-ai.md](local-ai.md#runtime-repair-gate-and-summary-failure-codes)) |
 | `history-search-service.js` | `search-history` |
 | `history-qa-service.js` | `get-history-qa-eligibility`, `get-history-qa-model-state`, `unload-history-qa-model`, `ask-history`, `cancel-history-qa`, `list-chat-threads`, `get-chat-thread`, `create-chat-thread`, `rename-chat-thread`, `delete-chat-thread`, `update-chat-thread-scope`, `update-chat-thread-model`, plus `history-qa-model-state` / `history-qa-progress` events |
-| `meeting-manager-client.js` | `list-meetings`, `get-meeting`, `delete-meeting`, `scan-recordings`, `update-meeting` |
+| `meeting-manager-client.js` | `list-meetings`, `get-meeting`, `delete-meeting`, `scan-recordings`, `update-meeting`, `get-library-attention`, `list-recently-deleted`, `restore-recently-deleted`, `delete-recently-deleted`, `delete-all-recently-deleted` |
 | `device-ipc.js` | `get-audio-devices`, `warm-up-audio-system` |
 | `file-export-ipc.js` | `save-transcript-as`, `open-legal-notices` |
 | `storage-export-service.js` | `get-storage-usage`, `open-data-folder`, `clear-transient-caches`, `remove-retired-whisper-cache`, `export-user-data-zip`, `cancel-data-export`, plus `data-export-progress` (event) |
@@ -86,6 +86,35 @@ exists only in Python. `resolveRecordingLanguage` in
 `src/renderer/summary-language-helpers.js` turns the answer into the language a
 recording counts as: `textLanguage`, then the recording's `language` unless it is
 `auto`, then `en`.
+
+### Deleting and restoring a recording
+
+Deletes from History, restores, permanent deletes and the check by age are **library actions** (`src/main/meetings/library-actions.js`): one after the other, each while it holds the recordings-maintenance gate as `library`. One waits up to 15 seconds for a scan or a start that holds the gate; beside a recovery it is refused at once. None begins once the app is closing, and a quit waits for the one that runs, within the time limit of the drain; one that takes longer is settled by the next scan. The Python call may run for 10 minutes. A recording does not stop a library action that a person asks for: the gate keeps it away from the start and the recovery of a recording, and a capture in progress is not in the library. Only the check by age never runs beside a recording. Known limit: a Python process that could not be ended at its limit can outlive the gate; the library lock still keeps its save apart from every other.
+
+- **`delete-meeting`** moves the recording to Recently Deleted and resolves with `{ success: true }`, always and only when it did. Everything else rejects, and then the recording is still in History. `RECORDINGS_MAINTENANCE_IN_PROGRESS: …` and `QUIT_IN_PROGRESS: …` reject before anything is touched; the code leads the text.
+- **The four channels of Recently Deleted** (`recently-deleted-ipc.js`) accept only the app's own page. A refusal is an answer, `{ success: false, code, message }`; the page takes its sentence from `code` and puts `message` in Details. A changing call whose outcome is not known rejects. A **token** (8 to 12 characters of `a-z0-9`) names an entry. The page hands back the tokens of the list, and main refuses anything else before it starts Python.
+
+| Channel (preload) | Request | Answer |
+|---|---|---|
+| `list-recently-deleted` (`listRecentlyDeleted`) | none | `{ success, retentionDays, totalBytes, entries, unreadable }` |
+| `restore-recently-deleted` (`restoreRecentlyDeleted`) | `{ token }` | `{ success, token, meetingId, idChanged, filesRenamed, title }` |
+| `delete-recently-deleted` (`deleteRecentlyDeleted`) | `{ token }` | `{ success, token, filesLeft }` |
+| `delete-all-recently-deleted` (`deleteAllRecentlyDeleted`) | `{ tokens }`, one or more, each once | `{ success, deleted, missing, failed, filesLeft }` |
+
+- **The list** reads only and removes nothing that is due. `entries`, the newest delete first: `{ token, recordingId, title, recordedAtIso, durationSeconds, deletedAtIso, daysLeft, due, sizeBytes, fileCount, hasTranscript, hasSummary }`. `daysLeft` is rounded up and is 0 only when `due`. `unreadable`: `{ token, reason, sizeBytes }` with the reason `damaged`, `newer-version` or `no-access`; its `token` is the name of the folder. `totalBytes` counts everything in the folder. A restored recording whose entry is not cleaned up yet is not listed. The one refusal is `RECENTLY_DELETED_UNAVAILABLE`. The page never works out days or sizes itself.
+- **Refusals of the three that change something:** `INVALID_REQUEST`, `RECORDINGS_MAINTENANCE_IN_PROGRESS`, `QUIT_IN_PROGRESS`, `RECENTLY_DELETED_UNAVAILABLE`, and for one entry `ENTRY_NOT_FOUND` and `ENTRY_UNREADABLE`. A restore can also answer `FILE_IN_USE`, `LIBRARY_UNREADABLE`, `STORAGE_FULL` or `RESTORE_FAILED`, a permanent delete `DELETE_FAILED`. After each of them the entry is kept. A file that a refused restore could not put back at once is put back by the next scan or the next try.
+- **`filesLeft`** counts files that were still in use at a permanent delete. Their entry is gone from the list, and later scans and checks remove them.
+- **Delete all** takes exactly the tokens that the question named, never what is there by now: an entry that came later stays, and so does every unreadable one. Main hands them to Python in runs of 500. After a run that broke off, an entry that still has its folder counts as kept and one without as gone; when nobody can tell, the call rejects. `failed` holds `{ token, code, message }`.
+- **The check by age** (`recently-deleted-clock-check.js`) runs 10 seconds after a scan that succeeded and then at most once in 24 hours, looked at every hour. The page gets no message about it and asks again when the list opens, after its own actions and when History is refreshed.
+- A restored recording that waits for its transcript is taken up like at a start. Known limit: one that was deleted while its job was queued and restored before that job had ended is taken up by the next scan or start only.
+
+`list-chat-threads` gives each chat `citedMeetingIds`, the recordings its answers quote. With `{ readOnly: true }` a damaged chat file is not repaired and `threads` is null. The delete question uses it: it names Chat unless it is known that Chat quotes nothing.
+
+### Needs attention
+
+`get-library-attention` (`getLibraryAttention`) takes no arguments, accepts only the app's own page and changes nothing. Main waits until no change of the library runs and asks Python again, up to three times in all, when one came in between. Questions at the same time share one answer. The fields are in `meeting-persistence.md`, "Needs attention". Main adds `scanFailure` and, to a `recoverable` capture, the `failure` of its last try in this session.
+
+`recover-recording` takes an optional `{ captureName }`, the name of a capture folder, which the recovery state also gives for each waiting recording. With a name it recovers only that one and never falls back to all: a name that is not waiting is looked for once and then refused with `CAPTURE_NOT_FOUND`, and anything that is no such name with `INVALID_CAPTURE`.
 
 ### Local audio import
 
@@ -158,8 +187,8 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   languages by the FLEURS word error rate on its model card (read `2026-12-24`), then
   the rest by English name. "Your languages" come first, in that same order. The
   summary language policy stays sorted by name; it is data, not a display order.
-- `retry-transcription` starts nothing and resolves with `{ success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { speakerNameCount, textEdited, stamp } }` when a new transcript would remove speaker names or edited text. The page asks and sends the stamp back unchanged as `replacementStamp`; it counts only for that state, and the commit checks it again (see `meeting-persistence.md`, "Replacing a transcript"). `TRANSCRIPT_NOT_READABLE` (with `error`) means the saved transcript could not be read. Every Retry of the page goes through `retryTranscriptionAskingFirst`.
-- `transcription-queue-state` carries `waitingForUser`: the IDs of waiting recordings that the resume left alone because a new transcript would remove names or edited text, or because the saved one could not be read. It lives in memory only.
+- `retry-transcription` starts nothing and resolves with `{ success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { speakerNameCount, textEdited, textMayBeEdited, stamp } }` when a new transcript would remove speaker names or edited text, or text of which nobody can say whether it was edited (`textMayBeEdited`: it has no stored hash). The page asks and sends the stamp back unchanged as `replacementStamp`; it counts only for that state, and the commit checks it again (see `meeting-persistence.md`, "Replacing a transcript"). `TRANSCRIPT_NOT_READABLE` (with `error`) means the saved transcript could not be read. Every Retry of the page goes through `retryTranscriptionAskingFirst`.
+- `transcription-queue-state` carries `waitingForUser`: the IDs of waiting recordings that the resume left alone because a new transcript would remove names, edited text or text that may be edited, or because the saved one could not be read. It lives in memory only.
 - `retry-transcription` accepts `transcriptionSelection.allowCpu: true` when the user
   chose another engine and was told that it runs on the processor; only then may a
   recording saved for the graphics card be retried on the processor. When the page
@@ -332,7 +361,8 @@ What the ZIP says about itself, and folder names of this computer:
 
 - **Host paths:** every JSON file in the ZIP is made portable, not only `meetings.json`. Path fields become `recordings/…` or go. In all other text written by the app, a path becomes `[path]`. Text under a user key (`USER_TEXT_KEYS` in `src/main/storage/export-plan.js`: spoken text, titles, speaker names, tags, answers) and the whole summary in `*.summary.json` are never changed. Markdown is the user's text and stays as it is, except the "Last error" line of a transcript placeholder. A JSON file without a path keeps its bytes. The library files on disk are never changed. The `runStats` numbers in `*.summary.json` go into the ZIP unchanged; the transcript JSON export leaves them out.
 - **Damaged files:** a damaged `meetings.json`, `threads.json` or sidecar, and each `threads.corrupt.<time>.json` that the chat store set aside, goes in byte for byte, so it may hold folder names. A library list with some broken entries is still made portable. Both give the warning `DAMAGED_FILE_INCLUDED`.
-- **Left out:** `*.capture` folders and other raw or half-recovered audio, `.<name>.deleting.<pid>` files, import markers, locks, recovery handoffs and `.library-leftovers-to-keep`. Each recording that exists only as raw audio is named in the warning `CAPTURE_LEFT_OUT`. A capture that stayed for desktop audio that is not in the saved file (`keepDesktopTrack`) is named in `DESKTOP_AUDIO_LEFT_OUT`.
+- **Left out:** `*.capture` folders and other raw or half-recovered audio, `.<name>.deleting.<pid>` files, import markers, locks, recovery handoffs and `.library-leftovers-to-keep`. Each recording that exists only as raw audio is named in the warning `CAPTURE_LEFT_OUT`. A capture that stayed for desktop audio that is not in the saved file (`keepDesktopTrack`) is named in `DESKTOP_AUDIO_LEFT_OUT`. A capture folder with audio and no manifest is named in `AUDIO_WITHOUT_INDEX`.
+- **Recently Deleted** is not in the ZIP. `RECENTLY_DELETED_LEFT_OUT` says how many recordings that are, and `RECENTLY_DELETED_UNCHECKED` that the folder could not be read. Neither names a recording.
 - **Deleted meanwhile:** a file that is gone before its entry starts is skipped and named in `FILE_MISSING`. An entry that has started is read to its end.
 - **Not readable:** an item in the recordings folder that cannot be listed, opened or read to its end, and such a set-aside chat file, is left out and named in `FILE_UNREADABLE`, by its place below the folder. When a file fails in the middle, `zip64-writer.js` cuts its unfinished entry off the temporary file, so nothing of it stays in the ZIP. Only an error from reading that one file counts (`SOURCE_UNREADABLE`). A write error, a full disk, a lack of file handles, and an unreadable `meetings.json` or `threads.json` (`LIBRARY_UNREADABLE`) fail the export.
 - **Recordings folder:** a folder or link that leads nowhere, for example to a drive that is not connected, fails the export with `RECORDINGS_FOLDER_UNAVAILABLE`, also when the drive goes away during the export. No folder at all gives the warning `NO_RECORDINGS_FOLDER`.
