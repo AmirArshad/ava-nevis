@@ -13,12 +13,18 @@ const recentlyDeleted = {
   reply: null, request: 0, running: null, parts: null, view: null, says: '', rowCache: new Map(), cameFrom: null, dismissError: null,
 };
 
+/** Whether main keeps deleted recordings. An older main has no list of them, and deletes permanently. */
+function hasRecentlyDeleted() {
+  return typeof window.electronAPI?.listRecentlyDeleted === 'function';
+}
+
 function isRecentlyDeletedOpen() {
   return recentlyDeleted.parts !== null;
 }
 
 /** Opens the view, also from another tab, and asks main for the list. */
 function openRecentlyDeleted() {
+  if (!hasRecentlyDeleted()) return null;
   const cameFrom = document.activeElement;
   if (!document.getElementById('history-tab')?.classList.contains('active')) activateTab('history');
   if (!isRecentlyDeletedOpen()) {
@@ -69,8 +75,12 @@ function leaveRecentlyDeleted() {
   (target || document.getElementById('meeting-search'))?.focus();
 }
 
-/** Asks main for the list, also while the view is closed. Returns what main said, even when a newer request overtook it. */
+/**
+ * Asks main for the list, also while the view is closed. Returns what main said, even when a newer request
+ * overtook it, or null when main keeps no deleted recordings.
+ */
 async function refreshRecentlyDeleted() {
+  if (!hasRecentlyDeleted()) return null;
   recentlyDeleted.request += 1;
   const { request } = recentlyDeleted;
   let reply;
