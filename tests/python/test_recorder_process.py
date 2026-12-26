@@ -24,8 +24,8 @@ def test_a_discard_that_leaves_audio_answers_with_one_sentence_and_saves_nothing
     answer = recorder.finish()[-1]
     assert (answer["success"], answer["code"], answer["message"]) == (
         False, "RECORDING_CANCEL_FAILED",
-        'The recording could not be deleted completely: the rest is in the folder "meeting.capture" '
-        "in your recordings folder.")
+        'The recording could not be fully deleted. Delete "meeting.capture" '
+        "from your recordings folder.")
     assert not {"audioPath", "outputPath"} & set(answer)
     assert [path.name for path in tmp_path.iterdir() if path.name.startswith("meeting")] == ["meeting.capture"]
     assert [path.name for path in recorder.capture.glob("*.part")] == ["mic_0000.pcm.part"]

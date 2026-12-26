@@ -24,12 +24,12 @@ function refusal(code, message) {
 }
 
 const refusals = {
-  sampleRate: () => refusal('IMPORT_SAMPLE_RATE', 'This file’s sample rate is outside 1,000 to 384,000 Hz, so it cannot be imported.'),
+  sampleRate: () => refusal('IMPORT_SAMPLE_RATE', 'Can’t import this file. Sample rate must be 1,000 to 384,000 Hz.'),
   tooLong: () => refusal('IMPORT_TOO_LONG', 'This file is longer than 7 days and cannot be imported.'),
-  tooLarge: () => refusal('IMPORT_TOO_LARGE', 'This file would take more than 50 GB after the conversion and cannot be imported.'),
+  tooLarge: () => refusal('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.'),
   noSpace: ({ needed, free }) => refusal('IMPORT_NO_SPACE',
-    `This import needs ${needed > free ? `about ${formatSpace(needed)}` : `more than ${formatSpace(free)}`} of free disk space, so free up space and try again.`),
-  stalled: () => refusal('IMPORT_STALLED', 'The conversion was stopped because it made no progress for 5 minutes.'),
+    `This import needs ${needed > free ? `about ${formatSpace(needed)}` : `more than ${formatSpace(free)}`} free. Free up disk space, then try again.`),
+  stalled: () => refusal('IMPORT_STALLED', 'Import stopped after 5 minutes with no progress. Try again.'),
 };
 
 module.exports = { IMPORT_LIMITS, refusals };

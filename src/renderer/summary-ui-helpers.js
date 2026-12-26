@@ -171,7 +171,7 @@
     }
     if (meeting.transcriptionStatus === 'pending') {
       return isFirstTranscription(meeting) ? 'This recording hasn’t been transcribed yet.'
-        : 'The new transcription of this recording didn’t finish, so it still has its earlier transcript. Retry to transcribe it again.';
+        : 'The new transcription didn’t finish, so the earlier transcript was kept. Select Retry to try again.';
     }
     return '';
   }

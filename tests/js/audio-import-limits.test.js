@@ -87,7 +87,7 @@ function assertSeconds(result, seconds, name) {
 
 test('a sample rate outside 1,000 to 384,000 Hz is refused', async (t) => {
   const { write, start } = await setUp(t);
-  const text = 'This file’s sample rate is outside 1,000 to 384,000 Hz, so it cannot be imported.';
+  const text = 'Can’t import this file. Sample rate must be 1,000 to 384,000 Hz.';
   const rates = [1, 999, 384001, 4000000000, 1000, 384000];
   const results = await Promise.all(rates.map(async (rate) => {
     await write(`${rate}.wav`, wavBytes({ rate, data: noise(4000) }));
@@ -171,7 +171,7 @@ test('an import that does not fit on the disk is refused with the space it needs
     make('hidden.mp3', '-f', 'lavfi', '-i', 'anoisesrc=d=60', '-ar', '16000', '-write_xing', '0'),
   ]);
   const disk = (free) => ({ statfs: async () => ({ bsize: 1, blocks: 1e12, bavail: free }) });
-  const needs = (space) => refused('IMPORT_NO_SPACE', `This import needs ${space} of free disk space, so free up space and try again.`);
+  const needs = (space) => refused('IMPORT_NO_SPACE', `This import needs ${space} free. Free up disk space, then try again.`);
   assert.deepEqual(await Promise.all([
     start('long.wav', disk(1005000)),  // Before the conversion.
     start('long.wav', disk(1200000)),  // Silence of this length would have fitted.
@@ -195,7 +195,7 @@ test('a conversion stops at the size limit', async (t) => {
   const { write, start } = await setUp(t, { limits: { maxOutputBytes: 100000 } });
   await write('large.wav', noiseWav(60));
   assert.deepEqual(await start('large.wav'),
-    refused('IMPORT_TOO_LARGE', 'This file would take more than 50 GB after the conversion and cannot be imported.'));
+    refused('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted.'));
 });
 
 // --- a conversion that does not move --------------------------------------------------------------
@@ -235,7 +235,7 @@ function fakeDecoder() {
   };
 }
 
-const STALLED = refused('IMPORT_STALLED', 'The conversion was stopped because it made no progress for 5 minutes.');
+const STALLED = refused('IMPORT_STALLED', 'Import stopped after 5 minutes with no progress. Try again.');
 
 test('a conversion that writes nothing more is stopped, and a slow one is not', async (t) => {
   const { write, begin } = await setUp(t);

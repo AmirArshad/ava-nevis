@@ -428,7 +428,7 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
           return;
         }
         addLog(
-          `Could not confirm the discard of a start: ${cancelOutcome.message}`,
+          `Couldn’t confirm discard during startup: ${cancelOutcome.message}`,
           'error',
         );
         setTranscriptMessage(cancelOutcome.message, true);
@@ -443,11 +443,11 @@ async function finishDiscardedStart(recordingResult, { epoch, isCurrentStartAtte
         return;
       }
       addLog(
-        `Could not confirm the discard of a start: ${error.message}`,
+        `Couldn’t confirm discard during startup: ${error.message}`,
         'error',
       );
       setTranscriptMessage(
-        error.message || 'Could not confirm that the recording was discarded.',
+        error.message || 'Couldn’t confirm that the recording was discarded.',
         true,
       );
       currentAudioFile = null;
@@ -735,7 +735,7 @@ async function confirmDiscardRecording(isSameRecording) {
 
   const mainState = await readMainRecordingState();
   if (!mainState && isSameRecording()) {
-    setTranscriptMessage('The recording was not discarded, because AvaNevis could not check its state. Try again.', true);
+    setTranscriptMessage('Couldn’t check if the recording is still running, so it wasn’t discarded. Try again.', true);
     return false;
   }
   const runsInMain = mainState?.state === 'recording'
@@ -743,7 +743,7 @@ async function confirmDiscardRecording(isSameRecording) {
     // A start that is tried again: main has no recorder yet, or one that keeps no audio.
     : recordingState !== 'recording' && ['idle', 'starting'].includes(mainState?.state);
   if (runsInMain && isSameRecording()) return true;
-  addLog('The recording ended before it was discarded, so it is kept.', 'warning');
+  addLog('The recording ended first, so it was kept.', 'warning');
   return false;
 }
 
@@ -797,7 +797,7 @@ async function discardRecording() {
       return;
     }
 
-    addLog('Discard finished without a confirmation from the recorder.', 'warning');
+    addLog('Couldn’t confirm that the recording was discarded.', 'warning');
     activeRecordingAudioOnly = false;
     await showStateAfterFailedCommand('cancelling');
   } catch (error) {
@@ -818,7 +818,7 @@ async function discardRecording() {
       const result = error && error.result;
       const audioPath = result && (result.audioPath || result.outputPath);
       setTranscriptMessage(
-        'The recording could not be discarded because a file was already saved. Check History.',
+        'This recording was already saved and couldn’t be discarded. Check History.',
         true,
       );
       if (audioPath) {

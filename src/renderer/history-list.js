@@ -18,7 +18,7 @@ const RECORDING_STATUS_LABELS = Object.freeze({
   languageUnavailable: 'Can’t transcribe language',
   failed: 'Transcription failed',
   waitsForUser: 'Not transcribed',
-  waitsForAnswer: 'Waiting for you',
+  waitsForAnswer: 'Needs confirmation',
   pending: 'Awaiting transcription',
 });
 

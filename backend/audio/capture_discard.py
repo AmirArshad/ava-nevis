@@ -36,8 +36,8 @@ class CaptureDiscardError(RuntimeError):
 
     def __init__(self, folder_name: str) -> None:
         super().__init__(
-            f'The recording could not be deleted completely: the rest is in the folder "{folder_name}" '
-            "in your recordings folder."
+            f'The recording could not be fully deleted. Delete "{folder_name}" '
+            "from your recordings folder."
         )
 
 

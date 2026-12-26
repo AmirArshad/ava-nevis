@@ -621,7 +621,7 @@ test('every Retry asks before it replaces names or edited text, and sends back w
   for (const caller of Object.keys(CALLERS)) {
     const view = await askedBy(caller);
     const asked = question(view);
-    assert.deepEqual(asked.texts, ['Standup', '3 speaker names and your changes to the text will be lost.'], caller);
+    assert.deepEqual(asked.texts, ['Standup', '3 speaker names and your text edits will be lost.'], caller);
     assert.deepEqual(asked.labels, ['Cancel', 'Save a copy first', 'Replace transcript']);
     assert.equal(asked.focused, 'Cancel');
 
@@ -647,7 +647,7 @@ test('Cancel keeps the transcript, starts nothing and gives the button back', as
     await question(view).press('Cancel');
     assert.equal(view.retries.length, 1, caller);
     assert.equal(view.logs.some((line) => /completed|failed/i.test(line)), false, view.logs.join());
-    assert.match(view.logs.at(-1), /stays as it is/);
+    assert.match(view.logs.at(-1), /wasn’t changed/);
     if (caller === 'History') assert.deepEqual([view.button.disabled, view.button.textContent], [false, 'Retry with Qwen3-ASR 0.6B']);
     if (caller === 'the export window') {
       const again = view.byId('transcript-export-retranscribe-btn');
@@ -691,7 +691,7 @@ test('a question that is already open is not pushed away by one that comes late'
   view.retries[1].resolve(REFUSAL);
   await settle(); await settle();
   assert.equal(question(view).texts[0], 'Standup');
-  assert.match(view.logs.at(-1), /The transcript of Other stays as it is/);
+  assert.match(view.logs.at(-1), /The transcript for Other wasn’t changed/);
   await question(view).press('Replace transcript');
   assert.deepEqual(view.retryOptions().slice(2).map((options) => [options.meetingId, options.replacementStamp]), [['7', 'stamp-1']]);
 });
@@ -709,9 +709,9 @@ test('a waiting recording that main left for the user says so everywhere, and Re
 
   push(['7'], 2);
   assert.doesNotMatch(view.pane(), /Awaiting transcription|View in Activity/);
-  assert.match(view.pane(), /still has its earlier transcript/);
+  assert.match(view.pane(), /the earlier transcript was kept/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
-  assert.match(view.byId('meeting-list').textContent, /Waiting for you/);
+  assert.match(view.byId('meeting-list').textContent, /Needs confirmation/);
   assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.waits_for_answer);
   assert.ok(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry'));
   assert.equal(view.button.textContent, 'Retry transcription');

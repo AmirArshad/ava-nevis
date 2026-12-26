@@ -281,8 +281,8 @@ test('the button counts down and then says that the recorder is still starting',
   assert.deepEqual(texts, [['Starting in 3...', 'Preparing…'], ['Starting in 1...', 'Preparing…'], ['Still starting…', 'The recorder is still starting…']]);
 });
 
-const NOT_CONFIRMED = (text) => `error: Could not confirm the discard of a start: ${text}`;
-const NO_ANSWER = 'The recorder did not confirm that the recording was discarded.';
+const NOT_CONFIRMED = (text) => `error: Couldn’t confirm discard during startup: ${text}`;
+const NO_ANSWER = 'Couldn’t confirm that the recording was discarded.';
 const stopping = Object.assign(new Error('Stopping.'), { code: 'RECORDING_STOP_IN_PROGRESS' });
 
 test('a recorder that started after the discard is cancelled, and kept in view until that is confirmed', async () => {
@@ -292,7 +292,7 @@ test('a recorder that started after the discard is cancelled, and kept in view u
   for (const [answer, [after, end]] of [
     [{ cancelled: true }, done], [{ cancelled: true, success: true }, done],
     [{ cancelled: true, success: false, message: 'Still on.' }, kept('Still on.')], [{ success: true }, kept(NO_ANSWER)], [{ error: 'Gone.' }, kept('Gone.')], [null, kept(NO_ANSWER)],
-    [new Error('Lost.'), kept('Lost.')], [new Error(''), kept('', 'cancelling', 'Could not confirm that the recording was discarded.')], [stopping, kept('Stopping.', 'stopping')],
+    [new Error('Lost.'), kept('Lost.')], [new Error(''), kept('', 'cancelling', 'Couldn’t confirm that the recording was discarded.')], [stopping, kept('Stopping.', 'stopping')],
   ]) {
     const name = answer instanceof Error ? `rejects: ${answer.message}` : JSON.stringify(answer);
     const own = await run({ at: 'start', action: discard, answers: { cancel: [answer] } });

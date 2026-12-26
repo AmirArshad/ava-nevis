@@ -18,7 +18,7 @@
   const VALID_TIMING_PRECISIONS = new Set(['segment', 'word']);
   const MIN_CUE_DURATION_MS = 100;
   // Follows every reason why a recording has no usable timings. New ones only come with a new transcript.
-  const NEW_TIMINGS_COST = 'Transcribing the saved audio again makes new timings, but it also replaces this transcript: any speaker names and changes to the text are lost.';
+  const NEW_TIMINGS_COST = 'Re-transcribing from audio makes new timings, but replaces this transcript: speaker names and text edits will be lost.';
   const SHA256_HASH_RE = /^sha256:[a-f0-9]{64}$/;
   const SPEAKER_LABEL_PATTERN_SOURCE = '(?:Speaker (?:[1-9]|[1-9]\\d)|SPEAKER_\\d{2})';
   const CANONICAL_SPEAKER_KEY_RE = new RegExp(`^${SPEAKER_LABEL_PATTERN_SOURCE}$`);
@@ -780,9 +780,11 @@
     hasAudio = false,
   } = {}) {
     const subtitlesReady = Boolean(captionsAvailable);
-    const unavailableReason = captionsStatus === 'stale'
-      ? `This transcript changed after its subtitle timings were created. ${NEW_TIMINGS_COST}`
-      : `Subtitles require exact segment timings. ${NEW_TIMINGS_COST}`;
+    // Without saved audio nothing can be transcribed again, so the notice does not offer it.
+    const why = captionsStatus === 'stale'
+      ? 'This transcript changed after its subtitle timings were created.'
+      : 'Subtitles require exact segment timings.';
+    const unavailableReason = hasAudio ? `${why} ${NEW_TIMINGS_COST}` : why;
 
     return {
       defaultFormat: 'md',

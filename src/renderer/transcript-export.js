@@ -244,7 +244,7 @@ async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy
     const answer = isQuestionDialogOpen() ? 'cancel'
       : await showQuestionDialog(window.transcriptionRetryHelpers.describeReplacementQuestion(result.replacement, title));
     if (answer !== 'replace') {
-      addLog(`Not started. The transcript of ${title || 'the recording'} stays as it is.`);
+      addLog(`Not started. The transcript for ${title || 'the recording'} wasn’t changed.`);
       if (answer === 'save-copy') await saveCopy();
       return null;
     }

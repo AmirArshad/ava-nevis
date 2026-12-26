@@ -382,7 +382,7 @@
   /** The question before a new transcript replaces speaker names or edited text. `replacement` comes from main. */
   function describeReplacementQuestion({ speakerNameCount = 0, textEdited = false } = {}, title = '') {
     const names = speakerNameCount > 0 ? `${speakerNameCount} speaker name${speakerNameCount === 1 ? '' : 's'}` : '';
-    const lost = [names, textEdited ? 'your changes to the text' : ''].filter(Boolean).join(' and ');
+    const lost = [names, textEdited ? 'your text edits' : ''].filter(Boolean).join(' and ');
     return {
       title: 'Replace this transcript?',
       message: [title, `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.`].filter(Boolean),

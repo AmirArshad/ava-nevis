@@ -5,9 +5,9 @@
 
 const TRANSCRIPT_CHANGED = 'TRANSCRIPT_CHANGED_DURING_ATTEMPT';
 
-const TRANSCRIPT_CHANGED_MESSAGE = 'The speaker names or the text of this recording changed while it was being transcribed, so nothing was replaced. Retry to transcribe it again.';
-const TRANSCRIPT_NOT_READABLE_MESSAGE = 'The saved transcript could not be read, so nothing was started. Close other apps that use the file, then try again.';
-const WAITS_FOR_USER_MESSAGE = 'A new transcript would remove speaker names or your changes to the text. Open the recording in History and transcribe it again from there.';
+const TRANSCRIPT_CHANGED_MESSAGE = 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry to try again.';
+const TRANSCRIPT_NOT_READABLE_MESSAGE = 'Couldn’t read the saved transcript, so nothing was started. Close other apps using it and try again.';
+const WAITS_FOR_USER_MESSAGE = 'Replacing the transcript would lose speaker names or text edits. Open the recording in History to retry.';
 
 function createTranscriptChangedError() {
   return Object.assign(new Error(TRANSCRIPT_CHANGED_MESSAGE), { code: TRANSCRIPT_CHANGED });

@@ -134,8 +134,8 @@ def test_audio_that_cannot_be_deleted_is_reported_and_never_offered(capture, mon
         with pytest.raises(CaptureDiscardError) as failure:
             mark_capture_discarded_and_cleanup(capture)
     assert str(failure.value) == (
-        'The recording could not be deleted completely: the rest is in the folder "recording_1.capture" '
-        "in your recordings folder.")
+        'The recording could not be fully deleted. Delete "recording_1.capture" '
+        "from your recordings folder.")
     left = {path.name for path in capture.session_dir.iterdir()}
     assert left - {"session.lock", "manifest.json.tmp"} == {MIC[1], "manifest.json"}
     # The mark went into the manifest that was there, so the next look only deletes the rest.

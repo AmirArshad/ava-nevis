@@ -3256,7 +3256,7 @@ test('Retry starts nothing while the saved transcript cannot be read', async () 
   });
   const reply = await registerHandlers(harness)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id, replacementStamp: 'stamp-1' });
   assert.deepEqual([reply.success, reply.code], [false, 'TRANSCRIPT_NOT_READABLE']);
-  assert.match(reply.error, /could not be read/);
+  assert.match(reply.error, /Couldn’t read the saved transcript/);
   assert.equal(harness.stagedRequests.length, 0);
 });
 

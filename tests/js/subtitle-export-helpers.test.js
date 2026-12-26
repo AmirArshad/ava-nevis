@@ -351,6 +351,8 @@ test('buildExportFormatOptions sets format availability, notices, and canRetrans
   });
   assert.equal(missingWithAudio.canRetranscribe, true);
   assert.match(missingWithAudio.captionsUnavailableNotice, /exact segment timings/i);
+  // The button under the notice replaces the transcript, so the notice says what that costs.
+  assert.match(missingWithAudio.captionsUnavailableNotice, /replaces this transcript: speaker names and text edits will be lost\.$/);
   assert.deepEqual(
     missingWithAudio.options.map((opt) => ({ format: opt.format, available: opt.available })),
     [
@@ -370,7 +372,8 @@ test('buildExportFormatOptions sets format availability, notices, and canRetrans
     hasAudio: false,
   });
   assert.equal(staleWithoutAudio.canRetranscribe, false);
-  assert.match(staleWithoutAudio.captionsUnavailableNotice, /changed after its subtitle timings/i);
+  // Without audio there is no such button, and nothing to say about it.
+  assert.equal(staleWithoutAudio.captionsUnavailableNotice, 'This transcript changed after its subtitle timings were created.');
   assert.equal(staleWithoutAudio.options.find((opt) => opt.format === 'md').available, true);
   assert.equal(staleWithoutAudio.options.find((opt) => opt.format === 'txt').available, true);
   assert.equal(staleWithoutAudio.options.find((opt) => opt.format === 'json').available, true);

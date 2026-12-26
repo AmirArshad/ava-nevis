@@ -169,7 +169,7 @@ test('without an answer from main nothing is discarded, and the user is told', a
   page.answers.main = new Error('no answer');
   await page.answer('Discard recording');
   assert.deepEqual([page.calls, page.state()], [[], 'recording']);
-  assert.deepEqual(page.messages, [['The recording was not discarded, because AvaNevis could not check its state. Try again.', true]]);
+  assert.deepEqual(page.messages, [['Couldn’t check if the recording is still running, so it wasn’t discarded. Try again.', true]]);
 });
 
 test('before anything is recorded Discard cancels the start at once', async () => {
@@ -197,8 +197,8 @@ test('while audio may already be recorded behind the countdown, Discard asks', a
   }
 });
 
-test('a recording that could not be deleted completely is reported in one sentence', async () => {
-  const text = 'The recording could not be deleted completely: the rest is in the folder "recording_1.capture" in your recordings folder.';
+test('a recording that could not be fully deleted is reported as the recorder worded it', async () => {
+  const text = 'The recording could not be fully deleted. Delete "recording_1.capture" from your recordings folder.';
   const page = open({ cancel: new Error(`Error invoking remote method 'cancel-recording': Error: ${text}`) });
   await page.click();
   page.page.electronAPI.cancelRecording = async () => { page.answers.main = { state: 'idle' }; throw page.answers.cancel; };
@@ -209,7 +209,7 @@ test('a recording that could not be deleted completely is reported in one senten
 test('a discard that lost against a stop or a finished file says discard, not cancel', async () => {
   for (const [code, text] of [
     ['RECORDING_STOP_IN_PROGRESS', 'The recording is already stopping and cannot be discarded.'],
-    ['RECORDING_CANCEL_FINALIZED', 'The recording could not be discarded because a file was already saved. Check History.'],
+    ['RECORDING_CANCEL_FINALIZED', 'This recording was already saved and couldn’t be discarded. Check History.'],
   ]) {
     const page = open({ cancel: new Error(`x (${code})`) });
     await page.click();

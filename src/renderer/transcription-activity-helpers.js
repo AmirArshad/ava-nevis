@@ -20,7 +20,7 @@
     // The resume at start-up leaves it: only the engine that the user picks in Settings can take it.
     waits_for_user: 'Not transcribed',
     // It has a transcript, and a new one would remove what the user made.
-    waits_for_answer: 'Waiting for you',
+    waits_for_answer: 'Needs confirmation',
     audio_only: 'Audio only',
   });
 

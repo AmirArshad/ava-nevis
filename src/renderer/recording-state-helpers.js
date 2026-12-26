@@ -70,7 +70,7 @@
       confirmed: false,
       message: cancelResult?.message
         || cancelResult?.error
-        || 'The recorder did not confirm that the recording was discarded.',
+        || 'Couldn’t confirm that the recording was discarded.',
       code: cancelResult?.code || null,
     };
   }
@@ -97,7 +97,7 @@
 
   /** Part of the audio is still on the disk. The message names the folder. */
   function isRecordingDiscardIncompleteError(error) {
-    return String(error?.message || '').includes('The recording could not be deleted completely');
+    return String(error?.message || '').includes('The recording could not be fully deleted');
   }
 
   /**
