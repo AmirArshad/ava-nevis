@@ -86,14 +86,19 @@ The Electron main process applies the same recordings-directory rules before spa
 
 ## Delete Behavior
 
-Deleting a recording removes:
+A recording you delete in History moves to Recently Deleted with its audio, transcript and any summary. It is
+kept there for 30 days and then deleted permanently. Until then it still uses storage. Storage & Data in Settings
+shows how much.
 
-- the persisted audio file
-- the persisted transcript file
-- any derived speaker, subtitle timing, and summary sidecars
-- the metadata entry
+To open Recently Deleted, choose its row under the search field in History, which is there while it holds a
+recording, or choose Recently Deleted under Storage & Data in Settings. For each recording there:
 
-The renderer also clears the audio player first to reduce Windows file-lock issues.
+- **Restore** puts it back in History.
+- **Delete now** deletes it permanently. This cannot be undone.
+
+**Delete all** permanently deletes every recording in the list. A recording that cannot be read right now stays.
+
+Answers in Chat keep the words they quoted from a deleted recording. Restore the recording to open it from Chat.
 
 ## Renaming Recordings
 
