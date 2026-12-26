@@ -1,5 +1,31 @@
 // Chat threads, scope, sending a question and set-up.
 
+const CHAT_LIST_NOT_REFRESHED = 'The list of chats could not be refreshed. Open Chat again to reload it.';
+const CHAT_FILE_FAULTS = {
+  full: 'The disk is full. Free some space, then try again.',
+  denied: 'A file could not be opened. Close other programs that may use it, then try again.',
+  missing: 'A file that Chat needs was not found. Restart AvaNevis, then try again.',
+};
+/** What main refuses in words for a person, which stay. */
+const CHAT_REFUSALS = [
+  [/^A local Q&A response is already being generated/],
+  [/^A recording used for this answer changed/],
+  [/^Cannot answer questions while the app is quitting/],
+  [/^Enter a question to search your recordings/],
+  [/^The Chat model changed/],
+  [/^Local AI setup is in progress/, 'A model is being set up. Ask again when that is done.'],
+  [/^Chat on Linux needs an NVIDIA GPU/, 'Chat on Linux needs an NVIDIA GPU with a driver that supports CUDA 13.'],
+];
+
+/** Says in plain words that something in Chat failed. `fallback` is the sentence of what was tried. */
+function showChatFailure(error, fallback) {
+  const { message, details } = window.errorMessageHelpers.describeError(error, {
+    texts: [...window.errorMessageHelpers.fileFaultTexts(CHAT_FILE_FAULTS), ...CHAT_REFUSALS], fallback,
+  });
+  addLog(joinErrorDetails(message, details), 'error');
+  showAppToast(message, 'error', undefined, { details });
+}
+
 async function refreshChatThreadList({ selectThreadId = null } = {}) {
   if (!window.electronAPI || typeof window.electronAPI.listChatThreads !== 'function') return;
   const navigation = chatState.navigation;
@@ -39,7 +65,7 @@ async function selectChatThread(threadId) {
     renderChatOnboardingAndComposer();
     renderChatStream();
   } catch (error) {
-    if (navigation === chatState.navigation) showAppToast(`Could not load chat: ${error.message}`, 'error');
+    if (navigation === chatState.navigation) showChatFailure(error, 'This chat could not be loaded. Try again.');
   }
 }
 
@@ -80,7 +106,7 @@ async function deleteChatThreadWithConfirm(threadId, title) {
     chatState.drafts.delete(`thread:${threadId}`);
     await refreshChatThreadList();
   } catch (error) {
-    showAppToast(`Could not delete chat: ${error.message}`, 'error');
+    showChatFailure(error, 'This chat could not be deleted. Try again.');
   }
 }
 
@@ -248,11 +274,11 @@ async function applyChatScope(nextScope) {
     try {
       await refreshChatThreadList();
     } catch (error) {
-      showAppToast(`Could not refresh chats: ${error.message}`, 'error');
+      showChatFailure(error, CHAT_LIST_NOT_REFRESHED);
     }
     return navigation === chatState.navigation;
   } catch (error) {
-    if (navigation === chatState.navigation) showAppToast(`Could not update scope: ${error.message}`, 'error');
+    if (navigation === chatState.navigation) showChatFailure(error, 'The recordings that this chat searches could not be changed. Try again.');
     return false;
   } finally {
     chatState.scopeUpdatePending = false;
@@ -415,7 +441,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     try {
       await refreshChatThreadList();
     } catch (error) {
-      showAppToast(`Could not refresh chats: ${error.message}`, 'error');
+      showChatFailure(error, CHAT_LIST_NOT_REFRESHED);
     }
   } catch (error) {
     chatState.optimisticQuestion = null;
@@ -438,12 +464,14 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
       const failureView = formatSummaryFailureView({
         errorCode: qaErrorEvent?.errorCode || error?.code,
         errorDetails: qaErrorEvent?.errorDetails || error?.details,
-        fallbackMessage: error?.message || 'Could not generate local answer.',
       });
-      // The shared wording of most codes is about a summary of a recording, so Chat has its own.
-      const message = describeChatFailure(failureView.code, scope) || failureView.message || 'Could not generate local answer.';
-      const toastText = failureView.detailsLine ? `${message} (Details: ${failureView.detailsLine})` : message;
-      showAppToast(toastText, 'error');
+      if (failureView.coded) {
+        // The shared wording of most codes is about a summary of a recording, so Chat has its own.
+        const message = describeChatFailure(failureView.code, scope) || failureView.message;
+        showAppToast(failureView.detailsLine ? `${message} (Details: ${failureView.detailsLine})` : message, 'error');
+      } else {
+        showChatFailure(error, 'No answer could be made. Ask again.');
+      }
       if (failureView.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED') {
         void refreshChatEligibility();
       }
@@ -606,11 +634,15 @@ function listenForChatModelEvents() {
         return;
       }
       // One question runs at a time, so this is its failure, also while another chat is open.
-      if (progress.phase === 'error' && progress.errorCode) {
-        lastHistoryQaErrorEvent = {
-          errorCode: progress.errorCode,
-          errorDetails: progress.errorDetails || null,
-        };
+      if (progress.phase === 'error') {
+        if (progress.errorCode) {
+          lastHistoryQaErrorEvent = {
+            errorCode: progress.errorCode,
+            errorDetails: progress.errorDetails || null,
+          };
+        }
+        // Its text is raw. The answer of the question tells the failure.
+        return;
       }
       if (progress.threadId && chatState.activeThread?.id && progress.threadId !== chatState.activeThread.id) {
         return;
@@ -733,7 +765,7 @@ function setupChatComposerListeners() {
         void refreshAiAddonSettings();
       }
     } catch (error) {
-      showAppToast(`Could not unload model: ${error.message}`, 'error');
+      showChatFailure(error, 'The model could not be unloaded. Try again, or restart AvaNevis.');
     }
   });
 

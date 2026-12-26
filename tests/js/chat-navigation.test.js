@@ -40,6 +40,7 @@ function fixture(api) {
     renderChatStream = () => {};
     closeChatMobileSidebar = () => {};
     showAppToast = (...args) => { toasts.push(args); };
+    showChatFailure = (error, fallback) => { toasts.push([fallback, 'error']); };
     globalThis.chat = { chatState, selectChatThread, startNewChatThread, refreshChatThreadList, sendCurrentChatQuestion, deleteChatThreadWithConfirm,
       stopChatAnswer: typeof stopChatAnswer === 'function' ? stopChatAnswer : null };
   `, context);

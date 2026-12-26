@@ -229,7 +229,7 @@ test('the buttons and fields of a chat do one thing each', async () => {
     [{ unloaded: true }, [['showAppToast', 'Local model unloaded from memory.', 'success'], ['onSummaryModelUnloaded'], ['renderChatModelPill'], ['refreshAiAddonSettings']]],
     [{ unloaded: false, deferred: true, busy: true }, said.deferred],
     [{ unloaded: false, busy: true }, said.busy],
-    [new Error('Busy.'), [['showAppToast', 'Could not unload model: Busy.', 'error']]],
+    [new Error('Busy.'), [['showAppToast', 'The model could not be unloaded. Try again, or restart AvaNevis.', 'error', undefined, { details: 'Busy.' }]]],
   ]) {
     unload = () => { if (answer instanceof Error) throw answer; return answer; };
     fire('chat-unload-model-btn');

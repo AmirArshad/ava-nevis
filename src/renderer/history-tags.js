@@ -2,6 +2,12 @@
 
 const meetingTagMutationVersions = new Map();
 
+const TAG_FILE_FAULTS = {
+  full: 'The disk is full. Free some space, then change the tag again.',
+  denied: 'The tag could not be saved. Close other programs that may use the list of recordings, then try again.',
+  missing: 'The tag could not be saved, because a file was not found. Refresh History, then try again.',
+};
+
 function applyTagPillView(btn, labelEl, rawTag, { untaggedLabel = 'Add tag' } = {}) {
   if (!btn || !labelEl) return;
   const meta = getTagMeta(rawTag);
@@ -264,7 +270,11 @@ async function commitMeetingTagChange(meetingId, nextTag) {
   } catch (error) {
     if (meetingTagMutationVersions.get(targetId) !== version) return;
     console.error('Failed to update recording tag:', error);
-    showAppToast(`Could not update tag: ${error.message}`, 'error');
+    const { message, details } = window.errorMessageHelpers.describeError(error, {
+      texts: window.errorMessageHelpers.fileFaultTexts(TAG_FILE_FAULTS), fallback: 'The tag could not be changed. Try again.',
+    });
+    addLog(joinErrorDetails(message, details), 'error');
+    showAppToast(message, 'error', undefined, { details });
   }
 }
 
