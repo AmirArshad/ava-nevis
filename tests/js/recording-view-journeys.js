@@ -834,6 +834,21 @@ async function lowAndNarrow() {
 }
 lowAndNarrow.size = [900, 700];
 
+/** Without a recording the box is as tall as with some, so that the Developer Console stands at the bottom. */
+async function emptyHome() {
+  const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const look = () => {
+    const [section, box, drawer] = ['.recording-section', '#home-activity', '.dev-console'].map(rect);
+    return { between: Math.round(drawer.top - box.bottom), below: Math.round(section.bottom - drawer.bottom) };
+  };
+  const full = look();
+  window.__recordingView.library.clear();
+  await loadMeetingHistory();
+  await until(() => document.getElementById('activity-empty'), 'the sentence of an empty list');
+  const [says, action, box] = ['#activity-empty', '#activity-empty + .btn', '#activity-list'].map(rect);
+  return { full, empty: look(), inside: says.top >= box.top && action.bottom <= box.bottom };
+}
+
 /** While a recording runs its row stands first, and the record button says "Stop": the focus must not land there. */
 async function focusDuringACapture() {
   recordingState = 'recording';
@@ -999,6 +1014,6 @@ module.exports = {
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
   openingOnHome, leavingBeforeThePlaceStands, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
-  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow,
+  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, emptyHome,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

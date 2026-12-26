@@ -285,6 +285,12 @@ test('in a low and narrow window the open recording can be read, the recorder st
   assert.deepEqual(journey('lowAndNarrow'), { controlsStay: true, high: true, header: false, back: true, overflow: [0, 0] });
 });
 
+test('without a recording the list keeps its height and the Developer Console its place at the bottom', () => {
+  const { full, empty, inside } = journey('emptyHome');
+  assert.deepEqual(empty, full);
+  assert.equal(inside, true);
+});
+
 test('a held Enter does not press what takes the place of the button: in a row of Home and at the menu', () => {
   assert.deepEqual(journey('holdingEnterInARow'), { name: 'Retry transcription', focus: 'activity-row-open', row: 'r3' });
   assert.deepEqual(journey('holdingEnterInTheMenu'), { open: false, renaming: false });

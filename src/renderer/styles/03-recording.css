@@ -657,9 +657,9 @@
   position: relative;
 }
 
-/* With nothing in the list the box is only as tall as what it says. */
+/* With nothing in the list the box fills the card as well, and is never lower than what it says. */
 .home-activity:has(#activity-empty) {
-  flex: 0 0 auto;
+  flex: 1 0 auto;
 }
 
 .resume-pending-banner {
@@ -705,14 +705,14 @@
 }
 
 #home-activity #activity-empty {
-  margin: 20px 0 0;
+  margin: auto 0 0;
 }
 
 #home-activity #activity-empty + .btn {
   align-self: center;
   width: fit-content;
   max-width: 100%;
-  margin-top: 0;
+  margin: 0 0 auto;
 }
 
 .activity-row {
