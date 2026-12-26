@@ -5,18 +5,105 @@
 let dataExportInProgress = false;
 let dataExportTriggerElement = null;
 
-function setStorageActionStatus(message, isError = false) {
+const STORAGE_USAGE_FAULTS = {
+  full: 'The disk is full. Free some space, then try again.',
+  denied: 'A folder could not be read. Close other programs that may use AvaNevis files, then try again.',
+  missing: 'A folder could not be found. Restart AvaNevis, then try again.',
+};
+const STORAGE_OPEN_FOLDER_FAULTS = {
+  full: 'The disk is full. Free some space, then try again.',
+  denied: 'The data folder could not be opened because access was denied. Check your folder permissions, then try again.',
+  missing: 'The data folder could not be found. Restart AvaNevis, then try again.',
+};
+const STORAGE_CLEAR_CACHE_FAULTS = {
+  full: 'The disk is full. Free some space, then try again.',
+  denied: 'Temporary caches could not be completely cleared because a file is in use or access was denied. Close other programs that may use AvaNevis files, then try again.',
+  missing: 'Temporary caches could not be cleared because a file was not found. Refresh storage usage, then try again.',
+};
+const STORAGE_EXPORT_FAULTS = {
+  full: 'No export file was written because the disk is full. Free some space, or choose another drive and try again.',
+  denied: 'No export file was written because access was denied or a file is in use. Close other programs that may use it, or choose another folder and try again.',
+  missing: 'No export file was written because a folder or file could not be found. Choose another folder and try again.',
+};
+/** Sentences main already sends in plain words, which stay as they are. */
+const STORAGE_CLEAR_CACHE_PLAIN_TEXTS = [
+  [/^Cannot clear temporary caches while /],
+  [/^AvaNevis is quitting\./],
+];
+const STORAGE_WHISPER_CACHE_PLAIN_TEXTS = [
+  [/^Cannot remove model files while /],
+  [/^This is not a retired Whisper model folder\.$/],
+];
+const STORAGE_EXPORT_PLAIN_TEXTS = [
+  [/^A data export is already in progress\.$/],
+  [/^AvaNevis is quitting\.$/],
+  [/^Choose a destination folder outside AvaNevis data storage\.$/],
+  [/^Not enough free disk space on the destination drive\./],
+  [/^AvaNevis could not read the list of /],
+  [/^The recordings folder cannot be reached\./],
+  [/^The destination drive is full\./],
+];
+
+function setErrorDetailsAfter(el, details) {
+  if (!el || !el.parentElement) return;
+  el.parentElement.querySelector('.error-details')?.remove();
+  const view = details && typeof createErrorDetails === 'function' ? createErrorDetails(details) : null;
+  if (view) el.after(view);
+}
+
+function setStorageActionStatus(message, isError = false, details = '') {
   const el = document.getElementById('storage-action-status');
   if (!el) return;
   if (!message) {
     el.textContent = '';
     el.hidden = true;
     el.classList.remove('error');
+    setErrorDetailsAfter(el, '');
     return;
   }
   el.textContent = message;
   el.hidden = false;
   el.classList.toggle('error', Boolean(isError));
+  setErrorDetailsAfter(el, isError ? details : '');
+}
+
+function setDataExportError(message, details = '') {
+  const errorEl = document.getElementById('data-export-zip-error');
+  if (!errorEl) return;
+  if (!message) {
+    errorEl.textContent = '';
+    errorEl.hidden = true;
+    setErrorDetailsAfter(errorEl, '');
+    return;
+  }
+  errorEl.textContent = message;
+  errorEl.hidden = false;
+  setErrorDetailsAfter(errorEl, details);
+}
+
+function showStorageFailure(error, { sentences = null, faults = null, texts = [], fallback = '' } = {}) {
+  const allTexts = [
+    ...(faults ? window.errorMessageHelpers.fileFaultTexts(faults) : []),
+    ...texts,
+  ];
+  const { message, details } = window.errorMessageHelpers.describeError(error, { sentences, texts: allTexts, fallback });
+  addLog(joinErrorDetails(message, details), 'error');
+  setStorageActionStatus(message, true, details);
+}
+
+function showDataExportFailure(error) {
+  const texts = [
+    ...STORAGE_EXPORT_PLAIN_TEXTS,
+    ...window.errorMessageHelpers.fileFaultTexts(STORAGE_EXPORT_FAULTS),
+    [/\((?:EACCES|EPERM|EBUSY)\)/, STORAGE_EXPORT_FAULTS.denied],
+    [/\(ENOENT\)/, STORAGE_EXPORT_FAULTS.missing],
+  ];
+  const { message, details } = window.errorMessageHelpers.describeError(error, {
+    texts,
+    fallback: 'No export file was written. Try again, or choose another folder.',
+  });
+  addLog(joinErrorDetails(message, details), 'error');
+  setDataExportError(message, details);
 }
 
 /** The row of Recently Deleted, directly after Recordings. It leads there, also while nothing is in it. */
@@ -82,7 +169,7 @@ async function refreshStorageUsage() {
     renderRetiredWhisperCaches(usage);
   } catch (error) {
     console.error('Failed to get storage usage:', error);
-    setStorageActionStatus(`Could not calculate storage usage: ${error.message || error}`, true);
+    showStorageFailure(error, { faults: STORAGE_USAGE_FAULTS, fallback: 'Could not calculate storage usage. Try again.' });
   } finally {
     if (refreshBtn) refreshBtn.disabled = false;
   }
@@ -131,6 +218,18 @@ async function removeRetiredWhisperCacheRow(row, button) {
   if (!confirmed) return;
   if (button) button.disabled = true;
   setStorageActionStatus(`Removing ${row.label}…`);
+  const whisperFailureOptions = {
+    sentences: {
+      RETIRED_WHISPER_CACHE_REFUSED: `${row.label} was not removed because its folder could not be verified. Nothing was deleted; remove it yourself if you no longer need it.`,
+    },
+    faults: {
+      full: 'The disk is full. Free some space, then try again.',
+      denied: `${row.label} could not be removed because a file is in use or access was denied. Close other programs that may use it, then try again.`,
+      missing: `${row.label} could not be found. Refresh storage usage to see what is still on disk.`,
+    },
+    texts: STORAGE_WHISPER_CACHE_PLAIN_TEXTS,
+    fallback: `${row.label} could not be removed. Refresh storage usage to check what is left, then try again.`,
+  };
   try {
     const result = await window.electronAPI.removeRetiredWhisperCache(row.id);
     if (result && result.success) {
@@ -140,11 +239,11 @@ async function removeRetiredWhisperCacheRow(row, button) {
       setStorageActionStatus(result.removed ? `Removed ${row.label} (${freed} freed).` : `${row.label} was already removed.`);
       await refreshStorageUsage();
     } else {
-      setStorageActionStatus((result && result.error) || `Could not remove ${row.label} right now.`, true);
+      showStorageFailure(result, whisperFailureOptions);
       if (button) button.disabled = false;
     }
   } catch (error) {
-    setStorageActionStatus(`Could not remove ${row.label}: ${error.message || error}`, true);
+    showStorageFailure(error, whisperFailureOptions);
     if (button) button.disabled = false;
   }
 }
@@ -176,7 +275,6 @@ function updateDataExportProgressUi(progress) {
 function openDataExportZipModal(triggerElement = null) {
   const modal = document.getElementById('data-export-zip-modal');
   const progressEl = document.getElementById('data-export-zip-progress');
-  const errorEl = document.getElementById('data-export-zip-error');
   const cancelBtn = document.getElementById('data-export-zip-cancel-btn');
   const cancelExportBtn = document.getElementById('data-export-zip-cancel-export-btn');
   const confirmBtn = document.getElementById('data-export-zip-confirm-btn');
@@ -185,10 +283,7 @@ function openDataExportZipModal(triggerElement = null) {
   dataExportTriggerElement = triggerElement || document.activeElement;
   dataExportInProgress = false;
   if (progressEl) progressEl.hidden = true;
-  if (errorEl) {
-    errorEl.textContent = '';
-    errorEl.hidden = true;
-  }
+  setDataExportError('');
   if (cancelBtn) {
     cancelBtn.hidden = false;
     cancelBtn.disabled = false;
@@ -235,10 +330,10 @@ function setupStorageAndZipExportSettings() {
       try {
         const result = await window.electronAPI.openDataFolder();
         if (result && result.success === false) {
-          setStorageActionStatus(`Could not open data folder: ${result.error || 'unknown error'}`, true);
+          showStorageFailure(result, { faults: STORAGE_OPEN_FOLDER_FAULTS, fallback: 'The data folder could not be opened. Try again.' });
         }
       } catch (error) {
-        setStorageActionStatus(`Could not open data folder: ${error.message || error}`, true);
+        showStorageFailure(error, { faults: STORAGE_OPEN_FOLDER_FAULTS, fallback: 'The data folder could not be opened. Try again.' });
       }
     });
   }
@@ -268,10 +363,18 @@ function setupStorageAndZipExportSettings() {
           );
           await refreshStorageUsage();
         } else {
-          setStorageActionStatus((result && result.error) || 'Could not clear transient caches right now.', true);
+          showStorageFailure(result, {
+            faults: STORAGE_CLEAR_CACHE_FAULTS,
+            texts: STORAGE_CLEAR_CACHE_PLAIN_TEXTS,
+            fallback: 'Temporary caches could not be cleared. Refresh storage usage to see what is left, then try again.',
+          });
         }
       } catch (error) {
-        setStorageActionStatus(`Could not clear transient caches: ${error.message || error}`, true);
+        showStorageFailure(error, {
+          faults: STORAGE_CLEAR_CACHE_FAULTS,
+          texts: STORAGE_CLEAR_CACHE_PLAIN_TEXTS,
+          fallback: 'Temporary caches could not be cleared. Refresh storage usage to see what is left, then try again.',
+        });
       } finally {
         clearCachesBtn.disabled = false;
       }
@@ -294,7 +397,6 @@ function setupStorageAndZipExportSettings() {
     const cancelExportBtn = document.getElementById('data-export-zip-cancel-export-btn');
     const confirmBtn = document.getElementById('data-export-zip-confirm-btn');
     const progressEl = document.getElementById('data-export-zip-progress');
-    const errorEl = document.getElementById('data-export-zip-error');
 
     if (window.electronAPI && typeof window.electronAPI.onDataExportProgress === 'function') {
       registerCleanup(window.electronAPI.onDataExportProgress((progress) => {
@@ -324,10 +426,7 @@ function setupStorageAndZipExportSettings() {
         return;
       }
       dataExportInProgress = true;
-      if (errorEl) {
-        errorEl.textContent = '';
-        errorEl.hidden = true;
-      }
+      setDataExportError('');
       if (progressEl) progressEl.hidden = false;
       updateDataExportProgressUi({ phase: 'scanning', percent: 0, completedFiles: 0, totalFiles: 0 });
       if (cancelBtn) cancelBtn.hidden = true;
@@ -362,17 +461,10 @@ function setupStorageAndZipExportSettings() {
           setStorageActionStatus([`Exported ${count} files${size} to ${destination}.`, ...notes].join(' '));
           return;
         }
-        const message = (result && result.error) || 'Data export failed.';
-        if (errorEl) {
-          errorEl.textContent = message;
-          errorEl.hidden = false;
-        }
+        showDataExportFailure(result);
       } catch (error) {
         dataExportInProgress = false;
-        if (errorEl) {
-          errorEl.textContent = `Data export failed: ${error.message || error}`;
-          errorEl.hidden = false;
-        }
+        showDataExportFailure(error);
       } finally {
         dataExportInProgress = false;
         if (progressEl) progressEl.hidden = true;
