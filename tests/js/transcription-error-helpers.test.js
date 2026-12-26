@@ -68,15 +68,15 @@ test('a computer that an engine does not support is told so', () => {
 test('files of a recording that main cannot use are named, instead of another engine', () => {
   const guards = readUtf8(`${ROOT}/src/main/recording-path-guards.js`) + readUtf8(`${ROOT}/src/main/transcription/job-ipc.js`);
   for (const [text, expected] of [
-    ['Audio file was not found.', /^Transcription failed\. The audio file for this recording was not found\. If you moved it, put it back in the recordings folder, /],
-    ['Audio file must be in the recordings directory.', /^Transcription failed\. The audio file for this recording is not in the recordings folder\. Put it back there, /],
-    ['Meeting transcript file was not found.', /^Transcription failed\. The transcript file for this recording was not found\. If you moved it, /],
-    ['Meeting transcript must be a Markdown file in the recordings directory.', /^Transcription failed\. The transcript file for this recording is not in the recordings folder\. Put it back there, /],
-    ['Meeting is missing audio or transcript path.', /^Transcription failed\. AvaNevis does not know where the audio file or the transcript file of this recording is, /],
+    ['Audio file was not found.', 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.'],
+    ['Audio file must be in the recordings directory.', 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
+    ['Meeting transcript file was not found.', 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.'],
+    ['Meeting transcript must be a Markdown file in the recordings directory.', 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
+    ['Meeting is missing audio or transcript path.', 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
   ]) {
     assert.ok(guards.includes(`Error('${text}')`), text);
     const view = describeTranscriptionError(received(text));
-    assert.match(view.message, expected);
+    assert.equal(view.message, `Transcription failed. ${expected}`);
     assert.doesNotMatch(view.message, /engine/);
     assert.equal(view.details, text);
   }
@@ -106,7 +106,7 @@ test('damaged files say Repair', () => {
 });
 
 test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
-  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13, then transcribe this recording again, or choose the CPU option in Settings > Transcription.';
+  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose the CPU option in Settings > Transcription.';
   const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU, and it does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, then transcribe this recording again, or choose another engine in Settings > Transcription.';
   // A Mac has no NVIDIA driver, no CUDA and no CPU option.
   const parakeetMac = 'Transcription failed. Parakeet v3 could not use the GPU of this Mac. Restart AvaNevis, then transcribe this recording again.';
@@ -220,7 +220,7 @@ test('the stored text about too little memory is shown in the words of its code'
 
 test('a file that is gone says where to put it back', () => {
   assert.equal(describeTranscriptionError('Audio file was not found.').message,
-    'Transcription failed. The audio file for this recording was not found. If you moved it, put it back in the recordings folder, then transcribe this recording again.');
+    'Transcription failed. The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then transcribe this recording again.');
 });
 
 test('the stored text about names that changed during the run is shown with the name of the button', () => {

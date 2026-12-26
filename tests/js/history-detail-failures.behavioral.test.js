@@ -262,7 +262,7 @@ test('what the engine printed gives way to the code that main saved with the rec
 test('the reason of an earlier attempt is never given for a refusal that saved nothing', async () => {
   const view = await retrying({ transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
   await view.run('Audio file was not found.');
-  assert.match(view.error(), /^Transcription failed\. The audio file for this recording was not found\./);
+  assert.match(view.error(), /^Transcription failed\. The audio file for this recording could not be found\./);
   await view.run('a text nobody knows');
   assert.doesNotMatch(view.error(), /GPU/);
   // After a failure that was saved, that one is the earlier attempt.

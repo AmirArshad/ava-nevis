@@ -771,7 +771,7 @@ test('a Transcribe again that main refuses from Home, or after the export window
   };
   for (const { meeting, press } of [fromHome, fromExport]) {
     for (const [text, expected] of [
-      ['Audio file was not found.', /^Transcription of "Standup" failed\. The audio file for this recording was not found\. If you moved it, put it back /],
+      ['Audio file was not found.', /^Transcription of "Standup" failed\. The audio file for this recording could not be found\. It may have been moved or deleted\. If it was moved, put it back /],
       ['Set up Parakeet v3 in Settings > Transcription first.', /^Transcription of "Standup" failed\. Set up Parakeet v3 in Settings > Transcription first\.$/],
       ['Transcription request was not saved.', /^Transcription of "Standup" failed\. The request to transcribe was not saved\. /],
       ['Cancelled by user', null],
