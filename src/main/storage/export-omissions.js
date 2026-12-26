@@ -181,7 +181,7 @@ function buildExportWarnings({
   );
   if (recentlyDeleted === null) {
     warnings.push({
-      code: 'RECENTLY_DELETED_UNCHECKED', names: [], message: 'Recently Deleted could not be checked. Its recordings are not in the ZIP.',
+      code: 'RECENTLY_DELETED_UNCHECKED', names: [], message: 'Recently Deleted could not be checked. Any recordings in it are not in the ZIP.',
     });
   } else if (recentlyDeleted > 0) {
     warnings.push({

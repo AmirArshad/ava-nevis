@@ -60,10 +60,10 @@ test('loading, failed, empty and a list of only unreadable entries are four thin
     text: 'A recording you delete in History is kept here for 30 days. After that it is deleted permanently.',
   });
   assert.deepEqual(state(list([], [broken('x')])), {
-    ...nothing, name: 'list', unreadable: '1 recording here cannot be read right now. It is kept.',
+    ...nothing, name: 'list', unreadable: '1 recording cannot be read right now. It is kept.',
   });
   assert.deepEqual(state(list([entry('a')], [broken('x'), broken('y')])), {
-    ...nothing, name: 'list', unreadable: '2 recordings here cannot be read right now. They are kept.', canDeleteAll: true,
+    ...nothing, name: 'list', unreadable: '2 recordings cannot be read right now. They are kept.', canDeleteAll: true,
   });
   const failed = { ...nothing, name: 'failed', title: 'Recently Deleted could not be read', text: 'Nothing in it was changed. Try again.' };
   assert.deepEqual(state({ success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'EIO: raw' }), { ...failed, details: 'EIO: raw' });
@@ -146,11 +146,11 @@ test('"Delete all" says how many were deleted and how many were kept, and is sil
   assert.equal(say({ deleted: ['a'], missing: ['b', 'c'] }).message, 'Deleted 1 recording permanently.');
   assert.equal(say({ deleted: ['a', 'b', 'c'], filesLeft: 1 }).message, 'Deleted 3 recordings. 1 file is in use and will be removed later.');
   assert.deepEqual(say({ deleted: ['a', 'b'], failed: [fail('c')] }), {
-    message: 'Deleted 2 recordings permanently. 1 recording could not be deleted and is kept in Recently Deleted.',
+    message: 'Deleted 2 recordings permanently. 1 recording could not be deleted and is still in Recently Deleted. Try again.',
     failed: true, details: 'Title c: raw c',
   });
   assert.deepEqual(say({ failed: [fail('a'), { token: 'b', code: 'FILE_IN_USE' }] }), {
-    message: '2 recordings could not be deleted and are kept in Recently Deleted.', failed: true, details: 'Title a: raw a\n\nTitle b: FILE_IN_USE',
+    message: '2 recordings could not be deleted and are still in Recently Deleted. Try again.', failed: true, details: 'Title a: raw a\n\nTitle b: FILE_IN_USE',
   });
   assert.equal(say({ missing: ['a', 'b', 'c'] }), null);
 });
@@ -202,10 +202,10 @@ test('after a call that broke off only the list decides what can be said', () =>
     assert.equal(say('restore', one, reply).message,
       'AvaNevis could not check whether “Title a” was restored. Look for it in History and in Recently Deleted.');
     assert.equal(say('delete', one, reply).message,
-      'AvaNevis could not check whether “Title a” was deleted. Recently Deleted shows what is still there.');
+      'AvaNevis could not check whether “Title a” was deleted. Check Recently Deleted to see what is still there.');
   }
   assert.equal(say('deleteAll', [entry('a'), entry('b')], list(one)).message,
-    'AvaNevis could not check whether the recordings were deleted. Recently Deleted shows what is still there.');
+    'AvaNevis could not check whether the recordings were deleted. Check Recently Deleted to see what is still there.');
 });
 
 test('no text says "for good" or shows a home folder', () => {

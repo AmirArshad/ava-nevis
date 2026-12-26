@@ -43,7 +43,7 @@ function open(t, fsPromises = {}) {
 
 const leftOut = (message) => [{ code: 'RECENTLY_DELETED_LEFT_OUT', message, names: [] }];
 const UNCHECKED = [{
-  code: 'RECENTLY_DELETED_UNCHECKED', message: 'Recently Deleted could not be checked. Its recordings are not in the ZIP.', names: [],
+  code: 'RECENTLY_DELETED_UNCHECKED', message: 'Recently Deleted could not be checked. Any recordings in it are not in the ZIP.', names: [],
 }];
 
 test('nothing of Recently Deleted gets into the ZIP, and it says how many recordings that are', async (t) => {

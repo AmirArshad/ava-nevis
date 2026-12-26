@@ -15,10 +15,10 @@
   // 5 is "access denied", 32 and 33 say that another program has the file open.
   const WINDOWS_LOCK_RE = /\[WinError (?:5|32|33)\]|\b(?:EBUSY|EPERM)\b/;
 
-  /** Main refused before anything was touched. */
+  /** Main refused before anything was touched. `still` says where the recordings are. */
   const NOT_BEGUN = {
-    RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
-    QUIT_IN_PROGRESS: 'AvaNevis is closing.',
+    RECORDINGS_MAINTENANCE_IN_PROGRESS: (still) => `AvaNevis is still working in the recordings folder.${still} Wait a moment, then try again.`,
+    QUIT_IN_PROGRESS: (still) => `AvaNevis is closing.${still}`,
   };
 
   // Main ran the change to its end, but could not read the answer.
@@ -61,13 +61,18 @@
   function reasonFor(failures) {
     const errors = failures.map(({ error }) => error);
     const one = errors.length === 1;
+    const areListed = !failures.some(({ gone }) => gone);
     const open = errors.filter(isOpenElsewhere).length;
+    const close = areListed ? ' Close that program, then try again.' : '';
     if (open === errors.length) {
-      return one ? 'One of its files is open in another program.' : 'Some of their files are open in another program.';
+      return `${one ? 'One of its files is' : 'Some of their files are'} open in another program.${close}`;
     }
-    if (open > 0) return 'Some of the files are open in another program.';
+    if (open > 0) return `Some of the files are open in another program.${close}`;
     const codes = new Set(errors.map(errorCodeOf));
-    if (codes.size === 1 && NOT_BEGUN[errorCodeOf(errors[0])]) return NOT_BEGUN[errorCodeOf(errors[0])];
+    if (codes.size === 1 && NOT_BEGUN[errorCodeOf(errors[0])]) {
+      const still = one ? ' It is still in History.' : ' They are still in History.';
+      return NOT_BEGUN[errorCodeOf(errors[0])](areListed ? still : '');
+    }
     // Python can be stopped after it saved the list without the recording, so nothing is certain about History here.
     return one
       ? 'If it is still in History, try again. Otherwise look for it in Recently Deleted.'

@@ -403,14 +403,14 @@ test('recordings that cannot be read in Recently Deleted are the last row of Nee
   await settle();
   const rows = attention(page);
   assert.equal(rows.length, 2);
-  assert.deepEqual(rows[1], ['Recently Deleted', '1 recording here cannot be read right now. It is kept.', 0]);
+  assert.deepEqual(rows[1], ['Recently Deleted', '1 recording cannot be read right now. It is kept.', 0]);
 });
 
 test('such a row opens the block alone, follows the list and goes with it', async () => {
   const page = await open({ unreadable: [broken('a'), broken('b')], isOpen: false, electronAPI: nothingElse });
   await page.page.loadMeetingHistory({ scan: true });
   await settle();
-  assert.deepEqual(attention(page), [['Recently Deleted', '2 recordings here cannot be read right now. They are kept.', 0]]);
+  assert.deepEqual(attention(page), [['Recently Deleted', '2 recordings cannot be read right now. They are kept.', 0]]);
   page.main.reply = list([entry('a')]);
   await page.page.refreshRecentlyDeleted();
   assert.deepEqual([attention(page), page.byId('history-tab').querySelector('.history-attention') === null], [[], true]);

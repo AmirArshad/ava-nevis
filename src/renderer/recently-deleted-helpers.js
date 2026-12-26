@@ -61,8 +61,8 @@
   function describeUnreadable(count) {
     if (count === 0) return '';
     return count === 1
-      ? '1 recording here cannot be read right now. It is kept.'
-      : `${count} recordings here cannot be read right now. They are kept.`;
+      ? '1 recording cannot be read right now. It is kept.'
+      : `${count} recordings cannot be read right now. They are kept.`;
   }
 
   /** What Needs attention says of it, or '' when every recording can be read or the list is not known. */
@@ -161,7 +161,7 @@
     if (deleted.length > 0) said.push(`Deleted ${countRecordings(deleted.length)}${filesLeft > 0 ? '' : ' permanently'}.`);
     if (filesLeft > 0) said.push(describeFilesLeft(filesLeft));
     if (failed.length > 0) {
-      said.push(`${countRecordings(failed.length)} could not be deleted and ${failed.length === 1 ? 'is' : 'are'} kept in ${NAME}.`);
+      said.push(`${countRecordings(failed.length)} could not be deleted and ${failed.length === 1 ? 'is' : 'are'} still in ${NAME}. Try again.`);
     }
     if (said.length === 0) return null;
     const titles = new Map(entries.map(({ token, title }) => [token, titleOf(title)]));
@@ -223,7 +223,7 @@
     return {
       message: action === 'restore'
         ? `AvaNevis could not check whether ${name} was restored. Look for it in History and in ${NAME}.`
-        : `AvaNevis could not check whether ${name.replace(/^The/, 'the')} ${was} deleted. ${NAME} shows what is still there.`,
+        : `AvaNevis could not check whether ${name.replace(/^The/, 'the')} ${was} deleted. Check ${NAME} to see what is still there.`,
       details,
     };
   }

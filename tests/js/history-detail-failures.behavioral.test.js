@@ -131,7 +131,7 @@ test('a failed delete in History names the recording and keeps the raw text for 
   view.page.showQuestionDialog = async () => 'delete';
   await view.page.deleteMeetingHandler('7');
   assert.deepEqual(view.systemDialogs, []);
-  assert.equal(view.error(), '"Budget review" could not be deleted. One of its files is open in another program.');
+  assert.equal(view.error(), '"Budget review" could not be deleted. One of its files is open in another program. Close that program, then try again.');
   assert.equal(view.raw(), 'EBUSY: resource busy, ~\\a.opus');
   assert.doesNotMatch(view.logs.join(), /mina/);
 

@@ -83,7 +83,7 @@ test('without entries it says so, and offers nothing to delete', async () => {
 test('a list of only unreadable entries is not empty, and has no actions', async () => {
   const page = await open({ unreadable: [broken('x')] });
   assert.equal(page.note(), null);
-  assert.equal(page.view().querySelector('.recently-deleted-unreadable').textContent, '1 recording here cannot be read right now. It is kept.');
+  assert.equal(page.view().querySelector('.recently-deleted-unreadable').textContent, '1 recording cannot be read right now. It is kept.');
   assert.deepEqual(page.all('button').filter((item) => !item.hidden).map((item) => item.textContent), ['Back to History']);
   assert.match(page.view().querySelector('.recently-deleted-intro').textContent, /still use storage/);
 });
@@ -166,7 +166,7 @@ test('the focus goes to the title of the next entry, then of the one before, the
 test('with only unreadable entries left the focus goes to their line', async () => {
   const page = await open({ entries: [entry('a')], unreadable: [broken('x')] });
   await page.press(page.button('Restore'));
-  assert.equal(page.focus(), '1 recording here cannot be read right now. It is kept.');
+  assert.equal(page.focus(), '1 recording cannot be read right now. It is kept.');
 });
 
 test('a person who went on to something else keeps the focus there', async () => {
@@ -231,7 +231,7 @@ test('what "Delete all" could not delete stays, and is counted by itself', async
   };
   await page.press(page.button('Delete all'));
   await page.answer('delete');
-  assert.deepEqual(page.said(), [['error', 'Deleted 1 recording permanently. 1 recording could not be deleted and is kept in Recently Deleted.']]);
+  assert.deepEqual(page.said(), [['error', 'Deleted 1 recording permanently. 1 recording could not be deleted and is still in Recently Deleted. Try again.']]);
   assert.deepEqual([page.main.toasts[0].details, page.titles(), page.focus()], ['Title c: raw', ['Title c'], 'Delete all']);
 });
 

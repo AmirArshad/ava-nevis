@@ -96,9 +96,10 @@ recording, or choose Recently Deleted under Storage & Data in Settings. For each
 - **Restore** puts it back in History.
 - **Delete now** deletes it permanently. This cannot be undone.
 
-**Delete all** permanently deletes every recording in the list. A recording that cannot be read right now stays.
+**Delete all** permanently deletes every recording in the list. This cannot be undone. A recording that cannot be read right now stays.
 
-Answers in Chat keep the words they quoted from a deleted recording. Restore the recording to open it from Chat.
+Answers in Chat keep the words they quoted from a deleted recording. While the recording is in
+Recently Deleted, restore it to open it from Chat.
 
 ## Renaming Recordings
 

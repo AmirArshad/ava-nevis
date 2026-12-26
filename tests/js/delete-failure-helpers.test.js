@@ -17,7 +17,7 @@ const OTHER = fromPython('OSError: [Errno 28] No space left on device');
 
 test('a recording whose file is open elsewhere is named with that reason', () => {
   const view = describeFailedDeletes([{ title: 'Budget review', error: LOCKED }]);
-  assert.equal(view.message, '"Budget review" could not be deleted. One of its files is open in another program.');
+  assert.equal(view.message, '"Budget review" could not be deleted. One of its files is open in another program. Close that program, then try again.');
   assert.match(view.details, /^Failed to delete meeting: Traceback[\s\S]*WinError 32/);
   assert.doesNotMatch(view.details, /mina|remote method/);
 });
@@ -51,9 +51,13 @@ test('a delete that main refused to begin says what stands in the way', () => {
   const refused = (code) => new Error(`Error invoking remote method 'delete-meeting': Error: ${code}: text for the log`);
   assert.equal(
     describeFailedDeletes([{ title: 'A', error: refused('RECORDINGS_MAINTENANCE_IN_PROGRESS') }]).message,
-    '"A" could not be deleted. AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
+    '"A" could not be deleted. AvaNevis is still working in the recordings folder. It is still in History. Wait a moment, then try again.',
   );
-  assert.equal(describeFailedDeletes([{ title: 'A', error: refused('QUIT_IN_PROGRESS') }]).message, '"A" could not be deleted. AvaNevis is closing.');
+  assert.equal(describeFailedDeletes([{ title: 'A', error: refused('QUIT_IN_PROGRESS') }]).message, '"A" could not be deleted. AvaNevis is closing. It is still in History.');
+  const both = [{ title: 'A', error: refused('QUIT_IN_PROGRESS') }, { title: 'B', error: refused('QUIT_IN_PROGRESS') }];
+  assert.match(describeFailedDeletes(both).message, /AvaNevis is closing\. They are still in History\.$/);
+  both[1].gone = true;
+  assert.match(describeFailedDeletes(both).message, /AvaNevis is closing\.$/, 'one of them is not there any more');
 });
 
 test('a caller that read the list again and missed the recording there can say so', () => {
@@ -87,8 +91,8 @@ test('up to three recordings are named, the rest is counted, and the details nam
 
 test('several recordings get one reason, which is true for all of them', () => {
   const reason = (...errors) => describeFailedDeletes(errors.map((error) => ({ title: 'A', error }))).message.split('deleted. ')[1];
-  assert.equal(reason(LOCKED, LOCKED), 'Some of their files are open in another program.');
-  assert.equal(reason(LOCKED, OTHER), 'Some of the files are open in another program.');
+  assert.equal(reason(LOCKED, LOCKED), 'Some of their files are open in another program. Close that program, then try again.');
+  assert.equal(reason(LOCKED, OTHER), 'Some of the files are open in another program. Close that program, then try again.');
   assert.equal(reason(OTHER, OTHER), 'If they are still in History, try again. Otherwise look for them in Recently Deleted.');
 });
 

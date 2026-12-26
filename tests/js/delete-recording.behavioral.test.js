@@ -166,7 +166,7 @@ test('a failed bulk delete names the recordings by title and never by their id',
   page.alert = () => { throw new Error('no window of the system'); };
   check('a', 'b', 'c');
   await page.deleteCheckedMeetings();
-  assert.equal(alerts[0][0], '"A" and "C" could not be deleted. Some of the files are open in another program.');
+  assert.equal(alerts[0][0], '"A" and "C" could not be deleted. Some of the files are open in another program. Close that program, then try again.');
   assert.equal(byId('app-toast').querySelector('pre').textContent, 'A: The file is in use.\n\nC: EBUSY: ~\\c.opus');
 });
 
