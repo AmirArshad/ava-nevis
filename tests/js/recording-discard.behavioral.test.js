@@ -81,7 +81,7 @@ test('Discard asks a question that names both answers and starts on the safe one
 test('Keep recording, Escape and a click beside the question keep the recording', async () => {
   for (const leave of [
     (page) => page.answer('Keep recording'),
-    (page) => page.question().fire('keydown', { key: 'Escape' }),
+    (page) => page.document.fire('keydown', { key: 'Escape' }),
     (page) => page.question().click(),
   ]) {
     const page = open();

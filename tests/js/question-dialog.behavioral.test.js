@@ -65,17 +65,21 @@ test('each button answers with its own id, and the page is as it was', async () 
 });
 
 test('Escape, a click beside the dialog and a close from the page all give the safe answer', async () => {
+  // A click on the text of the question takes the focus off its buttons, so keys are read at the document.
   const ways = [
-    ({ dialog }) => { assert.equal(dialog.fire('keydown', { key: 'Escape' }).stopped, true); },
+    (_, __, document) => { assert.equal(document.fire('keydown', { key: 'Escape' }).stopped, true); },
     ({ dialog }) => { dialog.fire('click'); },
     (_, page) => { page.closeQuestionDialog(); },
   ];
   for (const leave of ways) {
-    const { page, ask } = open();
+    const { page, document, ask } = open();
+    const keys = () => document.listeners.filter((entry) => entry.type === 'keydown').length;
+    const before = keys();
     const question = ask();
-    leave(question, page);
+    leave(question, page, document);
     assert.equal(await question.answer, 'keep');
     assert.equal(page.isQuestionDialogOpen(), false);
+    assert.equal(keys(), before, 'the question stops reading keys');
   }
 });
 
@@ -95,12 +99,17 @@ test('Tab stays inside the question, in both directions', () => {
     ...DISCARD,
     actions: [{ id: 'keep', label: 'Cancel' }, { id: 'copy', label: 'Save a copy first' }, { id: 'go', label: 'Replace transcript', kind: 'danger' }],
   });
-  assert.equal(dialog.fire('keydown', { key: 'Tab', shiftKey: true }).defaultPrevented, true);
+  assert.equal(document.fire('keydown', { key: 'Tab', shiftKey: true }).defaultPrevented, true);
   assert.equal(document.activeElement, buttons[2]);
-  assert.equal(dialog.fire('keydown', { key: 'Tab' }).defaultPrevented, true);
+  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, true);
   assert.equal(document.activeElement, buttons[0]);
   // In the middle the browser moves the focus itself.
-  assert.equal(dialog.fire('keydown', { key: 'Tab' }).defaultPrevented, false);
+  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, false);
+  // From outside the buttons, as after a click on the text, Tab goes to the first one.
+  document.body.focus?.();
+  dialog.focus();
+  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, true);
+  assert.equal(document.activeElement, buttons[0]);
 });
 
 test('several paragraphs are shown one by one, and the focus can start on another button', () => {

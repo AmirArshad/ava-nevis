@@ -80,11 +80,29 @@ function showQuestionDialog({ title, message, actions, cancelId, focusId = cance
   (buttons.find((button) => button.dataset.answer === focusId) || buttons[0])?.focus();
 
   return new Promise((resolve) => {
+    // Read at the document: a click on the text takes the focus off the buttons, and no window
+    // under the question may see the key.
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        entry.finish(cancelId);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const index = buttons.indexOf(document.activeElement);
+      const last = buttons.length - 1;
+      if (event.shiftKey ? index <= 0 : index === -1 || index >= last) {
+        event.preventDefault();
+        buttons[event.shiftKey ? last : 0].focus();
+      }
+    };
     const entry = {
       cancelId,
       finish(answer) {
         if (openQuestionDialog !== entry) return;
         openQuestionDialog = null;
+        document.removeEventListener('keydown', onKey, true);
         overlay.remove();
         background.forEach((el) => { el.inert = false; });
         if (answer === cancelId && trigger?.isConnected && typeof trigger.focus === 'function' && !trigger.disabled) {
@@ -101,20 +119,6 @@ function showQuestionDialog({ title, message, actions, cancelId, focusId = cance
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) entry.finish(cancelId);
     });
-    overlay.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        entry.finish(cancelId);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const index = buttons.indexOf(document.activeElement);
-      const last = buttons.length - 1;
-      if (event.shiftKey ? index <= 0 : index === -1 || index >= last) {
-        event.preventDefault();
-        buttons[event.shiftKey ? last : 0].focus();
-      }
-    });
+    document.addEventListener('keydown', onKey, true);
   });
 }
