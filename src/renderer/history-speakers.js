@@ -317,8 +317,9 @@ function renderHistorySpeakers(meeting, segments) {
     async flushPendingSaves() {
       while (pendingSaves.size) await Promise.all(pendingSaves);
     },
-    /** For when the panel goes away: one message with every name that it could not store. */
+    /** For when the panel goes away: one message with every name that it could not store, once its saves have ended. */
     reportLostNames() {
+      if (pendingSaves.size) return;
       const lost = [...state.failedSpeakers]
         .map((speaker) => ({ speaker, name: normalizeSpeakerName(state.fields.get(speaker).value) }))
         .filter(({ speaker, name }) => name !== (state.names[speaker] || ''));
@@ -382,7 +383,10 @@ function renderHistorySpeakers(meeting, segments) {
           clearInFlightQueueHistoryRefresh();
         }
         syncMeetingInList(updated);
-        if (historySpeakers !== state) return;
+        if (historySpeakers !== state) {
+          takeStoredSpeakerName(meeting, speaker, updated);
+          return;
+        }
         state.names = updated.ai?.diarization?.speakerNames || {};
         if (state.requestedNames.get(speaker) === name) {
           if (field.value === name) field.value = state.names[speaker] || '';
@@ -405,7 +409,7 @@ function renderHistorySpeakers(meeting, segments) {
       const pending = save(nextFocus, ref).finally(() => {
         pendingSaves.delete(pending);
         // The panel is gone, so its line cannot say it.
-        if (historySpeakers !== state && !pendingSaves.size) state.reportLostNames();
+        if (historySpeakers !== state) state.reportLostNames();
       });
       ref.current = pending;
       pendingSaves.add(pending);
@@ -444,6 +448,23 @@ function renderHistorySpeakers(meeting, segments) {
     initialExpanded = false;
   }
   setHistorySpeakersExpanded(initialExpanded);
+}
+
+/**
+ * A name was stored after its panel was drawn again, for example because a transcription ended. The new panel of the
+ * same transcript gets it. A name that is typed, on its way or not stored there stays.
+ */
+function takeStoredSpeakerName(meeting, speaker, updated) {
+  const panel = historySpeakers;
+  const attemptOf = ({ transcriptionResult }) => transcriptionResult?.attemptId || '';
+  if (!panel?.fields.has(speaker) || !meetingIdsEqual(panel.meeting.id, meeting.id) || attemptOf(panel.meeting) !== attemptOf(meeting)) return;
+  const before = panel.names[speaker] || '';
+  const stored = updated.ai?.diarization?.speakerNames?.[speaker] || '';
+  const field = panel.fields.get(speaker);
+  panel.names = { ...panel.names, [speaker]: stored };
+  if (panel.requestedNames.get(speaker) === before) panel.requestedNames.set(speaker, stored);
+  if (field.value === before && !panel.failedSpeakers.has(speaker)) field.value = stored;
+  updateHistorySpeakerLabels(panel, updated);
 }
 
 function updateHistorySpeakerLabels(state, meeting) {

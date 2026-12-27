@@ -106,6 +106,15 @@ test('several names that could not be saved are told in one message, also when t
   assert.equal(alerts.length, 1, 'the other one is still on its way');
   await answer(3, false);
   assert.deepEqual([alerts, status()], [[both, both], ['', false]]);
+
+  // One failed before and the other one after.
+  await enter('Speaker 1', 'Sara');
+  await enter('Speaker 2', '');
+  await answer(4, false);
+  draw();
+  assert.equal(alerts.length, 2, 'the other one is still on its way');
+  await answer(5, false);
+  assert.deepEqual([alerts, status()], [[both, both, both], ['', false]]);
 });
 
 test('Escape during a save shows the name that is being stored', async () => {
@@ -133,11 +142,66 @@ test('Enter that ends a word of an input method saves no half name', async () =>
   assert.deepEqual(saves, []);
 });
 
-test('an answer that comes after the panel changed does not touch the new panel', async () => {
-  const { enter, answer, draw, status, field, run } = panel();
+test('a name that is stored after the panel was drawn again is in the new panel', async () => {
+  const view = panel({ 'Speaker 2': 'Omid' });
+  const { enter, answer, draw, field, status, saves, until } = view;
+  await enter('Speaker 1', 'Sara');
+  draw();
+  assert.equal(field('Speaker 1').value, '');
+  view.page.setHistorySpeakersExpanded(false);
+  const chips = () => view.byId('history-speaker-chips').children.map((chip) => chip.textContent);
+  assert.deepEqual(chips(), ['Speaker 1', 'Omid']);
+  await answer(0, true);
+  assert.deepEqual([field('Speaker 1').value, field('Speaker 2').value, status()], ['Sara', 'Omid', ['', false]]);
+  assert.deepEqual(chips(), ['Sara', 'Omid']);
+  field('Speaker 1').value = 'x';
+  field('Speaker 1').fire('keydown', { key: 'Escape' });
+  assert.equal(field('Speaker 1').value, 'Sara', 'Escape restores what is stored');
+  field('Speaker 1').fire('blur', {});
+  await until(() => saves.length > 1);
+  assert.equal(saves.length, 1, 'and there is nothing to store');
+});
+
+test('a name that is stored late does not touch what was typed or failed in the new panel', async () => {
+  const view = panel();
+  const { enter, answer, draw, field, status, saves } = view;
   await enter('Speaker 1', 'Sara');
   draw();
   field('Speaker 1').value = 'typing';
   await answer(0, true);
-  assert.deepEqual([field('Speaker 1').value, status(), plain(run('historySpeakers').names)], ['typing', ['', false], {}]);
+  assert.equal(field('Speaker 1').value, 'typing');
+  field('Speaker 1').fire('keydown', { key: 'Escape' });
+  assert.equal(field('Speaker 1').value, 'Sara');
+
+  // A newer name is on its way in the new panel, and then it fails.
+  await enter('Speaker 1', 'Mina');
+  draw();
+  await enter('Speaker 1', 'Omid');
+  await answer(1, true);
+  assert.deepEqual([field('Speaker 1').value, saves.length], ['Omid', 3]);
+  await answer(2, false);
+  assert.deepEqual([field('Speaker 1').value, status()], ['Omid', [LOST, true]]);
+  field('Speaker 1').fire('keydown', { key: 'Escape' });
+  assert.equal(field('Speaker 1').value, 'Mina');
+});
+
+test('a failure in the new panel stays when an older name is stored', async () => {
+  const { enter, answer, draw, field, status } = panel({ 'Speaker 1': 'Sara' });
+  await enter('Speaker 1', 'Mina');
+  draw();
+  await enter('Speaker 1', 'Omid');
+  await answer(1, false);
+  field('Speaker 1').value = 'Sara';
+  await answer(0, true);
+  assert.deepEqual([field('Speaker 1').value, status()], ['Sara', [LOST, true]]);
+});
+
+test('a name that is stored late does not go to another recording or another transcript', async () => {
+  for (const other of [{ id: '8' }, { transcriptionResult: { attemptId: 'attempt-2' } }]) {
+    const { page, enter, answer, field, run } = panel();
+    await enter('Speaker 1', 'Sara');
+    page.renderHistorySpeakers({ ...MEETING, ...other }, parseTranscriptMarkdownSegments(MEETING.transcript));
+    await answer(0, true);
+    assert.deepEqual([field('Speaker 1').value, plain(run('historySpeakers').names)], ['', {}]);
+  }
 });

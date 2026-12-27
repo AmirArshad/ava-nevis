@@ -142,6 +142,33 @@ test('while one title is saved, another recording can be renamed, and each answe
   assert.deepEqual(plain(view.run('meetings')).map(({ title }) => title), ['Budget 2027', 'Other 2027']);
 });
 
+test('a title cannot be changed again while it is saved, also when another recording is renamed meanwhile', async () => {
+  const answers = {};
+  const calls = [];
+  const view = await editing(async () => {}, { updateMeeting: (id, updates) => new Promise((resolve, reject) => { calls.push([id, updates.title]); answers[id] = { resolve, reject }; }) });
+  const select = async (id) => { await view.page.selectMeeting(id); view.edit(); };
+  assert.equal(Boolean(view.input.readOnly), false);
+  view.input.value = 'Budget 2027';
+  view.form.fire('submit');
+  assert.equal(view.input.readOnly, true);
+  await select('8');
+  assert.equal(view.input.readOnly, false);
+  view.input.value = 'Other 2027';
+  view.form.fire('submit');
+  await select('7');
+  assert.equal(view.input.readOnly, true, 'its own save still runs');
+  view.input.value = 'Budget 2028';
+  view.form.fire('submit');
+  await settle();
+  assert.deepEqual(calls, [['7', 'Budget 2027'], ['8', 'Other 2027']]);
+  answers['8'].resolve({ id: '8', title: 'Other 2027' });
+  await settle();
+  assert.equal(view.input.readOnly, true);
+  answers['7'].reject(new Error('locked'));
+  await settle(); await settle();
+  assert.equal(view.input.readOnly, false, 'after a failure it can be changed');
+});
+
 test('an empty title is not sent, and the old one stays', async () => {
   const view = await editing(async () => ({ id: '7', title: '' }));
   view.input.value = '   ';

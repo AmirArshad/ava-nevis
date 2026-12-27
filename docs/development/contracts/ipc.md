@@ -335,7 +335,9 @@ current speaker names to Markdown, text, structured JSON (unless `includeSpeaker
 A typed name that was not stored is never dropped without a word. The panel keeps the speakers whose save failed
 (`failedSpeakers` in `history-speakers.js`), one by one: only a new save or Escape in the field of that speaker, or a
 save of the same name in Prepare summary, takes one out. Their line stays while other names are saved. When the panel
-goes away or is drawn again, one message names every lost name (`reportLostNames`).
+goes away or is drawn again, one message names every lost name (`reportLostNames`), once the saves of that panel have
+ended. A name that is stored after its panel was drawn again goes to the new panel of the same recording and attempt
+(`takeStoredSpeakerName`); what is typed, on its way or failed there stays.
 
 ### Transcript & subtitle export
 

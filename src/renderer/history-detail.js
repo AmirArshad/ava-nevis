@@ -642,8 +642,10 @@ function wireInlineTitleEditor({
   if (!row || !heading || !editBtn || !form || !input || !cancelBtn) return;
 
   let suppressClickAwaySave = false;
-  /** The recording whose title is being saved. The editor is free for another one meanwhile. */
-  let savingId = null;
+  /** The recordings whose titles are being saved. The editor is free for another one meanwhile. */
+  const savingIds = new Set();
+  /** What is typed while the title of the same recording is saved would be lost when that ends. */
+  const updateReadOnly = () => { input.readOnly = savingIds.has(String(getMeeting()?.id)); };
   /** The title that could not be saved, for the next edit of that recording. Leaving the editor does not send it again. */
   let failedEdit = null;
 
@@ -652,6 +654,7 @@ function wireInlineTitleEditor({
     if (!meeting) return;
     suppressClickAwaySave = false;
     input.value = failedEdit?.id === String(meeting.id) ? failedEdit.title : (meeting.title || '');
+    updateReadOnly();
     heading.style.display = 'none';
     editBtn.style.display = 'none';
     form.style.display = 'flex';
@@ -701,13 +704,14 @@ function wireInlineTitleEditor({
       return;
     }
     const editedMeetingId = String(meeting.id);
-    if (savingId === editedMeetingId) return;
+    if (savingIds.has(editedMeetingId)) return;
     const newTitle = (input.value || '').trim();
     if (!newTitle || newTitle === meeting.title) {
       exitEditMode();
       return;
     }
-    savingId = editedMeetingId;
+    savingIds.add(editedMeetingId);
+    updateReadOnly();
     failedEdit = null;
     closeRenameError();
     let keepOpen = false;
@@ -739,7 +743,8 @@ function wireInlineTitleEditor({
         keepOpen = form.contains(document.activeElement);
       }
     } finally {
-      if (savingId === editedMeetingId) savingId = null;
+      savingIds.delete(editedMeetingId);
+      updateReadOnly();
       const activeMeeting = getMeeting();
       if (!keepOpen && (!activeMeeting || String(activeMeeting.id) === editedMeetingId)) {
         exitEditMode();
