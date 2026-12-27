@@ -206,6 +206,8 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
         },
       }),
     });
+    child.stdout?.setEncoding?.('utf8');
+    child.stderr?.setEncoding?.('utf8');
     const cleanupCancel = onAiAddonCancel(cancelSignal, (abortError) => {
       if (settled || cancelError) {
         return;

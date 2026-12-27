@@ -54,6 +54,8 @@ function defaultSpawnServerProcess(executablePath, args, options = {}) {
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  proc.stdout?.setEncoding?.('utf8');
+  proc.stderr?.setEncoding?.('utf8');
   proc.avanevisProcessGroup = usePosixGroup;
   return proc;
 }

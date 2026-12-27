@@ -357,6 +357,10 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     };
 
     const proc = spawn(executable, buildPythonProcessArgs(args), mergedOptions);
+    // A letter of several bytes can be cut between two pieces of output. The stream puts it together again,
+    // also when its readers change.
+    proc.stdout?.setEncoding?.('utf8');
+    proc.stderr?.setEncoding?.('utf8');
     proc.avanevisProcessGroup = usePosixProcessGroup;
     activeProcesses.push(proc);
 

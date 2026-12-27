@@ -31,6 +31,8 @@ parentPort.on('message', (message) => {
 function runTarCommand(args) {
   return new Promise((resolve, reject) => {
     const tar = spawn(resolvePreferredTarExecutable(), args, { windowsHide: true });
+    tar.stdout?.setEncoding?.('utf8');
+    tar.stderr?.setEncoding?.('utf8');
     activeTar = tar;
     let stdout = '';
     let errorOutput = '';

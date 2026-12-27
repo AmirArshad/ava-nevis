@@ -240,6 +240,8 @@ function spawnSummaryServer(executable, args, options) {
       });
     }
     const child = spawn(executable, args, { ...options, detached: true, stdio });
+    child.stdout?.setEncoding?.('utf8');
+    child.stderr?.setEncoding?.('utf8');
     child.avanevisProcessGroup = true;
     return child;
   });

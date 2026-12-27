@@ -64,6 +64,8 @@ function createStartupDiagnostics(context) {
       let proc;
       try {
         proc = spawn(command, args);
+        proc.stdout?.setEncoding?.('utf8');
+        proc.stderr?.setEncoding?.('utf8');
       } catch (e) {
         clearTimeout(timeout);
         resolve({ stdout: '', stderr: e.message, code: -1, error: e });

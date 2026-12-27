@@ -415,6 +415,7 @@ function createDeviceIpc(deps) {
       try {
         // Use system_profiler to get audio output info
         proc = spawn('system_profiler', ['SPAudioDataType', '-json']);
+        proc.stdout?.setEncoding?.('utf8');
       } catch (e) {
         clearTimeout(timeout);
         console.error('Failed to spawn system_profiler:', e);
