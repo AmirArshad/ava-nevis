@@ -372,7 +372,7 @@ test('an older answer about storage does not replace a newer one', async () => {
 
 test('a list that cannot be read is not shown as nothing, and neither failure hides the other number', async () => {
   const page = await storage({ reply: { success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' } });
-  assert.deepEqual([page.used(), page.total()], ['Could not be read', page.sum(5000)]);
+  assert.deepEqual([page.used(), page.total()], ['Could not be read', `${page.sum(5000)} without Recently Deleted`]);
   const noUsage = await storage({ entries: [entry('a')], electronAPI: { getStorageUsage: async () => { throw new Error('locked'); } } });
   assert.equal(noUsage.used(), noUsage.sum(900));
   assert.match(noUsage.byId('storage-action-status').textContent, /Could not calculate storage usage/);

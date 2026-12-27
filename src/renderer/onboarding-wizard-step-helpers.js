@@ -1298,6 +1298,7 @@
     qwenView = null,
     selectedEngine = '',
     addonsView = null,
+    selectedMicId = '',
     selectedMicName = '',
     defaultCaptureMode = 'mic-and-desktop',
     recordingLanguages = [],
@@ -1326,14 +1327,15 @@
       status: '',
       detail: languages.map(transcriptionEngineHelpers.getTranscriptionLanguageLabel).join(', ') || 'None picked',
     };
-    const micText = String(selectedMicName || '').trim() || 'System microphone';
-
+    // Without a microphone the name is only the prompt of the list. Desktop audio alone needs none.
+    const micText = selectedMicId ? String(selectedMicName || '').trim() : '';
+    const isMicMissing = !selectedMicId && modeOption.value !== 'desktop-only';
     const audioItem = {
       id: 'audio',
       label: 'Audio',
-      status: 'Ready',
-      detail: `${micText} · ${modeOption.label}`,
-      tone: 'ready',
+      status: isMicMissing ? 'Not chosen' : 'Ready',
+      detail: isMicMissing ? 'Choose a microphone on the Record page.' : [micText, modeOption.label].filter(Boolean).join(' · '),
+      tone: isMicMissing ? 'warning' : 'ready',
     };
 
     const hasBackgroundDownloads = Boolean(transcription.isBusy || (qwenView && qwenView.isBusy) || addons.anyAddonBusy);

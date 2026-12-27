@@ -202,6 +202,9 @@ test('formatStorageBytes formats bytes across units accurately', () => {
   assert.equal(formatStorageBytes(Math.round(2.15 * 1000 * 1000 * 1000)), '2.15 GB');
   assert.equal(formatStorageBytes(1024 * 1024), '1.0 MB');
   assert.equal(formatStorageBytes(1024 ** 3), '1.07 GB');
+  // A number that rounds to 1,000 belongs to the next unit.
+  assert.deepEqual([999, 999.6, 1000, 999_949, 999_999, 999_949_999, 999_999_999, 999_994_999_999, 999_999_999_999, 5e15].map(formatStorageBytes),
+    ['999 B', '1.0 KB', '1.0 KB', '999.9 KB', '1.0 MB', '999.9 MB', '1.00 GB', '999.99 GB', '1.00 TB', '5000.00 TB']);
 });
 
 test('buildStorageBreakdownRows builds structured display rows for all categories', () => {

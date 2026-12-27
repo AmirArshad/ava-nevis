@@ -87,6 +87,24 @@ test('the Parakeet choice shows both variants and picking one renders the wizard
   assert.equal(options().length, 0);
 });
 
+test('the Parakeet choice keeps its rows while a download reports, so the focus stays, and shows the choice that counts', () => {
+  const { part, render } = step({ showVariantPicker: true, variants: VARIANTS });
+  const rows = () => [...part('parakeet-variants').children];
+  const [cpu, gpu] = rows();
+  render({ showVariantPicker: true, variants: VARIANTS, isBusy: true, progress: RUNNING });
+  // A click that the page did not take over does not stay on the screen.
+  cpu.children[0].checked = false;
+  gpu.children[0].checked = true;
+  render({ showVariantPicker: true, variants: VARIANTS });
+  assert.ok(rows()[0] === cpu && rows()[1] === gpu, 'the same rows');
+  assert.deepEqual(rows().map((row) => [row.className, row.children[0].checked, row.children[0].disabled]),
+    [['onboarding-radio-option is-selected', true, false], ['onboarding-radio-option', false, false]]);
+  render({ showVariantPicker: true, variants: VARIANTS.map((variant) => ({ ...variant, selected: !variant.selected })) });
+  assert.ok(rows()[1] === gpu && gpu.children[0].checked && !cpu.children[0].checked, 'the other choice, in the same rows');
+  render({ showVariantPicker: true, variants: [VARIANTS[0], { ...VARIANTS[1], badge: 'Update driver' }] });
+  assert.match(rows()[1].textContent, /Update driver/);
+});
+
 test('the setup buttons carry exactly what they will set up', () => {
   const plain = step();
   const setup = plain.part('parakeet-setup-btn');

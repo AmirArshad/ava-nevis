@@ -218,3 +218,99 @@ test('data export keeps main plain sentences and wraps technical or rejected fai
     assert.deepEqual([view.exportErrorText(), view.exportErrorDetails()], ['', '']);
   }
 });
+
+/** The size lines as index.html has them before the first reading. */
+function sizeLines(view) {
+  const lines = ['recordings', 'chat', 'searchIndex', 'aiModels', 'transientCaches'].map((id) => view.document.querySelector(`[data-storage-category="${id}"]`));
+  lines.push(view.byId('storage-usage-total'));
+  lines.forEach((line) => { line.textContent = 'Calculating…'; });
+  return () => lines.map((line) => line.textContent);
+}
+
+test('sizes that could not be read say so, and a later good reading takes the sentence away', async () => {
+  let fail = true;
+  const view = openStorage({
+    getStorageUsage: async () => {
+      if (fail) throw fromMain('get-storage-usage', RAW);
+      return { totalBytes: 3000, categories: { recordings: 1000 }, recordings: 1000, retiredWhisperCaches: [] };
+    },
+  });
+  const texts = sizeLines(view);
+  await view.page.refreshStorageUsage();
+  assert.deepEqual(texts(), Array(6).fill('Could not be read'));
+
+  fail = false;
+  await view.page.refreshStorageUsage();
+  assert.equal(texts().at(-1), '3.0 KB');
+  assert.equal(texts().includes('Could not be read'), false);
+  assert.deepEqual([view.statusText(), view.statusDetails(), view.byId('storage-action-status').hidden], ['', '', true]);
+
+  // A failure after that keeps the sizes from before.
+  fail = true;
+  await view.page.refreshStorageUsage();
+  assert.equal(texts().at(-1), '3.0 KB');
+  assert.equal(view.statusText(), 'Could not calculate storage usage. Try again.');
+});
+
+test('a good reading leaves the message of another action where it is', async () => {
+  const view = openStorage();
+  view.page.setStorageActionStatus('Data export cancelled.');
+  await view.page.refreshStorageUsage();
+  assert.equal(view.statusText(), 'Data export cancelled.');
+
+  const failing = openStorage({ getStorageUsage: async () => { throw fromMain('get-storage-usage', RAW); } });
+  await failing.page.refreshStorageUsage();
+  failing.page.setStorageActionStatus('Data export cancelled.');
+  failing.page.electronAPI.getStorageUsage = async () => ({ totalBytes: 0, retiredWhisperCaches: [] });
+  await failing.page.refreshStorageUsage();
+  assert.equal(failing.statusText(), 'Data export cancelled.');
+});
+
+test('the total says when Recently Deleted is missing in it', async () => {
+  const view = openStorage({
+    getStorageUsage: async () => ({ totalBytes: 3000, retiredWhisperCaches: [] }),
+    listRecentlyDeleted: async () => ({ success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' }),
+  });
+  await view.page.refreshStorageUsage();
+  assert.equal(view.byId('storage-usage-total').textContent, '3.0 KB without Recently Deleted');
+});
+
+test('the keyboard stays in the export window: on Cancel export while it runs, on Export after a failure', async () => {
+  let finish;
+  const view = openStorage({
+    exportUserDataZip: () => new Promise((resolve) => { finish = resolve; }),
+    cancelDataExport: async () => ({ success: true }),
+  });
+  const { document, byId } = view;
+  const modal = byId('data-export-zip-modal');
+  const [title, cancel, cancelExport, confirm] = ['title', 'cancel-btn', 'cancel-export-btn', 'confirm-btn'].map((id) => byId(`data-export-zip-${id}`));
+  const footer = document.createElement('div');
+  footer.append(cancel, cancelExport, confirm);
+  modal.append(footer);
+  // The page finds elements by tag, and a disabled button is none that takes the focus.
+  modal.querySelectorAll = (selector) => (selector.startsWith('button') ? footer.children.filter((button) => !button.disabled) : []);
+  const tab = (shiftKey = false) => modal.fire('keydown', { key: 'Tab', shiftKey }).defaultPrevented;
+  const focused = () => document.activeElement.id;
+
+  const opener = document.createElement('button');
+  view.page.openDataExportZipModal(opener);
+  assert.equal(focused(), title.id);
+  assert.deepEqual([tab(true), focused()], [true, confirm.id], 'back from the first stop to the last');
+  assert.deepEqual([tab(), focused()], [true, cancel.id], 'and on to the first');
+  assert.equal(tab(), false, 'the browser moves between the two buttons');
+
+  confirm.click();
+  assert.equal(focused(), cancelExport.id);
+  assert.deepEqual([tab(), focused()], [true, cancelExport.id], 'nothing else can be pressed');
+  cancelExport.click();
+  assert.equal(focused(), title.id, 'a disabled button loses the focus');
+  assert.deepEqual([tab(), tab(true), focused()], [true, true, title.id]);
+  finish({ success: false, code: 'EXPORT_FAILED', error: 'The destination drive is full. Free up space, then export again.' });
+  await settle();
+  assert.equal(focused(), confirm.id);
+
+  confirm.click();
+  finish({ success: true, cancelled: true });
+  await settle();
+  assert.ok(document.activeElement === opener, 'a closed window gives the focus back');
+});

@@ -208,23 +208,15 @@
     if (!Number.isFinite(value) || value <= 0) {
       return '0 B';
     }
-    const kb = 1000;
-    const mb = kb * 1000;
-    const gb = mb * 1000;
-    const tb = gb * 1000;
-    if (value < kb) {
-      return `${Math.round(value)} B`;
+    // A number that rounds to 1,000 is one of the next unit: 999,999 bytes are 1.0 MB.
+    const units = [['B', 0], ['KB', 1], ['MB', 1], ['GB', 2], ['TB', 2]];
+    let size = value;
+    let unit = 0;
+    while (unit < units.length - 1 && Number(size.toFixed(units[unit][1])) >= 1000) {
+      size /= 1000;
+      unit += 1;
     }
-    if (value < mb) {
-      return `${(value / kb).toFixed(1)} KB`;
-    }
-    if (value < gb) {
-      return `${(value / mb).toFixed(1)} MB`;
-    }
-    if (value < tb) {
-      return `${(value / gb).toFixed(2)} GB`;
-    }
-    return `${(value / tb).toFixed(2)} TB`;
+    return `${size.toFixed(units[unit][1])} ${units[unit][0]}`;
   }
 
   function readUsageBytes(entry) {

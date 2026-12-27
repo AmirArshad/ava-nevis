@@ -2,13 +2,13 @@
 
 (function initRecentlyDeletedHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./formatters'), require('./error-message-helpers'));
+    module.exports = factory(require('./formatters'), require('./error-message-helpers'), require('./settings-preferences-helpers'));
     return;
   }
 
-  root.recentlyDeletedHelpers = factory(root.formatters, root.errorMessageHelpers);
+  root.recentlyDeletedHelpers = factory(root.formatters, root.errorMessageHelpers, root.settingsPreferencesHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecentlyDeletedHelpers(
-  { formatBytes, formatDayMonthYear, formatRecordingLength }, { describeError },
+  { formatDayMonthYear, formatRecordingLength }, { describeError }, { formatStorageBytes },
 ) {
   const NAME = 'Recently Deleted';
   const RETENTION_DAYS = 30;
@@ -50,7 +50,7 @@
       facts: [
         formatDayMonthYear(entry.recordedAtIso),
         describeLength(entry.durationSeconds),
-        Number.isFinite(entry.sizeBytes) ? formatBytes(entry.sizeBytes) : '',
+        Number.isFinite(entry.sizeBytes) ? formatStorageBytes(entry.sizeBytes) : '',
         describeDaysLeft(entry),
       ].filter(Boolean).join(' · '),
       restoreName: `Restore ${title}`,
@@ -93,7 +93,7 @@
     return {
       ...view,
       state: 'list',
-      intro: `Recordings are kept here for ${days} and then deleted permanently. Until then they still use storage: ${formatBytes(reply.totalBytes)} in total.`,
+      intro: `Recordings are kept here for ${days} and then deleted permanently. Until then they still use storage: ${formatStorageBytes(reply.totalBytes)} in total.`,
       entries: reply.entries.map(describeEntry),
       unreadable: describeUnreadable(reply.unreadable.length),
       canDeleteAll: reply.entries.length > 0,
@@ -104,7 +104,7 @@
   function describeHistoryRow(reply) {
     if (!isList(reply)) return null;
     const count = reply.entries.length + reply.unreadable.length;
-    return count === 0 ? null : { title: NAME, facts: `${countRecordings(count)} · ${formatBytes(reply.totalBytes)}` };
+    return count === 0 ? null : { title: NAME, facts: `${countRecordings(count)} · ${formatStorageBytes(reply.totalBytes)}` };
   }
 
   /**

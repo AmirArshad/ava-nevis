@@ -53,7 +53,11 @@ function setErrorDetailsAfter(el, details) {
   if (view) el.after(view);
 }
 
+/** The status line says that the sizes could not be read. The next good reading takes that sentence away. */
+let storageUsageFailureShown = false;
+
 function setStorageActionStatus(message, isError = false, details = '') {
+  storageUsageFailureShown = false;
   const el = document.getElementById('storage-action-status');
   if (!el) return;
   if (!message) {
@@ -128,16 +132,22 @@ function getRecentlyDeletedStorageRow() {
   return row;
 }
 
-/** Shows what Recently Deleted uses. Returns its bytes, because the total of main does not count them. */
+/** Shows what Recently Deleted uses. Returns its bytes, because the total of main does not count them,
+ * or null when it cannot be read. */
 async function refreshRecentlyDeletedStorage(request) {
   const value = getRecentlyDeletedStorageRow().querySelector('.info-value');
   const reply = await refreshRecentlyDeleted();
-  if (request !== storageUsageRequest) return 0;
+  if (request !== storageUsageRequest) return null;
   const isRead = window.recentlyDeletedHelpers.isList(reply);
   value.textContent = isRead
     ? (typeof formatStorageBytes === 'function' ? formatStorageBytes(reply.totalBytes) : String(reply.totalBytes))
     : 'Could not be read';
-  return isRead ? reply.totalBytes : 0;
+  return isRead ? reply.totalBytes : null;
+}
+
+/** A line that still waits for its first size says that there is none. A size from before stays. */
+function markStorageSizeUnread(el) {
+  if (el?.textContent === 'Calculating…') el.textContent = 'Could not be read';
 }
 
 async function refreshStorageUsage() {
@@ -152,6 +162,7 @@ async function refreshStorageUsage() {
     const recentlyDeletedUsage = refreshRecentlyDeletedStorage(request);
     const usage = await window.electronAPI.getStorageUsage();
     if (request !== storageUsageRequest) return;
+    if (storageUsageFailureShown) setStorageActionStatus('');
     const rows = typeof buildStorageBreakdownRows === 'function'
       ? buildStorageBreakdownRows(usage)
       : [];
@@ -166,17 +177,20 @@ async function refreshStorageUsage() {
       const countedByMain = usage && usage.totalBytes != null
         ? usage.totalBytes
         : rows.reduce((sum, r) => sum + (r.bytes || 0), 0);
-      const totalBytes = countedByMain + await recentlyDeletedUsage;
+      const recentlyDeletedBytes = await recentlyDeletedUsage;
       if (request !== storageUsageRequest) return;
-      totalEl.textContent = typeof formatStorageBytes === 'function'
-        ? formatStorageBytes(totalBytes)
-        : String(totalBytes);
+      const totalBytes = countedByMain + (recentlyDeletedBytes ?? 0);
+      const total = typeof formatStorageBytes === 'function' ? formatStorageBytes(totalBytes) : String(totalBytes);
+      totalEl.textContent = recentlyDeletedBytes === null ? `${total} without Recently Deleted` : total;
     }
     renderRetiredWhisperCaches(usage);
   } catch (error) {
     if (request !== storageUsageRequest) return;
     console.error('Failed to get storage usage:', error);
     showStorageFailure(error, { faults: STORAGE_USAGE_FAULTS, fallback: 'Could not calculate storage usage. Try again.' });
+    storageUsageFailureShown = true;
+    for (const { id } of buildStorageBreakdownRows()) markStorageSizeUnread(document.querySelector(`[data-storage-category="${id}"]`));
+    markStorageSizeUnread(document.getElementById('storage-usage-total'));
   } finally {
     if (refreshBtn && request === storageUsageRequest) refreshBtn.disabled = false;
   }
@@ -319,6 +333,16 @@ function closeDataExportZipModal({ restoreFocus = true } = {}) {
   }
 }
 
+/** Tab stays in the export window, also while nothing in it can be pressed. */
+function keepFocusInDataExport(event, modal) {
+  const focusables = getOnboardingModalFocusableElements(modal);
+  const { action, targetIndex } = resolveOnboardingFocusTrapAction({
+    key: event.key, shiftKey: event.shiftKey, activeIndex: focusables.indexOf(document.activeElement), focusableCount: focusables.length,
+  });
+  if (action === 'focus') focusables[targetIndex].focus();
+  if (action === 'focus' || focusables.length === 0) event.preventDefault();
+}
+
 function setupStorageAndZipExportSettings() {
   const refreshBtn = document.getElementById('storage-refresh-btn');
   if (refreshBtn && refreshBtn.dataset.bound !== 'true') {
@@ -421,6 +445,8 @@ function setupStorageAndZipExportSettings() {
       }
       cancelExportBtn.disabled = true;
       cancelExportBtn.textContent = 'Cancelling…';
+      // A disabled button loses the focus, and then the keys no longer reach this window.
+      document.getElementById('data-export-zip-title')?.focus();
       try {
         await window.electronAPI.cancelDataExport();
       } catch (_err) {
@@ -442,6 +468,7 @@ function setupStorageAndZipExportSettings() {
         cancelExportBtn.hidden = false;
         cancelExportBtn.disabled = false;
         cancelExportBtn.textContent = 'Cancel export';
+        cancelExportBtn.focus();
       }
 
       const settingsSnapshot = typeof buildPortableSettingsSnapshot === 'function'
@@ -482,6 +509,7 @@ function setupStorageAndZipExportSettings() {
           cancelExportBtn.disabled = false;
           cancelExportBtn.textContent = 'Cancel export';
         }
+        if (!modal.classList.contains('hidden')) confirmBtn.focus();
       }
     });
 
@@ -495,6 +523,8 @@ function setupStorageAndZipExportSettings() {
       if (event.key === 'Escape' && !dataExportInProgress) {
         event.preventDefault();
         closeDataExportZipModal();
+      } else if (event.key === 'Tab') {
+        keepFocusInDataExport(event, modal);
       }
     });
   }

@@ -91,6 +91,7 @@ function showDeviceLists({ inputs, loopbacks, defaults }, hostFamily, shown = nu
   renderMissingDevices();
   updateMicPreflightControlsVisibility();
   syncOnboardingAudioDevices();
+  renderOnboardingWizardIfOpen();
 }
 
 /** A list that a start still waits for must not change a choice that is newer, or that the start already uses. */

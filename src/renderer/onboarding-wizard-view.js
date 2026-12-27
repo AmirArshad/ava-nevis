@@ -95,17 +95,21 @@ function syncOnboardingAudioDevices() {
   const mainMic = typeof micSelect !== 'undefined' && micSelect ? micSelect : document.getElementById('mic-select');
   if (!modalSelect || !mainMic || !mainMic.options) return;
 
-  const fragment = document.createDocumentFragment();
-  for (const opt of Array.from(mainMic.options)) {
-    const clone = document.createElement('option');
-    clone.value = String(opt.value);
-    clone.textContent = opt.textContent;
-    if (opt.dataset?.deviceName) clone.dataset.deviceName = opt.dataset.deviceName;
-    if (opt.dataset?.hostApi) clone.dataset.hostApi = opt.dataset.hostApi;
-    if (opt.dataset?.isDefault) clone.dataset.isDefault = opt.dataset.isDefault;
-    fragment.appendChild(clone);
+  // Each progress message of a download comes through here. New entries would close an open list.
+  const options = Array.from(mainMic.options);
+  const key = JSON.stringify(options.map((opt) => [String(opt.value), opt.textContent, opt.dataset]));
+  if (modalSelect.dataset.devices !== key) {
+    modalSelect.dataset.devices = key;
+    modalSelect.replaceChildren(...options.map((opt) => {
+      const clone = document.createElement('option');
+      clone.value = String(opt.value);
+      clone.textContent = opt.textContent;
+      if (opt.dataset?.deviceName) clone.dataset.deviceName = opt.dataset.deviceName;
+      if (opt.dataset?.hostApi) clone.dataset.hostApi = opt.dataset.hostApi;
+      if (opt.dataset?.isDefault) clone.dataset.isDefault = opt.dataset.isDefault;
+      return clone;
+    }));
   }
-  modalSelect.replaceChildren(fragment);
   modalSelect.value = String(mainMic.value || '');
 }
 
@@ -308,57 +312,59 @@ function renderOnboardingEngineCards(view, effectiveQwen) {
   }
 }
 
-/** The CPU and GPU choice of Parakeet. */
+/** The CPU and GPU choice of Parakeet. Its rows are only built anew when they say something else, so the focus stays. */
 function renderOnboardingParakeetVariants(variantsEl, view) {
-  if (view.showVariantPicker && view.variants.length > 0) {
-    const frag = document.createDocumentFragment();
-    for (const variant of view.variants) {
-      const label = document.createElement('label');
-      label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${view.isBusy ? ' is-disabled' : ''}`;
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'onboarding-parakeet-variant';
-      radio.value = variant.adapterId;
-      radio.checked = Boolean(variant.selected);
-      radio.disabled = Boolean(view.isBusy || view.setupDisabled);
-      radio.addEventListener('change', () => {
-        if (!radio.checked) return;
-        onboardingSelectedParakeetAdapterId = variant.adapterId;
-        renderOnboardingWizard();
-      });
-
-      const copy = document.createElement('div');
-      copy.className = 'onboarding-radio-copy';
-      const head = document.createElement('div');
-      head.className = 'onboarding-radio-head';
-      const title = document.createElement('span');
-      title.className = 'onboarding-radio-title';
-      title.textContent = variant.label;
-      const meta = document.createElement('span');
-      meta.className = 'onboarding-radio-meta';
-      const badge = document.createElement('span');
-      badge.className = `onboarding-pill${variant.device === 'cpu' ? ' is-accent' : ''}`;
-      badge.textContent = variant.badge;
-      meta.appendChild(badge);
-      head.appendChild(title);
-      head.appendChild(meta);
-
-      const detail = document.createElement('span');
-      detail.className = 'onboarding-radio-detail';
-      detail.textContent = variant.detail;
-
-      copy.appendChild(head);
-      copy.appendChild(detail);
-      label.appendChild(radio);
-      label.appendChild(copy);
-      frag.appendChild(label);
-    }
-    variantsEl.replaceChildren(frag);
-    variantsEl.hidden = false;
-  } else {
-    variantsEl.replaceChildren();
-    variantsEl.hidden = true;
+  const variants = view.showVariantPicker ? view.variants : [];
+  const key = JSON.stringify(variants.map(({ adapterId, device, label, badge, detail }) => [adapterId, device, label, badge, detail]));
+  if (variantsEl.dataset.variants !== key) {
+    variantsEl.dataset.variants = key;
+    variantsEl.replaceChildren(...variants.map(createOnboardingParakeetVariant));
   }
+  variantsEl.hidden = variants.length === 0;
+  variants.forEach((variant, index) => {
+    const label = variantsEl.children[index];
+    label.classList.toggle('is-selected', Boolean(variant.selected));
+    label.classList.toggle('is-disabled', Boolean(view.isBusy));
+    const radio = label.firstElementChild;
+    radio.checked = Boolean(variant.selected);
+    radio.disabled = Boolean(view.isBusy || view.setupDisabled);
+  });
+}
+
+function createOnboardingParakeetVariant(variant) {
+  const label = document.createElement('label');
+  label.className = 'onboarding-radio-option';
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = 'onboarding-parakeet-variant';
+  radio.value = variant.adapterId;
+  radio.addEventListener('change', () => {
+    if (!radio.checked) return;
+    onboardingSelectedParakeetAdapterId = variant.adapterId;
+    renderOnboardingWizard();
+  });
+
+  const copy = document.createElement('div');
+  copy.className = 'onboarding-radio-copy';
+  const head = document.createElement('div');
+  head.className = 'onboarding-radio-head';
+  const title = document.createElement('span');
+  title.className = 'onboarding-radio-title';
+  title.textContent = variant.label;
+  const meta = document.createElement('span');
+  meta.className = 'onboarding-radio-meta';
+  const badge = document.createElement('span');
+  badge.className = `onboarding-pill${variant.device === 'cpu' ? ' is-accent' : ''}`;
+  badge.textContent = variant.badge;
+  meta.append(badge);
+  head.append(title, meta);
+
+  const detail = document.createElement('span');
+  detail.className = 'onboarding-radio-detail';
+  detail.textContent = variant.detail;
+  copy.append(head, detail);
+  label.append(radio, copy);
+  return label;
 }
 
 function renderOnboardingParakeetDrawer(view) {
@@ -721,6 +727,7 @@ function renderOnboardingFinishStep(ctx) {
     qwenView: getOnboardingQwenView(ctx),
     selectedEngine: onboardingSelectedEngineId,
     addonsView: getOnboardingAddonsView(ctx),
+    selectedMicId: String(mainMic?.value || ''),
     selectedMicName,
     defaultCaptureMode: prefs.defaultCaptureMode,
     recordingLanguages: loadSettings().recordingLanguages,

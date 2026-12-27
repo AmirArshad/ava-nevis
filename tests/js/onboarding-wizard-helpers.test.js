@@ -761,6 +761,16 @@ test('buildOnboardingSettingsStepView preserves opaque Linux device IDs without 
   assert.equal(desktopOnly.canTestMic, false);
 });
 
+/** The rules inside the reduced-motion blocks, and nothing that comes after them. */
+function readReducedMotionRules(css) {
+  return css.split(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{/).slice(1).map((rest) => {
+    let depth = 1;
+    let end = 0;
+    for (; end < rest.length && depth > 0; end += 1) depth += { '{': 1, '}': -1 }[rest[end]] || 0;
+    return rest.slice(0, end);
+  }).join('\n');
+}
+
 test('buildOnboardingFinishStepView summarizes ready, background downloads, and audio preferences', () => {
   const view = buildOnboardingFinishStepView({
     transcriptionView: buildOnboardingTranscriptionStepView({
@@ -777,6 +787,7 @@ test('buildOnboardingFinishStepView summarizes ready, background downloads, and 
       },
       summaryProgress: { active: true, message: 'Downloading…' },
     }),
+    selectedMicId: '0',
     selectedMicName: 'Studio USB Mic',
     defaultCaptureMode: 'mic-and-desktop',
     language: 'auto',
@@ -787,6 +798,20 @@ test('buildOnboardingFinishStepView summarizes ready, background downloads, and 
   assert.ok(view.items.some((item) => item.id === 'diarization' && item.tone === 'ready'));
   assert.ok(view.items.some((item) => item.id === 'summary' && item.tone === 'active'));
   assert.ok(view.items.some((item) => item.id === 'audio' && item.detail.includes('Studio USB Mic')));
+});
+
+test('Finish is only ready for audio when the microphone that the mode needs is chosen', () => {
+  const audio = (options) => {
+    const { status, detail, tone } = buildOnboardingFinishStepView(options).items.find(({ id }) => id === 'audio');
+    return [status, detail, tone];
+  };
+  const prompt = { selectedMicId: '', selectedMicName: 'Select microphone…' };
+  const notChosen = ['Not chosen', 'Choose a microphone on the Record page.', 'warning'];
+  assert.deepEqual(audio({ ...prompt, defaultCaptureMode: 'mic-and-desktop' }), notChosen);
+  assert.deepEqual(audio({ ...prompt, defaultCaptureMode: 'mic-only' }), notChosen);
+  assert.deepEqual(audio({ ...prompt, defaultCaptureMode: 'desktop-only' }), ['Ready', 'Desktop audio only', 'ready']);
+  // "0" is the ID of a device.
+  assert.deepEqual(audio({ selectedMicId: '0', selectedMicName: 'Desk mic', defaultCaptureMode: 'mic-only' }), ['Ready', 'Desk mic · Microphone only', 'ready']);
 });
 
 test('Finish repeats the states of the earlier steps', () => {
@@ -953,60 +978,7 @@ test('index.html, styles.css, and app.js wire accessible onboarding wizard witho
   assert.match(html, /src="onboarding-wizard-helpers\.js"/);
 
   // Reduced-motion support in CSS
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?#onboarding-wizard-modal|\.onboarding-wizard/);
-
-  // app.js exposes onboarding lifecycle without cancelling background downloads on close
-  assert.match(appSource, /function maybeOpenOnboardingWizard\(/);
-  assert.match(appSource, /function openOnboardingWizard\(/);
-  assert.match(appSource, /function closeOnboardingWizard\(/);
-  assert.match(appSource, /settings-rerun-onboarding-btn/);
-
-  // Extract closeOnboardingWizard and verify closing marks completion and NEVER cancels downloads
-  const closeStart = appSource.indexOf('function closeOnboardingWizard(');
-  assert.notEqual(closeStart, -1);
-  const closeOpen = appSource.indexOf('{', appSource.indexOf(') {', closeStart));
-  let depth = 0;
-  let closeSrc = '';
-  for (let i = closeOpen; i < appSource.length; i += 1) {
-    if (appSource[i] === '{') depth += 1;
-    else if (appSource[i] === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        closeSrc = appSource.slice(closeStart, i + 1);
-        break;
-      }
-    }
-  }
-  assert.ok(closeSrc.length > 0, 'closeOnboardingWizard body extracted');
-  assert.doesNotMatch(
-    closeSrc,
-    /cancelParakeetSetup|cancelTranscriptionEngineSetup|cancelDiarizationSetup|cancelSummaryModelSetup/,
-    'Closing onboarding wizard must NEVER cancel running downloads',
-  );
-  assert.match(closeSrc, /stopMicPreflight/, 'Closing onboarding wizard stops mic preflight cleanly');
-
-  // Verify openOnboardingWizard never starts any download on mount
-  const openStart = appSource.indexOf('function openOnboardingWizard(');
-  assert.notEqual(openStart, -1);
-  const openOpen = appSource.indexOf('{', appSource.indexOf(') {', openStart));
-  depth = 0;
-  let openSrc = '';
-  for (let i = openOpen; i < appSource.length; i += 1) {
-    if (appSource[i] === '{') depth += 1;
-    else if (appSource[i] === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        openSrc = appSource.slice(openStart, i + 1);
-        break;
-      }
-    }
-  }
-  assert.ok(openSrc.length > 0, 'openOnboardingWizard body extracted');
-  assert.doesNotMatch(
-    openSrc,
-    /setupTranscriptionEngine|setupDiarization|setupSummaryModel|setupParakeetEngine/,
-    'Opening onboarding wizard must NEVER auto-start any download',
-  );
+  assert.match(readReducedMotionRules(css), /#onboarding-wizard-modal|\.onboarding-wizard/);
 });
 
 test('maybeOpenOnboardingWizard behavioral test: fresh install opens without starting downloads; upgrade marks complete silently', () => {
@@ -1576,7 +1548,7 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
       .updateTranscriptionEnginePreferences(context.transcriptionEnginePreferences, updates);
   };
   vm.runInContext([
-    'getUntrackedParakeetSetup', 'getParakeetSetupActivity', 'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingEngineCards', 'renderOnboardingParakeetVariants',
+    'getUntrackedParakeetSetup', 'getParakeetSetupActivity', 'isParakeetActionBlocked', 'setOnboardingBadge', 'getOnboardingTranscriptionView', 'renderOnboardingEngineCards', 'renderOnboardingParakeetVariants', 'createOnboardingParakeetVariant',
     'renderOnboardingParakeetDrawer', 'renderOnboardingQwenVariants', 'renderOnboardingQwenDrawer', 'renderOnboardingTranscriptionStep', 'startOnboardingParakeetSetup',
   ].map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
 
@@ -1763,13 +1735,9 @@ test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap,
 
   // Accordion motion, reduced-motion, and scoped RTL/Bidi CSS
   assert.match(css, /\.onboarding-engine-drawer\s*\{[\s\S]*?grid-template-rows:\s*0fr;/);
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.onboarding-engine-drawer/);
+  assert.match(readReducedMotionRules(css), /\.onboarding-engine-drawer/);
   assert.match(css, /\.history-transcript-text,[\s\S]*?unicode-bidi:\s*plaintext;/);
   assert.match(css, /\.history-transcript-meta,[\s\S]*?direction:\s*ltr;/);
-
-  // Focus trap excludes descendants of [inert]
-  const focusSrc = extractTopLevelFunctionSource(appSource, 'getOnboardingModalFocusableElements');
-  assert.match(focusSrc, /node\.inert|hasAttribute\('inert'\)/);
 
   // History transcript renderer sets dir="ltr" on meta/timestamps, <bdi dir="auto"> on speakers, and dir="auto" on text
   const renderSrc = extractTopLevelFunctionSource(appSource, 'renderHistoryTranscriptMarkdown');

@@ -10,7 +10,7 @@ const {
   extractTopLevelFunctionSource,
   readUtf8,
 } = require('./source-scan-helpers');
-const { readAppSource, readStyles } = require('./renderer-source-helpers');
+const { listRendererScripts, readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 
 const {
   getRecordButtonAction,
@@ -53,6 +53,7 @@ const EXPECTED_RENDERER_GLOBALS = [
   'historySearchHelpers',
   'speakerColorHelpers',
   'formatters',
+  'settingsPreferencesHelpers',
   'downloadFactsHelpers',
   'summaryUiHelpers',
   'errorMessageHelpers',
@@ -83,7 +84,6 @@ const EXPECTED_RENDERER_GLOBALS = [
   'markdownRenderHelpers',
   'chatHelpers',
   'micPreflightHelpers',
-  'settingsPreferencesHelpers',
   'recordingOutcomeHelpers',
   'recordingTimeLeftHelpers',
   'recordingStorageNoticeHelpers',
@@ -170,6 +170,7 @@ const EXPECTED_SCRIPT_ORDER = [
   'history-search-helpers.js',
   'speaker-color-helpers.js',
   'formatters.js',
+  'settings-preferences-helpers.js',
   'download-facts-helpers.js',
   'summary-ui-helpers.js',
   'error-message-helpers.js',
@@ -202,7 +203,6 @@ const EXPECTED_SCRIPT_ORDER = [
   'markdown-render-helpers.js',
   'chat-helpers.js',
   'mic-preflight-helpers.js',
-  'settings-preferences-helpers.js',
   'recording-outcome-helpers.js',
   'recording-time-left-helpers.js',
   'recording-storage-notice-helpers.js',
@@ -340,6 +340,22 @@ test('phase 2b pure helpers remain argument-driven', () => {
   }, 0, 0, 10, 4, 2);
   assert.equal(calls[0][0], 'moveTo');
   assert.equal(calls[calls.length - 1][0], 'closePath');
+});
+
+test('every element that a page script asks for by its id exists', () => {
+  const sources = Object.fromEntries(listRendererScripts().filter((name) => !name.includes('node_modules')).map((name) => [name, readRendererFile(name)]));
+  const known = new Set([...readRendererFile('index.html').matchAll(/\bid="([^"]+)"/g)].map(([, id]) => id));
+  for (const source of Object.values(sources)) {
+    for (const [, made, markup] of source.matchAll(/\.id = ['"]([^'"]+)|id="([\w-]+)"/g)) known.add(made || markup);
+  }
+  const unknown = Object.entries(sources).flatMap(([name, source]) => (
+    // The import window has its own byId, which adds the start of its ids.
+    [...source.matchAll(/(getElementById|byId)\(\s*'([^']+)'/g)]
+      .map(([, ask, id]) => (ask === 'byId' && name === 'audio-import.js' ? `import-audio-${id}` : id))
+      .filter((id) => !known.has(id)).map((id) => `${name}: ${id}`)
+  ));
+  assert.ok(known.size > 300 && Object.keys(sources).length > 50, 'the page was read');
+  assert.deepEqual(unknown, []);
 });
 
 test('index.html loads renderer helpers before app.js with unique globals', () => {

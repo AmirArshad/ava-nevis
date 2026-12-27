@@ -1,0 +1,164 @@
+'use strict';
+
+/** The whole first-run setup on the real page scripts: what it asks main for, and where the keyboard goes. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, settle } = require('./renderer-page-helpers');
+
+/** Every function of main that sets up, stops, repairs or removes something. */
+const CHANGES_SOMETHING = /^(setup|cancel|validate|remove|repair|install|download|start|migrate|recheck|clear)/;
+
+function openPage({ electronAPI = {}, ...options } = {}) {
+  const asked = [];
+  const answers = { getSystemInfo: async () => ({}), ...electronAPI };
+  // Any other function answers with nothing, so a call that nobody expected is listed too.
+  const api = new Proxy(answers, {
+    get: (target, name) => (typeof name === 'string'
+      ? (...args) => { asked.push(name); return target[name] ? target[name](...args) : (name.startsWith('on') ? () => {} : Promise.resolve(null)); }
+      : target[name]),
+  });
+  // The language list is built from HTML text, which the fake page does not read. It has its own tests.
+  const loaded = loadRendererPage({ missing: ['onboarding-language-picker'], ...options, electronAPI: api });
+  // The parts of index.html that the pages look for inside another element.
+  for (const engine of ['parakeet', 'qwen']) {
+    const card = loaded.document.createElement('div');
+    card.className = 'onboarding-engine-card';
+    const trigger = loaded.byId(`onboarding-${engine}-trigger`);
+    for (const name of ['language-coverage', 'language-recommendation']) {
+      const part = loaded.document.createElement('span');
+      part.className = name;
+      trigger.append(part);
+    }
+    card.append(trigger);
+  }
+  loaded.document.createElement('div').append(loaded.byId('onboarding-summary-model-picker'));
+  loaded.page.setupOnboardingWizardControls();
+  return { ...loaded, changes: () => asked.filter((name) => CHANGES_SOMETHING.test(name)) };
+}
+
+const RUNNING = { active: true, terminal: false, cancelling: false, percent: 40, message: 'Downloading…' };
+
+test('going through all steps and closing starts no download and cancels none', async () => {
+  for (const [state, download] of [['nothing runs', null], ['a download runs', RUNNING]]) {
+    for (const button of ['close', 'skip', 'finish']) {
+      const { page, run, set, byId, changes } = openPage();
+      set({ parakeetEngineStatus: { status: 'not-installed', supported: true }, ...(download ? { parakeetEngineOperation: 'install' } : {}) });
+      if (download) run('aiAddonDownloadState').summary = { ...download };
+      page.openOnboardingWizard({ mode: 'rerun' });
+      const steps = run('onboardingWizardSteps.map((step) => step.id)');
+      assert.ok(['languages', 'transcription', 'settings', 'addons', 'finish'].every((id) => steps.includes(id)), String(steps));
+      for (let index = 0; index < steps.length; index += 1) {
+        assert.equal(run('onboardingWizardStepIndex'), index);
+        page.renderOnboardingWizard();
+        await settle();
+        byId('onboarding-wizard-next-btn').click();
+      }
+      let stopped = 0;
+      page.stopMicPreflight = async () => { stopped += 1; };
+      byId(`onboarding-wizard-${button}-btn`).click();
+      await settle();
+      assert.equal(run('onboardingWizardOpen'), false);
+      assert.equal(stopped, 1, 'the microphone test ends');
+      assert.equal(page.loadSettings().onboardingCompleted, true);
+      assert.deepEqual(changes(), [], `${button} while ${state}`);
+    }
+  }
+});
+
+test('the set-up button does ask main, so the list above would show it', async () => {
+  const { page, byId, changes } = openPage();
+  page.openOnboardingWizard({ mode: 'rerun' });
+  byId('onboarding-diarization-setup-btn').click();
+  await settle();
+  assert.ok(changes().includes('setupDiarization'), String(changes()));
+});
+
+test('Tab leaves out what is in a closed drawer, hidden or not shown', () => {
+  const { page, document } = openPage({ globals: { getComputedStyle: (el) => ({ display: el.style.display || 'block', getPropertyValue: () => '' }) } });
+  const modal = document.createElement('div');
+  const button = (parent, id) => { const el = document.createElement('button'); el.id = id; parent.append(el); return el; };
+  const box = (parent = modal) => { const el = document.createElement('div'); parent.append(el); return el; };
+  button(modal, 'first');
+  const open = box();
+  button(open, 'in-open-drawer');
+  const closed = box();
+  closed.inert = true;
+  button(box(closed), 'in-closed-drawer');
+  const marked = box();
+  marked.setAttribute('inert', '');
+  button(marked, 'in-marked-drawer');
+  const hidden = box();
+  hidden.hidden = true;
+  button(hidden, 'in-hidden-part');
+  const hiddenByClass = box();
+  hiddenByClass.classList.add('hidden');
+  button(hiddenByClass, 'in-part-hidden-by-class');
+  button(modal, 'not-displayed').style.display = 'none';
+  // The fake page does not know :not(). The wizard has no content element here, so the window itself is searched.
+  modal.querySelectorAll = (selector) => {
+    if (!selector.startsWith('button')) return [];
+    const all = (el) => el.children.flatMap((child) => (child.tagName === 'BUTTON' ? [child] : all(child)));
+    return all(modal);
+  };
+  assert.deepEqual([...page.getOnboardingModalFocusableElements(modal)].map((el) => el.id), ['first', 'in-open-drawer']);
+});
+
+/** A `select` as the browser has it, as far as the wizard reads it. */
+function makeSelect(select, devices) {
+  Object.defineProperty(select, 'options', { get: () => select.children });
+  Object.defineProperty(select, 'selectedIndex', { get: () => select.children.findIndex((option) => option.value === select.value) });
+  return (names, value) => {
+    select.replaceChildren(...names.map(([id, text]) => {
+      const option = select.ownerPage.createElement('option');
+      option.value = id;
+      option.textContent = text;
+      option.dataset.deviceName = text;
+      return option;
+    }));
+    select.value = value;
+  };
+}
+
+test('the microphone list keeps its entries until the devices change, and follows the choice of the Record page', () => {
+  const { page, document, byId, run } = openPage();
+  const [main, own] = [byId('mic-select'), byId('onboarding-mic-select')];
+  main.ownerPage = document;
+  const show = makeSelect(main);
+  show([['', 'Select microphone…'], ['0', 'Desk mic']], '0');
+  page.syncOnboardingAudioDevices();
+  const before = [...own.children];
+  assert.deepEqual(before.map((option) => [option.value, option.textContent, option.dataset.deviceName]),
+    [['', 'Select microphone…', 'Select microphone…'], ['0', 'Desk mic', 'Desk mic']]);
+
+  main.value = '';
+  page.syncOnboardingAudioDevices();
+  page.syncOnboardingAudioDevices();
+  assert.ok(own.children.length === 2 && own.children.every((option, index) => option === before[index]), 'the same entries');
+  assert.equal(own.value, '');
+
+  show([['', 'Select microphone…'], ['0', 'Headset']], '0');
+  page.syncOnboardingAudioDevices();
+  assert.deepEqual([own.children[1].textContent, own.value], ['Headset', '0']);
+
+  // The last step reads the same list.
+  const audioRow = () => byId('onboarding-finish-summary-list').children.map((row) => row.textContent).find((text) => text.startsWith('Audio'));
+  page.openOnboardingWizard({ mode: 'rerun' });
+  page.goToOnboardingStep(run('onboardingWizardSteps.length') - 1);
+  assert.equal(audioRow(), 'AudioHeadset · Mic and desktop audioReady');
+  main.value = '';
+  page.renderOnboardingWizard();
+  assert.equal(audioRow(), 'AudioChoose a microphone on the Record page.Not chosen');
+});
+
+test('devices that are found while the last step is open appear in it', () => {
+  const { page, byId, run } = openPage();
+  let renders = 0;
+  page.openOnboardingWizard({ mode: 'rerun' });
+  page.goToOnboardingStep(run('onboardingWizardSteps.length') - 1);
+  page.renderOnboardingWizard = () => { renders += 1; };
+  Object.defineProperty(byId('mic-select'), 'options', { get: () => [] });
+  page.populateSelect = () => {};
+  page.showDeviceLists({ inputs: [], loopbacks: [], defaults: {} }, 'mme');
+  assert.equal(renders, 1);
+});
