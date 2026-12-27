@@ -313,6 +313,7 @@ class ParakeetTranscriber(BaseTranscriber):
                         '-f', 'wav', '-acodec', 'pcm_s16le',
                         temp_wav,
                     ],
+                    stdin=subprocess.DEVNULL,
                     capture_output=True,
                     check=True,
                     timeout=decode_timeout,
@@ -365,7 +366,8 @@ class ParakeetTranscriber(BaseTranscriber):
         if probe:
             proc = subprocess.run([probe, '-v', 'error', '-show_entries',
                                    'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1',
-                                   audio_path], capture_output=True, text=True, timeout=60)
+                                   audio_path], stdin=subprocess.DEVNULL, capture_output=True,
+                                  encoding='utf-8', errors='replace', timeout=60)
             if proc.returncode == 0:
                 try:
                     duration = float(proc.stdout.strip())
@@ -374,7 +376,9 @@ class ParakeetTranscriber(BaseTranscriber):
                 if math.isfinite(duration) and duration >= 0:
                     return duration
         proc = subprocess.run([self.ffmpeg, '-hide_banner', '-nostdin', '-i', audio_path],
-                              capture_output=True, text=True, timeout=60)
+                              stdin=subprocess.DEVNULL, capture_output=True,
+                              # FFmpeg also prints the path and the tags of the file, in any encoding.
+                              encoding='utf-8', errors='replace', timeout=60)
         match = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', proc.stderr)
         if not match:
             raise InvalidParakeetOutput('Audio duration is unavailable.')
@@ -394,6 +398,7 @@ class ParakeetTranscriber(BaseTranscriber):
                 '-ac', '1', '-ar', str(SAMPLE_RATE),
                 '-f', 's16le', '-acodec', 'pcm_s16le', '-',
             ],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             check=True,
             timeout=120,

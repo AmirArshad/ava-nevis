@@ -204,6 +204,7 @@ def spawn_speakrs_cli(
     # Same process group as this Python child. Never start_new_session / CREATE_NEW_PROCESS_GROUP.
     return subprocess.Popen(
         build_speakrs_cli_command(cli_path, wav_path, env=env),
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=dict(env),

@@ -114,8 +114,10 @@ def probe_nvidia_smi_devices(
     try:
         result = run(
             command,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=timeout,
         )

@@ -67,7 +67,7 @@ def prepare_diarization_audio(audio_path: str, work_dir: str, *, ffmpeg_path: st
 
     target_path = Path(work_dir) / f"{source_path.stem}.diarization.16k.wav"
     command = build_audio_conversion_command(ffmpeg_path, source_path, target_path)
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=False)
 
     if result.returncode != 0:
         raise RuntimeError(f"Could not prepare audio for diarization with ffmpeg (exit code {result.returncode}).")
