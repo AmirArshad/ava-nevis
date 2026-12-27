@@ -268,6 +268,39 @@ test('a recording that main saved is shown once History is read again', async ()
   }
 });
 
+test('the tag goes to the recording that main saved, and not to the next one', async () => {
+  const payload = { sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', alert: true };
+  for (const [name, end, library, saves, toasts] of [
+    ['it ended by itself', (page) => page.send.onRecordingSavedDuringQuit(payload), [SAVED], [['7', { tag: 'lecture' }]], 1],
+    ['a stop heard it first', async (page) => { await page.stop(); page.send.onRecordingSavedDuringQuit(payload); }, [SAVED], [['7', { tag: 'lecture' }]], 0],
+    ['a tag was chosen in History meanwhile', (page) => page.send.onRecordingSavedDuringQuit(payload), [{ ...SAVED, tag: 'meeting' }], [], 1],
+    ['History does not list it', (page) => page.send.onRecordingSavedDuringQuit(payload), [], [], 2],
+  ]) {
+    const page = open({ library, stop: { ...STOPPED, alreadyPersistedForQuit: true } });
+    const sent = [];
+    page.page.electronAPI.updateMeeting = async (id, change) => { sent.push([id, { ...change }]); return { ...SAVED, ...change }; };
+    page.set({ selectedRecordingTag: 'lecture', activeRecordingTag: 'lecture' });
+    await end(page);
+    assert.deepEqual([page.run('selectedRecordingTag'), page.run('activeRecordingTag')], [null, null], name);
+    // The next recording gets a tag of its own at once.
+    page.set({ selectedRecordingTag: 'interview' });
+    await settle();
+    await settle();
+    assert.deepEqual(sent, saves, name);
+    assert.equal(page.run('selectedRecordingTag'), 'interview', name);
+    if (name !== 'a stop heard it first') assert.equal(page.toasts.length, toasts, name);
+    if (saves.length) assert.equal(page.run('meetings')[0].tag, 'lecture');
+  }
+
+  // The save of an older recording leaves the tag of the one that runs.
+  const page = open({ library: [SAVED] });
+  page.set({ selectedRecordingTag: 'lecture', activeRecordingTag: 'lecture' });
+  page.page.createStartAttempt();
+  page.set({ recordingState: 'countdown' });
+  page.send.onRecordingSavedDuringQuit(payload);
+  assert.equal(page.run('selectedRecordingTag'), 'lecture');
+});
+
 test('a History that does not answer does not keep the outcome back', async () => {
   const page = open({ library: () => new Promise(() => {}) });
   page.send.onRecordingSavedDuringQuit({ audioPath: '/r/a.opus', duration: 1082, message: 'Saved.' });

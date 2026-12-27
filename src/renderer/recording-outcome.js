@@ -84,9 +84,31 @@ function isOlderRecording(sessionId) {
   return (newestRecording.epoch === startRecordingEpoch) !== (newestRecording.sessionId === sessionId);
 }
 
+/** The tag chosen for the recording that has just been saved. It belongs to that one, so the next starts without it. */
+function takeRecordingTag() {
+  const tag = activeRecordingTag;
+  activeRecordingTag = null;
+  selectedRecordingTag = null;
+  renderRecordingTagControl();
+  return tag;
+}
+
+/** Main saves without the tag, because it can still change while the recording runs. The page adds it. */
+async function tagRecordingSavedByMain(tag, audioPath, historyRead) {
+  await historyRead.catch(() => {});
+  const meeting = findMeetingByAudioFile(audioPath);
+  if (!meeting) {
+    showAppToast('The recording was saved without its tag. Open History to add it.', 'warning');
+    return;
+  }
+  // A tag that was chosen in History meanwhile is newer.
+  if (!normalizeTag(meeting.tag)) await commitMeetingTagChange(meeting.id, tag);
+}
+
 /** Main has saved the recording without this page. History is read first, so that the line can open it. */
 async function showRecordingSavedByMain({ audioPath, duration, endedEarly = false, endReason = '' }) {
   const epoch = startRecordingEpoch;
+  const tag = takeRecordingTag();
   savedByMainEpoch = epoch;
   recordingOutcomeTold = true;
   const readHistory = async () => {
@@ -94,8 +116,10 @@ async function showRecordingSavedByMain({ audioPath, duration, endedEarly = fals
     // A newer request can have taken the place of that one.
     if (audioPath && !findMeetingByAudioFile(audioPath)) await loadMeetingHistory();
   };
+  const historyRead = readHistory();
+  if (tag) void tagRecordingSavedByMain(tag, audioPath, historyRead);
   try {
-    await Promise.race([readHistory(), new Promise((resolve) => { setTimeout(resolve, SAVED_RECORDING_LOOKUP_MS); })]);
+    await Promise.race([historyRead, new Promise((resolve) => { setTimeout(resolve, SAVED_RECORDING_LOOKUP_MS); })]);
   } catch (error) {
     console.warn('Could not refresh history after a recording that main saved:', error);
   }

@@ -986,9 +986,7 @@ async function transcribeAudio(options = {}) {
       ...(skipTranscription ? { skipTranscription: true } : {}),
     });
     if (!result || result.success !== false || result.meeting || result.pendingMeeting) {
-      activeRecordingTag = null;
-      selectedRecordingTag = null;
-      renderRecordingTagControl();
+      takeRecordingTag();
     }
 
     if (result && result.success === false) {

@@ -196,6 +196,7 @@ test('recording finalization preserves a cleared active tag and resets selection
     reportFailedRecording: (words, details) => failures.push({ words, details }),
   };
   vm.createContext(context);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'takeRecordingTag'), context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'withPlainReason'), context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'transcribeAudio'), context);
   await context.transcribeAudio();
