@@ -470,6 +470,15 @@ test('a drive that goes away during the export is an error, not a list of remove
   assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), []);
 });
 
+const MARK = '~[0-9a-f]{8}~';
+/** The one entry whose name is this, with a mark in place of each `#`. */
+const marked = (files, name) => {
+  const pattern = new RegExp(`^${name.replace(/[.]/g, '\\.').replaceAll('#', MARK)}$`);
+  const found = [...files.keys()].filter((entry) => pattern.test(entry));
+  assert.equal(found.length, 1, `${name}: ${[...files.keys()].join(', ')}`);
+  return found[0];
+};
+
 test('odd file names do not stop the export, and the manifest says what they were', { skip: process.platform === 'win32' }, async (t) => {
   const lib = library(t);
   const audio = lib.write('a\\b.opus', 'odd');
@@ -484,20 +493,35 @@ test('odd file names do not stop the export, and the manifest says what they wer
   lib.write('meetings.json', [{ id: 'a', audioPath: audio, transcriptPath: note }]);
   const { result, files, text, json } = await lib.run();
   assert.equal(result.success, true, result.error);
+  const [oddAudio, oddNote, oddText, bell, end, sub] = ['a_#b.opus', 'a_#b.md', 'a_#b.txt', 'bell_#.opus', 'end_#', 'sub_#folder/c.opus']
+    .map((name) => marked(files, `recordings/${name}`));
   const recordings = [...files.keys()].filter((name) => name.startsWith('recordings/')).sort();
-  assert.deepEqual(recordings, ['recordings/a/b.opus', 'recordings/a_b.md', 'recordings/a_b.opus', 'recordings/a_b.txt', 'recordings/a_b~2.opus',
-    'recordings/bell_.opus', 'recordings/end_', 'recordings/meetings.json', 'recordings/sub_folder/c.opus']);
-  assert.deepEqual(['a_b.opus', 'a_b~2.opus', 'a/b.opus'].map((name) => text(`recordings/${name}`)), ['usual', 'odd', 'in a folder']);
+  assert.deepEqual(recordings, ['recordings/a/b.opus', 'recordings/a_b.opus', 'recordings/meetings.json',
+    oddAudio, oddNote, oddText, bell, end, sub].sort());
+  assert.deepEqual(['recordings/a_b.opus', oddAudio, 'recordings/a/b.opus'].map(text), ['usual', 'odd', 'in a folder']);
+  assert.equal(path.parse(oddAudio).name, path.parse(oddNote).name, 'the files of one recording still belong together');
   const [row] = json('recordings/meetings.json');
-  assert.deepEqual([row.audioPath, row.transcriptPath], ['recordings/a_b~2.opus', 'recordings/a_b.md']);
+  assert.deepEqual([row.audioPath, row.transcriptPath], [oddAudio, oddNote]);
   const sources = Object.fromEntries(json('manifest.json').files.filter((file) => file.sourcePath).map((file) => [file.path, file.sourcePath]));
   assert.deepEqual(sources, {
-    'recordings/a_b.md': 'recordings/a\\b.md',
-    'recordings/a_b~2.opus': 'recordings/a\\b.opus',
-    'recordings/bell_.opus': 'recordings/bell\u0007.opus',
-    'recordings/end_': 'recordings/end\\',
-    'recordings/sub_folder/c.opus': 'recordings/sub\tfolder/c.opus',
+    [oddNote]: 'recordings/a\\b.md',
+    [oddAudio]: 'recordings/a\\b.opus',
+    [bell]: 'recordings/bell\u0007.opus',
+    [end]: 'recordings/end\\',
+    [sub]: 'recordings/sub\tfolder/c.opus',
   });
+});
+
+test('a changed folder name never meets a file or another folder', { skip: process.platform === 'win32' }, async (t) => {
+  const lib = library(t);
+  const names = ['a_b', 'a\\b/x.wav', 'a\\b/deep/y.wav', 'c_d', 'c\u0001d/x.wav', 'c\u0002d/x.wav', 'e_/x.wav', 'e\\'];
+  names.forEach((name) => lib.write(name, name));
+  const { result, files, text, json } = await lib.run();
+  assert.equal(result.success, true, result.error);
+  const place = new Map(json('manifest.json').files.map((file) => [file.sourcePath || file.path, file.path]));
+  for (const name of names) assert.equal(text(place.get(`recordings/${name}`)), name);
+  assert.equal(path.dirname(place.get('recordings/a\\b/x.wav')), path.dirname(path.dirname(place.get('recordings/a\\b/deep/y.wav'))));
+  assert.equal(files.has('recordings/a_b'), true);
 });
 
 test('a file name that is not UTF-8 is named as left out', { skip: process.platform !== 'linux' }, async (t) => {

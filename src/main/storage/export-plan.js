@@ -2,6 +2,7 @@
 
 // What a user-data export holds: the archive entries, and the portable form of settings, meetings and chats.
 
+const crypto = require('crypto');
 const defaultPath = require('path');
 const defaultFs = require('fs');
 const {
@@ -592,6 +593,20 @@ function createExportPlan(context) {
     }
   }
 
+  /**
+   * A ZIP takes no control character, and a backslash would make a folder of its own. A name that has one gets
+   * a mark of its own behind the last of them, made from the name up to there. So it meets no other file or
+   * folder, and the files of one recording keep the same beginning.
+   */
+  function toZipName(name) {
+    // eslint-disable-next-line no-control-regex
+    const [odd] = name.match(/^.*[\x00-\x1f\x7f\\]/s) || [];
+    if (!odd) return name;
+    const mark = crypto.createHash('sha256').update(odd).digest('hex').slice(0, 8);
+    // eslint-disable-next-line no-control-regex
+    return `${odd.replace(/[\x00-\x1f\x7f\\]/g, '_')}~${mark}~${name.slice(odd.length)}`;
+  }
+
   // Collect safe regular files from userData/recordings/
   async function planRecordingFiles(plan) {
     const { items, notes, existingEntryNamesLower, trackEntryName, recordingsDir, portableOpts, entryNameMap, signal } = plan;
@@ -646,9 +661,7 @@ function createExportPlan(context) {
     trackEntryName('manifest.json');
     trackEntryName('chat/threads.json');
 
-    // A ZIP takes no control character, and a backslash would make a folder of its own.
-    // eslint-disable-next-line no-control-regex
-    for (const file of recordingFiles) file.zipName = file.portablePath.replace(/[\x00-\x1f\x7f\\]/g, '_');
+    for (const file of recordingFiles) file.zipName = file.portablePath.split('/').map(toZipName).join('/');
     const isRenamed = (file) => file.zipName !== file.portablePath;
     // The files that can keep their name come first.
     recordingFiles.sort((a, b) => isRenamed(a) - isRenamed(b)
