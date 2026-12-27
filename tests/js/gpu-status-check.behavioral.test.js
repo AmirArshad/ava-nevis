@@ -73,6 +73,8 @@ test('each platform and GPU shows its rows, its badge and its buttons', async ()
     ['Linux with a driver that is too old', linux({ hasGPU: true, gpuName: 'RTX', driverVersion: '470.10' }), 'Driver update needed|disabled', 'RTX detected, but the NVIDIA driver is too old',
       ['GPU detected: RTX|success', 'NVIDIA driver: 470.10 · Update needed|warning'], LINUX_OFF],
     ['Linux with a check that failed', linux({ hasGPU: false, probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'The check of the NVIDIA GPU did not work.', UNCHECKED, LINUX_OFF],
+    ['Linux with a GPU whose driver could not be read', linux({ hasGPU: true, gpuName: 'RTX', probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'RTX detected, but its driver could not be checked.',
+      ['GPU detected: RTX|success', 'NVIDIA driver: Could not check|warning'], LINUX_OFF],
     ['Linux, no driver version', linux({ hasGPU: true, computeCapability: '7.5' }), 'Driver detected|enabled', windows, ['GPU detected: NVIDIA GPU|success', 'NVIDIA driver: Detected|'], LINUX_OFF],
     ['Linux with an old GPU', linux({ hasGPU: true, gpuName: 'GTX', computeCapability: '6.1' }), 'CPU transcription|disabled', 'GTX is older than Turing',
       ['GPU detected: GTX|warning', 'NVIDIA driver: Detected|', 'GPU setup: CPU (int8) transcription|'], LINUX_OFF],
@@ -281,6 +283,21 @@ test('a GPU that could not be read is never called missing, on any part of the p
     assert.deepEqual(calls.slice(-2), ['engine', 'addons']);
     assert.equal(run('homePromptContext').hasNvidiaGpu, true);
     assert.deepEqual([byId('direct-gpu-guidance').hidden, byId('direct-gpu-recheck-btn').disabled], [true, false]);
+  }
+});
+
+test('a GPU with a name and a driver that could not be read offers Re-check and promises no feature', async () => {
+  const checkGPU = { hasGPU: true, gpuName: 'RTX', probeError: 'nvidia-smi timed out.' };
+  const { page, byId, run } = open({ getArch: 'x64', ...linux(checkGPU) }, { quiet: false });
+  byId('direct-gpu-recheck-btn').hidden = true;
+  await page.checkGPUStatus();
+  assert.equal(run('homePromptContext').hasNvidiaGpu, true);
+  assert.equal(byId('direct-gpu-guidance-title').textContent, 'Could not check the NVIDIA driver');
+  assert.equal(byId('direct-gpu-guidance-body').textContent, 'nvidia-smi timed out. Select Re-check to try again.');
+  assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
+  for (const backend of ['parakeet', 'speakrs', 'summary']) {
+    const guidance = page.gpuStatusHelpers.buildBackendGpuGuidance({ backend, platform: 'linux', gpuInfo: checkGPU });
+    assert.equal(guidance.title, 'Could not check the NVIDIA driver', backend);
   }
 });
 

@@ -858,8 +858,8 @@ function createGpuRuntimeService(deps) {
       driverVersion: status?.driverVersion || null,
       computeCapability: status?.computeCapability || null,
       statusCode: status?.statusCode || null,
-      // No nvidia-smi means no driver, which is an answer. Any other failure is not.
-      ...(!hasGPU && status?.statusCode === 'probeError' && !status.driverMissing ? { probeError: status.error } : {}),
+      // Without a GPU name, no nvidia-smi means no driver, which is an answer. The name alone tells nothing about the driver.
+      ...(status?.statusCode === 'probeError' && (hasGPU || !status.driverMissing) ? { probeError: status.error } : {}),
     };
   }
 

@@ -366,7 +366,7 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
     gpuRow4, installBtn, uninstallBtn, gpuActions,
   } = elements;
   const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
-  const isUnchecked = Boolean(!hasGpu && gpuInfo && gpuInfo.probeError);
+  const isUnchecked = Boolean(gpuInfo && gpuInfo.probeError);
   const legacyRuntime = shouldShowGpuUninstallButton(platform, cudaInfo);
   const unsupportedCopy = getUnsupportedGpuSettingsCopy(platform);
   const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
@@ -381,7 +381,7 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
       : '');
 
   const isDriverTooOld = Boolean(directGuidance && directGuidance.statusLabel === 'Driver update needed');
-  gpuDescription.textContent = hasGpu && !isPreTuring && !isDriverTooOld
+  gpuDescription.textContent = hasGpu && !isPreTuring && !isDriverTooOld && !isUnchecked
     ? getLinuxCudaSettingsDescription()
     : ((directGuidance && directGuidance.description) || unsupportedCopy.description);
 
@@ -392,10 +392,12 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
   gpuValue1.className = hasGpu && !isPreTuring ? 'info-value success' : 'info-value warning';
 
   gpuLabel2.textContent = 'NVIDIA driver';
-  gpuValue2.textContent = hasGpu
-    ? `${linuxDriverVersion || 'Detected'}${isDriverTooOld ? ' · Update needed' : ''}`
-    : (isUnchecked ? 'Could not check' : 'Not detected');
-  gpuValue2.className = hasGpu && !isDriverTooOld ? 'info-value' : 'info-value warning';
+  if (isUnchecked) {
+    gpuValue2.textContent = 'Could not check';
+  } else {
+    gpuValue2.textContent = hasGpu ? `${linuxDriverVersion || 'Detected'}${isDriverTooOld ? ' · Update needed' : ''}` : 'Not detected';
+  }
+  gpuValue2.className = hasGpu && !isDriverTooOld && !isUnchecked ? 'info-value' : 'info-value warning';
 
   gpuLabel3.textContent = 'GPU setup';
   if (legacyRuntime) {
@@ -421,7 +423,7 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
 
   statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
     || (hasGpu && !isPreTuring ? 'Driver detected' : unsupportedCopy.statusLabel);
-  statusBadge.classList.add(hasGpu && !isPreTuring && !isDriverTooOld ? 'enabled' : 'disabled');
+  statusBadge.classList.add(hasGpu && !isPreTuring && !isDriverTooOld && !isUnchecked ? 'enabled' : 'disabled');
   installBtn.style.display = 'none';
   installBtn.disabled = true;
   uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';

@@ -648,11 +648,11 @@
     };
   }
 
-  /** A check that failed is not the same as a computer without an NVIDIA GPU. Returns null for any answer. */
+  /** A check that failed is not the same as a computer without an NVIDIA GPU or driver. Returns null for any answer. */
   function buildUncheckedGpuGuidance(gpuInfo) {
-    if (!gpuInfo || gpuInfo.hasGPU || !gpuInfo.probeError) return null;
+    if (!gpuInfo || !gpuInfo.probeError) return null;
     return {
-      title: 'Could not check the NVIDIA GPU',
+      title: `Could not check the NVIDIA ${gpuInfo.hasGPU ? 'driver' : 'GPU'}`,
       message: `${gpuInfo.probeError} Select Re-check in Settings > GPU Acceleration.`,
       missingComponent: null,
       links: [],

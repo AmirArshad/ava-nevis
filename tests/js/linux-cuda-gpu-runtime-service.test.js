@@ -572,7 +572,8 @@ test('Linux check-gpu uses /proc NVIDIA when nvidia-smi is missing, and install/
       const gpuInfo = await service.checkNvidiaGpuAvailability();
       assert.equal(gpuInfo.hasGPU, true);
       assert.match(gpuInfo.gpuName, /RTX 3060/);
-      assert.equal('probeError' in gpuInfo, false);
+      // The name says nothing about the driver.
+      assert.equal(gpuInfo.probeError, 'nvidia-smi was not found.');
       assert.equal(spawnCalls.some((call) => call.args.some((item) => String(item).includes('nvidia-smi'))), false);
 
       // H-7: AvaNevis installs no CUDA runtime on Linux; both channels reject
@@ -754,7 +755,7 @@ test('Linux Summaries & Chat CUDA 13 gate is separate from the managed CUDA 12 r
   }
 });
 
-test('Linux check-gpu never blocks the app, sends what the page needs, and tells a failed check from no GPU', async () => {
+test('Linux check-gpu never blocks the app, sends what the page needs, and tells a failed check from no GPU', async (t) => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const noProc = { ...fs, readdirSync: (target, ...rest) => {
       if (String(target).startsWith('/proc/')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
@@ -779,5 +780,13 @@ test('Linux check-gpu never blocks the app, sends what the page needs, and tells
         cleanup();
       }
     }
+    const { service, cleanup } = createLinuxGpuService({
+      fs: wrapFsWithProcNvidia(fs, 'NVIDIA GeForce RTX 3060'),
+      probeLinuxSummaryCuda: async () => status('probeError', { error: 'nvidia-smi timed out.' }),
+    });
+    t.after(cleanup);
+    const named = await service.checkNvidiaGpuAvailability();
+    assert.deepEqual([named.hasGPU, named.driverVersion, named.probeError], [true, null, 'nvidia-smi timed out.']);
+    assert.match(named.gpuName, /RTX 3060/);
   });
 });

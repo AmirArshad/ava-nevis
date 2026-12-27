@@ -142,12 +142,12 @@
     return fallbackVersion;
   }
 
-  /** For an NVIDIA GPU that could not be read. That is not the same as a computer without one. */
-  function buildUncheckedGpuGuidance(probeError) {
+  /** For an NVIDIA GPU, or the driver of a known one, that could not be read. That is not the same as none. */
+  function buildUncheckedGpuGuidance(probeError, gpuName = '') {
     return {
-      description: 'The check of the NVIDIA GPU did not work. Recording and CPU (int8) transcription do not need one.',
+      description: `${gpuName ? `${gpuName} detected, but its driver could not be checked.` : 'The check of the NVIDIA GPU did not work.'} Recording and CPU (int8) transcription do not need one.`,
       statusLabel: 'Could not check',
-      guidanceTitle: 'Could not check the NVIDIA GPU',
+      guidanceTitle: `Could not check the NVIDIA ${gpuName ? 'driver' : 'GPU'}`,
       guidanceBody: `${probeError} Select Re-check to try again.`,
       links: [],
       canRecheck: true,
@@ -259,7 +259,7 @@
       const computeCap = (gpuInfo && gpuInfo.computeCapability) || null;
       const isUnsupportedGpu = hasGpu && computeCap != null && computeCap !== '' && Number(computeCap) < 7.5;
 
-      if (!hasGpu && gpuInfo && gpuInfo.probeError) return buildUncheckedGpuGuidance(gpuInfo.probeError);
+      if (gpuInfo && gpuInfo.probeError) return buildUncheckedGpuGuidance(gpuInfo.probeError, hasGpu ? gpuName : '');
 
       if (!hasGpu) {
         const unsupported = getUnsupportedGpuSettingsCopy('linux');
