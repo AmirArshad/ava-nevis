@@ -16,7 +16,6 @@ const {
   MSIX_TEST_IDENTITY,
   OTHER_ARCHIVE,
   STORE_DISTRIBUTION_MARKER,
-  STORE_PARAKEET_LAUNCHER_FILES,
   UNQUALIFIED_ASSET_CONFLICTS,
   ZIP_ARCHIVE,
   assertNoForbiddenNvidiaPayload,
@@ -52,7 +51,7 @@ const {
   findWindowsPythonTrimViolations,
   matchWindowsPythonPrunablePath,
 } = require('../build/windows-python-trim');
-const { matchStoreParakeetPrunablePath } = require('../build/store-parakeet-trim');
+const { STORE_PARAKEET_LAUNCHER_FILES, matchStoreParakeetPrunablePath } = require('../build/store-parakeet-trim');
 const { findMissingStoreLicenceTexts } = require('../build/store-licence-texts');
 const {
   describePackagedAppCodeProblems,

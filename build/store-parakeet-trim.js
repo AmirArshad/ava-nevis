@@ -69,7 +69,12 @@ function findStoreParakeetTrimViolations(parakeetDir) {
   return findPrunableViolations(parakeetDir, STORE_PARAKEET_PRUNE_RULES);
 }
 
+// Copied beside each other into resources/python/parakeet, with a python314._pth of its own.
+const STORE_PARAKEET_LAUNCHER_FILES = Object.freeze(['python.exe', 'python314.dll', 'python3.dll', 'msvcp140.dll',
+  'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']);
+
 module.exports = {
+  STORE_PARAKEET_LAUNCHER_FILES,
   STORE_PARAKEET_PRUNE_RULES,
   findStoreParakeetTrimViolations,
   matchStoreParakeetPrunablePath,

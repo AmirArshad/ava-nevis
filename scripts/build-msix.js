@@ -19,6 +19,7 @@ const { readStoreLlamaCudaMajor } = require('../src/main-process/store-llama-cud
 // Decision S1-A: the Store MSIX bundles only the CUDA 13.5 llama.cpp build.
 const STORE_LLAMA_CUDA_MAJOR = 13;
 const {
+  STORE_PARAKEET_LAUNCHER_FILES,
   findStoreParakeetTrimViolations,
   trimStoreParakeetRuntime,
 } = require('../build/store-parakeet-trim');
@@ -75,9 +76,6 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const ALLOWED_PNG_CHUNKS = new Set(['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND']);
 const ZIP_ARCHIVE = /\.(?:zip|whl|jar|egg|npz)$/i;
 const OTHER_ARCHIVE = /\.(?:asar|7z|rar|tar|tgz|txz|msix|appx|cab|msi)(?:\.(?:gz|xz|bz2|zst))?$/i;
-// Copied beside each other into resources/python/parakeet, with a python314._pth of its own.
-const STORE_PARAKEET_LAUNCHER_FILES = Object.freeze(['python.exe', 'python314.dll', 'python3.dll', 'msvcp140.dll',
-  'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']);
 
 // Matches app-builder-lib AppxTarget asset stems (StoreLogo, Square44x44Logo,
 // Square150x150Logo, Wide310x150Logo, SmallTile, LargeTile, SplashScreen) using
@@ -1533,7 +1531,6 @@ module.exports = {
   MSIX_TEST_IDENTITY,
   OTHER_ARCHIVE,
   PACKAGE_JSON_PATH,
-  STORE_PARAKEET_LAUNCHER_FILES,
   STORE_DISTRIBUTION_MARKER,
   UNQUALIFIED_ASSET_CONFLICTS,
   ZIP_ARCHIVE,

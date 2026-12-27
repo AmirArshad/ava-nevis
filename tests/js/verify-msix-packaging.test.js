@@ -15,10 +15,10 @@ const {
   DEFAULT_APPX_ASSETS_DIR,
   MSIX_REQUIRED_ASSETS,
   MSIX_TEST_IDENTITY,
-  STORE_PARAKEET_LAUNCHER_FILES,
   stageStoreRuntimes,
   writeStoreDistributionModeFile,
 } = require('../../scripts/build-msix');
+const { STORE_PARAKEET_LAUNCHER_FILES } = require('../../build/store-parakeet-trim');
 const {
   runMsixVerify,
   verifyAppxManifestXml,
