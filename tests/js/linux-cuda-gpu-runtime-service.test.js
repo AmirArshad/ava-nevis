@@ -821,3 +821,59 @@ test('Linux check-gpu never blocks the app, sends what the page needs, and tells
     assert.match(named.gpuName, /RTX 3060/);
   });
 });
+
+test('no GPU channel answers a page that is not the app', async () => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const own = { sender: { id: 'app' } };
+    const { service, renamed, spawnCalls, cleanup } = createLinuxGpuService({
+      assertTrustedRendererSender: (event) => { if (event !== own) throw new Error('Untrusted sender'); },
+    });
+    try {
+      const handlers = {};
+      service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+      assert.deepEqual(Object.keys(handlers).sort(), [
+        'check-cuda', 'check-gpu', 'ensure-compatible-gpu-runtime', 'install-gpu', 'recheck-system-cuda', 'uninstall-gpu',
+      ]);
+      for (const [channel, handler] of Object.entries(handlers)) {
+        await assert.rejects(async () => handler({ sender: { id: 'other' } }), /Untrusted sender/, channel);
+      }
+      assert.deepEqual([renamed, spawnCalls], [[], []]);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+test('a second uninstall during the first is refused', async () => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const { service, renamed, cleanup } = createLinuxGpuService();
+    try {
+      const handlers = {};
+      service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+      const first = handlers['uninstall-gpu']({ sender: {} });
+      await assert.rejects(handlers['uninstall-gpu']({ sender: {} }), { code: 'GPU_RUNTIME_ACTION_BUSY' });
+      assert.equal((await first).success, true);
+      assert.equal(renamed.length, 1);
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+test('an old runtime that cannot be deleted after its rename is reported and does not come back', async () => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const { service, userData, cleanup } = createLinuxGpuService({
+      fs: { ...fs, promises: { ...fs.promises, rm: async () => { throw Object.assign(new Error('in use'), { code: 'EBUSY' }); } } },
+    });
+    try {
+      const handlers = {};
+      service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+      await assert.rejects(handlers['uninstall-gpu']({ sender: {} }), { code: 'EBUSY' });
+      assert.equal(fs.existsSync(getManagedLinuxCudaRuntimeTarget(userData)), false);
+      // The next one finds nothing to remove and is not blocked by the failed one.
+      assert.deepEqual(await handlers['uninstall-gpu']({ sender: {} }), { success: true });
+    } finally {
+      cleanup();
+    }
+  });
+});

@@ -90,6 +90,16 @@ test('a scan that never ends is given up, and the next question starts a new one
   assert.equal(scans, 2);
 });
 
+test('a scan that ends without an answer is an error and not a wait', async (t) => {
+  const { root } = makeHost(t);
+  const workerPath = path.join(root, 'worker.js');
+  fs.writeFileSync(workerPath, 'process.exit(3);');
+  await assert.rejects(
+    detectSystemCudaInWorker({ platform: 'win32', env: {}, workerPath, timeoutMs: 20000 }),
+    /exited before returning a result \(3\)/,
+  );
+});
+
 test('Re-check during a scan gets an answer that was read after it, shared by everybody who asks', async () => {
   const scans = [];
   const service = makeService(() => new Promise((resolve, reject) => scans.push({ resolve, reject })));
