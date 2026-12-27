@@ -458,7 +458,7 @@ def test_mic_plus_desktop_stop_success(tmp_path, monkeypatch, capsys):
 
     assert recorder.start_recording() is True
     assert _wait_until(lambda: recorder._mic_spool is not None and recorder._mic_spool.written_frames > 0)
-    assert _wait_until(lambda: recorder._desktop_spool_accepted_any)
+    assert _wait_until(lambda: recorder._desktop_spool.written_frames > 0)
     capture_dir = Path(str(tmp_path / "recording.wav")).with_name("recording.capture")
     assert capture_dir.is_dir()
     assert list(capture_dir.glob("mic_*.pcm.part"))
