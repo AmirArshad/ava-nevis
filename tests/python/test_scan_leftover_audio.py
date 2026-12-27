@@ -148,3 +148,45 @@ def test_a_finished_wav_is_never_written_over_by_raw_audio(folder):
     scan_twice(folder)
     assert finished.read_bytes() == wav_bytes(2, level=7)
     assert not raw.exists(), "the finished file is as long"
+
+
+# --- Which finished file is good enough to let the raw audio go -------------------------------------
+
+
+@pytest.mark.parametrize("ending", ["_temp.wav", ".temp.wav", ".pcm.tmp"])
+def test_a_file_that_a_person_named_like_raw_audio_stays(folder, ending):
+    mine, other = wav_bytes(3, level=5), wav_bytes(3, level=9)
+    (folder / "interview.wav").write_bytes(mine)
+    (folder / f"interview{ending}").write_bytes(other)
+    scan_twice(folder)
+    assert (folder / "interview.wav").read_bytes() == mine
+    assert (folder / f"interview{ending}").read_bytes() == other
+
+
+def cut_wav() -> bytes:
+    """What a copy leaves that broke off: the start still says that it is 10 seconds long."""
+    return wav_bytes(10)[:4000]
+
+
+@pytest.mark.parametrize("ending", ["_temp.wav", ".pcm.tmp"])
+@pytest.mark.parametrize(("name", "finished"), [
+    (f"{STEM}.opus", b""), (f"{STEM}.wav", b""), (f"{STEM}.opus", b"OggS cut off"),
+    (f"{STEM}.wav", cut_wav()), (f"{STEM}.wav", wav_bytes(4)),
+], ids=["empty opus", "empty wav", "cut opus", "cut wav", "shorter wav"])
+def test_raw_audio_stays_beside_a_finished_file_that_does_not_hold_it(folder, name, finished, ending):
+    raw = folder / f"{STEM}{ending}"
+    raw.write_bytes(wav_bytes(10))
+    (folder / name).write_bytes(finished)
+    scan_twice(folder)
+    assert raw.read_bytes() == wav_bytes(10)
+    assert (folder / name).read_bytes() == finished
+
+
+@pytest.mark.parametrize("ending", ["_temp.wav", ".temp.wav", ".pcm.tmp"])
+@pytest.mark.parametrize("raw_bytes", [wav_bytes(10), b"RIFF" + b"\1" * 5000], ids=["same length", "no length"])
+def test_raw_audio_goes_when_the_finished_recording_is_whole(folder, ending, raw_bytes):
+    raw = folder / f"{STEM}{ending}"
+    raw.write_bytes(raw_bytes)
+    (folder / f"{STEM}.wav").write_bytes(wav_bytes(10))
+    assert scan_twice(folder) == [f"{STEM}.wav"]
+    assert not raw.exists()

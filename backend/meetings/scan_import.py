@@ -28,7 +28,7 @@ from .capture_folders import (
     remove_emptied_capture_folder,
 )
 from .recently_deleted_io import copy_file_durable, same_bytes
-from .recording_file_names import is_also_named
+from .recording_file_names import is_also_named, is_app_stem
 
 
 @dataclass(frozen=True)
@@ -272,6 +272,8 @@ _RECOVERY_STAGING_SUFFIXES = (".recovering.opus", ".recovering.wav")
 
 # RIFF/WAVE header is 44 bytes. Keep aligned with audio.recorder_temp_paths.
 _MIN_RECOVERABLE_PCM_BYTES = 44
+# How much shorter than its raw audio a finished file may be, as when a recording is saved.
+_LENGTH_SLACK_SECONDS = 0.1
 
 
 def recording_stem_from_audio_path(path: Path) -> str:
@@ -459,6 +461,31 @@ def _temp_byte_size(path: Path) -> int:
         return -1
 
 
+def _whole_length(audio_file: Path) -> Optional[float]:
+    """The length in seconds, or None when it cannot be read or the file ends before it."""
+    length = probe_audio_duration_from_file(audio_file)
+    if length is None or audio_file.suffix.lower() != ".wav":
+        return length
+    try:
+        with wave.open(str(audio_file), "rb") as wav_file:
+            sound = wav_file.getnframes() * wav_file.getnchannels() * wav_file.getsampwidth()
+        return length if audio_file.stat().st_size >= sound else None
+    except (OSError, EOFError, wave.Error, ValueError):
+        return None
+
+
+def _finished_audio_holds(stem: str, temp_path: Path, finished: Iterable[Path]) -> bool:
+    """Whether raw audio may go because the finished recording has it all.
+
+    Only the recorder's own names count: a person can have ``interview.wav`` and ``interview_temp.wav``.
+    """
+    if not is_app_stem(stem):
+        return False
+    raw_length = _probe_wav_duration(temp_path) or 0.0
+    lengths = [_whole_length(path) for path in finished if path.exists()]
+    return any(length is not None and length >= raw_length - _LENGTH_SLACK_SECONDS for length in lengths)
+
+
 def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
     """
     Recover orphaned recorder temps into scannable WAVs, or delete stale temps.
@@ -466,6 +493,8 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
     Decision:
     - If a final ``.opus`` / ``.wav`` already exists for the same recording stem,
       delete the temp (cleanup after a successful compress that could not unlink).
+      Only for a name that the recorder gives, and only when the final file is whole and
+      not shorter. In any other case both files stay.
     - If the temp is truncated (≤ WAV header size), delete it — do not import junk.
     - Otherwise promote the temp to ``{stem}.wav`` so the next scan can import
       a kill-mid-compress recording instead of leaving it orphaned.
@@ -490,6 +519,10 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
         final_opus = recordings_dir / f"{stem}.opus"
         final_wav = recordings_dir / f"{stem}.wav"
         if final_opus.exists() or final_wav.exists():
+            if not _finished_audio_holds(stem, temp_path, (final_opus, final_wav)):
+                skipped += 1
+                print(f"Kept {temp_path.name}: the file beside it does not surely hold its audio", file=sys.stderr)
+                continue
             try:
                 temp_path.unlink()
                 cleaned += 1

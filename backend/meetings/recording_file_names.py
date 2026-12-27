@@ -49,6 +49,11 @@ _UNFINISHED_WRITES = re.compile(
 _UNFINISHED_LONG_NOTE = re.compile(r"\.note-([0-9a-f]{16})\.[0-9a-f]{8}\.tmp")
 
 
+def is_app_stem(stem: str) -> bool:
+    """Whether an import or the recorder gives such a name, not a person."""
+    return bool(_APP_STEM.fullmatch(stem))
+
+
 def file_name_of(raw_path: str) -> str:
     """The last part of a stored path. It can come from another system."""
     if os.name != "nt" and raw_path.startswith("/"):
@@ -86,7 +91,7 @@ def kind_by_name(name: str, stem: str) -> Optional[str]:
         return "unfinished audio"
     if _is_unfinished_long_note(name, stem):
         return "unfinished write"
-    if not _APP_STEM.fullmatch(stem):
+    if not is_app_stem(stem):
         return None
     if rest is not None:
         return next((kind for kind, pattern in _SIDE_FILES if pattern.fullmatch(rest)), None)

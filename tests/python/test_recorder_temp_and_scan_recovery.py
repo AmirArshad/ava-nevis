@@ -30,6 +30,7 @@ from meetings.scan_import import (  # noqa: E402
     scan_recovery_guard,
     select_scannable_audio_files,
 )
+from test_meeting_manager import _build_minimal_ogg_opus_bytes  # noqa: E402
 
 
 def _valid_temp_bytes() -> bytes:
@@ -145,7 +146,7 @@ class ScanImportTempRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)
             stem = "recording_2026-01-01T12-00-00"
-            (recordings_dir / f"{stem}.opus").write_bytes(b"opus")
+            (recordings_dir / f"{stem}.opus").write_bytes(_build_minimal_ogg_opus_bytes(duration_seconds=2))
             temp_pcm = recordings_dir / f"{stem}.pcm.tmp"
             temp_pcm.write_bytes(_valid_temp_bytes())
             result = recover_or_cleanup_recorder_temps(recordings_dir)
