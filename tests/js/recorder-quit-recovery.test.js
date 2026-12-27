@@ -512,6 +512,43 @@ test('a transcript that is already there stays when a recording that ended by it
   assert.equal(fs.readFileSync(transcript, 'utf8'), 'the words of the user');
 });
 
+for (const links of [true, false]) {
+  test(`a transcript that arrives while the note is written stays, on a disk ${links ? 'with' : 'without'} links`, async (t) => {
+    let transcript;
+    const h = createStartHarness(t, {
+      overrides: {
+        fs: {
+          ...fs,
+          promises: {
+            ...fs.promises,
+            writeFile: async (filePath, text) => {
+              fs.writeFileSync(filePath, text);
+              fs.writeFileSync(transcript, 'the words of the user');
+            },
+            link: async (...args) => {
+              if (!links) throw Object.assign(new Error('ENOTSUP: operation not supported, link'), { code: 'ENOTSUP' });
+              fs.linkSync(...args);
+            },
+            // Done when flush() returns, however slow the disk is.
+            access: async (...args) => fs.accessSync(...args),
+            rename: async (...args) => fs.renameSync(...args),
+            rm: async (...args) => fs.rmSync(...args),
+          },
+        },
+      },
+    });
+    await h.record();
+    const audioPath = h.audioFile('kept.opus');
+    transcript = audioPath.replace(/\.opus$/, '.md');
+    await h.write({ success: true, outputPath: audioPath, duration: 12, endReason: 'desktop_lost' });
+    await h.close(0);
+    await flush();
+    assert.equal(fs.readFileSync(transcript, 'utf8'), 'the words of the user');
+    assert.deepEqual(h.meetings.map((meeting) => meeting.transcriptPath), [transcript]);
+    assert.deepEqual(fs.readdirSync(h.recordingsDir).sort(), ['kept.md', 'kept.opus']);
+  });
+}
+
 for (const saved of [true, false]) {
   test(`a quit ${saved ? 'that saved its recording' : 'without a saved recording'} waits for the AI work before it closes`, async (t) => {
     let finishWork;

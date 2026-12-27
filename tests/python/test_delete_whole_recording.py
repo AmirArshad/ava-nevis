@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from backend.meeting_manager import MeetingManager
+from meetings import recording_file_names as file_names
 from meetings.owned_files import owned_files
 from meetings.recently_deleted import settle_recently_deleted
 
@@ -499,3 +500,13 @@ def test_a_file_that_is_open_undoes_the_delete(folder, monkeypatch, name):
     assert contents(folder) == before
     assert stored(folder) == []
     assert scan(folder) == [ID, OTHER_ID]
+
+
+@pytest.mark.parametrize("stem, number", [("n" * 252, "e4bd1aa0a8ed282e"), ("\u4f1a" * 84, "3098d0738b807329")])
+def test_an_unfinished_note_of_a_very_long_name_belongs_to_its_recording_only(stem, number):
+    """The app writes this name when there is no room for the stem (transcript-note.test.js has the same numbers)."""
+    name = f".note-{number}.0a1b2c3d.tmp"
+    assert file_names.kind_by_name(name, stem) == "unfinished write"
+    assert file_names.respell(name, stem) == name
+    assert file_names.kind_by_name(name, stem[:-1]) is None
+    assert file_names.kind_by_name(f"{name}.md", stem) is None

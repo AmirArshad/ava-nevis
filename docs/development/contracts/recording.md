@@ -234,7 +234,9 @@ if that also fails, main sends `recording-failed` with `RECORDING_HISTORY_SAVE_F
 and the renderer scans.
 
 **The note beside a recording** gets its name only once it is whole (`transcript-note.js`), so a full disk leaves
-no empty one. A scan takes an empty `.md` for a recording that waits for its transcript, not for a finished one:
+no empty one. The note of a recording that ended without a Stop, or in a quit, never replaces a file with its name,
+also not a transcript that arrives while the note is written. On a disk without links, one last look before the
+rename has to do. A scan takes an empty `.md` for a recording that waits for its transcript, not for a finished one:
 older versions could leave such a file.
 
 **A quit that was cancelled can be repeated.** After "Keep App Open" the app waits without a limit for a

@@ -53,7 +53,7 @@ function createRecoveredRecordings(context) {
         '',
       ].join('\n');
 
-      await writeTranscriptNote(fs, transcriptPath, transcriptContent);
+      await writeTranscriptNote(fs, transcriptPath, transcriptContent, { keepExisting: true });
     }
 
     const selection = recordingInfo.transcriptionSelection;

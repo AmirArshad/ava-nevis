@@ -7,6 +7,7 @@ with the stem": ``meeting_1`` has nothing to do with ``meeting_10``, and a user 
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -43,6 +44,8 @@ _UNFINISHED_WRITES = re.compile(
     rf"|{_SUMMARY}(?:\.tmp)?\.(?:\d+\.\d+\.tmp|bak)",
     re.IGNORECASE,
 )
+# The same for a transcript note whose name has no room for more. The recording is in it as a number.
+_UNFINISHED_LONG_NOTE = re.compile(r"\.note-([0-9a-f]{16})\.[0-9a-f]{8}\.tmp")
 
 
 def file_name_of(raw_path: str) -> str:
@@ -66,6 +69,11 @@ def _after(name: str, stem: str) -> Optional[str]:
     return name[len(stem):] if stem and name[:len(stem)].casefold() == stem.casefold() else None
 
 
+def _is_unfinished_long_note(name: str, stem: str) -> bool:
+    match = _UNFINISHED_LONG_NOTE.fullmatch(name)
+    return bool(match) and match.group(1) == hashlib.sha256(stem.encode("utf-8", "replace")).hexdigest()[:16]
+
+
 def kind_by_name(name: str, stem: str) -> Optional[str]:
     """What the file is to the recording with this stem, or None. Upper and lower case are the caller's to compare."""
     rest = _after(name, stem)
@@ -73,6 +81,8 @@ def kind_by_name(name: str, stem: str) -> Optional[str]:
         return "audio"
     if rest is not None and rest.lower() in UNFINISHED_AUDIO_SUFFIXES:
         return "unfinished audio"
+    if _is_unfinished_long_note(name, stem):
+        return "unfinished write"
     if not _APP_STEM.fullmatch(stem):
         return None
     if rest is not None:
@@ -83,6 +93,8 @@ def kind_by_name(name: str, stem: str) -> Optional[str]:
 
 def respell(name: str, stem: str) -> str:
     """The name with the stem as the recording has it."""
+    if _is_unfinished_long_note(name, stem):
+        return name
     lead = "." if _after(name, stem) is None else ""
     return f"{lead}{stem}{name[len(lead) + len(stem):]}"
 
