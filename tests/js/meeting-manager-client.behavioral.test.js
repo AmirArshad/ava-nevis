@@ -6,6 +6,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const { createMeetingManagerClient } = require('../../src/main/meeting-manager-client');
+const { until } = require('./library-client-helpers');
 const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
 
 test('add-meeting forwards resolved transcription runtime metadata', async () => {
@@ -208,7 +209,7 @@ async function checkDelayedScanHandoff(rejectHandoff) {
   const outcome = rejectHandoff ? assert.rejects(scanPromise, /request staging failed/) : scanPromise;
   // Observe rejection even if the scanner incorrectly times out before staging settles.
   void outcome.catch(() => {});
-  await Promise.resolve();
+  await until(() => proc.listenerCount('close') > 0);
   proc.stdout.emit('data', Buffer.from('{"scanned":1,"added":1,"skipped":0}'));
   proc.emit('close', 0);
   await handoffStarted;
@@ -289,6 +290,7 @@ test('scan-recordings exposes in-progress state until the scanner closes', async
 
   const scanPromise = handlers['scan-recordings']();
   assert.equal(client.isRecordingsScanInProgress(), true);
+  await until(() => proc.listenerCount('close') > 0);
   proc.stdout.emit('data', Buffer.from('{"scanned":0,"added":0,"skipped":0}'));
   proc.emit('close', 0);
   await scanPromise;

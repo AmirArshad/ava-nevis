@@ -12,7 +12,7 @@ const { createLibraryActions } = require('../../src/main/meetings/library-action
 const { createHistorySearchService } = require('../../src/main/history-search-service');
 const { createQuitDrain } = require('../../src/main/quit-drain');
 const { resolveBeforeQuitAction } = require('../../src/main-process-helpers');
-const { openLibrary, settle } = require('./library-client-helpers');
+const { openLibrary, settle, until } = require('./library-client-helpers');
 
 const TOKEN = 'abcdefgh1234';
 const GONE = { success: true, deleted: [TOKEN], missing: [], failed: [], filesLeft: 0 };
@@ -126,7 +126,7 @@ test('a scan waits for a change, and does not run once a recording has started m
   assert.deepEqual(commands(), ['delete']);
   await runs[0].end({ deleted: true });
   await change.done;
-  await settle();
+  await until(() => runs.length > 1);
   assert.deepEqual(commands(), ['delete', 'scan']);
   await runs[1].end({ added: 0 });
   await scanned;

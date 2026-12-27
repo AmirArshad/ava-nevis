@@ -8,6 +8,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const { createMeetingManagerClient } = require('../../src/main/meeting-manager-client');
+const { until } = require('./library-client-helpers');
 
 const REPLY = {
   folderUnreadable: false, damagedList: null, missingAudio: [], keptInDoubt: null, leftOut: [],
@@ -68,8 +69,9 @@ test('a failed scan is told until a scan succeeds, and a refused one is no failu
   let busy = false;
   const { client, runs, ask } = open({ isRecorderBusy: () => busy });
   const scan = async (code) => {
+    const before = runs.length;
     const scanned = client.scanRecordings();
-    await tick();
+    await until(() => runs.length > before);
     void runs.at(-1).end({ added: 0 }, code);
     return scanned;
   };

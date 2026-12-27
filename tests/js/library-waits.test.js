@@ -14,7 +14,7 @@ const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-m
 const { createLibraryActions } = require('../../src/main/meetings/library-actions');
 const { createQueueJobs } = require('../../src/main/transcription/queue-jobs');
 const { runWallClockComputeAction } = require('../../src/main-process-helpers');
-const { openLibrary, settle } = require('./library-client-helpers');
+const { openLibrary, settle, until } = require('./library-client-helpers');
 
 const TOKEN = 'abcdefgh1234';
 const RESTORED = { success: true, token: TOKEN, meetingId: 'm1', idChanged: false, filesRenamed: false, title: 'A' };
@@ -150,17 +150,12 @@ function onDisks(t, other, deps = {}) {
   return library;
 }
 
-const wait = () => new Promise((resolve) => { setTimeout(resolve, 20); });
-
 test('a scan lets Python finish a cut-off delete first, with the long limit', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const library = onDisks(t, true);
   library.addEntries(TOKEN);
   const scan = library.ask('scan-recordings');
-  for (let turn = 0; turn < 500 && library.runs.length === 0; turn += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await settle();
-  }
+  await until(() => library.runs.length > 0);
   assert.deepEqual(library.commands(), ['settle-recently-deleted']);
   t.mock.timers.tick(5 * 60_000);
   await settle();
@@ -177,7 +172,7 @@ test('a scan goes on when the cut-off delete could not be settled', async (t) =>
   const library = onDisks(t, true);
   library.addEntries(TOKEN);
   const scan = library.ask('scan-recordings');
-  await wait();
+  await until(() => library.runs.length > 0);
   await library.runs[0].end('', 1, 'in use');
   assert.deepEqual(library.commands(), ['settle-recently-deleted', 'scan']);
   await library.runs[1].end({ added: 0 });
@@ -191,7 +186,7 @@ test('no extra run on one disk, or when nothing is in Recently Deleted', async (
     if (entries.length) library.addEntries(...entries);
     const scan = library.ask('scan-recordings');
     // eslint-disable-next-line no-await-in-loop
-    await wait();
+    await until(() => library.runs.length > 0);
     assert.deepEqual(library.commands(), ['scan']);
     // eslint-disable-next-line no-await-in-loop
     await library.runs[0].end({ added: 0 });
@@ -215,10 +210,7 @@ for (const call of ['readdir', 'stat']) {
     library.addEntries(TOKEN);
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const scan = library.ask('scan-recordings');
-    for (let turn = 0; turn < 500 && !asked; turn += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      await settle();
-    }
+    await until(() => asked);
     assert.deepEqual(library.commands(), []);
     t.mock.timers.tick(10_000);
     await settle();
@@ -237,7 +229,7 @@ test('a save after Stop also waits while the cut-off delete is settled', async (
   const library = onDisks(t, true);
   library.addEntries(TOKEN);
   const scan = library.ask('scan-recordings');
-  await wait();
+  await until(() => library.runs.length > 0);
   const added = library.client.addMeetingToHistory(ADD);
   await settle();
   assert.deepEqual(library.commands(), ['settle-recently-deleted']);

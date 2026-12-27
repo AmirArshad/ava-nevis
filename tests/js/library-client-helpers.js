@@ -12,6 +12,16 @@ const { createMeetingManagerClient } = require('../../src/main/meeting-manager-c
 const PAGE = { trusted: true };
 const settle = () => new Promise((resolve) => { setImmediate(() => setImmediate(resolve)); });
 
+/** Until `isThere` holds, such as a run that starts after the disk was asked. Fails when it never does. */
+async function until(isThere) {
+  for (let turn = 0; turn < 1000; turn += 1) {
+    if (isThere()) return;
+    // eslint-disable-next-line no-await-in-loop
+    await settle();
+  }
+  throw new Error('It did not happen in time');
+}
+
 /** `deps` go to the client. `runs` holds every Python run: its command, its arguments and `end`. */
 function openLibrary(t, deps = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-library-'));
@@ -66,4 +76,4 @@ function openLibrary(t, deps = {}) {
   };
 }
 
-module.exports = { PAGE, openLibrary, settle };
+module.exports = { PAGE, openLibrary, settle, until };

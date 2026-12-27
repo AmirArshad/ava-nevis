@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 
 const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
 const { createLibraryActions } = require('../../src/main/meetings/library-actions');
-const { openLibrary, settle } = require('./library-client-helpers');
+const { openLibrary, settle, until } = require('./library-client-helpers');
 
 const CHECK = 'check-recently-deleted';
 const MINUTE = 60_000;
@@ -26,8 +26,9 @@ function open(t) {
   return {
     ...library, state, gate, libraryActions, warnings, checks,
     async scan(code = 0) {
+      const before = library.runs.length;
       const scanned = library.client.scanRecordings().catch(() => {});
-      await settle();
+      await until(() => library.runs.length > before);
       await library.runs.at(-1).end({ added: 0 }, code);
       await scanned;
     },
