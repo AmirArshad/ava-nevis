@@ -1069,6 +1069,29 @@ test('Whisper requests and request-less jobs fail closed; Whisper IPC is gone (H
   assert.equal(harness.getQueueState().jobs.length, 0);
 });
 
+test('a quit can wait for the save of a recording from the call of the page until it is in History', async () => {
+  const tracked = [];
+  let save;
+  const harness = createServiceHarness({
+    fs: createCountingFs({ writes: 0, persists: 0 }),
+    addMeetingToHistory: (meeting) => new Promise((resolve) => {
+      save = () => resolve({ id: 'm1', title: 'T', ...meeting });
+    }),
+    trackLibraryChange: (change) => { tracked.push(change); return change; },
+  });
+  const handlers = {};
+  harness.service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+  const answer = handlers['finalize-recording-transcription']({}, { audioPath: '/tmp/avanevis-test/recordings/a.opus', language: 'en' });
+  assert.equal(tracked.length, 1, 'before anything is written');
+  let ended = false;
+  void tracked[0].then(() => { ended = true; });
+  while (!save) await new Promise((resolve) => { setImmediate(resolve); });
+  assert.equal(ended, false);
+  save();
+  assert.equal((await answer).success, true);
+  assert.equal(ended, true);
+});
+
 test('H-1: finalize without an engine persists and enqueues a Parakeet v3 request', async () => {
   const counts = { writes: 0, persists: 0 };
   let persisted = null;

@@ -12,6 +12,7 @@ const {
 const { hashTranscriptTextLF, sha256Text } = require('./transcript-hashes');
 const { registerMeetingIpc } = require('./meetings/meeting-ipc');
 const { createLibraryActions } = require('./meetings/library-actions');
+const { createLibraryChanges } = require('./meetings/library-changes');
 const { createLibraryCommand } = require('./meetings/library-command');
 const { createClockCheck } = require('./meetings/recently-deleted-clock-check');
 const { registerRecentlyDeletedIpc } = require('./meetings/recently-deleted-ipc');
@@ -54,6 +55,7 @@ const LIBRARY_WAIT_MS = 15_000;
  * @param {Function} [deps.getRecoveryFailures] - why recoveries of this session failed, by capture folder name
  * @param {Function} [deps.onMeetingsMutated] - notify derived caches (e.g. search index) on successful mutations
  * @param {object} [deps.libraryActions] - the turns of delete, restore and permanent delete, which a quit waits for
+ * @param {object} [deps.libraryChanges] - the short saves, which a quit waits for up to 3 seconds
  * @param {Function} [deps.onRecordingRestored] - after a recording came back from Recently Deleted
  * @param {number} [deps.recordingsScanTimeoutMs]
  * @param {object} [deps.recordingsMaintenanceGate]
@@ -91,6 +93,7 @@ function createMeetingManagerClient(deps) {
     unrefRecordingsScanTimeout = true,
     recordingsMaintenanceGate = null,
     libraryActions = createLibraryActions({ recordingsMaintenanceGate }),
+    libraryChanges = createLibraryChanges(),
     onRecordingRestored = () => {},
     onScanSucceeded = () => {},
     onMeetingsMutated = () => {},
@@ -126,10 +129,10 @@ function createMeetingManagerClient(deps) {
       invalidateReadCache();
       return Promise.reject(error);
     }
-    return promise.finally(() => {
+    return libraryChanges.track(promise.finally(() => {
       activeMutations -= 1;
       invalidateReadCache();
-    });
+    }));
   }
 
   function notifyMeetingsMutated(detail) {
@@ -251,7 +254,7 @@ function createMeetingManagerClient(deps) {
   function enqueueMeetingUpdate(meetingId, action) {
     const id = String(meetingId);
     const previous = meetingUpdateTailById.get(id) || Promise.resolve();
-    const run = previous.catch(() => {}).then(action);
+    const run = libraryChanges.track(previous.catch(() => {}).then(action));
     const tail = run.catch(() => {});
     meetingUpdateTailById.set(id, tail);
     void tail.finally(() => {

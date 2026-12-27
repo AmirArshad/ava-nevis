@@ -93,7 +93,7 @@ function registerJobIpc(ipcMain, context) {
     lookupMeetingById, updateMeetingTranscriptionStatus, requireDiarizationComputeAdmission,
     transcriptionTargetOptions, qwen3AsrTargetOptions, newWorkTargetOptions,
     resolveReplacementParakeetRequest, snapshotTranscriptionRequest, stageTranscriptionRequestForAttempt,
-    choiceSelection, getKeptRequest, finalizeRecordingTranscription, resumePendingTranscriptions, listMeetings,
+    choiceSelection, getKeptRequest, finalizeRecordingTranscription, trackLibraryChange, resumePendingTranscriptions, listMeetings,
   } = context;
 
   /** The length the library has for an audio file; 0 when it does not know it. */
@@ -249,7 +249,7 @@ function registerJobIpc(ipcMain, context) {
 
   ipcMain.handle('finalize-recording-transcription', async (event, options = {}) => {
     assertTrustedRendererSender(event);
-    return finalizeRecordingTranscription(options || {});
+    return trackLibraryChange(finalizeRecordingTranscription(options || {}));
   });
 
   ipcMain.handle('cancel-pending-transcription', async (event, options = {}) => {

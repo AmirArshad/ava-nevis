@@ -20,6 +20,7 @@ function createQuitDrain(context) {
     audioImportService,
     storageExportService,
     libraryActions,
+    libraryChanges = null,
   } = context;
 
   function hasInFlightAiWork() {
@@ -30,6 +31,11 @@ function createQuitDrain(context) {
       || aiComputeActionQueue.hasPendingWork()
       || gpuResourceActionQueue.hasPendingWork()
       || (appState.gpuRuntimeService ? appState.gpuRuntimeService.hasInFlightGpuRuntimeAction() : false);
+  }
+
+  /** Also a change that is being saved. It is so short that no question about running work is worth it. */
+  function hasWorkBeforeQuit() {
+    return hasInFlightAiWork() || Boolean(libraryChanges && libraryChanges.hasActive());
   }
 
   function consumeAllowImmediateQuit() {
@@ -149,6 +155,9 @@ function createQuitDrain(context) {
         // A delete or a restore is not stopped half way. One that takes too long is settled by the next scan.
         drains.push(libraryActions.whenSettled());
       }
+      if (libraryChanges) {
+        drains.push(libraryChanges.whenSaved());
+      }
       drains.push(gpuResourceActionQueue.drain());
       if (drains.length === 0) {
         return;
@@ -173,6 +182,7 @@ function createQuitDrain(context) {
 
   return {
     hasInFlightAiWork,
+    hasWorkBeforeQuit,
     consumeAllowImmediateQuit,
     isQuitCommitted,
     markQuitCommitted,

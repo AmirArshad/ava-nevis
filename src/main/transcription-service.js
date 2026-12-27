@@ -82,6 +82,7 @@ const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not ava
  * @param {Function} [deps.addMeetingToHistory]
  * @param {Function} [deps.updateMeetingAiMetadata]
  * @param {Function} [deps.waitForLibraryCommands] - ends when no delete, restore or permanent delete runs
+ * @param {Function} [deps.trackLibraryChange] - lets a quit wait a moment for a recording that is being saved
  * @param {Function} [deps.listMeetings]
  * @param {Function} [deps.hasPendingAiComputeWork]
  * @param {Function} [deps.isQuitCommitted]
@@ -134,6 +135,7 @@ function createTranscriptionService(deps) {
     isCapturedAudioOnly = () => false,
     updateMeetingAiMetadata = null,
     waitForLibraryCommands = async () => {},
+    trackLibraryChange = (change) => change,
     listMeetings = async () => [],
     isQuitCommitted = () => false,
     setupParakeetImplementation = setupParakeet,
@@ -312,7 +314,7 @@ function createTranscriptionService(deps) {
       admitMeetingTranscriptionJob, lookupMeetingById, updateMeetingTranscriptionStatus,
       requireDiarizationComputeAdmission, transcriptionTargetOptions, qwen3AsrTargetOptions,
       newWorkTargetOptions, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,
-      stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, finalizeRecordingTranscription,
+      stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, finalizeRecordingTranscription, trackLibraryChange,
       resumePendingTranscriptions, listMeetings,
     });
   }

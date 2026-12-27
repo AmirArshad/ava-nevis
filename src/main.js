@@ -79,6 +79,7 @@ const { createSummaryDeviceMemory } = require('./main/summary-device-memory');
 const { createStartupCleanup } = require('./main/startup-cleanup');
 const { createStartupDiagnostics } = require('./main/startup-diagnostics');
 const { createLibraryActions } = require('./main/meetings/library-actions');
+const { createLibraryChanges } = require('./main/meetings/library-changes');
 const { registerMeetingManagerClient } = require('./main/meeting-manager-client');
 const { registerDeviceIpc } = require('./main/device-ipc');
 const { registerFileExportIpc } = require('./main/file-export-ipc');
@@ -447,9 +448,12 @@ const {
   app, getBackendModuleArgs, resolvePackagedSpeakrsCliPath,
 });
 
+const libraryChanges = createLibraryChanges();
+
 // The import and export services and the library actions are created further down, so their calls are forwarded.
 const {
   hasInFlightAiWork,
+  hasWorkBeforeQuit,
   consumeAllowImmediateQuit,
   isQuitCommitted,
   markQuitCommitted,
@@ -471,6 +475,7 @@ const {
     hasActive: () => libraryActions.hasActive(),
     whenSettled: () => libraryActions.whenSettled(),
   },
+  libraryChanges,
 });
 
 const { getSummaryDeviceMemory } = createSummaryDeviceMemory({
@@ -546,6 +551,7 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   terminateProcessBestEffort,
   recordingsMaintenanceGate,
   libraryActions,
+  libraryChanges,
   getRecoveryFailures: () => appState.recorderService?.getRecoveryFailures() ?? {},
   beforeDeleteMeeting: async (meetingId) => {
     if (appState.transcriptionService && typeof appState.transcriptionService.cancelJobForDelete === 'function') {
@@ -776,6 +782,7 @@ appState.transcriptionService = createTranscriptionService({
   summarizeDiarizationError,
   sanitizeTranscriptionError,
   buildTranscriptionPlaceholderMarkdown,
+  trackLibraryChange: libraryChanges.track,
   addMeetingToHistory,
   updateMeetingAiMetadata,
   stageTranscriptionRequest,
@@ -896,7 +903,7 @@ appState.recorderService = createRecorderService({
   setAllowImmediateQuit: (value) => { appState.allowImmediateQuit = value; },
   getQuitWorkflowPromise: () => appState.quitWorkflowPromise,
   setQuitWorkflowPromise: (value) => { appState.quitWorkflowPromise = value; },
-  hasInFlightAiWork,
+  hasInFlightAiWork: hasWorkBeforeQuit,
   drainAiWorkBeforeQuit,
   isQuitCommitted,
   isRecordingsScanInProgress,
@@ -966,7 +973,7 @@ const UPDATER_IPC_CHANNELS = [
 
 const { ensureUpdaterService } = createUpdaterWiring({
   app, appState, distributionMode, sendToRenderer, assertTrustedRendererSender, audioImportService,
-  hasInFlightAiWork, drainAiWorkBeforeQuit, markQuitCommitted, clearQuitCommitted,
+  hasInFlightAiWork, hasWorkBeforeQuit, drainAiWorkBeforeQuit, markQuitCommitted, clearQuitCommitted,
 });
 
 for (const channel of UPDATER_IPC_CHANNELS) {
@@ -1138,7 +1145,7 @@ app.on('before-quit', (event) => {
   const quitAction = resolveBeforeQuitAction({
     immediateQuitArmed,
     interceptQuit: Boolean(quitState.interceptQuit),
-    hasInFlightAiWork: hasInFlightAiWork(),
+    hasInFlightAiWork: hasWorkBeforeQuit(),
     pendingUpdateInstall: appState.pendingUpdateInstall,
   });
 

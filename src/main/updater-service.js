@@ -343,6 +343,7 @@ function createUpdaterService(deps = {}) {
     hasActiveAudioImport = () => false,
     hasProtectedSummaryWrite = () => false,
     hasInFlightAiWork = () => false,
+    hasWorkBeforeQuit = hasInFlightAiWork,
     drainAiWorkBeforeQuit = async () => {},
     armUpdateQuit = () => {},
     disarmUpdateQuit = () => {},
@@ -1031,7 +1032,7 @@ function createUpdaterService(deps = {}) {
     try {
       emitState({ status: 'installing', error: null });
 
-      if (hasInFlightAiWork()) {
+      if (hasWorkBeforeQuit()) {
         drainedAiWork = true;
         await drainAiWorkBeforeQuit();
       }

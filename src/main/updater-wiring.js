@@ -19,6 +19,7 @@ function createUpdaterWiring(context) {
     assertTrustedRendererSender,
     audioImportService,
     hasInFlightAiWork,
+    hasWorkBeforeQuit,
     drainAiWorkBeforeQuit,
     markQuitCommitted,
     clearQuitCommitted,
@@ -73,6 +74,7 @@ function createUpdaterWiring(context) {
           hasActiveAudioImport: () => Boolean(audioImportService && audioImportService.hasActive()),
           hasProtectedSummaryWrite: () => Boolean(appState.summaryService && appState.summaryService.getActiveSummaryPhase() === 'metadata'),
           hasInFlightAiWork,
+          hasWorkBeforeQuit,
           drainAiWorkBeforeQuit,
           armUpdateQuit: () => {
             appState.pendingUpdateInstall = true;

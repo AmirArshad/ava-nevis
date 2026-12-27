@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
+const { createLibraryChanges } = require('../../src/main/meetings/library-changes');
 const { createLibraryActions } = require('../../src/main/meetings/library-actions');
 const { createHistorySearchService } = require('../../src/main/history-search-service');
 const { createQuitDrain } = require('../../src/main/quit-drain');
@@ -200,14 +201,14 @@ test('while the app closes nothing begins, also not a change that was waiting', 
   assert.deepEqual([all.value.deleted.length, all.value.failed.map(({ token }) => token)], [500, [tokens[500]]]);
 });
 
-function drainFor(libraryActions, quit) {
+function drainFor(libraryActions, quit, libraryChanges = null) {
   const idle = { hasPendingWork: () => false, drain: async () => {} };
   const appState = {
     get quitCommitted() { return quit.committed; }, set quitCommitted(value) { quit.committed = value; }, allowImmediateQuit: false,
   };
   const drain = createQuitDrain({
     appState, summaryProcessSlot: { hasOutstandingProcess: () => false, ensureExited: async () => {} },
-    aiComputeActionQueue: idle, gpuResourceActionQueue: idle, sendToRenderer: () => {}, libraryActions,
+    aiComputeActionQueue: idle, gpuResourceActionQueue: idle, sendToRenderer: () => {}, libraryActions, libraryChanges,
   });
   const quitAction = () => resolveBeforeQuitAction({ hasInFlightAiWork: drain.hasInFlightAiWork() }).action;
   return { drain, quitAction };
@@ -243,6 +244,58 @@ test('a quit waits for the change that runs, for 30 seconds at most, and not for
   ask('delete-meeting', 'm1');
   await settle();
   assert.equal(drainFor(libraryActions, quit).quitAction(), 'force_quit');
+});
+
+test('a quit waits for a title or a new recording that is being saved, for 3 seconds at most', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const START = {
+    title: ({ ask }) => ask('update-meeting', { meetingId: 'm1', updates: { title: 'New' } }).done,
+    recording: ({ client }) => client.addMeetingToHistory({ audioPath: '/r/a.opus', transcriptPath: '/r/a.md' }).catch(() => {}),
+  };
+  for (const start of Object.values(START)) {
+    for (const hangs of [false, true]) {
+      const libraryChanges = createLibraryChanges();
+      const library = open(t, { libraryChanges, assertSafeExistingRecordingAudioPath: (file) => file,
+        assertSafeExistingTranscriptPath: (file) => file, getRecordingsDir: () => '/r' });
+      const { drain } = drainFor(library.libraryActions, library.quit, libraryChanges);
+      const quitAction = () => resolveBeforeQuitAction({ hasInFlightAiWork: drain.hasWorkBeforeQuit() }).action;
+      assert.equal(quitAction(), 'force_quit');
+      const saved = start(library);
+      await settle();
+      assert.equal(quitAction(), 'drain_ai');
+      assert.equal(drain.hasInFlightAiWork(), false, 'no question about running work');
+      let drained = false;
+      const draining = drain.drainAiWorkBeforeQuit().then(() => { drained = true; });
+      await settle();
+      assert.equal(drained, false);
+      if (hangs) {
+        t.mock.timers.tick(2999);
+        await settle();
+        assert.equal(drained, false);
+        t.mock.timers.tick(1);
+      } else {
+        await library.runs[0].end({ id: 'm1' });
+        await saved;
+      }
+      await draining;
+      assert.equal(quitAction(), hangs ? 'drain_ai' : 'force_quit');
+    }
+  }
+});
+
+test('a quit waits for the second of two titles of one recording too', async (t) => {
+  const libraryChanges = createLibraryChanges();
+  const { ask, runs, libraryActions, quit } = open(t, { libraryChanges });
+  const { drain } = drainFor(libraryActions, quit, libraryChanges);
+  for (const title of ['One', 'Two']) ask('update-meeting', { meetingId: 'm1', updates: { title } });
+  await settle();
+  let drained = false;
+  const draining = drain.drainAiWorkBeforeQuit().then(() => { drained = true; });
+  await runs[0].end({ id: 'm1' });
+  await settle();
+  assert.deepEqual([drained, runs.length], [false, 2]);
+  await runs[1].end({ id: 'm1' });
+  await draining;
 });
 
 test('a changed library is told to the list and to the search, with the fitting action', async (t) => {

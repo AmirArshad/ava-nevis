@@ -141,6 +141,7 @@ const serviceOverrides = {
   createAiAddonIpc: { hasInFlightAiAddonSetup: () => true },
   createAudioImportService: { drain: heldWait('audioImport') },
   createLibraryActions: { whenSettled: heldWait('libraryAction') },
+  createLibraryChanges: { whenSaved: heldWait('libraryChange') },
   createStorageExportService: {
     hasActiveWork: () => { report.askedForStorageWork = true; return false; },
     stopForQuit: heldWait('storageWork'),
@@ -209,7 +210,7 @@ async function run() {
     return prevented;
   };
   report.quit = { firstPrevented: await requestQuit(), steps: [] };
-  for (const name of ['audioImport', 'storageWork', 'libraryAction']) {
+  for (const name of ['audioImport', 'storageWork', 'libraryAction', 'libraryChange']) {
     report.quit.steps.push({ name, waitedFor: waits[name].waitedFor, quitBefore: quitCalls > 0 });
     waits[name].finish();
     await settle();
