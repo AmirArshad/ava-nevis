@@ -209,7 +209,7 @@ def test_atomic_write_failure_does_not_publish_the_candidate_or_change_audio(tmp
     assert candidate.exists()
     assert Path(meeting["audioPath"]).read_bytes() == audio_bytes
     reloaded = MeetingManager(recordings_dir=str(tmp_path / "recordings")).get_meeting(meeting["id"])
-    assert reloaded["transcriptionResult"]["engine"] != "parakeet" if reloaded.get("transcriptionResult") else True
+    assert (reloaded.get("transcriptionResult") or {}).get("engine") != "parakeet"
     assert reloaded["model"] == "small"
     assert "not yet" not in reloaded["transcript"]
 

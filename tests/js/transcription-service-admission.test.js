@@ -821,20 +821,6 @@ test('delete-meeting still clears tombstone when meeting_manager delete fails', 
   assert.equal(afterCalls, 1);
 });
 
-// --- v2.10 Slice A policy wiring -------------------------------------------
-// New work (finalize, transcribe-audio*, explicit retry) accepts curated
-// Small/Medium/Large v3 + 11-language lists only; resume keeps legacy compat.
-
-const SLICE_A_REJECTIONS = [
-  [{ language: 'fa', modelSize: 'small' }, 'UNSUPPORTED_LANGUAGE'],
-  [{ language: 'en', modelSize: 'tiny' }, 'UNSUPPORTED_MODEL'],
-  [{ language: 'en', modelSize: 'base' }, 'UNSUPPORTED_MODEL'],
-  [{ language: 'en', modelSize: 'large' }, 'UNSUPPORTED_MODEL'],
-  [{ language: '', modelSize: 'small' }, 'UNSUPPORTED_LANGUAGE'],
-  [{ language: 'en', modelSize: '' }, 'UNSUPPORTED_MODEL'],
-  [{ language: 'xx', modelSize: 'small' }, 'UNSUPPORTED_LANGUAGE'],
-];
-
 function createCountingFs(counts) {
   return {
     promises: {
@@ -2840,11 +2826,14 @@ test('M3: cleanupParakeetDecodeTempDirs cleans all three prefixes under userData
   const fs = require('node:fs');
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m3-userdata-'));
   const targetOutside = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m3-outside-'));
+  // Its own temp folder: the clean-up would also take the folders of an app that runs on this computer.
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-m3-temp-'));
   const parakeetRoot = path.join(userDataDir, 'temp', 'parakeet');
   fs.mkdirSync(parakeetRoot, { recursive: true });
   t.after(() => {
     fs.rmSync(userDataDir, { recursive: true, force: true });
     fs.rmSync(targetOutside, { recursive: true, force: true });
+    fs.rmSync(tempRoot, { recursive: true, force: true });
   });
 
   const d1 = fs.mkdtempSync(path.join(parakeetRoot, 'avanevis-parakeet-decode-'));
@@ -2856,13 +2845,13 @@ test('M3: cleanupParakeetDecodeTempDirs cleans all three prefixes under userData
   const sentinelOutside = path.join(targetOutside, 'keep.txt');
   fs.writeFileSync(sentinelOutside, 'preserve', 'utf8');
 
-  // Also seed a legacy stale dir in os.tmpdir().
-  const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-turns-'));
-  t.after(() => fs.rmSync(legacyDir, { recursive: true, force: true }));
+  // Also seed a legacy stale dir in the temp folder of the system.
+  const legacyDir = fs.mkdtempSync(path.join(tempRoot, 'avanevis-parakeet-turns-'));
 
   const harness = createServiceHarness({
     app: { getPath: () => userDataDir, isPackaged: false },
     fs,
+    os: { ...os, tmpdir: () => tempRoot },
   });
 
   const result = await harness.service.cleanupParakeetDecodeTempDirs();
