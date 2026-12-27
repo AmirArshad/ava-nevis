@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tempfile
 import urllib.request
 from pathlib import Path
 
@@ -164,9 +165,12 @@ def main() -> int:
     if args.verify:
         for mirror in mirrors:
             files = pinned_files(mirror["upstreamRepository"], mirror["upstreamRevision"])
-            target = args.cache / "verify" / mirror["repository"]
-            for item in files:
-                fetch(mirror["repository"], mirror["revision"], item, target / item["path"])
+            # A new folder each time: `fetch` keeps a file that is already there, and then nothing
+            # would ask whether the published copy still exists.
+            args.cache.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix="verify-", dir=args.cache) as target:
+                for item in files:
+                    fetch(mirror["repository"], mirror["revision"], item, Path(target) / item["path"])
             print(f"OK {mirror['repository']}@{mirror['revision']}: {len(files)} files match")
         return 0
 

@@ -49,9 +49,17 @@ function collectPinnedFiles() {
 /** Null when the response matches the pin, otherwise the reason it does not. */
 function describeMismatch(file, { status, size, sha256 }) {
   if (status !== 200) return `HTTP ${status}`;
-  if (file.sizeBytes && size && size !== file.sizeBytes) return `size ${size}, expected ${file.sizeBytes}`;
+  const compareSize = Boolean(file.sizeBytes) && Number.isFinite(size);
+  if (!compareSize && !(file.sha256 && sha256)) return 'the host gave neither a size nor a checksum to compare';
+  if (compareSize && size !== file.sizeBytes) return `size ${size}, expected ${file.sizeBytes}`;
   if (file.sha256 && sha256 && sha256 !== file.sha256) return `SHA-256 ${sha256}, expected ${file.sha256}`;
   return null;
+}
+
+/** Undefined when the header is missing, so that a size of 0 is not taken for "no size". */
+function headerSize(response, name) {
+  const value = response.headers.get(name);
+  return value ? Number(value) : undefined;
 }
 
 function isTemporary(status) {
@@ -65,7 +73,7 @@ async function readHeaders(file) {
     const response = await fetch(file.url, { ...options, redirect: 'manual', headers: { 'Accept-Encoding': 'identity' } });
     const linked = String(response.headers.get('x-linked-etag') || '').replace(/"/g, '');
     if (/^[0-9a-f]{64}$/.test(linked)) {
-      return { status: 200, size: Number(response.headers.get('x-linked-size')), sha256: linked };
+      return { status: 200, size: headerSize(response, 'x-linked-size'), sha256: linked };
     }
   }
   const api = new URL(file.url).hostname === 'api.github.com';
@@ -79,7 +87,7 @@ async function readHeaders(file) {
     return { status: response.status, size: asset.size, sha256: String(asset.digest || '').replace(/^sha256:/, '') };
   }
   const response = await fetch(file.url, { ...options, headers: { 'Accept-Encoding': 'identity' } });
-  return { status: response.status, size: Number(response.headers.get('content-length')) };
+  return { status: response.status, size: headerSize(response, 'content-length') };
 }
 
 async function checkFile(file) {
@@ -120,4 +128,4 @@ if (require.main === module) {
   main().then((code) => { process.exitCode = code; });
 }
 
-module.exports = { collectPinnedFiles, describeMismatch };
+module.exports = { checkFile, collectPinnedFiles, describeMismatch };

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { collectPinnedFiles, describeMismatch } = require('../../scripts/check-pinned-downloads');
+const { checkFile, collectPinnedFiles, describeMismatch } = require('../../scripts/check-pinned-downloads');
 const { isAllowedDownloadUrl } = require('../../src/ai-addon/download-helpers');
 
 const COREML_LIST = path.resolve(__dirname, '..', '..', 'scripts', 'model-mirrors', 'parakeet-tdt-0.6b-v3-coreml.files.json');
@@ -68,4 +68,23 @@ test('missing or changed downloads are reported, and unreported checksums are no
   assert.match(describeMismatch(file, { status: 404 }), /HTTP 404/);
   assert.match(describeMismatch(file, { status: 200, size: 11 }), /size 11/);
   assert.match(describeMismatch(file, { status: 200, size: 10, sha256: 'b'.repeat(64) }), /SHA-256/);
+});
+
+test('a reply with nothing to compare, or with an empty file, is not counted as unchanged', async (t) => {
+  const url = 'https://huggingface.co/avanevis/silero-vad-onnx/resolve/main/model.onnx';
+  const answer = (headers) => t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 200, headers }));
+  const file = { url, sizeBytes: 10, sha256: null };
+
+  answer({ 'content-length': '10' });
+  assert.equal(await checkFile(file), null);
+  answer({ 'content-length': '0' });
+  assert.match(await checkFile(file), /size 0, expected 10/);
+  answer({});
+  assert.match(await checkFile(file), /neither a size nor a checksum/);
+  // A summary model is pinned by its SHA-256 only, which the host gives in a header of its own.
+  const model = { url, sizeBytes: null, sha256: 'a'.repeat(64) };
+  answer({ 'content-length': '10' });
+  assert.match(await checkFile(model), /neither a size nor a checksum/);
+  answer({ 'x-linked-etag': `"${model.sha256}"` });
+  assert.equal(await checkFile(model), null);
 });
