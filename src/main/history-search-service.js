@@ -448,11 +448,10 @@ function createHistorySearchService(deps) {
       }
       const syncGen = dirtyGeneration;
       const repairing = repair === 'wanted';
+      // Used up before it runs: one that fails or runs out of time would otherwise hold up every question.
+      if (repairing) repair = 'done';
       const result = await runSearchCli([repairing ? 'rebuild' : 'sync']);
-      if (repairing) {
-        repair = 'done';
-        clearSearchCache();
-      }
+      if (repairing) clearSearchCache();
       if (dirtyGeneration === syncGen) {
         const postDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
         dirty = false;

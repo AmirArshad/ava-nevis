@@ -558,7 +558,6 @@ test('a Chat search that ran out of time builds the index again once, with the l
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(tmpDir, 'recordings'));
   fs.writeFileSync(path.join(tmpDir, 'recordings', 'meetings.json'), '[]');
-  let fails = false;
   const { service, spawned } = makeHarness({
     userDataDir: tmpDir,
     limits: { commandTimeoutMs: 20, syncTimeoutMs: 5000 },
@@ -567,7 +566,7 @@ test('a Chat search that ran out of time builds the index again once, with the l
         fs.mkdirSync(service.getSearchDir(), { recursive: true });
         fs.writeFileSync(service.getIndexPath(), 'index');
         proc.stdout.emit('data', '{}');
-        proc.emit('close', fails ? 1 : 0);
+        proc.emit('close', 0);
       }, 60);
     },
   });
@@ -577,17 +576,36 @@ test('a Chat search that ran out of time builds the index again once, with the l
   assert.deepEqual(commands(), ['sync']);
 
   service.repairBeforeNextSync();
-  fails = true;
-  await assert.rejects(service.ensureSynced(), /exit code 1/);
-  fails = false;
   await service.ensureSynced();
-  assert.deepEqual(commands(), ['sync', 'rebuild', 'rebuild']);
+  assert.deepEqual(commands(), ['sync', 'rebuild']);
 
   // A computer that is only slow does not build the index for every question.
   service.repairBeforeNextSync();
   await service.ensureSynced();
-  assert.deepEqual(commands(), ['sync', 'rebuild', 'rebuild']);
+  assert.deepEqual(commands(), ['sync', 'rebuild']);
 });
+
+for (const [how, reason] of [['fails', /exit code 1/], ['runs out of time', /timed out/i]]) {
+  test(`a rebuild that ${how} is not tried again: the next question reads the old index after a normal sync`, async (t) => {
+    const tmpDir = makeTempDir();
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+    const { service, spawned } = makeHarness({
+      userDataDir: tmpDir,
+      limits: { commandTimeoutMs: 20, syncTimeoutMs: 40 },
+      spawnImpl(args, proc) {
+        const rebuilds = args.at(-1) === 'rebuild';
+        proc.kill = () => { setImmediate(() => proc.emit('close', null)); };
+        if (rebuilds && how === 'runs out of time') return;
+        setImmediate(() => { proc.stdout.emit('data', '{}'); proc.emit('close', rebuilds ? 1 : 0); });
+      },
+    });
+    service.repairBeforeNextSync();
+    await assert.rejects(service.ensureSynced(), reason);
+    service.repairBeforeNextSync();
+    await service.ensureSynced();
+    assert.deepEqual(spawned.map(({ args }) => args.at(-1)), ['rebuild', 'sync']);
+  });
+}
 
 test('no search starts while an earlier process is still stopping', async (t) => {
   const tmpDir = makeTempDir();
