@@ -145,6 +145,31 @@ test('late successful send leaves a newer selection intact', async () => {
   assert.equal(f.chatState.activeThread.id, 'b');
 });
 
+test('an answer shows in the chat that asked, also after another chat was open meanwhile', async () => {
+  for (const isNew of [true, false]) {
+    const ask = deferred();
+    const answered = { id: 'a', messages: [{ role: 'user', content: 'question' }] };
+    const f = fixture({
+      askHistory: () => ask.promise,
+      getChatThread: async (id) => ({ thread: id === 'a' ? answered : { id } }),
+      listChatThreads: async () => ({ threads: [{ id: 'a' }, { id: 'b' }] }),
+    });
+    if (!isNew) await f.selectChatThread('a');
+    f.input.value = 'question';
+    const sending = f.sendCurrentChatQuestion();
+    await f.selectChatThread('b');
+    if (isNew) await f.startNewChatThread();
+    else await f.selectChatThread('a');
+    f.input.value = 'next question';
+    ask.resolve({ thread: answered });
+    await sending;
+    assert.equal(f.chatState.activeThread, answered, `new chat: ${isNew}`);
+    assert.equal(f.chatState.draftKey, 'thread:a');
+    assert.equal(f.context.chatThreadDetailPending(), false, 'Send is free');
+    assert.equal(f.input.value, 'next question');
+  }
+});
+
 test('sending waits for the selected thread detail and uses its scope', async () => {
   const detail = deferred();
   const requests = [];

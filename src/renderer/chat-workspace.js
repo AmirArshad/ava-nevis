@@ -428,14 +428,16 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
       ...(!originThreadId && newThreadOverride ? { threadModelId: newThreadOverride } : {}),
     });
     if (res && res.thread) {
+      // The person may have opened another chat and come back meanwhile, so the chat counts, not the steps.
+      const stillOpen = chatState.draftKey === originKey;
       const threadKey = `thread:${res.thread.id}`;
       if (originKey !== threadKey) {
         const draft = chatState.draftKey === originKey && input ? input.value : chatState.drafts.get(originKey);
         if (draft) chatState.drafts.set(threadKey, draft);
-        if (chatState.draftKey === originKey) chatState.draftKey = threadKey;
+        if (stillOpen) chatState.draftKey = threadKey;
         if (chatState.newDraftKey === originKey) chatState.newDraftKey = `new:${++chatState.nextDraft}`;
       }
-      if (navigation === chatState.navigation) { chatState.activeThread = res.thread; chatState.pendingModelId = null; }
+      if (stillOpen) { chatState.activeThread = res.thread; chatState.pendingModelId = null; }
     }
     chatState.optimisticQuestion = null;
     chatState.streamingDraft = '';
