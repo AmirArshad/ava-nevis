@@ -1152,7 +1152,9 @@ function createSummaryService(deps) {
               if (!keepNames.has(path.basename(filePath).toLowerCase())
                 && await isSameNameOnDisk({ filePath, transcriptBase, listedNames, fs })) replaced.push(filePath);
             }
-            await removeSummarySidecarFiles(replaced);
+            // After the time limit another summary can have been made and saved since. Its files are not in the
+            // set above, so an answer that comes that late removes nothing. The next summary does.
+            if (activeSummaryGeneration?.controller === controller) await removeSummarySidecarFiles(replaced);
 
             try {
               onSummaryCommitted({ meetingId: normalizedMeetingId, meeting: updatedMeeting });

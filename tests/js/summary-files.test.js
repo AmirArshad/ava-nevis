@@ -180,6 +180,24 @@ test('the time limit does not end a save that is running, and the summary stays'
   assert.deepEqual([outputJson, outputMarkdown].map((file) => fs.existsSync(file)), [true, true]);
 });
 
+test('a save that answers after the time limit does not delete the summary that was made since', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const turn = () => new Promise((resolve) => { setImmediate(resolve); });
+  let answer;
+  let saves = 0;
+  const late = new Promise((resolve) => { answer = resolve; });
+  const h = createHarness({ onUpdate: savedUpdate(() => { saves += 1; return saves === 1 ? late : undefined; }) });
+  const first = assert.rejects(start(h), /timed out/);
+  while (saves === 0) await turn();
+  t.mock.timers.tick(AI_COMPUTE_TIMEOUT_MS.summary);
+  for (let i = 0; i < 20; i += 1) { await turn(); t.mock.timers.tick(60_000); }
+  await first;
+  const second = await start(h);
+  answer();
+  for (let i = 0; i < 50; i += 1) await turn();
+  assert.deepEqual([second.jsonPath, second.markdownPath].map((file) => fs.existsSync(file)), [true, true]);
+});
+
 test('a cancel just before the save keeps the old summary and saves nothing', async () => {
   let waits = 0;
   const h = createHarness({ waitForLibraryCommands: async () => {
