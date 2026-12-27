@@ -819,3 +819,39 @@ test('hashFileSha256 native path hashes small and >4 MiB files and rejects clean
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a private Python that was copied only half way is repaired', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-half-python-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'python');
+  fs.mkdirSync(path.join(home, 'Lib'), { recursive: true });
+  for (const [name, text] of [['Lib/os.py', ''], ['python314.zip', ''], ['python.exe', 'X'.repeat(1000)],
+    ['python314.dll', 'D'.repeat(1000)], ['python314._pth', 'python314.zip\n.\nLib\nimport site\n']]) {
+    fs.writeFileSync(path.join(home, name), text);
+  }
+  let copyFails = true;
+  const fsModule = { ...fs,
+    linkSync() { throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); },
+    copyFileSync(from, to) {
+      if (copyFails && from.endsWith('.dll')) {
+        fs.writeFileSync(to, 'D'.repeat(10));
+        throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+      }
+      fs.copyFileSync(from, to);
+    } };
+  const resolve = () => resolveParakeetPythonExecutable({ pythonExe: path.join(home, 'python.exe'), backendPath: '/backend',
+    runtimeDir: '/runtime', cacheRoot: path.join(root, 'cache'), fsModule });
+  assert.throws(resolve, { code: 'ENOSPC' });
+  const [folder] = fs.readdirSync(path.join(root, 'cache'));
+  const copied = path.join(root, 'cache', folder);
+  assert.deepEqual(fs.readdirSync(copied), ['python.exe'], 'no half file stays');
+  // A version before this one could leave the half file under its final name.
+  fs.writeFileSync(path.join(copied, 'python314.dll'), 'D'.repeat(10));
+  copyFails = false;
+  assert.equal(resolve(), path.join(copied, 'python.exe'));
+  assert.equal(fs.readFileSync(path.join(copied, 'python314.dll'), 'utf8'), 'D'.repeat(1000));
+  assert.equal(fs.readdirSync(copied).some((name) => name.endsWith('.tmp')), false);
+  const before = fs.statSync(path.join(copied, 'python314.dll')).ino;
+  resolve();
+  assert.equal(fs.statSync(path.join(copied, 'python314.dll')).ino, before, 'a whole file is not copied again');
+});

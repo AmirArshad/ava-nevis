@@ -847,13 +847,26 @@ function isNativeLoaderName(name) {
 }
 
 function linkOrCopy(source, destination, fsModule) {
-  if (fsModule.existsSync(destination)) {
+  // A copy that stopped half way has another size, and is replaced.
+  if (fsModule.existsSync(destination)
+      && fsModule.statSync(destination).size === fsModule.statSync(source).size) {
     return;
   }
+  const partial = `${destination}.${crypto.randomUUID()}.tmp`;
   try {
-    fsModule.linkSync(source, destination);
+    try {
+      fsModule.linkSync(source, partial);
+    } catch (_error) {
+      fsModule.copyFileSync(source, partial);
+    }
+    fsModule.renameSync(partial, destination);
   } catch (error) {
-    fsModule.copyFileSync(source, destination);
+    try {
+      fsModule.rmSync(partial, { force: true });
+    } catch (_cleanupError) {
+      // The first error says what went wrong.
+    }
+    throw error;
   }
 }
 
