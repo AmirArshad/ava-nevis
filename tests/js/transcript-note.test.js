@@ -31,6 +31,18 @@ for (const [disk, fileSystem] of [['with links', fs], ['without links', failing(
   });
 }
 
+test('on a disk with links a transcript that comes at the last moment stays', async (t) => {
+  const note = path.join(openFolder(t), 'a.md');
+  const late = (name) => async (...args) => {
+    fs.writeFileSync(note, 'the words of the user');
+    return fs.promises[name](...args);
+  };
+  const fileSystem = { promises: { ...fs.promises, link: late('link'), rename: late('rename') } };
+  await writeTranscriptNote(fileSystem, note, 'the note', { keepExisting: true });
+  assert.equal(fs.readFileSync(note, 'utf8'), 'the words of the user');
+  assert.deepEqual(fs.readdirSync(path.dirname(note)), ['a.md']);
+});
+
 test('a note is not written when it cannot be seen whether there is one', async (t) => {
   const folder = openFolder(t);
   const fileSystem = failing({ link: 'EPERM', access: 'EIO' });

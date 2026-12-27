@@ -445,7 +445,7 @@ for (const hangs of ['older', 'own']) {
     await h.close(0, 2);
     waiting[hangs === 'own' ? 0 : 1].resolve({ id: 'meeting-2' });
     await flush();
-    assert.deepEqual([quits(), dialogs.length], [0, 0]);
+    assert.deepEqual([quits(), dialogs.length, state()], [0, 0, 'stopping'], 'the save that is left holds a second quit too');
     await h.wait(60_000);
     assert.deepEqual([quits(), state(), dialogs.map(({ title }) => title)], [1, 'idle', ['Recording Not In History Yet']]);
   });
