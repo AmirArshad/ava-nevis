@@ -418,6 +418,7 @@ let meetingSearchQuery = '';
 let meetingSearchQueryNormalized = '';
 let meetingSearchDebounceTimer = null;
 let meetingSearchResults = null;
+let meetingSearchState = ''; // '', 'running' or 'failed', of the newest search.
 let meetingSearchEpoch = 0;
 let activeHistoryTagFilter = null;
 let selectedRecordingTag = null;

@@ -529,6 +529,11 @@
   padding: 6px;
 }
 
+.meeting-list .search-note {
+  margin: 8px 10px;
+  font-size: 12px;
+}
+
 /* ---- Multi-select toolbar (appears when items are selected) ---- */
 .selection-toolbar {
   display: none;

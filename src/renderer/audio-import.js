@@ -176,7 +176,7 @@ async function openImportedMeeting(id) {
   if (meeting && meetingSearchQueryNormalized) {
     const search = document.getElementById('meeting-search'); search.value = '';
     clearTimeout(meetingSearchDebounceTimer); meetingSearchDebounceTimer = null;
-    meetingSearchEpoch += 1; meetingSearchQuery = ''; meetingSearchQueryNormalized = ''; meetingSearchResults = null; renderMeetingList();
+    void runHistorySearch('');
   }
   activateHistoryDetailTab('transcript'); await selectMeeting(id);
   meetingList.querySelector(`.meeting-item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });

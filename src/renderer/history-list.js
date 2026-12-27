@@ -476,6 +476,14 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
   return run;
 }
 
+const HISTORY_SEARCH_LIMIT = 50;
+/** A search that takes longer than this says so. Most are done sooner, and the rows would only jump. */
+const SEARCHING_NOTE_DELAY_MS = 300;
+const SEARCH_NOTES = {
+  running: 'Searching…',
+  failed: 'The search did not work. Only titles were checked. Try again in a moment.',
+};
+
 async function runHistorySearch(rawQuery) {
   const normalized = normalizeHistorySearchQuery(rawQuery);
   meetingSearchQuery = rawQuery || '';
@@ -484,27 +492,30 @@ async function runHistorySearch(rawQuery) {
 
   if (!normalized) {
     meetingSearchResults = null;
+    meetingSearchState = '';
     renderMeetingList();
     return;
   }
 
+  meetingSearchState = 'running';
+  setTimeout(() => {
+    if (epoch === meetingSearchEpoch && meetingSearchState === 'running') renderMeetingList();
+  }, SEARCHING_NOTE_DELAY_MS);
   try {
-    if (window.electronAPI && typeof window.electronAPI.searchHistory === 'function') {
-      const response = await window.electronAPI.searchHistory({
-        query: normalized,
-        limit: 50,
-        maxMatches: 3,
-        ...(activeHistoryTagFilter ? { tags: [activeHistoryTagFilter] } : {}),
-      });
-      if (epoch !== meetingSearchEpoch) {
-        return;
-      }
-      meetingSearchResults = Array.isArray(response && response.meetings)
-        ? response.meetings
-        : [];
-      renderMeetingList();
+    const response = await window.electronAPI.searchHistory({
+      query: normalized,
+      limit: HISTORY_SEARCH_LIMIT,
+      maxMatches: 3,
+      ...(activeHistoryTagFilter ? { tags: [activeHistoryTagFilter] } : {}),
+    });
+    if (epoch !== meetingSearchEpoch) {
       return;
     }
+    if (!Array.isArray(response?.meetings)) throw new Error('The search gave no list.');
+    meetingSearchResults = response.meetings;
+    meetingSearchState = '';
+    renderMeetingList();
+    return;
   } catch (error) {
     console.warn('History search failed, falling back to title filter:', error);
   }
@@ -513,7 +524,16 @@ async function runHistorySearch(rawQuery) {
     return;
   }
   meetingSearchResults = null;
+  meetingSearchState = 'failed';
   renderMeetingList();
+}
+
+/** A line of the list that is no recording. */
+function createSearchNote(text) {
+  const note = document.createElement('p');
+  note.className = 'placeholder search-note';
+  note.textContent = text;
+  return note;
 }
 
 const LIST_ROW_CONTROLS = ['.meeting-info', '.meeting-checkbox', '.delete-btn-list', '.meeting-item-jump-pill'];
@@ -564,6 +584,7 @@ function renderMeetingList() {
     : (Array.isArray(meetingSearchResults)
       ? mergeSearchResultsWithMeetings(meetings, { meetings: meetingSearchResults }, { tag: activeHistoryTagFilter })
       : fallbackFilterMeetingsByTitle(meetings, query, { tag: activeHistoryTagFilter }));
+  const searchNote = query ? SEARCH_NOTES[meetingSearchState] : '';
 
   if (filtered.length === 0) {
     if (meetings.length === 0) {
@@ -591,7 +612,7 @@ function renderMeetingList() {
       wrap.append(msg, importBtn, hint);
       meetingList.appendChild(wrap);
     } else {
-      setPlaceholder(meetingList, 'No matching recordings');
+      setPlaceholder(meetingList, searchNote || 'No matching recordings');
     }
     updateSelectionToolbar();
     restoreMeetingListFocus(focus);
@@ -604,6 +625,7 @@ function renderMeetingList() {
   // Defense-in-depth: Track rendered IDs to skip duplicates from backend
   const renderedIds = new Set();
   const fragment = document.createDocumentFragment();
+  if (searchNote) fragment.appendChild(createSearchNote(searchNote));
 
   filtered.forEach((meeting) => {
     if (renderedIds.has(meeting.id)) {
@@ -627,6 +649,9 @@ function renderMeetingList() {
     fragment.appendChild(item);
   });
 
+  if (query && !searchNote && meetingSearchResults?.length >= HISTORY_SEARCH_LIMIT) {
+    fragment.appendChild(createSearchNote(`Showing the ${HISTORY_SEARCH_LIMIT} best matches. Add a word to narrow the search.`));
+  }
   meetingList.appendChild(fragment);
 
   updateSelectionToolbar();
