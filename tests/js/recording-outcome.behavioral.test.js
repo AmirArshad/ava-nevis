@@ -268,6 +268,28 @@ test('a recording that main saved is shown once History is read again', async ()
   }
 });
 
+test('a tag that is chosen or taken away in History meanwhile is never replaced by the one of the recording', async () => {
+  const payload = { sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', alert: true };
+  for (const [choice, stored] of [['meeting', false], ['meeting', true], [null, false], [null, true]]) {
+    let scanned;
+    const page = open({ library: () => new Promise((resolve) => { scanned = resolve; }) });
+    const sent = [];
+    const answers = [];
+    page.page.electronAPI.updateMeeting = (id, change) => new Promise((resolve) => { sent.push([id, { ...change }]); answers.push(() => resolve({ ...SAVED, ...change })); });
+    page.set({ selectedRecordingTag: 'lecture', activeRecordingTag: 'lecture', meetings: [{ ...SAVED }] });
+    page.send.onRecordingSavedDuringQuit(payload);
+    await settle();
+    void page.page.commitMeetingTagChange('7', choice);
+    if (stored) { answers[0](); await settle(); }
+    // This reading began before the choice was stored.
+    scanned([{ ...SAVED }]);
+    await settle(); await settle();
+    answers[0]();
+    await settle();
+    assert.deepEqual(sent, [['7', { tag: choice }]], `${choice}, ${stored}`);
+  }
+});
+
 test('the tag goes to the recording that main saved, and not to the next one', async () => {
   const payload = { sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', alert: true };
   for (const [name, end, library, saves, toasts] of [

@@ -101,8 +101,8 @@ async function tagRecordingSavedByMain(tag, audioPath, historyRead) {
     showAppToast('The recording was saved without its tag. Open History to add it.', 'warning');
     return;
   }
-  // A tag that was chosen in History meanwhile is newer.
-  if (!normalizeTag(meeting.tag)) await commitMeetingTagChange(meeting.id, tag);
+  // What was chosen in History meanwhile is newer, also when it is still being stored or took a tag away.
+  if (!normalizeTag(meeting.tag) && !meetingTagMutationVersions.has(String(meeting.id))) await commitMeetingTagChange(meeting.id, tag);
 }
 
 /** Main has saved the recording without this page. History is read first, so that the line can open it. */
