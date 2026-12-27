@@ -73,6 +73,7 @@ function createTestDeviceService({
     getBackendModuleArgs: (moduleName, extra = []) => ['-m', moduleName, ...extra],
     appendSpawnLogBuffer: (current, data) => String(current || '') + String(data),
     runProcessWithTimeout: async () => { throw new Error('unexpected runProcessWithTimeout'); },
+    assertTrustedRendererSender() {},
     buildMacOSPermissionCheckFailureStatus: (message) => ({ all_granted: false, error: message }),
     MACOS_PERMISSION_CHECK_TIMEOUT_MS: 2000,
     platform,
@@ -510,6 +511,7 @@ test('main.js caches and coalesces python --version across verifyPythonInstallat
   let resolveRun = null;
   const handlers = {};
   const ctx = vm.createContext({
+    assertTrustedRendererSender() {},
     appState: createAppState(),
     app: { isPackaged: false, getVersion: () => '0.5.1', getPreferredSystemLanguages: () => ['it-IT', 'en-US'] },
     process: { versions: { electron: '40.0.0' } },

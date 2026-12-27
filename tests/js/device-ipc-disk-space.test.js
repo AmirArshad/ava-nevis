@@ -79,6 +79,7 @@ function createDiskProbeService({ recordingsDir, statfs, logWarn, files = fs, no
     runProcessWithTimeout: async () => {
       throw new Error('shell disk probes must not be used');
     },
+    assertTrustedRendererSender() {},
     buildMacOSPermissionCheckFailureStatus: () => ({}),
     MACOS_PERMISSION_CHECK_TIMEOUT_MS: 1000,
     statfs,

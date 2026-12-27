@@ -81,6 +81,7 @@ function buildUnknownDiskSpaceResult() {
  * @param {Function} deps.appendSpawnLogBuffer
  * @param {Function} deps.runProcessWithTimeout
  * @param {Function} deps.buildMacOSPermissionCheckFailureStatus
+ * @param {Function} deps.assertTrustedRendererSender
  * @param {number} deps.MACOS_PERMISSION_CHECK_TIMEOUT_MS
  * @param {Function} [deps.statfs] optional injectable `fs.promises.statfs`
  * @param {Function} [deps.logWarn]
@@ -96,6 +97,7 @@ function createDeviceIpc(deps) {
     getBackendModuleArgs,
     appendSpawnLogBuffer,
     runProcessWithTimeout,
+    assertTrustedRendererSender,
     buildMacOSPermissionCheckFailureStatus,
     MACOS_PERMISSION_CHECK_TIMEOUT_MS,
     platform = process.platform,
@@ -596,6 +598,7 @@ function createDeviceIpc(deps) {
 
   function registerIpc(ipcMain) {
     ipcMain.handle('get-audio-devices', async (event, options) => {
+      assertTrustedRendererSender(event);
       const forceRefresh = Boolean(options && options.refresh === true);
       if (forceRefresh) {
         warmedDeviceSnapshot = null;
@@ -662,7 +665,8 @@ function createDeviceIpc(deps) {
      * Warm up audio system (enumerate devices and test streams)
      * This should be called on app startup to initialize audio drivers
      */
-    ipcMain.handle('warm-up-audio-system', async () => {
+    ipcMain.handle('warm-up-audio-system', async (event) => {
+      assertTrustedRendererSender(event);
       const result = await runDeviceManagerEnumeration();
 
       if (result.ok) {

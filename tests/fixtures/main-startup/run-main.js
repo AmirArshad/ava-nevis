@@ -21,7 +21,9 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 
 process.resourcesPath = path.join(home, 'resources');
 
-const report = { channels: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, errors: [] };
+const handlers = new Map();
+const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, errors: [] };
+const REFUSAL = 'Untrusted IPC sender.';
 const appEvents = new EventEmitter();
 let quitCalls = 0;
 let whenReady = null;
@@ -91,7 +93,7 @@ const electron = {
   app,
   BrowserWindow,
   Notification,
-  ipcMain: stub({ handle: (channel) => { report.channels.push(channel); } }),
+  ipcMain: stub({ handle: (channel, handler) => { report.channels.push(channel); handlers.set(channel, handler); } }),
   dialog: stub({
     showErrorBox: (title, text) => { report.errors.push(`${title}: ${text}`); },
     showMessageBox: async () => ({ response: 0 }),
@@ -189,6 +191,16 @@ async function run() {
     .map((file) => path.relative(path.dirname(mainFile), file).replaceAll(path.sep, '/'));
   await whenReady();
   await settle();
+
+  // A page or frame that is not the window of the app.
+  const stranger = { sender: stub({ getURL: () => 'https://example.com/' }), senderFrame: { url: 'https://example.com/' } };
+  for (const [channel, handler] of handlers) {
+    const refusal = await Promise.race([
+      Promise.resolve().then(() => handler(stranger)).then(() => 'answered', (error) => error.message),
+      new Promise((resolve) => { setTimeout(resolve, 1000, 'no answer'); }),
+    ]);
+    if (refusal !== REFUSAL) report.answeredStranger.push(`${channel}: ${refusal}`);
+  }
 
   const requestQuit = async () => {
     let prevented = false;

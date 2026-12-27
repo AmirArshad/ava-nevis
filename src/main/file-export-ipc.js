@@ -669,7 +669,10 @@ function createFileExportIpc(deps) {
       return { canceled: false, ok: true, filePath: result.filePath, format };
     });
 
-    ipcMain.handle('open-legal-notices', async () => {
+    ipcMain.handle('open-legal-notices', async (event) => {
+      if (typeof assertTrustedRendererSender === 'function') {
+        assertTrustedRendererSender(event);
+      }
       const noticesPath = getLegalNoticesPath({
         resourcesPath: app.isPackaged ? process.resourcesPath : null,
         devRoot: path.join(dirname, '..'),

@@ -613,6 +613,7 @@ const deviceIpc = registerDeviceIpc(ipcMain, {
   spawn,
   spawnTrackedPython,
   pythonConfig,
+  assertTrustedRendererSender,
   getBackendModuleArgs,
   appendSpawnLogBuffer,
   runProcessWithTimeout,
@@ -1269,11 +1270,13 @@ function getRecordingsDir() {
 /**
  * Get platform information (for UI platform detection)
  */
-ipcMain.handle('get-platform', async () => {
+ipcMain.handle('get-platform', async (event) => {
+  assertTrustedRendererSender(event);
   return process.platform;
 });
 
-ipcMain.handle('get-arch', async () => {
+ipcMain.handle('get-arch', async (event) => {
+  assertTrustedRendererSender(event);
   return process.arch;
 });
 
@@ -1287,6 +1290,7 @@ ipcMain.handle('get-distribution-mode', async (event) => {
  * @param {string} type - 'microphone' or 'screen'
  */
 ipcMain.handle('open-system-settings', async (event, type) => {
+  assertTrustedRendererSender(event);
   if (process.platform === 'darwin') {
     const urls = {
       'privacy': 'x-apple.systempreferences:com.apple.preference.security?Privacy',
@@ -1303,7 +1307,8 @@ ipcMain.handle('open-system-settings', async (event, type) => {
  * Get system info: versions, and the languages of the operating system, the preferred one first. The page
  * cannot read those: its own locale is limited to the few languages the installers ship.
  */
-ipcMain.handle('get-system-info', async () => {
+ipcMain.handle('get-system-info', async (event) => {
+  assertTrustedRendererSender(event);
   const describe = (version) => ({
     app: app.getVersion(),
     electron: process.versions.electron,

@@ -814,7 +814,7 @@ test('Linux add-on status uses cached CUDA status instead of waiting behind GPU 
   assert.equal(liveProbeCount, 1);
   assert.equal(summaryProbeCount, 1);
   assert.equal(resourceAdmissions, 2);
-  assert.equal(trustedChecks, 1);
+  assert.equal(trustedChecks, 2);
   assert.deepEqual(memoryReads, [false, true]);
   assert.equal(observedCudaStatus, readyCuda);
   assert.equal(observedSummaryCudaStatus, readySummaryCuda13);

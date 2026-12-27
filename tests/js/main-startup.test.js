@@ -57,6 +57,7 @@ function checkStartup(report) {
     [...extractIpcMainHandleChannels(readCombinedMainProcessSource())].sort(),
     'the channels main.js registers differ from the ones in the source',
   );
+  assert.deepEqual(report.answeredStranger, [], 'a channel answers a page that is not the window of the app: call assertTrustedRendererSender first');
   for (const file of ['main/updater-service.js', 'main-process/retired-linux-cuda-cleanup.js']) {
     assert.ok(!report.loadedBeforeReady.includes(file), `${file} slows the start: load it when it is first needed`);
   }
@@ -91,6 +92,7 @@ test('main.js starts, registers every channel, opens the window and waits for AI
 });
 
 const BROKEN = [
+  ['a channel without the check of the sender', checkStartup, '  assertTrustedRendererSender(event);\n', ' ', "ipcMain.handle('get-platform'"],
   ['the updater loaded at start', checkStartup, "const { createUpdaterWiring }", "require('./main/updater-service');\nconst { createUpdaterWiring }"],
   ['a service used before it exists', checkStartup, 'ensureUpdaterService: () => ensureUpdaterService(),', 'ensureUpdaterService,'],
   ['a wrong folder for the window', checkStartup, 'dirname: __dirname', "dirname: path.join(__dirname, 'main')", '= createAppWindow({'],

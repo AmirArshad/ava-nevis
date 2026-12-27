@@ -1069,8 +1069,8 @@ function createAiAddonIpc(deps) {
     });
 
     ipcMain.handle('get-ai-addon-status', async (event, options = {}) => {
+      assertTrustedRendererSender(event);
       const checkDevice = options?.checkDevice === true;
-      if (checkDevice) assertTrustedRendererSender(event);
       const userDataDir = app.getPath('userData');
       const cudaStatus = await resolveCudaStatusForAddonStatus(checkDevice);
       const cudaStatusPending = !checkDevice && !cudaStatus && process.platform === 'linux'

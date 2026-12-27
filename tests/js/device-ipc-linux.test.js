@@ -38,6 +38,7 @@ function createService({ platform, spawnImpl, deviceManagerTimeoutMs }) {
     runProcessWithTimeout: async () => {
       throw new Error('runProcessWithTimeout should not be used by these tests');
     },
+    assertTrustedRendererSender() {},
     buildMacOSPermissionCheckFailureStatus: () => ({}),
     MACOS_PERMISSION_CHECK_TIMEOUT_MS: 1000,
     platform,

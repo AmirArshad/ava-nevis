@@ -107,7 +107,8 @@ function createRecorderIpc(context) {
       return deferRecordingRecovery();
     });
 
-    ipcMain.handle('run-recording-preflight', async (event, { micId, loopbackId, captureMode }) => {
+    ipcMain.handle('run-recording-preflight', async (event, { micId, loopbackId, captureMode } = {}) => {
+      assertTrustedRendererSender(event);
       const normalizedCaptureMode = normalizeCaptureMode(captureMode);
       if (!normalizedCaptureMode) {
         return {

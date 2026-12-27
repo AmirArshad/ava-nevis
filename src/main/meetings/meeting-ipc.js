@@ -13,12 +13,18 @@ function registerMeetingIpc(ipcMain, context) {
     scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, libraryActions,
   } = context;
 
-  ipcMain.handle('list-meetings', async () => listMeetings());
+  ipcMain.handle('list-meetings', async (event) => {
+    assertTrustedRendererSender(event);
+    return listMeetings();
+  });
 
   /**
    * Get a single meeting
    */
-  ipcMain.handle('get-meeting', async (event, meetingId, options) => getMeeting(meetingId, { textLanguage: options?.textLanguage === true }));
+  ipcMain.handle('get-meeting', async (event, meetingId, options) => {
+    assertTrustedRendererSender(event);
+    return getMeeting(meetingId, { textLanguage: options?.textLanguage === true });
+  });
 
   /**
    * Delete a meeting. The reply counts the files that a later scan removes, that stay, and that another
@@ -67,7 +73,10 @@ function registerMeetingIpc(ipcMain, context) {
   /**
    * Scan recordings directory and sync with database
    */
-  ipcMain.handle('scan-recordings', async () => scanRecordings());
+  ipcMain.handle('scan-recordings', async (event) => {
+    assertTrustedRendererSender(event);
+    return scanRecordings();
+  });
 
   /** What in the recordings folder needs the user's attention. Changes nothing. */
   ipcMain.handle('get-library-attention', async (event) => {
