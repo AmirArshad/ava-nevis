@@ -19,7 +19,6 @@ function createStartRecording(context) {
     resolveRecorderDeviceArgs,
     app,
     path,
-    fs,
     powerSaveBlocker,
     pythonConfig,
     spawnTrackedPython,
@@ -222,10 +221,9 @@ function createStartRecording(context) {
     // Note: the platform recorder will compress and save as .opus, not .wav
     // But we pass .wav as the base path - the recorder will change extension
     // Use userData path which is always writable (in AppData/Roaming)
+    // The recorder makes this folder when it is missing. On a disk that does not answer, looking at it
+    // here would stop the whole app, and the time limit of the start with it.
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
-    if (!fs.existsSync(recordingsDir)) {
-      fs.mkdirSync(recordingsDir, { recursive: true });
-    }
     const outputPath = path.join(recordingsDir, filename);
     startAttempt.captureDir = path.join(recordingsDir, filename.replace(/\.wav$/, '.capture'));
     recorderState.activeCaptureDir = startAttempt.captureDir;

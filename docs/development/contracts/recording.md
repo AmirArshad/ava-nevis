@@ -174,6 +174,7 @@ Preserve: 48 kHz, stereo, mono-compatible stereo for transcription downmixes, Op
 - **One recording by itself.** `recover-recording` can name one capture. The others keep waiting and keep their failures. The last failure of each is held for the session and stored nowhere. While one named recording is recovered, any other request is refused with `RECOVERY_IN_PROGRESS`. The banner on the page is hidden only while the open History shows a Recover for every waiting recording. A recording whose discard failed is still offered like any interrupted one.
 - **One look or one recovery at a time.** Listing interrupted captures and recovering them never run together. A caller that comes while one runs gets a look that starts after its call, so no page shows a capture as waiting that was just saved.
 - **Known limit.** A recording that ended with a failure but still handed on whole audio keeps its capture. Recover then makes a second entry, and a delete leaves the capture where it is.
+- **The recordings folder.** Each recorder makes it when it is missing. Main does not look at it before a start, because a disk that does not answer would freeze the whole app and the time limit of the start with it.
 - **Capture creation.** `capture_create.lock` in the recordings folder is held while a capture's folder, lock and manifest are made. The orphan clean-up removes nothing without it.
 
 ### Audio-only captures

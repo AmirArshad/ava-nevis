@@ -31,6 +31,17 @@ def test_a_discard_that_leaves_audio_answers_with_one_sentence_and_saves_nothing
     assert [path.name for path in recorder.capture.glob("*.part")] == ["mic_0000.pcm.part"]
 
 
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_recorder_makes_the_recordings_folder_when_it_is_missing(tmp_path, platform):
+    """The app does not look at the folder before a start, because a disk that hangs would freeze it."""
+    recorder = RecorderProcess(platform, tmp_path / "user data" / "recordings" / "meeting.wav")
+    recorder.wait_committed(0.5)
+    recorder.send("stop")
+    saved = recorder.finish()[-1]
+    assert saved["success"] is True
+    assert (tmp_path / "user data" / "recordings" / "meeting.opus").is_file()
+
+
 def test_the_stand_in_macos_helper_does_not_need_the_python3_on_the_path(tmp_path, monkeypatch):
     # A Python installer was replacing that one while the tests ran, so the helper could not start.
     broken = tmp_path / "bin" / "python3"

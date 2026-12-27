@@ -131,10 +131,6 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
     path,
     fs: {
       ...fs,
-      mkdirSync: (...args) => {
-        h.log.push(`mkdir ${path.relative(userData, args[0])}`);
-        return fs.mkdirSync(...args);
-      },
       // Done when flush() returns, however slow the disk is.
       promises: {
         ...fs.promises,

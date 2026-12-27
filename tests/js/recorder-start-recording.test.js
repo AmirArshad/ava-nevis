@@ -16,7 +16,7 @@ const {
 } = require('./recorder-start-harness');
 
 const FRENCH = { engine: 'parakeet', language: 'fr' };
-const SPAWNED = ['state starting 1', 'mkdir recordings', 'power on prevent-display-sleep', 'spawn 1'];
+const SPAWNED = ['state starting 1', 'power on prevent-display-sleep', 'spawn 1'];
 const CLEARED = ['power off 7', 'state idle null'];
 
 test('a refused start answers with its reason and leaves the state alone', async (t) => {
@@ -267,15 +267,23 @@ test('a cancel from inside the starting publish ends the start before any set-up
   assert.deepEqual(h.pendingTimeouts(), []);
 });
 
+test('a start leaves the recordings folder to the recorder, so a disk that hangs cannot stop the app', async (t) => {
+  const look = (name) => () => { throw new Error(`${name} would hang`); };
+  const h = createStartHarness(t, { overrides: { fs: { ...fs, existsSync: look('existsSync'), mkdirSync: look('mkdirSync') } } });
+  const answer = await h.record();
+  await flush();
+  assert.equal(answer.value.success, true);
+  assert.equal(h.spawned.length, 1);
+});
+
 test('a throw during set-up settles the start and undoes what was set', async (t) => {
   const boom = () => { throw new Error('boom'); };
   const throwing = (log, text) => (...args) => { log.push([text, ...args].join(' ')); throw new Error('boom'); };
   const cases = [
     ['user data path', () => ({ app: { getPath: boom } }), ['state starting 1', 'state idle null']],
-    ['folder', (h) => ({ fs: { ...fs, mkdirSync: throwing(h.log, 'mkdir') } }), null],
     ['power save', (h) => ({ powerSaveBlocker: { start: throwing(h.log, 'power on'), stop: boom } }),
-      ['state starting 1', 'mkdir recordings', 'power on prevent-display-sleep', 'state idle null']],
-    ['recorder module', () => ({ resolveRecorderModule: boom }), [...SPAWNED.slice(0, 3), ...CLEARED]],
+      ['state starting 1', 'power on prevent-display-sleep', 'state idle null']],
+    ['recorder module', () => ({ resolveRecorderModule: boom }), [...SPAWNED.slice(0, 2), ...CLEARED]],
     ['spawn', (h) => ({ spawnTrackedPython: throwing(h.log, 'spawn') }), null],
   ];
   for (const [name, overrides, log] of cases) {
