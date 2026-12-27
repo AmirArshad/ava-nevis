@@ -9,6 +9,7 @@ const {
   AUDIO_ONLY_TRANSCRIPTION_ERROR,
   buildTranscriptionPlaceholderMarkdown,
 } = require('../../main-process/transcription-placeholder');
+const { writeTranscriptNote } = require('../transcript-note');
 
 function createRecoveredRecordings(context) {
   const {
@@ -52,7 +53,7 @@ function createRecoveredRecordings(context) {
         '',
       ].join('\n');
 
-      fs.writeFileSync(transcriptPath, transcriptContent, 'utf8');
+      await writeTranscriptNote(fs, transcriptPath, transcriptContent);
     }
 
     const selection = recordingInfo.transcriptionSelection;

@@ -135,6 +135,12 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
         h.log.push(`mkdir ${path.relative(userData, args[0])}`);
         return fs.mkdirSync(...args);
       },
+      // Done when flush() returns, however slow the disk is.
+      promises: {
+        ...fs.promises,
+        writeFile: async (...args) => fs.writeFileSync(...args),
+        rename: async (...args) => fs.renameSync(...args),
+      },
     },
     dialog: { showMessageBox: async () => ({ response: 0 }) },
     powerSaveBlocker: {

@@ -231,6 +231,10 @@ audio only. A stop result whose History save fails during a quit is kept and sav
 if that also fails, main sends `recording-failed` with `RECORDING_HISTORY_SAVE_FAILED`
 and the renderer scans.
 
+**The note beside a recording** gets its name only once it is whole (`transcript-note.js`), so a full disk leaves
+no empty one. A scan takes an empty `.md` for a recording that waits for its transcript, not for a finished one:
+older versions could leave such a file.
+
 **A quit that was cancelled can be repeated.** After "Keep App Open" the app waits without a limit for a
 recorder that was told to stop, and never ends it. Every later quit during that wait asks again, one question at
 a time, so a recorder that hangs cannot keep the app open. Only "Quit Anyway" ends the recorder. If it

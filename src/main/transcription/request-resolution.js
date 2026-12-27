@@ -20,6 +20,7 @@ const {
 } = require('../transcription-engine-resolver');
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
+const { writeTranscriptNote } = require('../transcript-note');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
 const { WAITS_FOR_USER_MESSAGE, inspectReplacementForResume } = require('./transcript-replacement');
 
@@ -339,10 +340,10 @@ function createRequestResolution(context) {
       errorMessage: transcriptionErrorNote,
       audioOnly: isAudioOnly,
     });
-    await fs.promises.writeFile(transcriptPath, placeholderMarkdown, 'utf8');
 
     let savedMeeting;
     try {
+      await writeTranscriptNote(fs, transcriptPath, placeholderMarkdown);
       savedMeeting = await addMeetingToHistory({
         audioPath: resolvedAudioPath,
         transcriptPath,

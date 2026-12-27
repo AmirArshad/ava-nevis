@@ -132,6 +132,13 @@ def test_a_waiting_recording_gets_the_request_of_its_handoff(folder):
     assert not folder.handoff.exists()
 
 
+def test_an_empty_note_that_a_full_disk_left_is_no_transcript(folder):
+    write_recovery_handoff(folder.root, STEM, str(folder.audio), 3.0, SELECTION)
+    saved = folder.scan("")
+    assert (saved["transcriptionStatus"], saved["transcriptionRequest"]) == ("pending", SELECTION)
+    assert "transcriptionResult" not in saved
+
+
 def test_the_note_gives_the_duration_when_the_audio_does_not(folder):
     folder.audio.write_bytes(b"audio")
     assert folder.scan(_recovered("Recording Ended Early"))["durationSeconds"] == 65
@@ -139,13 +146,12 @@ def test_the_note_gives_the_duration_when_the_audio_does_not(folder):
 
 @pytest.mark.parametrize("text", [
     SPEECH,
-    "",
     "# Recording Awaiting Transcription\n",
     f"{SPEECH}\n{_recovered('Recording Ended Early')}",
     f"{normalization.build_pending_transcript_placeholder('a.wav')}\n**[00:01 - 00:04]** Hello.\n",
     f"{normalization.build_audio_only_transcript_placeholder('a.wav')}\nMy own notes.\n",
     f"{_recovered('Recording Saved Before Quit')}\nMy own notes.\n",
-], ids=["speech", "empty", "heading only", "quoted", "speech added", "notes added", "notes after recovery"])
+], ids=["speech", "heading only", "quoted", "speech added", "notes added", "notes after recovery"])
 def test_any_other_text_is_still_a_finished_transcript(folder, text):
     saved = folder.scan(text)
     assert saved["transcriptionStatus"] == "completed"

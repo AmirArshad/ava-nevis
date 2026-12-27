@@ -69,6 +69,7 @@ function createMinimalFs() {
     promises: {
       readFile: async () => '',
       writeFile: async () => {},
+      rename: async () => {},
       rm: async () => {},
       mkdtemp: async (prefix) => `${prefix}test`,
     },
@@ -839,6 +840,7 @@ function createCountingFs(counts) {
     promises: {
       readFile: async () => '',
       writeFile: async () => { counts.writes += 1; },
+      rename: async () => {},
       rm: async () => {},
       mkdtemp: async (prefix) => `${prefix}test`,
     },
@@ -2062,6 +2064,7 @@ test('successful guided Parakeet retry binds its replacement speaker text to com
     updateMeetingAiMetadata: async (_id, ai) => ({ ...committed, ai }),
     fs: { ...createMinimalFs(), promises: { ...createMinimalFs().promises,
       readFile: async () => markdown, writeFile: async (file, text) => writes.set(file, text),
+      rename: async (from, to) => { writes.set(to, writes.get(from)); writes.delete(from); },
     } },
   });
   const job = harness.service.admitMeetingTranscriptionJob({ meetingId: meeting.id, request });
@@ -2985,6 +2988,10 @@ test('finalizeRecordingTranscription with skipTranscription: true persists audio
         writeFile: async (filePath, content) => {
           writtenFiles.set(filePath, content);
         },
+        rename: async (from, to) => {
+          writtenFiles.set(to, writtenFiles.get(from));
+          writtenFiles.delete(from);
+        },
       },
     },
     buildTranscriptionPlaceholderMarkdown: (opts) => {
@@ -3401,4 +3408,29 @@ test('resumePendingTranscriptions passes the lookup replacement stamp to the res
   assert.deepEqual(resumed.meetingIds, ['fresh-resume']);
   await harness.computeQueue.flush();
   assert.deepEqual(commitStamps, ['stamp-fresh-resume']);
+});
+
+test('a full disk leaves no empty note beside a recording, and the answer says that the disk is full', async (t) => {
+  const folder = realFs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-full-disk-'));
+  t.after(() => realFs.rmSync(folder, { recursive: true, force: true }));
+  const audioPath = path.join(folder, 'recording.opus');
+  realFs.writeFileSync(audioPath, 'audio');
+  const saved = [];
+  const harness = createServiceHarness({
+    fs: {
+      ...realFs,
+      promises: {
+        ...realFs.promises,
+        writeFile: async (filePath) => {
+          await realFs.promises.writeFile(filePath, '');
+          throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+        },
+      },
+    },
+    getRecordingsDir: () => folder,
+    addMeetingToHistory: async (meeting) => { saved.push(meeting); return { id: 'm1', ...meeting }; },
+  });
+  const result = await harness.service.finalizeRecordingTranscription({ audioPath, language: 'en' });
+  assert.deepEqual([result.success, result.code], [false, 'ENOSPC']);
+  assert.deepEqual([realFs.readdirSync(folder), saved], [['recording.opus'], []]);
 });

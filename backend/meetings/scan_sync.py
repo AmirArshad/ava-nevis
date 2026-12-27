@@ -141,6 +141,8 @@ def discover_scan_candidates(
             if has_existing_transcript and audio_only is None:
                 transcript_text = manager._read_transcript_text(resolved_transcript)
                 missing = meeting_scan.missing_transcript_kind(transcript_text)
+                if missing is None and meeting_scan.is_empty_file(transcript_file):
+                    missing = "waiting"  # What a full disk left of the note.
                 if missing == "audio-only":
                     audio_only = {"language": "en", "model": "unknown"}
             if has_existing_transcript and audio_only is None and missing is None:

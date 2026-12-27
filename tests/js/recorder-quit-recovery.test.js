@@ -3,6 +3,7 @@
 /** What a quit does with a recording that has stopped, when History or the recorder fails. */
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const test = require('node:test');
 const { getQuitInterceptState } = require('../../src/main-process-helpers');
 const { createStartHarness, flush } = require('./recorder-start-harness');
@@ -389,4 +390,27 @@ test('"Quit Anyway" closes the app also when History never answers for a recordi
   const { h, dialogs, state } = await quitDuringEndedSave(t, [1]);
   await h.wait(60_000);
   assert.deepEqual([h.log.at(-1), state(), dialogs.length], ['app.quit', 'idle', 1]);
+});
+
+test('a full disk leaves no empty note beside a recording that ended by itself', async (t) => {
+  const writeFileSync = (filePath) => {
+    fs.writeFileSync(filePath, '');
+    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+  };
+  const { h } = openQuit(t, {
+    fs: {
+      ...fs,
+      writeFileSync,
+      promises: {
+        ...fs.promises,
+        writeFile: async (filePath) => writeFileSync(filePath),
+        rm: async (...args) => fs.rmSync(...args),
+      },
+    },
+  });
+  await h.record();
+  await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12 });
+  await h.close(1);
+  assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), ['RECORDING_HISTORY_SAVE_FAILED']);
+  assert.deepEqual(fs.readdirSync(h.recordingsDir), ['ended.opus']);
 });

@@ -42,7 +42,15 @@ function createRecorderHarness(overrides = {}) {
   const deps = {
     app: { getPath: () => userData, quit() { deps.quitCalls += 1; } },
     path,
-    fs,
+    // Done within the turns that a test waits, however slow the disk is.
+    fs: {
+      ...fs,
+      promises: {
+        ...fs.promises,
+        writeFile: async (...args) => fs.writeFileSync(...args),
+        rename: async (...args) => fs.renameSync(...args),
+      },
+    },
     dialog: { showMessageBox: async () => ({ response: 0 }) },
     powerSaveBlocker: { start: () => 1, stop() {} },
     pythonConfig: { pythonExe: 'python', backendPath: recordingsDir, ffmpegPath: 'ffmpeg' },
@@ -307,6 +315,7 @@ test('failed request persistence does not enqueue, delete audio, or leave a resu
     fs: {
       promises: {
         writeFile: async () => {},
+        rename: async () => {},
         readFile: async () => '',
         rm: async () => { throw new Error('audio must not be deleted'); },
       },
@@ -392,7 +401,7 @@ for (const [label, gpuReady] of [['the CPU base adapter when no GPU runtime is r
     app: { getPath: () => recordingsDir, isPackaged: false },
     path,
     fs: {
-      promises: { writeFile: async () => {}, readFile: async () => '' },
+      promises: { writeFile: async () => {}, rename: async () => {}, readFile: async () => '' },
       existsSync: () => true,
     },
     os,
@@ -466,7 +475,7 @@ test('finalize uses the captured request and ignores a renderer attempt id', asy
     app: { getPath: () => recordingsDir, isPackaged: false },
     path,
     fs: {
-      promises: { writeFile: async () => {}, readFile: async () => '' },
+      promises: { writeFile: async () => {}, rename: async () => {}, readFile: async () => '' },
       existsSync: () => true,
     },
     os,

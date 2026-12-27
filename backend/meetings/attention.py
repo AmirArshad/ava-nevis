@@ -216,7 +216,7 @@ def _has_transcript(root: Path, row: Dict, names: Set[str]) -> bool:
         text = path.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
         return True  # It is there. Whoever opens the recording is told that it cannot be read.
-    return meeting_scan.missing_transcript_kind(text) is None
+    return bool(text) and meeting_scan.missing_transcript_kind(text) is None
 
 
 def _missing_audio(root: Path, rows: List[Dict], names: Set[str]) -> List[Dict[str, Any]]:
@@ -252,7 +252,7 @@ def _reason_left_out(audio_file: Path, listed: meeting_scan.ListedStems, listed_
         text = transcript.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    return None if meeting_scan.missing_transcript_kind(text) is None else "empty"
+    return None if text and meeting_scan.missing_transcript_kind(text) is None else "empty"
 
 
 def _left_out(entries: Iterable[Path], rows: List[Dict]) -> List[Dict[str, Any]]:
