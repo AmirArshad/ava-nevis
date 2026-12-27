@@ -43,7 +43,7 @@ function createRecordingPathGuards(context) {
 
     const resolvedPath = path.resolve(segmentsJsonPath);
     if (!fs.existsSync(resolvedPath)) {
-      throw new Error('Speaker segment file was not found.');
+      throw Object.assign(new Error('Speaker segment file was not found.'), { code: 'ENOENT' });
     }
 
     return resolvedPath;

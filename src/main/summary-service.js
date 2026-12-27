@@ -521,8 +521,11 @@ function createSummaryService(deps) {
       try {
         speakersJsonPath = speakerMetadataPath ? assertSafeExistingSegmentsPath(speakerMetadataPath) : null;
       } catch (error) {
-        clearActiveSummaryGeneration();
-        throw error;
+        if (error.code !== 'ENOENT') {
+          clearActiveSummaryGeneration();
+          throw error;
+        }
+        speakersJsonPath = null;
       }
 
       return enqueueAiComputeAction(async () => {

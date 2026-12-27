@@ -126,9 +126,11 @@ def read_transcript_text(transcript_path: str) -> str:
 def load_summary_segments(transcript_path: str, speakers_json_path: Optional[str] = None, speaker_names: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     transcript_text = read_transcript_text(transcript_path)
     normalized_names = normalize_speaker_names(speaker_names)
-    if speakers_json_path and Path(speakers_json_path).exists():
-        with open(speakers_json_path, "r", encoding="utf-8") as handle:
-            payload = json.load(handle)
+    if speakers_json_path:
+        try:
+            payload = json.loads(Path(speakers_json_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = None  # Missing or damaged. The transcript holds the same words.
         segments = payload.get("segments") if isinstance(payload, dict) else None
         if (isinstance(segments, list) and segments
                 and payload.get('sourceTranscriptHash') == hash_transcript_text(transcript_text)):
