@@ -77,8 +77,10 @@ removed only once a verified current runtime is in place, and after a download o
 once it passes validation.
 Setup stages runtime downloads and reserves the resource queue before promotion. Parakeet setup
 hard-links installed model and VAD files into staging only after a full SHA-256 match
-with the catalog; anything else is downloaded. Windows Python children always use
-UTF-8 for standard streams (`PYTHONIOENCODING`), because Node writes and reads UTF-8.
+with the catalog; anything else is downloaded. Python children always use UTF-8 for
+standard streams (`PYTHONIOENCODING`), on every system and whatever the user has set,
+because Node writes and reads UTF-8. Every start of a child sets `setEncoding('utf8')`
+on its output, so a letter that is cut between two pieces stays whole.
 Cancel and Quit kill Python children, so `cleanupParakeetDecodeTempDirs` removes their
 leftover `avanevis-*` folders in the system temp folder (transcript prompts, decoded
 audio) at the next launch, only when they are older than the app session.
@@ -222,7 +224,7 @@ Opening the summary chooser reads library status. Submission and compute
 admission verify the selected weights and runtime, including when using the
 default. Unrelated library weights and speaker models are outside that hash scope.
 
-**Token & legacy Pyannote cleanup (hard constraint).** Active add-ons (Speakrs, Parakeet, and Summaries & Chat) are token-free and must never inspect, decrypt, log, proxy, or persist Hugging Face tokens. Child environments clear `HF_TOKEN`, `HUGGINGFACE_HUB_TOKEN`, `HUGGING_FACE_HUB_TOKEN`, and set `HF_TOKEN_PATH` to `os.devNull` via `buildClearedHuggingFaceTokenEnv()` (never `""`, which `huggingface_hub` reads as `Path(".")`). Legacy installations with `manifest.diarization.engine === 'pyannote'` normalize cleanly on load to Speakrs (`notConfigured`) without throwing, and obsolete `userData/ai-addons/dependencies/diarization/` and `userData/ai-addons/tokens/diarization-huggingface-token.bin` are cleaned up safely (path-jailed, best-effort) without touching recordings, transcripts, or historical `ai.diarization` metadata in `meetings.json`.
+**Token & legacy Pyannote cleanup (hard constraint).** Active add-ons (Speakrs, Parakeet, and Summaries & Chat) are token-free and must never inspect, decrypt, log, proxy, or persist Hugging Face tokens. Child environments clear `HF_TOKEN`, `HUGGINGFACE_HUB_TOKEN`, `HUGGING_FACE_HUB_TOKEN`, and set `HF_TOKEN_PATH` to `os.devNull` via `buildClearedHuggingFaceTokenEnv()` (never `""`, which `huggingface_hub` reads as `Path(".")`). `python-runtime.js` does this for every Python child. The model download (`buildPythonEnvForBackend`) also drops every other Hugging Face variable of the user, such as `HF_ENDPOINT`, `HF_HUB_OFFLINE` and `HF_HOME`, and sets only its own; tests of the downloader set `HF_ENDPOINT` on the Python helper that they start themselves. Legacy installations with `manifest.diarization.engine === 'pyannote'` normalize cleanly on load to Speakrs (`notConfigured`) without throwing, and obsolete `userData/ai-addons/dependencies/diarization/` and `userData/ai-addons/tokens/diarization-huggingface-token.bin` are cleaned up safely (path-jailed, best-effort) without touching recordings, transcripts, or historical `ai.diarization` metadata in `meetings.json`.
 
 **Speakrs is the sole speaker-identification engine across all platforms.** Explicit Speakrs setup stages and hashes the immutable 0.8 model leaves, validates native inference on staged paths, and activates the revision with an atomic manifest write. Cancellation or failure preserves the previous active manifest and files. Speakrs removal owns its model root and legacy private `runtimes/speakrs-ort` tree. Linux is driver-only since H-7: speakrs 0.8.1 (cudakit) dlopens only the driver's `libcuda.so.1` and runs embedded PTX/cubins, so no CUDA runtime is installed for it and its gate is the NVIDIA driver reading described below. macOS targets native CoreML on arm64. Windows Speakrs uses native CUDA (PTX JIT) and restricts its Rust process DLL search to System32 before inference; failure to establish that policy fails closed. Native qualification remains bounded to the tested GPU and driver. Transcription and Parakeet retain their separate runtime ownership.
 

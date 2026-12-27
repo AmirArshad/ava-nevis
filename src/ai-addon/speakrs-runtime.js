@@ -28,8 +28,8 @@ const {
   loadManifest,
   hashFileSha256,
 } = require('./manifest-paths');
+const { HUGGING_FACE_ENV_KEY_PATTERN } = require('../main-process/transcription-runtime-helpers');
 
-const HUGGING_FACE_ENV_KEY_PATTERN = /^(HF_|HUGGINGFACE_|HUGGING_FACE_|TRANSFORMERS_)/i;
 const HUGGING_FACE_ENV_KEYS = Object.freeze([
   'HF_HOME',
   'HF_HUB_CACHE',

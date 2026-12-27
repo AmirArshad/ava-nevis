@@ -18,6 +18,14 @@ const {
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
 const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers');
+const { buildClearedHuggingFaceTokenEnv } = require('../main-process/transcription-runtime-helpers');
+
+/**
+ * Node reads and writes UTF-8. Python takes the encoding of its pipes from the system or from the user's own
+ * environment, which corrupts or rejects other text. PYTHONUTF8 would also change how Python opens files and
+ * decodes FFmpeg output.
+ */
+const PYTHON_PIPE_ENCODING = 'utf-8';
 
 /**
  * Infer a virtualenv root from a resolved interpreter path (…/bin/python3 or
@@ -237,12 +245,10 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
 
     if (isWindows) {
       const overrides = {
+        ...buildClearedHuggingFaceTokenEnv(),
         ...restExtra,
         PYTHONPATH: finalPythonPath,
-        // Node reads and writes UTF-8. Windows Python pipes default to cp1252, which
-        // corrupts or rejects other text. PYTHONUTF8 would also change how Python
-        // opens files and decodes FFmpeg output.
-        PYTHONIOENCODING: 'utf-8',
+        PYTHONIOENCODING: PYTHON_PIPE_ENCODING,
         // Suppress ONNX's uploader/device identifier before native initialization.
         // The Python disable API can run after an initialization event was emitted.
         ORT_DISABLE_TELEMETRY: '1',
@@ -269,8 +275,10 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     // from process.env after the merge (Speakrs must not see ambient HF caches).
     const env = {
       ...process.env,
+      ...buildClearedHuggingFaceTokenEnv(),
       ...restExtra,
       PYTHONPATH: finalPythonPath,
+      PYTHONIOENCODING: PYTHON_PIPE_ENCODING,
     };
     for (const [key, value] of Object.entries(restExtra)) {
       if (value === undefined) {
@@ -310,7 +318,8 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
   function isolatedPythonEnv(env) {
     if (platform === 'win32') {
       const forced = {
-        PYTHONIOENCODING: 'utf-8',
+        ...buildClearedHuggingFaceTokenEnv(),
+        PYTHONIOENCODING: PYTHON_PIPE_ENCODING,
         ORT_DISABLE_TELEMETRY: '1',
         ORT_RUNNING_UNIT_TESTS: '1',
         HF_HUB_DISABLE_XET: '1',
@@ -324,7 +333,8 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
       }
       return mergeCaseInsensitiveEnv(env || {}, forced);
     }
-    const isolated = { ...(env || {}) };
+    const isolated = buildClearedHuggingFaceTokenEnv(env || {});
+    isolated.PYTHONIOENCODING = PYTHON_PIPE_ENCODING;
     isolated.ORT_DISABLE_TELEMETRY = '1';
     isolated.ORT_RUNNING_UNIT_TESTS = '1';
     isolated.HF_HUB_DISABLE_XET = '1';

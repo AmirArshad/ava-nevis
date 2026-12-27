@@ -4,11 +4,14 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
-const os = require('os');
 const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
+const {
+  HUGGING_FACE_ENV_KEY_PATTERN,
+  buildClearedHuggingFaceTokenEnv,
+} = require('../main-process/transcription-runtime-helpers');
 const { SOURCE_UNREACHABLE, createTimeoutError, isUnreachableCause } = require('./download-request-failure');
 const {
   createTransferSpeedTracker,
@@ -143,14 +146,13 @@ function buildPythonEnvForBackend({ backendPath, extra = {} } = {}) {
   const packaged = process.env.AVANEVIS_PACKAGED === '1';
   const pythonPathParts = [backendPath, packaged ? '' : existingPythonPath].filter(Boolean);
   const env = {
-    ...process.env,
-    ...extra,
-    HF_TOKEN: '',
-    HUGGINGFACE_HUB_TOKEN: '',
-    HUGGING_FACE_HUB_TOKEN: '',
-    HF_TOKEN_PATH: os.devNull,
+    // An address, a cache folder or offline mode from the user's environment would change where a model
+    // comes from, or stop the download.
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !HUGGING_FACE_ENV_KEY_PATTERN.test(key))),
+    ...buildClearedHuggingFaceTokenEnv(extra),
     // Match the shared Python runtime: avoid hf-xet's independent trust store.
     HF_HUB_DISABLE_XET: '1',
+    PYTHONIOENCODING: 'utf-8',
     PYTHONPATH: pythonPathParts.join(separator),
   };
   if (packaged) {

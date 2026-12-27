@@ -25,6 +25,9 @@ function buildHuggingFaceOfflineEnv(extra = {}) {
   };
 }
 
+/** Every variable that Hugging Face software reads. A child gets none of them from the user's environment. */
+const HUGGING_FACE_ENV_KEY_PATTERN = /^(HF_|HUGGINGFACE_|HUGGING_FACE_|TRANSFORMERS_)/i;
+
 /**
  * Clear Hugging Face token discovery for spawned Python children.
  *
@@ -141,6 +144,7 @@ module.exports = {
   buildPythonModuleArgs,
   runDiarizationOnlyProcess,
   buildHuggingFaceOfflineEnv,
+  HUGGING_FACE_ENV_KEY_PATTERN,
   buildClearedHuggingFaceTokenEnv,
   buildDiarizationOutputPath,
 };
