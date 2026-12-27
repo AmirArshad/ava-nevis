@@ -71,6 +71,9 @@ def _connect_sqlite(db_path: Path, *, fast_build: bool = False) -> sqlite3.Conne
     conn = sqlite3.connect(str(db_path), timeout=5.0)
     try:
         conn.row_factory = sqlite3.Row
+        # Text of a deleted recording is overwritten. Not every build of SQLite does that by itself. A build of
+        # the index needs it too: when it splits a page, a copy of the text stays behind in the old one.
+        conn.execute("PRAGMA secure_delete = ON;")
         if fast_build:
             conn.execute("PRAGMA journal_mode = OFF;")
             conn.execute("PRAGMA synchronous = OFF;")
