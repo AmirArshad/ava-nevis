@@ -302,3 +302,60 @@ test('a stop that waits for an older recording leaves a newer one alone', async 
   assert.deepEqual(h.log.filter((line) => line.startsWith('kill')), []);
   assert.equal(h.state().published, 'recording');
 });
+
+/** An app that was kept open while its recorder hangs. */
+async function keepOpenWithHungRecorder(t, answers) {
+  const opened = openQuit(t, { answers });
+  await opened.h.record();
+  opened.quit();
+  await opened.h.wait(60_000);
+  assert.equal(opened.dialogs.length, 1);
+  opened.h.restart();
+  return opened;
+}
+
+test('a quit asks again while the recorder still hangs, and "Quit Anyway" closes the app', async (t) => {
+  const { h, dialogs, quit, codes } = await keepOpenWithHungRecorder(t, [0, 0, 1]);
+  quit();
+  await flush();
+  assert.equal(dialogs.length, 2);
+  assert.equal(dialogs[1].title, 'Recording Save Still Running');
+  assert.deepEqual(h.log.filter((line) => /kill|app\.quit/.test(line)), [], 'the app stays open and the recorder goes on');
+  quit();
+  await flush();
+  assert.equal(dialogs.length, 3);
+  assert.equal(h.log.at(-1), 'app.quit');
+  assert.equal(h.state().process, null);
+  await h.close(null);
+  assert.deepEqual([codes(), h.payloads('app-quit-progress')], [[], []], 'the quit is not called off');
+});
+
+test('two quits in a row while the recorder hangs show one question', async (t) => {
+  let answer;
+  const { h, dialogs, quit } = await keepOpenWithHungRecorder(t, [0, new Promise((resolve) => { answer = resolve; }), 0]);
+  quit();
+  quit();
+  await flush();
+  assert.equal(dialogs.length, 2);
+  answer(0);
+  await flush();
+  quit();
+  await flush();
+  assert.equal(dialogs.length, 3, 'the next quit asks again');
+  assert.deepEqual(h.log.filter((line) => /kill|app\.quit/.test(line)), []);
+});
+
+test('"Quit Anyway" after the recorder did finish is a normal quit that ends nothing', async (t) => {
+  let answer;
+  const { h, quit } = await keepOpenWithHungRecorder(t, [0, new Promise((resolve) => { answer = resolve; })]);
+  quit();
+  await h.write({ success: true, outputPath: h.audioFile('late.opus'), duration: 12 });
+  await h.close(0);
+  assert.equal(h.meetings.length, 1);
+  await h.record();
+  h.restart();
+  answer(1);
+  await flush();
+  assert.deepEqual(h.log, ['app.quit']);
+  assert.equal(h.state().published, 'recording');
+});

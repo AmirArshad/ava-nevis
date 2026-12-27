@@ -175,7 +175,7 @@ function createQuitDuringRecording(context) {
     try {
       await recoveryWork;
     } catch (recoverError) {
-      reportFailedQuitRecovery(recoverError, stopped, sessionId);
+      if (!quitForced) reportFailedQuitRecovery(recoverError, stopped, sessionId);
     } finally {
       if (recorderState.quitStopRecoveryPromise === recoveryWork) {
         recorderState.quitStopRecoveryPromise = null;
@@ -183,11 +183,53 @@ function createQuitDuringRecording(context) {
     }
   }
 
+  /** Set by "Quit Anyway" in a repeated question: the quit that still waits must not call that off any more. */
+  let quitForced = false;
+  /** The question of a repeated quit while it is open, so that there is one at a time. */
+  let repeatedQuestion = null;
+
+  async function quitWithoutRecorder() {
+    quitForced = true;
+    if (hasInFlightAiWork()) {
+      await drainAiWorkBeforeQuit();
+    }
+    // The armed before-quit pass re-checks recorder state. Retire the
+    // process explicitly so a hung recorder cannot intercept forced quit
+    // again and strand the app after the dialog closes.
+    forceKillRecordingOnShutdown();
+    clearRecordingRuntimeState('forced quit');
+    setAllowImmediateQuit(true);
+    setIsQuitting(true);
+    app.quit();
+  }
+
+  /** A quit while a kept-open app still waits for a recorder that was told to stop, which can take for ever. */
+  async function askAgainWhileStopping(quitState) {
+    const recovery = recorderState.quitStopRecoveryPromise;
+    setIsQuitting(false);
+    const { response } = await promptForForcedQuit(quitState.state === 'cancelling' ? 'cancelling' : 'stopping');
+    if (response !== 1) {
+      return;
+    }
+    if (recorderState.quitStopRecoveryPromise === recovery) {
+      await quitWithoutRecorder();
+      return;
+    }
+    // The recorder finished while the question was open, and a new recording may run. This is a quit like any other.
+    setIsQuitting(true);
+    app.quit();
+  }
+
   async function handleQuitDuringRecording(quitState) {
     if (getQuitWorkflowPromise()) {
-      return getQuitWorkflowPromise();
+      if (!recorderState.quitStopRecoveryPromise) {
+        return getQuitWorkflowPromise();
+      }
+      repeatedQuestion ||= askAgainWhileStopping(quitState).finally(() => { repeatedQuestion = null; });
+      return repeatedQuestion;
     }
 
+    quitForced = false;
     setIsQuitting(false);
 
     setQuitWorkflowPromise((async () => {
@@ -238,17 +280,7 @@ function createQuitDuringRecording(context) {
         );
 
         if (response.response === 1) {
-          if (hasInFlightAiWork()) {
-            await drainAiWorkBeforeQuit();
-          }
-          // The armed before-quit pass re-checks recorder state. Retire the
-          // process explicitly so a hung recorder cannot intercept forced quit
-          // again and strand the app after the dialog closes.
-          forceKillRecordingOnShutdown();
-          clearRecordingRuntimeState('forced quit');
-          setAllowImmediateQuit(true);
-          setIsQuitting(true);
-          app.quit();
+          await quitWithoutRecorder();
           return;
         }
 
@@ -258,6 +290,9 @@ function createQuitDuringRecording(context) {
         // was open). Never claim "recording continues" in that case.
         if (stopWasAttempted) {
           await recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId });
+          if (quitForced) {
+            return;
+          }
           clearQuitCommitted();
           sendToRenderer('app-quit-progress', { code: 'QUIT_CANCELLED', message: '' });
           return;
