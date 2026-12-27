@@ -61,6 +61,8 @@ test('bindings expose nine fixed actions with platform modifiers', () => {
   assert.doesNotMatch(getKeyboardShortcutAria('start-recording', { platform: 'win32' }), /Ctrl/);
   assert.doesNotMatch(getKeyboardShortcutAria('start-recording', { platform: 'darwin' }), /Command/);
   const bindings = getKeyboardShortcutBindings({ platform: 'win32' });
+  // The sources come from Settings, so the shortcut names none.
+  assert.equal(bindings.find(({ action }) => action === 'start-recording').label, 'Start recording');
   assert.equal(bindings.length, 9);
   assert.deepEqual(bindings.slice(-2).map(({ label, display }) => [label, display]), [['Previous segment', 'Alt+Up'], ['Next segment', 'Alt+Down']]);
   const searchBinding = bindings.find((b) => b.action === 'focus-history-search');

@@ -373,7 +373,7 @@ function applyKeyboardShortcutDiscovery() {
   });
   const note = document.getElementById('keyboard-shortcuts-note');
   if (note) {
-    note.textContent = 'Works while AvaNevis is focused. Start Recording captures mic and desktop audio; use its dropdown menu for single-source modes.';
+    note.textContent = 'Works while AvaNevis is focused. Start recording uses the sources chosen in Settings.';
   }
 }
 

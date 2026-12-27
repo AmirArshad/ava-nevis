@@ -82,7 +82,7 @@
       { action: 'goto-history', label: 'History', display: getKeyboardShortcutDisplay('goto-history', { platform }) },
       { action: 'goto-chat', label: 'Chat', display: getKeyboardShortcutDisplay('goto-chat', { platform }) },
       { action: 'goto-settings', label: 'Settings', display: getKeyboardShortcutDisplay('goto-settings', { platform }) },
-      { action: 'start-recording', label: 'Start recording (Mic + Desktop)', display: getKeyboardShortcutDisplay('start-recording', { platform }) },
+      { action: 'start-recording', label: 'Start recording', display: getKeyboardShortcutDisplay('start-recording', { platform }) },
       { action: 'stop-recording', label: 'Stop and save recording', display: getKeyboardShortcutDisplay('stop-recording', { platform }) },
       { action: 'focus-history-search', label: 'Search recordings', display: getKeyboardShortcutDisplay('focus-history-search', { platform }) },
       { action: 'previous-segment', label: 'Previous segment', display: getKeyboardShortcutDisplay('previous-segment', { platform }) },
