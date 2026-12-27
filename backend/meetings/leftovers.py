@@ -133,9 +133,19 @@ def _path_key(path) -> Optional[str]:
         return None
 
 
-def is_referenced(references: Dict[str, List[str]], path: Path) -> bool:
+def is_referenced(references: Dict[str, List[str]], path: Path, *, tell_case_apart: bool = False) -> bool:
     key = _path_key(path)
-    return key is not None and any(_path_key(raw) == key for raw in references.get(path.name.casefold(), ()))
+    return key is not None and any(
+        _path_key(raw) == key and not (tell_case_apart and _are_two_files(raw, path))
+        for raw in references.get(path.name.casefold(), ()))
+
+
+def _are_two_files(raw_path: str, path: Path) -> bool:
+    """Whether the disk holds both, as different files. False when it cannot say, or one of them is missing."""
+    try:
+        return not os.path.samefile(raw_path, path)
+    except (OSError, ValueError):
+        return False
 
 
 def is_in(root: Path, raw_path: str) -> bool:
@@ -145,12 +155,14 @@ def is_in(root: Path, raw_path: str) -> bool:
         return False
 
 
-def is_used(references: Dict[str, List[str]], root: Path, path: Path) -> bool:
+def is_used(references: Dict[str, List[str]], root: Path, path: Path, *, tell_case_apart: bool = False) -> bool:
     """Whether the rows name the file, also under another folder.
 
     A recording from a folder that was moved is played from this one after a repair.
+    Two names that differ only in case count as one file. With ``tell_case_apart`` they do not when the disk
+    holds both.
     """
-    return is_referenced(references, path) or any(
+    return is_referenced(references, path, tell_case_apart=tell_case_apart) or any(
         not is_in(root, raw) for raw in references.get(path.name.casefold(), ()))
 
 

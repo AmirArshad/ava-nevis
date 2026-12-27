@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Dict, Iterator, List, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from . import leftovers as meeting_leftovers
 from . import recording_file_names as file_names
@@ -34,19 +34,23 @@ def _belongs_to_the_library(root: Path, path: Path) -> bool:
 
 
 def _files_by_name(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
-    """The regular files in the recordings folder, and beside the audio, that carry the recording's name."""
+    """The regular files in the recordings folder, and beside the audio, that carry the recording's name.
+
+    Unfinished audio counts only for a name that the app gave: ``interview_temp.wav`` beside
+    ``interview.wav`` can be another conversation, that a person named.
+    """
     stem = file_names.audio_stem(meeting)
     if not stem:
         return
-    folders = {root: None}
-    beside = Path(meeting["audioPath"]).parent
-    # A path from another system can name no folder here.
-    if beside.is_absolute() and beside.is_dir():
 
     def kind_of(name: str) -> Optional[str]:
         kind = file_names.kind_by_name(name, stem)
         return None if kind == "unfinished audio" and not file_names.is_app_stem(stem) else kind
 
+    folders = {root: None}
+    beside = Path(meeting["audioPath"]).parent
+    # A path from another system can name no folder here.
+    if beside.is_absolute() and beside.is_dir():
         beside = beside.resolve(strict=False)
         if beside.is_relative_to(root):
             folders[beside] = None
@@ -94,7 +98,7 @@ class _OtherRecordings:
                     self._stems.setdefault(stem.casefold(), set()).add(stem)
 
     def list_file(self, path: Path) -> bool:
-        return meeting_leftovers.is_used(self._references, self._root, path)
+        return meeting_leftovers.is_used(self._references, self._root, path, tell_case_apart=True)
 
     def have_name(self, path: Path, stem: str) -> bool:
         """Whether another recording has the stem too, or the file's whole name without its extension."""

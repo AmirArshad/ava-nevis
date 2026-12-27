@@ -179,6 +179,41 @@ def test_a_file_like_unfinished_audio_that_an_older_version_set_aside_is_still_p
     assert not left.exists() and (folder / "interview_temp.wav").read_bytes() == b"x" * 100
 
 
+def test_of_two_recordings_whose_names_differ_only_in_case_one_is_deleted_and_comes_back(folder):
+    texts = {"Foo.wav": b"first", "foo.WAV": b"second", "Foo.md": b"# one", "foo.md": b"# two"}
+    for name, content in texts.items():
+        write(folder / name, content)
+    if len(files(folder)) < 4:
+        pytest.skip("this disk takes the names for the same file")
+    manager = library(folder)
+    manager.scan_and_sync_recordings()
+    by_name = {Path(item["audioPath"]).name: item["id"] for item in manager.list_meetings()}
+    assert sorted(by_name) == ["Foo.wav", "foo.WAV"]
+    manager.update_meeting(by_name["foo.WAV"], title="Mine")
+
+    token = manager.delete_recording(by_name["foo.WAV"])["token"]
+    assert files(folder) == ["Foo.md", "Foo.wav"]
+    assert scan(folder) == [by_name["Foo.wav"]], "the deleted one does not come back"
+    assert manager.restore_recently_deleted(token)["success"] is True
+    back = next(item for item in MeetingManager(str(folder)).list_meetings() if item["title"] == "Mine")
+    assert Path(back["audioPath"]).read_bytes() == b"second"
+    assert Path(back["transcriptPath"]).read_bytes() == b"# two"
+    assert (folder / "Foo.wav").read_bytes() == b"first" and (folder / "Foo.md").read_bytes() == b"# one"
+    assert len(scan(folder)) == 2
+
+
+def test_a_file_that_another_recording_has_under_a_second_name_stays(folder):
+    """A hard link: one file, two names that differ only in case. In doubt the file is shared."""
+    mine, other = row(folder, "foo", suffix=".wav"), row(folder, OTHER, OTHER_ID)
+    try:
+        os.link(folder / "foo.wav", folder / "FOO.wav")
+    except OSError:
+        pytest.skip("this disk takes the names for the same file, or has no hard links")
+    other["audioPath"] = str(folder / "FOO.wav")
+    library(folder, mine, other).delete_recording(ID)
+    assert (folder / "foo.wav").exists() and (folder / "FOO.wav").exists()
+
+
 def whole_recording(folder: Path):
     """A recording with every file that is its own, one other recording, and the content of all of them."""
     rows = [row(folder), row(folder, OTHER, OTHER_ID)]
