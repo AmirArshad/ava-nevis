@@ -230,15 +230,31 @@ def test_a_capture_that_lost_only_a_part_of_its_audio_is_still_offered(capture):
     assert (capture.session_dir / DESKTOP[0]).is_file()
 
 
-@pytest.mark.parametrize("wrong", ["name", "recording", "manifest"])
+@pytest.mark.parametrize("wrong", ["place", "name", "file-name", "recording", "manifest", "manifest-link"])
 def test_a_folder_that_is_not_this_capture_is_left_alone(capture, monkeypatch, tmp_path, wrong):
-    if wrong == "name":
-        other = tmp_path / "recordings"
-        capture._session_dir = other
+    manifest = capture.session_dir / "manifest.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if wrong == "place":
+        capture._session_dir = tmp_path / "recordings"
+    elif wrong == "name":
+        copy = tmp_path / "recordings" / "a copy.capture"
+        copy.mkdir()
+        for path in capture.session_dir.iterdir():
+            if path.name != "session.lock":
+                (copy / path.name).write_bytes(path.read_bytes())
+        capture._session_dir = copy
+    elif wrong == "manifest-link":
+        if os.name == "nt":
+            pytest.skip("a link to a file needs extra rights on Windows")
+        moved = tmp_path / "manifest.json"
+        os.replace(manifest, moved)
+        manifest.symlink_to(moved)
     else:
-        manifest = capture.session_dir / "manifest.json"
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-        manifest.write_text(json.dumps({**data, "startedAtMonotonicNs": 8}) if wrong == "recording" else "{")
+        manifest.write_text({
+            "file-name": json.dumps({**data, "outputStem": "recording_2"}),
+            "recording": json.dumps({**data, "startedAtMonotonicNs": 8}),
+            "manifest": "{",
+        }[wrong], encoding="utf-8")
     files = {path: path.stat().st_size for path in (tmp_path / "recordings").rglob("*.part")}
     fill_disk(monkeypatch)
     with pytest.raises(CaptureDiscardError) as failure:

@@ -374,7 +374,7 @@ test('quit-cancel persist marks stop IPC result alreadyPersistedForQuit (no doub
   });
 
   assert.equal(dialogOpened, true);
-  assert.ok(liveCtx.historyAdds.length >= 1, 'expected quit-cancel persist');
+  assert.equal(liveCtx.historyAdds.length, 1, 'expected quit-cancel persist');
 
   const stopResult = await stopIpcPromise;
   assert.equal(stopResult.audioPath, liveAudio);
@@ -498,7 +498,7 @@ test('F1: quit cancel after stop was sent awaits stop and persists instead of cl
 
   assert.equal(dialogOpened, true);
   assert.equal(liveCtx.getQuitCommitted(), false);
-  assert.ok(liveCtx.historyAdds.length >= 1, 'expected meeting persisted after quit cancel');
+  assert.equal(liveCtx.historyAdds.length, 1, 'expected meeting persisted after quit cancel');
   assert.equal(liveCtx.historyAdds[0].audioPath, liveAudio);
   assert.equal(longProc._stopWritten, 'stop\n');
 
@@ -582,7 +582,7 @@ test('F7: recorder finishing while forced-quit dialog is open still persists (no
     .map((entry) => (typeof entry.payload === 'string' ? entry.payload : entry.payload?.message || ''))
     .join('\n');
   assert.equal(progressText.includes('Recording continues.'), false);
-  assert.ok(liveCtx.historyAdds.length >= 1, 'expected in-session history persist for F7');
+  assert.equal(liveCtx.historyAdds.length, 1, 'expected in-session history persist for F7');
   assert.ok(
     liveCtx.rendererMessages.some((entry) => entry.channel === 'recording-saved-during-quit'),
   );

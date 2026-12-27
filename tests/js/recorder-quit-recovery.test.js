@@ -498,3 +498,39 @@ test('a quit whose recording History refused says that the file is kept, and the
   assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS']);
   assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), ['RECORDING_HISTORY_SAVE_FAILED']);
 });
+
+test('a transcript that is already there stays when a recording that ended by itself is saved', async (t) => {
+  const h = createStartHarness(t);
+  await h.record();
+  const audioPath = h.audioFile('kept.opus');
+  const transcript = audioPath.replace(/\.opus$/, '.md');
+  fs.writeFileSync(transcript, 'the words of the user');
+  await h.write({ success: true, outputPath: audioPath, duration: 12 });
+  await h.close(1);
+  await flush();
+  assert.equal(h.meetings.length, 1);
+  assert.equal(fs.readFileSync(transcript, 'utf8'), 'the words of the user');
+});
+
+for (const saved of [true, false]) {
+  test(`a quit ${saved ? 'that saved its recording' : 'without a saved recording'} waits for the AI work before it closes`, async (t) => {
+    let finishWork;
+    const { h, quit } = openQuit(t, {
+      answers: [1, 1],
+      hasInFlightAiWork: () => true,
+      drainAiWorkBeforeQuit: () => new Promise((resolve) => { finishWork = resolve; }),
+    });
+    await h.record();
+    const done = quit();
+    await h.write(saved
+      ? { success: true, outputPath: h.audioFile('kept.opus'), duration: 12 }
+      : { success: false, message: 'No.' });
+    await h.close(saved ? 0 : 1);
+    await flush();
+    assert.equal(typeof finishWork, 'function');
+    assert.equal(h.log.includes('app.quit'), false);
+    finishWork();
+    await done;
+    assert.equal(h.log.at(-1), 'app.quit');
+  });
+}

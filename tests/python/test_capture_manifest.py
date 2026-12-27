@@ -37,7 +37,7 @@ class CaptureManifestTests(unittest.TestCase):
                 session_dir = coordinator.session_dir
                 self.assertEqual(session_dir.name, "recording_2026-07-13T10-00-00.capture")
                 self.assertTrue((session_dir / "manifest.json").is_file())
-                self.assertTrue((session_dir / "session.lock").exists() or True)
+                self.assertTrue((session_dir / "session.lock").exists())
 
                 data = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(data["schemaVersion"], MANIFEST_SCHEMA_VERSION)

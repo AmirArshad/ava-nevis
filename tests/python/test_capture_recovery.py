@@ -397,7 +397,7 @@ def test_recovery_after_final_before_manifest_complete(tmp_path, monkeypatch):
     result = recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
     assert Path(result["audioPath"]).is_file()
     # Capture dir cleaned on success; meeting audio remains scannable.
-    assert not session.exists() or not (session / MANIFEST_FILENAME).exists()
+    assert not session.exists()
     selected = select_scannable_audio_files(tmp_path)
     assert selected
     assert all(CAPTURE_DIR_SUFFIX not in p.name for p in selected)
@@ -498,7 +498,7 @@ def test_preexisting_verified_opus_is_not_overwritten(tmp_path, monkeypatch):
     assert verified.read_bytes() == b"verified-final-bytes"
     assert Path(result["audioPath"]) == verified
     assert abs(float(result["duration"]) - (4800 / 48000.0)) < 1e-6
-    assert not session.exists() or not (session / MANIFEST_FILENAME).exists()
+    assert not session.exists()
 
 
 def test_a_preexisting_final_that_does_not_reach_the_disk_keeps_the_capture(tmp_path, monkeypatch):
@@ -727,7 +727,7 @@ def test_successful_recovery_promotes_before_cleanup(tmp_path, monkeypatch):
     )
     assert not (tmp_path / "recording_promote_ok.recovering.opus").exists()
     assert not (tmp_path / "recording_promote_ok.recovering.wav").exists()
-    assert not session.exists() or not (session / MANIFEST_FILENAME).exists()
+    assert not session.exists()
 
 
 def test_linux_v1_interrupted_session_recovers(tmp_path, monkeypatch):

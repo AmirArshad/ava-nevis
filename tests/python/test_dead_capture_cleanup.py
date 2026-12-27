@@ -159,16 +159,18 @@ def test_a_capture_without_any_audio_is_removed_when_nothing_uses_it(tmp_path, c
     assert list_interrupted_captures(tmp_path) == []
 
 
-@pytest.mark.parametrize("doubt", ["committed", "on-disk", "other-file", "complete", "broken", "odd-count"])
+@pytest.mark.parametrize("doubt", ["committed", "committed-but-empty", "on-disk", "other-file", "complete", "broken", "odd-count"])
 def test_any_doubt_keeps_a_capture(tmp_path, clean, doubt):
     coordinator = make_capture(
-        tmp_path, committed=1 if doubt == "committed" else 0, on_disk=1 if doubt == "on-disk" else 0,
+        tmp_path, committed=1 if doubt.startswith("committed") else 0, on_disk=1 if doubt == "on-disk" else 0,
         state="complete" if doubt == "complete" else "recording",
     )
     session = coordinator.session_dir
     coordinator.close()
     manifest = session / MANIFEST_FILENAME
-    if doubt == "other-file":
+    if doubt == "committed-but-empty":
+        (session / "mic_0000.pcm.part").write_bytes(b"")
+    elif doubt == "other-file":
         (session / "final.pcm.tmp").write_bytes(b"audio")
     elif doubt == "broken":
         manifest.write_text("{")

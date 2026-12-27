@@ -6,6 +6,7 @@ a file of the right length with the wrong sound in it fails here.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.audio import streaming_post_processor as spp
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
 from backend.audio.capture_recovery import (
     list_interrupted_captures,
@@ -291,6 +293,40 @@ def test_a_microphone_track_that_cannot_be_read_still_fails_the_recovery(tmp_pat
         recover_capture(tmp_path, session)
     assert (session / "desktop_0000.pcm.part").is_file()
     assert len(list_interrupted_captures(tmp_path)) == 1
+
+
+@pytest.mark.parametrize(
+    "code, saved", [(errno.ENOSPC, False), (errno.EACCES, False), (errno.EMFILE, False), (errno.EIO, True)])
+def test_only_a_damaged_desktop_track_is_left_out(tmp_path, monkeypatch, code, saved):
+    """A full disk, a locked file or too many open files say nothing about the track. A later try can work."""
+    session = crashed_capture(tmp_path)
+    real = spp._normalize_track_to_stereo_file
+
+    def normalize(**options):
+        if options["track_role"] == "desktop":
+            raise OSError(code, os.strerror(code))
+        return real(**options)
+
+    monkeypatch.setattr(spp, "_normalize_track_to_stereo_file", normalize)
+    if saved:
+        assert_kept(tmp_path, session, recover_capture(tmp_path, session))
+        return
+    with pytest.raises((FinalizationError, OSError)):
+        recover_capture(tmp_path, session)
+    assert "keepDesktopTrack" not in json.loads((session / MANIFEST_FILENAME).read_text())
+    assert not (tmp_path / f"{STEM}.opus").exists()
+    assert len(list_interrupted_captures(tmp_path)) == 1
+
+
+def test_a_damaged_desktop_track_beside_an_empty_microphone_fails(tmp_path):
+    session = crashed_capture(
+        tmp_path, change=lambda data: data["tracks"]["mic"].update(committedFrames=0, segments=[]))
+    (session / "desktop_0000.pcm.part").unlink()
+    with pytest.raises(FinalizationError):
+        recover_capture(tmp_path, session)
+    assert not (tmp_path / f"{STEM}.opus").exists()
+    # The mark for a saved microphone would hide this capture from every later start.
+    assert "keepDesktopTrack" not in json.loads((session / MANIFEST_FILENAME).read_text())
 
 
 @pytest.mark.parametrize("audio_only", [False, True], ids=["transcribe", "audio-only"])
