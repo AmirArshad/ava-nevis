@@ -229,7 +229,12 @@ function createAskHistorySteps(context) {
     };
     const retrieval = await awaitAbortable(historySearchService.enqueueOperation(async () => {
       chatTurn.assertFresh();
-      return runRetrieval();
+      try {
+        return await runRetrieval();
+      } catch (error) {
+        if (!signal.aborted && /^history_qa\.retrieval timed out/.test(error?.message)) historySearchService.repairBeforeNextSync();
+        throw error;
+      }
     }), signal);
     chatTurn.assertFresh();
     preflightRegistrar.cleanup();

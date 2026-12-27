@@ -130,6 +130,8 @@ function createHistorySearchService(deps) {
 
   let dirty = true;
   let dirtyGeneration = 1;
+  // null, 'wanted' or 'done'. Once in a run: a slow computer must not build the index for every question.
+  let repair = null;
   let lastSyncedDiskKey = null;
   let queueTail = Promise.resolve();
   let activeQueuedOps = 0;
@@ -317,6 +319,11 @@ function createHistorySearchService(deps) {
     inFlightSearches.clear();
   }
 
+  /** After a Chat search ran out of time. It may have been repairing the index, and a sync does not see the damage. */
+  function repairBeforeNextSync() {
+    if (repair === null) repair = 'wanted';
+  }
+
   function enqueueOperation(action) {
     activeQueuedOps += 1;
     const run = queueTail.catch(() => {}).then(async () => {
@@ -433,14 +440,19 @@ function createHistorySearchService(deps) {
         : await readRecordingsDiskFingerprintAsync({ fresh: true });
       const diskChanged = lastSyncedDiskKey === null || preDisk.key !== lastSyncedDiskKey;
       const idxSig = await readIndexFileFingerprintAsync(indexPath);
-      if (!force && !dirty && !diskChanged && idxSig.exists) {
+      if (!force && !dirty && !diskChanged && idxSig.exists && repair !== 'wanted') {
         return {
           indexPath,
           skipped: true,
         };
       }
       const syncGen = dirtyGeneration;
-      const result = await runSearchCli(['sync']);
+      const repairing = repair === 'wanted';
+      const result = await runSearchCli([repairing ? 'rebuild' : 'sync']);
+      if (repairing) {
+        repair = 'done';
+        clearSearchCache();
+      }
       if (dirtyGeneration === syncGen) {
         const postDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
         dirty = false;
@@ -619,6 +631,7 @@ function createHistorySearchService(deps) {
     getGeneration: () => dirtyGeneration,
     getSearchDir,
     markDirty,
+    repairBeforeNextSync,
     triggerBackgroundSync,
     ensureSynced,
     searchHistory,

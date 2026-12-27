@@ -552,3 +552,54 @@ test('a long search text is not cut in the middle of an emoji', async (t) => {
   assert.equal(query.isWellFormed(), true);
   assert.ok(query.startsWith('a'.repeat(499)) && query.length <= 500);
 });
+
+test('a Chat search that ran out of time builds the index again once, with the long limit', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(tmpDir, 'recordings'));
+  fs.writeFileSync(path.join(tmpDir, 'recordings', 'meetings.json'), '[]');
+  let fails = false;
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    limits: { commandTimeoutMs: 20, syncTimeoutMs: 5000 },
+    spawnImpl(_args, proc) {
+      setTimeout(() => {
+        fs.mkdirSync(service.getSearchDir(), { recursive: true });
+        fs.writeFileSync(service.getIndexPath(), 'index');
+        proc.stdout.emit('data', '{}');
+        proc.emit('close', fails ? 1 : 0);
+      }, 60);
+    },
+  });
+  const commands = () => spawned.map(({ args }) => args.at(-1));
+  await service.ensureSynced();
+  await service.ensureSynced();
+  assert.deepEqual(commands(), ['sync']);
+
+  service.repairBeforeNextSync();
+  fails = true;
+  await assert.rejects(service.ensureSynced(), /exit code 1/);
+  fails = false;
+  await service.ensureSynced();
+  assert.deepEqual(commands(), ['sync', 'rebuild', 'rebuild']);
+
+  // A computer that is only slow does not build the index for every question.
+  service.repairBeforeNextSync();
+  await service.ensureSynced();
+  assert.deepEqual(commands(), ['sync', 'rebuild', 'rebuild']);
+});
+
+test('no search starts while an earlier process is still stopping', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const { service, spawned } = makeHarness({ userDataDir: tmpDir, spawnImpl(_args, proc) {
+    setImmediate(() => { proc.stdout.emit('data', '{"meetings":[]}'); proc.emit('close', 0); });
+  } });
+  const stopping = new EventEmitter();
+  service.retainProcessUntilExit(stopping);
+  await assert.rejects(service.searchHistory({ query: 'hi' }), /still stopping/);
+  assert.equal(spawned.length, 0);
+  stopping.emit('close');
+  await service.searchHistory({ query: 'hi' });
+  assert.equal(spawned.length, 1);
+});

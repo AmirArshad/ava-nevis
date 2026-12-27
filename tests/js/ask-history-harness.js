@@ -188,6 +188,7 @@ function createChatHarness(t, {
       ensureSynced: () => asyncStep('sync'),
       enqueueOperation: async (action) => { await step('index-lock'); return action(); },
       retainProcessUntilExit: (proc) => h.trace.push(`retain:${proc.label}`),
+      repairBeforeNextSync: () => h.trace.push('repair-index'),
       getIndexPath: () => path.join(tmpDir, 'search', 'index.sqlite'),
     },
     chatThreadStore: {

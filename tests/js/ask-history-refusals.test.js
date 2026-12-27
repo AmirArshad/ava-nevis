@@ -124,7 +124,7 @@ const EXITS = [
   }],
   ['the retrieval never answers', {
     deps: { retrievalTimeoutMs: 20 }, on: { retrieve: () => {} }, error: 'history_qa.retrieval timed out.', threads: [],
-    trace: `${RETRIEVE} kill:two-phase retain:two-phase >error ${END_CHILD} settled`,
+    trace: `${RETRIEVE} kill:two-phase retain:two-phase repair-index >error ${END_CHILD} settled`,
   }],
   ['cancelled during the retrieval', {
     on: { retrieve: cancel() }, error: REASON, cancelled: true, threads: [],
