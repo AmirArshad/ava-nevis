@@ -966,7 +966,7 @@ test('a second Parakeet setup or check is refused as busy and leaves the running
     const refused = await handlers[channel]({}, options);
     assert.equal(refused.ok, false, channel);
     assert.equal(refused.code, 'PARAKEET_SETUP_BUSY', channel);
-    assert.match(refused.message, /already being set up/);
+    assert.match(refused.message, /setup or check is already in progress/);
   }
 
   // Nothing about the running setup changed: no second run, no event on its channel, not aborted.
