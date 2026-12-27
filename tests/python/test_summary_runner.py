@@ -68,6 +68,18 @@ def test_a_missing_or_damaged_speaker_file_leaves_the_transcript(tmp_path, damag
     assert segments == load_summary_segments(str(transcript_path), None, {'Speaker 1': 'Mina'})
 
 
+@pytest.mark.parametrize('broken', [None, {'start': 1, 'speaker': ['Speaker 1'], 'text': 'x'}, {'start': 1, 'speaker': 'Speaker 1'}])
+def test_a_speaker_file_with_one_broken_part_is_not_used_at_all(tmp_path, broken):
+    transcript_path = tmp_path / 'meeting.md'
+    transcript_path.write_text('**[00:01 - 00:02]** **Speaker 1:**\nPlain transcript', encoding='utf-8')
+    speakers_path = tmp_path / 'meeting.speakers.json'
+    whole = {'start': 1, 'end': 2, 'speaker': 'Speaker 1', 'text': 'Labeled'}
+    speakers_path.write_text(json.dumps(
+        {'sourceTranscriptHash': hash_transcript_text(transcript_path.read_text()), 'segments': [whole, broken]}))
+
+    assert [segment['text'] for segment in load_summary_segments(str(transcript_path), str(speakers_path))] == ['Plain transcript']
+
+
 def test_read_transcript_text_replaces_invalid_utf8_bytes(tmp_path):
     transcript_path = tmp_path / 'meeting.md'
     transcript_path.write_bytes(b'# Meeting\n\nValid text \xe2 invalid tail')
