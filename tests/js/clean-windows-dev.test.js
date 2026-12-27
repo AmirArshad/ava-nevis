@@ -8,8 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PS1_PATH = path.join(REPO_ROOT, 'scripts', 'clean-windows-dev.ps1');
 const JS_PATH = path.join(REPO_ROOT, 'scripts', 'clean-windows-dev.js');
 
-test('clean-windows-dev.js is a safe exit-0 no-op off Windows', () => {
-  if (process.platform === 'win32') return;
+test('clean-windows-dev.js is a safe exit-0 no-op off Windows', { skip: process.platform === 'win32' ? 'the script does its work on Windows' : false }, () => {
   const result = spawnSync(process.execPath, [JS_PATH], { cwd: REPO_ROOT, encoding: 'utf8' });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /Windows only/);

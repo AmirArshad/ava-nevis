@@ -67,7 +67,7 @@ test('ordinary and isolated Python children enforce telemetry and patched HTTP t
   }
 });
 
-test('Windows Python children exchange UTF-8 text with the app', { skip: process.platform !== 'win32' }, () => {
+test('Windows Python children exchange UTF-8 text with the app', { skip: process.platform !== 'win32' }, (t) => {
   const { spawnSync } = require('node:child_process');
   const python = path.join(__dirname, '..', '..', '.venv', 'Scripts', 'python.exe');
   const runtime = createPythonRuntime({
@@ -79,7 +79,10 @@ test('Windows Python children exchange UTF-8 text with the app', { skip: process
   });
   const env = runtime.buildPythonEnv({ PYTHONIOENCODING: 'cp1252' });
   assert.equal(env.PYTHONIOENCODING, 'utf-8');
-  if (!require('node:fs').existsSync(python)) return;
+  if (!require('node:fs').existsSync(python)) {
+    t.skip('no .venv, so only the environment was checked');
+    return;
+  }
   const text = 'Zażółć Müller €4,000 سلام';
   const result = spawnSync(python, ['-c', 'import sys; sys.stdout.write(sys.stdin.read())'], { env, input: text });
   assert.equal(result.stdout.toString('utf8'), text);

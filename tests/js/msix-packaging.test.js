@@ -437,25 +437,26 @@ test('assertNoForbiddenNvidiaPayload checks loose files, ZIP and ASAR contents, 
     await createPackage(asarSource, asarPath);
     assert.throws(() => assertNoForbiddenNvidiaPayload(stagingRoot), { code: 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD' });
     fs.rmSync(asarPath);
-
-    // Symlink escape / symlink presence must fail closed.
-    const outsideFile = path.join(tempDir, 'outside.txt');
-    fs.writeFileSync(outsideFile, 'outside');
-    const symlinkPath = path.join(stagingRoot, 'runtimes', 'parakeet', 'escape-link.txt');
-    try {
-      fs.symlinkSync(outsideFile, symlinkPath);
-    } catch (error) {
-      if (process.platform === 'win32' && error.code === 'EPERM') {
-        return;
-      }
-      throw error;
-    }
-    assert.throws(
-      () => assertNoForbiddenNvidiaPayload(stagingRoot),
-      { code: 'MSIX_FORBIDDEN_SYMLINK' },
-    );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+
+test('a link in the staged package is refused', (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-link-'));
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+  const stagingRoot = path.join(tempDir, 'stage');
+  fs.mkdirSync(path.join(stagingRoot, 'runtimes', 'parakeet'), { recursive: true });
+  assert.equal(assertNoForbiddenNvidiaPayload(stagingRoot).ok, true);
+  const outsideFile = path.join(tempDir, 'outside.txt');
+  fs.writeFileSync(outsideFile, 'outside');
+  try {
+    fs.symlinkSync(outsideFile, path.join(stagingRoot, 'runtimes', 'parakeet', 'escape-link.txt'));
+  } catch (error) {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+    t.skip('this Windows account may not make links');
+    return;
+  }
+  assert.throws(() => assertNoForbiddenNvidiaPayload(stagingRoot), { code: 'MSIX_FORBIDDEN_SYMLINK' });
+});
   }
 });
 

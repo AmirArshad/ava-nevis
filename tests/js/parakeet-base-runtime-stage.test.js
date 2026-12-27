@@ -157,8 +157,9 @@ test('direct installers package the base runtime; the Store config does not', ()
   assert.equal(topLevel.includes('runtimes/parakeet-base'), false, 'not top-level, so the MSIX win override drops it');
 });
 
-test('staged runtime enforces non-world-writable POSIX permissions and repairs 0666 trees', async (t) => {
-  if (process.platform === 'win32') return;
+test('staged runtime enforces non-world-writable POSIX permissions and repairs 0666 trees', {
+  skip: process.platform === 'win32' ? 'Windows has no POSIX permissions' : false,
+}, async (t) => {
   const buildDir = makeTempDir(t);
   const { lock, downloads, downloadFile } = makeFixture(makeTempDir(t));
   const first = await stageParakeetBaseRuntime({ buildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });

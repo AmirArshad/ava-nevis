@@ -2263,10 +2263,9 @@ test('H-5: a GPU request bound to the CUDA 12 runtime fails closed without a pro
   }
 });
 
-test('setup-transcription-engine fails closed before staging or downloading when Linux host has no eligible CUDA 13 GPU', async () => {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    return;
-  }
+test('setup-transcription-engine fails closed before staging or downloading when Linux host has no eligible CUDA 13 GPU', {
+  skip: process.platform === 'linux' && process.arch === 'x64' ? false : 'needs Linux x64',
+}, async () => {
   const fs = require('node:fs');
   const cases = [
     { label: 'noDevice', gpuStatus: { statusCode: 'noDevice', deviceAvailable: false, error: 'No NVIDIA GPU was found.' } },
@@ -2306,10 +2305,9 @@ test('setup-transcription-engine fails closed before staging or downloading when
   }
 });
 
-test('setup-transcription-engine passes pre-download CUDA eligibility check on eligible Linux CUDA 13 host (install and repair)', async () => {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    return;
-  }
+test('setup-transcription-engine passes pre-download CUDA eligibility check on eligible Linux CUDA 13 host (install and repair)', {
+  skip: process.platform === 'linux' && process.arch === 'x64' ? false : 'needs Linux x64',
+}, async () => {
   for (const operation of ['install', 'repair']) {
     let eligibilityPassed = false;
     const harness = createServiceHarness({
