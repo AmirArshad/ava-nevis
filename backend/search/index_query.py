@@ -10,10 +10,11 @@ from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Sequence, S
 from .index_common import SNIPPET_END, SNIPPET_START, _get_meeting_norm, _strip_sentinels
 from .passages import _build_window_snippet_parts, _parts_to_excerpt, snippet_text_to_parts
 
-# The second line is the CJK and full-width punctuation.
+# The second line is the CJK and full-width punctuation, the third dashes, curly double quotes and the ellipsis.
 _TOKEN_SPLIT_RE = re.compile(
     r'[^\s"*^():\[\]{}<>,.!?;:/\\|`~+=@#$%&'
-    r'\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65-]+'
+    r'\u3001-\u3003\u3008-\u3011\u3014-\u301f\u30fb\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65'
+    r'\u2010-\u2015\u201c-\u201f\u2026-]+'
 )
 # Thai, Lao, Burmese, Khmer, Chinese, Japanese and Korean: a word can stand inside a longer run of
 # letters, so the unicode61 tokenizer of the index does not see it as a word.
@@ -21,6 +22,9 @@ _UNSPACED_CHAR_RE = re.compile(
     r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3005-\u3007\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf"
     r"\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]"
 )
+# Vowel signs, which most writers leave out, and the two spellings of ye and of ke in Arabic script.
+_ARABIC_VOWEL_SIGNS_RE = re.compile("[\u064b-\u0652]")
+_ARABIC_LETTER_FORMS = ("\u064a\u06cc", "\u0643\u06a9")
 _ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -41,7 +45,7 @@ def extract_query_tokens(raw_query: Any) -> List[str]:
     tokens: List[str] = []
     seen = set()
     for match in _TOKEN_SPLIT_RE.finditer(raw):
-        token = _strip_sentinels(match.group(0)).strip("'_-")
+        token = _strip_sentinels(match.group(0)).strip("'_-\u2018\u2019")
         if not token or not _has_searchable_char(token):
             continue
         key = token.casefold()
@@ -50,6 +54,15 @@ def extract_query_tokens(raw_query: Any) -> List[str]:
         seen.add(key)
         tokens.append(token)
     return tokens
+
+
+def _spelling_forms(token: str) -> List[str]:
+    """The word as it was typed, and the other common spellings of a word in Arabic script."""
+    forms = [_ARABIC_VOWEL_SIGNS_RE.sub("", token)]
+    for letters in _ARABIC_LETTER_FORMS:
+        if any(letter in token for letter in letters):
+            forms = [re.sub(f"[{letters}]", letter, form) for form in forms for letter in letters]
+    return list(dict.fromkeys([token, *forms]))
 
 
 def build_fts5_query(
@@ -69,15 +82,14 @@ def build_fts5_query(
         safe = token.replace('"', "")
         if not safe:
             continue
-        if (
+        star = "*" if (
             prefix_last
             and index == last_index
             and len(safe) >= 2
             and not _has_unspaced_script(safe)
-        ):
-            quoted.append(f'"{safe}"*')
-        else:
-            quoted.append(f'"{safe}"')
+        ) else ""
+        forms = [f'"{form}"{star}' for form in _spelling_forms(safe)]
+        quoted.append(forms[0] if len(forms) == 1 else f"({' OR '.join(forms)})")
 
     if not quoted:
         return "", []

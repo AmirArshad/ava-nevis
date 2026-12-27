@@ -12,6 +12,7 @@ from backend.search.history_index import (
     HistoryIndexBusyError,
     INDEX_SCHEMA_VERSION,
     build_fts5_query,
+    extract_query_tokens,
     get_history_index_status,
     rebuild_history_index,
     search_history_index,
@@ -1789,6 +1790,88 @@ def test_text_without_spaces_together_with_other_words_and_punctuation(tmp_path)
     assert set(found("budget 东京项目 zzqqy")) == {"both", "latin", "chinese"}
     assert found("东京", meeting_ids=["chinese"]) == ["chinese"]
     assert found("东京", date_from="2026-11-17") == found("东_京") == []
+
+
+@pytest.mark.parametrize("query", [
+    "“东京”", "‘东京’", "东京…", "东京——项目", "—东京–", "东京\x00项目",
+])
+def test_curly_quotes_dashes_and_the_ellipsis_are_no_part_of_a_word(tmp_path, query):
+    rec_dir = tmp_path / "recordings"
+    _seed_meeting(rec_dir, meeting_id="tokyo", title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md="东京项目很大。")
+    result = search_history_index(rec_dir, tmp_path / "index.sqlite", query=query)
+    assert [m["meetingId"] for m in result["meetings"]] == ["tokyo"]
+
+
+def test_an_apostrophe_stays_inside_its_word():
+    assert extract_query_tokens("don’t ‘stop’ “now”") == ["don’t", "stop", "now"]
+
+
+def test_an_underscore_in_text_without_spaces_is_only_an_underscore(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    for meeting_id, text in (("with", "东_京很大。"), ("without", "东大京很大。")):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md=text)
+    result = search_history_index(rec_dir, tmp_path / "index.sqlite", query="东_京")
+    assert [m["meetingId"] for m in result["meetings"]] == ["with"]
+
+
+@pytest.mark.parametrize(("said", "queries"), [
+    ("قیمت کتاب", ["قیمت", "قيمت", "كتاب", "کتاب", "کِتاب", "كِتَاب", "قيم", "قيمت كتاب", "nothing قيمت"]),
+    ("قيمة كتاب", ["قیمة", "قيمة", "کتاب"]),
+    ("کِتاب", ["کِتاب"]),
+    ("东京 قیمت", ["东京 قيمت"]),
+])
+def test_a_word_in_arabic_script_is_found_in_its_other_spelling(tmp_path, said, queries):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "index.sqlite"
+    for meeting_id, text in (("said", said), ("other", "باران")):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md=text)
+    for query in queries:
+        result = search_history_index(rec_dir, index_path, query=query)
+        assert [m["meetingId"] for m in result["meetings"]] == ["said"], query
+        assert result["meetings"][0]["bestPassage"]["matchedBody"] is True
+
+
+def test_the_other_spelling_of_one_word_does_not_make_the_other_words_optional(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    for meeting_id, text in (("both", "قیمت budget"), ("one", "قیمت")):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md=text)
+    for query in ("قيمت budget", "budget قيمت", "budget قیمت"):
+        result = search_history_index(rec_dir, tmp_path / "index.sqlite", query=query)
+        assert [m["meetingId"] for m in result["meetings"]] == ["both"], query
+
+
+@pytest.mark.parametrize("query", [
+    'budgeting AND NOT OR * " () NEAR/3', '"', '""', '"budget', "budget*", "-budget", "^budget", "title:budget", "{title} : budget",
+    "NEAR(budget x, 2)", "AND", "OR OR", "NOT", "budget OR", "(((", ")", "budget)", "\x00", "a\x00b", "\ud800", "'", "’", "‘’", "—", "…",
+    "ِ", "كِ", "ك", "ي ی ك ک", "(كي) OR \"يك", "كي*", "\u0640", "🙂 كي", "+كي", "كي AND", "%_%", "东%京 كي",
+    " ".join(f"كي{number}" for number in range(400)), "كي" * 300, "كـِ" * 200,
+])
+@pytest.mark.parametrize("sign", ["", " budget"])
+def test_no_text_that_a_person_types_is_an_error(tmp_path, query, sign):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "index.sqlite"
+    _seed_meeting(rec_dir, meeting_id="one", title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md="A budget and كتاب.")
+    result = search_history_index(rec_dir, index_path, query=query + sign)
+    assert isinstance(result["meetings"], list)
+    # The index gets every form of the query itself too: a search repairs the index after an error and hides it.
+    with closing(sqlite3.connect(index_path)) as conn:
+        for mode in ("and", "or"):
+            for prefix_last in (True, False):
+                match_expr, _ = build_fts5_query(query + sign, mode=mode, prefix_last=prefix_last)
+                if match_expr:
+                    conn.execute("SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?", (match_expr,)).fetchall()
+                    conn.execute(
+                        "SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?", (f"{{title text}} : ({match_expr})",),
+                    ).fetchall()
+
+
+def test_a_search_in_thousands_of_selected_recordings(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    _seed_meeting(rec_dir, meeting_id="one", title="Weekly", date_iso="2026-11-16T09:00:00", transcript_md="A budget and 东京.")
+    chosen = [*(f"recording_{number}" for number in range(4999)), "one"]
+    for query in ("budget", "东京"):
+        result = search_history_index(rec_dir, tmp_path / "index.sqlite", query=query, meeting_ids=chosen)
+        assert [m["meetingId"] for m in result["meetings"]] == ["one"]
 
 
 def test_a_rebuild_removes_what_stopped_builds_left_and_nothing_else(tmp_path):
