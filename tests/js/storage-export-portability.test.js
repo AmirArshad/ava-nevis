@@ -524,6 +524,20 @@ test('a changed folder name never meets a file or another folder', { skip: proce
   assert.equal(files.has('recordings/a_b'), true);
 });
 
+test('a name that is not UTF-8 never brings in a neighbour in its place', { skip: process.platform !== 'linux' }, async (t) => {
+  const lib = library(t);
+  const odd = Buffer.concat([Buffer.from(`${lib.recordings}/caf`), Buffer.from([0xe9])]);
+  fs.writeFileSync(Buffer.concat([odd, Buffer.from('.wav')]), 'the lost one');
+  lib.write('caf\ufffd.wav', 'the valid one');
+  fs.mkdirSync(odd);
+  fs.writeFileSync(Buffer.concat([odd, Buffer.from('/x.wav')]), 'the lost one');
+  lib.write('caf\ufffd/x.wav', 'the valid one');
+  const { result, files } = await lib.run();
+  const audio = [...files].filter(([name]) => name.endsWith('.wav')).map(([name, bytes]) => [name, bytes.toString()]).sort();
+  assert.deepEqual(audio, [['recordings/caf\ufffd.wav', 'the valid one'], ['recordings/caf\ufffd/x.wav', 'the valid one']]);
+  assert.deepEqual([...warning(result, 'FILE_UNREADABLE').names].sort(), ['caf\ufffd', 'caf\ufffd.wav']);
+});
+
 test('a file name that is not UTF-8 is named as left out', { skip: process.platform !== 'linux' }, async (t) => {
   const lib = library(t);
   lib.write('good.opus', 'audio');

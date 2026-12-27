@@ -177,7 +177,8 @@ function createStorageExportService(deps = {}) {
 
   /**
    * Walks regular files and folders. Without `onUnreadable` only refused access is passed over. With it, the
-   * caller gets each item that cannot be read, for whatever reason.
+   * caller gets each item that cannot be read, for whatever reason, and each whose name is not UTF-8: the text
+   * that Node makes of such a name can be the name of another file.
    */
   async function walkDirectory(rootDir, visitor, { onUnreadable = null } = {}) {
     const skip = (err, fullPath) => {
@@ -205,14 +206,19 @@ function createStorageExportService(deps = {}) {
       const currentDir = stack.pop();
       let entries;
       try {
-        entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
+        entries = await fs.promises.readdir(currentDir, { withFileTypes: true, ...(onUnreadable && { encoding: 'buffer' }) });
       } catch (err) {
         skip(err, currentDir);
         continue;
       }
 
       for (const entry of entries) {
-        const fullPath = path.join(currentDir, entry.name);
+        const name = String(entry.name);
+        const fullPath = path.join(currentDir, name);
+        if (Buffer.isBuffer(entry.name) && !entry.name.equals(Buffer.from(name))) {
+          onUnreadable(fullPath);
+          continue;
+        }
         let stats;
         try {
           stats = await fs.promises.lstat(fullPath);
@@ -226,7 +232,7 @@ function createStorageExportService(deps = {}) {
         if (stats.isDirectory()) {
           const shouldDescend = await visitor({
             fullPath,
-            name: entry.name,
+            name,
             stats,
             isDirectory: true,
           });
@@ -236,7 +242,7 @@ function createStorageExportService(deps = {}) {
         } else if (stats.isFile()) {
           await visitor({
             fullPath,
-            name: entry.name,
+            name,
             stats,
             isDirectory: false,
           });
