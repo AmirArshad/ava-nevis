@@ -135,6 +135,8 @@ Cross-platform wrapper:
 npm run test:python
 ```
 
+Arguments after `--` go to pytest: `npm run test:python -- tests/python/test_x.py`, `npm run test:python -- -k name`. `npm run test:js` takes the arguments of `node --test` in the same way.
+
 Recursive Python syntax check (all packages under `backend/`, including `meetings/`, `summaries/`, `diarization/`, `common/`):
 
 ```bash

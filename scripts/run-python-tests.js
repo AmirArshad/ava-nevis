@@ -1,70 +1,75 @@
+#!/usr/bin/env node
+/**
+ * Run the Python test suite with the interpreter of `.venv`, or else an installed one.
+ * Arguments go to pytest: `npm run test:python -- tests/python/test_x.py`, `-- -k name`.
+ */
+
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const posixVenvPython = path.join(ROOT, '.venv', 'bin', 'python');
-const winVenvPython = path.join(ROOT, '.venv', 'Scripts', 'python.exe');
+const DEFAULT_TEST_DIR = 'tests/python';
 
-const candidates = process.platform === 'win32'
-  ? [
-    ...(fs.existsSync(winVenvPython) ? [{ command: winVenvPython, args: ['-m', 'pytest', 'tests/python'] }] : []),
-    { command: 'py', args: ['-3.14', '-m', 'pytest', 'tests/python'] },
-    { command: 'python', args: ['-m', 'pytest', 'tests/python'] },
-  ]
-  : [
-    ...(fs.existsSync(posixVenvPython) ? [{ command: posixVenvPython, args: ['-m', 'pytest', 'tests/python'] }] : []),
-    { command: 'python3.14', args: ['-m', 'pytest', 'tests/python'] },
-    { command: 'python3', args: ['-m', 'pytest', 'tests/python'] },
-    { command: 'python', args: ['-m', 'pytest', 'tests/python'] },
+const OPTIONS_WITH_SEPARATE_VALUE = new Set([
+  '-k', '-m', '-p', '-c', '-o', '-r', '-W', '-n',
+  '--basetemp', '--capture', '--color', '--confcutdir', '--config-file', '--deselect', '--dist', '--durations',
+  '--durations-min', '--ignore', '--ignore-glob', '--import-mode', '--junit-prefix', '--junit-xml', '--junitxml',
+  '--log-cli-level', '--log-file', '--log-file-level', '--log-level', '--maxfail', '--maxprocesses',
+  '--max-worker-restart', '--numprocesses', '--override-ini', '--pythonwarnings', '--rootdir', '--show-capture',
+  '--tb', '--tx', '--verbosity',
+]);
+
+/** What pytest gets: the whole suite, unless the caller names a path. */
+function buildPytestArgs(userArgs) {
+  for (let i = 0; i < userArgs.length; i += 1) {
+    if (userArgs[i] === '--' ? i + 1 < userArgs.length : !userArgs[i].startsWith('-')) return [...userArgs];
+    if (OPTIONS_WITH_SEPARATE_VALUE.has(userArgs[i])) i += 1;
+  }
+  return [DEFAULT_TEST_DIR, ...userArgs];
+}
+
+function interpreters(platform = process.platform, exists = fs.existsSync) {
+  const venv = platform === 'win32'
+    ? path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+    : path.join(ROOT, '.venv', 'bin', 'python');
+  return [
+    ...(exists(venv) ? [{ command: venv, args: [] }] : []),
+    ...(platform === 'win32'
+      ? [{ command: 'py', args: ['-3.14'] }]
+      : [{ command: 'python3.14', args: [] }, { command: 'python3', args: [] }]),
+    { command: 'python', args: [] },
   ];
-
-let lastFailure = null;
-
-function canStartInterpreter(candidate) {
-  const probe = spawnSync(candidate.command, candidate.args.slice(0, -3).concat(['-c', 'import sys; print(sys.version)']), {
-    stdio: 'ignore',
-    shell: false,
-  });
-
-  if (probe.error) {
-    lastFailure = probe.error;
-    return false;
-  }
-
-  if (probe.status !== 0) {
-    lastFailure = new Error(`${candidate.command} ${candidate.args.slice(0, -3).join(' ')} could not start`);
-    return false;
-  }
-
-  return true;
 }
 
-for (const candidate of candidates) {
-  if (!canStartInterpreter(candidate)) {
-    continue;
-  }
+/** Null when it runs, or else why it does not. */
+function whyNot({ command, args }, code) {
+  const probe = spawnSync(command, [...args, '-c', code], { stdio: 'ignore', shell: false });
+  if (probe.error) return probe.error;
+  return probe.status === 0 ? null : new Error(`${[command, ...args].join(' ')} could not start`);
+}
 
-  const result = spawnSync(candidate.command, candidate.args, {
-    stdio: 'inherit',
-    shell: false,
-  });
+function main(userArgs) {
+  let lastFailure = null;
+  for (const interpreter of interpreters()) {
+    lastFailure = whyNot(interpreter, 'import sys');
+    if (lastFailure) continue;
 
-  if (result.error) {
+    const { command, args } = interpreter;
+    const result = spawnSync(command, [...args, '-m', 'pytest', ...buildPytestArgs(userArgs)], {
+      stdio: 'inherit',
+      shell: false,
+    });
+    if (!result.error) return result.status ?? 1;
     lastFailure = result.error;
-    if (result.error.code === 'ENOENT') {
-      continue;
-    }
-    break;
+    if (result.error.code !== 'ENOENT') break;
   }
-
-  process.exit(result.status ?? 1);
-}
-
-if (lastFailure) {
   console.error(`Unable to run Python tests: ${lastFailure.message}`);
-} else {
-  console.error('Unable to run Python tests: no Python interpreter found.');
+  return 1;
 }
 
-process.exit(1);
+if (require.main === module) {
+  process.exit(main(process.argv.slice(2)));
+}
+
+module.exports = { buildPytestArgs, interpreters };
