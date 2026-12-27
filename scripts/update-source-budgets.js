@@ -15,18 +15,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { interpreters } = require('./lib/python-interpreter');
 const budgets = require('./lib/source-budgets');
 
-function pythonCandidates(root) {
-  const local = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-  return [
-    ...(fs.existsSync(local) ? [[local]] : []),
-    ...(process.platform === 'win32' ? [['py', '-3.14'], ['python']] : [['python3.14'], ['python3'], ['python']]),
-  ];
-}
-
 function measureLongPythonFunctions(root) {
-  for (const [command, ...args] of pythonCandidates(root)) {
+  for (const { command, args } of interpreters(process.platform, fs.existsSync, root)) {
     const result = spawnSync(command, [...args, path.join(__dirname, 'function_lengths.py'), '--root', root, '--over', String(budgets.FUNCTION_LINE_LIMIT)], { encoding: 'utf8' });
     if (!result.error && result.status === 0) return JSON.parse(result.stdout);
   }

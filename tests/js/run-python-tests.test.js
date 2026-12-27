@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-const { buildPytestArgs, interpreters, main, pythonWorkerCount } = require('../../scripts/run-python-tests');
+const { interpreters, runPythonScript } = require('../../scripts/lib/python-interpreter');
+const { buildPytestArgs, main, pythonWorkerCount } = require('../../scripts/run-python-tests');
 
 const GB = 1024 ** 3;
 const PARALLEL = ['-n', '4', '--dist', 'worksteal', '--max-worker-restart=0'];
@@ -71,4 +72,16 @@ test('the arguments of the caller reach pytest, and its exit code comes back', (
   assert.deepEqual(runs, [['tests/python/test_x.py', '-k', 'one thing']]);
   const killed = (_command, args) => ({ status: args.includes('-c') ? 0 : null });
   assert.equal(main(['tests/python'], killed), 1, 'a run that a signal ended');
+});
+
+test('a script runs with the first interpreter that starts, and its exit code comes back', () => {
+  const runs = [];
+  const spawn = (command, args) => {
+    if (args.includes('-c')) return command === 'python' ? { status: 0 } : { error: new Error('not found') };
+    runs.push([command, ...args]);
+    return { status: 3 };
+  };
+  assert.equal(runPythonScript('benchmark.py', ['--help'], spawn), 3);
+  assert.deepEqual(runs, [['python', 'benchmark.py', '--help']]);
+  assert.equal(runPythonScript('benchmark.py', [], () => ({ status: 9 })), 1, 'none starts');
 });

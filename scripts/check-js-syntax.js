@@ -1,49 +1,28 @@
 'use strict';
 
 /**
- * Recursively syntax-check every .js file under src/ (including src/renderer/).
- * Replaces the hardcoded package.json test:syntax file list so new entry files
- * cannot silently drift out of coverage (Phase 0.0).
+ * Recursively syntax-check every JavaScript file under src/ (including src/renderer/),
+ * scripts/ and build/, so a new file needs no list. build/resources is made by the build.
  */
 
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const { collectFiles } = require('./lib/js-source');
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC_ROOT = path.join(ROOT, 'src');
+const SOURCE_DIRS = ['src', 'scripts', 'build'];
 
-function collectJsFiles(dir, out = []) {
-  if (!fs.existsSync(dir)) {
-    return out;
-  }
-
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      collectJsFiles(fullPath, out);
-      continue;
-    }
-    if (entry.isFile() && entry.name.endsWith('.js')) {
-      out.push(fullPath);
-    }
-  }
-
-  return out;
-}
-
-const files = collectJsFiles(SRC_ROOT).sort();
-
-if (files.length === 0) {
-  console.error(`No JavaScript files found under ${SRC_ROOT}`);
-  process.exit(1);
-}
+const files = SOURCE_DIRS
+  .flatMap((dir) => collectFiles(ROOT, dir, new Set(['.js', '.cjs', '.mjs']), ['build/resources']))
+  .map((file) => path.join(ROOT, file));
 
 const requiredRelative = [
   'src/renderer/recording-state-helpers.js',
   'src/renderer/update-notification-helpers.js',
   'src/renderer/history-detail-helpers.js',
+  'scripts/run-js-tests.js',
+  'build/prepare-resources.js',
 ];
 
 const relativeFiles = files.map((filePath) => path.relative(ROOT, filePath).split(path.sep).join('/'));
@@ -101,12 +80,12 @@ async function main() {
   }
 
   if (failed > 0) {
-    console.error(`node --check failed for ${failed} file(s) under src/`);
+    console.error(`node --check failed for ${failed} file(s) under ${SOURCE_DIRS.join('/, ')}/`);
     process.exitCode = 1;
     return;
   }
 
-  console.log(`Checked ${files.length} JavaScript file(s) under src/`);
+  console.log(`Checked ${files.length} JavaScript file(s) under ${SOURCE_DIRS.join('/, ')}/`);
 }
 
 main().catch((error) => {

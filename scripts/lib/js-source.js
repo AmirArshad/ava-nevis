@@ -17,8 +17,8 @@ const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'Ar
 /** Folders that never hold source, wherever they sit. */
 const SKIPPED_DIRS = new Set(['node_modules', '__pycache__', '.build', 'target', '.git']);
 
-/** Every file under `dir` with one of `extensions`, as sorted `/` paths relative to `root`. */
-function collectFiles(root, dir, extensions) {
+/** Every file under `dir` with one of `extensions`, as sorted `/` paths relative to `root`, without the `skipped` folders. */
+function collectFiles(root, dir, extensions, skipped = []) {
   const out = [];
   const walk = (relative) => {
     const absolute = path.join(root, relative);
@@ -26,7 +26,7 @@ function collectFiles(root, dir, extensions) {
     for (const entry of fs.readdirSync(absolute, { withFileTypes: true })) {
       const child = `${relative}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (!SKIPPED_DIRS.has(entry.name)) walk(child);
+        if (!SKIPPED_DIRS.has(entry.name) && !skipped.includes(child)) walk(child);
       } else if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
         out.push(child);
       }

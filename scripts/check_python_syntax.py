@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Recursively syntax-check every .py file under backend/ via compileall.
+"""Recursively syntax-check every .py file under backend/ (via compileall), scripts/ and build/.
 
-Replaces hardcoded CI py_compile globs so new packages (meetings/,
-summaries/, diarization/, common/, …) cannot silently drift out of coverage.
+A new package needs no list. build/resources is made by the build and left out.
 """
 
 from __future__ import annotations
 
 import compileall
+import os
 import sys
 from pathlib import Path
 
@@ -22,6 +22,20 @@ REQUIRED_RELATIVE_DIRS = (
     "backend/diarization",
     "backend/common",
 )
+
+
+def tool_syntax_errors() -> list[str]:
+    """The developer tools are only compiled in memory: no bytecode is left beside them."""
+    problems = []
+    for folder in ("scripts", "build"):
+        for current, folders, names in os.walk(ROOT / folder):
+            folders[:] = [name for name in folders if Path(current, name) != ROOT / "build" / "resources"]
+            for path in (Path(current, name) for name in names if name.endswith(".py")):
+                try:
+                    compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+                except (SyntaxError, ValueError) as error:
+                    problems.append(f"{path.relative_to(ROOT).as_posix()}: {error}")
+    return problems
 
 
 def main() -> int:
@@ -49,7 +63,12 @@ def main() -> int:
         print(f"python -m compileall failed for {BACKEND_ROOT.relative_to(ROOT)}", file=sys.stderr)
         return 1
 
-    print(f"Checked Python syntax under {BACKEND_ROOT.relative_to(ROOT)}/ (recursive)")
+    problems = tool_syntax_errors()
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+
+    print("Checked Python syntax under backend/, scripts/ and build/ (recursive)")
     return 0
 
 

@@ -6,11 +6,9 @@
  */
 
 const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
 const os = require('node:os');
-const path = require('node:path');
+const { interpreters, whyNot } = require('./lib/python-interpreter');
 
-const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_TEST_DIR = 'tests/python';
 
 const MAX_WORKERS = 8;
@@ -71,26 +69,6 @@ function buildPytestArgs(userArgs, workers) {
   ];
 }
 
-function interpreters(platform = process.platform, exists = fs.existsSync) {
-  const venv = platform === 'win32'
-    ? path.join(ROOT, '.venv', 'Scripts', 'python.exe')
-    : path.join(ROOT, '.venv', 'bin', 'python');
-  return [
-    ...(exists(venv) ? [{ command: venv, args: [] }] : []),
-    ...(platform === 'win32'
-      ? [{ command: 'py', args: ['-3.14'] }]
-      : [{ command: 'python3.14', args: [] }, { command: 'python3', args: [] }]),
-    { command: 'python', args: [] },
-  ];
-}
-
-/** Null when it runs, or else why it does not. */
-function whyNot({ command, args }, code, spawn) {
-  const probe = spawn(command, [...args, '-c', code], { stdio: 'ignore', shell: false });
-  if (probe.error) return probe.error;
-  return probe.status === 0 ? null : new Error(`${[command, ...args].join(' ')} could not start`);
-}
-
 function workersFor(interpreter, userArgs, spawn) {
   const { namesPath, choosesProcesses } = readArguments(userArgs);
   if (namesPath || choosesProcesses || process.env.PYTEST_DISABLE_PLUGIN_AUTOLOAD) return 1;
@@ -131,4 +109,4 @@ if (require.main === module) {
   process.exit(main(process.argv.slice(2)));
 }
 
-module.exports = { buildPytestArgs, interpreters, main, pythonWorkerCount };
+module.exports = { buildPytestArgs, main, pythonWorkerCount };
