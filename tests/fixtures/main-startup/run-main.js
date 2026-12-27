@@ -22,11 +22,14 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 process.resourcesPath = path.join(home, 'resources');
 
 const handlers = new Map();
-const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, systemInfo: null, errors: [] };
+const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, systemInfo: null, atStart: null, errors: [] };
 const REFUSAL = 'Untrusted IPC sender.';
 const appEvents = new EventEmitter();
 let quitCalls = 0;
 let whenReady = null;
+let pageLoaded = null;
+const network = [];
+const commands = [];
 
 process.on('uncaughtException', (error) => report.errors.push(String(error && error.stack)));
 process.on('unhandledRejection', (error) => report.errors.push(String(error && error.stack)));
@@ -69,7 +72,10 @@ class BrowserWindow {
   static getAllWindows() { return BrowserWindow.all; }
 
   constructor(options) {
-    this.webContents = stub({ session, isDestroyed: () => false, getURL: () => '' });
+    this.webContents = stub({
+      session, isDestroyed: () => false, getURL: () => '',
+      once: (event, listener) => { if (event === 'did-finish-load') pageLoaded = listener; },
+    });
     this.record = { preload: options.webPreferences.preload, page: null };
     BrowserWindow.all.push(this);
     report.windows.push(this.record);
@@ -105,12 +111,23 @@ const electron = {
   nativeImage: stub({ createFromPath: () => stub({ isEmpty: () => true }) }),
   powerSaveBlocker: stub({ start: () => 1 }),
   safeStorage: stub({ isEncryptionAvailable: () => false }),
-  net: stub({ fetch: async () => { throw new Error('no network in this test'); } }),
+  net: stub({ fetch: (target) => globalThis.fetch(target) }),
 };
+
+for (const name of ['http', 'https']) {
+  for (const method of ['get', 'request']) {
+    require(name)[method] = (target) => {
+      network.push(String(target?.href || target?.hostname || target));
+      throw new Error('no network in this test');
+    };
+  }
+}
+globalThis.fetch = async (target) => { network.push(String(target?.url || target)); throw new Error('no network in this test'); };
 
 let noFileHandles = false;
 /** Every command fails as if the program were not installed. */
 function failedChild(...args) {
+  commands.push([args[0], ...(Array.isArray(args[1]) ? args[1] : [])].join(' '));
   const child = new EventEmitter();
   const error = Object.assign(new Error('no processes in this test'), { code: 'ENOENT' });
   // Without file handles Node gives a child that has no streams.
@@ -193,13 +210,30 @@ Module._load = function load(request, parent, isMain) {
 
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 50); });
 
+/** What the work after the window has loaded asks of the network and starts, and what it leaves of an old version. */
+async function runStartTasks(oldFiles) {
+  pageLoaded();
+  await new Promise((resolve) => { setTimeout(resolve, 600); });
+  report.atStart = { network: [...network], commands: [...commands], left: oldFiles.filter((file) => fs.existsSync(file)).map((file) => path.basename(file)) };
+}
+
 async function run() {
+  const addons = path.join(home, 'userData', 'ai-addons');
+  const oldFiles = [
+    path.join(addons, 'tokens', 'diarization-huggingface-token.bin'), path.join(addons, 'dependencies', 'diarization', 'old.py'),
+    path.join(addons, 'manifest.json'),
+  ];
+  for (const file of oldFiles) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}');
+  }
   require(mainFile);
   report.loadedBeforeReady = Object.keys(require.cache)
     .filter((file) => file.startsWith(path.dirname(mainFile) + path.sep))
     .map((file) => path.relative(path.dirname(mainFile), file).replaceAll(path.sep, '/'));
   await whenReady();
   await settle();
+  await runStartTasks(oldFiles);
 
   // A page or frame that is not the window of the app.
   const stranger = { sender: stub({ getURL: () => 'https://example.com/' }), senderFrame: { url: 'https://example.com/' } };

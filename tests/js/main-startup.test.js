@@ -21,13 +21,13 @@ const FIXTURE = path.join(ROOT, 'tests/fixtures/main-startup/run-main.js');
 const NOT_PASSED = require('../fixtures/main-startup/names-main-does-not-pass.json');
 const MARKER = 'MAIN_STARTUP ';
 
-/** Starts main.js. `change` edits the text of a copy that sits next to the real file's folders. */
-async function startMain(t, change = null) {
+/** Starts main.js. `change` edits the text of main.js, or of `changed`, in a copy of the source folder. */
+async function startMain(t, change = null, changed = 'src/main.js') {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-main-startup-')));
   t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   let mainFile = path.join(ROOT, 'src/main.js');
   if (change) {
-    const before = readUtf8(mainFile);
+    const before = readUtf8(path.join(ROOT, changed));
     const after = change(before);
     assert.notEqual(after, before, 'the change to main.js did nothing');
     const copyRoot = path.join(home, 'copy');
@@ -35,7 +35,7 @@ async function startMain(t, change = null) {
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copyRoot, 'node_modules'), 'junction');
     fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(copyRoot, 'package.json'));
     mainFile = path.join(copyRoot, 'src/main.js');
-    fs.writeFileSync(mainFile, after);
+    fs.writeFileSync(path.join(copyRoot, changed), after);
   }
   const { stdout } = await promisify(execFile)(process.execPath, [FIXTURE, mainFile, path.join(home, 'user')], {
     env: {
@@ -86,6 +86,14 @@ function checkQuit({ quit, askedForStorageWork }) {
   }, 'quit has to wait for the AI work, then quit once, then go through');
 }
 
+/** The start tasks run after the window has loaded. */
+function checkStartTasks({ atStart }) {
+  assert.deepEqual(atStart.network, [], 'the start asks nothing of the network');
+  assert.ok(atStart.commands.some((command) => command.endsWith('-version')), 'the start tasks did not run');
+  assert.deepEqual(atStart.commands.filter((command) => / -m |pip|preload|download/i.test(command)), [], 'the start sets up no model');
+  assert.deepEqual(atStart.left, ['manifest.json'], 'the token and the speaker files of an old version are deleted, and only they');
+}
+
 function checkStayingOpen({ resumes }) {
   assert.deepEqual(resumes, {
     withoutQuit: [],
@@ -102,6 +110,7 @@ function checkSystemInfo({ systemInfo, errors }) {
 test('main.js starts, registers every channel, opens the window and waits for AI work before it quits', async (t) => {
   const report = await startMain(t);
   checkStartup(report);
+  checkStartTasks(report);
   checkQuit(report);
   checkStayingOpen(report);
   checkSystemInfo(report);
@@ -132,5 +141,20 @@ for (const [what, check, from, to, after = ''] of BROKEN) {
       return source.slice(0, at) + to + source.slice(at + line.length);
     });
     assert.throws(() => check(report), assert.AssertionError);
+  });
+}
+
+const START_TASK = '    scheduleRetiredWhisperCleanup();\n';
+const SET_UP = "platform: 'darwin', arch: 'arm64', allowModelDownload: true";
+for (const [what, from, to] of [
+  ['a model that is set up at the start', START_TASK, `    void require('../ai-addon-setup').setupSummaryModel({
+      userDataDir: app.getPath('userData'), modelId: 'qwen3.5-9b-q4-k-m', ${SET_UP},
+    }).catch(() => {});\n`],
+  ['a Python module that is started at the start', START_TASK, "    spawn(pythonConfig.pythonExe, buildPythonProcessArgs(['-m', 'transcription.setup'])).on('error', () => {});\n"],
+  ['an old token that stays', "void cleanupLegacyDiarizationArtifacts({ userDataDir: app.getPath('userData') })", 'void Promise.resolve()'],
+]) {
+  test(`the start-up test fails on ${what}`, async (t) => {
+    const report = await startMain(t, (source) => source.replace(from, to), 'src/main/startup-diagnostics.js');
+    assert.throws(() => checkStartTasks(report), assert.AssertionError);
   });
 }
