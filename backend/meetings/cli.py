@@ -48,6 +48,7 @@ def _build_parser():
     restore_parser.add_argument('token')
     remove_parser = subparsers.add_parser('delete-recently-deleted', help='Delete exactly these permanently')
     remove_parser.add_argument('tokens', nargs='+', metavar='token')
+    subparsers.add_parser('settle-recently-deleted', help='Finish or undo a delete or restore that was cut off')
     subparsers.add_parser('check-recently-deleted', help='Delete permanently what is past its time')
 
     # Update meeting (rename, tag, etc.)
@@ -361,6 +362,9 @@ def main(MeetingManager, _UNSET):
 
     elif args.command == 'delete-recently-deleted':
         print(json.dumps(manager.delete_recently_deleted(args.tokens)))
+
+    elif args.command == 'settle-recently-deleted':
+        print(json.dumps(manager.settle_recently_deleted()))
 
     elif args.command == 'check-recently-deleted':
         print(json.dumps(manager.check_recently_deleted()))

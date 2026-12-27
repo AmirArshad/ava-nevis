@@ -1255,6 +1255,10 @@ class MeetingManager:
         """Delete exactly these permanently, and say what became of each."""
         return meeting_recently_deleted.delete_many_permanently(self, self.recently_deleted_dir, tokens)
 
+    def settle_recently_deleted(self) -> Dict:
+        """Finish or undo what was cut off. A scan does it too, but between two disks it can take longer than a scan may."""
+        return meeting_recently_deleted.settle_recently_deleted(self, self.recently_deleted_dir)
+
     def check_recently_deleted(self) -> Dict:
         """Delete what is past its time, by the rules of the clock. The caller sees to it that nothing is recorded."""
         return meeting_recently_deleted.purge_due_entries(self, self.recently_deleted_dir)

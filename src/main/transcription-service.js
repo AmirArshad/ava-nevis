@@ -81,6 +81,7 @@ const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not ava
  * @param {Function} deps.buildTranscriptionPlaceholderMarkdown
  * @param {Function} [deps.addMeetingToHistory]
  * @param {Function} [deps.updateMeetingAiMetadata]
+ * @param {Function} [deps.waitForLibraryCommands] - ends when no delete, restore or permanent delete runs
  * @param {Function} [deps.listMeetings]
  * @param {Function} [deps.hasPendingAiComputeWork]
  * @param {Function} [deps.isQuitCommitted]
@@ -132,6 +133,7 @@ function createTranscriptionService(deps) {
     consumeCapturedAudioOnly = null,
     isCapturedAudioOnly = () => false,
     updateMeetingAiMetadata = null,
+    waitForLibraryCommands = async () => {},
     listMeetings = async () => [],
     isQuitCommitted = () => false,
     setupParakeetImplementation = setupParakeet,
@@ -202,11 +204,11 @@ function createTranscriptionService(deps) {
     syncMeetingTitleToQueue, getJobEpoch, bumpJobEpoch, throwIfJobBlocked,
     terminateActiveTranscriptionComputeJobs, awaitInFlightJobSettlement, cancelJobForDelete,
     clearMeetingDeleteGuard, admitMeetingTranscriptionJob, lookupMeetingById,
-    updateMeetingTranscriptionStatus, updateMeetingAiMetadataBounded,
+    updateMeetingTranscriptionStatus, updateMeetingAiMetadataBounded, runMeetingManagerAction,
   } = createQueueJobs({
     pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, sendToRenderer,
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
-    isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction,
+    waitForLibraryCommands, isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction,
     runParakeetMeetingJob: (options) => runParakeetMeetingJob(options),
     runQwen3AsrMeetingJob: (options) => runQwen3AsrMeetingJob(options),
     snapshotTranscriptionRequest: (request) => snapshotTranscriptionRequest(request),
@@ -262,7 +264,7 @@ function createTranscriptionService(deps) {
     invalidateParakeetProbeCache, verifiedParakeetProbeCache, buildCudaProbeFingerprint,
     buildParakeetProbeCacheKey, recordVerifiedParakeetProbe, resolveValidatedPreparedAudioPath,
     transcriptionQueueState, inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch,
-    throwIfJobBlocked, lookupMeetingById, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
+    throwIfJobBlocked, lookupMeetingById, runMeetingManagerAction, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
     writeAttemptCaptionsSidecar, persistDiarizationFailureArtifacts, cleanupAttemptCaptionsSidecar,
     transcriptionTargetOptions,
   });
@@ -277,7 +279,7 @@ function createTranscriptionService(deps) {
     verifyQwen3AsrModelFilesImplementation, verifyQwen3AsrRuntimeFilesImplementation,
     runQwen3AsrProcessForJob, isStoreDistributionMode, activeQwen3AsrTempDirs, transcriptionQueueState,
     inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch, throwIfJobBlocked,
-    lookupMeetingById, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar, createQwen3AsrError,
+    lookupMeetingById, runMeetingManagerAction, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar, createQwen3AsrError,
     createQwen3AsrStoreDisabledError, resolveCpuAvx2Support, detectHasCuda13, qwen3AsrTargetOptions,
     requestsHaveSameIdentity,
   });

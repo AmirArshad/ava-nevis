@@ -28,6 +28,7 @@ function createQueueJobs(context) {
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
     isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, runParakeetMeetingJob,
     runQwen3AsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,
+    waitForLibraryCommands = async () => {},
   } = context;
 
   // Serialize cancel/delete control ops per meeting so concurrent clears cannot
@@ -370,21 +371,34 @@ function createQueueJobs(context) {
   }
 
   /**
+   * One bounded run of meeting_manager. While a delete or a restore copies between two disks it would fail on
+   * the lock of the library, so it waits, before its time limit begins.
+   */
+  async function runMeetingManagerAction({ label, meetingId, action }) {
+    await waitForLibraryCommands();
+    return runWallClockComputeAction({
+      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
+      label,
+      meetingId,
+      terminateProcess: terminateProcessBestEffort,
+      action,
+    });
+  }
+
+  /**
    * Bounded meeting lookup. Every meeting_manager child spawned inside the
    * compute-queue slot must be wall-clocked so a hung child cannot wedge the
    * queue (AGENTS.md compute-queue invariant). `withReplacement` adds what a new transcript would remove.
    */
   function lookupMeetingById(meetingId, options = {}) {
-    return runWallClockComputeAction({
-      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
+    return runMeetingManagerAction({
       label: 'Meeting lookup',
       meetingId,
-      terminateProcess: terminateProcessBestEffort,
       action: (registerProcess) => getMeetingDetails(meetingId, options, registerProcess),
     });
   }
 
-  function updateMeetingTranscriptionStatus(meetingId, {
+  async function updateMeetingTranscriptionStatus(meetingId, {
     status,
     language,
     model,
@@ -393,7 +407,7 @@ function createQueueJobs(context) {
     transcriptionComputeType,
     transcriptionError,
     clearError = false,
-  } = {}, registerProcess = null) {
+  } = {}) {
     const recordingsDir = getRecordingsDir();
     const args = [
       '--recordings-dir', recordingsDir,
@@ -422,13 +436,11 @@ function createQueueJobs(context) {
       args.push('--error', sanitizeTranscriptionError(transcriptionError));
     }
 
+    await waitForLibraryCommands();
     return new Promise((resolve, reject) => {
-      let python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', args), {
+      const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', args), {
         cwd: pythonConfig.backendPath,
       });
-      if (typeof registerProcess === 'function') {
-        python = registerProcess(python);
-      }
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
       python.on('close', (code) => {
         try {
@@ -452,33 +464,16 @@ function createQueueJobs(context) {
   }
 
   /**
-   * Bounded durable-status write for use inside the compute-queue slot.
-   * Same invariant as lookupMeetingById: no unbounded meeting_manager child
-   * may run while holding the queue.
-   */
-  function updateMeetingTranscriptionStatusBounded(meetingId, updates) {
-    return runWallClockComputeAction({
-      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
-      label: 'Meeting status update',
-      meetingId,
-      terminateProcess: terminateProcessBestEffort,
-      action: (registerProcess) => updateMeetingTranscriptionStatus(meetingId, updates, registerProcess),
-    });
-  }
-
-  /**
    * Bounded AI-metadata write for use inside the compute-queue slot.
-   * Same invariant as lookupMeetingById / updateMeetingTranscriptionStatusBounded.
+   * Same invariant as lookupMeetingById.
    */
   function updateMeetingAiMetadataBounded(meetingId, updates) {
     if (typeof updateMeetingAiMetadata !== 'function') {
       return Promise.resolve(null);
     }
-    return runWallClockComputeAction({
-      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
+    return runMeetingManagerAction({
       label: 'Meeting AI metadata update',
       meetingId,
-      terminateProcess: terminateProcessBestEffort,
       action: (registerProcess) => updateMeetingAiMetadata(meetingId, updates, registerProcess),
     });
   }
@@ -489,7 +484,7 @@ function createQueueJobs(context) {
     syncMeetingTitleToQueue, getJobEpoch, bumpJobEpoch, throwIfJobBlocked,
     terminateActiveTranscriptionComputeJobs, awaitInFlightJobSettlement, cancelJobForDelete,
     clearMeetingDeleteGuard, admitMeetingTranscriptionJob, lookupMeetingById,
-    updateMeetingTranscriptionStatus, updateMeetingAiMetadataBounded,
+    updateMeetingTranscriptionStatus, updateMeetingAiMetadataBounded, runMeetingManagerAction,
   };
 }
 

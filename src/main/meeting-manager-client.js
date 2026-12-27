@@ -156,7 +156,7 @@ function createMeetingManagerClient(deps) {
       return Promise.reject(error);
     }
 
-    return trackMutation(() => new Promise((resolve, reject) => {
+    return trackMutation(() => afterLibraryCommands(() => new Promise((resolve, reject) => {
       const {
         duration,
         language,
@@ -237,7 +237,7 @@ function createMeetingManagerClient(deps) {
       });
 
       python.on('error', reject);
-    }));
+    })));
   }
 
   function isRecordingsScanInProgress() {
@@ -261,8 +261,9 @@ function createMeetingManagerClient(deps) {
     return run;
   }
 
-  const runLibraryCommand = createLibraryCommand({
+  const { runLibraryCommand, waitForLibraryCommands, afterLibraryCommands } = createLibraryCommand({
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, terminateProcessBestEffort,
+    isQuitting: () => Boolean(libraryActions.isQuitting?.()),
   });
   const planClockCheck = createClockCheck({
     libraryActions, runLibraryCommand, isRecorderBusy, trackMutation, notifyMeetingsMutated,
@@ -272,6 +273,38 @@ function createMeetingManagerClient(deps) {
     new Error('Recording recovery scan is unavailable while a recording is active or being saved.'),
     { code: 'RECORDING_IN_PROGRESS' },
   );
+
+  function hasRecentlyDeleted() {
+    try {
+      return fs.readdirSync(path.join(app.getPath('userData'), 'recently-deleted')).some((name) => name !== 'clock.json');
+    } catch (_) {
+      return false; // Nothing was deleted yet.
+    }
+  }
+
+  async function isOnAnotherDisk() {
+    try {
+      const [first, second] = await Promise.all(['recently-deleted', 'recordings']
+        .map((name) => fs.promises.stat(path.join(app.getPath('userData'), name), { bigint: true })));
+      return first.dev !== second.dev;
+    } catch (_) {
+      return false; // The scan says what is wrong with the folder.
+    }
+  }
+
+  /**
+   * Finishes or undoes a delete or restore that was cut off. The scan does it too, but has 60 seconds. Between
+   * two disks large files need longer, and it would begin again each time.
+   */
+  async function settleBeforeScan() {
+    if (!await isOnAnotherDisk()) return;
+    try {
+      const { code, output } = await runLibraryCommand(['settle-recently-deleted']);
+      if (code !== 0) throw new Error(output.getStderr().trim() || `Python ended with ${code}`);
+    } catch (error) {
+      console.warn('Recently Deleted could not be settled before the scan:', error.message);
+    }
+  }
 
   /**
    * Scan recordings directory and sync with database.
@@ -314,6 +347,7 @@ function createMeetingManagerClient(deps) {
     activeMutations += 1;
     invalidateReadCache();
     try {
+      if (hasRecentlyDeleted()) await settleBeforeScan();
       const result = await new Promise((resolve, reject) => {
         let settled = false;
         let timedOut = false;
@@ -544,7 +578,7 @@ function createMeetingManagerClient(deps) {
   }
 
   function readViaPython(recordingsDir, command, action) {
-    return new Promise((resolve, reject) => {
+    return afterLibraryCommands(() => new Promise((resolve, reject) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
         command
@@ -572,7 +606,7 @@ function createMeetingManagerClient(deps) {
         }
       });
       python.on('error', reject);
-    });
+    }));
   }
 
   const listMeetingsViaPython = (recordingsDir) => readViaPython(recordingsDir, 'list', 'list meetings');
@@ -797,7 +831,7 @@ function createMeetingManagerClient(deps) {
   }
 
   function getMeetingViaPython(recordingsDir, trimmedId) {
-    return new Promise((resolve, reject) => {
+    return afterLibraryCommands(() => new Promise((resolve, reject) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
         'get',
@@ -827,7 +861,7 @@ function createMeetingManagerClient(deps) {
         }
       });
       python.on('error', reject);
-    });
+    }));
   }
 
   // `textLanguage: true` asks for the language of the transcript's words. Only the Python
@@ -874,7 +908,7 @@ function createMeetingManagerClient(deps) {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, libraryActions,
+      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, afterLibraryCommands, libraryActions,
     });
     registerRecentlyDeletedIpc(ipcMain, {
       app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
@@ -996,7 +1030,9 @@ function createMeetingManagerClient(deps) {
 
   function runMeetingManagerCommand(args, registerProcess = null) {
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
-    return trackMutation(() => new Promise((resolve, reject) => {
+    // Whoever registers the process has a time limit of its own, and waits before that begins.
+    const start = registerProcess ? (run) => run() : afterLibraryCommands;
+    return trackMutation(() => start(() => new Promise((resolve, reject) => {
       let python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
         ...args,
@@ -1021,7 +1057,7 @@ function createMeetingManagerClient(deps) {
         }
       });
       python.on('error', reject);
-    }));
+    })));
   }
 
   function stageTranscriptionRequest(meetingId, request, guards = {}) {
@@ -1102,6 +1138,7 @@ function createMeetingManagerClient(deps) {
     failTranscriptionAttempt,
     boundedTranscriptionRecord,
     boundedTranscriptionResult,
+    waitForLibraryCommands,
     isRecordingsScanInProgress,
     scanRecordings,
     listMeetings,

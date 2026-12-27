@@ -646,7 +646,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **A text that is edited in the last milliseconds** before a new transcript replaces it is not noticed.
 - [ ] **An entry whose files another recording's file blocks** cannot be deleted permanently while its recording is in History. It can be restored, or go after that recording is deleted.
 - [ ] **A deleted recording beside a drive that is not connected:** a transcript that cannot be reached counts as missing, not as unknown (`src/main/transcription/transcript-replacement.js` and its Python side; from reading).
-- [ ] **The library lock is held while large files are copied** between two disks, so a list or a rename waits (from reading).
+- [x] **The library lock is held while large files are copied** between two disks. Done on `2026-12-27`: main holds a list, a rename and a finished transcript back until the copy is over, so none of them fails on the lock, and a cut-off copy is finished before the scan with a limit of ten minutes.
 
 **Recording**
 

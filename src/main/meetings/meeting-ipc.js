@@ -10,7 +10,7 @@ function registerMeetingIpc(ipcMain, context) {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, libraryActions,
+    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, afterLibraryCommands, libraryActions,
   } = context;
 
   ipcMain.handle('list-meetings', async (event) => {
@@ -134,7 +134,7 @@ function registerMeetingIpc(ipcMain, context) {
       }
     }
 
-    return enqueueMeetingUpdate(meetingId, () => trackMutation(() => new Promise((resolve, reject) => {
+    return enqueueMeetingUpdate(meetingId, () => trackMutation(() => afterLibraryCommands(() => new Promise((resolve, reject) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', args), {
         cwd: pythonConfig.backendPath,
       });
@@ -172,7 +172,7 @@ function registerMeetingIpc(ipcMain, context) {
       });
 
       python.on('error', (err) => reject(err));
-    })));
+    }))));
   });
 }
 

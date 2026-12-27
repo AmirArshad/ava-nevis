@@ -49,7 +49,7 @@ function createQwen3AsrJob(context) {
     verifyQwen3AsrModelFilesImplementation, verifyQwen3AsrRuntimeFilesImplementation,
     runQwen3AsrProcessForJob, isStoreDistributionMode, activeQwen3AsrTempDirs, transcriptionQueueState,
     inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch, throwIfJobBlocked,
-    lookupMeetingById, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar, createQwen3AsrError,
+    lookupMeetingById, runMeetingManagerAction, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar, createQwen3AsrError,
     createQwen3AsrStoreDisabledError, resolveCpuAvx2Support, detectHasCuda13, qwen3AsrTargetOptions,
     requestsHaveSameIdentity,
   } = context;
@@ -405,11 +405,9 @@ function createQwen3AsrJob(context) {
     throwIfJobBlocked(meetingId, epoch);
     const normalizedDevice = childResult.device === 'metal' ? 'mps' : (childResult.device || jobRequest.device || 'cpu');
     const resolvedModelId = childResult.modelId || jobRequest.modelId;
-    const committed = await runWallClockComputeAction({
-      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
+    const committed = await runMeetingManagerAction({
       label: 'Meeting status update',
       meetingId,
-      terminateProcess: terminateProcessBestEffort,
       action: (registerProcess) => {
         throwIfJobBlocked(meetingId, epoch);
         qwen3AsrJobState.commitDispatched = true;

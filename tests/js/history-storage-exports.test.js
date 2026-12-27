@@ -57,6 +57,7 @@ const SERVICES = [
       'failTranscriptionAttempt',
       'boundedTranscriptionRecord',
       'boundedTranscriptionResult',
+      'waitForLibraryCommands',
       'isRecordingsScanInProgress',
       'scanRecordings',
       'listMeetings',

@@ -58,7 +58,7 @@ function createParakeetJob(context) {
     invalidateParakeetProbeCache, verifiedParakeetProbeCache, buildCudaProbeFingerprint,
     buildParakeetProbeCacheKey, recordVerifiedParakeetProbe, resolveValidatedPreparedAudioPath,
     transcriptionQueueState, inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch,
-    throwIfJobBlocked, lookupMeetingById, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
+    throwIfJobBlocked, lookupMeetingById, runMeetingManagerAction, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
     writeAttemptCaptionsSidecar, persistDiarizationFailureArtifacts, cleanupAttemptCaptionsSidecar,
     transcriptionTargetOptions,
   } = context;
@@ -667,10 +667,8 @@ function createParakeetJob(context) {
       transcriptPath: parakeetJobState.candidatePath,
       transcriptionResult: childResult,
     });
-    const committed = await runWallClockComputeAction({
-      timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
+    const committed = await runMeetingManagerAction({
       label: 'Meeting status update', meetingId,
-      terminateProcess: terminateProcessBestEffort,
       action: (registerProcess) => {
         throwIfJobBlocked(meetingId, epoch);
         parakeetJobState.commitDispatched = true;

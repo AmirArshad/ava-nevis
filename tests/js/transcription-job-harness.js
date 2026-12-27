@@ -44,9 +44,12 @@ function createJobHarness(t, { request, points = {}, commit = {} }) {
     return undefined;
   }
 
+  const terminateProcessBestEffort = () => {};
   const queue = createQueueJobs({
     isQuitCommitted: () => quitting,
     sendToRenderer: (channel, payload) => context.sendToRenderer(channel, payload),
+    runWallClockComputeAction: (options) => context.runWallClockComputeAction(options),
+    terminateProcessBestEffort,
   });
   const state = queue.transcriptionQueueState;
 
@@ -77,7 +80,6 @@ function createJobHarness(t, { request, points = {}, commit = {} }) {
   const app = { getPath: () => userDataDir };
   const temp = createTempDirs({ app, path, fs, os, getRecordingsDir: () => recordingsDir });
   const probeCache = createParakeetProbeCache({ path, fs });
-  const terminateProcessBestEffort = () => {};
   const registerProcess = () => {};
   const meeting = { id: MEETING_ID, title: 'Weekly', audioPath, transcriptionRequest: { ...request } };
   const committedMeeting = { id: MEETING_ID, ...commit };

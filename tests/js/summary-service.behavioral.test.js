@@ -42,6 +42,7 @@ function createHarness({
   summaryMetadata = {},
   onGenerate = () => {},
   linkedStore = null,
+  waitForLibraryCommands,
 } = {}) {
   const userData = makeTempDir('avanevis-summary-service-');
   const recordingsDir = path.join(userData, 'recordings');
@@ -95,6 +96,7 @@ function createHarness({
     path,
     fs,
     pythonConfig: { backendPath: recordingsDir },
+    waitForLibraryCommands,
     spawnTrackedPython(args) {
       spawnedArgs.push([...args]);
       const proc = createProcess();
@@ -424,6 +426,21 @@ for (const linkedStore of ['link', 'folder behind it']) {
     return undefined;
   });
 }
+
+test('a finished summary waits for a delete that copies between two disks before it is saved', async () => {
+  let end;
+  const copying = new Promise((resolve) => { end = resolve; });
+  let waits = 0;
+  const harness = createHarness({ waitForLibraryCommands: () => { waits += 1; return copying; } });
+  const saving = harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
+  while (waits === 0) await new Promise((resolve) => { setImmediate(resolve); });
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const saves = () => harness.getSpawnedArgs().filter((args) => args.includes('update-ai')).length;
+  assert.equal(saves(), 0);
+  end();
+  await saving;
+  assert.equal(saves(), 1);
+});
 
 test('successful summary cleanup removes only same-meeting summary sidecars', async () => {
   const outsideDir = makeTempDir('avanevis-summary-outside-');

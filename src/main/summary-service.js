@@ -155,6 +155,7 @@ function createSummaryService(deps) {
     spawnTrackedPython,
     spawnSummaryPython = spawnTrackedPython,
     ensureSummaryProcessExited = async () => {},
+    waitForLibraryCommands = async () => {},
     releaseSummaryModel = null,
     getSummaryDeviceMemory = async () => null,
     getBackendModuleArgs,
@@ -913,6 +914,8 @@ function createSummaryService(deps) {
             if (!wallClockOpts?.signal?.aborted) {
               summaryRunnerFinishedNormally = true;
             }
+            // While a delete copies between two disks the save would fail on the lock of the library.
+            await waitForLibraryCommands();
 
             const result = JSON.parse(output);
             if (!result || typeof result !== 'object' || !result.metadata || typeof result.metadata !== 'object') {
