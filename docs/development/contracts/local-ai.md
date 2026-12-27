@@ -340,7 +340,7 @@ default. Unrelated library weights and speaker models are outside that hash scop
 
 ### Summary finalization must not be interrupted
 
-Finalization (`phase = 'metadata'`) begins **before** temp→final sidecar renames. Quit and cancel must not abort inside that region, and the immediate-quit kill loop must spare a metadata-phase `update-ai` process. After a successful `update-ai` exit, **never delete sidecars** because of a late abort.
+Finalization (`phase = 'metadata'`) begins **before** temp→final sidecar renames. Quit and cancel must not abort inside that region, and the immediate-quit kill loop must spare a metadata-phase `update-ai` process. After a successful `update-ai` exit, **never delete sidecars** because of a late abort. When `update-ai` fails, the library is read again: the new files are deleted only when it is certain that no recording names them. A recording that names them counts as saved, and in doubt the files stay.
 
 If the outer wall clock still rejects during metadata (hung `update-ai`), clear `activeSummaryGeneration` so later generates are not sticky-locked — the sidecars are already committed. Cancelling a summary still in preflight or queued (no metadata phase) must clear `activeSummaryGeneration` immediately so the UI is not stuck behind a dead queue slot.
 
@@ -559,9 +559,13 @@ On Linux, `resolveCudaStatusForTranscription` gates only legacy pre-H-6 CUDA 12 
 
 **Imported audio.** Main verifies the chosen transcription engine and local readiness before conversion and again before committing the playable copy. Import uses regular recording finalization to save the frozen attempt before queue admission. Startup resumes pending imported attempts through the same post-scan path. Quit cancels and drains conversion or waits for an in-progress save to settle before draining transcription. Summaries require an explicit request from History.
 
+**One model at a time.** `createGpuResourceQueue` in `src/main/ai-compute-queue.js` decides how each kind of work uses the AI queue and the queue for the graphics card, and when the resident summary model is unloaded. `src/main.js` only hands its functions to the services.
+
 **Setup validation vs compute.** `createAbortableComputeAction` (add-ons) blocks on `waitForAiComputeQueueIdle` until `hasPendingWork()` is false (no 15 s false-failure), enqueues the validation subprocess on the compute queue, and wraps it in `runWallClockComputeAction`. Validation is user-triggered setup work, never automatic post-transcription behavior. Parakeet and Qwen3-ASR set-up and file checks take their turn on `gpuResourceActionQueue` instead (`runInGpuSlot` in `engine-setup-ipc.js`), so they wait for the running job and not for the whole AI queue. A cancel during that wait answers at once.
 
 **Locked files during engine setup.** A rename that fails with `EPERM`, `EBUSY` or `EACCES` is tried again for about a second (`src/main-process/rename-retry.js`), and a cancel ends that wait. Putting an older install back does not stop for a cancel.
+
+**Length of a WAV.** Both engines take the length from the header only when the file really holds that much audio. With a length of 0 or more than the file holds, FFmpeg finds it.
 
 ## Platform policy and acceptance baseline
 
