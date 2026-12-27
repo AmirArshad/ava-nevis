@@ -20,7 +20,7 @@ def _build_parser():
     """The commands and their options."""
     import argparse
 
-    parser = argparse.ArgumentParser(description="Meeting Manager CLI")
+    parser = argparse.ArgumentParser(prog="meeting_manager", description="Meeting Manager CLI")
     parser.add_argument('--recordings-dir', default='recordings', help='Recordings directory path')
     subparsers = parser.add_subparsers(dest='command', help='Command to execute')
 
