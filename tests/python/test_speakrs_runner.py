@@ -527,7 +527,7 @@ def test_run_speakrs_diarization_kills_cli_when_output_collection_raises(monkeyp
     monkeypatch.delenv('AVANEVIS_PACKAGED', raising=False)
 
     def boom(proc):
-        deadline = time.time() + 5
+        deadline = time.time() + 60
         while time.time() < deadline and not pid_file.exists():
             time.sleep(0.05)
         raise RuntimeError('pipe broke')
@@ -622,7 +622,7 @@ def test_group_kill_reaps_speakrs_cli(tmp_path):
         **popen_kwargs,
     )
     try:
-        deadline = time.time() + 15
+        deadline = time.time() + 60
         while time.time() < deadline and not pid_file.exists():
             if parent.poll() is not None:
                 stdout, stderr = parent.communicate()

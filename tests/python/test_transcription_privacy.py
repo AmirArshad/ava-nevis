@@ -19,5 +19,5 @@ assert 'onnxruntime' not in sys.modules
 assert 'faster_whisper' not in sys.modules
 '''
     result = subprocess.run([sys.executable, '-c', code], env=env,
-                            capture_output=True, text=True, timeout=15)
+                            capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr

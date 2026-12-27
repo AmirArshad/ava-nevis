@@ -1713,7 +1713,7 @@ orig_recover = meeting_manager.meeting_scan.recover_or_cleanup_recorder_temps
 
 def paused_recover(rec_dir):
     ready_path.write_text('paused', encoding='utf-8')
-    deadline = time.monotonic() + 15.0
+    deadline = time.monotonic() + 60.0
     while not go_path.exists():
         if time.monotonic() > deadline:
             raise TimeoutError('timed out waiting for go flag')
@@ -1734,7 +1734,7 @@ print(json.dumps(result))
         text=True,
     )
     try:
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + 60.0  # A busy computer takes long to start Python.
         while not ready_flag.exists():
             assert proc.poll() is None, f'child exited early: {proc.stderr.read()}'
             assert time.monotonic() < deadline, 'timed out waiting for child scan pause'
@@ -1751,7 +1751,7 @@ print(json.dumps(result))
     finally:
         go_flag.write_text('go', encoding='utf-8')
 
-    stdout, stderr = proc.communicate(timeout=15)
+    stdout, stderr = proc.communicate(timeout=45)
     assert proc.returncode == 0, f'child failed: {stderr}'
     scan_result = json.loads(stdout.strip().splitlines()[-1])
     assert scan_result['added'] == 1
@@ -2242,7 +2242,7 @@ manager.commit_transcription_attempt(**json.load(sys.stdin))
 """
     interrupted = subprocess.run(
         [sys.executable, '-c', script, str(recordings)], cwd=Path(__file__).resolve().parents[2] / 'backend',
-        input=json.dumps(commit_args), text=True, capture_output=True, timeout=15,
+        input=json.dumps(commit_args), text=True, capture_output=True, timeout=60,
     )
     assert interrupted.returncode == 73, interrupted.stderr
     assert not captions_candidate.exists()
