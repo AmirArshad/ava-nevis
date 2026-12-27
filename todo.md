@@ -675,7 +675,11 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 **Found on the recording screen and not fixed.**
 
 - [x] **A volume that does not answer at all could still hold up a start,** and with it the whole app. Done `2026-12-27`: `9ea552b3`. The recorder makes the recordings folder, so a start no longer waits for the disk in the app.
-- [ ] **The device lists are not refreshed when a device comes or goes.** A start with a device that is gone fails its check with a system message box that names a device ID. Seen once in the test app, when the devices of the computer changed. From before this group.
+- [x] **The device lists were not refreshed when a device came or went.** Done `2026-12-27`: `81c7eeec`. A chosen device is kept with its name, looked for again before each start, and asked about when it is gone. **Owed:** plugging and unplugging on real computers (step 10 of the release checklist). Two devices with the same name that change places cannot be told apart, and a computer that starts with `v0.5.4` again uses the stored number as before.
+- [x] **A tag went to the next recording when the app saved one by itself.** Done `2026-12-27`: `66ec7b8c`.
+- [ ] **A quit that saves the recording and closes the app loses its tag.** The page adds the tag, and it is gone by then. It needs the tag in the main process.
+- [x] **After a desktop-only recording lost its source, the page went on as if it recorded.** Done `2026-12-27`: `9ea6895e`.
+- [x] **Late news, a clock that is set and calls that fail** no longer mislead the Record page. Done `2026-12-27`: `e69c94f7`, `8e0f1204`.
 - [ ] **The figure to free is too low when only the WAV stand-in does not fit.** It counts the Opus file.
 - [x] **Two announcements for one event:** "Something went wrong while saving the recording" and "could not be queued for transcription" came as a message beside the line "Recording saved". Done `2026-12-26`: `d79629cd`. One line with the plain reason.
 - [x] **A message about a failed recording stayed on screen into the next recording.** Done `2026-12-26`: `2dd2d1f6`.
@@ -685,7 +689,8 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **On an ordinary launch the hint before a start comes late,** after the History scan and the GPU check.
 - [ ] **A muted microphone with failed desktop audio** keeps "Recording muted (silence)…" in the status chip, in the usual colour.
 - [ ] **After the page is loaded again while recording,** the line about failed desktop audio is not shown.
-- [ ] **The label at the top right is rewritten every second** and is a live region; not checked with a screen reader. Durations are read without units.
+- [x] **The label at the top right was rewritten every second** although it is a live region. Done `2026-12-27`: `e69c94f7`. It is written only when its word changes.
+- [ ] **Durations are read without units** by a screen reader, and nobody has listened to the label at the top right.
 - [ ] **For the design:** the result line and the hint differ in text colour. The two repeats are gone since `2026-12-26`: the time left at critical storage (`d5f4880c`), and the hint beside the setup banner (`9a9f69a8`).
 
 **Interface.** The desktop keeps its own identity: the rail, coal and slate surfaces, hairlines, lilac accent, monospaced times and the capsule-bar visualizer stay. Each item needs a short design check against the brand before code. The first ones moved here from `v0.6.0`.
@@ -742,7 +747,10 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **The overflow menu for secondary commands at narrow widths** was not built; "Retry transcription with Qwen3-ASR 0.6B" was not seen in a narrow toolbar.
 - [ ] **A search hit on the second of two segments that start in the same second marks the first.** The jump carries only a time.
 - [ ] **The keyboard focus after a delete from the open recording** can be lost, because its button goes out of sight (from reading; not checked in the running app).
-- [ ] **Check marks of recordings that a refresh no longer lists stay counted** in "2 selected" (from reading).
+- [x] **Check marks of recordings that a refresh no longer lists stayed counted.** Done `2026-12-27`: `96d0672b`. The delete question also says how many a search or tag hides.
+- [x] **A search that failed or still ran said "No matching recordings".** Done `2026-12-27`: `51b8edcf`. It also says when it shows only the best 50.
+- [x] **A typed speaker name or title could be lost without a word** while another one was being saved. Done `2026-12-27`: `72a4af8b`, `abd4f85d`.
+- [ ] **Speaker names in a summary from 100 hours on.** The page and the exports read such times since `96d0672b`; the patterns in `backend/summaries/summary_pipeline.py` still allow two digits for the hours.
 - [ ] **Nothing reads "0 MB" in Recently Deleted and "0 B" in Settings.**
 - [ ] **A click on "Follow playback" clears selected text in the transcript,** and in a narrow window the row with that button scrolls away with the page.
 - [x] **A cancel does not lose an earlier transcript.** Checked on `2026-12-26` with tests (`1d41f036`): a new transcription that is cancelled before it runs keeps the transcript, its fields and the speaker names.
@@ -750,7 +758,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **A scan stores the length 0 for a transcript without a header.** The page now leaves such a length out and takes it from the audio.
 - [x] **The Store version said "Reinstall AvaNevis from the store."** Done `2026-12-26`: `7990a6d8`. The text now says how to repair the app and warns not to uninstall it, because that deletes the library.
 - [x] **The summary showed raw text,** and Save did nothing visible when the summary could not be loaded. Done `2026-12-26`: `df2cdf6d`, `5545fd77`, `41d0b3a3`.
-- [ ] **Deleting several recordings at once:** one that a failed delete did remove can stay open (`src/renderer/history-list.js`). A single delete closes it.
+- [x] **Deleting several recordings at once:** one that a failed delete did remove no longer stays open. Checked on `2026-12-27`: `tests/js/delete-recording.behavioral.test.js` holds it.
 - [x] **Parakeet stayed "GPU unavailable" after the driver was repaired.** Done `2026-12-27`: `43e20460`. **Recheck** tests the GPU again after a failed check. Not tried on a real card yet.
 - [ ] **The GPU sentence for Parakeet names CUDA 13,** which a person can install only for the Store version; the direct version downloads its own.
 - [x] **On Linux, GPU Acceleration said "Driver detected" for a driver that is too old.** Done `2026-12-27`: `541e7a79`, `a5c486c6`. It now says "Driver update needed". Not tried on a real computer yet.
