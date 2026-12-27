@@ -51,6 +51,9 @@ function createHarness({
   getAfterUpdate = null,
   fsModule = fs,
   linkedStore = null,
+  transcriptName = 'meeting.md',
+  // Names of the summary files that the library holds.
+  previousNames = null,
   waitForLibraryCommands,
 } = {}) {
   const userData = makeTempDir('avanevis-summary-service-');
@@ -63,9 +66,8 @@ function createHarness({
     if (linkedStore === 'folder behind it') listedDir = fs.realpathSync(realDir);
   }
   fs.mkdirSync(recordingsDir, { recursive: true });
-  const transcriptPath = path.join(listedDir, 'meeting.md');
-  const previousOutputJson = path.join(listedDir, 'meeting.summary.json');
-  const previousOutputMarkdown = path.join(listedDir, 'meeting.summary.md');
+  const transcriptPath = path.join(listedDir, transcriptName);
+  const [previousOutputJson, previousOutputMarkdown] = (previousNames || ['meeting.summary.json', 'meeting.summary.md']).map((name) => path.resolve(listedDir, name));
   let generatedOutputJson = null;
   let generatedOutputMarkdown = null;
   const spawnedArgs = [];
@@ -73,6 +75,7 @@ function createHarness({
 
   const meeting = {
     id: 'meeting_1',
+    audioPath: path.join(listedDir, 'meeting.opus'),
     transcriptPath,
     transcriptionStatus: 'completed',
     language: 'en',

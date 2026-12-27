@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { makeTempDir } = require('./temp-dir');
 const { confirmedOptions, createHarness } = require('./summary-service-harness');
 
 const start = (h) => h.handlers['generate-summary']({ sender: {} }, confirmedOptions);
@@ -103,4 +104,47 @@ test('the files stay when nobody can tell whether the library took them', async 
     const { outputJson, outputMarkdown } = h.getGeneratedPaths();
     assert.deepEqual(summaries(h), [outputJson, outputMarkdown].map((file) => path.basename(file)).concat(OLD).sort(), why);
   }
+});
+
+const ATTEMPT = 'transcript-0d9f6c1e-5a43-4b57-9a10-6b1f0f2c7d11';
+const NEWER = 'transcript-1d9f6c1e-5a43-4b57-9a10-6b1f0f2c7d11';
+
+test('a new summary removes the one that was made from the transcript before', async () => {
+  for (const linkedStore of [null, 'link', 'folder behind it']) {
+    const previousNames = [`meeting.${ATTEMPT}.100-200-3.summary.json`, `meeting.${ATTEMPT}.100-200-3.summary.md`];
+    const h = createHarness({ transcriptName: `meeting.${NEWER}.md`, previousNames, linkedStore });
+    // Not named by the library, so nobody knows what it is.
+    const unknown = `meeting.${ATTEMPT}.99-200-3.summary.md`;
+    for (const name of [...previousNames, unknown]) fs.writeFileSync(path.join(h.recordingsDir, name), 'old');
+    const { jsonPath, markdownPath } = await start(h);
+    assert.deepEqual(summaries(h), [unknown, path.basename(jsonPath), path.basename(markdownPath)].sort(), linkedStore);
+  }
+});
+
+test('files that the row names stay when they are not a summary of this recording', async () => {
+  const outside = path.join(makeTempDir('avanevis-summary-outside-'), 'meeting.summary.md');
+  fs.writeFileSync(outside, 'outside');
+  for (const names of [
+    // Of other recordings, also of one whose name begins with this one.
+    ['other.summary.json', `meeting-2.${ATTEMPT}.100-200-3.summary.md`],
+    ['meeting.two.summary.json', 'meeting.two.100-200-3.summary.md'],
+    ['meeting.opus', 'meeting.md'],
+    ['notes/meeting.summary.json', outside],
+  ]) {
+    const h = createHarness({ transcriptName: `meeting.${NEWER}.md`, previousNames: names });
+    fs.mkdirSync(path.join(h.recordingsDir, 'notes'));
+    // The last two are named with another folder, so the files of that name in this one are not known.
+    const files = [...names, 'meeting.summary.json', 'meeting.summary.md'].map((name) => path.resolve(h.recordingsDir, name));
+    for (const file of files) fs.writeFileSync(file, 'keep');
+    await start(h);
+    for (const file of files) assert.equal(fs.existsSync(file), true, path.basename(file));
+  }
+});
+
+test('a new summary leaves the numbered summaries of other recordings alone', async () => {
+  const h = createHarness();
+  const others = ['other.100-200-300.summary.json', 'other.100-200-300.summary.md', 'meeting-2.100-200-300.summary.md', 'my.meeting.100-200-300.summary.md'];
+  for (const name of others) fs.writeFileSync(path.join(h.recordingsDir, name), 'other');
+  await start(h);
+  for (const name of others) assert.equal(fs.existsSync(path.join(h.recordingsDir, name)), true, name);
 });

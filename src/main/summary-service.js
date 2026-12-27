@@ -115,6 +115,22 @@ function isSameMeetingSummarySidecar({ filePath, recordingsDir, transcriptBase }
 }
 
 /**
+ * The summary files that the library named for a recording until now, also when they were made from an earlier
+ * transcript, which has another name. Only files in the recordings folder itself, and only names that the app
+ * makes from the name of the audio: a path in the list alone does not show that a file may be deleted.
+ */
+async function findPreviousSummaries({ filePaths, audioPath, recordingsDir, fs }) {
+  const audioStem = pathModule.parse(String(audioPath || '')).name;
+  if (!audioStem) return [];
+  const pattern = new RegExp(`^${escapeRegExp(audioStem)}(?:\\.transcript-[0-9a-f-]{36})?(?:\\.\\d+-\\d+-\\d+)?\\.summary\\.(?:json|md)$`);
+  // The list can name the folder by a link or by the folder behind it.
+  const folders = new Set([pathModule.resolve(recordingsDir), await fs.promises.realpath(recordingsDir).catch(() => null)]);
+  return filePaths.map((filePath) => pathModule.resolve(String(filePath)))
+    .filter((filePath) => folders.has(pathModule.dirname(filePath)) && pattern.test(pathModule.basename(filePath)))
+    .map((filePath) => pathModule.join(recordingsDir, pathModule.basename(filePath)));
+}
+
+/**
  * Whether a name that differs only in case is still this recording's. It is when the disk finds the file under
  * the recording's own spelling too, and the folder lists no such file. Else it belongs to another recording.
  */
@@ -1129,7 +1145,9 @@ function createSummaryService(deps) {
                 console.warn('Could not scan for orphaned summary sidecars:', error.message);
               }
             }
-            const replaced = [];
+            const replaced = (await findPreviousSummaries({
+              filePaths: previousSummaryPaths, audioPath: meeting.audioPath, recordingsDir, fs,
+            })).filter((filePath) => !keepNames.has(path.basename(filePath).toLowerCase()));
             for (const filePath of sameMeetingCandidates) {
               if (!keepNames.has(path.basename(filePath).toLowerCase())
                 && await isSameNameOnDisk({ filePath, transcriptBase, listedNames, fs })) replaced.push(filePath);
