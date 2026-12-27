@@ -422,7 +422,7 @@ Found during Phase 6 on Windows. The first one spoiled recordings and is fixed; 
 
 - [x] A microphone that is muted on the headset or in the system left a loud hiss over the whole saved recording. Fixed `2026-12-23`: `0911e1eb`. `v0.5.2` has the same code. Checked with virtual devices on Windows and with a test hook on macOS. The owner marked the check with a real headset as done on Windows and macOS. A virtual microphone with the same noise passed on Linux (`2026-12-23`).
 - [ ] Summaries: a start of the app removes the temporary summary folders of another AvaNevis edition that is running, for example Direct and Store at the same time. That summary fails and can be started again (`src/main/transcription/temp-dirs.js`).
-- [ ] Settings: Tab leaves the window for the ZIP export, and Esc then does nothing (`src/renderer/storage-settings.js`). The transcript export window has the loop that is missing here.
+- [x] Settings: Tab left the window for the ZIP export, and Esc then did nothing. Done `2026-12-27`: `3963f072`. The focus is on **Cancel export** while it runs and on the export button after a failure.
 - [ ] Settings: **Open GPU Acceleration** on the CUDA guidance card scrolls there, but the keyboard focus stays on the button.
 - [ ] Windows: a chosen microphone or output is remembered by its number in the list of Windows. When a device appears or goes away, the choice can come up empty or point to another device. `v0.5.2` does the same.
 - [ ] Transcripts with Speaker Identification: a short word before a pause that Speaker Identification puts in no turn is never transcribed (1 of 12 first words with altered synthetic voices). It belongs to the note about turns shorter than 0.5 seconds under 3C.
@@ -751,7 +751,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **A search that failed or still ran said "No matching recordings".** Done `2026-12-27`: `51b8edcf`. It also says when it shows only the best 50.
 - [x] **A typed speaker name or title could be lost without a word** while another one was being saved. Done `2026-12-27`: `72a4af8b`, `abd4f85d`, `46ff8bd2`.
 - [ ] **Speaker names in a summary from 100 hours on.** The page and the exports read such times since `96d0672b`; the patterns in `backend/summaries/summary_pipeline.py` still allow two digits for the hours.
-- [ ] **Nothing reads "0 MB" in Recently Deleted and "0 B" in Settings.**
+- [x] **Nothing read "0 MB" in Recently Deleted and "0 B" in Settings.** Done `2026-12-27`: `3963f072`. Both say "0 B" now, and a size just below a step names the next unit ("1.0 MB", not "1000.0 KB").
 - [ ] **A click on "Follow playback" clears selected text in the transcript,** and in a narrow window the row with that button scrolls away with the page.
 - [x] **A cancel does not lose an earlier transcript.** Checked on `2026-12-26` with tests (`1d41f036`): a new transcription that is cancelled before it runs keeps the transcript, its fields and the speaker names.
 - [ ] **A recording that the app ended by itself** ("Saved Before Quit", "Ended Early", "Recovered") still counts as having a transcript, and its note says "Open History to continue…" inside History.
@@ -773,6 +773,19 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 - [x] **Import a video.** Decided by the owner and done on `2026-12-26`: from `27c0a5cf` to `6ecd0942`, `153d07c2` and `aafcbbbd`. MP4, MOV, M4V, MKV, WebM, AVI and M4A can be imported beside WAV, MP3 and Opus. Only the first audio track is stored, and the window says how many there were; the source file is never changed. Files without audio, cut-off files and files that change during the import are refused.
 - [ ] **Owed for the video import:** the converter test on macOS, a video of each type in each packaged app, and a real screen recording from a phone. An MKV whose sample rate changes inside is refused.
+
+**Chat, Settings, updates and set-up, checked again on `2026-12-27`.** Reviewers read the pages; the faults they found were made to happen in tests first. Not tried in a packaged app or with a screen reader.
+
+- [x] **An answer in Chat was shown in the wrong chat,** or not at all, when another chat was opened while it was written. Done `2026-12-27`: `41a1682b`.
+- [x] **Notes, scroll position, scope, model and keyboard focus** went from one chat to another. Done `2026-12-27`: `ed46ceef`.
+- [x] **Questions lost their lines, half typed chat names were stored, and answers lost text in pointed brackets.** Done `2026-12-27`: `bde06f83`. The cleaning of answers is the same as before.
+- [x] **The Prepare summary window stopped halfway** when a model that is for Chat only was chosen. Done `2026-12-27`: `a52ed602`.
+- [x] **A refused or failed update action** did nothing that a person could see. Done `2026-12-27`: `89a3bc92`.
+- [x] **Buttons and status lines of the engines and add-ons** followed old news after a cancel, a failed read or a removal. Done `2026-12-27`: `f4bc4f25`.
+- [x] **The set-up window** closed an open microphone list at each progress message and called audio ready without a microphone. Done `2026-12-27`: `3963f072`.
+- [x] **Storage sizes stayed on "Calculating…" after a failure,** and an old error stayed under good numbers. Done `2026-12-27`: `3963f072`. The total says when Recently Deleted is missing in it.
+- [ ] **The add-on status that Home reads** can replace a newer one from Settings (from reading).
+- [ ] **The set-up window still offers Set up for Qwen3-ASR** when its status could not be read (from reading).
 
 **Downloads**
 
