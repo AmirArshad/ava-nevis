@@ -139,6 +139,10 @@ import huggingface_hub
 import transcription.captions
 "
 
+# The app's own code: app.asar, backend/ and legal/ are those of this checkout, and every backend
+# module loads with the packaged Python.
+node "$REPO_ROOT/scripts/verify-packaged-app-code.js" --resources "$APP_PATH/Contents/Resources"
+
 SMOKE_DIR="$(mktemp -d)"
 trap 'rm -rf "$SMOKE_DIR"' EXIT
 

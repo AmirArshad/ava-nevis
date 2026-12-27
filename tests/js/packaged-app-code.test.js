@@ -1,0 +1,121 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const yaml = require('js-yaml');
+
+const packageJson = require('../../package.json');
+const {
+  ASAR_PATHSPECS,
+  RESOURCE_PATHSPECS,
+  assertPackagedBackendLoads,
+  findPackagedAppCodeProblemsInDir,
+  listTrackedFiles,
+} = require('../../scripts/lib/packaged-app-code');
+const { main: verifyWindowsUpdateMetadata } = require('../../scripts/verify-windows-update-metadata');
+const { buildAppAsar, writePackagedAppCode } = require('./fixtures/packaged-app-code');
+
+const REPO_ROOT = path.join(__dirname, '..', '..');
+
+function tempDir(t, name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `avanevis-${name}-`));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('a package is compared file by file with the checkout it was built from', (t) => {
+  const resources = tempDir(t, 'app-code');
+  writePackagedAppCode(resources);
+  assert.deepEqual(findPackagedAppCodeProblemsInDir(resources), []);
+
+  const check = (file, change, expected) => {
+    const target = path.join(resources, ...file.split('/'));
+    const before = fs.readFileSync(target);
+    change(target);
+    assert.deepEqual(findPackagedAppCodeProblemsInDir(resources), expected);
+    fs.writeFileSync(target, before);
+  };
+  check('backend/meetings/recently_deleted.py', fs.rmSync, ['missing: backend/meetings/recently_deleted.py']);
+  check('backend/meetings/attention.py', (file) => fs.appendFileSync(file, '\n'), ['differs: backend/meetings/attention.py']);
+  check('legal/vazirmatn-LICENSE.txt', fs.rmSync, ['missing: legal/vazirmatn-LICENSE.txt']);
+  check('legal/FFMPEG-COMPLIANCE.json', fs.rmSync, ['missing: legal/FFMPEG-COMPLIANCE.json']);
+  check('app.asar', fs.rmSync, ['missing: app.asar']);
+
+  const font = listTrackedFiles(REPO_ROOT, ['src/renderer/fonts']).find((file) => file.endsWith('.woff2'));
+  const page = 'src/renderer/recording-view.js';
+  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([font, page])), [
+    `missing: app.asar/${font}`, `missing: app.asar/${page}`,
+  ]);
+  check('app.asar', (file) => fs.truncateSync(file, fs.statSync(file).size - 200000), findCutOff(resources));
+});
+
+/** What a cut-off archive must report: at least one file, and only files of the archive. */
+function findCutOff(resources) {
+  const file = path.join(resources, 'app.asar');
+  const whole = fs.readFileSync(file);
+  fs.writeFileSync(file, whole.subarray(0, whole.length - 200000));
+  const problems = findPackagedAppCodeProblemsInDir(resources);
+  fs.writeFileSync(file, whole);
+  assert.ok(problems.length > 0);
+  assert.ok(problems.every((line) => /^(?:missing|differs): app\.asar\//.test(line)));
+  return problems;
+}
+
+test('the build settings pack every file that the package check asks for', () => {
+  // A file that these settings leave out would only be noticed when an installer is built.
+  const { files, extraResources } = packageJson.build;
+  const packed = (file) => files.reduce((kept, pattern) => (
+    pattern.startsWith('!') ? kept && !path.posix.matchesGlob(file, pattern.slice(1)) : kept || path.posix.matchesGlob(file, pattern)
+  ), false);
+  const left = listTrackedFiles(REPO_ROOT, ASAR_PATHSPECS).filter((file) => !packed(file));
+  assert.deepEqual(left, []);
+  const backend = extraResources.find((entry) => entry.from === 'backend');
+  const notCopied = listTrackedFiles(REPO_ROOT, RESOURCE_PATHSPECS)
+    .filter((file) => file.startsWith('backend/') && !backend.filter.some((pattern) => path.posix.matchesGlob(file.slice('backend/'.length), pattern)));
+  assert.deepEqual(notCopied, []);
+});
+
+test('the backend probe runs apart from the environment of the caller and names what does not load', () => {
+  let call = null;
+  const spawnSyncFn = (command, args, options) => {
+    call = { command, args, options };
+    return { status: 0, stdout: 'a line of a module\r\n125 backend modules load\r\n', stderr: '' };
+  };
+  const options = { pythonPath: 'python', backendDir: 'backend', spawnSyncFn, env: { PATH: 'p', PYTHONHOME: 'other', PythonPath: 'other' } };
+  assert.equal(assertPackagedBackendLoads(options), '125 backend modules load');
+  assert.deepEqual(call.args.slice(-1), ['backend']);
+  assert.equal(call.options.env.PATH, 'p');
+  assert.equal(call.options.env.PYTHONPATH, 'backend');
+  assert.equal('PYTHONHOME' in call.options.env, false);
+  assert.equal('PythonPath' in call.options.env, false);
+  assert.throws(
+    () => assertPackagedBackendLoads({ ...options, spawnSyncFn: () => ({ status: 1, stdout: '', stderr: 'audio.x: ModuleNotFoundError' }) }),
+    /audio\.x: ModuleNotFoundError/,
+  );
+  assert.throws(() => assertPackagedBackendLoads({ ...options, spawnSyncFn: () => ({ status: null, error: new Error('ENOENT') }) }), /ENOENT/);
+});
+
+test('latest.yml must state the hash and size of the Windows installer', (t) => {
+  const dist = tempDir(t, 'latest-yml');
+  const name = `AvaNevis-Setup-${packageJson.version}.exe`;
+  const bytes = Buffer.from('installer');
+  const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
+  fs.writeFileSync(path.join(dist, name), bytes);
+  const write = (entry) => fs.writeFileSync(path.join(dist, 'latest.yml'), yaml.dump({ version: packageJson.version, files: [entry] }));
+  const log = t.mock.method(console, 'log', () => {});
+
+  assert.throws(() => verifyWindowsUpdateMetadata([dist]), /Missing or empty/);
+  write({ url: name, sha512, size: bytes.length });
+  verifyWindowsUpdateMetadata([dist]);
+  assert.equal(log.mock.callCount(), 1);
+  write({ url: name, sha512: `${sha512.slice(0, -3)}A==`, size: bytes.length });
+  assert.throws(() => verifyWindowsUpdateMetadata([dist]), /latest\.yml sha512 mismatch/);
+  write({ url: name, sha512, size: bytes.length + 1 });
+  assert.throws(() => verifyWindowsUpdateMetadata([dist]), /latest\.yml size mismatch/);
+  write({ url: 'AvaNevis-Setup-0.0.1.exe', sha512, size: bytes.length });
+  assert.throws(() => verifyWindowsUpdateMetadata([dist]), /missing files entry/);
+});

@@ -16,6 +16,7 @@ const {
   MSIX_TEST_IDENTITY,
   OTHER_ARCHIVE,
   STORE_DISTRIBUTION_MARKER,
+  STORE_PARAKEET_LAUNCHER_FILES,
   UNQUALIFIED_ASSET_CONFLICTS,
   ZIP_ARCHIVE,
   assertNoForbiddenNvidiaPayload,
@@ -53,6 +54,11 @@ const {
 } = require('../build/windows-python-trim');
 const { matchStoreParakeetPrunablePath } = require('../build/store-parakeet-trim');
 const { findMissingStoreLicenceTexts } = require('../build/store-licence-texts');
+const {
+  describePackagedAppCodeProblems,
+  findPackagedAppCodeProblems,
+  findPackagedAppCodeProblemsInDir,
+} = require('./lib/packaged-app-code');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const MAX_DISTRIBUTION_MARKER_BYTES = 4096;
@@ -495,6 +501,22 @@ function verifyStoreLicenceTexts(sizeOf) {
   }
 }
 
+/** The programs that the app starts with: its own, ffmpeg and the no-site Python that Parakeet needs. */
+function verifyStorePrograms(executable, sizeOf) {
+  const missing = [
+    executable,
+    'resources/ffmpeg/ffmpeg.exe',
+    ...[...STORE_PARAKEET_LAUNCHER_FILES, 'python314._pth'].map((name) => `resources/python/parakeet/${name}`),
+  ].filter((file) => !(sizeOf(file) > 0));
+  if (missing.length > 0) {
+    throw createError('MSIX_PROGRAM_MISSING', `The Store package lacks ${missing.length} program file(s): ${missing.slice(0, 5).join(', ')}`, { missing });
+  }
+}
+
+function throwAppCodeProblems(problems) {
+  if (problems.length > 0) throw createError('MSIX_APP_CODE_INVALID', describePackagedAppCodeProblems(problems), { problems });
+}
+
 function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_ROOT } = {}) {
   if (typeof unpackedDir !== 'string' || !unpackedDir.trim()) {
     throw createError('MSIX_VERIFY_CLI_INVALID', 'Unpacked directory path is required.');
@@ -575,7 +597,10 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
     SUPPORTED_PYTHON_ABI_TAG,
     fsModule,
   );
-  verifyStoreLicenceTexts((file) => fsModule.statSync(path.join(resourcesDir, file), { throwIfNoEntry: false })?.size || 0);
+  const sizeOf = (file) => fsModule.statSync(path.join(resolvedDir, file), { throwIfNoEntry: false })?.size || 0;
+  verifyStoreLicenceTexts((file) => sizeOf(`resources/${file}`));
+  verifyStorePrograms('AvaNevis.exe', sizeOf);
+  throwAppCodeProblems(findPackagedAppCodeProblemsInDir(resourcesDir, { repoRoot }));
 
   // Runtime inspection returns canonical paths, so use the same root for reporting.
   const realRoot = path.resolve(fsModule.realpathSync(resolvedDir));
@@ -998,6 +1023,23 @@ function verifyMsixEntriesZeroNvidiaAndPip(entriesByPath, { fsModule = fs, repoR
   }
 }
 
+function verifyMsixAppCode(entriesByPath, repoRoot) {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-app-'));
+  try {
+    // The archive reader needs a file.
+    const asarPath = path.join(tempDir, 'app.asar');
+    const asarEntry = entriesByPath.get('app/resources/app.asar');
+    if (asarEntry) fs.writeFileSync(asarPath, asarEntry.getData());
+    throwAppCodeProblems(findPackagedAppCodeProblems({
+      asarPath,
+      readResource: (file) => entriesByPath.get(`app/resources/${file}`)?.getData() || null,
+      repoRoot,
+    }));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs, repoRoot = REPO_ROOT } = {}) {
   if (typeof msixPath !== 'string' || !msixPath.trim()) {
     throw createError('MSIX_VERIFY_CLI_INVALID', 'MSIX file path is required.');
@@ -1057,7 +1099,14 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
   const visualAssetsCount = verifyMsixVisualAssetsFromZip(entriesByPath);
   const runtimes = verifyMsixBundledRuntimesFromZip(entriesByPath);
   const sizes = new Map([...entriesByPath].map(([file, entry]) => [file.toLowerCase(), entry.header.size]));
-  verifyStoreLicenceTexts((file) => sizes.get(`app/resources/${file}`.toLowerCase()) || 0);
+  const sizeOf = (file) => sizes.get(file.toLowerCase()) || 0;
+  verifyStoreLicenceTexts((file) => sizeOf(`app/resources/${file}`));
+  for (const { executable } of manifest.applications) {
+    const program = executable.replace(/\\/g, '/');
+    if (!program.startsWith('app/')) throw createError('MSIX_PROGRAM_MISSING', `The manifest starts a program outside app/: ${executable}`);
+    verifyStorePrograms(program.slice('app/'.length), (file) => sizeOf(`app/${file}`));
+  }
+  verifyMsixAppCode(entriesByPath, repoRoot);
 
   return {
     ok: true,

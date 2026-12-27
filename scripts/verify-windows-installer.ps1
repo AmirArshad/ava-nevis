@@ -35,6 +35,8 @@ $installerBlockmap = Join-Path (Get-Location) "dist/AvaNevis-Setup-$version.exe.
 if (-not (Test-Path $installerBlockmap)) { throw "Missing NSIS differential blockmap: $installerBlockmap" }
 $latestYml = Join-Path (Get-Location) 'dist/latest.yml'
 if (-not (Test-Path $latestYml)) { throw "Missing Windows updater metadata: $latestYml" }
+node scripts/verify-windows-update-metadata.js
+if ($LASTEXITCODE -ne 0) { throw 'latest.yml does not match the installer' }
 
 $unpackedExe = Join-Path (Get-Location) 'dist/win-unpacked/AvaNevis.exe'
 $unpackedSpeakrs = Join-Path (Get-Location) 'dist/win-unpacked/resources/bin/speakrs-cli.exe'

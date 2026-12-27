@@ -255,9 +255,14 @@ function assertProductRejectsTestModes(executable) {
 async function main() {
   const argv = process.argv.slice(2);
   const args = new Set(argv);
-  if (args.has('--check-product-modes')) {
-    const executable = argv[argv.indexOf('--check-product-modes') + 1];
-    if (!executable) fail('--check-product-modes requires the built CLI path.');
+  const modesAt = argv.indexOf('--check-product-modes');
+  const executable = modesAt >= 0 ? argv[modesAt + 1] : null;
+  // A misspelt option must not end in success with nothing checked.
+  const unknown = argv.find((arg, index) => !(modesAt >= 0 && index === modesAt + 1)
+    && !['--check-product-modes', '--require-binary', '--packaged', '--verify-pack-checksums'].includes(arg));
+  if (unknown) fail(`Unknown option: ${unknown}`);
+  if (modesAt >= 0) {
+    if (!executable || executable.startsWith('--')) fail('--check-product-modes requires the built CLI path.');
     assertProductRejectsTestModes(executable);
   }
   if (args.has('--require-binary') || args.has('--packaged')) {

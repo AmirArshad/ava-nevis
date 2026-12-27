@@ -14,7 +14,6 @@ const crypto = require('crypto');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const yaml = require('js-yaml');
 const {
   inspectPackagedSpeakrsLayout,
   SPEAKRS_VALIDATE_WAV_NAME,
@@ -30,6 +29,12 @@ const {
   findLinuxPythonBytecodeHashMismatches,
   inspectLinuxPythonBytecode,
 } = require('../build/linux-python-bytecode');
+const {
+  assertPackagedBackendLoads,
+  describePackagedAppCodeProblems,
+  findPackagedAppCodeProblemsInDir,
+} = require('./lib/packaged-app-code');
+const { assertUpdateMetadata } = require('./lib/update-metadata');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const DEFAULT_UNPACKED = path.join(REPO_ROOT, 'dist', 'linux-unpacked');
@@ -478,6 +483,12 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true, 
     parakeetBaseLock === undefined ? {} : { lock: parakeetBaseLock },
   );
 
+  assertExecutableFile(path.join(path.dirname(resourcesRoot), 'avanevis'), 'app program');
+  const appCodeProblems = findPackagedAppCodeProblemsInDir(resourcesRoot);
+  if (appCodeProblems.length > 0) {
+    fail(describePackagedAppCodeProblems(appCodeProblems));
+  }
+
   return {
     parakeetBase,
     pythonPath,
@@ -561,6 +572,12 @@ function assertLinuxPackagedRuntimeIsolation(resourcesRoot, { env = {}, spawnSyn
       const more = mismatches.length > 5 ? ` (+${mismatches.length - 5} more)` : '';
       fail(`Shipped Python bytecode does not match its source (${mismatches.length}): ${mismatches.slice(0, 5).join('; ')}${more}`);
     }
+    assertPackagedBackendLoads({
+      pythonPath: layout.pythonPath,
+      backendDir: layout.backendPath,
+      spawnSyncFn,
+      env: { PATH: '/usr/bin:/bin', HOME: env.HOME || os.tmpdir() },
+    });
     const writtenBytecode = diffPackagedBytecode(bytecodeBefore, snapshotPackagedBytecode(resourcesRoot));
     if (writtenBytecode.length > 0) {
       fail(`Bundled Python wrote bytecode into the package: ${writtenBytecode.slice(0, 5).join(', ')}`);
@@ -944,28 +961,7 @@ function verifyPacmanArchivePayload(
 }
 
 function assertLinuxUpdateMetadata(distDir, appImagePath) {
-  const latestLinuxYmlPath = path.join(distDir, 'latest-linux.yml');
-  if (!fs.existsSync(latestLinuxYmlPath) || fs.statSync(latestLinuxYmlPath).size <= 0) {
-    fail(`Missing or empty Linux auto-update metadata: ${latestLinuxYmlPath}`);
-  }
-  const parsed = yaml.load(fs.readFileSync(latestLinuxYmlPath, 'utf8'));
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.files)) {
-    fail(`Invalid latest-linux.yml structure: ${latestLinuxYmlPath}`);
-  }
-  const appImageName = path.basename(appImagePath);
-  const entry = parsed.files.find((item) => item && path.basename(String(item.url || '')) === appImageName);
-  if (!entry) {
-    fail(`latest-linux.yml is missing files entry for ${appImageName}`);
-  }
-  const actualSha512 = crypto.createHash('sha512').update(fs.readFileSync(appImagePath)).digest('base64');
-  const actualSize = fs.statSync(appImagePath).size;
-  if (entry.sha512 !== actualSha512) {
-    fail(`latest-linux.yml sha512 mismatch for ${appImageName}: expected ${actualSha512}, got ${entry.sha512}`);
-  }
-  if (Number(entry.size) !== actualSize) {
-    fail(`latest-linux.yml size mismatch for ${appImageName}: expected ${actualSize}, got ${entry.size}`);
-  }
-  return latestLinuxYmlPath;
+  return assertUpdateMetadata(distDir, 'latest-linux.yml', appImagePath);
 }
 
 function findLinuxArtifact(distDir, suffix) {
@@ -1020,18 +1016,44 @@ function proveAppImageRuntimeLaunchesWithoutFuse(
   return output;
 }
 
+/** Refuses what it does not know: a misspelt option must not end in "passed" with nothing checked. */
+function parseArgs(argv) {
+  const wanted = new Set();
+  let unpackedDir = null;
+  let runIsolation = true;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--skip-runtime') {
+      runIsolation = false;
+    } else if (arg === '--unpacked-dir') {
+      unpackedDir = argv[i += 1];
+      if (!unpackedDir || unpackedDir.startsWith('--')) fail('--unpacked-dir requires a directory');
+      wanted.add('--unpacked');
+    } else if (['--unpacked', '--appimage', '--pacman', '--deb'].includes(arg)) {
+      wanted.add(arg);
+    } else {
+      fail(`Unknown option: ${arg}`);
+    }
+  }
+  const wants = (name) => wanted.size === 0 || wanted.has(name);
+  return {
+    unpackedDir,
+    runIsolation,
+    wantUnpacked: wants('--unpacked'),
+    wantAppImage: wants('--appimage'),
+    wantPacman: wants('--pacman'),
+    wantDeb: wants('--deb'),
+  };
+}
+
 function main(argv = process.argv.slice(2)) {
   const distDir = path.join(REPO_ROOT, 'dist');
-  const wantUnpacked = argv.includes('--unpacked') || argv.length === 0;
-  const wantAppImage = argv.includes('--appimage') || argv.length === 0;
-  const wantPacman = argv.includes('--pacman') || argv.length === 0;
-  const wantDeb = argv.includes('--deb') || argv.length === 0;
-  const runIsolation = !argv.includes('--skip-runtime');
+  const {
+    unpackedDir, wantUnpacked, wantAppImage, wantPacman, wantDeb, runIsolation,
+  } = parseArgs(argv);
 
   if (wantUnpacked) {
-    const unpacked = argv.includes('--unpacked-dir')
-      ? argv[argv.indexOf('--unpacked-dir') + 1]
-      : DEFAULT_UNPACKED;
+    const unpacked = unpackedDir || DEFAULT_UNPACKED;
     if (!fs.existsSync(unpacked)) {
       fail(`Unpacked Linux app not found: ${unpacked}`);
     }
@@ -1120,6 +1142,7 @@ module.exports = {
   getJustifiedPacmanDepends,
   getJustifiedDebDepends,
   parseDebControl,
+  parseArgs,
   parsePkginfo,
   proveAppImageRuntimeLaunchesWithoutFuse,
   readPkginfoFromPacmanArchive,

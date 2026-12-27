@@ -48,6 +48,7 @@ const {
   findLinuxResourcesRoot,
   getJustifiedDebDepends,
   getJustifiedPacmanDepends,
+  parseArgs,
   parsePkginfo,
   REQUIRED_LINUX_LEGAL_FILES,
   verifyPacmanArchivePayload,
@@ -59,6 +60,7 @@ const CI_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.
 const RELEASE_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-release.yml'), 'utf8');
 const PREPARE_RESOURCES_SOURCE = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
 const { stageLegalBundle } = require('../../build/prepare-resources');
+const { writePackagedAppCode } = require('./fixtures/packaged-app-code');
 const { writeSpeakrsLinuxElfFixture } = require('./speakrs-linux-elf-fixture');
 const {
   STRIPPED_PYTHON_SECTIONS,
@@ -93,15 +95,6 @@ function writeSpeakrsIntegrityManifest(resourcesRoot) {
       },
     },
   }));
-}
-
-function writeRequiredLegalBundle(root) {
-  writeFile(path.join(root, 'legal', 'THIRD_PARTY_NOTICES.md'), 'notices\n');
-  writeFile(path.join(root, 'legal', 'LICENSE.txt'), 'MIT\n');
-  writeFile(path.join(root, 'legal', 'FFMPEG-COMPLIANCE.json'), '{}\n');
-  writeFile(path.join(root, 'legal', 'ffmpeg-SOURCE-OFFER.txt'), 'source offer\n');
-  writeFile(path.join(root, 'legal', 'soxr-SOURCE-OFFER.txt'), 'source offer\n');
-  writeFile(path.join(root, 'legal', 'PYTHON-BUNDLED-PACKAGES.md'), 'python notices\n');
 }
 
 // Stand-in for importlib.util.source_hash in fixtures; the fake probe uses the same function.
@@ -151,16 +144,16 @@ function makeLinuxResourcesFixture(root) {
     writeShippedModule(root, rel);
   }
   writeFile(path.join(root, 'ffmpeg', 'ffmpeg'), '#!/bin/sh\n');
-  writeFile(path.join(root, 'backend', 'audio', 'linux_recorder.py'), 'pass\n');
-  writeFile(path.join(root, 'backend', 'transcription', 'parakeet_transcriber.py'), 'pass\n');
+  writePackagedAppCode(root);
   writeParakeetBaseRuntime(root);
-  writeRequiredLegalBundle(root);
+  writeFile(path.join(path.dirname(root), 'avanevis'), 'program');
   writeFile(path.join(root, 'requirements-linux.txt'), 'pulsectl==24.12.0\n');
   writeFile(path.join(root, 'requirements-linux-build.txt'), 'pulsectl==24.12.0\n');
   writeMinimalElf(path.join(root, 'bin', 'speakrs-cli'));
   writeFile(path.join(root, 'bin', 'speakrs-two-speaker-16k.wav'), Buffer.from('RIFF-fixture'));
   writeSpeakrsIntegrityManifest(root);
   if (process.platform !== 'win32') {
+    fs.chmodSync(path.join(path.dirname(root), 'avanevis'), 0o755);
     fs.chmodSync(path.join(root, 'python', 'bin', 'python3'), 0o755);
     fs.chmodSync(path.join(root, 'ffmpeg', 'ffmpeg'), 0o755);
     fs.chmodSync(path.join(root, 'bin', 'speakrs-cli'), 0o755);
@@ -430,6 +423,7 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
 // Mirrors the real probe: executable lines, then the magic and per-source hashes
 // for the sources the verifier sent on stdin (read from disk, so edits show up).
 function fakePythonProbeStdout(resourcesRoot, options, { magic = '2b0e0d0a', hashFor = fixtureSourceHash } = {}) {
+  if (!options.input) return '125 backend modules load\n'; // The probe that loads the backend.
   const request = JSON.parse(options.input);
   const hashes = {};
   for (const rel of request.sources) {
@@ -972,7 +966,7 @@ test('H-3: the packaged isolation probe refuses an importable Whisper package', 
         if (command.endsWith('ffmpeg')) {
           return { status: 0, stdout: 'ffmpeg version n8\n', stderr: '' };
         }
-        pythonArgs = args;
+        if (options.input) pythonArgs = args;
         return { status: 0, stdout: fakePythonProbeStdout(resourcesRoot, options), stderr: '' };
       },
     }));
@@ -1076,4 +1070,61 @@ test('H-3: the real Linux base lock pins a non-empty tree for the verifier', () 
   const files = lock.wheels.flatMap((wheel) => wheel.extractedFiles || []);
   assert.ok(files.length > 0);
   assert.ok(files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256) && Number.isInteger(file.sizeBytes)));
+});
+
+test('a Linux package without the app program or with other app code is refused', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-app-code-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot));
+    fs.appendFileSync(path.join(resourcesRoot, 'backend', 'meetings', 'recently_deleted.py'), '# changed\n');
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /differs: backend\/meetings\/recently_deleted\.py/);
+    fs.rmSync(path.join(tempDir, 'avanevis'));
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /Missing app program/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('the Linux runtime check fails when the packaged Python cannot load a backend module', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-backend-probe-'));
+  try {
+    const resourcesRoot = path.join(tempDir, 'resources');
+    makeLinuxResourcesFixture(resourcesRoot);
+    assert.throws(() => assertLinuxPackagedRuntimeIsolation(resourcesRoot, {
+      spawnSyncFn: (command, args, options) => {
+        if (options.input) return { status: 0, stdout: fakePythonProbeStdout(resourcesRoot, options), stderr: '' };
+        return { status: 1, stdout: '', stderr: "meetings.attention: ModuleNotFoundError: No module named 'venv'" };
+      },
+    }), /cannot load the backend: meetings\.attention/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('the package checks refuse a misspelt or incomplete option instead of passing with nothing checked', () => {
+  const run = (script, ...args) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', script), ...args], { encoding: 'utf8' });
+  for (const [args, message] of [
+    [['--appimge'], /Unknown option: --appimge/],
+    [['--unpacked', '--debb'], /Unknown option: --debb/],
+    [['--unpacked-dir'], /requires a directory/],
+    [['--unpacked-dir', path.join(ROOT, 'no-such-folder')], /Unpacked Linux app not found: .*no-such-folder/],
+  ]) {
+    const result = run('verify-linux-packaging.js', ...args);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.stderr, message);
+  }
+  for (const args of [['--package'], ['--check-product-modes'], ['--check-product-modes', '--packaged']]) {
+    const result = run('verify-speakrs-packaging.js', ...args);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.stderr, /Unknown option: --package|requires the built CLI path/);
+  }
+});
+
+test('--skip-runtime alone still checks every package', () => {
+  assert.deepEqual(parseArgs(['--skip-runtime']), {
+    unpackedDir: null, runIsolation: false, wantUnpacked: true, wantAppImage: true, wantPacman: true, wantDeb: true,
+  });
+  assert.equal(parseArgs(['--deb']).wantUnpacked, false);
 });

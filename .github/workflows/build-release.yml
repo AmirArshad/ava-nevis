@@ -280,9 +280,17 @@ jobs:
         if: matrix.os == 'Windows'
         run: node scripts/verify-windows-python-trim.js
 
+      - name: Verify the app's own code in the Windows package
+        if: matrix.os == 'Windows'
+        run: node scripts/verify-packaged-app-code.js --resources dist/win-unpacked/resources
+
       - name: Verify bundled Windows Parakeet base runtime
         if: matrix.os == 'Windows'
         run: node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources
+
+      - name: Verify the Windows update file against the installer
+        if: matrix.os == 'Windows'
+        run: node scripts/verify-windows-update-metadata.js
 
       - name: Verify Windows Authenticode signatures
         if: matrix.os == 'Windows'

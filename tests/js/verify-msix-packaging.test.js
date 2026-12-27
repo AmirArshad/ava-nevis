@@ -8,12 +8,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const AdmZip = require('adm-zip');
 const { makeStoreLlamaPe } = require('./fixtures/store-llama-pe');
+const { writePackagedAppCode } = require('./fixtures/packaged-app-code');
 const { writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
 
 const {
   DEFAULT_APPX_ASSETS_DIR,
   MSIX_REQUIRED_ASSETS,
   MSIX_TEST_IDENTITY,
+  STORE_PARAKEET_LAUNCHER_FILES,
   stageStoreRuntimes,
   writeStoreDistributionModeFile,
 } = require('../../scripts/build-msix');
@@ -98,6 +100,14 @@ function createCleanUnpackedFixture(rootDir) {
     fs.writeFileSync(path.join(resourcesDir, place), 'licence text');
   }
 
+  writePackagedAppCode(resourcesDir);
+  writeMinimalPeExecutable(path.join(unpackedDir, 'AvaNevis.exe'), Buffer.from('app'));
+  writeMinimalPeExecutable(path.join(resourcesDir, 'ffmpeg', 'ffmpeg.exe'), Buffer.from('ffmpeg'));
+  for (const name of STORE_PARAKEET_LAUNCHER_FILES) {
+    writeMinimalPeExecutable(path.join(resourcesDir, 'python', 'parakeet', name), Buffer.from(name));
+  }
+  fs.writeFileSync(path.join(resourcesDir, 'python', 'parakeet', 'python314._pth'), '../Lib\n');
+
   return { unpackedDir, resourcesDir, binDir };
 }
 
@@ -109,7 +119,7 @@ function buildAppxManifestXml({
   arch = 'x64',
   capabilities = ['runFullTrust', 'microphone'],
   targetDeviceFamily = '<TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />',
-  application = '<Application Id="AvaNevis" Executable="AvaNevis.exe" EntryPoint="Windows.FullTrustApplication" />',
+  application = '<Application Id="AvaNevis" Executable="app\\AvaNevis.exe" EntryPoint="Windows.FullTrustApplication" />',
   extraXml = '',
 } = {}) {
   const capLines = capabilities.map((cap) => (
@@ -143,7 +153,8 @@ function buildAppxManifestXml({
 function writeMsixFromEntries(msixPath, entriesMap) {
   const zip = new AdmZip();
   for (const [entryPath, data] of entriesMap.entries()) {
-    zip.addFile(entryPath, Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8'));
+    const entry = zip.addFile(entryPath, Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8'));
+    entry.header.method = 0; // Stored, not compressed: these tests write many archives of the whole app.
   }
   zip.writeZip(msixPath);
 }
@@ -873,6 +884,35 @@ test('Store CUDA linkage verification rejects mixed layouts, non-lowercase binar
     multi.writeUInt32LE(0x2040, 0x300 + 12); // nameRva
     multi.write('cublasLt64_13.dll\0', 0x340, 'latin1');
     assert.equal(readStoreLlamaCudaMajorBuffer(multi), 13);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the Store checks refuse a package without a program or with other app code', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-app-code-'));
+  try {
+    const entries = createCleanMsixEntries(root);
+    const unpacked = path.join(root, 'win-unpacked');
+    const archive = path.join(root, 'without.msix');
+    for (const [file, code] of [
+      ['AvaNevis.exe', 'MSIX_PROGRAM_MISSING'],
+      ['resources/ffmpeg/ffmpeg.exe', 'MSIX_PROGRAM_MISSING'],
+      ['resources/python/parakeet/python3.dll', 'MSIX_PROGRAM_MISSING'],
+      ['resources/python/parakeet/python314._pth', 'MSIX_PROGRAM_MISSING'],
+      ['resources/app.asar', 'MSIX_APP_CODE_INVALID'],
+      ['resources/backend/meetings/recently_deleted.py', 'MSIX_APP_CODE_INVALID'],
+    ]) {
+      const refused = (error) => error.code === code && error.message.includes(file.replace(/^resources\/(?=app|backend)/, ''));
+      const without = new Map(entries);
+      assert.ok(without.delete(`app/${file}`), file);
+      writeMsixFromEntries(archive, without);
+      assert.throws(() => verifyMsixArchive(archive), refused, file);
+      fs.renameSync(path.join(unpacked, file), path.join(root, 'aside'));
+      assert.throws(() => verifyUnpackedStoreDir(unpacked), refused, file);
+      fs.renameSync(path.join(root, 'aside'), path.join(unpacked, file));
+    }
+    assert.equal(verifyUnpackedStoreDir(unpacked).ok, true);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

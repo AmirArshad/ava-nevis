@@ -587,6 +587,10 @@ jobs:
       if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-windows-python-trim.js
 
+    - name: Verify the app's own code in the Windows package
+      if: needs.changes.outputs.windows_packaging == 'true'
+      run: node scripts/verify-packaged-app-code.js --resources dist/win-unpacked/resources
+
     - name: Verify bundled Windows Parakeet base runtime
       if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources
