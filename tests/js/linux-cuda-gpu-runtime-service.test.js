@@ -14,7 +14,6 @@ const { signalProcessTree } = require('../../src/main-process/quit-lifecycle-hel
 const { getManagedLinuxCudaRuntimeTarget } = require('../../src/main-process/cuda-runtime-helpers');
 const { linuxLibraryPathStartsWithDir } = require('./comparable-fs-path');
 const {
-  detectLinuxNvidiaGpu,
 } = require('../../src/main-process/linux-cuda-runtime-helpers');
 
 function withProcess({ platform = process.platform, arch = process.arch }, fn) {
@@ -123,10 +122,6 @@ function wrapFsWithProcNvidia(baseFs, modelName = 'NVIDIA GeForce RTX 4090') {
       return baseFs.readFileSync(target, encoding);
     },
   };
-}
-
-function missingNvidiaSmi() {
-  throw new Error('nvidia-smi missing');
 }
 
 function createLinuxGpuService(overrides = {}) {
@@ -570,20 +565,14 @@ test('Linux check-gpu uses /proc NVIDIA when nvidia-smi is missing, and install/
     const { service, spawnCalls, cleanup } = createLinuxGpuService({
       userData,
       fs: procFs,
-      execFileSyncFn: missingNvidiaSmi,
+      probeLinuxSummaryCuda: async () => ({ statusCode: 'probeError', error: 'nvidia-smi was not found.', driverMissing: true }),
     });
     try {
       fs.rmSync(getManagedLinuxCudaRuntimeTarget(userData), { recursive: true, force: true });
-      const detected = detectLinuxNvidiaGpu({
-        fsModule: procFs,
-        execFileSyncFn: missingNvidiaSmi,
-      });
-      assert.equal(detected.hasGPU, true);
-      assert.match(detected.gpuName, /RTX 3060/);
-
       const gpuInfo = await service.checkNvidiaGpuAvailability();
       assert.equal(gpuInfo.hasGPU, true);
       assert.match(gpuInfo.gpuName, /RTX 3060/);
+      assert.equal('probeError' in gpuInfo, false);
       assert.equal(spawnCalls.some((call) => call.args.some((item) => String(item).includes('nvidia-smi'))), false);
 
       // H-7: AvaNevis installs no CUDA runtime on Linux; both channels reject
@@ -763,4 +752,32 @@ test('Linux Summaries & Chat CUDA 13 gate is separate from the managed CUDA 12 r
       }
     });
   }
+});
+
+test('Linux check-gpu never blocks the app, sends what the page needs, and tells a failed check from no GPU', async () => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const noProc = { ...fs, readdirSync: (target, ...rest) => {
+      if (String(target).startsWith('/proc/')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return fs.readdirSync(target, ...rest);
+    } };
+    const status = (statusCode, fields = {}) => ({ statusCode, deviceAvailable: false, gpuName: null, driverVersion: null, computeCapability: null, error: null, ...fields });
+    const old = { deviceAvailable: true, gpuName: 'RTX 3060', driverVersion: '470.10', computeCapability: '8.6' };
+    for (const [answer, expected] of [
+      [status('driverTooOld', old), { hasGPU: true, gpuName: 'RTX 3060', driverVersion: '470.10', computeCapability: '8.6', statusCode: 'driverTooOld' }],
+      [status('probeError', { error: 'nvidia-smi timed out.' }), { hasGPU: false, gpuName: null, driverVersion: null, computeCapability: null, statusCode: 'probeError', probeError: 'nvidia-smi timed out.' }],
+      [status('probeError', { error: 'nvidia-smi was not found.', driverMissing: true }), { hasGPU: false, gpuName: null, driverVersion: null, computeCapability: null, statusCode: 'probeError' }],
+      [status('noDevice'), { hasGPU: false, gpuName: null, driverVersion: null, computeCapability: null, statusCode: 'noDevice' }],
+    ]) {
+      const { service, cleanup } = createLinuxGpuService({
+        fs: noProc,
+        execFileSyncFn: () => { throw new Error('this call would stop the whole app'); },
+        probeLinuxSummaryCuda: async () => answer,
+      });
+      try {
+        assert.deepEqual(await service.checkNvidiaGpuAvailability(), expected);
+      } finally {
+        cleanup();
+      }
+    }
+  });
 });

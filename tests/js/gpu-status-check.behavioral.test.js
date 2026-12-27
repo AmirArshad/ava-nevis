@@ -38,6 +38,7 @@ const CUDA = { overallStatus: 'ready', driver: DRIVER, cuda13: { version: '13.1'
 const win = (systemCuda, gpuInfo = {}) => ({ getPlatform: 'win32', checkGPU: { hasGPU: true, gpuName: 'RTX', systemCuda, ...gpuInfo } });
 const linux = (checkGPU, checkCUDA = {}) => ({ getPlatform: 'linux', checkGPU, checkCUDA });
 const NO_GPU = ['GPU detected: No NVIDIA GPU detected|warning', 'NVIDIA driver: Not detected|warning', 'GPU setup: CPU (int8) transcription|'];
+const UNCHECKED = ['GPU detected: Could not check|warning', 'NVIDIA driver: Could not check|warning', 'GPU setup: CPU (int8) transcription|'];
 const OFF = ['none', '', '', true];
 const LINUX_OFF = ['none', 'none', 'none', true];
 
@@ -66,8 +67,12 @@ test('each platform and GPU shows its rows, its badge and its buttons', async ()
     ['Windows with an old driver of unknown version', win({ backends: { llamaCpp: { status: 'driver_too_old' } } }), 'Driver update needed|disabled', 'RTX detected, but the NVIDIA driver is too old',
       ['GPU detected: RTX|success', 'NVIDIA driver: Update needed|warning'], OFF],
     ['Windows without a GPU', win(null, { hasGPU: false }), 'CPU only|disabled', 'No NVIDIA GPU or driver was detected.', NO_GPU, OFF],
-    ['Linux', linux({ hasGPU: true, gpuName: 'RTX', driverVersion: ' 580 ' }), 'Driver detected|enabled', windows, ['GPU detected: RTX|success', 'NVIDIA driver: 580|'], LINUX_OFF],
-    ['Linux, driver named by the CUDA check', linux({ hasGPU: true }, { driverVersion: ' 570 ' }), 'Driver detected|enabled', windows, ['GPU detected: NVIDIA GPU|success', 'NVIDIA driver: 570|'], LINUX_OFF],
+    ['Windows with a check that failed', win(null, { hasGPU: false, probeError: 'nvidia-smi did not answer in time.' }), 'Could not check|disabled', 'The check of the NVIDIA GPU did not work.', UNCHECKED, OFF],
+    ['Linux', linux({ hasGPU: true, gpuName: 'RTX', driverVersion: ' 580.65.06 ' }), 'Driver detected|enabled', windows, ['GPU detected: RTX|success', 'NVIDIA driver: 580.65.06|'], LINUX_OFF],
+    ['Linux, driver named by the CUDA check', linux({ hasGPU: true }, { driverVersion: ' 590 ' }), 'Driver detected|enabled', windows, ['GPU detected: NVIDIA GPU|success', 'NVIDIA driver: 590|'], LINUX_OFF],
+    ['Linux with a driver that is too old', linux({ hasGPU: true, gpuName: 'RTX', driverVersion: '470.10' }), 'Driver update needed|disabled', 'RTX detected, but the NVIDIA driver is too old',
+      ['GPU detected: RTX|success', 'NVIDIA driver: 470.10 · Update needed|warning'], LINUX_OFF],
+    ['Linux with a check that failed', linux({ hasGPU: false, probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'The check of the NVIDIA GPU did not work.', UNCHECKED, LINUX_OFF],
     ['Linux, no driver version', linux({ hasGPU: true, computeCapability: '7.5' }), 'Driver detected|enabled', windows, ['GPU detected: NVIDIA GPU|success', 'NVIDIA driver: Detected|'], LINUX_OFF],
     ['Linux with an old GPU', linux({ hasGPU: true, gpuName: 'GTX', computeCapability: '6.1' }), 'CPU transcription|disabled', 'GTX is older than Turing',
       ['GPU detected: GTX|warning', 'NVIDIA driver: Detected|', 'GPU setup: CPU (int8) transcription|'], LINUX_OFF],
@@ -173,7 +178,7 @@ test('a failed check says so, whichever question failed, and still tells the vie
     assert.equal(byId('direct-gpu-guidance').hidden, true, name);
     const told = calls.map((call) => (Array.isArray(call) ? call[0] : call));
     assert.deepEqual([told.includes('renderDirectGpuSettingsGuidance'), told.at(-1)], [false, 'renderCudaMigrationCard'], name);
-    assert.equal(run('homePromptContext').hasNvidiaGpu, name === 'CUDA', name);
+    assert.equal(run('homePromptContext').hasNvidiaGpu, name === 'CUDA' ? true : null, name);
   }
 });
 
@@ -241,4 +246,60 @@ test('a re-check of the system CUDA and a check at the same time also show the n
   await recheck;
   assert.equal(page.run('homePromptContext').hasNvidiaGpu, true);
   assert.equal(page.run('lastStoreSystemCudaStatus').driver.available, true);
+});
+
+test('a GPU that could not be read is never called missing, on any part of the page, and Re-check asks again', async () => {
+  const probeError = 'nvidia-smi did not answer in time.';
+  for (const answers of [win(null, { hasGPU: false, probeError }), linux({ hasGPU: false, probeError })]) {
+    const opened = open({ getArch: 'x64', recheckSystemCuda: {}, ...answers }, { quiet: false });
+    const { page, byId, run, calls } = opened;
+    page.refreshTranscriptionEngineStatus = async () => { calls.push('engine'); };
+    page.refreshAiAddonSettings = async () => { calls.push('addons'); };
+    byId('direct-gpu-recheck-btn').hidden = true;
+    await page.checkGPUStatus();
+    assert.equal(run('homePromptContext').hasNvidiaGpu, null);
+    assert.equal(byId('direct-gpu-guidance').hidden, false);
+    assert.equal(byId('direct-gpu-guidance-title').textContent, 'Could not check the NVIDIA GPU');
+    assert.equal(byId('direct-gpu-guidance-body').textContent, `${probeError} Select Re-check to try again.`);
+    assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
+    for (const backend of ['parakeet', 'speakrs', 'summary']) {
+      const guidance = page.gpuStatusHelpers.buildBackendGpuGuidance({ backend, platform: answers.getPlatform, gpuInfo: answers.checkGPU });
+      assert.equal(guidance.title, 'Could not check the NVIDIA GPU', backend);
+    }
+    const upgrade = page.cudaMigrationHelpers.detectCudaMigrationState({
+      platform: answers.getPlatform,
+      gpuInfo: answers.checkGPU,
+      parakeetCudaStatus: { status: 'repair-required', runtimeOutdated: true, device: 'cuda', legacyCudaMajor: 12 },
+    });
+    assert.equal(upgrade.parakeetCudaLegacy.blocked, false, 'an unknown GPU does not block the upgrade; main checks it again');
+
+    // The next check finds the GPU. Main kept no answer, so no extra scan is asked for.
+    calls.length = 0;
+    opened.answers.checkGPU = { hasGPU: true, gpuName: 'RTX', driverVersion: '590.10' };
+    await page.recheckDirectGpu();
+    assert.equal(calls.includes('recheckSystemCuda'), false);
+    assert.deepEqual(calls.slice(-2), ['engine', 'addons']);
+    assert.equal(run('homePromptContext').hasNvidiaGpu, true);
+    assert.deepEqual([byId('direct-gpu-guidance').hidden, byId('direct-gpu-recheck-btn').disabled], [true, false]);
+  }
+});
+
+test('Re-check on Windows scans again when the last answer was a good one', async () => {
+  const opened = open({ getArch: 'x64', recheckSystemCuda: new Error('x'), ...win(null, { hasGPU: false }) }, { quiet: false });
+  opened.page.refreshTranscriptionEngineStatus = async () => {};
+  opened.page.refreshAiAddonSettings = async () => { throw new Error('x'); };
+  await opened.page.checkGPUStatus();
+  assert.equal(opened.byId('direct-gpu-recheck-btn').hidden, false, 'also for a computer where no GPU was found');
+  opened.calls.length = 0;
+  await opened.page.recheckDirectGpu();
+  assert.deepEqual(opened.calls.filter((name) => /^(recheck|checkGPU)/.test(name)), ['recheckSystemCuda', 'checkGPU']);
+  assert.equal(opened.byId('direct-gpu-recheck-btn').disabled, false);
+});
+
+test('the Store panel says that the check did not work', () => {
+  const { page } = open({});
+  const view = page.gpuStatusHelpers.buildStoreGpuStatusViewModel({ overallStatus: 'cpu_only', driver: { available: false, probeError: 'nvidia-smi failed.' }, backends: {} });
+  assert.equal(view.badgeText, 'Not checked');
+  assert.equal(view.components[0].value, 'Could not check');
+  assert.match(view.guidance.body, /^nvidia-smi failed\. /);
 });

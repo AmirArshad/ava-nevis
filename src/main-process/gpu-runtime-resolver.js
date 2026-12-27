@@ -340,6 +340,18 @@ function resolveWindowsFeature({
     : {};
   const hasDriver = Boolean(driver.available);
 
+  if (!hasDriver && driver.probeError) {
+    return buildResult({
+      ready: false,
+      status: 'not_checked',
+      source: 'none',
+      action: 'recheck',
+      missingPiece: 'NVIDIA GPU and CUDA check',
+      reason: `The NVIDIA GPU could not be checked: ${driver.probeError}`,
+      guidance: 'Select Re-check in Settings > GPU Acceleration.',
+    });
+  }
+
   if (!hasDriver) {
     const featureLabel = feature === 'parakeetGpu'
       ? 'Parakeet GPU transcription'

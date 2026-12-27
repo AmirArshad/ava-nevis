@@ -50,10 +50,10 @@ const {
 const {
   buildProbeErrorStatus,
   collectUnexpectedLinuxCudaLoaderFiles,
-  detectLinuxNvidiaGpu,
   getLinuxCudaTombstonePath,
   managedLinuxCudaRuntimeExists,
   parseLinuxCheckCudaStatus,
+  readProcNvidiaGpuNames,
   resolveLinuxCudaDriverLibraryDirs,
   resolveRequiredLinuxCudaLibraryPath,
   validateLinuxCudaManagedRoot,
@@ -72,29 +72,40 @@ const {
 } = require('../main-process/system-cuda-detector');
 const { resolveAllFeatureGpuRuntimes } = require('../main-process/gpu-runtime-resolver');
 
-function detectSystemCudaInWorker({ platform, env, isStoreBuild = true }) {
+// The programs that the scan starts have limits of their own. A folder on a network drive that does not
+// answer has none, and every caller waits for the same scan.
+const SYSTEM_CUDA_SCAN_TIMEOUT_MS = 45 * 1000;
+
+function detectSystemCudaInWorker({
+  platform,
+  env,
+  isStoreBuild = true,
+  timeoutMs = SYSTEM_CUDA_SCAN_TIMEOUT_MS,
+  workerPath = join(__dirname, '../main-process/system-cuda-worker.js'),
+}) {
   const cudaEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
     /^(SystemRoot|WINDIR|ProgramFiles|CUDA_PATH(?:_V(?:12|13)_\d+)?|CUDNN_PATH)$/i.test(key)));
   return new Promise((resolve, reject) => {
     let settled = false;
-    const worker = new Worker(join(__dirname, '../main-process/system-cuda-worker.js'), {
+    const worker = new Worker(workerPath, {
       workerData: { platform, env: cudaEnv, resourcesPath: process.resourcesPath, isStoreBuild: Boolean(isStoreBuild) },
     });
-    worker.once('message', (result) => {
+    const settle = (finish, value) => {
       if (settled) return;
       settled = true;
-      resolve(result);
-    });
-    worker.once('error', (error) => {
-      if (settled) return;
-      settled = true;
-      reject(error);
-    });
-    worker.once('exit', (code) => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(`System CUDA check worker exited before returning a result (${code}).`));
-    });
+      clearTimeout(timer);
+      finish(value);
+    };
+    const timer = setTimeout(() => {
+      settle(reject, new Error('The check of the NVIDIA GPU and CUDA did not end in time.'));
+      void worker.terminate();
+    }, timeoutMs);
+    worker.once('message', (result) => settle(resolve, result));
+    worker.once('error', (error) => settle(reject, error));
+    worker.once('exit', (code) => settle(
+      reject,
+      new Error(`System CUDA check worker exited before returning a result (${code}).`),
+    ));
   });
 }
 
@@ -164,6 +175,7 @@ function createGpuRuntimeService(deps) {
   let linuxCudaIntegrityMemo = null;
   let cachedSystemCudaStatus = null;
   let pendingSystemCudaStatus = null;
+  let queuedSystemCudaRefresh = null;
   // Summaries & Chat CUDA 13 gate (H-6). Kept apart from cachedCudaStatus,
   // which is the managed CUDA 12 status that Speaker ID admission reads.
   let cachedSummaryCudaStatus = null;
@@ -241,10 +253,13 @@ function createGpuRuntimeService(deps) {
       isStoreBuild: isWindowsStoreMode(),
       ...(!isWindowsStoreMode() ? { llamaCudaMajor: 13 } : {}),
     })).then((detected) => {
+      // A check that failed says nothing about the computer, so the next caller checks again.
+      const failed = Boolean(detected?.driver?.probeError);
       if (isWindowsStoreMode()) {
-        updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(detected));
+        cachedCudaStatus = null;
+        if (!failed) updateCachedCudaStatus(buildStoreWindowsCheckCudaStatus(detected));
       }
-      cachedSystemCudaStatus = detected;
+      cachedSystemCudaStatus = failed ? null : detected;
       return detected;
     }).catch((error) => {
       // Settings may display the last result, but backend admission must re-probe.
@@ -261,6 +276,18 @@ function createGpuRuntimeService(deps) {
   }
 
   async function getSystemCudaStatus({ forceRefresh = false, cachedOnly = false } = {}) {
+    if (forceRefresh && pendingSystemCudaStatus) {
+      // The running scan may have read the computer before the change that this caller wants to see.
+      // Everybody who asks during that scan shares the one that follows it.
+      if (!queuedSystemCudaRefresh) {
+        const startNext = () => {
+          queuedSystemCudaRefresh = null;
+          return startSystemCudaProbe();
+        };
+        queuedSystemCudaRefresh = pendingSystemCudaStatus.then(startNext, startNext);
+      }
+      return queuedSystemCudaRefresh;
+    }
     if (pendingSystemCudaStatus) return pendingSystemCudaStatus;
     if (!forceRefresh && cachedSystemCudaStatus) {
       if (isWindowsStoreMode() && !cachedCudaStatus) {
@@ -329,9 +356,12 @@ function createGpuRuntimeService(deps) {
         missingLibraries.push('cudnn64_9.dll');
       }
     }
+    const probeError = (systemCuda && systemCuda.driver && systemCuda.driver.probeError) || '';
     let statusCode = 'runtimeUnavailable';
     if (parakeetReady) {
       statusCode = 'ready';
+    } else if (probeError) {
+      statusCode = 'probeError';
     } else if (!hasDriver) {
       statusCode = 'deviceUnavailable';
     } else if (driverTooOld) {
@@ -355,7 +385,7 @@ function createGpuRuntimeService(deps) {
       supportedProfiles: ['cuda13'],
       unsupportedDetectedProfiles,
       recommendedInstallProfile: 'cuda13',
-      error: parakeetReady ? '' : ((parakeet && (parakeet.guidance || parakeet.reason)) || ''),
+      error: parakeetReady ? '' : (probeError || (parakeet && (parakeet.guidance || parakeet.reason)) || ''),
       managedRuntimePresent: false,
       windowsCudaMode: 'system',
       windowsCudaDir: null,
@@ -817,24 +847,26 @@ function createGpuRuntimeService(deps) {
     };
   }
 
+  /** Never waits for nvidia-smi on the main process: that would stop every window. */
+  async function checkLinuxNvidiaGpu() {
+    const [procName = null] = readProcNvidiaGpuNames(fs);
+    const status = await resolveSummaryCudaStatus().catch(() => null);
+    const hasGPU = Boolean(procName || status?.deviceAvailable);
+    return {
+      hasGPU,
+      gpuName: status?.gpuName || procName,
+      driverVersion: status?.driverVersion || null,
+      computeCapability: status?.computeCapability || null,
+      statusCode: status?.statusCode || null,
+      // No nvidia-smi means no driver, which is an answer. Any other failure is not.
+      ...(!hasGPU && status?.statusCode === 'probeError' && !status.driverMissing ? { probeError: status.error } : {}),
+    };
+  }
+
   function checkNvidiaGpuAvailability({ registerProcess = (proc) => proc } = {}) {
     const plat = getServicePlatform();
     if (plat === 'linux') {
-      try {
-        const detected = detectLinuxNvidiaGpu({
-          fsModule: fs,
-          execFileSyncFn,
-        });
-        return Promise.resolve({
-          hasGPU: detected.hasGPU,
-          gpuName: detected.gpuName,
-        });
-      } catch (_error) {
-        return Promise.resolve({
-          hasGPU: false,
-          gpuName: null,
-        });
-      }
+      return checkLinuxNvidiaGpu();
     }
 
     if (isWindowsSystemCudaEnabled()) {
@@ -848,6 +880,7 @@ function createGpuRuntimeService(deps) {
           maxCudaVersion: driver?.maxCudaVersion || null,
           systemCuda: systemCuda || null,
           featureRuntimes: resolveFeatureGpuRuntimes({ systemCuda: systemCuda || null }),
+          ...(driver?.probeError ? { probeError: driver.probeError } : {}),
         };
       }).catch((error) => ({
         hasGPU: false,
@@ -942,7 +975,7 @@ function createGpuRuntimeService(deps) {
     if (isWindowsStoreMode()) {
       const systemCuda = await getSystemCudaStatus();
       const status = buildStoreWindowsCheckCudaStatus(systemCuda);
-      updateCachedCudaStatus(status);
+      if (status.statusCode !== 'probeError') updateCachedCudaStatus(status);
       return status;
     }
 
@@ -1243,4 +1276,4 @@ function registerGpuRuntimeService(ipcMain, deps) {
   return service;
 }
 
-module.exports = { createGpuRuntimeService, registerGpuRuntimeService };
+module.exports = { createGpuRuntimeService, registerGpuRuntimeService, detectSystemCudaInWorker };

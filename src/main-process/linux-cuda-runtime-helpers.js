@@ -1,6 +1,5 @@
 'use strict';
 
-const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -19,25 +18,6 @@ const {
   getLinuxCuda12RuntimeCatalog,
   getLinuxCudaDriverLibraryAllowlist,
 } = require('./linux-cuda-runtime-catalog');
-
-function readNvidiaSmiGpuNames({ execFileSyncFn = execFileSync } = {}) {
-  try {
-    const output = execFileSyncFn('nvidia-smi', [
-      '--query-gpu=name',
-      '--format=csv,noheader',
-    ], {
-      encoding: 'utf8',
-      timeout: 10000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return String(output || '')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
-  } catch (_error) {
-    return [];
-  }
-}
 
 function readProcNvidiaGpuNames(fsModule = fs) {
   const readdirSync = fsModule.readdirSync || fs.readdirSync;
@@ -60,35 +40,6 @@ function readProcNvidiaGpuNames(fsModule = fs) {
   } catch (_error) {
     return [];
   }
-}
-
-function listLinuxNvidiaGpuNames({
-  gpuNames,
-  gpuName,
-  fsModule = fs,
-  execFileSyncFn = execFileSync,
-} = {}) {
-  if (Array.isArray(gpuNames)) {
-    return gpuNames.map((name) => String(name || '').trim()).filter(Boolean);
-  }
-  if (gpuName != null) {
-    const trimmed = String(gpuName).trim();
-    return trimmed ? [trimmed] : [];
-  }
-  const fromProc = readProcNvidiaGpuNames(fsModule);
-  if (fromProc.length > 0) {
-    return fromProc;
-  }
-  return readNvidiaSmiGpuNames({ execFileSyncFn });
-}
-
-function detectLinuxNvidiaGpu(options = {}) {
-  const gpuNames = listLinuxNvidiaGpuNames(options);
-  return {
-    hasGPU: gpuNames.length > 0,
-    gpuName: gpuNames[0] || null,
-    gpuNames,
-  };
 }
 
 function managedLinuxCudaRuntimeExists(userDataPath, fsModule = fs) {
@@ -703,7 +654,7 @@ function parseLinuxCheckCudaStatus(output = '', { expectedProfile = 'cuda12' } =
 }
 
 module.exports = {
-  detectLinuxNvidiaGpu,
+  readProcNvidiaGpuNames,
   managedLinuxCudaRuntimeExists,
   isWorldWritableMode,
   HASH_READ_CHUNK_BYTES,

@@ -168,7 +168,7 @@
   // Parakeet's passive status has no GPU verdict, so read the GPU check directly. Unknown never blocks:
   // main runs the authoritative check before the step downloads anything.
   function describeCuda13GpuBlocker(platform, gpuInfo, systemCuda) {
-    if (!gpuInfo) return null;
+    if (!gpuInfo || gpuInfo.probeError) return null;
     if (gpuInfo.hasGPU === false) {
       return 'No NVIDIA GPU or driver was detected.';
     }
@@ -1245,6 +1245,8 @@
   return {
     CUDA_MIGRATION_DOWNLOAD_ID,
     CUDA_MIGRATION_STEP_KINDS,
+    LINUX_CUDA13_MIN_DRIVER,
+    isDriverOlderThan,
     detectCudaMigrationState,
     buildCudaMigrationPlan,
     getCudaMigrationPlanSignature,

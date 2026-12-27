@@ -201,6 +201,9 @@ async function initSettingsTabOnce() {
   if (recheckSystemCudaBtn) {
     recheckSystemCudaBtn.addEventListener('click', recheckStoreSystemCuda);
   }
+  document.getElementById('direct-gpu-recheck-btn')?.addEventListener('click', () => {
+    void recheckDirectGpu();
+  });
 
   setupTranscriptionEngineSettings();
   await Promise.all([

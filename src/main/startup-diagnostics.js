@@ -413,6 +413,7 @@ function createStartupDiagnostics(context) {
           distributionMode: distributionMode.distributionMode,
           overallStatus: systemCuda.overallStatus,
           driverAvailable: Boolean(systemCuda.driver && systemCuda.driver.available),
+          probeError: (systemCuda.driver && systemCuda.driver.probeError) || null,
           computeCapability: (systemCuda.driver && systemCuda.driver.computeCapability) || null,
           cuda12: systemCuda.cuda12 ? systemCuda.cuda12.version : null,
           cuda13: systemCuda.cuda13 ? systemCuda.cuda13.version : null,

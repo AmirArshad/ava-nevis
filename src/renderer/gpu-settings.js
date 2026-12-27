@@ -128,7 +128,9 @@ async function recheckStoreSystemCuda() {
       lastStoreSystemCudaStatus = refreshed;
       homePromptContext = {
         ...homePromptContext,
-        hasNvidiaGpu: Boolean(refreshed && refreshed.driver && refreshed.driver.available),
+        hasNvidiaGpu: refreshed && refreshed.driver && refreshed.driver.probeError
+          ? null
+          : Boolean(refreshed && refreshed.driver && refreshed.driver.available),
         cudaInstalled: Boolean(cudaInfo && cudaInfo.installed),
       };
     }
@@ -289,6 +291,7 @@ function renderWindowsGpuStatus(elements, platform, gpuInfo) {
   gpuDescription.textContent = (directGuidance && directGuidance.description)
     || 'Speaker Identification uses your NVIDIA driver directly. GPU transcription and Summaries & Chat download their own CUDA 13 files when you set them up.';
   const badgeLabel = (directGuidance && directGuidance.statusLabel) || (hasGpu ? 'Driver detected' : 'CPU only');
+  const isUnchecked = Boolean(!hasGpu && gpuInfo && gpuInfo.probeError);
   const isDirectCpuOnly = !hasGpu || badgeLabel === 'CPU only';
   const isDirectDriverTooOld = badgeLabel === 'Driver update needed';
   const detectedDriverVersion = (systemCuda && systemCuda.driver && typeof systemCuda.driver.driverVersion === 'string' && systemCuda.driver.driverVersion.trim())
@@ -308,12 +311,14 @@ function renderWindowsGpuStatus(elements, platform, gpuInfo) {
   );
 
   gpuLabel1.textContent = 'GPU detected';
-  gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+  gpuValue1.textContent = hasGpu
+    ? (gpuInfo.gpuName || 'NVIDIA GPU')
+    : (isUnchecked ? 'Could not check' : 'No NVIDIA GPU detected');
   gpuValue1.className = hasGpu && !isDirectCpuOnly ? 'info-value success' : 'info-value warning';
 
   gpuLabel2.textContent = 'NVIDIA driver';
   if (!hasGpu) {
-    gpuValue2.textContent = 'Not detected';
+    gpuValue2.textContent = isUnchecked ? 'Could not check' : 'Not detected';
     gpuValue2.className = 'info-value warning';
   } else if (isDirectDriverTooOld) {
     gpuValue2.textContent = detectedDriverVersion
@@ -361,6 +366,7 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
     gpuRow4, installBtn, uninstallBtn, gpuActions,
   } = elements;
   const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
+  const isUnchecked = Boolean(!hasGpu && gpuInfo && gpuInfo.probeError);
   const legacyRuntime = shouldShowGpuUninstallButton(platform, cudaInfo);
   const unsupportedCopy = getUnsupportedGpuSettingsCopy(platform);
   const directGuidance = typeof buildDirectGpuSettingsGuidance === 'function'
@@ -374,17 +380,22 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
       ? cudaInfo.driverVersion.trim()
       : '');
 
-  gpuDescription.textContent = hasGpu && !isPreTuring
+  const isDriverTooOld = Boolean(directGuidance && directGuidance.statusLabel === 'Driver update needed');
+  gpuDescription.textContent = hasGpu && !isPreTuring && !isDriverTooOld
     ? getLinuxCudaSettingsDescription()
     : ((directGuidance && directGuidance.description) || unsupportedCopy.description);
 
   gpuLabel1.textContent = 'GPU detected';
-  gpuValue1.textContent = hasGpu ? (gpuInfo.gpuName || 'NVIDIA GPU') : 'No NVIDIA GPU detected';
+  gpuValue1.textContent = hasGpu
+    ? (gpuInfo.gpuName || 'NVIDIA GPU')
+    : (isUnchecked ? 'Could not check' : 'No NVIDIA GPU detected');
   gpuValue1.className = hasGpu && !isPreTuring ? 'info-value success' : 'info-value warning';
 
   gpuLabel2.textContent = 'NVIDIA driver';
-  gpuValue2.textContent = hasGpu ? (linuxDriverVersion || 'Detected') : 'Not detected';
-  gpuValue2.className = hasGpu ? 'info-value' : 'info-value warning';
+  gpuValue2.textContent = hasGpu
+    ? `${linuxDriverVersion || 'Detected'}${isDriverTooOld ? ' · Update needed' : ''}`
+    : (isUnchecked ? 'Could not check' : 'Not detected');
+  gpuValue2.className = hasGpu && !isDriverTooOld ? 'info-value' : 'info-value warning';
 
   gpuLabel3.textContent = 'GPU setup';
   if (legacyRuntime) {
@@ -410,7 +421,7 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
 
   statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
     || (hasGpu && !isPreTuring ? 'Driver detected' : unsupportedCopy.statusLabel);
-  statusBadge.classList.add(hasGpu && !isPreTuring ? 'enabled' : 'disabled');
+  statusBadge.classList.add(hasGpu && !isPreTuring && !isDriverTooOld ? 'enabled' : 'disabled');
   installBtn.style.display = 'none';
   installBtn.disabled = true;
   uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';
@@ -502,6 +513,29 @@ function refreshGpuDependentViews(ctaState, arch, checkFailed) {
   }
 }
 
+/** True or false only after an answer; null when the check failed, which says nothing about the computer. */
+function readHasNvidiaGpu(gpuInfo, checkFailed) {
+  if (gpuInfo ? gpuInfo.probeError && !gpuInfo.hasGPU : checkFailed) return null;
+  return Boolean(gpuInfo && gpuInfo.hasGPU);
+}
+
+/** The Re-check button of direct builds. Windows keeps the last good answer, so there a new scan is asked for. */
+async function recheckDirectGpu() {
+  const button = document.getElementById('direct-gpu-recheck-btn');
+  if (button) button.disabled = true;
+  try {
+    if (homePromptContext.platform === 'win32' && !(lastGpuCheckInfo && lastGpuCheckInfo.probeError)) {
+      await window.electronAPI.recheckSystemCuda().catch((error) => {
+        console.warn('Could not re-check the NVIDIA GPU:', error);
+      });
+    }
+    await checkGPUStatus();
+    await Promise.allSettled([refreshTranscriptionEngineStatus(), refreshAiAddonSettings()]);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 /** Ends when the result of the newest check is shown, also for a caller whose own check was replaced. */
 async function checkGPUStatus() {
   let check = runGpuStatusCheck();
@@ -541,6 +575,7 @@ async function runGpuStatusCheck() {
       ctaState.gpuInfo = {
         hasGPU: Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available),
         gpuName: (systemCuda && systemCuda.driver && systemCuda.driver.gpuName) || null,
+        ...(systemCuda && systemCuda.driver && systemCuda.driver.probeError ? { probeError: systemCuda.driver.probeError } : {}),
       };
       renderStoreGpuStatusPanel(systemCuda, { isRechecking: false });
       return;
@@ -601,7 +636,7 @@ async function runGpuStatusCheck() {
     homePromptContext = {
       platform: ctaState.platform,
       arch,
-      hasNvidiaGpu: Boolean(ctaState.gpuInfo && ctaState.gpuInfo.hasGPU),
+      hasNvidiaGpu: readHasNvidiaGpu(ctaState.gpuInfo, checkFailed),
       cudaInstalled: Boolean(ctaState.cudaInfo && ctaState.cudaInfo.installed),
     };
     lastGpuCheckInfo = ctaState.gpuInfo || lastGpuCheckInfo;
@@ -804,6 +839,8 @@ function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, sy
   if (titleEl) titleEl.textContent = guidance.guidanceTitle || '';
   if (bodyEl) bodyEl.textContent = guidance.guidanceBody || '';
   if (linksEl) renderOfficialGuidanceLinks(linksEl, guidance.links || []);
+  const recheckBtn = document.getElementById('direct-gpu-recheck-btn');
+  if (recheckBtn) recheckBtn.hidden = guidance.canRecheck !== true;
   container.hidden = false;
 
   // Never duplicate diagnostics text in #gpu-row-4 while #direct-gpu-guidance is visible.

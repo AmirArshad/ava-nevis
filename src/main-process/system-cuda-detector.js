@@ -21,6 +21,8 @@ const CUDA_DRIVER_MIN_VERSIONS = Object.freeze({
 
 const SUPPORTED_TOOLKIT_MAJORS = Object.freeze([12, 13]);
 const SUBPROCESS_TIMEOUT_MS = 2500;
+// A GPU that sleeps, or a busy start of Windows, can need more than a few seconds.
+const NVIDIA_SMI_TIMEOUT_MS = 10000;
 const CUDA_REGISTRY_KEY = 'HKLM\\SOFTWARE\\NVIDIA Corporation\\GPU Computing Toolkit\\CUDA';
 
 function parseVersionTuple(raw) {
@@ -345,6 +347,14 @@ function selectPreferredWindowsNvidiaGpu(gpus = []) {
   return best;
 }
 
+/** Why the GPU could not be read, or null when nvidia-smi itself says that there is none. */
+function describeNvidiaSmiFailure(error) {
+  if (/no devices were found/i.test(String((error && error.stdout) || ''))) return null;
+  if (error && error.code === 'ETIMEDOUT') return 'nvidia-smi did not answer in time.';
+  const exitStatus = error && Number.isInteger(error.status) ? ` with code ${error.status}` : '';
+  return `nvidia-smi failed${exitStatus}.`;
+}
+
 function probeWindowsNvidiaDriver({
   platform = process.platform,
   env = process.env,
@@ -389,7 +399,7 @@ function probeWindowsNvidiaDriver({
 
   const execOpts = {
     encoding: 'utf8',
-    timeout: SUBPROCESS_TIMEOUT_MS,
+    timeout: NVIDIA_SMI_TIMEOUT_MS,
     windowsHide: true,
     shell: false,
   };
@@ -401,8 +411,9 @@ function probeWindowsNvidiaDriver({
       ['--query-gpu=name,driver_version', '--format=csv,noheader'],
       execOpts,
     ) || '');
-  } catch (_error) {
-    return empty;
+  } catch (error) {
+    const probeError = describeNvidiaSmiFailure(error);
+    return probeError ? { ...empty, probeError } : empty;
   }
 
   const parsedGpus = parseNvidiaSmiCsvLines(csvOutput);

@@ -28,7 +28,7 @@ const {
   hashFileSha256,
   hashFileSha256Sync,
   verifyLinuxCudaRuntimeIntegrity,
-  detectLinuxNvidiaGpu,
+  readProcNvidiaGpuNames,
   managedLinuxCudaRuntimeExists,
 } = require('../../src/main-process/linux-cuda-runtime-helpers');
 
@@ -290,19 +290,11 @@ test('Linux CUDA probe parser requires a single JSON object and ready invariants
 });
 
 test('Linux NVIDIA detection is distro-neutral and a leftover managed tree is detected without a GPU', () => {
-  assert.equal(detectLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 3060' }).hasGPU, true);
-  assert.equal(detectLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4070 Ti' }).hasGPU, true);
-  assert.equal(detectLinuxNvidiaGpu({ gpuName: 'NVIDIA GeForce RTX 4090' }).hasGPU, true);
-  assert.equal(detectLinuxNvidiaGpu({ gpuNames: [] }).hasGPU, false);
-  const procOnly = detectLinuxNvidiaGpu({
-    fsModule: {
-      readdirSync: () => ['0000:01:00.0'],
-      readFileSync: () => 'Model: \t\t NVIDIA GeForce RTX 3060\nIRQ: 77\n',
-    },
-    execFileSyncFn: () => { throw new Error('nvidia-smi missing'); },
-  });
-  assert.equal(procOnly.hasGPU, true);
-  assert.match(procOnly.gpuName, /RTX 3060/);
+  assert.deepEqual(readProcNvidiaGpuNames({
+    readdirSync: () => ['0000:01:00.0'],
+    readFileSync: () => 'Model: \t\t NVIDIA GeForce RTX 3060\nIRQ: 77\n',
+  }), ['NVIDIA GeForce RTX 3060']);
+  assert.deepEqual(readProcNvidiaGpuNames({ readdirSync: () => { throw new Error('ENOENT'); } }), []);
 
   // H-7: the Linux CUDA surface exists only for a leftover managed CUDA 12 tree.
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-linux-cuda-offer-'));

@@ -20,7 +20,7 @@
 
   function formatDriverComponent(driver) {
     if (!driver || !driver.available) {
-      return { value: 'Not detected', detail: '' };
+      return { value: driver && driver.probeError ? 'Could not check' : 'Not detected', detail: '' };
     }
     const detailParts = [];
     if (driver.driverVersion) {
@@ -131,7 +131,7 @@
       ? data.downloadUrls
       : STORE_NVIDIA_URLS;
     const hasDriver = Boolean(driver.available);
-    const overallStatus = isColdCache
+    const overallStatus = isColdCache || driver.probeError
       ? 'not_checked'
       : String(data.overallStatus || (hasDriver ? 'missing_components' : 'cpu_only'));
     const unsupportedGpu = overallStatus === 'unsupported_gpu'
@@ -451,8 +451,8 @@
   }
 
   function buildStoreGpuStatusViewModel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
-    const errorMessage = typeof recheckError === 'string' ? recheckError.trim() : '';
     const facts = readStoreGpuFacts(systemCuda);
+    const errorMessage = (typeof recheckError === 'string' && recheckError.trim()) || facts.driver.probeError || '';
     const { badgeText, badgeClass } = buildStoreGpuBadge(facts, isRechecking);
 
     const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
@@ -645,6 +645,17 @@
       message: `${featureName} requires CUDA 13 Toolkit${needsCudnn ? ' and cuDNN 9 (for CUDA 13)' : ''}.${cpuNote}`,
       missingComponent: needsCudnn ? 'CUDA 13 Toolkit and cuDNN 9 (for CUDA 13)' : 'CUDA 13 Toolkit',
       links: needsCudnn ? [cuda13Link, cudnnLink] : [cuda13Link],
+    };
+  }
+
+  /** A check that failed is not the same as a computer without an NVIDIA GPU. Returns null for any answer. */
+  function buildUncheckedGpuGuidance(gpuInfo) {
+    if (!gpuInfo || gpuInfo.hasGPU || !gpuInfo.probeError) return null;
+    return {
+      title: 'Could not check the NVIDIA GPU',
+      message: `${gpuInfo.probeError} Select Re-check in Settings > GPU Acceleration.`,
+      missingComponent: null,
+      links: [],
     };
   }
 
@@ -880,12 +891,14 @@
     }
 
     if (platform === 'win32') {
-      const guidance = buildDirectWindowsGpuGuidance(normalizedBackend, { gpuInfo, systemCuda, availability }, driverLink);
+      const guidance = buildUncheckedGpuGuidance(gpuInfo)
+        || buildDirectWindowsGpuGuidance(normalizedBackend, { gpuInfo, systemCuda, availability }, driverLink);
       if (guidance) return guidance;
     }
 
     if (platform === 'linux') {
-      const guidance = buildLinuxGpuGuidance(normalizedBackend, { gpuInfo, availability }, driverLink);
+      const guidance = buildUncheckedGpuGuidance(gpuInfo)
+        || buildLinuxGpuGuidance(normalizedBackend, { gpuInfo, availability }, driverLink);
       if (guidance) return guidance;
     }
 

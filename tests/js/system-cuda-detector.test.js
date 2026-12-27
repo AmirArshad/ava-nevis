@@ -947,8 +947,12 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   assert.equal(service.getCachedCudaStatus(), null);
   scans[0].resolve(result);
   assert.equal(await startup, result);
-  assert.equal(await service.getSystemCudaStatus({ cachedOnly: true }), result);
+  // The Re-check came during the first scan, so it gets one that started after it.
+  await new Promise(setImmediate);
+  assert.equal(scans.length, 2);
+  scans[1].resolve(result);
   assert.equal((await recheck).overallStatus, result.overallStatus);
+  assert.equal(await service.getSystemCudaStatus({ cachedOnly: true }), result);
   assert.equal(service.getCachedCudaStatus().installed, true);
   assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
   assert.deepEqual(await service.getSystemCudaDllDirs('parakeetGpu'), [cuda13.binDir, cudnn9.binDir]);
@@ -956,7 +960,7 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   const failed = service.recheckSystemCuda();
   const transcription = service.resolveCudaStatusForTranscription();
   await Promise.resolve();
-  scans[1].reject(new Error('Probe failed'));
+  scans[2].reject(new Error('Probe failed'));
   await assert.rejects(failed, /Probe failed/);
   assert.equal(await transcription, null);
   assert.equal(service.getCachedCudaStatus({ allowStale: true }), null);
@@ -965,16 +969,16 @@ test('a failed shared Store scan invalidates prior CUDA admission and can recove
   const parakeet = service.getSystemCudaDllDirs('parakeetGpu');
   const admission = service.resolveCudaStatusForTranscription();
   await Promise.resolve();
-  assert.equal(scans.length, 3);
-  scans[2].resolve(detectWindowsSystemCuda({ platform: 'inactive' }));
+  assert.equal(scans.length, 4);
+  scans[3].resolve(detectWindowsSystemCuda({ platform: 'inactive' }));
   assert.deepEqual(await llama, []);
   assert.deepEqual(await parakeet, []);
   assert.equal(await admission, null);
 
   const retry = service.recheckSystemCuda();
   await Promise.resolve();
-  assert.equal(scans.length, 4);
-  scans[3].resolve(result);
+  assert.equal(scans.length, 5);
+  scans[4].resolve(result);
   await retry;
   assert.deepEqual(await service.getSystemCudaDllDirs('llamaCpp'), [cuda12.binDir]);
 });
