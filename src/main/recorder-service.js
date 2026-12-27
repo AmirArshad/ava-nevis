@@ -9,6 +9,7 @@
  * before-quit handler. Handler bodies are moved verbatim; deps are injected.
  */
 
+const { performance } = require('perf_hooks');
 const { createCaptureRecovery } = require('./recorder/capture-recovery');
 const { createQuitDuringRecording } = require('./recorder/quit-during-recording');
 const { createRecorderIpc } = require('./recorder/recorder-ipc');
