@@ -518,7 +518,6 @@ function resolveStopTimeoutAction({ forceKillOnTimeout, errorMessage, timeoutMes
   return {
     timedOut,
     shouldKillProcess: Boolean(timedOut && forceKillOnTimeout && hasRecordingProcess),
-    shouldKeepStopPromise: timedOut,
   };
 }
 

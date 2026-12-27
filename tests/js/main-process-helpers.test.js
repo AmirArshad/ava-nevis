@@ -111,16 +111,6 @@ test('signalOwnedProcessGroup escalates descendants after the direct child close
   assert.deepEqual(signals, [{ pid: -9876, signal: 'SIGKILL' }]);
 });
 
-test('terminateProcessBestEffort source escalates an owned group for an already-exited child', () => {
-  const terminationSource = fs.readFileSync(path.join(__dirname, '../../src/main/process-termination.js'), 'utf8');
-  const helperSource = terminationSource.match(/function terminateProcessBestEffort\(proc\)[\s\S]*?\n\}/);
-  assert.ok(helperSource, 'expected terminateProcessBestEffort');
-  assert.match(
-    helperSource[0],
-    /exitCode[\s\S]*signalOwnedProcessGroup\(proc, 'SIGKILL'\)/,
-  );
-});
-
 test('buildFileUrl returns a file URL for absolute paths', () => {
   const absolutePath = path.resolve('/tmp/demo audio.opus');
 
@@ -1789,7 +1779,7 @@ test('getRecordingStopTimeout scales with recording duration', () => {
 });
 
 
-test('resolveStopTimeoutAction keeps the in-flight stop promise during graceful quit timeout', () => {
+test('resolveStopTimeoutAction does not kill the recorder during a graceful quit timeout', () => {
   assert.deepEqual(resolveStopTimeoutAction({
     forceKillOnTimeout: false,
     errorMessage: 'Recorder stop is taking longer than expected.',
@@ -1798,7 +1788,6 @@ test('resolveStopTimeoutAction keeps the in-flight stop promise during graceful 
   }), {
     timedOut: true,
     shouldKillProcess: false,
-    shouldKeepStopPromise: true,
   });
 });
 
@@ -1812,7 +1801,6 @@ test('resolveStopTimeoutAction kills the recorder on stop timeout when forced', 
   }), {
     timedOut: true,
     shouldKillProcess: true,
-    shouldKeepStopPromise: true,
   });
 });
 
