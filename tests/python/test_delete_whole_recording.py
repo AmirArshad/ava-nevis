@@ -144,14 +144,39 @@ def test_the_texts_of_a_moved_library_go_along_and_come_back(folder, tmp_path, s
     assert contents() == before
 
 
-@pytest.mark.parametrize("stem", [STEM, "my_call"])
-@pytest.mark.parametrize("suffix", [".pcm.tmp", ".temp.wav", "_temp.wav", ".recovering.opus", ".recovering.wav"])
-def test_unfinished_audio_of_the_recorder_does_not_come_back(folder, stem, suffix):
-    manager = library(folder, row(folder, stem), row(folder, OTHER, OTHER_ID))
-    write(folder / f"{stem}{suffix}", b"x" * 100)
+UNFINISHED_AUDIO = [".pcm.tmp", ".temp.wav", "_temp.wav", ".recovering.opus", ".recovering.wav"]
+
+
+@pytest.mark.parametrize("suffix", UNFINISHED_AUDIO)
+def test_unfinished_audio_of_the_recorder_does_not_come_back(folder, suffix):
+    manager = library(folder, row(folder), row(folder, OTHER, OTHER_ID))
+    write(folder / f"{STEM}{suffix}", b"x" * 100)
     assert manager.delete_meeting(ID) is True
     assert scan(folder) == [OTHER_ID]
-    assert not list(folder.glob(f"{stem}*"))
+    assert not list(folder.glob(f"{STEM}*"))
+
+
+@pytest.mark.parametrize("suffix, is_listed", [*((suffix, False) for suffix in UNFINISHED_AUDIO), ("_temp.wav", True)])
+def test_a_file_that_a_person_named_like_unfinished_audio_goes_only_when_the_record_lists_it(folder, suffix, is_listed):
+    """``interview_temp.wav`` beside ``interview.wav`` can be a recording of its own."""
+    other = write(folder / f"interview{suffix}", b"another conversation")
+    mine = row(folder, "interview", suffix=".wav")
+    if is_listed:
+        mine["audioPath"] = str(other)
+    manager = library(folder, mine, row(folder, OTHER, OTHER_ID))
+    token = manager.delete_recording(ID)["token"]
+    assert other.exists() is not is_listed
+    assert manager.delete_recently_deleted([token])["deleted"] == [token]
+    assert is_listed or other.read_bytes() == b"another conversation"
+
+
+def test_a_file_like_unfinished_audio_that_an_older_version_set_aside_is_still_put_back(folder):
+    """What a delete leaves alone must not become something that a scan may remove."""
+    library(folder, row(folder, "interview", suffix=".wav"))
+    left = write(folder / ".interview_temp.wav.deleting.42", b"x" * 100)
+    write(folder / ".library-leftovers-to-keep", b"[]")
+    MeetingManager(str(folder)).scan_and_sync_recordings()
+    assert not left.exists() and (folder / "interview_temp.wav").read_bytes() == b"x" * 100
 
 
 def whole_recording(folder: Path):

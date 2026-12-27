@@ -42,16 +42,21 @@ def _files_by_name(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
     beside = Path(meeting["audioPath"]).parent
     # A path from another system can name no folder here.
     if beside.is_absolute() and beside.is_dir():
+
+    def kind_of(name: str) -> Optional[str]:
+        kind = file_names.kind_by_name(name, stem)
+        return None if kind == "unfinished audio" and not file_names.is_app_stem(stem) else kind
+
         beside = beside.resolve(strict=False)
         if beside.is_relative_to(root):
             folders[beside] = None
     for folder in folders:
         with os.scandir(folder) as entries:
             names = sorted(entry.name for entry in entries
-                           if file_names.kind_by_name(entry.name, stem) and entry.is_file(follow_symlinks=False))
+                           if kind_of(entry.name) and entry.is_file(follow_symlinks=False))
         for name in names:
             if file_names.is_also_named(folder / name, file_names.respell(name, stem)):
-                yield file_names.kind_by_name(name, stem), folder / name
+                yield kind_of(name), folder / name
 
 
 def _files_of_a_moved_library(root: Path, meeting: Dict) -> Iterator[OwnedFile]:
