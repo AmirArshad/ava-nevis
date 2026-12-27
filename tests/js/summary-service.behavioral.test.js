@@ -479,6 +479,26 @@ test('a finished summary waits for a delete that copies between two disks before
   assert.equal(count('update-ai'), 1);
 });
 
+for (const linkedStore of [null, 'link']) {
+  test(`the summary of a recording whose name differs only in case stays${linkedStore ? ' behind a link' : ''}`, async (t) => {
+    let harness;
+    try {
+      harness = createHarness({ linkedStore });
+    } catch (error) {
+      if (error.code === 'EPERM') return t.skip('this account may not make links');
+      throw error;
+    }
+    const folder = harness.recordingsDir;
+    const others = ['Meeting.md', 'Meeting.123-456-7.summary.json', 'Meeting.123-456-7.summary.md'].map((name) => path.join(folder, name));
+    const isOneFile = fs.existsSync(others[0]);
+    others.forEach((file) => fs.writeFileSync(file, 'other'));
+    await harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
+    // Where the disk takes both names for one file, they are old summaries of this recording.
+    assert.deepEqual(others.map((file) => fs.existsSync(file)), [true, !isOneFile, !isOneFile]);
+    return undefined;
+  });
+}
+
 test('successful summary cleanup removes only same-meeting summary sidecars', async () => {
   const outsideDir = makeTempDir('avanevis-summary-outside-');
   const outsidePath = path.join(outsideDir, 'meeting.summary.json');

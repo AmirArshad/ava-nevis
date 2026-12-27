@@ -114,6 +114,19 @@ function isSameMeetingSummarySidecar({ filePath, recordingsDir, transcriptBase }
 }
 
 /**
+ * Whether a name that differs only in case is still this recording's. It is when the disk finds the file under
+ * the recording's own spelling too, and the folder lists no such file. Else it belongs to another recording.
+ */
+async function isSameNameOnDisk({ filePath, transcriptBase, listedNames, fs }) {
+  const stem = pathModule.basename(transcriptBase);
+  const name = pathModule.basename(filePath);
+  if (name.startsWith(stem)) return true;
+  const ownSpelling = `${stem}${name.slice(stem.length)}`;
+  if (!listedNames.has(name) || listedNames.has(ownSpelling)) return false;
+  return fs.promises.lstat(pathModule.join(pathModule.dirname(filePath), ownSpelling)).then(() => true, () => false);
+}
+
+/**
  * @param {object} deps
  * @param {import('electron').App} deps.app
  * @param {typeof import('path')} deps.path
@@ -342,9 +355,10 @@ function createSummaryService(deps) {
               return;
             }
             try {
-              finishPreflight(resolve, JSON.parse(preflightOutput.getStdout()));
+              preflightOutput.assertStdoutWithinLimit();
             } catch (error) {
-              finishPreflight(reject, new Error(`Failed to parse meeting before summary generation: ${error.message}`));
+              finishPreflight(reject, error);
+              return;
             }
             if (code === 0) {
               try {
@@ -1058,9 +1072,11 @@ function createSummaryService(deps) {
                 .filter((filePath) => isSameMeetingSummarySidecar({ filePath, recordingsDir, transcriptBase }))
                 .map((filePath) => path.resolve(String(filePath))),
             );
+            const listedNames = new Set();
             try {
               const entries = await fs.promises.readdir(recordingsDir, { withFileTypes: true });
               for (const entry of entries) {
+                listedNames.add(entry.name);
                 if (!entry.isFile()) {
                   continue;
                 }
@@ -1074,9 +1090,12 @@ function createSummaryService(deps) {
                 console.warn('Could not scan for orphaned summary sidecars:', error.message);
               }
             }
-            await removeSummarySidecarFiles([...sameMeetingCandidates].filter((filePath) => (
-              !keepNames.has(path.basename(filePath).toLowerCase())
-            )));
+            const replaced = [];
+            for (const filePath of sameMeetingCandidates) {
+              if (!keepNames.has(path.basename(filePath).toLowerCase())
+                && await isSameNameOnDisk({ filePath, transcriptBase, listedNames, fs })) replaced.push(filePath);
+            }
+            await removeSummarySidecarFiles(replaced);
 
             try {
               onSummaryCommitted({ meetingId: normalizedMeetingId, meeting: updatedMeeting });
