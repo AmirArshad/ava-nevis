@@ -14,6 +14,7 @@ const {
   extractSummaryRuntimeBuild,
   isSummaryRuntimeRepairRequired,
 } = require('../../main-process/ai-progress-helpers');
+const { withoutHuggingFaceEnv } = require('../../main-process/transcription-runtime-helpers');
 const { signalProcessTree } = require('../../main-process/quit-lifecycle-helpers');
 const { getSummaryRuntimeCudaMajor } = require('../../ai-addon-state');
 const { getSummaryKvCacheType } = require('../../ai-addon/summary-kv-cache');
@@ -443,9 +444,10 @@ function createLlamaServerLifecycle(context) {
       ...runtimeEnv,
       ...(serverToken ? { LLAMA_API_KEY: serverToken } : {}),
     };
+    const ofTheUser = withoutHuggingFaceEnv(baseEnv);
     const combined = platform === 'win32'
-      ? mergeCaseInsensitiveEnv(baseEnv, overrides)
-      : { ...baseEnv, ...overrides };
+      ? mergeCaseInsensitiveEnv(ofTheUser, overrides)
+      : { ...ofTheUser, ...overrides };
     return buildClearedHuggingFaceTokenEnv(combined);
   }
 

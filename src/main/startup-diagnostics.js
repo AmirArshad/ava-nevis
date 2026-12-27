@@ -17,6 +17,7 @@ function createStartupDiagnostics(context) {
     appState,
     pythonConfig,
     buildPythonProcessArgs,
+    buildPythonEnv,
     appendSpawnLogBuffer,
     linuxElectronBootstrap,
     getSafeStorage,
@@ -42,7 +43,7 @@ function createStartupDiagnostics(context) {
    * Helper to run a process with timeout.
    * Returns a promise that resolves with { stdout, stderr, code } or rejects on timeout/error.
    */
-  function runProcessWithTimeout(command, args, timeoutMs = 10000) {
+  function runProcessWithTimeout(command, args, timeoutMs = 10000, options = {}) {
     return new Promise((resolve) => {
       let stdout = '';
       let stderr = '';
@@ -63,7 +64,7 @@ function createStartupDiagnostics(context) {
 
       let proc;
       try {
-        proc = spawn(command, args);
+        proc = spawn(command, args, options);
       } catch (e) {
         clearTimeout(timeout);
         resolve({ stdout: '', stderr: e.message, code: -1, error: e });
@@ -108,7 +109,13 @@ function createStartupDiagnostics(context) {
         };
       }
 
-      const result = await runProcessWithTimeout(pythonPath, buildPythonProcessArgs(['--version']), 10000);
+      const options = {};
+      try {
+        options.env = buildPythonEnv();
+      } catch (error) {
+        console.warn('The Python check runs without the environment of the app:', error);
+      }
+      const result = await runProcessWithTimeout(pythonPath, buildPythonProcessArgs(['--version']), 10000, options);
 
       if (result.timedOut) {
         return {

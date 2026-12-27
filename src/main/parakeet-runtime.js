@@ -16,6 +16,7 @@ const {
   isPathInsideDirectory,
   mergeCaseInsensitiveEnv,
 } = require('../main-process/path-safety-helpers');
+const { withoutHuggingFaceEnv } = require('../main-process/transcription-runtime-helpers');
 const {
   extractPythonExtensionAbiTag,
   findForeignPythonAbiExtensions,
@@ -667,10 +668,10 @@ function buildParakeetChildEnv({
     if (storeMode) {
       winOverrides.AVANEVIS_WINDOWS_STORE_MODE = '1';
     }
-    return mergeCaseInsensitiveEnv(baseEnv, winOverrides);
+    return mergeCaseInsensitiveEnv(withoutHuggingFaceEnv(baseEnv), winOverrides);
   }
   const env = {
-    ...baseEnv,
+    ...withoutHuggingFaceEnv(baseEnv),
     ...commonOverrides,
   };
   delete env.PYTHONHOME;

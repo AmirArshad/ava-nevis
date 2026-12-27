@@ -11,7 +11,7 @@ const {
   isCompatibleQwen3AsrRuntimeId,
   resolveQwen3AsrRuntimeSpec,
 } = require('./qwen3-asr-catalog');
-const { buildClearedHuggingFaceTokenEnv } = require('../main-process-helpers');
+const { buildClearedHuggingFaceTokenEnv, withoutHuggingFaceEnv } = require('../main-process/transcription-runtime-helpers');
 const {
   isPathInsideDirectory,
   resolveExistingRealPath,
@@ -1010,7 +1010,7 @@ async function checkQwen3AsrRuntimeFiles(runtimeDir, runtimeSpec, { fsModule = f
 
 function buildQwen3AsrChildEnv(extra = {}) {
   return buildClearedHuggingFaceTokenEnv({
-    ...process.env,
+    ...withoutHuggingFaceEnv(process.env),
     ...extra,
   });
 }

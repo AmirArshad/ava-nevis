@@ -13,6 +13,8 @@ const path = require('node:path');
 const { makeTempDir } = require('./temp-dir');
 const { downloadHuggingFaceSummaryArtifact } = require('../../src/ai-addon/download-helpers');
 const { createPythonRuntime } = require('../../src/main/python-runtime');
+const { buildQwen3AsrChildEnv } = require('../../src/main/qwen3-asr-runtime');
+const { buildHuggingFaceOfflineEnv } = require('../../src/main-process/transcription-runtime-helpers');
 
 const HUGGING_FACE = {
   HF_TOKEN: 'hf_of_the_user',
@@ -23,7 +25,12 @@ const HUGGING_FACE = {
   HF_HUB_OFFLINE: '1',
   HF_HOME: '/home/me/hub',
   HF_HUB_CACHE: '/home/me/hub-cache',
+  TRANSFORMERS_CACHE: '/home/me/transformers',
+  // Windows takes a name in any case.
+  hf_xet_cache: '/home/me/xet',
 };
+/** The settings of the user that no child may get, whatever the case of the name. */
+const OF_THE_USER = /https:\/\/hub\.example|\/home\/me\/|hf_of_the_user/;
 
 function setEnv(t, values) {
   for (const [name, value] of Object.entries(values)) {
@@ -44,28 +51,53 @@ function spawnEnvs(platform, isPackaged) {
   });
   runtime.spawnTrackedPython(['-V']);
   runtime.spawnTrackedPython(['-V'], { env: { LANG: 'C' } });
-  runtime.spawnTrackedPython(['-V'], { env: { ...process.env }, isolatedPythonPath: true });
   runtime.spawnParakeetPython(['-V'], { runtimeDir: '/runtime' });
+  // What the app itself sets.
+  runtime.spawnTrackedPython(['-V'], { env: { ...buildHuggingFaceOfflineEnv(), hf_home: '/data/hub' } });
   return envs;
+}
+
+/** The value under a name in any case, and that there is only one. */
+function read(env, name) {
+  const names = Object.keys(env).filter((key) => key.toLowerCase() === name.toLowerCase());
+  assert.ok(names.length <= 1, `${name} is there ${names.length} times`);
+  return env[names[0]];
 }
 
 for (const platform of ['win32', 'darwin', 'linux']) {
   for (const isPackaged of [true, false]) {
-    test(`no Python child on ${platform} (${isPackaged ? 'installed' : 'from source'}) gets a token or another encoding`, (t) => {
+    test(`no Python child on ${platform} (${isPackaged ? 'installed' : 'from source'}) gets a Hugging Face setting of the user or another encoding`, (t) => {
       const resources = process.resourcesPath;
       process.resourcesPath = '/app/resources';
       t.after(() => { if (resources === undefined) delete process.resourcesPath; else process.resourcesPath = resources; });
       setEnv(t, { ...HUGGING_FACE, PYTHONIOENCODING: 'latin-1' });
-      for (const env of spawnEnvs(platform, isPackaged)) {
-        assert.equal(JSON.stringify(env).includes('hf_of_the_user'), false);
+      const envs = spawnEnvs(platform, isPackaged);
+      for (const env of envs) {
+        assert.doesNotMatch(JSON.stringify(env), OF_THE_USER);
+        assert.equal(env.HF_HUB_DISABLE_XET, '1');
         assert.equal(env.HF_TOKEN, '');
         // An empty path would make huggingface_hub read the working folder.
         assert.equal(env.HF_TOKEN_PATH, os.devNull);
         assert.equal(env.PYTHONIOENCODING, 'utf-8');
       }
+      const [plain, withLanguage, parakeet, ofTheApp] = envs;
+      for (const env of [plain, withLanguage]) assert.equal(read(env, 'HF_HUB_OFFLINE'), undefined);
+      for (const env of [parakeet, ofTheApp]) {
+        assert.equal(read(env, 'HF_HUB_OFFLINE'), '1');
+        assert.equal(read(env, 'TRANSFORMERS_OFFLINE'), '1');
+      }
+      assert.equal(read(ofTheApp, 'HF_HOME'), '/data/hub');
     });
   }
 }
+
+test('Qwen3-ASR gets no Hugging Face setting of the user', (t) => {
+  setEnv(t, HUGGING_FACE);
+  const env = buildQwen3AsrChildEnv({ HF_HOME: '/data/hub' });
+  assert.doesNotMatch(JSON.stringify(env), OF_THE_USER);
+  assert.equal(env.HF_HOME, '/data/hub');
+  assert.ok(env.PATH || env.Path, 'the rest of the environment stays');
+});
 
 test('real Python exchanges text of any language, whatever encoding the user has set', (t) => {
   setEnv(t, { PYTHONIOENCODING: 'latin-1' });

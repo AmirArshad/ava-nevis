@@ -425,6 +425,9 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qa-warm-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
+  const endpoint = process.env.HF_ENDPOINT;
+  process.env.HF_ENDPOINT = 'https://hub.example';
+  t.after(() => { if (endpoint === undefined) delete process.env.HF_ENDPOINT; else process.env.HF_ENDPOINT = endpoint; });
   let capturedRunnerPayloads = [];
   const h = makeQaHarness({
     tmpDir,
@@ -463,6 +466,8 @@ test('lazy llama-server boots with 127.0.0.1 + LLAMA_API_KEY env, reuses warm se
   assert.ok(!srv.args.some((a) => a.includes('LLAMA_API_KEY') || a.length === 64));
   const token = srv.env.LLAMA_API_KEY;
   assert.match(token, /^[a-f0-9]{64}$/);
+  assert.equal(srv.env.HF_ENDPOINT, undefined);
+  assert.equal(srv.env.HF_HUB_OFFLINE, '1');
   assert.equal(capturedRunnerPayloads[0].executionMode, 'server');
   assert.equal(capturedRunnerPayloads[0].serverUrl, 'http://127.0.0.1:45678');
   assert.equal(capturedRunnerPayloads[0].serverToken, token);

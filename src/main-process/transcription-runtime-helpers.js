@@ -29,6 +29,14 @@ function buildHuggingFaceOfflineEnv(extra = {}) {
 const HUGGING_FACE_ENV_KEY_PATTERN = /^(HF_|HUGGINGFACE_|HUGGING_FACE_|TRANSFORMERS_)/i;
 
 /**
+ * The user's environment for a child, before the app adds its own values. An address, a cache folder or offline
+ * mode of the user would change where a model comes from, or stop its download.
+ */
+function withoutHuggingFaceEnv(env) {
+  return Object.fromEntries(Object.entries(env || {}).filter(([key]) => !HUGGING_FACE_ENV_KEY_PATTERN.test(key)));
+}
+
+/**
  * Clear Hugging Face token discovery for spawned Python children.
  *
  * Important: do NOT set HF_TOKEN_PATH to "". huggingface_hub treats that as
@@ -145,6 +153,7 @@ module.exports = {
   runDiarizationOnlyProcess,
   buildHuggingFaceOfflineEnv,
   HUGGING_FACE_ENV_KEY_PATTERN,
+  withoutHuggingFaceEnv,
   buildClearedHuggingFaceTokenEnv,
   buildDiarizationOutputPath,
 };

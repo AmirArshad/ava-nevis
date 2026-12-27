@@ -199,6 +199,7 @@ const pythonRuntime = createPythonRuntime({ app, spawn, path, fs, dirname: __dir
 const {
   pythonConfig,
   buildPythonProcessArgs,
+  buildPythonEnv,
   spawnTrackedPython,
   spawnParakeetPython,
 } = pythonRuntime;
@@ -469,7 +470,7 @@ const {
   runStartupPythonCheck,
   scheduleDeferredStartupTasks,
 } = createStartupDiagnostics({
-  app, dialog, appState, pythonConfig, buildPythonProcessArgs, appendSpawnLogBuffer, linuxElectronBootstrap,
+  app, dialog, appState, pythonConfig, buildPythonProcessArgs, buildPythonEnv, appendSpawnLogBuffer, linuxElectronBootstrap,
   getSafeStorage, getRecordingsDir, isQuitCommitted, distributionMode, scheduleRetiredWhisperCleanup,
   scheduleRetiredLinuxCudaCleanup, scheduleStaleParakeetStagingCleanup,
   checkDiskSpace: () => checkDiskSpace(),

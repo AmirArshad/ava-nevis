@@ -12,7 +12,8 @@ const { appendCappedSpawnLogBuffer } = require('../../src/main-process/recorder-
 
 let child = null;
 const realSpawn = childProcess.spawn;
-childProcess.spawn = () => child();
+let spawnedWith = null;
+childProcess.spawn = (_command, _args, options) => { spawnedWith = options; return child(); };
 const { createStartupDiagnostics } = require('../../src/main/startup-diagnostics');
 childProcess.spawn = realSpawn;
 
@@ -22,13 +23,13 @@ function started(then = () => {}) {
   return proc;
 }
 
-function startApp(t, { pythonExe = process.execPath } = {}) {
+function startApp(t, { pythonExe = process.execPath, buildPythonEnv = () => ({ OF: 'the app' }) } = {}) {
   for (const method of ['log', 'warn', 'error']) t.mock.method(console, method, () => {});
   const seen = { boxes: [], quits: 0 };
   const diagnostics = createStartupDiagnostics({
     app: { isPackaged: true, quit: () => { seen.quits += 1; } },
     dialog: { showErrorBox: (title, text) => seen.boxes.push(`${title}: ${text}`) },
-    appState: {}, pythonConfig: { pythonExe }, buildPythonProcessArgs: (args) => args,
+    appState: {}, pythonConfig: { pythonExe }, buildPythonEnv, buildPythonProcessArgs: (args) => args,
     appendSpawnLogBuffer: appendCappedSpawnLogBuffer,
   });
   return { ...diagnostics, seen };
@@ -49,6 +50,14 @@ test('a slow first start of Python does not close the app', async (t) => {
 test('a Python that answers lets the app go on', async (t) => {
   child = () => started((proc) => { proc.stdout.emit('data', 'Python 3.14.11\n'); proc.emit('close', 0); });
   const app = startApp(t);
+  assert.equal(await app.runStartupPythonCheck(), true);
+  assert.deepEqual(app.seen, { boxes: [], quits: 0 });
+  assert.deepEqual(spawnedWith.env, { OF: 'the app' });
+});
+
+test('the app goes on when the environment of the Python check cannot be made', async (t) => {
+  child = () => started((proc) => { proc.stdout.emit('data', 'Python 3.14.11\n'); proc.emit('close', 0); });
+  const app = startApp(t, { buildPythonEnv: () => { throw new Error('x'); } });
   assert.equal(await app.runStartupPythonCheck(), true);
   assert.deepEqual(app.seen, { boxes: [], quits: 0 });
 });

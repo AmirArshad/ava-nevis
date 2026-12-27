@@ -18,7 +18,7 @@ const {
   resolveParakeetPythonExecutable,
 } = require('./parakeet-runtime');
 const { mergeCaseInsensitiveEnv } = require('../main-process/path-safety-helpers');
-const { buildClearedHuggingFaceTokenEnv } = require('../main-process/transcription-runtime-helpers');
+const { buildClearedHuggingFaceTokenEnv, withoutHuggingFaceEnv } = require('../main-process/transcription-runtime-helpers');
 
 /**
  * Node reads and writes UTF-8. Python takes the encoding of its pipes from the system or from the user's own
@@ -268,13 +268,13 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
         overrides.PYTHONHOME = undefined;
         overrides.PYTHONUSERBASE = undefined;
       }
-      return mergeCaseInsensitiveEnv(process.env, overrides);
+      return mergeCaseInsensitiveEnv(withoutHuggingFaceEnv(process.env), overrides);
     }
 
     // Caller keys set to `undefined` are explicit unsets and must not inherit
     // from process.env after the merge (Speakrs must not see ambient HF caches).
     const env = {
-      ...process.env,
+      ...withoutHuggingFaceEnv(process.env),
       ...buildClearedHuggingFaceTokenEnv(),
       ...restExtra,
       PYTHONPATH: finalPythonPath,
