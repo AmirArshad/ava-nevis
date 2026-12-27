@@ -140,9 +140,10 @@
     };
   }
 
-  function describeRestored({ title, filesRenamed }) {
+  function describeRestored({ title, filesRenamed, idChanged }) {
     return `${quote(title)} was restored to History.${filesRenamed
-      ? ' Its files were renamed because the original names were already in use.' : ''}`;
+      ? ' Its files were renamed because the original names were already in use.' : ''}${idChanged
+      ? ' Answers in Chat may no longer lead to it.' : ''}`;
   }
 
   const describeFilesLeft = (count) => (count === 1

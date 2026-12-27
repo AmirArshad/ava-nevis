@@ -149,7 +149,7 @@ test('a restore with new file names says so', async () => {
   const page = await open({ entries: [entry('a')] });
   page.main.answers.restore = () => ({ success: true, token: 'a', meetingId: '7', idChanged: true, filesRenamed: true, title: 'Budget' });
   await page.press(page.button('Restore'));
-  assert.deepEqual(page.said(), [['success', '“Budget” was restored to History. Its files were renamed because the original names were already in use.']]);
+  assert.deepEqual(page.said(), [['success', '“Budget” was restored to History. Its files were renamed because the original names were already in use. Answers in Chat may no longer lead to it.']]);
 });
 
 test('the focus goes to the title of the next entry, then of the one before, then to the empty heading', async () => {

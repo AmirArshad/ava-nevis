@@ -125,11 +125,14 @@ test('a citation in Chat says where its recording is', () => {
   assert.equal(helpers.CITATION_SENTENCE, 'This recording is in Recently Deleted. Restore it to open it.');
 });
 
-test('a restore says when files have new names, and nothing about a new ID', () => {
+test('a restore says when files have new names, and when Chat may not find the recording', () => {
   const reply = { success: true, meetingId: '9', idChanged: true, filesRenamed: false, title: 'Budget review' };
-  assert.equal(helpers.describeRestored(reply), '“Budget review” was restored to History.');
-  assert.equal(helpers.describeRestored({ ...reply, filesRenamed: true }),
+  assert.equal(helpers.describeRestored({ ...reply, idChanged: false }), '“Budget review” was restored to History.');
+  assert.equal(helpers.describeRestored({ ...reply, idChanged: false, filesRenamed: true }),
     '“Budget review” was restored to History. Its files were renamed because the original names were already in use.');
+  assert.equal(helpers.describeRestored(reply), '“Budget review” was restored to History. Answers in Chat may no longer lead to it.');
+  assert.equal(helpers.describeRestored({ ...reply, filesRenamed: true }),
+    '“Budget review” was restored to History. Its files were renamed because the original names were already in use. Answers in Chat may no longer lead to it.');
 });
 
 test('a delete says so, or that files are still in use', () => {
