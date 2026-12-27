@@ -924,6 +924,8 @@ class MeetingManager:
             meeting['transcriptionAttemptGuard'] = guard
             meeting['transcriptionStatus'] = 'pending'
             meeting['transcriptionError'] = None
+            # The request is saved now, so the next start may continue it.
+            meeting.pop('transcriptionResumeExcluded', None)
             self._save_meetings_unlocked(meetings)
             return meeting_norm.public_transcription_provenance(meeting)
 

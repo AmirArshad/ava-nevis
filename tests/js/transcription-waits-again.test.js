@@ -4,9 +4,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const Module = require('node:module');
+const path = require('node:path');
 
 const { openLibrary, startRetry, until, skip } = require('./transcription-library-harness');
+const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
 const { createQuitDrain } = require('../../src/main/quit-drain');
 const { createUpdaterWiring } = require('../../src/main/updater-wiring');
 
@@ -126,4 +129,26 @@ test('keeping the app open without a quit under way starts nothing', () => {
   quit.clearQuitCommitted();
   quit.clearQuitCommitted();
   assert.equal(told, 1);
+});
+
+test('a recording whose request could not be saved waits at the next start only after a later request was saved', { skip }, async (t) => {
+  const engine = { started: 0 };
+  const h = await openLibrary(t, { speakerNames: {}, getParakeetStatusForJob: async () => { engine.started += 1; throw new Error('no engine in this test'); } });
+  const file = path.join(h.recordingsDir, 'meetings.json');
+  const write = (change) => fs.writeFileSync(file, JSON.stringify([{ ...h.row(), ...change }]));
+
+  const { request } = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' },
+    { platform: process.platform, arch: process.arch, osRelease: '24.0.0' });
+  const saved = JSON.stringify({ ...request, attemptId: '00000000-0000-4000-8000-000000000002' });
+  // The start leaves a marked recording alone, whatever else is saved about it.
+  await h.manage('stage-transcription-request', 'weekly', '--request-json', saved);
+  write({ transcriptionResumeExcluded: true });
+  assert.deepEqual((await h.service.resumePendingTranscriptions({ reason: 'start' })).skipped.map((item) => item.code), ['PENDING_MEETING_PERSIST_FAILED']);
+  assert.equal(engine.started, 0);
+
+  // The user starts it by hand: the request is saved, and the mark is gone.
+  await h.manage('stage-transcription-request', 'weekly', '--request-json', saved);
+  assert.deepEqual((await h.service.resumePendingTranscriptions({ reason: 'start' })).skipped, []);
+  await until(() => engine.started === 1);
+  await until(() => waiting(h).length === 0);
 });
