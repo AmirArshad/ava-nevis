@@ -55,7 +55,7 @@ from .capture_tracks import (  # noqa: F401 - some names are only imported from 
     _write_float32_chunk,
     frames_without_lost_tail,
 )
-from .compressor import compress_and_report
+from .compressor import compress_and_report, find_decode_fault
 from .constants import (
     DEFAULT_FINALIZATION_CHUNK_FRAMES,
     FINAL_CAPTURE_PCM_NAME,
@@ -392,32 +392,11 @@ def _stream_final_wav_via_ffmpeg(
 
 
 def ffmpeg_can_decode(path: PathLike, ffmpeg_path: str) -> bool:
-    """True when ffmpeg can fully demux/decode ``path`` (ffprobe-free).
-
-    Uses ``-xerror`` so decode errors on truncated/corrupt PCM fail the check
-    even when ffmpeg would otherwise exit 0 after printing stderr diagnostics.
-    """
-    try:
-        result = subprocess.run(
-            [
-                ffmpeg_path,
-                "-v",
-                "error",
-                "-xerror",
-                "-i",
-                str(path),
-                "-f",
-                "null",
-                "-",
-            ],
-            # A shared stdin takes the recorder's commands, and on Windows it can block.
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=600,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0
+    """True when ffmpeg decodes all of ``path`` and names no damage (ffprobe-free)."""
+    fault = find_decode_fault(path, ffmpeg_path)
+    if fault is not None:
+        print(f"{Path(path).name} cannot be decoded in full: {fault[-500:]}", file=sys.stderr)
+    return fault is None
 
 
 def probe_audio_duration_seconds(path: PathLike, ffmpeg_path: str) -> Optional[float]:

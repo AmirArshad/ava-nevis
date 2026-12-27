@@ -197,6 +197,35 @@ def verify_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None
     return _check_recording_integrity(file_path, ffmpeg_path=ffmpeg_path).ok
 
 
+def find_decode_fault(file_path: str | os.PathLike, ffmpeg_path: str) -> str | None:
+    """Decode the whole file. None when it is sound, otherwise what is wrong with it.
+
+    FFmpeg steps over a damaged part and still ends with 0, also with ``-xerror``, so its messages
+    count too. Only its own, marked ``[error]``: the system may write to stderr as well.
+    """
+    try:
+        result = subprocess.run(
+            [
+                str(ffmpeg_path),
+                '-v', 'level+error',
+                '-xerror',
+                '-i', str(file_path),
+                '-f', 'null',
+                '-',
+            ],
+            # A shared stdin takes the recorder's commands, and on Windows it can block.
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=600,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return str(exc) or type(exc).__name__
+    said = (result.stderr or b'').decode('utf-8', errors='replace').strip()
+    if result.returncode != 0 or '[error]' in said or '[fatal]' in said:
+        return said or f"ffmpeg ended with {result.returncode}"
+    return None
+
+
 def _check_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None) -> _IntegrityCheck:
     """Run one integrity check and report whether that call decoded the file."""
     ffprobe_path = resolve_ffprobe_path(ffmpeg_path)
@@ -262,27 +291,9 @@ def _check_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None
         print(f"  Integrity check FAILED: ffprobe and ffmpeg unavailable", file=sys.stderr)
         return _IntegrityCheck(False, False)
 
-    try:
-        result = subprocess.run(
-            [
-                ffmpeg_exe,
-                '-v', 'error',
-                '-xerror',
-                '-i', file_path,
-                '-f', 'null',
-                '-',
-            ],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=600,
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
-        print(f"  Integrity check ERROR: {exc}", file=sys.stderr)
-        return _IntegrityCheck(False, False)
-
-    if result.returncode != 0:
-        detail = (result.stderr or b'').decode('utf-8', errors='replace')
-        print(f"  Integrity check FAILED (ffmpeg decode): {detail}", file=sys.stderr)
+    fault = find_decode_fault(file_path, ffmpeg_exe)
+    if fault is not None:
+        print(f"  Integrity check FAILED (ffmpeg decode): {fault}", file=sys.stderr)
         return _IntegrityCheck(False, False)
 
     print(f"  Integrity check: OK (ffmpeg decode)", file=sys.stderr)

@@ -127,6 +127,18 @@ def test_verify_recording_integrity_falls_back_to_ffmpeg_decode(tmp_path, monkey
     assert '-xerror' in seen['cmd']
 
 
+@pytest.mark.parametrize('said, sound', [
+    (b'', True),
+    (b'ffmpeg: /lib/libx.so.1: no version information available (required by ffmpeg)\n', True),
+    (b'[in#0/ogg @ 0x5d20] [error] CRC mismatch!\n', False),
+])
+def test_a_decode_that_ends_well_counts_only_without_an_error_of_ffmpeg(tmp_path, monkeypatch, said, sound):
+    monkeypatch.setattr(compressor, 'resolve_ffprobe_path', lambda *_a, **_k: None)
+    monkeypatch.setattr(compressor.subprocess, 'run', lambda cmd, **_kwargs: subprocess.CompletedProcess(
+        args=cmd, returncode=0, stdout=b'', stderr=said))
+    assert compressor.verify_recording_integrity(str(tmp_path / 'clip.opus'), ffmpeg_path='ffmpeg') is sound
+
+
 def test_get_file_info_returns_empty_when_ffprobe_is_unavailable(monkeypatch):
     monkeypatch.setattr(compressor.shutil, 'which', lambda _: None)
 
