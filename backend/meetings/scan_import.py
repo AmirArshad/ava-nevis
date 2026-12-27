@@ -620,10 +620,10 @@ def select_scannable_audio_files(recordings_dir: Path) -> List[Path]:
 def select_scannable(audio_files: Iterable[Path]) -> List[Path]:
     """The audio files, one for each name. An ending in capitals counts on every system."""
     preferred_files = {}
-    # Opus first, and of ``.wav`` and ``.WAV`` the usual spelling.
+    # A file with something in it first, then Opus, and of ``.wav`` and ``.WAV`` the usual spelling.
     found = sorted(
         (path for path in audio_files if path.suffix.lower() in SCANNED_SUFFIXES),
-        key=lambda path: (path.suffix.lower() != ".opus", path.suffix != path.suffix.lower(), path.name),
+        key=lambda path: (not path.is_file() or is_empty_file(path), path.suffix.lower() != ".opus", path.suffix != path.suffix.lower(), path.name),
     )
 
     for audio_file in found:

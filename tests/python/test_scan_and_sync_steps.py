@@ -800,3 +800,16 @@ def test_a_listed_file_whose_name_changed_only_in_case_is_not_a_second_recording
     (scan.folder / "between.opus").rename(scan.folder / "foo.opus")
     added = 1 if _disk_tells_case_apart(scan.folder) else 0
     assert _reply(scan, capsys) == {"scanned": 1, "added": added, "skipped": 1 - added, "leftOut": []}
+
+
+@pytest.mark.parametrize("full, empty", [(".WAV", ".wav"), (".Opus", ".opus"), (".WAV", ".opus"), (".Opus", ".wav")])
+@pytest.mark.parametrize("empty_first", [True, False])
+def test_an_empty_file_hides_no_recording_with_the_same_name(scan, full, empty, empty_first):
+    if not _disk_tells_case_apart(scan.folder):
+        pytest.skip("this disk takes the two for one file")
+    for suffix in (empty, full) if empty_first else (full, empty):
+        audio = scan.audio(suffix=suffix)
+        if suffix == empty:
+            audio.write_bytes(b"")
+    scan.run()
+    assert [Path(row["audioPath"]).suffix for row in scan.records()] == [full]
