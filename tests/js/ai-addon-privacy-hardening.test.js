@@ -449,6 +449,7 @@ test('mutating setup, cancel, validate, and remove IPC channels assert trusted r
     'cancel-summary-model-setup',
     'validate-summary-model',
     'remove-summary-model',
+    'set-default-summary-model',
   ];
 
   assert.equal(handlers.has('store-diarization-token'), false);
