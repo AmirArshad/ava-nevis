@@ -275,11 +275,12 @@ test('a GPU that could not be read is never called missing, on any part of the p
     });
     assert.equal(upgrade.parakeetCudaLegacy.blocked, false, 'an unknown GPU does not block the upgrade; main checks it again');
 
-    // The next check finds the GPU. Main kept no answer, so no extra scan is asked for.
+    // The next check finds the GPU. On Windows another part of the app may have scanned since, so a new scan is asked for.
     calls.length = 0;
+    opened.answers.recheckSystemCuda = CUDA;
     opened.answers.checkGPU = { hasGPU: true, gpuName: 'RTX', driverVersion: '590.10' };
     await page.recheckDirectGpu();
-    assert.equal(calls.includes('recheckSystemCuda'), false);
+    assert.deepEqual(calls.filter((name) => /^(recheck|checkGPU)/.test(name)), [answers.getPlatform === 'win32' ? 'recheckSystemCuda' : 'checkGPU']);
     assert.deepEqual(calls.slice(-2), ['engine', 'addons']);
     assert.equal(run('homePromptContext').hasNvidiaGpu, true);
     assert.deepEqual([byId('direct-gpu-guidance').hidden, byId('direct-gpu-recheck-btn').disabled], [true, false]);
@@ -301,16 +302,55 @@ test('a GPU with a name and a driver that could not be read offers Re-check and 
   }
 });
 
-test('Re-check on Windows scans again when the last answer was a good one', async () => {
-  const opened = open({ getArch: 'x64', recheckSystemCuda: new Error('x'), ...win(null, { hasGPU: false }) }, { quiet: false });
-  opened.page.refreshTranscriptionEngineStatus = async () => {};
-  opened.page.refreshAiAddonSettings = async () => { throw new Error('x'); };
-  await opened.page.checkGPUStatus();
-  assert.equal(opened.byId('direct-gpu-recheck-btn').hidden, false, 'also for a computer where no GPU was found');
-  opened.calls.length = 0;
-  await opened.page.recheckDirectGpu();
-  assert.deepEqual(opened.calls.filter((name) => /^(recheck|checkGPU)/.test(name)), ['recheckSystemCuda', 'checkGPU']);
-  assert.equal(opened.byId('direct-gpu-recheck-btn').disabled, false);
+const FAILED = { driver: { available: false, probeError: 'nvidia-smi timed out.' }, backends: {} };
+
+test('Re-check on Windows is one scan, and the whole page shows its result, also when it failed', async () => {
+  for (const [answer, gpu, driver, hasNvidiaGpu] of [
+    [{ ...CUDA, driver: { ...DRIVER, gpuName: 'RTX' } }, 'RTX', '585.10', true],
+    [FAILED, 'Could not check', 'Could not check', null],
+    [new Error('The scan did not end in time.'), 'Could not check', 'Could not check', null],
+  ]) {
+    // Another scan would find something else.
+    const opened = open({ getArch: 'x64', recheckSystemCuda: answer, ...win(null, { hasGPU: false }) }, { quiet: false });
+    opened.page.refreshTranscriptionEngineStatus = async () => {};
+    opened.page.refreshAiAddonSettings = async () => { throw new Error('x'); };
+    await opened.page.checkGPUStatus();
+    assert.equal(opened.byId('direct-gpu-recheck-btn').hidden, false, 'also for a computer where no GPU was found');
+    opened.calls.length = 0;
+    await opened.page.recheckDirectGpu();
+    assert.deepEqual(opened.calls.filter((name) => /^(recheck|check)/.test(name)), ['recheckSystemCuda']);
+    assert.deepEqual([opened.byId('gpu-value-1').textContent, opened.byId('gpu-value-2').textContent], [gpu, driver]);
+    assert.equal(opened.run('homePromptContext').hasNvidiaGpu, hasNvidiaGpu);
+    assert.equal(opened.byId('direct-gpu-recheck-btn').disabled, false);
+  }
+});
+
+test('Re-check in a Store build is one scan, and the panel and what is ready come from its result', async () => {
+  const ready = { ...CUDA, backends: { parakeetGpu: { ready: true } } };
+  for (const [answer, hasNvidiaGpu, cudaInstalled] of [[ready, true, true], [CUDA, true, false], [FAILED, null, false]]) {
+    const { page, calls, run } = open(
+      // A second scan would find a computer that is ready.
+      { getPlatform: 'win32', getArch: 'x64', recheckSystemCuda: answer, checkCUDA: { installed: true, systemCuda: ready } },
+      { isStoreBuild: true },
+    );
+    await page.recheckStoreSystemCuda();
+    assert.deepEqual(calls.filter((name) => /^(recheck|check)/.test(name)), ['recheckSystemCuda']);
+    assert.equal(run('lastStoreSystemCudaStatus'), answer);
+    assert.equal(run('lastCudaCheckInfo').systemCuda, answer);
+    const { hasNvidiaGpu: found, cudaInstalled: installed } = run('homePromptContext');
+    assert.deepEqual([found, installed], [hasNvidiaGpu, cudaInstalled]);
+  }
+});
+
+test('Re-check in the guide is one scan too', async () => {
+  for (const [isStoreBuild, answers] of [[true, { checkCUDA: { installed: true } }], [false, { checkGPU: { hasGPU: true } }]]) {
+    const { page, calls, run } = open({ getPlatform: 'win32', getArch: 'x64', recheckSystemCuda: FAILED, ...answers }, { isStoreBuild });
+    page.renderOnboardingWizardIfOpen = () => {};
+    page.refreshHomeAiAddonPrompt = async () => {};
+    await page.recheckOnboardingSystemCuda();
+    assert.deepEqual(calls.filter((name) => /^(recheck|check)/.test(name)), ['recheckSystemCuda']);
+    assert.equal(run('homePromptContext').hasNvidiaGpu, null);
+  }
 });
 
 test('the Store panel says that the check did not work', () => {

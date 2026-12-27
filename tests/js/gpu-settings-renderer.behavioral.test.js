@@ -139,8 +139,9 @@ function createGpuRendererHarness({
     extractBalancedSource(appSource, 'function renderFailedGpuStatus('),
     extractBalancedSource(appSource, 'function refreshGpuDependentViews('),
     extractBalancedSource(appSource, 'function readHasNvidiaGpu('),
-    extractBalancedSource(appSource, 'async function checkGPUStatus() {'),
-    extractBalancedSource(appSource, 'async function runGpuStatusCheck() {'),
+    extractBalancedSource(appSource, 'function readScannedGpu('),
+    extractBalancedSource(appSource, 'async function checkGPUStatus('),
+    extractBalancedSource(appSource, 'async function runGpuStatusCheck('),
   ].join('\n'), context);
 
   return { elements, state, runCheck: () => context.checkGPUStatus() };

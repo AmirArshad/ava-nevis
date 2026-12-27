@@ -113,6 +113,22 @@ function renderStoreGpuRecheckButton(vm) {
   }
 }
 
+/** The GPU answer inside one system scan of Windows. */
+function readScannedGpu(systemCuda) {
+  const driver = (systemCuda && systemCuda.driver) || {};
+  return {
+    hasGPU: Boolean(driver.available),
+    gpuName: driver.gpuName || null,
+    ...(driver.probeError ? { probeError: driver.probeError } : {}),
+  };
+}
+
+/** The CUDA answer inside one system scan of a Store build, as `check-cuda` gives it. */
+function readScannedCuda(systemCuda) {
+  const parakeet = systemCuda && systemCuda.backends && systemCuda.backends.parakeetGpu;
+  return { installed: Boolean(parakeet && parakeet.ready), systemCuda };
+}
+
 async function recheckStoreSystemCuda() {
   if (isRecheckingSystemCuda || !window.electronAPI || typeof window.electronAPI.recheckSystemCuda !== 'function') {
     return;
@@ -123,15 +139,14 @@ async function recheckStoreSystemCuda() {
   renderStoreGpuStatusPanel(lastStoreSystemCudaStatus, { isRechecking: true });
   try {
     const refreshed = await window.electronAPI.recheckSystemCuda();
-    const cudaInfo = await window.electronAPI.checkCUDA().catch(() => null);
     if (isNewest()) {
       lastStoreSystemCudaStatus = refreshed;
+      lastGpuCheckInfo = readScannedGpu(refreshed);
+      lastCudaCheckInfo = readScannedCuda(refreshed);
       homePromptContext = {
         ...homePromptContext,
-        hasNvidiaGpu: refreshed && refreshed.driver && refreshed.driver.probeError
-          ? null
-          : Boolean(refreshed && refreshed.driver && refreshed.driver.available),
-        cudaInstalled: Boolean(cudaInfo && cudaInfo.installed),
+        hasNvidiaGpu: readHasNvidiaGpu(lastGpuCheckInfo, false),
+        cudaInstalled: lastCudaCheckInfo.installed,
       };
     }
     if (typeof syncActivityPacingState === 'function') {
@@ -521,26 +536,34 @@ function readHasNvidiaGpu(gpuInfo, checkFailed) {
   return Boolean(gpuInfo && gpuInfo.hasGPU);
 }
 
-/** The Re-check button of direct builds. Windows keeps the last good answer, so there a new scan is asked for. */
+/**
+ * The Re-check button of direct builds. Windows keeps the last good answer, so there a new scan is asked for, and
+ * the page shows that one also when it failed.
+ */
 async function recheckDirectGpu() {
   const button = document.getElementById('direct-gpu-recheck-btn');
   if (button) button.disabled = true;
   try {
-    if (homePromptContext.platform === 'win32' && !(lastGpuCheckInfo && lastGpuCheckInfo.probeError)) {
-      await window.electronAPI.recheckSystemCuda().catch((error) => {
+    let scan = null;
+    if (homePromptContext.platform === 'win32') {
+      scan = await window.electronAPI.recheckSystemCuda().catch((error) => {
         console.warn('Could not re-check the NVIDIA GPU:', error);
+        return { driver: { available: false, probeError: (error && error.message) || 'The check did not work.' } };
       });
     }
-    await checkGPUStatus();
+    await checkGPUStatus(scan);
     await Promise.allSettled([refreshTranscriptionEngineStatus(), refreshAiAddonSettings()]);
   } finally {
     if (button) button.disabled = false;
   }
 }
 
-/** Ends when the result of the newest check is shown, also for a caller whose own check was replaced. */
-async function checkGPUStatus() {
-  let check = runGpuStatusCheck();
+/**
+ * Ends when the result of the newest check is shown, also for a caller whose own check was replaced.
+ * `scan` is a system scan of Windows that was just made: the page then shows that one and asks for no other.
+ */
+async function checkGPUStatus(scan = null) {
+  let check = runGpuStatusCheck(scan);
   newestGpuStatusCheck = check;
   await check;
   while (check !== newestGpuStatusCheck) {
@@ -549,7 +572,7 @@ async function checkGPUStatus() {
   }
 }
 
-async function runGpuStatusCheck() {
+async function runGpuStatusCheck(scan) {
   const isNewest = gpuStatusChecks.begin();
   const elements = getGpuStatusElements();
   const { gpuDescription, gpuInfoEl, storeGpuPanel } = elements;
@@ -566,7 +589,7 @@ async function runGpuStatusCheck() {
     ctaState.distributionMode = distributionMode;
 
     if (shouldShowStoreGpuStatusPanel({ platform, distributionMode })) {
-      const cudaInfo = await window.electronAPI.checkCUDA();
+      const cudaInfo = scan ? readScannedCuda(scan) : await window.electronAPI.checkCUDA();
       ctaState.cudaInfo = cudaInfo;
       const systemCuda = (cudaInfo && cudaInfo.systemCuda)
         || (typeof window.electronAPI.recheckSystemCuda === 'function'
@@ -574,11 +597,7 @@ async function runGpuStatusCheck() {
           : null);
       if (!isNewest()) return;
       lastStoreSystemCudaStatus = systemCuda;
-      ctaState.gpuInfo = {
-        hasGPU: Boolean(systemCuda && systemCuda.driver && systemCuda.driver.available),
-        gpuName: (systemCuda && systemCuda.driver && systemCuda.driver.gpuName) || null,
-        ...(systemCuda && systemCuda.driver && systemCuda.driver.probeError ? { probeError: systemCuda.driver.probeError } : {}),
-      };
+      ctaState.gpuInfo = readScannedGpu(systemCuda);
       renderStoreGpuStatusPanel(systemCuda, { isRechecking: false });
       return;
     }
@@ -604,7 +623,7 @@ async function runGpuStatusCheck() {
       // direct builds too. Verified system CUDA 13 is reported when present;
       // otherwise Parakeet GPU and Summaries & Chat offer explicit in-app
       // downloads of their pinned CUDA 13 runtimes.
-      const gpuInfo = await window.electronAPI.checkGPU();
+      const gpuInfo = scan ? { ...readScannedGpu(scan), systemCuda: scan } : await window.electronAPI.checkGPU();
       if (!isNewest()) return;
       ctaState.gpuInfo = gpuInfo;
       renderWindowsGpuStatus(elements, platform, gpuInfo);

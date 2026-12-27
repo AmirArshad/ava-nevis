@@ -392,7 +392,7 @@ async function recheckOnboardingSystemCuda() {
       lastStoreSystemCudaStatus = result;
     }
     if (typeof checkGPUStatus === 'function') {
-      await checkGPUStatus().catch(() => {});
+      await checkGPUStatus(result).catch(() => {});
     }
     if (typeof refreshHomeAiAddonPrompt === 'function') {
       await refreshHomeAiAddonPrompt().catch(() => {});
