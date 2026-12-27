@@ -67,6 +67,10 @@ Each service file wires its service and returns the public functions. The larger
 
 Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combined surface, so channel names and payloads stay pinned across the split.
 
+### What the page may ask of the system
+
+`limitPagePermissions` in `src/main/app-window.js` refuses every permission request and check of the page except two: the microphone without a camera, for the level display before a recording, and writing to the clipboard, for Copy. A new feature of the page that needs another one has to add it there and to `tests/js/page-permissions.test.js`, which runs the real window.
+
 ### Device list freshness
 
 `get-audio-devices` accepts an optional `{ refresh: true }`.

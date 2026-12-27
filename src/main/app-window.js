@@ -9,6 +9,22 @@ const { pathToFileURL } = require('url');
 const { buildMainWindowWebPreferences } = require('../main-process/network-privacy');
 const { buildWindowCloseDialogOptions } = require('./recording-presence-service');
 
+/**
+ * Without a rule Electron allows a page everything it asks for. The page needs the microphone, for the
+ * level display before a recording (Python records), and to write to the clipboard, for Copy.
+ */
+function limitPagePermissions(session) {
+  const isNeeded = (permission, asksForVideo) => (
+    permission === 'clipboard-sanitized-write' || (permission === 'media' && !asksForVideo)
+  );
+  session.setPermissionRequestHandler((_webContents, permission, answer, details) => {
+    answer(isNeeded(permission, Boolean(details?.mediaTypes?.includes('video'))));
+  });
+  session.setPermissionCheckHandler((_webContents, permission, _origin, details) => (
+    isNeeded(permission, details?.mediaType === 'video')
+  ));
+}
+
 function createAppWindow(context) {
   const {
     app,
@@ -46,6 +62,7 @@ function createAppWindow(context) {
       icon: windowIcon || undefined
     });
 
+    limitPagePermissions(appState.mainWindow.webContents.session);
     appState.mainWindow.webContents.setWindowOpenHandler(({ url }) => {
       void openTrustedExternalUrl(url).catch((error) => {
         console.warn(error.message);
