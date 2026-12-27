@@ -157,7 +157,10 @@ test('a scan lets Python finish a cut-off delete first, with the long limit', as
   const library = onDisks(t, true);
   library.addEntries(TOKEN);
   const scan = library.ask('scan-recordings');
-  await settle();
+  for (let turn = 0; turn < 500 && library.runs.length === 0; turn += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await settle();
+  }
   assert.deepEqual(library.commands(), ['settle-recently-deleted']);
   t.mock.timers.tick(5 * 60_000);
   await settle();
@@ -196,6 +199,39 @@ test('no extra run on one disk, or when nothing is in Recently Deleted', async (
     await scan.done;
   }
 });
+
+for (const call of ['readdir', 'stat']) {
+  test(`a drive that does not answer to ${call} holds no scan back, and its late answer starts nothing`, async (t) => {
+    let answer;
+    let asked = false;
+    const silent = new Promise((resolve) => { answer = resolve; });
+    const library = onDisks(t, true, {
+      fs: {
+        ...fs,
+        readdirSync: () => assert.fail('a synchronous read would hold the whole app'),
+        promises: { ...fs.promises, [call]: () => { asked = true; return silent; } },
+      },
+    });
+    library.addEntries(TOKEN);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const scan = library.ask('scan-recordings');
+    for (let turn = 0; turn < 500 && !asked; turn += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await settle();
+    }
+    assert.deepEqual(library.commands(), []);
+    t.mock.timers.tick(10_000);
+    await settle();
+    assert.deepEqual(library.commands(), ['scan']);
+    answer(call === 'readdir' ? [TOKEN] : { dev: 1n });
+    await settle();
+    assert.deepEqual(library.commands(), ['scan']);
+    await library.runs[0].end({ added: 0 });
+    await scan.done;
+    assert.deepEqual(scan.value, { added: 0 });
+    assert.equal(library.gate.getOwner(), 'idle');
+  });
+}
 
 test('a save after Stop also waits while the cut-off delete is settled', async (t) => {
   const library = onDisks(t, true);

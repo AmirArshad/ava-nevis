@@ -23,6 +23,8 @@ const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;
 const RACY_MTIME_WINDOW_MS = 25;
 // How long a scan waits for a delete, a restore or a permanent delete.
 const LIBRARY_WAIT_MS = 15_000;
+// How long a scan waits to hear on which disk the folders are.
+const DISK_ANSWER_MS = 5_000;
 
 /**
  * Meeting-manager IPC client for the AvaNevis main process.
@@ -278,22 +280,24 @@ function createMeetingManagerClient(deps) {
     { code: 'RECORDING_IN_PROGRESS' },
   );
 
-  function hasRecentlyDeleted() {
-    try {
-      return fs.readdirSync(path.join(app.getPath('userData'), 'recently-deleted')).some((name) => name !== 'clock.json');
-    } catch (_) {
-      return false; // Nothing was deleted yet.
-    }
+  /** Whether something lies in Recently Deleted, and the recordings on another disk than that. */
+  async function mayNeedSettling() {
+    const place = (name) => path.join(app.getPath('userData'), name);
+    const names = await fs.promises.readdir(place('recently-deleted'));
+    if (names.every((name) => name === 'clock.json')) return false;
+    const [first, second] = await Promise.all(['recently-deleted', 'recordings']
+      .map((name) => fs.promises.stat(place(name), { bigint: true })));
+    return first.dev !== second.dev;
   }
 
-  async function isOnAnotherDisk() {
-    try {
-      const [first, second] = await Promise.all(['recently-deleted', 'recordings']
-        .map((name) => fs.promises.stat(path.join(app.getPath('userData'), name), { bigint: true })));
-      return first.dev !== second.dev;
-    } catch (_) {
-      return false; // The scan says what is wrong with the folder.
-    }
+  /** The answer of the disk. A network drive that is gone may give none, and then the scan goes on without it. */
+  async function isSettlingNeeded() {
+    let timer;
+    const limit = new Promise((resolve) => { timer = setTimeout(resolve, DISK_ANSWER_MS, false); });
+    // An error means that nothing was deleted yet, or the scan says what is wrong with the folder.
+    const answer = await Promise.race([mayNeedSettling().catch(() => false), limit]);
+    clearTimeout(timer);
+    return answer;
   }
 
   /**
@@ -301,7 +305,7 @@ function createMeetingManagerClient(deps) {
    * two disks large files need longer, and it would begin again each time.
    */
   async function settleBeforeScan() {
-    if (!await isOnAnotherDisk()) return;
+    if (!await isSettlingNeeded()) return;
     try {
       const { code, output } = await runLibraryCommand(['settle-recently-deleted']);
       if (code !== 0) throw new Error(output.getStderr().trim() || `Python ended with ${code}`);
@@ -351,7 +355,7 @@ function createMeetingManagerClient(deps) {
     activeMutations += 1;
     invalidateReadCache();
     try {
-      if (hasRecentlyDeleted()) await settleBeforeScan();
+      await settleBeforeScan();
       const result = await new Promise((resolve, reject) => {
         let settled = false;
         let timedOut = false;
