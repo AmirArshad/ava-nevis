@@ -530,7 +530,7 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
     message.textContent = available ? lines.join(' ')
       : model ? `${model.modelName} is for Chat only on this device. Choose another model for summaries.`
       : 'Your main model isn’t available. Pick another installed model.';
-    const note = available && helpers.getWeakLanguageNote({ model, language, usableModels, defaultModelId: library?.defaultModelId });
+    const note = available ? helpers.getWeakLanguageNote({ model, language, usableModels, defaultModelId: library?.defaultModelId }) : null;
     if (advice) {
       advice.hidden = !note;
       document.getElementById('summary-model-advice-text').textContent = note?.text || '';
