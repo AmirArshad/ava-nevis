@@ -171,6 +171,19 @@ test('M6: deferred startup cleanupStaging skips an active import staging directo
   await fs.mkdir(recordingsDir, { recursive: true });
   const abandonedDir = path.join(recordingsDir, '.audio-import-abandoned-old');
   await fs.mkdir(abandonedDir, { recursive: true });
+  // None of these is a staging folder: they hold recordings, or are not a folder at all.
+  const others = ['recording_x.capture', 'my folder', 'audio-import-notes'].map((name) => path.join(recordingsDir, name, 'mic.pcm'));
+  for (const file of others) {
+    await fs.mkdir(path.dirname(file));
+    await fs.writeFile(file, 'audio');
+  }
+  others.push(path.join(recordingsDir, '.audio-import-note.txt'));
+  await fs.writeFile(others.at(-1), 'a file');
+  const linked = path.join(root, 'elsewhere');
+  await fs.mkdir(linked);
+  await fs.writeFile(path.join(linked, 'kept.wav'), 'audio');
+  await fs.symlink(linked, path.join(recordingsDir, '.audio-import-link'), 'junction');
+  others.push(path.join(recordingsDir, '.audio-import-link', 'kept.wav'));
 
   const source = path.join(root, 'test.wav');
   execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
@@ -210,6 +223,7 @@ test('M6: deferred startup cleanupStaging skips an active import staging directo
   await service.cleanupStaging();
   assert.equal(require('node:fs').existsSync(abandonedDir), false, 'abandoned staging dir must be removed');
   assert.equal(require('node:fs').existsSync(observedStagingPath), true, 'active import staging dir must NOT be deleted');
+  for (const file of others) assert.ok((await fs.stat(file)).size > 0, file);
 
   releaseCommit();
   const res = await importPromise;

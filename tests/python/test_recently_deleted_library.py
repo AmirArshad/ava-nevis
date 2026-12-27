@@ -396,3 +396,16 @@ def test_the_list_command_makes_nothing(tmp_path):
     folder = tmp_path / "library" / "recordings"
     assert command(folder, "list-recently-deleted")["entries"] == []
     assert list(tmp_path.iterdir()) == []
+
+
+def test_an_entry_that_lost_its_record_keeps_its_audio(folder):
+    token = manager_of(folder).delete_recording(ID)["token"]
+    entry = folder.parent / "recently-deleted" / token
+    (entry / "entry.json").unlink()
+    (entry / ".rd.half.tmp").write_bytes(b"{")
+    before = {path.name: path.read_bytes() for path in entry.iterdir() if path.suffix != ".tmp"}
+    assert before
+    for _ in range(2):
+        scan(folder)
+        manager_of(folder).check_recently_deleted()
+    assert {path.name: path.read_bytes() for path in entry.iterdir() if path.suffix != ".tmp"} == before

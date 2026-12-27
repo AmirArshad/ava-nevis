@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from filelock import FileLock, Timeout
 from backend.audio.capture_manifest import CaptureManifestCoordinator
 from backend.audio.capture_recovery import list_interrupted_captures
 from backend.meeting_manager import MeetingManager
-from backend.meetings import scan_import
+from backend.meetings import recently_deleted, scan_import
 from backend.search.history_index import HistoryIndexBusyError, rebuild_history_index
 
 BACKEND = Path(__file__).resolve().parents[2] / 'backend'
@@ -121,6 +122,41 @@ def test_the_library_file_does_not_change_while_another_process_holds_it(tmp_pat
     manager._metadata_file_lock = FileLock(str(manager.metadata_lock_file), timeout=10)
     added = manager.add_meeting(str(audio), str(transcript), 1.0, title='One')
     assert [row['id'] for row in json.loads(library.read_text(encoding='utf-8'))] == [added['id']]
+
+
+@pytest.mark.parametrize('change', ['delete', 'restore', 'permanent delete', 'removal by age', 'AI save'])
+def test_no_change_of_recordings_runs_while_another_process_holds_the_library(tmp_path, change):
+    recordings, kept = tmp_path / 'recordings', tmp_path / 'recently-deleted'
+    manager = MeetingManager(str(recordings))
+    ids = []
+    for name in ('one', 'two'):
+        (recordings / f'{name}.opus').write_bytes(name.encode())
+        (recordings / f'{name}.md').write_text(f'# {name}\n', encoding='utf-8')
+        added = manager.add_meeting(str(recordings / f'{name}.opus'), str(recordings / f'{name}.md'), 1.0, title=name)
+        ids.append(added['id'])
+    # After these looks the next one removes the first recording.
+    day = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    token = recently_deleted.move_recording_to_recently_deleted(manager, kept, ids[0], clock=lambda: day)['token']
+    for days in (6, 12, 18, 24, 30):
+        look = recently_deleted.purge_due_entries(manager, kept, clock=lambda at=day + timedelta(days=days): at)
+        assert look['purged'] == []
+    later = day + timedelta(days=31, hours=1)
+    run = {
+        'delete': lambda: manager.delete_recording(ids[1]),
+        'restore': lambda: manager.restore_recently_deleted(token),
+        'permanent delete': lambda: manager.delete_recently_deleted([token]),
+        'removal by age': lambda: recently_deleted.purge_due_entries(manager, kept, clock=lambda: later),
+        'AI save': lambda: manager.update_meeting_ai(ids[1], summary={'status': 'completed'}),
+    }[change]
+    before = files_in(tmp_path)
+    with other_process(HOLD_LOCK, manager.metadata_lock_file):
+        manager._metadata_file_lock = FileLock(str(manager.metadata_lock_file), timeout=0.2)
+        with pytest.raises(Timeout):
+            run()
+        assert files_in(tmp_path) == before
+    manager._metadata_file_lock = FileLock(str(manager.metadata_lock_file), timeout=10)
+    run()
+    assert files_in(tmp_path) != before, 'without the other process it does its work'
 
 
 def test_one_process_at_a_time_scans_the_library_and_builds_the_index(tmp_path, monkeypatch):

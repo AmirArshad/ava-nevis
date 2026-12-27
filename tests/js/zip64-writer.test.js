@@ -381,3 +381,74 @@ test('finalize rejects with AbortError when signal aborts while waiting for stre
     heldFinalCb();
   }
 });
+
+const LIMIT_32 = 0xffffffffn;
+
+function centralHeader(sizes) {
+  const header = buildCentralDirectoryHeader({
+    nameBuf: Buffer.from('a.md'), method: METHOD_STORE, dosTime: 0, dosDate: 0, crc32: 1,
+    compressedSize: 10n, uncompressedSize: 20n, localHeaderOffset: 30n, ...sizes,
+  });
+  const extra = header.subarray(50);
+  assert.equal(header.readUInt16LE(30), extra.length);
+  if (extra.length > 0) {
+    assert.equal(extra.readUInt16LE(0), 0x0001);
+    assert.equal(extra.readUInt16LE(2), extra.length - 4);
+  }
+  const wide = [];
+  for (let at = 4; at < extra.length; at += 8) wide.push(extra.readBigUInt64LE(at));
+  return { compressed: header.readUInt32LE(20), uncompressed: header.readUInt32LE(24), offset: header.readUInt32LE(42), wide };
+}
+
+test('a small file that lies above 4 GB has only its place in the ZIP64 field', () => {
+  const place = 5n * 1024n ** 3n;
+  assert.deepEqual(centralHeader({ localHeaderOffset: place }), { compressed: 10, uncompressed: 20, offset: 0xffffffff, wide: [place] });
+});
+
+test('each size and place moves to the ZIP64 field at exactly 0xffffffff', () => {
+  for (const [key, field] of [['compressedSize', 'compressed'], ['uncompressedSize', 'uncompressed'], ['localHeaderOffset', 'offset']]) {
+    const below = centralHeader({ [key]: LIMIT_32 - 1n });
+    assert.deepEqual([below[field], below.wide], [0xfffffffe, []], key);
+    for (const value of [LIMIT_32, LIMIT_32 + 1n]) {
+      const header = centralHeader({ [key]: value });
+      assert.deepEqual([header[field], header.wide], [0xffffffff, [value]], `${key} ${value}`);
+    }
+  }
+});
+
+test('the end record names the ZIP64 record from 65,535 files, and for a list or a place from 0xffffffff', () => {
+  const end = (values) => buildZip64EocdBuffers({ entryCount: 1, cdSize: 2n, cdOffset: 3n, zip64EocdOffset: 5n, ...values });
+  for (const [entryCount, short] of [[65_534, 65_534], [65_535, 0xffff], [65_536, 0xffff]]) {
+    const { zip64Eocd, eocd } = end({ entryCount });
+    assert.deepEqual([eocd.readUInt16LE(8), eocd.readUInt16LE(10)], [short, short]);
+    assert.deepEqual([zip64Eocd.readBigUInt64LE(24), zip64Eocd.readBigUInt64LE(32)], [BigInt(entryCount), BigInt(entryCount)]);
+  }
+  for (const [key, at, wideAt] of [['cdSize', 12, 40], ['cdOffset', 16, 48]]) {
+    for (const value of [LIMIT_32 - 1n, LIMIT_32, LIMIT_32 + 1n]) {
+      const { zip64Eocd, eocd } = end({ [key]: value });
+      assert.equal(eocd.readUInt32LE(at), Number(value < LIMIT_32 ? value : LIMIT_32), `${key} ${value}`);
+      assert.equal(zip64Eocd.readBigUInt64LE(wideAt), value);
+    }
+  }
+});
+
+test('the places in an archive that grows past 4 GB are the real ones', async () => {
+  const chunks = [];
+  const output = new Writable({ write(chunk, _encoding, done) { chunks.push(Buffer.from(chunk)); done(); } });
+  const initialOffset = LIMIT_32 - 40n;
+  const writer = createZip64Writer(output, { initialOffset });
+  await writer.addBuffer('a.opus', 'first');
+  await writer.addBuffer('b.opus', 'second');
+  await writer.finalize();
+  const bytes = Buffer.concat(chunks);
+  const at = (signature, from = 0) => bytes.indexOf(Buffer.from(signature, 'latin1'), from);
+  const secondFile = at('PK\x03\x04', 1);
+  const list = at('PK\x01\x02');
+  const second = at('PK\x01\x02', list + 1);
+  assert.equal(bytes.readUInt32LE(list + 42), Number(initialOffset));
+  assert.equal(bytes.readUInt32LE(second + 42), 0xffffffff);
+  assert.equal(bytes.readBigUInt64LE(second + 46 + 'b.opus'.length + 4), initialOffset + BigInt(secondFile));
+  const record = at('PK\x06\x06');
+  assert.equal(bytes.readBigUInt64LE(record + 48), initialOffset + BigInt(list));
+  assert.equal(bytes.readBigUInt64LE(at('PK\x06\x07') + 8), initialOffset + BigInt(record));
+});

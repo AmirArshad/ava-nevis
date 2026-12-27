@@ -622,7 +622,9 @@ def test_two_processes_purge_racing_with_restore(dirs):
     mgr = make_manager(rec, row_a)
     tok = rd.move_recording_to_recently_deleted(mgr, trash, ID_A, clock=make_clock(BASE_TIME))["token"]
 
-    # Prime the 24-hour sighting so the next purge at t2 will remove tok.
+    # One look counts at most a week. The look at t1 is the first after 30 days, so the purge at t2 can remove tok.
+    for days in (6, 12, 18, 24):
+        assert rd.purge_due_entries(mgr, trash, clock=make_clock(BASE_TIME + timedelta(days=days)))["purged"] == []
     t1 = BASE_TIME + timedelta(days=31)
     t2 = t1 + timedelta(hours=25)
     assert rd.purge_due_entries(mgr, trash, clock=make_clock(t1))["purged"] == []

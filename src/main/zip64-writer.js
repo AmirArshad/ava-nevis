@@ -341,6 +341,7 @@ function buildZip64EocdBuffers({
  * @param {number} [options.highWaterMark=65536] - Chunk size for fs.createReadStream.
  * @param {(size: number) => Promise<void>} [options.truncateOutput] - Cuts the output file back to `size`
  *   bytes. The stream has to append. With it, a file that fails in the middle leaves nothing behind.
+ * @param {bigint} [options.initialOffset=0n] - Bytes that are already in the output. For tests above 4 GB.
  */
 function createZip64Writer(outputStream, options = {}) {
   if (!outputStream || typeof outputStream.write !== 'function') {
@@ -352,9 +353,10 @@ function createZip64Writer(outputStream, options = {}) {
     endStream = true,
     highWaterMark = STREAM_HIGH_WATER_MARK,
     truncateOutput = null,
+    initialOffset = 0n,
   } = options;
 
-  let bytesWritten = 0n;
+  let bytesWritten = initialOffset;
   let totalUncompressedBytes = 0n;
   let totalCompressedBytes = 0n;
   let finalized = false;

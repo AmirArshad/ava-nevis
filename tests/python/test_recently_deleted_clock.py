@@ -428,3 +428,36 @@ def test_one_entry_is_judged_alone_exactly_as_among_all_others(monkeypatch):
     copied.clear()
     rd_clock.compute_retention(T0, T0, state, "entry0001")
     assert copied and max(copied) <= 2
+
+
+def test_a_step_back_of_an_hour_when_the_time_is_up_removes_nothing(tmp_path):
+    """Summer time, or a clock that a server corrects, between the two looks that a removal needs."""
+    mgr, _rec, trash, tok = setup_deleted(tmp_path)
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=30))
+    t1 = T0 + timedelta(days=31)
+    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t1))["purged"] == []
+    before = {path.name: path.read_bytes() for path in (trash / tok).iterdir()}
+    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t1 - timedelta(hours=1)))["purged"] == []
+    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t1 - timedelta(minutes=30)))["purged"] == []
+    assert {path.name: path.read_bytes() for path in (trash / tok).iterdir()} == before
+
+
+@pytest.mark.parametrize("library", [None, b"", b"{ not json", b"[{\"id\": \"a\"}, 5]"], ids=["missing", "empty", "damaged", "one bad row"])
+def test_nothing_goes_by_age_while_the_list_is_missing_or_damaged(tmp_path, library):
+    mgr, rec, trash, tok = setup_deleted(tmp_path, with_b=True)
+    look_each_week(mgr, trash, T0, T0 + timedelta(days=30))
+    t1 = T0 + timedelta(days=31)
+    assert rd.purge_due_entries(mgr, trash, clock=clock_at(t1))["purged"] == []
+    whole = (rec / "meetings.json").read_bytes()
+    before = {path.name: path.read_bytes() for path in (trash / tok).iterdir()}
+    if library is None:
+        (rec / "meetings.json").unlink()
+    else:
+        (rec / "meetings.json").write_bytes(library)
+    for hours in (24, 48, 72):
+        look = rd.purge_due_entries(mgr, trash, clock=clock_at(t1 + timedelta(hours=hours)))
+        assert look["purged"] == [] and look["ran"] is False
+    assert {path.name: path.read_bytes() for path in (trash / tok).iterdir()} == before
+    (rec / "meetings.json").write_bytes(whole)
+    looks = [rd.purge_due_entries(mgr, trash, clock=clock_at(t1 + timedelta(hours=hours)))["purged"] for hours in (96, 121)]
+    assert [tok] in looks

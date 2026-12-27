@@ -1126,3 +1126,40 @@ test('a commit names the state the user accepted, and a refusal says in plain wo
   answer = { stdout: '', stderr: 'STALE_TRANSCRIPTION_ATTEMPT', code: 1 };
   await assert.rejects(commit(), { message: 'STALE_TRANSCRIPTION_ATTEMPT' });
 });
+
+test('the fast reading of a recording gives no text of a file outside the folder, of a link or of another kind', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-paths-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir);
+  const put = (...parts) => {
+    const file = path.join(tmpDir, ...parts);
+    fs.writeFileSync(file, 'SECRET');
+    return file;
+  };
+  fs.mkdirSync(path.join(tmpDir, 'recordings-other'));
+  const files = [
+    put('outside.md'), put('recordings-other', 'beside.md'), `${recDir}${path.sep}..${path.sep}outside.md`,
+    put('recordings', 'notes.txt'), put('recordings', 'settings.json'),
+  ];
+  if (process.platform !== 'win32') { // A link to a file needs a special right there.
+    for (const target of ['outside.md', path.join('recordings', 'inside.md')]) {
+      put(target);
+      const link = path.join(recDir, `link${files.length}.md`);
+      fs.symlinkSync(path.join(tmpDir, target), link);
+      files.push(link);
+    }
+  }
+  const good = put('recordings', 'good.md');
+  const rows = [...files, good].map((file, index) => ({
+    id: `m${index}`, title: 'A', date: '2026-01-01T10:00:00', transcriptPath: file, ai: { summary: { status: 'completed', markdownPath: file } },
+  }));
+  fs.writeFileSync(path.join(recDir, 'meetings.json'), JSON.stringify(rows));
+  const client = makeRealDirClient(tmpDir, () => { throw new Error('The fast reading must not start Python'); });
+  for (const [index, file] of files.entries()) {
+    const meeting = await client.getMeeting(`m${index}`);
+    assert.deepEqual([meeting.transcript, meeting.summary], ['', ''], file);
+  }
+  const meeting = await client.getMeeting(`m${files.length}`);
+  assert.deepEqual([meeting.transcript, meeting.summary], ['SECRET', 'SECRET']);
+});
