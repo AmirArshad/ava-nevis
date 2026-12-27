@@ -135,11 +135,6 @@ function createStartExit(context) {
             return { success: false, code, message: refusal };
           });
         recorderState.endedRecordingSave = save;
-        // A quit waits for this one, but not for what comes after it.
-        recorderState.pendingEndedSave = save;
-        void save.then(() => {
-          if (recorderState.pendingEndedSave === save) recorderState.pendingEndedSave = null;
-        });
         startAttempt.startupSettled = true;
         return;
       }

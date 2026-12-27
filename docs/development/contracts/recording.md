@@ -246,6 +246,11 @@ finished while the question was open, "Quit Anyway" is a normal quit, which stop
 The question says what is true at that moment: still recording, saving or discarding, not saved, not fully
 discarded, or not in History. It says that audio is kept only when the recorder's answer does (`audioSafe`).
 
+**A quit waits for History.** Every save of a recording that ended by itself or in a quit is in `pendingHistorySaves`
+until it has its answer, also while a newer recording runs. A quit waits for all of them within the time that a stop
+gets, then asks, and "Quit Anyway" closes the app. The save after a normal Stop, which the page asks for, is not
+among them.
+
 When scan/import creates a meeting without a transcript for a recovered capture, preserve
 the positive finite duration from its matching durable recovery handoff. Check
 the handoff and audio identities across the unlocked scan and metadata commit;

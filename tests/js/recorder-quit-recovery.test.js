@@ -392,6 +392,84 @@ test('"Quit Anyway" closes the app also when History never answers for a recordi
   assert.deepEqual([h.log.at(-1), state(), dialogs.length], ['app.quit', 'idle', 1]);
 });
 
+/** The save of a recording that ended by itself, still without its answer, and a newer recording that runs. */
+async function recordBesideAnOpenSave(t, answers) {
+  const waiting = [];
+  const opened = openQuit(t, {
+    answers, addMeetingToHistory: () => new Promise((resolve, reject) => { waiting.push({ resolve, reject }); }),
+  });
+  const { h } = opened;
+  await h.record({ captureMode: 'desktop-only' });
+  await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12, endReason: 'desktop_lost' });
+  await h.close(0);
+  await h.record();
+  const quits = () => h.log.filter((line) => line === 'app.quit').length;
+  return { ...opened, waiting, quits };
+}
+
+test('a quit waits for the save of an older recording, also after the newer one was discarded', async (t) => {
+  const { h, dialogs, quit, state, waiting, quits } = await recordBesideAnOpenSave(t);
+  assert.equal(state(), 'recording', 'the newer recording is what a quit has to stop');
+  h.cancel();
+  await h.write({ success: true, cancelled: true }, 2);
+  await h.close(0, 2);
+  assert.equal(state(), 'stopping');
+  quit();
+  await flush();
+  assert.equal(quits(), 0);
+  waiting[0].resolve({ id: 'meeting-1' });
+  await flush();
+  assert.deepEqual([quits(), state(), dialogs.length], [1, 'idle', 0]);
+});
+
+test('a quit that saves its own recording waits for the older save too', async (t) => {
+  const { h, dialogs, quit, state, waiting, quits } = await recordBesideAnOpenSave(t);
+  quit();
+  await h.write({ success: true, outputPath: h.audioFile('newer.opus'), duration: 12 }, 2);
+  await h.close(0, 2);
+  assert.deepEqual([waiting.length, state()], [2, 'stopping'], 'a second quit is held while History writes');
+  quit();
+  waiting[1].resolve({ id: 'meeting-2' });
+  await flush();
+  assert.equal(quits(), 0);
+  waiting[0].resolve({ id: 'meeting-1' });
+  await flush();
+  assert.deepEqual([quits(), state(), dialogs.length], [1, 'idle', 0]);
+});
+
+for (const hangs of ['older', 'own']) {
+  test(`"Quit Anyway" closes the app when History never answers for the ${hangs} recording`, async (t) => {
+    const { h, dialogs, quit, state, waiting, quits } = await recordBesideAnOpenSave(t, [1]);
+    quit();
+    await h.write({ success: true, outputPath: h.audioFile('newer.opus'), duration: 12 }, 2);
+    await h.close(0, 2);
+    waiting[hangs === 'own' ? 0 : 1].resolve({ id: 'meeting-2' });
+    await flush();
+    assert.deepEqual([quits(), dialogs.length], [0, 0]);
+    await h.wait(60_000);
+    assert.deepEqual([quits(), state(), dialogs.map(({ title }) => title)], [1, 'idle', ['Recording Not In History Yet']]);
+  });
+
+  test(`an app that is kept open while History is slow with the ${hangs} recording saves each once`, async (t) => {
+    const { h, dialogs, quit, codes, state, waiting, quits } = await recordBesideAnOpenSave(t, [0]);
+    let isDone = false;
+    quit().then(() => { isDone = true; });
+    await h.write({ success: true, outputPath: h.audioFile('newer.opus'), duration: 12 }, 2);
+    await h.close(0, 2);
+    waiting[hangs === 'own' ? 0 : 1].resolve({ id: 'meeting-2' });
+    await flush();
+    await h.wait(60_000);
+    assert.equal(dialogs.length, 1);
+    waiting[hangs === 'own' ? 1 : 0].resolve({ id: 'meeting-1' });
+    await flush();
+    assert.equal(isDone, true);
+    assert.deepEqual([quits(), state(), waiting.length], [0, 'idle', 2]);
+    assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ sessionId }) => sessionId).sort(), [1, 2]);
+    assert.deepEqual(h.payloads('recording-failed'), []);
+    assert.equal(codes().includes('RECORDING_STOP_NO_AUDIO'), false);
+  });
+}
+
 test('a full disk leaves no empty note beside a recording that ended by itself', async (t) => {
   const writeFileSync = (filePath) => {
     fs.writeFileSync(filePath, '');

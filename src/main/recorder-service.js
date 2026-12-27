@@ -143,7 +143,7 @@ function createRecorderState() {
     // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
     quitStopRecoveryPromise: null,
     endedRecordingSave: null, // Of a recording that ended without a stop, until the next start: its save to History, or its failure.
-    pendingEndedSave: null, // The same save to History, only until it has its answer or a new start.
+    pendingHistorySaves: new Set(), // Every save to History that has no answer yet, of older recordings too.
     /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
     activeCaptureDir: null,
     activeTrackRates: null,
@@ -524,11 +524,15 @@ function createRecorderService(deps) {
 
   /** Saves a recording that no stop call delivers. If that fails, the user's choice is kept for the scan. */
   async function persistOrKeepChoice(recordingInfo, texts) {
+    const save = persistRecoveredRecording(recordingInfo, texts);
+    recorderState.pendingHistorySaves.add(save);
     try {
-      return await persistRecoveredRecording(recordingInfo, texts);
+      return await save;
     } catch (error) {
       rememberCapturedChoice(recordingInfo);
       throw error;
+    } finally {
+      recorderState.pendingHistorySaves.delete(save);
     }
   }
 
@@ -565,7 +569,9 @@ function createRecorderService(deps) {
   }
 
   function getQuitInterceptInputs() {
-    const isStopSettling = Boolean(recorderState.settlingStopPromise || recorderState.pendingEndedSave);
+    // Beside a recorder that runs, a save of an older recording does not say what the recorder does.
+    const isStopSettling = !recorderState.pythonProcess
+      && Boolean(recorderState.settlingStopPromise || recorderState.pendingHistorySaves.size > 0);
     return {
       hasRecordingProcess: Boolean(recorderState.pythonProcess) || isStopSettling,
       recordingStartTime: recorderState.recordingStartTime,
@@ -621,6 +627,7 @@ function createRecorderService(deps) {
     cancelRecordingProcess,
     waitForRecordingStop,
     waitForRecordingCancel,
+    withinStopLimit,
   } = createStopCancel({
     getRecordingStopTimeoutMs, monotonicNow, recordingCancelSettleGraceMs, terminateProcessBestEffort, recorderState,
     publishCaptureState, getCaptureState, clearRecordingRuntimeState, resetStopWorkflowState,
@@ -631,7 +638,7 @@ function createRecorderService(deps) {
     app, sendToRenderer, setIsQuitting, getAllowImmediateQuit, setAllowImmediateQuit,
     getQuitWorkflowPromise, setQuitWorkflowPromise, hasInFlightAiWork, drainAiWorkBeforeQuit,
     clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath, notifyWhenAway,
-    waitForRecordingStop, promptForForcedQuit, persistStoppedRecordingForQuit, forceKillRecordingOnShutdown,
+    waitForRecordingStop, withinStopLimit, promptForForcedQuit, persistStoppedRecordingForQuit, forceKillRecordingOnShutdown,
     terminateProcessBestEffort, settleActiveStartupAsCancelled,
   });
 

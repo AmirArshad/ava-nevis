@@ -389,23 +389,27 @@ function createStopCancel(context) {
     return recorderState.recordingCancelPromise;
   }
 
+  /** The answer of `promise`, or an error when it does not come within the time that a stop gets. */
+  async function withinStopLimit(promise, timeoutMessage) {
+    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartedAtMonotonicMs, monotonicNow());
+    let timeoutHandle;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timeoutHandle = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeoutHandle);
+    }
+  }
+
   async function waitForRecordingStop({ forceKillOnTimeout, timeoutMessage }) {
     // A stop that waits for a save to History has no recorder, and must not end a newer one.
     const proc = recorderState.pythonProcess;
-    const stopPromise = stopRecordingProcess();
-    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartedAtMonotonicMs, monotonicNow());
-
-    let timeoutHandle;
-
     try {
-      return await Promise.race([
-        stopPromise,
-        new Promise((_, reject) => {
-          timeoutHandle = setTimeout(() => {
-            reject(new Error(timeoutMessage));
-          }, timeoutMs);
-        }),
-      ]);
+      return await withinStopLimit(stopRecordingProcess(), timeoutMessage);
     } catch (error) {
       const timeoutAction = resolveStopTimeoutAction({
         forceKillOnTimeout,
@@ -426,8 +430,6 @@ function createStopCancel(context) {
       }
 
       throw error;
-    } finally {
-      clearTimeout(timeoutHandle);
     }
   }
 
@@ -498,7 +500,7 @@ function createStopCancel(context) {
     }
   }
 
-  return { stopRecordingProcess, cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel };
+  return { stopRecordingProcess, cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel, withinStopLimit };
 }
 
 module.exports = { createStopCancel };

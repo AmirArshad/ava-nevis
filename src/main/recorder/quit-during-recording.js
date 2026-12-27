@@ -25,6 +25,7 @@ function createQuitDuringRecording(context) {
     markQuitPersistedAudioPath,
     notifyWhenAway,
     waitForRecordingStop,
+    withinStopLimit,
     promptForForcedQuit,
     persistStoppedRecordingForQuit,
     forceKillRecordingOnShutdown,
@@ -38,7 +39,12 @@ function createQuitDuringRecording(context) {
     if (!result?.audioPath || stopped.saved) {
       return;
     }
-    await persistStoppedRecordingForQuit(result);
+    // After a time limit the first save can still run. Then this waits for that one.
+    stopped.save ||= persistStoppedRecordingForQuit(result).finally(() => { stopped.save = null; });
+    await stopped.save;
+    if (stopped.saved) {
+      return;
+    }
     stopped.saved = true;
     markQuitPersistedAudioPath(result.audioPath);
     sendToRenderer('recording-saved-during-quit', {
@@ -49,8 +55,14 @@ function createQuitDuringRecording(context) {
     });
   }
 
-  async function finishQuitAfterRecordingSaved(stopped) {
+  async function saveAllBeforeQuit(stopped) {
     await saveStoppedRecording(stopped, 'Recording saved during quit attempt. Open History to continue.');
+    stopped.waitsForOlderSaves = true;
+    await Promise.all(recorderState.pendingHistorySaves);
+  }
+
+  async function finishQuitAfterRecordingSaved(stopped) {
+    await withinStopLimit(saveAllBeforeQuit(stopped), 'Adding a recording to History is taking longer than expected.');
 
     // Recording quit previously armed allowImmediateQuit and skipped AI drain.
     // Drain in-flight transcription/summary/GPU work before the final quit pass.
@@ -97,10 +109,11 @@ function createQuitDuringRecording(context) {
   }
 
   /** What the question before a forced quit is about. A recorder that is gone neither records nor saves any more. */
-  function describeFailedQuit(quitState, { result, saved }) {
-    if (result?.audioPath && !saved) return 'unsaved';
+  function describeFailedQuit(quitState, { result, saved, waitsForOlderSaves }) {
+    if (waitsForOlderSaves || (result?.audioPath && !saved)) return 'unsaved';
     if (result?.code === 'RECORDING_HISTORY_SAVE_FAILED') return 'unsaved';
-    if (recorderState.pythonProcess || recorderState.pendingEndedSave) return quitState;
+    const isEndedSaveOpen = recorderState.endedRecordingSave && recorderState.pendingHistorySaves.size > 0;
+    if (recorderState.pythonProcess || isEndedSaveOpen) return quitState;
     return quitState === 'cancelling' ? 'notDiscarded' : 'notSaved';
   }
 
@@ -114,6 +127,11 @@ function createQuitDuringRecording(context) {
     });
 
     const recoveryWork = (async () => {
+      if (stopped.waitsForOlderSaves) {
+        // This recording is done. Each older save tells its own end.
+        await Promise.allSettled(recorderState.pendingHistorySaves);
+        return;
+      }
       // It did not stop in time and has not recorded anything, so there is nothing to wait for. The
       // start limit leaves a recorder that is stopping alone, so nothing else would ever end it.
       if (!stopped.result && recorderState.pythonProcess && !recorderState.recordingStartTime) {
@@ -211,7 +229,7 @@ function createQuitDuringRecording(context) {
     // again and strand the app after the dialog closes.
     forceKillRecordingOnShutdown();
     clearRecordingRuntimeState('forced quit');
-    recorderState.pendingEndedSave = null;
+    recorderState.pendingHistorySaves.clear();
     setAllowImmediateQuit(true);
     setIsQuitting(true);
     app.quit();
