@@ -25,8 +25,11 @@ async function serveHttpsLocally(t, handler) {
   });
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   const { port } = server.address();
-  t.mock.method(https, 'get', (url, options, callback) =>
-    http.get(`http://127.0.0.1:${port}/${encodeURIComponent(url)}`, { ...options, agent: false }, callback));
+  // Like https.get(), also without options.
+  t.mock.method(https, 'get', (url, ...rest) => {
+    const callback = rest.pop();
+    return http.get(`http://127.0.0.1:${port}/${encodeURIComponent(url)}`, { ...rest[0], agent: false }, callback);
+  });
   t.after(() => new Promise((resolve) => {
     server.close(resolve);
     server.closeAllConnections();

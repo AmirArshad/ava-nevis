@@ -1149,7 +1149,14 @@ async function downloadFile({
 
       const mkdirSync = bindFsMethod(fsModule, 'mkdirSync');
       if (mkdirSync) {
-        mkdirSync(path.dirname(destinationPath), { recursive: true });
+        try {
+          mkdirSync(path.dirname(destinationPath), { recursive: true });
+        } catch (error) {
+          // Thrown from here it would reach nobody, and the download would wait for ever.
+          response.resume();
+          fail(createFileWriteError(error), { keepPartial: false });
+          return;
+        }
       }
       if (!appendMode) {
         // Synchronously remove any stale partial or symlink before writing new resume metadata
