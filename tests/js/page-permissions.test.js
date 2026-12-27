@@ -15,17 +15,17 @@ test('the page can use the microphone, play audio and copy, and nothing else tha
   const { stdout } = await promisify(execFile)(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true, signal: t.signal });
   const line = stdout.split(/\r?\n/).find((item) => item.startsWith(MARKER));
   assert.ok(line, `no result:\n${stdout}`);
-  const { copy, copied, ...result } = JSON.parse(line.slice(MARKER.length));
-  assert.deepEqual(result, {
+  assert.deepEqual(JSON.parse(line.slice(MARKER.length)), {
     namedMicrophones: true,
     heard: true,
     played: true,
     camera: 'NotAllowedError',
     cameraWithMicrophone: 'NotAllowedError',
-    readClipboard: 'NotAllowedError',
     notifications: 'denied',
-    place: 'denied',
+    geolocation: 'denied',
+    'clipboard-write': 'granted',
+    'clipboard-read': 'denied',
+    asksToCopy: true,
+    asksToReadClipboard: false,
   });
-  if (copy === 'not tried') t.diagnostic('Copy was not tried: the clipboard holds something');
-  else assert.deepEqual([copy, copied], ['allowed', 'copied by the page']);
 });

@@ -2,10 +2,11 @@
 
 /**
  * Opens the real page in the window of src/main/app-window.js, hidden, and tries what the page needs and
- * what it does not need. The microphone is the made-up one of Chromium. Prints one PAGE_PERMISSIONS line.
+ * what it does not need. The microphone is the made-up one of Chromium. The clipboard belongs to the person at
+ * this computer: only the rules for it are asked, and nothing is read or written. Prints one PAGE_PERMISSIONS line.
  */
 
-const { app, BrowserWindow, Menu, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, Menu, dialog, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -61,14 +62,18 @@ const IN_PAGE = `(async (audioUrl) => {
 
   result.camera = await outcome(navigator.mediaDevices.getUserMedia({ video: true }));
   result.cameraWithMicrophone = await outcome(navigator.mediaDevices.getUserMedia({ video: true, audio: true }));
-  result.readClipboard = await outcome(navigator.clipboard.readText());
   result.notifications = await Notification.requestPermission();
-  result.place = (await navigator.permissions.query({ name: 'geolocation' })).state;
+  for (const name of ['geolocation', 'clipboard-write', 'clipboard-read']) {
+    result[name] = (await navigator.permissions.query({ name })).state;
+  }
   return result;
 })`;
 
 async function run() {
   const appState = {};
+  let answerRequest = null;
+  const register = session.defaultSession.setPermissionRequestHandler.bind(session.defaultSession);
+  session.defaultSession.setPermissionRequestHandler = (handler) => { answerRequest = handler; register(handler); };
   createAppWindow({
     app, Menu, dialog, appState,
     BrowserWindow: class extends BrowserWindow { constructor(options) { super({ ...options, show: false }); } },
@@ -77,26 +82,15 @@ async function run() {
   }).createWindow();
   const page = appState.mainWindow.webContents;
   await new Promise((resolve) => { page.once('did-finish-load', resolve); });
-  page.debugger.attach('1.3');
-  // Copy works only in a page that has the focus.
-  await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   const wav = path.join(app.getPath('userData'), 'silence.wav');
   writeWav(wav);
   const result = await page.executeJavaScript(`${IN_PAGE}(${JSON.stringify(pathToFileURL(wav).href)})`, true);
 
-  // Never over something that a person copied.
-  if ((await clipboard.read()).every(({ types }) => types.length === 0)) {
-    result.copy = await page.executeJavaScript("navigator.clipboard.writeText('copied by the page').then(() => 'allowed', (error) => error.name)", true);
-    // The page is told before the text is there.
-    for (let tries = 0; tries < 40 && !result.copied; tries += 1) {
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
-      result.copied = await clipboard.readText();
-    }
-    clipboard.clear();
-  } else {
-    result.copy = 'not tried';
-  }
+  // The rule for a request, asked as Electron asks it.
+  const ask = (permission) => new Promise((resolve) => { answerRequest(page, permission, resolve, {}); });
+  result.asksToCopy = await ask('clipboard-sanitized-write');
+  result.asksToReadClipboard = await ask('clipboard-read');
   return result;
 }
 
