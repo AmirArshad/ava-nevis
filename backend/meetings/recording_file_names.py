@@ -41,7 +41,7 @@ _SIDE_FILES = tuple((kind, re.compile(pattern, re.IGNORECASE)) for kind, pattern
 # After a dot and the stem: what a write that was cut off leaves.
 _UNFINISHED_WRITES = re.compile(
     rf"(?:{_CAPTIONS}|{_SPEAKERS})\.(?:\d+\.\d+|[a-z0-9_]{{8}})\.tmp"
-    rf"|\.md\.[0-9a-f]{{8}}\.tmp"
+    rf"|{_TRANSCRIPT}\.md\.[a-z0-9_]{{8}}\.tmp"
     rf"|{_SUMMARY}(?:\.tmp)?\.(?:\d+\.\d+\.tmp|[a-z0-9_]{{8}}\.tmp|bak)",
     re.IGNORECASE,
 )

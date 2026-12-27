@@ -40,7 +40,7 @@ SIDE_FILES = {
 }
 UNFINISHED_WRITES = [
     ".speakers.json.4242.1766740000000.tmp", f".captions-{ATTEMPT}.json.4242.1766740000000.tmp",
-    ".captions.json.a1b2c3_d.tmp", ".md.0a1b2c3d.tmp", f".{SUMMARY}.summary.md.tmp.4242.20261226100000000000.tmp", f".{SUMMARY}.summary.md.tmp.a1b2c3_d.tmp",
+    ".captions.json.a1b2c3_d.tmp", ".md.0a1b2c3d.tmp", f".transcript-{ATTEMPT}.md.a1b2c3_d.tmp", f".{SUMMARY}.summary.md.tmp.4242.20261226100000000000.tmp", f".{SUMMARY}.summary.md.tmp.a1b2c3_d.tmp",
     ".summary.json.bak",
 ]
 
