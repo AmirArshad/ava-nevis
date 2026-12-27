@@ -1,11 +1,11 @@
 (function initSubtitleExportHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./speaker-label-helpers'));
     return;
   }
 
-  root.subtitleExportHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSubtitleExportHelpers() {
+  root.subtitleExportHelpers = factory(root.speakerLabelHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSubtitleExportHelpers({ normalizeSpeakerName }) {
   const CAPTIONS_SCHEMA_VERSION = 1;
   const TRANSCRIPT_EXPORT_JSON_SCHEMA_VERSION = 1;
   const VALID_EXPORT_FORMATS = Object.freeze(['md', 'txt', 'json', 'srt', 'vtt']);
@@ -138,18 +138,11 @@
     return useVoiceTags ? `<v ${speaker}>${text}` : `${speaker}: ${text}`;
   }
 
-  function normalizeExportSpeakerName(value) {
-    if (typeof value !== 'string') return '';
-    let clean = value.replace(/[\p{C}\p{Zl}\p{Zp}*]/gu, '');
-    while (clean.includes('-->')) clean = clean.replace(/-->/g, '');
-    return Array.from(clean.trim()).slice(0, 64).join('').trim();
-  }
-
   function applySpeakerNamesToCues(cues, names) {
     return (Array.isArray(cues) ? cues : []).map((cue) => {
       if (!cue || typeof cue !== 'object') return cue;
       const name = names && Object.hasOwn(names, cue.speaker) && names[cue.speaker];
-      const safeName = normalizeExportSpeakerName(name);
+      const safeName = typeof name === 'string' ? normalizeSpeakerName(name) : '';
       return safeName ? { ...cue, speaker: safeName } : cue;
     });
   }
@@ -161,7 +154,7 @@
     );
     return String(markdown || '').replace(pattern, (match, prefix, speaker) => {
       const name = names && Object.hasOwn(names, speaker) && names[speaker];
-      const safeName = normalizeExportSpeakerName(name);
+      const safeName = typeof name === 'string' ? normalizeSpeakerName(name) : '';
       return safeName ? `${prefix}**${safeName.replace(/([\\`_{}\[\]<>!#~|])/g, '\\$1')}:**` : match;
     });
   }
@@ -461,7 +454,7 @@
       if (!CANONICAL_SPEAKER_KEY_RE.test(key) || typeof names[key] !== 'string') {
         continue;
       }
-      const clean = normalizeExportSpeakerName(names[key]);
+      const clean = normalizeSpeakerName(names[key]);
       if (clean) {
         normalized[key] = clean;
       }

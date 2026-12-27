@@ -10,6 +10,8 @@ const {
   normalizeSpeakerName,
   diffSpeakerNames,
 } = require('../../src/renderer/speaker-label-helpers');
+const { applySpeakerNamesToMarkdown, serializeCuesToSrt } = require('../../src/renderer/subtitle-export-helpers');
+const { computeSpeakerNamesHash } = require('../../src/main/transcript-hashes');
 
 test('samples preserve speaker appearance and use the first nonempty utterance and its timing', () => {
   const segments = [
@@ -42,8 +44,23 @@ test('names normalize, overlay without mutation, and diff as per-key patches', (
 });
 
 test('normalization removes controls before arrows and limits Unicode code points', () => {
-  assert.equal(normalizeSpeakerName('A-\u0000->B\u2028C\u200dD'), 'ABCD');
+  assert.equal(normalizeSpeakerName('A-\u0000->B\u2028C\u200bD'), 'ABCD');
   assert.equal(normalizeSpeakerName('😀'.repeat(65)), '😀'.repeat(64));
+});
+
+test('names and their hash are the same as in Python', () => {
+  // tests/python/test_meeting_manager.py reads the same list. A stored hash says whether a summary is out of date.
+  for (const { typed, saved, hash } of require('../fixtures/speaker-names.json')) {
+    const names = { 'Speaker 1': normalizeSpeakerName(typed) };
+    assert.deepEqual([names['Speaker 1'], computeSpeakerNamesHash({ 'Speaker 1': typed })], [saved, hash], JSON.stringify(typed));
+    assert.equal(normalizeSpeakerName(saved), saved);
+  }
+});
+
+test('an exported transcript and subtitle hold the name as it is saved', () => {
+  const name = 'علی\u200cرضا';
+  assert.equal(applySpeakerNamesToMarkdown('**Speaker 1:** Hi', { 'Speaker 1': name }), `**${name}:** Hi`);
+  assert.match(serializeCuesToSrt([{ startMs: 0, endMs: 900, speaker: 'Speaker 1', text: 'Hi' }], { speakerNames: { 'Speaker 1': name } }), new RegExp(`^${name}: Hi$`, 'm'));
 });
 
 test('nested timestamp arrows are fully removed from names', () => {

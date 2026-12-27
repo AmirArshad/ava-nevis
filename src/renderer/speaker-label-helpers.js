@@ -11,10 +11,14 @@
     return typeof value === 'string' && SPEAKER_KEY.test(value);
   }
 
+  /**
+   * A speaker name as it is stored, shown and exported, the same as in backend/meetings/speaker_names.py.
+   * Of the invisible characters only U+200C and U+200D stay, and only inside: Persian and joined emoji need them.
+   */
   function normalizeSpeakerName(value) {
-    let clean = String(value == null ? '' : value).replace(/[\p{C}\p{Zl}\p{Zp}*]/gu, '');
+    let clean = String(value == null ? '' : value).replace(/[^\P{C}\u200c\u200d]|[\p{Zl}\p{Zp}*]/gu, '');
     while (clean.includes('-->')) clean = clean.replace(/-->/g, '');
-    return Array.from(clean.trim()).slice(0, 64).join('').trim();
+    return Array.from(clean.replace(/^[\s\u200c\u200d]+/, '')).slice(0, 64).join('').replace(/[\s\u200c\u200d]+$/, '');
   }
 
   function seconds(segment, key) {

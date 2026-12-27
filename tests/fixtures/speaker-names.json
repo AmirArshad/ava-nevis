@@ -1,0 +1,19 @@
+[
+  {"typed": "Alice", "saved": "Alice", "hash": "sha256:c515686141385208ad92cd319b33dccc80470d22d4cbc7a637302a0b10eaf4f6"},
+  {"typed": "  *Alice* -->\n ", "saved": "Alice", "hash": "sha256:c515686141385208ad92cd319b33dccc80470d22d4cbc7a637302a0b10eaf4f6"},
+  {"typed": "Jos\u00e9 \ud83d\ude00!", "saved": "Jos\u00e9 \ud83d\ude00!", "hash": "sha256:4d39e107ff1c97c09707552b2f070ac5d1ae2c7f143c59714195d3e15acf36d3"},
+  {"typed": "A--->->B", "saved": "AB", "hash": "sha256:141a4d022ceb5ba449ca6c2f8d2bb72d2888e93ce09d9b0ae3489bbb87c88563"},
+  {"typed": "A-\u0000->B\u2028C", "saved": "ABC", "hash": "sha256:1687d42f937df8beab1061a2720fa785bdbf4714901a2800b2273e1def364a18"},
+  {"typed": "\u202eMina\u200f", "saved": "Mina", "hash": "sha256:1110b82aa2f9e3da8685322aa5be041a7b7f8ae2e1e40e21ba36bcffecc463c5"},
+  {"typed": "\u0639\u0644\u06cc \u0631\u0636\u0627", "saved": "\u0639\u0644\u06cc \u0631\u0636\u0627", "hash": "sha256:86c3bfec856b0a0073a246e7104f24bac21fcf3643e6f565f87e184ab790dacb"},
+  {"typed": "\"Q\" \\ \u00e9", "saved": "\"Q\" \\ \u00e9", "hash": "sha256:2395d3bd7b2b15ba0fda340a5ac95e3300baac6c0adfae991c4c35288266cc01"},
+  {"typed": "*\n", "saved": "", "hash": ""},
+  {"typed": "\u0639\u0644\u06cc\u200c\u0631\u0636\u0627", "saved": "\u0639\u0644\u06cc\u200c\u0631\u0636\u0627", "hash": "sha256:f0812949b88bacdc1f6aadeedeaa7c638ed1b6058166d199c5cb94bdd581c759"},
+  {"typed": "\ud83d\udc69\u200d\ud83d\udcbb Dev", "saved": "\ud83d\udc69\u200d\ud83d\udcbb Dev", "hash": "sha256:f6bb71bad97c7850b9025a9eae76b44f2bf56d6a5066f3ffdb741e3f5f99e355"},
+  {"typed": "\u200c Mina \u200d\u200c", "saved": "Mina", "hash": "sha256:1110b82aa2f9e3da8685322aa5be041a7b7f8ae2e1e40e21ba36bcffecc463c5"},
+  {"typed": " \u200c\u200d ", "saved": "", "hash": ""},
+  {"typed": "\u200c", "saved": "", "hash": ""},
+  {"typed": "\u0645\u06cc\u200c\u0646\u0627\u200b\u202e", "saved": "\u0645\u06cc\u200c\u0646\u0627", "hash": "sha256:85564381b3204ddffd2526dff8ab8341fceaf6cf8dd652a0ec2553eee7c57b48"},
+  {"typed": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\udc69\u200d\ud83d\udcbb", "saved": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\udc69", "hash": "sha256:458c33b4e2c0e3e931808fef385bf7581b17ca72142ce992400068e5ffda2df4"},
+  {"typed": "A-\u200c->B", "saved": "A-\u200c->B", "hash": "sha256:3c026e72a4e6217e6a9f6552bb7ca73f3e1054a777550193b7d355087880ed36"}
+]

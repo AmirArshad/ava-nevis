@@ -7,6 +7,11 @@ import unicodedata
 
 _SPEAKER_ID = re.compile(r'(?:Speaker (?:[1-9]|[1-9][0-9])|SPEAKER_[0-9]{2})\Z')
 
+# Of the invisible characters only these stay, and only inside: Persian and joined emoji need them.
+_JOINERS = '\u200c\u200d'
+_LEADING = re.compile(rf'\A[\s{_JOINERS}]+')
+_TRAILING = re.compile(rf'[\s{_JOINERS}]+\Z')
+
 
 def normalize_speaker_names(value, *, strict=False):
     if not isinstance(value, dict):
@@ -19,14 +24,15 @@ def normalize_speaker_names(value, *, strict=False):
             if strict:
                 raise ValueError('Invalid speaker name entry')
             continue
+        # The same as normalizeSpeakerName in src/renderer/speaker-label-helpers.js.
         clean = ''.join(
             char for char in name
-            if char != '*' and not unicodedata.category(char).startswith('C')
-            and unicodedata.category(char) not in ('Zl', 'Zp')
+            if char in _JOINERS or (char != '*' and not unicodedata.category(char).startswith('C')
+                                    and unicodedata.category(char) not in ('Zl', 'Zp'))
         )
         while '-->' in clean:
             clean = clean.replace('-->', '')
-        clean = clean.strip()[:64].strip()
+        clean = _TRAILING.sub('', _LEADING.sub('', clean)[:64])
         result[key] = clean
     return result
 

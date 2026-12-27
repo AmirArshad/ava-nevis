@@ -2765,6 +2765,17 @@ def test_speaker_name_attempt_guard_rejects_identical_retranscription(tmp_path):
     assert updated['ai']['diarization']['speakerNames']['Speaker 1'] == 'Bob'
 
 
+def test_speaker_names_and_their_hash_are_the_same_as_in_javascript():
+    """tests/js/speaker-label-helpers.test.js reads the same list. A stored hash says whether a summary is out of date."""
+    from backend.meetings.speaker_names import normalize_speaker_names, speaker_names_hash
+
+    cases = json.loads((Path(__file__).resolve().parents[1] / 'fixtures' / 'speaker-names.json').read_text(encoding='utf-8'))
+    for case in cases:
+        names = normalize_speaker_names({'Speaker 1': case['typed']}, strict=True)
+        assert (names['Speaker 1'], speaker_names_hash(names)) == (case['saved'], case['hash']), ascii(case['typed'])
+        assert normalize_speaker_names(names) == names
+
+
 def test_speaker_names_strip_nested_arrows():
     from backend.meetings.speaker_names import normalize_speaker_names
 
