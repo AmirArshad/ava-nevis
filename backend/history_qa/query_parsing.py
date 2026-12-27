@@ -618,6 +618,10 @@ def parse_temporal_constraints(
             (re.compile(r"\bthis\s+week\b", re.IGNORECASE), "this_week"),
             (re.compile(r"\b(?:past\s+week|last\s+7\s+days|past\s+7\s+days)\b", re.IGNORECASE), "past_7d"),
             (re.compile(r"\blast\s+week\b", re.IGNORECASE), "last_week"),
+            (re.compile(r"\bthis\s+month\b", re.IGNORECASE), "this_month"),
+            (re.compile(r"\blast\s+month\b", re.IGNORECASE), "last_month"),
+            (re.compile(r"\bthis\s+year\b", re.IGNORECASE), "this_year"),
+            (re.compile(r"\blast\s+year\b", re.IGNORECASE), "last_year"),
             (_LATEST_RECORDING_RE, "latest"),
             (_LATEST_RE, "recent"),
             (re.compile(r"\brecent(?:ly)?\b", re.IGNORECASE), "recent"),
@@ -648,6 +652,20 @@ def parse_temporal_constraints(
                 prev_sun = today - timedelta(days=today.weekday() + 1)
                 date_from = prev_mon.isoformat()
                 date_to = prev_sun.isoformat()
+                detected_label = f"{date_from} – {date_to}"
+            elif kind in ("this_month", "this_year"):
+                first = today.replace(day=1) if kind == "this_month" else date(today.year, 1, 1)
+                date_from = first.isoformat()
+                date_to = today.isoformat()
+                detected_label = f"{date_from} – {date_to}"
+            elif kind == "last_month":
+                last_day = today.replace(day=1) - timedelta(days=1)
+                date_from = last_day.replace(day=1).isoformat()
+                date_to = last_day.isoformat()
+                detected_label = f"{date_from} – {date_to}"
+            elif kind == "last_year":
+                date_from = date(today.year - 1, 1, 1).isoformat()
+                date_to = date(today.year - 1, 12, 31).isoformat()
                 detected_label = f"{date_from} – {date_to}"
             elif kind == "latest":
                 latest_noun = m["noun"]

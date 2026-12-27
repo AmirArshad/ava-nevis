@@ -76,6 +76,32 @@ def test_a_weekday_range_early_in_the_week():
         assert (result["dateFrom"], result["dateTo"]) == (first, last)
 
 
+@pytest.mark.parametrize(("words", "today", "first", "last"), [
+    ("this month", TODAY, "2026-09-01", "2026-09-16"),
+    ("Last  Month", TODAY, "2026-08-01", "2026-08-31"),
+    ("this year", TODAY, "2026-01-01", "2026-09-16"),
+    ("last year", TODAY, "2025-01-01", "2025-12-31"),
+    ("last month", date(2026, 1, 2), "2025-12-01", "2025-12-31"),
+    ("this month", date(2026, 1, 1), "2026-01-01", "2026-01-01"),
+    ("last month", date(2028, 3, 31), "2028-02-01", "2028-02-29"),
+    ("last year", date(2028, 2, 29), "2027-01-01", "2027-12-31"),
+])
+def test_a_month_or_a_year_by_its_place(words, today, first, last):
+    result = _parse(f"What did we decide {words}?", now=today)
+    assert (result["dateFrom"], result["dateTo"], result["detectedLabel"]) == (first, last, f"{first} – {last}")
+    assert result["strippedQuestion"].split()[:4] == ["What", "did", "we", "decide"]
+    assert not {"month", "year"} & set(result["strippedQuestion"].casefold().replace("?", "").split())
+
+
+def test_a_question_about_last_month_reads_that_month(tmp_path):
+    library = _library(tmp_path, [
+        ("new1", "2026-09-15T09:00:00", _said("Cranes."), {}), ("new2", "2026-09-14T09:00:00", _said("Cranes."), {}),
+        ("new3", "2026-09-12T09:00:00", _said("Cranes."), {}), ("august", "2026-08-20T09:00:00", _said("Pilings."), {}),
+    ])
+    found, _, result = _ask(library, "What did we decide last month?")
+    assert (found, result["detectedDateFilter"]) == (["august"], "2026-08-01 – 2026-08-31")
+
+
 def test_a_range_without_a_year_is_the_newest_one_with_recordings():
     question = "Decisions from 28 December to 3 January"
     assert _parse(question, ["2024-12-30", "2023-12-30"])["dateFrom"] == "2024-12-28"
