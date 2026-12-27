@@ -54,9 +54,36 @@ function lines(value) {
   return value.trim().split(/\r?\n/);
 }
 
-test('every job has a timeout so a hang cannot hold the branch queue', () => {
-  // Branch pushes are never cancelled by newer ones (see concurrency in ci.yml), so without a
-  // limit one hung job blocks every later run for GitHub's six-hour default.
+/** The value of a workflow text with `${{ }}` parts, for the few operators and names that ci.yml uses there. */
+function evaluateWorkflowText(text, github) {
+  return text.replace(/\$\{\{(.*?)\}\}/g, (_match, expression) => (
+    String(new Function('github', `return (${expression});`)(github))
+  ));
+}
+
+test('no push replaces another one that waits, and a newer push to a pull request does replace the older', () => {
+  const run = (event_name, ref, sha) => {
+    const github = { workflow: ci.name, event_name, ref, sha };
+    return {
+      group: evaluateWorkflowText(ci.concurrency.group, github),
+      cancels: evaluateWorkflowText(ci.concurrency['cancel-in-progress'], github),
+    };
+  };
+  const branch = 'refs/heads/release/1.0';
+  // GitHub keeps one waiting run in a group: a third push would drop the second before it starts.
+  const pushes = ['a1', 'b2', 'c3'].map((sha) => run('push', branch, sha));
+  assert.equal(new Set(pushes.map((entry) => entry.group)).size, 3);
+  assert.notEqual(run('workflow_dispatch', branch, 'a1').group, pushes[0].group, 'a manual run is no push');
+  assert.notEqual(run('push', 'refs/heads/master', 'a1').group, pushes[0].group, 'the same commit on two branches');
+  assert.equal(pushes[0].cancels, 'false');
+
+  const older = run('pull_request', 'refs/pull/7/merge', 'd4');
+  assert.deepEqual(run('pull_request', 'refs/pull/7/merge', 'e5'), older);
+  assert.equal(older.cancels, 'true');
+  assert.notEqual(run('pull_request', 'refs/pull/8/merge', 'd4').group, older.group);
+});
+
+test('every job has a timeout so a hang ends long before the six-hour default', () => {
   for (const [name, workflow] of Object.entries({ ci, release })) {
     for (const [id, job] of Object.entries(workflow.jobs)) {
       if (job.uses) continue; // Reusable workflow calls set limits in the called workflow.

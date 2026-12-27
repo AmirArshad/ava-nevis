@@ -24,10 +24,10 @@ env:
   ORT_DISABLE_TELEMETRY: '1'
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  # Cancel superseded PR runs (PR diffs always span base..HEAD), but let branch
-  # push runs finish so a later docs/non-packaging commit cannot cancel an
-  # in-progress code or packaging push and bypass its checks.
+  # Every branch push has a group of its own. GitHub keeps only one waiting run in a group, so with
+  # one group per branch a documentation push could replace a waiting code push, which then never ran.
+  # A pull request keeps one group: its diff always spans base..HEAD, so the newest run covers all.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.event_name != 'pull_request' && github.sha || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
