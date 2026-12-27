@@ -5,6 +5,8 @@ let activeRecordingTranscriptionSelection = null;
 let activeRecordingAudioOnly = false;
 let parakeetPreRecordModalOpen = false;
 let parakeetPreRecordCheckInFlight = false;
+/** From the first check of a start until it leaves idle or is given up. Another question would come over its own. */
+let startQuestionsOpen = false;
 /** Bumped to invalidate an in-flight startRecording() when Discard wins during starting/countdown. */
 let startRecordingEpoch = 0;
 /** Set when the user confirms Discard during starting/countdown/preflight. */
@@ -21,6 +23,8 @@ const DISCARDED = 'Recording discarded. Nothing was saved.';
 const COUNTDOWN_SECONDS = 3;
 /** The start, by startRecordingEpoch, whose recorder has lost its only source. Main saves it, and nothing is recorded. */
 let captureEndedEpoch = null;
+/** The session that lost its only source before main answered its start. */
+let sessionLostBeforeStarted = null;
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
 
@@ -201,71 +205,77 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   const readSources = () => ({ includeMic, includeDesktop, micId: micSelect.value, desktopId: desktopSelect.value });
   if (!validateStartSources(readSources())) return;
 
-  // Check the chosen engine before leaving idle. If it is not ready,
-  // offer Settings setup or recording audio only without auto-downloading.
-  let currentParakeetStatus = getParakeetRecordStatus();
-  if (
-    (!currentParakeetStatus || !currentParakeetStatus.status || currentParakeetStatus.status === 'unknown')
-    && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
-  ) {
-    parakeetPreRecordCheckInFlight = true;
-    try {
-      // A failed or slow check leaves the status unknown and never blocks recording.
-      const isQwen = normalizeActiveEngine(transcriptionEnginePreferences.activeEngine) === ENGINE_QWEN3_ASR;
-      const fetched = await readPreRecordParakeetStatus(() => (isQwen
-        ? refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null })
-        : window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
-      ));
-      if (fetched) {
-        if (!isQwen) parakeetEngineStatus = fetched;
-        if (typeof updateHomeAiAddonCTA === 'function') {
-          updateHomeAiAddonCTA(aiAddonStatusSnapshot);
-        }
-        if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
-          refreshCurrentMeetingAudioOnlyUI();
-        }
-      }
-    } finally {
-      parakeetPreRecordCheckInFlight = false;
-    }
-    if (recordingState !== 'idle') {
-      return;
-    }
-    currentParakeetStatus = getParakeetRecordStatus();
-  }
-
   let recordAudioOnly = false;
-  /** What had the focus before the question about the engine. */
-  let startControl = null;
-  if (
-    typeof shouldShowPreRecordParakeetPrompt === 'function'
-    && shouldShowPreRecordParakeetPrompt(currentParakeetStatus)
-  ) {
-    startControl = document.activeElement;
-    const { decision, focusRepair, engine } = await promptParakeetBeforeRecording(currentParakeetStatus);
-    if (decision === 'setup') {
-      openSettingsAtTranscription({ focusRepair, engine });
-      return;
+  startQuestionsOpen = true;
+  try {
+    // Check the chosen engine before leaving idle. If it is not ready,
+    // offer Settings setup or recording audio only without auto-downloading.
+    let currentParakeetStatus = getParakeetRecordStatus();
+    if (
+      (!currentParakeetStatus || !currentParakeetStatus.status || currentParakeetStatus.status === 'unknown')
+      && typeof window.electronAPI?.getTranscriptionEngineStatus === 'function'
+    ) {
+      parakeetPreRecordCheckInFlight = true;
+      try {
+        // A failed or slow check leaves the status unknown and never blocks recording.
+        const isQwen = normalizeActiveEngine(transcriptionEnginePreferences.activeEngine) === ENGINE_QWEN3_ASR;
+        const fetched = await readPreRecordParakeetStatus(() => (isQwen
+          ? refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null })
+          : window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
+        ));
+        if (fetched) {
+          if (!isQwen) parakeetEngineStatus = fetched;
+          if (typeof updateHomeAiAddonCTA === 'function') {
+            updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+          }
+          if (typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
+            refreshCurrentMeetingAudioOnlyUI();
+          }
+        }
+      } finally {
+        parakeetPreRecordCheckInFlight = false;
+      }
+      if (recordingState !== 'idle') {
+        return;
+      }
+      currentParakeetStatus = getParakeetRecordStatus();
     }
-    if (decision !== 'record-audio-only' || recordingState !== 'idle') {
-      return;
+
+    /** What had the focus before the question about the engine. */
+    let startControl = null;
+    if (
+      typeof shouldShowPreRecordParakeetPrompt === 'function'
+      && shouldShowPreRecordParakeetPrompt(currentParakeetStatus)
+    ) {
+      startControl = document.activeElement;
+      const { decision, focusRepair, engine } = await promptParakeetBeforeRecording(currentParakeetStatus);
+      if (decision === 'setup') {
+        openSettingsAtTranscription({ focusRepair, engine });
+        return;
+      }
+      if (decision !== 'record-audio-only' || recordingState !== 'idle') {
+        return;
+      }
+      recordAudioOnly = true;
     }
-    recordAudioOnly = true;
+
+    // The last question. Nothing of the start has begun before its answer.
+    if (!hasSeenRecordingReminder() && !await askRecordingReminder(startControl)) return;
+
+    // The lists could be changed while the start waited for a check or an answer.
+    if (!validateStartSources(readSources())) return;
+
+    activeCaptureMode = captureMode;
+    activeRecordingTag = selectedRecordingTag;
+    activeRecordingAudioOnly = recordAudioOnly;
+
+    // Transition synchronously out of 'idle' before any await (including stopping
+    // Test mic) so double-clicks or concurrent Test mic starts cannot re-enter.
+    setRecordingState('starting');
+  } finally {
+    startQuestionsOpen = false;
+    askWaitingRecoveryQuestion();
   }
-
-  // The last question. Nothing of the start has begun before its answer.
-  if (!hasSeenRecordingReminder() && !await askRecordingReminder(startControl)) return;
-
-  // The lists could be changed while the start waited for a check or an answer.
-  if (!validateStartSources(readSources())) return;
-
-  activeCaptureMode = captureMode;
-  activeRecordingTag = selectedRecordingTag;
-  activeRecordingAudioOnly = recordAudioOnly;
-
-  // Transition synchronously out of 'idle' before any await (including stopping
-  // Test mic) so double-clicks or concurrent Test mic starts cannot re-enter.
-  setRecordingState('starting');
 
   const startAttempt = createStartAttempt();
   const { isCurrentStartAttempt, startWasDiscarded, setIdleIfCurrentStart } = startAttempt;
@@ -336,6 +346,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       // Start countdown in parallel with backend initialization
       // A failed attempt named its session. This attempt gets a new one in main.
       activeRecordingSessionId = null;
+      sessionLostBeforeStarted = null;
       resetActiveRecordingMuteState();
       setRecordingState('countdown');
 
@@ -549,11 +560,17 @@ function showRecordingStarted(recordingResult, captureMode) {
     activeDesktopDegraded = true;
     activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
   }
+  const hasEnded = sessionLostBeforeStarted !== null && sessionLostBeforeStarted === recordingResult.sessionId;
+  if (hasEnded) captureEndedEpoch = startRecordingEpoch;
   setRecordingState('recording');
 
   // Update UI
-  startTimer();
-  audioVisualizer.start(captureMode);
+  if (hasEnded) {
+    showSourceLost();
+  } else {
+    startTimer();
+    audioVisualizer.start(captureMode);
+  }
   syncSourceMuteControlsUI();
 
   // Clear previous session meeting pointer; Activity shows queue rows.
@@ -769,7 +786,12 @@ function showCaptureEnded() {
   syncSourceMuteControlsUI();
   updateRecordingPresenceUI();
   renderActivityList();
-  statusText.textContent = 'Desktop audio was lost. Saving the recording…';
+  updateButtonUI();
+}
+
+function showSourceLost() {
+  recordingEndReason = { epoch: startRecordingEpoch, code: 'DESKTOP_ONLY_SOURCE_LOST' };
+  showCaptureEnded();
 }
 
 /** True while the page still waits for the end of a recording that records nothing any more. */
@@ -1301,8 +1323,10 @@ function setupCaptureEvents() {
         setPausedWarning(true);
       }
     } else if (warning.code === 'DESKTOP_ONLY_SOURCE_LOST' && recordingState === 'recording') {
-      recordingEndReason = { epoch: startRecordingEpoch, code: warning.code };
-      showCaptureEnded();
+      showSourceLost();
+    } else if (warning.code === 'DESKTOP_ONLY_SOURCE_LOST' && recordingState === 'countdown') {
+      // Main sends it at once, and its answer to the start can come after it.
+      sessionLostBeforeStarted = warning.sessionId ?? null;
     } else if (warning.level !== 'error' && (recordingState === 'initializing' || recordingState === 'countdown')) {
       // An error is told by the failed start itself, in plain words.
       statusText.textContent = window.recordingOutcomeHelpers.describeRecordingWarning(warning, LATE_DESKTOP_FAILURE_WARNING_CODES);

@@ -277,3 +277,67 @@ test('the checks before a recording name what will be recorded, can stop it, and
     assert.deepEqual([said.alerts, said.asks, said.opened], [alerts, asks, opened], name);
   }
 });
+
+const LOST = { code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' };
+const SAVING = 'Desktop audio was lost. Saving the recording…';
+
+test('a source that is lost before main answers the start is shown when that start succeeds, without a clock or meters', async () => {
+  for (const [title, lostSession, first, expected] of [
+    ['this session', 5, null, [SAVING, false, 0, 0]],
+    ['another session', 4, null, ['Recording desktop audio only…', true, 1, 1]],
+    ['the first attempt', 5, { success: false, sessionId: 5, message: 'It is busy.' }, ['Recording desktop audio only…', true, 1, 1]],
+  ]) {
+    const answers = [];
+    let meters = 0;
+    const page = open({
+      api: { startRecording: () => new Promise((resolve) => { answers.push(resolve); }) },
+      values: { audioVisualizer: { start() { meters += 1; }, stop() {}, setSourceMuted() {}, updateLevels() {} } },
+    });
+    const starting = page.page.startRecording('desktop-only');
+    for (let turn = 0; turn < 4; turn += 1) await settle();
+    page.send.onRecordingWarning({ sessionId: lostSession, ...LOST });
+    assert.equal(page.state(), 'countdown', title);
+    if (first) {
+      answers[0](first);
+      await settle();
+      await page.fire(1000);
+      for (let turn = 0; turn < 4; turn += 1) await settle();
+    }
+    answers.at(-1)({ success: true, sessionId: 5, startedAt: page.clock.wall });
+    await starting;
+    const ended = page.page.isCaptureEnded();
+    assert.deepEqual([
+      page.byId('status-text').textContent, page.byId('status-indicator').classList.contains('recording'),
+      meters, page.count(1000) + page.count(500) + page.count(250) > 0 ? 1 : 0,
+    ], expected, title);
+    assert.deepEqual([page.state(), ended, page.byId('record-btn').disabled, page.page.getRecordingEndReason()], ['recording', !expected[1], false, ended ? LOST.code : ''], title);
+  }
+});
+
+test('nothing shows a recording as live again after its only source was lost, and Stop stays', async () => {
+  let quit;
+  let asked = 0;
+  const page = open({ api: {
+    onAppQuitProgress: (handler) => { quit = handler; return () => {}; },
+    getRecordingTimeLeft: async () => { asked += 1; return { success: false }; },
+  } });
+  page.record({ captureMode: 'desktop-only' });
+  await settle();
+  page.send.onRecordingWarning({ sessionId: 4, ...LOST });
+  const before = asked;
+  const shown = () => [page.byId('status-text').textContent, page.byId('status-indicator').classList.contains('recording'), page.byId('record-btn').disabled];
+  assert.deepEqual(shown(), [SAVING, false, false]);
+  quit({ code: 'QUITTING' });
+  assert.deepEqual(shown(), [SAVING, false, true]);
+  quit({ code: 'QUIT_CANCELLED' });
+  assert.deepEqual(shown(), [SAVING, false, false]);
+  page.document.hidden = true;
+  page.document.fire('visibilitychange', {});
+  page.document.hidden = false;
+  page.document.fire('visibilitychange', {});
+  await settle();
+  assert.equal(asked, before, 'the time left is not asked for');
+  page.page.setRecordingState('idle');
+  await settle();
+  assert.equal(asked, before + 1);
+});

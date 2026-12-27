@@ -96,7 +96,7 @@ function applyRecoveryPromptView() {
     return;
   }
   // Behind another question it could not be answered, and it would refuse the start that is being asked about.
-  if (isQuestionDialogOpen() || parakeetPreRecordModalOpen) {
+  if (isQuestionDialogOpen() || startQuestionsOpen) {
     recoveryQuestionWaits = true;
     return;
   }

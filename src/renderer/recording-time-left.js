@@ -55,13 +55,13 @@ function stopAskingTimeLeft() {
   timeLeftAwaited = false;
 }
 
-/** Asks now and then again and again, while the page is visible and Ready or recording. */
+/** Asks now and then again and again, while the page is visible and Ready or recording. Not once a recording has lost its only source. */
 function askRecordingTimeLeft() {
   // The time from before must not stand when a whole interval brought no answer.
   if (timeLeftAwaited) showRecordingTimeLeft(null);
   stopAskingTimeLeft();
   const isRecording = recordingState === 'recording';
-  if (document.hidden || !(isRecording || recordingState === 'idle') || typeof window.electronAPI?.getRecordingTimeLeft !== 'function') return;
+  if (document.hidden || isCaptureEnded() || !(isRecording || recordingState === 'idle') || typeof window.electronAPI?.getRecordingTimeLeft !== 'function') return;
   if (!isRecording && !recordingHydrated) {
     if (!recordingHydrationFailed) timeLeftTimer = setTimeout(askRecordingTimeLeft, TIME_LEFT_HYDRATION_MS);
     return;

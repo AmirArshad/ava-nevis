@@ -147,3 +147,53 @@ test('it comes as soon as the other question is answered with no', async () => {
   await quiet.after();
   assert.equal(quiet.isOpen(), false);
 });
+
+test('it stays away while a start still asks about the engine, so that the reminder can be answered', async () => {
+  for (const [title, decide, starts, state] of [
+    ['the person goes on', (page) => page.answer('Start recording'), 1, 'recording'],
+    ['the person stops', (page) => page.answer('Cancel'), 0, 'idle'],
+  ]) {
+    let ready;
+    const page = await open({
+      settings: {}, found: false, values: { parakeetEngineStatus: null },
+      api: { getTranscriptionEngineStatus: () => new Promise((resolve) => { ready = resolve; }) },
+    });
+    const starting = page.page.startRecording('mic-only');
+    await settle();
+    await page.find();
+    await page.after();
+    assert.equal(page.isOpen(), false, 'also before the first question is on the screen');
+    ready({ status: 'ready' });
+    await settle(); await settle();
+    assert.deepEqual([Boolean(page.question()), page.isOpen()], [true, false], title);
+    await decide(page);
+    await starting;
+    await page.after();
+    assert.deepEqual([page.calls.filter((call) => call === 'start').length, page.run('recordingState'), page.isOpen()], [starts, state, state === 'idle'], title);
+    page.page.setRecordingState('idle');
+    await settle();
+    assert.equal(page.isOpen(), true, title);
+  }
+});
+
+test('it comes when a start is given up without a question', async () => {
+  let ready;
+  const page = await open({
+    found: false, values: { parakeetEngineStatus: null },
+    api: { getTranscriptionEngineStatus: () => new Promise((resolve) => { ready = resolve; }) },
+  });
+  for (const giveUp of [() => { page.run('micSelect').value = ''; }, () => { page.set({ hasSeenRecordingReminder: () => { throw new Error('broken'); } }); }]) {
+    page.run('micSelect').value = 'mic-1';
+    page.set({ parakeetEngineStatus: null });
+    const starting = page.page.startRecording('mic-only').catch(() => {});
+    await settle();
+    await page.find();
+    giveUp();
+    ready({ status: 'ready' });
+    await starting;
+    assert.equal(page.isOpen(), false);
+    await page.after();
+    assert.equal(page.isOpen(), true);
+    await page.press('recording-recovery-later-btn');
+  }
+});

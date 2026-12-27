@@ -444,6 +444,12 @@ function updateButtonUI() {
       button.disabled = false;
       icon.textContent = '■';
       text.textContent = getRecordButtonLabel('recording');
+      if (typeof isCaptureEnded === 'function' && isCaptureEnded()) {
+        statusIndicator.classList.remove('recording');
+        statusIndicator.classList.remove('muted');
+        statusText.textContent = 'Desktop audio was lost. Saving the recording…';
+        break;
+      }
       statusIndicator.classList.add('recording');
       const mutedSources = typeof activeRecordingMutedSources === 'object' && activeRecordingMutedSources
         ? activeRecordingMutedSources

@@ -713,6 +713,7 @@ test('startRecording transitions synchronously to starting before awaiting stopM
   let preflightCalled = false;
 
   const ctx = vm.createContext({
+    askWaitingRecoveryQuestion: () => {},
     normalizeCaptureMode: (m) => m,
     getCaptureModeSources: () => ({ includeMic: true, includeDesktop: false }),
     isDesktopCaptureDisabledSelection: () => false,
@@ -802,6 +803,7 @@ test('a Parakeet status check that hangs or fails never blocks Start', async () 
       startRecordingEpoch: 0,
       discardRequestedForStart: false,
       setRecordingState: (next) => { states.push(next); },
+      askWaitingRecoveryQuestion: () => {},
       runRecordingPreflightChecks: async () => false,
       addLog: () => {},
       alert: () => {},
