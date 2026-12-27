@@ -121,9 +121,9 @@ def copy_wav(request, tmp_path, monkeypatch):
 
     def run(name=STEM):
         if request.param == "a failed save":
-            monkeypatch.setattr("backend.audio.streaming_post_processor.probe_wav_pcm_geometry", lambda _path: {})
+            monkeypatch.setattr("backend.audio.streaming_post_processor.probe_wav_pcm_geometry", lambda _path: {"frames": 9})
             monkeypatch.setattr("backend.audio.streaming_post_processor.ffmpeg_can_decode", lambda *_args: True)
-            return _copy_recoverable_wav(source, root / f"{name}.opus", ffmpeg_path="ffmpeg")
+            return _copy_recoverable_wav(source, root / f"{name}.opus", ffmpeg_path="ffmpeg", expected_frames=9)
         monkeypatch.setattr(compressor.subprocess, "run", WAYS[request.param])
         monkeypatch.setattr(compressor, "_check_recording_integrity", lambda *_a, **_k: compressor._IntegrityCheck(False, False))
         return compressor.compress_to_opus(str(source), str(root / f"{name}.opus"), 48000)[0]

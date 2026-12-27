@@ -501,6 +501,29 @@ def test_a_failed_stream_keeps_the_capture_and_offers_what_was_written(capture, 
     assert not {"hook", "final", "cleanup"} & {event[0] for event in cap.trace}
 
 
+def test_a_stream_that_broke_off_offers_nothing(capture):
+    """ffmpeg can end the header of a file that lacks audio."""
+    cap = capture()
+
+    def stream(*, output_path, frame_iter, **_kwargs):
+        cap.write_pcm(output_path, next(frame_iter))
+        raise RuntimeError("ffmpeg died")
+
+    cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
+    error = cap.finalize_error()
+    assert (str(error), error.recoverable_path) == ("ffmpeg died", None)
+    assert not cap.wav.exists() and INPUTS <= cap.files()
+
+
+def test_a_short_final_pcm_of_an_earlier_run_is_not_offered(capture):
+    cap = capture()
+    cap.edit_manifest(lambda data: [track.update(committedFrames=FRAMES * 5) for track in data["tracks"].values()])
+    cap.write_pcm(cap.dir / FINAL_CAPTURE_PCM_NAME, np.zeros((FRAMES, 2)))
+    cap.fail(CaptureManifestCoordinator, "set_state", CaptureManifestError("cannot write"))
+    error = cap.finalize_error()
+    assert error.recoverable_path is None and not cap.wav.exists()
+
+
 @pytest.mark.parametrize("copied", [True, False], ids=["copied", "not-copied"])
 def test_a_final_pcm_that_fails_its_check_is_offered_as_a_wav(capture, copied):
     cap = capture()
@@ -520,7 +543,11 @@ def test_the_final_pcm_check_compares_the_written_frames(capture):
     cap = capture()
     real = spp._stream_final_wav_via_ffmpeg
     cap.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", lambda **kwargs: real(**kwargs) + 5)
-    assert "frame count mismatch" in str(cap.finalize_error())
+    error = cap.finalize_error()
+    assert "frame count mismatch" in str(error)
+    # A file with other frames than the mix is not whole, so nothing is handed on.
+    assert error.recoverable_path is None and not cap.wav.exists()
+    assert cap.files() == WITH_PCM
 
 
 # --- failures of the encoded file ----------------------------------------------------------------

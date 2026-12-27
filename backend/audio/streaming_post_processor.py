@@ -596,8 +596,9 @@ def _copy_recoverable_wav(
     output_path: PathLike,
     *,
     ffmpeg_path: str,
+    expected_frames: Optional[int],
 ) -> Optional[str]:
-    """Copy a decodable capture temp to a stable meeting-dir WAV (leave capture intact)."""
+    """Copy a whole, decodable capture temp to a stable meeting-dir WAV (leave capture intact)."""
     from .recorder_temp_paths import (
         MIN_RECOVERABLE_PCM_BYTES,
         build_stable_wav_path_for_output,
@@ -608,7 +609,8 @@ def _copy_recoverable_wav(
             return None
     except OSError:
         return None
-    if probe_wav_pcm_geometry(final_temp) is None:
+    geometry = probe_wav_pcm_geometry(final_temp)
+    if geometry is None or expected_frames is None or abs(geometry["frames"] - expected_frames) > 1:
         return None
     if not ffmpeg_can_decode(final_temp, ffmpeg_path):
         return None
@@ -776,6 +778,8 @@ class _FinalizeRun:
     def __init__(self) -> None:
         # The best file to offer when a later step fails.
         self.recoverable: Optional[str] = None
+        # The length of the mix, once it is known. A final PCM with other frames is not whole.
+        self.final_frames: Optional[int] = None
         self.stages: list[dict[str, Any]] = []
         self.stage_origin = 0.0
         self.stage_mark = 0.0
@@ -1133,8 +1137,8 @@ def _write_final_pcm(
     final_temp = session_dir / FINAL_CAPTURE_PCM_NAME
     if final_temp.exists():
         final_temp.unlink()
-    capture_temp_written = False
     run.recoverable = None
+    run.final_frames = mix.total_frames
 
     written_frames = _stream_final_wav_via_ffmpeg(
         ffmpeg_path=ffmpeg_path,
@@ -1165,13 +1169,13 @@ def _write_final_pcm(
             ),
         ),
     )
-    capture_temp_written = True
+    run.final_frames = written_frames
     run.mark_stage("final WAV")
     try:
         _verify_final_temp(final_temp, expected_frames=written_frames, ffmpeg_path=ffmpeg_path)
     except FinalizationError as verify_exc:
         promoted = _copy_recoverable_wav(
-            final_temp, output_path, ffmpeg_path=ffmpeg_path
+            final_temp, output_path, ffmpeg_path=ffmpeg_path, expected_frames=run.final_frames
         )
         raise FinalizationError(str(verify_exc), recoverable_path=promoted) from verify_exc
 
@@ -1181,7 +1185,7 @@ def _write_final_pcm(
     return _FinalPcm(path=final_temp, frames=geometry.get("frames", written_frames), duration=duration)
 
 
-def _is_as_long_as(path: PathLike, seconds: float, ffmpeg_path: str) -> bool:
+def _is_as_long_as(path: PathLike, seconds: Optional[float], ffmpeg_path: str) -> bool:
     """False also when the length cannot be read."""
     geometry = probe_wav_pcm_geometry(path)
     actual = (
@@ -1246,7 +1250,7 @@ def _encode_final_audio(
     if not decode_verified and not ffmpeg_can_decode(final_path, ffmpeg_path):
         run.mark_stage("verify opus")
         promoted = _copy_recoverable_wav(
-            final_temp, output_path, ffmpeg_path=ffmpeg_path
+            final_temp, output_path, ffmpeg_path=ffmpeg_path, expected_frames=run.final_frames
         )
         raise FinalizationError(
             f"Final output failed decode verification: {final_path}",
@@ -1453,7 +1457,8 @@ def finalize_capture(
         # Never hand Electron a manifest-owned .capture/final.pcm.tmp path.
         if exc.recoverable_path and FINAL_CAPTURE_PCM_NAME in Path(exc.recoverable_path).name:
             promoted = _copy_recoverable_wav(
-                Path(exc.recoverable_path), output_path, ffmpeg_path=ffmpeg_path
+                Path(exc.recoverable_path), output_path, ffmpeg_path=ffmpeg_path,
+                expected_frames=run.final_frames,
             )
             if promoted:
                 raise FinalizationError(str(exc), recoverable_path=promoted) from exc
@@ -1464,8 +1469,12 @@ def finalize_capture(
         try:
             final_candidate = Path(session_dir) / FINAL_CAPTURE_PCM_NAME
             if final_candidate.is_file():
+                if run.final_frames is None:  # An earlier run left it, so only the manifest knows its length.
+                    seconds = expected_output_duration_seconds(coordinator.to_dict())
+                    if _is_as_long_as(final_candidate, seconds, ffmpeg_path):
+                        run.final_frames = (probe_wav_pcm_geometry(final_candidate) or {}).get("frames")
                 promoted = _copy_recoverable_wav(
-                    final_candidate, output_path, ffmpeg_path=ffmpeg_path
+                    final_candidate, output_path, ffmpeg_path=ffmpeg_path, expected_frames=run.final_frames
                 )
         except Exception:
             promoted = None

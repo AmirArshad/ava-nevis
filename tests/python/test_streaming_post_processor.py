@@ -779,7 +779,7 @@ def test_ffmpeg_can_decode_rejects_truncated_wav(tmp_path):
     assert probe_wav_pcm_geometry(path) is not None
     assert spp.ffmpeg_can_decode(path, ffmpeg) is False
     assert (
-        spp._copy_recoverable_wav(path, tmp_path / "meeting.opus", ffmpeg_path=ffmpeg)
+        spp._copy_recoverable_wav(path, tmp_path / "meeting.opus", ffmpeg_path=ffmpeg, expected_frames=200)
         is None
     )
 
