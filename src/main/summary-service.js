@@ -47,6 +47,7 @@ const { withSummaryKvCacheType } = require('../ai-addon/summary-kv-cache');
 const { isLinuxCudaStatusReadyForAdmission } = require('../main-process/linux-cuda-runtime-helpers');
 const { normalizeTag } = require('../renderer/tag-helpers');
 const { SAME_AS_RECORDING, resolveSummaryChoice } = require('../renderer/summary-language-helpers');
+const { renameWithRetry } = require('../main-process/rename-retry');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const { hashTranscriptTextLF } = require('./transcript-hashes');
 const { isTranscriptWithoutSpeech } = require('../main-process/transcript-speech');
@@ -908,8 +909,8 @@ function createSummaryService(deps) {
           ]);
           const installFinalSidecars = async () => {
             try {
-              await fs.promises.rename(outputJsonTemp, outputJson);
-              await fs.promises.rename(outputMarkdownTemp, outputMarkdown);
+              await renameWithRetry(outputJsonTemp, outputJson, fs);
+              await renameWithRetry(outputMarkdownTemp, outputMarkdown, fs);
             } catch (error) {
               await cleanupAttemptFiles();
               throw error;

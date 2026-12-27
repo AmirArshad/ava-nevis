@@ -10,6 +10,20 @@ const path = require('node:path');
 const { confirmedOptions, createHarness } = require('./summary-service-harness');
 
 const start = (h) => h.handlers['generate-summary']({ sender: {} }, confirmedOptions);
+const summaries = (h) => fs.readdirSync(h.recordingsDir).filter((name) => name.includes('.summary.')).sort();
+const OLD = ['meeting.summary.json', 'meeting.summary.md'];
+const writeOld = (h) => { fs.writeFileSync(h.outputJson, '{}'); fs.writeFileSync(h.outputMarkdown, '# Old\n'); };
+/** A disk where the rename of a file with this ending is refused as often as `times` says. */
+function lockedFs(ending, times) {
+  let refused = 0;
+  const refuse = (to) => {
+    if (!String(to).endsWith(ending) || refused >= times) return;
+    refused += 1;
+    throw Object.assign(new Error('EPERM: the file is locked'), { code: 'EPERM' });
+  };
+  const promises = Object.assign(Object.create(fs.promises), { rename: async (from, to) => { refuse(to); return fs.promises.rename(from, to); } });
+  return Object.create(fs, { promises: { value: promises }, renameSync: { value: (from, to) => { refuse(to); fs.renameSync(from, to); } } });
+}
 const runnerArgs = (h) => h.getSpawnedArgs().find((args) => args.includes('summaries.summary_runner'));
 
 test('a speaker file that is gone does not stop a summary, and one outside the folder does', async () => {
@@ -29,4 +43,20 @@ test('a speaker file that is gone does not stop a summary, and one outside the f
     await assert.rejects(start(outside), /must be in the recordings directory/, speakersFile);
     assert.equal(runnerArgs(outside), undefined);
   }
+});
+
+test('a new summary file that is locked for a moment does not lose the summary', async () => {
+  for (const ending of ['.summary.json', '.summary.md']) {
+    const h = createHarness({ fsModule: lockedFs(ending, 1) });
+    writeOld(h);
+    const { jsonPath, markdownPath } = await start(h);
+    assert.deepEqual(summaries(h), [jsonPath, markdownPath].map((file) => path.basename(file)).sort(), ending);
+  }
+});
+
+test('a rename that never works leaves only the old summary', async () => {
+  const h = createHarness({ fsModule: lockedFs('.summary.md', Infinity) });
+  writeOld(h);
+  await assert.rejects(start(h), /locked/);
+  assert.deepEqual(summaries(h), OLD);
 });

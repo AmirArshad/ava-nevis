@@ -1248,8 +1248,8 @@ test('M1: CLI fallback summary strictly releases resident llama-server before sp
   summaryService.registerIpc({ handle: (ch, fn) => { summaryHandlers[ch] = fn; } });
 
   // Pre-create temp sidecars expected by rename.
-  const origRename = fs.promises.rename.bind(fs.promises);
-  t.mock.method(fs.promises, 'rename', async (src, dst) => {
+  const origRename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (src, dst) => {
     if (!fs.existsSync(src)) fs.writeFileSync(src, '{}', 'utf8');
     return origRename(src, dst);
   });
