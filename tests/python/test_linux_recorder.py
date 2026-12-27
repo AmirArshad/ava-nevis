@@ -65,7 +65,11 @@ class FakeRecorder:
             raise fail
         if isinstance(fail, str):
             raise RuntimeError(fail)
-        if fail is not None and self._records >= fail:
+        if isinstance(fail, tuple):
+            after, error = fail
+            if self._records >= after:
+                raise error
+        elif fail is not None and self._records >= fail:
             raise RuntimeError(f"simulated {self.pulse_name} capture failure")
         self._records += 1
         time.sleep(0.01)
@@ -743,6 +747,33 @@ def test_mic_failure_is_structured_failure(tmp_path, monkeypatch, capsys):
     assert any(item.get("code") in {"MIC_RECORDING_FAILED", "RECORDING_THREAD_FAILED"} for item in errors)
     assert recorder.recording_failure is not None
     assert recorder.recording_failure["code"] == "RECORDING_THREAD_FAILED"
+
+
+@pytest.mark.parametrize("failing", [MIC_NAME, MONITOR_NAME])
+def test_a_type_error_of_the_sound_library_keeps_what_was_recorded(tmp_path, monkeypatch, failing):
+    """The sound library can answer a lost server with a plain ``TypeError``, not an audio error."""
+    _patch_finalize_io(monkeypatch)
+    soundcard = FakeSoundCard()
+    soundcard.fail_record[failing] = (10, TypeError("'NoneType' object is not subscriptable"))
+    recorder = _make_recorder(tmp_path, soundcard=soundcard, pulse=FakePulse([MIC_NAME, MONITOR_NAME]))
+
+    assert recorder.start_recording() is True
+    if failing == MONITOR_NAME:
+        _wait_or_cancel(recorder, lambda: bool(recorder._desktop_runtime_failure), timeout=3.0)
+        assert recorder.is_recording() is True
+        recorder.stop_recording()
+        assert recorder.recording_failure is None
+        assert Path(recorder.final_output_path).is_file()
+        return
+
+    _wait_or_cancel(recorder, recorder._has_async_recording_error, timeout=3.0)
+    recorder.stop_recording()
+    assert recorder.recording_failure["code"] == "RECORDING_THREAD_FAILED"
+
+    [found] = list_interrupted_captures(tmp_path)
+    saved = recover_capture(tmp_path, found["captureDir"], ffmpeg_path="ffmpeg")
+    assert Path(saved["audioPath"]).stat().st_size > 0
+    assert saved["duration"] > 0.1
 
 
 def test_recoverable_finalization_failure(tmp_path, monkeypatch):
