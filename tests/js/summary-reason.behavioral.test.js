@@ -119,6 +119,26 @@ test('a summary that was made but cannot be read again is not reported as failed
   }
 });
 
+test('a summary that was made but comes back empty is not shown as never made', async () => {
+  for (const readableLater of [true, false]) {
+    let made = false;
+    let reads = 0;
+    const view = open({
+      generate: () => { made = true; return { meeting: { id: '1' } }; },
+      getMeeting: async () => {
+        reads += made ? 1 : 0;
+        return { id: '1', transcript: 'Hello.', summary: made && readableLater && reads > 1 ? 'The new summary.' : ' \n', ai: { summary: { markdownPath: 'x.summary.md' } } };
+      },
+    });
+    await view.generate();
+    const sentence = 'The summary was created, but it could not be shown. Open the recording again.';
+    assert.deepEqual(view.said.toasts, [['error', sentence, 'The summary file could not be read.']]);
+    if (readableLater) assert.match(view.byId('meeting-summary').textContent, /The new summary/);
+    else assert.equal(view.sentence(), sentence);
+    assert.equal(view.said.log.includes('Summary generated!'), false);
+  }
+});
+
 test('a Save whose stored summary is empty says so', async () => {
   const view = open();
   await view.page.saveMeetingSummaryToFile();

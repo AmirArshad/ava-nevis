@@ -97,7 +97,7 @@ async function restoreCurrentHistorySummary(
   }
 
   const away = isOnOtherView();
-  if (fullMeeting?.summary) {
+  if (fullMeeting?.summary?.trim()) {
     renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
     if (isError && away) {
       showAppToast(formatAwayMessage(fullMeeting.title || title), 'error', 8000, { details });
@@ -772,6 +772,8 @@ async function generateSummaryForMeeting(meetingId) {
       let fullMeeting;
       try {
         fullMeeting = await window.electronAPI.getMeeting(normalizedMeetingId);
+        // Main answers with an empty text when it cannot read the file.
+        if (!fullMeeting?.summary?.trim()) throw new Error('The summary file could not be read.');
       } catch (error) {
         const failure = window.errorMessageHelpers.describeError(error, { fallback: 'The summary was created, but it could not be shown. Open the recording again.' });
         showSummaryActionError(failure);
@@ -782,7 +784,7 @@ async function generateSummaryForMeeting(meetingId) {
       syncMeetingInList((result && result.meeting) || fullMeeting);
       if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) {
         updateSummaryLanguageCaptions(fullMeeting);
-        renderSummaryMarkdown((fullMeeting && fullMeeting.summary) || '', { meeting: fullMeeting, stale: fullMeeting && fullMeeting.summaryStale });
+        renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
         updateSummaryTagMismatchBanner(fullMeeting);
         activateHistoryDetailTab('summary');
       }
