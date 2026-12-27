@@ -250,6 +250,44 @@ def test_a_list_of_whole_letters_is_stored_as_before(folder):
     assert "Gr\u00fc\u00dfe \U0001f600".encode() in (folder / "meetings.json").read_bytes()
 
 
+@not_on_windows
+@pytest.mark.parametrize("is_taken", [False, True])
+def test_a_name_with_a_backslash_comes_back_after_the_library_was_moved(folder, named, is_taken):
+    old = named("back\\slash")
+    moved = folder.with_name("moved")
+    folder.rename(moved)
+    token = manager_of(moved).delete_recording(old["id"])["token"]
+    if is_taken:
+        (moved / "back\\slash.wav").write_bytes(b"another")
+    assert manager_of(moved).restore_recently_deleted(token)["success"] is True
+    back = the_row(moved)
+    assert Path(back["audioPath"]).parent == Path(back["transcriptPath"]).parent == moved
+    assert Path(back["audioPath"]).read_bytes() == b"R" * 1000
+    assert "hello" in Path(back["transcriptPath"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("is_taken", [False, True])
+@pytest.mark.parametrize("listed_name, beside", [("Foo.wav", "Foo.WAV"), ("Foo.WAV", "Foo.wav")])
+def test_a_restore_keeps_the_audio_that_the_list_named(folder, listed_name, beside, is_taken):
+    for path in folder.glob("meeting_*"):
+        path.unlink()
+    (folder / listed_name).write_bytes(b"the listed one")
+    (folder / beside).write_bytes(b"the other")
+    if len(list(folder.glob("Foo.*"))) < 2:
+        pytest.skip("this disk takes the names for the same file")
+    listed = dict(row(folder, ID), audioPath=str(folder / listed_name))
+    listed.pop("transcriptPath")
+    for path in folder.glob("meeting_*"):
+        path.unlink()
+    write_list(folder, listed)
+    token = manager_of(folder).delete_recording(ID)["token"]
+    assert not list(folder.glob("Foo.*"))
+    if is_taken:
+        (folder / listed_name).write_bytes(b"new")
+    assert manager_of(folder).restore_recently_deleted(token)["success"] is True
+    assert Path(the_row(folder)["audioPath"]).read_bytes() == b"the listed one"
+
+
 @pytest.mark.parametrize("error", [OSError(errno.EIO, "disk error"), PermissionError(errno.EACCES, "refused")])
 def test_a_file_that_cannot_be_looked_at_refuses_the_delete(folder, monkeypatch, error):
     before = {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file() and path.suffix != ".lock"}

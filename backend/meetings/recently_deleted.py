@@ -473,24 +473,34 @@ def _rewrite_row_paths(
     the new paths go through the link, so that they still hold when the folder behind it moves.
     """
     updated = copy.deepcopy(row)
-    new_by_old = {old.casefold(): new for old, new in name_map.items()}
     taken = {new.casefold() for new in name_map.values()}
+
+    def look_up(place: str) -> Optional[str]:
+        """The new place of a file. In another case only when one file alone can be meant."""
+        if place in name_map:
+            return name_map[place]
+        same = [new for old, new in name_map.items() if old.casefold() == place.casefold()]
+        return same[0] if len(same) == 1 else None
 
     def new_place(raw: str) -> Optional[str]:
         """Where the file of this path goes. Two files may have the same name in different folders."""
         try:
-            inside = Path(raw).resolve(strict=False).relative_to(recordings_dir).as_posix().casefold()
+            inside = Path(raw).resolve(strict=False).relative_to(recordings_dir).as_posix()
         except (OSError, ValueError, RuntimeError):
             inside = None
         if inside is not None:
-            return new_by_old.get(inside)
+            return look_up(inside)
         # The path of a library that was somewhere else: its longest end that names one of the files.
-        parts = [part for part in re.split(r"[\\/]", raw.casefold()) if part]
+        parts = [part for part in file_names.path_parts(raw) if part]
         for start in range(len(parts)):
-            if "/".join(parts[start:]) in new_by_old:
-                return new_by_old["/".join(parts[start:])]
-        same_name = [new for old, new in new_by_old.items() if old.rpartition("/")[2] == parts[-1]] if parts else []
-        return same_name[0] if len(same_name) == 1 else None
+            place = look_up("/".join(parts[start:]))
+            if place is not None:
+                return place
+        for spell in (str, str.casefold):
+            same_name = [new for old, new in name_map.items() if parts and spell(old.rpartition("/")[2]) == spell(parts[-1])]
+            if len(same_name) == 1:
+                return same_name[0]
+        return None
 
     def rewrite_str(raw: str) -> str:
         base = file_names.file_name_of(raw)

@@ -54,11 +54,16 @@ def is_app_stem(stem: str) -> bool:
     return bool(_APP_STEM.fullmatch(stem))
 
 
-def file_name_of(raw_path: str) -> str:
-    """The last part of a stored path. It can come from another system."""
+def path_parts(raw_path: str) -> List[str]:
+    """The parts of a stored path. It can come from another system."""
     if os.name != "nt" and raw_path.startswith("/"):
-        return raw_path.rpartition("/")[2]  # Here a backslash is a letter of the name.
-    return re.split(r"[\\/]", raw_path)[-1]
+        return raw_path.split("/")  # Here a backslash is a letter of the name.
+    return re.split(r"[\\/]", raw_path)
+
+
+def file_name_of(raw_path: str) -> str:
+    """The last part of a stored path."""
+    return path_parts(raw_path)[-1]
 
 
 def is_also_named(path: Path, other_name: str) -> bool:
