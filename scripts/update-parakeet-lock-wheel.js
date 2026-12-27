@@ -37,7 +37,7 @@ const AdmZip = require('adm-zip');
 
 const {
   assertParakeetLockIntegrity,
-  assertWheelTargetCompatible,
+  assertWheelTargetCompatible: assertWheelTags,
   canonicalLockDigest,
   parseWheelFileName: parseCatalogWheelFileName,
 } = require('../src/main/transcription-engine-catalog');
@@ -45,6 +45,21 @@ const {
 const LOCK_DIR = path.join(__dirname, '..', 'build', 'parakeet');
 const LOCK_NAMES = Object.freeze(['macos-metal', 'linux-cuda', 'linux-cpu', 'windows-cuda', 'windows-cpu']);
 const PYPI_FILE_HOST = 'https://files.pythonhosted.org/';
+// The oldest macOS the app promises. A wheel for a newer one does not load there.
+const OLDEST_MACOS = Number.parseInt(require('../package.json').build.mac.extendInfo.LSMinimumSystemVersion, 10);
+// CPU locks run on the app's own numpy and ONNX Runtime, which the build requirements pin, so the
+// lock does not repeat them.
+const APP_PACKAGES = new Set(['numpy', 'onnxruntime']);
+
+function assertWheelTargetCompatible(fileName, target) {
+  assertWheelTags(fileName, target);
+  if (target.platform !== 'darwin') return;
+  const versions = parseCatalogWheelFileName(fileName).platformTag.split('.')
+    .map((tag) => Number(/^macosx_(\d+)_/.exec(tag)?.[1] ?? 0));
+  if (Math.min(...versions) > OLDEST_MACOS) {
+    throw new Error(`${fileName} needs macOS ${Math.min(...versions)}; the app runs on macOS ${OLDEST_MACOS} and newer.`);
+  }
+}
 
 function normalizePackageName(name) {
   return String(name || '').trim().toLowerCase().replace(/[-_.]+/g, '-');
@@ -535,6 +550,14 @@ function assertDependencyClosure({ packages, environment, focusName }) {
   }
 }
 
+/** What a wheel needs from the lock itself. */
+function lockRequirements(lock, requiresDist) {
+  const requirements = requiresDist || [];
+  return lock.usesBundledOnnxRuntime
+    ? requirements.filter((raw) => !APP_PACKAGES.has(normalizePackageName(parseRequirement(raw).name)))
+    : requirements;
+}
+
 function lockTarget(lock) {
   return { python: lock.python, platform: lock.platform, arch: lock.arch };
 }
@@ -582,7 +605,7 @@ async function updateLockWheel(lock, {
     packages: next.wheels.map((wheel) => ({
       name: wheel.packageName,
       version: wheel.version,
-      requiresDist: requiresByPackage.get(normalizePackageName(wheel.packageName)) || [],
+      requiresDist: lockRequirements(lock, requiresByPackage.get(normalizePackageName(wheel.packageName))),
     })),
     environment: environmentForLock(lock),
     focusName: entry.packageName,
@@ -699,7 +722,7 @@ async function rebuildLockClosure(lock, {
       return {
         name: wheel.packageName,
         version: wheel.version,
-        requiresDist: requiresByPackage.get(name) || [],
+        requiresDist: lockRequirements(lock, requiresByPackage.get(name)),
         extras: pins.has(name) ? pins.get(name).extras : [],
       };
     }),
@@ -782,15 +805,7 @@ async function retargetLockPython(lock, {
     }
     assertWheelTargetCompatible(stored.fileName, target);
     wheels.push(stored);
-    // CPU locks run on the app's own numpy and ONNX Runtime, which the build
-    // requirements pin, so the lock does not repeat them.
-    packages.push({
-      name: wheel.packageName,
-      version: wheel.version,
-      requiresDist: lock.usesBundledOnnxRuntime
-        ? requiresDist.filter((raw) => !['numpy', 'onnxruntime'].includes(normalizePackageName(parseRequirement(raw).name)))
-        : requiresDist,
-    });
+    packages.push({ name: wheel.packageName, version: wheel.version, requiresDist: lockRequirements(lock, requiresDist) });
   }
   const next = { ...lock, python, wheels };
   assertDependencyClosure({ packages, environment: environmentForLock(next) });

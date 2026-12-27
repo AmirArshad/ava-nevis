@@ -129,6 +129,40 @@ test('of builds for several macOS versions the one for the oldest is taken', () 
   assert.throws(() => selectTargetReleaseFile([], '0.33.0', target), /\(none\)/);
 });
 
+test('a wheel that needs a newer macOS than the app promises is refused in every mode', async () => {
+  const target = { python: '3.14', platform: 'darwin', arch: 'arm64' };
+  const newest = 'numpy-9.0.0-cp314-cp314-macosx_26_0_arm64.whl';
+  const files = [{ packagetype: 'bdist_wheel', filename: newest }];
+  assert.throws(() => selectTargetReleaseFile(files, '9.0.0', target), /exactly one wheel/);
+  assert.throws(() => selectReleaseFile(files, newest, '9.0.0', newest, target), /needs macOS 26/);
+  await assert.rejects(retargetLockPython(smallLock(), { python: '3.14', ...pypiStub({
+    native: { version: '1.0.0', files: ['native-1.0.0-cp314-cp314-macosx_26_0_arm64.whl'] },
+    pure: { version: '1.0.0', files: ['pure-1.0.0-py3-none-any.whl'] },
+  }) }), /exactly one cp314 wheel/);
+  // A wheel that also names an older macOS runs there.
+  const both = 'numpy-9.0.0-cp314-cp314-macosx_14_0_arm64.macosx_26_0_arm64.whl';
+  assert.equal(selectReleaseFile([{ packagetype: 'bdist_wheel', filename: both }], both, '9.0.0', both, target).filename, both);
+});
+
+test('a CPU lock can be updated although it leaves out the numpy and ONNX Runtime of the app', async () => {
+  const lock = smallLock({ usesBundledOnnxRuntime: true });
+  const stub = (requires) => pypiStub({
+    native: { version: '1.0.0', files: [] },
+    pure: { version: '1.1.0', requires, files: ['pure-1.1.0-py3-none-any.whl'] },
+  });
+  const app = ['numpy>=1.22', 'onnxruntime>=1.18'];
+  const update = (requires, of = lock) => updateLockWheel(of, { packageName: 'pure', version: '1.1.0', ...stub(requires) });
+  const rebuild = (requires, of = lock) => rebuildLockClosure(of, {
+    set: [{ packageName: 'pure', version: '1.1.0', extras: [] }], ...stub(requires),
+  });
+  for (const run of [update, rebuild]) {
+    const { lock: next } = await run(app);
+    assert.equal(next.wheels.find((wheel) => wheel.packageName === 'pure').version, '1.1.0');
+    await assert.rejects(run([...app, 'absent>=1']), /absent, which is not in the lock/);
+    await assert.rejects(run(app, smallLock()), /numpy, which is not in the lock/);
+  }
+});
+
 test('dependency closure rejects unsatisfied and reverse requirements', () => {
   const environment = environmentForLock({ python: '3.11', platform: 'darwin', arch: 'arm64' });
   const broken = [
