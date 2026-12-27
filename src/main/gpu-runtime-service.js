@@ -179,6 +179,7 @@ function createGpuRuntimeService(deps) {
   // Summaries & Chat CUDA 13 gate (H-6). Kept apart from cachedCudaStatus,
   // which is the managed CUDA 12 status that Speaker ID admission reads.
   let cachedSummaryCudaStatus = null;
+  const summaryCudaProbes = { started: 0, kept: 0 };
 
   function getServicePlatform() {
     return platformOverride || process.platform;
@@ -498,23 +499,21 @@ function createGpuRuntimeService(deps) {
     if (getServicePlatform() !== 'linux' || getServiceArch() !== 'x64') {
       return null;
     }
+    summaryCudaProbes.started += 1;
+    const own = summaryCudaProbes.started;
     const status = await probeLinuxSummaryCuda({
       registerProcess: typeof registerProcess === 'function' ? registerProcess : (proc) => proc,
       cancelSignal,
     });
-    if (!status || typeof status !== 'object') {
-      cachedSummaryCudaStatus = null;
-      return null;
+    const stamped = status && typeof status === 'object' ? { ...status, cachedAt: Date.now() } : null;
+    // Checks can overlap. One that started before the kept one tells about an older state of the computer.
+    if (own > summaryCudaProbes.kept) {
+      summaryCudaProbes.kept = own;
+      // Never stick a transient nvidia-smi probeError in the cache so passive
+      // status checks can retry instead of remaining permanently stuck.
+      cachedSummaryCudaStatus = stamped?.statusCode === 'probeError' ? null : stamped;
     }
-    const stamped = { ...status, cachedAt: Date.now() };
-    // Never stick a transient nvidia-smi probeError in the cache so passive
-    // status checks can retry instead of remaining permanently stuck.
-    if (stamped.statusCode === 'probeError') {
-      cachedSummaryCudaStatus = null;
-      return stamped;
-    }
-    cachedSummaryCudaStatus = stamped;
-    return cachedSummaryCudaStatus;
+    return stamped;
   }
 
   function createGpuRuntimeCancelError(message = 'GPU runtime setup was cancelled.') {

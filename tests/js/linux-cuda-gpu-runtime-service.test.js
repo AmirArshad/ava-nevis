@@ -755,6 +755,37 @@ test('Linux Summaries & Chat CUDA 13 gate is separate from the managed CUDA 12 r
   }
 });
 
+test('the answer of an older GPU check never replaces the one of a newer check', async (t) => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const asked = [];
+    const { service, cleanup } = createLinuxGpuService({
+      probeLinuxSummaryCuda: () => new Promise((resolve, reject) => { asked.push({ resolve, reject }); }),
+    });
+    t.after(cleanup);
+    const cached = () => service.getCachedSummaryCudaStatus()?.driverVersion ?? null;
+    const ready = (driverVersion) => ({ statusCode: 'ready', deviceAvailable: true, driverVersion });
+    const TIMED_OUT = { statusCode: 'probeError', error: 'nvidia-smi timed out.' };
+
+    for (const late of [TIMED_OUT, ready('470.10'), null]) {
+      const [older, newer] = [service.resolveSummaryCudaStatus(), service.resolveSummaryCudaStatus()];
+      const [askedOlder, askedNewer] = asked.splice(0);
+      askedNewer.resolve(ready('590.10'));
+      assert.equal((await newer).driverVersion, '590.10');
+      askedOlder.resolve(late);
+      assert.equal((await older)?.statusCode, late?.statusCode, 'its own caller still gets its answer');
+      assert.equal(cached(), '590.10');
+    }
+
+    // A newer check that its caller cancelled has no answer, so the older one counts.
+    const [older, cancelled] = [service.resolveSummaryCudaStatus(), service.resolveSummaryCudaStatus()];
+    asked[1].reject(new Error('cancelled'));
+    await assert.rejects(cancelled, /cancelled/);
+    asked[0].resolve(ready('600.10'));
+    await older;
+    assert.equal(cached(), '600.10');
+  });
+});
+
 test('Linux check-gpu never blocks the app, sends what the page needs, and tells a failed check from no GPU', async (t) => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const noProc = { ...fs, readdirSync: (target, ...rest) => {
