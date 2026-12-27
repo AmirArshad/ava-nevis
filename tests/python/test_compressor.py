@@ -474,3 +474,33 @@ def test_platform_recorders_log_ffmpeg_at_startup():
         source = (root / name).read_text(encoding='utf-8')
         main = source.split('def main(', 1)[1]
         assert 'log_recorder_ffmpeg_path()' in main[:2500]
+
+
+def test_ffprobe_output_with_other_letters_is_read_on_a_windows_code_page(tmp_path, monkeypatch):
+    """ffprobe prints the path in UTF-8. Python would read it as cp1252, where this letter has no place."""
+    probed = json.dumps({
+        'format': {'filename': 'C:/\u0641/meeting.opus', 'duration': '1.0'},
+        'streams': [{'codec_type': 'audio', 'codec_name': 'opus', 'sample_rate': '48000', 'channels': 2}],
+    }, ensure_ascii=False).encode('utf-8')
+
+    def run(cmd, **kwargs):
+        # What subprocess does with ``text=True`` there.
+        text = probed.decode(kwargs.get('encoding') or 'cp1252', kwargs.get('errors') or 'strict')
+        return subprocess.CompletedProcess(cmd, 0, stdout=text, stderr='')
+
+    monkeypatch.setattr(compressor, 'resolve_ffprobe_path', lambda *_a: 'ffprobe')
+    monkeypatch.setattr(compressor.subprocess, 'run', run)
+    assert compressor.verify_recording_integrity('meeting.opus') is True
+    assert compressor.get_file_info('meeting.opus')['duration'] == 1.0
+
+
+def test_an_encoder_error_in_another_code_page_still_saves_the_wav(tmp_path, monkeypatch):
+    source = tmp_path / 'input.wav'
+    source.write_bytes(b'fake wav data')
+
+    def fail(cmd, **_kwargs):
+        raise subprocess.CalledProcessError(1, cmd, stderr=b'C:\\\xfc: failed')
+
+    monkeypatch.setattr(compressor.subprocess, 'run', fail)
+    saved, _verified = compressor.compress_to_opus(str(source), str(tmp_path / 'meeting.opus'), 48000)
+    assert Path(saved).read_bytes() == b'fake wav data'

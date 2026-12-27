@@ -103,7 +103,7 @@ def compress_to_opus(
         return copy_whole_wav(input_path, wav_path), False
 
     except subprocess.CalledProcessError as e:
-        print(f"Warning: ffmpeg compression failed: {e.stderr.decode()}", file=sys.stderr)
+        print(f"Warning: ffmpeg compression failed: {e.stderr.decode('utf-8', errors='replace')}", file=sys.stderr)
         print(f"Falling back to WAV format...", file=sys.stderr)
         _cleanup_bad_opus_file()
         return copy_whole_wav(input_path, wav_path), False
@@ -217,6 +217,8 @@ def _check_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding='utf-8',  # Not the code page of Windows
+                errors='replace',
                 timeout=30
             )
 
@@ -313,7 +315,8 @@ def get_file_info(file_path: str, *, ffmpeg_path: str | None = None) -> dict:
         ]
 
         result = subprocess.run(
-            cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30
+            cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            encoding='utf-8', errors='replace', timeout=30
         )
 
         if result.returncode != 0:
