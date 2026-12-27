@@ -575,6 +575,13 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 
 Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. Everything was built on `2026-12-26`, on Windows. Each has its gate below, with what it still owes on real systems. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
 
+**Before the release.** The short list for each computer is [`tests/manual/v0.5.5-release-checklist.md`](tests/manual/v0.5.5-release-checklist.md), and the draft notes are [`docs/releases/v0.5.5.md`](docs/releases/v0.5.5.md). The version in `package.json` is still `0.5.4`.
+
+**One more review on `2026-12-27`,** of recording and of the library, by two reviewers that had not seen the work. Neither found a way to lose audio, text or names. Two small faults are fixed with a test each: a quit closed without a word when the recorder answered that nothing was saved, and a restore wrote the paths behind a linked `recordings/` folder, which broke when that folder moved. Open, from reading:
+
+- [ ] **A volume that stops answering while recording** can collect file requests for up to 90 seconds, because the read of the capture files has no limit (`src/main/recorder/recording-space.js`).
+- [ ] **A restore of a file whose name is near the limit of 255 bytes** may fail when it needs a new name. The recording then stays in Recently Deleted.
+
 **Nothing is lost silently**
 
 - [x] **Ask before a new transcript removes speaker names or edited text.** Done `2026-12-26`: `0f2b3767`, `60058810`, with the shared question in `ef14e905`. Every Retry asks first when names or edited text would go, with **Cancel**, **Save a copy first** and **Replace transcript**; a change during the job fails the attempt and keeps what was there. A recording without a stored hash of its transcript only asks for speaker names, because an edit cannot be told there.
@@ -762,7 +769,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Use the original when our model copy cannot be reached.** Done `2026-12-26`: `0b02a24d`, `34f1cdf4`, `fd0da3a0`. A wrong size or checksum is refused from either source.
 - [x] **The weekly download check and the [hosting page](docs/development/MODEL_HOSTING.md) cover the Core ML copy** that the iPhone and iPad app uses. Done `2026-12-26`: `2f1f4c0f`, `267abb6f`, `50cf9139`.
 - [x] **Exact size, source and licence before every download.** Done `2026-12-26`: from `fc01a474` to `ae1871aa`. Every size counts in thousands; memory stays in 1,024.
-- [ ] **Licences of the Summaries & Chat models and runtime** are not confirmed for each item, so the page names none and points to the notices.
+- [x] **Licences of the Summaries & Chat models and runtime.** Done `2026-12-26`: `cf105e28`. Each model and runtime archive states its own licence, and the page shows it.
 - [ ] **Sizes:** "needs … free" figures round to the nearest, and three disk warnings before a recording count in 1,024.
 - [ ] **Owed for the downloads,** in each packaged app: the host of our copy blocked on a real set-up reaches the original, and offline gives one sentence; a computer with IPv6 off; the facts of a download on macOS and Linux.
 
