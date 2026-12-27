@@ -539,10 +539,14 @@ def recover_capture(
             preexisting_final = candidate
             preexisting_duration = actual
             break
+        raw_is_whole = segments_hold_committed_audio(session_dir, peek)
+        is_named = peek["state"] == "complete" and candidate.name == peek.get("finalRelativePath")
+        if is_named and not (lacks_desktop and raw_is_whole):
+            continue  # finalize_capture judges this file, also one that an earlier version cut.
         # Raw audio that lost its end, or a track, can hold less than this file.
         if not (
             finished_file_may_be_replaced(condition, actual, expected_duration, lacks_desktop=lacks_desktop)
-            and segments_hold_committed_audio(session_dir, peek)
+            and raw_is_whole
         ):
             kept_file = candidate
 

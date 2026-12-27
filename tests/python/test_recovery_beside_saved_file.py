@@ -201,9 +201,12 @@ def test_a_longer_file_is_never_replaced(tmp_path, monkeypatch, state, fault):
     assert (session / "mic_0000.pcm.part").is_file() and (session / "desktop_0000.pcm.part").is_file()
 
 
-def test_a_longer_file_beside_a_capture_of_an_earlier_version_is_not_replaced(tmp_path):
+@pytest.mark.parametrize("state", ["finalizing", "complete"])
+def test_a_longer_file_beside_a_capture_of_an_earlier_version_is_not_replaced(tmp_path, state):
     session = crashed_capture(tmp_path)  # It does not say what to do with its desktop audio.
     audio = tmp_path / f"{STEM}.opus"
+    if state == "complete":
+        complete(session, audio)
     write_file(audio)
     before = audio.read_bytes()
     with pytest.raises(spp.FinalizationError):
