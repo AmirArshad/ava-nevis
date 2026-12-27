@@ -25,7 +25,10 @@ const OPTIONS_WITH_SEPARATE_VALUE = new Set([
   '--tb', '--tx', '--verbosity',
 ]);
 
-/** Whether the caller names what to run, and whether the caller chose the processes. */
+/** These choose the processes, or do not work with several of them. */
+const ONE_WAY_OPTIONS = /^(-n|--(numprocesses|dist)(=|$)|--(pdb|trace|disable-plugin-autoload)$|-pno:xdist$)/;
+
+/** Whether the caller names what to run, and whether the arguments settle the number of processes. */
 function readArguments(userArgs) {
   let namesPath = false;
   let choosesProcesses = false;
@@ -38,7 +41,7 @@ function readArguments(userArgs) {
     if (!arg.startsWith('-')) {
       namesPath = true;
     } else {
-      choosesProcesses ||= /^(-n|--(numprocesses|dist)(=|$))/.test(arg);
+      choosesProcesses ||= ONE_WAY_OPTIONS.test(arg) || (arg === '-p' && userArgs[i + 1] === 'no:xdist');
       if (OPTIONS_WITH_SEPARATE_VALUE.has(arg)) i += 1;
     }
   }
@@ -82,21 +85,21 @@ function interpreters(platform = process.platform, exists = fs.existsSync) {
 }
 
 /** Null when it runs, or else why it does not. */
-function whyNot({ command, args }, code) {
-  const probe = spawnSync(command, [...args, '-c', code], { stdio: 'ignore', shell: false });
+function whyNot({ command, args }, code, spawn) {
+  const probe = spawn(command, [...args, '-c', code], { stdio: 'ignore', shell: false });
   if (probe.error) return probe.error;
   return probe.status === 0 ? null : new Error(`${[command, ...args].join(' ')} could not start`);
 }
 
-function workersFor(interpreter, userArgs) {
+function workersFor(interpreter, userArgs, spawn) {
   const { namesPath, choosesProcesses } = readArguments(userArgs);
-  if (namesPath || choosesProcesses) return 1;
+  if (namesPath || choosesProcesses || process.env.PYTEST_DISABLE_PLUGIN_AUTOLOAD) return 1;
   const workers = pythonWorkerCount({
     processors: os.availableParallelism(),
     totalMemory: os.totalmem(),
     memoryLimit: process.constrainedMemory(),
   });
-  if (workers > 1 && whyNot(interpreter, 'import xdist')) {
+  if (workers > 1 && whyNot(interpreter, 'import xdist', spawn)) {
     const python = [interpreter.command, ...interpreter.args].join(' ');
     console.error(`[test:python] pytest-xdist is missing, so the tests run in one process. To install it: ${python} -m pip install -r requirements-dev.txt`);
     return 1;
@@ -104,14 +107,15 @@ function workersFor(interpreter, userArgs) {
   return workers;
 }
 
-function main(userArgs) {
+/** Runs pytest and gives its exit code. `spawn` is only for the tests of this file. */
+function main(userArgs, spawn = spawnSync) {
   let lastFailure = null;
   for (const interpreter of interpreters()) {
-    lastFailure = whyNot(interpreter, 'import sys');
+    lastFailure = whyNot(interpreter, 'import sys', spawn);
     if (lastFailure) continue;
 
     const { command, args } = interpreter;
-    const result = spawnSync(command, [...args, '-m', 'pytest', ...buildPytestArgs(userArgs, workersFor(interpreter, userArgs))], {
+    const result = spawn(command, [...args, '-m', 'pytest', ...buildPytestArgs(userArgs, workersFor(interpreter, userArgs, spawn))], {
       stdio: 'inherit',
       shell: false,
     });
@@ -127,4 +131,4 @@ if (require.main === module) {
   process.exit(main(process.argv.slice(2)));
 }
 
-module.exports = { buildPytestArgs, interpreters, pythonWorkerCount };
+module.exports = { buildPytestArgs, interpreters, main, pythonWorkerCount };

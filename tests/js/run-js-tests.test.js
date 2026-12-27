@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, execFileSync } = require('node:child_process');
+const { EventEmitter } = require('node:events');
 
 const {
   DEFAULT_REPORTER_ARGS,
@@ -14,7 +15,7 @@ const {
   testConcurrencyArgs,
   timeLimits,
 } = require('../../scripts/run-js-tests');
-const { listProcessTree } = require('../../scripts/lib/js-test-watchdog');
+const { listProcessTree, readProcTable, watchForQuiet } = require('../../scripts/lib/js-test-watchdog');
 const { isPidAlive } = require('../../scripts/run-with-test-tmp');
 
 test('collectTestFiles discovers tests/js files deterministically and ignores logs/', () => {
@@ -186,18 +187,21 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
         const { spawn } = require('node:child_process');
         test('starts a program', () => {
           // Its own process group, as the app gives its helpers.
-          const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: process.platform !== 'win32' });
+          const program = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', detached: process.platform !== 'win32' });
           require('node:fs').writeFileSync(require('node:path').join(process.env.TEST_FOLDER, 'pid'), String(program.pid));
         });`,
       'b.test.js': "setInterval(() => {}, 1000);\ntest('hangs', () => new Promise(() => {}));",
       'c.test.js': "test('is wrong', () => { throw new Error('no'); });",
-    }, { quietLimitMs: 6000, args: ['--test-concurrency=3', '--test-timeout=0'] });
+      'd.test.js': "throw new Error('does not load');",
+    }, { quietLimitMs: 6000, args: ['--test-concurrency=4', '--test-timeout=0'] });
     assert.equal(status, 1, output);
     assert.match(output, /No test started or ended for 6 seconds/);
     assert.match(output, /still open: .*a\.test\.js/);
     assert.match(output, /still running: .*b\.test\.js: hangs/);
     assert.match(output, /failed before that: .*c\.test\.js: is wrong/);
     assert.doesNotMatch(output, /still \w+: .*c\.test\.js/);
+    assert.doesNotMatch(output, /c\.test\.js \(the file itself\)/);
+    assert.match(output, /failed before that: .*d\.test\.js \(the file itself\)/);
 
     const pid = Number(fs.readFileSync(path.join(folder, 'pid'), 'utf8'));
     for (let tries = 0; tries < 50 && isPidAlive(pid); tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
@@ -205,15 +209,41 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
   });
 
   test('a slow run that prints nothing for longer than the limit is not stopped while its tests end', async (t) => {
-    // The results of b are held back until a has ended, and a takes longer than the limit.
-    const slow = (name) => `for (let i = 0; i < 8; i += 1) test('${name} ' + i, () => new Promise((r) => { setTimeout(r, 1000); }));`;
-    const { status, output } = await runOnFiles(t, { 'a.test.js': slow('a'), 'b.test.js': slow('b') }, { quietLimitMs: 6000 });
+    // The one test of a takes longer than the limit, and the results of b are held back until a has ended.
+    const wait = (ms) => `() => new Promise((r) => { setTimeout(r, ${ms}); })`;
+    const { status, output } = await runOnFiles(t, {
+      'a.test.js': `test('long', ${wait(9000)});`,
+      'b.test.js': `for (let i = 0; i < 10; i += 1) test('short ' + i, ${wait(1000)});`,
+    }, { quietLimitMs: 6000, args: ['--test-concurrency=2'] });
     assert.equal(status, 0, output);
-    assert.match(output, /pass 16/);
+    assert.match(output, /pass 11/);
   });
 });
 
 test('the process tree has the children of children, and nothing else', () => {
   assert.deepEqual(listProcessTree(10, '    1     0\n   10     1\n   11    10\n   12    11\n   20     1\n   21    20\n'), [10, 11, 12]);
   assert.deepEqual(listProcessTree(10, ''), [10]);
+});
+
+test('without ps the tree comes from the process folder of Linux', (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-run-js-tests-proc-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  for (const [pid, stat] of [['10', '10 (node) S 1 10'], ['11', '11 (a) b (c)) S 10 11'], ['12', '12 (x) R 11 1'], ['20', '20 (y) S 1 1']]) {
+    fs.mkdirSync(path.join(folder, pid));
+    fs.writeFileSync(path.join(folder, pid, 'stat'), stat);
+  }
+  fs.mkdirSync(path.join(folder, '30')); // Ended in the meantime.
+  fs.mkdirSync(path.join(folder, 'self'));
+  assert.deepEqual(listProcessTree(10, readProcTable(folder)), [10, 11, 12]);
+});
+
+test('a message starts the whole quiet time again', async () => {
+  const child = new EventEmitter();
+  let messageAt;
+  setTimeout(() => {
+    messageAt = performance.now();
+    child.emit('message');
+  }, 80);
+  await new Promise((resolve) => { watchForQuiet(child, 1000, resolve); });
+  assert.ok(performance.now() - messageAt > 990);
 });

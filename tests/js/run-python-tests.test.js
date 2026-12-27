@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-const { buildPytestArgs, interpreters, pythonWorkerCount } = require('../../scripts/run-python-tests');
+const { buildPytestArgs, interpreters, main, pythonWorkerCount } = require('../../scripts/run-python-tests');
 
 const GB = 1024 ** 3;
 const PARALLEL = ['-n', '4', '--dist', 'worksteal', '--max-worker-restart=0'];
@@ -46,7 +46,8 @@ test('a named path or a number of processes from the caller stays as it is', () 
   ]) {
     assert.deepEqual(buildPytestArgs(args, 4), args);
   }
-  for (const args of [['-n', '0'], ['-n0'], ['-nauto'], ['--numprocesses=2'], ['--numprocesses', '2'], ['--dist=load'], ['--dist', 'no']]) {
+  for (const args of [['-n', '0'], ['-n0'], ['-nauto'], ['--numprocesses=2'], ['--numprocesses', '2'], ['--dist=load'], ['--dist', 'no'],
+    ['--pdb'], ['-p', 'no:xdist'], ['-pno:xdist'], ['--disable-plugin-autoload']]) {
     assert.deepEqual(buildPytestArgs(args, 4), ['tests/python', ...args]);
   }
 });
@@ -57,4 +58,17 @@ test('the interpreter of .venv comes first, where each system keeps it', () => {
   assert.deepEqual(names('win32', true), [path.join(root, '.venv', 'Scripts', 'python.exe'), 'py -3.14', 'python']);
   assert.deepEqual(names('linux', true), [path.join(root, '.venv', 'bin', 'python'), 'python3.14', 'python3', 'python']);
   assert.deepEqual(names('darwin', false), ['python3.14', 'python3', 'python']);
+});
+
+test('the arguments of the caller reach pytest, and its exit code comes back', () => {
+  const runs = [];
+  const spawn = (command, args) => {
+    if (args.includes('-c')) return { status: 0 }; // The interpreter starts.
+    runs.push(args.slice(args.indexOf('pytest') + 1));
+    return { status: 5 };
+  };
+  assert.equal(main(['tests/python/test_x.py', '-k', 'one thing'], spawn), 5);
+  assert.deepEqual(runs, [['tests/python/test_x.py', '-k', 'one thing']]);
+  const killed = (_command, args) => ({ status: args.includes('-c') ? 0 : null });
+  assert.equal(main(['tests/python'], killed), 1, 'a run that a signal ended');
 });

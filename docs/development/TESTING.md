@@ -137,7 +137,7 @@ npm run test:python
 
 Arguments after `--` go to pytest: `npm run test:python -- tests/python/test_x.py`, `npm run test:python -- -k name`. `npm run test:js` takes the arguments of `node --test` in the same way.
 
-A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. A run with a path, `-n` or `--dist` takes only what you give it, so `npm run test:python -- -n 0` runs everything in one process. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
+A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. A run with a path, `-n`, `--dist` or `--pdb` takes only what you give it, so `npm run test:python -- -n 0` runs everything in one process. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
 
 Recursive Python syntax check (all packages under `backend/`, including `meetings/`, `summaries/`, `diarization/`, `common/`):
 

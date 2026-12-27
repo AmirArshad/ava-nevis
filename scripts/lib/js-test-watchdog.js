@@ -40,7 +40,10 @@ function createProgress(rootDir) {
     } else if (type === 'test:complete') {
       openTests.delete(key);
       if (isFile) openFiles.delete(file);
-      else if (hasFailed) failed.push(`${show(file)}: ${name}`);
+      // A file fails with its tests. Without a failed test it did not load or ended badly.
+      if (hasFailed && !(isFile && failed.some((line) => line.startsWith(`${show(file)}: `)))) {
+        failed.push(isFile ? `${show(file)} (the file itself)` : `${show(file)}: ${name}`);
+      }
     }
   }
 
@@ -54,7 +57,28 @@ function createProgress(rootDir) {
   return { record, describe };
 }
 
-/** The process and everything below it, from `ps`. A child in a process group of its own is in it too. */
+/** Lines of `pid parent` from Linux itself, for a system without `ps`. The name in brackets can hold spaces and brackets. */
+function readProcTable(procDir = '/proc') {
+  return fs.readdirSync(procDir).filter((name) => /^\d+$/.test(name)).map((pid) => {
+    try {
+      const stat = fs.readFileSync(path.join(procDir, pid, 'stat'), 'utf8');
+      return `${pid} ${stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/)[1]}`;
+    } catch {
+      return ''; // It has ended.
+    }
+  }).join('\n');
+}
+
+function processTable() {
+  try {
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch (error) {
+    if (process.platform === 'linux') return readProcTable();
+    throw error;
+  }
+}
+
+/** The process and everything below it, from the lines of `ps`. A child in a process group of its own is in it too. */
 function listProcessTree(rootPid, table) {
   const children = new Map();
   for (const line of table.split('\n')) {
@@ -73,9 +97,9 @@ async function killProcessTree(child) {
   }
   let pids = [child.pid];
   try {
-    pids = listProcessTree(child.pid, execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }));
+    pids = listProcessTree(child.pid, processTable());
   } catch (error) {
-    console.error(`[test:js] ps did not run, so programs that a test started may stay: ${error.message}`);
+    console.error(`[test:js] the running programs cannot be listed, so those that a test started may stay: ${error.message}`);
   }
   for (const pid of pids) {
     try {
@@ -98,8 +122,11 @@ function watchForQuiet(child, limitMs, onQuiet) {
     clearInterval(timer);
     onQuiet();
   }, limitMs / CHECKS_PER_LIMIT);
-  child.on('message', () => { checksLeft = CHECKS_PER_LIMIT; });
+  child.on('message', () => {
+    checksLeft = CHECKS_PER_LIMIT;
+    timer.refresh();
+  });
   child.once('exit', () => clearInterval(timer));
 }
 
-module.exports = { createProgress, killProcessTree, listProcessTree, watchForQuiet };
+module.exports = { createProgress, killProcessTree, listProcessTree, readProcTable, watchForQuiet };
