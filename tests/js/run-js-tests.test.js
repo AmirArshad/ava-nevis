@@ -193,6 +193,17 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
     assert.match(output, /✖ .*b\.test\.js/);
   });
 
+  test('process.exit in a worker thread ends the thread as in the app', async (t) => {
+    const { status, output } = await runOnFiles(t, {
+      'a.test.js': `test('waits for the thread', async () => {
+        const worker = new (require('node:worker_threads').Worker)('process.exit(3)', { eval: true });
+        const code = await new Promise((resolve, reject) => { worker.once('exit', resolve); worker.once('error', reject); });
+        require('node:assert').equal(code, 3);
+      });`,
+    }, { quietLimitMs: 60_000 });
+    assert.equal(status, 0, output);
+  });
+
   test('a run that a file keeps open ends, names the file and leaves no program behind', async (t) => {
     const { status, output, folder } = await runOnFiles(t, {
       'a.test.js': `
