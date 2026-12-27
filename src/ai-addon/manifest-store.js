@@ -214,14 +214,15 @@ function getCommittedMultiShardBytes(artifactFiles, device, fsModule = fs) {
 function listUnfinishedHuggingFaceParts(artifactFiles, fsModule = fs) {
   const committed = new Set(getCommittedShards(artifactFiles, null, fsModule));
   return artifactFiles.filter((file) => file.filePath && !committed.has(file)).flatMap((file) => {
-    let folder = `${file.filePath}.download.hf-download`;
+    let folder = path.dirname(file.filePath);
     const subfolders = String(file.repoPath || file.fileName).split('/').slice(0, -1);
     try {
-      for (const part of ['.cache', 'huggingface', 'download', ...subfolders]) {
+      for (const part of [`${path.basename(file.filePath)}.download.hf-download`, '.cache', 'huggingface', 'download', ...subfolders]) {
         folder = path.join(folder, part);
         if (fsModule.lstatSync(folder).isSymbolicLink()) return [];
       }
-      return fsModule.readdirSync(folder).filter((name) => name.endsWith('.incomplete')).map((name) => path.join(folder, name));
+      return fsModule.readdirSync(folder).filter((name) => name.endsWith('.incomplete')).map((name) => path.join(folder, name))
+        .filter((part) => fsModule.lstatSync(part).isFile());
     } catch (_) {
       return [];
     }

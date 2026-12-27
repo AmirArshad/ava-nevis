@@ -222,6 +222,9 @@ test('the unfinished parts of an earlier Hugging Face download count as space th
   // The helper keeps a file that arrived in full, and never looks in another folder.
   put(folderOf('two.gguf', 'weights', 'q4'), 'two.gguf.metadata', 3000);
   put(folderOf('two.gguf'), 'other.incomplete', 3000);
+  // It deletes files. A folder with such a name, and all that is in it, stays.
+  put(folderOf('two.gguf', 'weights', 'q4', 'old.incomplete'), 'inside', 9000);
+  put(folderOf('two.gguf', 'weights', 'q4', 'old.incomplete'), 'inside.incomplete', 9000);
   assert.equal(fit().requiredBytes, 30000);
   put(folderOf('two.gguf', 'weights', 'q4'), 'a.incomplete', 15000);
   put(folderOf('two.gguf', 'weights', 'q4'), 'b.incomplete', 1000);
@@ -233,19 +236,25 @@ test('the unfinished parts of an earlier Hugging Face download count as space th
   assert.equal(fit().requiredBytes, 4000);
 });
 
-test('a link to the folder of the unfinished parts is not followed', { skip: process.platform === 'win32' }, (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-link-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+test('no link that leads to the unfinished parts is followed', { skip: process.platform === 'win32' }, (t) => {
   const artifact = { modelId: 'test', fileName: 'model.gguf', estimatedSizeBytes: 8192, runtimeArtifactId: 'runtime', source: { provider: 'huggingface' } };
-  const parent = path.join(`${getSummaryArtifactPath(root, artifact)}.download.hf-download`, '.cache');
-  const elsewhere = path.join(root, 'elsewhere', 'download');
-  fs.mkdirSync(parent, { recursive: true });
-  fs.mkdirSync(elsewhere, { recursive: true });
-  fs.writeFileSync(path.join(elsewhere, 'x.incomplete'), Buffer.alloc(8192, 1));
-  fs.symlinkSync(path.dirname(elsewhere), path.join(parent, 'huggingface'));
-  const fit = getSummaryStorageFit({
-    userDataDir: root, artifact, runtimeArtifact: { artifacts: [{ sizeBytes: 10, expandedBytes: 20 }] },
-    cache: { valid: false }, runtimeCache: { valid: true }, fsModule: { ...fs, statfsSync: () => ({ bavail: 1, bsize: 1 }) },
-  });
-  assert.equal(fit.requiredBytes, 8192);
+  const parts = ['model.gguf.download.hf-download', '.cache', 'huggingface', 'download'];
+  for (const [depth, link] of [...parts.entries(), [parts.length, 'no link']]) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-link-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const parent = path.join(path.dirname(getSummaryArtifactPath(root, artifact)), ...parts.slice(0, depth));
+    const elsewhere = path.join(root, 'elsewhere');
+    const folder = depth < parts.length ? path.join(elsewhere, ...parts.slice(depth + 1)) : parent;
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'x.incomplete'), Buffer.alloc(8192, 1));
+    if (depth < parts.length) {
+      fs.mkdirSync(parent, { recursive: true });
+      fs.symlinkSync(elsewhere, path.join(parent, link));
+    }
+    const fit = getSummaryStorageFit({
+      userDataDir: root, artifact, runtimeArtifact: { artifacts: [{ sizeBytes: 10, expandedBytes: 20 }] },
+      cache: { valid: false }, runtimeCache: { valid: true }, fsModule: { ...fs, statfsSync: () => ({ bavail: 1, bsize: 1 }) },
+    });
+    assert.equal(fit.requiredBytes, depth < parts.length ? 8192 : 0, link);
+  }
 });
