@@ -256,7 +256,9 @@ def prepare_move_to_recently_deleted(
     for is_shared, file_list in ((False, own_files), (True, shared_files)):
         for kind, raw_path in file_list:
             candidate = Path(raw_path)
-            if not os.path.lexists(candidate):
+            try:
+                os.lstat(candidate)
+            except FileNotFoundError:
                 continue  # It went since the files were looked up.
             safe_src, rel = _file_to_take(rec_root, candidate)
             if safe_src in seen_paths:

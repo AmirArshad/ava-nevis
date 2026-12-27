@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -247,3 +248,28 @@ def test_half_a_letter_in_the_list_stops_no_change_of_the_library(folder):
 def test_a_list_of_whole_letters_is_stored_as_before(folder):
     manager_of(folder).update_meeting(ID, title="Gr\u00fc\u00dfe \U0001f600")
     assert "Gr\u00fc\u00dfe \U0001f600".encode() in (folder / "meetings.json").read_bytes()
+
+
+@pytest.mark.parametrize("error", [OSError(errno.EIO, "disk error"), PermissionError(errno.EACCES, "refused")])
+def test_a_file_that_cannot_be_looked_at_refuses_the_delete(folder, monkeypatch, error):
+    before = {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file() and path.suffix != ".lock"}
+    audio = folder / f"meeting_{ID}.opus"
+    manager = manager_of(folder)
+    real_owned, real_lstat = rd.owned_files, os.lstat
+
+    def lstat(path, *args, **options):
+        if isinstance(path, (str, os.PathLike)) and Path(path) == audio:
+            raise error
+        return real_lstat(path, *args, **options)
+
+    with monkeypatch.context() as patch:
+        def owned(*args):
+            found = real_owned(*args)
+            patch.setattr(os, "lstat", lstat)  # The disk fails after the files were looked up.
+            return found
+
+        patch.setattr(rd, "owned_files", owned)
+        with pytest.raises(OSError):
+            manager.delete_recording(ID)
+    assert {path.name: path.read_bytes() for path in folder.iterdir()
+            if path.is_file() and path.suffix != ".lock"} == before
