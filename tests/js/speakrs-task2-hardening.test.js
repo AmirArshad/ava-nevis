@@ -148,6 +148,23 @@ async function installValidTestSetup(userDataDir, catalog, emitProgress) {
   );
 }
 
+test('a set-up that fails keeps the recorded speaker files, also when they are damaged, and deletes what stopped tries left', async (t) => {
+  const userDataDir = fs.realpathSync(makeTempDir('speakrs-keep-'));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const catalog = createPinnedTestCatalog();
+  await installValidTestSetup(userDataDir, catalog);
+  const installed = getInstalledModelPath(userDataDir);
+  fs.writeFileSync(installed, 'damaged');
+  const revisionDir = path.dirname(path.dirname(installed));
+  const leftovers = [path.join(revisionDir, 'a'.repeat(32)), path.join(revisionDir, `${'b'.repeat(32)}.install`)];
+  for (const dir of leftovers) fs.mkdirSync(dir);
+  await assert.rejects(
+    setupTestSpeakrs({ userDataDir, catalog, downloader: async () => { throw new Error('no connection'); } }), /no connection/,
+  );
+  assert.equal(fs.readFileSync(installed, 'utf8'), 'damaged');
+  assert.deepEqual(fs.readdirSync(revisionDir), [path.basename(path.dirname(installed))]);
+});
+
 test('packaged Speakrs CLI resolution accepts only Resources/bin', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-cli-'));
   try {

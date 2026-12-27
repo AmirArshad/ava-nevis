@@ -283,3 +283,52 @@ test('L7: staging directory is registered before mkdir so concurrent cleanupStag
   assert.deepEqual(await fs.readFile(source), original);
   assert.equal(nodeFs.existsSync(createdStagingDir), false);
 });
+
+test('no import starts or is saved after a quit was chosen, and a quit waits for one that is being saved', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'avanevis-import-quit-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const source = path.join(root, 'test.wav');
+  execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.1', '-y', source]);
+  let quitting = false;
+  let quitDuringCheck = false;
+  let saves = 0;
+  let release;
+  let entered;
+  const inCommit = new Promise((resolve) => { entered = resolve; });
+  const service = createAudioImportService({
+    dialog: { showOpenDialog: async () => ({ filePaths: [source] }) }, getMainWindow: () => null,
+    getRecordingsDir: () => path.join(root, 'recordings'), ffmpegPath, sendToRenderer: () => {},
+    isQuitCommitted: () => quitting, validateImportSelection: async () => { if (quitDuringCheck) quitting = true; },
+    finalizeRecordingTranscription: async () => {
+      saves += 1;
+      entered();
+      await new Promise((resolve) => { release = resolve; });
+      return { success: true, meeting: { id: 'saved' } };
+    },
+  });
+  await service.drain();
+
+  await service.select();
+  quitting = true;
+  assert.equal((await service.select()).code, 'IMPORT_BUSY');
+  assert.equal((await service.start({})).code, 'IMPORT_BUSY');
+  quitting = false;
+  quitDuringCheck = true;
+  assert.equal((await service.start({})).code, 'IMPORT_CANCELLED');
+  assert.equal(saves, 0);
+  assert.deepEqual(await fs.readdir(path.join(root, 'recordings')), []);
+
+  quitting = false;
+  quitDuringCheck = false;
+  await service.select();
+  const started = service.start({});
+  await inCommit;
+  quitting = true;
+  let drained = false;
+  const drain = service.drain().then(() => { drained = true; });
+  await new Promise((resolve) => { setTimeout(resolve, 30); });
+  assert.equal(drained, false);
+  release();
+  assert.equal((await started).meeting.id, 'saved');
+  await drain;
+});

@@ -131,6 +131,20 @@ test('keeping the app open without a quit under way starts nothing', () => {
   assert.equal(told, 1);
 });
 
+test('an update that is installed quits at once, and one that is not installed gives the app back', async () => {
+  const appState = { pendingUpdateInstall: false, allowImmediateQuit: false, isQuitting: false, quitCommitted: false };
+  const flags = () => Object.fromEntries(['pendingUpdateInstall', 'allowImmediateQuit', 'isQuitting', 'quitCommitted'].map((name) => [name, appState[name]]));
+  const before = flags();
+  const sent = [];
+  const quit = createQuitDrain({ appState, onQuitCancelled() {} });
+  const update = await getUpdateQuit(appState, { ...quit, sendToRenderer: (...message) => sent.push(message) });
+  update.armUpdateQuit();
+  assert.deepEqual(flags(), { pendingUpdateInstall: true, allowImmediateQuit: true, isQuitting: true, quitCommitted: true });
+  update.disarmUpdateQuit();
+  assert.deepEqual(flags(), before);
+  assert.deepEqual(sent, [['app-quit-progress', { code: 'QUIT_CANCELLED' }]]);
+});
+
 test('a recording whose request could not be saved waits at the next start only after a later request was saved', { skip }, async (t) => {
   const engine = { started: 0 };
   const h = await openLibrary(t, { speakerNames: {}, getParakeetStatusForJob: async () => { engine.started += 1; throw new Error('no engine in this test'); } });

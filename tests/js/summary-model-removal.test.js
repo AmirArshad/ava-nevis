@@ -89,3 +89,12 @@ test('a cancel stops the reading of a model file, not only what follows it', asy
     if (name === 'an installed file') assert.equal(run.record.entry.status, 'ready');
   }
 });
+
+test('the runtime that a stopped run had put aside comes back when the next set-up fails', async (t) => {
+  const f = createSummaryFixture(t);
+  f.installRuntime(`${f.runtimeDir}.backup`);
+  const failed = await f.run({ downloads: { 'archive 0': failWith('net down') } });
+  assert.match(failed.last.message, /net down/);
+  assert.equal(fs.existsSync(`${f.runtimeDir}.backup`), false);
+  assert.equal(fs.existsSync(path.join(f.runtimeDir, 'extract')), true);
+});
