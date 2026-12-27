@@ -46,6 +46,7 @@ function open({ missing, electronAPI = {}, matchMedia } = {}) {
 
 const LISTENERS = [
   'onHistoryQaModelState', 'clean up: stop onHistoryQaModelState', 'onHistoryQaProgress', 'clean up: stop onHistoryQaProgress',
+  '#chat-stream-scroll scroll {"passive":true}',
   '#chat-new-thread-btn click', '#chat-sidebar-toggle click', '#chat-sidebar-open-btn click', '#chat-sidebar-scrim click', 'document keydown',
   'media (max-width: 900px) change', '#chat-thread-search input', '#chat-unload-model-btn click', '#chat-open-ai-settings-btn click', '#chat-search-history-btn click',
   '#chat-onboarding-dismiss-btn click', '#ask-meeting-in-chat-btn click', '#chat-input input', '#chat-input keydown', '#chat-send-btn click', '#chat-send-btn keydown', '#chat-scope-btn click',
