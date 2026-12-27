@@ -18,6 +18,8 @@
  * A name declared at the top level of two scripts is reported as well, because the later
  * function silently wins and two `let` or `const` stop the second script.
  *
+ * A function name that one scope has twice is reported: the second silently replaces the first.
+ *
  * `typeof name` is held to the same rule. A lost name behind a typeof guard would
  * otherwise turn a feature off without an error.
  *
@@ -72,7 +74,7 @@ const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self', 'root']);
 
 function scan(text, file, sourceType) {
   const ast = parseJs(text, { sourceType, file });
-  const { globalScope } = analyzeScopes(ast, { sourceType });
+  const { globalScope, scopes } = analyzeScopes(ast, { sourceType });
   // In a script the top-level names are properties of the global scope, and the analyser
   // leaves references to them open.
   const declared = globalScope.variables.filter((variable) => variable.defs.length);
@@ -84,6 +86,10 @@ function scan(text, file, sourceType) {
     open: globalScope.through
       .filter((reference) => !own.has(reference.identifier.name))
       .map(({ identifier }) => ({ name: identifier.name, line: identifier.loc.start.line })),
+    twice: scopes.flatMap((scope) => scope.variables).flatMap((variable) => variable.defs
+      .filter((definition) => definition.node.type === 'FunctionDeclaration' && definition.type === 'FunctionName')
+      .slice(1)
+      .map(({ name }) => finding(file, name.loc.start.line, name.name, 'is a function that this scope already has; the later one wins'))),
   };
 }
 
@@ -91,9 +97,11 @@ const finding = (file, line, name, reason) => ({ file, line, name, reason });
 
 function checkMainFile(text, file) {
   const known = new Set([...LANGUAGE_GLOBALS, ...NODE_GLOBALS]);
-  return scan(text, file, 'commonjs').open
-    .filter(({ name }) => !known.has(name))
-    .map(({ name, line }) => finding(file, line, name, 'is not declared'));
+  const { open, twice } = scan(text, file, 'commonjs');
+  return [
+    ...open.filter(({ name }) => !known.has(name)).map(({ name, line }) => finding(file, line, name, 'is not declared')),
+    ...twice,
+  ];
 }
 
 /** `scripts` is [{ file, text }] in the order the page loads them. */
@@ -102,7 +110,8 @@ function checkRendererScripts(scripts, { guardedMissing = [] } = {}) {
   const shared = new Set([...LANGUAGE_GLOBALS, ...BROWSER_GLOBALS]);
   const owner = new Map();
   const scanned = scripts.map(({ file, text }) => scan(text, file, 'script'));
-  for (const { file, ast, declared } of scanned) {
+  for (const { file, ast, declared, twice } of scanned) {
+    findings.push(...twice);
     for (const { name, line } of declared) {
       if (owner.has(name)) findings.push(finding(file, line, name, `is also declared in ${owner.get(name)}`));
       else owner.set(name, file);

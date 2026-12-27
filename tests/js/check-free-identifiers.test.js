@@ -49,6 +49,15 @@ test('a lost name is reported wherever it stands', () => {
   assert.deepEqual(main('window.close(); document.title;'), ['1:window', '1:document']);
 });
 
+test('a function that one scope has twice is reported, and one of another scope is not', () => {
+  assert.deepEqual(main('function f() {}', 'function g() { function f() {} return f; }', '{ function g() {} }', 'g(f);'), []);
+  assert.deepEqual(main('function f() {}', 'const other = 1;', 'function f() { return other; }'), ['3:f']);
+  assert.deepEqual(main('function create() {', '  function run() {}', '  async function run() {}', '  return run;', '}', 'create();'), ['3:run']);
+  const page = (text) => checkRendererScripts([{ file: 'a.js', text }]).map(({ line, name }) => `${line}:${name}`);
+  assert.deepEqual(page('function show() {}\nfunction show() {}'), ['2:show']);
+  assert.deepEqual(page('(function () {\n  function show() {}\n  function show() {}\n}());'), ['3:show']);
+});
+
 test('a name lost between two files is reported: export, context and result', () => {
   const connect = (service, part) => checkConnections(new Map([['src/service.js', service], ['src/parts/a.js', part]]))
     .map(({ file, line, name, reason }) => `${file}:${line}:${name} ${reason.replace(/ \(.*/, '')}`);
