@@ -479,3 +479,33 @@ test('Restart anyway that is refused or fails takes the question away and says w
     assert.equal(card.document.activeElement.id, 'update-popover-primary-btn');
   }
 });
+
+test('the newest failure is the one shown, in the popover and in Settings', async () => {
+  // A switch that could not be saved, then a refused restart, then the switch again.
+  const card = await readyUpdate((_options, state) => ({ ok: false, code: 'UPDATE_BLOCKED_IMPORT_SAVE', message: 'Wait for the import.', state }));
+  card.page.electronAPI.setAutoDownloadUpdates = async () => { throw new Error('EPERM'); };
+  const flip = async () => { card.byId('auto-download-updates-toggle').fire('change'); await settle(); };
+  await flip();
+  assert.deepEqual(card.problems(), ['', NOT_SAVED_SENTENCE]);
+  await card.press('update-settings-primary-btn');
+  assert.deepEqual(card.problems(), ['Wait for the import.', 'Wait for the import.']);
+  await flip();
+  assert.deepEqual(card.problems(), ['', NOT_SAVED_SENTENCE]);
+
+  // A failed download, then a page that does not open, then another failed download.
+  const error = { step: 'download', message: 'No network.' };
+  const failed = await readyUpdate(() => { throw new Error('no browser'); }, { status: 'error', error });
+  assert.deepEqual(failed.problems(), ['No network.', 'No network.']);
+  await failed.press('update-popover-secondary-btn');
+  const github = 'The page on GitHub could not be opened. Try again.';
+  assert.deepEqual(failed.problems(), [github, github]);
+  failed.page.applyIncomingUpdateState({ ...failed.ready, seq: 2 });
+  assert.deepEqual(failed.problems(), [github, github], 'the same error again is not a newer one');
+  failed.page.applyIncomingUpdateState({ ...failed.ready, seq: 3, error: { step: 'download', message: 'The disk is full.' } });
+  assert.deepEqual(failed.problems(), ['The disk is full.', 'The disk is full.']);
+
+  // Retry that is refused while the old error still stands.
+  const refused = await readyUpdate((_options, state) => ({ ok: false, message: 'In-app updater is not available.', state }), { status: 'error', error });
+  await refused.press('update-popover-primary-btn');
+  assert.deepEqual(refused.problems(), ['In-app updater is not available.', 'In-app updater is not available.']);
+});

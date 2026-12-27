@@ -91,6 +91,7 @@ async function saveUpdateSwitch(event, method) {
   const texts = window.updateNotificationHelpers.UPDATE_SWITCH_TEXTS;
   const downloadWasOn = Boolean(updateUiState?.autoDownload);
   announceUpdateSwitch('');
+  if (updateActionProblem) setUpdateActionProblem(null);
   if (updateSwitchProblem) {
     // Emptied so that the same sentence is read again if this save fails too.
     updateSwitchProblem = null;

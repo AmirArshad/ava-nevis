@@ -891,8 +891,8 @@
     const errorMessage = (state.error && state.error.message)
       ? String(state.error.message)
       : failure.fallback;
-    // A failed status has its own sentence, and it is the newer one.
-    const actionProblem = status === 'error' ? null : (options.actionProblem || null);
+    // The page drops it when a newer status error arrives, so here it is always the newest failure.
+    const actionProblem = options.actionProblem || null;
 
     const popover = buildUpdatePopoverView({
       failure,

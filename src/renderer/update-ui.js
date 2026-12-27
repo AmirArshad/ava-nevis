@@ -159,6 +159,11 @@ function initUpdateUi() {
   renderUpdateUi();
 }
 
+/** True when `state` tells of a failure that `before` did not have. */
+function hasNewUpdateError(before, state) {
+  return state?.status === 'error' && (before?.status !== 'error' || before.error?.message !== state.error?.message);
+}
+
 function applyIncomingUpdateState(nextState, { isHydration = false } = {}) {
   if (!shouldAcceptUpdateState(updateStateSeq, nextState)) {
     return;
@@ -168,8 +173,8 @@ function applyIncomingUpdateState(nextState, { isHydration = false } = {}) {
   updateStateSeq = Number(nextState.seq);
   updateUiState = nextState;
 
-  // A sentence about a switch belongs to the moment it failed in.
-  if (prevState && prevState.status !== nextState.status) {
+  // A sentence about a switch or a button belongs to the moment it failed in.
+  if (prevState && (prevState.status !== nextState.status || hasNewUpdateError(prevState, nextState))) {
     clearUpdateSwitchProblem();
     updateActionProblem = null;
   }
@@ -570,8 +575,9 @@ function closeUpdateAiQuestion() {
   }
 }
 
-/** Emptied before each try, so that the same sentence is read again if it fails again. */
+/** Emptied before each try, so that the same sentence is read again if it fails again. An older failed switch goes too. */
 function setUpdateActionProblem(problem) {
+  clearUpdateSwitchProblem();
   updateActionProblem = problem;
   renderUpdateUi();
 }
@@ -598,11 +604,13 @@ async function handleUpdateAction(action) {
       }
       case 'download': {
         if (typeof window.electronAPI?.downloadUpdate === 'function') {
+          const before = updateUiState;
           const result = await window.electronAPI.downloadUpdate();
           if (result && result.state) {
             applyIncomingUpdateState(result.state, { isHydration: false });
           }
-          if (result?.ok === false) setUpdateActionProblem(result.message || UPDATE_ACTION_FAILURES.download);
+          // A download that began and failed has its reason in the new status.
+          if (result?.ok === false && !hasNewUpdateError(before, updateUiState)) setUpdateActionProblem(result.message || UPDATE_ACTION_FAILURES.download);
         }
         break;
       }
