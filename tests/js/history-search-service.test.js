@@ -589,11 +589,13 @@ for (const [how, reason] of [['fails', /exit code 1/], ['runs out of time', /tim
   test(`a rebuild that ${how} is not tried again: the next question reads the old index after a normal sync`, async (t) => {
     const tmpDir = makeTempDir();
     t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+    let rebuildEnded;
     const { service, spawned } = makeHarness({
       userDataDir: tmpDir,
-      limits: { commandTimeoutMs: 20, syncTimeoutMs: 40 },
+      limits: { commandTimeoutMs: 100, syncTimeoutMs: 200 },
       spawnImpl(args, proc) {
         const rebuilds = args.at(-1) === 'rebuild';
+        if (rebuilds) rebuildEnded = new Promise((resolve) => { proc.once('close', resolve); });
         proc.kill = () => { setImmediate(() => proc.emit('close', null)); };
         if (rebuilds && how === 'runs out of time') return;
         setImmediate(() => { proc.stdout.emit('data', '{}'); proc.emit('close', rebuilds ? 1 : 0); });
@@ -601,6 +603,8 @@ for (const [how, reason] of [['fails', /exit code 1/], ['runs out of time', /tim
     });
     service.repairBeforeNextSync();
     await assert.rejects(service.ensureSynced(), reason);
+    // Until the stopped process has ended, a question is refused.
+    await rebuildEnded;
     service.repairBeforeNextSync();
     await service.ensureSynced();
     assert.deepEqual(spawned.map(({ args }) => args.at(-1)), ['rebuild', 'sync']);
