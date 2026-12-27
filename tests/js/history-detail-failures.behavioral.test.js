@@ -116,6 +116,39 @@ test('leaving the editor after a failed rename closes it without a second try, a
   assert.equal(view.input.value, 'Other');
 });
 
+test('while one title is saved, another recording can be renamed, and each answer stays with its own', async () => {
+  const answers = {};
+  const calls = [];
+  const view = await editing(async () => {}, { updateMeeting: (id, updates) => new Promise((resolve) => { calls.push([id, updates.title]); answers[id] = resolve; }) });
+  const heading = () => view.byId('meeting-title').textContent;
+  view.input.value = 'Budget 2027';
+  view.form.fire('submit');
+  view.form.fire('submit'); // The same title is sent once.
+  await view.page.selectMeeting('8');
+  view.edit();
+  view.input.value = 'Other 2027';
+  view.form.fire('submit');
+  await settle();
+  assert.deepEqual(calls, [['7', 'Budget 2027'], ['8', 'Other 2027']]);
+  answers['7']({ id: '7', title: 'Budget 2027' });
+  await settle();
+  assert.deepEqual([heading(), view.isOpen()], ['Other', true], 'the answer for 7 touches neither the title nor the editor of 8');
+  view.form.fire('submit');
+  await settle();
+  assert.equal(calls.length, 2, 'the save of 8 still runs');
+  answers['8']({ id: '8', title: 'Other 2027' });
+  await settle();
+  assert.deepEqual([heading(), view.isOpen()], ['Other 2027', false]);
+  assert.deepEqual(plain(view.run('meetings')).map(({ title }) => title), ['Budget 2027', 'Other 2027']);
+});
+
+test('an empty title is not sent, and the old one stays', async () => {
+  const view = await editing(async () => ({ id: '7', title: '' }));
+  view.input.value = '   ';
+  await view.save();
+  assert.deepEqual([view.calls, view.isOpen(), view.byId('meeting-title').textContent], [[], false, 'Budget review']);
+});
+
 test('a rename of a recording that is gone closes the editor and reads History again', async () => {
   const view = await editing(async () => { throw new Error('Meeting not found: 7'); });
   let loads = 0;

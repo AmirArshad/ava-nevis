@@ -640,7 +640,8 @@ function wireInlineTitleEditor({
   if (!row || !heading || !editBtn || !form || !input || !cancelBtn) return;
 
   let suppressClickAwaySave = false;
-  let commitInFlight = false;
+  /** The recording whose title is being saved. The editor is free for another one meanwhile. */
+  let savingId = null;
   /** The title that could not be saved, for the next edit of that recording. Leaving the editor does not send it again. */
   let failedEdit = null;
 
@@ -692,21 +693,19 @@ function wireInlineTitleEditor({
   });
 
   const commitTitleEdit = async () => {
-    if (commitInFlight) {
-      return;
-    }
     const meeting = getMeeting();
     if (!meeting) {
       exitEditMode();
       return;
     }
     const editedMeetingId = String(meeting.id);
+    if (savingId === editedMeetingId) return;
     const newTitle = (input.value || '').trim();
     if (!newTitle || newTitle === meeting.title) {
       exitEditMode();
       return;
     }
-    commitInFlight = true;
+    savingId = editedMeetingId;
     failedEdit = null;
     closeRenameError();
     let keepOpen = false;
@@ -738,7 +737,7 @@ function wireInlineTitleEditor({
         keepOpen = form.contains(document.activeElement);
       }
     } finally {
-      commitInFlight = false;
+      if (savingId === editedMeetingId) savingId = null;
       const activeMeeting = getMeeting();
       if (!keepOpen && (!activeMeeting || String(activeMeeting.id) === editedMeetingId)) {
         exitEditMode();
