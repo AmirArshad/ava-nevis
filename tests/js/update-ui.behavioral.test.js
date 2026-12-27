@@ -379,3 +379,103 @@ test('a Store build shows neither switch', async () => {
   assert.deepEqual(card.rows().map((row) => row.hidden), [true, true]);
   assert.equal(card.said(), '');
 });
+
+/** The page with an update that is ready, and main that answers an action with `reply`. */
+async function readyUpdate(reply, state = {}) {
+  const ready = { ...RELEASE, status: 'ready-to-install', seq: 1, ...state };
+  const answer = async (options) => reply(options, ready);
+  const loaded = loadRendererPage({
+    electronAPI: { getUpdateState: async () => ready, installUpdateNow: answer, downloadUpdate: answer, openUpdateReleasePage: answer, checkForUpdates: answer },
+  });
+  loaded.set({ recordingState: 'idle' });
+  loaded.page.initUpdateUi();
+  await settle();
+  loaded.page.openUpdatePopover({ focus: false });
+  const { byId } = loaded;
+  return {
+    ...loaded,
+    ready,
+    problems: () => [
+      byId('update-popover-error').hidden ? '' : byId('update-popover-error-text').textContent,
+      byId('update-settings-error').hidden ? '' : byId('update-settings-error').textContent,
+    ],
+    press: async (id) => { byId(id).click(); await settle(); },
+  };
+}
+
+test('a refused or failed update action says why in the popover and in Settings', async () => {
+  const both = (sentence) => [sentence, sentence];
+  for (const code of ['UPDATE_BLOCKED_IMPORT_SAVE', 'UPDATE_BLOCKED_SUMMARY_FINALIZING', 'UPDATE_NOT_READY']) {
+    const refused = await readyUpdate((_options, state) => ({ ok: false, code, message: `Why: ${code}`, state }));
+    assert.deepEqual(refused.problems(), both(''));
+    await refused.press('update-popover-primary-btn');
+    assert.deepEqual(refused.problems(), both(`Why: ${code}`), code);
+  }
+  // Main sends the failed install back as ready, with the error beside it.
+  const failed = await readyUpdate((_options, state) => ({
+    ok: false, code: 'INSTALL_FAILED', message: 'The installer did not start.', state: { ...state, seq: 2, error: { message: 'raw' } },
+  }));
+  await failed.press('update-settings-primary-btn');
+  assert.deepEqual(failed.problems(), both('The installer did not start.'));
+
+  const thrown = await readyUpdate(() => { throw new Error("Error invoking remote method 'x': raw"); });
+  await thrown.press('update-popover-primary-btn');
+  assert.deepEqual(thrown.problems(), both('The update could not be installed. Try again.'));
+
+  const download = await readyUpdate((_options, state) => ({ ok: false, message: 'In-app updater is not available.', state }), { status: 'available' });
+  await download.press('update-popover-primary-btn');
+  assert.deepEqual(download.problems(), both('In-app updater is not available.'));
+  let browser = false;
+  const page = await readyUpdate(() => { if (!browser) throw new Error('no browser'); }, { status: 'available' });
+  await page.press('update-settings-github-btn');
+  assert.deepEqual(page.problems(), both('The page on GitHub could not be opened. Try again.'));
+  browser = true;
+  await page.press('update-settings-github-btn');
+  assert.deepEqual(page.problems(), both(''));
+  const late = await readyUpdate((_options, state) => ({
+    ok: false, message: 'From the answer.', state: { ...state, status: 'error', seq: 2, error: { step: 'download', message: 'No network.' } },
+  }), { status: 'available' });
+  await late.press('update-popover-primary-btn');
+  assert.deepEqual(late.problems(), both('No network.'), 'a failed status tells its own reason');
+});
+
+test('the reason of a refused update goes with the next try, a new status or the popover', async () => {
+  let refuse = true;
+  const card = await readyUpdate((_options, state) => (refuse ? { ok: false, message: 'Wait.', state } : { ok: true, state }));
+  await card.press('update-popover-primary-btn');
+  const written = card.byId('update-popover-error-text').childNodes[0];
+  await card.press('update-popover-primary-btn');
+  assert.deepEqual(card.problems(), ['Wait.', 'Wait.']);
+  assert.notEqual(card.byId('update-popover-error-text').childNodes[0], written, 'a second refusal is written, so it is read again');
+  refuse = false;
+  await card.press('update-popover-primary-btn');
+  assert.deepEqual(card.problems(), ['', '']);
+  refuse = true;
+  await card.press('update-popover-primary-btn');
+  card.page.applyIncomingUpdateState({ ...card.ready, seq: 5, status: 'installing' });
+  assert.deepEqual(card.problems(), ['', '']);
+  card.page.applyIncomingUpdateState({ ...card.ready, seq: 6 });
+  await card.press('update-popover-primary-btn');
+  await card.press('update-popover-close');
+  assert.deepEqual(card.problems(), ['', '']);
+  await card.press('update-popover-primary-btn');
+  card.page.applyIncomingUpdateState({ ...card.ready, seq: 7, status: 'error', error: { message: 'No network.' } });
+  assert.deepEqual(card.problems(), ['No network.', 'No network.']);
+});
+
+test('Restart anyway that is refused or fails takes the question away and says why', async () => {
+  for (const [answer, sentence] of [
+    [(state) => ({ ok: false, code: 'UPDATE_BLOCKED_IMPORT_SAVE', message: 'Wait for the import.', state }), 'Wait for the import.'],
+    [() => { throw new Error('raw'); }, 'The update could not be installed. Try again.'],
+  ]) {
+    const card = await readyUpdate(({ confirmAiInterrupt }, state) => (confirmAiInterrupt
+      ? answer(state) : { ok: false, code: 'UPDATE_CONFIRM_AI_INTERRUPT', message: 'Work is still running.', state }));
+    await card.press('update-popover-primary-btn');
+    assert.equal(card.byId('update-popover-ai-confirm').hidden, false);
+    assert.deepEqual(card.problems(), ['', ''], 'a question is no problem');
+    await card.press('update-ai-confirm-restart');
+    assert.equal(card.byId('update-popover-ai-confirm').hidden, true);
+    assert.deepEqual(card.problems(), [sentence, sentence]);
+    assert.equal(card.document.activeElement.id, 'update-popover-primary-btn');
+  }
+});

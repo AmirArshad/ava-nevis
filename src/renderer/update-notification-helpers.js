@@ -500,6 +500,7 @@
     lastCheckedText,
     showRecordingNotice,
     errorMessage,
+    actionProblem,
   }) {
     const formattedLastCheckedSubtitle = lastCheckedText === 'Never'
       ? ''
@@ -651,8 +652,8 @@
       showManualPackage,
       manualGuidance: 'System package installs update through your package manager.',
       manualInstallCommand: manualInstallCommand || '',
-      showError: status === 'error',
-      errorMessage,
+      showError: Boolean(actionProblem) || status === 'error',
+      errorMessage: actionProblem || errorMessage,
       primaryAction,
       secondaryAction,
       tertiaryAction,
@@ -894,6 +895,8 @@
     const errorMessage = (state.error && state.error.message)
       ? String(state.error.message)
       : failure.fallback;
+    // A failed status has its own sentence, and it is the newer one.
+    const actionProblem = status === 'error' ? null : (options.actionProblem || null);
 
     const popover = buildUpdatePopoverView({
       failure,
@@ -908,6 +911,7 @@
       lastCheckedText,
       showRecordingNotice,
       errorMessage,
+      actionProblem,
     });
     const settings = buildUpdateSettingsView({
       failure,
@@ -922,7 +926,7 @@
       isRecordingActive,
       showRecordingNotice,
       errorMessage,
-      settingsProblem: options.settingsProblem || null,
+      settingsProblem: options.settingsProblem || actionProblem,
       nowMs,
     });
 

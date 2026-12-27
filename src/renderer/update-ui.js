@@ -9,6 +9,8 @@ let updateStateSeq = -1;
 let updatePopoverOpen = false;
 let dismissedUpdateVersion = null;
 let updateAiConfirmPending = false;
+/** Why the last button did nothing, until the next one or a new status. */
+let updateActionProblem = null;
 let lastRenderedReleaseNotesKey = null;
 let lastAnnouncedUpdateStatus = null;
 let updateManualCopyTimer = null;
@@ -76,15 +78,7 @@ function initUpdateUi() {
 
     if (aiConfirmWaitBtn) {
       aiConfirmWaitBtn.addEventListener('click', () => {
-        updateAiConfirmPending = false;
-        renderUpdateUi();
-        const primaryBtn = document.getElementById('update-popover-primary-btn');
-        const titleEl = document.getElementById('update-popover-title');
-        if (primaryBtn && !primaryBtn.hidden && !primaryBtn.disabled && typeof primaryBtn.focus === 'function') {
-          primaryBtn.focus();
-        } else if (titleEl && typeof titleEl.focus === 'function') {
-          titleEl.focus();
-        }
+        closeUpdateAiQuestion();
       });
     }
 
@@ -177,6 +171,7 @@ function applyIncomingUpdateState(nextState, { isHydration = false } = {}) {
   // A sentence about a switch belongs to the moment it failed in.
   if (prevState && prevState.status !== nextState.status) {
     clearUpdateSwitchProblem();
+    updateActionProblem = null;
   }
 
   if (nextState.status !== 'ready-to-install') {
@@ -243,6 +238,7 @@ function closeUpdatePopover({ returnFocus = false, markDismissed = false } = {})
   const popover = document.getElementById('update-popover');
   const railBtn = document.getElementById('rail-update-btn');
   updatePopoverOpen = false;
+  updateActionProblem = null;
   if (popover) {
     popover.hidden = true;
   }
@@ -414,7 +410,8 @@ function renderUpdatePopover(vm) {
   }
   if (errorBlock) {
     errorBlock.hidden = !vm.popover.showError;
-    if (errorText) errorText.textContent = vm.popover.errorMessage;
+    // Written only when it changes, so that a render does not make it be read again.
+    if (errorText && errorText.textContent !== vm.popover.errorMessage) errorText.textContent = vm.popover.errorMessage;
   }
 
   if (primaryBtn) {
@@ -546,6 +543,7 @@ function renderUpdateUi() {
     dismissedVersion: dismissedUpdateVersion,
     aiConfirmPending: updateAiConfirmPending,
     settingsProblem: updateSwitchProblem,
+    actionProblem: updateActionProblem,
   });
 
   // Surface 1: Left-rail indicator
@@ -558,7 +556,36 @@ function renderUpdateUi() {
   renderUpdateSettingsCard(vm);
 }
 
+/** Takes the question about running work away and keeps the focus in the popover. */
+function closeUpdateAiQuestion() {
+  if (!updateAiConfirmPending) return;
+  updateAiConfirmPending = false;
+  renderUpdateUi();
+  if (!updatePopoverOpen) return;
+  const primaryBtn = document.getElementById('update-popover-primary-btn');
+  if (primaryBtn && !primaryBtn.hidden && !primaryBtn.disabled) {
+    primaryBtn.focus();
+  } else {
+    document.getElementById('update-popover-title')?.focus();
+  }
+}
+
+/** Emptied before each try, so that the same sentence is read again if it fails again. */
+function setUpdateActionProblem(problem) {
+  updateActionProblem = problem;
+  renderUpdateUi();
+}
+
+const UPDATE_ACTION_FAILURES = {
+  check: 'The check for updates could not be started. Try again.',
+  retry: 'The check for updates could not be started. Try again.',
+  download: 'The update could not be downloaded. Try again.',
+  cancel: 'The download could not be cancelled. Try again.',
+  github: 'The page on GitHub could not be opened. Try again.',
+};
+
 async function handleUpdateAction(action) {
+  setUpdateActionProblem(null);
   try {
     switch (action) {
       case 'check':
@@ -575,6 +602,7 @@ async function handleUpdateAction(action) {
           if (result && result.state) {
             applyIncomingUpdateState(result.state, { isHydration: false });
           }
+          if (result?.ok === false) setUpdateActionProblem(result.message || UPDATE_ACTION_FAILURES.download);
         }
         break;
       }
@@ -607,8 +635,11 @@ async function handleUpdateAction(action) {
   } catch (error) {
     console.error(`Update action "${action}" failed:`, error);
     addLog(`Update action failed: ${error.message || error}`, 'error');
+    setUpdateActionProblem(UPDATE_ACTION_FAILURES[action] || window.errorMessageHelpers.GENERAL_ERROR_SENTENCE);
   }
 }
+
+const UPDATE_INSTALL_FAILURE = 'The update could not be installed. Try again.';
 
 async function handleInstallUpdateNow({ confirmAiInterrupt = false } = {}) {
   if (isRecordingActiveForUpdate()) {
@@ -618,6 +649,7 @@ async function handleInstallUpdateNow({ confirmAiInterrupt = false } = {}) {
   if (typeof window.electronAPI?.installUpdateNow !== 'function') {
     return;
   }
+  setUpdateActionProblem(null);
   try {
     const result = await window.electronAPI.installUpdateNow({ confirmAiInterrupt });
     if (result && result.state) {
@@ -637,13 +669,16 @@ async function handleInstallUpdateNow({ confirmAiInterrupt = false } = {}) {
         }
         return;
       }
-      if (result.message) {
-        addLog(result.message, 'warning');
-      }
+      closeUpdateAiQuestion();
+      const problem = result.message || UPDATE_INSTALL_FAILURE;
+      addLog(problem, 'warning');
+      setUpdateActionProblem(problem);
     }
   } catch (error) {
     console.error('Failed to install update:', error);
     addLog(`Failed to install update: ${error.message || error}`, 'error');
+    closeUpdateAiQuestion();
+    setUpdateActionProblem(UPDATE_INSTALL_FAILURE);
   }
 }
 
