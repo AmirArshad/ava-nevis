@@ -12,6 +12,10 @@ const DEVICE_CHOICES = {
 const missingDevices = new Set();
 /** The newest request for a device list. An answer to an older one is dropped. */
 let deviceListRequest = 0;
+/** The newest one that a start made. */
+let startDeviceListRequest = 0;
+/** How long a second attempt waits for its list. */
+const RETRY_DEVICE_LIST_MS = 5000;
 
 function getDeviceSelect(kind) {
   return kind === 'mic' ? micSelect : desktopSelect;
@@ -34,6 +38,7 @@ function renderMissingDevices() {
 function saveDeviceChoice(kind) {
   const { idKey, deviceKey } = DEVICE_CHOICES[kind];
   const device = readShownDevice(kind);
+  dropDeviceListOfStart();
   saveSettings({ [idKey]: device.id, [deviceKey]: device.id ? device : null });
   missingDevices.delete(kind);
   renderMissingDevices();
@@ -88,16 +93,25 @@ function showDeviceLists({ inputs, loopbacks, defaults }, hostFamily, shown = nu
   syncOnboardingAudioDevices();
 }
 
+/** A list that a start still waits for must not change a choice that is newer, or that the start already uses. */
+function dropDeviceListOfStart() {
+  if (startDeviceListRequest === deviceListRequest) deviceListRequest += 1;
+}
+
 /**
  * Reads the devices again right before a start, so that the lists show the ID that a chosen device has now, or that
  * it is gone. It never fails: without a usable answer the lists and the choice stay, and the checks of main decide.
+ * A start that was discarded meanwhile changes nothing.
  */
 async function refreshDevicesBeforeStart() {
+  const epoch = startRecordingEpoch;
   const request = ++deviceListRequest;
+  startDeviceListRequest = request;
   const shown = { mic: readShownDevice('mic'), desktop: readShownDevice('desktop') };
   try {
     const devices = await window.electronAPI.getAudioDevices({ refresh: true });
-    if (request !== deviceListRequest || !Array.isArray(devices?.inputs) || !Array.isArray(devices.loopbacks)) return;
+    if (request !== deviceListRequest || epoch !== startRecordingEpoch) return;
+    if (!Array.isArray(devices?.inputs) || !Array.isArray(devices.loopbacks)) return;
     showDeviceLists(devices, inferRendererHostFamily(navigator.platform), shown);
   } catch (error) {
     console.warn('Could not read the devices before the start:', error);

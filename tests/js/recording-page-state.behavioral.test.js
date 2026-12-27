@@ -271,7 +271,7 @@ test('the checks before a recording name what will be recorded, can stop it, and
     } });
     page.alert = (text) => { said.alerts.push(text); };
     page.confirm = (text) => { said.asks.push(given.permissionStatus ? /Grant (\w+) access/.exec(text)[1] : text); return answer; };
-    assert.equal(await page.runRecordingPreflightChecks({ micId: 'alsa_input.usb-1', desktopId: 'monitor-1', captureMode: 'mic-only' }), passes, name);
+    assert.equal(await page.runRecordingPreflightChecks({ micId: 'alsa_input.usb-1', desktopId: 'monitor-1', captureMode: 'mic-only' }, () => false), passes, name);
     assert.equal(said.requests.length, 1);
     assert.deepEqual([said.requests[0].micId, said.requests[0].captureMode], ['alsa_input.usb-1', 'mic-only']);
     assert.deepEqual([said.alerts, said.asks, said.opened], [alerts, asks, opened], name);

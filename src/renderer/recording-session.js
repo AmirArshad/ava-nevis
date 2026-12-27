@@ -26,29 +26,49 @@ let currentRecordingDurationSeconds = 0;
 
 /**
  * Reads the devices again and lets main check them. Main uses one reading for both, so a start does not wait longer
- * for the first; when it is late or fails, the start goes on without it. The lists hold the devices to record then.
+ * for the first; when it is late or fails, the start goes on without it. `devices` then holds what main has checked,
+ * and that is recorded. Null when a device is gone.
  */
-async function askRecordingPreflight(devices) {
-  const ask = ({ micId, desktopId, captureMode }) => window.electronAPI.runRecordingPreflight({
-    micId: toOpaqueDeviceId(micId),
-    loopbackId: toOpaqueDeviceId(desktopId),
-    captureMode,
+async function askRecordingPreflight(devices, startWasDiscarded) {
+  const ask = () => window.electronAPI.runRecordingPreflight({
+    micId: toOpaqueDeviceId(devices.micId),
+    loopbackId: toOpaqueDeviceId(devices.desktopId),
+    captureMode: devices.captureMode,
   });
   const refreshed = refreshDevicesBeforeStart();
-  const request = deviceListRequest;
-  const asked = ask(devices);
+  const asked = ask();
   await Promise.race([refreshed, asked]);
-  // A list that comes later would change the choice under a running start.
-  if (request === deviceListRequest) deviceListRequest += 1;
-  const current = { ...devices, micId: micSelect.value, desktopId: desktopSelect.value };
-  if (current.micId === devices.micId && current.desktopId === devices.desktopId) return asked;
+  if (startWasDiscarded() || !takeShownDevices(devices)) return asked;
   asked.catch(() => {}); // It was about a device that has another ID now, or is gone.
-  return validateStartSources({ ...getCaptureModeSources(devices.captureMode), ...current }) ? ask(current) : null;
+  return validateStartSources({ ...getCaptureModeSources(devices.captureMode), ...devices }) ? ask() : null;
 }
 
-async function runRecordingPreflightChecks(devices) {
-  const report = await askRecordingPreflight(devices);
-  if (!report) return false;
+/** Puts the devices that the lists show now into `devices`. Tells whether one has changed. */
+function takeShownDevices(devices) {
+  dropDeviceListOfStart();
+  const { micId, desktopId } = devices;
+  Object.assign(devices, { micId: micSelect.value, desktopId: desktopSelect.value });
+  return devices.micId !== micId || devices.desktopId !== desktopId;
+}
+
+/**
+ * The wait before a second attempt. Devices that come or go can be why the first one failed, so `devices` gets the IDs
+ * that they have after it. False when the start is over: it was discarded, or a device is gone.
+ */
+async function waitForSecondAttempt(devices, startWasDiscarded) {
+  countdownValue = 0; // "Still starting…"
+  updateButtonUI();
+  await new Promise((resolve) => { setTimeout(resolve, 1000); });
+  if (startWasDiscarded()) return false;
+  await Promise.race([refreshDevicesBeforeStart(), new Promise((resolve) => { setTimeout(resolve, RETRY_DEVICE_LIST_MS); })]);
+  if (startWasDiscarded()) return false;
+  takeShownDevices(devices);
+  return validateStartSources({ ...getCaptureModeSources(devices.captureMode), ...devices });
+}
+
+async function runRecordingPreflightChecks(devices, startWasDiscarded) {
+  const report = await askRecordingPreflight(devices, startWasDiscarded);
+  if (!report || startWasDiscarded()) return false;
 
   report.errors.forEach((message) => addLog(`Preflight error: ${message}`, 'error'));
   report.warnings.forEach((message) => addLog(`Preflight warning: ${message}`, 'warning'));
@@ -249,6 +269,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 
   const startAttempt = createStartAttempt();
   const { isCurrentStartAttempt, startWasDiscarded, setIdleIfCurrentStart } = startAttempt;
+  /** What is recorded. The lists are locked from here on, and only the checks change it. */
+  const devices = { micId: micSelect.value, desktopId: desktopSelect.value, captureMode };
 
   try {
     if (typeof stopMicPreflight === 'function') {
@@ -259,7 +281,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       setIdleIfCurrentStart();
       return;
     }
-    const preflightPassed = await runRecordingPreflightChecks({ micId: micSelect.value, desktopId: desktopSelect.value, captureMode });
+    const preflightPassed = await runRecordingPreflightChecks(devices, startWasDiscarded);
     if (startWasDiscarded()) {
       addLog('Recording discarded during startup checks.', 'warning');
       setIdleIfCurrentStart();
@@ -287,9 +309,6 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     return;
   }
 
-  // What the checks left in the lists, which are locked from here on.
-  const { micId, desktopId } = readSources();
-
   // Try up to 2 times with exponential backoff
   const maxAttempts = 2;
   let attempt = 0;
@@ -306,9 +325,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 
       if (attempt > 1) {
         addLog(`Retrying recording (attempt ${attempt}/${maxAttempts})…`);
-        // Wait a moment before retrying
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        if (startWasDiscarded()) {
+        if (!await waitForSecondAttempt(devices, startWasDiscarded)) {
           setIdleIfCurrentStart();
           return;
         }
@@ -325,8 +342,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       const cancelCountdown = startCountdown();
       // Answers when the recorder keeps audio, which is at the end of the countdown or later.
       const recordingResult = await window.electronAPI.startRecording({
-        micId: toOpaqueDeviceId(micId),
-        loopbackId: toOpaqueDeviceId(desktopId),
+        micId: toOpaqueDeviceId(devices.micId),
+        loopbackId: toOpaqueDeviceId(devices.desktopId),
         captureMode,
         isFirstRecording: isFirstRecording && attempt === 1, // Only use first-recording timeout on first attempt
         transcriptionSelection: activeRecordingTranscriptionSelection,

@@ -95,8 +95,14 @@ list:
 A start reads the list again (`askRecordingPreflight`) and applies the same rule to what the lists show, also to a
 default that was never saved. The request goes out just before `run-recording-preflight`, whose device check joins the
 same reading, so a start takes no longer. When a device has another ID now, the checks are asked again for it. When the
-list is late, fails, or is empty for a source, the choice stays and the checks decide. Main and the recorders do not
-compare names yet.
+list is late, fails, or is empty for a source, the choice stays and the checks decide. The start sends the IDs that main
+has checked. Before the second attempt of a start the list is read again, for up to 5 seconds, with the same rule: a
+device that is gone ends the start. A discarded start drops its list and asks nothing more, and a device that a person
+chooses is newer than any list of a start. The list of the set-up is locked together with the list of the Record card.
+Main and the recorders do not compare names yet.
+
+Test mic opens the microphone that the list names, also when the system has another default by then, and reads the names
+again once the browser may show them. When it cannot tell that it is that one, it says so and calls none the default.
 
 ### Recording time left, storage and levels
 

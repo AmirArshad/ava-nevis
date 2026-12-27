@@ -815,6 +815,7 @@ function createHydrationCompositionContext({ mainProbe, recoveryProbe } = {}) {
     },
     statusText: { textContent: 'Initializing…' },
     statusIndicator: { classList: { add() {}, remove() {} } },
+    document: { getElementById: () => null },
     micSelect: { disabled: true },
     desktopSelect: { disabled: true },
     languageSelect: { disabled: true },

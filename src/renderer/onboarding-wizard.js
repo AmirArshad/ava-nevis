@@ -536,6 +536,11 @@ function setupOnboardingWizardControls() {
   });
 
   document.getElementById('onboarding-mic-select')?.addEventListener('change', (event) => {
+    if (typeof micSelect !== 'undefined' && micSelect?.disabled) {
+      // A start or a recording uses the microphone that is shown.
+      syncOnboardingAudioDevices();
+      return;
+    }
     const nextMicId = String(event.target?.value || '');
     if (typeof micSelect !== 'undefined' && micSelect) {
       micSelect.value = nextMicId;

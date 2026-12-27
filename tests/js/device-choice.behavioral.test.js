@@ -230,3 +230,138 @@ test('a microphone that is changed while the start waits for the engine is the o
   await starting;
   assert.deepEqual(page.starts.map(({ micId }) => micId), ['0']);
 });
+
+/** A promise that the test ends. */
+function later() {
+  let end;
+  const promise = new Promise((resolve) => { end = resolve; });
+  return { promise, end };
+}
+
+test('a discarded start changes nothing any more, and a newer choice stays', async () => {
+  for (const [title, answered] of [['the list is late', false], ['the list came and its check is late', true]]) {
+    const read = later();
+    const check = later();
+    const page = open({
+      settings: { micId: '1' }, lists: [list(TWO), () => read.promise],
+      api: {
+        runRecordingPreflight: async (request) => { page.checks.push(plain(request)); return check.promise; },
+        cancelRecording: async () => ({ success: true, cancelled: true }),
+      },
+    });
+    page.set({ confirmDiscardRecording: async () => true });
+    await page.page.loadAudioDevices();
+    const starting = page.page.startRecording('mic-only');
+    await settle();
+    if (answered) read.end(list(TWO));
+    await settle();
+    await page.page.discardRecording();
+    assert.equal(page.run('recordingState'), 'idle', title);
+    page.choose('mic-select', '0');
+    read.end(list(SHIFTED));
+    await settle();
+    check.end({ ...PASSED, canStart: false, errorMessage: 'No microphone.', errors: ['No microphone.'] });
+    await starting;
+    assert.deepEqual([page.shown()[0], page.saved().micId, page.run('micSelect').options.length], ['0', '0', 3], title);
+    assert.deepEqual([page.checks.length, page.alerts, page.starts], [1, [], []], title);
+  }
+});
+
+test('a choice is newer than the list that a start waits for, but not than a list that the person asked for', async () => {
+  const read = later();
+  const page = open({ settings: { micId: '1' }, lists: [list(TWO), () => read.promise] });
+  await page.page.loadAudioDevices();
+  for (const [ask, entries] of [[() => page.page.refreshDevicesBeforeStart(), 3], [() => page.page.loadAudioDevices({ refresh: true }), 4]]) {
+    const asked = ask();
+    page.choose('mic-select', '0');
+    read.end(list(SHIFTED));
+    await asked;
+    assert.equal(page.run('micSelect').options.length, entries);
+    assert.equal(page.saved().micDevice.name, BUILT_IN);
+  }
+});
+
+/** A first attempt that fails, and what the second list says. The timers of the page run by hand, by their length. */
+async function openRetry({ second, mode = 'mic-only', loopbacks = SPEAKERS, limit = false, during }) {
+  const timers = [];
+  const settings = { micId: '1', desktopId: '8' };
+  const page = open({
+    settings, lists: [list(TWO, loopbacks), list(TWO, loopbacks), second],
+    api: {
+      startRecording: async (request) => {
+        page.starts.push(plain(request));
+        return page.starts.length === 1 ? { success: false, message: 'It is busy.' } : { success: true, sessionId: 's2', startedAt: 1 };
+      },
+      cancelRecording: async () => ({ success: true, cancelled: true }),
+    },
+  });
+  page.set({ setTimeout: (run, ms) => { timers.push({ run, ms }); return timers.length; }, confirmDiscardRecording: async () => true });
+  const fire = async (ms) => { timers.filter((timer) => timer.ms === ms).forEach((timer) => timer.run()); await settle(); };
+  await page.page.loadAudioDevices();
+  const starting = page.page.startRecording(mode);
+  for (let turn = 0; turn < 5; turn += 1) await settle();
+  assert.deepEqual([page.starts.length, page.asked.length, page.byId('record-btn').querySelector('.button-text').textContent], [1, 2, 'Still starting…']);
+  await fire(1000);
+  await during?.(page);
+  if (limit) await fire(5000);
+  await starting;
+  await settle();
+  return { ...page, sent: page.starts.map(({ micId, loopbackId }) => [micId, loopbackId]), state: page.run('recordingState') };
+}
+
+test('a second attempt records the device that the list names, also when its number moved since the first', async () => {
+  const page = await openRetry({ second: list(SHIFTED, [out(3, 'Speakers'), out(8, 'TV')]), mode: 'mic-and-desktop' });
+  assert.deepEqual([page.sent, page.shown(), page.alerts, page.state], [[['1', '8'], ['2', '3']], ['2', '3'], [], 'recording']);
+});
+
+test('a second attempt never takes another device for one that is gone', async () => {
+  for (const [second, mode, said] of [
+    [list([mic(0, BUILT_IN), mic(1, 'Webcam')]), 'mic-only', MIC_GONE],
+    [list(TWO, [out(8, 'TV')]), 'desktop-only', DESKTOP_GONE],
+  ]) {
+    const page = await openRetry({ second, mode });
+    assert.deepEqual([page.sent.length, page.alerts, page.state], [1, [said], 'idle']);
+  }
+});
+
+test('a second attempt goes on with the same devices when their list fails or is late', async () => {
+  for (const answer of [new Error('timed out'), null, 'late']) {
+    const read = later();
+    const second = answer === 'late' ? () => read.promise : answer;
+    const page = await openRetry({ second, limit: true });
+    assert.deepEqual([page.sent, page.alerts, page.state], [[['1', '8'], ['1', '8']], [], 'recording']);
+    read.end(list(SHIFTED));
+    await settle();
+    assert.deepEqual([page.shown()[0], page.saved().micId], ['1', '1'], 'a late list changes nothing');
+  }
+});
+
+test('a discard while a second attempt reads the devices ends it', async () => {
+  const read = later();
+  const page = await openRetry({
+    second: () => read.promise,
+    async during({ page: functions }) { await functions.discardRecording(); read.end(list([mic(0, BUILT_IN)])); },
+  });
+  assert.deepEqual([page.sent.length, page.alerts, page.shown()[0], page.state], [1, [], '1', 'idle']);
+});
+
+test('the set-up cannot change the microphone of a start, and main gets the one that it checked', async () => {
+  const check = later();
+  const page = open({
+    settings: { micId: '1' }, lists: [list(TWO)],
+    api: { runRecordingPreflight: async (request) => { page.checks.push(plain(request)); return check.promise; } },
+  });
+  await page.page.loadAudioDevices();
+  page.page.setupOnboardingWizardControls();
+  page.page.updateControlsState();
+  assert.equal(page.byId('onboarding-mic-select').disabled, false);
+  const starting = page.page.startRecording('mic-only');
+  await settle();
+  assert.equal(page.byId('onboarding-mic-select').disabled, true);
+  page.choose('onboarding-mic-select', '0');
+  assert.deepEqual([page.shown()[0], page.byId('onboarding-mic-select').value, page.saved().micId], ['1', '1', '1']);
+  page.run('micSelect').value = '';
+  check.end({ ...PASSED });
+  await starting;
+  assert.deepEqual([page.checks.map(({ micId }) => micId), page.starts.map(({ micId }) => micId)], [['1'], ['1']]);
+});

@@ -553,6 +553,8 @@ function updateControlsState() {
   const lifecycleBlocked = !recordingHydrated || rendererQuitCommitted;
 
   micSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
+  const setupMicSelect = document.getElementById('onboarding-mic-select');
+  if (setupMicSelect) setupMicSelect.disabled = micSelect.disabled;
   desktopSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
   languageSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
   refreshBtn.disabled = isBusy || isInitializing || lifecycleBlocked;
