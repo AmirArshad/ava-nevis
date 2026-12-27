@@ -173,10 +173,14 @@ function createImportView(byId) {
 async function openImportedMeeting(id) {
   id = String(id);
   const meeting = meetings.find((item) => String(item.id) === id);
+  const hiddenByTag = Boolean(meeting && activeHistoryTagFilter && normalizeTag(meeting.tag) !== activeHistoryTagFilter);
+  if (hiddenByTag) activeHistoryTagFilter = null;
   if (meeting && meetingSearchQueryNormalized) {
     const search = document.getElementById('meeting-search'); search.value = '';
     clearTimeout(meetingSearchDebounceTimer); meetingSearchDebounceTimer = null;
     void runHistorySearch('');
+  } else if (hiddenByTag) {
+    renderMeetingList();
   }
   activateHistoryDetailTab('transcript'); await selectMeeting(id);
   meetingList.querySelector(`.meeting-item[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });

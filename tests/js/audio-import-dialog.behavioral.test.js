@@ -37,6 +37,7 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
   } });
   const { page, set, byId } = loaded;
   page.loadMeetingHistory = async () => {};
+  page.drawMeetingList = page.renderMeetingList;
   page.renderMeetingList = () => { calls.push('render list'); };
   page.showAppToast = (message, variant, _duration, options) => { toasts.push([message, variant, plain(options)]); };
   set({ transcriptionEnginePreferences: { activeEngine: engine, transcriptionLanguage: language, qwen3Asr: { modelId: SMALL } }, [engine === 'qwen3-asr' ? 'qwenEngineStatus' : 'parakeetEngineStatus']: status, ...values });
@@ -190,6 +191,31 @@ test('an imported meeting opens at its transcript, also when a search hides it',
   const opened = [['tab', 'transcript'], ['select', '5'], ['scroll', { block: 'nearest' }]];
   assert.deepEqual(await run(), { calls: opened, left: ['', '', null, 9], epochs: 0, box: '', focus: 'cap-play-btn' });
   assert.deepEqual(await run('plan'), { calls: [['clear', 9], 'render list', ...opened], left: ['', '', null, null], epochs: 1, box: '', focus: 'cap-play-btn' });
+});
+
+test('an imported meeting is shown in the list, also when a tag filter hides it', async () => {
+  const MEETINGS = [{ id: '1', title: 'Old', tag: 'meeting' }, { id: '2', title: 'Older', tag: 'lecture' }];
+  for (const [name, tag, filter, search, left] of [
+    ['no tag', undefined, 'meeting', '', null],
+    ['another tag', 'lecture', 'meeting', '', null],
+    ['the tag of the filter', 'meeting', 'meeting', '', 'meeting'],
+    ['a tag filter and a search', 'lecture', 'meeting', 'plan', null],
+  ]) {
+    const imported = { id: '5', title: 'New', tag };
+    const loaded = await open({ start: [{ success: true, meeting: imported }], values: { meetings: [...MEETINGS] }, electronAPI: { searchHistory: async () => ({ meetings: [] }) } });
+    const { page, set, run, byId, part, submit } = loaded;
+    page.renderMeetingList = page.drawMeetingList;
+    await submit();
+    set({ activeHistoryTagFilter: filter, meetingSearchQuery: search, meetingSearchQueryNormalized: search });
+    page.renderMeetingList();
+    page.selectMeeting = async () => {};
+    part('open').fire('click');
+    await settle();
+    const rows = byId('meeting-list').querySelectorAll('.meeting-item').map((row) => row.dataset.id);
+    const chosen = byId('history-tag-filter-bar').querySelectorAll('button').filter((chip) => chip.getAttribute('aria-pressed') === 'true').map((chip) => chip.dataset.tag);
+    assert.equal(rows.includes('5'), true, name);
+    assert.deepEqual([run('activeHistoryTagFilter'), chosen], [left, [left || '']], name);
+  }
 });
 
 test('the import buttons name audio and video, without a list of types', () => {
