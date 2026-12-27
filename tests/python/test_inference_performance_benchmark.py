@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -115,3 +119,26 @@ def test_finalization_measurements_obey_the_report_millisecond_schema():
 
     benchmark.validate_trial(trial)
     assert trial["measurements_ms"]["recording_finalization_ms"] == 42.0
+
+
+@pytest.mark.parametrize(("failing", "code"), [(None, 0), ("encode", 1)])
+def test_a_failed_trial_gives_a_failing_exit_code(monkeypatch, tmp_path, failing, code):
+    fixture = tmp_path / "speech.wav"
+    fixture.write_bytes(b"audio")
+
+    def run_worker(fixture_id, _fixture, _ffmpeg, kind, effort, _scratch):
+        outcome = "failed" if kind == failing else "success"
+        return {"fixture_id": fixture_id, "configuration": {"kind": kind, "effort": effort}, "outcome": outcome}
+
+    monkeypatch.setattr(benchmark, "run_worker", run_worker)
+    monkeypatch.setattr(sys, "argv", [
+        "inference_performance.py", "--fixture", f"speech={fixture}", "--ffmpeg", sys.executable, "--output-dir", str(tmp_path / "out"),
+    ])
+    assert benchmark.main() == code
+
+
+@pytest.mark.skipif(benchmark.resource is None, reason="Windows does not give the time of ended child processes")
+def test_the_processor_time_includes_a_child_process():
+    before = benchmark.cpu_time_ms()
+    subprocess.run([sys.executable, "-c", "import time\nwhile time.process_time() < 0.3: pass"], check=True)
+    assert benchmark.cpu_time_since(before) >= 250

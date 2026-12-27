@@ -22,6 +22,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
+const { coldStartOutcome, exitCodeOf } = require('./trial-outcome');
 const { assertPackagedParakeetRenderer } = require('../../build/check-packaged-transcription');
 const { resolvePythonRuntimeLayout } = require('../../src/main/python-runtime');
 const { listSupportedTargets, PARAKEET_MODEL_ID } = require('../../src/main/transcription-engine-catalog');
@@ -1662,9 +1663,7 @@ async function runColdStartTrial(trialIndex, options) {
       }
       return { initDone, initDoneEpochMs, paints };
     })()`, { timeoutMs: 35000 });
-    const appInitCompleteMs = postInteractive.initDone
-      ? Math.max(0, postInteractive.initDoneEpochMs - t0EpochMs)
-      : Number(process.hrtime.bigint() - t0MonoNs) / 1e6;
+    const { outcome, appInitCompleteMs } = coldStartOutcome(rendererProbe, postInteractive, t0EpochMs);
 
     // Allow idle processes to settle briefly then sample process tree RSS.
     await delay(500);
@@ -1692,7 +1691,7 @@ async function runColdStartTrial(trialIndex, options) {
 
     return {
       trial: trialIndex + 1,
-      outcome: rendererProbe.domOk && rendererProbe.hasRecordBtn ? 'success' : 'failed',
+      outcome,
       measurements_ms: {
         devtools_ready_ms: devtoolsReadyMs,
         first_paint_ms: firstPaintMs,
@@ -2187,7 +2186,7 @@ async function main() {
   }
   console.error(`[baseline] Wrote report: ${reportPath}`);
   console.log(JSON.stringify(report, null, 2));
-  return 0;
+  return exitCodeOf([...coldStartTrials, ...e2eTrials]);
 }
 
 if (require.main === module) {

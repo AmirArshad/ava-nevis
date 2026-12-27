@@ -25,6 +25,7 @@ const {
   benchWaitForQueueReady,
   benchWaitForElement,
 } = require('../../scripts/benchmarks/v0_5_performance_baseline');
+const { coldStartOutcome, exitCodeOf } = require('../../scripts/benchmarks/trial-outcome');
 const { createSummaryProcessSlot } = require('../../src/main/summary-process-slot');
 
 test('validateOutputDirOutsideRepo refuses repo root, nested repo paths, and symlinks into repo', () => {
@@ -581,4 +582,15 @@ test('createBenchQueueTracker buffers pre-meetingId events, counts phase transit
   failTracker.state.meetingId = 'm2';
   failTracker.onQueuePayload({ jobs: [{ meetingId: 'm2', status: 'failed', phase: 'transcribing' }] }, 50);
   assert.match(failTracker.state.error, /Job ended in failed \(transcribing\)/);
+});
+
+test('a start that never finished has no time and fails its trial and the run', () => {
+  const page = { domOk: true, hasRecordBtn: true };
+  const finished = coldStartOutcome(page, { initDone: true, initDoneEpochMs: 1500 }, 1000);
+  assert.deepEqual(finished, { outcome: 'success', appInitCompleteMs: 500 });
+  const hung = coldStartOutcome(page, { initDone: false, initDoneEpochMs: 31000 }, 1000);
+  assert.deepEqual(hung, { outcome: 'failed', appInitCompleteMs: null });
+  assert.equal(coldStartOutcome({ ...page, hasRecordBtn: false }, { initDone: true, initDoneEpochMs: 1500 }, 1000).outcome, 'failed');
+  assert.equal(exitCodeOf([finished, finished]), 0);
+  assert.equal(exitCodeOf([finished, hung]), 1);
 });

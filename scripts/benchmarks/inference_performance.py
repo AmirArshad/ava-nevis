@@ -163,12 +163,25 @@ def peak_rss_bytes() -> int | None:
         return None
 
 
+def cpu_time_ms() -> float | None:
+    """Processor time of this process and of the ffmpeg processes that have ended, which do most of the work."""
+    if resource is None:
+        return None
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return (time.process_time() + children.ru_utime + children.ru_stime) * 1000.0
+
+
+def cpu_time_since(before_ms: float | None) -> float | None:
+    now = cpu_time_ms()
+    return None if now is None or before_ms is None else now - before_ms
+
+
 def encode_trial(fixture: Path, ffmpeg: str, effort: int, scratch: Path) -> dict[str, Any]:
     source_wav = scratch / "source.wav"
     ffmpeg_to_wav(ffmpeg, fixture, source_wav)
     source_info = wav_metadata(source_wav)
     output = scratch / "output.opus"
-    before_cpu = time.process_time()
+    before_cpu = cpu_time_ms()
     before_rss = peak_rss_bytes()
     started = time.perf_counter()
     final_path, _decode_verified = compress_to_opus(
@@ -176,7 +189,7 @@ def encode_trial(fixture: Path, ffmpeg: str, effort: int, scratch: Path) -> dict
     )
     final_path = Path(final_path)
     encode_ms = (time.perf_counter() - started) * 1000.0
-    cpu_ms = (time.process_time() - before_cpu) * 1000.0
+    cpu_ms = cpu_time_since(before_cpu)
     decoded = scratch / "decoded.wav"
     decode_ok = verify_recording_integrity(str(final_path), ffmpeg_path=ffmpeg)
     decoded_info: dict[str, float | int] | None = None
@@ -207,12 +220,12 @@ def finalization_trial(fixture: Path, ffmpeg: str, scratch: Path) -> dict[str, A
         coordinator.commit_track("mic", [segment.name], committed_frames=frames)
         coordinator.set_include_desktop(False)
         coordinator.set_state("finalizing")
-        before_cpu = time.process_time()
+        before_cpu = cpu_time_ms()
         before_rss = peak_rss_bytes()
         started = time.perf_counter()
         result = finalize_capture(coordinator.session_dir / MANIFEST_FILENAME, output, ffmpeg_path=ffmpeg, coordinator=coordinator)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        cpu_ms = (time.process_time() - before_cpu) * 1000.0
+        cpu_ms = cpu_time_since(before_cpu)
         final_path = Path(result.final_path)
         decoded = scratch / "finalization-decoded.wav"
         decode_ok = verify_recording_integrity(str(final_path), ffmpeg_path=ffmpeg)
@@ -312,7 +325,7 @@ def main() -> int:
     report = build_report(metadata, trials)
     (args.output_dir / "inference-performance-report-v1.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
+    return 0 if all(trial["outcome"] == "success" for trial in trials) else 1
 
 
 if __name__ == "__main__":
