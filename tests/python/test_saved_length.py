@@ -134,6 +134,27 @@ def test_the_encoder_is_told_to_stop_with_an_error_when_a_read_fails(tmp_path, m
     assert encode.index("-xerror") < encode.index("-i")
 
 
+@pytest.mark.parametrize("probe", ["ffprobe", "ffmpeg only"])
+def test_no_ffmpeg_shares_the_stdin_of_the_recorder(tmp_path, monkeypatch, probe):
+    """FFmpeg reads commands from stdin. There it takes the recorder's own, and on Windows it can hang."""
+    if probe == "ffmpeg only":
+        monkeypatch.setattr(compressor, "resolve_ffprobe_path", lambda *_args: None)
+    started = []
+    real_popen = compressor.subprocess.Popen
+
+    class Popen(real_popen):
+        def __init__(self, cmd, *args, **kwargs):
+            started.append((" ".join(map(str, cmd)), kwargs.get("stdin")))
+            super().__init__(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(compressor.subprocess, "Popen", Popen)
+    finalize(tmp_path, build_capture(tmp_path, 4800))
+    assert len(started) >= 4
+    piped = [cmd for cmd, stdin in started if stdin == compressor.subprocess.PIPE]
+    assert len(piped) == 1 and "pipe:0" in piped[0]
+    assert [cmd for cmd, stdin in started if stdin not in (compressor.subprocess.PIPE, compressor.subprocess.DEVNULL)] == []
+
+
 # --- a file that a crash left beside its capture ---------------------------------------------------
 
 

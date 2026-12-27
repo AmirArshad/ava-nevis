@@ -83,7 +83,7 @@ def compress_to_opus(
     ]
 
     try:
-        subprocess.run(cmd, check=True, capture_output=True)
+        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, capture_output=True)
 
         # Provenance comes from this check. A later ffprobe lookup must not
         # turn a container probe into a claimed decode.
@@ -213,6 +213,7 @@ def _check_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None
 
             result = subprocess.run(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -269,6 +270,7 @@ def _check_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None
                 '-f', 'null',
                 '-',
             ],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=600,
         )
@@ -310,7 +312,9 @@ def get_file_info(file_path: str, *, ffmpeg_path: str | None = None) -> dict:
             file_path
         ]
 
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(
+            cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30
+        )
 
         if result.returncode != 0:
             return {}

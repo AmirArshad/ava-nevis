@@ -410,6 +410,8 @@ def ffmpeg_can_decode(path: PathLike, ffmpeg_path: str) -> bool:
                 "null",
                 "-",
             ],
+            # A shared stdin takes the recorder's commands, and on Windows it can block.
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=600,
         )
@@ -432,6 +434,7 @@ def probe_audio_duration_seconds(path: PathLike, ffmpeg_path: str) -> Optional[f
     try:
         result = subprocess.run(
             [ffmpeg_path, "-i", str(path)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=120,
         )

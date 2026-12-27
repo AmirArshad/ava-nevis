@@ -116,7 +116,7 @@ def test_verify_recording_integrity_falls_back_to_ffmpeg_decode(tmp_path, monkey
     monkeypatch.setattr(compressor, 'resolve_ffprobe_path', lambda *_a, **_k: None)
     seen = {}
 
-    def fake_run(cmd, capture_output=True, timeout=600):
+    def fake_run(cmd, **_kwargs):
         seen['cmd'] = list(cmd)
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=b'', stderr=b'')
 
