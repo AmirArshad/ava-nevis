@@ -27,6 +27,7 @@ const {
   vadDir: parakeetVadDir,
 } = require('../parakeet-setup');
 const { PARAKEET_SUPPORTED_LANGUAGES, getAdapterSpec } = require('../transcription-engine-catalog');
+const { removeAttemptFiles } = require('./attempt-files');
 const { TRANSCRIPT_CHANGED } = require('./transcript-replacement');
 const {
   buildParakeetBootstrapArgs,
@@ -788,22 +789,11 @@ function createParakeetJob(context) {
     };
   }
 
-  /** Remove this attempt's transcript and captions. */
-  async function removeParakeetCandidate({ parakeetJobState }) {
-    await cleanupAttemptCaptionsSidecar(parakeetJobState.captionsCandidatePath);
-    if (!parakeetJobState.candidatePath) return;
-    await fs.promises.rm(parakeetJobState.candidatePath, { force: true }).catch(() => {});
-    if (parakeetJobState.commitDispatched) {
-      // A commit stopped just before its save has already given the captions their final name.
-      await fs.promises.rm(parakeetJobState.candidatePath.replace(/\.md$/, '.captions.json'), { force: true }).catch(() => {});
-    }
-  }
-
   /** Clean up after a failed job, save why and update its row. Returns the error to throw. */
   async function settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState }) {
     // Once the commit was sent, Python may have saved this transcript and deleted the old one,
     // even if its reply was lost. Then only a recorded failure proves that nothing was saved.
-    if (!parakeetJobState.commitDispatched) await removeParakeetCandidate({ parakeetJobState });
+    if (!parakeetJobState.commitDispatched) await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, jobState: parakeetJobState });
     const deleted = error?.code === 'TRANSCRIPTION_DELETED'
       || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
     const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
@@ -828,7 +818,7 @@ function createParakeetJob(context) {
             : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY' || error.code === TRANSCRIPT_CHANGED
               ? error.message : error.code || error.message));
         if (parakeetJobState.commitDispatched && failed?.transcriptionStatus === 'failed') {
-          await removeParakeetCandidate({ parakeetJobState });
+          await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, jobState: parakeetJobState });
         }
       } catch (_) { /* Already saved, stale or deleted attempt, or no answer: keep the files. */ }
     }

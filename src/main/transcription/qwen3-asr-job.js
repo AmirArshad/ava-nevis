@@ -38,6 +38,7 @@ const {
   resolveQwen3AsrDeviceAdmission,
 } = require('../qwen3-asr-runtime');
 const { resolveJailedQwen3AsrTempRoot } = require('./qwen3-asr-temp');
+const { removeAttemptFiles } = require('./attempt-files');
 const { TRANSCRIPT_CHANGED } = require('./transcript-replacement');
 
 function createQwen3AsrJob(context) {
@@ -497,13 +498,15 @@ function createQwen3AsrJob(context) {
       && (error?.code === 'TRANSCRIPTION_CANCELLED'
         || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
         || getJobEpoch(meetingId) !== epoch);
-    if (!qwen3AsrJobState.completed && !isQuitCommitted() && !deleted
+    // Deleting the recording removes only the files it refers to, so a commit that did not
+    // happen must be proved for a deleted recording too, or its transcript would stay on disk.
+    if (!qwen3AsrJobState.completed && !isQuitCommitted() && (!deleted || qwen3AsrJobState.commitDispatched)
         && error?.code !== 'TRANSCRIPTION_QUIT_SKIPPED' && typeof failTranscriptionAttempt === 'function') {
       try {
         const failed = await failTranscriptionAttempt(
           meetingId,
           jobRequest.attemptId,
-          userCancelled
+          userCancelled || deleted
             ? USER_CANCELLED_TRANSCRIPTION_ERROR
             : sanitizeTranscriptionError(error.code === TRANSCRIPT_CHANGED ? error.message : error.code || error.message),
         );
@@ -513,8 +516,7 @@ function createQwen3AsrJob(context) {
       }
     }
     if (safeToRemove) {
-      await cleanupAttemptCaptionsSidecar(qwen3AsrJobState.captionsCandidatePath);
-      if (qwen3AsrJobState.candidatePath) await fs.promises.rm(qwen3AsrJobState.candidatePath, { force: true }).catch(() => {});
+      await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, jobState: qwen3AsrJobState });
     }
     if (userCancelled) {
       if (!superseded) {

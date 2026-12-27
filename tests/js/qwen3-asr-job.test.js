@@ -72,6 +72,8 @@ const START = ['slot taken', 'row active/waiting_resource, running', 'look up me
 const SAVE = ['row active/persisting, running'];
 const COMMIT = ['run Meeting status update, 1 min', 'commit'];
 const CLEAN = ['clean captions weekly.captions-ID.json', 'rm weekly.transcript-ID.md'];
+// After a sent commit the captions can have their final name already.
+const CLEAN_SENT = [...CLEAN, 'rm weekly.transcript-ID.captions.json'];
 const BOTH = ['weekly.captions-ID.json', 'weekly.transcript-ID.md'];
 const WAYS = {
   cancel: { code: 'TRANSCRIPTION_CANCELLED', save: ['save failure: Cancelled by user'], end: ['row failed/cancelled'], row: 'failed/cancelled', cancelFlag: false },
@@ -307,6 +309,8 @@ test('files outside the recordings folder are refused', async (t) => {
 test('a failed commit keeps the files unless saving the failure proves it was lost', async (t) => {
   const lost = () => ({ transcriptionStatus: 'failed' });
   const cancelled = { save: WAYS.cancel.save, end: WAYS.cancel.end, code: 'TRANSCRIPTION_CANCELLED' };
+  // Deleting a recording removes only the files it refers to, so its failed commit has to be proved too.
+  const deleted = { save: ['save failure: Cancelled by user'], end: ['row removed'] };
   const failed = (text, code) => ({ save: [`save failure: clean(${text})`], end: ['row failed/failed'], code });
   for (const [name, hook, saved, expected] of [
     ['no reply, failure not recorded', (job) => job.fail('no reply'), () => ({ transcriptionStatus: 'completed' }), failed('no reply')],
@@ -319,19 +323,32 @@ test('a failed commit keeps the files unless saving the failure proves it was lo
     ['cancelled by its code', (job) => job.fail('stopped', 'TRANSCRIPTION_CANCELLED'), lost, { ...cancelled, clean: true }],
     ['cancelled by the epoch', (job, harness) => { harness.queue.bumpJobEpoch(MEETING_ID); job.fail('stopped'); }, lost, { ...cancelled, clean: true }],
     ['cancelled by the flag', (job, harness) => { markTranscriptionJobCancelled(harness.state, MEETING_ID); job.fail('stopped'); }, () => null, cancelled],
-    ['deleted by its code', (job) => job.fail('gone', 'TRANSCRIPTION_DELETED'), lost, { save: [], end: ['row removed'], code: 'TRANSCRIPTION_DELETED' }],
-    ['deleted meanwhile', (job) => { job.remove(); job.fail('stopped'); }, lost, { save: [], end: ['row removed'], cancelFlag: true }],
+    ['deleted by its code', (job) => job.fail('gone', 'TRANSCRIPTION_DELETED'), lost, { ...deleted, code: 'TRANSCRIPTION_DELETED', clean: true }],
+    ['deleted meanwhile', (job) => { job.remove(); job.fail('stopped'); }, lost, { ...deleted, cancelFlag: true, clean: true }],
+    ['deleted, maybe saved', (job) => { job.remove(); job.fail('stopped'); }, (job) => job.fail('STALE_TRANSCRIPTION_ATTEMPT'), { ...deleted, cancelFlag: true }],
     ['quitting meanwhile', (job) => { job.cancel(); job.quit(); job.fail('stopped'); }, lost, { save: [], end: ['row removed'] }],
   ]) {
     const harness = createQwenHarness(t, { points: { commit: (job) => hook(job, harness), 'save failure': saved } });
     const { error, files, running, cancelFlag } = await harness.runJob();
     assert.equal(error.code, expected.code, name);
-    assert.deepEqual(harness.after('commit'), [...expected.save, ...(expected.clean ? CLEAN : []), ...expected.end], name);
+    assert.deepEqual(harness.after('commit'), [...expected.save, ...(expected.clean ? CLEAN_SENT : []), ...expected.end], name);
     assert.deepEqual([files, running, cancelFlag], [expected.clean ? [] : BOTH, null, expected.cancelFlag || false], name);
   }
   const silent = createQwenHarness(t, { points: { commit: (job) => job.fail('no reply') }, overrides: { failTranscriptionAttempt: undefined } });
   assert.deepEqual((await silent.runJob()).files, BOTH);
   assert.deepEqual(silent.after('commit'), ['row failed/failed']);
+});
+
+test('captions that a stopped commit had already renamed are removed with the transcript', async (t) => {
+  const harness = createQwenHarness(t, { points: {
+    commit: (job, { candidatePath, captionsCandidatePath }) => {
+      fs.renameSync(captionsCandidatePath, candidatePath.replace(/\.md$/, '.captions.json'));
+      job.cancel();
+      job.fail('stopped');
+    },
+    'save failure': () => ({ transcriptionStatus: 'failed' }),
+  } });
+  assert.deepEqual((await harness.runJob()).files, []);
 });
 
 test('after the commit the transcript stays, whatever stops the job', async (t) => {
