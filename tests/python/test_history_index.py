@@ -1817,7 +1817,9 @@ def test_an_underscore_in_text_without_spaces_is_only_an_underscore(tmp_path):
 @pytest.mark.parametrize(("said", "queries"), [
     ("قیمت کتاب", ["قیمت", "قيمت", "كتاب", "کتاب", "کِتاب", "كِتَاب", "قيم", "قيمت كتاب", "nothing قيمت"]),
     ("قيمة كتاب", ["قیمة", "قيمة", "کتاب"]),
-    ("کِتاب", ["کِتاب"]),
+    # With vowel signs in the text, the same signs must be typed. The letters may still differ.
+    ("کِتاب", ["کِتاب", "كِتاب"]),
+    ("عَلِي كِتاب", ["عَلِي", "عَلِی", "عَلِی کِتاب"]),
     ("东京 قیمت", ["东京 قيمت"]),
 ])
 def test_a_word_in_arabic_script_is_found_in_its_other_spelling(tmp_path, said, queries):
@@ -1829,6 +1831,12 @@ def test_a_word_in_arabic_script_is_found_in_its_other_spelling(tmp_path, said, 
         result = search_history_index(rec_dir, index_path, query=query)
         assert [m["meetingId"] for m in result["meetings"]] == ["said"], query
         assert result["meetings"][0]["bestPassage"]["matchedBody"] is True
+
+
+@pytest.mark.parametrize("query", ["كِيَ", "كِيَ" * 200, "كِيیک" * 200])
+def test_a_word_has_few_spellings_however_long_it_is(query):
+    match_expr, _ = build_fts5_query(query)
+    assert 8 <= match_expr.count('"') // 2 <= 9
 
 
 def test_the_other_spelling_of_one_word_does_not_make_the_other_words_optional(tmp_path):
@@ -1845,6 +1853,7 @@ def test_the_other_spelling_of_one_word_does_not_make_the_other_words_optional(t
     "NEAR(budget x, 2)", "AND", "OR OR", "NOT", "budget OR", "(((", ")", "budget)", "\x00", "a\x00b", "\ud800", "'", "’", "‘’", "—", "…",
     "ِ", "كِ", "ك", "ي ی ك ک", "(كي) OR \"يك", "كي*", "\u0640", "🙂 كي", "+كي", "كي AND", "%_%", "东%京 كي",
     " ".join(f"كي{number}" for number in range(400)), "كي" * 300, "كـِ" * 200,
+    " ".join(f"كِي{number}" for number in range(400)), "كِي" * 300,
 ])
 @pytest.mark.parametrize("sign", ["", " budget"])
 def test_no_text_that_a_person_types_is_an_error(tmp_path, query, sign):

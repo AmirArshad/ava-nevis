@@ -57,8 +57,11 @@ def extract_query_tokens(raw_query: Any) -> List[str]:
 
 
 def _spelling_forms(token: str) -> List[str]:
-    """The word as it was typed, and the other common spellings of a word in Arabic script."""
-    forms = [_ARABIC_VOWEL_SIGNS_RE.sub("", token)]
+    """The word as it was typed, and the other common spellings of a word in Arabic script: nine at most.
+
+    The vowel signs stay in one half of them: text with signs is found only by a word with the same signs.
+    """
+    forms = [token, _ARABIC_VOWEL_SIGNS_RE.sub("", token)]
     for letters in _ARABIC_LETTER_FORMS:
         if any(letter in token for letter in letters):
             forms = [re.sub(f"[{letters}]", letter, form) for form in forms for letter in letters]
