@@ -139,6 +139,15 @@ test('files are counted with their size', () => {
   assert.deepEqual([...said(empty), empty.facts], ['Empty audio files are not in History', 'They hold no audio. The files are kept.', ['2 files']]);
   assert.deepEqual([...said(same), same.facts], ['An audio file has the name of another recording',
     'This computer does not tell upper and lower case apart, so the file is not in History. It is kept. Give it another name, then refresh History.', ['1 file, 2 KB']]);
+  const texts = (reason) => [1, 2].map((count) => said(one({ leftOut: [{ reason, count, totalBytes: 1 }] })));
+  assert.deepEqual(texts('unreadable-name'), [
+    ['An audio file is not in History', 'The name of this file has letters AvaNevis cannot read. Rename it to use it.'],
+    ['Audio files are not in History', 'The names of these files have letters AvaNevis cannot read. Rename them to use them.'],
+  ]);
+  assert.deepEqual(texts('long-name'), [
+    ['An audio file is not in History', 'The name of this file is too long. Rename it to use it.'],
+    ['Audio files are not in History', 'The names of these files are too long. Rename them to use them.'],
+  ]);
 });
 
 test('a folder that could not be checked is told once, whatever failed', () => {

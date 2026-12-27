@@ -125,3 +125,23 @@ class RecordingsByName:
             and is_also_named(now, now.name.replace(original.name, respell(original.name, stem), 1))
             for stem in self._stems
         )
+
+
+# What stands behind the stem in the longest side file: a transcript with the ID of its attempt.
+LONGEST_SIDE_FILE = f".transcript-{'0' * 36}.md"
+
+
+def fits_on_disk(name: str) -> bool:
+    """Whether the disk takes the name for its length: 255 bytes, on Windows 255 UTF-16 units."""
+    if os.name == "nt":
+        return len(name.encode("utf-16-le", "surrogatepass")) // 2 <= 255
+    return len(os.fsencode(name)) <= 255
+
+
+def is_utf8(name: str) -> bool:
+    """False for a name that the disk holds and the library cannot store."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True

@@ -668,6 +668,75 @@ def test_an_empty_file_with_the_note_of_a_missing_transcript_is_no_recording(sca
     assert scan.records() == []
 
 
+def _odd_name(folder):
+    """An audio file whose name is not UTF-8, as an old ZIP leaves it. Not every disk takes one."""
+    file = folder / os.fsdecode(b"caf\xe9.wav")
+    try:
+        file.write_bytes(b"audio")
+    except (OSError, UnicodeError):
+        pytest.skip("this disk refuses such names")
+    return file
+
+
+def test_a_name_that_is_not_utf8_stops_no_scan(scan, capsys):
+    odd = _odd_name(scan.folder)
+    scan.audio()
+    left_out = [{"name": odd.name, "reason": "unreadable-name"}]
+    assert _reply(scan, capsys) == {"scanned": 2, "added": 1, "skipped": 1, "leftOut": left_out}
+    scan.audio("meeting_20260714_120000")
+    assert _reply(scan, capsys)["added"] == 1
+    assert _reply(scan, capsys)["leftOut"] == left_out
+    assert scan.ids() == ["20260714_120000", ID]
+    assert odd.exists() and not odd.with_suffix(".md").exists()
+
+
+def test_a_note_that_is_cut_off_does_not_stay(scan, monkeypatch):
+    audio = scan.audio()
+    monkeypatch.setattr(scan.manager, "_build_pending_transcript_placeholder", lambda _name: "half \ud83d")
+    assert scan.run() == (1, 0, 1)
+    assert audio.exists() and not audio.with_suffix(".md").exists()
+
+
+def _long(letters):
+    return ("\u0633" * 200)[: letters // 2] + "a" * (letters % 2) if os.name != "nt" else "s" * letters
+
+
+@pytest.mark.parametrize("length, finished, added", [
+    (204, False, 1), (205, False, 0), (233, True, 1), (234, True, 0), (234, False, 0), (251, False, 0)])
+def test_a_name_that_is_too_long_for_its_other_files_is_reported(scan, capsys, length, finished, added):
+    try:
+        audio = scan.audio(_long(length), suffix=".wav")
+    except OSError:
+        pytest.skip("this system takes no path of that length")
+    if finished:
+        scan.transcript(_long(length))
+    before = sorted(path.name for path in scan.folder.iterdir())
+    reply = _reply(scan, capsys)
+    assert reply["added"] == added
+    assert reply["leftOut"] == ([] if added else [{"name": audio.name, "reason": "long-name"}])
+    if not added:
+        assert sorted(path.name for path in scan.folder.iterdir() if path.name in before) == before
+        assert not audio.with_suffix(".md").exists() or finished
+
+
+@pytest.mark.parametrize("suffix", [".WAV", ".Opus"])
+def test_audio_with_a_capital_ending_is_listed_on_every_system(scan, suffix):
+    audio = scan.audio(suffix=suffix)
+    assert scan.run() == (1, 1, 0)
+    assert scan.records()[0]["audioPath"] == str(audio.resolve())
+    assert scan.run() == (1, 0, 1)
+
+
+def test_two_endings_that_differ_only_in_case_are_one_recording(scan):
+    if not _disk_tells_case_apart(scan.folder):
+        pytest.skip("this disk takes the two for one file")
+    scan.audio(suffix=".WAV")
+    plain = scan.audio(suffix=".wav")
+    assert scan.run() == (1, 1, 0)
+    assert scan.records()[0]["audioPath"] == str(plain.resolve())
+    assert scan.run() == (1, 0, 1)
+
+
 def _disk_tells_case_apart(folder):
     (folder / "Case.probe").write_bytes(b"")
     try:

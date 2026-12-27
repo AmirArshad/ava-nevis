@@ -30,7 +30,7 @@ from .kept_captures import (
     iso_time,
 )
 from .leftovers import leftovers_in_doubt
-from .recording_file_names import file_name_of
+from .recording_file_names import file_name_of, is_utf8
 from .store import LibraryContents, parse_library
 
 LIBRARY_FILE = "meetings.json"
@@ -235,31 +235,36 @@ def _count(paths: Iterable[Path]) -> Optional[Dict[str, int]]:
 
 
 def _reason_left_out(audio_file: Path, listed: meeting_scan.ListedStems, listed_names: Set[str]) -> Optional[str]:
-    """Why the scan leaves the file out, for the two reasons that only a person can settle."""
+    """Why the scan leaves the file out, for a reason that only a person can settle."""
     listed_stem = listed.find(audio_file)
     if listed_stem is not None:
         return "same-name" if meeting_scan.is_another_file(audio_file, listed_stem, listed_names) else None
-    if not meeting_scan.is_empty_file(audio_file):
+    if not is_utf8(audio_file.name):
+        return "unreadable-name"
+    if meeting_scan.has_long_name(audio_file, has_transcript=True):
+        return "long-name"
+    if meeting_scan.is_empty_file(audio_file):
+        reason = "empty"
+    elif meeting_scan.has_long_name(audio_file, has_transcript=False):
+        reason = "long-name"
+    else:
         return None
     transcript = meeting_scan.transcript_candidate_for_audio(audio_file)
     try:
         if not transcript.is_file() or meeting_scan.audio_only_handoff(audio_file) is not None:
-            return "empty"
+            return reason
         text = transcript.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    return None if text and meeting_scan.missing_transcript_kind(text) is None else "empty"
+    return None if text and meeting_scan.missing_transcript_kind(text) is None else reason
 
 
 def _left_out(entries: Iterable[Path], rows: List[Dict]) -> List[Dict[str, Any]]:
     listed_names = {file_name_of(row["audioPath"]) for row in rows if _text(row.get("audioPath"))}
     listed = meeting_scan.ListedStems(meeting_scan.listed_stems(rows))
     new = [path for path in entries if path.name not in listed_names]
-    # Like the scan: the Opus files first, and the disk's own idea of upper and lower case.
-    audio_files = meeting_scan.select_scannable(
-        path for pattern in ("*.opus", "*.wav") for path in new if fnmatch.fnmatch(path.name, pattern)
-    )
-    by_reason: Dict[str, List[Path]] = {"empty": [], "same-name": []}
+    audio_files = meeting_scan.select_scannable(new)
+    by_reason: Dict[str, List[Path]] = {"empty": [], "same-name": [], "unreadable-name": [], "long-name": []}
     for audio_file in audio_files:
         reason = _reason_left_out(audio_file, listed, listed_names)
         if reason:

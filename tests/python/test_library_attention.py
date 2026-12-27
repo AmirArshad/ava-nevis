@@ -419,6 +419,30 @@ def test_files_that_the_scan_leaves_out_are_counted_by_reason(folder):
     assert ask(folder)["leftOut"] == [{"reason": "empty", "count": 2, "totalBytes": 0}]
 
 
+def test_names_that_the_scan_cannot_use_are_counted_as_it_leaves_them_out(folder):
+    try:
+        write(folder / f"{'s' * 205}.WAV", b"12345")
+    except OSError:
+        pytest.skip("this system takes no path of that length")
+    write(folder / f"{'t' * 205}.wav")
+    write(folder / f"{'t' * 205}.md", b"# Audio Transcript\n\nHello\n")
+    write(folder / f"{'u' * 234}.wav")
+    write(folder / f"{'u' * 234}.md", b"# Audio Transcript\n\nHello\n")
+    expected = [{"reason": "long-name", "count": 2, "totalBytes": 10}]
+    try:
+        write(folder / os.fsdecode(b"caf\xe9.wav"), b"123")
+        expected.append({"reason": "unreadable-name", "count": 1, "totalBytes": 3})
+    except (OSError, UnicodeError):
+        pass  # This disk refuses such names.
+    counts = {entry["reason"]: entry for entry in expected}
+    assert {entry["reason"]: entry for entry in ask(folder)["leftOut"]} == counts
+    manager = MeetingManager(recordings_dir=str(folder))
+    manager.scan_and_sync_recordings()
+    assert sorted(entry["reason"] for entry in manager.scan_left_out) == sorted(
+        reason for reason, entry in counts.items() for _ in range(entry["count"]))
+    assert {entry["reason"]: entry for entry in ask(folder)["leftOut"]} == counts
+
+
 def test_a_file_whose_name_the_disk_takes_for_a_listed_one_is_counted(folder):
     write(folder / "MEETING_1.wav", b"12345")
     if not (folder / "meeting_1.wav").exists():

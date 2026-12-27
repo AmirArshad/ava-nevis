@@ -19,6 +19,7 @@ from . import recently_deleted
 from . import scan_import as meeting_scan
 from . import store as meeting_store
 from .paths import path_to_store
+from .recording_file_names import is_utf8
 
 
 def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
@@ -65,6 +66,12 @@ def _is_of_listed_recording(
     return True
 
 
+def _leave_out(manager, audio_file: Path, reason: str, why: str) -> None:
+    shown = audio_file.name.encode("utf-8", "backslashreplace").decode("utf-8")
+    print(f"Skipping {shown}: {why}", file=sys.stderr)
+    manager.scan_left_out.append({"name": audio_file.name, "reason": reason})
+
+
 def recover_recorder_temps(manager) -> None:
     """Rescue or remove leftover recorder temp files. A failure never stops the scan."""
     try:
@@ -106,6 +113,15 @@ def discover_scan_candidates(
             continue
 
         if _is_of_listed_recording(manager, audio_file, listed_stems, snapshot_audio_names):
+            skipped += 1
+            continue
+
+        if not is_utf8(audio_file.name):
+            _leave_out(manager, audio_file, "unreadable-name", "its name is not UTF-8")
+            skipped += 1
+            continue
+        if meeting_scan.has_long_name(audio_file, has_transcript=True):
+            _leave_out(manager, audio_file, "long-name", "its name is too long")
             skipped += 1
             continue
 
@@ -168,12 +184,15 @@ def discover_scan_candidates(
             continue
 
         # A finished transcript is worth a recording also when its audio is lost.
-        if meeting_scan.is_empty_file(audio_file) and (
-                not has_existing_transcript or missing is not None or audio_only is not None):
-            print(f"Skipping {audio_file.name}: the file is empty", file=sys.stderr)
-            manager.scan_left_out.append({"name": audio_file.name, "reason": "empty"})
-            skipped += 1
-            continue
+        if not has_existing_transcript or missing is not None or audio_only is not None:
+            if meeting_scan.is_empty_file(audio_file):
+                _leave_out(manager, audio_file, "empty", "the file is empty")
+                skipped += 1
+                continue
+            if meeting_scan.has_long_name(audio_file, has_transcript=False):
+                _leave_out(manager, audio_file, "long-name", "its name is too long")
+                skipped += 1
+                continue
 
         candidates.append(
             meeting_scan.ScanCandidate(
@@ -276,10 +295,17 @@ def commit_scan_candidates(
                         if candidate.audio_only is not None
                         else manager._build_pending_transcript_placeholder(candidate.audio_file.name)
                     )
+                    opened = False
                     try:
                         with candidate.transcript_file.open('x', encoding='utf-8') as output:
+                            opened = True
                             output.write(placeholder)
                     except Exception as e:
+                        if opened:  # Only then the file is ours. A part of the note is no transcript.
+                            try:
+                                candidate.transcript_file.unlink(missing_ok=True)
+                            except OSError:
+                                pass
                         print(
                             f"Warning: Could not create placeholder transcript for {candidate.audio_file.name}: {e}",
                             file=sys.stderr,

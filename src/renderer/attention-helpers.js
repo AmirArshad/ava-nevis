@@ -152,6 +152,11 @@
       return row('left-out', 'left-out-empty', one ? 'An empty audio file is not in History' : 'Empty audio files are not in History',
         one ? 'It holds no audio. The file is kept.' : 'They hold no audio. The files are kept.', { facts });
     }
+    if (entry.reason === 'unreadable-name' || entry.reason === 'long-name') {
+      const wrong = entry.reason === 'long-name' ? [' is too long', ' are too long'] : [' has letters AvaNevis cannot read', ' have letters AvaNevis cannot read'];
+      return row('left-out', `left-out-${entry.reason}`, one ? 'An audio file is not in History' : 'Audio files are not in History',
+        one ? `The name of this file${wrong[0]}. Rename it to use it.` : `The names of these files${wrong[1]}. Rename them to use them.`, { facts });
+    }
     return row('left-out', 'left-out-same-name',
       one ? 'An audio file has the name of another recording' : 'Audio files have the names of other recordings',
       `This computer does not tell upper and lower case apart, so ${one

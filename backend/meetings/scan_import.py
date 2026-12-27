@@ -28,7 +28,7 @@ from .capture_folders import (
     remove_emptied_capture_folder,
 )
 from .recently_deleted_io import copy_file_durable, same_bytes
-from .recording_file_names import is_also_named, is_app_stem
+from .recording_file_names import LONGEST_SIDE_FILE, fits_on_disk, is_also_named, is_app_stem
 
 
 @dataclass(frozen=True)
@@ -585,15 +585,29 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
     }
 
 
+SCANNED_SUFFIXES = (".opus", ".wav")
+
+
+def has_long_name(audio_file: Path, has_transcript: bool) -> bool:
+    """Whether the name leaves no room for the files that the app puts beside the audio."""
+    longest = HANDOFF_SUFFIX if has_transcript else LONGEST_SIDE_FILE
+    return not fits_on_disk(f"{audio_file.stem}{longest}")
+
+
 def select_scannable_audio_files(recordings_dir: Path) -> List[Path]:
-    return select_scannable(list(recordings_dir.glob("*.opus")) + list(recordings_dir.glob("*.wav")))
+    return select_scannable(recordings_dir.iterdir())
 
 
 def select_scannable(audio_files: Iterable[Path]) -> List[Path]:
-    """One file for each name, the Opus files given first."""
+    """The audio files, one for each name. An ending in capitals counts on every system."""
     preferred_files = {}
+    # Opus first, and of ``.wav`` and ``.WAV`` the usual spelling.
+    found = sorted(
+        (path for path in audio_files if path.suffix.lower() in SCANNED_SUFFIXES),
+        key=lambda path: (path.suffix.lower() != ".opus", path.suffix != path.suffix.lower(), path.name),
+    )
 
-    for audio_file in audio_files:
+    for audio_file in found:
         if is_recorder_temp_audio_file(audio_file):
             # Defense in depth for any legacy *.temp.wav that still matches *.wav.
             continue
@@ -611,7 +625,7 @@ def select_scannable(audio_files: Iterable[Path]) -> List[Path]:
             preferred_files[stem] = audio_file
             continue
 
-        if current.suffix == ".opus" and audio_file.suffix == ".wav" and not is_empty_file(audio_file):
+        if current.suffix.lower() == ".opus" and audio_file.suffix.lower() == ".wav" and not is_empty_file(audio_file):
             preferred_files[stem] = audio_file
 
     return sorted(preferred_files.values(), key=lambda item: item.name)
