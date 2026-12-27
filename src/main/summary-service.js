@@ -326,36 +326,40 @@ function createSummaryService(deps) {
           return;
         }
 
-        const recordingsDir = path.join(app.getPath('userData'), 'recordings');
-        const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
-          '--recordings-dir', recordingsDir,
-          'get',
-          normalizedMeetingId,
-        ]), { cwd: pythonConfig.backendPath });
-        activeSummaryGeneration.process = python;
-        const preflightOutput = collectPythonProcessOutput(python, { jsonResult: true });
-        python.on('close', (code) => {
-          if (controller.signal.aborted) {
-            finishPreflight(reject, createAiAddonCancelError('Summary generation was cancelled.'));
-            return;
-          }
-          try {
-            preflightOutput.assertStdoutWithinLimit();
-          } catch (error) {
-            finishPreflight(reject, error);
-            return;
-          }
-          if (code === 0) {
+        const readMeeting = () => {
+          if (preflightSettled) return;
+          const recordingsDir = path.join(app.getPath('userData'), 'recordings');
+          const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
+            '--recordings-dir', recordingsDir,
+            'get',
+            normalizedMeetingId,
+          ]), { cwd: pythonConfig.backendPath });
+          activeSummaryGeneration.process = python;
+          const preflightOutput = collectPythonProcessOutput(python, { jsonResult: true });
+          python.on('close', (code) => {
+            if (controller.signal.aborted) {
+              finishPreflight(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+              return;
+            }
             try {
               finishPreflight(resolve, JSON.parse(preflightOutput.getStdout()));
             } catch (error) {
               finishPreflight(reject, new Error(`Failed to parse meeting before summary generation: ${error.message}`));
             }
-            return;
-          }
-          finishPreflight(reject, new Error(preflightOutput.getStderr().trim() || 'Meeting not found'));
-        });
-        python.on('error', (error) => finishPreflight(reject, controller.signal.aborted ? createAiAddonCancelError('Summary generation was cancelled.') : error));
+            if (code === 0) {
+              try {
+                finishPreflight(resolve, JSON.parse(preflightOutput.getStdout()));
+              } catch (error) {
+                finishPreflight(reject, new Error(`Failed to parse meeting before summary generation: ${error.message}`));
+              }
+              return;
+            }
+            finishPreflight(reject, new Error(preflightOutput.getStderr().trim() || 'Meeting not found'));
+          });
+          python.on('error', (error) => finishPreflight(reject, controller.signal.aborted ? createAiAddonCancelError('Summary generation was cancelled.') : error));
+        };
+        // While a delete copies between two disks the read would fail on the lock of the library.
+        waitForLibraryCommands().then(readMeeting).catch((error) => finishPreflight(reject, error));
       }).catch((error) => {
         clearActiveSummaryGeneration();
         throw error;

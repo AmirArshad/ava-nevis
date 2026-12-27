@@ -427,19 +427,56 @@ for (const linkedStore of ['link', 'folder behind it']) {
   });
 }
 
-test('a finished summary waits for a delete that copies between two disks before it is saved', async () => {
+/** Waits for something that a wrong change could keep from ever happening. */
+async function until(condition, what) {
+  for (let turn = 0; turn < 200; turn += 1) {
+    if (condition()) return;
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+  }
+  assert.fail(`did not happen: ${what}`);
+}
+
+/** A harness whose `waitAt`-th wait for the library takes until `end` is called. */
+function createWaitingHarness(waitAt) {
   let end;
   const copying = new Promise((resolve) => { end = resolve; });
   let waits = 0;
-  const harness = createHarness({ waitForLibraryCommands: () => { waits += 1; return copying; } });
-  const saving = harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
-  while (waits === 0) await new Promise((resolve) => { setImmediate(resolve); });
+  const harness = createHarness({ waitForLibraryCommands: async () => { waits += 1; if (waits === waitAt) await copying; } });
+  return { ...harness, end, isWaiting: () => waits === waitAt, count: (command) => harness.getSpawnedArgs().filter((args) => args.includes(command)).length };
+}
+
+test('a summary waits for a delete that copies between two disks before it reads the recording', async () => {
+  const { handlers, end, isWaiting, count } = createWaitingHarness(1);
+  const summary = handlers['generate-summary']({ sender: {} }, confirmedOptions);
+  await until(isWaiting, 'the wait before the recording is read');
   await new Promise((resolve) => { setTimeout(resolve, 20); });
-  const saves = () => harness.getSpawnedArgs().filter((args) => args.includes('update-ai')).length;
-  assert.equal(saves(), 0);
+  assert.equal(count('get'), 0);
+  end();
+  await summary;
+  assert.equal(count('get'), 1);
+});
+
+test('a summary that waits for a delete can be cancelled at once, and reads nothing afterwards', async () => {
+  const { handlers, end, isWaiting, count } = createWaitingHarness(1);
+  const ended = assert.rejects(handlers['generate-summary']({ sender: {} }, confirmedOptions), /cancelled/i);
+  await until(isWaiting, 'the wait before the recording is read');
+  await handlers['cancel-summary-generation']({ sender: {} });
+  await ended;
+  end();
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.equal(count('get'), 0);
+});
+
+test('a finished summary waits for a delete that copies between two disks before it is saved', async () => {
+  const { handlers, end, isWaiting, count } = createWaitingHarness(2);
+  const saving = handlers['generate-summary']({ sender: {} }, confirmedOptions);
+  await until(isWaiting, 'the wait before the summary is saved');
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  assert.equal(count('update-ai'), 0);
   end();
   await saving;
-  assert.equal(saves(), 1);
+  assert.equal(count('update-ai'), 1);
 });
 
 test('successful summary cleanup removes only same-meeting summary sidecars', async () => {
