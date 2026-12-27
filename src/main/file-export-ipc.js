@@ -23,10 +23,9 @@ const {
   stripTimestampsFromTranscriptText,
   validateCaptionsSidecar,
 } = require('../renderer/subtitle-export-helpers');
+const { SYNC_UNSUPPORTED_CODES } = require('../main-process/sync-codes');
 const { computeSpeakerNamesHash, hashTranscriptTextLF } = require('./transcript-hashes');
 
-// What a disk or network share without a flush command answers.
-const SYNC_UNSUPPORTED_CODES = new Set(['EINVAL', 'EISDIR', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP']);
 const WINDOWS_RESERVED_FILE_BASENAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const EXPORT_TRANSCRIPT_EXTENSIONS_RE = /\.(?:md|txt|json|srt|vtt)$/i;
 const EXPORT_FORMAT_FILTERS = Object.freeze({
@@ -91,13 +90,22 @@ function createFileExportIpc(deps) {
     dirname,
   } = deps;
 
+  /** At most 120 letters and 240 bytes, because Linux takes 255 with the ending. Never half a sign. */
+  function limitName(name) {
+    let kept = '';
+    for (const sign of name) {
+      if (kept.length + sign.length > 120 || Buffer.byteLength(kept + sign) > 240) break;
+      kept += sign;
+    }
+    return kept;
+  }
+
   function buildSafeSaveDialogDefaultPath(suggestedName, extension = '.md') {
     const normalizedExt = normalizeExportExtension(extension);
-    let safeName = String(suggestedName || '')
+    let safeName = limitName(String(suggestedName || '')
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
       .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 120)
+      .trim())
       .replace(/[. ]+$/g, '');
 
     if (EXPORT_TRANSCRIPT_EXTENSIONS_RE.test(safeName)) {

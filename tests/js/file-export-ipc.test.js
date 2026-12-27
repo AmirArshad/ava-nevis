@@ -134,6 +134,9 @@ test('buildSafeSaveDialogDefaultPath handles extensions, reserved names, illegal
     buildSafeSaveDialogDefaultPath('x'.repeat(150), '.srt'),
     `${'x'.repeat(120)}.srt`,
   );
+  // Linux takes 255 bytes. Whole signs only: half an emoji is no text.
+  assert.equal(buildSafeSaveDialogDefaultPath('\u6f22'.repeat(130), '.json'), `${'\u6f22'.repeat(80)}.json`);
+  assert.equal(buildSafeSaveDialogDefaultPath(`x${'\u{1f600}'.repeat(80)}`, '.md'), `x${'\u{1f600}'.repeat(59)}.md`);
 });
 
 test('save-transcript-as without format preserves legacy Summary Save As filters and return shape', async (t) => {
