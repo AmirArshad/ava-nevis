@@ -213,3 +213,29 @@ test('a save after Stop also waits while the cut-off delete is settled', async (
   assert.equal((await added).id, 'm9');
   await scan.done;
 });
+
+const CHANGES = ['add', 'update', 'stage-transcription-request', 'exclude-incomplete-transcription', 'fail-transcription-attempt'];
+for (const command of CHANGES) {
+  test(`${command} is ended when it hangs, and Recently Deleted answers again`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ended = [];
+    const library = open(t, { terminateProcessBestEffort: async (proc) => { ended.push(proc); } });
+    let failed = null;
+    const change = Promise.resolve(OTHERS[command](library)).catch((error) => { failed = error; });
+    await settle();
+    const list = library.ask('list-recently-deleted');
+    await settle();
+    t.mock.timers.tick(10 * 60_000 - 1);
+    await settle();
+    assert.deepEqual([library.commands(), ended.length], [[command], 0]);
+    t.mock.timers.tick(1);
+    await settle();
+    await change;
+    if (command !== 'update') assert.match(failed.message, /took too long and was stopped/);
+    assert.deepEqual(ended, [library.runs[0].proc]);
+    assert.deepEqual(library.commands(), [command, 'list-recently-deleted']);
+    await library.runs[1].end({ success: true, entries: [] });
+    await list.done;
+    assert.equal(list.error, undefined);
+  });
+}

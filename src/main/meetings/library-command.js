@@ -22,6 +22,21 @@ function createLibraryCommand(context) {
   } = context;
   const running = new Set();
 
+  /** Whoever waits for the library waits for each change of it, so one that hangs is ended and rejected. */
+  function endWhenItHangs(python, reject) {
+    const timer = setTimeout(async () => {
+      try {
+        await terminateProcessBestEffort(python);
+      } catch (_) {
+        // The caller hears of the time limit even if the process cannot be ended.
+      }
+      reject(new Error('The change of the recordings took too long and was stopped.'));
+    }, LIBRARY_COMMAND_TIMEOUT_MS);
+    timer.unref?.();
+    python.on('close', () => clearTimeout(timer));
+    python.on('error', () => clearTimeout(timer));
+  }
+
   /** Resolves with the exit code and the output once Python has ended. */
   function runLibraryCommand(args) {
     const run = new Promise((resolve, reject) => {
@@ -31,23 +46,9 @@ function createLibraryCommand(context) {
         { cwd: pythonConfig.backendPath },
       );
       const output = collectPythonProcessOutput(python, { jsonResult: true });
-      const timer = setTimeout(async () => {
-        try {
-          await terminateProcessBestEffort(python);
-        } catch (_) {
-          // The caller hears of the time limit even if the process cannot be ended.
-        }
-        reject(new Error('The change of the recordings took too long and was stopped.'));
-      }, LIBRARY_COMMAND_TIMEOUT_MS);
-      timer.unref?.();
-      python.on('close', (code) => {
-        clearTimeout(timer);
-        resolve({ code, output });
-      });
-      python.on('error', (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
+      endWhenItHangs(python, reject);
+      python.on('close', (code) => resolve({ code, output }));
+      python.on('error', reject);
     });
     running.add(run);
     const forget = () => running.delete(run);
@@ -71,7 +72,7 @@ function createLibraryCommand(context) {
     return running.size > 0 ? waitForLibraryCommands().then(start) : start();
   }
 
-  return { runLibraryCommand, waitForLibraryCommands, afterLibraryCommands };
+  return { runLibraryCommand, endWhenItHangs, waitForLibraryCommands, afterLibraryCommands };
 }
 
 module.exports = { createLibraryCommand, LIBRARY_COMMAND_TIMEOUT_MS };

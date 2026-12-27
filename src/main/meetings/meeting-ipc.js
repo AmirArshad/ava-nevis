@@ -10,7 +10,7 @@ function registerMeetingIpc(ipcMain, context) {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, afterLibraryCommands, libraryActions,
+    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, endWhenItHangs, afterLibraryCommands, libraryActions,
   } = context;
 
   ipcMain.handle('list-meetings', async (event) => {
@@ -138,6 +138,7 @@ function registerMeetingIpc(ipcMain, context) {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', args), {
         cwd: pythonConfig.backendPath,
       });
+      endWhenItHangs(python, reject);
 
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 

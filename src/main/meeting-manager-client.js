@@ -206,6 +206,7 @@ function createMeetingManagerClient(deps) {
       }
 
       const python = spawnTrackedPython(args, { cwd: pythonConfig.backendPath });
+      endWhenItHangs(python, reject);
 
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 
@@ -261,7 +262,7 @@ function createMeetingManagerClient(deps) {
     return run;
   }
 
-  const { runLibraryCommand, waitForLibraryCommands, afterLibraryCommands } = createLibraryCommand({
+  const { runLibraryCommand, endWhenItHangs, waitForLibraryCommands, afterLibraryCommands } = createLibraryCommand({
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, terminateProcessBestEffort,
     isQuitting: () => Boolean(libraryActions.isQuitting?.()),
   });
@@ -908,7 +909,7 @@ function createMeetingManagerClient(deps) {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, afterLibraryCommands, libraryActions,
+      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, endWhenItHangs, afterLibraryCommands, libraryActions,
     });
     registerRecentlyDeletedIpc(ipcMain, {
       app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
@@ -951,6 +952,8 @@ function createMeetingManagerClient(deps) {
       });
       if (typeof registerProcess === 'function') {
         python = registerProcess(python);
+      } else {
+        endWhenItHangs(python, reject);
       }
 
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
@@ -1038,6 +1041,7 @@ function createMeetingManagerClient(deps) {
         ...args,
       ]), { cwd: pythonConfig.backendPath });
       if (typeof registerProcess === 'function') python = registerProcess(python);
+      else endWhenItHangs(python, reject);
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
       python.on('close', (code) => {
         try {
