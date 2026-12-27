@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 import subprocess
 import wave
 from pathlib import Path
@@ -10,6 +11,18 @@ from common.wav_extent import verify_riff_wav_data_extent
 
 # ``wave`` raises RuntimeError when a chunk of a damaged file runs past the end.
 UNREADABLE_WAV_ERRORS = (wave.Error, OSError, EOFError, RuntimeError)
+
+
+def _wav_format_number(audio_path: Path) -> int | None:
+    """The number of the audio format in the header. ``wave`` does not tell it."""
+    with audio_path.open("rb") as handle:
+        handle.seek(12)
+        while len(chunk := handle.read(8)) == 8:
+            chunk_id, size = struct.unpack("<4sI", chunk)
+            if chunk_id == b"fmt ":
+                return int.from_bytes(handle.read(2), "little")
+            handle.seek(size + (size & 1), 1)
+    return None
 
 
 def is_pcm16_mono_16k_wav(audio_path: Path) -> bool:
@@ -36,9 +49,10 @@ def is_pcm16_mono_16k_wav(audio_path: Path) -> bool:
             nframes = handle.getnframes()
             if nframes <= 0 or not verify_riff_wav_data_extent(audio_path, nframes * 2, st.st_size):
                 return False
+        # The speaker program takes no other format, also not the "extensible" one that holds the same samples.
+        return _wav_format_number(audio_path) == 1
     except UNREADABLE_WAV_ERRORS:
         return False
-    return True
 
 
 def build_audio_conversion_command(ffmpeg_path: str, source_path: Path, target_path: Path) -> list[str]:

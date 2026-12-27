@@ -539,6 +539,23 @@ def test_audio_prep_rejects_junk_chunk_truncated_riff_wav(tmp_path):
     assert is_pcm16_mono_16k_wav(bad_wav) is False
 
 
+@pytest.mark.parametrize("extensible", [False, True])
+def test_only_a_plain_pcm_wav_goes_to_the_speaker_program_as_it_is(tmp_path, extensible):
+    """``wave`` also reads the "extensible" header. The speaker program refuses it (native/speakrs-cli/src/main.rs)."""
+    import struct
+    from diarization.audio_prep import is_pcm16_mono_16k_wav
+
+    fmt = struct.pack("<HHIIHH", 0xFFFE if extensible else 1, 1, 16000, 32000, 2, 16)
+    if extensible:
+        fmt += struct.pack("<HHI", 22, 16, 4) + bytes.fromhex("0100000000001000800000aa00389b71")
+    # A chunk of odd length in front, with the byte that fills it up.
+    body = (b"WAVE" + b"note" + struct.pack("<I", 3) + b"abc\0" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
+            + b"data" + struct.pack("<I", 3200) + bytes(3200))
+    wav = tmp_path / "meeting.wav"
+    wav.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+    assert is_pcm16_mono_16k_wav(wav) is not extensible
+
+
 def test_prepare_diarization_audio_converts_a_wav_that_python_cannot_read(tmp_path, monkeypatch):
     """A chunk that runs past the end makes ``wave`` raise RuntimeError; FFmpeg may still read the file."""
     import struct
