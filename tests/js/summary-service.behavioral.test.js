@@ -41,13 +41,21 @@ function createHarness({
   enqueueAiComputeAction = (action) => action(),
   summaryMetadata = {},
   onGenerate = () => {},
+  linkedStore = null,
 } = {}) {
   const userData = makeTempDir('avanevis-summary-service-');
   const recordingsDir = path.join(userData, 'recordings');
+  // The list can name a file in a linked folder by the link or by the folder behind it.
+  let listedDir = recordingsDir;
+  if (linkedStore) {
+    const realDir = makeTempDir('avanevis-summary-other-disk-');
+    fs.symlinkSync(realDir, recordingsDir, process.platform === 'win32' ? 'junction' : 'dir');
+    if (linkedStore === 'folder behind it') listedDir = fs.realpathSync(realDir);
+  }
   fs.mkdirSync(recordingsDir, { recursive: true });
-  const transcriptPath = path.join(recordingsDir, 'meeting.md');
-  const previousOutputJson = path.join(recordingsDir, 'meeting.summary.json');
-  const previousOutputMarkdown = path.join(recordingsDir, 'meeting.summary.md');
+  const transcriptPath = path.join(listedDir, 'meeting.md');
+  const previousOutputJson = path.join(listedDir, 'meeting.summary.json');
+  const previousOutputMarkdown = path.join(listedDir, 'meeting.summary.md');
   let generatedOutputJson = null;
   let generatedOutputMarkdown = null;
   const spawnedArgs = [];
@@ -393,6 +401,29 @@ test('successful metadata commit remains successful when update-ai stdout is mal
   assert.equal(result.meeting.ai.summary.status, 'completed');
   assert.equal(result.meeting.ai.summary.jsonPath, generated.outputJson);
 });
+
+for (const linkedStore of ['link', 'folder behind it']) {
+  test(`a new summary stays when recordings/ is a link and the list names the ${linkedStore}`, async (t) => {
+    let harness;
+    try {
+      harness = createHarness({ linkedStore });
+    } catch (error) {
+      if (error.code === 'EPERM') return t.skip('this account may not make links');
+      throw error;
+    }
+    fs.writeFileSync(harness.outputJson, '{"old":true}');
+    fs.writeFileSync(harness.outputMarkdown, '# Old summary\n');
+
+    await harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
+
+    const { outputJson, outputMarkdown } = harness.getGeneratedPaths();
+    assert.equal(fs.readFileSync(outputMarkdown, 'utf8'), '# New summary\n');
+    assert.deepEqual(JSON.parse(fs.readFileSync(outputJson, 'utf8')), { overview: 'new summary' });
+    assert.equal(fs.existsSync(harness.outputJson), false, 'the summary before it is replaced');
+    assert.equal(fs.existsSync(harness.outputMarkdown), false);
+    return undefined;
+  });
+}
 
 test('successful summary cleanup removes only same-meeting summary sidecars', async () => {
   const outsideDir = makeTempDir('avanevis-summary-outside-');

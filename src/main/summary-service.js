@@ -1039,12 +1039,13 @@ function createSummaryService(deps) {
               ? updatedMeeting
               : meeting;
             const referencedSummary = currentMeeting.ai && currentMeeting.ai.summary;
-            const keepPaths = new Set([
+            // By name: all of them lie in the recordings folder, and that can be a link, with another path behind it.
+            const keepNames = new Set([
               outputJson,
               outputMarkdown,
               referencedSummary && referencedSummary.jsonPath,
               referencedSummary && referencedSummary.markdownPath,
-            ].filter(Boolean).map((filePath) => path.resolve(String(filePath))));
+            ].filter(Boolean).map((filePath) => path.basename(String(filePath)).toLowerCase()));
             const sameMeetingCandidates = new Set(
               previousSummaryPaths
                 .filter((filePath) => isSameMeetingSummarySidecar({ filePath, recordingsDir, transcriptBase }))
@@ -1066,7 +1067,9 @@ function createSummaryService(deps) {
                 console.warn('Could not scan for orphaned summary sidecars:', error.message);
               }
             }
-            await removeSummarySidecarFiles([...sameMeetingCandidates].filter((filePath) => !keepPaths.has(filePath)));
+            await removeSummarySidecarFiles([...sameMeetingCandidates].filter((filePath) => (
+              !keepNames.has(path.basename(filePath).toLowerCase())
+            )));
 
             try {
               onSummaryCommitted({ meetingId: normalizedMeetingId, meeting: updatedMeeting });
