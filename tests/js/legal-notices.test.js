@@ -57,6 +57,23 @@ test('notices and model catalog agree on official and legacy summary runtime lic
   assert.match(catalog, /no NCCL dependency/);
 });
 
+test('the notices name every npm package that ships, with its version and licence', () => {
+  const notices = fs.readFileSync(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  const rows = notices.split(/\r?\n/).filter((line) => line.startsWith('|')).map((line) => line.toLowerCase());
+  const shipped = Object.entries(require('../../package-lock.json').packages)
+    .filter(([place, entry]) => place && !entry.dev && !entry.devOptional);
+  assert.ok(shipped.length > 4);
+  for (const [place, entry] of shipped) {
+    const name = place.replace(/^.*node_modules\//, '');
+    const row = rows.find((line) => line.startsWith(`| ${name} \``) || line.startsWith(`| [${name}](`));
+    assert.ok(row, `THIRD_PARTY_NOTICES.md does not name ${name}`);
+    assert.ok(row.includes(`\`${entry.version}\``), `${name}: the notices need version ${entry.version}`);
+    for (const licence of entry.license.match(/[\w.-]+/g).filter((word) => word !== 'OR' && word !== 'AND')) {
+      assert.ok(row.includes(licence.toLowerCase()), `${name}: the notices need licence ${entry.license}`);
+    }
+  }
+});
+
 test('notices, SBOM, lock and Settings agree that bundled soxr is LGPL-2.1-or-later', () => {
   const notices = fs.readFileSync(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
   const sbom = fs.readFileSync(path.join(repoRoot, 'legal', 'PYTHON-BUNDLED-PACKAGES.md'), 'utf8');

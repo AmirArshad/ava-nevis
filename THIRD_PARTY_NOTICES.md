@@ -33,6 +33,31 @@ These components are included when you build installers via
 | macOS `audiocapture-helper` (Swift) | Desktop audio capture | Same as AvaNevis (MIT) unless otherwise noted in `swift/` | |
 | `speakrs-cli` | Token-free speaker-identification engine (optional add-on) | Apache-2.0 | Built from `native/speakrs-cli` (Speakrs 0.8.1) and bundled under `Resources/bin/`. Pinned native model files are explicit setup-time downloads. |
 
+### Bundled npm packages
+
+`electron-updater`, `adm-zip`, `marked` and `DOMPurify` are in the table above. They bring these
+packages, which are inside `app.asar` too. Unless a row says otherwise, the licence text is in the
+package's own folder there.
+
+| Package | License | Notes |
+|---------|---------|-------|
+| argparse `2.0.1` | Python-2.0 | |
+| builder-util-runtime `9.7.1` | MIT | |
+| debug `4.4.3` | MIT | |
+| fs-extra `10.1.0` | MIT | |
+| graceful-fs `4.2.11` | ISC | |
+| js-yaml `4.3.3` | MIT | |
+| jsonfile `6.2.1` | MIT | |
+| lazy-val `1.0.5` | MIT | By Vladimir Krivosheev. The package names its licence and holds no licence text |
+| lodash.escaperegexp `4.1.2` | MIT | |
+| lodash.isequal `4.5.0` | MIT | |
+| ms `2.1.3` | MIT | |
+| sax `1.8.1` | BlueOak-1.0.0 | |
+| semver `7.8.6` | ISC | |
+| tiny-typed-emitter `2.1.0` | MIT | |
+| @types/trusted-types `2.0.7` | MIT | Optional part of DOMPurify, type descriptions only |
+| universalify `2.0.1` | MIT | |
+
 ### Bundled Python packages
 
 Every Python package in the installers, by licence. The licence of each was read in the wheel that
