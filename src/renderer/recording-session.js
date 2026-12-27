@@ -121,6 +121,7 @@ function promptParakeetBeforeRecording(status) {
         triggerEl.focus();
       }
       resolve({ decision, focusRepair: promptView.focusRepair, engine: promptView.engine });
+      askWaitingRecoveryQuestion();
     };
 
     const onCancel = () => finish('cancel', { restoreFocus: true });

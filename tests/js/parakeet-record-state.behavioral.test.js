@@ -69,6 +69,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     qwenEngineOperation: null,
     qwenEngineOperationModelId: '',
     askedProcessorMoves: new Map(),
+    askWaitingRecoveryQuestion() {},
     transcriptionQueueState: { jobs: [], waitingForUser: [] },
     ...aiAddonUiHelpers,
     ...downloadsHelpers,

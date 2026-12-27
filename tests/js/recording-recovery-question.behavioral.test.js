@@ -1,0 +1,149 @@
+'use strict';
+
+/** The question about an interrupted recording: what its buttons do, and that it waits for other questions. */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+
+const FOUND = {
+  status: 'available', failed: [], promptEligible: true, activeCandidateIndex: null,
+  candidates: [{ captureName: 'a.capture', approxBytes: 900 }], totals: { count: 1, approxBytes: 900 },
+};
+
+/** The page with an interrupted recording. `calls` holds what main was asked to do. */
+async function open({ settings = { recordingReminderSeen: true }, values = {}, found = true, api = {} } = {}) {
+  const calls = [];
+  const waiting = [];
+  let state = found ? FOUND : { status: 'idle' };
+  const loaded = loadRendererPage({
+    globals: { setTimeout: (run, ms) => { if (ms === 0) waiting.push(run); return 0; } },
+    electronAPI: {
+      getRecordingRecoveryState: async () => { calls.push('ask'); return state; },
+      deferRecordingRecovery: async () => { calls.push('later'); return { ...state, promptEligible: false }; },
+      recoverRecording: async (options) => { calls.push(['recover', plain(options) ?? null]); return { success: true }; },
+      startRecording: async () => { calls.push('start'); return { success: true, sessionId: 1, startedAt: 5000 }; },
+      listMeetings: async () => [], scanRecordings: async () => ({ added: 0 }),
+      ...api,
+    },
+  });
+  const { page, byId, set, run, document } = loaded;
+  for (const name of ['button-icon', 'button-text']) {
+    const part = document.createElement('span');
+    part.className = name;
+    byId('record-btn').append(part);
+  }
+  document.body.append(byId('record-btn'));
+  page.saveSettings(settings);
+  page.runRecordingPreflightChecks = async () => true;
+  set({
+    recordingState: 'idle', recordingHydrated: true, isInitializing: false, parakeetEngineStatus: { status: 'ready' },
+    transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'en' },
+    audioVisualizer: { start() {}, stop() {}, setSourceMuted() {} }, ...values,
+  });
+  run('micSelect').value = 'mic-1';
+  run('desktopSelect').value = 'desk-1';
+  page.setupRecordingRecoveryUi();
+  await page.queryRecordingRecoveryState();
+  await settle();
+  calls.length = 0;
+  return {
+    ...loaded, calls,
+    isOpen: () => run('recoveryPromptOpen'),
+    find: async () => { state = FOUND; await page.queryRecordingRecoveryState(); await settle(); },
+    press: async (id) => { byId(id).click(); await settle(); await settle(); },
+    escape: async () => { document.fire('keydown', { key: 'Escape' }); await settle(); },
+    /** What was put off until the running work is done. */
+    after: async () => { waiting.splice(0).forEach((work) => work()); await settle(); },
+    question: () => document.body.children.find((child) => child.classList.contains('question-dialog')) || null,
+    answer: async (label) => {
+      document.body.children.find((child) => child.classList.contains('question-dialog')).querySelectorAll('button').find((button) => button.textContent === label).click();
+      await settle(); await settle();
+    },
+  };
+}
+
+test('"Later" and Escape put it off in main and recover nothing', async () => {
+  for (const act of [(page) => page.press('recording-recovery-later-btn'), (page) => page.escape()]) {
+    const page = await open();
+    assert.equal(page.isOpen(), true);
+    await act(page);
+    assert.deepEqual([page.calls, page.isOpen()], [['later'], false]);
+  }
+});
+
+test('"Recover Now" recovers once, also when it is pressed twice, and not while something is recorded', async () => {
+  let answer;
+  const page = await open({ api: { recoverRecording: () => new Promise((resolve) => { page.calls.push('recover'); answer = resolve; }) } });
+  await page.press('recording-recovery-now-btn');
+  await page.press('recording-recovery-now-btn');
+  await page.press('recording-recovery-later-btn');
+  assert.deepEqual([page.calls, page.isOpen()], [['recover'], false]);
+  answer({ success: true });
+  await settle();
+
+  for (const state of ['starting', 'countdown', 'recording', 'stopping', 'cancelling']) {
+    const busy = await open();
+    busy.set({ recordingState: state });
+    await busy.press('recording-recovery-now-btn');
+    assert.deepEqual(busy.calls, [], state);
+  }
+});
+
+test('a change that comes while main is asked makes the page ask once more, and the newest answer counts', async () => {
+  const page = await open({ found: false });
+  const answers = [];
+  page.page.electronAPI.getRecordingRecoveryState = () => new Promise((resolve) => { answers.push(resolve); });
+  const first = page.page.queryRecordingRecoveryState();
+  void page.page.queryRecordingRecoveryState();
+  void page.page.queryRecordingRecoveryState();
+  assert.equal(answers.length, 1);
+  answers[0]({ status: 'idle' });
+  await settle();
+  assert.equal(answers.length, 2);
+  answers[1](FOUND);
+  await first;
+  assert.deepEqual([answers.length, page.isOpen()], [2, true]);
+});
+
+test('it waits while the reminder is open, and a start that was agreed to goes first', async () => {
+  const page = await open({ settings: {}, found: false });
+  void page.page.startRecording('mic-only');
+  await settle();
+  assert.ok(page.question());
+  await page.find();
+  assert.equal(page.isOpen(), false);
+  await page.answer('Start recording');
+  await page.after();
+  assert.deepEqual([page.calls.filter((call) => call === 'start').length, page.run('recordingState'), page.isOpen()], [1, 'recording', false]);
+  page.page.setRecordingState('idle');
+  await settle();
+  assert.equal(page.isOpen(), true, 'it comes when the recording is over');
+});
+
+test('it comes as soon as the other question is answered with no', async () => {
+  const reminder = await open({ settings: {}, found: false });
+  void reminder.page.startRecording('mic-only');
+  await settle();
+  await reminder.find();
+  await reminder.answer('Cancel');
+  await reminder.after();
+  assert.deepEqual([reminder.isOpen(), reminder.calls.includes('start')], [true, false]);
+
+  const engine = await open({ found: false, values: { parakeetEngineStatus: { status: 'not-installed' } } });
+  void engine.page.startRecording('mic-only');
+  await settle();
+  await engine.find();
+  assert.deepEqual([engine.run('parakeetPreRecordModalOpen'), engine.isOpen()], [true, false]);
+  await engine.press('parakeet-pre-record-cancel-btn');
+  await engine.after();
+  assert.equal(engine.isOpen(), true);
+
+  // Nothing waits, so the end of a question opens nothing.
+  const quiet = await open({ settings: {}, found: false });
+  void quiet.page.startRecording('mic-only');
+  await settle();
+  await quiet.answer('Cancel');
+  await quiet.after();
+  assert.equal(quiet.isOpen(), false);
+});

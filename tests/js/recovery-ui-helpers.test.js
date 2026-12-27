@@ -105,7 +105,7 @@ test('available banner pluralizes from count', () => {
 });
 
 test('banner hidden while capture state is not idle', () => {
-  for (const capture of ['starting', 'recording', 'stopping']) {
+  for (const capture of ['starting', 'countdown', 'recording', 'stopping', 'cancelling']) {
     const view = getRecoveryBannerView(oneCandidate, capture, formatBytes);
     assert.equal(view.visible, false, `expected hidden for ${capture}`);
   }
@@ -229,7 +229,7 @@ test('capture returning idle reclaims a deferred available prompt after refresh'
   const deferred = { ...oneCandidate, promptEligible: false };
   assert.equal(getRecoveryPromptView(deferred, formatBytes).visible, false);
 
-  for (const state of ['starting', 'recording', 'stopping']) {
+  for (const state of ['starting', 'countdown', 'recording', 'stopping', 'cancelling']) {
     assert.equal(shouldRequeryRecoveryAfterCaptureIdle(state, 'idle'), true);
   }
   const reclaimed = mergeClaimedPromptIntoState(deferred, true);

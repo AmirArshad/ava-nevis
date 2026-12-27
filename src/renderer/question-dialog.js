@@ -111,6 +111,7 @@ function showQuestionDialog({ title, subject, message, actions, cancelId, focusI
           trigger.focus();
         }
         resolve(answer);
+        askWaitingRecoveryQuestion();
       },
     };
     openQuestionDialog = entry;

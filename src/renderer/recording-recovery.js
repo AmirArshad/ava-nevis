@@ -27,6 +27,8 @@ let recoveryPromptQueued = false;
 let recoveryPromptClaimHeld = false;
 let recoveryFocusRestoreEl = null;
 let recoveryActionBusy = false;
+/** Another question was open when this one was due. */
+let recoveryQuestionWaits = false;
 
 function updateRecordingRecoveryBanner() {
   // Everything that changes the banner also changes the rows of the same recordings in History.
@@ -68,10 +70,16 @@ function updateRecordingRecoveryBanner() {
   }
 }
 
+/** Whoever closes another question calls this. A start that its answer lets go on comes first. */
+function askWaitingRecoveryQuestion() {
+  if (recoveryQuestionWaits) setTimeout(applyRecoveryPromptView, 0);
+}
+
 function applyRecoveryPromptView() {
   if (!recoveryModalEl) {
     return;
   }
+  recoveryQuestionWaits = false;
   const view = getRecoveryPromptView(recoveryState, formatBytes);
   if (!view.visible) {
     if (recoveryPromptOpen) {
@@ -85,6 +93,11 @@ function applyRecoveryPromptView() {
     if (recoveryPromptOpen) {
       closeRecoveryPrompt({ deferred: true });
     }
+    return;
+  }
+  // Behind another question it could not be answered, and it would refuse the start that is being asked about.
+  if (isQuestionDialogOpen() || parakeetPreRecordModalOpen) {
+    recoveryQuestionWaits = true;
     return;
   }
   if (typeof standsInForRecoveryQuestion === 'function' && standsInForRecoveryQuestion()) return;

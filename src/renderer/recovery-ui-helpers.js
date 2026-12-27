@@ -133,6 +133,9 @@
     return sentences.size === 1 ? [...sentences][0] : '';
   }
 
+  /** While a recording starts, runs or ends. A countdown belongs to the start. */
+  const CAPTURE_BUSY_STATES = new Set(['starting', 'countdown', 'recording', 'stopping', 'cancelling']);
+
   /**
    * Pure view model for the persistent recovery banner (never the live-capture pill).
    * `describeFailure` turns one failure into `{ known, message }`.
@@ -148,7 +151,6 @@
       modifier: null,
     };
 
-    const CAPTURE_BUSY_STATES = new Set(['starting', 'recording', 'stopping', 'cancelling']);
     const capture = captureState && typeof captureState === 'object'
       ? captureState.state
       : captureState;
@@ -291,8 +293,7 @@
   }
 
   function shouldRequeryRecoveryAfterCaptureIdle(previousState, nextState) {
-    const captureBusyStates = new Set(['starting', 'recording', 'stopping', 'cancelling']);
-    return nextState === 'idle' && captureBusyStates.has(previousState);
+    return nextState === 'idle' && CAPTURE_BUSY_STATES.has(previousState);
   }
 
   /**
