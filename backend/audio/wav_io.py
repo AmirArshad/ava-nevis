@@ -60,7 +60,7 @@ def probe_wav_pcm_geometry(path: PathLike) -> Optional[Dict[str, int]]:
                 "sample_width": int(wf.getsampwidth()),
                 "frames": int(wf.getnframes()),
             }
-    except wave.Error:
+    except (wave.Error, EOFError):
         pass
 
     # Minimal RF64 reader for Task 9 temps written with ffmpeg ``-rf64 auto``.
