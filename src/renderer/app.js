@@ -287,6 +287,7 @@ const {
   renderGroundedMarkdown,
 } = window.markdownRenderHelpers;
 const {
+  MAX_QUESTION_CHARS,
   buildAssistantNoticeView,
   buildModelMemoryPillView,
   buildStarterPrompts,

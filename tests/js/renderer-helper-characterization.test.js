@@ -1229,6 +1229,7 @@ test('clearing Chat scope blocks competing updates and preserves a draft until t
   const context = vm.createContext({
     chatState,
     chatThreadDetailPending: () => false,
+    MAX_QUESTION_CHARS: 2000,
     toggleChatScopePopover() {},
     renderChatOnboardingAndComposer() {},
     renderChatStream() {},

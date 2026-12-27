@@ -40,6 +40,7 @@ const {
 } = require('../ai-addon/manifest-store');
 const { verifyLinuxLlamaCudaMaps } = require('../main-process/linux-summary-cuda');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
+const { MAX_QUESTION_CHARS } = require('../renderer/chat-helpers');
 const { normalizeDistributionCapabilities } = require('./distribution-mode');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const {
@@ -258,7 +259,7 @@ function createHistoryQaService(deps) {
     }
 
     const question = typeof options.question === 'string'
-      ? options.question.replace(/\r\n?/g, '\n').trim().slice(0, 2000).toWellFormed()
+      ? options.question.replace(/\r\n?/g, '\n').trim().slice(0, MAX_QUESTION_CHARS).toWellFormed()
       : '';
     if (!question) {
       throw new Error('Enter a question to search your recordings.');

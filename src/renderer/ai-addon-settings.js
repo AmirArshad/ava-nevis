@@ -521,8 +521,11 @@ function renderChatModelChoice() {
     select.add(new Option(`${summaryModelName(saved, library)} · unavailable`, saved));
   }
   select.value = (saved && (!defaultUsable || saved !== library.defaultModelId)) ? saved : '';
-  select.disabled = Boolean(chatState.sending);
+  // While a chat loads it is not known whose model this is.
+  const isLocked = () => Boolean(chatState.sending) || chatThreadDetailPending();
+  select.disabled = isLocked();
   select.onchange = async () => {
+    if (isLocked()) { renderChatModelChoice(); return; }
     const modelId = select.value || null;
     try {
       const threadId = chatState.activeThread?.id;

@@ -587,11 +587,15 @@
     }
   }
 
+  /** Main keeps this many characters of a question, and the page refuses a longer one. */
+  const MAX_QUESTION_CHARS = 2000;
+
   function canSendChatInput(rawValue) {
     return String(rawValue || '').trim().length > 0;
   }
 
   return {
+    MAX_QUESTION_CHARS,
     buildAssistantNoticeView,
     buildChatLanguageHintView,
     buildModelMemoryPillView,

@@ -61,12 +61,11 @@ async function refreshChatThreadList({ selectThreadId = null } = {}) {
 
 async function selectChatThread(threadId) {
   const navigation = ++chatState.navigation;
-  switchChatDraft(threadId ? `thread:${threadId}` : `new:${++chatState.nextDraft}`);
+  switchChatDraft(`thread:${threadId}`);
   chatState.activeThread = null;
   renderChatThreadSidebar();
   renderChatOnboardingAndComposer();
   renderChatStream();
-  if (!threadId) return;
   try {
     const res = await window.electronAPI.getChatThread(threadId);
     if (navigation !== chatState.navigation) return;
@@ -80,26 +79,18 @@ async function selectChatThread(threadId) {
   }
 }
 
-async function startNewChatThread(scope = null) {
+/**
+ * There is one new chat at a time, and `pendingScope` and `pendingModelId` belong to it. While it holds text or a
+ * question that is being answered, New chat goes back to it as it was, so no text is out of reach and a second try
+ * searches what the first one did. Only an empty one starts over with all recordings.
+ */
+async function startNewChatThread() {
   ++chatState.navigation;
-  const wasNew = chatState.draftKey.startsWith('new:');
-  if (wasNew) chatState.newDraftKey = `new:${++chatState.nextDraft}`;
   switchChatDraft(chatState.newDraftKey);
   chatState.activeThread = null;
-  if (scope && typeof scope === 'object') {
-    const normalizedType = scope.type === 'selected_meetings'
-      ? 'selected_meetings'
-      : (scope.type === 'none' ? 'none' : 'all');
-    chatState.pendingScope = normalizedType === 'none'
-      ? { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }
-      : {
-        type: normalizedType,
-        meetingIds: Array.isArray(scope.meetingIds) ? [...scope.meetingIds] : [],
-        dateFrom: scope.dateFrom || null,
-        dateTo: scope.dateTo || null,
-        tags: Array.isArray(scope.tags) ? [...scope.tags] : [],
-      };
-  }
+  const isInUse = chatState.drafts.get(chatState.newDraftKey)?.trim()
+    || (chatState.sending && chatState.sendingKey === chatState.newDraftKey);
+  if (!isInUse) chatState.pendingScope = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
   closeChatMobileSidebar();
   renderChatThreadSidebar();
   renderChatOnboardingAndComposer();
@@ -458,9 +449,12 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
         const draft = chatState.draftKey === originKey && input ? input.value : chatState.drafts.get(originKey);
         if (draft) chatState.drafts.set(threadKey, draft);
         if (stillOpen) chatState.draftKey = threadKey;
-        if (chatState.newDraftKey === originKey) chatState.newDraftKey = `new:${++chatState.nextDraft}`;
+        if (chatState.newDraftKey === originKey) {
+          chatState.newDraftKey = `new:${++chatState.nextDraft}`;
+          chatState.pendingModelId = null;
+        }
       }
-      if (stillOpen) { chatState.activeThread = res.thread; chatState.pendingModelId = null; }
+      if (stillOpen) chatState.activeThread = res.thread;
     }
     chatState.optimisticQuestion = null;
     chatState.streamingDraft = '';
@@ -531,6 +525,13 @@ async function sendCurrentChatQuestion() {
     return;
   }
 
+  // Text that a failed question gives back can make the field longer than typing can.
+  if (question.length > MAX_QUESTION_CHARS) {
+    const count = (value) => value.toLocaleString('en-US');
+    showAppToast(`A question can have up to ${count(MAX_QUESTION_CHARS)} characters, and this one has ${count(question.length)}. Shorten it, then send it again.`, 'error');
+    return;
+  }
+
   const originKey = chatState.draftKey;
   input.value = '';
   chatState.drafts.set(originKey, '');
@@ -576,7 +577,7 @@ async function showChatForMeeting(targetId, meeting, scope) {
 
   if (reusable) {
     await selectChatThread(reusable.id);
-  } else if (window.electronAPI && typeof window.electronAPI.createChatThread === 'function') {
+  } else {
     const title = meeting?.title ? `Ask: ${meeting.title.slice(0, 60)}` : 'New chat';
     const created = await window.electronAPI.createChatThread({ title, scope });
     if (navigation !== chatState.navigation) { void refreshChatThreadList(); return; }
@@ -584,8 +585,6 @@ async function showChatForMeeting(targetId, meeting, scope) {
     switchChatDraft(`thread:${created.thread.id}`);
     chatState.activeThread = created.thread;
     await refreshChatThreadList({ selectThreadId: created.thread.id });
-  } else {
-    await startNewChatThread(scope);
   }
   closeChatMobileSidebar({ restoreFocus: false, animate: false });
   document.getElementById('chat-input')?.focus();
@@ -708,7 +707,7 @@ function listenForChatModelEvents() {
 
 function setupChatSidebarListeners() {
   document.getElementById('chat-new-thread-btn')?.addEventListener('click', () => {
-    void startNewChatThread({ type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+    void startNewChatThread();
   });
 
   document.getElementById('chat-sidebar-toggle')?.addEventListener('click', () => {
@@ -819,6 +818,7 @@ function setupChatComposerListeners() {
 
   const chatInput = document.getElementById('chat-input');
   if (chatInput) {
+    chatInput.maxLength = MAX_QUESTION_CHARS;
     chatInput.addEventListener('input', () => {
       autoResizeChatInput();
       renderChatOnboardingAndComposer();

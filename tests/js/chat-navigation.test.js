@@ -31,6 +31,7 @@ function fixture(api) {
     summaryLibrary: () => null,
     formatSummaryFailureView: require('../../src/renderer/summary-ui-helpers').formatSummaryFailureView,
     describeChatFailure: require('../../src/renderer/chat-helpers').describeChatFailure,
+    MAX_QUESTION_CHARS: 2000,
     lastHistoryQaErrorEvent: null, toasts,
   });
   const source = readAppSource();
@@ -245,7 +246,7 @@ test('sendCurrentChatQuestion sends thread override even when default eligibilit
       listChatThreads: async () => ({ threads: [] }),
     } },
     document: { getElementById: (id) => id === 'chat-input' ? f.input : null },
-    console, confirm: () => true, meetings: [],
+    console, confirm: () => true, meetings: [], MAX_QUESTION_CHARS: 2000,
     summaryLibrary: () => ({
       defaultModelId: 'qwen3.5-9b-q4-k-m',
       models: [

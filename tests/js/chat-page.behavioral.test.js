@@ -270,3 +270,190 @@ test('the scope window and the chat list say what is chosen, and Apply gives the
     assert.equal(document.activeElement.id, 'chat-scope-btn');
   }
 });
+
+/* The new chat: its text, its recordings and its model */
+
+const NONE = { ...ALL, type: 'none' };
+const ONE = { ...ALL, type: 'selected_meetings', meetingIds: ['7'] };
+
+/** Chat whose questions wait in `asks` until the test answers them, and whose list holds what was made. */
+function openWaitingChat(extra = {}) {
+  const asks = [];
+  const threads = [thread('a'), thread('b')];
+  const view = openChat({
+    threads,
+    ...extra,
+    electronAPI: {
+      askHistory: (request) => { const answer = deferred(); asks.push({ ...plain(request), ...answer }); return answer.promise; },
+      createChatThread: async ({ title, scope }) => { const made = thread(`made${threads.length}`, { title, scope: plain(scope), messageCount: 0 }); threads.push(made); return { thread: made }; },
+      ...extra.electronAPI,
+    },
+  });
+  const { page, byId, input } = view;
+  page.initChatTab = async () => {};
+  page.activateTab = () => {};
+  return {
+    ...view, asks, threads,
+    newChat: async () => { byId('chat-new-thread-btn').click(); await settle(); },
+    send: async (text = input.value) => { input.value = text; byId('chat-send-btn').click(); await settle(); },
+    fail: async () => { asks.at(-1).reject(new Error('The model quit.')); await settle(); },
+    answer: async () => { const made = thread(`made${threads.length}`, { scope: asks.at(-1).scope }); threads.push(made); asks.at(-1).resolve({ thread: made }); await settle(); },
+    type: (text) => { input.value = text; },
+  };
+}
+
+test('New chat goes back to a question that failed, also when it is pressed twice', async () => {
+  for (const [scope, next] of [[NONE, 'And when?'], [ONE, '']]) {
+    const chat = openWaitingChat();
+    await chat.page.applyChatScope(scope);
+    chat.run("chatState.pendingModelId = 'second-model'");
+    await chat.send('Who decided?');
+    chat.type(next);
+    await chat.newChat();
+    await chat.page.selectChatThread('b');
+    await chat.newChat();
+    await chat.newChat();
+    await chat.page.selectChatThread('b');
+    await chat.fail();
+    assert.equal(chat.input.value, '', 'the open chat is left alone');
+    await chat.newChat();
+    assert.equal(chat.input.value, ['Who decided?', next].filter(Boolean).join('\n'));
+    await chat.send();
+    assert.deepEqual(chat.asks.map((ask) => ask.scope), [scope, scope]);
+    assert.deepEqual(chat.asks.map((ask) => ask.threadModelId), ['second-model', 'second-model']);
+  }
+});
+
+test('New chat keeps text that was not sent, and an empty one starts with all recordings', async () => {
+  const chat = openWaitingChat();
+  await chat.page.applyChatScope(ONE);
+  chat.type('Half a question');
+  await chat.newChat();
+  assert.deepEqual([chat.input.value, plain(chat.run('chatState.pendingScope'))], ['Half a question', ONE]);
+  await chat.page.selectChatThread('a');
+  await chat.newChat();
+  assert.deepEqual([chat.input.value, plain(chat.run('chatState.pendingScope'))], ['Half a question', ONE]);
+  chat.type('  ');
+  await chat.newChat();
+  assert.deepEqual(plain(chat.run('chatState.pendingScope')), ALL);
+});
+
+test('after an answer that came while another chat was open, New chat starts fresh', async () => {
+  const chat = openWaitingChat();
+  await chat.page.applyChatScope(NONE);
+  chat.run("chatState.pendingModelId = 'second-model'");
+  await chat.send('Hello?');
+  await chat.page.selectChatThread('b');
+  await chat.answer();
+  await chat.newChat();
+  assert.equal(chat.run('chatState.pendingModelId'), null);
+  await chat.send('What was decided?');
+  assert.deepEqual([chat.asks[1].scope, chat.asks[1].threadModelId, chat.asks[1].threadId], [ALL, undefined, null]);
+});
+
+test('"Ask in Chat" searches its recording and leaves a waiting question of the new chat as it was', async () => {
+  const chat = openWaitingChat();
+  await chat.page.applyChatScope(NONE);
+  await chat.send('Hello?');
+  await chat.page.openHistoryMeetingInChat('7');
+  chat.type('About this one');
+  await chat.fail();
+  assert.equal(chat.input.value, 'About this one');
+  await chat.send();
+  assert.deepEqual([chat.asks[1].scope, chat.asks[1].threadId], [ONE, 'made2']);
+  await chat.fail();
+  await chat.newChat();
+  assert.equal(chat.input.value, 'Hello?');
+  await chat.send();
+  assert.deepEqual(chat.asks[2].scope, NONE);
+});
+
+test('in any order of steps no text gets out of reach and no second try searches more', async () => {
+  for (let seed = 1; seed <= 40; seed += 1) {
+    let state = seed;
+    const pick = (count) => { state = (state * 48271) % 2147483647; return state % count; };
+    const chat = openWaitingChat();
+    const written = new Set();
+    const firstScope = new Map();
+    const trail = [];
+    let waiting = false;
+    for (let step = 0; step < 14; step += 1) {
+      const name = ['new', 'open', 'history', 'type', 'send', 'send', 'fail', 'fail', 'answer', 'scope'][pick(10)];
+      trail.push(name);
+      if (name === 'new') await chat.newChat();
+      if (name === 'open') await chat.page.selectChatThread(['a', 'b'][pick(2)]);
+      if (name === 'history') await chat.page.openHistoryMeetingInChat('7');
+      if (name === 'type') { const text = `text${step}`; written.add(text); chat.type(`${chat.input.value} ${text}`.trim()); }
+      if (name === 'scope' && !chat.input.value && !waiting) await chat.page.applyChatScope([NONE, ONE][pick(2)]);
+      if (name === 'send' && !waiting && chat.input.value) {
+        await chat.send();
+        waiting = true;
+        for (const text of chat.asks.at(-1).question.match(/text\d+/g)) {
+          const scope = JSON.stringify(chat.asks.at(-1).scope);
+          if (!firstScope.has(text)) firstScope.set(text, scope);
+          assert.equal(scope, firstScope.get(text), `seed ${seed}: ${trail}`);
+        }
+      }
+      if (name === 'fail' && waiting) { await chat.fail(); waiting = false; }
+      if (name === 'answer' && waiting) {
+        chat.asks.at(-1).question.match(/text\d+/g).forEach((text) => written.delete(text));
+        const { threadId } = chat.asks.at(-1);
+        if (threadId) { chat.asks.at(-1).resolve({ thread: chat.threads.find(({ id }) => id === threadId) }); await settle(); } else await chat.answer();
+        waiting = false;
+      }
+    }
+    if (waiting) await chat.fail();
+    // Everything that a person can open: the new chat and each chat of the list.
+    const found = [chat.input.value];
+    await chat.newChat();
+    found.push(chat.input.value);
+    for (const { id } of chat.threads) { await chat.page.selectChatThread(id); found.push(chat.input.value); }
+    for (const text of written) assert.ok(found.some((value) => value.split(/\s/).includes(text)), `seed ${seed}: ${text} after ${trail}`);
+  }
+});
+
+test('a question over the limit stays in the field, by Enter and by the button', async () => {
+  const chat = openWaitingChat();
+  const limit = require('../../src/renderer/chat-helpers').MAX_QUESTION_CHARS;
+  assert.equal(chat.input.maxLength, limit);
+  const long = 'a'.repeat(limit - 1);
+  await chat.send(long);
+  chat.type('next');
+  await chat.fail();
+  const both = `${long}\nnext`;
+  assert.equal(chat.input.value, both);
+  await chat.send();
+  chat.input.fire('keydown', { key: 'Enter' });
+  await settle();
+  assert.deepEqual([chat.asks.length, chat.input.value], [1, both]);
+  const sentence = 'A question can have up to 2,000 characters, and this one has 2,004. Shorten it, then send it again.';
+  assert.deepEqual(chat.toasts.slice(-2), [['error', sentence], ['error', sentence]]);
+  // Spaces around it do not count, because they are not sent.
+  await chat.send(`  ${'b'.repeat(limit)}\n`);
+  assert.equal(chat.asks[1].question.length, limit);
+});
+
+test('the model of a chat cannot be changed while the chat still loads', async () => {
+  const detail = deferred();
+  const chat = openWaitingChat({
+    globals: { Option: function Option(text, value) { return Object.assign(this, { text, value, remove() {} }); } },
+    electronAPI: { getChatThread: () => detail.promise },
+  });
+  const model = (modelId) => ({ modelId, modelName: modelId, installed: true, setupComplete: true, status: 'ready' });
+  chat.set({ aiAddonStatusSnapshot: { summaryLibrary: { defaultModelId: 'main', models: [model('main'), model('second')] } } });
+  const picker = chat.byId('chat-model-select');
+  picker.add = (option) => { picker.append(option); };
+  chat.page.renderChatOnboardingAndComposer();
+  assert.equal(picker.disabled, false);
+  const loading = chat.page.selectChatThread('a');
+  assert.equal(picker.disabled, true);
+  picker.value = 'second';
+  await picker.onchange();
+  assert.equal(picker.value, '');
+  detail.resolve({ thread: thread('a') });
+  await loading;
+  assert.equal(picker.disabled, false);
+  await chat.newChat();
+  await chat.send('What was decided?');
+  assert.equal(chat.asks[0].threadModelId, undefined);
+});

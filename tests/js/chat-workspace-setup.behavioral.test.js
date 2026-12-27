@@ -206,7 +206,7 @@ test('the buttons and fields of a chat do one thing each', async () => {
   byId('chat-thread-search').value = '';
   fire('chat-thread-search', 'input');
   assert.equal(chat.threadFilter, '');
-  assert.deepEqual(fire('chat-new-thread-btn'), [['startNewChatThread', ALL]]);
+  assert.deepEqual(fire('chat-new-thread-btn'), [['startNewChatThread']]);
   assert.deepEqual(fire('chat-open-ai-settings-btn'), [['openSettingsAtSummaryAddon']]);
   assert.deepEqual(fire('chat-onboarding-dismiss-btn'), [['dismissSummarySetupPrompts']]);
   assert.deepEqual([fire('chat-search-history-btn'), document.activeElement.id], [[['activateTab', 'history']], 'meeting-search']);
