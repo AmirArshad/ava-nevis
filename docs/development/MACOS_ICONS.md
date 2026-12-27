@@ -12,6 +12,8 @@
 >
 > Filenames are pinned by `resolveTrayImageFileName` in `src/main/recording-presence-service.js` and asserted in `tests/js/recording-presence-service.test.js`.
 
+> **Recording icons.** `python3 scripts/generate-recording-presence-icons.py` writes `build/recording-overlay.png`, `build/iconRecording.png` and `build/iconRecording@2x.png` again.
+
 ## Tray Icons (Menu Bar)
 
 For macOS menu bar (tray) icons, you need **Template Images** that automatically adapt to light/dark mode.

@@ -297,7 +297,7 @@ The active 0.8 upstream revision is `avencera/speakrs-models@67f963b6a1d94fcd467
 2. Pin immutable public HTTPS URLs in the catalog, publish our copy ([Speech model hosting](MODEL_HOSTING.md)) and verify allowed redirect hosts. Run `node scripts/verify-speakrs-packaging.js --verify-pack-checksums` to check all distinct files.
 3. Explicit setup stages files in the owned model root. Native validation uses staged paths and the required accelerator. The atomic manifest update activates the verified installation. Old revision files remain available for a manual downgrade or repair. Remove owns the Speakrs models and private legacy runtime tree.
 4. Keep Speakrs driver-only on Windows and Linux. Keep its model pack and native worker independent of the Parakeet and summary runtime caches.
-5. Keep attribution and complete license texts under `legal/speakrs-model-pack/`. The optional offline archive builder uses the same pinned files, with no required archive publication for product setup.
+5. Keep attribution and complete license texts under `legal/speakrs-model-pack/`. The models come as single files; there is no archive.
 6. Run the focused setup, integrity and packaging tests plus native packaged inference before activating a platform.
 
 ## Updating Summary Model Pins

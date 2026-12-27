@@ -114,12 +114,6 @@ function buildSpeakrsSourceDownloadUrl(filePath) {
   );
 }
 
-function getSpeakrsPackFileName(platformOrKey, arch) {
-  const key = arch ? platformKey(platformOrKey, arch) : platformOrKey;
-  const artifact = SPEAKRS_MODEL_PACK_ARTIFACTS[key];
-  return artifact ? `${artifact.id}.tar.gz` : null;
-}
-
 function buildSpeakrsSourceArtifacts(platformOrKey, arch) {
   return getSpeakrsSourceFiles(platformOrKey, arch).map((file) => ({
     ...file,
@@ -141,7 +135,6 @@ module.exports = {
   SPEAKRS_MODEL_PACK_ARTIFACTS,
   buildSpeakrsSourceArtifacts,
   buildSpeakrsSourceDownloadUrl,
-  getSpeakrsPackFileName,
   getSpeakrsModelPackArtifact,
   getSpeakrsSourceFiles,
   getSpeakrsSourceTotalBytes,

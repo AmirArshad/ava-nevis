@@ -500,7 +500,7 @@ Build a disposable backend spike, not product orchestration:
 - switch the default sink during capture and record actual failure behavior
 - measure callback/block cadence, drift, CPU, and channel/sample-rate shapes
 
-The spike must not be merged as `linux_recorder.py`. Keep `scripts/linux-audio-spike.py` disposable.
+The spike must not be merged as `linux_recorder.py`. Its script, `linux-audio-spike.py`, was removed on 2026-12-27, after the product recorder had replaced it.
 
 Exit criteria:
 
@@ -512,7 +512,7 @@ Exit criteria:
 
 #### Phase 1 evidence — 2026-08-23 cloud dummy Pulse (partial)
 
-Ran `scripts/linux-audio-spike.py` against PulseAudio 16.1 on a headless cloud VM (`module-sine-source` mic + `module-null-sink` desktop, SoundCard 0.4.6, pulsectl 24.12.0). This validates the **API surface**, not Omarchy hardware.
+Ran `linux-audio-spike.py` against PulseAudio 16.1 on a headless cloud VM (`module-sine-source` mic + `module-null-sink` desktop, SoundCard 0.4.6, pulsectl 24.12.0). This validates the **API surface**, not Omarchy hardware.
 
 Proven on dummy Pulse:
 
@@ -525,7 +525,7 @@ Proven on dummy Pulse:
 
 #### Phase 1 evidence — 2026-08-24 Omarchy 4 / Hyprland / PipeWire (closes hardware exit criteria)
 
-Ran `scripts/linux-audio-spike.py --omarchy --seconds 4` on host `test host` (Omarchy 4.0.0, Hyprland/Wayland, PipeWire 1.6.8 via `pipewire-pulse`, Python 3.11.16 venv, SoundCard 0.4.6, pulsectl 24.12.0). Hardware: Haswell-ULT MacBook-class machine — analog duplex on `alsa_card.pci-0000_00_1b.0` (Cirrus Logic CS4208) plus HDMI card `alsa_card.pci-0000_00_03.0` with no display attached. Full JSON: `/tmp/avanevis-linux-spike/spike-report.json` (not in git; host device names only).
+Ran `linux-audio-spike.py --omarchy --seconds 4` on host `test host` (Omarchy 4.0.0, Hyprland/Wayland, PipeWire 1.6.8 via `pipewire-pulse`, Python 3.11.16 venv, SoundCard 0.4.6, pulsectl 24.12.0). Hardware: Haswell-ULT MacBook-class machine — analog duplex on `alsa_card.pci-0000_00_1b.0` (Cirrus Logic CS4208) plus HDMI card `alsa_card.pci-0000_00_03.0` with no display attached. Full JSON: `/tmp/avanevis-linux-spike/spike-report.json` (not in git; host device names only).
 
 Proven on this host:
 
@@ -640,7 +640,7 @@ Proven on this host with the **product** recorder (not the spike):
 - **Electron Discard vs History (pass):** History had 2 meetings (`20260827_172451`, `20260827_172555`). Started meeting 3, confirmed Cancel, Discard. Main log: `Recording cancelled; capture discarded.` UI returned to `Ready · 1 transcribing` with **historyCount still 2** (same ids). Recordings dir gained no third opus/md; no leftover `.capture`.
 - **60-minute soak (cancelled, 2026-08-27):** operator waived the hour-long run. Not executed; do not treat the 15-minute RSS/spool row as 60-minute evidence. `/tmp` on this host is 3.9 GB tmpfs — a future soak must spool on disk.
 
-**Phase 3 is closed** with that waiver. Phase 4 may start. Do not treat `scripts/linux-audio-spike.py` as the product recorder.
+**Phase 3 is closed** with that waiver. Phase 4 may start.
 
 #### Phase 3 adversarial review — 2026-08-25 (done)
 

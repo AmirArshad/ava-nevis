@@ -19,27 +19,15 @@ const {
   normalizeSpeakrsRelativePath,
   resolveContainedSpeakrsPath,
 } = require('../../src/ai-addon/speakrs-pack-spec');
-const {
-  BINDING_REVISION,
-  REQUIRED_MODEL_PACK_LEGAL_FILES,
-  assertBindingPins,
-  createPackArchive,
-  selectPackFiles,
-  stagePackFiles,
-  stageLegalFiles,
-  validateSourceTree,
-} = require('../../scripts/build-speakrs-model-pack');
 
 test('speakrs pack spec keeps the binding revision and source file counts', () => {
   assert.equal(SPEAKRS_MODELS_REPO, 'avencera/speakrs-models');
   assert.equal(SPEAKRS_MODEL_PACK_REVISION, '67f963b6a1d94fcd4678948237b3cc8bd69bf1d8');
   assert.equal(SPEAKRS_MODEL_PACK_REVISION_SHORT, '67f963b');
-  assert.equal(BINDING_REVISION, SPEAKRS_MODEL_PACK_REVISION);
-  assert.doesNotThrow(() => assertBindingPins());
 
-  const cudaFiles = selectPackFiles('win32-x64');
-  const linuxCudaFiles = selectPackFiles('linux-x64');
-  const coremlFiles = selectPackFiles('darwin-arm64');
+  const cudaFiles = getSpeakrsSourceFiles('win32-x64');
+  const linuxCudaFiles = getSpeakrsSourceFiles('linux-x64');
+  const coremlFiles = getSpeakrsSourceFiles('darwin-arm64');
   assert.equal(cudaFiles.length, 9);
   assert.equal(linuxCudaFiles.length, 9);
   assert.deepEqual(linuxCudaFiles.map((file) => file.path), cudaFiles.map((file) => file.path));
@@ -91,20 +79,6 @@ test('speakrs pack spec carries no ONNX Runtime or CUDA runtime artifacts (H-7)'
   assert.throws(() => buildSpeakrsSourceDownloadUrl('../escape'), /Unsafe Speakrs/);
 });
 
-test('speakrs pack script refuses a source tree that does not match pinned checksums', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-pack-'));
-  try {
-    const files = getSpeakrsSourceFiles('win32-x64').slice(0, 1);
-    fs.writeFileSync(path.join(tempDir, files[0].path), Buffer.alloc(files[0].sizeBytes, 7));
-    const mismatches = validateSourceTree(tempDir, files);
-    assert.equal(mismatches.length, 1);
-    assert.equal(mismatches[0].reason, 'sha256');
-    assert.notEqual(mismatches[0].actual, files[0].sha256);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-});
-
 test('speakrs is the sole configured diarization engine and model id', () => {
   assert.equal(SPEAKRS_DIARIZATION_MODEL_ID, 'speakrs-community1-vbx');
   assert.deepEqual(SPEAKRS_DIARIZATION_ENGINES, ['speakrs']);
@@ -128,80 +102,11 @@ test('speakrs model-pack paths reject absolute traversal and separator tricks', 
 });
 
 test('speakrs model-pack paths preserve nested mlmodelc files within their root', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-paths-'));
-  const sourceDir = path.join(tempDir, 'source');
-  const stagingDir = path.join(tempDir, 'staging');
-  const relativePath = 'speaker.mlmodelc/weights/weight.bin';
-  const sourcePath = resolveContainedSpeakrsPath(sourceDir, relativePath);
-  try {
-    fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
-    fs.writeFileSync(sourcePath, 'weights');
-    stagePackFiles(sourceDir, stagingDir, [{ path: relativePath }]);
-    assert.equal(
-      fs.readFileSync(resolveContainedSpeakrsPath(stagingDir, relativePath), 'utf8'),
-      'weights',
-    );
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
+  const root = path.join(os.tmpdir(), 'speakrs-paths');
+  assert.equal(resolveContainedSpeakrsPath(root, 'speaker.mlmodelc/weights/weight.bin'),
+    path.join(root, 'speaker.mlmodelc', 'weights', 'weight.bin'));
+  assert.throws(() => resolveContainedSpeakrsPath(root, '../escape.bin'), /Unsafe Speakrs model-pack path/);
 });
-
-test('speakrs source validation rejects unsafe catalog paths before filesystem access', () => {
-  assert.throws(
-    () => validateSourceTree('/tmp/source', [{
-      path: '../escape.bin',
-      sizeBytes: 1,
-      sha256: '0'.repeat(64),
-    }]),
-    /Unsafe Speakrs model-pack path/,
-  );
-});
-
-test('speakrs pack staging injects complete attribution and license files', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-legal-'));
-  try {
-    stageLegalFiles(tempDir);
-    for (const relativePath of REQUIRED_MODEL_PACK_LEGAL_FILES) {
-      const filePath = resolveContainedSpeakrsPath(tempDir, relativePath);
-      assert.ok(fs.statSync(filePath).size > 0, `${relativePath} should be staged`);
-    }
-    assert.match(fs.readFileSync(path.join(tempDir, 'ATTRIBUTION.md'), 'utf8'), /weights are unmodified by AvaNevis/);
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-});
-
-test('speakrs pack archive bytes are reproducible across creation times', () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-reproducible-'));
-  const stagingDir = path.join(tempDir, 'staging');
-  try {
-    fs.mkdirSync(stagingDir);
-    fs.writeFileSync(path.join(stagingDir, 'model.bin'), 'model');
-    fs.utimesSync(path.join(stagingDir, 'model.bin'), 0, 0);
-
-    const firstPath = path.join(tempDir, 'first.tar.gz');
-    const secondPath = path.join(tempDir, 'second.tar.gz');
-    createPackArchive({
-      stagingDir,
-      archivePath: firstPath,
-      files: [{ path: 'model.bin' }],
-      legalFiles: [],
-    });
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
-    createPackArchive({
-      stagingDir,
-      archivePath: secondPath,
-      files: [{ path: 'model.bin' }],
-      legalFiles: [],
-    });
-
-    const digest = (filePath) => crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
-    assert.equal(digest(firstPath), digest(secondPath));
-  } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-});
-
 
 test('CPU smoke rehashes corrupt cached files and identity includes every pin', async () => {
   const { ensurePinnedFile, getCpuSmokeCacheIdentity } = require('../../scripts/run-speakrs-cpu-smoke');
