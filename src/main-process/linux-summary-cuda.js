@@ -83,7 +83,10 @@ function evaluateLinuxSummaryCudaStatus({ gpus = [], probeError = null, checkedA
     return buildStatus('noDevice', { error: 'No NVIDIA GPU was found.', checkedAt });
   }
   const supported = gpus.find((gpu) => Number(gpu.computeCapability) >= LINUX_SUMMARY_CUDA13_MIN_COMPUTE_CAPABILITY);
-  if (!supported) {
+  // Without a compute capability only the age of the driver is known, and that alone is a sure answer.
+  const unknownOnOldDriver = supported ? null : gpus.find((gpu) => gpu.computeCapability == null
+    && compareDriverVersions(gpu.driverVersion, LINUX_SUMMARY_CUDA13_MIN_DRIVER) < 0);
+  if (!supported && !unknownOnOldDriver) {
     const gpu = gpus[0];
     return buildStatus('unsupportedGpu', {
       deviceAvailable: true,
@@ -94,13 +97,14 @@ function evaluateLinuxSummaryCudaStatus({ gpus = [], probeError = null, checkedA
       checkedAt,
     });
   }
-  if (compareDriverVersions(supported.driverVersion, LINUX_SUMMARY_CUDA13_MIN_DRIVER) < 0) {
+  const chosen = supported || unknownOnOldDriver;
+  if (compareDriverVersions(chosen.driverVersion, LINUX_SUMMARY_CUDA13_MIN_DRIVER) < 0) {
     return buildStatus('driverTooOld', {
       deviceAvailable: true,
-      gpuName: supported.name,
-      driverVersion: supported.driverVersion,
-      computeCapability: supported.computeCapability,
-      error: `NVIDIA driver ${supported.driverVersion} does not support CUDA 13. Update it to ${LINUX_SUMMARY_CUDA13_MIN_DRIVER} or newer.`,
+      gpuName: chosen.name,
+      driverVersion: chosen.driverVersion,
+      computeCapability: chosen.computeCapability,
+      error: `NVIDIA driver ${chosen.driverVersion} does not support CUDA 13. Update it to ${LINUX_SUMMARY_CUDA13_MIN_DRIVER} or newer.`,
       checkedAt,
     });
   }
@@ -163,13 +167,15 @@ function evaluateLinuxSpeakrsGpuStatus(gpuStatus) {
   if (!['ready', 'driverTooOld', 'unsupportedGpu'].includes(statusCode) || fields.deviceAvailable !== true) {
     return buildSpeakrsStatus('notChecked', { ...fields, error: gpuStatus.error || 'The NVIDIA GPU could not be checked.' });
   }
-  if (!(Number(fields.computeCapability) >= LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY)) {
+  const driverTooOld = !fields.driverVersion || compareDriverVersions(fields.driverVersion, LINUX_SPEAKRS_MIN_DRIVER) < 0;
+  const capabilityUnknown = fields.computeCapability == null;
+  if (!(Number(fields.computeCapability) >= LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY) && !(capabilityUnknown && driverTooOld)) {
     return buildSpeakrsStatus('unsupportedGpu', {
       ...fields,
       error: `${fields.gpuName || 'This NVIDIA GPU'} is older than Speaker Identification supports (needs compute capability ${LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY} or newer, Turing or later).`,
     });
   }
-  if (!fields.driverVersion || compareDriverVersions(fields.driverVersion, LINUX_SPEAKRS_MIN_DRIVER) < 0) {
+  if (driverTooOld) {
     return buildSpeakrsStatus('driverTooOld', {
       ...fields,
       error: `NVIDIA driver ${fields.driverVersion || 'version unknown'} is too old for Speaker Identification. Update it to ${LINUX_SPEAKRS_MIN_DRIVER} or newer.`,
@@ -215,7 +221,6 @@ function probeLinuxSummaryCudaStatus({
 } = {}) {
   if (cancelSignal?.aborted) return Promise.reject(createCancelError());
   return new Promise((resolve, reject) => {
-    let output = '';
     let settled = false;
     let proc;
     const finish = (fn, value) => {
@@ -233,48 +238,64 @@ function probeLinuxSummaryCudaStatus({
       killProbeGroup(proc, killProcess);
       finish(resolve, evaluateLinuxSummaryCudaStatus({ probeError: 'nvidia-smi timed out.', checkedAt: now() }));
     }, timeoutMs);
-    try {
-      proc = spawnFn('nvidia-smi', [
-        '--query-gpu=name,driver_version,compute_cap',
-        '--format=csv,noheader',
-      ], {
-        shell: false,
-        detached: true,
-        stdio: ['ignore', 'pipe', 'ignore'],
-        env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C' },
-      });
-      if (proc && Number.isInteger(proc.pid) && proc.pid > 0) {
-        proc.avanevisProcessGroup = true;
-      }
-      proc = registerProcess(proc) || proc;
-    } catch (error) {
-      if (cancelSignal?.aborted
-        || error?.name === 'AbortError'
-        || error?.code === 'GPU_RUNTIME_ACTION_CANCELLED'
-        || error?.code === 'AI_ADDON_CANCELLED') {
-        killProbeGroup(proc, killProcess);
-        finish(reject, error);
-        return;
-      }
-      finish(resolve, evaluateLinuxSummaryCudaStatus({ probeError: `nvidia-smi could not start: ${error.message}`, checkedAt: now() }));
-      return;
-    }
     if (cancelSignal) cancelSignal.addEventListener?.('abort', onAbort, { once: true });
-    proc.stdout?.on('data', (chunk) => {
-      if (output.length < MAX_PROBE_OUTPUT_BYTES) output += String(chunk);
-    });
-    proc.on('error', (error) => {
-      finish(resolve, evaluateLinuxSummaryCudaStatus({
-        probeError: error?.code === 'ENOENT' ? 'nvidia-smi was not found. Install the NVIDIA driver.' : `nvidia-smi failed: ${error.message}`,
-        checkedAt: now(),
-      }));
-    });
-    proc.on('close', (code) => {
-      if (code !== 0) {
-        finish(resolve, evaluateLinuxSummaryCudaStatus({ probeError: `nvidia-smi exited with code ${code}.`, checkedAt: now() }));
+    const settleWith = (reading) => finish(resolve, evaluateLinuxSummaryCudaStatus({ ...reading, checkedAt: now() }));
+    const ask = (query, onExit) => {
+      let output = '';
+      try {
+        proc = spawnFn('nvidia-smi', [`--query-gpu=${query}`, '--format=csv,noheader'], {
+          shell: false,
+          detached: true,
+          stdio: ['ignore', 'pipe', 'ignore'],
+          env: { PATH: process.env.PATH || '/usr/bin:/bin', LC_ALL: 'C' },
+        });
+        if (proc && Number.isInteger(proc.pid) && proc.pid > 0) {
+          proc.avanevisProcessGroup = true;
+        }
+        proc = registerProcess(proc) || proc;
+      } catch (error) {
+        if (cancelSignal?.aborted
+          || error?.name === 'AbortError'
+          || error?.code === 'GPU_RUNTIME_ACTION_CANCELLED'
+          || error?.code === 'AI_ADDON_CANCELLED') {
+          killProbeGroup(proc, killProcess);
+          finish(reject, error);
+          return;
+        }
+        settleWith({ probeError: `nvidia-smi could not start: ${error.message}` });
         return;
       }
-      finish(resolve, evaluateLinuxSummaryCudaStatus({ gpus: parseNvidiaSmiSummaryQuery(output), checkedAt: now() }));
+      proc.stdout?.on('data', (chunk) => {
+        if (output.length < MAX_PROBE_OUTPUT_BYTES) output += String(chunk);
+      });
+      proc.on('error', (error) => {
+        if (error?.code === 'ENOENT') {
+          finish(resolve, {
+            ...evaluateLinuxSummaryCudaStatus({ probeError: 'nvidia-smi was not found. Install the NVIDIA driver.', checkedAt: now() }),
+            driverMissing: true,
+          });
+          return;
+        }
+        settleWith({ probeError: `nvidia-smi failed: ${error.message}` });
+      });
+      proc.on('close', (code) => {
+        if (!settled) onExit(code, output);
+      });
+    };
+    ask('name,driver_version,compute_cap', (code, output) => {
+      if (code === 0 || /no devices were found/i.test(output)) {
+        settleWith({ gpus: parseNvidiaSmiSummaryQuery(output) });
+        return;
+      }
+      // An old nvidia-smi refuses the whole question when it does not know compute_cap.
+      const probeError = `nvidia-smi exited with code ${code}.`;
+      ask('name,driver_version', (secondCode, secondOutput) => {
+        const rows = secondOutput.split('\n').filter((line) => line.trim()).map((line) => `${line.trim()}, unknown`);
+        const gpus = secondCode === 0 ? parseNvidiaSmiSummaryQuery(rows.join('\n')) : [];
+        const status = evaluateLinuxSummaryCudaStatus({ gpus, checkedAt: now() });
+        if (status.statusCode === 'driverTooOld') finish(resolve, status);
+        else settleWith({ probeError });
+      });
     });
   });
 }

@@ -225,6 +225,40 @@ test('the CUDA 13 summary probe runs nvidia-smi without a shell and fails closed
   assert.deepEqual(groupSignals, [{ pid: -hanging.calls[0].proc.pid, signal: 'SIGKILL' }]);
 });
 
+test('an nvidia-smi that does not know compute_cap still tells an old driver', async () => {
+  const answers = (rows, code = 0) => {
+    const calls = [];
+    return { calls, spawnFn: (command, args, options) => {
+      const withCapability = args[0].includes('compute_cap');
+      const { spawnFn } = withCapability
+        ? fakeSpawn({ stdout: 'Field "compute_cap" is not a valid field to query.\n', code: 2 })
+        : fakeSpawn({ stdout: rows, code });
+      calls.push(args[0]);
+      return spawnFn(command, args, options);
+    } };
+  };
+  const old = answers('NVIDIA GeForce RTX 3060, 470.10\n');
+  const status = await probeLinuxSummaryCudaStatus({ spawnFn: old.spawnFn });
+  assert.deepEqual(old.calls, ['--query-gpu=name,driver_version,compute_cap', '--query-gpu=name,driver_version']);
+  assert.equal(status.statusCode, 'driverTooOld');
+  assert.equal(status.driverVersion, '470.10');
+  assert.match(status.error, /470\.10 does not support CUDA 13\. Update it to 580\.65\.06/);
+  const speaker = evaluateLinuxSpeakrsGpuStatus(status);
+  assert.equal(speaker.statusCode, 'driverTooOld');
+  assert.match(speaker.error, /Update it to 525\.60\.13/);
+
+  // A driver that is new enough: the capability stays unknown, so nothing is claimed about the GPU.
+  for (const second of [answers('NVIDIA GeForce RTX 3060, 590.10\n'), answers('', 9)]) {
+    const unknown = await probeLinuxSummaryCudaStatus({ spawnFn: second.spawnFn });
+    assert.equal(unknown.statusCode, 'probeError');
+    assert.equal(unknown.error, 'nvidia-smi exited with code 2.');
+  }
+
+  const none = fakeSpawn({ stdout: 'No devices were found\n', code: 6 });
+  assert.equal((await probeLinuxSummaryCudaStatus({ spawnFn: none.spawnFn })).statusCode, 'noDevice');
+  assert.equal(none.calls.length, 1);
+});
+
 test('the CUDA 13 summary probe stops nvidia-smi on cancel', async () => {
   const hanging = fakeSpawn({ hang: true });
   const controller = new AbortController();
