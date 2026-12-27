@@ -138,9 +138,10 @@ function renderScopePopover(focusedTag) {
   const draft = chatState.scopeDraft || getCurrentChatScope();
   const isNone = draft.type === 'none';
 
-  if (allBtn) allBtn.classList.toggle('is-selected', draft.type === 'all');
-  if (selBtn) selBtn.classList.toggle('is-selected', draft.type === 'selected_meetings');
-  if (noneBtn) noneBtn.classList.toggle('is-selected', isNone);
+  for (const [button, type] of [[allBtn, 'all'], [selBtn, 'selected_meetings'], [noneBtn, 'none']]) {
+    button?.classList.toggle('is-selected', draft.type === type);
+    button?.setAttribute('aria-pressed', String(draft.type === type));
+  }
   if (noneNote) noneNote.hidden = !isNone;
   if (selPanel) selPanel.hidden = draft.type !== 'selected_meetings';
   if (tagsSection) tagsSection.hidden = isNone;
@@ -244,6 +245,7 @@ function renderScopePopover(focusedTag) {
         const titleText = m.title || 'Untitled recording';
         const span = document.createElement('span');
         span.className = 'chat-scope-meeting-title';
+        span.setAttribute('dir', 'auto');
         span.textContent = titleText;
         span.title = titleText;
         label.append(cb, span);
@@ -325,6 +327,8 @@ function toggleChatScopePopover(forceOpen = null) {
         tags: Array.isArray(cur.tags) ? [...cur.tags] : [],
       };
     renderScopePopover();
+    const chosen = { all: 'chat-scope-all-btn', selected_meetings: 'chat-scope-selected-btn', none: 'chat-scope-none-btn' }[curType];
+    document.getElementById(chosen)?.focus();
   }
 }
 
@@ -389,11 +393,17 @@ function closeChatMobileSidebar({ restoreFocus = false, animate = true } = {}) {
   }
 }
 
+/** False while the person uses another field, such as the search of the chat list. */
+function isChatKeyboardFree() {
+  const active = document.activeElement;
+  return !active || active === document.body || Boolean(document.getElementById('chat-composer-dock')?.contains(active));
+}
+
 async function sendChatQuestionText(rawQuestion, { overrideScope = null, restoreInputOnError = false, ignorePeriod = false } = {}) {
   if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) {
     return;
   }
-  const question = String(rawQuestion || '').replace(/\s+/g, ' ').trim();
+  const question = String(rawQuestion || '').trim();
   if (!question) {
     return;
   }
@@ -500,10 +510,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     chatState.progress = null;
     renderChatOnboardingAndComposer();
     renderChatStream();
-    // The person may already use another field, such as the search of the chat list.
-    const active = document.activeElement;
-    const isFree = !active || active === document.body || document.getElementById('chat-composer-dock')?.contains(active);
-    if (navigation === chatState.navigation && input && isFree) input.focus();
+    if (navigation === chatState.navigation && input && isChatKeyboardFree()) input.focus();
   }
 }
 
@@ -519,7 +526,7 @@ async function sendCurrentChatQuestion() {
   if (chatState.sending || chatState.scopeUpdatePending || chatThreadDetailPending()) return;
   const input = document.getElementById('chat-input');
   if (!input || input.disabled || (typeof isChatModelEligible === 'function' && !isChatModelEligible())) return;
-  const question = input.value.replace(/\s+/g, ' ').trim();
+  const question = input.value.trim();
   if (!question) {
     return;
   }
@@ -891,10 +898,13 @@ function setupChatScopeListeners() {
     renderScopePopover();
   });
 
+  // The window that closes had the focus.
+  const focusScopeButton = () => { if (isChatKeyboardFree()) document.getElementById('chat-scope-btn')?.focus(); };
   document.getElementById('chat-scope-apply-btn')?.addEventListener('click', async () => {
     const draftType = chatState.scopeDraft?.type;
     if (draftType === 'none') {
       await applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
+      focusScopeButton();
       return;
     }
     const fromVal = document.getElementById('chat-scope-date-from')?.value || null;
@@ -907,6 +917,7 @@ function setupChatScopeListeners() {
       tags: Array.isArray(chatState.scopeDraft?.tags) ? [...chatState.scopeDraft.tags] : [],
     };
     await applyChatScope(nextScope);
+    focusScopeButton();
   });
 
   document.addEventListener('keydown', (event) => {

@@ -109,6 +109,11 @@
     return `${tags.length} tags`;
   }
 
+  /** Between these signs a right-to-left title keeps its own order inside an English line. */
+  function isolateTitle(title) {
+    return `\u2068${title}\u2069`;
+  }
+
   function formatChatScopeLabel(scope, meetingsById = null, tagLabelResolver = null) {
     const normalized = scope && typeof scope === 'object' ? scope : { type: 'all' };
     if (normalized.type === 'none') {
@@ -124,7 +129,7 @@
           ? meetingsById.get(String(ids[0]))
           : (meetingsById && typeof meetingsById === 'object' ? meetingsById[String(ids[0])] : null);
         const title = lookup && lookup.title ? String(lookup.title).trim() : '';
-        base = title ? (title.length > 32 ? `${title.slice(0, 31).trimEnd()}…` : title) : '1 recording';
+        base = title ? isolateTitle(title.length > 32 ? `${title.slice(0, 31).trimEnd()}…` : title) : '1 recording';
       } else if (ids.length > 1) {
         base = `${ids.length} recordings`;
       } else {
@@ -194,7 +199,7 @@
     const list = Array.isArray(meetings) ? meetings : [];
     if (scope?.type === 'selected_meetings' && scopedIds.length === 1) {
       const target = list.find((m) => String(m?.id) === String(scopedIds[0]));
-      const label = target?.title ? `"${target.title.slice(0, 42)}"` : 'this recording';
+      const label = target?.title ? `"${isolateTitle(target.title.slice(0, 42))}"` : 'this recording';
       return [
         `Summarize the main points from ${label}.`,
         `What decisions, tasks, or follow-ups came up in ${label}?`,

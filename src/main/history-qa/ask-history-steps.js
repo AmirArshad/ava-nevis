@@ -178,11 +178,13 @@ function createAskHistorySteps(context) {
 
     const { threadContext, priorTurnContext } = summarizePriorTurns(existingMessages);
 
-    const chatLanguage = buildChatLanguage(chatTurn.thread, question);
+    // The model gets the question with its lines. The search reads one line.
+    const searchQuestion = question.replace(/\s+/g, ' ');
+    const chatLanguage = buildChatLanguage(chatTurn.thread, searchQuestion);
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     const indexPath = historySearchService.getIndexPath();
     const retrievalPayload = {
-      question,
+      question: searchQuestion,
       scope: effectiveScope,
       contextTokens: activeContextTokens,
       ...(historyTurns.length > 0 ? { history: historyTurns } : {}),

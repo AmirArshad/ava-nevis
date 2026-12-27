@@ -39,7 +39,7 @@ function createSearchWords({ runPythonStdinJson, searchWithWords }) {
       const reply = await runPythonStdinJson({
         moduleName: 'history_qa.search_words',
         args: ['--stdin-json'],
-        payload: { question, ...chatTurn.retrieved.wordRequest, serverUrl, serverToken, inferenceDescriptor },
+        payload: { question: question.replace(/\s+/g, ' '), ...chatTurn.retrieved.wordRequest, serverUrl, serverToken, inferenceDescriptor },
         env: buildClearedHuggingFaceTokenEnv(buildHuggingFaceOfflineEnv()),
         timeoutMs: WORDS_TIMEOUT_MS,
         registrar,

@@ -25,6 +25,24 @@ const HOSTILE_MARKDOWN = [
   '<button class="chat-citation-pill" data-meeting-id="forged">Forged Pill</button>',
 ].join('\n');
 
+const ATTACKS = [
+  '<script>window.__xss = 1</script>x',
+  '<img src=x onerror="window.__xss = 1">',
+  '![a](https://evil.example/p.png)',
+  '[x](javascript:window.__xss=1)',
+  '[x](https://evil.example)',
+  '<svg onload="window.__xss = 1"><style>*{}</style></svg>',
+  '<p style="background:url(https://evil.example)" onclick=x id=meeting-title class=y>t</p>',
+  '<form action=//evil.example><input name=attributes><button>b</button></form>',
+  '<math><mtext><table><mglyph><style><!--</style><img title="--&gt;&lt;img src=1 onerror=window.__xss=1&gt;">',
+  '<iframe srcdoc="<script>parent.__xss = 1</script>"></iframe>',
+  '<template><img src=x onerror="window.__xss = 1"></template>',
+  '```\n</code><img src=x onerror="window.__xss = 1">\n```',
+  '[1] <a href="//evil.example">[1]</a>',
+  '&lt;img src=x onerror=window.__xss=1&gt;',
+  '| a |\n|--|\n| <b onmouseover="window.__xss = 1">z</b> |',
+];
+
 const VERIFIED_CITATIONS = [
   {
     evidenceId: 'E1',
@@ -238,6 +256,43 @@ app.whenReady().then(async () => {
         inlineCodeHasButton: Boolean(container.querySelector('blockquote code button')),
         preCodeHasButton: Boolean(container.querySelector('pre code button')),
         forgedPillExists: Boolean(container.querySelector('[data-meeting-id="forged"]')),
+      };
+    })()`, true);
+    result.attacks = await win.webContents.executeJavaScript(`(async () => {
+      window.__xss = 0;
+      const left = [];
+      const attacks = ${JSON.stringify(ATTACKS)};
+      for (const text of attacks) {
+        const root = document.createElement('div');
+        document.body.appendChild(root);
+        renderChatMarkdown(root, text);
+        for (const element of root.querySelectorAll('*')) {
+          const attributes = [...element.attributes].map((attribute) => attribute.name)
+            .filter((name) => /^on|^(?:style|src|srcdoc|href|action|name|id)$/i.test(name));
+          if (/^(?:script|img|a|svg|math|style|form|input|iframe|template)$/i.test(element.tagName) || attributes.length) {
+            left.push([text, element.tagName, ...attributes]);
+          }
+        }
+      }
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+      return { count: attacks.length, left, ran: window.__xss };
+    })()`, true);
+    result.kept = await win.webContents.executeJavaScript(`(() => {
+      const render = (text) => {
+        const root = document.createElement('div');
+        root.className = 'chat-markdown';
+        document.body.appendChild(root);
+        renderChatMarkdown(root, text);
+        return root;
+      };
+      const texts = (root, selector) => [...root.querySelectorAll(selector)].map((element) => element.innerText.trim());
+      return {
+        ticks: texts(render('- [x] Done\\n- [ ] Open'), 'li'),
+        loose: texts(render('- [x] Done\\n\\n- [ ] Open'), 'li'),
+        generic: texts(render('Use vector<int> and List<String> here.'), 'p')[0],
+        lines: texts(render('H<sub>2</sub>O\\n\\none<br>two'), 'p'),
+        block: texts(render('<config>\\n<name>x</name>\\n</config>'), 'p')[0],
+        cell: texts(render('| a |\\n|--|\\n| x<br>y |'), 'td')[0],
       };
     })()`, true);
     result.directions = await win.webContents.executeJavaScript(`(() => {

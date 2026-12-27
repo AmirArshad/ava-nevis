@@ -702,6 +702,20 @@ test('canceled queued question never starts model work', async (t) => {
   assert.ok(harness.spawnedPython[0].proc.killedSignal);
 });
 
+test('a question keeps its lines for the model and the chat, and the search reads one line', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-lines-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const harness = makeQaHarness({ tmpDir });
+  const question = 'When is launch?\n  first();\n\n  second();';
+  const { thread } = await harness.service.askHistory({ question: `  ${question.replaceAll('\n', '\r\n')}\n` });
+  await harness.service.askHistory({ question: 'And then?', threadId: thread.id });
+  const oneLine = 'When is launch? first(); second();';
+  assert.equal(harness.answerPayloads[0].question, question);
+  assert.equal(thread.messages[0].content, question);
+  assert.equal(harness.retrievalPayloads[0].question, oneLine);
+  assert.equal(harness.retrievalPayloads[1].threadContext.lastQuestion, oneLine);
+});
+
 test('a long question is not cut in the middle of an emoji', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-long-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

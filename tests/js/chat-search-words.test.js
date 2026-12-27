@@ -111,7 +111,8 @@ for (const [name, { error, cancelled, result, threads, state, trace, ...options 
 
 test('the model gets the question and its words, the second search gets the new words, the answer gets what that search found', async (t) => {
   const h = createChatHarness(t, { on: { retrieve: searches(FOUND, withWords) }, words: WORDS });
-  await h.ask();
+  await h.ask({ question: 'When\n  is launch?' });
+  assert.equal(h.requestFor('answer').question, 'When\n  is launch?');
   const { serverUrl, serverToken, ...asked } = h.requestFor('words');
   assert.deepEqual(asked, { question: 'When is launch?', ...WORD_REQUEST });
   assert.deepEqual([serverUrl, serverToken], [h.requestFor('answer').serverUrl, h.requestFor('answer').serverToken]);

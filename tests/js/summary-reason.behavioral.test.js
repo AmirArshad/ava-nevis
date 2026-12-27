@@ -119,6 +119,12 @@ test('a summary that was made but cannot be read again is not reported as failed
   }
 });
 
+test('a Save whose stored summary is empty says so', async () => {
+  const view = open();
+  await view.page.saveMeetingSummaryToFile();
+  assert.deepEqual(view.said.toasts, [['error', 'The saved summary could not be read. Copy it instead.', '']]);
+});
+
 test('a Save that cannot read the recording says that the summary was not saved', async () => {
   const view = open({ getMeeting: async () => { throw new Error("Error invoking remote method 'get-meeting': Error: boom"); } });
   await view.page.saveMeetingSummaryToFile();

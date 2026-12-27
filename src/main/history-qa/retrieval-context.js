@@ -95,6 +95,7 @@ function summarizePriorTurns(existingMessages) {
       }
     }
   }
+  lastQuestion = lastQuestion.replace(/\s+/g, ' ').trim();
   if (lastCitedMsg && Array.isArray(lastCitedMsg.citations)) {
     lastCitedPassageKeys = [...new Set(
       lastCitedMsg.citations

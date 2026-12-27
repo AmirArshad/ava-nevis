@@ -146,7 +146,7 @@ test('filterChatThreads, formatChatScopeLabel, and buildModelMemoryPillView prod
   assert.equal(formatChatScopeLabel({ type: 'all' }, map), 'All recordings');
   assert.equal(
     formatChatScopeLabel({ type: 'selected_meetings', meetingIds: ['m1'], dateFrom: '2026-11-01' }, map),
-    'Architecture Sync · From 2026-11-01',
+    '\u2068Architecture Sync\u2069 · From 2026-11-01',
   );
   assert.equal(
     formatChatScopeLabel({ type: 'selected_meetings', meetingIds: ['m1', 'm2'] }, map),
@@ -174,7 +174,8 @@ test('filterChatThreads, formatChatScopeLabel, and buildModelMemoryPillView prod
     { type: 'selected_meetings', meetingIds: ['m1'] },
   );
   assert.equal(scopedPrompts.length, 3);
-  assert.match(scopedPrompts[0], /Q4 Launch/);
+  // The signs keep a right-to-left title in its own order inside the English line.
+  assert.match(scopedPrompts[0], /"\u2068Q4 Launch\u2069"/);
 
   assert.equal(isCitedMeetingAvailable({ meetingId: 'm1' }, [{ id: 'm1' }]), true);
   assert.equal(isCitedMeetingAvailable({ meetingId: 'gone' }, [{ id: 'm1' }]), false);
@@ -198,6 +199,16 @@ test('real Chromium strict CSP loads bundled marked + DOMPurify, strips XSS & fo
   assert.equal(r.forgedPillExists, false);
   assert.equal(r.inlineCodeHasButton, false);
   assert.equal(r.preCodeHasButton, false);
+
+  // Attacks on the Markdown and the cleaning behind it: no element or attribute of theirs is left, and nothing runs.
+  assert.equal(result.attacks.count, 15);
+  assert.deepEqual(result.attacks.left, []);
+  assert.equal(result.attacks.ran, 0);
+  // Tick boxes and words in pointed brackets are text of the answer.
+  assert.deepEqual(result.kept, {
+    ticks: ['☑ Done', '☐ Open'], loose: ['☑ Done', '☐ Open'], generic: 'Use vector<int> and List<String> here.',
+    lines: ['H2O', 'one\ntwo'], block: '<config>\n<name>x</name>\n</config>', cell: 'x\ny',
+  });
 
   assert.equal(r.tableCount, 1);
   assert.equal(r.blockquoteCount, 1);

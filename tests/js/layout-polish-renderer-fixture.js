@@ -336,7 +336,20 @@ async function runMeasurements(win) {
     })()`);
   }
 
-  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport, chatListFocus };
+  // The scope window stays readable in a low window, for example at 200 % zoom.
+  const chatScopeWindow = {};
+  for (const [width, height] of [[600, 386], [1200, 386], [600, 760]]) {
+    await setViewport(width, height, 1);
+    chatScopeWindow[`${width}x${height}`] = await win.webContents.executeJavaScript(`(() => {
+      const popover = document.getElementById('chat-scope-popover');
+      popover.hidden = false;
+      const box = popover.getBoundingClientRect();
+      popover.hidden = true;
+      return { height: Math.round(box.height), top: Math.round(box.top) };
+    })()`);
+  }
+
+  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport, chatListFocus, chatScopeWindow };
 }
 
 app.whenReady().then(async () => {

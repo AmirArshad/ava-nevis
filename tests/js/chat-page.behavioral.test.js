@@ -208,3 +208,65 @@ test('a chat is deleted only after a yes', async () => {
     assert.deepEqual(calls, answer ? [['delete', 'b']] : []);
   }
 });
+
+test('a list that is drawn during a rename keeps the field, and the end of the rename draws it', async () => {
+  const { page, run, list, calls } = openChat();
+  await page.refreshChatThreadList();
+  const renameButton = (index) => list.querySelectorAll('.chat-thread-action-btn').filter((button) => button.title === 'Rename chat')[index];
+  renameButton(0).click();
+  const field = list.querySelector('.chat-thread-rename-input');
+  field.value = 'Half typ';
+  await page.refreshChatThreadList();
+  await page.selectChatThread('b');
+  assert.equal(list.querySelector('.chat-thread-rename-input') === field, true);
+  assert.deepEqual(calls, []);
+  field.value = 'Half typed, now done';
+  field.parentElement.fire('submit');
+  await settle();
+  await settle();
+  assert.deepEqual(calls, [['rename', 'a', 'Half typed, now done']]);
+  assert.equal(list.querySelector('.chat-thread-rename-input'), null);
+
+  // Another rename may start while the first name is still being stored.
+  run("chatState.editingThreadId = 'a'");
+  page.renderChatThreadSidebar();
+  run("chatState.editingThreadId = 'b'");
+  page.renderChatThreadSidebar();
+  assert.equal(list.querySelector('.chat-thread-rename-input').value, 'Chat b');
+});
+
+test('a question keeps its lines, also after a failure', async () => {
+  const asked = [];
+  const { page, input } = openChat({ electronAPI: { askHistory: async ({ question }) => { asked.push(question); throw new Error('no answer'); } } });
+  await page.selectChatThread('a');
+  const text = 'Why does this fail?\n  const a = 1;\n\n- one';
+  input.value = `\n${text}\n`;
+  await page.sendCurrentChatQuestion();
+  assert.deepEqual(asked, [text]);
+  assert.equal(input.value, text);
+  input.value = ' \n ';
+  await page.sendCurrentChatQuestion();
+  assert.equal(asked.length, 1, 'only blank lines are no question');
+});
+
+test('the scope window and the chat list say what is chosen, and Apply gives the keyboard back', async () => {
+  for (const [scope, chosen] of [[ALL, 'all'], [{ ...ALL, type: 'selected_meetings', meetingIds: ['7'] }, 'selected'], [{ ...ALL, type: 'none' }, 'none']]) {
+    const { page, byId, document, list } = openChat({ threads: [thread('a', { scope }), thread('b')], meetings: [{ id: '7', title: 'جلسه 2' }] });
+    await page.refreshChatThreadList();
+    await page.selectChatThread('a');
+    assert.deepEqual(list.querySelectorAll('.chat-thread-select-btn').map((button) => button.getAttribute('aria-current')), ['true', null]);
+    byId('chat-scope-btn').click();
+    const pressed = () => ['all', 'selected', 'none'].filter((name) => byId(`chat-scope-${name}-btn`).getAttribute('aria-pressed') === 'true');
+    assert.deepEqual(pressed(), [chosen]);
+    assert.equal(document.activeElement.id, `chat-scope-${chosen}-btn`);
+    if (chosen === 'selected') assert.equal(byId('chat-scope-meetings-list').querySelector('.chat-scope-meeting-title').getAttribute('dir'), 'auto');
+    byId('chat-scope-none-btn').click();
+    assert.deepEqual(pressed(), ['none']);
+    // Hiding the window takes the focus from its button.
+    document.activeElement = document.body;
+    byId('chat-scope-apply-btn').click();
+    await settle();
+    await settle();
+    assert.equal(document.activeElement.id, 'chat-scope-btn');
+  }
+});

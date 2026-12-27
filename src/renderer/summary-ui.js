@@ -898,7 +898,7 @@ async function saveMeetingSummaryToFile() {
 
   const content = meeting?.summary || '';
   if (!content.trim()) {
-    addLog('No summary available to save.', 'warning');
+    showSummaryActionError({ message: 'The saved summary could not be read. Copy it instead.', details: '' });
     return;
   }
 

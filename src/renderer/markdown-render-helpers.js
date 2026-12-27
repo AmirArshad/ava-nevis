@@ -132,6 +132,18 @@
     return map;
   }
 
+  // Tags that only shape text go on to DOMPurify, which drops their attributes and the ones it does not allow.
+  const NO_TEXT_TAG_RE = /<(?!\/?(?:b|blockquote|br|code|del|div|em|h[1-6]|hr|i|li|mark|ol|p|pre|s|small|span|strong|sub|sup|table|tbody|td|th|thead|tr|u|ul)(?:[\s/>]|$))/gi;
+
+  // DOMPurify removes a tick box and an unknown tag such as the end of `vector<int>`. Written as text, they stay.
+  const TEXT_KEEPING_RENDERER = Object.freeze({
+    checkbox: ({ checked }) => (checked ? '☑ ' : '☐ '),
+    html({ text, block }) {
+      const kept = text.replace(NO_TEXT_TAG_RE, '&lt;');
+      return block && kept !== text ? `<p>${kept.trim().replace(/\n/g, '<br>')}</p>\n` : kept;
+    },
+  });
+
   function sanitizeMarkdownHtml(markdownText, { markedLib, domPurifyLib } = {}) {
     const raw = String(markdownText == null ? '' : markdownText);
     const markedImpl = markedLib || (typeof globalThis !== 'undefined' ? globalThis.marked : null);
@@ -147,6 +159,7 @@
         gfm: true,
         breaks: true,
         async: false,
+        renderer: TEXT_KEEPING_RENDERER,
       });
       html = String(instance.parse(raw) || '');
     } else if (typeof markedImpl.parse === 'function') {

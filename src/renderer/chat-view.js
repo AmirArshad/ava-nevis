@@ -428,6 +428,8 @@ function extractChatAnswerCopyText(proseEl, msg) {
 function renderChatThreadSidebar() {
   const container = document.getElementById('chat-thread-list');
   if (!container) return;
+  // Taking the field away would store a half typed name. The end of the rename draws the list.
+  if (chatState.editingThreadId && container.querySelector('.chat-thread-rename-input')?.dataset.threadId === String(chatState.editingThreadId)) return;
   const hadFocusInsideList = Boolean(document.activeElement && container.contains(document.activeElement));
   const restoreDrawerFocusIfNeeded = () => {
     if (!hadFocusInsideList || chatState.editingThreadId) return;
@@ -483,6 +485,7 @@ function renderChatThreadSidebar() {
         const input = document.createElement('input');
         input.type = 'text';
         input.className = 'chat-thread-rename-input';
+        input.dataset.threadId = String(thread.id);
         input.maxLength = 120;
         input.setAttribute('dir', 'auto');
         input.value = thread.title || '';
@@ -544,6 +547,7 @@ function renderChatThreadSidebar() {
       const selectBtn = document.createElement('button');
       selectBtn.type = 'button';
       selectBtn.className = 'chat-thread-select-btn';
+      if (chatState.activeThread?.id === thread.id) selectBtn.setAttribute('aria-current', 'true');
       selectBtn.addEventListener('click', () => {
         void selectChatThread(thread.id);
       });
@@ -665,12 +669,8 @@ function renderChatStarterGrid(starterGrid) {
       btn.disabled = !eligible || (!isGeneralMode && meetings.length === 0) || chatState.sending || chatThreadDetailPending();
       btn.addEventListener('click', () => {
         if (!isChatModelEligible() || chatState.sending) return;
-        const input = document.getElementById('chat-input');
-        if (!input) return;
-        input.value = promptText;
-        autoResizeChatInput();
-        renderChatOnboardingAndComposer();
-        void sendCurrentChatQuestion();
+        // The signs that keep a title in its own direction are for the button only.
+        void sendChatQuestionText(promptText.replace(/[\u2068\u2069]/g, ''));
       });
       starterGrid.appendChild(btn);
     }
