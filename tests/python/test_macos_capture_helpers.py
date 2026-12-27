@@ -23,6 +23,7 @@ def _make_capture(**overrides):
         last_error=None,
         _ready_event=threading.Event(),
         warning_messages=[],
+        _warning_codes_sent=set(),
         warning_event=threading.Event(),
         warning_lock=threading.Lock(),
         first_audio_time=None,

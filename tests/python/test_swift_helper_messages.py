@@ -72,6 +72,18 @@ def test_a_helper_that_fails_at_the_start_is_reported_at_once_with_its_reason(tm
     assert (capture.last_error, capture.process) == (reason, None)
 
 
+def test_dropped_audio_is_told_once_however_often_the_helper_repeats_it(started):
+    dropped = [b'{"type":"warning","code":"stdout_backpressure","message":"dropped","droppedChunks":%d}' % count
+               for count in range(25, 275, 25)]
+    capture = started(*dropped, b'{"type":"warning","code":"later","message":"after it"}')
+    codes = []
+    deadline = time.monotonic() + 20
+    while "later" not in codes and time.monotonic() < deadline:
+        codes += [warning["code"] for warning in capture.drain_warnings()]
+        time.sleep(0.01)
+    assert codes == ["stdout_backpressure", "later"]
+
+
 def test_a_helper_that_does_not_end_after_a_kill_does_not_stop_the_clean_up():
     def wait(timeout):
         raise subprocess.TimeoutExpired("helper", timeout)

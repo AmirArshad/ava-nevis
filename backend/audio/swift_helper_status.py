@@ -79,8 +79,12 @@ def process_helper_status_line(capture: Any, line: str) -> None:
                     warning_payload[key] = msg[key]
 
             with capture.warning_lock:
-                capture.warning_messages.append(warning_payload)
-                capture.warning_event.set()
+                # The helper repeats this one for as long as it drops audio. Later counts are only in the log.
+                is_repeated = code == 'stdout_backpressure' and code in capture._warning_codes_sent
+                if not is_repeated:
+                    capture._warning_codes_sent.add(code)
+                    capture.warning_messages.append(warning_payload)
+                    capture.warning_event.set()
             print(f"Swift helper WARNING [{code}]: {message}", file=sys.stderr)
 
         elif msg_type == 'error':
