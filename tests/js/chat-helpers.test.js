@@ -260,7 +260,7 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
   assert.equal(buildAssistantNoticeView({ status: 'answered', content: 'Ok' }), null);
 
   const noMatch = buildAssistantNoticeView(
-    { status: 'no_matching_excerpts', searchedMeetingCount: 2, detectedDateFilter: '2026-09-05' },
+    { status: 'no_matching_excerpts', searchedMeetingCount: 2, detectedDateFilter: '2026-09-05', scopeFiltered: true },
     { type: 'selected_meetings', meetingIds: ['m1', 'm2'], dateFrom: '2026-09-01' },
   );
   assert.equal(noMatch.variant, 'no_matching_excerpts');
@@ -295,7 +295,7 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
 
   // Unfiltered "All recordings" notice copy stays accurate across all 3 no_matching_excerpts variants.
   const unfilteredDefault = buildAssistantNoticeView(
-    { status: 'no_matching_excerpts', searchedMeetingCount: 5 },
+    { status: 'no_matching_excerpts', searchedMeetingCount: 5, scopeFiltered: false },
     { type: 'all' },
   );
   assert.equal(unfilteredDefault.title, 'No matching passages found in your recordings.');
@@ -311,10 +311,24 @@ test('isScopeFiltered and buildAssistantNoticeView produce honest recovery actio
   );
 
   const unfilteredEmpty = buildAssistantNoticeView(
-    { status: 'no_matching_excerpts', searchedMeetingCount: 0 },
+    { status: 'no_matching_excerpts', searchedMeetingCount: 0, scopeFiltered: false },
     { type: 'all' },
   );
   assert.equal(unfilteredEmpty.title, 'No transcribed recordings yet.');
+});
+
+test('a note about a question without a match keeps its text when the scope of the chat changes', () => {
+  const filter = { type: 'all', tags: ['call'] };
+  const titles = (message) => [filter, { type: 'all' }, null].map((scope) => buildAssistantNoticeView({ status: 'no_matching_excerpts', ...message }, scope).title);
+  const always = (title) => [title, title, title];
+  assert.deepEqual(titles({ searchedMeetingCount: 0, scopeFiltered: true }), always('No recordings match the current filter.'));
+  assert.deepEqual(titles({ searchedMeetingCount: 0, scopeFiltered: false }), always('No transcribed recordings yet.'));
+  assert.deepEqual(titles({ searchedMeetingCount: 3, scopeFiltered: true }), always('No matching passages found in the selected recordings.'));
+  // A message of an earlier version does not say whether there was a filter.
+  assert.deepEqual(titles({ searchedMeetingCount: 0 }), always('No recordings with a transcript were searched.'));
+  assert.deepEqual(titles({ searchedMeetingCount: 3 }), always('No matching passages found.'));
+  // The buttons are for a new question, so they follow the scope of now.
+  assert.deepEqual(buildAssistantNoticeView({ status: 'no_matching_excerpts', scopeFiltered: true }, { type: 'all' }).actions.map((a) => a.id), ['ask_without_recordings', 'retry']);
 });
 
 test('shouldShowChatProgressBanner and resolveNoticeActionScope handle post-stream phases and empty selected reset', () => {

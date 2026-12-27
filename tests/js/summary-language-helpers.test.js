@@ -73,7 +73,7 @@ test('a recording counts as the language of its words, then the choice on Record
 function buildDialogElements(onFocus) {
   const elements = {};
   for (const id of [
-    'summary-language-modal', 'summary-transcript-language', 'summary-language-form',
+    'summary-language-modal', 'summary-language-recording', 'summary-transcript-language', 'summary-language-form',
     'summary-language-cancel', 'summary-language-confirm', 'summary-language-message',
     'summary-speaker-fieldset', 'summary-speaker-rows', 'summary-recording-type',
     'summary-recording-tag', 'summary-format-preview',

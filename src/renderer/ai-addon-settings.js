@@ -525,8 +525,10 @@ function renderChatModelChoice() {
   select.onchange = async () => {
     const modelId = select.value || null;
     try {
-      if (chatState.activeThread) {
-        const result = await window.electronAPI.updateChatThreadModel({ threadId: chatState.activeThread.id, modelId });
+      const threadId = chatState.activeThread?.id;
+      if (threadId) {
+        const result = await window.electronAPI.updateChatThreadModel({ threadId, modelId });
+        if (chatState.activeThread?.id !== threadId) return;
         if (result?.thread) chatState.activeThread = result.thread;
         else chatState.activeThread.modelId = modelId;
       } else chatState.pendingModelId = modelId;

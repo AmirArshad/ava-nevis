@@ -60,7 +60,7 @@ function activateTab(targetTab) {
     }
   }
   if (targetTab === 'chat' && typeof initChatTab === 'function') {
-    initChatTab().catch((error) => console.error('Failed to initialize chat tab:', error));
+    initChatTab().catch((error) => showChatFailure(error, 'Your chats could not be loaded. Open Chat again to try once more.'));
   }
 }
 

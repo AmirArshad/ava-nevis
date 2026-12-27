@@ -476,6 +476,8 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
   const formatSelect = document.getElementById('summary-recording-tag');
   const formatPreview = document.getElementById('summary-format-preview');
   const fields = new Map();
+  // The person may have opened another recording meanwhile, so the window names its own.
+  document.getElementById('summary-language-recording').textContent = meeting.title || 'this recording';
   const names = meeting.ai?.diarization?.speakerNames || {};
   const samples = extractSpeakerSamples(parseTranscriptMarkdownSegments(meeting.transcript));
   const showSpeakers = shouldPromptSpeakerNamesBeforeSummary(meeting, samples);
@@ -767,7 +769,16 @@ async function generateSummaryForMeeting(meetingId) {
     });
 
     if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) {
-      const fullMeeting = await window.electronAPI.getMeeting(normalizedMeetingId);
+      let fullMeeting;
+      try {
+        fullMeeting = await window.electronAPI.getMeeting(normalizedMeetingId);
+      } catch (error) {
+        const failure = window.errorMessageHelpers.describeError(error, { fallback: 'The summary was created, but it could not be shown. Open the recording again.' });
+        showSummaryActionError(failure);
+        syncMeetingInList(result && result.meeting);
+        await restoreCurrentHistorySummary(normalizedMeetingId, failure.message);
+        return;
+      }
       syncMeetingInList((result && result.meeting) || fullMeeting);
       if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) {
         updateSummaryLanguageCaptions(fullMeeting);

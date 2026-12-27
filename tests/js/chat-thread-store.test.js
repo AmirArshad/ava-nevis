@@ -225,6 +225,19 @@ test('chat thread store preserves extended v3.1 failure statuses, inspectedSourc
   assert.equal(reloaded.messages[3].inspectedSources[0].tag, 'interview');
 });
 
+test('a question without a match keeps whether its scope had a filter, also when the scope changes later', async () => {
+  const store = makeStore(makeTempDir('avanevis-chat-scope-'));
+  const created = await store.createThread({ scope: { type: 'all', tags: ['call'] } });
+  const ask = (scope, status = 'no_matching_excerpts') => store.appendTurn(created.id, { question: 'Q', status, answerMarkdown: 'A', scope });
+  await ask(null);
+  await ask({ type: 'all' });
+  await ask({ type: 'all', dateFrom: '2026-12-01' });
+  await ask({ type: 'all' }, 'answered');
+  await store.updateThreadScope(created.id, { type: 'all' });
+  const { messages } = await store.getThread(created.id);
+  assert.deepEqual(messages.filter(({ role }) => role === 'assistant').map(({ scopeFiltered }) => scopeFiltered), [true, false, true, undefined]);
+});
+
 test('a question about three periods keeps all of them', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-chat-periods-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

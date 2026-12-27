@@ -276,6 +276,23 @@
     };
   }
 
+  /** What a question without a match searched. An older message does not know whether its scope had a filter. */
+  function buildNoMatchTitle({ scopeFiltered }, searchedCount, detectedDateFilter) {
+    if (searchedCount === 0) {
+      if (scopeFiltered === undefined) return 'No recordings with a transcript were searched.';
+      return scopeFiltered ? 'No recordings match the current filter.' : 'No transcribed recordings yet.';
+    }
+    if (detectedDateFilter) {
+      const period = formatSearchedPeriod(detectedDateFilter) || 'the dates in your question';
+      return scopeFiltered ? `Nothing found for ${period} in the current filter.` : `Nothing found for ${period}.`;
+    }
+    if (scopeFiltered === undefined) return 'No matching passages found.';
+    return scopeFiltered
+      ? 'No matching passages found in the selected recordings.'
+      : 'No matching passages found in your recordings.';
+  }
+
+  /** The text follows the message. Only the buttons follow `scope`, the one the chat has now. */
   function buildAssistantNoticeView(message, scope = null) {
     const status = String(message?.status || '').trim();
     if (!['no_matching_excerpts', 'insufficient_evidence', 'verification_failed'].includes(status)) {
@@ -295,19 +312,6 @@
     const canAskWithoutRecordings = scope?.type !== 'none';
 
     if (status === 'no_matching_excerpts') {
-      let title = filtered
-        ? 'No matching passages found in the selected recordings.'
-        : 'No matching passages found in your recordings.';
-      if (searchedCount === 0) {
-        title = filtered
-          ? 'No recordings match the current filter.'
-          : 'No transcribed recordings yet.';
-      } else if (detectedDateFilter) {
-        const period = formatSearchedPeriod(detectedDateFilter) || 'the dates in your question';
-        title = filtered
-          ? `Nothing found for ${period} in the current filter.`
-          : `Nothing found for ${period}.`;
-      }
       const actions = [];
       if (filtered && scope?.type === 'selected_meetings') {
         actions.push({ id: 'search_all', label: 'Search all recordings' });
@@ -323,7 +327,7 @@
       }
       return {
         variant: 'no_matching_excerpts',
-        title,
+        title: buildNoMatchTitle(message, searchedCount, detectedDateFilter),
         explanation: '',
         detail: searchedLabel,
         actions,

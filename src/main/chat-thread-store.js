@@ -6,6 +6,7 @@
 
 const crypto = require('crypto');
 const { normalizeTagsFilter } = require('../renderer/tag-helpers');
+const { isScopeFiltered } = require('../renderer/chat-helpers');
 const { MODEL_LANGUAGE_HINTS } = require('./history-qa/answer-language');
 const { RECORDINGS_LANGUAGE_HINT, readHintLanguages } = require('./history-qa/search-words');
 const { renameWithRetry, renameWithRetrySync } = require('../main-process/rename-retry');
@@ -200,6 +201,10 @@ function sanitizeMessage(raw) {
     if (entry.status === 'answered' && Number.isSafeInteger(raw.leftOutLines) && raw.leftOutLines > 0) {
       // Beside the answer and not in it, so that no later question sends it to the model.
       entry.leftOutLines = raw.leftOutLines;
+    }
+    if (entry.status === 'no_matching_excerpts' && typeof raw.scopeFiltered === 'boolean') {
+      // The scope of the chat can change later. The note keeps saying what was searched for its question.
+      entry.scopeFiltered = raw.scopeFiltered;
     }
     if (raw.ignorePeriod === true) {
       // The question was asked over everything, and Retry asks it that way again.
@@ -524,6 +529,9 @@ function createChatThreadStore(deps) {
       if (!thread) {
         throw new Error('Chat thread not found.');
       }
+      if (scope && typeof scope === 'object') {
+        thread.scope = sanitizeScope(scope);
+      }
       const userTime = nowIso();
       const assistantTime = nowIso();
       const userMessage = sanitizeMessage({
@@ -548,6 +556,7 @@ function createChatThreadStore(deps) {
         inspectedSources,
         leftOutLines,
         ignorePeriod,
+        scopeFiltered: isScopeFiltered(thread.scope),
         languageHint,
         hintLanguages,
         modelId,
@@ -556,9 +565,6 @@ function createChatThreadStore(deps) {
       thread.messages.push(userMessage, assistantMessage);
       if (thread.title === DEFAULT_THREAD_TITLE && userMessage.content) {
         thread.title = autoTitleFromQuestion(userMessage.content);
-      }
-      if (scope && typeof scope === 'object') {
-        thread.scope = sanitizeScope(scope);
       }
       if (isLanguageRequest(languageRequest)) {
         // It holds for every later question of the chat.

@@ -31,8 +31,18 @@ async function refreshChatThreadList({ selectThreadId = null } = {}) {
   if (!window.electronAPI || typeof window.electronAPI.listChatThreads !== 'function') return;
   const navigation = chatState.navigation;
   const request = ++chatState.listRequest;
-  const res = await window.electronAPI.listChatThreads();
+  let res;
+  try {
+    res = await window.electronAPI.listChatThreads();
+  } catch (error) {
+    if (request === chatState.listRequest) {
+      chatState.listFailed = true;
+      renderChatThreadSidebar();
+    }
+    throw error;
+  }
   if (request !== chatState.listRequest) return;
+  chatState.listFailed = false;
   chatState.threads = Array.isArray(res && res.threads) ? res.threads : [];
   renderChatThreadSidebar();
   if (navigation !== chatState.navigation) return;
@@ -367,6 +377,8 @@ function closeChatMobileSidebar({ restoreFocus = false, animate = true } = {}) {
   tab.classList.remove('is-sidebar-drawer-open');
   if (scrim) scrim.hidden = true;
   if (main) main.inert = false;
+  // The closed list cannot hold the focus.
+  if (document.getElementById('chat-sidebar')?.contains(document.activeElement)) restoreFocus = true;
   const openerTarget = chatMobileDrawerOpener;
   chatMobileDrawerOpener = null;
   if (restoreFocus && wasOpen) {
@@ -409,6 +421,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   const scope = overrideScope || getCurrentChatScope();
   chatState.sending = true;
   chatState.sendingKey = originKey;
+  chatState.followsEnd = true;
   chatState.optimisticQuestion = question;
   chatState.streamingDraft = '';
   chatState.progress = scope.type === 'none'
@@ -487,7 +500,10 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     chatState.progress = null;
     renderChatOnboardingAndComposer();
     renderChatStream();
-    if (navigation === chatState.navigation && input) input.focus();
+    // The person may already use another field, such as the search of the chat list.
+    const active = document.activeElement;
+    const isFree = !active || active === document.body || document.getElementById('chat-composer-dock')?.contains(active);
+    if (navigation === chatState.navigation && input && isFree) input.focus();
   }
 }
 
@@ -603,6 +619,7 @@ function setupChatWorkspace() {
   chatState.listenersBound = true;
 
   listenForChatModelEvents();
+  document.getElementById('chat-stream-scroll')?.addEventListener('scroll', noteChatScrollPosition, { passive: true });
   setupChatSidebarListeners();
   setupChatComposerListeners();
   setupChatScopeListeners();
@@ -668,7 +685,7 @@ function listenForChatModelEvents() {
             renderChatMarkdown(draftEl, chatState.streamingDraft);
             syncChatProgressBanner();
             const scrollContainer = document.getElementById('chat-stream-scroll');
-            if (scrollContainer) {
+            if (scrollContainer && chatState.followsEnd) {
               scrollContainer.scrollTop = scrollContainer.scrollHeight;
             }
           } else {
@@ -694,6 +711,7 @@ function setupChatSidebarListeners() {
       closeChatMobileSidebar({ restoreFocus: true });
     } else {
       tab.classList.toggle('is-sidebar-collapsed', true);
+      document.getElementById('chat-sidebar-open-btn')?.focus();
     }
   });
 
@@ -708,6 +726,7 @@ function setupChatSidebarListeners() {
       }
     } else {
       tab.classList.remove('is-sidebar-collapsed');
+      document.getElementById('chat-sidebar-toggle')?.focus();
     }
   });
 

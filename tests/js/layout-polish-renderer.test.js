@@ -147,6 +147,7 @@ test('top settings bar, footer alignment, and About support email render cleanly
     `History search placeholder should clear shortcut badge by >=8px (got ${result.historySearch.clearanceBeforeBadge}px)`,
   );
 
+  assert.deepEqual(result.chatListFocus, { wide: true, collapsed: false, narrowClosed: false, narrowOpen: true, collapsedThenNarrowOpen: true });
   assert.ok(result.chatShortViewport.scrollHeight > 140, `Short Chat stream height=${result.chatShortViewport.scrollHeight}`);
   assert.ok(result.chatShortViewport.composerHeight <= 115, `Short Chat composer height=${result.chatShortViewport.composerHeight}`);
   assert.ok(result.chatShortViewport.sourcesHeight <= 145, `Short Chat expanded Sources height=${result.chatShortViewport.sourcesHeight}`);

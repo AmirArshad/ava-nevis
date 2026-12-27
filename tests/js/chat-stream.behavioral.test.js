@@ -109,7 +109,7 @@ test('messages replace the empty state and scroll to the end after the next fram
 });
 
 test('a notice shows its text and its actions ask the preceding question again', async () => {
-  const notice = { role: 'assistant', status: 'no_matching_excerpts', searchedMeetingCount: 3 };
+  const notice = { role: 'assistant', status: 'no_matching_excerpts', searchedMeetingCount: 3, scopeFiltered: true };
   const { all, text, calls } = chat({ messages: [QUESTION, notice], scope: FILTERED, state: { popoverOpen: true } });
   assert.equal(all('chat-status-callout')[0].className, 'chat-status-callout is-no_matching_excerpts');
   assert.deepEqual(text('chat-callout-title'), ['No matching passages found in the selected recordings.']);

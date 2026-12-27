@@ -23,6 +23,7 @@
   padding: 0;
   border: 0;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   overflow: hidden;
 }
@@ -1308,17 +1309,20 @@
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
     transform: translateX(-105%);
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
     transition: none;
   }
 
   #chat-tab.tab-pane.active.is-sidebar-drawer-animating .chat-sidebar {
+    visibility: visible;
     transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
   }
 
   #chat-tab.tab-pane.active.is-sidebar-drawer-open .chat-sidebar {
     transform: translateX(0);
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
   }
 

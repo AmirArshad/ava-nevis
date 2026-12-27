@@ -141,3 +141,50 @@ test('the summary window offers the language of the open recording and cannot se
   await second;
   assert.deepEqual(plain(requests).map(({ meetingId, summaryLanguage, summaryLanguageSource }) => [meetingId, summaryLanguage, summaryLanguageSource]), [['second', 'en', 'recording']]);
 });
+
+test('a summary asks main for the chosen model and the exact transcript, and names its own recording', async () => {
+  const policy = getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'darwin', 'arm64');
+  const transcript = 'Hello everyone.\r\nLet us start.';
+  const { page, run, byId, requests } = openSummaryPage({
+    first: { id: 'first', title: 'First recording', transcript, language: 'en', detectedLanguage: 'en' },
+    second: { id: 'second', title: 'Second recording', transcript: 'Other.', language: 'en', detectedLanguage: 'en' },
+  }, policy);
+  const model = (modelId, languagePolicy = policy) => ({ modelId, modelName: modelId, installed: true, setupComplete: true, status: 'ready', languagePolicy });
+  const library = { defaultModelId: 'main', models: [model('main'), model('other'), model('chat-only', { ...policy, languages: [] })] };
+  page.electronAPI.getAiAddonStatus = async () => ({ summaryLibrary: library, features: { summary: { status: 'ready', setupComplete: true, languagePolicy: policy } } });
+  const opened = async () => { for (let i = 0; i < 2000 && !run('closeSummaryLanguageConfirmation'); i += 1) await nextTurn(); };
+  const models = byId('summary-model-select');
+  models.add = (option) => models.append(option);
+
+  // Another recording is open by the time the window opens.
+  run("currentMeetingId = 'first'");
+  const running = page.generateSummaryForMeeting('first');
+  run("currentMeetingId = 'second'");
+  await opened();
+  assert.equal(byId('summary-language-recording').textContent, 'First recording');
+
+  // A model that is for Chat only cannot be sent.
+  const submit = byId('summary-language-confirm');
+  const choose = (modelId) => { models.value = modelId; models.fire('change'); };
+  choose('chat-only');
+  assert.equal(submit.disabled, true);
+  byId('summary-language-form').fire('submit');
+  assert.equal(requests.length, 0);
+  choose('other');
+  assert.equal(submit.disabled, false);
+  byId('summary-language-form').fire('submit');
+  await running;
+  const hash = require('node:crypto').createHash('sha256').update(transcript.replace(/\r\n/g, '\n')).digest('hex');
+  assert.deepEqual(plain(requests).map(({ meetingId, modelId, sourceTranscriptHash }) => ({ meetingId, modelId, sourceTranscriptHash })),
+    [{ meetingId: 'first', modelId: 'other', sourceTranscriptHash: `sha256:${hash}` }]);
+});
+
+test('a summary cancelled while its transcript is read opens no window', async () => {
+  const policy = getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'darwin', 'arm64');
+  const { page, run, byId, requests } = openSummaryPage({ first: { id: 'first', transcript: 'Hello.', language: 'en' } }, policy);
+  byId('summary-language-modal').classList.add('hidden');
+  page.hashSummaryTranscript = async () => { run('summaryGenerationCancelling = true'); return 'sha256:0'; };
+  await page.generateSummaryForMeeting('first');
+  assert.equal(byId('summary-language-modal').classList.contains('hidden'), true);
+  assert.equal(requests.length, 0);
+});

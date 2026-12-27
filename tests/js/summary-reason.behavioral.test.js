@@ -99,6 +99,26 @@ test('a summary that is not started because the setup cannot be read says so', a
   assert.deepEqual(view.said.toasts, [['error', 'The summary was not started. Try again.', 'boom']]);
 });
 
+test('a summary that was made but cannot be read again is not reported as failed', async () => {
+  for (const readableLater of [true, false]) {
+    let made = false;
+    let failures = 0;
+    const view = open({
+      generate: () => { made = true; return { meeting: { id: '1' } }; },
+      getMeeting: async () => {
+        if (made && (!readableLater || failures === 0)) { failures += 1; throw new Error('EIO: read'); }
+        return { id: '1', transcript: 'Hello.', summary: made ? 'The new summary.' : '' };
+      },
+    });
+    await view.generate();
+    const sentence = 'The summary was created, but it could not be shown. Open the recording again.';
+    assert.deepEqual(view.said.toasts, [['error', sentence, 'EIO: read']]);
+    if (readableLater) assert.match(view.byId('meeting-summary').textContent, /The new summary/);
+    else assert.equal(view.sentence(), sentence);
+    assert.equal(view.said.log.includes('Summary generated!'), false);
+  }
+});
+
 test('a Save that cannot read the recording says that the summary was not saved', async () => {
   const view = open({ getMeeting: async () => { throw new Error("Error invoking remote method 'get-meeting': Error: boom"); } });
   await view.page.saveMeetingSummaryToFile();

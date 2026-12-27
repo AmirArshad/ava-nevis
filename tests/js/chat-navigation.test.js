@@ -362,7 +362,7 @@ test('narrow Chat drawer closes scope popover on open, clears inert on tab switc
   };
   const chatMain = { inert: false };
   const sidebarFirstBtn = { focused: 0, focus() { this.focused += 1; } };
-  const chatSidebar = { querySelector: () => sidebarFirstBtn };
+  const chatSidebar = { querySelector: () => sidebarFirstBtn, contains: () => false };
   const scrim = { hidden: true };
   const scopePopover = { hidden: false };
   const scopeBtn = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };

@@ -31,7 +31,20 @@ const chatState = {
   newDraftKey: 'new:0',
   drafts: new Map(),
   sendingKey: null,
+  // The list could not be read, so an empty one does not mean that there are no chats.
+  listFailed: false,
+  // The page follows new text while the person is at the end of the conversation.
+  followsEnd: true,
 };
+
+const CHAT_END_MARGIN_PX = 40;
+
+/** After a scroll. A hidden page has no height and says nothing about the person. */
+function noteChatScrollPosition() {
+  const scroll = document.getElementById('chat-stream-scroll');
+  if (!scroll?.clientHeight) return;
+  chatState.followsEnd = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= CHAT_END_MARGIN_PX;
+}
 
 function saveChatDraft() {
   const input = document.getElementById('chat-input');
@@ -39,6 +52,9 @@ function saveChatDraft() {
 }
 
 function switchChatDraft(key) {
+  // The scope window holds a choice for the chat that is left.
+  if (chatState.popoverOpen) toggleChatScopePopover(false);
+  chatState.followsEnd = true;
   saveChatDraft();
   chatState.draftKey = key;
   const input = document.getElementById('chat-input');
@@ -432,7 +448,8 @@ function renderChatThreadSidebar() {
   if (filtered.length === 0) {
     setPlaceholder(
       container,
-      chatState.threads.length === 0 ? 'No conversations yet' : 'No matching conversations',
+      chatState.threads.length > 0 ? 'No matching conversations'
+        : (chatState.listFailed ? 'Your chats could not be loaded. Open Chat again to try once more.' : 'No conversations yet'),
     );
     restoreDrawerFocusIfNeeded();
     return;
@@ -797,7 +814,7 @@ function appendChatAnswer(wrap, msg) {
   return prose;
 }
 
-function appendChatSources(wrap, msg, notice) {
+function appendChatSources(wrap, msg, notice, openSources) {
   const citations = Array.isArray(msg.citations) ? msg.citations : [];
   const inspectedSources = citations.length === 0
     && notice?.showInspectedSources
@@ -808,6 +825,8 @@ function appendChatSources(wrap, msg, notice) {
   if (drawerSources.length > 0) {
     const details = document.createElement('details');
     details.className = 'chat-sources-drawer';
+    details.dataset.messageId = msg.id || '';
+    details.open = Boolean(msg.id && openSources.has(msg.id));
 
     const summary = document.createElement('summary');
     summary.appendChild(createChatSvgIcon('chevron-right', 14));
@@ -953,6 +972,8 @@ function renderChatStream() {
   const scrollContainer = document.getElementById('chat-stream-scroll');
   if (!messagesEl) return;
 
+  const readPosition = scrollContainer?.scrollTop || 0;
+  const openSources = new Set([...messagesEl.querySelectorAll('.chat-sources-drawer')].filter((drawer) => drawer.open).map((drawer) => drawer.dataset.messageId));
   clearElement(messagesEl);
 
   const threadMessages = chatState.activeThread && Array.isArray(chatState.activeThread.messages)
@@ -989,7 +1010,7 @@ function renderChatStream() {
     }
 
     appendChatSearchedPeriod(wrap, { threadMessages, msgIdx });
-    appendChatSources(wrap, msg, notice);
+    appendChatSources(wrap, msg, notice, openSources);
     const languageHint = window.chatHelpers.buildChatLanguageHintView(msg);
     if (languageHint) appendChatRemark(wrap, languageHint.text);
     appendChatTurnMeta(wrap, msg, { notice, answerProseEl });
@@ -1007,9 +1028,12 @@ function renderChatStream() {
 
   syncChatProgressBanner();
 
-  if (scrollContainer && hasMessages) {
+  if (!scrollContainer || !hasMessages) return;
+  if (chatState.followsEnd) {
     requestAnimationFrame(() => {
       scrollContainer.scrollTop = scrollContainer.scrollHeight;
     });
+  } else {
+    scrollContainer.scrollTop = readPosition;
   }
 }

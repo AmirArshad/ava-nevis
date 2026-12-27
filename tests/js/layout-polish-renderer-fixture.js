@@ -316,7 +316,27 @@ async function runMeasurements(win) {
     };
   })()`);
 
-  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport };
+  // A chat list that is hidden, collapsed or as a closed drawer, takes no focus; the open one does.
+  const chatListFocus = {};
+  for (const [name, width, classes] of [
+    ['wide', 1200, []], ['collapsed', 1200, ['is-sidebar-collapsed']],
+    ['narrowClosed', 800, []], ['narrowOpen', 800, ['is-sidebar-drawer-open']], ['collapsedThenNarrowOpen', 800, ['is-sidebar-collapsed', 'is-sidebar-drawer-open']],
+  ]) {
+    await setViewport(width, 760, 1);
+    chatListFocus[name] = await win.webContents.executeJavaScript(`(() => {
+      const tab = document.getElementById('chat-tab');
+      tab.classList.add(...${JSON.stringify(classes)});
+      const search = document.getElementById('chat-thread-search');
+      document.activeElement?.blur();
+      search.focus();
+      const focused = document.activeElement === search;
+      search.blur();
+      tab.classList.remove('is-sidebar-collapsed', 'is-sidebar-drawer-open');
+      return focused;
+    })()`);
+  }
+
+  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport, chatListFocus };
 }
 
 app.whenReady().then(async () => {
