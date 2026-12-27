@@ -141,14 +141,19 @@ def failing_decode(result):
     return install
 
 
-def unreadable(monkeypatch, audio):
-    """Another program holds the file. FFmpeg names that as an error too."""
+def held_for_a_moment(monkeypatch, audio):
+    """Another program holds the file while FFmpeg looks. FFmpeg names that as an error too."""
+    no_length(monkeypatch, audio)
     failing_decode(0)(monkeypatch, audio)
     faked = compressor.subprocess.run
     denied = b"[in#0 @ 0x1] [error] Error opening input: Permission denied\n"
     monkeypatch.setattr(compressor.subprocess, "run", lambda cmd, *args, **options: (
         SimpleNamespace(returncode=243, stdout=b"", stderr=denied)
         if "null" in cmd and str(audio) in cmd else faked(cmd, *args, **options)))
+
+
+def unreadable(monkeypatch, audio):
+    held_for_a_moment(monkeypatch, audio)
     real = open
 
     def refuse(path, *args, **options):
@@ -165,8 +170,9 @@ def unreadable(monkeypatch, audio):
     failing_decode(OSError(errno.ENOMEM, "Cannot allocate memory")),
     failing_decode(subprocess.TimeoutExpired("ffmpeg", 600)),
     failing_decode(-9),
+    held_for_a_moment,
     unreadable,
-], ids=["no-length", "no-start", "time-limit", "killed", "unreadable"])
+], ids=["no-length", "no-start", "time-limit", "killed", "held", "unreadable"])
 def test_a_check_that_could_not_be_made_replaces_nothing(tmp_path, monkeypatch, trouble, state):
     """It says nothing about the file, so both stay until a later try. That one then takes the file."""
     session, audio = saved_beside_its_capture(tmp_path)

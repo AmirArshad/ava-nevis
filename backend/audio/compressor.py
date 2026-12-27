@@ -208,8 +208,11 @@ def look_at_finished_file(file_path: str | os.PathLike, ffmpeg_path: str) -> str
     if fault is None:
         return 'sound'
     print(f"{Path(file_path).name} cannot be decoded in full: {fault[-500:]}", file=sys.stderr)
-    # FFmpeg names a file that it may not read, and a lack of memory, like damage.
-    if not is_named or 'Cannot allocate memory' in fault or not _can_be_read(file_path):
+    # FFmpeg names a file that it could not open or read, and a lack of memory, like damage. A file
+    # that is held for a moment can be readable again by now, so its words count and not only a new try.
+    could_not_open = 'Error opening input' in fault and 'Invalid data found' not in fault
+    could_not_read = any(reason in fault for reason in ('Cannot allocate memory', 'Input/output error', 'Permission denied'))
+    if not is_named or could_not_open or could_not_read or not _can_be_read(file_path):
         return 'unknown'
     return 'damaged'
 

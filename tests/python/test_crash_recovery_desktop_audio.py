@@ -10,6 +10,7 @@ import errno
 import json
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -183,6 +184,24 @@ def test_a_file_that_an_earlier_version_cut_at_the_microphone_is_made_again(tmp_
         recovered = recover_capture(tmp_path, session)
         assert recovered["duration"] == pytest.approx(seconds, abs=0.05)
         assert not session.exists()
+
+
+def test_a_failed_encode_beside_the_saved_wav_of_an_earlier_version_does_not_block_it(tmp_path):
+    """Its clean-up had begun, so the WAV is all there is. The rest of the encode could not be removed."""
+    session = crashed_capture(tmp_path, mic_seconds=2.0, desktop_seconds=9.0)
+    audio = tmp_path / f"{STEM}.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=d=2:r={RATE}", "-ac", "2", str(audio)],
+                   stdin=subprocess.DEVNULL, check=True)
+    broken = tmp_path / f"{STEM}.opus"
+    broken.write_bytes(b"not audio")
+    manifest = session / MANIFEST_FILENAME
+    manifest.write_text(json.dumps({
+        **json.loads(manifest.read_text()), "state": "complete", "includeDesktop": True, "finalRelativePath": audio.name,
+        "alignment": {"desktopTrimFrames": 0, "desktopLeadingPadFrames": 0, "micLeadingPadFrames": 0}}))
+    (session / "desktop_0000.pcm.part").unlink()
+    before = audio.read_bytes()
+    assert recover_capture(tmp_path, session)["audioPath"] == str(audio)
+    assert audio.read_bytes() == before and broken.read_bytes() == b"not audio" and not session.exists()
 
 
 def test_a_desktop_track_left_out_on_purpose_stays_out(tmp_path):

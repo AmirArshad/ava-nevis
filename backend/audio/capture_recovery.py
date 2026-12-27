@@ -593,7 +593,12 @@ def recover_capture(
         result.update(_captured_choice(peek, handoff=True))
         return result
 
-    if kept_file is not None:
+    # Without all the raw audio nothing is made again: finalize_capture takes the file that a complete
+    # capture names, or fails. So a file beside that one does not matter.
+    named = root / str(peek.get("finalRelativePath") or "")
+    only_judges = peek["state"] == "complete" and named in (output_opus, output_wav) and named.is_file() \
+        and named != kept_file and not segments_hold_committed_audio(session_dir, peek)
+    if kept_file is not None and not only_judges:
         raise FinalizationError(
             f"{kept_file.name} is longer than the captured audio, or it is not certain that it can be replaced. Both are kept.")
 
