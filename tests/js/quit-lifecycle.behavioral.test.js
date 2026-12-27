@@ -17,7 +17,6 @@ const { makeTempDir } = require('./temp-dir');
 const { createRecorderService } = require('../../src/main/recorder-service');
 const { getRecorderModule } = require('../../src/main-process-helpers');
 const { createSummaryService } = require('../../src/main/summary-service');
-const { createGpuRuntimeService } = require('../../src/main/gpu-runtime-service');
 const {
   runWallClockComputeAction,
   getActiveWallClockComputeJob,
@@ -1140,36 +1139,6 @@ test('F5: shouldKillProcessOnQuit matches kill-loop exemption contract', () => {
   const other = { killed: false, pid: 2 };
   assert.equal(shouldKillProcessOnQuit(metadataProc, metadataProc), false);
   assert.equal(shouldKillProcessOnQuit(other, metadataProc), true);
-});
-
-test('F8: GPU repair-recommended marker persists and is consumed once', () => {
-  const userData = makeTempDir('avanevis-gpu-marker-');
-  const service = createGpuRuntimeService({
-    app: { getPath: () => userData },
-    path,
-    fs,
-    pythonConfig: { pythonExe: 'python', backendPath: userData },
-    spawnTrackedPython() { throw new Error('unused'); },
-    getBackendModuleArgs: () => [],
-    appendSpawnLogBuffer: (b, c) => b + String(c),
-    sendRedactedProgress() {},
-    flushRedactedProgress() {},
-    getActivePythonVersion: async () => ({ parsed: { version: '3.14.11' }, output: '3.14.11' }),
-    terminateProcessBestEffort() {},
-    assertTrustedRendererSender() {},
-  });
-
-  service.markGpuRepairRecommendedAfterQuitKill('interrupted by quit');
-  const markerPath = path.join(userData, 'gpu-runtime-repair-recommended.json');
-  assert.ok(fs.existsSync(markerPath));
-
-  const first = service.consumeGpuRepairRecommendedMarker();
-  assert.equal(first.recommended, true);
-  assert.match(first.reason, /interrupted by quit/);
-  assert.equal(fs.existsSync(markerPath), false);
-
-  const second = service.consumeGpuRepairRecommendedMarker();
-  assert.equal(second, null);
 });
 
 test('generate-summary rejects when quit is committed', async () => {

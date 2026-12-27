@@ -463,44 +463,7 @@ function validateStoredRequest(input, options = {}) {
   };
 }
 
-function evaluateParakeetAdmission(request, status = {}) {
-  const source = request || {};
-  if (source.engine !== catalog.ENGINE_PARAKEET) {
-    return { ok: true };
-  }
-  if (!status.installed) {
-    return failure('PARAKEET_NOT_INSTALLED', 'Set up Parakeet before transcribing.');
-  }
-  if (status.artifactValid === false) {
-    return failure('PARAKEET_ARTIFACT_INVALID', 'Parakeet model files failed integrity checks.');
-  }
-  if (status.runtimeValid === false) {
-    return failure('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime failed integrity checks.');
-  }
-  const isCpuAdapter = source.adapterId === catalog.ADAPTERS.WINDOWS_CPU
-    || source.adapterId === catalog.ADAPTERS.LINUX_CPU;
-  const expectedDevice = source.adapterId === catalog.ADAPTERS.MACOS_METAL
-    ? 'metal'
-    : (isCpuAdapter ? 'cpu' : 'cuda');
-  const expectedComputeType = isCpuAdapter
-    ? catalog.EXECUTION_PRECISION_INT8
-    : (source.adapterId === catalog.ADAPTERS.MACOS_METAL
-      ? catalog.EXECUTION_PRECISION_BFLOAT16
-      : catalog.EXECUTION_PRECISION);
-  if (isCpuAdapter) {
-    if (!status.deviceAvailable || status.device !== 'cpu') {
-      return failure('PARAKEET_RUNTIME_INVALID', 'Parakeet CPU runtime is unavailable.');
-    }
-    return { ok: true, device: 'cpu', computeType: expectedComputeType };
-  }
-  if (!status.deviceAvailable || status.device === 'cpu' || status.device !== expectedDevice) {
-    return failure('PARAKEET_GPU_UNAVAILABLE', 'Parakeet requires its GPU runtime. CPU and Whisper are not substituted.');
-  }
-  return { ok: true, device: expectedDevice, computeType: expectedComputeType };
-}
-
 module.exports = {
-  evaluateParakeetAdmission,
   isSupportedParakeetLanguage,
   resolveParakeetReplacementRequest,
   resolveTranscriptionRequest,

@@ -354,8 +354,6 @@ test('gpu-runtime-service hard-rejects install/ensure/uninstall in store mode wh
       spawnTrackedPython: () => { spawnCalls += 1; throw new Error('unexpected spawn'); },
       getBackendModuleArgs: () => [],
       appendSpawnLogBuffer: (buf, chunk) => `${buf}${chunk}`,
-      sendRedactedProgress: () => {},
-      flushRedactedProgress: () => {},
       getActivePythonVersion: async () => ({ output: 'Python 3.14.11', parsed: { major: 3, minor: 14, patch: 11, version: '3.14.11' } }),
       terminateProcessBestEffort: async () => {},
       assertTrustedRendererSender: () => {},

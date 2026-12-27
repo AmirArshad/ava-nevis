@@ -18,8 +18,6 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from .base_transcriber import BaseTranscriber
 from .captions import (
-    CAPTIONS_SCHEMA_VERSION,
-    VALID_CAPTION_ENGINES,
     build_caption_cues,
     build_captions_payload,
     hash_transcript_text,
@@ -778,21 +776,12 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         caption_precision: str,
     ) -> None:
         transcript_hash = hash_transcript_text(markdown)
-        if "qwen3-asr" in VALID_CAPTION_ENGINES:
-            payload = build_captions_payload(
-                source_transcript_hash=transcript_hash,
-                engine="qwen3-asr",
-                cues=caption_cues,
-                timing_precision=caption_precision,
-            )
-        else:
-            payload = {
-                "schemaVersion": CAPTIONS_SCHEMA_VERSION,
-                "sourceTranscriptHash": transcript_hash,
-                "engine": "qwen3-asr",
-                "timingPrecision": caption_precision,
-                "cues": list(caption_cues),
-            }
+        payload = build_captions_payload(
+            source_transcript_hash=transcript_hash,
+            engine="qwen3-asr",
+            cues=caption_cues,
+            timing_precision=caption_precision,
+        )
         write_captions_sidecar_atomic(captions_output_path, payload)
 
     def transcribe_file(

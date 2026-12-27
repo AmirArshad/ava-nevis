@@ -145,67 +145,6 @@ function createTransferSpeedTracker({
   };
 }
 
-function formatBytesShort(bytes) {
-  const value = Number(bytes);
-  if (!Number.isFinite(value) || value < 0) {
-    return '0 B';
-  }
-  if (value < 1024) {
-    return `${Math.round(value)} B`;
-  }
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let scaled = value / 1024;
-  let unitIndex = 0;
-  while (scaled >= 1024 && unitIndex < units.length - 1) {
-    scaled /= 1024;
-    unitIndex += 1;
-  }
-  const decimals = scaled >= 100 ? 0 : (scaled >= 10 ? 1 : 2);
-  return `${scaled.toFixed(decimals)} ${units[unitIndex]}`;
-}
-
-function formatDurationShort(seconds) {
-  const value = Number(seconds);
-  if (!Number.isFinite(value) || value < 0) {
-    return '';
-  }
-  const totalSeconds = Math.round(value);
-  if (totalSeconds < 1) {
-    return '<1s';
-  }
-  if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
-  }
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const secs = totalSeconds % 60;
-  if (hours > 0) {
-    return `${hours}h ${String(minutes).padStart(2, '0')}m`;
-  }
-  return secs > 0 ? `${minutes}m ${secs}s` : `${minutes}m`;
-}
-
-function formatTransferProgress({ downloadedBytes, totalBytes, speedBytesPerSec, etaSeconds } = {}) {
-  const parts = [];
-  const hasDownloaded = Number.isFinite(downloadedBytes) && downloadedBytes >= 0;
-  const hasTotal = Number.isFinite(totalBytes) && totalBytes > 0;
-  if (hasDownloaded && hasTotal) {
-    parts.push(`${formatBytesShort(downloadedBytes)} / ${formatBytesShort(totalBytes)}`);
-  } else if (hasDownloaded) {
-    parts.push(formatBytesShort(downloadedBytes));
-  }
-  if (Number.isFinite(speedBytesPerSec) && speedBytesPerSec > 0) {
-    parts.push(`${formatBytesShort(speedBytesPerSec)}/s`);
-  }
-  if (Number.isFinite(etaSeconds) && etaSeconds > 0) {
-    const duration = formatDurationShort(etaSeconds);
-    if (duration) {
-      parts.push(`${duration} left`);
-    }
-  }
-  return parts.join(' · ');
-}
-
 function createAiAddonCancelError(message = 'AI add-on setup was cancelled.') {
   const error = new Error(message);
   error.name = 'AbortError';
@@ -268,9 +207,6 @@ module.exports = {
   clampPercent,
   clampBytes,
   createTransferSpeedTracker,
-  formatBytesShort,
-  formatDurationShort,
-  formatTransferProgress,
   createAiAddonCancelError,
   forceKillChildProcess,
   throwIfAiAddonCanceled,

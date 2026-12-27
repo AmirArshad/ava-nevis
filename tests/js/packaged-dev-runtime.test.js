@@ -123,8 +123,6 @@ test('enrichCheckCudaStatus caches active Python version after first success', a
     },
     getBackendModuleArgs: () => [],
     appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
     getActivePythonVersion: async () => {
       versionCalls += 1;
       return { output: 'Python 3.14.11', parsed: { version: '3.14.11', major: 3, minor: 14 } };
@@ -164,8 +162,6 @@ test('invalidateCachedCudaStatus clears TTL cache used by getCachedCudaStatus', 
     spawnTrackedPython: () => new EventEmitter(),
     getBackendModuleArgs: () => [],
     appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
     getActivePythonVersion: async () => ({ output: 'Python 3.14.11', parsed: { version: '3.14.11' } }),
     terminateProcessBestEffort: () => {},
     assertTrustedRendererSender: () => {},
@@ -203,8 +199,6 @@ test('a leftover managed Whisper CUDA runtime never reaches Windows direct admis
       },
       getBackendModuleArgs: (_module, args) => args || [],
       appendSpawnLogBuffer: (buf, data) => `${buf}${data}`,
-      sendRedactedProgress: () => {},
-      flushRedactedProgress: () => {},
       getActivePythonVersion: async () => ({ output: 'Python 3.14.11', parsed: { version: '3.14.11' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},

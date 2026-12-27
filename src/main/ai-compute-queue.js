@@ -45,14 +45,11 @@ function createAsyncActionQueue() {
  * @param {Function} deps.createAiAddonCancelError - Builds an AbortError-shaped cancel error.
  * @param {{ enqueue: Function, drain: Function, hasPendingWork: Function }} [deps.actionQueue]
  *   Optional injected queue (for tests). Defaults to a new `createAsyncActionQueue()`.
- * @param {Function} [deps.runWallClockComputeAction] - Optional wall-clock wrapper from
- *   main-process-helpers; when provided, `enqueueWallClockComputeAction` is exposed.
  */
 function createAiComputeQueue(deps = {}) {
   const {
     createAiAddonCancelError,
     actionQueue = createAsyncActionQueue(),
-    runWallClockComputeAction = null,
   } = deps;
 
   if (typeof createAiAddonCancelError !== 'function') {
@@ -157,25 +154,10 @@ function createAiComputeQueue(deps = {}) {
     });
   }
 
-  /**
-   * Convenience: enqueue a wall-clock-bounded compute job on the shared queue.
-   * Transcription/summary handlers may call this or the lower-level pair
-   * `enqueueAiComputeAction(() => runWallClockComputeAction(...))` — both keep
-   * the Phase 0.2 source-scan green when `enqueueAiComputeAction` appears in the
-   * handler body.
-   */
-  function enqueueWallClockComputeAction(options) {
-    if (typeof runWallClockComputeAction !== 'function') {
-      throw new Error('enqueueWallClockComputeAction requires runWallClockComputeAction in deps');
-    }
-    return enqueueAiComputeAction(() => runWallClockComputeAction(options));
-  }
-
   return {
     aiComputeActionQueue,
     enqueueAiComputeAction,
     waitForAiComputeQueueIdle,
-    enqueueWallClockComputeAction,
   };
 }
 

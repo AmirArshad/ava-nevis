@@ -16,6 +16,7 @@ const {
 const { SPEAKRS_MODEL_PACK_REVISION } = require('./speakrs-pack-spec');
 const { getLinuxCudaDriverLibraryAllowlist } = require('../main-process/linux-cuda-runtime-catalog');
 const { isAllowedDownloadUrl } = require('./download-helpers');
+const { getBundledSpeakrsCliPath, getSpeakrsCliExecutableName } = require('./speakrs-cli-integrity');
 const { onAiAddonCancel, throwIfAiAddonCanceled } = require('./progress-events');
 const { normalizeDistributionCapabilities } = require('../main/distribution-mode');
 
@@ -137,20 +138,6 @@ function inspectNativeSpeakrsPath(userDataDir, filePath, fsModule = fs) {
     }
   }
   return stats;
-}
-
-function getSpeakrsCliExecutableName(platform = process.platform) {
-  return platform === 'win32' ? 'speakrs-cli.exe' : 'speakrs-cli';
-}
-
-function getBundledSpeakrsCliPath({
-  platform = process.platform,
-  resourcesPath = process.resourcesPath,
-} = {}) {
-  if (!resourcesPath) {
-    return null;
-  }
-  return path.join(resourcesPath, 'bin', getSpeakrsCliExecutableName(platform));
 }
 
 function linuxAllowlistedLibraryExists(fileName, fsModule = fs) {

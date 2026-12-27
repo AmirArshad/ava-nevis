@@ -53,7 +53,6 @@ const {
   redactSensitiveText,
   MACOS_PERMISSION_CHECK_TIMEOUT_MS,
   AI_COMPUTE_TIMEOUT_MS,
-  runWallClockComputeAction,
   resolveBeforeQuitAction,
   collectProcessesToKillOnQuit,
   dispatchBeforeQuitAction,
@@ -260,9 +259,8 @@ async function releaseSummaryModel(reason) {
 // ============================================================================
 const aiComputeQueue = createAiComputeQueue({
   createAiAddonCancelError: createAiAddonCancelErrorStandalone,
-  runWallClockComputeAction,
 });
-const { aiComputeActionQueue, enqueueAiComputeAction, waitForAiComputeQueueIdle } = aiComputeQueue;
+const { aiComputeActionQueue, enqueueAiComputeAction } = aiComputeQueue;
 const {
   gpuResourceActionQueue,
   enqueueGpuResourceActionWithUnload,
@@ -317,20 +315,6 @@ function appendSpawnJsonStdout(buffer, chunk, overflowState) {
     overflowState.overflowed = true;
   }
   return result.buffer;
-}
-
-function sendRedactedProgress(channel, chunk, redactor) {
-  const redacted = redactor.redactChunk(chunk);
-  if (redacted) {
-    sendToRenderer(channel, redacted);
-  }
-}
-
-function flushRedactedProgress(channel, redactor) {
-  const flushed = redactor.flush();
-  if (flushed) {
-    sendToRenderer(channel, flushed);
-  }
 }
 
 function collectPythonProcessOutput(python, { jsonResult = false } = {}) {
@@ -625,12 +609,9 @@ appState.gpuRuntimeService = createGpuRuntimeService({
   spawnTrackedPython,
   getBackendModuleArgs,
   appendSpawnLogBuffer,
-  sendRedactedProgress,
-  flushRedactedProgress,
   getActivePythonVersion,
   terminateProcessBestEffort,
   assertTrustedRendererSender,
-  waitForAiComputeQueueIdle,
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
   isQuitCommitted,
   onCudaStatusInvalidated: () => {
@@ -1169,12 +1150,6 @@ app.on('before-quit', (event) => {
         } catch (e) {
           // Process might already be dead, ignore
         }
-      }
-
-      if (appState.gpuRuntimeService && appState.gpuRuntimeService.hasInFlightGpuRuntimeAction()) {
-        appState.gpuRuntimeService.markGpuRepairRecommendedAfterQuitKill(
-          'GPU runtime setup was interrupted because the app quit.',
-        );
       }
 
       pythonRuntime.drainActiveProcesses();

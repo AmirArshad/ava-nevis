@@ -26,16 +26,12 @@ const {
   hashFileSha256,
   validateSummaryRuntimeArtifact,
 } = require('./manifest-store');
+const { isStoreSummaryDistribution } = require('./manifest-paths');
 const { extractRuntimeArchive, finalizeInstalledRuntimeExecutable } = require('./archive-install');
 const {
   createStoreRuntimeDownloadDisabledError,
-  normalizeDistributionCapabilities,
 } = require('../main/distribution-mode');
 const { renameWithRetrySync } = require('../main-process/rename-retry');
-
-function isStoreSummaryDistribution(distributionMode) {
-  return !normalizeDistributionCapabilities(distributionMode).allowsRuntimeCodeDownload;
-}
 
 async function installSummaryRuntime({
   userDataDir,

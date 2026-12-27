@@ -122,6 +122,8 @@ test('the start of the app runs the clean-up, and not while the app is busy', as
     const [[dir, backup]] = partsOf(userDataDir);
     writeInstall(backup, 'only copy');
     const gpuResourceActionQueue = createAsyncActionQueue();
+    const note = path.join(userDataDir, 'gpu-runtime-repair-recommended.json');
+    write(note, '{}');
     const { scheduleStaleParakeetStagingCleanup } = createStartupCleanup({
       app: { getPath: () => userDataDir },
       appState: { transcriptionService: { hasActiveDownloadsOrSetup: () => busy, getActiveDownloadsSnapshot: () => [] } },
@@ -135,5 +137,6 @@ test('the start of the app runs the clean-up, and not while the app is busy', as
     await gpuResourceActionQueue.drain();
     t.mock.restoreAll();
     assert.equal(fs.existsSync(dir), !busy);
+    assert.equal(fs.existsSync(note), busy, 'the note that a forced quit of an older version left');
   }
 });

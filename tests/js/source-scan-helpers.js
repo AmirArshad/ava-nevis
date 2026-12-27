@@ -114,8 +114,6 @@ function extractWebContentsSendChannels(source, {
   const channels = new Set([
     ...extractQuotedStrings(source, /webContents\.send\(\s*['"]([a-z0-9-]+)['"]/g),
     ...extractQuotedStrings(source, /sendToRenderer\(\s*['"]([a-z0-9-]+)['"]/g),
-    ...extractQuotedStrings(source, /sendRedactedProgress\(\s*['"]([a-z0-9-]+)['"]/g),
-    ...extractQuotedStrings(source, /flushRedactedProgress\(\s*['"]([a-z0-9-]+)['"]/g),
   ]);
 
   // AI_ADDON_PROGRESS_CHANNEL is imported as a constant; resolve its live value.

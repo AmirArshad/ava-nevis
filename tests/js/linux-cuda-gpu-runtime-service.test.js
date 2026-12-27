@@ -165,8 +165,6 @@ function createLinuxGpuService(overrides = {}) {
     pythonConfig: { pythonExe: '/fake/python', backendPath: '/fake/backend' },
     getBackendModuleArgs: (moduleName, extra = []) => ['-m', moduleName, ...extra],
     appendSpawnLogBuffer: (buffer, data) => `${buffer}${data}`,
-    sendRedactedProgress: () => {},
-    flushRedactedProgress: () => {},
     getActivePythonVersion: async () => ({
       output: 'Python 3.14.11',
       parsed: { version: '3.14.11', major: 3, minor: 14 },

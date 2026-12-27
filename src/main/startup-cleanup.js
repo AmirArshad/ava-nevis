@@ -5,7 +5,9 @@
  * while no local AI work and no recording is active.
  */
 
+const fs = require('fs');
 const os = require('os');
+const path = require('path');
 
 function createStartupCleanup(context) {
   const {
@@ -117,6 +119,8 @@ function createStartupCleanup(context) {
         console.log('Speech engine setup cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
         return;
       }
+      // Up to v0.5.4, a forced quit could write this file. Nothing reads it any more.
+      await fs.promises.rm(path.join(app.getPath('userData'), 'gpu-runtime-repair-recommended.json'), { force: true });
       const { cleanupEngineSetupLeftovers } = require('./transcription/engine-setup-leftovers');
       const report = await cleanupEngineSetupLeftovers({
         userDataDir: app.getPath('userData'),

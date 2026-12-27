@@ -32,8 +32,6 @@ const {
 const {
   buildParakeetChildEnv,
   launchParakeetBootstrap,
-  terminateLateRuntimeChild,
-  windowsPthLines,
 } = require('../../src/main/parakeet-runtime');
 
 function sha256(bytes) {
@@ -886,19 +884,6 @@ test('child env drops ambient libraries and a late child is terminated after tim
   assert.equal(env.LD_LIBRARY_PATH, '/verified/cuda');
   assert.equal(env.HF_TOKEN, '');
   assert.equal(env.PYTHONNOUSERSITE, '1');
-  assert.deepEqual(windowsPthLines({
-    runtimeDir: 'C:\\parakeet',
-    backendDir: 'C:\\backend',
-  }).slice(2, 4), ['C:\\parakeet', 'C:\\backend']);
-
-  let terminated = false;
-  const result = terminateLateRuntimeChild(
-    { exitCode: null, signalCode: null },
-    { timedOut: true, terminate(child) { terminated = child; } },
-  );
-  assert.equal(result.terminated, true);
-  assert.equal(terminated.exitCode, null);
-  assert.equal(terminateLateRuntimeChild({ exitCode: 0 }, { timedOut: true, terminate() {} }).terminated, false);
 });
 
 for (const component of ['runtime', 'model', 'vad']) {

@@ -181,53 +181,6 @@ test('stored Parakeet resume requires the exact adapter and lock without silent 
   assert.equal(resolver.validateStoredRequest({ ...current, adapterId: catalog.ADAPTERS.LINUX_CPU }, LINUX).code, 'PARAKEET_SELECTION_UNAVAILABLE');
 });
 
-test('admission enforces exact device and computeType for GPU and CPU int8', () => {
-  const request = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'auto', device: 'cuda' }, LINUX).request;
-  assert.equal(resolver.evaluateParakeetAdmission(request, { installed: false }).code, 'PARAKEET_NOT_INSTALLED');
-  assert.equal(resolver.evaluateParakeetAdmission(request, {
-    installed: true,
-    artifactValid: true,
-    runtimeValid: true,
-    deviceAvailable: true,
-    device: 'cpu',
-  }).code, 'PARAKEET_GPU_UNAVAILABLE');
-  assert.deepEqual(resolver.evaluateParakeetAdmission(request, {
-    installed: true,
-    artifactValid: true,
-    runtimeValid: true,
-    deviceAvailable: true,
-    device: 'cuda',
-  }), { ok: true, device: 'cuda', computeType: 'float32' });
-
-  const cpuRequest = resolver.resolveTranscriptionRequest({ engine: 'parakeet', device: 'cpu' }, LINUX).request;
-  assert.deepEqual(resolver.evaluateParakeetAdmission(cpuRequest, {
-    installed: true,
-    artifactValid: true,
-    runtimeValid: true,
-    deviceAvailable: true,
-    device: 'cpu',
-  }), { ok: true, device: 'cpu', computeType: 'int8' });
-  assert.equal(resolver.evaluateParakeetAdmission(cpuRequest, {
-    installed: true,
-    artifactValid: true,
-    runtimeValid: true,
-    deviceAvailable: false,
-    device: 'cpu',
-  }).code, 'PARAKEET_RUNTIME_INVALID');
-
-  const macRequest = resolver.resolveTranscriptionRequest(
-    { engine: 'parakeet', language: 'auto' },
-    { platform: 'darwin', arch: 'arm64', osRelease: '24.0.0' },
-  ).request;
-  assert.deepEqual(resolver.evaluateParakeetAdmission(macRequest, {
-    installed: true,
-    artifactValid: true,
-    runtimeValid: true,
-    deviceAvailable: true,
-    device: 'metal',
-  }), { ok: true, device: 'metal', computeType: 'bfloat16' });
-});
-
 test('saved v0.5.0 CPU requests move to the current ONNX model while unknown revisions fail closed', () => {
   for (const [platform, adapterId, runtimeLockId] of [
     ['win32', catalog.ADAPTERS.WINDOWS_CPU, 'bef26e4c2a92bc5dcbfa6b2710438504bf2287e8ce1cf270b6e8fb6059b10ebc'],

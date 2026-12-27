@@ -8,9 +8,14 @@ const path = require('node:path');
 
 const {
   PARAKEET_STAGING_OPERATION_PATTERN,
-  cleanupParakeetStagingLeftovers,
+  cleanupStagingLeftovers,
 } = require('../../src/main-process/parakeet-staging-cleanup');
 const { stagingDir } = require('../../src/main/parakeet-setup');
+
+/** As the start-up clean-up calls it for Parakeet. */
+const cleanupParakeetStagingLeftovers = (options) => cleanupStagingLeftovers({
+  ...options, segments: ['ai-addons', 'staging', 'parakeet'],
+});
 
 const OP_A = '2f0d6b1e-9a4c-4f21-8b77-1c3d5e7f9a01';
 const OP_B = '7c91a0d4-33be-4c0a-9f52-6ab8d0e14c22';

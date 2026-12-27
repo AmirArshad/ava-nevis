@@ -1437,4 +1437,6 @@ module.exports = {
   discoverWindowsCudnn9,
   evaluateWindowsSystemCudaBackends,
   detectWindowsSystemCuda,
+  isDriverCompatibleWithCudaMajor,
+  uniqueOrderedDirs,
 };

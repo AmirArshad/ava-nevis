@@ -25,7 +25,6 @@ const defaultPath = require('path');
 
 const { cleanJail, createReport, resolveJail } = require('./retired-whisper-cleanup');
 
-const PARAKEET_STAGING_JAIL_SEGMENTS = Object.freeze(['ai-addons', 'staging', 'parakeet']);
 const PARAKEET_STAGING_OPERATION_PATTERN = /^(?:operation|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
 
 function resolveActiveOperationIds(activeOperationIds) {
@@ -94,14 +93,8 @@ async function cleanupStagingLeftovers({
   return report;
 }
 
-function cleanupParakeetStagingLeftovers(options = {}) {
-  return cleanupStagingLeftovers({ ...options, segments: PARAKEET_STAGING_JAIL_SEGMENTS });
-}
-
 module.exports = {
-  PARAKEET_STAGING_JAIL_SEGMENTS,
   PARAKEET_STAGING_OPERATION_PATTERN,
-  cleanupParakeetStagingLeftovers,
   cleanupStagingLeftovers,
   resolveActiveOperationIds,
 };

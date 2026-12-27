@@ -38,7 +38,6 @@ test('a slow nvidia-smi is a failed check, and the next question finds the GPU',
     const first = await service.checkNvidiaGpuAvailability();
     assert.equal(first.hasGPU, false);
     assert.equal(first.probeError, 'nvidia-smi did not answer in time.');
-    assert.equal(first.featureRuntimes.diarization?.status ?? 'not_checked', 'not_checked');
     assert.equal(await service.getSystemCudaStatus({ cachedOnly: true }), null, 'a failed check is not kept');
     assert.equal(service.getCachedCudaStatus({ allowStale: true }), null);
     assert.equal(limits[0], 10000);

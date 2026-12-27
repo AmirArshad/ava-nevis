@@ -117,12 +117,9 @@ function detectSystemCudaInWorker({
  * @param {Function} deps.spawnTrackedPython
  * @param {Function} deps.getBackendModuleArgs
  * @param {Function} deps.appendSpawnLogBuffer
- * @param {Function} deps.sendRedactedProgress
- * @param {Function} deps.flushRedactedProgress
  * @param {Function} deps.getActivePythonVersion
  * @param {Function} deps.terminateProcessBestEffort
  * @param {Function} deps.assertTrustedRendererSender
- * @param {Function} [deps.waitForAiComputeQueueIdle]
  * @param {Function} [deps.enqueueGpuResourceAction]
  * @param {Function} [deps.isQuitCommitted]
  */
@@ -135,12 +132,9 @@ function createGpuRuntimeService(deps) {
     spawnTrackedPython,
     getBackendModuleArgs,
     appendSpawnLogBuffer,
-    sendRedactedProgress,
-    flushRedactedProgress,
     getActivePythonVersion,
     terminateProcessBestEffort,
     assertTrustedRendererSender,
-    waitForAiComputeQueueIdle = async () => {},
     enqueueGpuResourceAction = (action) => action(),
     isQuitCommitted = () => false,
     onCudaStatusInvalidated = null,
@@ -783,50 +777,6 @@ function createGpuRuntimeService(deps) {
     return gpuRuntimeActionPromise ? gpuRuntimeActionPromise.catch(() => {}) : Promise.resolve();
   }
 
-  function getGpuRepairRecommendedMarkerPath() {
-    return path.join(app.getPath('userData'), 'gpu-runtime-repair-recommended.json');
-  }
-
-  function markGpuRepairRecommendedAfterQuitKill(reason = 'GPU runtime setup was interrupted because the app quit.') {
-    try {
-      const markerPath = getGpuRepairRecommendedMarkerPath();
-      fs.writeFileSync(markerPath, JSON.stringify({
-        recommended: true,
-        reason: String(reason || '').slice(0, 500),
-        markedAt: new Date().toISOString(),
-      }), 'utf8');
-    } catch (error) {
-      console.warn('Failed to persist GPU repair-recommended marker:', error.message);
-    }
-  }
-
-  function consumeGpuRepairRecommendedMarker() {
-    const markerPath = getGpuRepairRecommendedMarkerPath();
-    try {
-      if (!fs.existsSync(markerPath)) {
-        return null;
-      }
-      const raw = fs.readFileSync(markerPath, 'utf8');
-      fs.rmSync(markerPath, { force: true });
-      const parsed = JSON.parse(raw);
-      if (!parsed || parsed.recommended !== true) {
-        return null;
-      }
-      return {
-        recommended: true,
-        reason: parsed.reason || 'GPU runtime setup was interrupted by a previous quit.',
-        markedAt: parsed.markedAt || null,
-      };
-    } catch (error) {
-      try {
-        fs.rmSync(markerPath, { force: true });
-      } catch (_cleanupError) {
-        // ignore
-      }
-      return null;
-    }
-  }
-
   function attachManagedRuntimePresence(status) {
     if (!status || typeof status !== 'object') {
       return status;
@@ -862,7 +812,7 @@ function createGpuRuntimeService(deps) {
     };
   }
 
-  function checkNvidiaGpuAvailability({ registerProcess = (proc) => proc } = {}) {
+  function checkNvidiaGpuAvailability() {
     const plat = getServicePlatform();
     if (plat === 'linux') {
       return checkLinuxNvidiaGpu();
@@ -878,7 +828,6 @@ function createGpuRuntimeService(deps) {
           computeCapability: driver?.computeCapability || null,
           maxCudaVersion: driver?.maxCudaVersion || null,
           systemCuda: systemCuda || null,
-          featureRuntimes: resolveFeatureGpuRuntimes({ systemCuda: systemCuda || null }),
           ...(driver?.probeError ? { probeError: driver.probeError } : {}),
         };
       }).catch((error) => ({
@@ -888,45 +837,12 @@ function createGpuRuntimeService(deps) {
         computeCapability: null,
         maxCudaVersion: null,
         systemCuda: null,
-        featureRuntimes: resolveFeatureGpuRuntimes({ systemCuda: null }),
         probeError: error && error.message ? error.message : 'Could not probe NVIDIA GPU or CUDA status.',
       }));
     }
 
-    return new Promise((resolve) => {
-      const locations = [
-        path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'nvidia-smi.exe'),
-        path.join(process.env.ProgramFiles || 'C:\\Program Files', 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe'),
-      ];
-      const executable = locations.find((candidate) => fs.existsSync(candidate));
-      if (!executable) {
-        resolve({ hasGPU: false, gpuName: null });
-        return;
-      }
-      const python = registerProcess(spawnTrackedPython([
-        '-c',
-        'import subprocess, sys; result = subprocess.run([sys.argv[1], "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=10); print(result.stdout.strip() if result.returncode == 0 else "None")',
-        executable,
-      ], { env: buildCudaRuntimeEnv() }));
-
-      let output = '';
-      python.stdout.on('data', (data) => {
-        output = appendSpawnLogBuffer(output, data);
-      });
-      python.on('close', () => {
-        const gpuName = output.trim();
-        resolve({
-          hasGPU: gpuName !== 'None' && gpuName !== '',
-          gpuName: gpuName !== 'None' ? gpuName : null,
-        });
-      });
-      python.on('error', () => {
-        resolve({
-          hasGPU: false,
-          gpuName: null,
-        });
-      });
-    });
+    // The NVIDIA features need Linux, or Windows on an x64 processor.
+    return Promise.resolve({ hasGPU: false, gpuName: null });
   }
 
   async function enrichCheckCudaStatus(parsedStatus) {
@@ -1143,17 +1059,7 @@ function createGpuRuntimeService(deps) {
             probeDeferredDuringGpuAction: true,
           });
         }
-        const status = await enrichCheckCudaStatus(await checkCudaRuntimeStatus());
-        const quitInterrupted = consumeGpuRepairRecommendedMarker();
-        if (quitInterrupted && !status.runtimeLoadable) {
-          return {
-            ...status,
-            repairRecommendedAfterQuit: true,
-            repairRecommendedReason: quitInterrupted.reason,
-            statusCode: status.statusCode === 'ok' ? 'repairRecommendedAfterQuit' : status.statusCode,
-          };
-        }
-        return status;
+        return await enrichCheckCudaStatus(await checkCudaRuntimeStatus());
       } catch (error) {
         return enrichCheckCudaStatus({
           installed: false,
@@ -1248,8 +1154,6 @@ function createGpuRuntimeService(deps) {
     runGpuRuntimeAction,
     hasInFlightGpuRuntimeAction,
     waitForGpuRuntimeIdle,
-    markGpuRepairRecommendedAfterQuitKill,
-    consumeGpuRepairRecommendedMarker,
     checkNvidiaGpuAvailability,
     enrichCheckCudaStatus,
     getCachedActivePythonVersion,

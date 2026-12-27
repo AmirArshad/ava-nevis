@@ -65,7 +65,6 @@ const KNOWN_CUDA_PROBE_STATUS_CODES = Object.freeze([
   'probeError',
   'unsupportedPlatform',
   'probeDeferredDuringGpuAction',
-  'repairRecommendedAfterQuit',
   'runtimeIntegrityFailed',
 ]);
 

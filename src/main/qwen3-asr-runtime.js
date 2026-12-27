@@ -65,64 +65,6 @@ function parseWindowsAvx2Answer(stdout) {
 }
 
 /**
- * Safely inspect whether the host x64 CPU supports AVX2.
- * Always defaults conservatively to `false` (AVX1-safe legacy binary) on error,
- * timeout, or unknown environments so Ivy Bridge / non-AVX2 CPUs never receive
- * an AVX2 binary. Only an answer that the check gave is kept; after a failure the next call asks again.
- */
-function detectCpuAvx2Support({
-  platform = process.platform,
-  arch = process.arch,
-  probe = null,
-  fsModule = null,
-  execFileSync = null,
-} = {}) {
-  if (typeof probe === 'function') {
-    try {
-      return probe({ platform, arch }) === true;
-    } catch (_error) {
-      return false;
-    }
-  }
-  if (arch !== 'x64') {
-    return false;
-  }
-  const useCache = !fsModule && !execFileSync && platform === process.platform && arch === process.arch;
-  if (useCache && cachedSystemAvx2 !== null) {
-    return cachedSystemAvx2;
-  }
-
-  let supported = null;
-  try {
-    if (platform === 'linux') {
-      const reader = fsModule || fs;
-      const cpuinfo = reader.readFileSync('/proc/cpuinfo', 'utf8');
-      supported = parseLinuxCpuinfoAvx2(cpuinfo);
-    } else if (platform === 'win32') {
-      const runner = execFileSync || childProcess.execFileSync;
-      const out = runner(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_AVX2_CHECK_SCRIPT],
-        {
-          encoding: 'utf8',
-          timeout: 5000,
-          windowsHide: true,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        },
-      );
-      supported = parseWindowsAvx2Answer(out);
-    }
-  } catch (_error) {
-    supported = null;
-  }
-
-  if (useCache) {
-    cachedSystemAvx2 = supported;
-  }
-  return supported === true;
-}
-
-/**
  * Non-blocking host x64 AVX2 probe. Caches the in-flight/resolved promise so
  * Electron's main thread is never blocked by PowerShell startup or file I/O.
  * Always defaults conservatively to `false` (AVX1-safe legacy binary) on error.
@@ -1020,7 +962,6 @@ module.exports = {
   WINDOWS_AVX2_CHECK_SCRIPT,
   assertSafePathInsideRoot,
   buildQwen3AsrChildEnv,
-  detectCpuAvx2Support,
   detectCpuAvx2SupportAsync,
   evaluateQwen3AsrDeviceFit,
   getCachedCpuAvx2Support,

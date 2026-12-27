@@ -22,6 +22,8 @@
 const {
   CUDA_DRIVER_MIN_VERSIONS,
   NVIDIA_OFFICIAL_URLS,
+  isDriverCompatibleWithCudaMajor,
+  uniqueOrderedDirs,
 } = require('./system-cuda-detector');
 const { MICROSOFT_STORE_ADVICE } = require('../renderer/app-repair-helpers');
 const {
@@ -89,21 +91,6 @@ function getSystemCudnn13BinDir(systemCuda) {
   return cudnn9.cudaMajor === 13 && cudnn9.binDir ? cudnn9.binDir : null;
 }
 
-function uniqueOrderedDirs(dirs = []) {
-  const seen = new Set();
-  const out = [];
-  for (const dir of dirs) {
-    if (typeof dir !== 'string' || !dir.trim()) continue;
-    const trimmed = dir.trim();
-    const key = trimmed.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(trimmed);
-    }
-  }
-  return out;
-}
-
 function buildResult(fields) {
   return {
     ready: Boolean(fields.ready),
@@ -116,23 +103,6 @@ function buildResult(fields) {
     links: Array.isArray(fields.links) ? fields.links : [],
     binDirs: Array.isArray(fields.binDirs) ? fields.binDirs : [],
   };
-}
-
-function isWindowsDriverCompatible(driver, major) {
-  if (!driver || !driver.available) return false;
-  if (Number.isInteger(driver.maxCudaMajor)) {
-    return driver.maxCudaMajor >= major;
-  }
-  const minStr = major === 13 ? CUDA_DRIVER_MIN_VERSIONS.cuda13 : CUDA_DRIVER_MIN_VERSIONS.cuda12;
-  const a = String(driver.driverVersion || '').split('.').map((p) => Number.parseInt(p, 10));
-  const b = String(minStr).split('.').map((p) => Number.parseInt(p, 10));
-  if (!Number.isFinite(a[0])) return false;
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const x = Number.isFinite(a[i]) ? a[i] : 0;
-    const y = Number.isFinite(b[i]) ? b[i] : 0;
-    if (x !== y) return x > y;
-  }
-  return true;
 }
 
 function resolveWindowsSpeakerId({ driver, driverSupportsCuda12 }) {
@@ -383,8 +353,8 @@ function resolveWindowsFeature({
     });
   }
 
-  const driverSupportsCuda12 = isWindowsDriverCompatible(driver, 12);
-  const driverSupportsCuda13 = isWindowsDriverCompatible(driver, 13);
+  const driverSupportsCuda12 = isDriverCompatibleWithCudaMajor(driver, 12);
+  const driverSupportsCuda13 = isDriverCompatibleWithCudaMajor(driver, 13);
 
   // Speaker ID (Speakrs): driver-only PTX JIT on Windows (no CUDA Toolkit or cuDNN required).
   if (feature === 'diarization') {

@@ -29,47 +29,47 @@ function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-test('detectCpuAvx2Support handles injectable probe, Linux cpuinfo, Windows probe, and defaults conservatively to false', () => {
-  assert.equal(runtime.detectCpuAvx2Support({ probe: () => true }), true);
-  assert.equal(runtime.detectCpuAvx2Support({ probe: () => false }), false);
-  assert.equal(runtime.detectCpuAvx2Support({ probe: () => { throw new Error('boom'); } }), false);
-  assert.equal(runtime.detectCpuAvx2Support({ probe: () => 'yes' }), false);
+test('detectCpuAvx2SupportAsync handles injectable probe, Linux cpuinfo, Windows probe, and defaults conservatively to false', async () => {
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: () => true }), true);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: () => false }), false);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: () => { throw new Error('boom'); } }), false);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: () => 'yes' }), false);
 
   // Non-x64 returns false without probing.
-  assert.equal(runtime.detectCpuAvx2Support({ platform: 'darwin', arch: 'arm64' }), false);
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({ platform: 'darwin', arch: 'arm64' }), false);
 
   // Linux /proc/cpuinfo with and without avx2 (e.g., Ivy Bridge i5-3470 has avx, no avx2).
-  assert.equal(runtime.detectCpuAvx2Support({
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'linux',
     arch: 'x64',
     fsModule: { readFileSync: () => 'model name\t: Intel(R) Core(TM) i5-3470\nflags\t\t: fpu vme sse4_2 avx f16c\n' },
   }), false);
-  assert.equal(runtime.detectCpuAvx2Support({
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'linux',
     arch: 'x64',
     fsModule: { readFileSync: () => 'model name\t: AMD Ryzen\nflags\t\t: fpu vme avx avx2 fma\n' },
   }), true);
-  assert.equal(runtime.detectCpuAvx2Support({
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'linux',
     arch: 'x64',
     fsModule: { readFileSync: () => { throw new Error('ENOENT'); } },
   }), false);
 
-  // Windows execFileSync returning 1, 0, or throwing.
-  assert.equal(runtime.detectCpuAvx2Support({
+  // Windows PowerShell returning 1, 0, or throwing.
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'win32',
     arch: 'x64',
-    execFileSync: () => '1\r\n',
+    execFile: (_file, _args, _options, done) => done(null, '1\r\n'),
   }), true);
-  assert.equal(runtime.detectCpuAvx2Support({
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'win32',
     arch: 'x64',
-    execFileSync: () => '0\r\n',
+    execFile: (_file, _args, _options, done) => done(null, '0\r\n'),
   }), false);
-  assert.equal(runtime.detectCpuAvx2Support({
+  assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'win32',
     arch: 'x64',
-    execFileSync: () => { throw new Error('timeout'); },
+    execFile: () => { throw new Error('timeout'); },
   }), false);
 });
 
@@ -83,7 +83,6 @@ async function onWindows(t, answers, run) {
     if (answer instanceof Error) throw answer;
     return answer;
   };
-  t.mock.method(childProcess, 'execFileSync', next);
   t.mock.method(childProcess, 'execFile', (_file, _args, _options, done) => {
     try { done(null, next()); } catch (error) { done(error); }
   });
@@ -98,16 +97,15 @@ async function onWindows(t, answers, run) {
 }
 
 test('a check of the processor that gave no answer is asked again, and an answer is kept', async (t) => {
-  for (const check of [runtime.detectCpuAvx2Support, runtime.detectCpuAvx2SupportAsync]) {
-    for (const none of [new Error('timeout'), '']) {
-      const answers = [none, '1\r\n', '0\r\n'];
-      const seen = await onWindows(t, answers, async () => [await check(), await check(), await check()]);
-      assert.deepEqual([seen, answers.length], [[false, true, true], 1], `${check.name} after ${none}`);
-    }
-    const answers = ['0\r\n', '1\r\n'];
-    const seen = await onWindows(t, answers, async () => [await check(), await check()]);
-    assert.deepEqual([seen, answers.length], [[false, false], 1], check.name);
+  const check = runtime.detectCpuAvx2SupportAsync;
+  for (const none of [new Error('timeout'), '']) {
+    const answers = [none, '1\r\n', '0\r\n'];
+    const seen = await onWindows(t, answers, async () => [await check(), await check(), await check()]);
+    assert.deepEqual([seen, answers.length], [[false, true, true], 1], `after ${none}`);
   }
+  const answers = ['0\r\n', '1\r\n'];
+  const seen = await onWindows(t, answers, async () => [await check(), await check()]);
+  assert.deepEqual([seen, answers.length], [[false, false], 1]);
 });
 
 test('runtime and model path resolution stays under userData/ai-addons', () => {

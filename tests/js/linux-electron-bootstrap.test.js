@@ -155,8 +155,6 @@ test('admitted Linux CUDA builds a contained managed loader environment and igno
       spawnTrackedPython: () => { throw new Error('not used'); },
       getBackendModuleArgs: () => [],
       appendSpawnLogBuffer: (buffer) => buffer,
-      sendRedactedProgress: () => {},
-      flushRedactedProgress: () => {},
       getActivePythonVersion: async () => ({ parsed: { version: '3.14.11' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
@@ -188,8 +186,6 @@ test('Linux CUDA loader env clears inherited LD_LIBRARY_PATH when no managed run
       spawnTrackedPython: () => { throw new Error('not used'); },
       getBackendModuleArgs: () => [],
       appendSpawnLogBuffer: (buffer) => buffer,
-      sendRedactedProgress: () => {},
-      flushRedactedProgress: () => {},
       getActivePythonVersion: async () => ({ parsed: { version: '3.14.11' } }),
       terminateProcessBestEffort: () => {},
       assertTrustedRendererSender: () => {},
@@ -262,8 +258,6 @@ test('Linux GPU IPC fails closed before Python probing or GPU runtime queue admi
         },
         getBackendModuleArgs: () => [],
         appendSpawnLogBuffer: (buffer, data) => `${buffer}${data}`,
-        sendRedactedProgress: () => {},
-        flushRedactedProgress: () => {},
         getActivePythonVersion: async () => {
           pythonVersionCalls += 1;
           return { output: 'Python 3.14.11', parsed: { version: '3.14.11', major: 3, minor: 14 } };

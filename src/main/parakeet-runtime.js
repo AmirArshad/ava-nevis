@@ -1261,29 +1261,6 @@ function launchParakeetBootstrap({
   });
 }
 
-function windowsPthLines({ runtimeDir, backendDir } = {}) {
-  return [
-    'python314.zip',
-    '.',
-    String(runtimeDir || ''),
-    String(backendDir || ''),
-  ];
-}
-
-function terminateLateRuntimeChild(child, { timedOut = false, terminate } = {}) {
-  if (!timedOut || !child) {
-    return { terminated: false };
-  }
-  if (child.exitCode != null || child.signalCode) {
-    return { terminated: false };
-  }
-  if (typeof terminate !== 'function') {
-    throw fail('PARAKEET_RUNTIME_INVALID', 'A timed-out Parakeet child has no terminate hook.');
-  }
-  terminate(child);
-  return { terminated: true };
-}
-
 module.exports = {
   STARTUP_ISOLATION_FLAGS,
   buildParakeetBootstrapArgs,
@@ -1304,9 +1281,7 @@ module.exports = {
   resolveBundledSitePackagesDir,
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
-  terminateLateRuntimeChild,
   verifyBundledParakeetRuntimeDir,
   verifyRuntimeHashes,
   verifyRuntimeTree,
-  windowsPthLines,
 };

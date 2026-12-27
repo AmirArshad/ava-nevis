@@ -55,6 +55,7 @@ const {
 } = require('../main-process/path-safety-helpers');
 
 const { renameWithRetry } = require('../main-process/rename-retry');
+const { directorySizeBytes } = require('./parakeet/target');
 
 const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.';
 
@@ -200,53 +201,6 @@ function estimateRequiredFreeBytes({ modelDownloadBytes = 0, runtimeDownloadByte
   }
   // Reserve 15% headroom for staging and atomic promotion.
   return Math.ceil(baseBytes * 1.15);
-}
-
-function directorySizeBytes(root, fsModule = fs) {
-  const readdirSync = fsModule.readdirSync || fs.readdirSync;
-  const lstatSync = fsModule.lstatSync || fs.lstatSync;
-  let rootStat;
-  try {
-    rootStat = lstatSync(root);
-  } catch (_error) {
-    return 0;
-  }
-  if (!rootStat
-    || (typeof rootStat.isSymbolicLink === 'function' && rootStat.isSymbolicLink())
-    || (typeof rootStat.isDirectory === 'function' && !rootStat.isDirectory())) {
-    return 0;
-  }
-  let total = 0;
-  const stack = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    let entries;
-    try {
-      entries = readdirSync(current, { withFileTypes: true });
-    } catch (_error) {
-      continue;
-    }
-    for (const entry of entries) {
-      const fullPath = path.join(current, entry.name);
-      try {
-        if (typeof entry.isSymbolicLink === 'function' && entry.isSymbolicLink()) {
-          continue;
-        }
-        const stat = lstatSync(fullPath);
-        if (!stat || (typeof stat.isSymbolicLink === 'function' && stat.isSymbolicLink())) {
-          continue;
-        }
-        if (typeof stat.isDirectory === 'function' && stat.isDirectory()) {
-          stack.push(fullPath);
-        } else if (typeof stat.isFile === 'function' && stat.isFile()) {
-          total += Number(stat.size) || 0;
-        }
-      } catch (_error) {
-        // Ignore unreadable entries.
-      }
-    }
-  }
-  return total;
 }
 
 function measureQwen3AsrStorageBytes(userDataDir, fsModule = fs) {

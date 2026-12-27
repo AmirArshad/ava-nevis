@@ -606,10 +606,9 @@ test('H-8 hardening: Linux Store summaries fails closed; gpu-runtime-service wir
   assert.equal(failedGpu.hasGPU, false);
   assert.equal(failedGpu.systemCuda, null);
   assert.match(failedGpu.probeError, /worker crashed/);
-  assert.equal(failedGpu.featureRuntimes.parakeetGpu.status, 'not_checked');
   assert.deepEqual(await failingService.getSystemCudaDllDirs('parakeetGpu'), []);
 
-  // forceRefresh after a settled probe runs a fresh probe and checkNvidiaGpuAvailability wires featureRuntimes
+  // forceRefresh after a settled probe runs a fresh probe
   let probeCount = 0;
   const refreshService = createGpuRuntimeService({
     app: {},
@@ -630,8 +629,6 @@ test('H-8 hardening: Linux Store summaries fails closed; gpu-runtime-service wir
   assert.equal(r2.cuda13.version, '13.5');
   const gpuResult = await refreshService.checkNvidiaGpuAvailability();
   assert.equal(gpuResult.hasGPU, true);
-  assert.equal(gpuResult.featureRuntimes.diarization.ready, true);
-  assert.equal(gpuResult.featureRuntimes.parakeetGpu.action, 'download_in_app');
 });
 
 test('H-8 hardening: flat-directory split cuDNN 9 inspects sibling engine DLLs and rejects mixed CUDA 12/13', (t) => {

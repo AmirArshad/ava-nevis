@@ -14,9 +14,6 @@ const { ROOT, readUtf8 } = require('./source-scan-helpers');
 const {
   createAiAddonProgressEvent,
   createTransferSpeedTracker,
-  formatBytesShort,
-  formatDurationShort,
-  formatTransferProgress,
 } = require('../../src/ai-addon/progress-events');
 const {
   assertEnoughDiskSpace,
@@ -106,25 +103,6 @@ test('createAiAddonProgressEvent preserves finite non-negative speedBytesPerSec 
   });
   assert.equal('speedBytesPerSec' in invalid, false);
   assert.equal('etaSeconds' in invalid, false);
-});
-
-test('transfer progress formatting helpers format bytes, durations, and combined strings', () => {
-  assert.equal(formatBytesShort(512), '512 B');
-  assert.equal(formatBytesShort(1536), '1.50 KB');
-  assert.equal(formatBytesShort(25 * 1024 * 1024), '25.0 MB');
-  assert.equal(formatDurationShort(0.2), '<1s');
-  assert.equal(formatDurationShort(42), '42s');
-  assert.equal(formatDurationShort(95), '1m 35s');
-  assert.equal(formatDurationShort(3665), '1h 01m');
-  assert.equal(
-    formatTransferProgress({
-      downloadedBytes: 10 * 1024 * 1024,
-      totalBytes: 100 * 1024 * 1024,
-      speedBytesPerSec: 5 * 1024 * 1024,
-      etaSeconds: 18,
-    }),
-    '10.0 MB / 100 MB · 5.00 MB/s · 18s left',
-  );
 });
 
 // ---------------------------------------------------------------------------

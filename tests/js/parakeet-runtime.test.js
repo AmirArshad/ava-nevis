@@ -18,12 +18,10 @@ const {
   hashFileSha256,
   launchParakeetBootstrap,
   parseDeviceProbeStdout,
-  terminateLateRuntimeChild,
   verifyBundledParakeetRuntimeDir,
   verifyRuntimeTree,
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
-  windowsPthLines,
 } = require('../../src/main/parakeet-runtime');
 const { createPythonRuntime } = require('../../src/main/python-runtime');
 
@@ -244,17 +242,6 @@ test('canceling an artifact hash closes its stream promptly', async () => {
 
   await assert.rejects(pending, (error) => error.code === 'AI_ADDON_SETUP_CANCELLED');
   assert.equal(stream.destroyed, true);
-});
-
-test('Windows pth lines name the runtime and backend, and a finished child is not killed again', () => {
-  assert.deepEqual(windowsPthLines({
-    runtimeDir: 'C:\\runtime',
-    backendDir: 'C:\\backend',
-  }), ['python314.zip', '.', 'C:\\runtime', 'C:\\backend']);
-  assert.equal(
-    terminateLateRuntimeChild({ exitCode: 0 }, { timedOut: true, terminate() { throw new Error('late'); } }).terminated,
-    false,
-  );
 });
 
 function repoPython() {

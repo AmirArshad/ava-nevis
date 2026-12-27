@@ -167,9 +167,6 @@ function createQuitDrain(context) {
         drains.push(libraryChanges.whenSaved());
       }
       drains.push(gpuResourceActionQueue.drain());
-      if (drains.length === 0) {
-        return;
-      }
       await Promise.race([
         Promise.all(drains).then(() => summaryProcessSlot.ensureExited()),
         new Promise((_, reject) => {
@@ -178,13 +175,6 @@ function createQuitDrain(context) {
       ]);
     } catch (error) {
       console.warn('Quit drain did not finish cleanly:', error.message);
-      // Only mark repair when we are about to force-kill an in-flight GPU action.
-      // (Armed pass falls through to force-quit, which also writes the marker.)
-      if (gpuRuntimeBusy && appState.gpuRuntimeService && appState.gpuRuntimeService.hasInFlightGpuRuntimeAction()) {
-        appState.gpuRuntimeService.markGpuRepairRecommendedAfterQuitKill(
-          'GPU runtime setup was interrupted because the app quit.',
-        );
-      }
     }
   }
 
