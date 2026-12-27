@@ -13,6 +13,7 @@ import pytest
 import backend.audio.compressor as compressor
 import backend.audio.streaming_post_processor as spp
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
+from backend.audio.capture_recovery import recover_captures
 from backend.audio.wav_io import probe_wav_pcm_geometry
 
 FFMPEG = shutil.which("ffmpeg")
@@ -128,3 +129,48 @@ def test_the_encoder_is_told_to_stop_with_an_error_when_a_read_fails(tmp_path, m
     finalize(tmp_path, build_capture(tmp_path, 4800))
     encode = next(cmd for cmd in commands if "libopus" in cmd)
     assert encode.index("-xerror") < encode.index("-i")
+
+
+# --- a file that a crash left beside its capture ---------------------------------------------------
+
+
+def write_opus(root: Path, seconds: float) -> Path:
+    target = root / "meeting.opus"
+    compressor.subprocess.run(
+        [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=d={seconds}:r=48000", "-ac", "2",
+         "-c:a", "libopus", str(target)],
+        check=True,
+    )
+    return target
+
+
+def file_length(path) -> float:
+    return spp.probe_audio_duration_seconds(path, FFMPEG)
+
+
+@pytest.mark.parametrize("seconds, left", [(120, 117.5), (20, 19.2)])
+def test_recovery_makes_a_file_again_that_the_crash_cut_short(tmp_path, seconds, left):
+    session = build_capture(tmp_path, seconds * 48000, state="finalizing")
+    write_opus(tmp_path, left)
+    result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    assert result["success"], result
+    assert result["recovered"][0]["duration"] == seconds
+    assert file_length(tmp_path / "meeting.opus") == pytest.approx(seconds, abs=0.05)
+    assert not session.exists()
+
+
+@pytest.mark.parametrize("seconds, state", [(20, "finalizing"), (0.3, "finalizing"), (20, "complete")])
+def test_recovery_takes_a_whole_file_as_it_is(tmp_path, seconds, state):
+    session = build_capture(tmp_path, round(seconds * 48000), state=state)
+    saved = write_opus(tmp_path, seconds).read_bytes()
+    assert recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)["success"]
+    assert (tmp_path / "meeting.opus").read_bytes() == saved
+    assert not session.exists()
+
+
+def test_recovery_still_takes_a_slightly_short_file_that_was_marked_complete(tmp_path):
+    """Its clean-up had begun, so the raw audio may be gone in part."""
+    session = build_capture(tmp_path, 120 * 48000, state="complete")
+    saved = write_opus(tmp_path, 118).read_bytes()
+    assert recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)["success"]
+    assert (tmp_path / "meeting.opus").read_bytes() == saved

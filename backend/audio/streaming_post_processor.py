@@ -451,6 +451,9 @@ def probe_audio_duration_seconds(path: PathLike, ffmpeg_path: str) -> Optional[f
 _PREEXISTING_DURATION_SLACK_S = 3.0
 _PREEXISTING_DURATION_MIN_SLACK_S = 0.1
 _PREEXISTING_DURATION_RATIO_SLACK = 0.05
+# For a file that nothing but its length vouches for. Opus adds 0.0065 seconds, and ffmpeg names
+# the length in steps of 0.01 seconds.
+_WHOLE_FILE_SLACK_S = 0.1
 
 
 def expected_output_duration_seconds(
@@ -531,13 +534,19 @@ def expected_output_duration_seconds(
 def final_duration_matches_expectation(
     actual_seconds: Optional[float],
     expected_seconds: Optional[float],
+    *,
+    whole: bool = False,
 ) -> bool:
-    """True when a preexisting final is complete enough to accept without re-finalize."""
+    """True when a preexisting final is complete enough to accept without re-finalize.
+
+    ``whole`` allows for the padding of the encoder only. The wider slack is for a file that an
+    earlier run had already checked and marked complete.
+    """
     if actual_seconds is None or expected_seconds is None:
         return False
     if actual_seconds <= 0 or expected_seconds <= 0:
         return False
-    slack = min(
+    slack = _WHOLE_FILE_SLACK_S if whole else min(
         _PREEXISTING_DURATION_SLACK_S,
         expected_seconds,
         max(
@@ -1154,10 +1163,6 @@ def _write_final_pcm(
     return _FinalPcm(path=final_temp, frames=geometry.get("frames", written_frames), duration=duration)
 
 
-# Opus adds 0.0065 seconds, and ffmpeg names the length in steps of 0.01 seconds.
-_ENCODED_LENGTH_SLACK_S = 0.1
-
-
 def _is_as_long_as(path: PathLike, seconds: float, ffmpeg_path: str) -> bool:
     """False also when the length cannot be read."""
     geometry = probe_wav_pcm_geometry(path)
@@ -1166,7 +1171,7 @@ def _is_as_long_as(path: PathLike, seconds: float, ffmpeg_path: str) -> bool:
         if geometry and geometry["sample_rate"]
         else probe_audio_duration_seconds(path, ffmpeg_path)
     )
-    return actual is not None and abs(actual - seconds) <= _ENCODED_LENGTH_SLACK_S
+    return final_duration_matches_expectation(actual, seconds, whole=True)
 
 
 def _replace_short_output(final_pcm: _FinalPcm, final_path: str, ffmpeg_path: str) -> str:

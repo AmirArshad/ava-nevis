@@ -528,7 +528,8 @@ def recover_capture(
         if not candidate.is_file() or not ffmpeg_can_decode(candidate, ffmpeg_exe):
             continue
         actual = probe_audio_duration_seconds(candidate, ffmpeg_exe)
-        if final_duration_matches_expectation(actual, expected_duration):
+        # Before "complete" a kill can have cut the file, and the raw audio is all still here.
+        if final_duration_matches_expectation(actual, expected_duration, whole=peek["state"] != "complete"):
             preexisting_final = candidate
             preexisting_duration = actual
             break
