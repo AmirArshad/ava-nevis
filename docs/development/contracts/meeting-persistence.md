@@ -112,7 +112,8 @@ promoting the files by atomic rename. It retains the pending transcription
 request and attempt guard in that same atomic metadata write. Metadata is the
 commit point. Scan holds the metadata lock while reconciling markers and scanning:
 uncommitted final files are removed, while a committed meeting and its files are
-retained. If the metadata cannot be trusted, recovery preserves both the files
+retained. Files that a listed recording names also count as committed when the list names them in
+another folder, as after a move of the profile (`is_used` in `backend/meetings/leftovers.py`). If the metadata cannot be trusted, recovery preserves both the files
 and markers, and scans and saves go on: the scan can then list an import that was
 never committed, with its complete audio. The same holds for markers recorded in doubt
 (see [Damaged library files](#damaged-library-files-and-interrupted-deletes)). Abandoned staging cleanup must leave these root markers alone. A failed

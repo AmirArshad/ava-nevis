@@ -208,7 +208,8 @@ class MeetingManager:
             return
         # Read every raw record before deduplication, which may otherwise discard
         # a record that still owns an import's audio.
-        referenced = {str(Path(m['audioPath']).resolve(strict=False)) for m in meetings}
+        references = meeting_leftovers.references_by_name(meetings)
+        root = self.recordings_dir.resolve(strict=False)
         doubt = meeting_leftovers.names_in_doubt(self)
         for marker in markers:
             match = re.fullmatch(r'\.meeting-import-(\d{8}_\d{6}(?:_\d+)?)', marker.name)
@@ -217,7 +218,8 @@ class MeetingManager:
             stem = f'meeting_{match.group(1)}'
             audio = self.recordings_dir / f'{stem}.opus'
             transcript = self.recordings_dir / f'{stem}.md'
-            if str(audio.resolve(strict=False)) not in referenced:
+            # A library that was moved still names its files in the old place.
+            if not any(meeting_leftovers.is_used(references, root, path) for path in (audio, transcript)):
                 if doubt is None or marker.name in doubt:
                     continue  # The library may have lost this import. The scan lists its audio again.
                 for path in (audio, transcript):
