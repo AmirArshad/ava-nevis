@@ -640,6 +640,11 @@ and any failed Parakeet run clear the cache. Failed probes are never cached. Cat
 hash and runtime tree checks still run on every admission, and a reused probe never
 permits a CPU fallback for a GPU request.
 
+The result of a setup or a check is written to a temporary file beside the runtime folder
+and renamed into place; one more file inside the folder would count as a damaged runtime.
+When an installed engine shows its GPU as unavailable, `Recheck` in Settings runs the same
+check as `Check setup`. In every other state it only reads the status again.
+
 ### Parakeet allocation failure reporting
 
 Classify the full captured child diagnostic before applying display truncation;

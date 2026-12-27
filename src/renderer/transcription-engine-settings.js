@@ -1208,6 +1208,11 @@ function setupTranscriptionEngineSettings() {
     void cancelParakeetSetup();
   });
   document.getElementById('parakeet-recheck-btn')?.addEventListener('click', () => {
+    // The status only repeats the result of the last check. An installed engine is checked again.
+    if (parakeetEngineStatus?.status === 'device-unavailable' && parakeetEngineStatus.installed) {
+      void validateParakeetEngine();
+      return;
+    }
     void refreshTranscriptionEngineStatus();
   });
   document.getElementById('parakeet-validate-btn')?.addEventListener('click', () => {

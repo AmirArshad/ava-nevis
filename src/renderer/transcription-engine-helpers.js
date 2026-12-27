@@ -908,7 +908,7 @@
       if (operation === 'remove' || operation === 'removing') {
         state = 'removing';
       } else if (operation === 'validate' || operation === 'validating') {
-        state = 'validating';
+        state = phase === 'waiting-for-validation' ? phase : 'validating';
       } else if (ACTIVE_SETUP_STATES.has(phase)) {
         state = phase;
       } else if ((operation === 'install' || operation === 'repair') && !phase) {

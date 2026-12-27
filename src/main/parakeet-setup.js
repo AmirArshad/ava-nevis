@@ -419,10 +419,14 @@ async function probeDeviceEvidence({
   };
 }
 
-function writeDeviceRecordAtomically(deviceRecordFile, payload, fsModule) {
+function writeDeviceRecordAtomically(
+  deviceRecordFile,
+  payload,
+  fsModule,
+  tempPath = `${deviceRecordFile}.tmp-${process.pid}-${Date.now()}`,
+) {
   const dir = path.dirname(deviceRecordFile);
   fsModule.mkdirSync(dir, { recursive: true });
-  const tempPath = `${deviceRecordFile}.tmp-${process.pid}-${Date.now()}`;
   try {
     fsModule.writeFileSync(tempPath, JSON.stringify(payload));
     renameWithRetrySync(tempPath, deviceRecordFile, fsModule);
@@ -457,7 +461,10 @@ async function recordDeviceEvidence({
     isQuitCommitted,
     operation,
   });
-  fsModule.writeFileSync(path.join(runtimeDestination, DEVICE_RECORD), JSON.stringify(evidence));
+  // The unfinished file stands beside the runtime: a file more inside it would count as a damaged runtime.
+  writeDeviceRecordAtomically(
+    path.join(runtimeDestination, DEVICE_RECORD), evidence, fsModule, `${runtimeDestination}.tmp-${DEVICE_RECORD}`,
+  );
 }
 
 // Downloads into staging every file that no installed copy can supply. Returns the download size.
