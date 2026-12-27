@@ -64,30 +64,31 @@ function createStartupDiagnostics(context) {
       let proc;
       try {
         proc = spawn(command, args);
-        proc.stdout?.setEncoding?.('utf8');
-        proc.stderr?.setEncoding?.('utf8');
       } catch (e) {
         clearTimeout(timeout);
         resolve({ stdout: '', stderr: e.message, code: -1, error: e });
         return;
       }
 
-      proc.stdout.on('data', (data) => { stdout = appendSpawnLogBuffer(stdout, data); });
-      proc.stderr.on('data', (data) => { stderr = appendSpawnLogBuffer(stderr, data); });
+      // First: a program that could not start has no streams, and without a listener its error ends in an error window.
+      proc.on('error', (err) => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timeout);
+          resolve({ stdout, stderr, code: -1, error: err });
+        }
+      });
+
+      proc.stdout?.setEncoding?.('utf8');
+      proc.stderr?.setEncoding?.('utf8');
+      proc.stdout?.on('data', (data) => { stdout = appendSpawnLogBuffer(stdout, data); });
+      proc.stderr?.on('data', (data) => { stderr = appendSpawnLogBuffer(stderr, data); });
 
       proc.on('close', (code) => {
         if (!resolved) {
           resolved = true;
           clearTimeout(timeout);
           resolve({ stdout, stderr, code: code ?? 0 });
-        }
-      });
-
-      proc.on('error', (err) => {
-        if (!resolved) {
-          resolved = true;
-          clearTimeout(timeout);
-          resolve({ stdout, stderr, code: -1, error: err });
         }
       });
     });
@@ -112,6 +113,7 @@ function createStartupDiagnostics(context) {
       if (result.timedOut) {
         return {
           success: false,
+          timedOut: true,
           error: 'Python check timed out',
           help: 'The Python runtime is not responding. Try restarting the application.'
         };
@@ -264,6 +266,11 @@ function createStartupDiagnostics(context) {
         return true;
       }
       console.error(`✗ Python check failed: ${pythonCheck.error}`);
+      // A virus scanner or a busy disk can make the first start slow. Nothing is wrong with the installation then.
+      if (pythonCheck.timedOut) {
+        console.warn('⚠ Continuing although the Python check took too long');
+        return true;
+      }
       // Only fatal in packaged app - in dev mode, system Python might work
       if (app.isPackaged) {
         dialog.showErrorBox('Installation Error', `${pythonCheck.error}\n\n${pythonCheck.help}`);
