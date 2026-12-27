@@ -908,6 +908,11 @@ def _finish_completed_capture(
                     recovered=recovered,
                     stats={"idempotentComplete": True},
                 )
+            damaged = actual is None or expected is None or actual <= expected or complete
+            if final_candidate.is_file() and damaged and segments_hold_committed_audio(coordinator.session_dir, data):
+                # The raw audio is whole, so the file is made again. A missing file can be a deleted
+                # recording, and a longer one is not what a crash leaves.
+                return None
             raise FinalizationError(
                 f"Complete capture final output is missing, undecodable, or truncated: {final_candidate}"
             )
