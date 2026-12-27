@@ -268,7 +268,7 @@ class MeetingPathsSecurityTests(unittest.TestCase):
 
         self.assertEqual(
             normalize_sidecar_path(self.manager, inside, (".json",)),
-            str(inside.resolve(strict=False)),
+            str(inside.absolute()),
         )
         self.assertIsNone(normalize_sidecar_path(self.manager, None, (".json",)))
         with self.assertRaisesRegex(ValueError, "unsupported file extension"):
@@ -302,7 +302,7 @@ class MeetingPathsSecurityTests(unittest.TestCase):
         )
         self.assertEqual(normalized["status"], "ready")
         self.assertEqual(normalized["speakerCount"], 3)
-        self.assertEqual(normalized["segmentsPath"], str(segments.resolve(strict=False)))
+        self.assertEqual(normalized["segmentsPath"], str(segments.absolute()))
         self.assertEqual(normalized["error"], "boom")
         self.assertNotIn("unknownField", normalized)
 

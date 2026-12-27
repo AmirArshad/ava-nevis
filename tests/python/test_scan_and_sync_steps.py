@@ -492,13 +492,13 @@ def test_captions_are_looked_up_through_the_manager(scan, monkeypatch, text):
     monkeypatch.setattr(scan.manager, "_read_transcript_text", lambda path: asked.append(Path(path).name) or text)
     monkeypatch.setattr(
         scan.manager, "_find_valid_sibling_captions",
-        lambda audio, found: asked.append((Path(audio).name, found)) or {"path": Path("c.json"), "hash": "h"},
+        lambda audio, found: asked.append((Path(audio).name, found)) or {"path": scan.folder / "c.json", "hash": "h"},
     )
     assert scan.run() == (1, 1, 0)
     record = scan.records()[0]
     if text:
         assert asked == [f"{NAME}.md", (f"{NAME}.opus", "found")]
-        assert (record["captionsPath"], record["captionsSourceTranscriptHash"]) == ("c.json", "h")
+        assert (record["captionsPath"], record["captionsSourceTranscriptHash"]) == (str(scan.folder.absolute() / "c.json"), "h")
     else:
         assert asked == [f"{NAME}.md"]
         assert "captionsPath" not in record

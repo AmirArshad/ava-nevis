@@ -18,6 +18,7 @@ from . import normalization as meeting_norm
 from . import recently_deleted
 from . import scan_import as meeting_scan
 from . import store as meeting_store
+from .paths import path_to_store
 
 
 def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
@@ -308,8 +309,8 @@ def commit_scan_candidates(
                 meeting_id = meeting_scan.free_scan_id(candidate.meeting_id, existing_ids, manager.recordings_dir)
                 meeting = manager._build_direct_meeting_record(
                     meeting_id=meeting_id,
-                    audio_path=str(resolved_audio),
-                    transcript_path=str(resolved_transcript),
+                    audio_path=str(path_to_store(manager, resolved_audio)),
+                    transcript_path=str(path_to_store(manager, resolved_transcript)),
                     duration=duration,
                     language=labels["language"],
                     model=labels["model"],
@@ -330,7 +331,7 @@ def commit_scan_candidates(
                 if request is not None:
                     meeting_norm.set_first_transcription_request(meeting, request)
                 if not placeholder_created and candidate.matched_captions is not None:
-                    meeting['captionsPath'] = str(candidate.matched_captions['path'])
+                    meeting['captionsPath'] = str(path_to_store(manager, Path(candidate.matched_captions['path'])))
                     meeting['captionsSourceTranscriptHash'] = candidate.matched_captions['hash']
                 existing_meetings.insert(0, meeting)
                 existing_ids.add(meeting_id)

@@ -20,6 +20,16 @@ def is_recordings_path(manager, file_path: Path) -> bool:
         return False
 
 
+def path_to_store(manager, checked: Path) -> Path:
+    """How the list names a file that was checked to lie in the recordings folder.
+
+    That folder can be a link to another disk. The checks look behind it, but a stored path goes through it,
+    so that it still holds when the folder behind the link moves.
+    """
+    inside = checked.resolve(strict=False).relative_to(manager.recordings_dir.resolve(strict=False))
+    return manager.recordings_dir.absolute() / inside
+
+
 def resolve_accessible_recordings_file(
     manager,
     file_path: Path,
@@ -69,7 +79,7 @@ def normalize_sidecar_path(manager, value: object, allowed_suffixes: tuple[str, 
         raise ValueError('AI artifact path has an unsupported file extension')
     if not manager._is_recordings_path(file_path):
         raise ValueError('AI artifact path must stay inside the recordings directory')
-    return str(file_path)
+    return str(path_to_store(manager, file_path))
 
 
 def normalize_ai_feature_metadata(manager, feature: str, metadata: Dict) -> Dict:

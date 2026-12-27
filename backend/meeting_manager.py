@@ -46,6 +46,16 @@ def _nonnegative_generation(value: object) -> int:
     return number
 
 
+def _is_same_path(first: object, second: object) -> bool:
+    """Whether both name one place, also when one goes through a link and the other names what is behind it."""
+    if not first or not second:
+        return False
+    try:
+        return Path(str(first)).resolve(strict=False) == Path(str(second)).resolve(strict=False)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
 class MeetingManager:
     """
     Manages meeting history with persistent JSON storage.
@@ -1028,7 +1038,7 @@ class MeetingManager:
                     must_exist=False,
                     label='committed captions',
                 )
-                if committed_captions is None or str(committed_captions) == meeting.get('captionsPath'):
+                if committed_captions is None or _is_same_path(committed_captions, meeting.get('captionsPath')):
                     raise meeting_norm.TranscriptionMetadataError('INVALID_TRANSCRIPTION_RESULT')
                 try:
                     captions_payload = json.loads(safe_captions_candidate.read_text(encoding='utf-8'))
@@ -1051,7 +1061,7 @@ class MeetingManager:
             # Failed attempts never reach this point; their prior AI outputs survive.
             if isinstance(meeting.get('ai'), dict):
                 meeting['ai'].pop('diarization', None)
-            meeting['transcriptPath'] = str(candidate.resolve(strict=False))
+            meeting['transcriptPath'] = str(meeting_paths.path_to_store(self, candidate))
             meeting['transcriptionResult'] = normalized_result
             meeting['transcriptionStatus'] = 'completed'
             meeting['transcriptionError'] = None
@@ -1083,7 +1093,7 @@ class MeetingManager:
                 # Keep the old pair readable until metadata points to the new pair.
                 # Move the sidecar out of the staging path that the caller cleans on error.
                 transcript_captions.replace_with_retry(safe_captions_candidate, committed_captions)
-                meeting['captionsPath'] = str(committed_captions)
+                meeting['captionsPath'] = str(meeting_paths.path_to_store(self, committed_captions))
                 meeting['captionsSourceTranscriptHash'] = captions_transcript_hash
             else:
                 meeting.pop('captionsPath', None)
@@ -1118,9 +1128,9 @@ class MeetingManager:
         canonical_target: Optional[Path] = None,
     ) -> None:
         candidates = []
-        if previous_path and str(previous_path) != str(committed_path or ''):
+        if previous_path and not _is_same_path(previous_path, committed_path):
             candidates.append(Path(previous_path))
-        if canonical_target is not None and str(canonical_target.resolve(strict=False)) != str(committed_path or ''):
+        if canonical_target is not None and not _is_same_path(canonical_target, committed_path):
             candidates.append(canonical_target)
         for path in candidates:
             try:
@@ -1140,7 +1150,7 @@ class MeetingManager:
                 print(f"Warning: Could not remove obsolete captions: {exc}", file=sys.stderr)
 
     def _remove_obsolete_transcript(self, previous_path: Optional[str], committed_path: str) -> None:
-        if not previous_path or str(previous_path) == str(committed_path):
+        if not previous_path or _is_same_path(previous_path, committed_path):
             return
         try:
             obsolete = self._resolve_accessible_recordings_file(
