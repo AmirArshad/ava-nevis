@@ -30,7 +30,7 @@ from .capture_folders import (
     remove_emptied_capture_folder,
 )
 from .recently_deleted_io import copy_file_durable
-from .recording_file_names import LONGEST_SIDE_FILE, fits_on_disk, is_also_named, is_app_stem
+from .recording_file_names import LONGEST_STAGED_WRITE, fits_on_disk, is_also_named, is_app_stem
 
 
 @dataclass(frozen=True)
@@ -643,7 +643,7 @@ SCANNED_SUFFIXES = (".opus", ".wav")
 
 def has_long_name(audio_file: Path, has_transcript: bool) -> bool:
     """Whether the name leaves no room for the files that the app puts beside the audio."""
-    longest = HANDOFF_SUFFIX if has_transcript else LONGEST_SIDE_FILE
+    longest = HANDOFF_SUFFIX if has_transcript else LONGEST_STAGED_WRITE
     return not fits_on_disk(f"{audio_file.stem}{longest}")
 
 

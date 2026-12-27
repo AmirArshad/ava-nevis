@@ -127,8 +127,10 @@ class RecordingsByName:
         )
 
 
-# What stands behind the stem in the longest side file: a transcript with the ID of its attempt.
-LONGEST_SIDE_FILE = f".transcript-{'0' * 36}.md"
+# What a transcription adds to the stem in the longest name that it must write: the captions of an attempt while
+# they are written, with a dot in front, a process ID and the time in milliseconds behind.
+# ``writeSidecarAtomic`` in diarization-artifacts.js makes it. ``write_text_atomic`` in captions.py needs less.
+LONGEST_STAGED_WRITE = f"..captions-{'0' * 36}.json.{'0' * 10}.{'0' * 13}.tmp"
 
 
 def fits_on_disk(name: str) -> bool:

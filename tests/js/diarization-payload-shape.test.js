@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { EventEmitter } = require('node:events');
+const { execFileSync } = require('node:child_process');
 
 const { createTranscriptionService } = require('../../src/main/transcription-service');
 const { createDiarizationArtifacts } = require('../../src/main/transcription/diarization-artifacts');
@@ -788,14 +789,30 @@ function createSidecarFixture(t, promises = {}) {
   });
   return {
     save: () => artifacts.persistGuidedDiarizationArtifacts(meeting, SPEAKER_STATUS, TURNS),
-    saveCaptions: () => artifacts.writeAttemptCaptionsSidecar({
-      audioFile: meeting.audioPath, attemptId: 'a1', transcriptMarkdown: '# Weekly\n',
+    saveCaptions: (attemptId = 'a1') => artifacts.writeAttemptCaptionsSidecar({
+      audioFile: meeting.audioPath, attemptId, transcriptMarkdown: '# Weekly\n',
       transcriptionResult: { captionCues: [{ startMs: 0, endMs: 900, text: 'Hello.' }] },
     }),
     speakersPath: path.join(recordingsDir, 'weekly.speakers.json'),
     files: () => fs.readdirSync(recordingsDir).sort(),
   };
 }
+
+test('no name that is written while a transcription ends is longer than the scan leaves room for', async (t) => {
+  const python = path.sep === '\\' ? 'python' : 'python3'; // An earlier test changes process.platform.
+  const script = 'import sys; sys.path.insert(0, sys.argv[1]); import recording_file_names as names; print(len(names.LONGEST_STAGED_WRITE))';
+  const room = Number(execFileSync(python, ['-c', script, path.join(__dirname, '../../backend/meetings')], { encoding: 'utf8' }));
+  const added = [];
+  const note = (file) => added.push(path.basename(file).replace(`.${process.pid}.`, `.${'9'.repeat(10)}.`).length - 'weekly'.length);
+  const fixture = createSidecarFixture(t, {
+    writeFile: async (file, ...rest) => { note(file); return fs.promises.writeFile(file, ...rest); },
+    rename: async (from, to) => { note(to); return fs.promises.rename(from, to); },
+  });
+  await fixture.save();
+  await fixture.saveCaptions('11111111-1111-4111-8111-111111111111');
+  assert.equal(added.length, 4);
+  assert.equal(Math.max(...added), room);
+});
 
 test('speaker and captions files are synced under a temporary name and then renamed', async (t) => {
   const writes = [];

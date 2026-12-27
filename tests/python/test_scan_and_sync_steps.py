@@ -20,6 +20,8 @@ import pytest
 from backend import meeting_manager as manager_module
 from backend.meeting_manager import MeetingManager
 from backend.meetings import cli
+from backend.meetings.normalization import expected_attempt_captions_name, expected_attempt_transcript_name
+from backend.transcription import captions
 
 NAME = "meeting_20260713_120000"
 ID = "20260713_120000"
@@ -702,7 +704,7 @@ def _long(letters):
 
 
 @pytest.mark.parametrize("length, finished, added", [
-    (204, False, 1), (205, False, 0), (233, True, 1), (234, True, 0), (234, False, 0), (251, False, 0)])
+    (174, False, 1), (175, False, 0), (233, True, 1), (234, True, 0), (234, False, 0), (251, False, 0)])
 def test_a_name_that_is_too_long_for_its_other_files_is_reported(scan, capsys, length, finished, added):
     try:
         audio = scan.audio(_long(length), suffix=".wav")
@@ -813,3 +815,19 @@ def test_an_empty_file_hides_no_recording_with_the_same_name(scan, full, empty, 
             audio.write_bytes(b"")
     scan.run()
     assert [Path(row["audioPath"]).suffix for row in scan.records()] == [full]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the whole path has its own limit there")
+def test_the_longest_name_that_a_scan_takes_can_be_transcribed_with_captions(scan):
+    attempt = "11111111-1111-4111-8111-111111111111"
+    stem = "a" * 174
+    audio = scan.audio(stem, suffix=".wav")
+    scan.run()
+    row = scan.records()[0]
+    text = "# Meeting Transcription\n\nHello.\n"
+    candidate = audio.with_name(expected_attempt_transcript_name(row["audioPath"], attempt))
+    side_file = audio.with_name(expected_attempt_captions_name(row["audioPath"], attempt))
+    captions.write_text_atomic(candidate, text)
+    captions.write_captions_sidecar_atomic(side_file, {"cues": []})
+    captions.replace_with_retry(side_file, candidate.with_suffix(".captions.json"))
+    assert candidate.is_file() and candidate.with_suffix(".captions.json").is_file()
